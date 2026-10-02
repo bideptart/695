@@ -67,8 +67,11 @@ export const hostNameOf = (meeting: any): string => {
 export const invitedOf = (meeting: any) =>
   membersOf(meeting).filter((m) => !isHostMember(m) && m?.invited !== false);
 
-export const attendeesOf = (meeting: any) =>
-  membersOf(meeting).filter((m) => !isHostMember(m) && m?.meetJoined === true);
+/* Everyone who actually joined, the host included: leaving the host out made
+   a meeting only the host attended look like nobody came. */
+export const hasAttended = (m: any) =>
+  m?.meetJoined === true || String(m?.joinStatus || '').toUpperCase() === 'YES';
+export const attendeesOf = (meeting: any) => membersOf(meeting).filter(hasAttended);
 
 export const peopleCounts = (meeting: any) => {
   const invited = invitedOf(meeting);

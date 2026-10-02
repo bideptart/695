@@ -81,7 +81,15 @@ stub("models/DIDNumber.js", asDefault({
         }
         return [hit.length];
     },
-    create: async (row) => {
+    /* The real model runs a hook before a number row is written: the number's
+       stock row is taken for the row's company and read back
+       (helpers/numbersRound3Store: holdStockRow, registered in
+       models/DIDNumber - test/patched-model.test.cjs holds it to that). The
+       stand-in runs the same function at the same moment, so that every
+       purchase path in these tests goes through it. */
+    create: async (row, options) => {
+        const store = require(at("helpers/numbersRound3Store.js"));
+        if (typeof store.holdStockRow === "function") await store.holdStockRow(row, options);
         world.did.created.push(row);
         if (world.did.createFails) throw world.did.createFails;
         const created = numberRow(Object.assign({ uuid: `did-new-${world.did.created.length}`, deleted_at: null }, row));
@@ -186,6 +194,25 @@ stub("controllers/SmsController.js", {
             }
             return [undefined, hit ? 1 : 0];
         }
+        /* A number row is being written: its stock row is taken for the
+           row's company (free or held -> sold), and read back. */
+        if (/^UPDATE did_inventory SET status = 'sold', company_uuid = :company, sold_at = COALESCE\(sold_at, NOW\(\)\), held_until = NULL, held_by = NULL WHERE did_number = :number AND status IN \('free', 'held'\)$/.test(sql)) {
+            if (world.inventoryWriteFails) throw world.inventoryWriteFails;
+            const row = shelfRow(asked.number);
+            const hit = Boolean(row && ["free", "held"].includes(row.status));
+            if (hit) {
+                const was = world.inventory[asked.number];
+                world.inventory[asked.number] = Object.assign({}, row, { status: "sold", company_uuid: asked.company });
+                world.inventoryTaken.push({ number: asked.number, company: asked.company, inTransaction: Boolean(options.transaction) });
+                if (options.transaction && options.transaction.undo) options.transaction.undo.push(() => { world.inventory[asked.number] = was; });
+            }
+            return [undefined, hit ? 1 : 0];
+        }
+        if (sql === "SELECT status, company_uuid FROM did_inventory WHERE did_number = :number FOR UPDATE") {
+            if (world.inventoryFails) throw world.inventoryFails;
+            const row = shelfRow(asked.number);
+            return row ? [Object.assign({}, row)] : [];
+        }
         if (/did_inventory/.test(sql)) throw new Error("the stand-in shelf does not know this statement");
         /* A call menu, in the company's own database, let go of a number. A
            database that is not there is an error, as it is on the real server. */
@@ -210,7 +237,7 @@ const reset = () => {
     world.site = "https://portal.example.com"; world.siteFails = null;
     world.forwardingReleases = [];
     world.carrierLog = []; world.carrierLogFails = null;
-    world.inventory = {}; world.inventoryFails = null; world.inventoryWriteFails = null; world.inventoryReads = []; world.inventoryWrites = [];
+    world.inventory = {}; world.inventoryFails = null; world.inventoryWriteFails = null; world.inventoryReads = []; world.inventoryWrites = []; world.inventoryTaken = [];
     world.menuUpdates = [];
     world.users[W.ADMIN] = Object.assign(world.users[W.ADMIN], { email: "ada@example.com", extension: 1001, caller_id: null, notification_settings: null, call_forwarding: {} });
     world.users[W.COLLEAGUE] = Object.assign(world.users[W.COLLEAGUE], { email: "cole@example.com", extension: 1002, caller_id: null, notification_settings: null, call_forwarding: {} });

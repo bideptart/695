@@ -45,6 +45,7 @@ import {
   isCancelled,
   isHostMember,
   LIST_QUERY_KEY,
+  hasAttended,
   membersOf,
   type ListKey,
 } from './meeting-utils';
@@ -358,9 +359,9 @@ export const useMeetingActions = (list: ListKey, options: Options = {}) => {
         <MeetingMembersModal
           modalState
           setModalState={(open: any) => !open && setAttendees(null)}
-          members={membersOf(attendees).filter((p: any) => !isHostMember(p))}
+          members={membersOf(attendees)}
           title="Attendees"
-          filterFn={(p: any) => p?.meetJoined === true}
+          filterFn={hasAttended}
         />
       )}
       <ConfirmDialog
@@ -448,6 +449,13 @@ export const useMeetingActions = (list: ListKey, options: Options = {}) => {
     edit,
     scheduleNew,
     startNew,
+    /* Past meetings: shown as buttons on the card, not only in the ⋮ menu. */
+    showAttendees: (m: any) => setAttendees(m),
+    openChat: options.onChat,
+    viewRecording: (m: any) =>
+      m?.recording === true && access.can('recording.view')
+        ? () => navigate(`/video/recordings/all?search=${encodeURIComponent(m?.name || '')}`)
+        : undefined,
     menuFor,
     hasJoined,
     leaveOrEnd: (m: any) => setEndLeave(m),

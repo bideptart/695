@@ -22,6 +22,7 @@ import { useState, type ReactNode } from 'react';
 import { useRoom } from '../../room-context';
 import { LiveSwitch } from '../../room-ui';
 import { normalizeParticipantId } from '../../room-utils';
+import { RECORDING_START_EXPLAINER } from '../use-recording';
 import EmojiReaction from './EmojiReaction';
 
 const videoQualityOptions: Array<{
@@ -212,7 +213,12 @@ const MoreOptions = () => {
                       danger: true,
                       onConfirm: () => recording.handleRecordingToggle(),
                     })
-                  : recording.handleRecordingToggle()
+                  : confirm({
+                      title: 'Start recording?',
+                      text: RECORDING_START_EXPLAINER,
+                      confirmLabel: 'Start recording',
+                      onConfirm: () => recording.handleRecordingToggle(),
+                    })
               }
             >
               <CircleDot className="h-3.5 w-3.5" />

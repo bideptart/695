@@ -637,3 +637,66 @@ test("the error logs: the finished line is redacted, and only the line", () => {
     const untouched = { level: "info", message: "x" };
     assert.equal(format.transform(untouched), untouched);
 });
+
+/* =============================================================================
+ * Z1. A stock number an order took, and then went on without
+ * ========================================================================== */
+
+test("a stock number is put back on sale only when this very order took it, and no number row holds it", () => {
+    assert.deepEqual(R.shelfPutBack({ takenNow: true, heldRows: 0 }), { ok: true });
+});
+
+test("a number whose row only READ sold - the company had it before the order began - is never put back", () => {
+    for (const takenNow of [false, undefined, null, "true", 1, {}]) {
+        assert.deepEqual(R.shelfPutBack({ takenNow, heldRows: 0 }), { ok: false, why: "this order did not take it from the shelf: its row said sold before the order began" });
+    }
+    assert.equal(R.shelfPutBack().ok, false);
+});
+
+test("a number that a number row holds - on an account, or released - is never put back, and neither is one that could not be looked up", () => {
+    for (const heldRows of [1, 2, 30]) assert.deepEqual(R.shelfPutBack({ takenNow: true, heldRows }), { ok: false, why: "the number is on an account, or has been released and is waiting out its 30 days" });
+    for (const heldRows of [undefined, null, NaN, -1, 0.5, "many"]) assert.deepEqual(R.shelfPutBack({ takenNow: true, heldRows }), { ok: false, why: "it could not be found out whether the number is on an account" });
+});
+
+test("the line that says a stock row was left where it is", () => {
+    assert.equal(R.shelfNotPutBackLine({ didNumber: "+12125550140", why: "x" }), "NUMBER_SHELF_NOT_PUT_BACK number=+12125550140 reason=x - its stock row is left as it is, and is NOT put back on sale.");
+    assert.match(R.shelfNotPutBackLine(), /number=unknown reason=unknown/);
+});
+
+/* =============================================================================
+ * R2. The stock row of a number, when its number row is written
+ * ========================================================================== */
+
+test("a number row is written for a number that was never in the stock, or whose stock row is sold to that company", () => {
+    assert.deepEqual(R.stockRowAtWrite([], "c-1"), { ok: true });
+    assert.deepEqual(R.stockRowAtWrite(undefined, "c-1"), { ok: true });
+    assert.deepEqual(R.stockRowAtWrite([{ status: "sold", company_uuid: "c-1" }], "c-1"), { ok: true });
+    assert.deepEqual(R.stockRowAtWrite({ status: "SOLD", company_uuid: " c-1 " }, "c-1"), { ok: true });
+    /* a stock row that says nothing about who has the number does not stand in the way */
+    for (const status of ["released", "failed", "ordering"]) assert.deepEqual(R.stockRowAtWrite([{ status, company_uuid: "c-2" }], "c-1"), { ok: true }, status);
+});
+
+test("a number row is NOT written for a number the stock says is somebody else's, nobody's, or still on sale", () => {
+    const taken = { ok: false, message: "That number has just been taken. Please choose another." };
+    assert.deepEqual(R.stockRowAtWrite([{ status: "sold", company_uuid: "c-2" }], "c-1"), taken);
+    assert.deepEqual(R.stockRowAtWrite([{ status: "sold", company_uuid: null }], "c-1"), taken);
+    assert.deepEqual(R.stockRowAtWrite([{ status: "sold", company_uuid: "c-1" }], ""), taken, "a row for no company is nobody's");
+    /* on sale AFTER the claim was run cannot be - unless the claim did not run */
+    for (const status of ["free", "held"]) assert.deepEqual(R.stockRowAtWrite([{ status, company_uuid: null }], "c-1"), taken, status);
+    assert.equal(R.STOCK_NUMBER_TAKEN, "That number has just been taken. Please choose another.");
+    assert.equal(R.stockNotCheckedLine({ didNumber: "+12125550140", why: "x" }), "NUMBER_STOCK_NOT_CHECKED number=+12125550140 reason=x - the number row is written as it always was, without making sure its stock row says sold.");
+});
+
+test("a deadlock or a lock-wait timeout inside a transaction stops the number row from being written; nothing else does", () => {
+    const deadlock = { parent: { errno: 1213, code: "ER_LOCK_DEADLOCK" } };
+    const timeout = { original: { errno: 1205, code: "ER_LOCK_WAIT_TIMEOUT" } };
+    assert.equal(R.stockErrorStops(deadlock, true), true);
+    assert.equal(R.stockErrorStops(timeout, true), true);
+    assert.equal(R.stockErrorStops({ errno: 1213 }, true), true, "the number is read wherever the library put it");
+    assert.equal(R.stockErrorStops({ parent: { errno: "1213" } }, true), true);
+    /* NEGATIVE CONTROL: with no transaction there is nothing the database has undone, and the row is written as it always was */
+    assert.equal(R.stockErrorStops(deadlock, false), false);
+    assert.equal(R.stockErrorStops(timeout, false), false);
+    /* any other error - a table that is not there, a connection lost - is said in the log and does not stop the row */
+    for (const error of [{ parent: { errno: 1146 } }, { parent: { errno: 2006 } }, new Error("connection lost"), {}, null, undefined, "x"]) assert.equal(R.stockErrorStops(error, true), false);
+});

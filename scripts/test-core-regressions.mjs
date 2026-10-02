@@ -54,6 +54,16 @@ try {
     run(process.execPath, [join(tests, `${name}-test.cjs`)]);
   }
 
+  /* The conference roster's names: directory, saved contacts, the browser-phone
+     leg it was before the merge, never the switch's "Unknown Contact". A block
+     of its own, like the fax one above, so it merges cleanly. */
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/lib/conference-member-identity.ts', '--bundle', '--platform=node', '--format=cjs',
+    `--outfile=${join(tests, 'conference-member-identity.build.cjs')}`,
+  ]);
+  copyFileSync(join(root, 'tests', 'conference-member-identity-test.cjs'), join(tests, 'conference-member-identity-test.cjs'));
+  run(process.execPath, [join(tests, 'conference-member-identity-test.cjs')]);
+
   /* The pricing page rendered, not just the libraries under it. Its own runner
      compiles the component tree fresh, so it is spawned from the repo rather
      than copied into the scratch fixture. Added 19 Sep, after a merge left the
@@ -196,6 +206,45 @@ try {
   ]);
   copyFileSync(join(root, 'tests', 'fax-test-run-test.cjs'), join(tests, 'fax-test-run-test.cjs'));
   run(process.execPath, [join(tests, 'fax-test-run-test.cjs')]);
+  /* What each plan sells as an add-on, as the pricing comparison and Billing's
+     plan comparison print it: from the `addons` list each plan row carries, in
+     the three states the provider can set, with a sentence and no list of the
+     portal's own where the server sends none. The test also reads the
+     comparison's sources through the `src` link in this fixture and fails if
+     an add-on name, key or price is typed into them again. */
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/lib/plan-addons.ts', '--bundle', '--platform=node', '--format=cjs',
+    `--outfile=${join(tests, 'plan-addons.build.cjs')}`,
+  ]);
+  copyFileSync(join(root, 'tests', 'plan-addons-test.cjs'), join(tests, 'plan-addons-test.cjs'));
+  run(process.execPath, [join(tests, 'plan-addons-test.cjs')]);
+  /* The next bill is the server's own - the plan at the company's terms, each
+     held add-on and the total, before tax - printed part by part with nothing
+     added up in the portal, a part the server could not work out said in
+     words, and the old display kept where the answer carries no `next_bill`. */
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/lib/next-bill.ts', '--bundle', '--platform=node', '--format=cjs',
+    `--outfile=${join(tests, 'next-bill.build.cjs')}`,
+  ]);
+  copyFileSync(join(root, 'tests', 'next-bill-test.cjs'), join(tests, 'next-bill-test.cjs'));
+  run(process.execPath, [join(tests, 'next-bill-test.cjs')]);
+  /* No plan price list is kept in the portal: the Sell and Support ladder the
+     pricing page fell back on, the four-plan list in plan-catalogue.ts and the
+     prices beside the product writing are gone, and the test reads the sources
+     to keep them gone. It reuses the product-plans, product-plans-live,
+     plan-catalogue and pricing-cards bundles made at the top. */
+  copyFileSync(join(root, 'tests', 'no-typed-plan-prices-test.cjs'), join(tests, 'no-typed-plan-prices-test.cjs'));
+  run(process.execPath, [join(tests, 'no-typed-plan-prices-test.cjs')]);
+  /* What the Roles screens say the server does about the billing permissions:
+     the September census is left as measured, and the four billing routes that
+     have begun to refuse since - add-on buy and stop, plan change and its
+     withdrawal - are a dated amendment the labels are derived from. */
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/lib/server-enforcement-truth.ts', '--bundle', '--platform=node', '--format=cjs',
+    `--outfile=${join(tests, 'server-enforcement-truth.build.cjs')}`,
+  ]);
+  copyFileSync(join(root, 'tests', 'server-enforcement-amendments-test.cjs'), join(tests, 'server-enforcement-amendments-test.cjs'));
+  run(process.execPath, [join(tests, 'server-enforcement-amendments-test.cjs')]);
   /* ---- portal security (feature/portal-security) ---------------------------
      One block of its own, so it merges beside other people's additions. Each
      rule is bundled fresh from src/ and run against its test:

@@ -6,12 +6,19 @@ import { useEffect, useRef, useState } from 'react';
 import { errorText } from '@/lib/request-error-redaction';
 
 /*
- * The recording side of the old meet footer, unchanged: the Jibri start/stop
- * from the Jitsi context, the REST bookkeeping (`startStopRecording`), and the
- * elapsed timer read from `getMeetingDetails`. Lifted into a hook so the
- * toolbar button and the header REC pill share one instance; it must be
+ * The recording side of the meet footer: start/stop from the Jitsi context
+ * (now a recording made in this browser, see services/jitsi/browser-recorder,
+ * since the server has no Jibri), the REST bookkeeping (`startStopRecording`),
+ * and the elapsed timer read from `getMeetingDetails`. Lifted into a hook so
+ * the toolbar button and the header REC pill share one instance; it must be
  * mounted exactly once per room (the REST call fires from an effect).
  */
+
+/* Shown in the start confirm. The recording is composed in this browser
+   from the meeting's own video and audio, so there is no share picker. */
+export const RECORDING_START_EXPLAINER =
+  'Recording starts now and everyone in the meeting will see REC. Keep this page open ' +
+  'while recording; the file is saved to Recordings when you stop.';
 export const useRecordingControl = () => {
   const { isHost, isActiveRecording, stopRecording, startRecording, roomCode, recordingLoader } =
     useJitsi();
@@ -20,6 +27,9 @@ export const useRecordingControl = () => {
   const [fallbackRecordingStartTime, setFallbackRecordingStartTime] = useState<string | null>(null);
   const prevIsActiveRecording = useRef(isActiveRecording);
   const recordingJustStoppedRef = useRef(false);
+  /* This browser made the recording, so it owes the REST "stopped" call however
+     the recording ends (button, the browser's Stop sharing, ending the meeting). */
+  const recordingStartedHereRef = useRef(false);
   const queryClient = useQueryClient();
 
   const { data: meetingDetails } = useQuery({
@@ -53,6 +63,16 @@ export const useRecordingControl = () => {
     prevIsActiveRecording.current = isActiveRecording;
 
     if (wasRecording && !isActiveRecording) {
+      if (recordingStartedHereRef.current) {
+        recordingStartedHereRef.current = false;
+        setLocalRecordingStartTime(null);
+        const now = new Date().toISOString();
+        startStopRecordingMutate({
+          meetingId: roomCode,
+          recordingStartTime: now,
+          recordingEndTime: now,
+        });
+      }
       queryClient.removeQueries({ queryKey: ['meetingDetails', roomCode] });
       setFallbackRecordingStartTime(null);
       recordingJustStoppedRef.current = true;
@@ -101,18 +121,20 @@ export const useRecordingControl = () => {
 
   const handleRecordingToggle = async () => {
     if (isActiveRecording) {
+      /* The REST "stopped" call goes out from the effect above once the
+         recording has really stopped. */
       stopRecording();
-      setLocalRecordingStartTime(null);
-      startStopRecordingHandler();
     } else {
-      /* startRecording resolves with {status:'error'} rather than rejecting, so
-         dropping the result on the floor made a failed recording look like a
-         no-op: the spinner cleared and nothing else happened. */
+      /* startRecording resolves with {status:'error'} rather than rejecting. */
+      const startTime = new Date().toISOString();
       const result: any = await startRecording();
-      if (result?.status === 'error') {
+      if (result?.status === 'success') {
+        recordingStartedHereRef.current = true;
+        setLocalRecordingStartTime(startTime);
+      } else if (result?.status === 'error') {
         handleAlert({
           type: 'error',
-          text: 'Could not start recording. The recording service did not respond.',
+          text: result?.message || 'Could not start recording.',
         });
       }
     }

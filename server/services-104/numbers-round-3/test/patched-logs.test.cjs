@@ -163,3 +163,122 @@ test("the access log's stream, as installed: an address with a secret in it reac
     stream.write("POST /api/fax/ledger 200 14.2 ms 913\n");
     assert.deepEqual(written, ["GET /api/logs?securityCode=***** 200 2.1 ms 512\n", "POST /api/fax/ledger 200 14.2 ms 913\n"]);
 });
+
+/* =============================================================================
+ * S8 / SR2. A fax document's address in the logs
+ * ========================================================================== */
+
+/* A fax is somebody's document, and the last part of its address is all that
+   is needed to fetch it. (Every name below is made up.) */
+const FAX_FILE = "7c2e9a10-made-up-fax-file-41.pdf";
+const FAX_ADDRESS = `/api/media/direct/c0000000-0000-4000-8000-000000000001/fax/${FAX_FILE}`;
+
+test("the access log, written by morgan itself through the installed stream: a fax document's address loses its file name", async () => {
+    const http = require("node:http");
+    const morgan = require(require.resolve("morgan", { paths: [DIST] }));
+    const app = fs.readFileSync(at("app.js"), "utf8");
+    const format = /const customFormat = "([^"]+)";/.exec(app)[1];
+    const written = [];
+    const { redactedStream } = require(at("helpers/numbersRound3.js"));
+    const log = morgan(format, { stream: redactedStream({ write: (line) => written.push(line) }) });
+    const server = http.createServer((request, response) => log(request, response, () => { response.setHeader("content-length", "2"); response.end("ok"); }));
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address();
+    const get = (address) => new Promise((resolve, reject) => http.get({ host: "127.0.0.1", port, path: address }, (response) => { response.resume(); response.on("end", resolve); }).on("error", reject));
+    try {
+        await get(`${FAX_ADDRESS}?download=1`);
+        await get(`/api/media/direct/c0000000-0000-4000-8000-000000000001/video_recording/made-up-meeting-99.mp4`);
+        await get(`/api/fax/send?mediaUrl=${encodeURIComponent(`https://api.example.invalid${FAX_ADDRESS}`)}`);
+        await get("/api/fax/ledger?page=2");
+    } finally { await new Promise((resolve) => server.close(resolve)); }
+    assert.ok(await waitFor(() => written.length === 4), "morgan wrote one line a request");
+    const text = written.join("");
+    assert.equal(text.includes(FAX_FILE), false, "NEGATIVE CONTROL: the fax's file name is in no line");
+    assert.equal(text.includes("made-up-fax-file"), false);
+    assert.equal(text.includes("made-up-meeting-99"), false, "nor a recording's");
+    assert.match(written[0], /^GET \/api\/media\/direct\/c0000000-0000-4000-8000-000000000001\/fax\/\*{5}\?download=1 200 [\d.]+ ms 2\n$/, "whose document it is, that it is a fax, and how the request went are still there");
+    assert.match(written[1], /^GET \/api\/media\/direct\/c0000000-0000-4000-8000-000000000001\/video_recording\/\*{5} 200 /);
+    assert.match(written[2], /^GET \/api\/fax\/send\?mediaUrl=\*{5} 200 /);
+    assert.match(written[3], /^GET \/api\/fax\/ledger\?page=2 200 [\d.]+ ms 2\n$/, "an ordinary line is as it was");
+});
+
+test("the error logs: a fax document's address in an error's sentence, and in the address it happened on, loses its file name", async () => {
+    const { catchErrors } = require(at("helpers/responseHelper.js"));
+    const marker = `fax-document-marker-${Date.now()}`;
+    const out = { statusCode: 200, headersSent: false, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; }, send(body) { this.body = body; return this; } };
+    await catchErrors(async () => { throw Object.assign(new Error(`${marker}: could not read https://api.example.invalid${FAX_ADDRESS}`), { statusCode: 422 }); })(
+        { method: "GET", originalUrl: FAX_ADDRESS, url: FAX_ADDRESS }, out, () => {});
+    for (const name of ["errors", "combined"]) {
+        assert.ok(await waitFor(() => logText(name).includes(marker)), `logs/${name}-<date>.log has the error`);
+        const lines = logText(name).split("\n").filter((text) => text.includes(marker));
+        assert.equal(lines.some((line) => line.includes(FAX_FILE) || line.includes("made-up-fax-file")), false, `NEGATIVE CONTROL (${name}): the file's name is not in the log`);
+        assert.equal(lines.every((line) => line.includes("/fax/*****")), true, `${name}: the rest of the address is`);
+    }
+});
+
+test("the SMS service's answers and errors, as default-api logs them: the carrier's addresses of a fax are masked", async () => {
+    sent.length = 0;
+    const carrier = "https://s3.carrier.example.invalid/faxes/5d2f-made-up/original.pdf?X-Amz-Signature=89ab0123cdef4567";
+    const marker = `fax-answer-marker-${Date.now()}`;
+    answer = () => ({ status: 200, data: { success: true, data: { message: marker, result: { faxId: "fax-2", mediaUrl: `https://api.example.invalid${FAX_ADDRESS}`, original_media_url: carrier, preview_url: carrier } } } });
+    await SmsApiService.callSmsApi("fax/send", "POST", { from: "+12125550100", to: "+14155550199", mediaUrl: `https://api.example.invalid${FAX_ADDRESS}`, pageCount: 1 }, USER);
+    assert.ok(await waitFor(() => logText("combined").includes("fax/send")));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const text = logText("combined") + logText("errors");
+    for (const secret of [FAX_FILE, "5d2f-made-up", "89ab0123cdef4567"]) assert.equal(text.includes(secret), false, `NEGATIVE CONTROL: ${secret}`);
+});
+
+/* --- the request log (logs/requests-<date>.log), through the installed middleware -------- */
+/* One request through middlewares/Logger. Returns what would have been
+   appended to the log file; the file is never written. */
+const requestLogged = async ({ method = "POST", url, body, answer, contentType = "application/json; charset=utf-8" }) => {
+    {
+        const filename = require.resolve(at("helpers/CommonHelper.js"));
+        if (!require.cache[filename]) {
+            const mod = new Module(filename);
+            mod.filename = filename; mod.loaded = true; mod.exports = { __esModule: true, default: { getClientIp: async () => "203.0.113.5" } };
+            require.cache[filename] = mod;
+        }
+    }
+    const Logger = require(at("middlewares/Logger.js")).default;
+    const written = [];
+    const { appendFile, existsSync, mkdirSync } = fs;
+    fs.appendFile = (file, text, done) => { written.push(text); if (done) done(null); };
+    fs.existsSync = () => true;
+    fs.mkdirSync = () => undefined;
+    try {
+        const response = { statusCode: 200, getHeader: (name) => ({ "content-type": contentType })[String(name).toLowerCase()], end() {} };
+        let passedOn = false;
+        await Logger({ method, url, headers: { host: "api.example.invalid" }, body }, response, () => { passedOn = true; });
+        assert.equal(passedOn, true, "the logger must hand the request on");
+        response.end(answer);
+        return written.join("");
+    } finally {
+        Object.assign(fs, { appendFile, existsSync, mkdirSync });
+    }
+};
+const CARRIER_FILE = "https://s3.carrier.example.invalid/faxes/4b1e-made-up/original.pdf?X-Amz-Signature=0123abcd4567ef89&X-Amz-Expires=600";
+
+test("the request log: a fax document's address is logged without its file name - the address line of the request", async () => {
+    const text = await requestLogged({ method: "GET", url: `${FAX_ADDRESS}?download=1`, body: {}, answer: "%PDF-1.4 ...", contentType: "application/pdf" });
+    assert.equal(text.includes(FAX_FILE), false, "NEGATIVE CONTROL: the file's name is not in the request log");
+    assert.equal(text.includes("made-up-fax-file"), false);
+    assert.match(text, /URL: api\.example\.invalid\/api\/media\/direct\/c0000000-0000-4000-8000-000000000001\/fax\/\*{5}\?download=1/, "the rest of the address - whose document, and that it is a fax - is still readable");
+});
+
+test("the request log: the body fields of a send, and of the carrier's events, are masked whole", async () => {
+    const send = await requestLogged({ url: "/api/fax/send", body: { from: "+12125550100", to: "+14155550199", mediaUrl: `https://api.example.invalid${FAX_ADDRESS}`, storedMediaUrl: `https://api.example.invalid${FAX_ADDRESS}`, originalMediaUrl: CARRIER_FILE, previewUrl: CARRIER_FILE, pageCount: 2 }, answer: JSON.stringify({ success: true, data: { result: { faxId: "fax-1", mediaUrl: `https://api.example.invalid${FAX_ADDRESS}` } } }) });
+    for (const secret of [FAX_FILE, "made-up-fax-file", "4b1e-made-up", "0123abcd4567ef89"]) assert.equal(send.includes(secret), false, `NEGATIVE CONTROL: ${secret}`);
+    assert.match(send, /"mediaUrl":"\*{5}","storedMediaUrl":"\*{5}","originalMediaUrl":"\*{5}","previewUrl":"\*{5}","pageCount":2/);
+    assert.match(send, /"from":"\+12125550100","to":"\+14155550199"/, "who it is from and to is still there");
+    assert.match(send, /Response: 200 - Body: \{"success":true,"data":\{"result":\{"faxId":"fax-1","mediaUrl":"\*{5}"\}\}\}/, "and the answer's copy of the address is masked too");
+    const event = await requestLogged({ url: "/api/fax/webhook/inbound", body: { data: { event_type: "fax.received", payload: { fax_id: "f-1", media_url: CARRIER_FILE, original_media_url: CARRIER_FILE, preview_url: CARRIER_FILE, page_count: 3 } } }, answer: JSON.stringify({ success: true }) });
+    for (const secret of ["4b1e-made-up", "0123abcd4567ef89", "original.pdf"]) assert.equal(event.includes(secret), false, `NEGATIVE CONTROL: ${secret}`);
+    assert.match(event, /"media_url":"\*{5}","original_media_url":"\*{5}","preview_url":"\*{5}","page_count":3/);
+});
+
+test("the request log: a fax document's address inside free text - an error's sentence - loses its file name too", async () => {
+    const text = await requestLogged({ url: "/api/fax/send", body: { note: `could not read https://api.example.invalid${FAX_ADDRESS}` }, answer: JSON.stringify({ success: false, message: `fetch failed for ${FAX_ADDRESS}` }) });
+    assert.equal(text.includes(FAX_FILE), false);
+    assert.equal((text.match(/\/fax\/\*{5}/g) || []).length, 2);
+});

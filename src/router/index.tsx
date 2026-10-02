@@ -111,6 +111,7 @@ const Messenger = lazy(() => import('@/pages/messenger'));
 // and the activity lists still import LogContent / initialDrawerState from it,
 // and the console itself renders that same call-log content in its History tab.
 const Phone = lazy(() => import('@/pages/phone/console'));
+const CallPark = lazy(() => import('@/pages/call-park'));
 // `/video-console` renders the MCM Unified Video console — the replacement for
 // the current `/video` meetings hub, parked on its own path while it is
 // reviewed. Flipping `/video` over to it is a one-line change here.
@@ -494,6 +495,11 @@ export const router = createBrowserRouter([
         path: 'phone',
         element: <Phone />,
         id: 'Phone',
+      },
+      {
+        path: 'call-park',
+        element: <CallPark />,
+        id: 'call-park',
       },
       {
         path: 'video-console',

@@ -34,9 +34,11 @@
 
 import {
   PRODUCTS,
+  type EditorialProduct,
   type PlanFeature,
   type Product,
   type ProductTier,
+  type TierProse,
 } from './product-plans';
 import {
   PRODUCT_BLURB,
@@ -131,7 +133,7 @@ const EDITORIAL_FOR_LINE: Record<ProductLine, string> = {
   AI: 'ai-agent',
 };
 
-const editorialProduct = (line: ProductLine): Product | undefined =>
+const editorialProduct = (line: ProductLine): EditorialProduct | undefined =>
   PRODUCTS.find((p) => p.id === EDITORIAL_FOR_LINE[line]);
 
 const lower = (s: string | null | undefined): string => String(s || '').trim().toLowerCase();
@@ -165,7 +167,7 @@ const proseFor = (
   plan: PricingPlan,
   used: Set<string>,
   claimed: Set<string>,
-): ProductTier | null => {
+): TierProse | null => {
   const product = editorialProduct(line);
   if (!product) return null;
   /* Three spellings of the same rung, tried in order of how certain each one
@@ -195,7 +197,7 @@ const proseFor = (
     planName.startsWith(`${prefix} `) ? planName.slice(prefix.length + 1) : '',
   ].filter(Boolean);
   if (!candidates.length) return null;
-  const free = (t: ProductTier): boolean => !used.has(t.id);
+  const free = (t: TierProse): boolean => !used.has(t.id);
   for (const name of candidates) {
     const hit = product.tiers.find((t) => free(t) && lower(t.name) === name);
     if (hit) return hit;
@@ -380,16 +382,3 @@ export const annualSavingPct = (product: Product | null | undefined): number => 
   }
   return best;
 };
-
-/* What a year costs on this tier, for the screen.
- *
- * A tier built from a record carries the record's own figure, including a
- * deliberate `null` where the record offers no year at all. A tier from the
- * static fallback catalogue carries nothing, and only then does the old flat
- * discount apply — which is the honest reading of that file, since a flat
- * percentage is exactly what it always was. */
-export const tierAnnual = (
-  tier: ProductTier,
-  flatDiscount: (monthly: number | null) => number | null,
-): number | null =>
-  tier.annualPrice === undefined ? flatDiscount(tier.monthlyPerSeat) : tier.annualPrice;

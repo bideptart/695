@@ -101,6 +101,7 @@ export class SpeechCaptioner {
   private pending = false;
   private fatal = false;
   private lang = 'en-US';
+  private pendingInterim = '';
   private activeLang = '';
   private restartTimer: any = null;
   private failures = 0;
@@ -113,7 +114,8 @@ export class SpeechCaptioner {
   constructor(options: RecognizerOptions = {}) {
     this.ctor = options.ctor === undefined ? getSpeechRecognitionCtor() : options.ctor;
     this.timers = options.timers || defaultTimers;
-    this.restartDelayMs = options.restartDelayMs ?? 250;
+    // Restart straight away: words spoken during the gap were simply lost.
+    this.restartDelayMs = options.restartDelayMs ?? 0;
     this.backoffBaseMs = options.backoffBaseMs ?? 1000;
     this.backoffMaxMs = options.backoffMaxMs ?? 30000;
     this.failuresBeforeError = options.failuresBeforeError ?? 3;
@@ -251,9 +253,10 @@ export class SpeechCaptioner {
     try {
       this.rec.start();
     } catch {
-      // InvalidStateError: a session is still winding down; onend will retry.
+      // InvalidStateError: a session is still winding down; retry shortly.
+      // A fixed pause, not the (zero) restart delay, so this never spins.
       this.pending = false;
-      this.scheduleRestart(this.restartDelayMs);
+      this.scheduleRestart(Math.max(this.restartDelayMs, 250));
     }
   }
 
@@ -286,6 +289,8 @@ export class SpeechCaptioner {
     if (finalText) {
       this.callbacks.onFinal?.(finalText, finalCount ? confidence / finalCount : 0);
     }
+    // What has been heard but not settled yet; kept so a session end cannot drop it.
+    this.pendingInterim = interimText;
     if (interimText) this.callbacks.onInterim?.(interimText);
   }
 
@@ -306,6 +311,13 @@ export class SpeechCaptioner {
   private handleEnd() {
     this.active = false;
     this.pending = false;
+    /* Chrome ends a session after a pause or about a minute, and whatever was
+       still "interim" at that moment never comes back as final. Keep it. */
+    if (this.pendingInterim) {
+      const words = this.pendingInterim;
+      this.pendingInterim = '';
+      this.callbacks.onFinal?.(words, 0);
+    }
     if (!this.wantOn || this.fatal) return;
 
     const now = this.timers.now();

@@ -299,6 +299,100 @@ function shelfReleasedLine({ didNumber, rows } = {}) {
 }
 exports.shelfReleasedLine = shelfReleasedLine;
 
+/* --- a stock number an order took and then went on without ---------------------------- */
+
+/** May a stock number be put back on sale? An order for several numbers takes
+ *  each one that is on the shelf; when the rest of the order has to go to the
+ *  carrier instead, what was taken is put back. "Taken" used to mean "this
+ *  company's row says sold" - which is also what the row of a number the
+ *  company bought last year says. So an order that named a stock number the
+ *  company ALREADY HAD, beside a carrier number, put the customer's own
+ *  number back on sale. It is put back only when all of this is true:
+ *
+ *    takenNow     THIS order changed the row from free/held to sold a moment
+ *                 ago (the claim's own count of rows changed - never a row
+ *                 that merely reads `sold`)
+ *    heldRows     no row of did_numbers holds the number - on an account now,
+ *                 or released and waiting out its 30 days. A number that is
+ *                 somebody's, or has been released, does not go on sale
+ *
+ *  `{ ok: true }`, or `{ ok: false, why }`. */
+function shelfPutBack({ takenNow, heldRows } = {}) {
+    if (takenNow !== true) return { ok: false, why: "this order did not take it from the shelf: its row said sold before the order began" };
+    /* a count, as a count: nothing else is taken for "none" */
+    if (typeof heldRows !== "number" || !Number.isInteger(heldRows) || heldRows < 0) return { ok: false, why: "it could not be found out whether the number is on an account" };
+    if (heldRows > 0) return { ok: false, why: "the number is on an account, or has been released and is waiting out its 30 days" };
+    return { ok: true };
+}
+exports.shelfPutBack = shelfPutBack;
+
+function shelfNotPutBackLine({ didNumber, why } = {}) {
+    return `NUMBER_SHELF_NOT_PUT_BACK number=${text(didNumber) || "unknown"} reason=${text(why) || "unknown"} - its stock row is left as it is, and is NOT put back on sale.`;
+}
+exports.shelfNotPutBackLine = shelfNotPutBackLine;
+
+/* --- the stock row of a number, when its number row is written ------------------------ */
+
+exports.STOCK_NUMBER_TAKEN = "That number has just been taken. Please choose another.";
+
+/** May a number row be written for this company, given what the number's
+ *  stock row says once it has been taken for the company again? `shelf` is
+ *  that row as it reads AFTER "free or held -> sold to this company" has been
+ *  run, or nothing when the number was never in the stock.
+ *
+ *  Two orders of one company can both believe they have a stock number: the
+ *  first takes it, the second is answered "it is already yours" (which it
+ *  must be - a payment that is tried again has to find its number). If the
+ *  first then fails and puts the number back, the second would write a number
+ *  row for a number that is on sale. So the stock row is taken again when the
+ *  number row is written - and if, in between, it was sold to somebody else,
+ *  the number row is not written.
+ *
+ *    no stock row                     a number bought at the carrier: fine
+ *    sold, to this company            fine
+ *    sold, to another, or to nobody   refused: it is somebody else's
+ *    released, failed, ordering       the stock has nothing to say: fine
+ */
+function stockRowAtWrite(shelf, company) {
+    const rows = Array.isArray(shelf) ? shelf : shelf ? [shelf] : [];
+    const mine = text(company);
+    for (const entry of rows) {
+        const status = text(entry && entry.status).toLowerCase();
+        if (status === "sold" && !(mine && text(entry.company_uuid) === mine)) return { ok: false, message: exports.STOCK_NUMBER_TAKEN };
+        /* free or held AFTER the claim was run cannot be: the claim takes both. If it is, the claim did not run */
+        if (status === "free" || status === "held") return { ok: false, message: exports.STOCK_NUMBER_TAKEN };
+    }
+    return { ok: true };
+}
+exports.stockRowAtWrite = stockRowAtWrite;
+
+/** The stock could not be read or written while a number row was being
+ *  written. Is that an error the number row must NOT be written after?
+ *
+ *    a deadlock (1213), or a lock that was waited for too long (1205),
+ *    INSIDE A TRANSACTION          yes. On a deadlock the database has
+ *                                  already rolled the whole transaction
+ *                                  back: what the caller wrote before is
+ *                                  gone, and what it writes next would
+ *                                  each be kept on its own. The caller must
+ *                                  be told, so that it stops
+ *    anything else, or the same
+ *    with no transaction           no: it is said in the log, and the
+ *                                  number row is written as it always was
+ */
+function stockErrorStops(error, inTransaction) {
+    if (!inTransaction) return false;
+    const of = (one) => Number(one && one.errno);
+    const errno = of(error && error.parent) || of(error && error.original) || of(error);
+    return errno === 1213 || errno === 1205;
+}
+exports.stockErrorStops = stockErrorStops;
+
+function stockNotCheckedLine({ didNumber, why } = {}) {
+    return `NUMBER_STOCK_NOT_CHECKED number=${text(didNumber) || "unknown"} reason=${text(why) || "unknown"} - the number row is written as it always was, without making sure its stock row says sold.`;
+}
+exports.stockNotCheckedLine = stockNotCheckedLine;
+
 exports.UNDO_REUSED = "This number has been given out again, or returned to stock, since it was released, so it cannot be brought back.";
 
 /** The company's own database could not be found for a released number. It

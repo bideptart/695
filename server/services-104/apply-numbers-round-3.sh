@@ -6,7 +6,7 @@
 # What was wrong, and what this changes in default-api (compiled dist/, patched
 # in place):
 #
-#   A1  WHOSE NUMBER IT IS. Six number routes found the number, or its row, by
+#   A1  WHOSE NUMBER IT IS. Five number routes found the number, or its row, by
 #       the number or the id alone: anybody signed in to any company could give
 #       another company's free number to one of their own people, take its call
 #       handling off or rewrite it, clear its people's caller IDs, or take it
@@ -19,7 +19,7 @@
 #       release-forwarding's helper (CommonHelper.releaseDidForwarding) found
 #       the number a second time, by the number alone. It is handed the row now
 #       - its id and its company - by each of its three callers: the route, the
-#       nightly job for a company whose plan lapsed long ago, and a lost
+#       hourly job for a company whose plan lapsed long ago, and a lost
 #       payment dispute (which could have taken a number that had been released
 #       and sold on from the company that has it now).
 #         helpers/CommonHelper.js, controllers/CronController.js,
@@ -155,6 +155,143 @@
 #       (helpers/faxLicenceStore.js) and by the payment webhook
 #       (controllers/Stripe/PaymentController.js).
 #
+# CLOSING DATA EXPOSURE (the security pass that joined this round, and the
+# independent review of the same day; the decisions are in
+# numbers-round-3/exposure.js and exposureStore.js):
+#
+#   S2  THE INTERNAL CODE IS NOT TAKEN FROM AN ADDRESS. The internal routes
+#       accepted PRIVATE_CALL_SECRET as `?securityCode=`; an address is what
+#       access logs and proxies keep. Every caller sends the x-secure-code
+#       header; the address form is no longer read. (The SMS service's own
+#       barrier is changed the same way by install-sms-api-fax.sh.)
+#         middlewares/SecurityAlertBarrier.js
+#   S3  SIGNING OUT ENDS THE CALLER'S OWN SESSIONS. POST /api/logout took the
+#       person from the body, in all three of its kinds (single, all,
+#       except_himself): anybody signed in could end every session of anybody,
+#       in any company. A body that names somebody else is refused (403).
+#       An administrator signing somebody out is POST /api/person/sign-out.
+#         controllers/AuthController.js
+#   S4  ROUTES WITH NO SIGN-IN. The carrier's order callback acts only on an
+#       order this platform placed, never rewrites a row that holds a number,
+#       and keeps a copy only of a callback about an order of ours (a body with
+#       no order id matched every row that has none). Four routes that answered
+#       the carrier account's whole number list, and a test route that placed
+#       an order, are RETIRED (410). Reserving a number at the carrier, and
+#       holding, letting go of and claiming one on the shelf, need a session or
+#       the sign-up's token; a claim is for the caller's own company. A tax
+#       quote that names a company must prove whose it is (it answered any
+#       company's billing address and plan price). The contact form is
+#       rate-limited.
+#         controllers/DID/DidwwControllerOwn.js, routers/didRoute.js,
+#         routers/didWRoute.js, routers/planRoute.js, middlewares/AuthMiddleware.js
+#   S5  A NUMBER IS NOT ORDERED WITHOUT ITS PAYMENT. POST /api/did/assign-number
+#       ordered at the carrier and took no payment, and never looked whether
+#       the seat had an included number left: it does now, under a lock, and
+#       counts the number as used. A seat with none left is told "This seat
+#       has no included number left. Buy a number for it instead." (the
+#       answer's own message, which is what the portal shows). The way out is
+#       INCLUDED_NUMBER_MODE=report (below). POST /api/did/complete-did-process
+#       and the legacy POST /api/did/create-order - nothing calls them - are
+#       RETIRED.
+#         controllers/DID/DidController.js, routers/didRoute.js
+#   S6  AN UPLOAD GOES INTO THE CALLER'S OWN COMPANY'S STORAGE, and how much a
+#       company stores is asked about the caller's own.
+#         controllers/Media/MediaController.js
+#   S7  NOTHING FROM A REQUEST IS PASTED INTO A STATEMENT. The number type in
+#       the price lookup is refused unless it has the shape of a type, and is
+#       then handed to the statement as a value; the back office's plan
+#       features go into the role trees as a value too.
+#         controllers/DID/DidwwControllerOwn.js, controllers/Admin/PlansController.js
+#   S8  A FAX DOCUMENT'S ADDRESS IS NOT WRITTEN TO A LOG WHOLE. The file part
+#       of /api/media/direct/<company>/fax/<file>, and the carrier's addresses
+#       of a fax (mediaUrl, storedMediaUrl, originalMediaUrl, previewUrl,
+#       media_url, original_media_url, preview_url), are masked in the request
+#       log, the access log and the error logs.
+#         helpers/requestLogRedaction.js (and install-log-rotation.sh
+#         --scrub-old for what is already written)
+#   SR1 A ROW IS FOUND BY ITS ID AND THE CALLER'S COMPANY - NEVER BY ITS ID
+#       ALONE. GET /api/numbers/release/:uuid emptied the call handling of any
+#       company's number for anybody signed in: nothing calls it, and it is
+#       RETIRED (its handler is kept to the caller's company as well). The same
+#       shape, wherever else it was found:
+#         - a number given to, or taken back from, an AI agent: the body's call
+#           handling was written onto ANY company's number
+#           (controllers/Ai/AIController.js)
+#         - the numbers list, the billing list, the people list and the
+#           signed-in devices list: a filter pair naming the company column
+#           replaced the caller's company with "anything"
+#           (controllers/DID/DidController.js, BillingController.js,
+#           UserController.js)
+#         - a saved card: found by its id alone in a wallet top-up, the end of
+#           a trial, a renewal and a seat purchase
+#           (controllers/Stripe/PaymentController.js, UserController.js)
+#         - paying to change the plan, and ending a trial, took the COMPANY
+#           from the body: they are for the caller's own, and changing the
+#           plan by paying asks for the permission that asking for a plan
+#           change does (routers/paymentRoute.js)
+#         - the number an identity is put on (controllers/Identity/
+#           IdentityController.js)
+#   SR5 THE INTERACTIVE API DOCUMENTS ARE SERVED ONLY WHEN ASKED FOR BY NAME:
+#       /api-docs was served whenever ENVIRONMENT was anything but
+#       "production". It is served only when SWAGGER_PUBLIC=true.       app.js
+#   Z1  A NUMBER A COMPANY HAS IS NEVER PUT BACK ON SALE. An order for several
+#       numbers takes each one that is on the platform's own stock; when the
+#       rest must go to the carrier, what was taken is put back. "Taken" meant
+#       "its stock row says sold" - which is what the row of a number the
+#       company bought long ago says too - so an order naming a stock number
+#       the company already had, beside a carrier number, put the customer's
+#       live number back on sale. Only a row THIS order took is put back, only
+#       for the company whose order it was, and never when a number row holds
+#       the number (on an account, or released and waiting out its 30 days).
+#         helpers/didInventory.js, controllers/DID/DidwwControllerOwn.js
+#       And two orders of one company could both believe they held a stock
+#       number - the second is told "it is already yours", as a payment tried
+#       again must be - so that the first, failing, put it back on sale and
+#       the second then wrote its number row. BEFORE ANY NUMBER ROW IS WRITTEN,
+#       by any purchase path, the number's stock row (if it has one) is taken
+#       for the row's company again, in the same transaction, and read back; a
+#       number the stock says is another company's is not written ("That
+#       number has just been taken."). A number bought at the carrier has no
+#       stock row and nothing changes for it.
+#         models/DIDNumber.js (two hooks), helpers/numbersRound3Store.js
+#   Z3  THE BILLING LIST ANSWERS WHAT THE BILLING SCREENS READ. A row of
+#       POST /api/billing/list carried every column of the payment - the
+#       provider's charge id and payment-method id, the address and browser it
+#       was paid from, the provider's response text, who paid - to any member
+#       of the company. It carries the 21 columns the Invoices, Statement and
+#       Summary screens read. (The back office's list is another route.)
+#         controllers/BillingController.js
+#   Z4  AN IDENTITY, AN ADDRESS AND A PROOF ARE THEIR OWNER'S COMPANY'S. The
+#       regulatory-identity routes found a row by its id alone: anybody signed
+#       in could change or delete any company's identity, at the carrier too,
+#       or put another company's verified identity on their own number. The
+#       person who made the row must be in the caller's company; another
+#       company's row is answered as one that is not there. And the carrier's
+#       answer about a verification (POST /api/identity/did/assign/callback,
+#       no sign-in, and nothing in a request proves it is the carrier's) is
+#       acted on and kept only when it names a verification this platform
+#       started. One that is not is written to the error log as
+#       IDENTITY_CALLBACK_IGNORED verification=<id> status=<its status> - the
+#       status and nothing else of the body - so that a genuine answer which
+#       arrived before the verification was recorded can be put in by hand.
+#         controllers/Identity/IdentityController.js
+#       WHAT IS CHECKED IS WHAT IS SENT. An id is plain text or a number: a
+#       LIST found any one of its members - the caller's own row - passed the
+#       check, and was handed to the carrier whole, somebody else's id in it;
+#       and a field of the body could stand in for the id that had been
+#       checked. A list or an operator finds nothing now, and the carrier, an
+#       AI agent and the media service are handed the id of the row that was
+#       found.
+#         controllers/Identity/IdentityController.js, controllers/Ai/
+#         AIController.js, controllers/Stripe/PaymentController.js,
+#         controllers/UserController.js, controllers/Media/MediaController.js
+#   (Z2: the six back-office routers mounted with no guard at the mount were
+#   audited. Every route under them carries the administrator's guard itself;
+#   the one that does not - POST /api/admin/organisation/get-meta-data - is a
+#   domain's public branding, read by the sign-in page. Nothing was changed;
+#   test/patched-routes holds the table, so a route added without the guard
+#   fails the tests.)
+#
 #   bash server/services-104/apply-numbers-round-3.sh            # patch a COPY, test it, change nothing
 #   bash server/services-104/apply-numbers-round-3.sh --apply    # also patch the live files and restart default-api
 #
@@ -177,6 +314,38 @@
 #     The same permission is now asked for scheduling a plan change or a
 #     cancellation (POST /api/plan/change/request) and for withdrawing one;
 #     its own way out is PLAN_CHANGE_PERMISSION_MODE=report.
+#     POST /api/payment/charge - paying to change the plan there and then -
+#     asks for it too, with the same way out.
+#   * /api-docs IS GONE unless SWAGGER_PUBLIC=true is in default-api's .env
+#     (and it is restarted). Set it only on a host that is not reachable from
+#     the internet, and take it out again afterwards.
+#   * EIGHT ROUTES ANSWER 410 "This route has been retired." Nothing in the
+#     portal calls any of them, and none is in any kept request log beyond a
+#     handful of calls: GET /api/did/list, GET /api/did/owned-list,
+#     POST /api/didw/list, GET /api/didw/owned-list, POST /api/didw/order,
+#     POST /api/did/create-order, POST /api/did/complete-did-process and
+#     GET /api/numbers/release/:uuid. If something of yours calls one, it is
+#     told so in words - and the back-out line at the end puts them back.
+#   * POST /api/did/assign-number (People > Add users, "give them a number")
+#     now gives a seat its INCLUDED number and nothing more: a seat that has
+#     none left (users.did_entitlement_total - did_entitlement_used) is
+#     answered "This seat has no included number left. Buy a number for it
+#     instead." Look at what the seats hold before --apply:
+#         SELECT did_entitlement_total, did_entitlement_used, COUNT(*) FROM users
+#          WHERE deleted_at IS NULL GROUP BY 1, 2;
+#     (On 2 October 2026: 105 seats with one left, 42 that never had one and 5
+#     that have used theirs - 47 seats, in 11 companies, that would be told
+#     that sentence.) If that is not what is wanted yet:
+#     INCLUDED_NUMBER_MODE=report in default-api's .env, and a restart, turns
+#     the refusal back into a log line (INCLUDED_NUMBER_REPORT) - the number is
+#     ordered with no payment, as it was before - until it is decided what
+#     such a seat should be offered.
+#   * THE STOCK THAT IS ALREADY THERE. This patch keeps a number a company has
+#     had from going back on sale from now on. The rows that were put back on
+#     sale before it (10 on 2 October 2026) are taken off sale by a script of
+#     their own, which does not need this patch and restarts nothing:
+#         bash server/services-104/retire-released-stock.sh            # report
+#         bash server/services-104/retire-released-stock.sh --apply
 #   * THE NIGHTLY JOB (02:30 UTC) DOES NOT TELL THE VOICE CARRIER ANYTHING until
 #     VOICE_NUMBER_RELEASE_MODE=release is set in default-api's .env (and it is
 #     restarted). Until then, for a call number whose 30 days are up and which
@@ -337,6 +506,13 @@ run "fax: arrival, history, events kept, no rates:" fax env NUMBERS_ROUND3_DIST=
 run "who may call what:" routes env NUMBERS_ROUND3_DIST="$D" node --test "$RULES/test/patched-routes.test.cjs"
 run "a plan-renewal session signing out:" session env NUMBERS_ROUND3_DIST="$D" node --test "$RULES/test/patched-session.test.cjs"
 run "the other logs, and the carrier's key:" logs env NUMBERS_ROUND3_DIST="$D" node --test "$RULES/test/patched-logs.test.cjs"
+# Closing data exposure: the rules, the same file as installed, and the patched
+# handlers and guards themselves.
+run "exposure: the rules:" e-rules node --test "$RULES/test/exposure-rules.test.cjs"
+run "exposure: the rules, as installed:" e-installed env EXPOSURE_HELPER="$D/helpers/exposure.js" node --test "$RULES/test/exposure-rules.test.cjs"
+run "exposure: whose row, whose company, what text:" e-dist env NUMBERS_ROUND3_DIST="$D" node --test "$RULES/test/patched-exposure.test.cjs"
+run "the stock: what an order takes and puts back:" stock env NUMBERS_ROUND3_DIST="$D" node --test "$RULES/test/patched-stock.test.cjs"
+run "the number model's own hooks (the real file):" model env NUMBERS_ROUND3_DIST="$D" node --test "$RULES/test/patched-model.test.cjs"
 # Plans and add-ons: the rules, the same file as installed, and the patched
 # files - with the renewal job itself run, so that the next bill a company is
 # shown is compared with what the job charges and not with a copy of its rule.
@@ -426,12 +602,41 @@ ROUTES_OK=1
 for route in "POST /api/fax/ledger" "POST /api/fax/send" "POST /api/fax/licence" "POST /api/company-addon/buy" "POST /api/company-addon/cancel" "POST /api/company-addon/quote" \
              "DELETE /api/did/delete-did/0" "DELETE /api/didw/delete-did/0" "POST /api/did/undo-release/0" "GET /api/did/release-forwarding/0" "POST /api/did/assign-did/0" \
              "POST /api/did/call-forwarding" "POST /api/did/remove-forward-call-actions" "POST /api/didw/create-order" "POST /api/did/user-assigned" "POST /api/logout" \
-             "POST /api/plan/change/request" "GET /api/plan/cancel/request/0" "POST /api/user/current-plan-detail"; do
+             "POST /api/plan/change/request" "GET /api/plan/cancel/request/0" "POST /api/user/current-plan-detail" \
+             "GET /api/numbers/release/0" "POST /api/numbers/list" "POST /api/billing/list" "POST /api/payment/charge" "POST /api/payment/upgrade-trial-plan" \
+             "POST /api/did/assign-number" "POST /api/did/create-order" "POST /api/did/complete-did-process" "POST /api/did/inventory/hold" "POST /api/did/inventory/release" \
+             "POST /api/did/inventory/claim" "POST /api/didw/reservation/general" "POST /api/didw/reservation/quantity" "POST /api/ai/receptionist/add-did" \
+             "POST /api/ai/receptionist/remove-did" "POST /api/identity/did/assign" "POST /api/identity/update" "DELETE /api/identity/delete/0" \
+             "DELETE /api/identity/address/delete/0" "POST /api/media/upload/url"; do
   set -- $route
   answer=$(probe "$2" "$1")
   echo "   $route with no session: $answer"
   [ "$answer" = "401" ] || ROUTES_OK=0
 done
+# The routes that asked nobody who they were and are retired: 410, whoever asks.
+for route in "GET /api/did/list" "GET /api/did/owned-list" "POST /api/didw/list" "GET /api/didw/owned-list" "POST /api/didw/order"; do
+  set -- $route
+  answer=$(probe "$2" "$1")
+  echo "   $route (retired): $answer"
+  [ "$answer" = "410" ] || ROUTES_OK=0
+done
+# A tax quote that names a company, from somebody who has not said who they are.
+answer=$(curl -s -o /dev/null -m 5 -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"company_uuid":"00000000-0000-4000-8000-000000000000"}' "http://127.0.0.1:$PORT/api/plan/calculate-tax")
+echo "   POST /api/plan/calculate-tax naming a company, with no session: $answer"
+[ "$answer" = "401" ] || ROUTES_OK=0
+# The carrier's order callback, sent a body that names no order: the same bare
+# answer as ever, and (helpers/exposureStore) nothing changed and nothing kept.
+answer=$(probe "/api/didw/callback")
+echo "   POST /api/didw/callback with an empty body: $answer"
+[ "$answer" = "200" ] || ROUTES_OK=0
+# The interactive API documents: not there, unless they were asked for by name.
+DOCS=$(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:$PORT/api-docs/")
+if grep -qiE '^SWAGGER_PUBLIC=["'"'"']?true' "$LIVE/.env" 2>/dev/null; then
+  echo "   GET /api-docs/: $DOCS (SWAGGER_PUBLIC=true is set in .env, so they are served - take it out when you are done)"
+else
+  echo "   GET /api-docs/: $DOCS"
+  [ "$DOCS" = "404" ] || ROUTES_OK=0
+fi
 # The carrier's webhook, sent an event that names nothing. While the signature
 # is only observed it reaches the handler, which keeps no copy of it (it names
 # no number of ours) and must answer exactly {"success":true}; once the
@@ -468,15 +673,21 @@ if [ $UP = 1 ] && [ $ALIVE = 1 ] && [ $ROUTES_OK = 1 ] && [ $HOOK_OK = 1 ] && [ 
   echo "$LIVE/.env, then restart default-api."
   echo "If an administrator is refused a release or an add-on purchase they should be able to make:"
   echo "NUMBER_RELEASE_PERMISSION_MODE=report or ADDON_PERMISSION_MODE=report there, and a restart."
-  echo "If an administrator is refused when asking for the plan to change at its next billing date, or"
-  echo "when withdrawing that: PLAN_CHANGE_PERMISSION_MODE=report there, and a restart."
+  echo "If an administrator is refused when asking for the plan to change at its next billing date, when"
+  echo "withdrawing that, or when paying to change the plan now: PLAN_CHANGE_PERMISSION_MODE=report there,"
+  echo "and a restart."
+  echo "The interactive API documents (/api-docs) are served only with SWAGGER_PUBLIC=true there, and a restart."
+  echo "A seat with no included number left is now refused a number that is not paid for (People > Add users)."
+  echo "If that must wait for a decision: INCLUDED_NUMBER_MODE=report there, and a restart - it is ordered as"
+  echo "before, and each one is written to the log as INCLUDED_NUMBER_REPORT."
   echo
   echo "Until then the nightly run ends with VOICE_NUMBER_RELEASE_PENDING count=<n> in the error log: how many"
   echo "such numbers are waiting. Read it:  pm2 logs default-api --err --lines 200 | grep VOICE_NUMBER_RELEASE_PENDING"
   echo
   echo "To back out:"
   echo "  python3 $RULES/patch_dist.py $LIVE/dist --restore $STAMP && pm2 restart default-api"
-  echo "  (puts every *.bak-numbers3-$STAMP original back over its file and removes the three helpers that were new)"
+  NEW_HELPERS=$(find "$LIVE/dist" -name "*.new-numbers3-$STAMP" 2>/dev/null | wc -l | tr -d ' ')
+  echo "  (puts every *.bak-numbers3-$STAMP original back over its file and removes the $NEW_HELPERS helper(s) that were new)"
   echo "  THE ORDER MATTERS: back out default-api - this - FIRST, and only THEN the SMS service"
   echo "  (install-sms-api-fax.sh printed its line). Never the SMS service alone: with this patch default-api"
   echo "  sends the carrier's key only in the x-fax-carrier header, which the SMS bundle from before this round"

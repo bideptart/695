@@ -3,8 +3,11 @@ import { toast } from 'react-toastify';
 import type { DialpadSession } from '@/context/dialpad-context';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
+import { useDialpad } from '@/hooks/use-dialpad';
 import { normalizeDialTargetUserPart } from '@/lib/extension-utility';
-import { initialsOf } from './copilot-adapter';
+import { conferenceMemberIdentity } from '@/lib/conference-member-identity';
+import { initialsOf, realNameOrEmpty } from './copilot-adapter';
+import { useCallerName } from './use-caller-name';
 
 type ConferenceMember = {
   name?: string;
@@ -22,15 +25,12 @@ type ConferenceMember = {
   muted?: boolean | string | null;
   is_held?: boolean | string | null;
   held?: boolean | string | null;
+  /** Extension of whoever brought this person in (from the call manager). */
+  added_by?: string | null;
 };
 
 type MemberAction = 'mute' | 'unmute' | 'hold' | 'unhold' | 'drop';
 type PendingAction = { action: MemberAction; expiresAt: number };
-
-const displayName = (m: ConferenceMember) =>
-  `${m?.name || m?.username || ''}`.trim() ||
-  `${m?.number || m?.extension || ''}`.trim() ||
-  'Unknown';
 
 const identifierOf = (value: unknown): string => {
   const v = normalizeDialTargetUserPart(value).toLowerCase();
@@ -71,6 +71,8 @@ const elapsed = (fromMs: number | null, nowMs: number): string => {
 const ConferenceParticipants = ({ session }: { session: DialpadSession | null }) => {
   const { socketEventsManager } = useSocketEvents();
   const { user } = useUser();
+  const dialpad = useDialpad();
+  const { callerName, resolveName } = useCallerName();
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [pending, setPending] = useState<Record<string, PendingAction>>({});
 
@@ -102,11 +104,39 @@ const ConferenceParticipants = ({ session }: { session: DialpadSession | null })
     return set;
   }, [user]);
 
+  /* Each browser call by its switch leg ids, so a member can be matched to the
+     call it was before the merge - that call still knows who was dialled. */
+  const callByLeg = useMemo(() => {
+    const map = new Map<string, { name: string; number: string }>();
+    Object.values(dialpad.sessions || {}).forEach((leg: any) => {
+      const live = leg?.liveCallData || {};
+      const identity = { name: callerName(leg), number: String(leg?.remoteNumber || '').trim() };
+      [live.b_leg_uuid, live.leg_uuid, live.member_uuid, live.call_uuid]
+        .map((id) => String(id || '').trim())
+        .filter(Boolean)
+        .forEach((id) => { if (!map.has(id)) map.set(id, identity); });
+    });
+    return map;
+  }, [dialpad.sessions, callerName]);
+  const identityOf = (member: ConferenceMember) =>
+    conferenceMemberIdentity(member, {
+      resolveName,
+      realName: realNameOrEmpty,
+      callForLeg: (id) => callByLeg.get(id) || null,
+    });
+
   const isMe = (m: ConferenceMember) =>
     [m?.extension, m?.number, m?.username, m?.uniqueId]
       .map(identifierOf)
       .filter(Boolean)
       .some((v) => myIdentifiers.has(v));
+  /* Who brought a person in, for everyone on the conference to see. */
+  const addedByLabel = (member: ConferenceMember) => {
+    const extension = String(member?.added_by || '').trim();
+    if (!extension) return '';
+    if (myIdentifiers.has(identifierOf(extension))) return 'Added by you';
+    return `Added by ${realNameOrEmpty(resolveName(extension)) || `ext ${extension}`}`;
+  };
   const canManageOthers = present.some((m) => m.is_owner === true && isMe(m));
   /* The agent owns the workspace controls above. This list is the people on
      the other end of the call, so a two-caller conference stays two equal
@@ -164,7 +194,7 @@ const ConferenceParticipants = ({ session }: { session: DialpadSession | null })
         <p className="console-participants-note" role="status">Connecting callers…</p>
       ) : callers.map((member, index) => {
         const uniqueId = String(member.uniqueId || '').trim();
-        const name = displayName(member);
+        const { name, number } = identityOf(member);
         const muted = mutedOf(member);
         const held = heldOf(member);
         const activeAction = pending[uniqueId]?.action;
@@ -178,9 +208,11 @@ const ConferenceParticipants = ({ session }: { session: DialpadSession | null })
               <span className="console-live-leg-name">
                 <strong>{name}</strong>
                 <small>
-                  {member.number || member.extension ? <span className="num">{member.number || member.extension}</span> : 'Caller'}
+                  {number && number !== name ? <span className="num">{number}</span> : number ? 'Not in contacts' : 'Caller'}
                   {since ? <span> · {since}</span> : null}
                   <span> · {index === 0 ? 'First caller' : index === 1 ? 'Second caller' : `Caller ${index + 1}`}</span>
+                  {member.is_owner === true ? <span> · Host</span> : null}
+                  {addedByLabel(member) ? <span> · {addedByLabel(member)}</span> : null}
                 </small>
               </span>
               <span className={`console-live-leg-status${held ? ' held' : ''}`}>
@@ -191,10 +223,12 @@ const ConferenceParticipants = ({ session }: { session: DialpadSession | null })
               <button
                 type="button"
                 className={muted ? 'muted' : ''}
-                disabled={!controlsAvailable || muted === null || Boolean(activeAction)}
+                /* A held caller is muted by the hold itself; unmuting them would let
+                   the room hear them while they listen to the hold music. */
+                disabled={!controlsAvailable || muted === null || held === true || Boolean(activeAction)}
                 aria-label={`${muted ? 'Unmute' : 'Mute'} ${name}`}
                 aria-pressed={muted === true}
-                title={!canManageOthers ? 'Only the conference host can control another caller' : muted === null ? 'Waiting for mute status from the call service' : `${muted ? 'Unmute' : 'Mute'} ${name}`}
+                title={!canManageOthers ? 'Only the conference host can control another caller' : muted === null ? 'Waiting for mute status from the call service' : held ? `Resume ${name} first` : `${muted ? 'Unmute' : 'Mute'} ${name}`}
                 onClick={() => controlMember(member, muted ? 'unmute' : 'mute')}
               >
                 {activeAction === 'mute' ? 'Muting…' : activeAction === 'unmute' ? 'Unmuting…' : muted ? 'Unmute' : 'Mute'}

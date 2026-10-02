@@ -1,0 +1,146 @@
+/* Call Park board. Self-contained: it sits on the dashboard and in the phone
+   console, which have different design tokens, so it carries its own. */
+.park-board {
+  --pb-ink: #101728;
+  --pb-muted: #5c6678;
+  --pb-faint: #8a94a8;
+  --pb-line: #d5dbe8;
+  --pb-live: #0d9488;
+  --pb-live-bg: #e9f7f4;
+  --pb-live-edge: #8fd6cb;
+  --pb-avatar: #3b63c9;
+  font-family: 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: var(--pb-ink);
+}
+.dark .park-board,
+[data-theme='dark'] .park-board {
+  --pb-ink: #eef2f9;
+  --pb-muted: #a6b1c7;
+  --pb-faint: #7c8aa5;
+  --pb-line: #33405c;
+  --pb-live: #2dd4bf;
+  --pb-live-bg: #0f2f2c;
+  --pb-live-edge: #1f6f66;
+  --pb-avatar: #5b8dff;
+}
+.park-board-head h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.park-board-head p {
+  margin: 4px 0 16px;
+  color: var(--pb-muted);
+  font-size: 14px;
+}
+.park-board-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.park-board-grid > li {
+  display: flex;
+  min-width: 0;
+}
+.park-tile {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 168px;
+  min-width: 0;
+  padding: 16px 12px;
+  border-radius: 16px;
+  text-align: center;
+}
+.park-tile.is-empty {
+  border: 1.5px dashed var(--pb-line);
+}
+.park-tile-code {
+  font-family: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.park-tile.is-empty .park-tile-code,
+.park-tile-state {
+  color: var(--pb-faint);
+}
+.park-tile-state {
+  font-size: 11.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.park-tile.is-held {
+  width: 100%;
+  border: 1.5px solid var(--pb-live-edge);
+  background: var(--pb-live-bg);
+  color: var(--pb-ink);
+  font: inherit;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(13, 148, 136, 0.12);
+  transition: transform 0.12s, box-shadow 0.12s;
+}
+.park-tile.is-held:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(13, 148, 136, 0.2);
+}
+.park-tile.is-held:focus-visible {
+  outline: 2px solid var(--pb-live);
+  outline-offset: 2px;
+}
+.park-tile.is-held .park-tile-code {
+  color: var(--pb-live);
+}
+.park-tile-avatar {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: var(--pb-avatar);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+}
+.park-tile-name {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.park-tile-number,
+.park-tile-by {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--pb-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.park-tile-timer {
+  color: var(--pb-live);
+  font-family: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.park-tile-action {
+  color: var(--pb-muted);
+  font-size: 11.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+@media (prefers-reduced-motion: reduce) {
+  .park-tile.is-held { transition: none; }
+  .park-tile.is-held:hover { transform: none; }
+}

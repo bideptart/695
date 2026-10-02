@@ -141,12 +141,15 @@ export const useVideoAccess = () => {
       isAdmin: tier === 'admin',
       can,
       owns,
-      /** Inside the room: host powers, or an Admin. */
-      canModerate: (isHost: boolean) => isHost || tier === 'admin',
-      /** End for all: the host (who owns the meeting) or an Admin. */
-      canEndForAll: (isHost: boolean) => isHost || tier === 'admin',
-      /** Record control: a moderator whose role is above Agent. */
-      canRecord: (isHost: boolean) => (isHost || tier === 'admin') && tier !== 'agent',
+      /* Inside the room only the meeting's host (or a co-host the host
+         appointed) acts on other people: mute, stop video, remove, make host,
+         admit from the lobby, lock, restrict sharing, end for all, record.
+         An account role (even Admin) grants none of it in someone else's
+         meeting; the receiving browsers also ignore such requests from a
+         non-host (jitsi-context). */
+      canModerate: (isHost: boolean) => isHost,
+      canEndForAll: (isHost: boolean) => isHost,
+      canRecord: (isHost: boolean) => isHost,
     };
   }, [IS_ADMIN, tier, uuids, video]);
 };

@@ -132,9 +132,6 @@ export interface PricingPlan {
   is_popular?: number | boolean | null;
   trial_requires_card?: 'Y' | 'N' | null;
   pricing_bullets?: string[] | null;
-  /* Built from the catalogue for a line with no purchasable record yet: sold
-     on a quote, never with Buy now. See pricing-fallback.ts. */
-  catalogue_only?: boolean;
   /* Sold through sales even though the price is printed: the card shows the
      price and offers Talk to sales instead of Buy now. The reference sells
      its upper Support rungs this way. Needs the plans.sales_led column. */
@@ -151,6 +148,9 @@ export interface PricingPlan {
   ai_message_free_reply?: number | string | null;
   ai_call_free_minutes?: number | string | null;
   features?: { plan_features?: Record<string, unknown> | null } | null;
+  /* What this plan sells as an add-on, as the server lists it for the plan
+     (read by plan-addons.ts). Absent on a server that does not send it. */
+  addons?: unknown;
 }
 
 /** Which ladder a plan sits in. An unlabelled record is a business phone plan. */
@@ -721,9 +721,9 @@ const salesLed = (v: unknown): boolean => v === true || v === 1 || v === '1' || 
 export const ctasFor = (plan: PricingPlan, cycle: Cycle, base: string): { primary: Cta; trial: Cta | null; note: string | null } => {
   const view = priceView(plan, cycle);
   if (view.kind === 'quote') return { primary: { label: 'Talk to sales', href: TALK_TO_SALES_PATH }, trial: null, note: null };
-  /* A price with no record behind it, or a rung the admin sells through sales:
-     the price stays on the card, the button is Talk to sales. */
-  if (plan.catalogue_only || salesLed(plan.sales_led)) return { primary: { label: 'Talk to sales', href: TALK_TO_SALES_PATH }, trial: null, note: null };
+  /* A rung the admin sells through sales: the price stays on the card, the
+     button is Talk to sales. */
+  if (salesLed(plan.sales_led)) return { primary: { label: 'Talk to sales', href: TALK_TO_SALES_PATH }, trial: null, note: null };
   const days = trialDays(plan);
   const trial = days > 0 ? { label: `Try free for ${days} days`, href: signupHref(base, plan.uuid, true) } : null;
   if (view.kind === 'free') return { primary: { label: 'Get started', href: signupHref(base, plan.uuid, false) }, trial, note: null };

@@ -43,9 +43,11 @@ t('the quoted rung leads with how it is priced', /^Priced on a quote/.test(tierN
 
 console.log('  --- the quoted rung ---');
 const ent = tierNamed('Enterprise');
-t('Enterprise carries no price, so the screen prints "Talk to us"', ent.monthlyPerSeat === null);
-t('a null price is not a free one', cat.annualPerSeat(ent.monthlyPerSeat) === null && cat.annualPerSeat(0) === 0);
-t('Enterprise has a seat floor above one', ent.minimumSeats > 1);
+/* The writing carries no price and no seat floor for any rung: both are the
+   plan record's. (It used to carry a typed figure beside every tier.) */
+t('the writing carries no price, for this rung or any other', business.tiers.every((x) => !('monthlyPerSeat' in x) && !('annualPrice' in x)));
+t('nor a seat floor', business.tiers.every((x) => !('minimumSeats' in x)));
+t('and the file keeps no flat annual discount to price a year with', !('annualPerSeat' in cat) && !('ANNUAL_DISCOUNT' in cat));
 t('Enterprise says what it adds, and repeats nothing from Pro', ent.features.length >= 12
   && ent.features.every((f) => !tierNamed('Pro').features.some((p) => p.label === f.label)));
 t('no rung repeats a feature label within itself', business.tiers.every((x) => new Set(x.features.map((f) => f.label)).size === x.features.length));

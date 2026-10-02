@@ -24,6 +24,9 @@ import {
  *   - Licences & resources prints what a held add-on costs, and "Included"
  *     only for one the plan includes;
  *   - the Summary says what is held and that its estimate is the seats.
+ *
+ * What each PLAN sells as an add-on, on the pricing page and in Billing's plan
+ * comparison, and the next bill as the server will charge it, are in e2e/25.
  */
 
 const INTERNATIONAL_ROW = {
@@ -293,42 +296,5 @@ test.describe('Plans & pricing, in the portal', () => {
     await open(page, '/admin-settings/billing/plans-pricing', { plans: [], addonCatalogue: [] });
     await expect(page.getByTestId('pricing-plans-words')).toHaveText('No plans are on the price list for this account just now.');
     await expect(page.getByRole('button', { name: /^Choose / })).toHaveCount(0);
-  });
-});
-
-test.describe('the public pricing page', () => {
-  const cost = (m: number) => [
-    { type: 'MONTHLY', original_price: m, discount_price: 0, discount_enabled: false },
-    { type: 'YEARLY', original_price: m * 12, discount_price: 0, discount_enabled: false },
-  ];
-  const plan = (over: Record<string, unknown>) => ({
-    product_line: 'BUSINESS', billing_model: 'PER_SEAT', show_on_pricing: 1, status: 'A', min_seats: 1, licenses: 50,
-    free_calls: 999999999, free_sms: 100, did_count: 1,
-    fax_rate_card_uuid: '8c0e5d5e-0000-4000-8000-00000000fa01',
-    ...over,
-  });
-  const messages = (fax: boolean) => ({ plan_features: { messages: { IS_SHOW: true, access: { SMS: true, MMS: true, FAX: fax }, action: { send_fax: fax } } } });
-  const PLANS = [
-    /* The back office creates a plan with the FAX flag ON. It is still an add-on. */
-    plan({ uuid: 'p-std', plan_name: 'Business phone Standard', tier: 'Standard', tier_rank: 1, cost: cost(21), features: messages(true) }),
-    plan({ uuid: 'p-pro', plan_name: 'Business phone Pro', tier: 'Pro', tier_rank: 2, cost: cost(33), features: messages(false) }),
-    /* No fax rate card: there is nothing to price a page by, so it is not sold fax. */
-    plan({ uuid: 'p-lite', plan_name: 'Business phone Lite', tier: 'Lite', tier_rank: 3, cost: cost(44), features: messages(true), fax_rate_card_uuid: null }),
-  ];
-
-  test('fax is an add-on on every plan with fax rates, never a tick, and a dash where there are none', async ({ page }) => {
-    await mockApi(page, { plans: PLANS });
-    await page.goto('/pricing');
-    const table = page.locator('table.pp-table');
-    await expect(table).toBeVisible();
-    const row = table.locator('tr').filter({ has: page.getByRole('rowheader', { name: 'Internet fax', exact: true }) });
-    const cells = row.locator('td');
-    await expect(cells).toHaveCount(4);
-    /* Standard, Pro, Lite, and the quoted Enterprise rung the page adds. */
-    await expect(cells.nth(0)).toHaveText('Add-on');
-    await expect(cells.nth(1)).toHaveText('Add-on');
-    await expect(cells.nth(2)).toContainText('Not included');
-    await expect(cells.nth(3)).toHaveText('Add-on');
-    await expect(row.locator('.pp-tick')).toHaveCount(0);
   });
 });

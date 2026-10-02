@@ -79,6 +79,86 @@ async function shelfGivenUp(row, outcome, transaction) {
 }
 exports.shelfGivenUp = shelfGivenUp;
 
+/** A stock number an order took, and then went on without, goes back on
+ *  sale - if this order really took it, and nobody has it
+ *  (numbersRound3.shelfPutBack). `taken` is `{ company, takenNow }`: whose
+ *  order it was, and whether the claim itself changed the row. The statement
+ *  names that company too, so that it can only ever undo that company's own
+ *  claim. Resolves to how many stock rows went back on sale (0 or 1); a number
+ *  left where it is, is said so in the error log. Throws if the database
+ *  cannot be read or written - the caller decides what that means. */
+async function putBackOnShelf(didNumber, taken) {
+    const number = numbersRound3.digitsOf(didNumber);
+    if (!number) return 0;
+    const takenNow = Boolean(taken && taken.takenNow === true);
+    const heldRows = takenNow
+        ? await model("DIDNumber").count({ where: { did_number: numbersRound3.storedForms(number) }, paranoid: false })
+        : 0;
+    const rule = numbersRound3.shelfPutBack({ takenNow, heldRows });
+    if (!rule.ok) {
+        console.error(numbersRound3.shelfNotPutBackLine({ didNumber: `+${number}`, why: rule.why }));
+        return 0;
+    }
+    /* The same condition again, INSIDE the statement: a number row written
+       between the count above and this statement is seen by it, and the stock
+       row is then left as it is. Either stored form of the number, a released
+       row included - as the count. */
+    const [, changed] = await require("../config/database").sequelize.query(
+        "UPDATE did_inventory SET status = 'free', company_uuid = NULL, sold_at = NULL, held_until = NULL, held_by = NULL"
+        + " WHERE did_number = :number AND status = 'sold' AND company_uuid <=> :company AND NOT EXISTS (SELECT 1 FROM did_numbers WHERE did_number IN (:number, :plus))",
+        { replacements: { number, plus: `+${number}`, company: text(taken && taken.company) || null }, type: "UPDATE" });
+    const rows = Number(changed) || 0;
+    if (rows === 0) {
+        console.error(numbersRound3.shelfNotPutBackLine({ didNumber: `+${number}`, why: "a number row holds the number now, or its stock row is no longer this order's" }));
+    }
+    return rows;
+}
+exports.putBackOnShelf = putBackOnShelf;
+
+/** Run when a number row is about to be written (models/DIDNumber: the
+ *  hooks before a row, or rows, are created). The number's stock row, if it
+ *  has one, is taken for the row's company - in the transaction the number
+ *  row is written in, when there is one - and read back, locked. A number
+ *  that is sold to somebody else is not written (numbersRound3.
+ *  stockRowAtWrite): this throws, and the order's line fails as "That number
+ *  has just been taken." A number that was never in the stock costs two
+ *  statements that match nothing.
+ *
+ *  If the stock cannot be read or written at all, that is said in the error
+ *  log (NUMBER_STOCK_NOT_CHECKED) and the number row is written as it always
+ *  was: a broken stock table must not stop every number on the platform from
+ *  being bought. The one exception is a deadlock or a lock-wait timeout
+ *  inside the caller's transaction, which is thrown on to the caller. */
+async function holdStockRow(row, options) {
+    const number = numbersRound3.digitsOf(row && row.did_number);
+    const company = text(row && row.company_uuid);
+    if (!number || !company) return;
+    const transaction = options && options.transaction ? options.transaction : undefined;
+    let shelf;
+    try {
+        const db = require("../config/database").sequelize;
+        await db.query(
+            "UPDATE did_inventory SET status = 'sold', company_uuid = :company, sold_at = COALESCE(sold_at, NOW()), held_until = NULL, held_by = NULL"
+            + " WHERE did_number = :number AND status IN ('free', 'held')",
+            { replacements: { number, company }, type: "UPDATE", transaction });
+        shelf = await db.query(
+            "SELECT status, company_uuid FROM did_inventory WHERE did_number = :number FOR UPDATE",
+            { replacements: { number }, type: "SELECT", transaction });
+    } catch (error) {
+        /* A deadlock, or a lock waited for too long, inside the caller's
+           transaction: the caller is told, and stops (numbersRound3.
+           stockErrorStops) - on a deadlock the database has already undone
+           the transaction, and what the caller wrote next would be kept on
+           its own. Anything else is said in the log, and the row is written. */
+        if (numbersRound3.stockErrorStops(error, Boolean(transaction))) throw error;
+        console.error(numbersRound3.stockNotCheckedLine({ didNumber: `+${number}`, why: text(error && error.message) || "unknown error" }));
+        return;
+    }
+    const rule = numbersRound3.stockRowAtWrite(Array.isArray(shelf) ? shelf : [], company);
+    if (!rule.ok) throw Object.assign(new Error(rule.message), { inventoryConflict: true });
+}
+exports.holdStockRow = holdStockRow;
+
 /* --- A2: bringing a released number back --------------------------------------------- */
 
 /** POST /api/did/undo-release, once the row has been found among the company's

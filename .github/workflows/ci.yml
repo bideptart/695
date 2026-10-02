@@ -162,8 +162,28 @@ jobs:
           node --test server/services-104/fax-licence/test/scripts.test.cjs
           node --experimental-strip-types server/services-104/sms-api-fax/src/helpers/fax.test.ts
           node --test server/services-104/numbers-round-3/test/rules.test.cjs
+          node --test server/services-104/numbers-round-3/test/exposure-rules.test.cjs
+          node --test server/services-104/numbers-round-3/test/retire-stock.test.cjs
+          node --test server/services-104/plan-id-fix/test/plan-id.test.cjs
           node --test server/services-104/plan-wiring/test/rules.test.cjs
           node --experimental-strip-types server/services-104/sms-api-fax/src/helpers/requestLogRedaction.test.ts
+
+      # What the back office's read-only API says, which needs no database:
+      # that a plan is "on the pricing page" exactly when the signed-out plan
+      # list's own conditions hold, that the companies on a page of plans are
+      # counted in one statement, which add-ons do anything at all - with the
+      # switches the tenant portal reads scanned out of src/ again and compared
+      # with the list the server is given - what a company's overview and a fax
+      # line's row are made of (named fields only: nothing of a document), and
+      # that a carrier that cannot be asked is never answered for. The tests
+      # that need default-api itself run inside apply-back-office-api.sh, on
+      # the server, before anything is changed.
+      - name: Back-office API rules
+        run: |
+          bash -n server/services-104/apply-back-office-api.sh
+          bash -n server/services-104/back-office-api/test/patch-tree.test.sh
+          python3 -m py_compile server/services-104/back-office-api/patch_dist.py
+          node --test server/services-104/back-office-api/test/rules.test.cjs
 
       # The log rotation, the owner-only modes and the request-log scrub, run
       # for real in a throwaway directory tree: the bare run changes nothing,
@@ -179,10 +199,14 @@ jobs:
           bash -n server/services-104/numbers-round-3/patch-tree.sh
           bash -n server/services-104/numbers-round-3/test/patch-tree.test.sh
           bash -n server/services-104/install-sms-api-fax.sh
-          python3 -c "import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]" server/services-104/numbers-round-3/patch_dist.py server/services-104/numbers-round-3/test/dying_patcher.py
+          bash -n server/services-104/retire-released-stock.sh
+          bash -n server/services-104/apply-plan-id-fix.sh
+          bash -n server/services-104/numbers-round-3/test/retire-released-stock.test.sh
+          python3 -c "import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]" server/services-104/numbers-round-3/patch_dist.py server/services-104/numbers-round-3/test/dying_patcher.py server/services-104/plan-id-fix/patch_dist.py
           shellcheck --severity=error server/services-104/install-log-rotation.sh server/services-104/log-rotation/sweep-service-logs.sh server/services-104/log-rotation/test/install-log-rotation.test.sh
           command -v logrotate >/dev/null || [ -x /usr/sbin/logrotate ] || sudo apt-get install -y --no-install-recommends logrotate
           REQUIRE_LOGROTATE=1 REQUIRE_NODE=1 bash server/services-104/log-rotation/test/install-log-rotation.test.sh
+          bash server/services-104/numbers-round-3/test/retire-released-stock.test.sh
 
       # main stays undeployable until the owner lifts the freeze. This does not
       # fail the build - the change that lifts it has to travel up through

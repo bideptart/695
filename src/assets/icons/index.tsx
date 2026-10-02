@@ -1332,6 +1332,28 @@ export const PDFIcon = ({ className }: IconProps) => {
   );
 };
 
+/* Call Park: the "P" road sign, drawn with currentColor like the other rail
+   icons so it recolours on hover and when active. */
+export const ParkIcon = ({ className }: IconProps) => (
+  <svg
+    width="20"
+    height="20"
+    viewBox="0 0 20 20"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    className={className}
+  >
+    <rect x="2.75" y="2.75" width="14.5" height="14.5" rx="3.5" stroke="currentColor" strokeWidth="1.5" />
+    <path
+      d="M8 14V6h2.6a2.4 2.4 0 0 1 0 4.8H8"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
 export const TaskIcon = ({ className }: IconProps) => {
   /* This never took a `className` before, so every caller's sizing
      (the sidebar rail asks for `h-[1.15rem] w-[1.15rem]`, matching every

@@ -45,6 +45,14 @@ export const navList = (features: any, IS_ADMIN: boolean, hasFaxLine = false): N
       icon: 'PhoneIcon',
     },
     {
+      /* The company's park lot. Ungated, like Phone: whoever can take a call
+         can take a parked one, agent or admin. */
+      id: 17,
+      name: 'Call Park',
+      link: '/call-park',
+      icon: 'ParkIcon',
+    },
+    {
       id: 8,
       name: 'Chat',
       link: '/messenger',

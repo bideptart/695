@@ -35,10 +35,12 @@ export interface ParkedSlot {
 export interface ParkedCall extends ParkedSlot {
   caller_number: string;
   caller_name: string;
-  /** Whole seconds the call has been parked (0 when the switch did not say). */
+  /** Whole seconds in the slot; for a call parked by feature code, seconds since the call began. */
   seconds: number;
   /** The digits a colleague dials to take it: * + slot (slots are 71-79, so *71). */
   pickup: string;
+  /** The extension that parked it; "" when the call was parked by feature code. */
+  parked_by: string;
 }
 
 export interface ParkLotsResult {
@@ -85,6 +87,15 @@ export function secondsSince(microseconds: string | number | undefined, now = Da
   return s > 0 ? s : 0;
 }
 
+/** When the call was last parked, from park_log ("epoch:slot:extension|…"); 0 when unknown. */
+export function lastParkEpoch(parkLog: string): number {
+  const last = String(parkLog || "").split("|").pop() || "";
+  const epoch = Number(last.split(":")[0]);
+  return Number.isFinite(epoch) && epoch > 0 ? epoch : 0;
+}
+
+const now = () => Date.now();
+
 export const lotNameFor = (domain: string): string => `park-${String(domain || "").trim()}`;
 
 export class ParkController {
@@ -103,22 +114,31 @@ export class ParkController {
     const slots = parseValetInfo(xml, lot);
     const rows: ParkedCall[] = [];
     for (const s of slots) {
-      const [number, name, created] = await Promise.all([
+      const [number, name, created, parkNumber, parkName, parkLog, parkedBy] = await Promise.all([
         ESLController.api("uuid_getvar", `${s.uuid} caller_id_number`, target),
         ESLController.api("uuid_getvar", `${s.uuid} caller_id_name`, target),
         ESLController.api("uuid_getvar", `${s.uuid} created_time`, target),
+        ESLController.api("uuid_getvar", `${s.uuid} park_caller_number`, target),
+        ESLController.api("uuid_getvar", `${s.uuid} park_caller_name`, target),
+        ESLController.api("uuid_getvar", `${s.uuid} park_log`, target),
+        ESLController.api("uuid_getvar", `${s.uuid} park_parked_by`, target),
       ]);
       const clean = (v: string) => (/^-ERR|^_undef_$/.test(String(v || "").trim()) ? "" : String(v || "").trim());
       /* A colleague's own phone is identified by its login (1000_p1, 1000_web);
          people know the extension, not the login. */
       const person = (v: string) => clean(v).replace(/_(p\d+|web)$/, "");
+      /* The console stamps who is parked and when (park_caller_*, park_log).
+         Without them the leg's own caller ID is all there is, and on a call the
+         agent placed that is the company's number, not the customer's. */
+      const parkedAt = lastParkEpoch(clean(parkLog));
       rows.push({
         slot: s.slot,
         uuid: s.uuid,
-        caller_number: person(number),
-        caller_name: person(name),
-        seconds: secondsSince(clean(created)),
+        caller_number: clean(parkNumber) || person(number),
+        caller_name: clean(parkName) || (clean(parkNumber) ? "" : person(name)),
+        seconds: parkedAt ? Math.max(0, Math.floor(now() / 1000) - parkedAt) : secondsSince(clean(created)),
         pickup: `*${s.slot}`,
+        parked_by: person(parkedBy),
       });
     }
     rows.sort((a, b) => Number(a.slot) - Number(b.slot));
