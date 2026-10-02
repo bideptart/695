@@ -133,6 +133,18 @@ function callerCompany(requestOrAuth) {
 exports.callerCompany = callerCompany;
 exports.NO_COMPANY = NO_COMPANY;
 
+/* A value no row has for an id. */
+const NO_ID = "(not an id)";
+exports.NO_ID = NO_ID;
+
+/** An id from a request, for a `where`: the plain text or number itself, or a
+ *  value that matches no row. A list in a `where` finds any one of its
+ *  members, and an operator object finds what it matches; neither is an id. */
+function plainId(value) {
+    return exposure.isPlainId(value) ? value : NO_ID;
+}
+exports.plainId = plainId;
+
 /** The number with that uuid IF it is the caller's company's; null otherwise
  *  - one that is another company's is, to the caller, one that is not there.
  *  A uuid that is not text finds nothing. */
@@ -160,6 +172,11 @@ exports.ownerInCallersCompany = ownerInCallersCompany;
  *  company; null otherwise - a row that is another company's is, to the
  *  caller, a row that is not there. */
 async function ownRow(requestOrAuth, Model, where) {
+    /* Every id in the `where` is plain text or a number. A LIST found any one
+       of its members - the caller's own - and the list, with somebody else's
+       id in it, then went on to the carrier; an operator found whatever it
+       matched. Either is answered as a row that is not there. */
+    if (!exposure.plainWhere(where)) return null;
     const row = await Model.findOne({ where });
     if (!row) return null;
     return (await ownerInCallersCompany(requestOrAuth, row)) ? row : null;
@@ -173,16 +190,19 @@ exports.ownRow = ownRow;
  *  changed and nothing is kept. */
 async function startedVerification(body) {
     const told = exposure.verificationCallback(body);
+    /* (the status the callback carries is on the line, so that a genuine one
+       that arrived before the verification was recorded can be put in by hand) */
+    const status = exposure.callbackStatus(body);
     if (!told.ok) {
-        console.error(exposure.verificationIgnoredLine({ why: "the body names no verification" }));
+        console.error(exposure.verificationIgnoredLine({ status, why: "the body names no verification" }));
         return null;
     }
     try {
         const row = await model("Identity/didAdressVerificationModel").findOne({ where: { address_verification_id: told.id } });
-        if (!row) console.error(exposure.verificationIgnoredLine({ id: told.id, why: "this platform started no verification with that id" }));
+        if (!row) console.error(exposure.verificationIgnoredLine({ id: told.id, status, why: "this platform started no verification with that id" }));
         return row || null;
     } catch (error) {
-        console.error(exposure.verificationIgnoredLine({ id: told.id, why: `it could not be looked up (${text(error && error.message) || "unknown error"})` }));
+        console.error(exposure.verificationIgnoredLine({ id: told.id, status, why: `it could not be looked up (${text(error && error.message) || "unknown error"})` }));
         return null;
     }
 }

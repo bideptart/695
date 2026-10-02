@@ -107,6 +107,43 @@ async function putBackOnShelf(didNumber, taken) {
 }
 exports.putBackOnShelf = putBackOnShelf;
 
+/** Run when a number row is about to be written (models/DIDNumber: the
+ *  hooks before a row, or rows, are created). The number's stock row, if it
+ *  has one, is taken for the row's company - in the transaction the number
+ *  row is written in, when there is one - and read back, locked. A number
+ *  that is sold to somebody else is not written (numbersRound3.
+ *  stockRowAtWrite): this throws, and the order's line fails as "That number
+ *  has just been taken." A number that was never in the stock costs two
+ *  statements that match nothing.
+ *
+ *  If the stock cannot be read or written at all, that is said in the error
+ *  log (NUMBER_STOCK_NOT_CHECKED) and the number row is written as it always
+ *  was: a broken stock table must not stop every number on the platform from
+ *  being bought. */
+async function holdStockRow(row, options) {
+    const number = numbersRound3.digitsOf(row && row.did_number);
+    const company = text(row && row.company_uuid);
+    if (!number || !company) return;
+    const transaction = options && options.transaction ? options.transaction : undefined;
+    let shelf;
+    try {
+        const db = require("../config/database").sequelize;
+        await db.query(
+            "UPDATE did_inventory SET status = 'sold', company_uuid = :company, sold_at = COALESCE(sold_at, NOW()), held_until = NULL, held_by = NULL"
+            + " WHERE did_number = :number AND status IN ('free', 'held')",
+            { replacements: { number, company }, type: "UPDATE", transaction });
+        shelf = await db.query(
+            "SELECT status, company_uuid FROM did_inventory WHERE did_number = :number FOR UPDATE",
+            { replacements: { number }, type: "SELECT", transaction });
+    } catch (error) {
+        console.error(numbersRound3.stockNotCheckedLine({ didNumber: `+${number}`, why: text(error && error.message) || "unknown error" }));
+        return;
+    }
+    const rule = numbersRound3.stockRowAtWrite(Array.isArray(shelf) ? shelf : [], company);
+    if (!rule.ok) throw Object.assign(new Error(rule.message), { inventoryConflict: true });
+}
+exports.holdStockRow = holdStockRow;
+
 /* --- A2: bringing a released number back --------------------------------------------- */
 
 /** POST /api/did/undo-release, once the row has been found among the company's

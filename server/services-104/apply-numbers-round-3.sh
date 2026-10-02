@@ -244,6 +244,16 @@
 #       for the company whose order it was, and never when a number row holds
 #       the number (on an account, or released and waiting out its 30 days).
 #         helpers/didInventory.js, controllers/DID/DidwwControllerOwn.js
+#       And two orders of one company could both believe they held a stock
+#       number - the second is told "it is already yours", as a payment tried
+#       again must be - so that the first, failing, put it back on sale and
+#       the second then wrote its number row. BEFORE ANY NUMBER ROW IS WRITTEN,
+#       by any purchase path, the number's stock row (if it has one) is taken
+#       for the row's company again, in the same transaction, and read back; a
+#       number the stock says is another company's is not written ("That
+#       number has just been taken."). A number bought at the carrier has no
+#       stock row and nothing changes for it.
+#         models/DIDNumber.js (two hooks), helpers/numbersRound3Store.js
 #   Z3  THE BILLING LIST ANSWERS WHAT THE BILLING SCREENS READ. A row of
 #       POST /api/billing/list carried every column of the payment - the
 #       provider's charge id and payment-method id, the address and browser it
@@ -260,8 +270,21 @@
 #       answer about a verification (POST /api/identity/did/assign/callback,
 #       no sign-in, and nothing in a request proves it is the carrier's) is
 #       acted on and kept only when it names a verification this platform
-#       started.
+#       started. One that is not is written to the error log as
+#       IDENTITY_CALLBACK_IGNORED verification=<id> status=<its status> - the
+#       status and nothing else of the body - so that a genuine answer which
+#       arrived before the verification was recorded can be put in by hand.
 #         controllers/Identity/IdentityController.js
+#       WHAT IS CHECKED IS WHAT IS SENT. An id is plain text or a number: a
+#       LIST found any one of its members - the caller's own row - passed the
+#       check, and was handed to the carrier whole, somebody else's id in it;
+#       and a field of the body could stand in for the id that had been
+#       checked. A list or an operator finds nothing now, and the carrier, an
+#       AI agent and the media service are handed the id of the row that was
+#       found.
+#         controllers/Identity/IdentityController.js, controllers/Ai/
+#         AIController.js, controllers/Stripe/PaymentController.js,
+#         controllers/UserController.js, controllers/Media/MediaController.js
 #   (Z2: the six back-office routers mounted with no guard at the mount were
 #   audited. Every route under them carries the administrator's guard itself;
 #   the one that does not - POST /api/admin/organisation/get-meta-data - is a
@@ -317,6 +340,12 @@
 #     the refusal back into a log line (INCLUDED_NUMBER_REPORT) - the number is
 #     ordered with no payment, as it was before - until it is decided what
 #     such a seat should be offered.
+#   * THE STOCK THAT IS ALREADY THERE. This patch keeps a number a company has
+#     had from going back on sale from now on. The rows that were put back on
+#     sale before it (10 on 2 October 2026) are taken off sale by a script of
+#     their own, which does not need this patch and restarts nothing:
+#         bash server/services-104/retire-released-stock.sh            # report
+#         bash server/services-104/retire-released-stock.sh --apply
 #   * THE NIGHTLY JOB (02:30 UTC) DOES NOT TELL THE VOICE CARRIER ANYTHING until
 #     VOICE_NUMBER_RELEASE_MODE=release is set in default-api's .env (and it is
 #     restarted). Until then, for a call number whose 30 days are up and which
@@ -483,6 +512,7 @@ run "exposure: the rules:" e-rules node --test "$RULES/test/exposure-rules.test.
 run "exposure: the rules, as installed:" e-installed env EXPOSURE_HELPER="$D/helpers/exposure.js" node --test "$RULES/test/exposure-rules.test.cjs"
 run "exposure: whose row, whose company, what text:" e-dist env NUMBERS_ROUND3_DIST="$D" node --test "$RULES/test/patched-exposure.test.cjs"
 run "the stock: what an order takes and puts back:" stock env NUMBERS_ROUND3_DIST="$D" node --test "$RULES/test/patched-stock.test.cjs"
+run "the number model's own hooks (the real file):" model env NUMBERS_ROUND3_DIST="$D" node --test "$RULES/test/patched-model.test.cjs"
 # Plans and add-ons: the rules, the same file as installed, and the patched
 # files - with the renewal job itself run, so that the next bill a company is
 # shown is compared with what the job charges and not with a copy of its rule.

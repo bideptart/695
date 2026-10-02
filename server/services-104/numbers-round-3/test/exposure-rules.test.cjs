@@ -218,8 +218,35 @@ test("Z4: a callback names a verification by plain text or a number - anything e
     for (const body of [undefined, null, {}, [], "x", { address_verification_id: "" }, { address_verification_id: "  " }, { address_verification_id: null }, { address_verification_id: { $ne: null } }, { address_verification_id: ["19"] }, { address_verification_id: NaN }, { address_verification_id: "x".repeat(101) }, { address_verification_id: true }]) {
         assert.deepEqual(E.verificationCallback(body), { ok: false });
     }
-    assert.equal(E.verificationIgnoredLine({ id: "19", why: "x" }), "IDENTITY_CALLBACK_IGNORED verification=19 reason=x - nothing was changed and nothing was kept.");
-    assert.match(E.verificationIgnoredLine(), /verification=none reason=unknown/);
+    assert.equal(E.verificationIgnoredLine({ id: "19", status: "Approved", why: "x" }), "IDENTITY_CALLBACK_IGNORED verification=19 status=Approved reason=x - nothing was changed and nothing was kept.");
+    assert.match(E.verificationIgnoredLine(), /verification=none status=none reason=unknown/);
+});
+
+test("R3: the status of an ignored callback is written as plain text - no control characters, 40 characters at most, and nothing else of the body", () => {
+    assert.equal(E.callbackStatus({ status: "Approved" }), "Approved");
+    assert.equal(E.callbackStatus({ status: " Rejected\n" }), "Rejected");
+    assert.equal(E.callbackStatus({ status: 7 }), "7");
+    assert.equal(E.callbackStatus({ status: "Appr\u0007oved\r\nIDENTITY_CALLBACK_IGNORED verification=1" }), "ApprovedIDENTITY_CALLBACK_IGNORED verifi", "a made-up second line cannot be started: the line break is gone, and it is cut at 40");
+    assert.equal(E.callbackStatus({ status: "x".repeat(500) }).length, 40);
+    for (const body of [undefined, null, {}, [], "x", { status: null }, { status: "" }, { status: "  " }, { status: { a: 1 } }, { status: ["Approved"] }, { status: true }]) assert.equal(E.callbackStatus(body), "none");
+    assert.equal(E.callbackStatus({ status: "Approved", reject_reason: "made-up reason", address_verification_id: "19", secret: "made-up" }), "Approved");
+});
+
+test("R1: an id is plain text or a finite number - not a list, an object, an operator, nothing", () => {
+    for (const id of ["idn-1", "7", 7, 0]) assert.equal(E.isPlainId(id), true, String(id));
+    for (const id of ["", null, undefined, NaN, Infinity, true, ["idn-1"], ["a", "b"], { $ne: null }, { like: "%" }, () => "x"]) assert.equal(E.isPlainId(id), false);
+});
+
+test("R1: a lookup is of plain ids - a list finds any one of its members, an operator whatever it matches, and nothing at all finds any row", () => {
+    const or = Symbol("or");
+    assert.equal(E.plainWhere({ identity_id: "idn-1" }), true);
+    assert.equal(E.plainWhere({ identity_id: "idn-1", address_id: 7 }), true);
+    assert.equal(E.plainWhere({ [or]: [{ proof_id: "p-1" }, { uuid: "p-1" }] }), true, "an OR the handler wrote, of plain ids");
+    for (const where of [
+        { identity_id: ["idn-theirs", "idn-mine"] }, { identity_id: ["idn-mine"] }, { identity_id: { $ne: null } }, { uuid: { like: "%" } }, { identity_id: "idn-1", address_id: ["a"] },
+        { identity_id: "" }, { identity_id: null }, { identity_id: undefined }, {}, null, undefined, "idn-1", ["idn-1"],
+        { [or]: [{ proof_id: ["p-1", "p-2"] }, { uuid: "p-1" }] }, { [or]: [{ proof_id: { $ne: null } }] }, { [or]: "p-1" }, { [or]: [["p-1"]] },
+    ]) assert.equal(E.plainWhere(where), false, JSON.stringify(where));
 });
 
 test("the sentences", () => {
