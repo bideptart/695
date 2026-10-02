@@ -957,7 +957,9 @@ const stockLevels = (rows: Json[]): Json[] => {
       add("sold");
     } else if (row.state === "released") add("released");
     else if (row.state === "expired") add("expired");
-    else if (row.stage === "shelf") add("free");
+    /* "free" is the state, as the list's own `states` counts it: on the shelf,
+       held in a checkout, being ordered, or on an account and routed nowhere. */
+    else if (row.state === "free") add("free");
     buckets.set(key, bucket);
   }
   return [...buckets.values()];

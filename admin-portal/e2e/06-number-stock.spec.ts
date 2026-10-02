@@ -4,8 +4,9 @@ import { because, expect, pending, rowWith, test } from "./support/session";
 /*
  * Number stock (src/components/DIDInventory) as it is today (ffa400d5).
  *
- * The mock's stock is 64 numbers in every state there is. Counted from it:
- *   31 on the shelf, 3 held in a checkout, 14 on a company's account.
+ * The mock's stock is 64 numbers in every state there is. Counted from it,
+ * the way the server's levels count: 40 free (31 of them on the shelf, the
+ * rest held, being ordered or routed nowhere), 3 held in a checkout, 14 sold.
  *
  * Two things today's screen does are pinned here as pending tests for the
  * correct behaviour, because they are what "hard to use" means in
@@ -25,7 +26,7 @@ test.describe("Number stock (today)", () => {
     const api = await office.open("/did-inventory");
     await expect(page.getByRole("main").getByRole("heading", { name: "Number stock" })).toBeVisible();
 
-    await expect(summary(page, "On the shelf")).toContainText("31");
+    await expect(summary(page, "On the shelf")).toContainText("40");
     await expect(summary(page, "Reserved")).toContainText("3");
     await expect(summary(page, "Sold")).toContainText("14");
     await expect(summary(page, "Carrier cost")).toContainText("$80.60");
