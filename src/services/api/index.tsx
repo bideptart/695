@@ -4298,3 +4298,19 @@ export const deleteSmsTemplate = (data: { id: string }) => {
     data,
   });
 };
+
+/* Links a recording already uploaded to media (type video_recording) to its
+   meeting: video-api looks the meeting up by meetingId (the room code) and
+   adds a row to the Recordings list. duration is in seconds, fileSize bytes. */
+export const saveMeetingRecordingWebhook = (data: {
+  meetingId: string;
+  fileName: string;
+  duration: number;
+  fileSize: number;
+}) => {
+  return apiClient({
+    method: routes.MEETING_RECORDING_WEBHOOK.METHOD,
+    url: routes.MEETING_RECORDING_WEBHOOK.URL,
+    data,
+  });
+};

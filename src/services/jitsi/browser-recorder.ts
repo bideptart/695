@@ -1,0 +1,694 @@
+import { handleAlert } from '@/lib/utils';
+import { mediaUploadUrl, saveMeetingRecordingWebhook } from '@/services/api';
+import { createElement } from 'react';
+
+/*
+ * Meeting recording made in the host's own browser.
+ *
+ * The Jitsi deployment has no Jibri, so Jicofo answers every recording request
+ * with item-not-found. Instead the host's tab records itself: getDisplayMedia
+ * of "this tab" gives the picture everyone sees on the host's screen, and the
+ * sound is the tab's own audio (every remote voice, since they play through
+ * <audio> elements in this page) mixed with the host's microphone, which the
+ * tab never plays back. If the person does not tick "Share tab audio", the
+ * remote <audio> elements are mixed in directly instead.
+ *
+ * When it stops, the file is uploaded to media (type video_recording) and
+ * linked to the meeting through the save-recording webhook, which is what the
+ * Recordings list reads. If any of that fails the file is handed to the person
+ * as a download, so a recording is never silently lost.
+ */
+
+export type BrowserRecordingResult = {
+  blob: Blob;
+  durationSeconds: number;
+  mime: string;
+};
+
+export type BrowserRecorderOptions = {
+  /* The current local microphone track. Polled, so a device switch (which
+     replaces the Jitsi track) or a new track after joining is followed. */
+  getMicTrack?: () => MediaStreamTrack | null | undefined;
+  /* Container of the hidden remote <audio> elements (fallback audio). */
+  remoteAudioContainerId?: string;
+  /* The capture ended on its own: the person pressed the browser's
+     "Stop sharing", or the recorder failed. stop() has already been called. */
+  onEnded?: () => void;
+};
+
+export class RecordingCancelledError extends Error {
+  constructor() {
+    super('Screen sharing was cancelled');
+    this.name = 'RecordingCancelledError';
+  }
+}
+
+export const RECORDING_MIME_CANDIDATES = [
+  'video/webm;codecs=vp9,opus',
+  'video/webm;codecs=vp8,opus',
+  'video/webm',
+];
+
+const POLL_MS = 500;
+const STOP_TIMEOUT_MS = 5000;
+
+export const pickRecordingMime = () => {
+  if (typeof MediaRecorder === 'undefined') return '';
+  return (
+    RECORDING_MIME_CANDIDATES.find((type) => {
+      try {
+        return MediaRecorder.isTypeSupported(type);
+      } catch {
+        return false;
+      }
+    }) || ''
+  );
+};
+
+export const isBrowserRecordingSupported = () =>
+  typeof window !== 'undefined' &&
+  typeof MediaRecorder !== 'undefined' &&
+  typeof navigator !== 'undefined' &&
+  Boolean(navigator.mediaDevices?.getDisplayMedia) &&
+  typeof (window.AudioContext || (window as any).webkitAudioContext) !== 'undefined';
+
+const isLive = (track?: MediaStreamTrack | null): track is MediaStreamTrack =>
+  Boolean(track && track.readyState === 'live');
+
+export class BrowserMeetingRecorder {
+  private options: BrowserRecorderOptions;
+  private displayStream: MediaStream | null = null;
+  private audioContext: AudioContext | null = null;
+  private destination: MediaStreamAudioDestinationNode | null = null;
+  private micSource: MediaStreamAudioSourceNode | null = null;
+  private micTrackId = '';
+  private remoteSources = new Map<string, MediaStreamAudioSourceNode>();
+  private usingTabAudio = false;
+  private recorder: MediaRecorder | null = null;
+  private chunks: Blob[] = [];
+  private mime = '';
+  private startedAt = 0;
+  private stoppedAt = 0;
+  private pollTimer: number | null = null;
+  private stopPromise: Promise<BrowserRecordingResult> | null = null;
+
+  constructor(options: BrowserRecorderOptions = {}) {
+    this.options = options;
+  }
+
+  get isRecording() {
+    return Boolean(this.recorder) && !this.stopPromise;
+  }
+
+  /* True when the person shared the tab's audio, false when the remote
+     <audio> elements are being mixed in instead. */
+  get hasTabAudio() {
+    return this.usingTabAudio;
+  }
+
+  get elapsedSeconds() {
+    if (!this.startedAt) return 0;
+    return Math.max(0, ((this.stoppedAt || performance.now()) - this.startedAt) / 1000);
+  }
+
+  /* Must be called from a user gesture (the click on Record or on the
+     confirm button), since getDisplayMedia needs transient activation. */
+  async start() {
+    if (this.recorder) throw new Error('Recording is already running');
+    if (!isBrowserRecordingSupported()) {
+      throw new Error(
+        'This browser cannot record meetings. Please use a desktop browser such as Chrome or Edge.',
+      );
+    }
+
+    let display: MediaStream;
+    try {
+      display = await navigator.mediaDevices.getDisplayMedia({
+        video: { displaySurface: 'browser', frameRate: 30 },
+        audio: true,
+        preferCurrentTab: true,
+        selfBrowserSurface: 'include',
+        surfaceSwitching: 'exclude',
+        systemAudio: 'include',
+      } as any);
+    } catch (err: any) {
+      /* Closing the picker or pressing Cancel rejects with NotAllowedError
+         (AbortError in some builds); neither is a failure worth reporting. */
+      if (err?.name === 'NotAllowedError' || err?.name === 'AbortError') {
+        throw new RecordingCancelledError();
+      }
+      throw err;
+    }
+
+    try {
+      this.displayStream = display;
+      const videoTrack = display.getVideoTracks()[0];
+      if (!videoTrack) throw new Error('The shared tab has no picture');
+
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      this.audioContext = new AudioCtx();
+      try {
+        await this.audioContext.resume();
+      } catch {
+        // Still running inside the user gesture in practice; ignore.
+      }
+      this.destination = this.audioContext.createMediaStreamDestination();
+
+      const tabAudio = display.getAudioTracks()[0];
+      if (isLive(tabAudio)) {
+        this.usingTabAudio = true;
+        this.audioContext
+          .createMediaStreamSource(new MediaStream([tabAudio]))
+          .connect(this.destination);
+      } else {
+        this.usingTabAudio = false;
+        this.syncRemoteAudio();
+      }
+      this.syncMic();
+
+      const mixedAudio = this.destination.stream.getAudioTracks()[0];
+      const stream = new MediaStream([videoTrack, ...(mixedAudio ? [mixedAudio] : [])]);
+
+      this.mime = pickRecordingMime();
+      this.chunks = [];
+      this.recorder = new MediaRecorder(stream, {
+        ...(this.mime ? { mimeType: this.mime } : {}),
+        videoBitsPerSecond: 2_500_000,
+        audioBitsPerSecond: 128_000,
+      });
+      this.mime = this.recorder.mimeType || this.mime || 'video/webm';
+      this.recorder.ondataavailable = (event) => {
+        if (event.data && event.data.size) this.chunks.push(event.data);
+      };
+      this.recorder.onerror = (event: any) => {
+        console.error('Browser recording failed', event?.error || event);
+        void this.stop().finally(() => this.options.onEnded?.());
+      };
+
+      /* "Stop sharing" in the browser bar ends the video track: finish the
+         recording exactly like a normal stop. */
+      videoTrack.addEventListener('ended', () => {
+        if (this.stopPromise) return;
+        void this.stop().finally(() => this.options.onEnded?.());
+      });
+
+      this.recorder.start(1000);
+      this.startedAt = performance.now();
+      this.pollTimer = window.setInterval(() => {
+        this.syncMic();
+        if (!this.usingTabAudio) this.syncRemoteAudio();
+      }, POLL_MS);
+    } catch (err) {
+      this.teardown();
+      throw err;
+    }
+  }
+
+  /* Stops once; later calls (the share bar's Stop, the button, ending the
+     meeting) all receive the same result. */
+  stop(): Promise<BrowserRecordingResult> {
+    if (this.stopPromise) return this.stopPromise;
+    const recorder = this.recorder;
+    this.stopPromise = new Promise<BrowserRecordingResult>((resolve) => {
+      let done = false;
+      const finish = async () => {
+        if (done) return;
+        done = true;
+        if (!this.stoppedAt) this.stoppedAt = performance.now();
+        const durationMs = Math.max(0, this.stoppedAt - this.startedAt);
+        const mime = this.mime || 'video/webm';
+        this.teardown();
+        let blob = new Blob(this.chunks, { type: mime });
+        this.chunks = [];
+        try {
+          blob = await fixWebmDuration(blob, durationMs);
+        } catch (err) {
+          console.warn('Could not write the recording duration', err);
+        }
+        resolve({ blob, durationSeconds: Math.round(durationMs / 1000), mime });
+      };
+
+      this.stoppedAt = performance.now();
+      if (!recorder || recorder.state === 'inactive') {
+        void finish();
+        return;
+      }
+      recorder.addEventListener('stop', () => void finish(), { once: true });
+      window.setTimeout(() => void finish(), STOP_TIMEOUT_MS);
+      try {
+        recorder.stop();
+      } catch {
+        void finish();
+      }
+    });
+    return this.stopPromise;
+  }
+
+  private syncMic() {
+    const ctx = this.audioContext;
+    const dest = this.destination;
+    if (!ctx || !dest) return;
+    let track: MediaStreamTrack | null | undefined = null;
+    try {
+      track = this.options.getMicTrack?.();
+    } catch {
+      track = null;
+    }
+    const nextId = isLive(track) ? track.id : '';
+    if (nextId === this.micTrackId) return;
+    try {
+      this.micSource?.disconnect();
+    } catch {
+      // Already disconnected.
+    }
+    this.micSource = null;
+    this.micTrackId = nextId;
+    if (!isLive(track)) return;
+    try {
+      /* A muted Jitsi mic is a disabled track, which WebAudio reads as
+         silence, so mute needs no extra handling. */
+      this.micSource = ctx.createMediaStreamSource(new MediaStream([track]));
+      this.micSource.connect(dest);
+    } catch (err) {
+      console.warn('Could not add the microphone to the recording', err);
+      this.micTrackId = '';
+    }
+  }
+
+  private syncRemoteAudio() {
+    const ctx = this.audioContext;
+    const dest = this.destination;
+    if (!ctx || !dest) return;
+    const container = document.getElementById(
+      this.options.remoteAudioContainerId || 'RemoteAudioContainer',
+    );
+    const live = new Map<string, MediaStream>();
+    container?.querySelectorAll('audio').forEach((el) => {
+      const stream = (el as HTMLAudioElement).srcObject as MediaStream | null;
+      const track = stream?.getAudioTracks?.()[0];
+      if (stream && isLive(track)) live.set(track.id, stream);
+    });
+    this.remoteSources.forEach((node, id) => {
+      if (live.has(id)) return;
+      try {
+        node.disconnect();
+      } catch {
+        // Already disconnected.
+      }
+      this.remoteSources.delete(id);
+    });
+    live.forEach((stream, id) => {
+      if (this.remoteSources.has(id)) return;
+      try {
+        const node = ctx.createMediaStreamSource(stream);
+        node.connect(dest);
+        this.remoteSources.set(id, node);
+      } catch (err) {
+        console.warn('Could not add a remote voice to the recording', err);
+      }
+    });
+  }
+
+  private teardown() {
+    if (this.pollTimer != null) {
+      window.clearInterval(this.pollTimer);
+      this.pollTimer = null;
+    }
+    try {
+      this.micSource?.disconnect();
+    } catch {
+      // ignore
+    }
+    this.micSource = null;
+    this.remoteSources.forEach((node) => {
+      try {
+        node.disconnect();
+      } catch {
+        // ignore
+      }
+    });
+    this.remoteSources.clear();
+    /* Ends the browser's "sharing this tab" bar. */
+    this.displayStream?.getTracks().forEach((track) => {
+      try {
+        track.stop();
+      } catch {
+        // ignore
+      }
+    });
+    this.displayStream = null;
+    this.destination?.stream.getTracks().forEach((track) => track.stop());
+    this.destination = null;
+    const ctx = this.audioContext;
+    this.audioContext = null;
+    if (ctx && ctx.state !== 'closed') void ctx.close().catch(() => undefined);
+  }
+}
+
+/* ------------------------------------------------------------------------ */
+/* WebM duration                                                             */
+/* ------------------------------------------------------------------------ */
+
+/*
+ * MediaRecorder writes a live WebM: the Segment has an unknown size and the
+ * Info element has no Duration, so players show no length and cannot seek
+ * until they have read the whole file. This writes the Duration into the
+ * header (the same fix fix-webm-duration applies). Only the first bytes of
+ * the file are touched; on anything unexpected the original blob is kept.
+ */
+const ID_SEGMENT = 0x18538067;
+const ID_INFO = 0x1549a966;
+const ID_SEEKHEAD = 0x114d9b74;
+const ID_TIMECODE_SCALE = 0x2ad7b1;
+const ID_DURATION = 0x4489;
+const ID_CLUSTER = 0x1f43b675;
+const ID_TRACKS = 0x1654ae6b;
+
+type Vint = { value: number; length: number; unknown: boolean };
+
+const readId = (bytes: Uint8Array, pos: number): Vint | null => {
+  const first = bytes[pos];
+  if (first === undefined || first === 0) return null;
+  let length = 1;
+  while (length <= 4 && !(first & (0x80 >> (length - 1)))) length += 1;
+  if (length > 4 || pos + length > bytes.length) return null;
+  let value = 0;
+  for (let i = 0; i < length; i += 1) value = value * 256 + bytes[pos + i];
+  return { value, length, unknown: false };
+};
+
+const readSize = (bytes: Uint8Array, pos: number): Vint | null => {
+  const first = bytes[pos];
+  if (first === undefined || first === 0) return null;
+  let length = 1;
+  while (length <= 8 && !(first & (0x80 >> (length - 1)))) length += 1;
+  if (length > 8 || pos + length > bytes.length) return null;
+  let value = first & (0xff >> length);
+  let allOnes = value === 0xff >> length;
+  for (let i = 1; i < length; i += 1) {
+    value = value * 256 + bytes[pos + i];
+    if (bytes[pos + i] !== 0xff) allOnes = false;
+  }
+  return { value, length, unknown: allOnes };
+};
+
+const encodeSize8 = (value: number) => {
+  const out = new Uint8Array(8);
+  out[0] = 0x01;
+  let rest = value;
+  for (let i = 7; i >= 1; i -= 1) {
+    out[i] = rest % 256;
+    rest = Math.floor(rest / 256);
+  }
+  return out;
+};
+
+export const patchWebmDuration = (head: Uint8Array, durationMs: number): Uint8Array | null => {
+  if (!(durationMs > 0)) return null;
+  // EBML header, then the Segment.
+  const ebml = readId(head, 0);
+  if (!ebml || ebml.value !== 0x1a45dfa3) return null;
+  const ebmlSize = readSize(head, ebml.length);
+  if (!ebmlSize || ebmlSize.unknown) return null;
+  let pos = ebml.length + ebmlSize.length + ebmlSize.value;
+  const segment = readId(head, pos);
+  if (!segment || segment.value !== ID_SEGMENT) return null;
+  const segmentSize = readSize(head, pos + segment.length);
+  if (!segmentSize) return null;
+  pos += segment.length + segmentSize.length;
+
+  let sawSeekHead = false;
+  while (pos < head.length) {
+    const id = readId(head, pos);
+    if (!id) return null;
+    const size = readSize(head, pos + id.length);
+    if (!size || size.unknown) return null;
+    const dataStart = pos + id.length + size.length;
+    const dataEnd = dataStart + size.value;
+    if (id.value === ID_CLUSTER || id.value === ID_TRACKS) return null; // no Info before media
+    if (id.value === ID_SEEKHEAD) sawSeekHead = true;
+    if (id.value !== ID_INFO) {
+      pos = dataEnd;
+      continue;
+    }
+    if (dataEnd > head.length) return null;
+
+    let timecodeScale = 1_000_000;
+    let durationAt = -1;
+    let durationLength = 0;
+    let child = dataStart;
+    while (child < dataEnd) {
+      const cid = readId(head, child);
+      if (!cid) return null;
+      const csize = readSize(head, child + cid.length);
+      if (!csize || csize.unknown) return null;
+      const cdata = child + cid.length + csize.length;
+      if (cid.value === ID_TIMECODE_SCALE) {
+        let scale = 0;
+        for (let i = 0; i < csize.value; i += 1) scale = scale * 256 + head[cdata + i];
+        if (scale > 0) timecodeScale = scale;
+      } else if (cid.value === ID_DURATION) {
+        durationAt = cdata;
+        durationLength = csize.value;
+      }
+      child = cdata + csize.value;
+    }
+
+    const duration = (durationMs * 1_000_000) / timecodeScale;
+    if (durationAt >= 0) {
+      const out = head.slice();
+      const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
+      if (durationLength === 8) view.setFloat64(durationAt, duration);
+      else if (durationLength === 4) view.setFloat32(durationAt, duration);
+      else return null;
+      return out;
+    }
+    // Adding bytes would move everything a SeekHead points at.
+    if (sawSeekHead) return null;
+
+    const durationElement = new Uint8Array(11);
+    durationElement[0] = 0x44;
+    durationElement[1] = 0x89;
+    durationElement[2] = 0x88; // size 8
+    new DataView(durationElement.buffer).setFloat64(3, duration);
+
+    const infoBody = head.slice(dataStart, dataEnd);
+    const newSize = encodeSize8(infoBody.length + durationElement.length);
+    const before = head.slice(0, pos + id.length);
+    const after = head.slice(dataEnd);
+    const out = new Uint8Array(
+      before.length + newSize.length + infoBody.length + durationElement.length + after.length,
+    );
+    let at = 0;
+    for (const part of [before, newSize, infoBody, durationElement, after]) {
+      out.set(part, at);
+      at += part.length;
+    }
+    return out;
+  }
+  return null;
+};
+
+const readBlobBytes = async (blob: Blob): Promise<Uint8Array> => {
+  if (typeof blob.arrayBuffer === 'function') return new Uint8Array(await blob.arrayBuffer());
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsArrayBuffer(blob);
+  });
+};
+
+export const fixWebmDuration = async (blob: Blob, durationMs: number): Promise<Blob> => {
+  if (!blob.size || !/webm/i.test(blob.type || 'video/webm')) return blob;
+  const headLength = Math.min(blob.size, 64 * 1024);
+  const head = await readBlobBytes(blob.slice(0, headLength));
+  const patched = patchWebmDuration(head, durationMs);
+  if (!patched) return blob;
+  return new Blob([patched as BlobPart, blob.slice(headLength)], { type: blob.type });
+};
+
+/* ------------------------------------------------------------------------ */
+/* Upload                                                                    */
+/* ------------------------------------------------------------------------ */
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+
+/* Safari's MediaRecorder only writes MP4; every other browser here writes WebM. */
+export const recordingExtension = (mime = '') => (/mp4/i.test(mime) ? 'mp4' : 'webm');
+
+export const recordingFileName = (meetCode: string, at: Date = new Date(), extension = 'webm') => {
+  const code = String(meetCode || 'meeting').replace(/[^A-Za-z0-9_-]+/g, '-') || 'meeting';
+  const stamp =
+    `${at.getFullYear()}${pad2(at.getMonth() + 1)}${pad2(at.getDate())}-` +
+    `${pad2(at.getHours())}${pad2(at.getMinutes())}${pad2(at.getSeconds())}`;
+  return `${code}_${stamp}.${extension}`;
+};
+
+/* Saves the file on the person's computer through an object URL. */
+export const downloadRecordingLocally = (blob: Blob, fileName: string) => {
+  const url = URL.createObjectURL(blob);
+  const save = () => {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    a.rel = 'noopener';
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
+  try {
+    save();
+  } catch (err) {
+    console.warn('Automatic download was blocked', err);
+  }
+  // Kept for a while so the toast's link still works.
+  window.setTimeout(() => URL.revokeObjectURL(url), 30 * 60 * 1000);
+  return { url, save };
+};
+
+/* While a recording is running or uploading, closing the tab would lose it. */
+let pendingWork = 0;
+const onBeforeUnload = (event: BeforeUnloadEvent) => {
+  event.preventDefault();
+  event.returnValue = 'A meeting recording is still being saved.';
+  return event.returnValue;
+};
+export const holdPageOpen = () => {
+  pendingWork += 1;
+  if (pendingWork === 1) window.addEventListener('beforeunload', onBeforeUnload);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    pendingWork = Math.max(0, pendingWork - 1);
+    if (pendingWork === 0) window.removeEventListener('beforeunload', onBeforeUnload);
+  };
+};
+
+export type UploadDeps = {
+  getUploadUrl: (data: { uuid: string; type: string; file_name: string }) => Promise<any>;
+  saveWebhook: (data: {
+    meetingId: string;
+    fileName: string;
+    duration: number;
+    fileSize: number;
+  }) => Promise<any>;
+  fetchImpl: typeof fetch;
+  notify: (text: any, type: 'info' | 'success' | 'error' | 'warning') => void;
+  download: (blob: Blob, fileName: string) => { save: () => void } | void;
+};
+
+const defaultDeps = (): UploadDeps => ({
+  getUploadUrl: (data) => mediaUploadUrl(data),
+  saveWebhook: (data) => saveMeetingRecordingWebhook(data),
+  fetchImpl: (...args) => fetch(...args),
+  notify: (text, type) => handleAlert({ text, type }),
+  download: downloadRecordingLocally,
+});
+
+export type UploadOutcome =
+  | { status: 'saved'; fileName: string }
+  | { status: 'failed'; fileName: string; message: string };
+
+/*
+ * mediaUploadUrl → PUT the file → save-recording webhook. Never throws: a
+ * failure ends in a local download of the file and an error toast.
+ */
+export const uploadMeetingRecording = async (
+  {
+    blob,
+    meetCode,
+    companyUuid,
+    durationSeconds,
+    startedAt = new Date(),
+  }: {
+    blob: Blob;
+    meetCode: string;
+    companyUuid?: string | null;
+    durationSeconds: number;
+    startedAt?: Date;
+  },
+  overrides: Partial<UploadDeps> = {},
+): Promise<UploadOutcome> => {
+  const deps = { ...defaultDeps(), ...overrides };
+  const wantedName = recordingFileName(meetCode, startedAt, recordingExtension(blob?.type));
+  const release = holdPageOpen();
+  try {
+    if (!blob?.size) {
+      deps.notify('The recording was empty, so there was nothing to save.', 'error');
+      return { status: 'failed', fileName: wantedName, message: 'empty recording' };
+    }
+    deps.notify('Saving recording…', 'info');
+    try {
+      if (!companyUuid) throw new Error('your company account could not be identified');
+      if (!meetCode) throw new Error('the meeting code is missing');
+
+      const ask = await deps.getUploadUrl({
+        uuid: companyUuid,
+        type: 'video_recording',
+        file_name: wantedName,
+      });
+      const result = ask?.data?.data?.result;
+      if (!result?.url || !result?.file_name) throw new Error('no upload address was returned');
+
+      const put = await deps.fetchImpl(result.url, {
+        method: 'PUT',
+        headers: { 'Content-Type': blob.type || 'video/webm' },
+        body: blob,
+      });
+      if (!put.ok) throw new Error(`storage refused the file (${put.status})`);
+
+      const saved = await deps.saveWebhook({
+        meetingId: meetCode,
+        fileName: result.file_name,
+        duration: Math.max(0, Math.round(durationSeconds || 0)),
+        fileSize: blob.size,
+      });
+      /* video-api answers result:true, or no result when it cannot find the
+         meeting by its code (then no row exists). */
+      const body = saved?.data;
+      const linked = body?.data?.result;
+      if (body?.success === false || linked == null || linked === false) {
+        throw new Error('the file was uploaded but could not be linked to this meeting');
+      }
+
+      deps.notify('Recording saved to Recordings', 'success');
+      return { status: 'saved', fileName: result.file_name };
+    } catch (err: any) {
+      const reason =
+        err?.response?.data?.error?.message || err?.message || 'an unexpected error occurred';
+      console.error('Saving the meeting recording failed', err);
+      let saveAgain: (() => void) | undefined;
+      try {
+        const handle = deps.download(blob, wantedName);
+        saveAgain = handle ? handle.save : undefined;
+      } catch (downloadErr) {
+        console.error('Local download of the recording failed', downloadErr);
+      }
+      deps.notify(
+        createElement(
+          'span',
+          null,
+          `Could not save the recording to Recordings (${reason}). A copy was downloaded to your computer as ${wantedName}.`,
+          saveAgain
+            ? createElement(
+                'button',
+                {
+                  type: 'button',
+                  onClick: saveAgain,
+                  style: { marginLeft: 6, textDecoration: 'underline', fontWeight: 600 },
+                },
+                'Download again',
+              )
+            : null,
+        ),
+        'error',
+      );
+      return { status: 'failed', fileName: wantedName, message: reason };
+    }
+  } finally {
+    release();
+  }
+};

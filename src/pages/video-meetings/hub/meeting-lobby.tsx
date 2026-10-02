@@ -11,6 +11,7 @@ import {
   Lock,
   Mic,
   MicOff,
+  PictureInPicture2,
   RefreshCw,
   RotateCcw,
   SlidersHorizontal,
@@ -26,6 +27,11 @@ import { useUser } from '@/hooks/use-user';
 import { handleAlert } from '@/lib/utils';
 import { playTestTone, useStreamLevel } from '@/lib/media-preview';
 import { meetingTabUrl, saveJoinPrefs } from '@/lib/meeting-join-prefs';
+import {
+  pipSupported,
+  togglePictureInPicture,
+  usePictureInPictureActive,
+} from '@/lib/picture-in-picture';
 import {
   DEFAULT_ADJUSTMENTS,
   adjustmentsActive,
@@ -53,7 +59,11 @@ import './meeting-lobby.css';
  */
 
 type Mode = 'start' | 'join';
-type DeviceLists = { mics: MediaDeviceInfo[]; cams: MediaDeviceInfo[]; speakers: MediaDeviceInfo[] };
+type DeviceLists = {
+  mics: MediaDeviceInfo[];
+  cams: MediaDeviceInfo[];
+  speakers: MediaDeviceInfo[];
+};
 type Background = Record<string, any>;
 
 const METER_BARS = 10;
@@ -186,6 +196,7 @@ const MeetingLobby = ({
   const [speakerTest, setSpeakerTest] = useState<'' | 'playing' | 'done' | 'failed'>('');
   const [busy, setBusy] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const pipActive = usePictureInPictureActive(videoRef);
   const live = useRef<{ video: MediaStream | null; audio: MediaStream | null; effect: any }>({
     video: null,
     audio: null,
@@ -247,7 +258,10 @@ const MeetingLobby = ({
         if (cancelled) return;
         setMediaError(describeStartError(err));
         try {
-          stream = await withTimeout(navigator.mediaDevices.getUserMedia({ audio: true }), START_TIMEOUT_MS);
+          stream = await withTimeout(
+            navigator.mediaDevices.getUserMedia({ audio: true }),
+            START_TIMEOUT_MS,
+          );
         } catch {
           stream = null;
         }
@@ -260,7 +274,9 @@ const MeetingLobby = ({
       setVideoStream(videoTrack ? new MediaStream([videoTrack]) : null);
       setAudioStream(audioTrack ? new MediaStream([audioTrack]) : null);
       const openedCam = videoTrack?.getSettings().deviceId || '';
-      setCamId(lists.cams.some((d) => d.deviceId === openedCam) ? openedCam : pickDefault(lists.cams));
+      setCamId(
+        lists.cams.some((d) => d.deviceId === openedCam) ? openedCam : pickDefault(lists.cams),
+      );
       setMicId(pickDefault(lists.mics));
       setSpeakerId(pickDefault(lists.speakers));
       setStartState(videoTrack || audioTrack ? 'ready' : 'failed');
@@ -372,6 +388,8 @@ const MeetingLobby = ({
   }, [shownVideo]);
 
   const releaseMedia = useCallback(() => {
+    if (document.pictureInPictureElement === videoRef.current)
+      void document.exitPictureInPicture().catch(() => null);
     try {
       live.current.effect?.stopEffect?.();
     } catch {
@@ -404,7 +422,10 @@ const MeetingLobby = ({
       return;
     }
     if (!passwordValid) {
-      handleAlert({ type: 'error', text: 'The password must be 4 to 12 letters, numbers or symbols.' });
+      handleAlert({
+        type: 'error',
+        text: 'The password must be 4 to 12 letters, numbers or symbols.',
+      });
       return;
     }
     /* Opened synchronously, inside the click, so pop-up blockers allow it;
@@ -463,14 +484,19 @@ const MeetingLobby = ({
       tab?.close();
       handleAlert({
         type: 'error',
-        text: getApiErrorMessage(error, error?.message || "Couldn't start the meeting. Please try again."),
+        text: getApiErrorMessage(
+          error,
+          error?.message || "Couldn't start the meeting. Please try again.",
+        ),
       });
     } finally {
       setBusy(false);
     }
   };
 
-  const selectedBg = background?.backgroundEffectEnabled ? String(background.selectedThumbnail) : 'none';
+  const selectedBg = background?.backgroundEffectEnabled
+    ? String(background.selectedThumbnail)
+    : 'none';
   const cameraLive = camOn && Boolean(shownVideo);
   const initials =
     fullName
@@ -571,7 +597,10 @@ const MeetingLobby = ({
                   </div>
                 )}
                 <span className="vmx-lobby-badge">
-                  <span className={`vmx-lobby-dot${cameraLive ? ' is-on' : ''}`} aria-hidden="true" />
+                  <span
+                    className={`vmx-lobby-dot${cameraLive ? ' is-on' : ''}`}
+                    aria-hidden="true"
+                  />
                   {cameraLive ? 'Camera is on' : 'Camera is off'}
                   {fxBusy ? ' · applying effects…' : ''}
                 </span>
@@ -595,6 +624,26 @@ const MeetingLobby = ({
                     {camOn ? <Video size={18} /> : <VideoOff size={18} />}
                     <span>Camera</span>
                   </button>
+                  {pipSupported() && (
+                    <>
+                      <span className="vmx-lobby-ctl-sep" aria-hidden="true" />
+                      <button
+                        type="button"
+                        className={`vmx-lobby-ctl is-pip${pipActive ? ' is-active' : ''}`}
+                        aria-pressed={pipActive}
+                        disabled={!cameraLive}
+                        title={
+                          cameraLive
+                            ? 'Picture-in-picture'
+                            : 'Turn the camera on to use picture-in-picture'
+                        }
+                        onClick={() => void togglePictureInPicture(videoRef.current)}
+                      >
+                        <PictureInPicture2 size={18} />
+                        <span>PiP</span>
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
               {mediaError && <p className="vmx-lobby-error">{mediaError}</p>}
@@ -634,7 +683,10 @@ const MeetingLobby = ({
                     disabled={!camOn}
                     onClick={() => setBackground(imageBackground(img))}
                   >
-                    <span className="vmx-lobby-swatch" style={{ backgroundImage: `url(${img.background})` }} />
+                    <span
+                      className="vmx-lobby-swatch"
+                      style={{ backgroundImage: `url(${img.background})` }}
+                    />
                     {`Picture ${i + 1}`}
                   </button>
                 ))}
@@ -647,26 +699,32 @@ const MeetingLobby = ({
                   <Headphones size={16} aria-hidden="true" />
                   Audio &amp; Video Devices
                 </h4>
-                <label className="vmx-label" htmlFor="vmxLobbyMic">
-                  Microphone
-                </label>
-                <select
-                  id="vmxLobbyMic"
-                  className="vmx-select"
-                  value={micId}
-                  onChange={(e) => pickMic(e.target.value)}
-                  disabled={!devices.mics.length}
-                >
-                  {devices.mics.length ? (
-                    devices.mics.map((d, i) => (
-                      <option key={d.deviceId} value={d.deviceId}>
-                        {deviceLabel(d, i, 'Microphone')}
+                <div className="vmx-lobby-field">
+                  <label className="vmx-label" htmlFor="vmxLobbyMic">
+                    Microphone
+                  </label>
+                  <select
+                    id="vmxLobbyMic"
+                    className="vmx-select"
+                    value={micId}
+                    onChange={(e) => pickMic(e.target.value)}
+                    disabled={!devices.mics.length}
+                  >
+                    {devices.mics.length ? (
+                      devices.mics.map((d, i) => (
+                        <option key={d.deviceId} value={d.deviceId}>
+                          {deviceLabel(d, i, 'Microphone')}
+                        </option>
+                      ))
+                    ) : (
+                      <option value="">
+                        {startState === 'starting'
+                          ? 'Looking for microphones…'
+                          : 'No microphone found'}
                       </option>
-                    ))
-                  ) : (
-                    <option value="">{startState === 'starting' ? 'Looking for microphones…' : 'No microphone found'}</option>
-                  )}
-                </select>
+                    )}
+                  </select>
+                </div>
                 <div className="vmx-lobby-meter" aria-hidden="true">
                   {Array.from({ length: METER_BARS }, (_, i) => (
                     <span key={i} className={i < litBars ? 'is-lit' : ''} />
@@ -684,59 +742,67 @@ const MeetingLobby = ({
                   </em>
                 </div>
 
-                <label className="vmx-label" htmlFor="vmxLobbyCam">
-                  Camera
-                </label>
-                <select
-                  id="vmxLobbyCam"
-                  className="vmx-select"
-                  value={camId}
-                  onChange={(e) => pickCamera(e.target.value)}
-                  disabled={!devices.cams.length}
-                >
-                  {devices.cams.length ? (
-                    devices.cams.map((d, i) => (
-                      <option key={d.deviceId} value={d.deviceId}>
-                        {deviceLabel(d, i, 'Camera')}
-                      </option>
-                    ))
-                  ) : (
-                    <option value="">{startState === 'starting' ? 'Looking for cameras…' : 'No camera found'}</option>
-                  )}
-                </select>
-
-                <label className="vmx-label" htmlFor="vmxLobbySpeaker">
-                  Speaker
-                </label>
-                <div className="vmx-lobby-row">
+                <div className="vmx-lobby-field">
+                  <label className="vmx-label" htmlFor="vmxLobbyCam">
+                    Camera
+                  </label>
                   <select
-                    id="vmxLobbySpeaker"
+                    id="vmxLobbyCam"
                     className="vmx-select"
-                    value={speakerId}
-                    onChange={(e) => setSpeakerId(e.target.value)}
-                    disabled={!devices.speakers.length}
+                    value={camId}
+                    onChange={(e) => pickCamera(e.target.value)}
+                    disabled={!devices.cams.length}
                   >
-                    {devices.speakers.length ? (
-                      devices.speakers.map((d, i) => (
+                    {devices.cams.length ? (
+                      devices.cams.map((d, i) => (
                         <option key={d.deviceId} value={d.deviceId}>
-                          {deviceLabel(d, i, 'Speaker')}
+                          {deviceLabel(d, i, 'Camera')}
                         </option>
                       ))
                     ) : (
-                      <option value="">System default</option>
+                      <option value="">
+                        {startState === 'starting' ? 'Looking for cameras…' : 'No camera found'}
+                      </option>
                     )}
                   </select>
-                  <button
-                    type="button"
-                    className="vmx-btn vmx-btn-outline vmx-btn-sm"
-                    onClick={() => void testSpeaker()}
-                    disabled={speakerTest === 'playing'}
-                  >
-                    <Volume2 size={14} aria-hidden="true" />
-                    {speakerTest === 'playing' ? 'Playing…' : 'Test'}
-                  </button>
                 </div>
-                {speakerTest === 'failed' && <p className="vmx-lobby-hint">Couldn't play on that speaker.</p>}
+
+                <div className="vmx-lobby-field">
+                  <label className="vmx-label" htmlFor="vmxLobbySpeaker">
+                    Speaker
+                  </label>
+                  <div className="vmx-lobby-row">
+                    <select
+                      id="vmxLobbySpeaker"
+                      className="vmx-select"
+                      value={speakerId}
+                      onChange={(e) => setSpeakerId(e.target.value)}
+                      disabled={!devices.speakers.length}
+                    >
+                      {devices.speakers.length ? (
+                        devices.speakers.map((d, i) => (
+                          <option key={d.deviceId} value={d.deviceId}>
+                            {deviceLabel(d, i, 'Speaker')}
+                          </option>
+                        ))
+                      ) : (
+                        <option value="">System default</option>
+                      )}
+                    </select>
+                    <button
+                      type="button"
+                      className="vmx-btn vmx-btn-outline vmx-btn-sm"
+                      onClick={() => void testSpeaker()}
+                      disabled={speakerTest === 'playing'}
+                    >
+                      <Volume2 size={14} aria-hidden="true" />
+                      {speakerTest === 'playing' ? 'Playing…' : 'Test'}
+                    </button>
+                  </div>
+                </div>
+                {speakerTest === 'failed' && (
+                  <p className="vmx-lobby-hint">Couldn't play on that speaker.</p>
+                )}
               </div>
 
               {mode === 'start' && (
@@ -749,7 +815,11 @@ const MeetingLobby = ({
                       </h4>
                       <p className="vmx-lobby-hint">Require a password to join this meeting.</p>
                     </div>
-                    <Switch on={needPassword} onChange={setNeedPassword} label="Require meeting password" />
+                    <Switch
+                      on={needPassword}
+                      onChange={setNeedPassword}
+                      label="Require meeting password"
+                    />
                   </div>
                   {needPassword && (
                     <div className="vmx-lobby-row">
@@ -798,7 +868,11 @@ const MeetingLobby = ({
                     </PopoverTrigger>
                     <PopoverContent align="end" side="top" className="vmx vmx-lobby-adjust">
                       <p className="vmx-label">Appearance enhancement</p>
-                      <div className="vmx-lobby-seg" role="radiogroup" aria-label="Appearance enhancement">
+                      <div
+                        className="vmx-lobby-seg"
+                        role="radiogroup"
+                        aria-label="Appearance enhancement"
+                      >
                         {APPEARANCE.map((label, i) => (
                           <button
                             key={label}
@@ -806,7 +880,9 @@ const MeetingLobby = ({
                             role="radio"
                             aria-checked={adjust.appearance === i}
                             className={adjust.appearance === i ? 'is-active' : ''}
-                            onClick={() => setAdj('appearance', i as VideoAdjustments['appearance'])}
+                            onClick={() =>
+                              setAdj('appearance', i as VideoAdjustments['appearance'])
+                            }
                           >
                             {label}
                           </button>
@@ -827,7 +903,11 @@ const MeetingLobby = ({
                       ))}
                       <div className="vmx-lobby-fxrow">
                         <span>Low-light enhancement</span>
-                        <Switch on={adjust.lowLight} onChange={(v) => setAdj('lowLight', v)} label="Low-light enhancement" />
+                        <Switch
+                          on={adjust.lowLight}
+                          onChange={(v) => setAdj('lowLight', v)}
+                          label="Low-light enhancement"
+                        />
                       </div>
                       <div className="vmx-lobby-fxrow">
                         <span>HD camera</span>
@@ -853,14 +933,22 @@ const MeetingLobby = ({
                       <strong>Noise suppression</strong>
                       <span>Reduce background noise</span>
                     </div>
-                    <Switch on={noiseSuppression} onChange={setNoiseSuppression} label="Noise suppression" />
+                    <Switch
+                      on={noiseSuppression}
+                      onChange={setNoiseSuppression}
+                      label="Noise suppression"
+                    />
                   </div>
                   <div className="vmx-lobby-fxrow">
                     <div>
                       <strong>Touch up my appearance</strong>
                       <span>Slightly enhance appearance</span>
                     </div>
-                    <Switch on={adjust.touchUp} onChange={(v) => setAdj('touchUp', v)} label="Touch up my appearance" />
+                    <Switch
+                      on={adjust.touchUp}
+                      onChange={(v) => setAdj('touchUp', v)}
+                      label="Touch up my appearance"
+                    />
                   </div>
                   <div className="vmx-lobby-fxrow">
                     <div>
@@ -882,7 +970,10 @@ const MeetingLobby = ({
                   </div>
                 </div>
                 <p className="vmx-lobby-hint vmx-lobby-fxstatus">
-                  <span className={`vmx-lobby-dot${audio && noiseSuppression ? ' is-on' : ''}`} aria-hidden="true" />
+                  <span
+                    className={`vmx-lobby-dot${audio && noiseSuppression ? ' is-on' : ''}`}
+                    aria-hidden="true"
+                  />
                   {fxStatus}
                 </p>
               </div>
@@ -890,11 +981,23 @@ const MeetingLobby = ({
           </div>
 
           <footer className="vmx-lobby-foot">
-            <span className="vmx-lobby-hint">The meeting opens in a new tab with these settings.</span>
-            <button type="button" className="vmx-btn vmx-btn-outline" onClick={onClose} disabled={busy}>
+            <span className="vmx-lobby-hint">
+              The meeting opens in a new tab with these settings.
+            </span>
+            <button
+              type="button"
+              className="vmx-btn vmx-btn-outline"
+              onClick={onClose}
+              disabled={busy}
+            >
               Cancel
             </button>
-            <button type="button" className="vmx-btn vmx-btn-primary" onClick={() => void go()} disabled={busy}>
+            <button
+              type="button"
+              className="vmx-btn vmx-btn-primary"
+              onClick={() => void go()}
+              disabled={busy}
+            >
               <Video size={15} aria-hidden="true" />
               {busy ? 'Opening…' : mode === 'start' ? 'Start Meeting' : 'Join Meeting'}
             </button>
