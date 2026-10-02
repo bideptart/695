@@ -1,4 +1,5 @@
 import { SESSION_NAME } from '@/lib/utils';
+import { forgetPersonInThisTab } from '@/lib/sign-out-storage';
 import {
   dropSessionHere,
   endSessionForThisTab,
@@ -139,6 +140,13 @@ export const UserProvider = ({ children }: { children: ReactNode }) => {
     const onStorage = (event: StorageEvent) => {
       if (event.storageArea && event.storageArea !== window.localStorage) return;
       if (!tabMustReloadFor({ key: event.key, oldValue: event.oldValue, newValue: event.newValue }, tokenInUseRef.current)) return;
+      /* FIRST, what this tab still holds of the person. The tab that signed
+         out emptied the storage the tabs share; it could not reach this tab's
+         own - what is in memory here, and this tab's session storage, which
+         survives the reload below. An unsent draft typed in this tab was
+         still there for whoever signed in on it next. Local storage is not
+         touched: it may already hold the next person's things. */
+      forgetPersonInThisTab();
       /* NOT UNDER A CALL OR A MEETING. A reload ends both, and the person on
          the call did not cause this. So the session is ended for this tab
          without the reload: it is cut off from the API (the token in storage

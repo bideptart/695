@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import { mockApi, signedIn, TOKEN } from './support/api-mock';
+import { ME_UUID, OTHER_UUID, mockApi, signedIn, TOKEN } from './support/api-mock';
+import { CHAT_ID, draftOf, openTheConversation, storedText } from './support/messenger';
 
 /*
  * The other tabs.
@@ -90,4 +91,72 @@ test('a tab that is not signed in is left alone when another tab signs in', asyn
   /* What was being typed is still there. */
   expect(await second.evaluate(() => (window as any).__beforeTheChange)).toBe(true);
   await expect(second.getByPlaceholder('Enter Your Email')).toHaveValue('half-typed@example.invalid');
+});
+
+/*
+ * What a second tab still holds.
+ *
+ * Session storage belongs to the tab. Signing out in one tab emptied the
+ * storage the tabs share and could not reach the other tab's own: an unsent
+ * message typed there was still in it after the reload, and the next person to
+ * sign in on that tab and open the same conversation was shown it.
+ */
+test.describe('an unsent message typed in a second tab', () => {
+  const DRAFT = 'Typed in the second tab and never sent';
+
+  test('is gone from that tab when the session ends in the first, and the next sign-in on it opens an empty composer', async ({ context }) => {
+    const first = await context.newPage();
+    const second = await context.newPage();
+    await mockApi(first);
+    await mockApi(second, { socket: {}, messenger: {} });
+    await signedIn(first);
+    await first.goto('/dashboard');
+    await expect(first.getByRole('button', { name: 'Ada Lovelace', exact: true })).toBeVisible();
+
+    const composer = await openTheConversation(second);
+    await composer.click();
+    await second.keyboard.type(DRAFT, { delay: 10 });
+    await expect.poll(() => storedText(second)).toContain(DRAFT);
+
+    /* Sign out in the FIRST tab. The second is never touched. */
+    await first.getByRole('button', { name: 'Ada Lovelace', exact: true }).click();
+    await first.getByText('Sign out', { exact: true }).click();
+    await expect(first.getByRole('heading', { name: 'Log in to your account' })).toBeVisible({ timeout: 20_000 });
+
+    await expect(second.getByRole('heading', { name: 'Log in to your account' })).toBeVisible({ timeout: 20_000 });
+    expect(await storedText(second)).not.toContain(DRAFT);
+    expect(await second.evaluate(() => Object.keys(window.sessionStorage).filter((key) => key.includes('draft')).map((key) => `${key}=${window.sessionStorage.getItem(key)}`))).toEqual([]);
+
+    /* The next sign-in on that tab, in the same conversation. */
+    await signedIn(second);
+    const again = await openTheConversation(second);
+    await expect(again).not.toContainText('Typed in the second tab');
+    await expect(second.locator('body')).not.toContainText(DRAFT);
+    expect(await storedText(second)).not.toContain(DRAFT);
+  });
+
+  /* And if something IS left behind - by a tab that crashed, by a version
+     before this one - it still cannot be handed to somebody else: a draft is
+     kept under the person as well as the conversation. */
+  test('a draft left in a tab under another person, or under no person, is not shown; one\'s own is', async ({ page }) => {
+    await mockApi(page, { socket: {}, messenger: {} });
+    await signedIn(page);
+    const plant = (drafts: Record<string, unknown>) =>
+      page.evaluate((value) => window.sessionStorage.setItem('mcm_chat_drafts_saved', value), JSON.stringify(drafts));
+
+    await plant({
+      [`${OTHER_UUID}:${CHAT_ID}_main`]: draftOf('Left here by Grace'),
+      [`${CHAT_ID}_main`]: draftOf('Left here before drafts had a name on them'),
+    });
+    const composer = await openTheConversation(page);
+    await expect(composer).not.toContainText('Left here');
+    await expect(page.locator('body')).not.toContainText('Left here by Grace');
+    await expect(page.locator('body')).not.toContainText('before drafts had a name');
+
+    /* The control: the same shape under the signed-in person's own name is
+       her draft, and is shown. */
+    await plant({ [`${ME_UUID}:${CHAT_ID}_main`]: draftOf('Ada left this for herself') });
+    const hers = await openTheConversation(page);
+    await expect(hers).toContainText('Ada left this for herself');
+  });
 });
