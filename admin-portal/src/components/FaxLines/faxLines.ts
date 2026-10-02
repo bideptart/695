@@ -73,12 +73,28 @@ export interface UsageMeterState {
   warning: string | null;
   /** "12 faxes · 40 pages beyond the allowance · $0.28" - what else the server counted. */
   detail: string | null;
+  /**
+   * The first line where there is only one line for it (the folded table):
+   * `text`, or - when pages were charged beyond the allowance - the same count
+   * with what was charged beside it, "120 of 120 pages · 11 charged · $0.66".
+   */
+  line: string;
+  /**
+   * For a line with no bar (the allowance not set, or not read): the pages
+   * used and what was charged, "37 pages used · 11 charged · $0.66". They
+   * have no meter to be read from, so they are printed. null with a bar, and
+   * when the usage itself is not known.
+   */
+  figures: string | null;
 }
 
 export const NO_ALLOWANCE_TEXT = "No allowance set — every page is charged per page.";
 export const USAGE_NOT_ASKED_DETAIL = "The usage service did not answer for this line. This is not a count of nought.";
 export const USAGE_NOT_READ_DETAIL = "The server could not read this line’s usage. This is not a count of nought.";
 export const ALLOWANCE_NOT_READ_TEXT = "Allowance could not be read";
+/* In the folded table one cell carries the pages and the licence, and either may be what could not be read: the line names which. */
+export const PAGES_NOT_READ = "Pages could not be read";
+export const PAGES_NOT_ASKED = "Pages could not be asked";
 /* A line that has been released sends no more faxes: what the server reports
    for it is this month's use up to the day it was released. */
 export const UP_TO_RELEASE = "up to its release";
@@ -87,6 +103,10 @@ const allowanceOf = (value: unknown): number | null => {
   const parsed = knownCount(value);
   return parsed !== null && parsed > 0 ? parsed : null;
 };
+
+/* "11 charged · $0.66", or nothing when no page was charged. A cost the server did not send is said to be missing. */
+const chargedOf = (chargedPages: number | null, cost: unknown): string[] =>
+  chargedPages !== null && chargedPages > 0 ? [`${countWords(chargedPages)} charged`, smallMoneyWords(cost) ?? "cost not sent"] : [];
 
 const detailOf = (faxes: number | null, chargedPages: number | null, cost: unknown, hasAllowance: boolean): string[] => {
   const parts: string[] = [];
@@ -134,27 +154,19 @@ export const usageMeter = (line: unknown, context: unknown): UsageMeterState => 
   if (used === null) {
     const unread = unreadParts(row.unread).includes("usage");
     return unread
-      ? { tone: "unknown", text: COULD_NOT_BE_READ, percent: null, warning: null, detail: USAGE_NOT_READ_DETAIL }
-      : { tone: "unknown", text: COULD_NOT_BE_ASKED, percent: null, warning: null, detail: USAGE_NOT_ASKED_DETAIL };
+      ? { tone: "unknown", text: COULD_NOT_BE_READ, percent: null, warning: null, detail: USAGE_NOT_READ_DETAIL, line: PAGES_NOT_READ, figures: null }
+      : { tone: "unknown", text: COULD_NOT_BE_ASKED, percent: null, warning: null, detail: USAGE_NOT_ASKED_DETAIL, line: PAGES_NOT_ASKED, figures: null };
   }
   if (included === null) {
+    /* No bar to read the pages from, so they are said: used, and what of them was charged. */
+    const pagesUsed = `${plural(used, "page")} used`;
+    const figures = [pagesUsed, ...chargedOf(chargedPages, row.cost)].join(" · ");
+    const detail = join([...lead, pagesUsed, ...detailOf(faxes, chargedPages, row.cost, false)]);
     if (given.includedUnread && !ownAllowance) {
       /* The pages used are known; what they are a share of is not. No bar, and not "no allowance set". */
-      return {
-        tone: "unknown",
-        text: ALLOWANCE_NOT_READ_TEXT,
-        percent: null,
-        warning: null,
-        detail: join([...lead, `${plural(used, "page")} used`, ...detailOf(faxes, chargedPages, row.cost, false)]),
-      };
+      return { tone: "unknown", text: ALLOWANCE_NOT_READ_TEXT, percent: null, warning: null, detail, line: ALLOWANCE_NOT_READ_TEXT, figures };
     }
-    return {
-      tone: "none",
-      text: NO_ALLOWANCE_TEXT,
-      percent: null,
-      warning: null,
-      detail: join([...lead, ...detailOf(faxes, chargedPages, row.cost, false)]),
-    };
+    return { tone: "none", text: NO_ALLOWANCE_TEXT, percent: null, warning: null, detail, line: NO_ALLOWANCE_TEXT, figures };
   }
 
   const spent = Math.min(used, included);
@@ -163,9 +175,13 @@ export const usageMeter = (line: unknown, context: unknown): UsageMeterState => 
   const exhausted = remaining === 0;
   const shouldWarn = fraction >= ALLOWANCE_WARN_AT || exhausted;
 
+  const text = `${countWords(spent)} of ${countWords(included)} included pages used`;
+  const charged = chargedOf(chargedPages, row.cost);
   return {
     tone: exhausted ? "full" : shouldWarn ? "warn" : "ok",
-    text: `${countWords(spent)} of ${countWords(included)} included pages used`,
+    text,
+    line: charged.length ? [`${countWords(spent)} of ${countWords(included)} pages`, ...charged].join(" · ") : text,
+    figures: null,
     percent: Math.min(100, Math.round(fraction * 100)),
     /* The warning is about pages still to be sent this month; a released line sends none. */
     warning: released
@@ -258,7 +274,20 @@ export interface LicenceWords {
   /** "$12.00 · Active" / "Included with the plan — no charge" / "No licence" / "Could not be read". */
   words: string;
   detail: string | null;
-  tone: "ok" | "ending" | "none" | "unread";
+  /** "ending": cancelled, or with a day it ends on. "ended": over. Both are what an operator must not miss. */
+  tone: "ok" | "ending" | "ended" | "none" | "unread";
+  /**
+   * What must not be missed about it, in a few words: "Cancelled, ends
+   * 20 Oct 2026", "Ends 20 Oct 2026", "Ended 20 Oct 2026". null for a licence
+   * that is simply running, and where there is none.
+   */
+  alert: string | null;
+  /**
+   * The licence on one short line, for the folded table: the alert first -
+   * so that it is what stays when the line is cut - then what the licence is:
+   * "Cancelled, ends 20 Oct 2026 · included", "$7.25 · Active".
+   */
+  brief: string;
 }
 
 const LICENCE_STATUS: Record<string, string> = { ACTIVE: "Active", CANCELLED: "Cancelled", ENDED: "Ended" };
@@ -279,13 +308,19 @@ export const LICENCE_INCLUDED_TEXT = "Included with the plan — no charge";
 export const licenceWords = (licence: unknown, lineState?: unknown, unread = false): LicenceWords => {
   if (!licence || typeof licence !== "object") {
     if (unread) {
-      return { words: COULD_NOT_BE_READ, detail: "the server could not read this line’s licence — that is not the same as none", tone: "unread" };
+      return {
+        words: COULD_NOT_BE_READ,
+        detail: "the server could not read this line’s licence — that is not the same as none",
+        tone: "unread",
+        alert: null,
+        brief: "Licence could not be read",
+      };
     }
     const state = (knownText(lineState) ?? "").toLowerCase();
     if (state === "released" || state === "gone") {
-      return { words: "None now", detail: "a licence stands behind a live line only", tone: "none" };
+      return { words: "None now", detail: "a licence stands behind a live line only", tone: "none", alert: null, brief: "No licence now" };
     }
-    return { words: "No licence", detail: "the company holds no fax licence for this line", tone: "none" };
+    return { words: "No licence", detail: "the company holds no fax licence for this line", tone: "none", alert: null, brief: "No licence" };
   }
   const row = licence as Record<string, unknown>;
   const raw = (knownText(row.status) ?? "").toUpperCase();
@@ -302,12 +337,32 @@ export const licenceWords = (licence: unknown, lineState?: unknown, unread = fal
         : raw === "CANCELLED"
           ? "end date not sent"
           : null;
-  const tone = raw === "ACTIVE" && !ends ? "ok" : "ending";
+  const tone = raw === "ENDED" ? "ended" : raw === "ACTIVE" && !ends ? "ok" : "ending";
+  /* Cancelled, ending or ended: said first and in few words, so that it is never the part that is cut off. */
+  const alert =
+    raw === "ENDED"
+      ? ends
+        ? `Ended ${ends}`
+        : "Ended"
+      : raw === "CANCELLED"
+        ? ends
+          ? `Cancelled, ends ${ends}`
+          : "Cancelled, end date not sent"
+        : ends
+          ? `Ends ${ends}`
+          : null;
   if (row.included === true) {
     const parts = [status, when, price ? `list price ${price}, not charged` : null];
-    return { words: LICENCE_INCLUDED_TEXT, detail: parts.filter(Boolean).join(" · "), tone };
+    return {
+      words: LICENCE_INCLUDED_TEXT,
+      detail: parts.filter(Boolean).join(" · "),
+      tone,
+      alert,
+      brief: alert ? `${alert} · included` : LICENCE_INCLUDED_TEXT,
+    };
   }
-  return { words: `${price ?? "Price not set"} · ${status}`, detail: when, tone };
+  const words = `${price ?? "Price not set"} · ${status}`;
+  return { words, detail: when, tone, alert, brief: alert ? `${alert} · ${price ?? "price not set"}` : words };
 };
 
 /* ---- one row ------------------------------------------------------------------ */
@@ -488,6 +543,29 @@ export const faxLayoutFor = (boxWidth: number | null): FaxLayout => {
   return "cards";
 };
 
-/** A line's licence and what else its usage counted, as one line under the meter of the folded layout. */
-export const underTheMeter = (row: Pick<FaxLineRow, "licence" | "usage">): string =>
-  [row.licence.words, row.usage.percent === null ? null : row.usage.detail].filter(Boolean).join(" \u00b7 ");
+/**
+ * What the folded table prints under a line's meter: the licence, and what
+ * else its usage counted.
+ *
+ *   licence   the licence in a few words. With `alert` set it is drawn as a
+ *             coloured pill: a cancelled or ending licence is the thing an
+ *             operator must not miss.
+ *   rest      what else was counted ("22 faxes"), after the licence when
+ *             there is room. null where the pages are already on the line.
+ *   title     all of it, whole, for the tooltip: nothing on the line is said
+ *             in fewer words without the full sentence being a hover away.
+ */
+export interface UnderTheMeter {
+  licence: string;
+  alert: "ending" | "ended" | null;
+  rest: string | null;
+  title: string;
+}
+
+export const underTheMeter = (row: Pick<FaxLineRow, "licence" | "usage">): UnderTheMeter => ({
+  licence: row.licence.brief,
+  alert: row.licence.alert && (row.licence.tone === "ending" || row.licence.tone === "ended") ? row.licence.tone : null,
+  /* With no bar the pages are printed on their own line (usage.figures); with one, what else was counted follows the licence. */
+  rest: row.usage.percent === null ? null : row.usage.detail,
+  title: `Licence: ${[row.licence.words, row.licence.detail].filter(Boolean).join(" — ")}`,
+});
