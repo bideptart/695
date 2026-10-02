@@ -1,5 +1,6 @@
 import { PAYMENT_REQUIRED_FLAG_KEY, PLAN_PENDING_FLAG_KEY, SESSION_NAME } from '@/lib/utils';
 import { forgetSignedInPerson, forgetsPersonWhenSessionIsLost } from '@/lib/sign-out-storage';
+import { sessionEndNoticeIsUp } from '@/lib/session-end';
 import { DASHBOARDCONST } from '@/pages/dashboard/constant';
 import { getUserDetails } from '@/services/api';
 import { fetchSelfProfile, SELF_PROFILE_QUERY_KEY } from '@/services/profile-self';
@@ -145,6 +146,11 @@ export const UserProvider = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     // Only remove user after 3 retries are exhausted (isError and not refetching)
     if (isError && !isFetching) {
+      /* Not from under the Session Terminated notice. Once it is up the cache
+         has been emptied and nothing can be read again until somebody signs
+         in, so every later attempt fails - and reloading on that would take
+         the notice away before it had been read. "Okay" does the leaving. */
+      if (sessionEndNoticeIsUp()) return;
       dropUnusableSession();
       return;
     }

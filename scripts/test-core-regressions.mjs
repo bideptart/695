@@ -205,8 +205,10 @@ try {
                                 and that everything else is forgotten
        included-number          giving a person a number from People: whether
                                 the seat has its included number, and what is
-                                said to each person when the server refuses */
-  for (const name of ['request-error-redaction', 'sign-out-storage', 'included-number']) {
+                                said to each person when the server refuses
+       session-end              the clean-up that runs when a session ends:
+                                every step, whatever the one before it did */
+  for (const name of ['request-error-redaction', 'sign-out-storage', 'included-number', 'session-end']) {
     run(join(root, 'node_modules/.bin/esbuild'), [
       `src/lib/${name}.ts`, '--bundle', '--platform=node', '--format=cjs', '--log-level=warning',
       '--alias:@=./src', `--outfile=${join(tests, `${name}.build.cjs`)}`,

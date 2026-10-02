@@ -29,15 +29,15 @@ import { useOrganization } from '@/hooks/use-organisation';
 import PendingChatRequestsDrawer from './PendingChatRequestsDrawer';
 import { Ellipsis, Wallet, X } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
-import { clearSessionKeepingDevice, getEnv, SESSION_NAME } from '@/lib/utils';
+import { getEnv, SESSION_NAME } from '@/lib/utils';
+import { SESSION_ENDED_EVENT } from '@/lib/session-end';
 import { formatMoney } from '@/lib/billing-money';
 import { DASHBOARDCONST } from '@/pages/dashboard/constant';
-import AlertConfirm from '../alert-confirm';
 import { toast } from 'react-toastify';
 import { getRoutePrefetchHandlers, prefetchRoute } from '@/router/route-prefetch';
 
 const Header = () => {
-  const { user, handleRemoveUser } = useUser();
+  const { user } = useUser();
   const { mainSiteInfo } = useOrganization();
   // The organisation context is loosely typed; name the two fields the brand
   // block reads rather than widening the shared context type.
@@ -60,7 +60,6 @@ const Header = () => {
 
   const [notificationState, setNotificationState] = useState<any>(false);
   const [pendingChatState, setPendingChatState] = useState<boolean>(false);
-  const [forceLogoutOpen, setForceLogoutOpen] = useState(false);
   const [profileState, setProfileState] = useState<
     'profile' | 'changePassword' | 'notification' | null
   >(null);
@@ -165,7 +164,11 @@ const Header = () => {
       disconnectSocket();
       localStorage.removeItem(SESSION_NAME);
       localStorage.removeItem(DASHBOARDCONST?.dashboardType);
-      setForceLogoutOpen(true);
+      /* The same event a 401 and the idle timeout raise. The guard round the
+         signed-in screens answers it by taking them off the page and showing
+         the notice in their place (auth/auth-provider.tsx) - this header with
+         them, which is why the notice is no longer a dialog drawn here. */
+      window.dispatchEvent(new CustomEvent(SESSION_ENDED_EVENT));
     }
   }, [userLogoutData, user, disconnectSocket]);
 
@@ -178,12 +181,11 @@ const Header = () => {
       // Same clean-up as a forced logout: the presence socket must not keep
       // reconnecting with a token the server has already rejected.
       disconnectSocket();
-      setForceLogoutOpen(true);
     };
 
-    window.addEventListener('unauthorized-session', handleUnauthorized);
+    window.addEventListener(SESSION_ENDED_EVENT, handleUnauthorized);
     return () => {
-      window.removeEventListener('unauthorized-session', handleUnauthorized);
+      window.removeEventListener(SESSION_ENDED_EVENT, handleUnauthorized);
     };
   }, []);
 
@@ -649,25 +651,6 @@ const Header = () => {
         {profileState === 'changePassword' && (
           <ChangePassword setModalState={setProfileState} modalState={profileState} />
         )}
-        <AlertConfirm
-          onConfirm={() => {}}
-          open={forceLogoutOpen}
-          setOpen={() => {}}
-          headerText="Session Terminated"
-          singleButton={true}
-          singleButtonText="Okay"
-          singleButtonHandler={() => {
-            /* Keeps the device id: wiping it made every re-sign-in a new
-               device and evicted the account's other sessions. */
-            clearSessionKeepingDevice();
-            handleRemoveUser();
-          }}
-          descriptionTextComp={
-            <div className="text-md py-2 text-gray-700">
-              Your session has been terminated or has expired. Please click Okay to log in again.
-            </div>
-          }
-        />
       </div>
     </>
   );

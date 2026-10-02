@@ -20,7 +20,7 @@ export const CAPTAIN_API_BASE = '/captain-api/api/captain';
  *
  * A 401 here means the same thing a 401 from `apiClient` means — the session
  * is gone — so it is handled the same way: clear the stale token and fire
- * `unauthorized-session` so the header's "Session Terminated" dialog opens.
+ * `unauthorized-session` so the Session Terminated notice takes the place of the signed-in screens.
  * Before this, every one of the ~20 captain call sites (Playground included)
  * just showed its own generic "failed" message and left the user stuck on a
  * dead session with no way to know why.

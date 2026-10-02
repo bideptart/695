@@ -302,9 +302,10 @@ export const useIdleTimeout = (options: UseIdleTimeoutOptions = {}): UseIdleTime
     /* --------------------------------------------------------------- sign out */
 
     /* The same three steps as the 401 branch of the axios response
-       interceptor. The header's `unauthorized-session` listener does the rest:
-       it dismisses toasts and opens the Session Terminated dialog, whose Okay
-       button runs the user context's own cleanup.
+       interceptor. The guard round the signed-in screens does the rest
+       (auth/auth-provider.tsx): it takes them off the page, drops what was
+       held for the person, and shows the Session Terminated notice in their
+       place.
 
        One difference from a 401, and it is the point of an idle sign-out: on a
        401 the server has already ended the session, and here it has not. So
