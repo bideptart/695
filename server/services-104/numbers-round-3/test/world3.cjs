@@ -135,24 +135,65 @@ stub("controllers/SmsController.js", {
 {
     const common = require(at("helpers/CommonHelper.js")).default;
     common.getWebsiteUrl = async () => { if (world.siteFails) throw world.siteFails; return world.site; };
-    common.releaseDidForwarding = async (dbName, didNumber) => {
-        world.forwardingReleases.push([dbName, didNumber]);
-        const row = world.numbers.find((number) => blank(number.deleted_at) && number.did_number === didNumber);
+    /* (CommonHelper is a stand-in in this world; the real releaseDidForwarding
+       is driven in patched-purchase.test.cjs, which loads the real file.)
+       The stand-in acts on the row it is told of (`owned`: its id and its
+       company) - and, told of none, finds the number by itself as the real one
+       did. What it was handed is recorded. */
+    common.releaseDidForwarding = async (dbName, didNumber, owned) => {
+        world.forwardingReleases.push(owned === undefined ? [dbName, didNumber] : [dbName, didNumber, owned]);
+        const row = owned
+            ? world.numbers.find((number) => blank(number.deleted_at) && number.uuid === owned.uuid && number.company_uuid === owned.company_uuid)
+            : world.numbers.find((number) => blank(number.deleted_at) && number.did_number === didNumber);
         if (!row) throw new Error("DID number not found");
         Object.assign(row, { forward_call_actions: null, site_uuid: null, user_uuid: null, deleted_at: new Date() });
         return true;
     };
 }
-/* The shelf (did_inventory), which is read with a plain query: `world.inventory`
-   is digits -> status. Every other query is the licence tests' stand-in. */
+/* The shelf (did_inventory), which is read and written with plain queries:
+   `world.inventory` is digits -> its row there, `{ status, company_uuid }` (a
+   bare status is a row sold to nobody). One row a number, as the table's own
+   key has it. A write made with a transaction is put back if that transaction
+   is rolled back. Every other query is the licence tests' stand-in. */
 {
     const db = require(at("config/database.js")).sequelize;
     const before = db.query;
+    const shelfRow = (number) => {
+        const held = world.inventory[number];
+        return typeof held === "string" ? { status: held, company_uuid: null } : held || null;
+    };
     db.query = async (sql, options = {}) => {
-        if (/FROM did_inventory/.test(sql)) {
+        const asked = options.replacements || {};
+        /* (An earlier cut of the patch asked for the status alone, of one row:
+           it is answered too, so that these tests can be run against it and
+           fail for what it does, not for how it asks.) */
+        if (/^SELECT .* FROM did_inventory WHERE did_number = :number( LIMIT 1)?$/.test(sql)) {
+            world.inventoryReads.push(sql);
             if (world.inventoryFails) throw world.inventoryFails;
-            const status = world.inventory[(options.replacements || {}).number];
-            return status ? [{ status }] : [];
+            const row = shelfRow(asked.number);
+            return row ? [Object.assign({}, row)] : [];
+        }
+        if (/^UPDATE did_inventory SET status = 'released',/.test(sql)) {
+            if (!/WHERE did_number = :number AND status = 'sold' AND company_uuid = :company$/.test(sql)) throw new Error("the stand-in shelf does not know this statement");
+            if (world.inventoryWriteFails) throw world.inventoryWriteFails;
+            const row = shelfRow(asked.number);
+            const hit = Boolean(row && row.status === "sold" && row.company_uuid === asked.company);
+            world.inventoryWrites.push({ number: asked.number, company: asked.company, note: asked.note, changed: hit ? 1 : 0, inTransaction: Boolean(options.transaction) });
+            if (hit) {
+                const was = world.inventory[asked.number];
+                world.inventory[asked.number] = Object.assign({}, row, { status: "released", status_note: asked.note });
+                if (options.transaction && options.transaction.undo) options.transaction.undo.push(() => { world.inventory[asked.number] = was; });
+            }
+            return [undefined, hit ? 1 : 0];
+        }
+        if (/did_inventory/.test(sql)) throw new Error("the stand-in shelf does not know this statement");
+        /* A call menu, in the company's own database, let go of a number. A
+           database that is not there is an error, as it is on the real server. */
+        const menu = /^UPDATE (\S+)\.ivrs SET did_number = NULL WHERE extension IN \(:ivrs\)$/.exec(sql);
+        if (menu) {
+            if (!/^[a-z][a-z0-9_]*$/.test(menu[1]) || menu[1] === "null" || menu[1] === "undefined") throw new Error(`Table '${menu[1]}.ivrs' doesn't exist`);
+            world.menuUpdates.push({ database: menu[1], menus: asked.ivrs });
+            return [undefined, 1];
         }
         return before(sql, options);
     };
@@ -169,7 +210,8 @@ const reset = () => {
     world.site = "https://portal.example.com"; world.siteFails = null;
     world.forwardingReleases = [];
     world.carrierLog = []; world.carrierLogFails = null;
-    world.inventory = {}; world.inventoryFails = null;
+    world.inventory = {}; world.inventoryFails = null; world.inventoryWriteFails = null; world.inventoryReads = []; world.inventoryWrites = [];
+    world.menuUpdates = [];
     world.users[W.ADMIN] = Object.assign(world.users[W.ADMIN], { email: "ada@example.com", extension: 1001, caller_id: null, notification_settings: null, call_forwarding: {} });
     world.users[W.COLLEAGUE] = Object.assign(world.users[W.COLLEAGUE], { email: "cole@example.com", extension: 1002, caller_id: null, notification_settings: null, call_forwarding: {} });
     world.users[W.STRANGER] = Object.assign(world.users[W.STRANGER], { email: "sam@other.example.com", extension: 2001, caller_id: null, notification_settings: null, call_forwarding: {} });

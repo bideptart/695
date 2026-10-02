@@ -44,6 +44,14 @@
 # MAIN_API_URL and WEBHOOK_URL, which sms-api already has.
 #
 # To back out by hand: --apply prints the exact line.
+#
+# BACKING OUT HAS AN ORDER once default-api carries the third round
+# (apply-numbers-round-3.sh --apply): default-api FIRST, then this service. A
+# round-3 default-api sends the carrier's key to this service in the
+# x-fax-carrier header and nowhere else; a bundle from before this round does
+# not read that header, so with the old bundle back and default-api left as it
+# is, every fax send is refused "Fax is not configured". --apply says so beside
+# the line it prints, whenever the bundle it would put back is such a one.
 set -uo pipefail
 
 case "${1:-}" in
@@ -215,10 +223,28 @@ mkdir -p "$SRC/dist/src" && cp "$NEW" "$SRC/dist/src/index.js"
 echo "   source updated: $SRC"
 BACKUP="$BUNDLE.bak-fax-$STAMP"
 cp -a "$BUNDLE" "$BACKUP" || die "could not back up the running bundle. Nothing was installed."
+# The line that puts the previous bundle back - and what has to be backed out
+# BEFORE it, when the previous bundle cannot read what a round-3 default-api sends.
+ORDER=""
+grep -q 'x-fax-carrier' "$BACKUP" || ORDER="FIRST back out default-api if it carries the third round (apply-numbers-round-3.sh prints the line: patch_dist.py <dist> --restore <stamp>, then pm2 restart default-api) - the bundle being put back does not read the x-fax-carrier header, and a round-3 default-api sends the carrier's key nowhere else, so every fax send would be refused \"Fax is not configured\". THEN: "
+backout() {
+  if [ -n "$ORDER" ]; then
+    echo "  BACK OUT default-api FIRST, THEN THIS SERVICE - never this service alone:"
+    echo "  the bundle this puts back does not read the x-fax-carrier header. If default-api carries the third"
+    echo "  round (apply-numbers-round-3.sh --apply), it sends the carrier's key in that header and nowhere else,"
+    echo "  and every fax send would be refused \"Fax is not configured\". So:"
+    echo "    1. default-api: the back-out line apply-numbers-round-3.sh printed"
+    echo "       (python3 .../numbers-round-3/patch_dist.py <default-api>/dist --restore <its stamp> && pm2 restart default-api)"
+    echo "    2. then: cp -a $BACKUP $BUNDLE && pm2 restart sms-api"
+  else
+    echo "  cp -a $BACKUP $BUNDLE && pm2 restart sms-api"
+    echo "  (the bundle this puts back reads the x-fax-carrier header too, so default-api can stay as it is)"
+  fi
+}
 cp "$NEW" "$BUNDLE.new-$STAMP" && chown --reference="$BACKUP" "$BUNDLE.new-$STAMP" && chmod --reference="$BACKUP" "$BUNDLE.new-$STAMP" \
   && mv "$BUNDLE.new-$STAMP" "$BUNDLE" || die "could not put the new bundle in place. The running service was not touched."
 echo "   bundle installed (previous kept as $(basename "$BACKUP"))"
-pm2 restart sms-api > /dev/null || die "pm2 could not restart sms-api. Put the old bundle back: cp -a $BACKUP $BUNDLE && pm2 restart sms-api"
+pm2 restart sms-api > /dev/null || die "pm2 could not restart sms-api. Put the old bundle back: ${ORDER}cp -a $BACKUP $BUNDLE && pm2 restart sms-api"
 echo "   sms-api restarted"
 
 say "5. is the running service right?"
@@ -295,7 +321,7 @@ if [ $OK = 1 ]; then
   say "DONE - the fax routes answer and the SMS routes still do"
   echo
   echo "To back out:"
-  echo "  cp -a $BACKUP $BUNDLE && pm2 restart sms-api"
+  backout
   exit 0
 fi
 
@@ -303,4 +329,4 @@ echo
 echo "   NOT right - putting the previous bundle back"
 cp -a "$BACKUP" "$BUNDLE" && pm2 restart sms-api > /dev/null \
   && die "the new bundle did not behave and the previous one was restored. The source at $SRC still has the module; nothing else changed." \
-  || die "the new bundle did not behave AND the previous one could not be restored. Run: cp -a $BACKUP $BUNDLE && pm2 restart sms-api"
+  || die "the new bundle did not behave AND the previous one could not be restored. Run: ${ORDER}cp -a $BACKUP $BUNDLE && pm2 restart sms-api"

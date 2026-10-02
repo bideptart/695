@@ -95,6 +95,22 @@ const carrierDetail = (error) => {
     return oneLine((first && (first.detail || first.title)) || (typeof error === "string" ? error : error && error.message));
 };
 
+/* What a person is told when a number is released. A fax line IS given back to
+   its carrier by the nightly job, and its sentence (helpers/faxSettlement:
+   FAX_NUMBER_RELEASED) says so. A call number is given back only once that has
+   been switched on (voiceReleaseMode), so its sentence promises what is true
+   either way: 30 days, and after that it cannot be brought back. */
+exports.CALL_NUMBER_RELEASED = "Number released. It is kept for 30 days in case you need it back. After that it cannot be brought back.";
+function releasedSentence(isFaxLine, faxSentence) {
+    return isFaxLine && text(faxSentence) ? text(faxSentence) : exports.CALL_NUMBER_RELEASED;
+}
+exports.releasedSentence = releasedSentence;
+
+/* Undo of a number that is not among those waiting: never released, somebody
+   else's, or past its 30 days. Nothing is said about a carrier - by then a
+   call number may or may not have been given back. */
+exports.UNDO_NOT_WAITING = "That number is not waiting to be released, or its 30 days are over and it can no longer be brought back.";
+
 exports.UNDO_GONE = "The carrier no longer has this number, so it cannot be brought back.";
 exports.UNDO_UNCHECKED = "This number could not be checked with the carrier just now, so it was not brought back. Nothing was changed. Please try again in a moment.";
 
@@ -162,7 +178,64 @@ function voiceReleaseReportLine({ didNumber, carrierId } = {}) {
 }
 exports.voiceReleaseReportLine = voiceReleaseReportLine;
 
+/** The error the nightly job throws for a number it would have released but
+    may not (the mode is not `release`). It is marked, so the job can count
+    these apart from what really failed. */
+function voiceReleaseReport(details) {
+    const error = new Error(voiceReleaseReportLine(details));
+    error.voiceReleaseReport = true;
+    return error;
+}
+exports.voiceReleaseReport = voiceReleaseReport;
+exports.isVoiceReleaseReport = (error) => Boolean(error && error.voiceReleaseReport === true);
+
+/** One line a night, after the last number: how many call numbers are waiting
+ *  on a person. Each is past its 30 days, still held by the voice carrier and
+ *  still being paid for, and has a VOICE_NUMBER_RELEASE_REPORT line of its own
+ *  above. Written on every night that has at least one number past its 30
+ *  days to look at, with 0 when none of them is waiting. */
+function voiceReleasePendingLine(count) {
+    const waiting = Number.isInteger(count) && count > 0 ? count : 0;
+    return `VOICE_NUMBER_RELEASE_PENDING count=${waiting}`
+        + (waiting
+            ? ` - ${waiting === 1 ? "1 call number is" : `${waiting} call numbers are`} released more than 30 days ago, still held by the voice carrier and still being paid for.`
+                + " NOT released: VOICE_NUMBER_RELEASE_MODE is not `release`. Each has a VOICE_NUMBER_RELEASE_REPORT line above."
+            : " - no released call number is waiting on VOICE_NUMBER_RELEASE_MODE.");
+}
+exports.voiceReleasePendingLine = voiceReleasePendingLine;
+
 /* --- a released number that is in use again ------------------------------------- */
+
+/* The shelf (did_inventory) is the platform's own stock of call numbers, and a
+   number's row there says one of six things. A number BOUGHT off the shelf
+   keeps its row for good - `sold`, with the buyer's company on it - so having
+   a shelf row is the ordinary state of a customer's number, and says nothing
+   by itself. */
+const SHELF_IN_STOCK = ["free", "held", "ordering"];
+
+/** What the shelf says about a released row's number: is it stock again, or
+ *  somebody else's? `shelf` is the number's row(s) there.
+ *
+ *    free, held, ordering          it is stock, to be sold again (or being sold
+ *                                  this minute): reuse
+ *    sold, to ANOTHER company      it was sold again after this row had it:
+ *                                  reuse. A sale that names no company is not
+ *                                  this row's company's either
+ *    sold, to this row's company   that is the sale this row came from. Not
+ *                                  reuse: the number is this company's still
+ *    failed, released, no row      the shelf has nothing to say
+ */
+function shelfReuse(row, shelf) {
+    const rows = Array.isArray(shelf) ? shelf : shelf ? [shelf] : [];
+    const company = text(row && row.company_uuid);
+    for (const entry of rows) {
+        const status = text(entry && entry.status).toLowerCase();
+        if (SHELF_IN_STOCK.includes(status)) return { reused: true, where: "shelf", status };
+        if (status === "sold" && !(company && text(entry.company_uuid) === company)) return { reused: true, where: "shelf-sold", status };
+    }
+    return { reused: false };
+}
+exports.shelfReuse = shelfReuse;
 
 /** Is a released number back in use, or back in stock? `others` are the other
  *  rows of did_numbers that hold the same number (live or released), and
@@ -172,7 +245,9 @@ exports.voiceReleaseReportLine = voiceReleaseReportLine;
  *    a row released LATER    somebody had it after this, and their own 30
  *                            days are still running - or still to be dealt
  *                            with, in their turn
- *    a shelf row             it is the platform's stock, to be sold again
+ *    the shelf               it is stock again, or was sold to another
+ *                            company (shelfReuse). A number this row's own
+ *                            company bought off the shelf is NOT reuse
  *
  *  In every one of those the number must NOT be given back to its carrier on
  *  account of THIS row, and must not be brought back by an Undo of it: it is
@@ -188,8 +263,7 @@ function numberReuse(row, others, shelf) {
         const theirs = new Date(other.deleted_at).getTime();
         if (!Number.isFinite(mine) || !Number.isFinite(theirs) || theirs > mine) return { reused: true, where: "released-later" };
     }
-    if (shelf && text(shelf.status)) return { reused: true, where: "shelf", status: text(shelf.status) };
-    return { reused: false };
+    return shelfReuse(row, shelf);
 }
 exports.numberReuse = numberReuse;
 
@@ -198,10 +272,32 @@ exports.numberReuse = numberReuse;
 function releaseSupersededLine({ didNumber, reuse } = {}) {
     const why = reuse && reuse.where === "account" ? "the number is on an account again"
         : reuse && reuse.where === "released-later" ? "the number was on an account again and released a second time; that later release is the one that will give it back"
-            : `the number is in the platform's own stock (${(reuse && reuse.status) || "shelf"})`;
+            : reuse && reuse.where === "shelf-sold" ? "the number was sold again from the platform's own stock, to another company"
+                : `the number is in the platform's own stock (${(reuse && reuse.status) || "shelf"})`;
     return `NUMBER_RELEASE_SUPERSEDED number=${text(didNumber) || "unknown"} reason=${why}, so its carrier was NOT asked to let it go; this old row is archived.`;
 }
 exports.releaseSupersededLine = releaseSupersededLine;
+
+/* --- the shelf row of a number the carrier has given up ----------------------------- */
+
+/** What is written on the shelf row of a number once its carrier has given it
+ *  up - terminated by the nightly job, or found no longer on the account. The
+ *  row was `sold` to the company that released the number; it becomes
+ *  `released` (the shelf's own word: not stock, not anybody's, not counted in
+ *  what the stock costs). It is never put back as `free`: a number the carrier
+ *  no longer has cannot be sold. `outcome` is the release's: "released",
+ *  "already", "absent". */
+function shelfGivenUpNote(outcome, when) {
+    const day = (when instanceof Date ? when : new Date()).toISOString().slice(0, 10);
+    const how = outcome === "released" ? "given back to the carrier" : outcome === "already" ? "already terminated at the carrier" : "no longer on the carrier's account";
+    return `${how} ${day}, after its 30 days released`;
+}
+exports.shelfGivenUpNote = shelfGivenUpNote;
+
+function shelfReleasedLine({ didNumber, rows } = {}) {
+    return `NUMBER_SHELF_ROW_RELEASED number=${text(didNumber) || "unknown"} rows=${Number(rows) || 0} - the number came off the platform's own stock and its carrier has given it up; its stock row is marked released, not put back on sale.`;
+}
+exports.shelfReleasedLine = shelfReleasedLine;
 
 exports.UNDO_REUSED = "This number has been given out again, or returned to stock, since it was released, so it cannot be brought back.";
 
@@ -214,6 +310,29 @@ function noCompanyDatabaseLine({ didNumber, companyUuid } = {}) {
         + " - the company's database name was not found; the release goes on without it.";
 }
 exports.noCompanyDatabaseLine = noCompanyDatabaseLine;
+
+/** The nightly job is about to clear a released number's routing, the routing
+    names a call menu, and the company's database - where the menu is - could
+    not be found. The menu is left as it is; the release goes on. It used to
+    run the update against a database called "null", fail, and keep the row
+    for ever. */
+function menuNotUnlinkedLine({ didNumber } = {}) {
+    return `NUMBER_RELEASE_MENU_NOT_UNLINKED number=${text(didNumber) || "unknown"} - the number was routed to a call menu and the company's database could not be found, so the menu was not touched; the release goes on.`;
+}
+exports.menuNotUnlinkedLine = menuNotUnlinkedLine;
+
+/** Which row CommonHelper.releaseDidForwarding acts on. It found the number by
+ *  the number alone - any company's row of it, whoever was asking. A caller
+ *  that has the row in hand names it (`owned`: its id and its company) and
+ *  that row is the one acted on; with no row named it is as it was. A row
+ *  named without both its id and its company finds nothing. */
+function forwardingRow(didNumber, owned) {
+    if (owned === undefined || owned === null) return { did_number: didNumber };
+    const uuid = text(owned.uuid);
+    const company = text(owned.company_uuid);
+    return { uuid: uuid || "-", company_uuid: company || "-" };
+}
+exports.forwardingRow = forwardingRow;
 
 /** The voice carrier said no, or could not be asked. The row is kept; this is
     the line. `asking` is the lookup that comes before a release. */

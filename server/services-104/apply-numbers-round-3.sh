@@ -16,6 +16,14 @@
 #         controllers/DID/DidController.js   assign-did, remove-assign-did,
 #                                            remove-forward-call-actions,
 #                                            call-forwarding, release-forwarding
+#       release-forwarding's helper (CommonHelper.releaseDidForwarding) found
+#       the number a second time, by the number alone. It is handed the row now
+#       - its id and its company - by each of its three callers: the route, the
+#       nightly job for a company whose plan lapsed long ago, and a lost
+#       payment dispute (which could have taken a number that had been released
+#       and sold on from the company that has it now).
+#         helpers/CommonHelper.js, controllers/CronController.js,
+#         controllers/Stripe/PaymentController.js
 #
 #   A2  RELEASING A CALL NUMBER ENDS IN ONE STATE. The portal's Release
 #       terminated the number at the carrier at once and then marked the row
@@ -27,9 +35,22 @@
 #       kept 30 days, restorable from Numbers > Released; Undo asks the
 #       number's carrier first and does not bring back one the carrier no
 #       longer has, nor one that has been given out again or returned to
-#       stock; and the nightly job gives a call number back the carrier's own
-#       way, by its number, once - when that has been switched on (below) -
-#       and never a number that is in use again.
+#       stock, nor a fax line for which no fax licence is spare any more; and
+#       the nightly job gives a call number back the carrier's own way, by its
+#       number, once - when that has been switched on (below) - and never a
+#       number that is in use again.
+#       "In use again" is: on an account again; released a second time since;
+#       back in the platform's own stock (did_inventory: free, held, ordering);
+#       or sold from that stock to ANOTHER company. A number its own company
+#       bought off that stock is NOT in use again - its stock row says `sold`,
+#       to that company, for good, and it is treated like any other number.
+#       When the carrier has given such a number up (terminated by the job, or
+#       found terminated or gone), its stock row is marked `released` in the
+#       transaction that archives the row: never left `sold`, never put back
+#       as `free`.
+#       What the person is told: a fax line "…then given back to the carrier"
+#       (it is); a call number "…After that it cannot be brought back." - true
+#       whichever way the nightly job is set.
 #         controllers/DID/DidwwController.js     DELETE /api/did/delete-did
 #         controllers/DID/DidwwControllerOwn.js  DELETE /api/didw/delete-did
 #         controllers/DID/DidController.js       POST /api/did/undo-release
@@ -135,10 +156,18 @@
 #     wait for 02:30 UTC, and look for VOICE_NUMBER_RELEASED in the log, a row
 #     in wholesale_api_logs (action releaseNumber, terminated true) and the
 #     number marked terminated in the carrier's own portal.
+#     EVERY RUN ENDS WITH ONE LINE that counts them, in the error log when
+#     there are any:  VOICE_NUMBER_RELEASE_PENDING count=<n>  - call numbers
+#     released more than 30 days ago that the carrier still holds and that are
+#     still being paid for. They are not counted as failures (the run's last
+#     line says Processed, Failed and HeldNotReleased apart). Until the mode is
+#     switched on, that count is work waiting on a person:
+#         pm2 logs default-api --err --lines 200 | grep VOICE_NUMBER_RELEASE_PENDING
 #   * WHAT THE JOB DOES IN EITHER MODE, because it tells the carrier nothing:
 #     a released number that is ON AN ACCOUNT AGAIN, was released a second
-#     time since, or is back in the platform's own stock (did_inventory) is
-#     never given back on account of its old row - the old row is archived
+#     time since, is back in the platform's own stock (did_inventory: free,
+#     held, ordering) or was sold from it to another company is never given
+#     back on account of its old row - the old row is archived
 #     (NUMBER_RELEASE_SUPERSEDED); and a row whose number the carrier no
 #     longer lists is archived (VOICE_NUMBER_ALREADY_RELEASED).
 #
@@ -146,6 +175,28 @@
 # for a few seconds. If default-api does not come back, or the access log is
 # still showing a secret, the script restores the files it changed and restarts
 # again by itself.
+#
+# IF THE PATCHER DOES NOT FINISH on the live tree - it stops, fails or is killed
+# part-way - every file it had changed is put back before this script stops, and
+# nothing is restarted (numbers-round-3/patch-tree.sh; proved on a copy, with a
+# patcher that is killed at each kind of step, by test/patch-tree.test.sh in
+# step 2). The patcher keeps every original before it writes anything, and
+# writes each file whole or not at all.
+#
+# A TREE THAT CARRIES ANOTHER CUT OF THIS PATCH is refused, loudly, and nothing
+# is written: every patched file is stamped with the cut that wrote it, and a
+# file stamped by another cut (or by none) is not "already patched". Put the
+# originals back first - `python3 numbers-round-3/patch_dist.py <dist> --restore
+# <stamp>`, the stamp being the one in the *.bak-numbers3-<stamp> names that
+# apply left - then run this again. Only the helpers changing is not another
+# cut: they are compared by content and installed again.
+#
+# BACKING OUT HAS AN ORDER: default-api FIRST (this patch), THEN the SMS
+# service - never the SMS service alone. With this patch default-api sends the
+# carrier's key to the SMS service in the x-fax-carrier header and nowhere
+# else; an SMS bundle from before this round does not read it, so with that
+# bundle back and this patch still on, every fax send is refused "Fax is not
+# configured". Both scripts print it beside their back-out lines.
 #
 # A patched dist/ does not survive a rebuild or a host move. Re-run the four
 # scripts then, in order: purchase rules, settlement, licence, this.
@@ -171,7 +222,13 @@ trap 'rm -rf "$WORK"' EXIT
 
 say() { echo; echo "== $*"; }
 die() { echo; echo "STOPPING: $*" >&2; exit 1; }
-[ -f "$RULES/patch_dist.py" ] && [ -f "$LICENCE/faxLicence.js" ] && [ -f "$SETTLEMENT/requestLogRedaction.js" ] && [ -d "$LIVE/dist" ] && [ -d "$LIVE/node_modules" ] || die "missing $RULES, $LICENCE, $SETTLEMENT or $LIVE"
+[ -f "$RULES/patch_dist.py" ] && [ -f "$RULES/patch-tree.sh" ] && [ -f "$LICENCE/faxLicence.js" ] && [ -f "$SETTLEMENT/requestLogRedaction.js" ] && [ -d "$LIVE/dist" ] && [ -d "$LIVE/node_modules" ] || die "missing $RULES, $LICENCE, $SETTLEMENT or $LIVE"
+
+# restore_tree and patch_tree: how a tree is patched, and put back if the
+# patcher does not finish. The same two functions step 2 tests on a copy.
+NUMBERS3_PATCHER="$RULES/patch_dist.py"
+# shellcheck source=numbers-round-3/patch-tree.sh
+. "$RULES/patch-tree.sh"
 
 PATCHED_FILES=$(python3 "$RULES/patch_dist.py" "$LIVE/dist" --list | sed -n 's/^patched //p' | tr '\n' ' ')
 HELPER_FILES=$(python3 "$RULES/patch_dist.py" "$LIVE/dist" --list | sed -n 's/^helper //p' | tr '\n' ' ')
@@ -182,6 +239,7 @@ python3 "$RULES/patch_dist.py" "$LIVE/dist" --check > "$WORK/live.check" 2> "$WO
 case $LIVE_RC in
   0) cat "$WORK/live.check" ;;
   4) cat "$WORK/live.err" >&2; die "the live files do not carry the three fax patches this one stands on. Nothing was changed." ;;
+  5) cat "$WORK/live.err" >&2; die "the live files carry ANOTHER cut of this patch. They are not up to date and cannot be patched over: put the originals back first (the line above says how), then run this again. Nothing was changed." ;;
   *) cat "$WORK/live.err" >&2; die "the live files are not what this patch was cut for" ;;
 esac
 
@@ -235,6 +293,14 @@ run "fax: arrival, history, events kept, no rates:" fax env NUMBERS_ROUND3_DIST=
 run "who may call what:" routes env NUMBERS_ROUND3_DIST="$D" node --test "$RULES/test/patched-routes.test.cjs"
 run "a plan-renewal session signing out:" session env NUMBERS_ROUND3_DIST="$D" node --test "$RULES/test/patched-session.test.cjs"
 run "the other logs, and the carrier's key:" logs env NUMBERS_ROUND3_DIST="$D" node --test "$RULES/test/patched-logs.test.cjs"
+# What the patcher leaves when it does not finish, and a tree carrying another
+# cut - on its own scratch copy of the live tree, as it is before this patch.
+# (On a tree that already carries the patch there is nothing left to interrupt.)
+if grep -q 'would patch' "$WORK/live.check"; then
+  run "a patcher that dies part-way; another cut:" tree bash "$RULES/test/patch-tree.test.sh" "$LIVE/dist"
+else
+  printf '   %-46s%s\n' "a patcher that dies part-way; another cut:" "not run - the live tree already carries the patch"
+fi
 # The three earlier patches are in the same files. Their own tests are run on
 # this copy too, so that this patch cannot quietly undo one of them.
 run "licence rules (now with a staying licence):" l-rules node --test "$LICENCE/test/licence.test.cjs"
@@ -266,28 +332,23 @@ fi
 [ $SMS_READY = 1 ] || die "the running SMS service does not read the x-fax-carrier header yet. Run install-sms-api-fax.sh --apply first: with this patch default-api stops sending the carrier's key in the body, and every fax send would be refused. Nothing was changed."
 
 say "3. applying to the live files"
-EXISTED=""
-for f in $HELPER_FILES; do [ -f "$LIVE/dist/$f" ] && EXISTED="$EXISTED $f"; done
-PATCH_STAMP="$STAMP" python3 "$RULES/patch_dist.py" "$LIVE/dist" || die "patching failed part-way. Compare the .bak-numbers3-$STAMP files with the originals before restarting anything."
+# Defined BEFORE the patcher runs, and called if it does not finish.
 restore() {
-  for f in $PATCHED_FILES; do
-    [ -f "$LIVE/dist/$f.bak-numbers3-$STAMP" ] && cp -a "$LIVE/dist/$f.bak-numbers3-$STAMP" "$LIVE/dist/$f"
-  done
-  # The helpers last: a patched file must never be left without its helper. One
-  # that was there before goes back to what it was; one that is new is removed.
-  for f in $HELPER_FILES; do
-    case " $EXISTED " in
-      *" $f "*) [ -f "$LIVE/dist/$f.bak-numbers3-$STAMP" ] && cp -a "$LIVE/dist/$f.bak-numbers3-$STAMP" "$LIVE/dist/$f" ;;
-      *)        rm -f "$LIVE/dist/$f" ;;
-    esac
-  done
+  restore_tree "$LIVE/dist" "$STAMP" && return 0
+  echo "   THE ORIGINALS COULD NOT ALL BE PUT BACK. By hand: python3 $RULES/patch_dist.py $LIVE/dist --restore $STAMP" >&2
+  return 1
 }
-for f in $PATCHED_FILES $HELPER_FILES; do
-  node --check "$LIVE/dist/$f" || { restore; die "$f does not parse on the live tree. The originals were restored; nothing was restarted."; }
-done
+# shellcheck disable=SC2086
+patch_tree "$LIVE/dist" "$STAMP" $PATCHED_FILES $HELPER_FILES; PATCH_RC=$?
+case $PATCH_RC in
+  0) ;;
+  1) die "the patcher did not finish on the live tree. Every file it had changed was put back from the original it kept (*.bak-numbers3-$STAMP), and nothing was restarted: default-api is running what it was running." ;;
+  2) die "a patched file does not parse on the live tree. The originals were restored; nothing was restarted." ;;
+  *) die "the patcher did not finish AND the originals could not all be put back. DO NOT RESTART default-api: it would start on a half-patched tree. Put them back by hand - python3 $RULES/patch_dist.py $LIVE/dist --restore $STAMP - and check with: python3 $RULES/patch_dist.py $LIVE/dist --check" ;;
+esac
 echo "   patched and parsing (originals kept as *.bak-numbers3-$STAMP)"
 
-pm2 restart default-api > /dev/null || { restore; die "pm2 could not restart default-api. The originals were restored."; }
+pm2 restart default-api > /dev/null || { restore || die "pm2 could not restart default-api, and the originals could not all be put back (the line above says how)."; die "pm2 could not restart default-api. The originals were restored."; }
 echo "   default-api restarted"
 
 say "4. is default-api up, are the routes behind sign-in, and is the access log clean?"
@@ -348,14 +409,21 @@ if [ $UP = 1 ] && [ $ALIVE = 1 ] && [ $ROUTES_OK = 1 ] && [ $HOOK_OK = 1 ] && [ 
   echo "If an administrator is refused a release or an add-on purchase they should be able to make:"
   echo "NUMBER_RELEASE_PERMISSION_MODE=report or ADDON_PERMISSION_MODE=report there, and a restart."
   echo
-  echo "To back out: copy each *.bak-numbers3-$STAMP file under $LIVE/dist back over its original, remove"
-  echo "dist/helpers/numbersRound3.js, dist/helpers/numbersRound3Store.js and dist/helpers/voiceCarrier.js,"
-  echo "and restart default-api."
+  echo "Until then the nightly run ends with VOICE_NUMBER_RELEASE_PENDING count=<n> in the error log: how many"
+  echo "such numbers are waiting. Read it:  pm2 logs default-api --err --lines 200 | grep VOICE_NUMBER_RELEASE_PENDING"
+  echo
+  echo "To back out:"
+  echo "  python3 $RULES/patch_dist.py $LIVE/dist --restore $STAMP && pm2 restart default-api"
+  echo "  (puts every *.bak-numbers3-$STAMP original back over its file and removes the three helpers that were new)"
+  echo "  THE ORDER MATTERS: back out default-api - this - FIRST, and only THEN the SMS service"
+  echo "  (install-sms-api-fax.sh printed its line). Never the SMS service alone: with this patch default-api"
+  echo "  sends the carrier's key only in the x-fax-carrier header, which the SMS bundle from before this round"
+  echo "  does not read - every fax send would be refused \"Fax is not configured\"."
   exit 0
 fi
 
 echo
 echo "   default-api did not come back as expected - restoring the originals"
-restore
+restore || die "default-api did not come back as expected AND the originals could not all be put back. It was NOT restarted again: put them back by hand (the line above says how), then pm2 restart default-api."
 pm2 restart default-api > /dev/null
 die "the patch was rolled back and default-api restarted on the original files. Look at: pm2 logs default-api --err --lines 40"

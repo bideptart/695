@@ -161,7 +161,10 @@ for (const rel of [
        now, 30 days to bring it back, then given back by the nightly job
      * both handlers mark the row they found on the caller's account, by its
        id, instead of by its bare digits
-     * Undo asks the number's carrier whether it still has the number first
+     * Undo asks the number's carrier whether it still has the number first,
+       and brings a fax line back only if a fax licence is spare for it
+     * a call number's owner is told only what is true whichever way the
+       nightly job is set: 30 days, and after that it cannot be brought back
 
    So on such a tree the three tests of the immediate voice release are
    skipped (what replaced them is tested in ../../numbers-round-3/test/), the
@@ -173,6 +176,8 @@ const SUPERSEDED = ROUND3 ? "superseded by the third round: a call number is no 
 if (ROUND3) {
     stub("helpers/voiceCarrier.js", { settings: {}, findNumber: async () => ({ listed: true, id: "didww-id-1", terminated: false }), terminateNumber: async () => { throw new Error("nothing here releases at the voice carrier"); } });
     stub("helpers/faxCarrier.js", { settings: {}, findNumber: async () => ({ listed: true, id: "telnyx-number-id" }), deleteNumber: async () => { throw new Error("nothing here releases at Telnyx"); } });
+    /* A licence is spare here; when one is not is tested where the rule is (numbers-round-3/test/patched-numbers). */
+    stub("helpers/faxLicenceStore.js", { withLineLock: async (_company, work) => work(), capacityFor: async () => ({ held: 1, consumed: 0, spare: 1, continuing: 1 }) });
 }
 const Release = require(at("controllers/DID/DidwwController.js")).default;
 const CoolingOff = require(at("controllers/DID/DidwwControllerOwn.js")).default;
@@ -197,6 +202,8 @@ const call = async (handler, didNumber, company = OURS) => {
 };
 const NOT_OURS = { success: false, message: "That number is not on this account." };
 const RELEASED = "Number released. It is kept for 30 days in case you need it back, then given back to the carrier.";
+/* What a CALL number's owner is told from the third round on. */
+const CALL_RELEASED = ROUND3 ? "Number released. It is kept for 30 days in case you need it back. After that it cannot be brought back." : RELEASED;
 
 /* =============================================================================
  * 1a. The Release route asks whose number it is, before any carrier
@@ -397,7 +404,7 @@ test("30-day release: the company's own number is marked exactly as before, and 
     reset();
     const out = await call(coolingOff, "12055550111");
     assert.equal(out.statusCode, 200);
-    assert.deepEqual(out.body, { success: true, data: { message: RELEASED } });
+    assert.deepEqual(out.body, { success: true, data: { message: CALL_RELEASED } });
     assert.equal(world.numberUpdates.length, 1);
     assert.deepEqual(Object.keys(world.numberUpdates[0].values), ["deleted_at", "forward_call_actions", "settings", "user_uuid"]);
     if (ROUND3) {

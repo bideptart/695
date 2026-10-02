@@ -41,18 +41,99 @@ exports.carrierHolds = carrierHolds;
 
 /** Is a released number in use again, or back in stock? Reads the other rows
  *  that hold the number - live and released, in either stored form - and its
- *  row on the shelf, and lets numbersRound3.numberReuse decide. Throws when
- *  either cannot be read: the caller must then leave the number alone. */
+ *  row on the shelf (its status and who it was sold to), and lets
+ *  numbersRound3.numberReuse decide. Throws when either cannot be read: the
+ *  caller must then leave the number alone. */
 async function numberInUseAgain(row) {
     const forms = numbersRound3.storedForms(row && row.did_number);
     if (!forms.length) throw new Error("there is no number to look up");
     const others = await model("DIDNumber").findAll({ where: { did_number: forms }, attributes: ["uuid", "company_uuid", "did_number", "deleted_at"], paranoid: false });
     const shelf = await require("../config/database").sequelize.query(
-        "SELECT status FROM did_inventory WHERE did_number = :number LIMIT 1",
+        "SELECT status, company_uuid FROM did_inventory WHERE did_number = :number",
         { replacements: { number: numbersRound3.digitsOf(row.did_number) }, type: "SELECT" });
-    return numbersRound3.numberReuse(row, others, Array.isArray(shelf) ? shelf[0] : null);
+    return numbersRound3.numberReuse(row, others, Array.isArray(shelf) ? shelf : []);
 }
 exports.numberInUseAgain = numberInUseAgain;
+
+/** The carrier has given a released number up (the nightly job terminated
+ *  it, or found it terminated or gone): its shelf row, if it came off the
+ *  shelf, stops saying `sold`. Only the row sold to THIS row's company is
+ *  touched - a number in stock or sold to somebody else never gets this far
+ *  (numberInUseAgain) - and it becomes `released`, never `free`: a number the
+ *  carrier no longer has is not put back on sale. Run inside the transaction
+ *  that archives the row, so the two happen together or not at all; it throws
+ *  if the shelf cannot be written, and the row is then kept for the next
+ *  night. Resolves to how many shelf rows were changed (0 for a number that
+ *  was never on the shelf). */
+async function shelfGivenUp(row, outcome, transaction) {
+    const number = numbersRound3.digitsOf(row && row.did_number);
+    const company = text(row && row.company_uuid);
+    if (!number || !company) return 0;
+    const [, changed] = await require("../config/database").sequelize.query(
+        "UPDATE did_inventory SET status = 'released', status_note = :note, held_until = NULL, held_by = NULL, updated_at = NOW()"
+        + " WHERE did_number = :number AND status = 'sold' AND company_uuid = :company",
+        { replacements: { number, company, note: numbersRound3.shelfGivenUpNote(outcome) }, type: "UPDATE", transaction });
+    const rows = Number(changed) || 0;
+    if (rows > 0) console.log(`CRON:- cleanupDeletedDIDNumbersCron ${numbersRound3.shelfReleasedLine({ didNumber: row.did_number, rows })}`);
+    return rows;
+}
+exports.shelfGivenUp = shelfGivenUp;
+
+/* --- A2: bringing a released number back --------------------------------------------- */
+
+/** POST /api/did/undo-release, once the row has been found among the company's
+ *  own numbers that are waiting out their 30 days. `{ ok: true }` when the
+ *  number is back on the account; otherwise `{ ok: false, status, message }`
+ *  and nothing was changed.
+ *
+ *    in use again, or back in stock      409 (numbersRound3.UNDO_REUSED)
+ *    its carrier could not be asked      503, and a line
+ *    its carrier no longer has it        409 (numbersRound3.UNDO_GONE)
+ *    a fax line, and no licence spare    409, the licence helper's sentence
+ *
+ *  A fax line needs a licence that is staying, like a line that is added: the
+ *  one it had may have gone to another line since, or been stopped. The count
+ *  and the write are made under the lock that adding a line takes
+ *  (faxLicenceStore.withLineLock), so two Undos - or an Undo and a new line -
+ *  cannot both pass on one spare licence. The carrier is asked before the
+ *  lock is taken, not under it. */
+async function bringBack(row, companyUuid) {
+    const refuse = (status, message) => ({ ok: false, status, message });
+    let held;
+    try {
+        const reuse = await numberInUseAgain(row);
+        if (reuse.reused) return refuse(409, numbersRound3.UNDO_REUSED);
+        held = await carrierHolds(row);
+    }
+    catch (carrierError) {
+        console.error(numbersRound3.undoUncheckedLine({ didNumber: row && row.did_number, companyUuid, error: carrierError }));
+        return refuse(503, numbersRound3.UNDO_UNCHECKED);
+    }
+    const rule = numbersRound3.undoDecision(held);
+    if (!rule.ok) return rule;
+    const restore = () => model("DIDNumber").update({ deleted_at: null }, { where: { uuid: row.uuid, company_uuid: companyUuid }, paranoid: false });
+    if (!isFax(row)) {
+        await restore();
+        return { ok: true };
+    }
+    const faxLicence = require("./faxLicence");
+    const faxLicenceStore = require("./faxLicenceStore");
+    try {
+        return await faxLicenceStore.withLineLock(companyUuid, async () => {
+            const capacity = await faxLicenceStore.capacityFor(companyUuid);
+            if (!(capacity && capacity.spare >= 1)) return refuse(409, faxLicence.NO_SPARE);
+            await restore();
+            return { ok: true };
+        });
+    }
+    catch (lockError) {
+        /* Another line is being added for this company and did not finish in
+           time: the licence helper's own refusal, with its own status. */
+        if (lockError && lockError.statusCode) return refuse(lockError.statusCode, lockError.message);
+        throw lockError;
+    }
+}
+exports.bringBack = bringBack;
 
 /** Keeps the record of a nightly release in wholesale_api_logs, where the
     carrier calls have always been recorded. It never throws: the carrier has
