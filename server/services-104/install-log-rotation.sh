@@ -146,8 +146,9 @@
 # read a second time and written anew beside the original (mode 600, same owner
 # and times), flushed to disk, and renamed over it - never truncated in place;
 # a file that needs none is not touched, nor is its directory. Today's file is
-# skipped: the service is appending to it. Run the scrub again after 00:00 UTC
-# to cover it. A file a process has open is skipped too. The scrub and the daily
+# read and counted - so what it holds is known today - but never rewritten, with
+# --apply or without: the service is appending to it. Run the scrub again after
+# 00:00 UTC to cover it. A file a process has open is skipped. The scrub and the daily
 # job take the same lock on a directory, so they never work on one at once.
 # THERE IS NO WAY BACK FROM THE SCRUB, on purpose: a copy of the old file would
 # be a copy of the secrets. It masks what the logger would have masked - no more,
@@ -313,28 +314,42 @@ if [ $SCRUB = 1 ]; then
   fi
   echo "   only counts are printed. A value that is masked is never shown."
   TODAY=$(date -u +%Y-%m-%d)
-  SECTION=1; FAILED=0; GRAND_FILES=0; GRAND_LINES=0; GRAND_MASKS=0
+  SECTION=1; FAILED=0; GRAND_FILES=0; GRAND_LINES=0; GRAND_MASKS=0; WAIT_LINES=0; WAIT_MASKS=0
   for dir in $SERVICE_DIRS; do
     service_facts "$dir"
     SECTION=$((SECTION + 1))
     say "$SECTION. $S_NAME's request logs: $S_LOGS"
     if [ ! -d "$S_LOGS" ]; then echo "   not there - nothing to do"; continue; fi
-    LIST=(); SKIPPED=0
+    LIST=(); TODAYS=()
     while IFS= read -r name; do
       day=${name#requests-}; day=${day%%.log*}
       if [[ "$name" == *.log ]] && [[ ! "$day" < "$TODAY" ]]; then
-        echo "   $name: skipped - the service is appending to it today. Run the scrub again after 00:00 UTC to cover it"
-        SKIPPED=$((SKIPPED + 1)); continue
+        TODAYS+=("$S_LOGS/$name"); continue
       fi
       if is_open "$S_LOGS/$name"; then
         echo "   $name: skipped - a process has it open"
-        SKIPPED=$((SKIPPED + 1)); continue
+        continue
       fi
       LIST+=("$S_LOGS/$name")
     done < <(find "$S_LOGS" -maxdepth 1 -type f -printf '%f\n' 2>/dev/null | grep -E '^requests-[0-9]{4}-[0-9]{2}-[0-9]{2}\.log(\.[0-9]+)?(\.gz)?$' | sort)
     STALE=$(find "$S_LOGS" -maxdepth 1 -type f -name '*.scrub-tmp-*' 2>/dev/null | wc -l)
     [ "$STALE" = 0 ] || echo "   NOTE: $STALE *.scrub-tmp-* files are lying here from a scrub that was cut short. They are part-scrubbed copies: remove them."
-    if [ ${#LIST[@]} = 0 ]; then echo "   no request log to read"; continue; fi
+    # The file the service is appending to today is READ, so that what it holds
+    # is known today - and never rewritten, with --apply or without: a line the
+    # service appended while it was being replaced would be lost.
+    if [ ${#TODAYS[@]} != 0 ]; then
+      "$NODE_BIN" "$SCRUBBER" "$REDACTION_HELPER" report "$SCRUB_MAX_LINE_MB" "${TODAYS[@]}" > "$WORK/today.tsv" 2> "$WORK/today.err" || FAILED=1
+      [ "$(wc -l < "$WORK/today.tsv")" = "${#TODAYS[@]}" ] || { FAILED=1; echo "   today's file could not be read through (the scrubber stopped; its error output is withheld here)"; }
+      awk -F'\t' '
+        { n = split($5, parts, "/"); name = parts[n] }
+        $1 == "failed" { printf "   %-34s could not be read: %s - and is not rewritten today in any case\n", name, ($6 == "" ? "no reason given" : $6); next }
+        $3 == 0        { printf "   %-34s %8d lines, nothing to mask so far - NOT rewritten today in any case: the service is appending to it\n", name, $2; next }
+                       { printf "   %-34s %8d lines, %6d would change, %6d masks would be applied - NOT rewritten today: the service is appending to it; run the scrub again after 00:00 UTC\n", name, $2, $3, $4; lines += $3; masks += $4 }
+        END { printf "%d %d\n", lines, masks > "/dev/stderr" }' "$WORK/today.tsv" 2> "$WORK/today.sum"
+      read -r L M < "$WORK/today.sum" || { L=0; M=0; }
+      WAIT_LINES=$((WAIT_LINES + L)); WAIT_MASKS=$((WAIT_MASKS + M))
+    fi
+    if [ ${#LIST[@]} = 0 ]; then echo "   no request log of an earlier day to read"; continue; fi
     (
       if [ $APPLY = 1 ] && command -v flock > /dev/null 2>&1; then
         # The daily job takes the same lock: the two never work on one directory at once.
@@ -365,6 +380,7 @@ if [ $SCRUB = 1 ]; then
   else
     say "DONE - $GRAND_FILES files rewritten ($GRAND_LINES lines, $GRAND_MASKS masks). No copy of the old files was kept, on purpose."
   fi
+  [ $WAIT_LINES = 0 ] || echo "   Not in that count: today's files hold $WAIT_LINES more lines to mask ($WAIT_MASKS masks). They are being appended to and are not rewritten until a run after 00:00 UTC."
   [ $FAILED = 0 ] || die "some files could not be scrubbed - see above. They are as they were."
   exit 0
 fi

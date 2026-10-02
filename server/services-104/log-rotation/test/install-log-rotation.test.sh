@@ -432,6 +432,10 @@ L="$SB/default-api/logs"; SL="$SB/sms-api/logs"
 S_PAYMENT="FAKEsecretvalue987"; S_OTP="771904"; S_TOKEN="tokFAKE9f8e7d6c5b"; S_CARD="4242424242424242"
 S_OTP2="880215"; S_PASSWORD="hunter2FAKE"; S_GZ="gzFAKEsecret555"; S_OLD="oldFAKEsecret444"; S_TODAY="todayFAKEsecret333"
 S_TELNYX_TAIL="QwErTyUiOpAsDfGhJkLzXc"; S_TELNYX="KEY0A1B2C3D4E5F60718293A4B5C6D7E8F9_$S_TELNYX_TAIL"
+S_TELNYX_TODAY_TAIL="ZxCvBnMaSdFgHjKlPoIuYt"; S_TELNYX_TODAY="KEY9F8E7D6C5B4A39281706F5E4D3C2B1A0_$S_TELNYX_TODAY_TAIL"
+# Signed addresses: the signature (and the credential) is what opens the file.
+S_SIGV4="0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0"; S_CRED="AKIAEXAMPLEFAKE0001"
+S_OLDSIG="FAKEoldStyleSigAbCd9"; S_SIG="FAKEsigvalue0123456789abcdef"
 {
   printf '\n[2026-09-20T10:00:00.000Z] Request: POST IP: 10.0.0.1 URL: api.example.test/api/fax/buy-did-numbers - Body: {"did":"+15550100"}\n'
   printf '[2026-09-20T10:00:00.100Z] Response: 200 - Body: {"data":{"payment_intent":"pi_3FAKEabc987_secret_%s"}}\n' "$S_PAYMENT"
@@ -443,18 +447,26 @@ S_TELNYX_TAIL="QwErTyUiOpAsDfGhJkLzXc"; S_TELNYX="KEY0A1B2C3D4E5F60718293A4B5C6D
   printf '[2026-09-20T10:00:03.100Z] Response: 200 - Body: {"ok":true}\n'
   printf '\n[2026-09-20T10:00:04.000Z] Request: POST IP: 10.0.0.5 URL: api.example.test/api/login - Body: {"email_otp":"%s","password":"%s"}\n' "$S_OTP2" "$S_PASSWORD"
   printf '[2026-09-20T10:00:04.100Z] Response: 200 - Body: {"name":"caf\xc3\xa9 \xff\xfe bytes that are not text"}\n'
+  printf '\n[2026-09-20T10:00:05.000Z] Request: POST IP: 10.0.0.8 URL: api.example.test/api/fax/upload-url - Body: {"name":"file.pdf"}\n'
+  printf '[2026-09-20T10:00:05.100Z] Response: 200 - Body: {"upload_url":"https://uploads.example.test/faxes/abc/file.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=%s%%2F20260920%%2Fus-east-1%%2Fs3%%2Faws4_request&X-Amz-Date=20260920T100005Z&X-Amz-Expires=3600&X-Amz-Signature=%s&X-Amz-SignedHeaders=host"}\n' "$S_CRED" "$S_SIGV4"
+  printf '\n[2026-09-20T10:00:06.000Z] Request: POST IP: 10.0.0.9 URL: api.example.test/api/fax/webhook - Body: {"preview_url":"https://media.example.test/fax/preview/doc-1.pdf?AWSAccessKeyId=AKIAEXAMPLEFAKE0002&Expires=1790000000&Signature=%s%%3D"}\n' "$S_OLDSIG"
+  printf '[2026-09-20T10:00:06.100Z] Response: 200 - Body: {"ok":true}\n'
   printf 'a last line with no newline at its end'
 } > "$L/requests-2026-09-20.log"
 cp "$L/requests-2026-09-20.log" "$SB/tmp/original.log"
 printf '[2026-09-19T10:00:00.000Z] Request: POST IP: 10.0.0.6 URL: api.example.test/api/x - Body: {"client_secret":"%s"}\nplain\n' "$S_OLD" > "$L/requests-2026-09-19.log.1"
 printf 'before\n[2026-09-18T10:00:00.000Z] Response: 200 - Body: {"otp":"%s"}\nafter\n' "$S_GZ" | gzip > "$L/requests-2026-09-18.log.1.gz"
 printf '[2026-09-17T10:00:00.000Z] Request: GET IP: 10.0.0.7 URL: api.example.test/api/ping - Body: {}\n' > "$L/requests-2026-09-17.log"
-printf '[%sT00:10:00.000Z] Response: 200 - Body: {"otp":"%s"}\n' "$TODAY" "$S_TODAY" > "$L/requests-$TODAY.log"
+printf '[%sT00:10:00.000Z] Response: 200 - Body: {"otp":"%s"}\nan ordinary line\n' "$TODAY" "$S_TODAY" > "$L/requests-$TODAY.log"
+# What the live SMS service wrote today: the carrier's key, in the file it is still appending to.
+printf '[%sT00:20:00.000Z] Request: POST sms.example.test/api/v1/fax/send - Body: {"to":"+15550103","telnyx_details":{"telnyx_api_key":"%s","telnyx_fax_app_id":"2755550001"}}\n' "$TODAY" "$S_TELNYX_TODAY" > "$SL/requests-$TODAY.log"
 printf '[2026-09-21T10:00:00.000Z] Request: POST sms.example.test/api/v1/fax/send - Body: {"to":"+15550101","telnyx_details":{"telnyx_api_key":"%s","telnyx_fax_app_id":"2755550001"}}\n[2026-09-21T10:00:00.200Z] Response: 200 - Body: {"queued":true}\n' "$S_TELNYX" > "$SL/requests-2026-09-21.log"
+printf '[2026-09-21T10:00:01.000Z] Request: POST sms.example.test/api/v1/fax/webhook - Body: {"media_url":"https://files.example.test/preview/fax-1.pdf?sig=%s&page=1"}\n' "$S_SIG" >> "$SL/requests-2026-09-21.log"
 touch -d '2026-09-20 12:00:00 UTC' "$L/requests-2026-09-20.log" "$L/requests-2026-09-19.log.1" "$L/requests-2026-09-18.log.1.gz" "$L/requests-2026-09-17.log" "$SL/requests-2026-09-21.log"
 MTIME=$(date -u -d '2026-09-20 12:00:00 UTC' +%s)
 CLEAN_BEFORE=$(stat -c '%i %a %Y' "$L/requests-2026-09-17.log")
-SECRETS="$S_PAYMENT $S_OTP $S_TOKEN $S_CARD $S_OTP2 $S_PASSWORD $S_GZ $S_OLD $S_TODAY $S_TELNYX_TAIL"
+TODAYS_BEFORE=$(stat -c '%i %s %Y' "$L/requests-$TODAY.log" "$SL/requests-$TODAY.log")
+SECRETS="$S_PAYMENT $S_OTP $S_TOKEN $S_CARD $S_OTP2 $S_PASSWORD $S_GZ $S_OLD $S_TODAY $S_TELNYX_TAIL $S_TELNYX_TODAY_TAIL $S_SIGV4 $S_CRED $S_OLDSIG $S_SIG"
 leaked() { local s n=0; for s in $SECRETS; do printf '%s' "$1" | grep -qaF -- "$s" && n=$((n + 1)); done; echo $n; }
 SCRUB=("${RUN[@]}" "REDACTION_HELPER=$HELPER" bash "$SCRIPT")
 
@@ -462,11 +474,16 @@ BEFORE=$(digest)
 OUT=$("${SCRUB[@]}" --scrub-old 2>&1); RC=$?
 is "--scrub-old alone: completes" "$RC" 0
 is "--scrub-old alone: changed nothing" "$(digest)" "$BEFORE"
-has "--scrub-old alone: counts what it would do to the fixture (5 lines, 6 masks)" "$(printf '%s' "$OUT" | grep 'requests-2026-09-20.log' | tr -s ' ')" "16 lines, 5 would change, 6 masks would be applied"
+SQ=$(printf '%s' "$OUT" | tr -s ' ')
+has "--scrub-old alone: counts what it would do to the fixture (7 lines, 9 masks)" "$SQ" "requests-2026-09-20.log 22 lines, 7 would change, 9 masks would be applied"
 has "--scrub-old alone: counts the .gz file too" "$(printf '%s' "$OUT" | grep 'requests-2026-09-18.log.1.gz' | tr -s ' ')" "3 lines, 1 would change, 1 masks"
-has "--scrub-old alone: counts the SMS service's file" "$(printf '%s' "$OUT" | grep 'requests-2026-09-21.log' | tr -s ' ')" "2 lines, 1 would change, 1 masks"
-has "--scrub-old alone: says today's file is skipped" "$OUT" "requests-$TODAY.log: skipped - the service is appending to it today"
-has "--scrub-old alone: says it only reported" "$OUT" "report only - no file was changed. 4 files would be rewritten (8 lines, 9 masks)"
+has "--scrub-old alone: counts the SMS service's file" "$SQ" "requests-2026-09-21.log 3 lines, 2 would change, 2 masks"
+has "--scrub-old alone: today's file is read and counted, and said not to be rewritten today" "$SQ" \
+    "requests-$TODAY.log 2 lines, 1 would change, 1 masks would be applied - NOT rewritten today: the service is appending to it; run the scrub again after 00:00 UTC"
+has "--scrub-old alone: the carrier key the SMS service wrote today is counted too" "$SQ" \
+    "requests-$TODAY.log 1 lines, 1 would change, 1 masks would be applied - NOT rewritten today"
+has "--scrub-old alone: says it only reported, today's files not in the count" "$OUT" "report only - no file was changed. 4 files would be rewritten (11 lines, 13 masks)"
+has "--scrub-old alone: says what waits in today's files" "$OUT" "today's files hold 2 more lines to mask (2 masks)"
 is "--scrub-old alone: prints none of the values it would mask" "$(leaked "$OUT")" 0
 OUT=$("${RUN[@]}" "REDACTION_HELPER=$SB/tmp/no-such-helper.js" bash "$SCRIPT" --scrub-old --apply 2>&1); RC=$?
 fails "the helper missing: --scrub-old --apply stops" [ "$RC" = 0 ]
@@ -479,6 +496,8 @@ OUT=$("${SCRUB[@]}" --scrub-old --apply 2>&1); RC=$?
 is "--scrub-old --apply: completes" "$RC" 0
 is "--scrub-old --apply: prints none of the values it masked" "$(leaked "$OUT")" 0
 has "--scrub-old --apply: a file a process has open is skipped, and said to be" "$OUT" "requests-2026-09-19.log.1: skipped - a process has it open"
+has "--scrub-old --apply: today's file is still counted, and still said not to be rewritten" "$(printf '%s' "$OUT" | tr -s ' ')" \
+    "requests-$TODAY.log 2 lines, 1 would change, 1 masks would be applied - NOT rewritten today"
 holds "--scrub-old --apply: ...and still holds what it held" grep -qF "$S_OLD" "$L/requests-2026-09-19.log.1"
 kill "$HOLDER" 2>/dev/null; wait "$HOLDER" 2>/dev/null
 OUT=$("${SCRUB[@]}" --apply --scrub-old 2>&1); RC=$?                       # the other order
@@ -486,8 +505,14 @@ is "--apply --scrub-old (the other order): completes, and takes the file that is
 is "after the scrub: none of the made-up secrets is in any scrubbed file (plain, .1, .gz, SMS service)" \
    "$(leaked "$(cat "$L/requests-2026-09-20.log" "$L/requests-2026-09-19.log.1" "$SL/requests-2026-09-21.log"; gzip -dc < "$L/requests-2026-09-18.log.1.gz")")" 0
 fails "after the scrub: the carrier key is gone from the SMS service's log" grep -qF "KEY0A1B2C3D4E5F6" "$SL/requests-2026-09-21.log"
-is "after the scrub: exactly the five lines that held a secret changed; every other line is byte for byte the same" \
-   "$(diff --old-line-format='%dn ' --new-line-format='' --unchanged-line-format='' "$SB/tmp/original.log" "$L/requests-2026-09-20.log")" "3 5 8 11 14 "
+is "after the scrub: exactly the seven lines that held a secret changed; every other line is byte for byte the same" \
+   "$(diff --old-line-format='%dn ' --new-line-format='' --unchanged-line-format='' "$SB/tmp/original.log" "$L/requests-2026-09-20.log")" "3 5 8 11 14 18 20 "
+holds "after the scrub: a pre-signed upload address keeps its host, path, date and expiry; the credential and the signature are hidden" grep -qF \
+   'https://uploads.example.test/faxes/abc/file.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=*****&X-Amz-Date=20260920T100005Z&X-Amz-Expires=3600&X-Amz-Signature=*****&X-Amz-SignedHeaders=host' "$L/requests-2026-09-20.log"
+holds "after the scrub: an old-style signed link keeps its host, path and Expires; the Signature is hidden" grep -qF \
+   'https://media.example.test/fax/preview/doc-1.pdf?AWSAccessKeyId=AKIAEXAMPLEFAKE0002&Expires=1790000000&Signature=*****' "$L/requests-2026-09-20.log"
+holds "after the scrub: a ?sig= link keeps its host, path and other parameters; the sig is hidden" grep -qF \
+   'https://files.example.test/preview/fax-1.pdf?sig=*****&page=1' "$SL/requests-2026-09-21.log"
 holds "after the scrub: a payment keeps its id, only the secret part is hidden" grep -qF 'pi_3FAKEabc987_secret_*****' "$L/requests-2026-09-20.log"
 holds "after the scrub: the bytes that are not text are still there" grep -qaF "$(printf '\xff\xfe')" "$L/requests-2026-09-20.log"
 is "after the scrub: mode 600, same owner, same time" "$(stat -c '%a %u:%g %Y' "$L/requests-2026-09-20.log")" "600 $MYIDS $MTIME"
@@ -495,6 +520,8 @@ is "after the scrub: the .gz is still a good .gz, 600, same time" "$(gzip -t "$L
 is "after the scrub: the lines around the secret in the .gz are untouched" "$(gzip -dc < "$L/requests-2026-09-18.log.1.gz" | sed -n '1p;3p' | tr '\n' ' ')" "before after "
 is "after the scrub: a file with nothing to mask was not rewritten at all" "$(stat -c '%i %a %Y' "$L/requests-2026-09-17.log")" "$CLEAN_BEFORE"
 holds "after the scrub: today's file, being appended to, was left as it is" grep -qF "$S_TODAY" "$L/requests-$TODAY.log"
+holds "after the scrub: the SMS service's file of today still holds what it held - it is not rewritten today" grep -qF "$S_TELNYX_TODAY" "$SL/requests-$TODAY.log"
+is "after the scrub: neither of today's files was replaced or touched (same inode, size, time)" "$(stat -c '%i %s %Y' "$L/requests-$TODAY.log" "$SL/requests-$TODAY.log")" "$TODAYS_BEFORE"
 is "after the scrub: no temporary file is left" "$(find "$SB/default-api" "$SB/sms-api" -name '*.scrub-tmp-*' | wc -l)" 0
 BEFORE=$(digest)
 OUT=$("${SCRUB[@]}" --scrub-old --apply 2>&1); RC=$?
