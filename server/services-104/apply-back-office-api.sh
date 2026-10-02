@@ -206,7 +206,13 @@ run "what the back office is told:" admin env BACK_OFFICE_DIST="$D" node --test 
 # What the patcher leaves when it does not finish, what --restore will and will
 # not put back, a tree without the third round and a tree carrying another cut
 # - on its own scratch copy of the tree as it was before this patch.
-run "a patcher that dies; --restore; another cut:" tree bash "$RULES/test/patch-tree.test.sh" "$WORK/before"
+# (On a tree that already carries the patch, or part of it, there is nothing
+# left to interrupt.)
+if [ "$(python3 "$RULES/patch_dist.py" "$WORK/before" --check 2> /dev/null | grep -c 'would patch')" = "$(echo $PATCHED_FILES | wc -w)" ]; then
+  run "a patcher that dies; --restore; another cut:" tree bash "$RULES/test/patch-tree.test.sh" "$WORK/before"
+else
+  printf '   %-46s%s\n' "a patcher that dies; --restore; another cut:" "not run - the live tree already carries the patch"
+fi
 if [ $FAILED != 0 ]; then
   # shellcheck disable=SC2086
   grep -h -E '^not ok' -A10 $OUTS | head -80
@@ -231,7 +237,13 @@ printf '   %-46s%s\n' "the third round's own checks, on this copy:" "$ROUND3_SUI
 say "3. the new statements, asked of this server's own database (SELECT only, five rows at most, no row printed)"
 # Run in the live directory so that default-api's own configuration names the
 # database; the code is the copy's. It loads no model.
-( cd "$LIVE" && node "$RULES/test/live-statements.cjs" "$D" ) > "$WORK/statements.out" 2>&1; STATEMENTS_RC=$?
+if [ -f "$LIVE/.env" ]; then
+  ( cd "$LIVE" && node "$RULES/test/live-statements.cjs" "$D" ) > "$WORK/statements.out" 2>&1; STATEMENTS_RC=$?
+else
+  # No configuration, no database to name: nothing is tried (default-api's own
+  # fallback would knock on the local database as root).
+  echo "# the database could not be reached: there is no .env in $LIVE" > "$WORK/statements.out"; STATEMENTS_RC=3
+fi
 case $STATEMENTS_RC in
   0) printf '   %-46s' "every statement runs, and answers in shape:"; summary "$WORK/statements.out"; STATEMENTS_OK=1 ;;
   3) echo "   the database could not be reached from here, so the statements were NOT asked:"
