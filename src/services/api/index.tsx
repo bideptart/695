@@ -2264,6 +2264,16 @@ export const assignNumber = (data: any) => {
     data,
   });
 };
+/* The same request without the shared error toast, for the screens that say
+   in their own place what happened to each person (lib/included-number.ts):
+   the server's sentence belongs beside the person it is about, once. */
+export const assignNumberQuiet = (data: any) =>
+  apiClient({
+    method: routes.ASSIGN_NUMBER.METHOD,
+    url: routes.ASSIGN_NUMBER.URL,
+    data,
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
 
 export const getCompanyInfo = (uuid: string) => {
   return apiClient({

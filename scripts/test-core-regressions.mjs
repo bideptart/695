@@ -202,8 +202,11 @@ try {
        request-error-redaction  a failed request is handed on without the
                                 session token or the body that was sent
        sign-out-storage         what a browser keeps when somebody signs out,
-                                and that everything else is forgotten */
-  for (const name of ['request-error-redaction', 'sign-out-storage']) {
+                                and that everything else is forgotten
+       included-number          giving a person a number from People: whether
+                                the seat has its included number, and what is
+                                said to each person when the server refuses */
+  for (const name of ['request-error-redaction', 'sign-out-storage', 'included-number']) {
     run(join(root, 'node_modules/.bin/esbuild'), [
       `src/lib/${name}.ts`, '--bundle', '--platform=node', '--format=cjs', '--log-level=warning',
       '--alias:@=./src', `--outfile=${join(tests, `${name}.build.cjs`)}`,
