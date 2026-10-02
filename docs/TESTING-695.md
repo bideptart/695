@@ -1,25 +1,36 @@
 # Manual test plan for 695.mycountrymobile.com (staging)
 
 Written 1 Oct 2026 for the second release of the day: branch `feature/fax-round-2` (commit
-`cc114aa9`). It replaces this morning's plan, which described fax as a number bought with a
-card. Fax is now sold as a licence for each fax line: what that means is in
-`docs/FAX-LICENCE-MODEL.md` and `docs/FAX-V2-CONTRACT.md`, and the order it goes live in is
-`docs/FAX-ROLLOUT-RUNBOOK.md`.
+`cc114aa9`), and brought up to date on 2 Oct 2026 for the third round, branch
+`feature/fax-round-3`. It replaces this morning's plan, which described fax as a number bought
+with a card. Fax is now sold as a licence for each fax line: what that means is in
+`docs/FAX-LICENCE-MODEL.md` and `docs/FAX-V2-CONTRACT.md`, what round 3 adds is in
+`docs/FAX-ROUND-3.md`, and the order each round goes live in is `docs/FAX-ROLLOUT-RUNBOOK.md`.
+
+**Where it stands.** Rounds 1 and 2 and the licence model are live (since 2 Oct 2026,
+05:12 UTC), and the first real fax has been sent (the first attempt failed at the carrier, **Send
+again** delivered it). No fax has been *received* yet: I1 to I18 have not been run. **Round 3 is
+built and is not live.** Sections A to N are the plan for rounds 1 and 2, with what round 3
+changes corrected where it changes it (each such row says "since round 3" or is marked in
+section 0). Sections Q to W are the round-3 behaviour. Do not run Q to W, nor the rows that say
+"since round 3", until the round-3 steps in the runbook are done and P14 to P19 read "done".
 
 Run this after `staging` has been deployed to 695. `main` stays frozen until every
 **blocking** scenario passes and the owner signs section P.
 
 **This site takes real money.** 695 uses a LIVE Stripe account, so every card payment in this
 plan is a real charge on a real card. The steps that take one are marked **REAL PAYMENT**;
-there are three (D8, E14 and N2). Use a card that does **not** ask for 3-D Secure: a payment
-that needs it will not complete on this site yet (see section O, Known not to work yet).
+there are three (D8, E14 and N2; N2 is the purchase that U1 to U3 read in detail), and one
+optional row, V3, that takes one only if a refusal it expects does not happen. Use a card that
+does **not** ask for 3-D Secure: a payment that needs it will not complete on this site yet (see
+section O, Known not to work yet).
 
 Record each result as **PASS / FAIL / BLOCKED / NOT RUN**, with who ran it, when, and one
 piece of evidence (a screenshot, a log line, a URL). "It looked fine" is not evidence. A
 scenario that cannot be run because something is missing is BLOCKED, never PASS. A row marked
 *(optional)* may be left NOT RUN without holding up the sign-off; say why.
 
-In sections C to M every row is one action. Do what the row says, compare the screen with
+In sections C to M, and Q to V, every row is one action. Do what the row says, compare the screen with
 "You should see", and write the result in the Tick column. Text in "double quotes" is what
 the screen says, word for word; a **bold** word is a button, a tab or a menu entry. Inside a
 quotation, L1, L2, L3, Admin A, User B and Far end stand for the real number or name, and
@@ -27,25 +38,31 @@ quotation, L1, L2, L3, Admin A, User B and Far end stand for the real number or 
 
 Run the sections in order: each one sets up what the next needs. One person can run C to M
 in about two hours with the two portal users, the back-office login, a card and an outside
-fax number.
+fax number. Q to V, which come after N, take about another hour (V needs one more login, Admin C).
 
 ## 0. Before you start
 
-| # | Needed | How to check | State on 1 Oct 2026, 17:50 UTC |
+| # | Needed | How to check | State on 2 Oct 2026, 09:00 UTC |
 |---|---|---|---|
 | P1 | SMS session fix applied | `grep -c MCM_SMS_INTERNAL_AUTH_V1 /var/www/prod/default-api/dist/services/SmsApiService.js` prints `1` | done |
 | P2 | SMS service reaches MySQL | `pm2 logs sms-api --lines 20 --nostream \| grep 'SQL-DB connected'` | done |
-| P3 | SMS service has the second-round fax module (runbook step 1) | `curl -s -o /dev/null -w '%{http_code}' -X POST localhost:3004/api/v1/fax/usage` prints `401` (not `404`) | **pending** (prints `404`) |
+| P3 | SMS service has the second-round fax module (runbook, round 2, step 1) | `curl -s -o /dev/null -w '%{http_code}' -X POST localhost:3004/api/v1/fax/usage` prints `401` (not `404`) | done |
 | P4 | Server-side fax rules applied | `grep -c MCM_FAX_PURCHASE_RULES_V2 /var/www/prod/default-api/dist/routers/faxRoute.js` prints `1` | done |
-| P5 | Settlement and release applied (runbook step 2) | `grep -c MCM_FAX_RELEASE_V2 /var/www/prod/default-api/dist/controllers/CronController.js` prints `1` | **pending** |
-| P6 | Fax licences applied (runbook step 3) | `grep -c MCM_FAX_LICENCE_V1 /var/www/prod/default-api/dist/routers/faxRoute.js` prints `1` | **pending** |
-| P7 | The existing fax line has a licence (runbook step 4) | Row D2 reads "1 held · 1 in use · 0 spare" | **pending** |
-| P8 | The licence's figures are set and it is on sale (runbook step 5) | `bash server/services-104/set-fax-licence-config.sh` shows the `fax` row; row C1 shows a price | **pending** |
+| P5 | Settlement and release applied (runbook, round 2, step 2) | `grep -c MCM_FAX_RELEASE_V2 /var/www/prod/default-api/dist/controllers/CronController.js` prints `1` | done |
+| P6 | Fax licences applied (runbook, round 2, step 3) | `grep -c MCM_FAX_LICENCE_V1 /var/www/prod/default-api/dist/routers/faxRoute.js` prints `1` | done |
+| P7 | The existing fax line has a licence (runbook, round 2, step 4) | Row D2 reads "1 held · 1 in use · 0 spare" | done |
+| P8 | The licence's figures are set and it is on sale (runbook, round 2, step 5) | `bash server/services-104/set-fax-licence-config.sh` shows the `fax` row; row C1 shows a price | done |
 | P9 | Telnyx application `FAX-MCM-695`, webhook `https://695api.mycountrymobile.com/api/fax/webhook/inbound`, outbound voice profile set | Telnyx portal | done |
 | P10 | Its Application ID is stored on 695 | `bash server/services-104/set-telnyx-fax-connection.sh 3061048511446386562` says "nothing to do" | done |
-| P11 | `TELNYX_PUBLIC_KEY` is the real 44-character key | section J | set, not yet seen to verify; the check is in observe mode |
-| P12 | The test company's plan has a fax rate card | Back office → **Plans**, and **Rate Cards** for the per-page rate ($0.007 today) | check for your test company |
-| P13 | This branch is deployed to 695 (runbook step 6) | `https://695.mycountrymobile.com/version.json` names a `staging` commit that contains `cc114aa9` | **pending** (the site is on `9ada01a4`) |
+| P11 | `TELNYX_PUBLIC_KEY` is the real 44-character key | section J | done: eight genuine events verified, and the check has **enforced** since 2 Oct 2026, 08:11 UTC |
+| P12 | The test company's plan has a fax rate card | Back office → **Plans**, and **Rate Cards** for the per-page rate ($0.007 today) | check for your test company (P19) |
+| P13 | Round 2 is deployed to 695 (runbook, round 2, step 6) | `https://695.mycountrymobile.com/version.json` names a `staging` commit that contains `cc114aa9` | done (staging `cd26f403`) |
+| P14 | Round 3: the SMS service has the third-round module (runbook, round 3, step 1) | `curl -s -o /dev/null -w '%{http_code}' -X POST localhost:3004/api/v1/fax/ledger` prints `401` (not `404`); `grep -c x-fax-carrier /var/www/prod/sms-api/dist/src/index.js` prints a number above 0 | **pending** |
+| P15 | Round 3: default-api has the third-round patch (runbook, round 3, step 2, run straight after step 1) | `grep -c MCM_NUMBERS_ROUND3_V1 /var/www/prod/default-api/dist/routers/faxRoute.js` prints a number above 0 | **pending** |
+| P16 | Round 3: log rotation is set up (runbook, round 3, step 3) | `ls /etc/logrotate.d/mcm-pm2-logs /etc/cron.daily/mcm-service-logs` lists both | **pending** |
+| P17 | Round 3: the old request logs are scrubbed, and scrubbed again after 00:00 UTC | `bash server/services-104/install-log-rotation.sh --scrub-old` (report only) says no file would be rewritten | **pending** |
+| P18 | Round 3: the portal is deployed to 695 (runbook, round 3, step 4) | `https://695.mycountrymobile.com/version.json` names the `staging` commit that holds `feature/fax-round-3` | **pending** (the site is on `cd26f403`) |
+| P19 | The test company's plan has a fax rate card (round 3 refuses fax, in words, on a plan without one) | Back office → **Plans**, the plan's rate cards; row V7 is the case where it has none | check for your test company |
 
 **What you need**
 
@@ -57,9 +74,11 @@ fax number.
 | Card | A real card that does not ask for 3-D Secure. It is charged three times |
 | Far end | A fax number outside the company that can both send and receive: a real fax machine, or another provider's online fax number. Faxing between two numbers of the same company is refused by design |
 | Not a fax | A phone number that is not a fax machine (a mobile will do), to make a fax fail |
-| Documents | A PDF of 1 page, one of 3 pages, one of 7 pages or more, a `.docx`, and a PDF over 10 MB |
+| Documents | A PDF of 1 page, one of 3 pages, one of 7 pages or more, a `.docx`, and a PDF over 10 MB. Give the 3-page PDF a name you will recognise, with a capital and a space (for example `Three Pages Test.pdf`): G9 and T6 read it back |
 | Operator | For the rows marked *(operator)*: somebody with a shell on 695 and the Telnyx and Stripe dashboards |
-| Optional | A company on a trial (E22), a second admin (K5), an admin of a different company (N3) |
+| Admin C | *(optional, for V)* An admin of the same company whose role has **Virtual Number → Buy** and **Assign Number**, and neither **Virtual Number → Release** nor **Billing → Change Plan**. The account owner passes every permission check, so Admin C must not be the owner |
+| A mailbox | *(for S6 to S9)* The mailbox User B's e-mail address points to, readable by the tester |
+| Optional | A company on a trial (E22), a second admin (K5), an admin of a different company (N3), a company on a plan with no fax rate card (V7), a password-protected PDF (G19, R10), a Far end whose machine can be switched off (T9) |
 
 **Names used below**
 
@@ -68,6 +87,7 @@ fax number.
 | L1 | +16146359495, the fax line that already exists. It belongs to sushil yadav, and after P7 its licence costs 0.00 |
 | L2 | The line you add for User B in E7, using a spare licence |
 | L3 | The line you add in E14, buying a licence on the way |
+| Call number X | The voice number you buy in U1 to U3 (N2 is the same purchase), and release, bring back and release again in U5 to U10 |
 | The price you set | Whatever the back office holds; you write it down in C2. The examples use the runbook's suggested values: **$10.00** a line a month, **$0.79** one-off fee, **1,000** pages included for each line each month, **100** pages in one fax at most, **10** licences for a company at most, and **$0.007** a page beyond the included pages. Where yours differ, read yours |
 
 The portal is https://695.mycountrymobile.com. The back office is
@@ -156,7 +176,7 @@ Signed in as Admin A, on **Admin settings → Billing → Add-ons**.
 | D5 | Admin A | Press **Buy licences** | A dialog headed "Add" and the add-on's name ("Add Internet fax"). "How many?" starts at 1. Under it: "Up to 9. Charged per number." (the most you may hold, less what you hold) | |
 | D6 | Admin A | Read the price table | Five lines: "1 × Internet fax, rest of this period", with the days left and your monthly price under it; "Registration, 1 number" ("One-off, charged in full"), which is the one-off fee; a "Tax" line; "Total today"; "Then, each month" ("Added to the plan bill from the next period, before tax"). On a monthly plan the first line is your price ÷ the days in the period × the days left, to the cent (example: $10.00, 18 of 30 days left → $6.00) | |
 | D7 | Admin A | Press **+** once, then **−** once | At 2 every amount doubles ("2 × …", "Registration, 2 numbers"); back at 1 it is as in D6 | |
-| D8 | Admin A | **REAL PAYMENT.** With "How many?" at 1, choose or enter the card and press **Pay $…** (the button carries "Total today") | A green message "Payment completed successfully". The dialog closes. No 3-D Secure window | |
+| D8 | Admin A | **REAL PAYMENT.** With "How many?" at 1, choose or enter the card and press **Pay $…** (the button carries "Total today") | A green message "Payment completed successfully". The dialog closes. No 3-D Secure window. If the message goes on "The add-on will appear on your account shortly.", the card was charged and the licence has not been recorded yet: write it down, **do not pay again**, reload the page after a minute, and record FAIL if the licence is still not there | |
 | D9 | Admin A | Read the fax card | "2 held · 1 in use · 1 spare". "On your plan: 2". The "Fax lines" row now says "1 fax licence spare. This uses it — nothing extra to buy." | |
 | D10 | Operator | Open the payment in the Stripe dashboard | One payment, equal to "Total today" in D8 to the cent | |
 | D11 | Admin A | **Billing → Licences & resources**, tab **Licences** | Under the plan seats, a line for each fax licence purchase with its quantity and the price it was bought at (the one for L1 at $0), and a line "Add-ons, a month" | |
@@ -179,7 +199,7 @@ adds the line.
 | E7 | Admin A | Press **Add fax line** (press it twice quickly if you like) | The button turns into a spinner. Then a green message: "L2 is now User B's fax line." The dialog closes. No card was asked for. One line was added, not two | |
 | E8 | Operator | Look at the Stripe dashboard | No new payment since D8 | |
 | E9 | Admin A | **Billing → Add-ons**, the fax card | "2 held · 2 in use · 0 spare". "Fax lines": "All your fax licences are in use. Adding this line buys another." | |
-| E10 | Admin A | **People**: look at User B's caller ID | What it was before E7. A fax line is never made somebody's caller ID | |
+| E10 | Admin A | **Directory → People**: look at User B's caller ID. (The People list under Admin settings has no caller ID column.) | What it was before E7. A fax line is never made somebody's caller ID | |
 | E11 | Admin A | **Admin settings → Numbers → All numbers** → **Add fax line** | The same dialog, saying the line "belongs to one person, and their faxes arrive in their Inbox." A box: "All your fax licences are in use. Adding this line buys another.", with "Fax licence, a month" (your price), "One-off fee" (your fee) and "Due today, before tax" with the days left in the period (example: $6.00 + $0.79 = $6.79). A list "Who is the line for?" | |
 | E12 | Admin A | Choose Admin A in "Who is the line for?", click a number (write it down: L3), press **Continue to payment** | "One fax licence, for L3 — Admin A's fax line. The number is added as soon as the licence is on the account; adding it costs nothing more." A price table like D6, for one licence | |
 | E13 | Admin A | Press **Back** | The number list again. Nothing has been bought | |
@@ -215,22 +235,23 @@ Signed in as Admin A, on **Admin settings → Numbers → All numbers**.
 | F8 | Admin A | **Billing → Add-ons**, the fax card | Still "3 held · 3 in use · 0 spare": a line nobody holds still uses its licence | |
 | F9 | Admin A | **Numbers** → L3 → **Assign fax line** | A dialog "Assign fax line" saying "L3 is not assigned to anyone, so its faxes reach no Inbox." A list "Who is it for?" with no "Nobody" in it | |
 | F10 | Admin A | Choose Admin A and press **Assign fax line** | "L3 is now Admin A's fax line." | |
-| F11 | Admin A | L3 → **Release Number** | A dialog "Release fax number": "Release L3? Admin A loses this fax line at once and can no longer send or receive faxes on it. The number is kept for 30 days, during which you can bring it back from the Released tab; it comes back unassigned. After that it is given back to the carrier and cannot be recovered. Its fax licence becomes spare, and is still billed until you remove it on the Add-ons page." | |
+| F11 | Admin A | L3 → **Release Number** | A dialog "Release fax number" (since round 3): "Release L3? Admin A loses this fax line at once and can no longer send or receive faxes on it. For 30 days it can be brought back from Numbers › Released — unassigned. After 30 days it cannot be brought back. Its fax licence becomes spare, and is still billed until you remove it on the Add-ons page." The number of days is the server's; if it sent none the dialog says "For a limited time" and "After that" and names no number. It does not name a date on which the carrier gets the number | |
 | F12 | Admin A | Press **Cancel** | The dialog closes and L3 is still in the table | |
 | F13 | Admin A | L3 → **Release Number** → **Release fax number** | "Number released. It is kept for 30 days in case you need it back, then given back to the carrier." L3 leaves the table | |
 | F14 | Admin A | **Billing → Add-ons**, the fax card | "3 held · 2 in use · 1 spare" | |
 | F15 | Admin A | Reload **Inbox → Fax** | L3 is no longer in "Fax number" | |
-| F16 | Admin A | **Numbers → Released** | A panel "Leaving the account soon": "Released numbers are kept for 30 days before they go back to the carrier." L3 is listed with a "Goes back on" date about 30 days away and a **Bring back** button | |
-| F17 | Admin A | Press **Bring back** on L3 | A green message that the number is back on the account. L3 leaves the panel | |
+| F16 | Admin A | **Numbers → Released** | Above the table of released numbers a panel "Can still be brought back" (since round 3): "A released number can be brought back for 30 days. It comes back unassigned, with no call handling. After 30 days it cannot be brought back." Its table has the columns "Number", "Label" and "Time left to bring it back". L3's row reads "30 days left" (or "29 days left": the server's count) and has a **Bring back** button (only somebody who may release numbers is offered it). No "Goes back on" date | |
+| F17 | Admin A | Press **Bring back** on L3 | While it works the button reads "Bringing back…". Then a green message in the server's own words: "L3 is back on the account. It is unassigned and has no forwarding; set those up again from Numbers." L3 leaves the panel | |
 | F18 | Admin A | **Numbers → All numbers** | L3 is back with its "FAX" badge, assigned to "Nobody", "Not assigned to anyone, so its faxes reach no Inbox" | |
 | F19 | Admin A | **Billing → Add-ons**, the fax card | "3 held · 3 in use · 0 spare" again | |
 | F20 | Admin A | **People** → any row menu → **Assign a number** | Voice numbers are offered. L1, L2 and L3 are not, although L3 is unassigned | |
-| F21 | Admin A | **People** → any row menu → **Assign caller ID** (or **Change caller ID**) | No fax line is offered as a caller ID | |
+| F21 | Admin A | **Directory → People** → User B's row menu → **Assign caller ID** (or **Change caller ID**). (Caller IDs are on Directory → People, not Admin settings → People.) | No fax line is offered as a caller ID, not even User B's own L2: since round 3 the server marks each of a person's numbers that is a fax line, so the list is right for somebody else too | |
 | F22 | Admin A | **Inbox → SMS / MMS**, open "Your number" | No fax line is listed as a number to text from | |
 | F23 | Admin A | Open a call queue and its list of numbers to add | No fax line is offered as a queue number | |
 | F24 | Admin A | **Numbers** → L3 → **Release Number** → **Release fax number** | Released, as F13. The fax card reads "3 held · 2 in use · 1 spare" | |
-| F25 | Admin A | **Billing → Add-ons**. With licences from more than one purchase the fax card has one **Stop** for each, named by what it is ("Stop 1 at $10 a number a month"). Press the one for a licence you bought in this plan, then **Stop at the end of the period** | A green message that it ends with the current plan period. Under the card: "Stopping: 1 ends" and a date. The card still reads "3 held · 2 in use · 1 spare" until that date. **Billing → Licences & resources → Licences** shows which licence it was: that line now says "ends" and the date | |
+| F25 | Admin A | **Billing → Add-ons**. With licences from more than one purchase the fax card has one **Stop** for each, named by what it is ("Stop 1 at $10 a number a month"). Press the one for a licence you bought in this plan, then **Stop at the end of the period** | A green message that it ends with the current plan period. Under the card: "Stopping: 1 ends" and a date. The card reads "3 held · 2 in use · 0 spare" until that date (since round 3): the stopped licence is still held, and counts towards the most you may hold, but it is no longer spare because it is not staying. **Billing → Licences & resources → Licences** shows which licence it was: that line now says "ends" and the date | |
 | F26 | Admin A | Press a **Stop** that is still there, and confirm | A red message "Release a fax line first." Two licences carry on and two lines use them | |
+| F27 | Admin A | **People** → a row menu → **Add a fax line** (since round 3) | The dialog does **not** say a licence is spare: a stopped licence cannot carry a new line. It says "All your fax licences are in use. Adding this line buys another." and shows the price and "Due today, before tax". Press **Cancel** | |
 
 From here on the company has L1 and L2 in use, and L3 waiting out its 30 days.
 
@@ -240,19 +261,19 @@ From here on the company has L1 and L2 in use, and L3 waiting out its 30 days.
 |---|---|---|---|---|
 | G1 | User B | Sign in (or reload) and open **Inbox** | **Inbox** is in the navigation and has a **Fax** tab, although User B's role has no "send fax". "Fax number" holds L2 and nothing else | |
 | G2 | Admin A | **Inbox → Fax**, open "Fax number" | L2 is **not** in Admin A's list. A fax line is used only by the person it belongs to | |
-| G3 | User B | **New** → **Send New Fax** | A panel "New fax". "From:" is L2. "To:" is empty. "Upload a PDF". Above the buttons: "1,000 of 1,000 included pages left this month on this line." and "A fax is one PDF. Attach it above, then send." | |
+| G3 | User B | **New** → **Send New Fax** | A panel "New fax". "From:" is L2. "To:" is empty. "Upload a PDF". A box **Add a cover page**, not ticked (since round 3; section R). Above the buttons: "1,000 of 1,000 included pages left this month on this line." and "A fax is one PDF. Attach it above, then send." | |
 | G4 | User B | Attach the `.docx` | "Only PDF files are allowed" | |
 | G5 | User B | Attach the PDF over 10 MB | "PDF file size must be 10MB or less" | |
 | G6 | User B | Attach the 3-page PDF | The file's name, its size, "PDF" and "3 pages". "This fax is inside the allowance — nothing extra to pay." | |
 | G7 | User B | Type L1's number in "To:" and press **Send Fax** | Refused: "You can not send fax to your own company DID number." The panel stays open. Nothing appears in the list of conversations | |
 | G8 | User B | Change "To:" to the Far end's number and press **Send Fax** | "Fax sent. 3 pages came from the allowance — nothing was charged. 997 pages left on this line this month." The panel closes. A conversation with the Far end appears, tagged "Sent" | |
-| G9 | User B | Open the conversation | The file's name, "3 pages", and a status that is not final yet (in amber) | |
-| G10 | User B | Press the refresh button in the header every minute or so | The status becomes "Delivered" (green). Beside it: "Not charged" | |
+| G9 | User B | Open the conversation | The file's own name exactly as you attached it (for example "Three Pages Test.pdf"), not a string of letters and digits; "3 pages"; and a status that is not final yet, "Sending…" (in amber) | |
+| G10 | User B | Leave the conversation open and do not press anything (since round 3: it asks again every 5 seconds while a fax in it is on its way) | The status becomes "Delivered" (green) by itself, in a minute or a few. Beside it: "Not charged". The row for this conversation in the list says "Delivered" too. The refresh button in the header still works, but you did not need it | |
 | G11 | Far end | Look at what arrived | All 3 pages, legible | |
 | G12 | User B | Press the open control on the fax (**Open PDF**) | The PDF that was sent, in a new tab | |
 | G13 | User B | Above the faxes press **Sent**, **Received**, **Failed**, then **All** | **Sent**: the fax. **Received**: "Nothing to show" and "No received faxes in this conversation." **Failed**: "No failed faxes in this conversation." **All**: the fax again | |
 | G14 | User B | **New** → **Send New Fax**: attach the 1-page PDF, "To:" the Not a fax number, **Send Fax** | "Fax sent. 1 page came from the allowance — nothing was charged. 996 pages left on this line this month." | |
-| G15 | User B | Open that conversation and refresh until the status is final (it can take several minutes) | "Failed" (red), a line "Reason: …", "Not charged", and under it **Send again**. Only a failed fax that you sent has **Send again** | |
+| G15 | User B | Open that conversation and leave it open until the status is final (it can take several minutes) | "Failed" (red), then a plain sentence about what happened and what to do (since round 3; for a number that is not a fax machine, for example: "The number answered, but it is not a fax machine. Nothing was charged - check the number: Send again will not help unless a fax machine answers it."), the carrier's own code in small print ("Carrier code: …"), "Not charged", and under it **Send again**. The wording of the sentence depends on the code the carrier gave: write it and the code down. There is no line "Reason: …" any more. Only a failed fax that you sent has **Send again**. In the list of conversations the row's last line reads "Failed", not "failed" | |
 | G16 | User B | **New** → **Send New Fax** and read the line above the buttons, then close the panel | "997 of 1,000 included pages left this month on this line." The failed fax gave its page back | |
 | G17 | User B | Press **Send again** on the failed fax | A dialog "Send again": "Send this fax to … again? It has 1 page. This fax is inside the allowance — nothing extra to pay." with **Cancel** and **Send fax** | |
 | G18 | User B | Press **Cancel** | Nothing is sent; the conversation is unchanged | |
@@ -277,21 +298,22 @@ figures below assume section G was followed exactly, so that L2 has used 3 pages
 | H1 | Admin A | **Billing → Licences & resources → Fax**, the line for L2 | "3 of 1,000 included pages used", a short bar, "1 fax · 3 pages sent". No warning | |
 | H2 | Back office | **Add-ons** → `fax` → **Edit** → set **Grants (optional JSON)** to `{"fax_included_pages": 5, "fax_max_pages_per_fax": 3}` → **Update**. (If H1 showed a number other than 3, use that number plus 2 in place of 5.) If the field will not save, ask the operator for `set-fax-licence-config.sh --included-pages 5 --max-pages-per-fax 3 --apply` | Saved | |
 | H3 | Admin A | Reload **Billing → Licences & resources → Fax** | "Pages included": "5 a line, each month". "Most pages in one fax": "3". L2: "3 of 5 included pages used". No warning yet | |
-| H4 | Admin A | Write down the company's balance (**Billing → Credit & payment**) | — | |
+| H4 | Admin A | Write down the company's balance (**Billing → Credit & payment**) | — The balance is printed to two decimals and a page costs under a cent, so single pages are read exactly on the Billing **Fax** tab (H7, H11, H17), not here | |
 | H5 | User B | Reload the portal, then **Inbox → Fax → New → Send New Fax** | "2 of 5 included pages left this month on this line." | |
 | H6 | User B | Attach the 1-page PDF, "To:" the Far end, **Send Fax** | Before sending: "This fax is inside the allowance — nothing extra to pay." After: "Fax sent. 1 page came from the allowance — nothing was charged. 1 page left on this line this month." | |
 | H7 | Admin A | Reload the **Fax** tab on Billing, and look at the balance | The balance has not moved. L2: "4 of 5 included pages used" and a warning in a yellow box: "1 page left this month before pages are charged." The warning starts at four fifths, before anything costs money | |
 | H8 | User B | **New → Send New Fax**, attach the 3-page PDF, "To:" the Far end | "1 of 5 included pages left this month on this line." and "2 of its 3 pages are beyond the allowance, charged per page." | |
 | H9 | User B | Press **Send Fax** | "Fax sent. 1 page came from the allowance and 2 pages were charged per page. No included pages are left on this line this month." | |
-| H10 | Admin A | Look at the balance | It fell by exactly 2 × the rate ($0.014) | |
+| H10 | Admin A | Look at the balance | It fell by 2 × the rate ($0.014), but it is shown to two decimals: you may see a fall of one cent or none. It must not have risen, nor fallen by more than two cents. H11 gives the exact amount | |
 | H11 | Admin A | Reload the **Fax** tab on Billing | L2: "5 of 5 included pages used"; "All included pages are used. Further pages this month are charged per page."; "2 pages beyond the allowance · $0.014"; "3 faxes · 7 pages sent" | |
 | H12 | User B | Open the conversation with the Far end once the fax is "Delivered" | That fax reads "3 pages" and "$0.014" | |
 | H13 | User B | **New → Send New Fax**, attach the 3-page PDF, then remove it without sending | "No included pages left this month on this line (5 a month) — pages are charged per page." and "All 3 pages of this fax are beyond the allowance, charged per page." | |
 | H14 | User B | Attach the 1-page PDF, "To:" the Far end, and press **Send Fax** twice as fast as you can | One message: "Fax sent. 1 page was charged per page. No included pages are left on this line this month." One new fax in the conversation, not two | |
-| H15 | Admin A | Look at the balance | It fell by one page's rate ($0.007), not two | |
-| H16 | User B | **New → Send New Fax**, attach the 1-page PDF, "To:" the Not a fax number, **Send Fax** | "Fax sent. 1 page was charged per page. …" and the balance falls by one page's rate | |
-| H17 | Admin A | When that fax reads "Failed", look at the balance and at the fax | The fax reads "Not charged". The balance has gone back up by one page's rate, once. On Billing, L2 reads "3 pages beyond the allowance · $0.021": the failed page is not counted | |
+| H15 | Admin A | Look at the balance | It fell by at most one page's rate ($0.007): about a cent or no visible change, not two pages' worth. H17 gives the exact count | |
+| H16 | User B | **New → Send New Fax**, attach the 1-page PDF, "To:" the Not a fax number, **Send Fax** | "Fax sent. 1 page was charged per page. …" and the balance moves by under a cent (it may not visibly change) | |
+| H17 | Admin A | When that fax reads "Failed", look at the balance and at the fax | The fax reads "Not charged", with its sentence and carrier code as in G15. The balance is back to what it was before H16, to the cent shown. On Billing, L2 reads "3 pages beyond the allowance · $0.021": the failed page is not counted | |
 | H18 | User B | **New → Send New Fax**, attach the PDF of 7 pages or more | In red: "This PDF has 7 pages. One fax can carry at most 3 pages, so this one cannot be sent. Split it and send it in parts." (with your page count). **Send Fax** cannot be pressed | |
+| H18a | User B | Attach the 3-page PDF and tick **Add a cover page** (the limit is still 3 pages) | In red (since round 3): "With its cover page this fax has 4 pages. One fax can carry at most 3 pages, so this one cannot be sent. Send it without the cover page, or split it and send it in parts." **Send Fax** cannot be pressed. Untick the box: it can. Close the panel without sending | |
 | H19 | Operator | *(optional — cannot be forced by hand)* For each delivered fax, compare its pages on screen with the page count in the Telnyx portal | Equal: the cost stays as charged. If the carrier sent **fewer** pages, the fax reads like "3 pages sent of 5", its cost is the lower one, and the difference came back to the balance. If it sent **more**, it reads like "7 pages sent, 5 expected" and the difference was charged | |
 | H20 | Admin | *(optional — needs a company with no balance and no credits)* Send a fax whose pages are beyond the included pages | Refused before anything is sent, with a message that says why. Nothing is charged. A fax wholly inside the included pages still goes: it needs no balance | |
 | H21 | Back office | **Add-ons** → `fax` → **Edit** → put **Grants (optional JSON)** back to what you wrote down in C2 → **Update** | Saved | |
@@ -299,14 +321,18 @@ figures below assume section G was followed exactly, so that L2 has used 3 pages
 
 ## I. Receiving a fax — blocking
 
-There is no push for fax in this release. The list of conversations is asked for again every
-30 seconds while the Fax tab is showing, and whenever you come back to the window.
+Since round 3 the server tells the person a fax line belongs to the moment a fax is received:
+a notice over the socket (`fax_received`) that makes the page ask for the conversations at once,
+and an e-mail (section S). The 30-second refresh - the list of conversations is asked for again
+every 30 seconds while the Fax tab is showing, and whenever you come back to the window - stays
+as the fallback, and is what finds the fax if the notice never arrives. On a server without round
+3 only the refresh exists, and a new fax is noticed within 30 seconds.
 
 | ID | As | Do this | You should see | Tick |
 |---|---|---|---|---|
 | I1 | User B | Open **Inbox → Fax** and leave it on the list of conversations | — | |
 | I2 | Far end | Send a 2-page fax to L2 | — | |
-| I3 | User B | Wait, without reloading (or click away to another window and back) | Once it has arrived, within about 30 seconds: one notice "New fax from Far end"; "1 new" on that conversation's row; "1" on the **Fax** tab | |
+| I3 | User B | Wait, without reloading (or click away to another window and back) | Once it has arrived, within a few seconds (up to about 30 if the notice did not come): one notice "New fax from" and the Far end's number, which is the number and never a contact's name; "1 new" on that conversation's row; "1" on the **Fax** tab. Not two notices for the one fax | |
 | I4 | User B | Open the conversation | The fax on the left-hand side, "2 pages", "Received" (green), and no charge beside it. The "1 new" and the number on the tab go | |
 | I5 | User B | Press the open control on it | The document the Far end sent | |
 | I6 | User B | Press **Received**, then **Sent**, then **All** | **Received**: only what came in. **Sent**: only what went out. **All**: both, in one conversation | |
@@ -321,21 +347,24 @@ There is no push for fax in this release. The list of conversations is asked for
 | I15 | User B | Reload the portal | No **Fax** tab: User B has no line now | |
 | I16 | Admin A | **Numbers** → L2 → **Reassign fax line** → User B → **Reassign fax line** | "L2 is now User B's fax line."; after a reload User B has the tab and the history again | |
 | I17 | User B | An hour later, open the received fax's PDF again | It still opens: the copy is kept on 695, not at the carrier | |
-| I18 | Operator | Telnyx portal → Debugging → webhooks | Each event was answered `200`; no retries | |
+| I18 | Operator | Telnyx portal → Debugging → webhooks | Each event was answered `200`; no retries. Since round 3 the answer's body, where the portal shows it, is just `{"success":true}` - nothing about the event, the line or its owner | |
 
 ## J. Webhook security — blocking before `main`
 
-The check on the carrier's signature is in observe mode until one real event has been seen
-to verify. Until it is switched to enforce, a forged carrier event could refund or charge a
-fax. All rows are for the operator.
+The check on the carrier's signature is **enforcing**: it was switched on on 2 Oct 2026
+(08:11 UTC) after eight genuine events had verified. A forged carrier event is refused with 401,
+so it cannot refund or charge a fax. These rows confirm it is still so, and that the real carrier
+is not locked out by it. All are for the operator; J2 sends one empty, unsigned request and
+changes nothing.
 
 | ID | Scenario | Steps | Expected | Tick |
 |---|---|---|---|---|
-| J1 | Genuine events verify | After I3: `grep 'telnyx-webhook' ~/.pm2/logs/default-api-out.log \| tail` | `verified mode=observe` | |
-| J2 | Forgeries are seen | `curl -s -X POST https://695api.mycountrymobile.com/api/fax/webhook/inbound -H 'Content-Type: application/json' -d '{}'` | Log: `unverified (missing_signature)`; still let through in observe mode | |
-| J3 | Enforce | Only after J1: set `TELNYX_WEBHOOK_MODE=enforce` in `/var/www/prod/default-api/.env`, restart default-api, repeat J2 | `401 Invalid webhook signature.` | |
+| J1 | The setting is enforce | `grep '^TELNYX_WEBHOOK_MODE=' /var/www/prod/default-api/.env` | `TELNYX_WEBHOOK_MODE=enforce` | |
+| J2 | An unsigned request is refused | `curl -s -X POST https://695api.mycountrymobile.com/api/fax/webhook/inbound -H 'Content-Type: application/json' -d '{}'` | `401`, with `Invalid webhook signature.`; the log has `unverified (missing_signature) mode=enforce` | |
+| J3 | Genuine events verify while it enforces | After I3: `grep 'telnyx-webhook' ~/.pm2/logs/default-api-out.log \| tail` | Lines with `verified mode=enforce` | |
 | J4 | Enforce does not block Telnyx | Repeat I2–I4 and G8–G10 | Both still work | |
 | J5 | The old addresses | With enforce on: `POST …/api/v1/webhook/fax` with any body | `401` | |
+| J6 | A genuine event is answered a bare success (since round 3) | Telnyx portal → Debugging → webhooks, one event of J3's fax | Answered `200` with a body of just `{"success":true}` | |
 
 ## K. Doing things twice — blocking
 
@@ -348,11 +377,12 @@ Pressing **Send Fax** twice is H14, and pressing **Add fax line** twice is E7.
 | K3 | User B | On the failed fax from G15 press **Send again**, then press **Send fax** twice quickly | One new fax in the conversation, not two (it fails again, as that number is not a fax machine, and is given back) | |
 | K4 | User B | *(optional)* Start a fax to the Far end, switch the network off the moment you press **Send Fax**, wait for the message, switch it back on, press **Send Fax** again | First: "No answer from the server, so this fax may not have been sent. Press Send again - it will not be sent twice." Then either "Already sent - not sent again." (the first press had got through) or an ordinary "Fax sent. …". Either way one fax and one charge | |
 | K5 | Two admins | *(optional — needs a second admin)* Both open **Add a fax line**, choose the same number and press the button at the same moment | One gets the line. The other is told the number could not be held or was not added, and that "Nothing was charged." | |
+| K6 | Operator | Re-deliver the "received" event of the fax from I2 (since round 3) | No second notice in User B's browser, no second e-mail, no second copy of the fax, and "1 new" does not come back on a conversation that was already read | |
 
 ## L. Screens on a phone and a tablet — blocking
 
 Check at phone width (about 390 px), tablet (768 px) and a laptop. The automated checks
-(`e2e/08-fax-layout.spec.ts` and the "on a phone" parts of `e2e/10` to `e2e/15`) cover the
+(`e2e/08-fax-layout.spec.ts` and the "on a phone" parts of `e2e/10` to `e2e/15`, `e2e/18` and `e2e/19`) cover the
 geometry; these are the things a person sees. Nothing here needs a payment: close the
 dialogs without paying.
 
@@ -374,6 +404,10 @@ dialogs without paying.
 | L14 | Billing → Licences & resources → Fax on a phone | Every line is inside the screen; the warning wraps | |
 | L15 | People on a phone | The table scrolls sideways inside its own box; the page does not | |
 | L16 | Rotate the phone | Nothing is cut off in landscape | |
+| L17 | Billing → Licences & resources → Fax → History on a phone (since round 3) | The filters wrap inside the window and every one can be reached, **Download CSV** included; the table scrolls sideways inside its own box and the page does not | |
+| L18 | **Add a cover page** with its fields on a phone | The box, **To (name)**, **Subject**, **Note** and the line about letters that cannot be printed all fit; **Send Fax** stays in the window | |
+| L19 | Numbers → Released on a phone | The panel "Can still be brought back" fits; its rows and **Bring back** can be reached | |
+| L20 | The notice "New fax from …" on a phone | It is readable and does not cover the Fax tab's number or the buttons for longer than a moment | |
 
 ## M. Signing out, and the stalled-purchase notice — blocking
 
@@ -396,14 +430,172 @@ strip is kept for the notes the old purchase left in people's browsers.
 | ID | Scenario | Expected |
 |---|---|---|
 | N1 | Voice call in the browser, both directions | Two-way audio; in history |
-| N2 | Buy a voice number (**REAL PAYMENT**) | Works as before |
-| N3 | Assign and unassign a voice number; as an admin of a different company try to unassign a Company 1 number | Works; the cross-company attempt is refused |
+| N2 | Buy a voice number (**REAL PAYMENT**) | Works as before, and (since round 3) the amount is the server's: this is the purchase U1 to U3 read in detail. Do it once, there |
+| N3 | Assign and unassign a voice number; as an admin of a different company try to unassign a Company 1 number | Works; the cross-company attempt is refused, as for a number that does not exist. (Since round 3 the same holds for assigning it, changing its forwarding and releasing it: Appendix 2, row 14) |
 | N4 | Sign-up at `/get-started` to the payment screen | Local numbers only; no fax |
 | N5 | Billing page | Renders; fax is not described as "Not built yet" |
-| N6 | Styling after the smaller stylesheet | Dashboard, Inbox, People, Numbers, Billing, Campaigns, a video meeting with 1, 4 and 10 people, sign-in: all look as before |
+| N6 | Styling after the smaller stylesheet | Dashboard, Inbox, People, Numbers, Billing, Campaigns, a video meeting with 1, 4 and 10 people, sign-in: all look as before. (The video start window, whiteboard and captions were changed in the same build, not by the fax work: they should draw and work, but they will not look "as before".) |
 | N7 | Pricing page, AI agents tab | The AI agent band is laid out and styled |
 | N8 | Sign out | You reach the sign-in page, and the session is ended on the server (section M) |
 | N9 | Two hours of normal use | No unexpected sign-out; no new error type in `~/.pm2/logs/default-api-error.log` |
+
+## Round 3: sections Q to W
+
+These seven sections are the round-3 behaviour (`docs/FAX-ROUND-3.md` and what was added to it).
+They are lettered Q to W so that the letters O and P, which other pages refer to, stay where they
+are: run Q to W after N, then read O and sign P. **They work only once round 3 is live** (P14 to
+P18 in section 0 read "done"); on the round-2 site several rows would fail, by design. Q to V are
+for the tester; W is for the operator. The browser tests that walk the same flows are
+`e2e/17` to `e2e/22` (the Fax history, the cover page, the arrival notice, the add-on prices, the
+call-number amount, the failure sentences and the live status).
+
+## Q. Fax history — blocking
+
+Billing → Licences & resources → tab **Fax** now ends with a card **History**: every fax in a range
+of days, one row a fax, newest first, as the server sent it. It is a record of what happened and
+nothing more: no document, no file name and no preview is in it. Run it after sections G to I, so
+that there are faxes to read: the rows below look for the faxes those sections made.
+
+| ID | As | Do this | You should see | Tick |
+|---|---|---|---|---|
+| Q1 | Admin A | **Admin settings → Billing → Licences & resources**, tab **Fax**; scroll down below the fax lines | A card headed "History": "Every fax in the days chosen, newest first. Days and times are in UTC, the clock a line's monthly pages are counted by." Beside it "Showing" and the first and last day of this month (example: "1 Oct 2026 to 31 Oct 2026"). Under it: "Every fax line on this account." | |
+| Q2 | Admin A | Read the controls and the table headings | Controls: "First day", "Last day", "Fax line" (reading "Every line"), "Direction" (reading "Sent and received"), "Status" (reading "Any status") and a button **Download CSV**. Headings: "Date (UTC)", "Line", "Direction", "To / from", "Status", "Pages", "Settled pages", "Included", "Charged", "Rate a page", "Cost", "Refunded", "Finished (UTC)". At the foot "Faxes 1 to N of N", **Previous**, "Page 1 of 1" and **Next** | |
+| Q3 | Admin A | Find the 3-page fax of G8 (to the Far end) | The date and time in UTC, not in your time zone; L2 with its owner's name under it; Direction "Sent"; "To" over the Far end's number; Status "Delivered"; Pages 3; Included 3; Charged 0; Cost "$0.00" | |
+| Q4 | Admin A | Find the fax of H9 (1 page from the allowance, 2 charged) | Pages 3, Included 1, Charged 2, Rate a page "$0.007" and Cost "$0.014": a price under a cent is shown in full, never rounded to "$0.01" or to "$0.00". It agrees with H11's "2 pages beyond the allowance · $0.014" | |
+| Q5 | Admin A | Find the fax of H16 (charged, then failed) | Status "Failed" in red, with the carrier's own code under it (such as `receiver_call_dropped`: the code as the carrier gave it, not the sentence the conversation shows); Refunded "Yes"; Cost "$0.00" | |
+| Q6 | Admin A | Find the fax received in I2 | Direction "Received", and "From" (not "To") over the Far end's number; Status "Received". Something the server did not send for it is said in words ("Not set", "Not settled", "Not recorded"), never as 0 | |
+| Q7 | Admin A | Open the **Fax line** choice | "Every line", then each fax line as its number and its owner ("number · name"). Choose L2: only L2's faxes remain, and the footer starts again at "Faxes 1 to …" | |
+| Q8 | Admin A | Choose Direction **Sent**, then Status **Failed**; then put both back | Only sent faxes, then only the sent faxes that failed. A choice with nothing in it says "No faxes in these days with these filters." | |
+| Q9 | Admin A | Set "Last day" before "First day" | In red: "The first day is after the last day." No table, and **Download CSV** cannot be pressed. Put the days back | |
+| Q10 | Admin A | Set the days to cover last month only | Last month's faxes, if there are any, or "No faxes in these days with these filters."; none of this month's. Put the days back | |
+| Q11 | Admin A | *(optional — needs more than 25 faxes in the range)* Press **Next**, then **Previous** | A page holds 25: "Faxes 26 to 50 of 61", "Page 2 of 3". **Previous** cannot be pressed on page 1, and **Next** cannot on the last | |
+| Q12 | Admin A | Press **Download CSV** | A file named "fax-history_" with the first day, an underscore, the last day and ".csv" (this month: "fax-history_2026-10-01_2026-10-31.csv"). Beside the button: "N faxes written to the file.", N being the "of N" in the footer | |
+| Q13 | Admin A | Open the file in a spreadsheet | The first row is the column names: fax_id, created_at, finished_at, did_number, user_name, user_uuid, direction, remote_number, status, failure_reason, pages, settled_pages, allowance_pages, charged_pages, rate, cost, refunded. One row for each fax, the whole range and not just the page on screen. A telephone number begins with an apostrophe (') so the spreadsheet shows it as text rather than running it; no cell is a formula. No file name and no web address of a document anywhere | |
+| Q14 | Admin A | Choose Status **Failed** and press **Download CSV** again | The file holds only the failed faxes, as many as the table says ("of N") | |
+| Q15 | Admin A | *(optional — needs an admin whose role may not buy numbers)* The same card for that person | "Your own fax lines only. Somebody who may buy numbers for the company sees every line." and only the faxes of their own lines | |
+
+## R. The cover page — blocking
+
+"Add a cover page" in the composer puts a page in front of the attached PDF: who the fax is to and
+from, the date, a subject, a short note and the number of pages. It is made in the browser and
+becomes page 1 of the same PDF that is uploaded, so the carrier sees one document. It is a page
+like any other: it is in the page count that is sent, in the sentence about the line's allowance,
+and in the most pages one fax may carry. It is off unless you turn it on. Run R after H21, so the
+included pages are back at their real figure. A fax with a cover page is sent to the Far end, and
+takes pages from L2's allowance (one more than the document has).
+
+| ID | As | Do this | You should see | Tick |
+|---|---|---|---|---|
+| R1 | User B | **Inbox → Fax → New → Send New Fax** | A box **Add a cover page** under the file box, not ticked | |
+| R2 | User B | Attach the 1-page PDF, put the Far end's number in "To:", and tick **Add a cover page** | Three fields appear: "To (name)" (hint "Who it is for - optional"), "Subject" ("Optional") and "Note" ("A short note - optional"), with "Goes in front of your PDF as the first page, with who the fax is to and from, the date and the number of pages. It counts as a page." Under the file's name: "1 page + cover page = 2" | |
+| R3 | User B | Type a name in "To (name)", "Signed contract" in "Subject" and "Please countersign and fax back." in "Note" | The sentence above the buttons counts two pages ("This fax is inside the allowance — nothing extra to pay.", with plenty of pages left) | |
+| R4 | User B | Press **Send Fax** | "Fax sent. 2 pages came from the allowance — nothing was charged. … pages left on this line this month." The cover is a page: it came out of the allowance. The panel closes | |
+| R5 | User B | Open the conversation; once it reads "Delivered", press the open control (**Open PDF**) | A PDF of 2 pages: the cover first, then the page you attached. The fax is titled with the attached file's name (not the name of a cover) and reads "2 pages" | |
+| R6 | Far end | Look at what arrived | Page 1: "FAX" in large letters, a line, then "To:" (the name you typed and the Far end's number), "From:" (User B's name and L2), "Date:" (today, with the month as a word, such as "2 October 2026"), "Subject:" Signed contract, "Pages:" "2 pages, including this cover page", and under a line "Note:" with your note. Page 2: the page you attached. Both legible | |
+| R7 | User B | Press **Send New Fax** again, then reload the portal and open **Send New Fax** once more | **Add a cover page** is still ticked each time (the choice is remembered for this person in this browser) and the three fields are empty: what you typed is kept nowhere | |
+| R8 | User B | Untick **Add a cover page**, reload, open **Send New Fax** | Not ticked: the remembered choice is off again | |
+| R9 | User B | Tick it and type two Chinese or Cyrillic letters in "To (name)" | Under the fields: "A cover page is printed in Western European letters only. These characters will be printed as "?":" and the two letters. A fax can still be sent: it prints "?" in their place. Close the panel without sending | |
+| R10 | User B | *(optional — needs a password-protected PDF)* Attach it, tick the cover, **Send Fax** | Nothing is uploaded or sent, the panel stays open with the file still attached, and a sentence says why: "This PDF is password-protected, so a cover page cannot be added to it and nothing was sent. Send it without a cover page, or remove the protection first." (for protection of another kind: "A cover page could not be added to this PDF, so nothing was sent. Send it without a cover page, or choose another PDF.") Untick the box and the same file can be sent as it is | |
+
+The cover page against the page limit is row H18a, which runs while the limit is 3.
+
+## S. Knowing a fax has arrived — blocking
+
+The server now tells the person a fax line belongs to the moment a fax is received, in two ways, and
+only once for each fax: a notice in the browser, and an e-mail. Neither holds up the answer to the
+carrier. Needs the Far end and User B's mailbox. Run it with a fresh fax: S2 is one more fax to L2.
+
+| ID | As | Do this | You should see | Tick |
+|---|---|---|---|---|
+| S1 | User B | Open the **Dashboard** (not the Inbox) and leave it | — | |
+| S2 | Far end | Send a 2-page fax to L2 | — | |
+| S3 | User B | Watch the Dashboard without touching it | Within a few seconds a notice "New fax from" and the Far end's number: their number, never a contact's name. One notice, and not a second one half a minute later (the 30-second refresh finds the fax too, and says nothing more). If the carrier gave no number the notice reads "New fax received" | |
+| S4 | User B | Open the bell in the header | A panel "Notifications" with an entry whose source reads "Fax", whose text is "New fax from …" and which has **Open Inbox**. The bell's filters include **Fax** | |
+| S5 | User B | Press **Open Inbox** on that entry | The Inbox opens on its **Fax** tab (not SMS), with "1 new" on the conversation | |
+| S6 | User B | Open the mailbox | One new message, subject "New fax from" the Far end's number "on" L2. Body: "Hello" and your first name, "A fax from" the Far end's number "has arrived on your fax line" L2 "It has 2 pages.", a link "Open the Fax tab of your Inbox" followed by "to read it.", and a last line: "The fax itself is not attached to this message and is not linked from it: a fax can carry private information, so it is only shown once you have signed in." | |
+| S7 | User B | Look for attachments and read where every link goes | No attachment. The one link goes to the portal's Inbox (`/inbox?tab=fax`); none goes to a PDF, a document or the carrier | |
+| S8 | User B | Press the link while signed in; then, in a private window where you are not signed in, press it again | Signed in: the Inbox on its **Fax** tab. Signed out: the sign-in page; after you sign in you land on the portal's usual first page, because the portal does not remember where you were going. Sign in first, then press the link again | |
+| S9 | User B | *(optional)* Switch off e-mails for messages in your own notification settings, have the Far end send one more fax, and switch them back on | The notice in the browser still comes; no e-mail does (the e-mail follows the person's own choice for messages; where nobody chose, it is on) | |
+| S10 | Operator | The same fax re-delivered by the carrier: K6 | Nobody is told a second time | |
+
+## T. A fax that failed, a fax on its way, and the file's own name — blocking
+
+Round 3 changed what is on the screen around a failed fax and a fax still on its way, after the
+first real fax (2 Oct) failed at the carrier and the screen said "Reason: Fax Signaling Error", went
+on saying "Sending" long after the carrier had answered, and called the document by the random name
+it was stored under. G10 and G15 above read the same things from the first fax; these rows add what
+they do not. (`e2e/22-fax-failure-and-live-status.spec.ts`.)
+
+| ID | As | Do this | You should see | Tick |
+|---|---|---|---|---|
+| T1 | User B | **New → Send New Fax**: attach the 1-page PDF, "To:" the Not a fax number, **Send Fax** | "Fax sent. 1 page came from the allowance — nothing was charged. … pages left on this line this month." | |
+| T2 | User B | Open that conversation, press **Failed**, and leave it there without touching anything | The failed faxes of earlier (G15) or "No failed faxes in this conversation." Meanwhile the whole conversation is watched, so the new fax is found when it fails | |
+| T3 | User B | Wait, without pressing anything (up to a few minutes) | The new fax appears in the list by itself, "Failed" (red), with its sentence, its small print "Carrier code: …", "Not charged" and **Send again**. You did not press refresh or reload. Press **All**: the same fax is there too | |
+| T4 | User B | Look at the list of conversations | The row for that conversation ends in the word "Failed" (not "failed"); a conversation whose last fax was delivered reads "Delivered", one whose last fax arrived reads "Received" | |
+| T5 | User B | Open the conversation of G8 (the 3-page fax) and read the title of its bubble | The name the PDF had when you attached it ("Three Pages Test.pdf" if you followed section 0): your capital, your space, and not the long name the file is stored under. A fax received shows a name of its own (write down what) | |
+| T6 | User B | An hour or more after G8: press the open control (**Open PDF**) on it | The PDF opens: it is the copy kept on 695. The portal asks the carrier for no preview any more, because the carrier's own link ran out within the hour | |
+| T7 | User B | *(optional — needs the browser's developer tools)* Open Network, press **Send Fax** for any 1-page fax, and read the request named `send` | Its body holds `fileName` with the attached file's name, and neither `storePreview` nor `previewFormat` | |
+| T8 | User B | *(optional)* After a fax that fails, press **Send again**, then **Send fax** | A new fax appears under the failed one at once and reads "Sending…"; the failed one stays "Failed". Its title is the same file name. It ends "Delivered" or "Failed" by itself | |
+| T9 | User B | *(optional — needs a Far end whose machine can be switched off)* Switch the Far end's machine off (or take its line out), send the 1-page PDF to it, and wait for "Failed"; switch it on; **Send again** → **Send fax** | The failed fax says what happened in its sentence (the wording depends on the carrier's code: write it down), then the second attempt reads "Sending…" and becomes "Delivered" by itself. This is what happened with the first real fax | |
+
+## U. Call numbers: the price, releasing, Bring back — blocking
+
+Three things changed for a call (voice) number: what it costs is the server's figure, releasing it
+now ends in one state, and a released number can be brought back for as long as the server says.
+U1 to U4 are the voice purchase of N2: do them once. U5 to U10 use the number it bought, **Call
+number X**.
+
+| ID | As | Do this | You should see | Tick |
+|---|---|---|---|---|
+| U1 | Admin A | **Admin settings → Numbers → All numbers** → **Add number**: give it a name ("Enter DID Name"), choose Location, Number Type, State/Province and Area Code, click one number under "Choose your number" and press **Next** | "Bill Details" with a table (Billing Period, Number, Type, Amount) and an "Order Summary": "Prorated Period (…)": the days left; "Prorated Charge for 1 DID:"; "Total due today:"; and "Then $… /month, starting …". Total due today is one number's share of what is left of the period: the monthly price ÷ the days in the period × the days left, to the cent, as D6. The server quoted it; nothing in the portal holds a price | |
+| U2 | Admin A | **REAL PAYMENT.** Press **Pay**; in the checkout ("Select and add your payment information") choose the card; the button reads "Pay $… due today" with the Total due today to the cent; press it once | A green message that ends "$… was charged today. From the next period it is $… a month." The first figure is the Total due today, the second the monthly price. The number is added (it may be "being set up" for a minute). If the payment is refused with a sentence that gives another amount, the checkout says "This order costs $… today, not $…. Nothing has been charged." and the button changes to the new amount; press it again | |
+| U3 | Operator | The Stripe dashboard | One payment, equal to "Total due today" and to the first figure in U2's message, to the cent | |
+| U4 | Admin A | **Billing → Licences & resources**, tab **Numbers**, the row of Call number X | "DID Cost ($)" shows the monthly price (U2's second figure) with "Paid": not the smaller amount charged today. (A fax line's row says "Billed with its fax licence.") This is what every renewal will charge | |
+| U5 | Admin A | **Admin settings → People** → User B's menu → **Assign a number**: give X to User B. Then open **Numbers → All numbers**, X's round buttons → **Release Number** | A dialog "Release number": "Release X? It stops working straight away: it is taken off whoever has it, loses its call handling and is nobody’s caller ID. For 30 days it can be brought back from Numbers › Released — unassigned and with no call handling. After 30 days it cannot be brought back." Nothing asks you to unassign it first (since round 3). Press **Release number** | |
+| U6 | Admin A | After U5 | A green message in the server's words ("Number released. It is kept for 30 days in case you need it back, then given back to the carrier." — for a call number the giving back to the carrier is off for now: section O, row 9). X leaves **All numbers**. User B no longer has it and it is not their caller ID | |
+| U7 | Admin A | **Numbers → Released**; also open the same page in a second browser tab and leave it | A panel "Can still be brought back": "A released number can be brought back for 30 days. It comes back unassigned, with no call handling. After 30 days it cannot be brought back." X's row: "Number", "Label", "Time left to bring it back" reading "30 days left" (or "29": the server's count) and a **Bring back** button | |
+| U8 | Admin A | In the first tab press **Bring back** on X | A green message in the server's words: "X is back on the account. It is unassigned and has no forwarding; set those up again from Numbers." X leaves the panel and is in **All numbers** with "Not routed", assigned to nobody | |
+| U9 | Admin A | In the second tab, whose list is out of date, press **Bring back** on X | A red message in the server's own words (it says the number is not waiting to be released); the row goes when the list is read again; X stays on the account. A refusal never says the number is back | |
+| U10 | Admin A | Release X again, as in U5, and leave it released | It is on the **Released** panel, and not in **All numbers**. It stays released | |
+
+## V. Who may spend and release; a plan with no fax rates — blocking
+
+Round 3 stops anybody signed in from spending the company's money or giving its numbers away with a
+hand-made request. Buying or stopping an add-on now needs **Billing → Change Plan**; releasing a
+number, and **Bring back**, need **Virtual Number → Release**. The account owner always passes.
+V1 to V5 need **Admin C** (section 0). Run them in the state section N leaves: no licence spare, so
+that nothing below can succeed by accident. If a refusal that a row expects does not happen, record
+FAIL at once and tell the operator: either the permission check is not enforcing, or Admin C's role
+has the permission after all.
+
+| ID | As | Do this | You should see | Tick |
+|---|---|---|---|---|
+| V1 | Admin C | **Billing → Add-ons**, the fax card: **Stop**, then **Stop at the end of the period** | A red message in the server's own words that the person's role does not allow it (write the sentence down). The card does not say "Stopping:". If the message is "Release a fax line first." instead, the permission check did not refuse: FAIL | |
+| V2 | Admin C | **People** → a row menu → **Add a fax line**, choose a number and press **Continue to payment** | The price: "Total today" and the price table. Adding a line and buying a licence are different permissions, and the dialog cannot know yet | |
+| V3 | Admin C | **REAL PAYMENT only if the refusal fails.** Choose the card and press **Pay $…** | A yellow box: the server's sentence, then "Nothing was charged and no fax line was added. A fax licence has to be bought by somebody who may change what the company pays for, on Billing › Add-ons. Once a licence is spare you can add this line with it." The card form is gone, and **Back** leads to the numbers. Nothing in the Stripe dashboard. If a payment was taken instead: FAIL, and the operator refunds it and removes the licence | |
+| V4 | Admin C | **Numbers → All numbers** | No **Release Number** on any row, voice or fax, whatever its owner | |
+| V5 | Admin C | **Numbers → Released** | The panel "Can still be brought back" lists X with its time left, and has no **Bring back** button | |
+| V6 | Admin A | The same page | Admin A (the owner) sees **Release Number** and **Bring back**: nothing was taken from the people who may | |
+| V7 | Admin of a company on a plan with no fax rate card | *(optional — needs such a company; the back office will not save a plan without one, so only an older plan has none)* **Billing → Add-ons**, then **People** → **Add a fax line**, then, if the company has a line, **Inbox → Fax → New → Send New Fax** with the 1-page PDF to the Far end | The fax card, in place of the buttons, and the "Fax lines" row say "Fax is not available on your plan yet."; no **Buy licences**, no **Add a fax line**; the dialog shows the same sentence and only **Close**. The send is refused with "Faxes cannot be sent on your plan yet: it has no fax rates. Faxes you receive are not affected." and the composer stays open with the file still attached; nothing is charged and nothing appears in the conversation. A fax sent to the line still arrives | |
+
+## W. Operator checks for round 3 — blocking
+
+Read-only, unless a row says otherwise. Never paste a key into a note; counts are enough.
+
+| ID | Scenario | Steps | Expected | Tick |
+|---|---|---|---|---|
+| W1 | Round 3 is in | `grep -c MCM_NUMBERS_ROUND3_V1 /var/www/prod/default-api/dist/routers/faxRoute.js`; `grep -c 'fax/ledger' /var/www/prod/sms-api/dist/src/index.js`; `grep -c x-fax-carrier /var/www/prod/sms-api/dist/src/index.js` | Each prints a number above 0 (P14, P15) | |
+| W2 | The two services were done back to back | Compare the times in the backup names the two scripts left: `index.js.bak-fax-<time>` in `/var/www/prod/sms-api/dist/src/` and `*.bak-numbers3-<time>` under `/var/www/prod/default-api/dist/` | Minutes apart, with no fax sent between | |
+| W3 | The carrier's key is not written any more | Count the readable keys in today's SMS request log, send any fax (G8, R4 or T1), count again: `grep -c -E 'KEY[0-9A-F]{16,}_' /var/www/prod/sms-api/logs/requests-$(date -u +%F).log` | The count does not rise. (Today's file may hold the two copies of 2 Oct until the second scrub, after 00:00 UTC.) | |
+| W4 | The old copies are masked | `grep -c -E 'KEY[0-9A-F]{16,}_' /var/www/prod/sms-api/logs/requests-*.log`, and `zgrep -c -E 'KEY[0-9A-F]{16,}_'` on the `.gz` ones, after both scrubs | 0 for every file | |
+| W5 | Rotation is set up, the logs are closed | `ls -l /etc/logrotate.d/mcm-pm2-logs /etc/cron.daily/mcm-service-logs`; `stat -c '%a' /var/www/prod/default-api/logs /var/www/prod/sms-api/logs` | Both files are there; `700` twice | |
+| W6 | The scrub has nothing left | `bash server/services-104/install-log-rotation.sh --scrub-old` (report only) after 00:00 UTC on the day after the first scrub | It says no file would be rewritten | |
+| W7 | The nightly release of call numbers is still off | `grep -c '^VOICE_NUMBER_RELEASE_MODE=release' /var/www/prod/default-api/.env`, and, the morning after 02:30 UTC, `grep -h VOICE_NUMBER_RELEASE_REPORT ~/.pm2/logs/default-api-out.log ~/.pm2/logs/default-api-error.log \| tail -3` | The count is 0 until the owner has done the pre-checks in the runbook; the lines say what the job *would* terminate and keep the row; no `VOICE_NUMBER_RELEASED` line | |
+| W8 | A hand-made request cannot spend or release | Appendix 2, rows 12 and 13 | 403 for both | |
+| W9 | Another company's number is answered as not found | Appendix 2, row 14 | Not found, nothing changed | |
+| W10 | The history cannot be read wider than it should | Appendix 2, row 15 | User B sees only their own line; a line that is not theirs has no faxes | |
+| W11 | The carrier's key is rotated | The carrier's portal: a new API key. Stored where the old one was kept; first check whether another deployment uses it | Faxes still send and arrive; recommended after W4 | |
+
 
 ## O. Known not to work yet, and not built
 
@@ -413,22 +605,23 @@ section P.
 | # | What | What happens today |
 |---|---|---|
 | 1 | **Stripe's events go to another deployment, not to 695** | A licence bought with a card that succeeds at once is recorded in the same moment, which is why D8 and E14 work. A card that needs 3-D Secure can be charged without the licence ever appearing here; **every renewal** depends on the same events and will not complete here either. Do not test with a 3-D Secure card. 695 needs its own Stripe keys or account |
-| 2 | Cover page | Not built. A fax is the PDF and nothing else |
-| 3 | Shared lines | Not built. A fax line belongs to one person; only that person sees its faxes and sends from it |
-| 4 | An admin's view of all faxes | Not built. An admin sees on Billing how many pages each line has used, and no fax that is not on a line of their own |
-| 5 | Inbound fax by email | Not built. A received fax is in the Inbox only |
-| 6 | Push for a new fax | Not built. A new fax is noticed within 30 seconds on the Fax tab, or on coming back to the window; nothing is shown on other pages |
-| 7 | Lines above licences at the end of a period | Not reconciled. If a company ends a period with more lines than licences, however that came about, nothing takes a line away and nothing bills for it |
-| 8 | Stopping part of a purchase | **Stop** ends a whole purchase. Licences bought together (a quantity of 3) stop together; to keep some of them, buy them one at a time |
-| 9 | The backend is patched compiled code | default-api and the SMS service were changed by patch scripts, not rebuilt from source. A rebuild from older source loses the changes; re-run runbook steps 1 to 3 after one |
-| 10 | The signature check on carrier events | In observe mode until section J has been run |
+| 2 | Shared lines | Not built. A fax line belongs to one person; only that person sees its faxes and sends from it |
+| 3 | An admin reading other people's faxes | Not built, on purpose. Billing's History (section Q) shows each fax's line, direction, far end, status, pages and cost, and never the document, its name or a preview. A fax is read only by the person whose line it is |
+| 4 | The fax itself by e-mail | Not built, on purpose. The e-mail says a fax arrived, from whom, on which line and how many pages; the document is neither attached nor linked (section S) |
+| 5 | Lines above licences at the end of a period | Not reconciled. If a company ends a period with more lines than licences, however that came about, nothing takes a line away and nothing bills for it |
+| 6 | Stopping part of a purchase | **Stop** ends a whole purchase. Licences bought together (a quantity of 3) stop together; to keep some of them, buy them one at a time |
+| 7 | An automatic retry of a failed fax | Not built. **Send again** is manual |
+| 8 | The backend is patched compiled code | default-api and the SMS service were changed by patch scripts, not rebuilt from source. A rebuild from older source loses the changes; re-run the install and apply scripts after one (the order is in the runbook, "Still accepted") |
+| 9 | A released call number is not yet handed back to the carrier | The nightly job (02:30 UTC) only reports, and keeps the row, until `VOICE_NUMBER_RELEASE_MODE=release` is set after the pre-checks in the runbook (three numbers released on 7 Sep, listed in the release notes, must be checked with the other deployment first). The server's sentence on a release, "...then given back to the carrier", is true of a fax line and not yet of a call number |
+| 10 | The carrier's key was readable in a log | The two real sends of 2 Oct wrote it, in clear, to the SMS service's request log. The scrub masks it; rotating the key at the carrier afterwards is recommended (W11) |
 
 ## P. Sign-off — what lifts the freeze on `main`
 
-- [ ] Every scenario in A–N is PASS, or is a recorded known gap the owner has accepted in writing.
+- [ ] Every scenario in A–N and Q–W is PASS, or is a recorded known gap the owner has accepted in writing.
 - [ ] No FAIL is open. No blocking scenario is NOT RUN, apart from rows marked optional.
 - [ ] Every gap in section O is accepted by the owner in writing, or has a date.
 - [ ] Every setting changed in C, E and H is back to what was written down in C2.
+- [ ] The carrier's API key has been rotated (W11), or the owner has accepted in writing that it is not.
 - [ ] The results were checked by somebody other than the person who built the change.
 - [ ] The `staging` deploy that was tested is in `/var/log/695-web-deploys.log` with `result=ok`,
       and its commit is the one being promoted.
@@ -450,7 +643,7 @@ For whoever has to find the cause of a FAIL. The tester does not need this.
 | C | Back office `POST /api/admin/addon/upsert`; portal `GET /api/company-addon/catalogue`, `POST /api/fax/licence` | `e2e/12`, `e2e/14` |
 | D | `GET /api/company-addon/catalogue`, `POST /api/company-addon/quote`, `buy`, `cancel`, `POST /api/fax/licence`, `POST /api/fax/usage` | `e2e/12`, `e2e/15` |
 | E | `POST /api/fax/licence`, `available-did-numbers`, `reserve-did-number`, `assign-line`; `POST /api/company-addon/quote`, `buy` | `e2e/09`, `e2e/14` |
-| F | `PATCH /api/did/:uuid`, `POST /api/fax/reassign-line`, `DELETE /api/did/delete-did/:number`, the 30-day list and its undo | `e2e/13`, `e2e/16` |
+| F | `PATCH /api/did/:uuid`, `POST /api/fax/reassign-line`, `DELETE /api/did/delete-did/:number`, `GET /api/did/pending-release` and `POST /api/did/undo-release/:uuid` | `e2e/13`, `e2e/16` |
 | G | `POST /api/fax/did/number/assigned`, `send`, `list`, `to-number-list` | `e2e/09`, `e2e/10` |
 | H | `POST /api/fax/send` (the claim on the included pages, then the charge), `POST /api/fax/usage`, the settlement on the carrier's last event | `e2e/10`, `e2e/15` |
 | I | `POST /api/fax/webhook/inbound`, `to-number-list` (unread counts), `list` with and without `peek` | `e2e/10` |
@@ -458,6 +651,13 @@ For whoever has to find the cause of a FAIL. The tester does not need this.
 | K | `idempotency_key` on `POST /api/fax/send`; settling a fax once | `e2e/10` |
 | L | — | `e2e/08`, and the "on a phone" parts of `e2e/10`, `12`, `13`, `14`, `15` |
 | M | `POST /api/logout`; the browser's own note of an old purchase | `e2e/06`, `e2e/11`, `e2e/10-pending-purchase-notice` |
+| Q | `POST /api/fax/ledger` (default-api) → `POST /api/v1/fax/ledger` (SMS service); `POST /api/fax/usage` for the line choice | `e2e/18` |
+| R | Nothing of its own: the cover is built in the browser as page 1 of the uploaded PDF, and `POST /api/fax/send` carries the page count with it | `e2e/19` |
+| S | The socket event `fax_received`, `POST /api/fax/list` with `peek`, `to-number-list`; the e-mail is sent by `POST /api/fax/webhook/inbound` when the SMS service says the fax has just arrived | `e2e/17-fax-arrival-push` |
+| T | `POST /api/fax/list` every 5 seconds while a fax is under way; the failure sentences are `src/lib/fax-thread.ts`; `fileName` on `POST /api/fax/send` | `e2e/22` |
+| U | `POST /api/did/billing-details`, `POST /api/didw/create-order`, `DELETE /api/did/delete-did/:number`, `GET /api/did/pending-release`, `POST /api/did/undo-release/:uuid` | `e2e/21`, `e2e/13` |
+| V | `POST /api/company-addon/buy` and `cancel`, `DELETE /api/did/delete-did/:number`, `POST /api/did/undo-release/:uuid`; `POST /api/fax/send` on a plan with no fax rates | `e2e/12`, `e2e/13`, `e2e/14` |
+| W | The scripts' own tests; the logs; `.env` | — |
 
 ## Appendix 2. Operator checks with hand-made requests
 
@@ -477,6 +677,10 @@ Stripe by any of them.
 | 9 | After M2: `grep -c '/api/logout' /var/www/prod/default-api/logs/requests-$(date -u +%F).log`, and any request with the token copied before M2 | The count went up by one at M2; the old token is refused |
 | 10 | Admin A: `POST /api/did/assign-did/<uuid of L2>` (the voice-number assign) | `422 A fax line is assigned from its own action, not as a call number.` L2 is unchanged |
 | 11 | After D8: `grep '_secret_' /var/www/prod/default-api/logs/requests-$(date -u +%F).log \| tail -3` | What follows `_secret_` is `*****`, never letters and digits |
+| 12 | A person whose role has no **Billing → Change Plan** (User B if you know its role has none, or Admin C): `POST /api/company-addon/buy` with the body `{}`, and `POST /api/company-addon/cancel` with `{"uuid":"<any id>"}` (since round 3) | `403` for both, with the server's sentence, before anything is validated. No payment, and nothing is stopped. (If one is not refused it fails on the body or the id instead, and still changes nothing) |
+| 13 | A person whose role has no **Virtual Number → Release**: `DELETE /api/did/delete-did/+10000000000` (a number that is not on the account) and `POST /api/did/undo-release/<any id>` (since round 3) | `403` for both. Without the permission check they would answer "not found", and change nothing either |
+| 14 | An admin of a different company, against one of Company 1's numbers: assign it to one of their own people, change its call forwarding, release it (`DELETE /api/did/delete-did/<number>`) | Each is answered exactly as for a number that does not exist, and Company 1's number is unchanged. **Do this only if you are ready to put the number back**: on a server without round 3 these would change it |
+| 15 | `POST /api/fax/ledger` as User B with the body `{}`, then with `{"line":"<L1>"}`; as Admin A with `{"limit":201}` and with `{"from":"2026-10-31","to":"2026-10-01"}` | User B: only L2's faxes, then no rows and a total of 0. Admin A: `422` "Limit must be a whole number from 1 to 200." and `422` "From must not be after To." No row carries a file name, a document address or a preview |
 
 ## Appendix 3. Planting a stalled-purchase note (for M6 and M7)
 
