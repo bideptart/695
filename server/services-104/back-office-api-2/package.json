@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "type": "commonjs",
+  "description": "The tests here load default-api's compiled files, which are CommonJS. The repository root is an ES module package, so this folder says otherwise."
+}
