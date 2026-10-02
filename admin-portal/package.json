@@ -10,7 +10,8 @@
     "dev:production": "env-cmd -f .env.dev vite --mode production",
     "build": "tsc --noEmit false --skipLibCheck && vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:e2e": "node e2e/build.mjs && playwright test --project=mocked"
   },
   "dependencies": {
     "@canvasjs/charts": "^3.12.13",
@@ -48,6 +49,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.19.0",
+    "@playwright/test": "1.55.0",
     "@types/node": "^25.0.1",
     "@types/react": "^19.0.8",
     "@types/react-dom": "^19.0.3",
