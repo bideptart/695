@@ -138,6 +138,30 @@ export const quoteLines = (quote: AddonQuote | null | undefined): QuoteLine[] =>
   return lines;
 };
 
+/* What a purchase makes out of date, as the query keys those things are held
+ * under - each one is the key its own screen reads with, and a test
+ * (tests/addon-purchase-test.cjs) reads the sources to make sure each still
+ * is. The dialog used to name two keys nothing is held under
+ * (`getMyPlanDetails`, `getBillingList`), so the bill, the plan detail and the
+ * company's feature switches were not asked for again after a purchase.
+ *
+ *   companyAddons        what the company holds (Add-ons, Licences & resources)
+ *   faxLicence           a fax licence bought is one more held, and one more spare
+ *   useGetMyPlanDetails  the plan detail the billing screens share
+ *   billingList          the ledger, as the Summary and the Statement read it
+ *   getInvoice           the ledger, as the Invoices table reads it
+ *   getUsersDetails      the company's feature tree: an add-on with a switch
+ *                        turns it on, and the menus read the tree
+ */
+export const ADDON_PURCHASE_REFRESHES: string[][] = [
+  ['companyAddons'],
+  ['faxLicence'],
+  ['useGetMyPlanDetails'],
+  ['billingList'],
+  ['getInvoice'],
+  ['getUsersDetails'],
+];
+
 /* How many of one add-on the company holds, counting the ones already
    cancelled but still paid for until the period ends. */
 export const heldQty = (rows: unknown, addonId: string): number =>
@@ -151,17 +175,51 @@ const monthly = (r: HeldAddon): number | null => {
   return unit === null || qty === null ? null : roundMoney(unit * qty);
 };
 
+/* The add-on ids the company's plan includes at no charge, from the server's
+   catalogue as `readCatalogue()` read it (`included` on a row is the plan's
+   INCLUDED override, set in the back office). Empty when the catalogue has not
+   been read: then nothing is claimed to be included. */
+export const includedAddonIds = (catalogue: unknown): Set<string> =>
+  new Set(
+    (Array.isArray(catalogue) ? catalogue : [])
+      .filter((row: any) => row?.includedWithPlan === true && typeof row?.id === 'string')
+      .map((row: any) => row.id as string),
+  );
+
+export const INCLUDED_HELD_DETAIL = 'Included with your plan — not charged while you are on it';
+
 /* Nested licence lines for the Licences page: one per held add-on, monthly
    amount = qty × unit price (the recurring part; the registration fee was a
    one-off on the invoice it was charged on). Cancelled ones say when they
-   end; ended ones are not shown. */
-export const heldLicenceLines = (rows: unknown, formatDate: (d: string) => string = (d) => d): LicenceLine[] =>
+   end; ended ones are not shown.
+
+   An add-on the company's PLAN INCLUDES is not charged for: the renewal
+   prices its row at nothing while the plan includes it (helpers/faxLicence:
+   renewalRows), whatever price the row itself carries - the row keeps the
+   catalogue's, so that it renews at that if the company moves to a plan that
+   does not include it. So for an id in `included` the line carries no rate and
+   no amount and says why, instead of printing the row's price as a charge. */
+export const heldLicenceLines = (
+  rows: unknown,
+  formatDate: (d: string) => string = (d) => d,
+  included: Set<string> = new Set(),
+): LicenceLine[] =>
   (Array.isArray(rows) ? rows : [])
     .filter((r: any) => r?.status === 'ACTIVE' || r?.status === 'CANCELLED')
     .map((r: HeldAddon): LicenceLine => {
+      const ends = r.status === 'CANCELLED' && r.ends_at ? ` · ends ${formatDate(r.ends_at)}` : '';
+      if (included.has(r.addon_id)) {
+        return {
+          label: r.name,
+          detail: `${r.qty} × ${INCLUDED_HELD_DETAIL}${ends}`,
+          nested: true,
+          qty: knownNumber(r.qty),
+          rate: null,
+          amount: null,
+        };
+      }
       const amount = monthly(r);
       const unit = knownNumber(r.unit_price);
-      const ends = r.status === 'CANCELLED' && r.ends_at ? ` · ends ${formatDate(r.ends_at)}` : '';
       return {
         label: r.name,
         detail: `${r.qty} × ${unit === null ? '?' : `$${unit}`} a ${r.per} a month${ends}`,
@@ -172,9 +230,79 @@ export const heldLicenceLines = (rows: unknown, formatDate: (d: string) => strin
       };
     });
 
-export const heldMonthlyTotal = (rows: unknown): number | null => {
-  const lines = heldLicenceLines(rows);
-  if (!lines.length) return 0;
-  if (lines.some((l) => l.amount === null)) return null;
-  return roundMoney(lines.reduce((t, l) => t + (l.amount ?? 0), 0));
+/* What the held add-ons come to a month: the sum of the rows that are charged.
+   One the plan includes adds nothing. Null when a charged row's price is not
+   known - a total with a hole in it is not a total. */
+export const heldMonthlyTotal = (rows: unknown, included: Set<string> = new Set()): number | null => {
+  const charged = (Array.isArray(rows) ? rows : []).filter(
+    (r: any) => (r?.status === 'ACTIVE' || r?.status === 'CANCELLED') && !included.has(r?.addon_id),
+  );
+  if (!charged.length) return 0;
+  const amounts = charged.map((r: any) => monthly(r as HeldAddon));
+  if (amounts.some((a) => a === null)) return null;
+  return roundMoney(amounts.reduce((t: number, a) => t + (a ?? 0), 0));
+};
+
+/* ---- what the Summary says about the add-ons a company holds --------------- */
+
+/* The Summary's "next bill estimate" is the server's figure for the SEATS
+ * (`next_billing_amount` = the seat price × the seats billed), and its add-on
+ * table lists what the ledger charged this period. Neither says anything about
+ * an add-on bought in an earlier period, one the plan includes, or one brought
+ * in at no charge - so a company holding fax licences read "No add-ons have
+ * been charged on this plan this period" under the heading "Add-ons on the
+ * plan", beside an estimate that left them out without saying so.
+ *
+ * This is the sentence that says it: what is held and continues, by the
+ * server's own names and quantities, and that it is billed apart from the
+ * seats. It carries no price and no total - the Licences page prints each
+ * row's own. Null when nothing held continues. A stopped add-on is paid up to
+ * the end of its period and does not renew, so it is not in the sentence. */
+export const heldAddonsNote = (rows: unknown): string | null => {
+  const totals = new Map<string, number>();
+  for (const r of (Array.isArray(rows) ? rows : []) as HeldAddon[]) {
+    if (!r || r.status !== 'ACTIVE') continue;
+    const name = String(r.name ?? '').trim();
+    const qty = knownNumber(r.qty);
+    if (!name || qty === null || qty <= 0) continue;
+    totals.set(name, (totals.get(name) ?? 0) + qty);
+  }
+  if (!totals.size) return null;
+  const list = [...totals.entries()].map(([name, qty]) => `${qty} × ${name}`).join(', ');
+  return `This account holds ${list}. Add-ons are billed apart from the seats when the plan renews, so the next bill estimate above does not include them.`;
+};
+
+/* ---- held, and not on the list of add-ons on offer ------------------------ */
+
+export interface HeldNotOffered {
+  addon_id: string;
+  /* The name on the held rows: the catalogue no longer gives one. */
+  name: string;
+  rows: HeldAddon[];
+}
+
+/* The add-ons a company holds that the server's catalogue does not list.
+ *
+ * The catalogue lists what is on offer (`addon_catalogue.status = A`). An
+ * add-on the provider has switched off in the back office leaves it - "hidden
+ * from the billing add-ons screen and cannot be bought; companies who already
+ * hold it keep it" - and a held row of it goes on renewing with the plan. With
+ * no card there was nothing on the page to stop it with. These are those rows,
+ * grouped by add-on, so the page can show them and offer Stop.
+ *
+ * `offeredIds` are the ids the catalogue listed. Rows that have ended are not
+ * held any more and are left out.
+ */
+export const heldNotOffered = (rows: unknown, offeredIds: Iterable<string>): HeldNotOffered[] => {
+  const offered = new Set(offeredIds);
+  const groups = new Map<string, HeldNotOffered>();
+  for (const r of (Array.isArray(rows) ? rows : []) as HeldAddon[]) {
+    if (!r || (r.status !== 'ACTIVE' && r.status !== 'CANCELLED')) continue;
+    const id = String(r.addon_id ?? '').trim();
+    if (!id || offered.has(id)) continue;
+    const group = groups.get(id) ?? { addon_id: id, name: String(r.name ?? '').trim() || id, rows: [] };
+    group.rows.push(r);
+    groups.set(id, group);
+  }
+  return [...groups.values()];
 };

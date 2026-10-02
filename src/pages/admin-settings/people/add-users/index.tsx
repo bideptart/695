@@ -144,7 +144,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
     setStatus('');
     setPaymentCalculation(null);
     queryClient.invalidateQueries({ queryKey: ['fetchUsersList'] });
-    queryClient.invalidateQueries({ queryKey: ['getMyPlanDetails'] });
+    queryClient.invalidateQueries({ queryKey: ['useGetMyPlanDetails'] });
     invalidateGlobalUsersDirectory(queryClient);
 
     refetchUserApi();

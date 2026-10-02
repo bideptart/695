@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { getAddonCatalogueQuiet, getInvoice } from '@/services/api';
+import { getAddonCatalogueQuiet, getInvoice, listCompanyAddonsQuiet } from '@/services/api';
 import { readCatalogue } from '@/lib/addons';
+import { heldAddonsNote } from '@/lib/addon-purchase';
 import { fetchAllPages } from '@/lib/fetch-all-pages';
 import { useGetMyPlanDetails, useGetPlans, useGetSavedCards } from '@/hooks/common';
 import { useUser } from '@/hooks/use-user';
@@ -148,6 +149,20 @@ const BillingSummary = () => {
     retry: false,
     staleTime: 60_000,
   });
+
+  /* What the company holds, from the add-on rows themselves - the same request,
+     and the same cache entry, as the Add-ons and Licences pages. The ledger
+     below shows what was CHARGED this period; an add-on bought earlier, or one
+     that costs nothing, is held without a row there. Not asked for on the
+     example, which is nobody's account. */
+  const { data: heldAddonRows } = useQuery({
+    queryKey: ['companyAddons'],
+    queryFn: () => listCompanyAddonsQuiet({}),
+    select: (d) => (d?.data?.data?.result?.addons ?? []) as any[],
+    enabled: !exampleOn,
+    retry: false,
+  });
+  const heldNote = useMemo(() => (exampleOn ? null : heldAddonsNote(heldAddonRows)), [exampleOn, heldAddonRows]);
 
   const statement = useMemo<Statement>(
     () => (exampleOn ? exampleStatement(rows, new Date(), addonCatalogue) : real),
@@ -299,7 +314,11 @@ const BillingSummary = () => {
                           ? `${summary.licences.billed} seats × ${moneyOrUnavailable(summary.nextBillPerSeat)} a seat`
                           : summary.nextBillPerSeat !== null
                             ? `${moneyOrUnavailable(summary.nextBillPerSeat)} a seat`
-                            : 'Licences and add-ons; usage beyond the plan comes off your credit'}
+                            : statement.example
+                              ? 'Licences and add-ons; usage beyond the plan comes off your credit'
+                              : /* The real figure is the server's, and it is the
+                                   seats: add-ons renew as a charge of their own. */
+                                'The seats on the plan; usage beyond the plan comes off your credit'}
                     </span>
                   </div>
                   <div className="mcm-soa-fig">
@@ -385,6 +404,15 @@ const BillingSummary = () => {
                     </tbody>
                   </table>
                 </div>
+                {heldNote ? (
+                  <p className="mcm-soa-note" style={{ padding: '0 18px 14px' }} data-testid="summary-held-addons">
+                    {heldNote}{' '}
+                    <Link to={ABSOLUTE('resources')} className="font-medium text-primary hover:underline">
+                      Licences &amp; resources
+                    </Link>{' '}
+                    lists what each one costs.
+                  </p>
+                ) : null}
               </section>
 
               {/* Read-only: brand, last four and expiry, nothing more. Changing

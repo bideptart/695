@@ -96,6 +96,19 @@ try {
   ]);
   copyFileSync(join(root, 'tests', 'addons-test.cjs'), join(tests, 'addons-test.cjs'));
   run(process.execPath, [join(tests, 'addons-test.cjs')]);
+  /* What Billing says about the add-ons a company HOLDS: a charged one prints
+     its amount and one the company's plan includes prints "Included"; an
+     add-on switched off in the back office is still held and can still be
+     stopped; the Summary says what is held and that its estimate is the
+     seats; and what a purchase refreshes is what the screens actually read
+     (the test reads the sources through the `src` link in this fixture). It
+     reuses the addons bundle made just above. */
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/lib/addon-purchase.ts', '--bundle', '--platform=node', '--format=cjs',
+    `--outfile=${join(tests, 'addon-purchase.build.cjs')}`,
+  ]);
+  copyFileSync(join(root, 'tests', 'addon-purchase-test.cjs'), join(tests, 'addon-purchase-test.cjs'));
+  run(process.execPath, [join(tests, 'addon-purchase-test.cjs')]);
   /* The fax licence: what "Add a fax line" does for each answer the server
      can give, the three counts and their sentence, and what Billing and the
      composer say about a line's monthly pages. All three are fed with the
