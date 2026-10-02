@@ -15,6 +15,10 @@
  *
  * and the whole of redactLogText on every piece at exactly its ceiling - what
  * one request can cost at most - may not take more than 250 ms.
+ * What that promises and what it does not is said in default-api's copy of this
+ * test (fax-settlement/test/redaction-timing.test.cjs): the pieces are the
+ * texts somebody thought of; the promise that does not rest on them is the
+ * ceiling.
  * And every function this module exports that masks a person's address or
  * number, on long runs of each character a contact is made of, at 100 kB, 1 MB
  * and 5 MB: none may take more than 50 ms.
@@ -27,7 +31,7 @@ import { createRequire } from "node:module";
 import * as ours from "./requestLogRedaction.ts";
 
 const here = path.dirname(path.resolve(process.argv[1]));
-const { pieces, timeRules, timeAtTheCeiling, table, maskFunctions, timeMasks, maskTable, MASK_PIECES } = createRequire(path.join(here, "requestLogRedaction.timing.test.ts"))(path.resolve(here, "../../test/adversarial.cjs"));
+const { pieces, timeRules, timeAtTheCeiling, timeStoredLine, table, maskFunctions, timeMasks, maskTable, MASK_PIECES } = createRequire(path.join(here, "requestLogRedaction.timing.test.ts"))(path.resolve(here, "../../test/adversarial.cjs"));
 const LIMIT_AT_5_MB = Number(process.env.REDACTION_TIMING_LIMIT_MS || 500);
 const LIMIT_AT_THE_CEILING = Number(process.env.REDACTION_CEILING_LIMIT_MS || 250);
 const LIMIT_FOR_A_MASK = Number(process.env.REDACTION_MASK_LIMIT_MS || 50);
@@ -46,10 +50,14 @@ test("the module exports its rules, and they are the ones redactLogText runs", (
 });
 
 test(`NEGATIVE CONTROL: no rule takes more than ${LIMIT_AT_5_MB} ms on 5 MB of any piece of text made to be slow`, () => {
-    assert.ok(pieces().length > 200, `${pieces().length} pieces`);
+    assert.ok(pieces().length > 500, `${pieces().length} pieces`);
     const result = timeRules(ours, LIMIT_AT_5_MB);
     if (process.env.REDACTION_TIMING_TABLE) for (const line of table(result, "requestLogRedaction.ts")) console.log(`# ${line}`);
     assert.deepEqual(result.over, []);
+    const LIMIT_FOR_A_STORED_LINE = Number(process.env.REDACTION_STORED_LIMIT_MS || 2000);
+    const stored = timeStoredLine(ours, result, LIMIT_FOR_A_STORED_LINE);
+    if (process.env.REDACTION_TIMING_TABLE) console.log(`# the whole redaction of a stored line of 5 MB (no ceiling): slowest ${stored.ms.toFixed(0)} ms, ${stored.piece}`);
+    assert.ok(stored.ms <= LIMIT_FOR_A_STORED_LINE, `${Math.round(stored.ms)} ms for a stored line of 5 MB of ${stored.piece}`);
 });
 
 test(`NEGATIVE CONTROL: the whole redaction of any such text at the ceiling - the most one request can cost - takes no more than ${LIMIT_AT_THE_CEILING} ms, and a character more is not searched`, () => {

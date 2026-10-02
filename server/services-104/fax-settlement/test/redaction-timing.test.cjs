@@ -22,6 +22,19 @@
  * on long runs of each character a contact is made of, and mixtures, at 100 kB,
  * 1 MB and 5 MB - none may take more than 50 ms.
  *
+ * WHAT THIS PROMISES, AND WHAT IT DOES NOT. The pieces are the texts their
+ * authors and two reviews could think of (the second review found a shape the
+ * first list did not have: a name packed with a fragment and a megabyte of
+ * spaces after it, a second and a half). A text nobody has thought of may be
+ * slower than anything here. So the promise that does NOT rest on the list is
+ * the ceiling: the LOGGER searches no entry longer than 256 kB, and the whole
+ * redaction of every piece at that length is timed here (250 ms allowed; a few
+ * tens of ms measured). The SCRUB of logs already on disk has no ceiling; what
+ * holds for it is that every rule is one search that tries nothing twice - its
+ * time grows with the length of a line, not with its square - and that the
+ * whole redaction of a 5 MB line, on each rule's own slowest piece, is timed
+ * here too (2 s allowed; about half a second measured).
+ *
  * A time over three fifths of its limit is taken again, twice, and the best of
  * the three counts: a machine that was busy for a moment is not a slow rule.
  * REDACTION_TIMING_TABLE=1 prints, for every rule, its slowest piece at each size.
@@ -31,13 +44,14 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { pieces, timeRules, timeAtTheCeiling, table, maskFunctions, timeMasks, maskTable, MASK_PIECES } = require("./adversarial.cjs");
+const { pieces, timeRules, timeAtTheCeiling, timeStoredLine, table, maskFunctions, timeMasks, maskTable, MASK_PIECES } = require("./adversarial.cjs");
 
 const helperPath = process.env.REDACTION_HELPER ? path.resolve(process.env.REDACTION_HELPER) : path.join(__dirname, "..", "requestLogRedaction.js");
 const helper = require(helperPath);
 const LIMIT_AT_5_MB = Number(process.env.REDACTION_TIMING_LIMIT_MS || 500);
 const LIMIT_AT_THE_CEILING = Number(process.env.REDACTION_CEILING_LIMIT_MS || 250);
 const LIMIT_FOR_A_MASK = Number(process.env.REDACTION_MASK_LIMIT_MS || 50);
+const LIMIT_FOR_A_STORED_LINE = Number(process.env.REDACTION_STORED_LIMIT_MS || 2000);
 
 test("the helper exports its rules, and they are the ones redactLogText runs", () => {
     assert.ok(Array.isArray(helper.RULES) && helper.RULES.length >= 15, "RULES");
@@ -64,10 +78,14 @@ test("the two copies of the pieces are one: the SMS service's tests time its rul
 });
 
 test(`NEGATIVE CONTROL: no rule takes more than ${LIMIT_AT_5_MB} ms on 5 MB of any piece of text made to be slow`, () => {
-    assert.ok(pieces().length > 200, `${pieces().length} pieces`);
+    assert.ok(pieces().length > 500, `${pieces().length} pieces`);
     const result = timeRules(helper, LIMIT_AT_5_MB);
     if (process.env.REDACTION_TIMING_TABLE) for (const line of table(result, path.basename(helperPath))) console.log(`# ${line}`);
     assert.deepEqual(result.over, []);
+    /* a line of a log already on disk, which no ceiling shortens: the whole redaction of 5 MB, on each rule's slowest piece */
+    const stored = timeStoredLine(helper, result, LIMIT_FOR_A_STORED_LINE);
+    if (process.env.REDACTION_TIMING_TABLE) console.log(`# the whole redaction of a stored line of 5 MB (no ceiling): slowest ${stored.ms.toFixed(0)} ms, ${stored.piece}`);
+    assert.ok(stored.ms <= LIMIT_FOR_A_STORED_LINE, `${Math.round(stored.ms)} ms for a stored line of 5 MB of ${stored.piece}`);
 });
 
 test(`NEGATIVE CONTROL: the whole redaction of any such text at the ceiling - the most one request can cost - takes no more than ${LIMIT_AT_THE_CEILING} ms, and a character more is not searched`, () => {

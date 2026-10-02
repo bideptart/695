@@ -72,11 +72,17 @@
 #      5 MB of JSON. Two of the new rules, and one the live helper has had all
 #      along, took time that grew out of hand on text made for it (a 200 kB
 #      body held the service for eight seconds). Every rule is now ONE search
-#      with a fixed replacement, and is held to a time by a test that runs each
-#      of them on 5 MB of text made to be slow (fax-settlement/test/
-#      redaction-timing.test.cjs: none may take more than 500 ms) - and, beyond
-#      that, an entry longer than 256 kB is written as "[withheld: N bytes, too
-#      long to scan]" and nothing of it. The summary of item 2 is made BEFORE
+#      with a fixed replacement that reads a name once, and is held to a time
+#      by a test that runs each of them on 5 MB of text made to be slow
+#      (fax-settlement/test/redaction-timing.test.cjs: none may take more than
+#      500 ms). THAT TEST IS A LIST of the texts somebody thought of - the
+#      second review found one the first list did not have - so what is
+#      promised does not rest on it: an entry longer than 256 kB is written as
+#      "[withheld: N bytes, too long to scan]" and nothing of it, and the whole
+#      redaction of any text at that length takes a few tens of milliseconds
+#      (250 ms allowed). The scrub of logs already on disk has no ceiling; its
+#      rules try nothing twice, so its time grows with the length of a line
+#      and not its square - about half a second for a line of 5 MB. The summary of item 2 is made BEFORE
 #      this: an ordinary large answer is summarised to a short line, not
 #      withheld. WHO LOSES WHAT: in the request log, a request whose body and
 #      answer together are longer than that (a large list's answer; a handful
@@ -205,7 +211,7 @@ trap 'rm -rf "$WORK"' EXIT
 say() { echo; echo "== $*"; }
 die() { echo; echo "STOPPING: $*" >&2; exit 1; }
 [ -f "$RULES/patch_dist.py" ] && [ -f "$RULES/test/patched-logs.test.cjs" ] && [ -f "$RULES/test/patch-tree.test.sh" ] && [ -f "$RULES/test/lines.cjs" ] \
-  && [ -f "$RULES/test/notice.test.sh" ] && [ -f "$RULES/restore-tree.sh" ] && [ -f "$RULES/summary-notice.sh" ] && [ -f "$SETTLEMENT/test/redaction-timing.test.cjs" ] \
+  && [ -f "$RULES/test/notice.test.sh" ] && [ -f "$RULES/restore-tree.sh" ] && [ -f "$RULES/summary-notice.sh" ] && [ -f "$SETTLEMENT/test/redaction-timing.test.cjs" ] && [ -f "$SETTLEMENT/test/not-less.cjs" ] \
   && [ -f "$ROUND3/patch_dist.py" ] && [ -f "$ROUND3/patch-tree.sh" ] && [ -f "$ROUND3/numbersRound3.js" ] \
   && [ -f "$SETTLEMENT/requestLogRedaction.js" ] && [ -f "$SETTLEMENT/test/redaction.test.cjs" ] \
   && [ -f "$HERE/apply-numbers-round-3.sh" ] && [ -d "$LIVE/dist" ] && [ -d "$LIVE/node_modules" ] || die "missing $RULES, $ROUND3, $SETTLEMENT or $LIVE"
@@ -390,6 +396,12 @@ if [ "$(python3 "$RULES/patch_dist.py" "$WORK/before" --check 2> /dev/null | gre
 else
   printf '   %-46s%s\n' "a patcher that dies; --restore; any order:" "not run - the live tree already carries the patch"
 fi
+# NOT LESS THAN BEFORE: the helper the tree has now and the one on the copy are
+# given the same made texts - every secret name, written every way, in JSON, in
+# escaped JSON and in an address, a made-up value in each - and wherever the
+# one the tree has hid the value, the one on the copy must hide it too.
+run "nothing the tree's rules hid is left:" notless node "$SETTLEMENT/test/not-less.cjs" "$WORK/before/helpers/requestLogRedaction.js" "$D/helpers/requestLogRedaction.js"
+grep -E '^[0-9]+ texts of ' "$WORK/notless.out" | sed 's/^/     (/; s/$/)/' | cut -c1-200
 # That the three scripts which install the helpers say what that changes.
 run "what the logs keep: said before and after:" notice bash "$RULES/test/notice.test.sh" "$WORK/before" "$D"
 # Number ageing's own tests, if the tree carries it: its nightly job writes its

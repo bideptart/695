@@ -244,13 +244,14 @@ jobs:
       - name: Log redaction gaps
         run: |
           cmp server/services-104/fax-settlement/test/adversarial.cjs server/services-104/sms-api-fax/test/adversarial.cjs
-          REDACTION_TIMING_LIMIT_MS=1000 REDACTION_CEILING_LIMIT_MS=500 REDACTION_TIMING_TABLE=1 node --test server/services-104/fax-settlement/test/redaction-timing.test.cjs
-          (cd server/services-104/sms-api-fax && REDACTION_TIMING_LIMIT_MS=1000 REDACTION_CEILING_LIMIT_MS=500 REDACTION_TIMING_TABLE=1 node --experimental-strip-types src/helpers/requestLogRedaction.timing.test.ts)
+          REDACTION_TIMING_LIMIT_MS=1000 REDACTION_CEILING_LIMIT_MS=500 REDACTION_STORED_LIMIT_MS=4000 REDACTION_MASK_LIMIT_MS=100 REDACTION_TIMING_TABLE=1 node --test server/services-104/fax-settlement/test/redaction-timing.test.cjs
+          (cd server/services-104/sms-api-fax && REDACTION_TIMING_LIMIT_MS=1000 REDACTION_CEILING_LIMIT_MS=500 REDACTION_STORED_LIMIT_MS=4000 REDACTION_MASK_LIMIT_MS=100 REDACTION_TIMING_TABLE=1 node --experimental-strip-types src/helpers/requestLogRedaction.timing.test.ts)
           bash -n server/services-104/apply-log-redaction.sh
           bash -n server/services-104/log-redaction/restore-tree.sh
           bash -n server/services-104/log-redaction/summary-notice.sh
           bash -n server/services-104/log-redaction/test/notice.test.sh
           node --check server/services-104/log-redaction/test/lines.cjs
+          node --check server/services-104/fax-settlement/test/not-less.cjs
           bash -n server/services-104/log-redaction/test/patch-tree.test.sh
           python3 -c "import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]" server/services-104/log-redaction/patch_dist.py server/services-104/log-redaction/test/dying_patcher.py
           python3 server/services-104/log-redaction/patch_dist.py . --list | grep -qx 'helper helpers/requestLogRedaction.js'

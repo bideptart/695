@@ -217,28 +217,43 @@ const WORD_HINT = `(?:${Array.from(SECRET_NAME_WORDS).map((word) => wordForms(wo
    patterns that go by a word are not tried on a text with none of this. */
 const WORD_ANYWHERE = /otp|credential/i;
 const NAME_CHAR = '(?:[^"\\\\]|\\\\.)';
+/* HOW A NAME IS READ, in all three kinds of text. A name is looked at ONCE for
+   a fragment or a word (from its first character, within its first eighty),
+   and is then read to its end in one go - there is one place a name can end,
+   and it is not tried again. A pattern that instead tried every place in the
+   name the fragment could begin at, and every end after it, read whatever
+   followed the name again for each of them: a name packed with "cvc" and a
+   megabyte of spaces after it took a second and a half. What follows the name
+   - the spaces before a colon, a value - is read once. */
 /* "name": "value" and "name": 123 in JSON text. The logger masks parsed JSON
    by name itself; this is for a body it could not parse, or logged as text.
    A name begins at a quote that is not itself escaped: text that is JSON
    inside a string is the next rule's, and a pattern that took every escaped
    quote for the beginning of a name took two seconds on a megabyte of them. */
 const jsonPair = (hint: string, flags: string): RegExp => new RegExp(
-    `(?<!\\\\)"(${NAME_CHAR}{0,80}?${hint}${NAME_CHAR}{0,80}?)"(\\s*:\\s*)(?!"\\*{5}")(?:"(?:[^"\\\\]|\\\\.)*"|[^\\s,}\\]"[{][^,}\\]]*)`, flags);
+    `(?<!\\\\)"(?=${NAME_CHAR}{0,80}?${hint})(${NAME_CHAR}{0,200}?)"(\\s*:\\s*)(?!"\\*{5}")(?:"(?:[^"\\\\]|\\\\.)*"|[^\\s,}\\]"[{][^,}\\]]*)`, flags);
 const JSON_PAIR = jsonPair(PART_HINT, "gi");
 const JSON_PAIR_WORD = jsonPair(WORD_HINT, "g");
 const JSON_PAIR_MASKED = `"$1"$2"${MASK}"`;
 /* The same pair inside JSON that was itself written into a string - \\"name\\":\\"value\\"
    - as an answer is when it is logged inside another answer. One level of it,
-   and a value that is text: that is the shape the logs hold. */
+   and a value that is text: that is the shape the logs hold. (The name is
+   whatever stands between the two escaped quotes.) */
+const ESCAPED_NAME_CHAR = '[^"\\\\]';
 const escapedJsonPair = (hint: string, flags: string): RegExp => new RegExp(
-    `\\\\"([A-Za-z0-9_.-]{0,80}?${hint}[A-Za-z0-9_.-]{0,80}?)\\\\"(\\s*:\\s*)\\\\"(?!\\*{5}\\\\")(?:(?!\\\\").)*?\\\\"`, flags);
+    `\\\\"(?=${ESCAPED_NAME_CHAR}{0,80}?${hint})(${ESCAPED_NAME_CHAR}{0,200}?)\\\\"(\\s*:\\s*)\\\\"(?!\\*{5}\\\\")(?:(?!\\\\").)*?\\\\"`, flags);
 const ESCAPED_JSON_PAIR = escapedJsonPair(PART_HINT, "gi");
 const ESCAPED_JSON_PAIR_WORD = escapedJsonPair(WORD_HINT, "g");
 const ESCAPED_JSON_PAIR_MASKED = `\\"$1\\"$2\\"${MASK}\\"`;
-/* ?name=value and &name=value, in the address or a form body. */
+/* ?name=value and &name=value, in the address or a form body. A name is a run
+   of the characters a name is written in, and may have ONE other character in
+   it - the one a fragment allows between its two words ("card number",
+   "api+key"). Each run is taken whole, once (the `(?=(...))\\n` below is how
+   a pattern says "take this and do not give any of it back"). */
 const QUERY_NAME_CHAR = "[A-Za-z0-9_.%[\\]-]";
+const QUERY_NAME_RUN = (group: number): string => `(?=(${QUERY_NAME_CHAR}{0,200}))\\${group}`;
 const queryPair = (hint: string, flags: string): RegExp => new RegExp(
-    `([?&])(${QUERY_NAME_CHAR}{0,80}?${hint}${QUERY_NAME_CHAR}{0,80}?)=(?!\\*{5}(?:[&\\s"'#]|$))[^&\\s"'#]+`, flags);
+    `([?&])(?=${QUERY_NAME_CHAR}{0,80}?${hint})(${QUERY_NAME_RUN(3)}(?:[^A-Za-z0-9"\\\\=]${QUERY_NAME_RUN(4)})?)=(?!\\*{5}(?:[&\\s"'#]|$))[^&\\s"'#]+`, flags);
 const QUERY_PAIR = queryPair(PART_HINT, "gi");
 const QUERY_PAIR_WORD = queryPair(WORD_HINT, "g");
 const QUERY_PAIR_MASKED = `$1$2=${MASK}`;
@@ -505,8 +520,9 @@ export const WITHHELD = "\n[request log entry withheld: it could not be checked 
 /* THE CEILING. The request logger runs this on the event loop, on whatever a
    request carried - and this service, like default-api, accepts megabytes of
    JSON. Every rule is held to a time on text made to be slow
-   (requestLogRedaction.timing.test.ts), but a text this long is not worth
-   being wrong about once: it is not searched at all. It is written as what it
+   (requestLogRedaction.timing.test.ts) - but that is a list of the texts
+   somebody thought of. THIS is what does not rest on a list: a text this long
+   is not searched at all. It is written as what it
    was - a length - and nothing of it. (The line ends it began and ended with
    are kept, so that an entry is still an entry and a line a line.) */
 export const SCAN_MAX = 256 * 1024;
