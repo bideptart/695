@@ -3,16 +3,20 @@
 # already had. A one-off, for the rows that were there before the third round
 # of numbers work; run by a person.
 #
-# THE RULE (the product owner, 2 October 2026): a number that has been
-# released, or has expired, never goes back on sale. The third round keeps it
-# for everything that happens from now on (apply-numbers-round-3.sh). This is
-# for what is ALREADY in the stock table, did_inventory.
+# THE RULE (the product owner, 2 October 2026): a call number from the
+# provider's own stock that a company has released does not go back on sale
+# before it has AGED - 45 days from its release for a +1 number - and then
+# only by the nightly job. The third round and number ageing keep it for
+# everything that happens from now on (apply-numbers-round-3.sh,
+# apply-number-ageing.sh). This is for what is ALREADY in the stock table,
+# did_inventory: rows that went back on sale the moment their number was
+# released, with no ageing at all.
 #
 # WHAT IT CHANGES - a stock row that says `free` (on sale) for a number that
 #   * is on an account now                      -> `sold`, to that company
-#   * was on an account and has been released   -> `released`
-#     (a number row that is kept for its 30 days, or a row in the archive of
-#     released numbers)
+#   * was on an account and has been released   -> `released`: held back
+#     while it ages (a number row that is kept for its 30 days, or a row in
+#     the archive of released numbers)
 # `released` is the stock's own word for "not stock, and nobody's": the stock
 # script writes it for a number it lets go of, the back office's stock totals
 # leave it out, and the third round writes it when a carrier gives a released
@@ -22,13 +26,26 @@
 # checks that the status column can hold the word, and refuses if it cannot.
 # The note each row had is kept inside the new note.
 #
-# ONCE THE THIRD ROUND IS IN, A ROW THIS HAS MARKED `released` IS TREATED AS
-# ANY RELEASED CALL NUMBER. The company that released the number can bring it
-# back with Undo until its 30 days end. After that the nightly job deals with
-# it as a released call number: it tells the carrier to let the number go only
-# when VOICE_NUMBER_RELEASE_MODE=release is set, and otherwise writes one
-# report line for it each night and keeps the row. The carrier goes on billing
-# for the number until it has been terminated there.
+# A ROW THIS HAS MARKED `released` IS HELD BACK WHILE ITS NUMBER AGES, AND THE
+# NIGHTLY JOB PUTS IT BACK ON SALE. The company that released the number can
+# bring it back with Undo until its 30 days end. After that, with number
+# ageing installed (apply-number-ageing.sh), the nightly job does NOT give the
+# number back to the carrier: it archives the number row, the stock row stays
+# `released`, and once the number has aged - and the carrier still holds it,
+# and nobody has it - the job puts the row back on sale. It does that only
+# when NUMBER_RELIST_MODE=relist is set; until then it writes each night what
+# it would put back (NUMBER_RELIST_REPORT). The carrier goes on billing for
+# the number all the while: it is the provider's stock.
+# (With the third round alone, before number ageing is installed, such a row
+# is dealt with as any released call number: the job tells the carrier to let
+# the number go only when VOICE_NUMBER_RELEASE_MODE=release is set, and
+# otherwise writes one report line for it each night and keeps the row.)
+#
+# IT IS A ONE-OFF. A row the nightly job has put back on sale is, again, a
+# `free` row for a number a company has had - which is what this script looks
+# for. Run with --apply after that, it would take the row off sale a second
+# time, and the job would put it back the next night. The bare run changes
+# nothing and shows every row it would change: read it first.
 #
 # WHAT IT ONLY REPORTS - a stock row that says `sold` for a number that has no
 # number row at all. It is not on sale, so the rule is not broken; what it
@@ -133,6 +150,7 @@ const shown = (v) => (v === null || v === undefined || v === '' ? '-' : v);
 
   if (!APPLY) {
     say(`report only - nothing was changed. Re-run with --apply to take the ${made.retire.length} row(s) above off sale.`);
+    console.log('   A row marked released is held back while its number ages; the nightly job puts it back on sale once it has (apply-number-ageing.sh).');
     await db.end(); process.exit(0);
   }
 
@@ -177,6 +195,7 @@ const shown = (v) => (v === null || v === undefined || v === '' ? '-' : v);
     stop(`after the change ${wrong.length} row(s) do not say what was written, and ${after.retire.length} row(s) are still on sale for a number a company has had. Look at the rows above; ${back} puts back what was changed.`);
   }
   say(`DONE - ${made.retire.length} stock row(s) taken off sale. Nothing was restarted.`);
+  console.log('   A row marked released is held back while its number ages; the nightly job puts it back on sale once it has (apply-number-ageing.sh).');
   console.log(`   To put them back: mysql ... < ${back}`);
   process.exit(0);
 })().catch((e) => { console.error(`STOPPING: ${e.code || ''} ${e.message}`); process.exit(1); });

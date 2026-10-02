@@ -2,12 +2,15 @@
 /* What retire-released-stock.sh decides - with no database in it, so it can be
  * tested.
  *
- * THE RULE (the product owner, 2 October 2026): a number that has been
- * released, or has expired, never goes back on sale.
+ * THE RULE (the product owner, 2 October 2026): a call number from the
+ * provider's own stock that a company has released does not go back on sale
+ * before it has aged - 45 days from its release for a +1 number - and then
+ * only by the nightly job (number-ageing/numberAgeing.js).
  *
- * The third round keeps that rule for what happens from now on. This is for
- * what is ALREADY in the platform's own stock (did_inventory): a row that says
- * `free` - on sale - for a number that a company has had. The script reads
+ * The third round and number ageing keep that rule for what happens from now
+ * on. This is for what is ALREADY in the platform's own stock (did_inventory):
+ * a row that says `free` - on sale - for a number that a company has had,
+ * put back the moment it was released with no ageing at all. The script reads
  * the stock and the number rows, hands them to these functions, prints what
  * comes back and - only with --apply - writes it.
  *
@@ -19,7 +22,10 @@
  *              (deleted_did_numbers):
  *                - on an account NOW      -> `sold`, to the company that has it
  *                - released, or archived  -> `released`: the stock's own word
- *                                            for "not stock, not anybody's"
+ *                                            for "not on sale, not anybody's".
+ *                                            It is held back while it ages,
+ *                                            and the nightly job puts it back
+ *                                            on sale
  *   reported   a stock row that is `sold` and whose number has no number row
  *              at all. It is not on sale, so the rule is not broken; what it
  *              should say is for a person to decide. Never changed.
@@ -67,12 +73,15 @@ exports.columnAccepts = columnAccepts;
 
 const NOTE_MAX = 255;
 
-/** What is written on a row that is taken off sale. The note the row had is
- *  kept in it, cut to fit the column. */
+/** What is written on a row that is taken off sale: one that is on an account
+ *  is not for sale; one that was released is held back while it ages, and the
+ *  nightly job puts it back on sale. The note the row had is kept in it, cut
+ *  to fit the column. */
 function retiredNote(to, today, was) {
-    const what = to === "sold" ? "the number is on an account" : "the number was on an account and has been released";
+    const what = to === "sold" ? `not for sale since ${text(today)}: the number is on an account`
+        : `held back since ${text(today)} while it ages: the number was on an account and has been released`;
     const before = text(was);
-    const note = `not for sale since ${text(today)}: ${what}${before ? ` (was free; note was: ${before})` : " (was free)"}`;
+    const note = `${what}${before ? ` (was free; note was: ${before})` : " (was free)"}`;
     return note.length > NOTE_MAX ? `${note.slice(0, NOTE_MAX - 4)}...)` : note;
 }
 exports.retiredNote = retiredNote;

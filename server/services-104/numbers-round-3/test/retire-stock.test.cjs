@@ -43,8 +43,9 @@ test("a free row for a number that was released - its number row kept, in either
         ["s-2", "released", null, "released and still kept (1 number row)"],
         ["s-3", "released", null, "in the archive of released numbers (2 rows)"],
     ]);
-    assert.equal(made.retire[0].note, "not for sale since 2026-10-02: the number was on an account and has been released (was free; note was: released 2026-09-18: unused)");
-    assert.equal(made.retire[1].note, "not for sale since 2026-10-02: the number was on an account and has been released (was free)");
+    /* a released number is held back while it ages - the nightly job puts it back on sale (number-ageing) - and the note says so */
+    assert.equal(made.retire[0].note, "held back since 2026-10-02 while it ages: the number was on an account and has been released (was free; note was: released 2026-09-18: unused)");
+    assert.equal(made.retire[1].note, "held back since 2026-10-02 while it ages: the number was on an account and has been released (was free)");
     assert.deepEqual(made.retire[0].was, { status: "free", status_note: "released 2026-09-18: unused", company_uuid: null, sold_at: null, held_until: null, held_by: null, updated_at: "2026-09-11 10:57:44" });
 });
 
@@ -107,7 +108,7 @@ test("how it is put back: every column it changed, as it was - for the row, and 
 test("a note is cut to fit its column", () => {
     const note = R.retiredNote("released", "2026-10-02", "x".repeat(400));
     assert.equal(note.length, 255);
-    assert.match(note, /^not for sale since 2026-10-02: the number was on an account and has been released \(was free; note was: x+\.\.\.\)$/);
+    assert.match(note, /^held back since 2026-10-02 while it ages: the number was on an account and has been released \(was free; note was: x+\.\.\.\)$/);
 });
 
 test("two plans are the same plan when they change the same rows to the same states", () => {
