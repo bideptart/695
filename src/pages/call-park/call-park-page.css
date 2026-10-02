@@ -1,4 +1,10 @@
+/* The app's content area is a flex row. A page that does not claim the row
+   shrinks to the width of its own content, which left this one filling half
+   the screen with nothing beside it. */
 .call-park-page {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
   height: 100%;
   overflow-y: auto;
   padding: 28px 32px 40px;
@@ -19,5 +25,6 @@
   color: #a6b1c7;
 }
 @media (max-width: 640px) {
-  .call-park-page { padding: 20px 16px 32px; }
+  .call-park-page { padding: 18px 14px 28px; }
+  .call-park-help { margin-top: 18px; font-size: 12.5px; }
 }
