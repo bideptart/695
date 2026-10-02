@@ -1,5 +1,5 @@
 /* What a stock number is, in words - and the owner's rule that a number which
- * was released or has expired never goes back on sale.
+ * was released or has expired is not on sale.
  *
  * The rows below are in the two shapes the list can answer in: as
  * helpers/DidStockLifecycle.js answers on 695 today, and with the additions
@@ -71,7 +71,7 @@ d = S.describeStockRow({});
 t('no state at all says so', d.kind === 'unknown' && d.words === 'State not sent');
 t('nothing at all is not a crash', S.describeStockRow(null).kind === 'unknown');
 
-console.log('  --- THE OWNER\'S RULE: released or expired never goes back on sale ---');
+console.log('  --- RELEASED OR EXPIRED IS NOT ON SALE ---');
 /* Every way a row can say released or expired, in either shape, with
    everything else about it arranged to look sellable. */
 const NEVER = [

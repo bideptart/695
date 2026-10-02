@@ -25,7 +25,7 @@
  *
  * COLOUR means stock state and nothing else (BackOffice/Pill.tsx).
  * It is a view: nothing here sells, restores or re-lists a number. A number
- * that was released or has expired never goes back on sale.
+ * that was released or has expired is not on sale.
  */
 import { memo, useCallback, useMemo, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -257,8 +257,8 @@ const StockTotals = memo(
         <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-grey-300 bg-grey-300 sm:grid-cols-3 lg:grid-cols-5">
           <Tile loading={loading} label="Sold, in use" value={figure(totals?.inUse)} note="routed to somebody" />
           <Tile loading={loading} label="Not in use" value={figure(totals?.notInUse)} note="shelf, held or unrouted" />
-          <Tile loading={loading} label="Expired" value={figure(totals?.expired)} note="never back on sale" />
-          <Tile loading={loading} label="Released" value={figure(totals?.released)} note="never back on sale" />
+          <Tile loading={loading} label="Expired" value={figure(totals?.expired)} note="not on sale" />
+          <Tile loading={loading} label="Released" value={figure(totals?.released)} note="not on sale" />
           <Tile
             loading={loading}
             label="Carrier cost"
