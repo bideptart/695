@@ -35,6 +35,7 @@
  * screen, not a side effect of placing a call.
  */
 import { useMemo } from 'react';
+import { isFaxLine } from '@/lib/number-labels';
 import { useQuery } from '@tanstack/react-query';
 import { allNumbersList } from '@/services/api';
 import { fetchAllPages } from '@/lib/fetch-all-pages';
@@ -83,6 +84,10 @@ export const useCompanyCallerIdOptions = (enabled: boolean) => {
     const seen = new Set<string>();
     const options: CompanyCallerIdOption[] = [];
     (data || []).forEach((row: any) => {
+      /* A fax line nobody holds sits in the spare pool beside the voice
+         numbers. It makes no calls and is nobody's caller ID, so it is not a
+         number to call from. */
+      if (isFaxLine(row)) return;
       const number = cleanText(row?.did_number);
       const key = number.replace(/\D/g, '');
       if (!key || seen.has(key)) return;

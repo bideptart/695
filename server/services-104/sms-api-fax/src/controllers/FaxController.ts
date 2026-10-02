@@ -13,9 +13,17 @@ import { Request, Response } from "express";
  *   POST /api/v1/fax/list              the faxes in one conversation
  *   POST /api/v1/fax/webhook/inbound   one carrier event, already authenticated
  *
- * default-api owns the money (it charges before `send` and refunds when the
- * webhook answers `billing.action = "refund"`); this service owns the carrier
- * call, the history, and the decision that a refund is due.
+ * and three calls default-api makes on its own account (docs/FAX-LICENCE-MODEL.md):
+ *
+ *   POST /api/v1/fax/allowance/claim    take pages from a line's monthly allowance
+ *   POST /api/v1/fax/allowance/release  give back a claim whose fax did not go
+ *   POST /api/v1/fax/usage              what each line used in a month
+ *
+ * default-api owns the money (it charges before `send`, and gives back or takes
+ * more when the webhook answers `billing.action = "refund"` or `"charge"`) and
+ * knows how many pages a line includes; this service owns the carrier call, the
+ * history, the count of included pages used, and the decision that money or
+ * pages are owed back or still owed.
  */
 export class FaxController extends BaseController {
     private run = (work: (body: any, user: RequestWithUser["user"]) => Promise<any>, message: string) =>
@@ -35,4 +43,7 @@ export class FaxController extends BaseController {
     public toNumberList = this.run((body, user) => FaxRepository.toNumberList(body, user), "Success");
     public faxList = this.run((body, user) => FaxRepository.faxList(body, user), "Success");
     public webhook = this.run((body, user) => FaxRepository.handleWebhook(body, user), "Success");
+    public allowanceClaim = this.run((body, user) => FaxRepository.claimAllowance(body, user), "Success");
+    public allowanceRelease = this.run((body, user) => FaxRepository.releaseAllowance(body, user), "Success");
+    public usage = this.run((body, user) => FaxRepository.usage(body, user), "Success");
 }

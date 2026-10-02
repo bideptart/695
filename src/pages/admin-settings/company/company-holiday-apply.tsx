@@ -41,6 +41,7 @@
  */
 
 import { useMemo, useRef, useState } from 'react';
+import { isFaxLine } from '@/lib/number-labels';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
@@ -295,6 +296,9 @@ const CompanyHolidayApply = () => {
       .filter((line) => line.id);
 
     const numberLines: Line[] = (numbers as any[])
+      /* A fax line takes no calls, so there is no call handling on it for a
+         holiday to change. */
+      .filter((row) => !isFaxLine(row))
       .map((row) => {
         const id = `${row?.uuid || ''}`;
         return {

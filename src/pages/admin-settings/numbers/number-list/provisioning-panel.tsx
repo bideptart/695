@@ -1,35 +1,34 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loader2, X } from 'lucide-react';
-import { allNumbersList, assignDIDNumber, removeAssignNumber } from '@/services/api';
-import { assignPurchasedNumber } from '@/lib/assign-purchased-number';
+import { allNumbersList, faxReassignLine } from '@/services/api';
 import { handleAlert } from '@/lib/utils';
 import { invalidateNumberLists } from '@/lib/number-list-cache';
+import { isFaxLine } from '@/lib/number-labels';
 import {
   forgetPendingPurchase,
+  pendingPurchaseNotice,
   reconcilePendingPurchases,
   viewPendingPurchases,
   type PendingPurchaseView,
 } from '@/lib/pending-number-purchases';
 
-/* Numbers that have been paid for but have not arrived yet.
+/* Fax numbers that were paid for the old way and have not arrived yet.
  *
- * A number purchase is not finished when the card clears. `buy-did-numbers`
- * authorizes the payment; the number is ordered afterwards by the Stripe
- * webhook, and the row in this very table is created only when that succeeds.
- * The old checkout said "Order Created Successfully" at the authorization and
- * closed, so a purchase that failed later left the customer with a success
- * message, no number, and nothing to look at. One was reported on 19 Sep.
+ * NOTHING WRITES THESE ANY MORE. Until 1 Oct 2026 a fax number was bought in
+ * one step that authorised a card and left the number to be ordered by a
+ * payment webhook, and the browser kept a note of the purchase so the
+ * inventory could say "setting up" in the meantime. A fax line is now added
+ * with a fax licence (docs/FAX-LICENCE-MODEL.md): the licence is bought like
+ * any add-on, the number is ordered when the line is added, and the dialog
+ * does not say "done" before the line exists. There is no gap left to cover,
+ * so no new note is made.
  *
- * This is the inventory telling the truth in the meantime, the way any mature
- * system handles an asynchronous resource: the thing you paid for appears
- * immediately, carrying a status, and the status is what changes. Nothing here
- * claims the number exists - it says it is being set up, and says so until it
- * either arrives or has plainly taken too long.
- *
- * Per-browser, for now, because the server keeps no record between authorizing
- * and provisioning. When it does, these rows come from the server and this
- * panel reads them instead. */
+ * The panel stays for the notes already in people's browsers. Somebody whose
+ * old purchase stalled still needs to be told it could not be confirmed and
+ * which number to quote to support, and deleting the panel would delete that
+ * with it. When the last of those notes has been dismissed or has caught up
+ * with the inventory, this file can go. */
 const ProvisioningPanel = () => {
   const queryClient = useQueryClient();
   const [tick, setTick] = useState(0);
@@ -65,18 +64,20 @@ const ProvisioningPanel = () => {
   }, [liveNumbers, tick]);
 
   /* A line bought from somebody's row was bought FOR them, but could not be
-     assigned at the time - the number did not exist yet. Now it does, so the
-     intention recorded at purchase is carried out before the pending note is
-     dropped. Assignment is attempted once per arrival; if it fails the number
-     is still safely in the inventory, unassigned, and the toast says so rather
-     than leaving somebody to wonder where their fax line went. */
+     given to them at the time - the number did not exist yet. If it has now
+     turned up, the intention recorded at purchase is carried out, once.
+
+     Through the fax line's own call, which changes whose line it is and
+     nothing else. This used to go through the number-assign a call number
+     uses, which also writes call handling onto the number; the server now
+     refuses that for a fax line, and nothing here may ask for it. */
   const assignedRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     const digits = (value: unknown) => String(value ?? '').replace(/\D/g, '');
-    const present = new Set(
+    const live = new Map<string, any>(
       (liveNumbers || [])
-        .map((row: any) => digits(row?.did_number ?? row?.number ?? row?.phone_number))
-        .filter(Boolean),
+        .map((row: any) => [digits(row?.did_number ?? row?.number ?? row?.phone_number), row] as [string, any])
+        .filter(([key]: [string, any]) => Boolean(key)),
     );
 
     /* Read from the store with an EMPTY live list on purpose: the normal view
@@ -86,41 +87,30 @@ const ProvisioningPanel = () => {
       (row) =>
         row.assignTo?.uuid &&
         !assignedRef.current.has(row.didNumber) &&
-        present.has(digits(row.didNumber)),
+        live.has(digits(row.didNumber)),
     );
 
     arrived.forEach((row) => {
       assignedRef.current.add(row.didNumber);
-      /* Not a bare assign. The number arrives held by whoever bought it - the
-         payment intent names the buyer, and provisioning writes that onto the
-         row - while the assign endpoint only takes numbers out of the spare
-         pool. `liveNumbers` is passed so a number that is already on the right
-         person is left completely alone rather than released and re-assigned,
-         which would re-derive their caller ID for nothing.
-         (lib/assign-purchased-number.ts) */
-      void assignPurchasedNumber({
-        didNumber: row.didNumber,
-        personUuid: row.assignTo!.uuid,
-        assign: assignDIDNumber,
-        unassign: removeAssignNumber,
-        liveNumbers,
-      }).then((outcome) => {
-        if (outcome === 'failed') {
-          handleAlert({
-            text: `${row.didNumber} arrived but could not be assigned to ${row.assignTo!.name}. It is in Numbers — assign it there.`,
-            type: 'error',
-          });
-          return;
-        }
+      const number = live.get(digits(row.didNumber));
+      /* Already theirs, or not a fax line after all: nothing to do. */
+      if (!number?.uuid || !isFaxLine(number)) return;
+      if (String(number?.user_uuid ?? '') === row.assignTo!.uuid) return;
 
-        if (outcome === 'assigned') {
+      void faxReassignLine({ uuid: String(number.uuid), assign_to_user_uuid: row.assignTo!.uuid })
+        .then(() => {
           handleAlert({
             text: `${row.didNumber} is ready and assigned to ${row.assignTo!.name}.`,
             type: 'success',
           });
-        }
-        invalidateNumberLists(queryClient);
-      });
+          invalidateNumberLists(queryClient);
+        })
+        .catch(() => {
+          handleAlert({
+            text: `${row.didNumber} arrived but could not be given to ${row.assignTo!.name}. It is in Numbers — use Reassign fax line on its row.`,
+            type: 'error',
+          });
+        });
     });
   }, [liveNumbers]);
 
@@ -139,15 +129,19 @@ const ProvisioningPanel = () => {
 
   if (!rows.length) return null;
 
-  const minutes = (ms: number) => Math.max(1, Math.round(ms / 60000));
-
   return (
     <div className="mb-3 flex flex-col gap-2">
       {rows.map((row) => {
         const stalled = row.status === 'unconfirmed';
+        /* The words live beside the rule that decides them
+           (lib/pending-number-purchases.ts), so what this strip claims is
+           tested without a browser. */
+        const notice = pendingPurchaseNotice(row);
         return (
           <div
             key={row.didNumber}
+            data-testid="pending-purchase"
+            data-status={row.status}
             className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border px-3 py-2.5 ${
               stalled
                 ? 'border-amber-300 bg-amber-50'
@@ -164,25 +158,11 @@ const ProvisioningPanel = () => {
                   stalled ? 'bg-amber-100 text-amber-800' : 'bg-primary/10 text-primary'
                 }`}
               >
-                {row.isFax ? 'Fax · ' : ''}
-                {stalled ? 'Taking longer than usual' : 'Setting up'}
+                {notice.badge}
               </span>
             </span>
 
-            <p className="text-xs text-gray-600">
-              {stalled ? (
-                <>
-                  Paid for {minutes(row.elapsedMs)} minutes ago and still not in your inventory.
-                  If the order did not complete, the authorization is cancelled and your card is
-                  not charged. Contact support with this number if it does not appear.
-                </>
-              ) : (
-                <>
-                  Payment authorized. The carrier is assigning this number - it will appear in the
-                  list below on its own, usually within a minute.
-                </>
-              )}
-            </p>
+            <p className="text-xs text-gray-600">{notice.text}</p>
 
             <button
               type="button"

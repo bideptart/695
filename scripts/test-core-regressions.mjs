@@ -41,6 +41,19 @@ try {
   copyFileSync(join(root, 'tests', 'supervision-recording-policy-test.cjs'), join(tests, 'supervision-recording-policy-test.cjs'));
   run(process.execPath, [join(tests, 'supervision-recording-policy-test.cjs')]);
 
+  /* Fax in the Inbox: the key that stops one fax being sent and charged twice,
+     and the words and request bodies of a conversation (filters, the settled
+     bill, "Send again", unread). Kept as a block of its own rather than added
+     to the lists above, so it merges cleanly beside other people's additions. */
+  for (const name of ['fax-idempotency', 'fax-thread']) {
+    run(join(root, 'node_modules/.bin/esbuild'), [
+      `src/lib/${name}.ts`, '--bundle', '--platform=node', '--format=cjs',
+      `--outfile=${join(tests, `${name}.build.cjs`)}`,
+    ]);
+    copyFileSync(join(root, 'tests', `${name}-test.cjs`), join(tests, `${name}-test.cjs`));
+    run(process.execPath, [join(tests, `${name}-test.cjs`)]);
+  }
+
   /* The pricing page rendered, not just the libraries under it. Its own runner
      compiles the component tree fresh, so it is spawned from the repo rather
      than copied into the scratch fixture. Added 19 Sep, after a merge left the
@@ -54,6 +67,61 @@ try {
   run(process.execPath, [join(root, 'tests/phone-socket-control-confirmation-test.cjs')]);
   run(process.execPath, [join(root, 'tests/dialpad-control-failures-test.cjs')]);
   run(process.execPath, [join(root, 'tests/intl-credit-message-test.cjs')]);
+  /* What the "setting up" strip on Numbers says about a purchase the browser
+     cannot see the end of. Compiled fresh like everything above: the bundle
+     checked in beside the test predates the wording it now checks. */
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/lib/pending-number-purchases.ts', '--bundle', '--platform=node', '--format=cjs',
+    `--outfile=${join(tests, 'pending-number-purchases.build.cjs')}`,
+  ]);
+  copyFileSync(join(root, 'tests', 'pending-number-purchases-test.cjs'), join(tests, 'pending-number-purchases-test.cjs'));
+  run(process.execPath, [join(tests, 'pending-number-purchases-test.cjs')]);
+  /* Sign-out tells the server first, and no answer from it - slow, failing or
+     none - can keep somebody signed in. */
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/lib/sign-out.ts', '--bundle', '--platform=node', '--format=cjs',
+    `--outfile=${join(tests, 'sign-out.build.cjs')}`,
+  ]);
+  copyFileSync(join(root, 'tests', 'sign-out-test.cjs'), join(tests, 'sign-out-test.cjs'));
+  run(process.execPath, [join(tests, 'sign-out-test.cjs')]);
+  /* What each add-on card may claim: that every figure on it is the server's
+     catalogue's, that an add-on the server does not list has no card, and
+     that a catalogue price of 0 is an unset price and is never printed as
+     one. It also reads src/lib/addons.ts itself, through the `src` link in
+     this fixture, to prove the library no longer imports the portal's own
+     price list. */
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/lib/addons.ts', '--bundle', '--platform=node', '--format=cjs',
+    `--outfile=${join(tests, 'addons.build.cjs')}`,
+  ]);
+  copyFileSync(join(root, 'tests', 'addons-test.cjs'), join(tests, 'addons-test.cjs'));
+  run(process.execPath, [join(tests, 'addons-test.cjs')]);
+  /* The fax licence: what "Add a fax line" does for each answer the server
+     can give, the three counts and their sentence, and what Billing and the
+     composer say about a line's monthly pages. All three are fed with the
+     server's figures and must never turn "not set" into 0. Written long
+     before they had a screen and never run by this gate until now. */
+  for (const name of ['fax-line-capacity', 'fax-licence', 'fax-billing']) {
+    run(join(root, 'node_modules/.bin/esbuild'), [
+      `src/lib/${name}.ts`, '--bundle', '--platform=node', '--format=cjs',
+      `--outfile=${join(tests, `${name}.build.cjs`)}`,
+    ]);
+    copyFileSync(join(root, 'tests', `${name}-test.cjs`), join(tests, `${name}-test.cjs`));
+    run(process.execPath, [join(tests, `${name}-test.cjs`)]);
+  }
+  /* What the numbers table says about a number and which actions its row
+     offers - a fax line above all, which is not a voice number with something
+     missing. These three have @/ imports, so they are bundled with the alias. */
+  for (const name of ['number-labels', 'number-row-actions', 'number-export']) {
+    run(join(root, 'node_modules/.bin/esbuild'), [
+      `src/lib/${name}.ts`, '--bundle', '--platform=node', '--format=cjs',
+      '--alias:@=./src', `--outfile=${join(tests, `${name}.build.cjs`)}`,
+    ]);
+  }
+  for (const name of ['number-labels-test.cjs', 'number-row-actions-test.cjs']) {
+    copyFileSync(join(root, 'tests', name), join(tests, name));
+    run(process.execPath, [join(tests, name)]);
+  }
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);

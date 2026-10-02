@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from '@/components/ui/dialog';
 import { handleAlert } from '@/lib/utils';
 import { invalidateNumberLists } from '@/lib/number-list-cache';
+import { isFaxLine } from '@/lib/number-labels';
 import { allNumbersList, assignDIDNumber, removeAssignNumber } from '@/services/api';
 
 /* Swap a person's number for a spare one (audit row 1.2).
@@ -31,7 +32,12 @@ const SwapNumberDialog = ({ open, number, onClose }: SwapNumberDialogProps) => {
     select: (res: any) => (res?.data?.data?.result?.rows || []) as Array<{ uuid: string; did_number: string; did_name?: string }>,
     enabled: open,
   });
-  const options = useMemo(() => spare.filter((row) => row.did_number && row.did_number !== number?.did_number), [spare, number]);
+  /* A fax line nobody holds sits in the spare pool with the voice numbers, and
+     must not be handed out as one: this assigns it as somebody's own line. */
+  const options = useMemo(
+    () => spare.filter((row) => row.did_number && row.did_number !== number?.did_number && !isFaxLine(row)),
+    [spare, number],
+  );
 
   const { mutate, isPending } = useMutation({
     mutationFn: async () => {

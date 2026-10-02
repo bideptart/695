@@ -469,6 +469,14 @@
   font-family: var(--mcm-mono);
   flex: none;
 }
+/* The unread total on the Fax tab. A size down, so a tab with a count is the
+   same height as the tab beside it and the row does not jump when one arrives. */
+.mcm-inbox .mcm-seg .mcm-badge {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  font-size: 9px;
+}
 
 /* ============================================================
    BUTTONS
@@ -574,6 +582,22 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
+}
+
+/* Fax: which faxes of a conversation are shown (All / Sent / Received /
+   Failed). A row of its own under the header, so on a phone it takes no width
+   from the number of the person the thread is with. The four choices share
+   the row equally and are capped on a wide window, where a control stretched
+   across the whole thread would read as a toolbar. */
+.mcm-inbox .mcm-thread-filter {
+  display: flex;
+  padding: 7px 16px;
+  background: var(--mcm-surface);
+  border-bottom: 1px solid var(--mcm-line);
+  flex: none;
+}
+.mcm-inbox .mcm-thread-filter .mcm-seg {
+  max-width: 340px;
 }
 
 /* ============================================================
@@ -773,6 +797,26 @@
 .mcm-inbox .mcm-sendbtn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+/* What the fax line has left of this month's pages, above the Send row.
+   Wraps inside the composer; a long sentence must not push Send off a phone. */
+.mcm-inbox .mcm-fax-allowance {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 8px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--mcm-ink-3);
+  overflow-wrap: anywhere;
+}
+.mcm-inbox .mcm-fax-allowance .is-fax {
+  color: var(--mcm-ink);
+  font-weight: 600;
+}
+.mcm-inbox .mcm-fax-allowance .is-refused {
+  color: var(--mcm-crit);
+  font-weight: 600;
 }
 .mcm-inbox .mcm-composer-foot {
   display: flex;

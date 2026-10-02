@@ -1,4 +1,5 @@
 import { Plus, SearchLine } from '@/assets/icons';
+import { isFaxLine } from '@/lib/number-labels';
 import { Icon } from '@/assets/icons/icon';
 import Loader from '@/components/custom/loader';
 import NumberWithFlag from '@/components/custom/number-with-flag';
@@ -55,7 +56,11 @@ const AssignCallerIdModal: FC<AssignCallerIdModalProps> = ({ open, onClose, user
         page: 1,
         limit: 9999999,
       }),
-    select: (data: any) => data?.data?.data?.result?.rows || [],
+    /* Fax lines are left out: this modal gives somebody a number to make and
+       take calls on, through the number-assign that writes call handling onto
+       it. A fax line takes no calls, and the server refuses that call for one. */
+    select: (data: any) =>
+      ((data?.data?.data?.result?.rows || []) as unknown[]).filter((row) => !isFaxLine(row)),
     enabled: open,
   });
 

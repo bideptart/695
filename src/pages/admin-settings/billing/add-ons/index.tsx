@@ -2,25 +2,26 @@
  *
  * An add-on here is a licence - bought per seat, per number or per account -
  * not a switch on this page. So this screen tells you what each one does, what
- * it saves you doing, and whether your plan already includes it, grouped the
- * way the bill groups them: per user licence, per number, and for the whole
- * account.
+ * it saves you doing, and whether you already have it, grouped the way the
+ * bill groups them: per user licence, per number, and for the whole account.
  *
- * Prices come from the add-on catalogue the pricing page reads, and for the
- * two AI agents from their plan records on the live plan list, so the three
- * screens cannot disagree. Where neither source has a price the card says
- * "Not available yet" rather than carrying a number invented here - a number
- * somebody would budget against.
+ * EVERY FIGURE ON THIS PAGE IS THE SERVER'S. Which add-ons there are, what
+ * each is called, its price, what the price is charged against, its one-off
+ * fee, whether it can be bought here and why not come from
+ * `GET /api/company-addon/catalogue`; the two AI agents are priced by their
+ * plan records on the live plan list. Nothing is filled in when the server
+ * sends no figure - the card says "Price not set" - and an add-on the server
+ * does not list has no card. The wording that is not a figure (what an add-on
+ * is for) is kept in lib/addons.ts, keyed by the server's id.
  *
- * There is no purchase button. Not because of pricing - the licence endpoint
- * prices what it sells - but because there is still no self-serve flow for
- * add-ons in this UI: the only buying endpoint buys seats of the plan and takes
- * no add-on id. Until there is one, adding or removing an add-on goes through
- * your account manager, and the page says so.
+ * Fax is an ordinary card here: a licence per fax line, bought with a
+ * quantity like any other. What is particular to it comes from
+ * `POST /api/fax/licence` - how many licences are held, in use and spare, the
+ * pages each line includes, the most pages in one fax - and the card can add a
+ * line, which uses a spare licence (docs/FAX-LICENCE-MODEL.md).
  *
- * What IS real is the badge on each card. Whether your plan includes an add-on
- * is read from the plan the platform reports for your company, so it is the
- * truth about this account rather than a guess.
+ * The badge on each card is read, not assumed: from what the company holds,
+ * and from the plan the platform reports for it.
  */
 
 import { useMemo, useState } from 'react';
@@ -29,24 +30,41 @@ import { Link } from 'react-router-dom';
 
 import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { AdminPage } from '@/pages/admin-settings/page-shell';
 import { ABSOLUTE } from '@/pages/admin-settings/billing/billing-sections';
 import { moneyOrUnavailable } from '@/lib/billing-money';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { useGetPlans } from '@/hooks/common';
-import { getAddonCatalogueQuiet, listCompanyAddonsQuiet, cancelAddon } from '@/services/api';
+import {
+  getAddonCatalogueQuiet,
+  getFaxLicence,
+  listCompanyAddonsQuiet,
+  cancelAddon,
+} from '@/services/api';
 import { heldQty, type HeldAddon } from '@/lib/addon-purchase';
+import {
+  FAX_ADDON_KEY,
+  faxLicenceFacts,
+  faxLineStep,
+  licencesStillAllowed,
+  readFaxLicence,
+  type FaxFact,
+  type FaxLineStep,
+} from '@/lib/fax-licence';
 import { getFullFormateDate, handleAlert } from '@/lib/utils';
+import AddFaxLineDialog from '@/pages/directory/add-fax-line-dialog';
 import { AddonBuyDialog } from './buy-dialog';
 import {
   GROUP_LABEL,
   GROUP_ORDER,
   STATE_LABEL,
+  addOnCards,
   addOnState,
   addOnsInGroup,
   countByState,
-  priceText,
-  pricedAddOns,
+  priceLine,
+  readCatalogue,
   type AddOn,
   type AddOnState,
 } from '@/lib/addons';
@@ -55,99 +73,160 @@ const PILL: Record<AddOnState, string> = {
   included: 'border-green-200 bg-green-50 text-green-800',
   'not-included': 'border-gray-200 bg-gray-50 text-gray-600',
   unknown: 'border-amber-200 bg-amber-50 text-amber-800',
-  unavailable: 'border-gray-200 bg-gray-100 text-gray-500',
 };
 
-/* What the server's catalogue says about selling this add-on here. Undefined
-   while the catalogue has not loaded (or the endpoint is not live yet), and
-   then the card offers no purchase rather than a button that would fail. */
-export interface SellInfo {
-  purchasable: boolean;
-  reason: string | null;
-  max_qty: number;
+/* What the fax card shows on top of what every card shows. All of it is read
+   off `POST /api/fax/licence`. */
+interface FaxCardExtras {
+  facts: FaxFact[];
+  step: FaxLineStep;
+  /* True while the licence has not answered yet. */
+  loading: boolean;
+  /* Null when no more licences may be bought is not known, or there is no
+     limit; 0 when the account already holds as many as it may. */
+  stillAllowed: number | null;
+  mayAddLine: boolean;
+  onAddLine: () => void;
 }
+
+/* What the "Fax lines" row says for each thing adding a line would do. */
+/* "2 at $10 a number a month" - which purchase a Stop button, or the question
+   that follows it, is about. The price is the one on the held row: what that
+   purchase renews at, which need not be today's catalogue price. */
+const heldRowLabel = (row: HeldAddon): string => {
+  const unit = Number(row.unit_price);
+  const price = Number.isFinite(unit) ? `$${unit}` : 'a price not shown';
+  return `${row.qty} at ${price} a ${row.per} a month`;
+};
+
+const faxLineSentence = (step: FaxLineStep, loading: boolean): string => {
+  switch (step.kind) {
+    case 'checking':
+      return loading
+        ? 'Checking your fax licences…'
+        : 'Your fax licences could not be read just now, so a line cannot be added from here.';
+    case 'spare':
+    case 'buy':
+      return step.note;
+    default:
+      return step.reason;
+  }
+};
 
 const AddOnCard = ({
   addOn,
   state,
   pricePending,
-  sell,
   held,
+  fax,
   onAdd,
   onStop,
 }: {
   addOn: AddOn;
   state: AddOnState;
   pricePending: boolean;
-  sell?: SellInfo;
-  held: HeldAddon[];
+  /* The company's add-on rows, or undefined while they are not known. */
+  held: HeldAddon[] | undefined;
+  fax?: FaxCardExtras;
   onAdd?: () => void;
   onStop?: (row: HeldAddon) => void;
 }) => {
   const [open, setOpen] = useState(false);
-  const holding = heldQty(held, addOn.id);
+  const rows = held ?? [];
+  const holding = heldQty(rows, addOn.id);
+  const activeRows = rows.filter((r) => r.addon_id === addOn.id && r.status === 'ACTIVE');
 
-  /* What the price line prints, in order of honesty: not built → no price;
-     priced from a plan record we have not read yet → say it is loading rather
-     than "not available"; no price on the source → say so. */
-  const price = !addOn.available ? (
-    <span className="text-xs text-gray-500">{priceText()}</span>
-  ) : addOn.monthlyPrice === undefined ? (
-    <span className="text-xs text-gray-500">
-      {pricePending && addOn.source.kind === 'plan' ? 'Loading price…' : priceText()}
-    </span>
-  ) : (
-    <span className="text-sm font-semibold tabular-nums text-gray-900">
-      {moneyOrUnavailable(addOn.monthlyPrice)}
-      <span className="ml-1 text-xs font-normal text-gray-500">per {addOn.per ?? 'month'}</span>
-    </span>
-  );
+  /* What the price line prints is decided in lib/addons.ts (`priceLine`), where
+     it is tested: a figure only for a real, positive price from the server. A
+     price the server has not set is said in words, and nothing stands in for
+     it. */
+  const line = priceLine(addOn, pricePending);
+  const price =
+    line.kind === 'money' ? (
+      <span className="text-sm font-semibold tabular-nums text-gray-900" data-testid="addon-price">
+        {moneyOrUnavailable(line.amount)}
+        <span className="ml-1 text-xs font-normal text-gray-500">per {line.per}</span>
+      </span>
+    ) : (
+      <span className="text-xs text-gray-500" data-testid="addon-price-words">
+        {line.text}
+      </span>
+    );
+
+  /* For fax the ceiling is on licences held, so what may still be bought is
+     the server's `max_lines` less what is held already. */
+  const atFaxLimit = fax?.stillAllowed === 0;
+  const purchasable = addOn.purchasable && addOn.source.kind === 'catalogue';
+  const showPurchase = addOn.source.kind === 'catalogue' && held !== undefined;
 
   return (
     <SettingCard
       title={addOn.name}
-      description={addOn.summary}
+      description={addOn.summary || undefined}
       aside={
         <span className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${PILL[state]}`}>
           {STATE_LABEL[state]}
         </span>
       }
     >
-      <SettingRow label="What it saves you" description={addOn.replaces} />
-      <SettingRow
-        label="How it is charged"
-        description={
-          addOn.available
-            ? addOn.billing
-            : (addOn.soldElsewhere ?? 'Not built yet, so it cannot be bought or charged.')
-        }
-        control={price}
-      />
+      {addOn.replaces ? <SettingRow label="What it saves you" description={addOn.replaces} /> : null}
+      <SettingRow label="How it is charged" description={addOn.billing} control={price} />
+      {addOn.setupFee !== undefined ? (
+        <SettingRow
+          label="One-off fee"
+          description="Charged once for each one, when it is bought."
+          control={
+            <span className="text-sm font-semibold tabular-nums text-gray-900" data-testid="addon-setup-fee">
+              {moneyOrUnavailable(addOn.setupFee)}
+            </span>
+          }
+        />
+      ) : null}
+      {(addOn.grants ?? []).map((grant) => (
+        <SettingRow key={grant.label} label={grant.label} description={grant.text} />
+      ))}
 
-      {sell && addOn.available ? (
+      {/* The fax licence, as the server reports it: how many are held, in use
+          and spare, and what each line includes. */}
+      {fax
+        ? fax.facts.map((fact) => (
+            <SettingRow
+              key={fact.label}
+              label={fact.label}
+              description={<span data-testid={`fax-fact-${fact.label}`}>{fact.value}</span>}
+            />
+          ))
+        : null}
+
+      {showPurchase ? (
         <SettingRow
           label={holding > 0 ? `On your plan: ${holding}` : 'Add to your plan'}
           description={
-            !sell.purchasable
-              ? sell.reason ?? 'Not sold from this screen.'
-              : holding > 0
-                ? 'Bought and paid for this period. Add more, or stop one; a stopped add-on ends with the period.'
-                : 'Charged today for the rest of this period, then on the plan bill each month.'
+            !purchasable
+              ? addOn.reason ?? 'Not sold from this screen.'
+              : atFaxLimit
+                ? 'This account already holds as many fax licences as it may.'
+                : addOn.includedWithPlan
+                  ? 'Included with your plan, so adding it costs nothing.'
+                  : holding > 0
+                    ? 'Bought and paid for this period. Add more, or stop one; a stopped add-on ends with the period.'
+                    : 'Charged today for the rest of this period, then on the plan bill each month.'
           }
           control={
-            sell.purchasable ? (
-              <div className="flex items-center gap-2">
-                {held
-                  .filter((r) => r.addon_id === addOn.id && r.status === 'ACTIVE')
-                  .slice(0, 1)
-                  .map((r) => (
-                    <Button key={r.uuid} type="button" variant="outline" size="sm" onClick={() => onStop?.(r)}>
-                      Stop
-                    </Button>
-                  ))}
-                {sell.max_qty === 1 && holding > 0 ? null : (
+            purchasable ? (
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {/* One button per purchase still running. A company can hold
+                    the same add-on from several purchases, at different
+                    prices; a single Stop that quietly took the first of them
+                    left nobody able to say which one was ending. */}
+                {activeRows.map((r) => (
+                  <Button key={r.uuid} type="button" variant="outline" size="sm" onClick={() => onStop?.(r)}>
+                    {activeRows.length > 1 ? `Stop ${heldRowLabel(r)}` : 'Stop'}
+                  </Button>
+                ))}
+                {(addOn.maxQty === 1 && holding > 0) || atFaxLimit ? null : (
                   <Button type="button" size="sm" onClick={onAdd}>
-                    Add
+                    {fax ? 'Buy licences' : 'Add'}
                   </Button>
                 )}
               </div>
@@ -155,10 +234,27 @@ const AddOnCard = ({
           }
         />
       ) : null}
-      {held.some((r) => r.addon_id === addOn.id && r.status === 'CANCELLED' && r.ends_at) ? (
+      {rows.some((r) => r.addon_id === addOn.id && r.status === 'CANCELLED' && r.ends_at) ? (
         <p className="text-[11px] text-gray-500">
-          Stopping: {held.filter((r) => r.addon_id === addOn.id && r.status === 'CANCELLED').map((r) => `${r.qty} end${r.qty === 1 ? 's' : ''} ${getFullFormateDate(r.ends_at)}`).join(', ')}.
+          Stopping: {rows.filter((r) => r.addon_id === addOn.id && r.status === 'CANCELLED').map((r) => `${r.qty} end${r.qty === 1 ? 's' : ''} ${getFullFormateDate(r.ends_at)}`).join(', ')}.
         </p>
+      ) : null}
+
+      {/* Adding a line uses a spare licence; with none spare the same dialog
+          sells one first. Either way the sentence says which before anything
+          is pressed. */}
+      {fax ? (
+        <SettingRow
+          label="Fax lines"
+          description={<span data-testid="fax-line-note">{faxLineSentence(fax.step, fax.loading)}</span>}
+          control={
+            fax.mayAddLine && (fax.step.kind === 'spare' || fax.step.kind === 'buy') ? (
+              <Button type="button" variant="outline" size="sm" onClick={fax.onAddLine}>
+                Add a fax line
+              </Button>
+            ) : undefined
+          }
+        />
       ) : null}
 
       {addOn.included !== undefined ? (
@@ -204,47 +300,87 @@ const AddOns = () => {
      narrowed to what their own role exposes. This page answers "what does this
      company have", and a role that hides a feature does not mean the company is
      not paying for it. */
-  const { companyPlanFeatures } = useCompanyFeatures();
+  const { companyPlanFeatures, features } = useCompanyFeatures();
   const planFeatures = companyPlanFeatures;
+  /* Adding a fax line orders a number and gives it to somebody, so it takes
+     the two permissions the server asks for: buy, and assign a number. */
+  const numberAccess = features?.plan_features?.virtual_numbers?.action;
+  const mayAddFaxLine = Boolean(numberAccess?.buy && numberAccess?.assign_number);
 
-  /* The plan list prices the AI agents; the catalogue prices everything else. */
+  /* The plan list prices the AI agents; the add-on catalogue everything else. */
   const { data: planRows = [], isPending: plansPending } = useGetPlans();
-  const addOns = useMemo(() => pricedAddOns(planRows), [planRows]);
 
-  /* The server's say on what can be sold here. If the endpoint is not live
-     yet the query fails quietly and the page shows no purchase controls. */
-  const { data: sellable } = useQuery({
+  /* The server's add-on catalogue: what is on offer, at what price. While it
+     has not answered, and if it cannot be read, there are no cards - not a
+     list from memory. */
+  const {
+    data: catalogue,
+    isPending: cataloguePending,
+    isError: catalogueFailed,
+  } = useQuery({
     queryKey: ['addonCatalogue'],
     queryFn: getAddonCatalogueQuiet,
-    select: (d) => {
-      const rows: any[] = d?.data?.data?.result?.addons ?? [];
-      const map: Record<string, SellInfo> = {};
-      for (const r of rows) map[String(r.id)] = { purchasable: Boolean(r.purchasable), reason: r.reason ?? null, max_qty: Number(r.max_qty) || 0 };
-      return map;
-    },
+    select: readCatalogue,
     retry: false,
-    staleTime: 5 * 60_000,
+    staleTime: 60_000,
   });
-  const { data: held = [] } = useQuery({
+  const addOns = useMemo(() => addOnCards(catalogue, planRows), [catalogue, planRows]);
+
+  const { data: held } = useQuery({
     queryKey: ['companyAddons'],
     queryFn: () => listCompanyAddonsQuiet({}),
     select: (d) => (d?.data?.data?.result?.addons ?? []) as HeldAddon[],
     retry: false,
   });
+
+  /* The fax licence, asked for only when the server offers fax at all. */
+  const hasFaxCard = addOns.some((addOn) => addOn.id === FAX_ADDON_KEY);
+  const { data: licence, isPending: licencePending } = useQuery({
+    queryKey: ['faxLicence'],
+    queryFn: () => getFaxLicence({}),
+    select: readFaxLicence,
+    enabled: hasFaxCard,
+    retry: false,
+  });
+
   const [buying, setBuying] = useState<AddOn | null>(null);
+  const [stopping, setStopping] = useState<{ row: HeldAddon; name: string } | null>(null);
+  const [addingFaxLine, setAddingFaxLine] = useState(false);
   const queryClient = useQueryClient();
+  /* A refusal is said by the request itself, in the server's words - for a fax
+     licence that is in use, "Release a fax line first." */
   const { mutate: stop } = useMutation({
     mutationFn: cancelAddon,
     onSuccess: ({ data }) => {
       handleAlert({ text: data?.data?.message || 'The add-on will end with the current plan period.', type: 'success' });
       queryClient.invalidateQueries({ queryKey: ['companyAddons'] });
+      queryClient.invalidateQueries({ queryKey: ['faxLicence'] });
     },
   });
-  const shopOpen = Boolean(sellable);
 
-  const counts = useMemo(() => countByState(planFeatures, addOns), [planFeatures, addOns]);
-  const built = addOns.length - counts.unavailable;
-  const unreadable = counts.unknown === built;
+  const heldOf = (id: string): number | null => {
+    if (id === FAX_ADDON_KEY && licence && licence.held !== null) return licence.held;
+    return held ? heldQty(held, id) : null;
+  };
+  /* Counted afresh on each render: a dozen cards, and `heldOf` reads the
+     holdings and the licence as they stand now. */
+  const counts = countByState(planFeatures, addOns, heldOf);
+  const unreadable = addOns.length > 0 && counts.unknown === addOns.length;
+
+  const faxExtras: FaxCardExtras = {
+    facts: faxLicenceFacts(licence, licencePending),
+    step: faxLineStep(licence),
+    loading: licencePending,
+    stillAllowed: licencesStillAllowed(licence),
+    mayAddLine: mayAddFaxLine,
+    onAddLine: () => setAddingFaxLine(true),
+  };
+
+  const buyingCeiling = buying
+    ? buying.id === FAX_ADDON_KEY
+      ? licencesStillAllowed(licence)
+      : buying.maxQty
+    : null;
 
   return (
     <AdminPage
@@ -256,16 +392,15 @@ const AddOns = () => {
         <SettingCard
           title="What this page can and cannot tell you"
           description={
-            unreadable
-              ? 'Your plan could not be read just now, so none of the cards below can say whether you have that add-on.'
-              : `${counts.included} of ${built} are on your plan already.${counts.unavailable ? ` ${counts.unavailable} more are not built yet.` : ''}`
+            cataloguePending
+              ? 'Reading the add-ons on offer…'
+              : !addOns.length
+                ? 'No add-ons are listed for your account just now.'
+                : unreadable
+                  ? 'Your plan could not be read just now, so none of the cards below can say whether you have that add-on.'
+                  : `${counts.included} of ${addOns.length} are on your plan already.`
           }
-          status="coming-soon"
-          note={
-            shopOpen
-              ? 'Where a price is shown it is the current monthly list price. Add-ons are bought here per seat, per number or per account, charged today for the rest of the period and then on the plan bill. Numbers and storage have their own pages.'
-              : 'Where a price is shown it is the current monthly list price. Add-ons cannot be added or removed from this screen just now, so speak to your account manager. They take effect as licences on your plan.'
-          }
+          note="Every price shown is the current monthly price for your plan. Add-ons are bought here per seat, per number or per account, charged today for the rest of the period and then on the plan bill. Where no price has been set, the card says so instead of showing one."
         >
           <SettingRow
             label="An add-on is a licence, not a switch"
@@ -295,6 +430,18 @@ const AddOns = () => {
           />
         </SettingCard>
 
+        {/* The list is the server's or it is nothing. A list kept here to fall
+            back on would show yesterday's prices as today's. */}
+        {catalogueFailed || (!cataloguePending && catalogue === null) ? (
+          <p
+            className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-gray-900"
+            data-testid="addons-unreadable"
+          >
+            The add-ons on offer could not be read just now, so none are shown. Nothing on your
+            plan has changed. Reload the page to try again.
+          </p>
+        ) : null}
+
         {/* Grouped the way the bill nests them, so what is read here matches
             what is charged there. */}
         {GROUP_ORDER.map((group) => {
@@ -310,19 +457,47 @@ const AddOns = () => {
                 <AddOnCard
                   key={addOn.id}
                   addOn={addOn}
-                  state={addOnState(planFeatures, addOn)}
+                  state={addOnState(planFeatures, addOn, heldOf(addOn.id))}
                   pricePending={plansPending}
-                  sell={sellable?.[addOn.id]}
                   held={held}
+                  fax={addOn.id === FAX_ADDON_KEY ? faxExtras : undefined}
                   onAdd={() => setBuying(addOn)}
-                  onStop={(row) => stop({ uuid: row.uuid })}
+                  onStop={(row) => setStopping({ row, name: addOn.name })}
                 />
               ))}
             </section>
           );
         })}
       </div>
-      <AddonBuyDialog addOn={buying} maxQty={buying ? (sellable?.[buying.id]?.max_qty ?? 1) : 1} onClose={() => setBuying(null)} />
+      <AddonBuyDialog addOn={buying} maxQty={buyingCeiling} onClose={() => setBuying(null)} />
+      {/* Stopping is asked about first. It cannot be taken back from this
+          screen, and it used to happen on one press of a small button. */}
+      <Dialog open={Boolean(stopping)} onOpenChange={(open) => { if (!open) setStopping(null); }}>
+        <DialogContent className="max-w-md" data-testid="stop-addon">
+          <h2 className="text-base font-bold text-gray-900">Stop {stopping?.name}?</h2>
+          <p className="mt-2 text-sm text-gray-700">
+            {stopping ? heldRowLabel(stopping.row) : ''} stays on your plan until the end of the
+            current plan period and is not charged again after it. Nothing is refunded for the
+            time left.
+          </p>
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setStopping(null)}>
+              Keep it
+            </Button>
+            <Button
+              type="button"
+              onClick={() => {
+                if (stopping) stop({ uuid: stopping.row.uuid });
+                setStopping(null);
+              }}
+            >
+              Stop at the end of the period
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+      {/* Nobody is named here, so the dialog asks who the line is for. */}
+      <AddFaxLineDialog open={addingFaxLine} person={null} onClose={() => setAddingFaxLine(false)} />
     </AdminPage>
   );
 };

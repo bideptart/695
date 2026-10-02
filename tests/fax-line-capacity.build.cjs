@@ -20,37 +20,21 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 var fax_line_capacity_exports = {};
 __export(fax_line_capacity_exports, {
   FAX_ADDON_KEY: () => FAX_ADDON_KEY,
-  addingSpendsNewLicence: () => addingSpendsNewLicence,
   capacityNote: () => capacityNote,
+  capacitySummary: () => capacitySummary,
   faxCapacity: () => faxCapacity
 });
 module.exports = __toCommonJS(fax_line_capacity_exports);
-
-// src/lib/billing-money.ts
-var knownNumber = (value) => {
-  if (value === null || value === void 0 || value === "") return null;
-  const n = typeof value === "number" ? value : Number(value);
-  return Number.isFinite(n) ? n : null;
-};
-
-// src/lib/addon-purchase.ts
-var heldQty = (rows, addonId) => (Array.isArray(rows) ? rows : []).filter((r) => r?.addon_id === addonId && (r?.status === "ACTIVE" || r?.status === "CANCELLED")).reduce((n, r) => n + (knownNumber(r?.qty) ?? 0), 0);
-
-// src/lib/fax-line-capacity.ts
 var FAX_ADDON_KEY = "fax";
-var countFaxNumbers = (numbers) => {
-  if (!Array.isArray(numbers)) return null;
-  return numbers.filter((row) => Boolean(row?.is_fax_enabled)).length;
-};
-var faxCapacity = (heldAddons, numbers) => {
-  const consumed = countFaxNumbers(numbers);
-  const held = Array.isArray(heldAddons) ? heldQty(heldAddons, FAX_ADDON_KEY) : null;
-  if (held === null || consumed === null) {
-    return { state: "unknown", held, consumed, spare: null };
-  }
-  const spare = Math.max(0, held - consumed);
+var known = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : null;
+var faxCapacity = (licence) => {
+  const held = known(licence?.held);
+  const consumed = known(licence?.consumed);
+  const spare = known(licence?.spare);
+  if (held === null || spare === null) return { state: "unknown", held, consumed, spare: null };
+  if (spare > 0) return { state: "spare", held, consumed, spare };
   if (held === 0) return { state: "unlicensed", held, consumed, spare: 0 };
-  return { state: spare > 0 ? "spare" : "none", held, consumed, spare };
+  return { state: "none", held, consumed, spare: 0 };
 };
 var capacityNote = (capacity) => {
   switch (capacity.state) {
@@ -65,11 +49,17 @@ var capacityNote = (capacity) => {
       return "Adding this line buys your first fax licence.";
   }
 };
-var addingSpendsNewLicence = (capacity) => capacity.state === "unknown" ? null : capacity.state !== "spare";
+var capacitySummary = (capacity, loading = false) => {
+  if (capacity.state === "unknown") return loading ? "Checking\u2026" : "Could not be read just now";
+  const parts = [`${capacity.held} held`];
+  if (capacity.consumed !== null) parts.push(`${capacity.consumed} in use`);
+  parts.push(`${capacity.spare} spare`);
+  return parts.join(" \xB7 ");
+};
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   FAX_ADDON_KEY,
-  addingSpendsNewLicence,
   capacityNote,
+  capacitySummary,
   faxCapacity
 });

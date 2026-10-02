@@ -11,6 +11,14 @@
  * The same payment component the seat purchase uses (saved card or new card,
  * 3-D Secure through handle3DSPayment), so a customer meets one payment
  * screen, not two.
+ *
+ * An add-on the company's plan includes is quoted as free. Nothing is charged
+ * for it, so no card is asked for: the dialog says so and adds it.
+ *
+ * How many may be chosen is the server's. `maxQty` is null when there is no
+ * limit - the catalogue writes that as 0, and this dialog used to read the 0
+ * as "one at most", so an add-on sold without limit could only ever be bought
+ * one at a time.
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -23,7 +31,14 @@ import { CARDS_TYPE } from '@/constants/common-const';
 import { handleAlert } from '@/lib/utils';
 import { formatMoney, moneyOrUnavailable } from '@/lib/billing-money';
 import { buyAddon, quoteAddonQuiet } from '@/services/api';
-import { buyPayloadOf, quoteLines, type AddonQuote } from '@/lib/addon-purchase';
+import {
+  FREE_QUOTE_TEXT,
+  buyPayloadOf,
+  freeBuyPayloadOf,
+  isFreeQuote,
+  quoteLines,
+  type AddonQuote,
+} from '@/lib/addon-purchase';
 import type { AddOn } from '@/lib/addons';
 
 const refusalOf = (error: unknown): string => {
@@ -37,8 +52,9 @@ export const AddonBuyDialog = ({
   onClose,
 }: {
   addOn: AddOn | null;
-  /* From the server's catalogue: 1 for account-wide add-ons. */
-  maxQty: number;
+  /* The most that may be chosen, from the server: 1 for an account-wide
+     add-on, `max_lines - held` for fax licences. Null means no limit. */
+  maxQty: number | null;
   onClose: () => void;
 }) => {
   const open = Boolean(addOn);
@@ -70,6 +86,8 @@ export const AddonBuyDialog = ({
       type: 'success',
     });
     queryClient.invalidateQueries({ queryKey: ['companyAddons'] });
+    /* A fax licence bought here is one more held, and one more spare. */
+    queryClient.invalidateQueries({ queryKey: ['faxLicence'] });
     queryClient.invalidateQueries({ queryKey: ['getMyPlanDetails'] });
     queryClient.invalidateQueries({ queryKey: ['getBillingList'] });
     onClose();
@@ -84,7 +102,9 @@ export const AddonBuyDialog = ({
         paymentRef.current?.handle3DSPayment(result?.payment_intent);
         return;
       }
-      finish(data?.data?.message);
+      /* An add-on the plan includes took no payment, so the message does not
+         speak of one. */
+      finish(result?.free === true ? 'Added to your plan. Nothing was charged.' : data?.data?.message);
     },
     onError: (error) => {
       handleAlert({ text: refusalOf(error), type: 'error' });
@@ -97,13 +117,17 @@ export const AddonBuyDialog = ({
   };
 
   const lines = quoteLines(quote);
-  const cap = Math.max(1, maxQty || 1);
+  /* Null is "no limit", and is not turned into a number here. */
+  const cap = typeof maxQty === 'number' && maxQty > 0 ? Math.floor(maxQty) : null;
+  const atCap = cap !== null && qty >= cap;
   const total = quote ? formatMoney(quote.total_amount) : null;
+  const free = isFreeQuote(quote);
+  const unit = addOn?.per || quote?.per || '';
 
   return (
     <Dialog open={open} onOpenChange={(v) => (!v ? onClose() : undefined)}>
       <DialogContent
-        className="w-2/5 max-h-[99%] overflow-y-auto bg-white p-3"
+        className="w-full max-h-[99%] overflow-y-auto bg-white p-3 sm:max-w-xl"
         onEscapeKeyDown={(e) => e.preventDefault()}
         onPointerDownOutside={(e) => e.preventDefault()}
         showCloseButton={false}
@@ -117,9 +141,11 @@ export const AddonBuyDialog = ({
 
         <div className="mt-2 flex items-center justify-between rounded-md border border-gray-200 px-3 py-2">
           <div>
-            <p className="text-sm font-medium text-gray-900">How many {addOn?.per ? addOn.per.replace(/ a month$/, '').replace(/^(seat|number|brand|device)$/, '$1s') : 'units'}?</p>
-            <p className="text-xs text-gray-600">
-              {cap === 1 ? 'This one covers the whole account.' : `Up to ${cap}. Charged per ${quote?.per ?? 'unit'}.`}
+            <p className="text-sm font-medium text-gray-900">How many?</p>
+            <p className="text-xs text-gray-600" data-testid="addon-qty-note">
+              {cap === 1
+                ? 'This one covers the whole account.'
+                : `${cap !== null ? `Up to ${cap}. ` : ''}${unit ? `Charged per ${unit}.` : ''}`}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -127,7 +153,7 @@ export const AddonBuyDialog = ({
               −
             </Button>
             <span className="w-8 text-center text-sm font-semibold tabular-nums">{qty}</span>
-            <Button type="button" variant="outline" size="sm" disabled={qty >= cap || buying} onClick={() => setQty((q) => Math.min(cap, q + 1))} aria-label="More">
+            <Button type="button" variant="outline" size="sm" disabled={atCap || buying} onClick={() => setQty((q) => (cap !== null ? Math.min(cap, q + 1) : q + 1))} aria-label="More">
               +
             </Button>
           </div>
@@ -138,6 +164,8 @@ export const AddonBuyDialog = ({
             <p className="px-3 py-2 text-xs text-red-700">{refusalOf(quoteError)}</p>
           ) : !quote ? (
             <p className="px-3 py-2 text-xs text-gray-500">{quoting ? 'Working out the price…' : 'No quote yet.'}</p>
+          ) : free ? (
+            <p className="px-3 py-2 text-xs text-gray-700" data-testid="addon-free">{FREE_QUOTE_TEXT}</p>
           ) : (
             <table className="w-full text-xs">
               <tbody>
@@ -155,12 +183,21 @@ export const AddonBuyDialog = ({
           )}
         </div>
 
-        <p className="mt-2 text-[11px] text-gray-500">
-          Your card is charged today for the rest of this billing period. From the next period the add-on is on your plan bill. Nothing is
-          switched on until the payment is confirmed, and you can stop it from the Add-ons page at any time; it then ends with the period.
-        </p>
+        {free ? null : (
+          <p className="mt-2 text-[11px] text-gray-500">
+            Your card is charged today for the rest of this billing period. From the next period the add-on is on your plan bill. Nothing is
+            switched on until the payment is confirmed, and you can stop it from the Add-ons page at any time; it then ends with the period.
+          </p>
+        )}
 
-        {quote && !quoteError ? (
+        {quote && !quoteError && free ? (
+          /* Nothing to pay, so nothing to pay with: no card form at all. */
+          <div className="mt-2 flex justify-end px-1">
+            <Button type="button" disabled={buying || quoting} onClick={() => mutate(freeBuyPayloadOf(quote))}>
+              {buying ? 'Adding…' : `Add ${quote.qty === 1 ? 'it' : `${quote.qty}`} to your plan`}
+            </Button>
+          </div>
+        ) : quote && !quoteError ? (
           <div className="mt-2 px-1">
             <PaymentScreen
               ref={paymentRef}

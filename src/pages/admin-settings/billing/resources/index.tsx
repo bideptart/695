@@ -9,6 +9,7 @@ import LicenseManagement from '@/pages/admin-settings/billing/plan/license-manag
 import DIDList from '@/pages/admin-settings/billing/plan/dids-list';
 import Storage from '@/pages/admin-settings/billing/plan/storage';
 import AgentCosting from '@/pages/admin-settings/billing/plan/agent-costing';
+import FaxUsage from '@/pages/admin-settings/billing/plan/fax-usage';
 import { moneyOrUnavailable } from '@/lib/billing-money';
 import { userLicenceView, type LicenceLine } from '@/lib/addons';
 import { useQuery } from '@tanstack/react-query';
@@ -31,9 +32,10 @@ import '@/components/mcm/mcm-page.css';
  * in plan seats only), so the add-on line says they are not itemised yet and
  * points at the catalogue, rather than listing add-ons nobody has bought.
  *
- * Below the licence view the four live tabs are unchanged: who holds each
- * seat (assign, remove, restore), the numbers on the account, storage, and AI
- * seat costs. They read live data and are not built from the plan record.
+ * Below the licence view the live tabs: who holds each seat (assign, remove,
+ * restore), the numbers on the account, storage, AI seat costs, and the fax
+ * lines with the pages each has used of what it includes this month. They
+ * read live data and are not built from the plan record.
  */
 
 const TABS = [
@@ -41,6 +43,7 @@ const TABS = [
   { key: 'numbers', label: 'Numbers' },
   { key: 'storage', label: 'Storage' },
   { key: 'ai', label: 'AI' },
+  { key: 'fax', label: 'Fax' },
 ] as const;
 
 type TabKey = (typeof TABS)[number]['key'];
@@ -224,6 +227,7 @@ const BillingResources = () => {
       {tab === 'numbers' ? <DIDList /> : null}
       {tab === 'storage' ? <Storage /> : null}
       {tab === 'ai' ? <AgentCosting /> : null}
+      {tab === 'fax' ? <FaxUsage /> : null}
     </AdminPage>
   );
 };

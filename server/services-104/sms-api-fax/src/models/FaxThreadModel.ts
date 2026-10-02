@@ -18,6 +18,9 @@ const faxThreadSchema = new Schema(
             lastMessage: { type: String, default: null },
             direction: { type: String, default: null },
             timestamp: { type: Date, default: null },
+            /* Received faxes nobody has looked at yet. Threads from before this
+               field existed have none, which reads as 0. */
+            unread: { type: Number, default: 0 },
         },
     },
     { timestamps: true },
