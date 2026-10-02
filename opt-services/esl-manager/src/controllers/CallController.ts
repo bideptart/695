@@ -43,6 +43,9 @@ const conferenceMemberTimelineMap = new Map<
       number: string;
       joined: string | null;
       left: string | null;
+      // MCM_CONF_MEMBER_CONTROL:timeline-type - mute / hold as the switch last reported them
+      muted?: boolean;
+      held?: boolean;
     }
   >
 >();
@@ -173,6 +176,68 @@ export class CallController {
     } else {
       __createConferenceFromBridgedCalls(data);
     }
+  }
+
+  /** MCM_CONF_MEMBER_CONTROL:member-control
+   *  Mute, unmute, hold, resume or hang up ONE person in a conference, by
+   *  their conference member id. Only the conference host may, and only in
+   *  the conference's own tenant: socket-api stamps requester_extension and
+   *  domain from the login token, never from what the browser sent. */
+  public static async controlConferenceMember(data) {
+    const confId = String(data?.confId || "").trim();
+    const uniqueId = String(data?.uniqueId || "").trim();
+    const action = String(data?.action || "").trim();
+    const command = (
+      { mute: "mute", unmute: "unmute", hold: "hold", unhold: "unhold", drop: "hup" } as Record<string, string>
+    )[action];
+    const requester = __normalizeUser(data?.requester_extension);
+    const domain = String(data?.domain || "").trim().toLowerCase();
+    const refuse = (why: string) =>
+      console.warn(
+        `[conf-member-control] refused ${action || "?"} conf=${confId || "?"} member=${uniqueId || "?"}: ${why}`,
+      );
+
+    if (!command) return refuse("unknown action");
+    if (!confId || !uniqueId) return refuse("missing conference or member");
+    if (!requester || !domain) return refuse("no extension or domain on the token");
+
+    const members = __getConferenceMembersSnapshot(confId);
+    const target = members.find((member) => member?.uniqueId === uniqueId);
+    if (!target) return refuse("not a member of this conference");
+    if (!members.some((member) => String(member?.domain || "").trim().toLowerCase() === domain)) {
+      return refuse(`conference is not in ${domain}`);
+    }
+    const conference = __getConferenceEntry(confId);
+    if (!__isConferenceOwnerMember(conference, { number: requester })) {
+      return refuse(`ext ${requester} is not the host`);
+    }
+    if (__normalizeUser(__conferenceMemberNumber(target)) === requester) {
+      return refuse("the host controls their own line from the call bar");
+    }
+    const memberId = String(target?.memberId || "").trim();
+    if (!/^\d+$/.test(memberId)) return refuse("member id not known yet");
+
+    const reply = String(
+      (await ESLController.api(
+        "conference",
+        `${confId} ${command} ${memberId}`,
+        target?.fsServer || fsServer,
+      )) || "",
+    ).trim();
+    console.log(
+      `[conf-member-control] ${domain} ext ${requester} ${action} member ${memberId} in ${confId}: ${reply || "no reply"}`,
+    );
+    if (!/^\+?OK/i.test(reply) || action === "drop") {
+      // A hang-up is confirmed by the switch's del-member, which republishes the roster.
+      return;
+    }
+    __setConferenceMemberState(
+      confId,
+      uniqueId,
+      action === "mute" || action === "unmute"
+        ? { muted: action === "mute" }
+        : { held: action === "hold" },
+    );
   }
 
   public static async removeCallToConf(data) {
@@ -2365,6 +2430,9 @@ const __upsertConferenceMemberTimeline = (
       overrides.left !== undefined
         ? overrides.left
         : existingMember?.left || null,
+    // MCM_CONF_MEMBER_CONTROL:timeline-keep-state - a roster rebuild must not forget who is muted or held
+    muted: existingMember?.muted === true,
+    held: existingMember?.held === true,
   });
 
   conferenceMemberTimelineMap.set(confId, conferenceTimeline);
@@ -2390,7 +2458,29 @@ const __buildConferenceMembersPayload = (
     is_owner: __isConferenceOwnerMember(conference, member),
     joined: member.joined,
     left: member.left,
+    // MCM_CONF_MEMBER_CONTROL:roster-state
+    is_muted: member.muted === true,
+    is_held: member.held === true,
   }));
+};
+
+/** Record a member's mute / hold state and tell the browsers, once per change. */
+const __setConferenceMemberState = (
+  confId: string,
+  uniqueId: string,
+  state: { muted?: boolean; held?: boolean },
+) => {
+  const timeline = conferenceMemberTimelineMap.get(confId);
+  const entry = timeline?.get(uniqueId);
+  if (!timeline || !entry) {
+    return;
+  }
+  const next = { ...entry, ...state };
+  if (next.muted === entry.muted && next.held === entry.held) {
+    return;
+  }
+  timeline.set(uniqueId, next);
+  __publishConferenceMembershipUpdate(confId);
 };
 
 const __getConferenceTrackedALegUuids = (confId: string) => {
@@ -4173,6 +4263,20 @@ const __onCustom = async (event) => {
   const eventInfo = __getMemberInfo(event);
   const eventMemberNumber = eventInfo.userNumber || eventInfo.userName || "";
 
+  // MCM_CONF_MEMBER_CONTROL:switch-member-state - the switch reports mute and hold itself, whoever caused them
+  const memberStateChange = (
+    {
+      "mute-member": { muted: true },
+      "unmute-member": { muted: false },
+      "hold-member": { held: true },
+      "unhold-member": { held: false },
+    } as Record<string, { muted?: boolean; held?: boolean }>
+  )[eventInfo.action];
+  if (memberStateChange) {
+    __setConferenceMemberState(eventInfo.confId, eventInfo.uniqueId, memberStateChange);
+    return;
+  }
+
   if (eventInfo.action === "add-member") {
     const state = store.getState();
 
@@ -5440,6 +5544,21 @@ const __getMemberInfo = (event) => {
     }
   }
 
+  // MCM_CONF_MEMBER_CONTROL:browser-member-number - a browser phone's channel is named after its random contact
+  // (abc123@abc123.invalid), which says nothing about who it is. The switch
+  // dialled that leg as the user's extension, so name the member by that.
+  const isBrowserContactChannel = /@[^@]*\.invalid$/i.test(String(channelName || ""));
+  if (isBrowserContactChannel) {
+    const dialedUser = String(
+      __firstEventValue(event, ["variable_dialed_user", "variable_user_name"]) || "",
+    )
+      .trim()
+      .replace(/_web$|_hw$/, "");
+    if (/^[0-9A-Za-z*#+_.-]{1,32}$/.test(dialedUser)) {
+      userName = dialedUser;
+    }
+  }
+
   // Extract domain from channelName if Conference-Domain is 'cluecon.com'
   let domain = conferenceDomain;
   if (
@@ -5451,6 +5570,12 @@ const __getMemberInfo = (event) => {
     if (domainFromChannel) {
       domain = domainFromChannel;
     }
+  }
+  // MCM_CONF_MEMBER_CONTROL:browser-member-domain - never take a browser contact's fake host as the tenant
+  if (isBrowserContactChannel && /\.invalid$/i.test(String(domain || ""))) {
+    domain =
+      __firstEventValue(event, ["variable_dialed_domain", "variable_domain_name"]) ||
+      conferenceDomain;
   }
 
   return {

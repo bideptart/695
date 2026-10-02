@@ -170,6 +170,10 @@ export class NatsController {
             case "merge-call":
               CallController.mergeCall(jsn);
               break;
+            // MCM_CONF_MEMBER_CONTROL:nats-route
+            case "conf-member-control":
+              CallController.controlConferenceMember(jsn);
+              break;
           }
           // CallController.eslEvent(jc.decode(m.data));
         }
