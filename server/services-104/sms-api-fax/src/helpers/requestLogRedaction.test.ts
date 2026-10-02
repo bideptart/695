@@ -92,6 +92,8 @@ const TEXTS = [
     "[MASTER_OTP] settings changed by=ops@example.com ip=203.0.113.9 enabled=true ips=2", "[MASTER_OTP] bypass used email=a*****@example.com device=d ip=1.2.3.4",
     "[MASTER_OTP] rejected: correct code, ip not allowed ip=203.0.113.9 allowlist_size=2 production=true", "sign-in email=ada.lovelace@example.com ok", '{"email":"ada.lovelace@example.com"}',
     "[MASTER_OTP] bypass used email= device=d", "[MASTER_OTP] bypass used email=not-an-address device=d", "[MASTER_OTP] changed by=unknown ip=x\nnext line by=bob@example.com",
+    "[MFA_REQUIRED] trusted-device skip refused email=ada.lovelace@example.com device=d-1", "[TRUSTED_DEVICE] otp skipped email=ada.lovelace@example.com device=d-1 verified_at=Fri Oct 02 2026 days=30",
+    "[ADMIN_ACCESS] allowlist saved by=ops@example.com ip=203.0.113.9 count=2", "[OTHER_TAG] something email=ada.lovelace@example.com", "MASTER_OTP bypass used email=ada.lovelace@example.com",
     /* The carrier's key: as an object, as text, escaped, in the address, twice, and beside other things. */
     `Request: POST host/api/v1/fax/send - Body: {"from":"+12125550100","to":"+14155550199","telnyx_details":{"telnyx_api_key":"${FAKE_KEY}","telnyx_fax_connection_id":"3061048511446386562"}}`,
     `{"telnyx_details":"*****","to":"+14155550199"}`,

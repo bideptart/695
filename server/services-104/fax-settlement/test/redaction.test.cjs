@@ -379,8 +379,13 @@ test("the line written when the support sign-in code is used keeps who it was tr
     assert.equal(redactLogText(used), `2026-10-02T15:17:02: [MASTER_OTP] bypass used email=a${MASK}@example.com device=7f3c2a10-0000-4000-8000-00000000d001 ip=203.0.113.9 env=production`);
     assert.equal(redactLogText("[MASTER_OTP] settings changed by=ops@example.com ip=203.0.113.9 enabled=true ips=2"), `[MASTER_OTP] settings changed by=o${MASK}@example.com ip=203.0.113.9 enabled=true ips=2`);
     assert.equal(redactLogText(redactLogText(used)), redactLogText(used));
+    /* the other lines of the sign-in and of the administrators' settings that name a person */
+    assert.equal(redactLogText("[MFA_REQUIRED] trusted-device skip refused email=ada.lovelace@example.com device=d-1"), `[MFA_REQUIRED] trusted-device skip refused email=a${MASK}@example.com device=d-1`);
+    assert.equal(redactLogText("[TRUSTED_DEVICE] otp skipped email=ada.lovelace@example.com device=d-1 verified_at=Fri Oct 02 2026 days=30"), `[TRUSTED_DEVICE] otp skipped email=a${MASK}@example.com device=d-1 verified_at=Fri Oct 02 2026 days=30`);
+    assert.equal(redactLogText("[ADMIN_ACCESS] allowlist saved by=ops@example.com ip=203.0.113.9 count=2"), `[ADMIN_ACCESS] allowlist saved by=o${MASK}@example.com ip=203.0.113.9 count=2`);
     /* NEGATIVE CONTROL: no other line's addresses are touched - a request log is full of them, and that is another question */
-    for (const plain of ['{"email":"ada.lovelace@example.com"}', "sign-in email=ada.lovelace@example.com ok", "[MASTER_OTP] rejected: correct code, ip not allowed ip=203.0.113.9 allowlist_size=2 production=true"]) assert.equal(redactLogText(plain), plain);
+    for (const plain of ['{"email":"ada.lovelace@example.com"}', "sign-in email=ada.lovelace@example.com ok", "[OTHER_TAG] something email=ada.lovelace@example.com", "MASTER_OTP bypass used email=ada.lovelace@example.com",
+        "[MASTER_OTP] rejected: correct code, ip not allowed ip=203.0.113.9 allowlist_size=2 production=true"]) assert.equal(redactLogText(plain), plain);
 });
 
 /* --- what an internal call's answer is, in the service log ---------------------- */

@@ -221,12 +221,14 @@ function documentNames(text: string): Set<string> {
    is left as it is. */
 const STORED_FAX_NAME = new RegExp("(?<![A-Za-z0-9_-])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\\.(?:pdf|tiff?))(?![A-Za-z0-9])", "gi");
 
-/* The line default-api's sign-in writes when the support code was used
-   instead of the code sent to the person ("[MASTER_OTP] bypass used
-   email=..."), and the one written when its settings are changed. This
-   service writes neither; the rule is here because the rules are default-api's,
-   one for one. Who it was stays traceable - the first letter and the domain. */
-const MASTER_OTP_ADDRESS = /(\[MASTER_OTP\][^\n]*?\b(?:email|by)=)([^\s@=]+@[^\s@=]+)/g;
+/* The lines default-api's sign-in and its administrators' settings write with
+   a person's address in them ("[MASTER_OTP] bypass used email=...",
+   "[TRUSTED_DEVICE]", "[MFA_REQUIRED]", "... changed by=...", "[ADMIN_ACCESS]
+   ... by=..."). This service writes none of them; the rule is here because
+   the rules are default-api's, one for one. Who it was stays traceable - the
+   first letter and the domain. */
+const TAGGED_LINE = /\[(?:MASTER_OTP|MFA_REQUIRED|TRUSTED_DEVICE|ADMIN_ACCESS)\]/;
+const TAGGED_ADDRESS = /(\[(?:MASTER_OTP|MFA_REQUIRED|TRUSTED_DEVICE|ADMIN_ACCESS)\][^\n]*?\b(?:email|by)=)([^\s@=]+@[^\s@=]+)/g;
 
 /** An e-mail address as a log line may carry it: its first character and its
     domain. Anything that is not an address comes back as it is. Never throws. */
@@ -261,7 +263,7 @@ function redact(text: string): string {
     names.forEach((name) => {
         if (out.includes(name)) out = out.split(name).join(MASK);
     });
-    if (out.includes("[MASTER_OTP]")) out = out.replace(MASTER_OTP_ADDRESS, (found, lead, address) => `${lead}${maskEmail(address)}`);
+    if (TAGGED_LINE.test(out)) out = out.replace(TAGGED_ADDRESS, (found, lead, address) => `${lead}${maskEmail(address)}`);
     return out;
 }
 

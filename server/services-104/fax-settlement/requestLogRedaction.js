@@ -217,12 +217,17 @@ function documentNames(text) {
    is left as it is. */
 const STORED_FAX_NAME = /(?<![A-Za-z0-9_-])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\.(?:pdf|tiff?))(?![A-Za-z0-9])/gi;
 
-/* The line the sign-in writes when the support code was used instead of the
-   code sent to the person ("[MASTER_OTP] bypass used email=..."), and the one
-   written when its settings are changed ("... changed by=..."). Who it was
-   stays traceable - the first letter and the domain - and the address itself
-   is not kept in pm2's log, which is read by more people than the audit is. */
-const MASTER_OTP_ADDRESS = /(\[MASTER_OTP\][^\n]*?\b(?:email|by)=)([^\s@=]+@[^\s@=]+)/g;
+/* The lines the sign-in and the administrators' settings write to pm2's log
+   with a person's address in them: the support code used instead of the code
+   sent to the person ("[MASTER_OTP] bypass used email=..."), a sign-in that
+   skipped its code on a trusted device, or was refused that
+   ("[TRUSTED_DEVICE]", "[MFA_REQUIRED]"), and the two settings changed
+   ("[MASTER_OTP] settings changed by=...", "[ADMIN_ACCESS] allowlist saved
+   by=..."). Who it was stays traceable - the first letter and the domain -
+   and the address itself is not kept in pm2's log, which is read by more
+   people than the audit is. */
+const TAGGED_LINE = /\[(?:MASTER_OTP|MFA_REQUIRED|TRUSTED_DEVICE|ADMIN_ACCESS)\]/;
+const TAGGED_ADDRESS = /(\[(?:MASTER_OTP|MFA_REQUIRED|TRUSTED_DEVICE|ADMIN_ACCESS)\][^\n]*?\b(?:email|by)=)([^\s@=]+@[^\s@=]+)/g;
 
 /** An e-mail address as a log line may carry it: its first character and its
     domain. Anything that is not an address comes back as it is. Never throws. */
@@ -259,7 +264,7 @@ function redact(text) {
     for (const name of names) {
         if (out.includes(name)) out = out.split(name).join(MASK);
     }
-    if (out.includes("[MASTER_OTP]")) out = out.replace(MASTER_OTP_ADDRESS, (found, lead, address) => `${lead}${maskEmail(address)}`);
+    if (TAGGED_LINE.test(out)) out = out.replace(TAGGED_ADDRESS, (found, lead, address) => `${lead}${maskEmail(address)}`);
     return out;
 }
 
