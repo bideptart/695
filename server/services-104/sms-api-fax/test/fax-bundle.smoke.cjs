@@ -218,16 +218,65 @@ const message = (r) => r.body?.error?.message ?? r.body?.data?.message ?? null;
     check("...without saying it back", JSON.stringify(r.body).includes("KEY"), false);
   }
 
-  /* The negative control, and the reason for the header: the same key sent the
-     old way, in the body, IS written to the request log by the service's logger
-     (which is not this module's, and hides only a field called `password`). */
+  /* The same key sent the old way, in the body, by a default-api that has not
+     changed yet. The service's logger used to write it to the request log as
+     it was (it hid only a field called `password`); it writes the logged copy
+     through helpers/requestLogRedaction now, and the key does not get there. */
   mark = logMark();
   r = await call(port, "fax/send", { ...withoutCredentials, to: "+14155550143", telnyx_details: { telnyx_api_key: FAKE_KEY, telnyx_fax_connection_id: "smoke-connection" } }, tenant);
   check("credentials in the body are still taken, for a default-api that has not changed yet", r.status, 503);
   written = loggedSince(mark);
-  check("...and that way the key IS written to the request log - which is why default-api must stop sending it there",
-    [written.includes('"to":"+14155550143"'), written.includes(FAKE_KEY)], [true, true]);
+  check("...the request is logged, and the key in its body is NOT: the whole credentials object is hidden",
+    [written.includes('"to":"+14155550143"'), written.includes('"telnyx_details":"*****"'), [FAKE_KEY, FAKE_KEY_ID, FAKE_KEY_SECRET, "smoke-connection"].filter((secret) => written.includes(secret))], [true, true, []]);
   check("...and the carrier was still never called", fake.seen.filter((s) => s.url.startsWith("/telnyx/")).length, 0);
+
+  /* --- what the request log may not hold ------------------------------------ */
+  /* Every value below is made up. One request carries, in its body and in its
+     address, each kind of thing the log used to keep: a password, a one-time
+     code, a payment's client secret, a carrier key as loose text, a signed
+     address, the address of a fax document (ours and the carrier's), and the
+     internal code itself. */
+  const MADE_UP = {
+    password: "hunter2-smoke-pass", otp: "771904", clientSecret: "smokeSecretPart987", signature: "0f1e2d3c4b5a69788796a5b4c3d2e1f0", credential: "AKIASMOKEEXAMPLE0001",
+    document: "21281509-aaaa-4bbb-8ccc-smokedoc0001.pdf", carrierFile: "carrier-smoke-in-0001.pdf", token: "tokSMOKE9f8e7d6c5b4a",
+  };
+  const documentAddress = `https://api.example.test/api/media/direct/${COMPANY}/fax/${MADE_UP.document}`;
+  mark = logMark();
+  r = await call(port, `fax/send?token=${MADE_UP.token}&page=2`, {
+    ...withoutCredentials, to: "+14155550144",
+    mediaUrl: documentAddress,
+    password: MADE_UP.password, new_password: MADE_UP.password, email_otp: MADE_UP.otp,
+    payment_intent: `pi_3SMOKEabc_secret_${MADE_UP.clientSecret}`,
+    note: `the key is ${FAKE_KEY} and the document is at ${documentAddress}`,
+    upload: `https://uploads.example.test/faxes/c/file.pdf?X-Amz-Credential=${MADE_UP.credential}%2Fs3&X-Amz-Expires=3600&X-Amz-Signature=${MADE_UP.signature}`,
+    carrier_event: { media_url: `https://s3.example.test/faxes/${MADE_UP.carrierFile}`, original_media_url: `https://s3.example.test/faxes/${MADE_UP.carrierFile}`, preview_url: `https://s3.example.test/faxes/${MADE_UP.carrierFile}.png` },
+  }, { ...tenant, ...carrier });
+  written = loggedSince(mark);
+  check("a request that carries secrets is still logged, with its ordinary fields", [written.includes("fax/send"), written.includes('"to":"+14155550144"'), written.includes("page=2")], [true, true, true]);
+  check("NEGATIVE CONTROL ...and not one of the secrets reaches the log file: a password, a one-time code, a payment's secret, a carrier key, a signed address, a token in the address",
+    [MADE_UP.password, MADE_UP.otp, MADE_UP.clientSecret, FAKE_KEY, FAKE_KEY_SECRET, MADE_UP.signature, MADE_UP.credential, MADE_UP.token].filter((secret) => written.includes(secret)), []);
+  check("NEGATIVE CONTROL ...nor the address of a fax document - not ours, as a field or in the middle of other text, and not the carrier's",
+    [MADE_UP.document, MADE_UP.carrierFile, "smokedoc0001"].filter((secret) => written.includes(secret)), []);
+  check("...whose document it was stays readable, and what is hidden is said to be hidden",
+    [written.includes(`/api/media/direct/${COMPANY}/fax/*****`), written.includes('"mediaUrl":"*****"'), written.includes('"password":"*****"'), written.includes("token=*****&page=2")], [true, true, true, true]);
+  check("...and the handler still got the request as it was sent: the document's address is the one it was given",
+    [r.status, JSON.stringify(r.body).includes("*****")], [503, false]);
+
+  /* The internal code, in the ADDRESS: it is no longer accepted there, and the log does not keep it. */
+  mark = logMark();
+  r = await call(port, `fax/list?securityCode=${SECRET}`, {}, { "x-tenant-company_uuid": COMPANY, "x-user-uuid": "user-1" });
+  check("NEGATIVE CONTROL the internal code in the address (?securityCode=) no longer lets a caller in", [r.status, message(r)], [401, "Unauthorized internal request"]);
+  written = loggedSince(mark);
+  check("...and the request log does not keep it", [written.includes(SECRET), written.includes("securityCode=*****")], [false, true]);
+  r = await call(port, "fax/list", { page: 1, limit: 5 }, tenant);
+  check("...the header still does", r.status === 401, false);
+
+  /* An error answer says what went wrong, not where in the service's code it was thrown. */
+  r = await call(port, "fax/send", withoutCredentials, tenant);
+  check("NEGATIVE CONTROL an error answer has no `location`", [r.status, typeof message(r), Object.keys(r.body?.error || {}).sort(), JSON.stringify(r.body).includes("webpack"), JSON.stringify(r.body).includes(".ts:")],
+    [422, "string", ["message"], false, false]);
+  r = await call(port, "fax/send", { ...withoutCredentials, to: "+14155550145" }, { ...tenant, ...carrier });
+  check("...whatever kind of error it is", [r.status, Object.keys(r.body?.error || {}).sort()], [503, ["message"]]);
 
   /* --- an inbound fax, end to end through the real carrier and store code -- */
   const inboundEvent = (type, id, extra) => ({
