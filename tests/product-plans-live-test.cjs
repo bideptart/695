@@ -223,5 +223,25 @@ t('the saving shown on each live product is a whole percent below 100', liveBuil
   return Number.isInteger(s) && s >= 0 && s < 100;
 }));
 
+console.log('  --- with no price list there is a sentence, and no price ---');
+/* The screen used to fall back to the hand-written catalogue - its tiers at
+   its own typed prices - while the records were on their way, when they could
+   not be read and when they held nothing. Plans and prices are the server's:
+   with none from it, the screen says so in words. */
+t('plans to show: nothing is said in their place', f.priceListWords({ count: 3 }) === null && f.priceListWords({ count: 1, pending: true, failed: true }) === null);
+t('on its way: says so', f.priceListWords({ count: 0, pending: true }) === f.PRICE_LIST_LOADING_TEXT);
+t('not sent: says so, and that nothing about the plan has changed', f.priceListWords({ count: 0, failed: true }) === f.PRICE_LIST_NOT_SENT_TEXT
+  && /Nothing about your plan has changed/.test(f.PRICE_LIST_NOT_SENT_TEXT));
+t('sent, and nothing on it: a different sentence from "not sent"', f.priceListWords({ count: 0 }) === f.PRICE_LIST_NONE_TEXT
+  && f.PRICE_LIST_NONE_TEXT !== f.PRICE_LIST_NOT_SENT_TEXT);
+t('no list at all builds no product, so there is nothing to price', same(f.productsFromPlans([]), []) && same(f.productsFromPlans(undefined), []));
+t('none of those sentences carries a figure', [f.PRICE_LIST_LOADING_TEXT, f.PRICE_LIST_NOT_SENT_TEXT, f.PRICE_LIST_NONE_TEXT].every((text) => !/[$\d]/.test(text)));
+/* And the screen itself no longer reads the typed catalogue as a price list. */
+const screen = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'pages', 'admin-settings', 'billing', 'plans-pricing', 'index.tsx'), 'utf8')
+  .replace(/\/\*[\s\S]*?\*\//g, '');
+t('the Plans & pricing screen does not import the typed catalogue, its flat discount or its prices',
+  !/\bPRODUCTS\b|ANNUAL_DISCOUNT|annualPerSeat/.test(screen));
+t('and it asks for the sentence', /priceListWords\(/.test(screen));
+
 console.log(`\n  ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
