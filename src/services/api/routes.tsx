@@ -479,6 +479,11 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/fax/usage',
   },
+  /* A company's fax history, a row per fax (docs/FAX-ROUND-3.md, section C). */
+  FAX_LEDGER: {
+    METHOD: 'POST',
+    URL: '/api/fax/ledger',
+  },
   DID_BILLING_DETAILS: {
     METHOD: 'POST',
     URL: '/api/did/billing-details',

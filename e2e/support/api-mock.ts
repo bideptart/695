@@ -490,6 +490,15 @@ export type MockOptions = {
    * which case every fax line in `numbers` is listed with nothing used.
    */
   faxUsage?: Json;
+  /**
+   * The company's fax history: every row POST /api/fax/ledger could answer
+   * with, in the contract's own field names (docs/FAX-ROUND-3.md, section C).
+   * The endpoint narrows them by the request's days, line, direction and
+   * status, sorts newest first and pages them, and sends somebody who may not
+   * buy numbers only the rows of their own lines. Left out, the endpoint is
+   * not answered.
+   */
+  faxLedger?: Json[];
   /** What POST /api/fax/send adds to `fax_details` about the allowance. */
   faxSendAllowance?: { included_pages_used: number; charged_pages: number; allowance_remaining: number | null };
   /**
@@ -1062,6 +1071,48 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
             charged_pages: 0,
             cost: 0,
           })),
+        }));
+      }
+
+      /* The history. Days are whole UTC days, both ends included; absent
+         means the current month. `pending` is every status that is not final.
+         More than 200 a page is refused. */
+      case pathname.endsWith('/api/fax/ledger') && Array.isArray(options.faxLedger): {
+        const day = /^\d{4}-\d{2}-\d{2}$/;
+        const today = new Date();
+        const monthStart = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1)).toISOString().slice(0, 10);
+        const monthEnd = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
+        const from = body?.from === undefined ? monthStart : String(body.from);
+        const to = body?.to === undefined ? monthEnd : String(body.to);
+        if (!day.test(from) || !day.test(to)) return json(faxError('from and to must be dates, YYYY-MM-DD'), 422);
+        if (body?.direction !== undefined && !FAX_DIRECTIONS.includes(String(body.direction))) return json(faxError('That is not a fax direction'), 422);
+        if (body?.status !== undefined && !FAX_STATUSES.includes(String(body.status))) return json(faxError('That is not a fax status'), 422);
+        const limit = body?.limit === undefined ? 50 : Number(body.limit);
+        const pageNumber = body?.page === undefined ? 1 : Number(body.page);
+        if (!Number.isInteger(limit) || limit < 1 || limit > 200) return json(faxError('limit must be between 1 and 200'), 422);
+        if (!Number.isInteger(pageNumber) || pageNumber < 1) return json(faxError('page must be 1 or more'), 422);
+
+        const digits = (value: unknown) => String(value ?? '').replace(/\D/g, '');
+        const final = ['delivered', 'received', 'failed'];
+        /* Somebody who may buy numbers sees every line; anybody else their own. */
+        const seesAll = options.numberActions?.buy !== false;
+        const matching = (options.faxLedger as any[])
+          .filter((row) => seesAll || row?.user_uuid === ME_UUID)
+          .filter((row) => {
+            const created = String(row?.created_at || '').slice(0, 10);
+            return created >= from && created <= to;
+          })
+          .filter((row) => !body?.line || digits(row?.did_number) === digits(body.line))
+          .filter((row) => !body?.direction || row?.direction === body.direction)
+          .filter((row) => !body?.status || (body.status === 'pending' ? !final.includes(String(row?.status)) : row?.status === body.status))
+          .sort((first, second) => String(second?.created_at).localeCompare(String(first?.created_at)));
+        return json(ok({
+          from,
+          to,
+          total: matching.length,
+          page: pageNumber,
+          limit,
+          rows: matching.slice((pageNumber - 1) * limit, pageNumber * limit),
         }));
       }
 

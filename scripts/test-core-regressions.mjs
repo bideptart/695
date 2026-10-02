@@ -117,6 +117,14 @@ try {
   ]);
   copyFileSync(join(root, 'tests', 'fax-arrival-test.cjs'), join(tests, 'fax-arrival-test.cjs'));
   run(process.execPath, [join(tests, 'fax-arrival-test.cjs')]);
+  /* C: the fax history prints the server's figures as they came, says a
+     missing one in words, and writes a file no spreadsheet will run. */
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/lib/fax-ledger.ts', '--bundle', '--platform=node', '--format=cjs',
+    `--outfile=${join(tests, 'fax-ledger.build.cjs')}`,
+  ]);
+  copyFileSync(join(root, 'tests', 'fax-ledger-test.cjs'), join(tests, 'fax-ledger-test.cjs'));
+  run(process.execPath, [join(tests, 'fax-ledger-test.cjs')]);
   /* What the numbers table says about a number and which actions its row
      offers - a fax line above all, which is not a voice number with something
      missing. These three have @/ imports, so they are bundled with the alias. */
