@@ -93,10 +93,12 @@ def _park_log(value):
 
 
 def is_pickup_leg(g):
-    """The leg a colleague dials to take a parked call: *71..*79, ending in
-    valet_park. It is part of the parked call, never a call of its own."""
-    return bool(_PICKUP_DEST.match(str(g("destination_number") or "").strip())) and \
-        str(g("last_app") or "").strip() == "valet_park"
+    """The leg a colleague dials to take a parked call: *71..*79. It is part of
+    the parked call, never a call of its own - and that holds for a dial that
+    found the slot already empty too. On 2 Oct 2026 a second *71 arrived 0.4 s
+    after the first, heard "nothing is parked there" and was listed as a
+    3-second outbound call to *71."""
+    return bool(_PICKUP_DEST.match(str(g("destination_number") or "").strip()))
 
 
 def park_facts(g):
@@ -227,12 +229,37 @@ def stamp_call_row(conn, db, call_uuid, facts):
     count, seconds, outcome = summary(facts)
     if not count:
         return 0
+    origin = facts["origin"] or call_uuid
     with conn.cursor() as cur:
-        return cur.execute(
-            f"update `{db}`.`call_history` set park_count = %s, park_seconds = %s, park_outcome = %s "
-            "where xml_cdr_uuid in (%s, %s) or b_leg_uuid = %s",
-            (count, seconds, outcome, call_uuid, facts["origin"] or call_uuid, call_uuid),
+        cur.execute(
+            f"select id, xml_cdr_uuid, is_voicemail from `{db}`.`call_history` "
+            "where xml_cdr_uuid in (%s, %s) or b_leg_uuid in (%s, %s)",
+            (call_uuid, origin, call_uuid, origin),
         )
+        rows = cur.fetchall()
+        if not rows:
+            return 0
+        # One call, one park summary. A parked call that timed out and went to
+        # voicemail has TWO rows - the call and the message - and both were
+        # being stamped, so every report would have counted that park twice.
+        # The call's row is the one that is not a voicemail; among those, the
+        # one keyed by the call's original leg.
+        def rank(row):
+            voicemail = str(row.get("is_voicemail") or "").upper() in ("Y", "1", "TRUE")
+            return (voicemail, row["xml_cdr_uuid"] != origin, row["id"])
+        rows.sort(key=rank)
+        keep, others = rows[0], rows[1:]
+        cur.execute(
+            f"update `{db}`.`call_history` set park_count = %s, park_seconds = %s, park_outcome = %s where id = %s",
+            (count, seconds, outcome, keep["id"]),
+        )
+        for row in others:
+            cur.execute(
+                f"update `{db}`.`call_history` set park_count = null, park_seconds = null, park_outcome = null "
+                "where id = %s",
+                (row["id"],),
+            )
+        return 1
 
 
 def name_picker(conn, db, pickup_leg_uuid, extension):
@@ -302,13 +329,27 @@ def backfill(apply_):
             row = ingest.parse(path)
         except Exception:
             continue
-        if not row or not row.get("_park"):
+        if not row or not (row.get("_park") or row.get("_park_pickup")):
             continue
         db = by_uuid.get(row["accountcode"] or "")
         if not db and row["domain_name"]:
             candidate = "mcm_%s" % row["domain_name"].split(".")[0]
             db = candidate if candidate in known else None
         if not db:
+            continue
+        if row.get("_park_pickup"):
+            # A pickup dial loaded before it was known for what it is: take it
+            # out of the call list. Only its own solo row, never a merged call.
+            print(f"  [{db}] {row['xml_cdr_uuid']}: pickup dial {row['destination_number']}, hidden")
+            if apply_:
+                if db not in conns:
+                    conns[db] = ingest.connect(env, db)
+                with conns[db].cursor() as cur:
+                    cur.execute(
+                        f"update `{db}`.`call_history` set is_deleted = 'Y' "
+                        "where xml_cdr_uuid = %s and b_leg_uuid is null",
+                        (row["xml_cdr_uuid"],),
+                    )
             continue
         found += 1
         count, seconds, outcome = summary(row["_park"])

@@ -18,6 +18,7 @@ import { useSocketEvents } from '@/hooks/use-socket-events';
 import { mmss } from '@/pages/phone/console/use-console-call';
 import {
   PARK_POLL_MS,
+  claimPickup,
   parkedRowsFrom,
   type ParkedCall,
 } from '@/pages/phone/console/parked-calls-strip';
@@ -96,6 +97,7 @@ const CallParkBoard = ({ className = '' }: Props) => {
       return;
     }
     navigate('/phone');
+    if (!claimPickup(row.pickup)) return; // a second tap on the same slot
     if (!dialpad.makeCall(row.pickup)) {
       toast.error(`Could not pick up the call on ${row.pickup}.`);
     }

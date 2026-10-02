@@ -36,7 +36,11 @@
 }
 .park-board-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  /* As many tiles to a row as fit: seven or eight on a wide screen, three on
+     a tablet. The row height follows the tiles, never the page. */
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  grid-auto-rows: auto;
+  align-content: start;
   gap: 14px;
   margin: 0;
   padding: 0;
@@ -53,9 +57,10 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 168px;
+  box-sizing: border-box;
+  min-height: 176px;
   min-width: 0;
-  padding: 16px 12px;
+  padding: 14px 12px;
   border-radius: 16px;
   text-align: center;
 }
@@ -143,4 +148,26 @@
 @media (prefers-reduced-motion: reduce) {
   .park-tile.is-held { transition: none; }
   .park-tile.is-held:hover { transform: none; }
+}
+
+/* Phones: two tiles to a row, shorter, so the whole lot of nine fits in about
+   a screen and a half instead of nine full-width cards. */
+@media (max-width: 560px) {
+  .park-board-head h2 { font-size: 19px; }
+  .park-board-head p { margin-bottom: 12px; font-size: 13px; }
+  .park-board-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .park-tile {
+    min-height: 148px;
+    padding: 10px 8px;
+    gap: 4px;
+    border-radius: 14px;
+  }
+  .park-tile-avatar { width: 36px; height: 36px; font-size: 13px; }
+  .park-tile-name { font-size: 13.5px; }
+  .park-tile-timer { font-size: 15px; }
+  .park-tile-number, .park-tile-by { display: none; }
+  .park-tile-action { font-size: 10.5px; }
 }
