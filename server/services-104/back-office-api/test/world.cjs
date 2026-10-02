@@ -33,6 +33,7 @@ const W = require("../../plan-wiring/test/worldp.cjs");
 const { world, at, stub, asDefault, Op, COMPANY, OTHER_COMPANY } = W;
 
 const STAFF = "a0000000-0000-4000-8000-0000000000ad";
+const OTHER_STAFF = "a0000000-0000-4000-8000-0000000000ae";
 const ORG = "0rg00000-0000-4000-8000-000000000001";
 const OTHER_ORG = "0rg00000-0000-4000-8000-000000000002";
 const THIRD_COMPANY = "c0000000-0000-4000-8000-000000000003";
@@ -41,8 +42,25 @@ const text = (value) => String(blank(value) ? "" : value).trim();
 const when = (value) => (blank(value) ? null : value instanceof Date ? value : new Date(value));
 
 /* --- staff ---------------------------------------------------------------------------- */
+/* Two administrators. A row is found by its uuid (the guard) or by its email
+   (the sign-in) - and a lookup by something that is not text throws, as the
+   real model's does: `where: { uuid: undefined }` is an error there, not "no
+   row". The row is the whole row, the hash of the password included. */
+const adminRow = (uuid, email) => {
+    const row = { adminID: uuid === STAFF ? 1 : 2, uuid, name: "Ops", first_name: "Olive", last_name: "Ops", email, phone: "+12125550001", password: `$2b$10$hashOf${uuid.slice(-2)}NotARealOneButShapedLikeOne`, profile: null, department: "Support", role: "SA", access_permissions: { plans: true }, created_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-01-01T00:00:00.000Z" };
+    return { uuid, email, password: row.password, dataValues: row, toJSON: () => Object.assign({}, row) };
+};
 stub("models/Admin/Admin.js", asDefault({
-    findOne: async ({ where }) => (where.uuid === STAFF ? { uuid: STAFF, email: "ops@example.com", toJSON: () => ({ uuid: STAFF, email: "ops@example.com" }) } : null),
+    findOne: async ({ where, attributes }) => {
+        world.bo.adminLookups.push({ where, attributes });
+        for (const key of Object.keys(where)) if (where[key] === undefined) throw new Error(`WHERE parameter "${key}" has invalid "undefined" value`);
+        const found = [adminRow(STAFF, "ops@example.com"), adminRow(OTHER_STAFF, "second@example.com")].find((row) => Object.keys(where).every((key) => row.dataValues[key] === where[key]));
+        if (!found) return null;
+        if (!Array.isArray(attributes)) return found;
+        /* only the columns asked for, as the real model answers */
+        const picked = Object.fromEntries(attributes.map((name) => [name, found.dataValues[name]]));
+        return Object.assign({}, picked, { dataValues: picked, toJSON: () => Object.assign({}, picked) });
+    },
 }));
 
 /* --- the tables the statements read ------------------------------------------------------ */
@@ -97,7 +115,7 @@ const NO_TABLE = () => Object.assign(new Error("Table 'mcm.admin_company_actions
             const byPlan = new Map();
             for (const company of companies()) {
                 if (!blank(company.deleted_at) || !asked.plans.includes(company.plan_uuid)) continue;
-                if ("org" in asked && company.website_uuid !== asked.org) continue;
+                if ("org" in asked) throw new Error("the count of a plan's companies is not narrowed to an organisation");
                 const entry = byPlan.get(company.plan_uuid) || { plan_uuid: company.plan_uuid, companies_count: 0, companies_active_count: 0 };
                 entry.companies_count += 1;
                 entry.companies_active_count += company.plan_status === "ACTIVE" ? 1 : 0;
@@ -132,12 +150,13 @@ const NO_TABLE = () => Object.assign(new Error("Table 'mcm.admin_company_actions
                 .sort((a, b) => STATE_ORDER[a.line.state] - STATE_ORDER[b.line.state] || b.line.added_at - a.line.added_at || String(a.line.did_number).localeCompare(String(b.line.did_number)))
                 .slice(asked.offset, asked.offset + asked.limit)
                 .map(({ line, company, person }) => Object.assign({
-                    uuid: line.uuid, did_number: line.did_number, company_uuid: line.company_uuid, company_name: company ? company.name : null, user_uuid: line.user_uuid,
+                    uuid: line.uuid, did_number: line.did_number, company_uuid: line.company_uuid, company_name: company ? company.name : null, company_plan_uuid: company ? company.plan_uuid : null, user_uuid: line.user_uuid,
                     first_name: person ? person.first_name : null, last_name: person ? person.last_name : null, state: line.state, added_at: line.added_at, released_at: line.released_at, carrier_id: line.carrier_id,
                 }, world.bo.extraColumns || {}));
         }
         if (/^SELECT COUNT\(\*\) AS total FROM \(SELECT d\.uuid, d\.did_number/.test(sql)) {
             record("fax lines count");
+            if (world.bo.linesFail) throw world.bo.linesFail;
             return [{ total: faxLinesWhere(asked).length }];
         }
         if (/^SELECT f\.did_number, f\.company_uuid FROM \(/.test(sql)) {
@@ -185,6 +204,19 @@ const NO_TABLE = () => Object.assign(new Error("Table 'mcm.admin_company_actions
     const Licences = require(at("models/CompanyLicense.js")).default;
     const licencesFindAll = Licences.findAll;
     Licences.findAll = async (options = {}) => { if (world.bo.licencesFail) throw world.bo.licencesFail; return licencesFindAll(options); };
+    const Requests = require(at("models/RequestPlan.js")).default;
+    const requestFindOne = Requests.findOne;
+    Requests.findOne = async (options = {}) => { if (world.bo.requestFail) throw world.bo.requestFail; return requestFindOne(options); };
+    const catalogueFindOne = Catalogue.findOne;
+    Catalogue.findOne = async (options = {}) => { if (world.bo.catalogueFail) throw world.bo.catalogueFail; return catalogueFindOne(options); };
+    /* which plans include an add-on: asked once a plan by the renewal's own rule */
+    const Overrides = require(at("models/AddonPlanOverride.js")).default;
+    const overridesFindAll = Overrides.findAll;
+    Overrides.findAll = async (options = {}) => {
+        world.bo.modelReads.push({ model: "AddonPlanOverride", options });
+        if (world.bo.includedFail && options.where && options.where.state === "INCLUDED") throw world.bo.includedFail;
+        return overridesFindAll(options);
+    };
 }
 /* The carrier's key for a company's account: the worlds' own. (The real
    CommonHelper would look the organisation up.) */
@@ -206,13 +238,14 @@ const reset = () => {
     W.reset();
     Object.assign(world.company, { name: "Acme", website_uuid: ORG });
     world.bo = {
-        statements: [], modelReads: [], carrierAccounts: [],
+        statements: [], modelReads: [], carrierAccounts: [], adminLookups: [],
         companies: [
             { uuid: OTHER_COMPANY, name: "Bolt", plan_uuid: W.PLAN, plan_status: "EXPIRED", website_uuid: ORG, deleted_at: null },
             { uuid: THIRD_COMPANY, name: "Cobalt", plan_uuid: W.OTHER_PLAN, plan_status: "ACTIVE", website_uuid: OTHER_ORG, deleted_at: null },
         ],
         archive: [], actions: [],
         countsFail: null, overridesFail: null, historyFails: null, linesFail: null, stockFaxFails: null, numbersFail: null, heldFail: null, licencesFail: null,
+        requestFail: null, catalogueFail: null, includedFail: null,
         extraColumns: null, usage: null,
     };
 };
@@ -232,4 +265,4 @@ const action = (extra = {}) => Object.assign({
 /* The statements the database was handed since the last reset, by name. */
 const statements = (name) => world.bo.statements.filter((statement) => !name || statement.name === name);
 
-module.exports = Object.assign({}, W, { reset, archived, action, statements, STAFF, ORG, OTHER_ORG, THIRD_COMPANY, path });
+module.exports = Object.assign({}, W, { reset, archived, action, statements, STAFF, OTHER_STAFF, ORG, OTHER_ORG, THIRD_COMPANY, path });

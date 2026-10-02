@@ -56,6 +56,18 @@
 #   helpers/backOffice.js, helpers/backOfficeStore.js   new: the decisions,
 #                                                       and the reads they need
 #
+# THE SECOND ROUND is apply-back-office-api-2.sh (MCM_BACK_OFFICE_API_V2), which
+# goes on top of this and leaves it in place. Four of the files this script
+# installs - the two helpers, the controller and the fax router - have ONE
+# source, this patch's folder, and were brought up to date for that round:
+# both patchers compare them by content. So on a tree that was patched before
+# the second round, this script reports those four as "would install"; run the
+# second round's script, which installs them and makes its three edits in one
+# go. (Run here instead, --apply installs the four and nothing else: they work
+# with this patch's five edits as they are.) Since that round the companies on
+# a plan are counted across the platform, whichever organisation the back
+# office is open for.
+#
 #   bash server/services-104/apply-back-office-api.sh            # patch a COPY, test it, change nothing
 #   bash server/services-104/apply-back-office-api.sh --apply    # also patch the live files and restart default-api
 #
