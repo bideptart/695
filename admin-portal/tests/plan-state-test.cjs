@@ -128,6 +128,28 @@ console.log('  --- every cycle\'s prices, for the prices dialog ---');
   t('a discount only where one is switched on', cycles[0].discounted === null && cycles[3].discounted === 162 && cycles[3].charged.amount === 162);
   const bare = S.cyclePricesOf(plan({ cost: [{ type: 'MONTHLY', original_price: 20 }] }));
   t('a cycle with no row has no figure, and is "not set"', bare[1].list === null && bare[1].charged.text === 'not set');
+  t('and its list price is printed as "not set"', bare[1].listText === 'not set' && bare[0].listText === '$20.00');
+  /* The live plans carry a row of 0 for the cycles nobody priced. */
+  const zeros = S.cyclePricesOf(plan({ cost: [{ type: 'MONTHLY', original_price: 18 }, { type: 'QUARTERLY', original_price: 0 }, { type: 'SIX_MONTH', original_price: '0.00' }, { type: 'YEARLY', original_price: 216 }] }));
+  t('a row that holds 0 for a cycle nobody priced is "not set" - in the list price as in what is charged', zeros[1].list === null && zeros[1].listText === 'not set' && zeros[1].charged.text === 'not set' && zeros[2].listText === 'not set' && zeros[2].charged.text === 'not set');
+  t('never $0.00', !zeros.some((c) => /\$0\.00/.test(c.listText + c.charged.text)));
+  t('the cycles that are priced keep their figures', zeros[0].listText === '$18.00' && zeros[3].listText === '$216.00');
+  const free = S.cyclePricesOf(plan({ cost: cost(0, 0) }));
+  t('a free plan reads Free in both columns, not $0.00 and not "not set"', free.every((c) => c.listText === 'Free' && c.charged.text === 'Free' && c.list === null));
+  const quoted = S.cyclePricesOf(plan({ billing_model: 'QUOTE', cost: cost(0, 0) }));
+  t('a quoted plan with empty rows has no list price', quoted.every((c) => c.listText === 'not set' && c.charged.text === 'Quoted'));
+}
+
+console.log('  --- a plan\'s add-ons, in one short line for a list ---');
+{
+  let n = 0;
+  const sold = (state, extra) => ({ id: `addon-${(n += 1)}`, name: 'X', per: 'seat', state, price: 5, setup_fee: 0, purchasable: state !== 'NOT_AVAILABLE', reason: null, override: null, override_price: null, ...extra });
+  const summary = S.planState(plan({ addons: [sold('INCLUDED'), sold('ADD_ON', { override: 'ADD_ON', override_price: 4 }), sold('ADD_ON'), sold('ADD_ON'), sold('NOT_AVAILABLE')] })).addons;
+  t('the long line says at which price each is sold', summary.text === "1 included, 1 own price, 2 at the add-on's price, 1 not sold");
+  t('the short line counts what is sold, at whichever price', summary.short === '1 included · 3 sold · 1 not sold');
+  t('nothing on sale says so', S.planState(plan({ addons: [] })).addons.short === 'No add-on is on sale');
+  t('add-ons the server could not read say so, shortly', S.planState(plan({ addons: null })).addons.short === 'Add-ons could not be read' && S.planState(plan({ addons: null })).addons.status === 'unread');
+  t('and a server that sends none has nothing to say', S.planState(plan({})).addons.short === '' && S.planState(plan({})).addons.status === 'absent');
 }
 
 console.log('  --- seats ---');

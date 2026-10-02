@@ -57,7 +57,9 @@ import {
   type OverrideState,
   type OverrideTable,
 } from "@/lib/addonPlanTable";
-import { effectOf, formFromAddon, formProblems, isFaxAddon, payloadFromForm, PER_UNITS, saveGuard, upsertRefusal, type AddonFormValues, type AddonPayload, type UpsertRefusal } from "@/lib/addonState";
+import { addonFormLeaveQuestion, changedFields, effectOf, formFromAddon, formProblems, isFaxAddon, payloadFromForm, PER_UNITS, saveGuard, upsertRefusal, type AddonFormValues, type AddonPayload, type UpsertRefusal } from "@/lib/addonState";
+import { mayCloseDrawer } from "@/lib/leaveGuard";
+import { useLeaveGuard } from "@/lib/useLeaveGuard";
 import { CANNOT_SEND_FAX, CANNOT_SEND_FAX_WHY, idOf, type PlanState } from "@/lib/planState";
 import PlanPicker from "../PlanPicker";
 import OverrideControl from "../PlanPicker/OverrideControl";
@@ -159,6 +161,8 @@ const UpsertAddOn = ({ initialData = null }: { initialData?: Record<string, unkn
   const [refusal, setRefusal] = useState<UpsertRefusal | null>(null);
   const lastSent = useRef<AddonPayload | null>(null);
   const started = useRef(false);
+  /* What the form was opened with, to tell whether anything has been changed. */
+  const opened = useRef<{ values: AddonFormValues; rawText: string } | null>(null);
 
   const planUuids = useMemo(() => plans.plans.map((plan) => plan.uuid), [plans.plans]);
 
@@ -171,15 +175,13 @@ const UpsertAddOn = ({ initialData = null }: { initialData?: Record<string, unkn
     setValues(formFromAddon(row));
     setTable(buildTable(plans.status === "ready" ? planUuids : [], row?.plan_overrides));
     const read = readGrants(row?.grants);
-    if (read.ok) {
-      setGrants(read.grants);
-      setRawText(grantsText(read.grants));
-    } else {
-      /* What is stored is not an object of numbers. It is shown as it is and
-         has to be put right before anything is saved over it. */
-      setRawText(typeof row?.grants === "string" ? row.grants : JSON.stringify(row?.grants ?? null, null, 2));
-      setRawError(read.error);
-    }
+    /* What is stored may not be an object of numbers. It is then shown as it
+       is and has to be put right before anything is saved over it. */
+    const text = read.ok ? grantsText(read.grants) : typeof row?.grants === "string" ? row.grants : JSON.stringify(row?.grants ?? null, null, 2);
+    if (read.ok) setGrants(read.grants);
+    else setRawError(read.error);
+    setRawText(text);
+    opened.current = { values: formFromAddon(row), rawText: text };
   }, [addonStatus, isEdit, stored, plans.status, planUuids]);
 
   /* The plan list arriving (or changing) gives every plan a row; what was
@@ -217,6 +219,19 @@ const UpsertAddOn = ({ initialData = null }: { initialData?: Record<string, unkn
   const effect = effectOf(isEdit ? { ...(stored ?? {}), purchasable: values.purchasable, status: values.is_active ? "A" : "D" } : {});
   const counts = table ? countRows(table, planUuids) : null;
   const changed = table ? isChanged(table) : false;
+
+  /* Leaving the form with something changed asks first - by Cancel, the
+     drawer's close button, a link in the navigation, the browser's Back or
+     signing out (lib/leaveGuard says who asks). Saving does not ask. */
+  useLeaveGuard(
+    opened.current && !isPending
+      ? addonFormLeaveQuestion({ fields: changedFields(opened.current.values, values).length, plans: changed, grants: rawText !== opened.current.rawText || Object.keys(drafts).length > 0 }, !isEdit)
+      : null,
+    "drawer",
+  );
+  const cancel = () => {
+    if (mayCloseDrawer()) dispatch(setCloseDrawer());
+  };
 
   /* ---- grants: one object is the truth. A named field writes its key into
      it; the raw text is that object written out. ---- */
@@ -580,7 +595,7 @@ const UpsertAddOn = ({ initialData = null }: { initialData?: Record<string, unkn
               : "Saved changes reach every company's Add-ons page within a minute."}
         </p>
         <div className="flex items-center gap-2">
-          <button type="button" className="rounded-lg border border-grey-400 bg-white px-3.5 py-2 text-sm font-semibold text-grey-900 hover:bg-grey-100" onClick={() => dispatch(setCloseDrawer())}>
+          <button type="button" className="rounded-lg border border-grey-400 bg-white px-3.5 py-2 text-sm font-semibold text-grey-900 hover:bg-grey-100" onClick={cancel}>
             Cancel
           </button>
           <button

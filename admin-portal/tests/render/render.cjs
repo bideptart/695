@@ -93,7 +93,80 @@ const open = async (browser, viewport, server_, route) => {
 const serverKinds = {
   new: { plans: F.PLANS_NEW_SERVER, addons: F.ADDONS_NEW_SERVER },
   old: { plans: F.PLANS_OLD_SERVER, addons: F.ADDONS_OLD_SERVER },
+  /* A catalogue as long as a provider's: 24 plans, 18 add-ons. */
+  many: { plans: F.PLANS_MANY, addons: F.ADDONS_MANY },
 };
+
+/* The windows the lists are measured in: four laptops and desktops, and a
+   phone. */
+const SIGHT_SIZES = [
+  { name: "1280x800", width: 1280, height: 800 },
+  { name: "1366x768", width: 1366, height: 768 },
+  { name: "1440x900", width: 1440, height: 900 },
+  { name: "1920x1080", width: 1920, height: 1080 },
+  { name: "390x844", width: 390, height: 844 },
+];
+
+/* HOW MANY ROWS OF A LIST ARE IN SIGHT WITHOUT SCROLLING, and whether each of
+   those rows' Actions button is too. A row counts when the whole of it is
+   between the bottom of the header row and the bottom of the list's box (or
+   of the window, whichever comes first); its Actions button counts when it
+   lies inside the box and the window sideways. Then the list is scrolled, and
+   the header row has to be where it was. */
+const rowsInSight = (page) =>
+  page.evaluate(async () => {
+    const shown = (el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    };
+    const main = document.querySelector("main");
+    const table = [...main.querySelectorAll("table")].find(shown);
+    const list = [...main.querySelectorAll("ul[aria-label]")].find(shown);
+    const holder = table || list;
+    if (!holder) return { missing: true };
+    /* A row is a plan or an add-on: the line headings between them are not
+       counted. (A build from before the rows were marked has no headings.) */
+    const marked = [...holder.querySelectorAll("[data-plan-row], [data-addon-row]")];
+    const rows = marked.length ? marked : table ? [...table.querySelectorAll("tbody tr")] : [...list.children];
+    let box = holder.parentElement;
+    while (box && !["auto", "scroll"].includes(getComputedStyle(box).overflowY)) box = box.parentElement;
+    const b = box.getBoundingClientRect();
+    const head = table ? table.querySelector("thead") : null;
+    const top = head ? head.getBoundingClientRect().bottom : b.top;
+    const bottom = Math.min(b.bottom, window.innerHeight);
+    const right = Math.min(b.right, window.innerWidth);
+    const inSight = rows.filter((row) => {
+      const r = row.getBoundingClientRect();
+      return r.top >= top - 1 && r.bottom <= bottom + 1;
+    });
+    const withActions = inSight.filter((row) => {
+      const button = row.querySelector('button[aria-label^="Actions for "]');
+      if (!button) return false;
+      const r = button.getBoundingClientRect();
+      return r.width > 0 && r.left >= b.left - 1 && r.right <= right + 1;
+    });
+    const heights = rows.map((row) => Math.round(row.getBoundingClientRect().height)).sort((x, y) => x - y);
+    const out = {
+      mode: table ? "table" : "cards",
+      rows: rows.length,
+      inSight: inSight.length,
+      withActions: withActions.length,
+      rowHeight: heights[Math.floor(heights.length / 2)],
+      box: Math.round(b.height),
+      aboveTheList: Math.round(b.top - main.getBoundingClientRect().top),
+      scrollsInItsBox: box.scrollHeight > box.clientHeight + 1,
+      sideways: box.scrollWidth - box.clientWidth,
+      headerStays: null,
+    };
+    if (head && out.scrollsInItsBox) {
+      const before = head.getBoundingClientRect().top;
+      box.scrollTop = 220;
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      out.headerStays = box.scrollTop > 0 && Math.abs(head.getBoundingClientRect().top - before) < 1;
+      box.scrollTop = 0;
+    }
+    return out;
+  });
 
 const routeFor = (kind, extra = {}) => async (pathname, request) => {
   if (extra[pathname]) return extra[pathname](request);
@@ -291,6 +364,34 @@ const rowAction = async (page, name, action) => {
   await page.getByRole("menuitem", { name: action, exact: true }).click();
 };
 
+/* A link of the left navigation, followed with the keyboard: focus and Enter.
+   It is the link's own click, whatever is drawn over the navigation (an open
+   form's backdrop covers it from the mouse) and whether or not the navigation
+   is slid away, as it is on a phone. */
+const navLink = async (page, address) => {
+  await page.locator(`aside a[href="${address}"]`).focus();
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(350);
+};
+/* The browser's Back. */
+const goBack = async (page) => {
+  await page.evaluate(() => history.back());
+  await page.waitForTimeout(500);
+};
+/* Sign out from the header's menu, with the keyboard. */
+const signOut = async (page) => {
+  const profile = page.locator('header button[aria-haspopup="menu"]');
+  if ((await profile.getAttribute("aria-expanded")) !== "true") {
+    await profile.focus();
+    await page.keyboard.press("Enter");
+  }
+  await page.getByRole("menuitem", { name: "Logout" }).focus();
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(350);
+};
+const signedIn = (page) => page.evaluate(() => !!localStorage.getItem("organisation_uuid") && /stand-in-not-a-token/.test(localStorage.getItem("persist:root") || ""));
+const addressOf = (page) => new URL(page.url()).pathname;
+
 const openManagePlan = async (page) => {
   await page.goto("http://127.0.0.1:4173/companies");
   await seen(page, "Northwind Traders Ltd").waitFor();
@@ -309,7 +410,7 @@ const SCENARIOS = [
     name: "01-plans-list-new-server",
     run: async (page, viewport) => {
       await openPlans(page);
-      await says(page, "01-plans-list-new-server", viewport, ["Active", "Deactivated", "On the pricing page", "Not shown: hidden", "Not shown: deactivated", "Not shown: no price", "On the pricing page: no price", "not set", "Free", "Quoted", "Companies on it", "128 companies, 120 active", "No company", "not known", "No fax rate card", "Support", "Contact centre", "14 plans", "could not read this plan's add-ons"]);
+      await says(page, "01-plans-list-new-server", viewport, ["Active", "Deactivated", "On the pricing page", "Not shown: hidden", "Not shown: deactivated", "Not shown: no price", "On the pricing page: no price", "not set", "Free", "Quoted", "128 companies, 120 active", "No company", "not known", "No fax rate card", "Support", "Contact centre", "14 plans", "Add-ons could not be read", "1 included"]);
       await doesNotSay(page, "01-plans-list-new-server", viewport, ["Inactive", "worked out here", "$0.00"]);
       await layout(page, "01-plans-list-new-server", viewport);
     },
@@ -343,6 +444,7 @@ const SCENARIOS = [
       await page.getByRole("tab", { name: "Pricing page" }).click();
       await seen(page, "Card 1").waitFor();
       await says(page, "04-pricing-page-view", viewport, ["Card 1", "Not on the page", "never shows a plan on this line", "never prints a price on the AI agents line", "Most popular", "Sold by sales", "Let's talk"]);
+      await doesNotSay(page, "04-pricing-page-view", viewport, ["$0.00"]);
       await layout(page, "04-pricing-page-view", viewport);
     },
   },
@@ -382,11 +484,14 @@ const SCENARIOS = [
   },
   {
     name: "07a-last-row-menu",
+    /* The long catalogue, so that the last row is below the fold of its list
+       on the tallest window too. */
+    server: "many",
     run: async (page, viewport) => {
       const name = "07a-last-row-menu";
       await openPlans(page);
       /* The last plan in the list is out of view until the list is scrolled. */
-      const last = page.getByRole("button", { name: "Actions for AI agent pool", exact: true }).filter({ visible: true }).first();
+      const last = page.getByRole("button", { name: "Actions for AI agent pool Advanced", exact: true }).filter({ visible: true }).first();
       const before = await last.evaluate((el) => {
         let box = el.parentElement;
         while (box && !["auto", "scroll"].includes(getComputedStyle(box).overflowY)) box = box.parentElement;
@@ -406,15 +511,57 @@ const SCENARIOS = [
       });
       note(name, viewport.name, where, "and the menu is inside the window");
       await item.click();
-      await seen(page, "Prices of AI agent pool").waitFor();
-      await says(page, name, viewport, ["Prices of AI agent pool", "Every 3 months", "Annual"]);
+      await seen(page, "Prices of AI agent pool Advanced").waitFor();
+      await says(page, name, viewport, ["Prices of AI agent pool Advanced", "Every 3 months", "Annual"]);
       await page.getByRole("button", { name: "Close", exact: true }).click();
       /* The same on the Add-ons list. */
       await page.goto("http://127.0.0.1:4173/add-ons");
       await seen(page, "Fax line").waitFor();
-      await rowAction(page, "Room and desk devices", "Edit");
+      await rowAction(page, "Number masking", "Edit");
       await seen(page, "On each plan").waitFor();
-      note(name, viewport.name, await page.getByLabel("Name").first().inputValue() === "Room and desk devices", "the last add-on's menu opens its form");
+      note(name, viewport.name, await page.getByLabel("Name").first().inputValue() === "Number masking", "the last add-on's menu opens its form");
+    },
+  },
+  {
+    /* A PRICE THAT IS NOT SET IS "not set" - NEVER $0.00. The live plans hold
+       a row of 0 for the cycles nobody priced; the prices dialog printed
+       "List price $0.00" beside "Charged: not set" for them, and the plan
+       form previewed four prices of $0.00 before anything was typed. */
+    name: "07d-prices-not-set",
+    run: async (page, viewport) => {
+      const name = "07d-prices-not-set";
+      const pricesTable = () =>
+        page.evaluate(() => {
+          const table = [...document.querySelectorAll("table")].find((t) => /List price/i.test(t.innerText));
+          return table ? [...table.querySelectorAll("tbody tr")].map((row) => [...row.children].map((cell) => cell.innerText.trim()).join(" | ")) : [];
+        });
+      await openPlans(page);
+      await rowAction(page, "Business phone Partner", "View prices");
+      await seen(page, "Prices of Business phone Partner").waitFor();
+      const partner = await pricesTable();
+      note(name, viewport.name, partner[1] === "Every 3 months | not set | no discount | not set" && partner[2] === "Every 6 months | not set | no discount | not set", `a cycle nobody priced reads "not set" in the list price and in what is charged (${partner[1]})`);
+      note(name, viewport.name, partner[0] === "Monthly | $12.00 | no discount | $12.00" && partner[3] === "Annual | $144.00 | no discount | $144.00", "the cycles that are priced keep their figures");
+      await doesNotSay(page, name, viewport, ["$0.00"]);
+      await shot(page, `${name}-dialog`, viewport);
+      await page.getByRole("button", { name: "Close", exact: true }).click();
+      await rowAction(page, "Business phone Basic", "View prices");
+      await seen(page, "Prices of Business phone Basic").waitFor();
+      const free = await pricesTable();
+      note(name, viewport.name, free.length === 4 && free.every((row) => / \| Free \| no discount \| Free$/.test(row)), `a free plan reads Free, not $0.00 (${free[0]})`);
+      await doesNotSay(page, name, viewport, ["$0.00"]);
+      await page.getByRole("button", { name: "Close", exact: true }).click();
+      /* The plan form's preview, before and after a price is typed. */
+      await page.getByRole("button", { name: /^Add( plan)?$/ }).filter({ visible: true }).first().click();
+      await seen(page, "Product and tier").waitFor();
+      const preview = page.locator("[data-price-preview]");
+      await preview.scrollIntoViewIfNeeded();
+      const empty = (await preview.innerText()).replace(/\s+/g, " ").toLowerCase();
+      note(name, viewport.name, (empty.match(/not set/g) || []).length === 4 && !/\$/.test(empty), `with no monthly price typed the preview says "not set" four times and prints no figure (${empty})`);
+      await says(page, name, viewport, ["Follows the monthly price, which is not set"]);
+      await page.locator('input[name="monthly_cost.original_price"]').fill("18");
+      const priced = (await preview.innerText()).replace(/\s+/g, " ");
+      note(name, viewport.name, ["$18.00", "$54.00", "$108.00", "$216.00"].every((figure) => priced.includes(figure)) && !/not set/i.test(priced), "and once one is typed, each cycle's price");
+      await says(page, name, viewport, ["Full year is $216.00"]);
     },
   },
   {
@@ -867,6 +1014,247 @@ const SCENARIOS = [
       await layout(page, "21-bulk-plan-change", viewport, { drawer: true });
     },
   },
+  {
+    /* EVERY WAY OUT ASKS while the plan form's "This plan's add-ons" has an
+       unsaved change: a link in the navigation, the browser's Back, sign-out -
+       as Cancel, the close button and Update plan already did. "No" keeps the
+       form and the change; "yes" leaves, and is asked once. */
+    name: "31-leave-asks-plan-form",
+    run: async (page, viewport, ctx) => {
+      const name = "31-leave-asks-plan-form";
+      await page.goto("http://127.0.0.1:4173/add-ons");
+      await seen(page, "Fax line").waitFor();
+      /* To Plans by a link, so that Back is a change of page inside the app. */
+      await navLink(page, "/plans");
+      await seen(page, "Business phone Starter").waitFor();
+      note(name, viewport.name, page.leaveAnswers.length === 0, "with nothing unsaved a link in the navigation asks nothing");
+      await rowAction(page, "Business phone Starter", "Edit");
+      await seen(page, "Product and tier").waitFor();
+      await page.locator("#plan-addons").scrollIntoViewIfNeeded();
+      await seen(page, "Its own price:").waitFor();
+      await page.getByRole("radiogroup", { name: "How Business phone Starter sells Fax line" }).getByText("Included", { exact: true }).click();
+      const save = page.getByRole("button", { name: "Save 1 add-on setting" });
+      await save.waitFor();
+      const question = /1 add-on setting of this plan is not saved/;
+      const stays = async () => addressOf(page) === "/plans" && (await save.isVisible()) && ctx.upserts.length === 0;
+      page.leaveAnswer = false;
+      await navLink(page, "/add-ons");
+      note(name, viewport.name, page.leaveAnswers.length === 1 && question.test(page.leaveAnswers[0]), `a link in the navigation asks first (${page.leaveAnswers.length} asked)`);
+      note(name, viewport.name, await stays(), "and \"no\" keeps the form open, the change in it, and the page where it was");
+      await goBack(page);
+      note(name, viewport.name, page.leaveAnswers.length === 2 && question.test(page.leaveAnswers[1]), `the browser's Back asks first (${page.leaveAnswers.length} asked)`);
+      note(name, viewport.name, await stays(), "and \"no\" keeps the form open, the change in it, and the page where it was");
+      await signOut(page);
+      note(name, viewport.name, page.leaveAnswers.length === 3 && question.test(page.leaveAnswers[2]), `sign-out asks first (${page.leaveAnswers.length} asked)`);
+      note(name, viewport.name, (await stays()) && (await signedIn(page)), "and \"no\" signs nobody out and keeps the form");
+      await page.keyboard.press("Escape");
+      await layout(page, name, viewport, { drawer: true });
+      page.leaveAnswer = true;
+      await navLink(page, "/add-ons");
+      await seen(page, "Fax line").waitFor();
+      note(name, viewport.name, page.leaveAnswers.length === 4, `"yes" is asked once, not once by the link and again by the page change (${page.leaveAnswers.length} asked in all)`);
+      note(name, viewport.name, addressOf(page) === "/add-ons" && (await page.getByRole("button", { name: /Save \d+ add-on setting/ }).count()) === 0, "and leaves: the other page is open and the form is closed");
+      note(name, viewport.name, ctx.upserts.length === 0, "nothing was sent");
+    },
+  },
+  {
+    /* The add-on form: untouched it closes without a question; changed, every
+       way out asks. */
+    name: "32-leave-asks-addon-form",
+    run: async (page, viewport, ctx) => {
+      const name = "32-leave-asks-addon-form";
+      await page.goto("http://127.0.0.1:4173/plans");
+      await seen(page, "Business phone Starter").waitFor();
+      await navLink(page, "/add-ons");
+      await seen(page, "Fax line").waitFor();
+      await rowAction(page, "International calling pool", "Edit");
+      await seen(page, "Business phone Starter").waitFor();
+      const update = page.getByRole("button", { name: "Update add-on" });
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
+      await page.waitForTimeout(450);
+      note(name, viewport.name, page.leaveAnswers.length === 0 && (await update.count()) === 0, "an add-on form nobody changed closes without a question");
+      await rowAction(page, "International calling pool", "Edit");
+      await seen(page, "Business phone Starter").waitFor();
+      await page.getByLabel("Name").first().fill("International pool");
+      const question = /Changes to this add-on are not saved \(its details\)/;
+      const stays = async () => addressOf(page) === "/add-ons" && (await update.isVisible()) && (await page.getByLabel("Name").first().inputValue()) === "International pool";
+      page.leaveAnswer = false;
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
+      await page.waitForTimeout(300);
+      note(name, viewport.name, page.leaveAnswers.length === 1 && question.test(page.leaveAnswers[0]) && (await stays()), `Cancel asks first, and "no" keeps the form with what was typed (${page.leaveAnswers.length} asked)`);
+      await navLink(page, "/plans");
+      note(name, viewport.name, page.leaveAnswers.length === 2 && (await stays()), `a link in the navigation asks first, and "no" stays (${page.leaveAnswers.length} asked)`);
+      await goBack(page);
+      note(name, viewport.name, page.leaveAnswers.length === 3 && (await stays()), `the browser's Back asks first, and "no" stays (${page.leaveAnswers.length} asked)`);
+      await signOut(page);
+      note(name, viewport.name, page.leaveAnswers.length === 4 && (await stays()) && (await signedIn(page)), `sign-out asks first, and "no" signs nobody out (${page.leaveAnswers.length} asked)`);
+      await page.keyboard.press("Escape");
+      await page.locator("#drawer-example > button").first().click();
+      await page.waitForTimeout(300);
+      note(name, viewport.name, page.leaveAnswers.length === 5 && (await stays()), `the drawer's close button asks first, and "no" stays (${page.leaveAnswers.length} asked)`);
+      /* A per-plan setting and the grants are guarded as the fields are. */
+      await page.getByLabel("Name").first().fill("International calling pool");
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
+      await page.waitForTimeout(450);
+      note(name, viewport.name, page.leaveAnswers.length === 5 && (await update.count()) === 0, "put back as it was, the form closes without a question");
+      await rowAction(page, "International calling pool", "Edit");
+      await seen(page, "Business phone Starter").waitFor();
+      await page.getByRole("radiogroup", { name: "How Business phone Starter sells this add-on" }).getByText("Included", { exact: true }).click();
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
+      await page.waitForTimeout(300);
+      note(name, viewport.name, page.leaveAnswers.length === 6 && /its per-plan settings/.test(page.leaveAnswers[5]) && (await update.isVisible()), "a changed per-plan setting is guarded too");
+      page.leaveAnswer = true;
+      await goBack(page);
+      await seen(page, "Business phone Professional").waitFor();
+      note(name, viewport.name, page.leaveAnswers.length === 7 && addressOf(page) === "/plans" && (await update.count()) === 0, `"yes" to Back is asked once, goes back, and closes the form (${page.leaveAnswers.length} asked in all)`);
+      note(name, viewport.name, ctx.upserts.length === 0, "nothing was sent");
+    },
+  },
+  {
+    /* The Add-ons by plan grid: a page, not a drawer - the navigation is
+       clicked with the mouse where it is on screen. */
+    name: "33-leave-asks-grid",
+    run: async (page, viewport, ctx) => {
+      const name = "33-leave-asks-grid";
+      await page.goto("http://127.0.0.1:4173/plans");
+      await seen(page, "Business phone Starter").waitFor();
+      await navLink(page, "/add-ons");
+      await seen(page, "Fax line").waitFor();
+      await page.getByRole("tab", { name: "Add-ons by plan" }).click();
+      await seen(page, "Business phone Starter").waitFor();
+      await page.getByRole("radiogroup", { name: "How Business phone Starter sells Fax line" }).getByText("Included", { exact: true }).click();
+      const save = page.getByRole("button", { name: "Save 1 change", exact: true });
+      await save.waitFor();
+      const question = /1 add-on setting is changed and not saved/;
+      const stays = async () => addressOf(page) === "/add-ons" && (await save.isVisible()) && ctx.upserts.length === 0;
+      page.leaveAnswer = false;
+      if (viewport.width >= 1024) {
+        await page.locator('aside a[href="/plans"]').click();
+        await page.waitForTimeout(350);
+      } else {
+        await navLink(page, "/plans");
+      }
+      note(name, viewport.name, page.leaveAnswers.length === 1 && question.test(page.leaveAnswers[0]) && (await stays()), `a link in the navigation asks first - once - and "no" keeps the grid and its change (${page.leaveAnswers.length} asked)`);
+      await goBack(page);
+      note(name, viewport.name, page.leaveAnswers.length === 2 && (await stays()), `the browser's Back asks first, and "no" stays (${page.leaveAnswers.length} asked)`);
+      await signOut(page);
+      note(name, viewport.name, page.leaveAnswers.length === 3 && (await stays()) && (await signedIn(page)), `sign-out asks first, and "no" signs nobody out (${page.leaveAnswers.length} asked)`);
+      await page.keyboard.press("Escape");
+      /* Opening the add-on form over the grid, and closing it untouched, leaves
+         the grid's own change guarded. */
+      await page.getByRole("button", { name: "Add add-on" }).click();
+      await seen(page, "On each plan").waitFor();
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
+      await page.waitForTimeout(450);
+      await goBack(page);
+      note(name, viewport.name, page.leaveAnswers.length === 4 && question.test(page.leaveAnswers[3]) && (await stays()), "a form opened over the grid and closed again does not take the grid's guard with it");
+      page.leaveAnswer = true;
+      await navLink(page, "/plans");
+      await seen(page, "Business phone Professional").waitFor();
+      note(name, viewport.name, page.leaveAnswers.length === 5 && addressOf(page) === "/plans", `"yes" is asked once and leaves (${page.leaveAnswers.length} asked in all)`);
+      note(name, viewport.name, ctx.upserts.length === 0, "nothing was sent");
+    },
+  },
+  {
+    /* THE COMPANIES LIST is wider than a laptop and scrolls sideways in its
+       box: the company's name, with its Manage button, stays at the left edge
+       while it does, and Manage can be reached without scrolling at all. The
+       Add company drawer is the window's width on a phone. */
+    name: "20-companies-list",
+    run: async (page, viewport) => {
+      const name = "20-companies-list";
+      await page.goto("http://127.0.0.1:4173/companies");
+      await seen(page, "Northwind Traders Ltd").waitFor();
+      const found = await page.evaluate(async () => {
+        const box = document.querySelector("main .table-scroll");
+        const table = box.querySelector("table");
+        const b = box.getBoundingClientRect();
+        const right = Math.min(b.left + box.clientWidth, window.innerWidth);
+        const within = (el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.left >= b.left - 1 && r.right <= right + 1;
+        };
+        const onTop = (el) => {
+          const r = el.getBoundingClientRect();
+          const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return !!top && (el === top || el.contains(top));
+        };
+        const manage = [...table.querySelectorAll("tbody button")].filter((button) => button.innerText.trim() === "Manage");
+        const cells = manage.map((button) => button.closest("td"));
+        const head = table.querySelector("thead th:nth-child(3)");
+        const out = { rows: manage.length, wider: box.scrollWidth - box.clientWidth, table: table.scrollWidth, box: box.clientWidth, atStart: manage.every((button) => within(button) && onTop(button)) };
+        box.scrollLeft = box.scrollWidth;
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        out.scrolled = Math.round(box.scrollLeft);
+        /* In place: never scrolled out past the left edge - at the edge itself
+           once the table has been scrolled as far as the column. */
+        const stays = (cell) => {
+          const left = cell.getBoundingClientRect().left;
+          return left >= b.left - 2 && (box.scrollLeft < cell.offsetLeft || left <= b.left + 2);
+        };
+        out.nameStays = cells.every(stays) && stays(head);
+        out.manageAfter = manage.every((button) => within(button) && onTop(button));
+        out.headIs = head.innerText.trim();
+        box.scrollLeft = 0;
+        return out;
+      });
+      note(name, viewport.name, found.rows > 0 && found.headIs === "Company", `the third column is the company's (${found.rows} rows)`);
+      if (viewport.width >= 1024) note(name, viewport.name, found.atStart, "every row's Manage button is in sight and can be clicked without scrolling the table sideways");
+      if (found.wider > 1 && viewport.width >= 768) {
+        note(name, viewport.name, found.scrolled > 0 && found.nameStays, `scrolled sideways to its end (${found.table}px of table in a ${found.box}px box), the company's name stays at the left edge`);
+        note(name, viewport.name, found.manageAfter, "and its Manage button is still in sight, on top, and can be clicked");
+      } else {
+        note(name, viewport.name, true, found.wider > 1 ? `(a phone: the name scrolls with the table - ${found.table}px in ${found.box}px)` : `(the table fits its box at this width: ${found.table}px in ${found.box}px)`);
+      }
+      /* (The rest of this table is the back office's older list and is not
+         held to the checks the rebuilt lists are.) */
+      const pageWide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      note(name, viewport.name, pageWide <= 1, `the page does not scroll sideways (overflow ${pageWide}px)`);
+      await page.locator('button[aria-label="Add company"]').click();
+      await page.waitForTimeout(500);
+      const drawer = await page.evaluate(() => {
+        const el = [...document.querySelectorAll('[id="drawer-example"]')].find((d) => d.getBoundingClientRect().left < window.innerWidth - 1);
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { left: Math.round(r.left), right: Math.round(r.right), width: Math.round(r.width), window: window.innerWidth };
+      });
+      note(name, viewport.name, !!drawer && drawer.left >= 0 && drawer.right <= drawer.window + 1 && drawer.width >= Math.min(drawer.window - 17, 340), drawer ? `the Add company drawer is wide enough to use and fits the window (${drawer.width}px of ${drawer.window})` : "the Add company drawer did not open");
+      await shot(page, `${name}-add-company`, viewport);
+    },
+  },
+  {
+    /* With a provider's catalogue (24 plans, 18 add-ons), a laptop has to show
+       at least eight rows of each list without scrolling, each with its
+       Actions button, and the list has to scroll in its own box under a
+       header row that stays. The counts are printed for every size. */
+    name: "30-rows-in-sight",
+    server: "many",
+    sizes: SIGHT_SIZES,
+    run: async (page, viewport) => {
+      const name = "30-rows-in-sight";
+      const laptop = viewport.width >= 1024;
+      const wanted = viewport.name === "1280x800" || viewport.name === "1366x768" ? 8 : laptop ? 8 : 3;
+      for (const [list, address, first] of [
+        ["Plans", "/plans", "Business phone Starter"],
+        ["Add-ons", "/add-ons", "Fax line"],
+      ]) {
+        await page.goto(`http://127.0.0.1:4173${address}`);
+        await seen(page, first).waitFor();
+        await page.waitForTimeout(300);
+        const found = await rowsInSight(page);
+        if (found.missing) {
+          note(name, viewport.name, false, `${list}: no list was drawn`);
+          continue;
+        }
+        note(name, viewport.name, found.inSight >= wanted, `${list}: ${found.inSight} of ${found.rows} rows in sight without scrolling (${found.mode}, a row ${found.rowHeight}px, the list's box ${found.box}px, ${found.aboveTheList}px above it) - at least ${wanted} wanted`);
+        note(name, viewport.name, found.withActions === found.inSight && found.sideways <= 1, `${list}: the Actions button of ${found.withActions} of those ${found.inSight} rows is in sight${found.sideways > 1 ? `, and the list is ${found.sideways}px wider than its box` : ""}`);
+        if (found.inSight === found.rows) note(name, viewport.name, !found.scrollsInItsBox || found.headerStays !== false, `${list}: every row is in sight, and nothing needs scrolling`);
+        else note(name, viewport.name, found.scrollsInItsBox && found.headerStays !== false, `${list}: the list scrolls inside its own box${found.headerStays === null ? "" : ", and the header row stays in place"}`);
+        note(name, viewport.name, found.mode === (viewport.width >= 768 ? "table" : "cards"), `${list}: drawn as ${found.mode} at this width`);
+        await shot(page, `${name}-${list.toLowerCase()}`, viewport);
+      }
+    },
+  },
 ];
 
 (async () => {
@@ -876,7 +1264,7 @@ const SCENARIOS = [
   const only = process.env.ONLY ? process.env.ONLY.split(",") : null;
   for (const scenario of SCENARIOS) {
     if (only && !only.some((prefix) => scenario.name.startsWith(prefix))) continue;
-    for (const viewport of VIEWPORTS) {
+    for (const viewport of scenario.sizes || VIEWPORTS) {
       const ctx = { sent: {} };
       /* The stand-in server keeps what it is sent, as the real one does:
          an upsert replaces that add-on's per-plan settings, and the next

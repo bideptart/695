@@ -3,6 +3,7 @@ import { NavLink, useLocation } from "react-router";
 import { useDispatch } from "react-redux";
 import { X } from "lucide-react";
 import { setCloseDrawer } from "@/services/redux/drawerSlice";
+import { mayLeave } from "@/lib/leaveGuard";
 import {
   PRIVATE_NAV_SECTIONS,
   isPrivateNavItemActive,
@@ -16,7 +17,12 @@ const LeftSidebar = ({
   const { pathname } = useLocation();
   const dispatch = useDispatch();
 
-  const handleNavClick = () => {
+  const handleNavClick = (event) => {
+    /* A form with unsaved changes asks first (lib/leaveGuard); "no" stays. */
+    if (!mayLeave()) {
+      event.preventDefault();
+      return;
+    }
     dispatch(setCloseDrawer());
     onClose();
   };

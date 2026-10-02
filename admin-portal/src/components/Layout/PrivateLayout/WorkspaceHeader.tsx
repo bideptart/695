@@ -9,6 +9,7 @@ import { getPrivatePageTitle } from "./navigation";
 import conf from "@/conf";
 import { resetUser } from "@/services/redux/userSlice";
 import { logout } from "@/services/redux/authSlice";
+import { mayLeave } from "@/lib/leaveGuard";
 
 const formatRoleLabel = (role) => {
   if (!role) {
@@ -82,11 +83,13 @@ const WorkspaceHeader = ({
     : "lg:w-[252px] lg:px-5";
 
   const handleBackToOrganizations = () => {
+    if (!mayLeave()) return; // unsaved changes ask first (lib/leaveGuard)
     localStorage.removeItem("organisation_uuid");
     navigate("/organisations", { replace: true });
   };
 
   const handleLogout = () => {
+    if (!mayLeave()) return; // unsaved changes ask first (lib/leaveGuard)
     setIsProfileMenuOpen(false);
     queryClient.clear();
     dispatch(resetUser());
