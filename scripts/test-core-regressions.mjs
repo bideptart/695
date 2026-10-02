@@ -196,6 +196,18 @@ try {
   ]);
   copyFileSync(join(root, 'tests', 'fax-test-run-test.cjs'), join(tests, 'fax-test-run-test.cjs'));
   run(process.execPath, [join(tests, 'fax-test-run-test.cjs')]);
+  /* What each plan sells as an add-on, as the pricing comparison and Billing's
+     plan comparison print it: from the `addons` list each plan row carries, in
+     the three states the provider can set, with a sentence and no list of the
+     portal's own where the server sends none. The test also reads the
+     comparison's sources through the `src` link in this fixture and fails if
+     an add-on name, key or price is typed into them again. */
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/lib/plan-addons.ts', '--bundle', '--platform=node', '--format=cjs',
+    `--outfile=${join(tests, 'plan-addons.build.cjs')}`,
+  ]);
+  copyFileSync(join(root, 'tests', 'plan-addons-test.cjs'), join(tests, 'plan-addons-test.cjs'));
+  run(process.execPath, [join(tests, 'plan-addons-test.cjs')]);
   /* The next bill is the server's own - the plan at the company's terms, each
      held add-on and the total, before tax - printed part by part with nothing
      added up in the portal, a part the server could not work out said in

@@ -506,6 +506,84 @@ test('the Sell tab shows the Sell plans on the list, whatever they are called', 
   assert.deepEqual([...cardNames(html)].sort(), [...sell].sort());
 });
 
+/* --- what each plan sells as an add-on -----------------------------------
+   From the `addons` list each plan row carries (src/lib/plan-addons.ts). The
+   names and prices below are ones the portal never held, so a figure on the
+   page can only have come from the rows. */
+
+const addon = (state: string, over: Record<string, unknown> = {}) => ({
+  id: 'fax', name: 'Paper-free fax', per: 'number', state, price: 7.25, setup_fee: 1.5, purchasable: true, reason: null, ...over,
+});
+const meetings = (state: string, over: Record<string, unknown> = {}) => ({
+  id: 'big-rooms', name: 'Bigger rooms', per: 'account', state, price: 31, setup_fee: 0, purchasable: true, reason: null, ...over,
+});
+const withAddons = [
+  { ...standard, addons: [addon('INCLUDED', { price: 0, setup_fee: 0 }), meetings('ADD_ON')] },
+  { ...pro, addons: [addon('ADD_ON'), meetings('ADD_ON', { price: null })] },
+  /* As the server sends them: a NOT_AVAILABLE entry still carries the
+     catalogue's price and a sentence about the signed-in company's own plan;
+     an entry not sold from the Add-ons screen carries a price too. */
+  { ...enterprise, addons: [addon('NOT_AVAILABLE', { price: 10, purchasable: false, reason: 'Fax is not available on your plan yet.' }), meetings('ADD_ON', { price: 12, purchasable: false, reason: 'Arranged with your account manager.' })] },
+] as unknown as PricingPlan[];
+
+test('each plan column says how THAT plan is sold the add-on: included, its price, or not available', () => {
+  const html = render(withAddons, tab('BUSINESS'));
+  assert.deepEqual(columnNames(html), ['Business phone Standard', 'Business phone Pro', 'Business phone Enterprise']);
+  const fax = rowNamed(html, 'Paper-free fax');
+  assert.ok(fax, 'the add-on the plan rows list has no row');
+  /* Included on Standard; $7.25 a number a month, plus the one-off fee, on Pro;
+     a dash on Enterprise. Nobody is signed in here, so the dash is explained
+     by the plan - the server's sentence is about somebody's own plan, and is
+     not shown. */
+  assert.equal(fax!.cells[0], 'Included');
+  assert.equal(fax!.cells[1], '$7.25 a number a monthplus $1.50 once');
+  assert.equal(fax!.cells[2], 'none');
+  assert.ok(html.includes('data-hint="Not available on this plan."'), 'the dash has no explanation on hover or focus');
+  assert.ok(html.includes('<span class="sr-only"> Not available on this plan.</span>'), 'the explanation is not in the markup for a screen reader');
+  assert.ok(!html.includes('on your plan'), 'a sentence about "your plan" is shown to somebody signed out');
+  /* The catalogue's price on a NOT_AVAILABLE entry is not a price on that plan. */
+  assert.ok(!/\$10\b/.test(strip(html.slice(html.indexOf('Paper-free fax')))), 'a price is printed for an add-on the plan does not sell');
+  const rooms = rowNamed(html, 'Bigger rooms');
+  assert.equal(rooms!.cells[0], '$31 a account a month');
+  assert.equal(rooms!.cells[1], 'Price not set');
+  /* Not sold from the Add-ons screen: said as that, with no price to buy it at. */
+  assert.ok(String(rooms!.cells[2]).startsWith('Sold separately'), String(rooms!.cells[2]));
+  assert.ok(!/\$12\b/.test(String(rooms!.cells[2])), 'a price is printed for something not sold from the Add-ons screen');
+  assert.ok(!html.includes('Arranged with your account manager.'), 'the server\'s sentence is shown to somebody signed out');
+  assert.ok(!html.includes('data-testid="pp-addons-words"'), 'the old-server sentence is printed beside real rows');
+});
+
+test('`addons: null` on the plan rows is read like the old server: a sentence, no rows', () => {
+  const html = render(ladder.map((p) => ({ ...p, addons: null })) as unknown as PricingPlan[], tab('BUSINESS'));
+  assert.ok(html.includes('data-testid="pp-addons-words"'), 'no sentence where the server could not read its add-ons');
+  assert.ok(!html.includes('pp-groupname">Add-ons<'), 'an Add-ons section is drawn from nothing');
+});
+
+test('an add-on the plan rows do not list is not on the page, and nothing is called "Add-on" from a list of ours', () => {
+  const html = render(withAddons, tab('BUSINESS'));
+  const labels = tableRows(html).map((r) => r.label);
+  for (const typed of ['Internet fax', 'Automatic spam call detection', 'Large meetings', 'Meeting room devices']) {
+    assert.ok(!labels.includes(typed), `"${typed}", a row typed into the portal, is on the page`);
+  }
+  assert.ok(!tableRows(html).some((r) => r.cells.includes('Add-on')), 'a cell still says "Add-on" off a typed list');
+});
+
+test('plan rows with no add-on lists (the old server): a sentence, and no add-on row of ours', () => {
+  const html = render(ladder, tab('BUSINESS'));
+  const words = (html.match(/<p class="pp-compare-note" data-testid="pp-addons-words">([\s\S]*?)<\/p>/) || [])[1] || '';
+  assert.ok(/shown on the Add-ons page/.test(strip(words)), `the comparison does not say where add-ons are: "${strip(words)}"`);
+  assert.ok(!/[$\d]/.test(strip(words)), 'the sentence carries a figure');
+  assert.ok(!tableRows(html).some((r) => r.cells.includes('Add-on')), 'a cell says "Add-on" with no list from the server');
+  assert.ok(!rowNamed(html, 'Internet fax'), 'a typed fax row is back');
+  assert.ok(!html.includes('pp-groupname">Add-ons<'), 'an Add-ons section is drawn with nothing from the server in it');
+});
+
+test('a quoted rung the page adds itself says "As agreed" for an add-on, not a price it was never given', () => {
+  const html = render(withAddons.slice(0, 2), tab('BUSINESS'));
+  assert.equal(columnNames(html).at(-1), 'Enterprise');
+  assert.equal(rowNamed(html, 'Paper-free fax')!.cells[2], 'As agreed');
+});
+
 test('a page with no plans says so instead of rendering an empty grid', () => {
   const html = render([]);
   assert.deepEqual(cardNames(html), []);

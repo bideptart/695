@@ -609,18 +609,65 @@ html:has(.pricing-page) body, html:has(.pricing-page) #root { height: auto; min-
   .pp-groupcount { display: none; }
 }
 
-/* Sold separately rather than bundled: said plainly so the row is not read as
-   an absence. */
-.pp-addon {
-  display: inline-block;
-  padding: 3px 9px;
-  border: 1px solid var(--pp-line);
-  border-radius: 999px;
-  background: var(--pp-surface-2);
+/* A second, smaller line under a cell's text: the one-off fee under an
+   add-on's price. */
+.pp-cellsub {
+  display: block;
+  margin-top: 2px;
   color: var(--pp-ink-3);
   font-size: 11.5px;
-  font-weight: 600;
-  white-space: nowrap;
+}
+
+/* A cell with a sentence behind it: why a dash is a dash, where something with
+   a price is bought. Shown on hover and on keyboard focus. */
+.pp-hinted {
+  position: relative;
+  display: inline-block;
+  cursor: help;
+  border-radius: 4px;
+}
+.pp-hinted:focus-visible {
+  outline: 2px solid var(--pp-accent);
+  outline-offset: 3px;
+}
+.pp-hinted:hover::after,
+.pp-hinted:focus::after {
+  content: attr(data-hint);
+  position: absolute;
+  z-index: 5;
+  left: 50%;
+  bottom: calc(100% + 6px);
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 240px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: var(--pp-ink, #0d1526);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: left;
+  white-space: normal;
+}
+.pp-hintmark {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-left: 5px;
+  border: 1px solid var(--pp-line);
+  border-radius: 999px;
+  color: var(--pp-ink-3);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 12px;
+  text-align: center;
+  vertical-align: 1px;
+}
+.pp-compare-note {
+  margin-top: 14px;
+  color: var(--pp-ink-3);
+  font-size: 13px;
 }
 
 /* ---------------------------------------------------------------------------
