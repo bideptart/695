@@ -39,6 +39,8 @@ import CompanyPlanDetails from "@/components/CompanyPlanDetails";
 import CompanyMeetings from "@/components/CompanyMeetings";
 import DIDPackage from "@/components/DIDNumber/DIDPackageList";
 import DIDInventory from "@/components/DIDInventory";
+/* Fax lines: every fax line on the platform, read-only (components/FaxLines). */
+import FaxLines from "@/components/FaxLines";
 import DIDCountry from "@/components/DIDCountry";
 import CustomPlanRequest from "@/components/CustomPlanRequest";
 import AiStatistics from "@/components/AiStatistics";
@@ -137,6 +139,10 @@ export const router = createBrowserRouter([
       {
         path: "/did-inventory",
         element: <DIDInventory />,
+      },
+      {
+        path: "/fax-lines",
+        element: <FaxLines />,
       },
       {
         path: "/did-package-list",
