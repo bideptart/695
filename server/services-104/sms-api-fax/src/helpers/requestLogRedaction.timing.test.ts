@@ -15,6 +15,9 @@
  *
  * and the whole of redactLogText on every piece at exactly its ceiling - what
  * one request can cost at most - may not take more than 250 ms.
+ * And every function this module exports that masks a person's address or
+ * number, on long runs of each character a contact is made of, at 100 kB, 1 MB
+ * and 5 MB: none may take more than 50 ms.
  * REDACTION_TIMING_TABLE=1 prints, for every rule, its slowest piece at each size.
  */
 import test from "node:test";
@@ -24,9 +27,10 @@ import { createRequire } from "node:module";
 import * as ours from "./requestLogRedaction.ts";
 
 const here = path.dirname(path.resolve(process.argv[1]));
-const { pieces, timeRules, timeAtTheCeiling, table } = createRequire(path.join(here, "requestLogRedaction.timing.test.ts"))(path.resolve(here, "../../test/adversarial.cjs"));
+const { pieces, timeRules, timeAtTheCeiling, table, maskFunctions, timeMasks, maskTable, MASK_PIECES } = createRequire(path.join(here, "requestLogRedaction.timing.test.ts"))(path.resolve(here, "../../test/adversarial.cjs"));
 const LIMIT_AT_5_MB = Number(process.env.REDACTION_TIMING_LIMIT_MS || 500);
 const LIMIT_AT_THE_CEILING = Number(process.env.REDACTION_CEILING_LIMIT_MS || 250);
+const LIMIT_FOR_A_MASK = Number(process.env.REDACTION_MASK_LIMIT_MS || 50);
 
 test("the module exports its rules, and they are the ones redactLogText runs", () => {
     assert.ok(Array.isArray(ours.RULES) && ours.RULES.length >= 15, "RULES");
@@ -54,4 +58,20 @@ test(`NEGATIVE CONTROL: the whole redaction of any such text at the ceiling - th
     if (process.env.REDACTION_TIMING_TABLE) console.log(`# the whole redaction at the ceiling (${ours.SCAN_MAX} characters): slowest ${worst.ms.toFixed(0)} ms, ${worst.piece}`);
     assert.deepEqual(searched, []);
     assert.ok(worst.ms <= LIMIT_AT_THE_CEILING, `${Math.round(worst.ms)} ms on ${worst.piece}`);
+});
+
+test(`NEGATIVE CONTROL: no function that masks a person's address or number takes more than ${LIMIT_FOR_A_MASK} ms on 5 MB of anything - no ceiling stands before them`, () => {
+    const names = maskFunctions(ours).map((fn: { name: string }) => fn.name);
+    for (const wanted of ["maskEmail", "maskPhone", "maskContact"]) assert.ok(names.includes(wanted), `${wanted} is one of them (${names.join(", ")})`);
+    assert.ok(MASK_PIECES.length >= 40);
+    const result = timeMasks(ours, LIMIT_FOR_A_MASK);
+    if (process.env.REDACTION_TIMING_TABLE) for (const line of maskTable(result, "requestLogRedaction.ts")) console.log(`# ${line}`);
+    assert.deepEqual(result.over, []);
+    for (const fn of maskFunctions(ours)) {
+        for (const piece of MASK_PIECES) {
+            const long = piece.repeat(Math.ceil(257 / piece.length)).slice(0, 257);
+            assert.equal(fn.run(long), "*****(257 chars)", `${fn.name} of 257 characters of ${JSON.stringify(piece)}`);
+        }
+        assert.equal(fn.run([1, 2, 3]), "*****", `${fn.name} of a list`);
+    }
 });

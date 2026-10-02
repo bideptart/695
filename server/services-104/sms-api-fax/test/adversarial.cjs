@@ -154,4 +154,69 @@ function table(result, what) {
     return lines;
 }
 
-module.exports = { pieces, repeated, timeRules, timeAtTheCeiling, table, BEGINNINGS, RUNS, NESTED };
+/* --- the functions that mask a person's address or number ---------------------
+ *
+ * They are called from lines written straight to the process's log, with a
+ * value a caller sent (the sender of a text, as the carrier's webhook gives
+ * it), and NO ceiling stands before them. One of them once split its text on
+ * "spaces, a comma, spaces", and a run of spaces took time that grew with its
+ * square. So every one of them is run on long runs of each character a
+ * contact is made of, and on mixtures, and on values that are not text at all.
+ */
+const MASK_PIECES = [
+    " ", "\t", ",", ";", "@", "0", "9", "+", "-", ".", "a", "\n", "\r\n", "*",
+    " ,", ", ", " , ", " ; ", " ;", ",;", " \t", "\t ,", "  ,  ;  ",
+    "a@", "@a", "a@b", "a@b,", "a@b.co ", "a@b.co,", " @ ", "@,", "@ ", ",@",
+    "+1 ", "0 ", "0,", "1,2;3 ", "+1 212 555 0100;", "(212) 555-0100, ", "a,b;c ", "ada@example.com, +12125550100; ",
+];
+
+/** Every function a helper exports whose name begins `mask` and a capital:
+    [{ name, run }]. A function added to the helper is timed without anybody
+    remembering to. */
+function maskFunctions(helper) {
+    return Object.keys(helper).filter((name) => /^mask[A-Z]/.test(name) && typeof helper[name] === "function").sort().map((name) => ({ name, run: helper[name] }));
+}
+
+/** Every such function on every piece repeated to 100 kB, 1 MB and 5 MB, and
+    on values that are not text. Answers, for each function, its slowest piece
+    at each size, and every function and piece over the limit. (20 kB of the
+    piece first: what is over the limit there is not run on more.) */
+function timeMasks(helper, limit) {
+    const functions = maskFunctions(helper);
+    const sizes = [100 * 1024, MB, 5 * MB];
+    const worst = new Map(functions.map((fn) => [fn.name, sizes.map(() => ({ ms: 0, piece: "" }))]));
+    const over = [];
+    for (const piece of MASK_PIECES) {
+        const name = JSON.stringify(piece);
+        const small = repeated(piece, 20 * 1024);
+        const texts = sizes.map((size) => repeated(piece, size));
+        for (const fn of functions) {
+            const atSmall = timed(() => fn.run(small), limit);
+            if (atSmall > limit) { over.push(`${fn.name}: ${Math.round(atSmall)} ms on only 20 kB of ${name} - not run on more`); continue; }
+            for (let i = 0; i < sizes.length; i += 1) {
+                const took = timed(() => fn.run(texts[i]), limit);
+                if (took > worst.get(fn.name)[i].ms) worst.get(fn.name)[i] = { ms: took, piece: name };
+                if (took > limit) { over.push(`${fn.name}: ${Math.round(took)} ms on ${Math.round(sizes[i] / 1024)} kB of ${name}`); break; }
+            }
+        }
+    }
+    /* what is not text: a list of a million things, an object holding megabytes, something that cannot be read */
+    const things = [["a list of a million numbers", Array(1e6).fill(7)], ["a list of a million addresses", Array(1e6).fill("a@b.co")], ["an object holding 5 MB", { text: "x".repeat(5 * MB) }],
+        ["a thing that cannot be made into text", { toString() { throw new Error("no"); } }]];
+    for (const [name, value] of things) {
+        for (const fn of functions) {
+            const took = timed(() => fn.run(value), limit);
+            if (took > limit) over.push(`${fn.name}: ${Math.round(took)} ms on ${name}`);
+        }
+    }
+    return { over, worst, functions: functions.map((fn) => fn.name), pieces: MASK_PIECES.length, sizes };
+}
+
+/** The table: one line for each function. */
+function maskTable(result, what) {
+    const lines = [`function | slowest at 100 kB | slowest at 1 MB | slowest at 5 MB   (${result.pieces} pieces, ${result.functions.length} functions; ${what})`];
+    for (const [name, row] of result.worst) lines.push(`${name} | ${row.map((cell) => `${cell.ms.toFixed(2)} ms`).join(" | ")}`);
+    return lines;
+}
+
+module.exports = { pieces, repeated, timeRules, timeAtTheCeiling, table, maskFunctions, timeMasks, maskTable, BEGINNINGS, RUNS, NESTED, MASK_PIECES };

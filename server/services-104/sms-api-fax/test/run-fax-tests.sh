@@ -66,7 +66,7 @@ echo "== 1b. what the request log may hold"
 node --experimental-strip-types src/helpers/requestLogRedaction.test.ts > "$BOX/redaction.out" 2>&1 || FAILED=1
 grep -E '^not ok' "$BOX/redaction.out"; summary < "$BOX/redaction.out"
 
-echo "== 1c. how long each log rule takes on text made to be slow (5 MB of each piece: none over 500 ms)"
+echo "== 1c. how long each log rule, and each function that masks an address or a number, takes on text made to be slow"
 node --experimental-strip-types src/helpers/requestLogRedaction.timing.test.ts > "$BOX/timing.out" 2>&1 || FAILED=1
 grep -E '^not ok|ms on ' "$BOX/timing.out" | head -12; summary < "$BOX/timing.out"
 

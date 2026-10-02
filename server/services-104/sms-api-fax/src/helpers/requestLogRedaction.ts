@@ -336,13 +336,44 @@ const STORED_FAX_NAME = new RegExp("(?<![A-Za-z0-9_-])[0-9a-f]{8}-[0-9a-f]{4}-[0
 const TAGGED_LINE = /\[(?:MASTER_OTP|MFA_REQUIRED|TRUSTED_DEVICE|ADMIN_ACCESS)\]/;
 const TAGGED_ADDRESS = /(\[(?:MASTER_OTP|MFA_REQUIRED|TRUSTED_DEVICE|ADMIN_ACCESS)\][^\n[]{0,200}?\b(?:email|by)=)([^\s@=]+@[^\s@=]+)/g;
 
+/* --- a person's address or number, as a line may carry it -------------------- */
+
+/* These three are called from the lines default-api writes straight to pm2's
+   log - with whatever the caller sent: the sender of a text as the carrier's
+   webhook gives it, the address somebody typed to sign in. No ceiling stands
+   before them, and a request waits while they work. So each of them looks at
+   NO MORE THAN A CONTACT'S LENGTH: an address, a number, a short list of
+   either is never longer than this, and anything longer is not looked at at
+   all - it is written as a fixed mask and its length. What they do with the
+   rest is done a character at a time, or with a search for one character:
+   nothing that can try the same text twice. (maskContact once split its text
+   on "spaces, a comma, spaces": twenty thousand spaces took a third of a
+   second, a hundred and fifty thousand took twenty.) They are timed with the
+   rules, on text made to be slow (the timing test), every one of them. */
+export const CONTACT_MAX = 256;
+const tooLongForAContact = (text: string): string => `${MASK}(${text.length} chars)`;
+/* What was handed over, as text: a text, a number - and nothing else is made
+   into text at all (a list of a million things is not a contact, and making
+   it into text is itself work that grows with it): that is a fixed mask. */
+const contactText = (value: unknown): string | null => {
+    if (value === null || value === undefined) return "";
+    if (typeof value === "string") return value;
+    if (typeof value === "number" || typeof value === "bigint" || typeof value === "boolean") return String(value);
+    return null;
+};
+const isSpace = (code: number): boolean => code === 32 || (code >= 9 && code <= 13);
+
 /** An e-mail address as a log line may carry it: its first character and its
-    domain. Anything that is not an address comes back as it is. Never throws. */
+    domain. Anything that is not an address comes back as it is; anything
+    longer than a contact is a fixed mask and its length. Never throws. */
 export function maskEmail(value: unknown): string {
     try {
-        const text = String(value === null || value === undefined ? "" : value);
+        const text = contactText(value);
+        if (text === null) return MASK;
+        if (text.length > CONTACT_MAX) return tooLongForAContact(text);
         const at = text.lastIndexOf("@");
-        if (at < 1 || at === text.length - 1 || /\s/.test(text)) return text;
+        if (at < 1 || at === text.length - 1) return text;
+        for (let i = 0; i < text.length; i += 1) if (isSpace(text.charCodeAt(i))) return text;
         if (text.slice(1, at) === MASK) return text;
         return `${text[0]}${MASK}${text.slice(at)}`;
     } catch (error) {
@@ -352,11 +383,18 @@ export function maskEmail(value: unknown): string {
 
 /** A telephone number as a log line may carry it: its last four digits. What
     has fewer than seven digits - a short code, "unknown", a name - comes back
-    as it is. Never throws. */
+    as it is; anything longer than a contact is a fixed mask and its length.
+    Never throws. */
 export function maskPhone(value: unknown): string {
     try {
-        const text = String(value === null || value === undefined ? "" : value);
-        const digits = text.replace(/\D/g, "");
+        const text = contactText(value);
+        if (text === null) return MASK;
+        if (text.length > CONTACT_MAX) return tooLongForAContact(text);
+        let digits = "";
+        for (let i = 0; i < text.length; i += 1) {
+            const code = text.charCodeAt(i);
+            if (code >= 48 && code <= 57) digits += text[i];
+        }
         return digits.length < 7 ? text : `${MASK}${digits.slice(-4)}`;
     } catch (error) {
         return MASK;
@@ -364,17 +402,49 @@ export function maskPhone(value: unknown): string {
 }
 
 /** Whoever a line names, by an address or a number - or several, with commas
-    between them: each as maskEmail or maskPhone writes it. Never throws. */
+    or semicolons between them: each as maskEmail or maskPhone writes it.
+    Anything longer than a contact is a fixed mask and its length. Never throws. */
 export function maskContact(value: unknown): string {
     try {
-        const text = String(value === null || value === undefined ? "" : value);
-        /* (a number may be written with spaces in it; an address may not) */
-        const one = (part: string): string => (!part.includes("@") ? maskPhone(part)
-            : part.split(/(\s+)/).map((word, at) => (at % 2 || !word.includes("@") ? word : maskEmail(word))).join(""));
-        return text.split(/(\s*[,;]\s*)/).map((part, at) => (at % 2 ? part : one(part))).join("");
+        const text = contactText(value);
+        if (text === null) return MASK;
+        if (text.length > CONTACT_MAX) return tooLongForAContact(text);
+        let out = "";
+        let from = 0;
+        /* one pass: a part ends at a comma, a semicolon, or the end */
+        for (let i = 0; i <= text.length; i += 1) {
+            const code = i < text.length ? text.charCodeAt(i) : 44;
+            if (code !== 44 && code !== 59) continue;
+            out += contactPart(text.slice(from, i));
+            if (i < text.length) out += text[i];
+            from = i + 1;
+        }
+        return out;
     } catch (error) {
         return MASK;
     }
+}
+/* One part of a list: the spaces around it stay; a number may be written with
+   spaces in it, an address may not - so a part with an address in it is taken
+   a word at a time. */
+function contactPart(part: string): string {
+    let lead = 0;
+    while (lead < part.length && isSpace(part.charCodeAt(lead))) lead += 1;
+    let end = part.length;
+    while (end > lead && isSpace(part.charCodeAt(end - 1))) end -= 1;
+    const core = part.slice(lead, end);
+    if (!core) return part;
+    if (!core.includes("@")) return `${part.slice(0, lead)}${maskPhone(core)}${part.slice(end)}`;
+    let out = part.slice(0, lead);
+    let from = 0;
+    for (let i = 0; i <= core.length; i += 1) {
+        if (i < core.length && !isSpace(core.charCodeAt(i))) continue;
+        const word = core.slice(from, i);
+        out += word.includes("@") ? maskEmail(word) : word;
+        if (i < core.length) out += core[i];
+        from = i + 1;
+    }
+    return out + part.slice(end);
 }
 
 /* THE RULES, in the order they are applied. Each is one step: text in, text

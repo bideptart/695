@@ -413,9 +413,27 @@ test("a telephone number is written as its last four digits, and whoever a line 
         assert.equal(maskContact(maskContact(value)), wanted, "twice is once");
     }
     assert.equal(maskEmail("ada.lovelace@example.com"), "a*****@example.com");
-    /* never throws: what cannot be read is a fixed mask */
+    /* never throws: what cannot be read is a fixed mask - and so is anything that is not a text or a number (it is not made into text at all) */
     const unreadable = { toString() { throw new Error("no"); } };
-    assert.deepEqual([maskPhone(unreadable), maskContact(unreadable), maskEmail(unreadable)], [MASK, MASK, MASK]);
+    for (const value of [unreadable, {}, { email: "ada@example.com" }, [], ["ada@example.com"], Array(100000).fill("+12125550100"), () => "ada@example.com", Symbol("x")]) {
+        assert.deepEqual([maskPhone(value), maskContact(value), maskEmail(value)], [MASK, MASK, MASK]);
+    }
+    /* NO MORE THAN A CONTACT'S LENGTH IS LOOKED AT: a longer text is a fixed mask and its length, and nothing of it */
+    assert.equal(redaction.CONTACT_MAX, 256);
+    const longest = `${"a".repeat(244)}@example.com`;
+    assert.equal(longest.length, 256);
+    assert.equal(maskEmail(longest), `a${MASK}@example.com`);
+    assert.equal(maskContact(longest), `a${MASK}@example.com`);
+    for (const long of [`a${longest}`, `${" ".repeat(300)}`, `+12125550100${" ".repeat(245)}`, `ada@example.com,${" ".repeat(20000)},+12125550100`]) {
+        for (const mask of [maskEmail, maskPhone, maskContact]) {
+            assert.equal(mask(long), `${MASK}(${long.length} chars)`);
+            assert.equal(mask(mask(long)), `${MASK}(${long.length} chars)`, "twice is once");
+        }
+    }
+    /* the spaces around a part of a list stay as they were */
+    assert.equal(maskContact("  ada@example.com ,\t+12125550100 ; "), "  a*****@example.com ,\t*****0100 ; ");
+    /* and on a tagged line an address longer than that is its length */
+    assert.equal(redactLogText(`[MASTER_OTP] bypass used email=${"a".repeat(300)}@example.com device=d`), `[MASTER_OTP] bypass used email=${MASK}(312 chars) device=d`);
 });
 
 test("NEGATIVE CONTROL: the body of a list answer is never written to the service log - a list is written as its length", () => {

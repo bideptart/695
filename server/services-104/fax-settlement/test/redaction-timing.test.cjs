@@ -17,6 +17,11 @@
  * all: the whole of redactLogText on every piece repeated to exactly the
  * ceiling - what one request can cost at most - may not take more than 250 ms.
  *
+ * and, because NO ceiling stands before them: every function the helper exports
+ * that masks a person's address or number (maskEmail, maskPhone, maskContact)
+ * on long runs of each character a contact is made of, and mixtures, at 100 kB,
+ * 1 MB and 5 MB - none may take more than 50 ms.
+ *
  * A time over three fifths of its limit is taken again, twice, and the best of
  * the three counts: a machine that was busy for a moment is not a slow rule.
  * REDACTION_TIMING_TABLE=1 prints, for every rule, its slowest piece at each size.
@@ -26,12 +31,13 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { pieces, timeRules, timeAtTheCeiling, table } = require("./adversarial.cjs");
+const { pieces, timeRules, timeAtTheCeiling, table, maskFunctions, timeMasks, maskTable, MASK_PIECES } = require("./adversarial.cjs");
 
 const helperPath = process.env.REDACTION_HELPER ? path.resolve(process.env.REDACTION_HELPER) : path.join(__dirname, "..", "requestLogRedaction.js");
 const helper = require(helperPath);
 const LIMIT_AT_5_MB = Number(process.env.REDACTION_TIMING_LIMIT_MS || 500);
 const LIMIT_AT_THE_CEILING = Number(process.env.REDACTION_CEILING_LIMIT_MS || 250);
+const LIMIT_FOR_A_MASK = Number(process.env.REDACTION_MASK_LIMIT_MS || 50);
 
 test("the helper exports its rules, and they are the ones redactLogText runs", () => {
     assert.ok(Array.isArray(helper.RULES) && helper.RULES.length >= 15, "RULES");
@@ -70,4 +76,23 @@ test(`NEGATIVE CONTROL: the whole redaction of any such text at the ceiling - th
     if (process.env.REDACTION_TIMING_TABLE) console.log(`# the whole redaction at the ceiling (${helper.SCAN_MAX} characters): slowest ${worst.ms.toFixed(0)} ms, ${worst.piece}`);
     assert.deepEqual(searched, []);
     assert.ok(worst.ms <= LIMIT_AT_THE_CEILING, `${Math.round(worst.ms)} ms on ${worst.piece}`);
+});
+
+test(`NEGATIVE CONTROL: no function that masks a person's address or number takes more than ${LIMIT_FOR_A_MASK} ms on 5 MB of anything - they are called with what a caller sent, and no ceiling stands before them`, () => {
+    const names = maskFunctions(helper).map((fn) => fn.name);
+    for (const wanted of ["maskEmail", "maskPhone", "maskContact"]) assert.ok(names.includes(wanted), `${wanted} is one of them (${names.join(", ")})`);
+    assert.ok(MASK_PIECES.length >= 40);
+    const result = timeMasks(helper, LIMIT_FOR_A_MASK);
+    if (process.env.REDACTION_TIMING_TABLE) for (const line of maskTable(result, path.basename(helperPath))) console.log(`# ${line}`);
+    assert.deepEqual(result.over, []);
+    /* and what each of them says of a text longer than a contact: a fixed mask and its length - nothing of it */
+    assert.equal(helper.CONTACT_MAX, 256);
+    for (const fn of maskFunctions(helper)) {
+        for (const piece of MASK_PIECES) {
+            const long = piece.repeat(Math.ceil(257 / piece.length)).slice(0, 257);
+            assert.equal(fn.run(long), "*****(257 chars)", `${fn.name} of 257 characters of ${JSON.stringify(piece)}`);
+        }
+        assert.equal(fn.run([1, 2, 3]), "*****", `${fn.name} of a list`);
+        assert.equal(fn.run({ email: "ada@example.com" }), "*****", `${fn.name} of an object`);
+    }
 });

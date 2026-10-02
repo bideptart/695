@@ -346,6 +346,67 @@ test("NEGATIVE CONTROL: not one of those lines can throw - with a helper that ha
     assert.equal(/requestLogRedaction"\)\.mask[A-Za-z]+\(/.test(auth), false, "no unguarded call is left in the sign-in");
 });
 
+test("NEGATIVE CONTROL: every call of a mask function on the tree is one of the guarded ones, and what it is handed is ONE VALUE - a name, a property, never a body or the text of a request", () => {
+    /* every guarded call on the tree, with the function it calls and what it hands it */
+    const GUARD = /\(\(value\) => \{ try \{ const mask = require\("(?:\.\.\/)+helpers\/requestLogRedaction"\)\.(mask[A-Za-z]+); return typeof mask === "function" \? mask\(value\) : "\*{5}"; \} catch \(error\) \{ return "\*{5}"; \} \}\)\(/g;
+    const calls = [];
+    const stray = [];
+    const look = (dir) => {
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+            const full = path.join(dir, entry.name);
+            if (entry.isDirectory()) { if (entry.name !== "logs") look(full); continue; }
+            if (!entry.name.endsWith(".js")) continue;
+            const rel = path.relative(DIST, full);
+            const src = fs.readFileSync(full, "utf8");
+            let guarded = 0;
+            for (const found of src.matchAll(GUARD)) {
+                guarded += 1;
+                /* what stands between the bracket that opens the call and the one that closes it */
+                let depth = 1, at = found.index + found[0].length;
+                const from = at;
+                while (depth > 0 && at < src.length) { if (src[at] === "(") depth += 1; else if (src[at] === ")") depth -= 1; at += 1; }
+                calls.push({ rel, fn: found[1], handed: src.slice(from, at - 1) });
+            }
+            if (rel === path.join("helpers", "requestLogRedaction.js")) continue;
+            /* any other mention of a mask function of the helper is a call that is not guarded */
+            const mentions = (src.match(/requestLogRedaction"\)\.mask[A-Za-z]+|\.mask(?:Email|Phone|Contact)\(/g) || []).length;
+            if (mentions !== guarded) stray.push(`${rel}: ${mentions} mentions, ${guarded} guarded`);
+        }
+    };
+    look(DIST);
+    assert.deepEqual(stray, [], "a call of a mask function that is not one of the guarded ones");
+    assert.equal(calls.length, 34);
+    /* WHAT EACH IS HANDED: these, and nothing else. A new call site is added here by somebody who has looked at what it hands over. */
+    const ONE_VALUE = new Set([
+        "normalizedEmail",
+        'replacements.updated_by_email || replacements.updated_by || "unknown"',
+        'data.updated_by_email || data.updated_by || "unknown"',
+        "user.email", "recipient.email || recipient.phone", "actor.email",
+        "created === null || created === void 0 ? void 0 : created.email",
+        "decodedData === null || decodedData === void 0 ? void 0 : decodedData.SMS_SRC_ADDR",
+        "decodedData === null || decodedData === void 0 ? void 0 : decodedData.SMS_DST_ADDR",
+        "from", "to", 'from || "unknown"', "customer_number", "(0, exports.normaliseNumber)(our)", 'result.emailed_to || "no"',
+    ]);
+    const handed = [...new Set(calls.map((call) => call.handed))];
+    assert.deepEqual(handed.filter((value) => !ONE_VALUE.has(value)), [], "a call that hands over something that is not on the list");
+    for (const value of handed) assert.equal(/JSON\.stringify|\bbody\b|\breq\b|\bres\b|\.data\b(?!\.)|\+|`/.test(value), false, `not one value: ${value}`);
+    /* and what a value of ANY length costs: nothing - the function looks at no more than a contact's length */
+    const redaction = require(at("helpers/requestLogRedaction.js"));
+    for (const fn of new Set(calls.map((call) => call.fn))) {
+        const started = process.hrtime.bigint();
+        for (const piece of [" ", ",", " , ", "a@", "+1 "]) assert.equal(redaction[fn](piece.repeat(5 * 1024 * 1024 / piece.length)).startsWith("*****("), true, fn);
+        const took = Number(process.hrtime.bigint() - started) / 1e6;
+        assert.ok(took < 50, `${fn}: ${took.toFixed(1)} ms for five texts of 5 MB`);
+    }
+    /* THE LINE THE REVIEW SENT: the carrier's webhook with a sender of megabytes of spaces - written, masked, at once */
+    const { written } = require("./lines.cjs");
+    const started = Date.now();
+    const line = written(DIST, "controllers/SmsController.js", /console\.warn\(`\[SMS_OFF\] inbound dropped[^\n]*\);/g,
+        { companyUuid: "c-1", decodedData: { SMS_SRC_ADDR: `+1${" ".repeat(5 * 1024 * 1024)},2125550100`, SMS_DST_ADDR: "+14155550199" }, keyword: "" });
+    assert.ok(Date.now() - started < 200, `${Date.now() - started} ms`);
+    assert.deepEqual(line, ["[SMS_OFF] inbound dropped: texting is off for company=c-1 from=*****(5242893 chars) to=*****0199 keyword=none"]);
+});
+
 /* =============================================================================
  * What is installed is what is here
  * ========================================================================== */
