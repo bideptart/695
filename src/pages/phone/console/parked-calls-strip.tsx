@@ -73,6 +73,19 @@ export const parkedRowsFrom = (resp: any): ParkedCall[] => {
     }));
 };
 
+/* One pickup per slot at a time. A double click sent two calls to the same
+   slot 0.4 s apart: the first took the caller, the second was told "nothing
+   is parked there" and showed up in the call list as a call to *71. */
+const PICKUP_GUARD_MS = 4000;
+const lastPickupAt = new Map<string, number>();
+export const claimPickup = (code: string, now = Date.now()): boolean => {
+  const key = String(code || '').trim();
+  if (!key) return false;
+  if (now - (lastPickupAt.get(key) ?? 0) < PICKUP_GUARD_MS) return false;
+  lastPickupAt.set(key, now);
+  return true;
+};
+
 export const parkedCallLabel = (row: ParkedCall): string =>
   row.caller_name && row.caller_name !== row.caller_number
     ? `${row.caller_name} (${row.caller_number || 'number withheld'})`
@@ -197,7 +210,9 @@ const ParkedCallsStrip = ({
             type="button"
             className="rounded bg-amber-600 px-2 py-0.5 text-xs font-semibold text-white hover:bg-amber-700"
             title={`Dial ${row.pickup} to take this call`}
-            onClick={() => onPickup(row.pickup)}
+            onClick={() => {
+              if (claimPickup(row.pickup)) onPickup(row.pickup);
+            }}
           >
             Pick up
           </button>
