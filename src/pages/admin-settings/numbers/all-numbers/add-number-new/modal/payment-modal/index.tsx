@@ -2,10 +2,11 @@ import PaymentScreen from '@/components/payment';
 import { invalidateNumberLists } from '@/lib/number-list-cache';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { didAssign, didCompleteProcess, didCreateOrder } from '@/services/api';
 import { getEnv, handleAlert } from '@/lib/utils';
 import { CloseIcon } from '@/assets/icons';
+import { amountCorrectedText, orderPlacedText, payButtonText, refusedAmountOf } from '@/lib/number-order-amount';
 
 /* The checkout for a number bought from the Numbers page.
  *
@@ -18,6 +19,14 @@ import { CloseIcon } from '@/assets/icons';
  * licence is the only thing paid for, the number is ordered when the line is
  * added, and it is given to its person by a call that writes no call handling
  * onto it.
+ *
+ * THE AMOUNT IS THE SERVER'S (docs/FAX-ROUND-3.md, A3 and A5). What is shown
+ * on the button is the server's quote for the numbers chosen. It is still sent
+ * with the order - the server that is live today charges what it is sent - but
+ * the purchase does not depend on it: a server that works the charge out
+ * itself may ignore it, and one that refuses a different amount says what the
+ * right one is. That amount is then shown here, the order is quoted again, and
+ * paying again sends the server's own figure. Nothing is charged by a refusal.
  */
 const PaymentModal = ({
   modalState,
@@ -32,6 +41,12 @@ const PaymentModal = ({
   const queryClient = useQueryClient();
   const paymentRef = useRef<any>(null);
   const paymentData = useRef<any>(null);
+  /* The amount the server said this order costs, when it refused the one it
+     was sent. It wins over the quote for as long as this checkout is open:
+     it is the server's answer about this very order. */
+  const [serverAmount, setServerAmount] = useState<number | null>(null);
+  const [amountNotice, setAmountNotice] = useState<string | null>(null);
+  const payAmount: number | null = serverAmount ?? (typeof amount === 'number' ? amount : null);
 
   const { mutate: mutateDIDAssign } = useMutation({
     mutationKey: ['didAssign'],
@@ -49,7 +64,21 @@ const PaymentModal = ({
         paymentRef.current.handle3DSPayment(result?.payment_intent || result?.payment_intent_id);
         return;
       }
-      handleSuccess(responseData?.message);
+      /* The server's sentence, and what it says it charged. */
+      handleSuccess(orderPlacedText(response));
+    },
+    onError: (error: unknown) => {
+      /* The request layer has already shown the server's sentence. If the
+         refusal was about the amount and carries the right one, the checkout
+         takes it: the button now says what the order costs, and the quote is
+         asked for again so the bill behind this dialog is right too. The card
+         that was chosen or typed is left as it is, so paying again is one
+         press. */
+      const right = refusedAmountOf(error);
+      if (right === null) return;
+      setAmountNotice(amountCorrectedText(payAmount, right));
+      setServerAmount(right);
+      queryClient.invalidateQueries({ queryKey: ['getDIDBillingDetails'] });
     },
   });
   const handleSuccess = (message = 'Order Created Successfully') => {
@@ -161,7 +190,9 @@ const PaymentModal = ({
       did_ids: data?.virtualNumbers?.length
         ? data?.virtualNumbers?.map((item: any) => item?.value)
         : [data?.groupId?.value],
-      amount,
+      /* The server's own figure - its quote, or what it said when it refused.
+         Never a 0 standing in for an amount nobody could read. */
+      ...(payAmount !== null ? { amount: payAmount } : {}),
       country: data?.location?.value,
       did_type: data?.numberType,
       ...(didCity ? { did_city: didCity } : {}),
@@ -205,10 +236,19 @@ const PaymentModal = ({
               </div>
               <div className="text-gray-800 text-sm">Select and add your payment information</div>
             </div>
+            {amountNotice ? (
+              <p
+                role="alert"
+                data-testid="number-amount-corrected"
+                className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-gray-900"
+              >
+                {amountNotice}
+              </p>
+            ) : null}
             <PaymentScreen
               ref={paymentRef}
               onSuccessPayment={onSuccessPayment}
-              submitButtonText={`Pay $${amount || 0} due today`}
+              submitButtonText={payButtonText(payAmount)}
               isSavedPaymentCard={false}
               onSuccess3dsPayment={() => handle3DSSuccess()}
               onFailure3dsPayment={handle3DSFailure}

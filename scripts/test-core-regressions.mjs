@@ -152,6 +152,15 @@ try {
   }
   copyFileSync(join(root, 'tests', 'no-typed-addon-prices-test.cjs'), join(tests, 'no-typed-addon-prices-test.cjs'));
   run(process.execPath, [join(tests, 'no-typed-addon-prices-test.cjs')]);
+  /* What a call number costs today is the server's quote, a missing quote is
+     not a price of 0, and a refusal that carries the right amount is read
+     wherever the server put it (docs/FAX-ROUND-3.md, A3 and A5). */
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/lib/number-order-amount.ts', '--bundle', '--platform=node', '--format=cjs',
+    `--outfile=${join(tests, 'number-order-amount.build.cjs')}`,
+  ]);
+  copyFileSync(join(root, 'tests', 'number-order-amount-test.cjs'), join(tests, 'number-order-amount-test.cjs'));
+  run(process.execPath, [join(tests, 'number-order-amount-test.cjs')]);
   /* What the numbers table says about a number and which actions its row
      offers - a fax line above all, which is not a voice number with something
      missing. These three have @/ imports, so they are bundled with the alias. */

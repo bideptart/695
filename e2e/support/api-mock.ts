@@ -507,6 +507,46 @@ export type MockOptions = {
    * holds when the page opens.
    */
   socket?: { notifications?: Json[] };
+  /**
+   * The numbers each person holds, by their uuid, as the `assigned_did` a
+   * person record carries on POST /api/user/list. Unset, the rows carry none,
+   * as before.
+   */
+  assignedDid?: Record<string, Json[]>;
+  /**
+   * What POST /api/did/user-assigned answers, by the `user_uuid` asked for
+   * ('' for the signed-in person). Unset, the endpoint answers an empty list
+   * as before.
+   */
+  userAssigned?: Record<string, Json[]>;
+  /**
+   * Buying a call number from our own stock (Numbers > Add number). Setting
+   * this answers the endpoints the wizard reads: the countries, the number
+   * types, the stock, the quote and the order.
+   *
+   * `quote` is what POST /api/did/billing-details says one number costs (the
+   * shape DidwwControllerOwn.billingDetails sends); 'unavailable' answers 500.
+   *
+   * `order` is how POST /api/didw/create-order treats the amount the browser
+   * sends (docs/FAX-ROUND-3.md, A3):
+   *   'ignores'  - the server works the charge out itself and takes the order
+   *                whatever amount came with it. The default.
+   *   'refuses'  - an amount more than a cent from `serverAmount` is answered
+   *                422 in the server's own sentence, which carries the right
+   *                amount; the right amount, or none at all, is taken.
+   * Either way the answer to an order that is taken says what was charged
+   * (`amount`), the monthly price (`monthly_price`) and how many (`numbers`),
+   * as the server half does.
+   * After a refusal the quote answers with `quoteAfterRefusal`, when given -
+   * the price changed between the quote and the order.
+   */
+  numberPurchase?: {
+    quote?: Json | 'unavailable';
+    order?: 'ignores' | 'refuses';
+    serverAmount?: number;
+    quoteAfterRefusal?: Json;
+    stock?: Json[];
+  };
   /** The plans on sale, as GET /api/plan/list returns them. Unset, the list is empty as before. */
   plans?: Json[];
   /** The company's saved cards, as POST /api/card/list returns them. */
@@ -723,6 +763,9 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
     };
   };
   const refused = (message: string, status = 422) => ({ status, body: { success: false, message } });
+  /* What the number order remembers: whether an amount has been refused, and
+     how many orders were taken. */
+  const numberOrder = { refused: false, placed: 0 };
   await page.route('https://upload.example.invalid/**', (route) => route.fulfill({ status: 200, body: '' }));
 
   await page.route('**/api/**', async (route: Route) => {
@@ -840,6 +883,10 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
             first_name: 'Ada',
             last_name: 'Lovelace',
             email: 'ada@example.invalid',
+            /* The number wizard fills its Site box from the person's own site
+               and loops for ever when they have none, which no real person is
+               without. Sent only where a journey buys a number. */
+            ...(options.numberPurchase ? { site_uuid: 'site-1', site_detail: { name: 'Head office' } } : {}),
             // useCompanyFeatures reads admin-ness off this one string.
             role: options.notAnAdmin ? 'AGENT' : 'ADMIN',
             role_data: { name: options.notAnAdmin ? 'AGENT' : 'ADMIN', permission: { plan_features: options.notAnAdmin ? {} : PLAN_FEATURES } },
@@ -1136,6 +1183,49 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
         return json({ success: true, data: { message: 'Number released. It is kept for 30 days in case you need it back, then given back to the carrier.' } });
       }
 
+      /* --- buying a call number --------------------------------------------
+         Shapes from the wizard that reads them (add-number-new/step-one.tsx,
+         lib/did-inventory.ts) and from default-api's DidwwControllerOwn. */
+      case pathname.endsWith('/api/did/country-list-V2') && Boolean(options.numberPurchase):
+        return json(rows([{ uuid: 'country-us', country_name: 'United States', country_code_iso2: 'US', status: 1 }]));
+
+      case pathname.endsWith('/api/didw/group-types') && Boolean(options.numberPurchase):
+        return json(rows([{ id: 'group-type-local', name: 'Local' }, { id: 'group-type-tollfree', name: 'Toll-free' }]));
+
+      case pathname.endsWith('/api/did/inventory/available') && Boolean(options.numberPurchase):
+        return json(rows(options.numberPurchase?.stock || [
+          { did_number: '+12135550100', area_code: '213', area_name: 'Los Angeles', region_name: 'California', did_type: 'local' },
+          { did_number: '+16145550111', area_code: '614', area_name: 'Columbus', region_name: 'Ohio', did_type: 'local' },
+        ]));
+
+      case pathname.endsWith('/api/did/billing-details') && Boolean(options.numberPurchase): {
+        const purchase = options.numberPurchase!;
+        if (purchase.quote === 'unavailable') return json({ success: false, message: 'Unhandled error occurred while fetching billing details.' }, 500);
+        const quote = numberOrder.refused && purchase.quoteAfterRefusal ? purchase.quoteAfterRefusal : purchase.quote;
+        return json(ok({ rows: { plan_expiration_date: '2026-10-18', package_type: String(body?.packages_type || ''), package_uuid: 'package-us-local', ...(quote as Json) } }));
+      }
+
+      case pathname.endsWith('/api/didw/create-order') && Boolean(options.numberPurchase): {
+        const purchase = options.numberPurchase!;
+        const count = Array.isArray(body?.did_ids) ? (body?.did_ids as unknown[]).length : 1;
+        const quoted = (numberOrder.refused && purchase.quoteAfterRefusal ? purchase.quoteAfterRefusal : purchase.quote) as any;
+        /* What the server charges: its own sum, whatever the browser said. */
+        const charged = purchase.serverAmount ?? cents(Math.round(Number(quoted?.prorated_cost) * 100) * count / 100);
+        const said = body?.amount === undefined || body?.amount === null || body?.amount === '' ? null : Number(body.amount);
+        if (purchase.order === 'refuses' && said !== null && Math.abs(Math.round(said * 100) - Math.round(charged * 100)) > 1) {
+          numberOrder.refused = true;
+          return json({
+            success: false,
+            message: `The amount due for ${count === 1 ? 'this number' : `these ${count} numbers`} is $${charged.toFixed(2)}, not $${said.toFixed(2)}. Nothing was charged - please refresh the page and try again.`,
+          }, 422);
+        }
+        numberOrder.placed += 1;
+        return json({
+          success: true,
+          data: { message: 'Order Created Successfully', result: { requires_action: false, did_status: 'processing', amount: charged, monthly_price: Number(quoted?.original_price), numbers: count } },
+        });
+      }
+
       case pathname.endsWith('/api/card/list') && Array.isArray(options.savedCards):
         return json(rows(options.savedCards));
 
@@ -1252,7 +1342,10 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
         return json(rows([
           person(ME_UUID, 'Ada', 'Lovelace', 'ACCOUNT_OWNER', OWNER_ROLE_UUID),
           person(OTHER_UUID, 'Grace', 'Hopper', 'AGENT', AGENT_ROLE_UUID),
-        ]));
+        ].map((row) => (options.assignedDid?.[row.uuid] ? { ...row, assigned_did: options.assignedDid[row.uuid] } : row))));
+
+      case pathname.endsWith('/api/did/user-assigned') && Boolean(options.userAssigned):
+        return json(rows(options.userAssigned?.[String(body?.user_uuid || '')] || []));
 
       case pathname.endsWith('/api/user/add-member'):
         return json(ok({ createdUsers: [{ uuid: 'new-person-uuid', email: String((body?.users as any)?.[0]?.email || '') }] }, 'People added'));
