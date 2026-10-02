@@ -213,5 +213,48 @@ t('the quoted column is marked quoted and prints no price',
   ladder.columns[2].quoted === true && ladder.columns[2].priceLine === 'Priced on a quote'
   && ladder.columns[0].quoted === false);
 
+console.log('  --- fax is an add-on, never a plan tick ---');
+/* docs/FAX-LICENCE-MODEL.md: "Fax is never part of a seat plan. It is sold as
+   a fax-line licence, a recurring add-on available on every plan the provider
+   allows it on." The row used to read the plan's `messages.access.FAX` flag
+   and print a tick where it was on - and the back office creates every new
+   plan with that flag on - so the pricing page said "included" of something
+   the Add-ons page sells the same company a licence for. */
+const FAX = 'Internet fax';
+const phone = (over = {}) => ({
+  uuid: 'std', plan_name: 'Business phone Standard', product_line: 'BUSINESS', tier: 'Standard', tier_rank: 1,
+  billing_model: 'PER_SEAT', min_seats: 1, licenses: 50, show_on_pricing: 1, status: 'A', cost: cost(20),
+  fax_rate_card_uuid: '8c0e5d5e-0000-4000-8000-00000000fa01',
+  features: { plan_features: { messages: { IS_SHOW: true, access: { SMS: true, MMS: true, FAX: false }, action: { send_fax: false } } } },
+  ...over,
+});
+const withFlag = (on) => ({ plan_features: { messages: { IS_SHOW: true, access: { SMS: true, MMS: true, FAX: on }, action: { send_fax: on } } } });
+const business = (plans) => f.buildParity(plans, 'MONTHLY', null, 'BUSINESS');
+const faxRow = f.PARITY_SECTIONS.flatMap((sec) => sec.rows).find((r) => r.label === FAX);
+t('the fax row is not read off a plan flag', !!faxRow && faxRow.module === undefined && faxRow.access === undefined && faxRow.soldSeparately === true);
+t('a plan with fax rates sells it as an add-on', says(business([phone()]), FAX, 0, 'Add-on'));
+t('the plan\'s FAX flag being ON does not make it a tick', says(business([phone({ features: withFlag(true) })]), FAX, 0, 'Add-on')
+  && !ticks(business([phone({ features: withFlag(true) })]), FAX, 0));
+t('nor does the flag being off take the add-on away', says(business([phone({ features: withFlag(false) })]), FAX, 0, 'Add-on'));
+t('the one-plan reader agrees', f.parityCell(faxRow, phone({ features: withFlag(true) })).text === 'Add-on');
+/* Round 3: a plan with no fax rate card is not sold fax - there is nothing to
+   price a page by. Only a record that SAYS it has none. */
+t('a plan whose record has no fax rate card gets a dash, not an offer',
+  dash(business([phone({ fax_rate_card_uuid: null })]), FAX, 0) && dash(business([phone({ fax_rate_card_uuid: '' })]), FAX, 0)
+  && dash(business([phone({ fax_rate_card_uuid: '   ' })]), FAX, 0));
+t('and the dash is not turned back into "Add-on"', f.parityCell(faxRow, phone({ fax_rate_card_uuid: null })).kind === 'none');
+const noColumn = phone(); delete noColumn.fax_rate_card_uuid;
+t('a column with no record behind it says nothing about rate cards, and nothing said is not "no"',
+  says(business([noColumn]), FAX, 0, 'Add-on'));
+const quotedPhone = { uuid: 'enterprise-business', plan_name: 'Enterprise', billing_model: 'QUOTE', product_line: 'BUSINESS', licenses: null, cost: null };
+const mixed = business([phone(), phone({ uuid: 'basic', plan_name: 'Basic', fax_rate_card_uuid: null }), quotedPhone]);
+t('each column answers for its own plan', says(mixed, FAX, 0, 'Add-on') && dash(mixed, FAX, 1) && says(mixed, FAX, 2, 'Add-on'));
+t('a quoted column never turns the row into a tick by inheriting', mixed.sections.flatMap((sec) => sec.rows).find((r) => r.label === FAX).cells.every((c) => c.kind !== 'check'));
+/* The other add-on rows are unchanged: read off the plan first, "Add-on" where
+   the plan does not carry it. */
+const numbersOn = { plan_features: { virtual_numbers: { IS_SHOW: true }, messages: { IS_SHOW: true, access: { FAX: false } } } };
+t('a row that IS part of some plans still ticks where the plan carries it', ticks(business([phone({ features: numbersOn })]), 'Additional numbers', 0));
+t('and still says "Add-on" where it does not', says(business([phone()]), 'Additional numbers', 0, 'Add-on'));
+
 console.log(`\n  ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

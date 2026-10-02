@@ -16,6 +16,12 @@ export interface ParityRow {
   always?: boolean;
   field?: string;
   addon?: string;
+  /* Sold only as an add-on, never part of a plan: the row is not read off the
+     plan's feature flags at all. `rateCard` names the plan column the add-on
+     needs before it can be sold on that plan; a record that says in so many
+     words it has none gets a dash. See `soldSeparatelyCell`. */
+  soldSeparately?: boolean;
+  rateCard?: string;
   /* An allowance column on the record, printed as a number. Blank or zero is a
      dash on a priced plan - the plan does not include it - and "As agreed" on a
      quoted one, where a blank means nobody typed a figure into a record that is
@@ -37,7 +43,13 @@ export const PARITY_SECTIONS: ParitySection[] = [
     title: 'Business phone system',
     rows: [
       { label: 'Unlimited calling', module: 'advance_call_management' },
-      { label: 'Internet fax', module: 'messages', access: 'FAX', addon: 'fax' },
+      /* Fax is never part of a seat plan (docs/FAX-LICENCE-MODEL.md): it is a
+         licence per fax line, an add-on on every plan that has fax rates. This
+         row used to read the plan's `messages.access.FAX` flag and print a
+         tick where it was on - "included" - beside an Add-ons page that sells
+         the same company a licence. A plan record can still carry that flag
+         from before the licence model; it does not make fax part of the plan. */
+      { label: 'Internet fax', addon: 'fax', soldSeparately: true, rateCard: 'fax_rate_card_uuid' },
       { label: 'HD voice', module: 'advance_call_management' },
       { label: 'Business phone numbers (per seat)', module: 'virtual_numbers' },
       { label: 'Additional numbers', module: 'virtual_numbers', addon: 'extra_number' },
@@ -517,10 +529,37 @@ const includedIn = (row: ParityRow, plan: PricingPlan): boolean => {
   return row.access ? flagOn(blobOf(mod.access)[row.access]) : true;
 };
 
+const ADD_ON: CompareCell = { kind: 'text', text: 'Add-on' };
+
+/** A row for something sold only as an add-on: "Add-on" on every plan it can
+ *  be sold on, and never a tick.
+ *
+ *  The one thing the plan record decides is whether it can be sold there at
+ *  all. Fax needs the plan's fax rate card - with none there is nothing to
+ *  price a page by, so the server does not sell that plan a licence
+ *  (helpers/faxLicence: planLacksFaxRates) - and a column for such a plan gets
+ *  a dash, not an offer of something that cannot be used. Only a record that
+ *  SAYS it has none does this: null or an empty string in the column. A column
+ *  with no record behind it (the quoted Enterprise rung the page adds, a ladder
+ *  card) says nothing about rate cards, and nothing said is not "no".
+ *
+ *  What this cannot say: whether the provider has taken the add-on off that
+ *  plan, priced it differently there, or included it (addon_plan_overrides).
+ *  Those are not in the public plan list, so the public page cannot print
+ *  them; a signed-in company reads them, for its own plan, on Add-ons. */
+const soldSeparatelyCell = (row: ParityRow, plan: PricingPlan): CompareCell => {
+  if (!row.rateCard) return ADD_ON;
+  const record = plan as unknown as Record<string, unknown>;
+  if (!(row.rateCard in record)) return ADD_ON;
+  const card = record[row.rateCard];
+  return card === null || String(card).trim() === '' ? NONE : ADD_ON;
+};
+
 /** One cell as the plan's own record answers it, before a quoted column
     inherits anything and before the add-on fallback. */
 const ownCell = (row: ParityRow, plan: PricingPlan): CompareCell => {
   if (row.always) return { kind: 'check' };
+  if (row.soldSeparately) return soldSeparatelyCell(row, plan);
   /* Seat minimums keep seatCell, not the AI branch's seatText: seatCell alone
      knows a quoted record with no number reads "As agreed" rather than "1",
      which is the behaviour plan-compare-test.cjs already pins for the seat
@@ -538,7 +577,9 @@ const ownCell = (row: ParityRow, plan: PricingPlan): CompareCell => {
     inherited rather than being told to buy an add-on for something the plans
     beside it include. */
 const withAddon = (row: ParityRow, cell: CompareCell): CompareCell =>
-  cell.kind === 'none' && row.addon ? { kind: 'text', text: 'Add-on' } : cell;
+  /* A sold-separately row has already answered for itself: its dash means
+     "cannot be sold on this plan", and must not be turned back into an offer. */
+  cell.kind === 'none' && row.addon && !row.soldSeparately ? ADD_ON : cell;
 
 /** One cell, read against a single plan with nothing else on the page to
     inherit from. buildParity is what the table uses. */
