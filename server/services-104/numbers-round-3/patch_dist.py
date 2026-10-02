@@ -57,7 +57,11 @@ The security pass that joined this round (S2-S8), and what the independent
 review of the same day added (SR1-SR5), are applied by the same run too: the
 decisions are in exposure.js and exposureStore.js beside this file (installed as
 helpers), and the edits are under "Closing data exposure" and "What the
-independent security review added" below.
+independent security review added" below. The four last items before the
+release was frozen (Z1 a stock number is put back on sale only by the order
+that took it; Z3 the billing list's columns; Z4 identities; and the way out of
+the included-number refusal, INCLUDED_NUMBER_MODE=report) are in the same
+sections and in "Z1" at the end.
 
 Marker: MCM_NUMBERS_ROUND3_V1. docs/FAX-ROUND-3.md is the specification.
 """
@@ -1763,8 +1767,15 @@ SEAT = '''                        attributes: ["uuid", "first_name", "last_name"
                        have an included number left (helpers/exposure:
                        includedNumberLeft - the count POST /api/didw/claim-included
                        keeps), and that number is counted as used below, in the
-                       same transaction as the row. */
-                    const includedNumber = require("../../helpers/exposure").includedNumberLeft(targetUser);
+                       same transaction as the row.
+                       THE WAY OUT: INCLUDED_NUMBER_MODE=report in .env turns
+                       the refusal back into a log line (INCLUDED_NUMBER_REPORT)
+                       - the number is ordered with no payment, as before -
+                       until it is decided what such a seat should be offered. */
+                    const includedNumber = require("../../helpers/exposure").includedNumberFor(targetUser, process.env.INCLUDED_NUMBER_MODE);
+                    if (includedNumber.line) {
+                        console.warn(includedNumber.line);
+                    }
                     if (!includedNumber.ok) {
                         throw new Error(includedNumber.message);
                     }
@@ -1775,7 +1786,9 @@ SEAT_USED_WAS = '''                    yield transaction.commit();
 '''
 
 SEAT_USED = '''                    /*MCM_NUMBERS_ROUND3_V1*/
-                    yield User_1.default.update({ did_entitlement_used: includedNumber.used + 1 }, { where: { uuid: targetUser.uuid, company_uuid }, transaction });
+                    if (includedNumber.count) {
+                        yield User_1.default.update({ did_entitlement_used: includedNumber.used + 1 }, { where: { uuid: targetUser.uuid, company_uuid }, transaction });
+                    }
                     yield transaction.commit();
                     successCount++;
 '''
@@ -1783,7 +1796,11 @@ SEAT_USED = '''                    /*MCM_NUMBERS_ROUND3_V1*/
 
 def did_controller_exposure(src):
     src = edit(src, SEAT_WAS, SEAT, 'assign-number: the seat has an included number left')
-    return edit(src, SEAT_USED_WAS, SEAT_USED, 'assign-number: the included number is counted')
+    src = edit(src, SEAT_USED_WAS, SEAT_USED, 'assign-number: the included number is counted')
+    return edit(src, '''            return _super.sendError.call(this, res, "Unable to assign number(s).", {
+''', '''            /*MCM_NUMBERS_ROUND3_V1*/ /* the portal shows this sentence and nothing else: say why, when the why is one thing */
+            return _super.sendError.call(this, res, require("../../helpers/exposure").assignRefusalMessage(errorMessages), {
+''', 'assign-number: what the person is told')
 
 
 # --- S4: routers/planRoute.js (the tax quote, the contact form) and the renewal session -----------------
@@ -1942,6 +1959,19 @@ def did_controller_review(src):
 # --- SR1: controllers/BillingController.js, the list's filter ---------------------------------------
 
 def billing_controller(src):
+    src = edit(src, '''                attributes: {
+                    exclude: ["id"], // Exclude company_uuid from the result
+                },
+                include
+''', '''                /*MCM_NUMBERS_ROUND3_V1*/
+                /* The columns the billing screens read, and no others
+                   (helpers/exposure: BILLING_LIST_SHOWN). Every column of the
+                   payment was answered - the provider's charge id and
+                   payment-method id, the address it was paid from - to any
+                   member of the company. */
+                attributes: [...require("../helpers/exposure").BILLING_LIST_SHOWN],
+                include
+''', 'billing: what a row of the list carries')
     return edit(src, '''            if (filter.length > 0) {
                 filter.forEach(({ key, value }) => {
                     where[key] = { [sequelize_1.Op.like]: `%${value}%` };
@@ -2093,11 +2123,17 @@ const canChangePlan = (0, PermissionGuard_1.RequirePermission)("billing.action.c
 
 # --- SR1: controllers/Identity/IdentityController.js, the number an identity is put on --------------------------------
 
+IDENTITY_OWN = 'require("../../helpers/exposureStore").ownRow(req, '
+
 def identity_controller(src):
-    return edit(src, '''                const { uuid: user_uuid } = req.auth;
+    # SR1: the number an identity is put on is the caller's company's.
+    src = edit(src, '''                const { uuid: user_uuid } = req.auth;
                 const didResult = yield DIDNumber_1.default.findOne({
                     where: { did_number },
                 });
+                if (!didResult) {
+                    return _super.sendError.call(this, res, "Didnumber not found");
+                }
 ''', '''                const { uuid: user_uuid } = req.auth;
                 /*MCM_NUMBERS_ROUND3_V1*/
                 /* The caller's company's number, or none. It was found by the
@@ -2106,7 +2142,100 @@ def identity_controller(src):
                 const didResult = yield DIDNumber_1.default.findOne({
                     where: { did_number: String(did_number === null || did_number === undefined ? "" : did_number), company_uuid: require("../../helpers/exposureStore").callerCompany(req) },
                 });
-''', 'identity: the number an identity is put on')
+                if (!didResult) {
+                    return _super.sendError.call(this, res, "Didnumber not found");
+                }
+                /* ...and the identity and the address put on it are the
+                   caller's company's own (Z4): the carrier was handed
+                   whatever ids the body named - another company's verified
+                   identity could be put on the caller's number. */
+                if (!(yield IDENTITY_OWN_CALL IdentityModel_1.default, { identity_id: String(identity_id === null || identity_id === undefined ? "" : identity_id) }))) {
+                    return _super.sendError.call(this, res, "The provided identity ID does not exist.");
+                }
+                if (!(yield IDENTITY_OWN_CALL IdentityAddressModel_1.default, { address_id: String(address_id === null || address_id === undefined ? "" : address_id) }))) {
+                    return _super.sendError.call(this, res, "The provided address ID does not exist.");
+                }
+'''.replace("IDENTITY_OWN_CALL ", IDENTITY_OWN), 'identity: the number, the identity and the address that are put together')
+
+    # Z4: an identity, an address and a proof are found by their id AND by
+    # whose they are - the person who made the row must be in the caller's
+    # company (helpers/exposureStore: ownRow). Another company's row is
+    # answered exactly as one that is not there.
+    src = edit(src, '                const identityExist = yield IdentityModel_1.default.findOne({ where: { identity_id: uuid } });\n',
+               '                /*MCM_NUMBERS_ROUND3_V1*/ /* the caller\'s company\'s identity, or none */\n'
+               '                const identityExist = yield ' + IDENTITY_OWN + 'IdentityModel_1.default, { identity_id: uuid });\n', 'identity: update')
+    src = edit(src, '                const identityExist = yield IdentityModel_1.default.findOne({ where: { identity_id } });\n',
+               '                /*MCM_NUMBERS_ROUND3_V1*/ /* the caller\'s company\'s identity, or none */\n'
+               '                const identityExist = yield ' + IDENTITY_OWN + 'IdentityModel_1.default, { identity_id });\n', 'identity: an address is added to, or changed on, an identity', times=2)
+    src = edit(src, '                const identity = yield IdentityModel_1.default.findOne({ where: { identity_id } });\n',
+               '                /*MCM_NUMBERS_ROUND3_V1*/ /* the caller\'s company\'s identity, or none */\n'
+               '                const identity = yield ' + IDENTITY_OWN + 'IdentityModel_1.default, { identity_id });\n', 'identity: a proof or a document is uploaded to an identity', times=3)
+    src = edit(src, '                const identityAddressExist = yield IdentityAddressModel_1.default.findOne({ where: { address_id } });\n',
+               '                /*MCM_NUMBERS_ROUND3_V1*/ /* the caller\'s company\'s address, or none */\n'
+               '                const identityAddressExist = yield ' + IDENTITY_OWN + 'IdentityAddressModel_1.default, { address_id });\n', 'identity: an address is changed')
+    src = edit(src, '                const address = yield IdentityAddressModel_1.default.findOne({ where: { address_id } });\n',
+               '                /*MCM_NUMBERS_ROUND3_V1*/ /* the caller\'s company\'s address, or none */\n'
+               '                const address = yield ' + IDENTITY_OWN + 'IdentityAddressModel_1.default, { address_id });\n', 'identity: a proof is uploaded to an address')
+    src = edit(src, '''                const result = yield IdentityModel_1.default.findOne({
+                    where: { identity_id },
+                });
+''', '''                /*MCM_NUMBERS_ROUND3_V1*/
+                /* The caller's company's identity, or none. It was found by
+                   its id alone: anybody signed in could delete any company's
+                   identity - at the carrier too - with its addresses and its
+                   proof files. */
+                const result = yield ''' + IDENTITY_OWN + '''IdentityModel_1.default, { identity_id });
+''', 'identity: delete')
+    src = edit(src, '''                const result = yield IdentityAddressModel_1.default.findOne({
+                    where: { address_id },
+                });
+''', '''                /*MCM_NUMBERS_ROUND3_V1*/ /* the caller's company's address, or none */
+                const result = yield ''' + IDENTITY_OWN + '''IdentityAddressModel_1.default, { address_id });
+''', 'identity: an address is deleted')
+    src = edit(src, '''                const proof = yield IdentityProofModel_1.default.findOne({
+                    where: {
+                        [sequelize_1.Op.or]: [
+                            { proof_id }, // match proof_id
+                            { uuid: proof_id } // OR match uuid with same incoming value
+                        ]
+                    }
+                });
+''', '''                /*MCM_NUMBERS_ROUND3_V1*/ /* the caller's company's proof, or none */
+                const proof = yield ''' + IDENTITY_OWN + '''IdentityProofModel_1.default, {
+                    [sequelize_1.Op.or]: [
+                        { proof_id }, // match proof_id
+                        { uuid: proof_id } // OR match uuid with same incoming value
+                    ]
+                });
+''', 'identity: a proof is deleted')
+
+    # Z4: the carrier's answer about a verification (no sign-in).
+    src = edit(src, '''                const requestData = req.body;
+                const address_verification_id = requestData.address_verification_id;
+                const status = requestData === null || requestData === void 0 ? void 0 : requestData.status;
+                const reject_reasons = requestData.reject_reason;
+                const result = yield didAdressVerificationModel_1.default.findOne({
+                    where: { address_verification_id },
+                });
+''', '''                const requestData = req.body;
+                /*MCM_NUMBERS_ROUND3_V1*/
+                /* A CARRIER'S CALLBACK, WITH NO SIGN-IN - and nothing in a
+                   request proves it is the carrier's. It kept a copy of
+                   whatever anybody posted, whether or not it named anything
+                   of ours. It is held to the one thing that can be checked:
+                   the verification it names must be one THIS platform
+                   started (helpers/exposureStore: startedVerification). One
+                   that is not is answered as ever, changes nothing and is not
+                   kept. */
+                const result = yield require("../../helpers/exposureStore").startedVerification(requestData);
+                if (!result) {
+                    return _super.sendSuccess.call(this, res, "callback recived");
+                }
+                const address_verification_id = result.address_verification_id;
+                const status = requestData === null || requestData === void 0 ? void 0 : requestData.status;
+                const reject_reasons = requestData.reject_reason;
+''', 'identity: the carrier callback, whose verification it is')
+    return src
 
 
 # --- SR4: controllers/DID/DidwwControllerOwn.js, the number type as a VALUE ------------------------------------------------
@@ -2144,6 +2273,88 @@ def app_js_docs(src):
 ''', 'the interactive API documents')
 
 
+# =====================================================================================
+# Z1: a stock number an order took, and then went on without, is put back on
+# sale only if THAT order took it - and never when a number row holds it. The
+# rule is helpers/numbersRound3 (shelfPutBack); the write is
+# helpers/numbersRound3Store (putBackOnShelf).
+# =====================================================================================
+
+# --- helpers/didInventory.js -------------------------------------------------------------
+
+def did_inventory(src):
+    src = edit(src, '''        if (Number(affected) > 0)
+            return row;
+''', '''        /*MCM_NUMBERS_ROUND3_V1*/
+        /* The row says whether THIS call is the one that sold it (the count of
+           rows it changed). The answer below - "this company already owns
+           it" - is a row that read `sold` before the call began, and must
+           never be mistaken for one, by whoever puts a claim back. */
+        if (Number(affected) > 0)
+            return Object.assign(row, { taken_now: true });
+''', 'stock: the claim says whether it took the number')
+    return edit(src, '''/** Put a number back, for a purchase that failed after the claim. */
+const returnToInventory = (didNumber) => __awaiter(void 0, void 0, void 0, function* () {
+    const digits = String(didNumber || "").replace(/[^0-9]/g, "");
+    if (!digits)
+        return;
+    try {
+        yield database_1.sequelize.query(`UPDATE did_inventory
+                SET status = 'free', company_uuid = NULL, sold_at = NULL,
+                    held_until = NULL, held_by = NULL
+              WHERE did_number = :number AND status = 'sold'`, { replacements: { number: digits }, type: sequelize_1.QueryTypes.UPDATE });
+    }
+    catch (error) {
+''', '''/** Put a number back, for a purchase that failed after the claim. */
+/*MCM_NUMBERS_ROUND3_V1*/
+/* PUT BACK ONLY WHAT THIS ORDER TOOK. This set the stock row of the number
+   back to on-sale by the number alone, wherever the row read `sold` - which
+   is also what the row of a number its company bought long ago reads. An
+   order that named a stock number the company already had, beside a carrier
+   number, put the customer's live number back on sale. `taken` says whose
+   order it was and whether the claim itself took the number; a number that
+   any number row holds - on an account, or released - is left where it is
+   (helpers/numbersRound3Store: putBackOnShelf). Called with no `taken`, it
+   puts nothing back. */
+const returnToInventory = (didNumber, taken) => __awaiter(void 0, void 0, void 0, function* () {
+    const digits = String(didNumber || "").replace(/[^0-9]/g, "");
+    if (!digits)
+        return;
+    try {
+        yield require("./numbersRound3Store").putBackOnShelf(digits, taken);
+    }
+    catch (error) {
+''', 'stock: what is put back on sale')
+
+
+# --- controllers/DID/DidwwControllerOwn.js: createOrderInternal ------------------------------
+
+def didww_own_stock(src):
+    src = edit(src, '''                const claimed = [];
+                for (const one of ids) {
+                    const row = yield (0, didInventory_1.claimFromInventory)(one, userData === null || userData === void 0 ? void 0 : userData.company_uuid);
+                    if (row) {
+''', '''                const claimed = [];
+                /*MCM_NUMBERS_ROUND3_V1*/
+                /* Which of them THIS order took from the shelf - as against a
+                   number the company already had, whose row also says sold. */
+                const takenNow = new Set();
+                for (const one of ids) {
+                    const row = yield (0, didInventory_1.claimFromInventory)(one, userData === null || userData === void 0 ? void 0 : userData.company_uuid);
+                    if (row && row.taken_now === true)
+                        takenNow.add(row.did_number);
+                    if (row) {
+''', 'stock: which numbers this order took')
+    return edit(src, '''                for (const c of claimed) {
+                    yield (0, didInventory_1.returnToInventory)(c.didNumber);
+                }
+''', '''                for (const c of claimed) {
+                    /*MCM_NUMBERS_ROUND3_V1*/ /* only what this order took, and only for this company */
+                    yield (0, didInventory_1.returnToInventory)(c.didNumber, { company: userData === null || userData === void 0 ? void 0 : userData.company_uuid, takenNow: takenNow.has(c.didNumber) });
+                }
+''', 'stock: what is put back')
+
+
 def chain(*edits):
     """One file, several edits, in order."""
     def run(src):
@@ -2157,8 +2368,9 @@ def chain(*edits):
 FILES = [
     ("controllers/DID/DidController.js", chain(did_controller, did_controller_exposure, did_controller_review)),
     ("controllers/DID/DidwwController.js", release_handler),
-    ("controllers/DID/DidwwControllerOwn.js", chain(cooling_off_handler, didww_own_exposure, didww_own_review)),
+    ("controllers/DID/DidwwControllerOwn.js", chain(cooling_off_handler, didww_own_exposure, didww_own_review, didww_own_stock)),
     ("helpers/CommonHelper.js", common_helper),
+    ("helpers/didInventory.js", did_inventory),
     ("controllers/Stripe/PaymentController.js", chain(payment_controller, payment_controller_wiring, payment_controller_review)),
     ("controllers/CronController.js", chain(cron_controller, cron_controller_wiring)),
     ("controllers/FaxController.js", fax_controller),

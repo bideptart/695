@@ -79,6 +79,34 @@ async function shelfGivenUp(row, outcome, transaction) {
 }
 exports.shelfGivenUp = shelfGivenUp;
 
+/** A stock number an order took, and then went on without, goes back on
+ *  sale - if this order really took it, and nobody has it
+ *  (numbersRound3.shelfPutBack). `taken` is `{ company, takenNow }`: whose
+ *  order it was, and whether the claim itself changed the row. The statement
+ *  names that company too, so that it can only ever undo that company's own
+ *  claim. Resolves to how many stock rows went back on sale (0 or 1); a number
+ *  left where it is, is said so in the error log. Throws if the database
+ *  cannot be read or written - the caller decides what that means. */
+async function putBackOnShelf(didNumber, taken) {
+    const number = numbersRound3.digitsOf(didNumber);
+    if (!number) return 0;
+    const takenNow = Boolean(taken && taken.takenNow === true);
+    const heldRows = takenNow
+        ? await model("DIDNumber").count({ where: { did_number: numbersRound3.storedForms(number) }, paranoid: false })
+        : 0;
+    const rule = numbersRound3.shelfPutBack({ takenNow, heldRows });
+    if (!rule.ok) {
+        console.error(numbersRound3.shelfNotPutBackLine({ didNumber: `+${number}`, why: rule.why }));
+        return 0;
+    }
+    const [, changed] = await require("../config/database").sequelize.query(
+        "UPDATE did_inventory SET status = 'free', company_uuid = NULL, sold_at = NULL, held_until = NULL, held_by = NULL"
+        + " WHERE did_number = :number AND status = 'sold' AND company_uuid <=> :company",
+        { replacements: { number, company: text(taken && taken.company) || null }, type: "UPDATE" });
+    return Number(changed) || 0;
+}
+exports.putBackOnShelf = putBackOnShelf;
+
 /* --- A2: bringing a released number back --------------------------------------------- */
 
 /** POST /api/did/undo-release, once the row has been found among the company's

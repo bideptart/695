@@ -637,3 +637,28 @@ test("the error logs: the finished line is redacted, and only the line", () => {
     const untouched = { level: "info", message: "x" };
     assert.equal(format.transform(untouched), untouched);
 });
+
+/* =============================================================================
+ * Z1. A stock number an order took, and then went on without
+ * ========================================================================== */
+
+test("a stock number is put back on sale only when this very order took it, and no number row holds it", () => {
+    assert.deepEqual(R.shelfPutBack({ takenNow: true, heldRows: 0 }), { ok: true });
+});
+
+test("a number whose row only READ sold - the company had it before the order began - is never put back", () => {
+    for (const takenNow of [false, undefined, null, "true", 1, {}]) {
+        assert.deepEqual(R.shelfPutBack({ takenNow, heldRows: 0 }), { ok: false, why: "this order did not take it from the shelf: its row said sold before the order began" });
+    }
+    assert.equal(R.shelfPutBack().ok, false);
+});
+
+test("a number that a number row holds - on an account, or released - is never put back, and neither is one that could not be looked up", () => {
+    for (const heldRows of [1, 2, 30]) assert.deepEqual(R.shelfPutBack({ takenNow: true, heldRows }), { ok: false, why: "the number is on an account, or has been released and is waiting out its 30 days" });
+    for (const heldRows of [undefined, null, NaN, -1, 0.5, "many"]) assert.deepEqual(R.shelfPutBack({ takenNow: true, heldRows }), { ok: false, why: "it could not be found out whether the number is on an account" });
+});
+
+test("the line that says a stock row was left where it is", () => {
+    assert.equal(R.shelfNotPutBackLine({ didNumber: "+12125550140", why: "x" }), "NUMBER_SHELF_NOT_PUT_BACK number=+12125550140 reason=x - its stock row is left as it is, and is NOT put back on sale.");
+    assert.match(R.shelfNotPutBackLine(), /number=unknown reason=unknown/);
+});

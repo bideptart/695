@@ -187,8 +187,12 @@
 #   S5  A NUMBER IS NOT ORDERED WITHOUT ITS PAYMENT. POST /api/did/assign-number
 #       ordered at the carrier and took no payment, and never looked whether
 #       the seat had an included number left: it does now, under a lock, and
-#       counts the number as used. POST /api/did/complete-did-process and the
-#       legacy POST /api/did/create-order - nothing calls them - are RETIRED.
+#       counts the number as used. A seat with none left is told "This seat
+#       has no included number left. Buy a number for it instead." (the
+#       answer's own message, which is what the portal shows). The way out is
+#       INCLUDED_NUMBER_MODE=report (below). POST /api/did/complete-did-process
+#       and the legacy POST /api/did/create-order - nothing calls them - are
+#       RETIRED.
 #         controllers/DID/DidController.js, routers/didRoute.js
 #   S6  AN UPLOAD GOES INTO THE CALLER'S OWN COMPANY'S STORAGE, and how much a
 #       company stores is asked about the caller's own.
@@ -230,6 +234,40 @@
 #   SR5 THE INTERACTIVE API DOCUMENTS ARE SERVED ONLY WHEN ASKED FOR BY NAME:
 #       /api-docs was served whenever ENVIRONMENT was anything but
 #       "production". It is served only when SWAGGER_PUBLIC=true.       app.js
+#   Z1  A NUMBER A COMPANY HAS IS NEVER PUT BACK ON SALE. An order for several
+#       numbers takes each one that is on the platform's own stock; when the
+#       rest must go to the carrier, what was taken is put back. "Taken" meant
+#       "its stock row says sold" - which is what the row of a number the
+#       company bought long ago says too - so an order naming a stock number
+#       the company already had, beside a carrier number, put the customer's
+#       live number back on sale. Only a row THIS order took is put back, only
+#       for the company whose order it was, and never when a number row holds
+#       the number (on an account, or released and waiting out its 30 days).
+#         helpers/didInventory.js, controllers/DID/DidwwControllerOwn.js
+#   Z3  THE BILLING LIST ANSWERS WHAT THE BILLING SCREENS READ. A row of
+#       POST /api/billing/list carried every column of the payment - the
+#       provider's charge id and payment-method id, the address and browser it
+#       was paid from, the provider's response text, who paid - to any member
+#       of the company. It carries the 21 columns the Invoices, Statement and
+#       Summary screens read. (The back office's list is another route.)
+#         controllers/BillingController.js
+#   Z4  AN IDENTITY, AN ADDRESS AND A PROOF ARE THEIR OWNER'S COMPANY'S. The
+#       regulatory-identity routes found a row by its id alone: anybody signed
+#       in could change or delete any company's identity, at the carrier too,
+#       or put another company's verified identity on their own number. The
+#       person who made the row must be in the caller's company; another
+#       company's row is answered as one that is not there. And the carrier's
+#       answer about a verification (POST /api/identity/did/assign/callback,
+#       no sign-in, and nothing in a request proves it is the carrier's) is
+#       acted on and kept only when it names a verification this platform
+#       started.
+#         controllers/Identity/IdentityController.js
+#   (Z2: the six back-office routers mounted with no guard at the mount were
+#   audited. Every route under them carries the administrator's guard itself;
+#   the one that does not - POST /api/admin/organisation/get-meta-data - is a
+#   domain's public branding, read by the sign-in page. Nothing was changed;
+#   test/patched-routes holds the table, so a route added without the guard
+#   fails the tests.)
 #
 #   bash server/services-104/apply-numbers-round-3.sh            # patch a COPY, test it, change nothing
 #   bash server/services-104/apply-numbers-round-3.sh --apply    # also patch the live files and restart default-api
@@ -271,7 +309,14 @@
 #     answered "This seat has no included number left. Buy a number for it
 #     instead." Look at what the seats hold before --apply:
 #         SELECT did_entitlement_total, did_entitlement_used, COUNT(*) FROM users
-#          GROUP BY 1, 2;
+#          WHERE deleted_at IS NULL GROUP BY 1, 2;
+#     (On 2 October 2026: 105 seats with one left, 42 that never had one and 5
+#     that have used theirs - 47 seats, in 11 companies, that would be told
+#     that sentence.) If that is not what is wanted yet:
+#     INCLUDED_NUMBER_MODE=report in default-api's .env, and a restart, turns
+#     the refusal back into a log line (INCLUDED_NUMBER_REPORT) - the number is
+#     ordered with no payment, as it was before - until it is decided what
+#     such a seat should be offered.
 #   * THE NIGHTLY JOB (02:30 UTC) DOES NOT TELL THE VOICE CARRIER ANYTHING until
 #     VOICE_NUMBER_RELEASE_MODE=release is set in default-api's .env (and it is
 #     restarted). Until then, for a call number whose 30 days are up and which
@@ -437,6 +482,7 @@ run "the other logs, and the carrier's key:" logs env NUMBERS_ROUND3_DIST="$D" n
 run "exposure: the rules:" e-rules node --test "$RULES/test/exposure-rules.test.cjs"
 run "exposure: the rules, as installed:" e-installed env EXPOSURE_HELPER="$D/helpers/exposure.js" node --test "$RULES/test/exposure-rules.test.cjs"
 run "exposure: whose row, whose company, what text:" e-dist env NUMBERS_ROUND3_DIST="$D" node --test "$RULES/test/patched-exposure.test.cjs"
+run "the stock: what an order takes and puts back:" stock env NUMBERS_ROUND3_DIST="$D" node --test "$RULES/test/patched-stock.test.cjs"
 # Plans and add-ons: the rules, the same file as installed, and the patched
 # files - with the renewal job itself run, so that the next bill a company is
 # shown is compared with what the job charges and not with a copy of its rule.
@@ -530,7 +576,8 @@ for route in "POST /api/fax/ledger" "POST /api/fax/send" "POST /api/fax/licence"
              "GET /api/numbers/release/0" "POST /api/numbers/list" "POST /api/billing/list" "POST /api/payment/charge" "POST /api/payment/upgrade-trial-plan" \
              "POST /api/did/assign-number" "POST /api/did/create-order" "POST /api/did/complete-did-process" "POST /api/did/inventory/hold" "POST /api/did/inventory/release" \
              "POST /api/did/inventory/claim" "POST /api/didw/reservation/general" "POST /api/didw/reservation/quantity" "POST /api/ai/receptionist/add-did" \
-             "POST /api/ai/receptionist/remove-did" "POST /api/identity/did/assign" "POST /api/media/upload/url"; do
+             "POST /api/ai/receptionist/remove-did" "POST /api/identity/did/assign" "POST /api/identity/update" "DELETE /api/identity/delete/0" \
+             "DELETE /api/identity/address/delete/0" "POST /api/media/upload/url"; do
   set -- $route
   answer=$(probe "$2" "$1")
   echo "   $route with no session: $answer"
@@ -600,6 +647,9 @@ if [ $UP = 1 ] && [ $ALIVE = 1 ] && [ $ROUTES_OK = 1 ] && [ $HOOK_OK = 1 ] && [ 
   echo "withdrawing that, or when paying to change the plan now: PLAN_CHANGE_PERMISSION_MODE=report there,"
   echo "and a restart."
   echo "The interactive API documents (/api-docs) are served only with SWAGGER_PUBLIC=true there, and a restart."
+  echo "A seat with no included number left is now refused a number that is not paid for (People > Add users)."
+  echo "If that must wait for a decision: INCLUDED_NUMBER_MODE=report there, and a restart - it is ordered as"
+  echo "before, and each one is written to the log as INCLUDED_NUMBER_REPORT."
   echo
   echo "Until then the nightly run ends with VOICE_NUMBER_RELEASE_PENDING count=<n> in the error log: how many"
   echo "such numbers are waiting. Read it:  pm2 logs default-api --err --lines 200 | grep VOICE_NUMBER_RELEASE_PENDING"

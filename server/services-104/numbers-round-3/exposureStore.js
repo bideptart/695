@@ -142,3 +142,48 @@ async function ownNumber(requestOrAuth, uuid) {
     return model("DIDNumber").findOne({ where: { uuid: wanted, company_uuid: callerCompany(requestOrAuth) } });
 }
 exports.ownNumber = ownNumber;
+
+/* --- Z4: identities, their addresses and their proofs ------------------------------------------ */
+
+/** Is the person a row belongs to (`user_uuid`) in the caller's company? The
+ *  identity tables carry the person who made the row and no company. A person
+ *  who has since been removed still counts for the company they were in. */
+async function ownerInCallersCompany(requestOrAuth, row) {
+    const owner = text(row && row.user_uuid);
+    if (!owner) return false;
+    const found = await model("User").findOne({ where: { uuid: owner, company_uuid: callerCompany(requestOrAuth) }, attributes: ["uuid"], paranoid: false });
+    return Boolean(found);
+}
+exports.ownerInCallersCompany = ownerInCallersCompany;
+
+/** The row `where` finds in `Model` IF it belongs to somebody in the caller's
+ *  company; null otherwise - a row that is another company's is, to the
+ *  caller, a row that is not there. */
+async function ownRow(requestOrAuth, Model, where) {
+    const row = await Model.findOne({ where });
+    if (!row) return null;
+    return (await ownerInCallersCompany(requestOrAuth, row)) ? row : null;
+}
+exports.ownRow = ownRow;
+
+/** The verification a carrier's callback is about, IF this platform started
+ *  it (a row of did_address_verifications carries its id); null otherwise,
+ *  and a line saying so. Never throws: if it cannot be looked up, the
+ *  callback is treated as one that names nothing of ours - nothing is
+ *  changed and nothing is kept. */
+async function startedVerification(body) {
+    const told = exposure.verificationCallback(body);
+    if (!told.ok) {
+        console.error(exposure.verificationIgnoredLine({ why: "the body names no verification" }));
+        return null;
+    }
+    try {
+        const row = await model("Identity/didAdressVerificationModel").findOne({ where: { address_verification_id: told.id } });
+        if (!row) console.error(exposure.verificationIgnoredLine({ id: told.id, why: "this platform started no verification with that id" }));
+        return row || null;
+    } catch (error) {
+        console.error(exposure.verificationIgnoredLine({ id: told.id, why: `it could not be looked up (${text(error && error.message) || "unknown error"})` }));
+        return null;
+    }
+}
+exports.startedVerification = startedVerification;

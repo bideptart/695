@@ -16,6 +16,10 @@
  *   SR1 a row is found by its id AND the caller's company, never by its id
  *       alone; a list is narrowed only by columns it shows, and never out of
  *       the caller's company
+ *   Z3  a list answers the columns its screens read, and no others
+ *   Z4  an identity, an address or a proof is its owner's company's; the
+ *       carrier's answer about one is kept only when it names a verification
+ *       this platform started
  *
  * Installed as dist/helpers/exposure.js by
  * server/services-104/apply-numbers-round-3.sh; tested by
@@ -152,6 +156,38 @@ function includedNumberLeft(seat) {
 }
 exports.includedNumberLeft = includedNumberLeft;
 
+/** The same rule, with its way out. `mode` is INCLUDED_NUMBER_MODE from the
+ *  environment: "report" turns the refusal back into a log line - the number
+ *  is ordered with no payment, as it was before this rule, and the line says
+ *  whose seat it was - until the owner has decided what a seat with no
+ *  included number left should be offered. Any other value, or none, refuses.
+ *
+ *    { ok: true, used, count: true }             one is left: order it, count it
+ *    { ok: true, count: false, line }            report mode, none left: order
+ *                                                it, count nothing, write `line`
+ *    { ok: false, message }                      none left: nothing is ordered
+ */
+function includedNumberFor(seat, mode) {
+    const left = includedNumberLeft(seat);
+    if (left.ok) return { ok: true, used: left.used, count: true };
+    if (text(mode).toLowerCase() !== "report") return left;
+    return {
+        ok: true, count: false,
+        line: `INCLUDED_NUMBER_REPORT user=${text(seat && seat.uuid) || "unknown"} total=${text(seat && seat.did_entitlement_total) || "none"} used=${text(seat && seat.did_entitlement_used) || "none"} - this seat has no included number left and would have been refused; INCLUDED_NUMBER_MODE=report, so the number is ordered with no payment, as before.`,
+    };
+}
+exports.includedNumberFor = includedNumberFor;
+
+/** What POST /api/did/assign-number says when nothing could be assigned. The
+ *  portal shows the answer's `message` and nothing else: when every person
+ *  was refused for having no included number left, that sentence is the
+ *  message - not "Unable to assign number(s).", which tells nobody what to do. */
+function assignRefusalMessage(errors) {
+    const list = Array.isArray(errors) ? errors : [];
+    return list.length > 0 && list.every((one) => one === exports.NO_INCLUDED_NUMBER) ? exports.NO_INCLUDED_NUMBER : "Unable to assign number(s).";
+}
+exports.assignRefusalMessage = assignRefusalMessage;
+
 /* =============================================================================
  * S6. Whose storage a file goes into
  * ========================================================================== */
@@ -251,3 +287,39 @@ exports.listFilter = listFilter;
 exports.NUMBER_LIST_COLUMNS = ["did_number", "did_name", "did_type", "type", "did_country", "did_state", "did_city"];
 /* What POST /api/billing/list may be narrowed by. The portal sends `bill_no`. */
 exports.BILLING_LIST_COLUMNS = ["bill_no", "type", "mode", "desc", "status", "brand", "last_four_digit"];
+
+/* What a row of POST /api/billing/list carries: the columns the portal's
+   billing screens read (Invoices, Statement, Summary) and no others. Any
+   member of the company can call the list, and it answered every column of
+   the payment - the payments provider's charge id and payment-method id, the
+   address and browser the payment was made from, the provider's own response
+   text, who paid, the tax service's calculation id. A column added to the
+   table later is NOT in the answer until it is added here. (The back
+   office's billing list is another route, and is not changed.) */
+exports.BILLING_LIST_SHOWN = [
+    "uuid", "bill_no", "plan_uuid", "type", "mode", "desc", "amount", "total_amount", "total_license",
+    "promo_applied", "promo_discount", "refund_amount", "refund_date", "last_four_digit", "brand", "status",
+    "purchase_detail", "tax_amount", "tax_percentage", "tax_detail", "created_at",
+];
+
+/* =============================================================================
+ * Z4. The carrier's answer about an identity (POST /api/identity/did/assign/callback)
+ * ========================================================================== */
+
+/** What the callback is about, read from its body: the verification it
+ *  names. The route has no sign-in and nothing in a request proves it is the
+ *  carrier's, so the one thing that can be held to is that it names a
+ *  verification THIS platform started. An id that is not plain text or a
+ *  number names none: `{ ok: false }`. */
+function verificationCallback(body) {
+    const id = body && typeof body === "object" && !Array.isArray(body) ? body.address_verification_id : undefined;
+    if (typeof id === "number" && Number.isFinite(id)) return { ok: true, id };
+    if (typeof id === "string" && id.trim() !== "" && id.length <= 100) return { ok: true, id: id.trim() };
+    return { ok: false };
+}
+exports.verificationCallback = verificationCallback;
+
+function verificationIgnoredLine({ id, why } = {}) {
+    return `IDENTITY_CALLBACK_IGNORED verification=${text(id).slice(0, 64) || "none"} reason=${text(why) || "unknown"} - nothing was changed and nothing was kept.`;
+}
+exports.verificationIgnoredLine = verificationIgnoredLine;
