@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs every fax test for the SMS service:
 #
-#   1. the rules            (no database, no network)
+#   1. the rules            (no database, no network), and what the request
+#                            log may hold
 #   2. the repository       (a real MongoDB; carrier, media store and numbers
 #                            table replaced by stand-ins)
 #   3. the built bundle     (the file that is actually deployed, over HTTP, with
@@ -59,6 +60,10 @@ summary() { grep -E '^# (tests|pass|fail) ' | tr '\n' ' '; echo; }
 echo "== 1. the rules"
 node --experimental-strip-types src/helpers/fax.test.ts > "$BOX/unit.out" 2>&1 || FAILED=1
 grep -E '^not ok' "$BOX/unit.out"; summary < "$BOX/unit.out"
+
+echo "== 1b. what the request log may hold"
+node --experimental-strip-types src/helpers/requestLogRedaction.test.ts > "$BOX/redaction.out" 2>&1 || FAILED=1
+grep -E '^not ok' "$BOX/redaction.out"; summary < "$BOX/redaction.out"
 
 echo "== 2. the repository, against a real MongoDB"
 TS_NODE_PROJECT=tsconfig.json node -r ts-node/register/transpile-only -r tsconfig-paths/register \
