@@ -4,8 +4,10 @@ import { useJitsi } from '@/hooks/use-jitsi';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
 import { toggleBackgroundEffect } from '@/services/jitsi/virtual-background/toggleBackgroundsEffect';
+import { adjustmentsActive } from '@/lib/meeting-media-prefs';
 import { useEffect, useRef } from 'react';
 import { joinPrefs } from '../room-prefs';
+import LiveCaptions from './captions';
 import ConnectionAlert from './connection-alert';
 import LiveHeader from './live-header';
 import LobbyAlerts from './lobby-alerts';
@@ -14,6 +16,7 @@ import { RoomProvider, useRoom } from './room-context';
 import RoomDialogs from './room-dialogs';
 import SidePanel from './side-panel';
 import Stage from './stage';
+import { useWhiteboardSync } from './whiteboard';
 
 /*
  * Carries choices from the pre-join screen into the call once the local
@@ -41,7 +44,8 @@ const JoinCarryOver = () => {
   useEffect(() => {
     if (!localVideoTrack || appliedToTrackRef.current === localVideoTrack) return;
     appliedToTrackRef.current = localVideoTrack;
-    if (!virtualBackgroundOptions?.backgroundEffectEnabled) return;
+    // A background and/or the popup's picture adjustments (auto lighting, touch-up, sliders).
+    if (!virtualBackgroundOptions?.backgroundEffectEnabled && !adjustmentsActive()) return;
     void toggleBackgroundEffect(virtualBackgroundOptions, localVideoTrack).then(() =>
       bumpLocalVideo(),
     );
@@ -99,6 +103,9 @@ const DuringMeet = ({
   const meetingActorUuid = user?.uuid || user?.guest_info?.uuid;
   const whiteboardWasActiveRef = useRef(false);
   const isWhiteboardActive = Boolean(whiteBoardState?.isWhiteBoardopen);
+  /* Whiteboard strokes are synced for the whole meeting, not only while the
+     board is on screen. */
+  useWhiteboardSync();
 
   /* The old gallery set currentActiveScreenShareId on a tile click. Pinning
      is local now, so drop any stale click-focus (a real share is kept). */
@@ -252,6 +259,8 @@ const DuringMeet = ({
       {/* Outside the room layout so it is mounted before any tile and never
           re-created by a layout change. */}
       <div id="RemoteAudioContainer" hidden />
+      {/* Browser speech captions + transcript history for the whole call. */}
+      <LiveCaptions />
     </RoomProvider>
   );
 };

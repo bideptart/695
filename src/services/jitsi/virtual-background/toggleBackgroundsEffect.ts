@@ -2,6 +2,8 @@
 //@ts-nocheck
 
 import { timeout } from './constants.js';
+import { CompositeVideoEffect, VideoAdjustEffect } from '../VideoAdjustEffect';
+import { adjustmentsActive, mediaPrefs } from '@/lib/meeting-media-prefs';
 
 // Ensure WebAssembly is available globally
 if (typeof globalThis !== 'undefined' && typeof globalThis.WebAssembly === 'undefined') {
@@ -154,29 +156,26 @@ export async function createVirtualBackgroundEffect(virtualBackground: any) {
   return new JitsiStreamBackgroundEffect(tflite, options);
 }
 
+/**
+ * The camera effect for a background choice plus the Video Enhancements
+ * adjustments: either one alone, both chained (background first), or
+ * undefined for none. A JitsiLocalTrack takes a single effect, hence the chain.
+ */
+export async function createCameraEffect(options) {
+  const background = options?.backgroundEffectEnabled ? await createVirtualBackgroundEffect(options) : null;
+  const adjust = adjustmentsActive() ? new VideoAdjustEffect(() => mediaPrefs.adjustments) : null;
+  if (background && adjust) return new CompositeVideoEffect([background, adjust]);
+  return background || adjust || undefined;
+}
+
 export async function toggleBackgroundEffect(options, jitsiTrack) {
-  console.log('toggleBackgroundEffect called with options:', options);
-  console.log('jitsiTrack available:', !!jitsiTrack);
-  
-  if (jitsiTrack) {
-    try {
-      if (options.backgroundEffectEnabled) {
-        console.log('Creating and applying virtual background effect...');
-        const effect = await createVirtualBackgroundEffect(options);
-        console.log('Virtual background effect created:', !!effect);
-        await jitsiTrack.setEffect(effect);
-        console.log('Virtual background effect applied successfully');
-      } else {
-        console.log('Removing virtual background effect...');
-        await jitsiTrack.setEffect(undefined);
-        console.log('Virtual background effect removed successfully');
-      }
-    } catch (error) {
-      console.error('Error on apply background effect:', error);
-      console.error('Error details:', error.message || error);
-      console.error('Error stack:', error.stack);
-    }
-  } else {
+  if (!jitsiTrack) {
     console.warn('No jitsiTrack available for virtual background effect');
+    return;
+  }
+  try {
+    await jitsiTrack.setEffect(await createCameraEffect(options));
+  } catch (error) {
+    console.error('Error on apply background effect:', error);
   }
 }

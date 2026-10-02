@@ -1,5 +1,6 @@
 import { useJitsi } from '@/hooks/use-jitsi';
 import { useMemo } from 'react';
+import { mediaPrefs } from '@/lib/meeting-media-prefs';
 import { useRoom } from '../room-context';
 import { isSpeakingLevel } from '../room-utils';
 import { findConnectionStats, LiveTile, type TileModel, type TileVariant } from '../stage/tile';
@@ -44,7 +45,8 @@ export const useLocalTileModel = (): TileModel => {
     isParticipantHost: Boolean(isHost),
     stream,
     hasVideo,
-    mirrored: true,
+    // "Mirror my video" from the join popup; self-view only, others never see it mirrored.
+    mirrored: mediaPrefs.mirror,
     contain: false,
     audioMuted,
     videoMuted: !hasVideo,

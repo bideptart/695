@@ -8,6 +8,8 @@
  * meeting code, read once and dropped, and ignored when stale.
  */
 
+import type { MeetingMediaPrefs } from './meeting-media-prefs';
+
 const KEY = 'mcm-video-join-prefs';
 const MAX_AGE_MS = 5 * 60 * 1000;
 
@@ -20,6 +22,8 @@ export interface MeetingJoinPrefs {
   speakerId?: string;
   /** Same shape as the room's virtualBackgroundOptions; omitted = none. */
   background?: Record<string, unknown> | null;
+  /** Video Enhancements (lib/meeting-media-prefs); omitted = defaults. */
+  media?: Partial<MeetingMediaPrefs>;
   savedAt: number;
 }
 

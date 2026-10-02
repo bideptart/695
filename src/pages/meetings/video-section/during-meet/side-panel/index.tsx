@@ -5,6 +5,7 @@ import MoreOptions from '../meet-footer/widgets/MoreOptions';
 import MeetingChat from '../meet-footer/widgets/participant-chat';
 import Participants from '../meet-footer/widgets/participant-chat/Participants';
 import Subtitles from '../meet-footer/widgets/Subtitles';
+import { useCaptionStatus, useTranscriptEntries } from '../captions/store';
 import { useRoom, type RoomPanel } from '../room-context';
 
 /*
@@ -17,12 +18,17 @@ const SidePanel = () => {
   const { panel, setPanel, access, unreadCount } = useRoom();
   const isOpen = panel !== null;
   const count = (participantsListing?.length || 0) + 1;
+  /* Once you have used captions, the Transcript tab stays while there is a
+     transcript, so it can still be read and downloaded with captions off. */
+  const hasTranscript = useTranscriptEntries().length > 0;
+  const { viewerOptedIn } = useCaptionStatus();
+  const showTranscript = isUserSubtitlesOn || (viewerOptedIn && hasTranscript);
 
   /* Fall back when the tab being shown stops existing. */
   useEffect(() => {
-    if (panel === 'captions' && !isUserSubtitlesOn) setPanel(null);
+    if (panel === 'captions' && !showTranscript) setPanel(null);
     if (panel === 'chat' && !access.CHAT) setPanel(null);
-  }, [panel, isUserSubtitlesOn, access.CHAT, setPanel]);
+  }, [panel, showTranscript, access.CHAT, setPanel]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -38,7 +44,7 @@ const SidePanel = () => {
   const tabs: Array<{ id: Exclude<RoomPanel, null>; label: string; icon: ReactElement }> = [];
   if (access.CHAT) tabs.push({ id: 'chat', label: 'Chat', icon: <MessageSquareText /> });
   tabs.push({ id: 'participants', label: `Participants (${count})`, icon: <Users /> });
-  if (isUserSubtitlesOn) tabs.push({ id: 'captions', label: 'Transcript', icon: <Captions /> });
+  if (showTranscript) tabs.push({ id: 'captions', label: 'Transcript', icon: <Captions /> });
 
   return (
     <>

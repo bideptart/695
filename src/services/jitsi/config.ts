@@ -89,6 +89,10 @@ interface JitsiConfig {
     notifyAllParticipants: boolean;
   };
   stereo: boolean;
+  audioQuality: {
+    stereo: boolean;
+    opusMaxAverageBitrate: number;
+  };
   forceJVB121Ratio: number;
   enableTalkWhileMuted: boolean;
   mouseMoveCallbackInterval: number;
@@ -178,6 +182,11 @@ export const config: JitsiConfig = {
     notifyAllParticipants: true,
   },
   stereo: false,
+  // Opus at 64 kbps for clear speech; the browser default is about 32 kbps.
+  audioQuality: {
+    stereo: false,
+    opusMaxAverageBitrate: 64000,
+  },
   forceJVB121Ratio: -1,
   enableTalkWhileMuted: true,
   mouseMoveCallbackInterval: 1000,

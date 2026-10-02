@@ -22,6 +22,9 @@ import {
 } from '@/lib/utils';
 import GuestScreen from './guest-screen';
 import MeetingAppShell from './meeting-app-shell';
+import { AUTOJOIN_PARAM } from '@/lib/meeting-join-prefs';
+import '@/styles/video-redesign.css';
+import './room.css';
 import MeetingShell from './meeting-shell';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 
@@ -422,11 +425,26 @@ const VideoSection = () => {
      Not `!user.isGuest`: that flag is still true for a signed-in person part
      way through this flow. */
   const isPortalUser = Boolean(user?.uuid);
-  const showAppChrome = isPortalUser && !isRoomJoined;
+  /* A tab opened from the Meetings page popup (?autojoin=1) is the meeting
+     itself: no app header or rail while it connects and joins, so it does not
+     flash the 695 portal first. */
+  const isAutoJoinTab = searchParams.get(AUTOJOIN_PARAM) === '1';
+  const showAppChrome = isPortalUser && !isRoomJoined && !isAutoJoinTab;
   const Shell = showAppChrome ? MeetingAppShell : Fragment;
 
   const isConnecting =
     !isMeetingEnded?.value && (!isJitsiLoaded || !isJitsiConnection || !isFetched);
+  if (isConnecting && isAutoJoinTab && !connectStalled) {
+    return (
+      <div className="vmx-room vmx-lobby-page">
+        <div className="lobby-card lobby-autojoin" role="status" aria-live="polite">
+          <span className="lobby-autojoin-spinner" aria-hidden="true" />
+          <h1 className="lobby-title">Joining {meetState?.meetName || 'your meeting'}…</h1>
+          <p className="lobby-sub">Connecting to the meeting server.</p>
+        </div>
+      </div>
+    );
+  }
   if (isConnecting) {
     return (
       <Shell>
