@@ -108,7 +108,7 @@ ${RESULTS.map(
 };
 
 /* About 25 seconds a step, plus the waiting a case has. */
-const WAIT = { 'SND-04': 2, 'SND-06': 4, 'MON-04': 1, 'MON-06': 4, 'RCV-01': 1, 'RCV-03': 1, 'REG-01': 1, 'REG-02': 1, 'REG-04': 1, 'REG-06': 2, 'SIG-04': 3, 'TWO-02': 1, 'TWO-03': 1 };
+const WAIT = { 'SND-04': 2, 'SND-06': 4, 'SND-10': 2, 'MON-04': 1, 'MON-06': 4, 'RCV-01': 1, 'RCV-03': 1, 'RCV-07': 1, 'COV-01': 1, 'REG-01': 1, 'REG-02': 1, 'REG-04': 1, 'REG-06': 2, 'SIG-04': 3, 'TWO-02': 1, 'TWO-03': 1, 'TWO-07': 3 };
 for (const c of cases) { c.est = c.steps.length * 0.4 + (WAIT[c.id] || 0); c.min = Math.max(1, Math.round(c.est)); }
 const minutesOf = (list) => Math.round(list.reduce((n, c) => n + c.est, 0));
 const handRun = cases.filter((c) => !c.opt && !(c.flags || []).includes('op'));
@@ -135,27 +135,29 @@ const checklist = [
   `**Admin A**: an admin, who may buy and assign numbers, of the company that holds the fax line +16146359495. Use the login of the person that line belongs to if you can.`,
   `**User B**: an ordinary user of the same company whose role has no "buy numbers", no "assign number" and no "send fax", and who has no fax line yet.`,
   `**Back-office login** for https://admin-695.mycountrymobile.com that can edit **Add-ons**.`,
-  `**A real card that does not ask for 3-D Secure.** It is charged up to three times: LIC-04, ADD-04 and REG-02.`,
+  `**A real card that does not ask for 3-D Secure.** It is charged up to three times: LIC-04, ADD-04 and REG-02 (and a fourth only if PRM-02 does not refuse as it should).`,
   `**An outside fax number** that can both send and receive: a real fax machine, or another provider's online fax number. Somebody has to be at it to send faxes in. Faxing between two numbers of the same company is refused by design.`,
   `**A number that is not a fax machine** (a mobile will do), to make a fax fail.`,
-  `**Documents**: a PDF of 1 page, one of 3 pages, one of 7 pages or more, a .docx, and a PDF over 10 MB. Optional: a password-protected PDF.`,
+  `**Documents**: a PDF of 1 page, one of 3 pages, one of 7 pages or more, a .docx, and a PDF over 10 MB. Give the 3-page PDF a name you will recognise, with a capital letter and a space (for example Three Pages Test.pdf): SND-04 and SND-09 read it back. Optional: a password-protected PDF.`,
   `**Two browsers** (or one browser and a private window) so Admin A and User B stay signed in side by side, and a phone or a narrowed window for the phone group.`,
+  `**User B's mailbox**, readable by you, for the e-mail in RCV-08.`,
   `**The current settings** are as listed under "Settings today". PS-01 checks them and has you write them in the notebook.`,
   `**For the Operator cases**: somebody with a shell on the server and the carrier and Stripe dashboards.`,
-  `**Optional**: a company on a trial (ADD-06), a second admin (TWO-03), an admin of a different company (REG-03), a company with no balance (MON-09).`,
+  `**Optional**: a company on a trial (ADD-06), a second admin (TWO-03), an admin of a different company (REG-03), a company with no balance (MON-09), a company on a plan with no fax rate card (LIC-06), an outside fax machine you can switch off (TWO-07), an admin whose role may not buy numbers (HIS-04).`,
+  `**Admin C** (optional, for the PRM group): an admin of the same company whose role holds Virtual Number → Buy and Assign Number, and neither Virtual Number → Release nor Billing → Change Plan. The account owner passes every check, so Admin C must not be the owner.`,
 ];
 
 const known = [
   [`Payments that need 3-D Secure, and renewals, are not recorded here.`, `This site shares a Stripe account whose events go to another deployment. A card that succeeds at once is recorded in the same moment, which is why LIC-04 and ADD-04 work. A card that needs 3-D Secure can be charged without the licence ever appearing, and every renewal depends on the same events. Do not test with a 3-D Secure card.`],
-  [`No push for a new fax.`, `A new fax is noticed within 30 seconds on the Fax tab, or on coming back to the window. Nothing is shown on other pages.`],
-  [`Cover page.`, `Not live. A fax is the PDF and nothing else. A third round is in development.`],
-  [`Shared lines.`, `Not live. A fax line belongs to one person; only that person sees its faxes and sends from it.`],
-  [`A company-wide fax history.`, `Not live. An admin sees on Billing how many pages each line has used, and no fax that is not on a line of their own.`],
-  [`Fax by email.`, `Not live. A received fax is in the Inbox only.`],
+  [`Shared lines.`, `Not built. A fax line belongs to one person; only that person sees its faxes and sends from it.`],
+  [`An admin reading other people's faxes.`, `Not built, on purpose. The history shows each fax's line, direction, far end, status, pages and cost, and never the document, its file name or a preview. A fax is read only by the person whose line it is.`],
+  [`The fax itself by e-mail.`, `Not built, on purpose. The e-mail says a fax arrived, from whom, on which line and how many pages; the document is neither attached nor linked.`],
+  [`An automatic retry of a failed fax.`, `Not built. **Send again** is manual.`],
   [`Stopping part of a multi-licence purchase.`, `Not possible. **Stop** ends a whole purchase: licences bought together (a quantity of 3) stop together. To keep some of them, buy them one at a time.`],
   [`Lines above licences at the end of a period.`, `Not reconciled. If a company ends a period with more lines than licences, nothing takes a line away and nothing bills for it.`],
+  [`A released call number is not yet handed back to the carrier.`, `The nightly job only reports, and keeps the row, until the owner has checked it and switched it on. A release takes the number off the account at once and Bring back works, but the server's sentence "…then given back to the carrier" is true of a fax line and not yet of a call number.`],
+  [`The carrier's key was readable in a log.`, `The first real faxes wrote it in clear to a request log. It is masked now and rotating it at the carrier is recommended; nothing here tests that.`],
   [`The backend runs as patches to compiled files.`, `A rebuild of the server from older source loses the fax changes until the operator applies them again. If fax stops working after a server rebuild, that is the first thing to check.`],
-  [`The signature check on carrier events.`, `In observe mode until the last group on this page has been run.`],
 ];
 
 const settings = [
@@ -197,12 +199,12 @@ ${css}
 <header class="mast">
 <p class="txline" aria-hidden="true"><span>TX/RX REPORT</span><span>695.MYCOUNTRYMOBILE.COM</span><span>LIVE SINCE 02 OCT 2026</span><span>${cases.length} CASES</span></p>
 <h1>Fax test run</h1>
-<p class="lede">Manual test cases for fax on the live 695 site, to work through by hand. Record Pass, Fail or Blocked on each case as you go; <b class="ui">Copy results</b> turns what you recorded into a text report to paste back to the developer.</p>
+<p class="lede">Manual test cases for fax, and for the call-number changes that came with it, on the live 695 site, to work through by hand. Record Pass, Fail or Blocked on each case as you go; <b class="ui">Copy results</b> turns what you recorded into a text report to paste back to the developer.</p>
 </header>
 
 <section class="first" aria-labelledby="first-h">
 <h2 id="first-h">Read this first</h2>
-<p class="money" role="note"><span class="k">Real money</span> This site takes payments on a LIVE Stripe account, and the owner has decided to keep it. Every card payment here is a real charge on a real card. The three cases that take one are marked <span class="chip pay">Real payment</span>: LIC-04, ADD-04 and REG-02. Use a card that does not ask for 3-D Secure; a payment that completes later is not recorded on this site yet.</p>
+<p class="money" role="note"><span class="k">Real money</span> This site takes payments on a LIVE Stripe account, and the owner has decided to keep it. Every card payment here is a real charge on a real card. The three cases that take one are marked <span class="chip pay">Real payment</span>: LIC-04, ADD-04 and REG-02. One optional case, PRM-02, is marked too: it takes a payment only if a refusal it expects does not happen. Use a card that does not ask for 3-D Secure; a payment that completes later is not recorded on this site yet.</p>
 <div class="facts">
 <div class="fact">
 <h3>Where</h3>
@@ -224,7 +226,8 @@ ${settings.map(([k, v]) => `<tr><th scope="row">${k}</th><td>${v}</td></tr>`).jo
 <div class="fact">
 <h3>What you cannot do alone</h3>
 <p>Sending needs a fax number <em>outside</em> the company, and receiving needs somebody outside to send one in. Those cases are marked <span class="chip fax">Needs outside fax</span>.</p>
-<p>The check on the carrier's signature is in observe mode until one real event has been verified. Switching it to enforce is the last group.</p>
+<p>The carrier's signature check is enforcing, so a forged event is refused; the last group confirms it.</p>
+<p>Groups and cases marked <b>Round 3 only</b> work once the third round is live on the server as well as in the portal; SET-03 checks that it is. Faxes and numbers from rounds 1 and 2 are live: the first real fax was sent on 2 October, and no fax has been received yet.</p>
 </div>
 </div>
 
@@ -236,7 +239,8 @@ ${settings.map(([k, v]) => `<tr><th scope="row">${k}</th><td>${v}</td></tr>`).jo
 <li><span class="k obs-k">Observe</span> marks a result whose exact wording is not fixed: do the step, check the behaviour described, and write what you actually saw in the note.</li>
 <li>Inside a quotation, L2, L3, Admin A and User B stand for the real number or name, and … for anything else that varies.</li>
 <li><b>Pass</b> means every step showed what it should. <b>Fail</b> means something did not. <b>Blocked</b> means the case could not be run because something was missing; it is never a pass. A case marked <span class="chip opt">Optional</span> may stay Not run; say why.</li>
-<li>Run the groups in order: each one sets up what the next needs. The cases you run by hand take about two hours (${minutesOf(handRun)} minutes at a steady pace, waiting for faxes included); the Operator and Optional cases are extra. The ${smoke.length} cases marked <span class="chip smoke">Smoke run</span> are the short run, about ${minutesOf(smoke)} minutes, in the order they appear: choose Smoke run under Filters.</li>
+<li>Run the cases in the order they appear: a case's number is its name, not its place in the run, so a number may stand out of sequence.</li>
+<li>Run the groups in order: each one sets up what the next needs. The cases you run by hand take about two and a half hours (${minutesOf(handRun)} minutes at a steady pace, waiting for faxes included); the Operator and Optional cases are extra. The ${smoke.length} cases marked <span class="chip smoke">Smoke run</span> are the short run, about ${minutesOf(smoke)} minutes, in the order they appear: choose Smoke run under Filters.</li>
 </ul>
 </div>
 </section>
@@ -335,7 +339,7 @@ ${groups.map(groupHtml).join('\n')}
 </section>
 
 <footer class="foot">
-<p>Built from the written plan for this release and checked against the screens' own wording on 2 October 2026. Results and notes stay in this browser until you copy them.</p>
+<p>Built from the written plan for the fax work, rounds 1 to 3, and checked against the screens' own wording in the code of the third round on 2 October 2026. Results and notes stay in this browser until you copy them.</p>
 </footer>
 
 </div>
