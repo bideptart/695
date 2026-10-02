@@ -5,7 +5,7 @@
  * (`plans` table, 12 Sep 2026), including the one that is wrong in production
  * today: Ultimate's yearly discount of 378 against an original price of 24.
  */
-const { planValidationSchema, sectionsWithErrors } = require('./plan-schema.build.cjs');
+const { planValidationSchema, sectionsWithErrors } = require('./build/plan-schema.cjs');
 let pass = 0, fail = 0;
 const t = (n, c) => { c ? pass++ : fail++; console.log(`    ${c ? 'PASS' : 'FAIL'}  ${n}`); };
 

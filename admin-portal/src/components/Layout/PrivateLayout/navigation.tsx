@@ -1,5 +1,6 @@
 //@ts-nocheck
 import { BadgeDollarSign, BellRing, Boxes, Building2, ClipboardList, FileText, Globe2, KeyRound, LayoutDashboard, MessageSquareText, Network, Package, PhoneCall, PhoneForwarded, ShieldAlert, ShieldCheck, Video, WalletCards } from "lucide-react";
+import { Printer as FaxLinesIcon } from "lucide-react";
 
 export const PRIVATE_NAV_SECTIONS = [
   {
@@ -45,6 +46,16 @@ export const PRIVATE_NAV_SECTIONS = [
         to: "/did-inventory",
         icon: Boxes,
         matchPrefixes: ["/did-inventory"],
+      },
+      /* Fax lines sits with the other number screens. `permission` is the key
+         the screen asks under (components/BackOffice/access.ts); the sidebar
+         does not filter on it yet. */
+      {
+        label: "Fax Lines",
+        to: "/fax-lines",
+        icon: FaxLinesIcon,
+        matchPrefixes: ["/fax-lines"],
+        permission: "fax.view",
       },
       {
         label: "DID Cost",
@@ -181,6 +192,7 @@ const PAGE_TITLES = [
   { prefix: "/add-ons", title: "Add-ons" },
   { prefix: "/did-numbers", title: "DID Numbers" },
   { prefix: "/did-inventory", title: "Number Stock" },
+  { prefix: "/fax-lines", title: "Fax Lines" },
   { prefix: "/did-package-list", title: "DID Cost" },
   { prefix: "/did-country", title: "DID Country" },
   { prefix: "/custom-plan-request", title: "Custom Plan Request" },

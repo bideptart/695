@@ -24,9 +24,11 @@ dist-ssr
 .env*
 .env
 .env.*
-package-lock.json
 
 # Shared MCM rules
 coverage/
 *.tsbuildinfo
 tmpclaude-*
+
+# Test bundles, built fresh by tests/run.cjs
+tests/build/

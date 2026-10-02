@@ -74,8 +74,8 @@ const Sidebar = ({ companyUUID, companyInfo }) => {
   const navigate = useNavigate();
   const redirectPath = `/company-info/${companyUUID}`;
   return (
-    <section className="bg-white border rounded-lg border-grey-300 h-full sticky w-52 flex flex-col">
-      <div className="flex gap-3 p-3">
+    <section className="bg-white border rounded-lg border-grey-300 h-full sticky w-52 flex flex-col max-md:h-auto max-md:shrink-0 max-md:flex-row max-md:overflow-x-auto">
+      <div className="flex gap-3 p-3 max-md:max-w-[50vw] max-md:shrink-0 max-md:items-center">
         <NavLink
           className="text-primary font-medium hover:text-primary/80"
           onClick={() => navigate("/companies")}
@@ -91,7 +91,7 @@ const Sidebar = ({ companyUUID, companyInfo }) => {
           key={path}
           to={`${redirectPath}/${path}`}
           className={({ isActive }) =>
-            `h-12 w-full flex items-center relative  gap-3 px-4 hover:bg-primary/80 hover:text-white border-t border-grey-300 ${isActive ? "bg-primary text-white" : "text-gray-500"
+            `h-12 w-full flex items-center relative  gap-3 px-4 hover:bg-primary/80 hover:text-white border-t border-grey-300 max-md:w-auto max-md:shrink-0 max-md:whitespace-nowrap max-md:border-t-0 max-md:border-l ${isActive ? "bg-primary text-white" : "text-gray-500"
             }`
           }
         >
