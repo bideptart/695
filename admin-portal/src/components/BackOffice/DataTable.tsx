@@ -182,14 +182,14 @@ export const OneLine = ({ children, title, strong = false }: { children: ReactNo
 
 /**
  * Two lines: what it is, and a smaller line of what else is known. With
- * `wrap` the smaller line may run to two lines before it is cut, for a table
+ * `wrap` the smaller line may run to three lines before it is cut, for a table
  * whose rows are tall enough to hold a sentence.
  */
 export const TwoLines = ({ main, sub, title, wrap = false }: { main: ReactNode; sub?: ReactNode; title?: string; wrap?: boolean }) => (
   <span className="block min-w-0" title={title}>
     <span className="block truncate leading-5 text-secondary">{main}</span>
     {sub ? (
-      <span className={`block text-[12px] leading-4 text-grey-700 ${wrap ? "line-clamp-2 whitespace-normal break-words" : "truncate"}`}>{sub}</span>
+      <span className={`block text-[12px] leading-4 text-grey-700 ${wrap ? "line-clamp-3 whitespace-normal break-words" : "truncate"}`}>{sub}</span>
     ) : null}
   </span>
 );
