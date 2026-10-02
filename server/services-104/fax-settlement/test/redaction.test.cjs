@@ -318,8 +318,8 @@ test("NEGATIVE CONTROL: a document's address is hidden in the forms the platform
     assert.equal(redactLogText(`GET /x?next=http%3A%2F%2Flocalhost%3A3005%2Fapi%2Fv1%2Fdirect%2F${COMPANY}%2Fvideo_recording%2Fr.mp4 200`), `GET /x?next=http%3A%2F%2Flocalhost%3A3005%2Fapi%2Fv1%2Fdirect%2F${COMPANY}%2Fvideo_recording%2F${MASK} 200`);
     /* NOT a document's address: `direct` inside another word, another kind of file, a path with no file */
     for (const plain of [
-        `GET /redirect/${COMPANY}/fax/contract-of-sale.pdf 200`,
-        `GET /api/indirect/${COMPANY}/fax/contract-of-sale.pdf 200`,
+        "GET /redirect/acme/fax/contract-of-sale.pdf 200",
+        "GET /api/indirect/acme/fax/contract-of-sale.pdf 200",
         `{"endpoint":"direct/${COMPANY}/recording/call-1.mp3"}`,
         `{"endpoint":"direct/${COMPANY}/greeting/welcome.wav"}`,
         `{"endpoint":"direct/upload/url"}`,
@@ -482,6 +482,42 @@ test("an entry that cannot be checked is withheld, not written as it is", () => 
     const hostile = { toString() { throw new Error("no"); } };
     assert.equal(redactLogText(hostile), redaction.WITHHELD);
     assert.match(redaction.WITHHELD, /withheld/);
+});
+
+test("NEGATIVE CONTROL: a document's address is hidden with no `direct/` before it - by the company's id, the kind of document, the file", () => {
+    const VIDEO = "room-7731_1790000000-442.webm";
+    const ID = COMPANY;
+    for (const [line, wanted] of [
+        /* the address a recording is asked for at, in the access log */
+        [`GET /api/media/${ID}/video_recording/${VIDEO} 200 3.1 ms 48213`, `GET /api/media/${ID}/video_recording/${MASK} 200 3.1 ms 48213`],
+        /* where it is kept, in an answer */
+        [`{"url":"https://store.example.invalid/bucket/${ID}/video_recording/${VIDEO}","size":1}`, `{"url":"https://store.example.invalid/bucket/${ID}/video_recording/${MASK}","size":1}`],
+        [`{"key":"${ID}/fax/${FILE}"}`, `{"key":"${ID}/fax/${MASK}"}`],
+        /* carried inside another address */
+        [`GET /x?next=%2Fapi%2Fmedia%2F${ID}%2Fvideo_recording%2F${VIDEO}&y=1 200`, `GET /x?next=%2Fapi%2Fmedia%2F${ID}%2Fvideo_recording%2F${MASK}&y=1 200`],
+        /* a short name, and capitals */
+        [`${ID.toUpperCase()}/FAX/a.pdf`, `${ID.toUpperCase()}/FAX/${MASK}`],
+        /* a name too short to be learned, in the encoded form: hidden by the rule for that form alone */
+        [`{"next":"x%2F${ID}%2Fvideo_recording%2Fr.mp4&y=1","key":"${ID}%2Ffax%2Fa.pdf"}`, `{"next":"x%2F${ID}%2Fvideo_recording%2F${MASK}&y=1","key":"${ID}%2Ffax%2F${MASK}"}`],
+        /* whatever stands before the id */
+        [`GET /redirect/${ID}/fax/contract-of-sale.pdf 200`, `GET /redirect/${ID}/fax/${MASK} 200`],
+    ]) {
+        assert.equal(redactLogText(line), wanted);
+        assert.equal(redactLogText(wanted), wanted, "running it twice changes nothing more");
+    }
+    /* the name is learned from such an address too, and hidden wherever else the entry has it */
+    const entry = redactLogText(`Request: POST h/api/v1/webhook/meeting/save-recording - Body: {"fileName":"${VIDEO}","name":"${VIDEO}","path":"/api/media/${ID}/video_recording/${VIDEO}"}`);
+    assert.equal(entry.includes("7731"), false, entry);
+    assert.ok(entry.includes(`"fileName":"${MASK}","name":"${MASK}"`), entry);
+    /* NOT such an address: no id before it, another kind of document, no file */
+    for (const plain of [
+        "GET /api/media/acme/video_recording/room-1.webm 200",
+        `GET /api/media/${ID}/recording/call-1.mp3 200`,
+        `GET /api/media/${ID}/greeting/welcome.wav 200`,
+        `{"path":"${ID}/video_recording/"}`,
+        `{"company":"${ID}","kind":"video_recording","count":3}`,
+        "c0000000-0000-4000-8000-00000000000/fax/one-digit-short.pdf",
+    ]) assert.equal(redactLogText(plain), plain);
 });
 
 test("a name is secret in text exactly when isSecretKey says so: a word of the name, never a part of another word", () => {

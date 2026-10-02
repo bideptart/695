@@ -271,6 +271,20 @@ const SIGNED_ADDRESS_PAIR = /([?&])(X-Amz-Signature|X-Amz-Credential|X-Amz-Secur
 const DOCUMENT_ADDRESS = new RegExp("((?<![A-Za-z0-9_.~-])direct\\/[^/\\s\"'\\\\?#&]+\\/(?:fax|video_recording)\\/)(?!\\*{5}(?:[\\s\"'\\\\?#&]|$))[^/\\s\"'\\\\?#&]+", "gi");
 const DOCUMENT_ADDRESS_ENCODED = new RegExp("((?:(?<=%2F)|(?<![A-Za-z0-9_.~%-]))direct%2F(?:(?!%2F)[^\\s\"'\\\\?#&])+%2F(?:fax|video_recording)%2F)(?!\\*{5}(?:[\\s\"'\\\\?#&]|$))(?:(?!%2F)[^\\s\"'\\\\?#&])+", "gi");
 
+/* THE SAME DOCUMENT WITH NO `direct/` BEFORE IT. A meeting's recording is also
+   asked for as /api/media/<company>/video_recording/<file>, and is kept at the
+   store as .../<company>/video_recording/<file>: the company's id, the kind of
+   document, the file. A company's id is a uuid, so that is what is looked for
+   - <uuid>/fax/<file> and <uuid>/video_recording/<file>, typed or encoded -
+   whatever stands before the id. (The search goes to each "/fax/" and
+   "/video_recording/" in the text and looks back for the id: it does not walk
+   the text an id at a time.) */
+const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const COMPANY_DOCUMENT = new RegExp(`(\\/(?<=${UUID}\\/)(?:fax|video_recording)\\/)(?!\\*{5}(?:[\\s"'\\\\?#&]|$))[^/\\s"'\\\\?#&]+`, "gi");
+const COMPANY_DOCUMENT_ENCODED = new RegExp(`(%2F(?<=${UUID}%2F)(?:fax|video_recording)%2F)(?!\\*{5}(?:[\\s"'\\\\?#&]|$))(?:(?!%2F)[^\\s"'\\\\?#&])+`, "gi");
+/* What a text must have for either kind of address to be in it at all. */
+const DOCUMENT_KIND_HINT = /(?:fax|video_recording)(?:\/|%2F)/i;
+
 /* The file's name is what opens the document, so it is hidden wherever else
    the same entry carries it: a body that names the file beside its address
    (`fileName`, a recording's `name`), an answer that repeats it. The names are
@@ -285,14 +299,15 @@ const DOCUMENT_ADDRESSES_READ_MAX = 512;
 /* What a text must have for the encoded form of an address, and for a stored
    fax's name, to be in it at all (see the rules). */
 const ENCODED_ADDRESS_HINT = /direct%2F/i;
+const ENCODED_KIND_HINT = /%2F(?:fax|video_recording)%2F/i;
 const STORED_FAX_HINT = /\.(?:pdf|tiff?)(?![A-Za-z0-9])/i;
 function documentNames(text: string): Set<string> {
     const names = new Set<string>();
-    if (!/direct(?:\/|%2F)/i.test(text)) return names;
-    const encoded = ENCODED_ADDRESS_HINT.test(text);
+    if (!DOCUMENT_KIND_HINT.test(text)) return names;
+    const encoded = ENCODED_KIND_HINT.test(text);
     let read = 0;
-    for (const pattern of [DOCUMENT_ADDRESS, DOCUMENT_ADDRESS_ENCODED]) {
-        if (pattern === DOCUMENT_ADDRESS_ENCODED && !encoded) continue;
+    for (const pattern of [DOCUMENT_ADDRESS, DOCUMENT_ADDRESS_ENCODED, COMPANY_DOCUMENT, COMPANY_DOCUMENT_ENCODED]) {
+        if ((pattern === DOCUMENT_ADDRESS_ENCODED || pattern === COMPANY_DOCUMENT_ENCODED) && !encoded) continue;
         pattern.lastIndex = 0;
         let found: RegExpExecArray | null;
         while ((found = pattern.exec(text)) !== null) {
@@ -361,6 +376,8 @@ export const RULES: Rule[] = [
        that has what each of them needs: on a line of megabytes with neither,
        they were most of the time the whole redaction took. */
     { name: "a document's address, encoded", run: (text) => (ENCODED_ADDRESS_HINT.test(text) ? text.replace(DOCUMENT_ADDRESS_ENCODED, `$1${MASK}`) : text) },
+    { name: "a document's address by the company's id", run: (text) => (DOCUMENT_KIND_HINT.test(text) ? text.replace(COMPANY_DOCUMENT, `$1${MASK}`) : text) },
+    { name: "a document's address by the company's id, encoded", run: (text) => (ENCODED_KIND_HINT.test(text) ? text.replace(COMPANY_DOCUMENT_ENCODED, `$1${MASK}`) : text) },
     { name: "a stored fax's name", run: (text) => (STORED_FAX_HINT.test(text) ? text.replace(STORED_FAX_NAME, `${MASK}$1`) : text) },
     { name: "a card number", run: (text) => text.replace(CARD_CANDIDATE, maskCard) },
     {

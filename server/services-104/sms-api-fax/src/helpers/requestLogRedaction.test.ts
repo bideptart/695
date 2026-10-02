@@ -395,7 +395,13 @@ test("NEGATIVE CONTROL: the gaps the first hour of the logs showed are closed he
     /* the document's address in the forms the platform uses inside itself */
     assert.equal(redactLogText(`{"endpoint":"direct/${DOC_COMPANY}/fax/${FILE}","error":"x"}`), `{"endpoint":"direct/${DOC_COMPANY}/fax/${MASK}","error":"x"}`);
     assert.equal(redactLogText(`call: http://localhost:3005/api/v1/direct/${DOC_COMPANY}/video_recording/room-7731_1790000000-442.mp4 ok`), `call: http://localhost:3005/api/v1/direct/${DOC_COMPANY}/video_recording/${MASK} ok`);
-    assert.equal(redactLogText(`GET /redirect/${DOC_COMPANY}/fax/contract-of-sale.pdf 200`), `GET /redirect/${DOC_COMPANY}/fax/contract-of-sale.pdf 200`, "`direct` inside another word is not it");
+    assert.equal(redactLogText("GET /redirect/acme/fax/contract-of-sale.pdf 200"), "GET /redirect/acme/fax/contract-of-sale.pdf 200", "`direct` inside another word is not it");
+    /* ...and with no `direct/` before it: the company's id, the kind of document, the file - typed, encoded, and its name learned */
+    assert.equal(redactLogText(`GET /api/media/${DOC_COMPANY}/video_recording/room-7731_1790000000-442.webm 200`), `GET /api/media/${DOC_COMPANY}/video_recording/${MASK} 200`);
+    assert.equal(redactLogText(`{"key":"${DOC_COMPANY}/fax/${FILE}","next":"x%2F${DOC_COMPANY}%2Fvideo_recording%2Fr.mp4&y"}`), `{"key":"${DOC_COMPANY}/fax/${MASK}","next":"x%2F${DOC_COMPANY}%2Fvideo_recording%2F${MASK}&y"}`);
+    assert.equal(redactLogText(`{"name":"room-7731_1790000000-442.webm","path":"/api/media/${DOC_COMPANY}/video_recording/room-7731_1790000000-442.webm"}`),
+        `{"name":"${MASK}","path":"/api/media/${DOC_COMPANY}/video_recording/${MASK}"}`);
+    for (const plain of ["GET /api/media/acme/video_recording/room-1.webm 200", `GET /api/media/${DOC_COMPANY}/recording/call-1.mp3 200`, `{"company":"${DOC_COMPANY}","kind":"video_recording"}`]) assert.equal(redactLogText(plain), plain);
     assert.equal(redactLogText(`GET /x?endpoint=direct%2F${DOC_COMPANY}%2Ffax%2Fa.pdf&y=1 200`), `GET /x?endpoint=direct%2F${DOC_COMPANY}%2Ffax%2F${MASK}&y=1 200`, "a short name, in the encoded form");
     /* the file's name beside its address, and a stored fax's name on its own */
     assert.equal(redactLogText(`{"fileName":"room-7731_1790000000-442.mp4","url":"/api/media/direct/${DOC_COMPANY}/video_recording/room-7731_1790000000-442.mp4"}`),
