@@ -32,6 +32,7 @@ import {
 import type { ReactNode } from 'react';
 import { useRoom } from '../room-context';
 import { ROOM_MENU } from '../room-ui';
+import { RECORDING_START_EXPLAINER } from './use-recording';
 import EmojiReaction from './widgets/EmojiReaction';
 
 type DeviceOption = { id: string; label: string };
@@ -46,7 +47,7 @@ const ToolLabel = ({ children }: { children: ReactNode }) => (
 /*
  * Bottom control bar (prototype .live-toolbar). Same actions as the old
  * footer: mic/camera mute and device switching, screen share, participants,
- * chat (unread from the socket), reactions and hand, Jibri recording with its
+ * chat (unread from the socket), reactions and hand, browser recording with its
  * REST bookkeeping (useRecordingControl in the room context), more, leave.
  */
 const MeetFooter = () => {
@@ -135,6 +136,15 @@ const MeetFooter = () => {
       text: 'The recording will be saved to this meeting.',
       confirmLabel: 'Stop recording',
       danger: true,
+      onConfirm: () => recording.handleRecordingToggle(),
+    });
+
+  /* Everyone will see REC, so starting is confirmed first. */
+  const startRecordingWithConfirm = () =>
+    confirm({
+      title: 'Start recording?',
+      text: RECORDING_START_EXPLAINER,
+      confirmLabel: 'Start recording',
       onConfirm: () => recording.handleRecordingToggle(),
     });
 
@@ -396,7 +406,7 @@ const MeetFooter = () => {
             className="live-tool live-sm-up-flex"
             aria-label="Start recording"
             disabled={recording.recordingLoader}
-            onClick={() => recording.handleRecordingToggle()}
+            onClick={startRecordingWithConfirm}
           >
             {recording.recordingLoader ? <Loader variant="white" /> : <CircleDot />}
             <ToolLabel>Record</ToolLabel>

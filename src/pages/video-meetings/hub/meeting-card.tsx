@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Clock, Film, LogOut, Star, Video } from 'lucide-react';
+import { Clock, Film, LogOut, MessageSquare, Star, UserCheck, Video } from 'lucide-react';
 import CustomTooltip from '@/components/custom/custom-tooltip';
 import { cn } from '@/lib/utils';
 import MeetingMenu from './meeting-menu';
@@ -165,9 +165,53 @@ export const MeetingCard = ({
             </button>
           </>
         )}
+        {list === 'past' && <PastActions meeting={meeting} actions={actions} />}
         <MeetingMenu entries={actions.menuFor(meeting)} />
       </div>
     </article>
+  );
+};
+
+/* A past meeting's record on the card itself: who attended, the meeting chat
+   and the recording were only reachable through the ⋮ menu, which reads as
+   "missing". */
+const PastActions = ({ meeting, actions }: { meeting: any; actions: MeetingActions }) => {
+  const attended = attendeesOf(meeting).length;
+  const playRecording = actions.viewRecording(meeting);
+  return (
+    <>
+      <button
+        type="button"
+        className="vmx-btn vmx-btn-outline vmx-btn-sm"
+        onClick={() => actions.showAttendees(meeting)}
+        title="Who joined this meeting"
+      >
+        <UserCheck size={13} aria-hidden="true" />
+        Attendees ({attended})
+      </button>
+      {actions.openChat && meeting?.meetingId && (
+        <button
+          type="button"
+          className="vmx-btn vmx-btn-outline vmx-btn-sm"
+          onClick={() => actions.openChat?.(meeting)}
+          title="Messages sent during the meeting"
+        >
+          <MessageSquare size={13} aria-hidden="true" />
+          Chat
+        </button>
+      )}
+      {playRecording && (
+        <button
+          type="button"
+          className="vmx-btn vmx-btn-outline vmx-btn-sm"
+          onClick={playRecording}
+          title="Open this meeting's recording"
+        >
+          <Film size={13} aria-hidden="true" />
+          Recording
+        </button>
+      )}
+    </>
   );
 };
 

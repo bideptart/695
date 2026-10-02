@@ -11,6 +11,7 @@ import { handleDate } from '@/components/custom/date-dropdown/constant';
 import { usePlatformClock } from '@/hooks/use-platform-clock';
 import { longDateText } from '@/lib/platform-clock';
 import { useLiveFeed } from './live-widgets';
+import CallParkBoard from '@/components/call-park-board';
 import { rangeOf } from './ops/range';
 import { useQueueSeries } from '@/hooks/use-queue-series';
 import LiveFloor from './ops/live-floor';
@@ -360,6 +361,10 @@ const Home = () => {
             serviceGoalText={serviceLevel.targetText}
             serviceGoalPercent={serviceLevel.targetPercent}
           />
+
+          {/* The company's park lot: every slot, for agents and admins alike.
+              Tapping a parked call opens Phone and picks it up there. */}
+          <CallParkBoard className="h4-span-12 h3-rise" />
 
           {/* ── bottom row: recent calls (1.85fr) beside the right column ─── */}
           <div className="ops-bottom h4-span-12">

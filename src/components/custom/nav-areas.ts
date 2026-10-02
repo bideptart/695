@@ -54,7 +54,7 @@ export const NAV_AREAS: NavArea[] = [
     // menu — they are the agent's own work, the same as Phone/Chat/Campaign,
     // not a queue-facing channel, so they land at the end rather than among
     // those.
-    items: ['Phone', 'Chat', 'Agent Chat', 'Video', 'Campaign', 'Inbox', 'Tasks', 'Calendar'],
+    items: ['Phone', 'Call Park', 'Chat', 'Agent Chat', 'Video', 'Campaign', 'Inbox', 'Tasks', 'Calendar'],
   },
   {
     id: 'performance',

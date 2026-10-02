@@ -54,6 +54,16 @@ try {
     run(process.execPath, [join(tests, `${name}-test.cjs`)]);
   }
 
+  /* The conference roster's names: directory, saved contacts, the browser-phone
+     leg it was before the merge, never the switch's "Unknown Contact". A block
+     of its own, like the fax one above, so it merges cleanly. */
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/lib/conference-member-identity.ts', '--bundle', '--platform=node', '--format=cjs',
+    `--outfile=${join(tests, 'conference-member-identity.build.cjs')}`,
+  ]);
+  copyFileSync(join(root, 'tests', 'conference-member-identity-test.cjs'), join(tests, 'conference-member-identity-test.cjs'));
+  run(process.execPath, [join(tests, 'conference-member-identity-test.cjs')]);
+
   /* The pricing page rendered, not just the libraries under it. Its own runner
      compiles the component tree fresh, so it is spawned from the repo rather
      than copied into the scratch fixture. Added 19 Sep, after a merge left the

@@ -3,7 +3,6 @@ import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
 import { removeEnvPrefix } from '@/lib/utils';
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { LiveDialog } from '../../room-ui';
 
 /*
@@ -26,7 +25,6 @@ const EndMeetingConfirmation = ({
 }) => {
   const { endMeetingForSelf, endMeetingForAll, roomCode } = useJitsi();
   const { user } = useUser();
-  const navigate = useNavigate();
   const meetingActorUuid = user?.uuid || user?.guest_info?.uuid;
   const { socketEventsManager, handleTerminateCall, handleMeetDecline } = useSocketEvents();
   const [pending, setPending] = useState<'' | 'leave' | 'end'>('');
@@ -86,9 +84,8 @@ const EndMeetingConfirmation = ({
     } finally {
       setPending('');
       handleClose();
-      /* endMeetingForAll never navigated, which left the host on an empty
-         page. Send them back to their meetings. */
-      if (user?.uuid) navigate('/video');
+      /* No navigation here: the host stays on the page and lands on the
+         post-meeting rating/feedback screen like everyone else. */
     }
   };
 

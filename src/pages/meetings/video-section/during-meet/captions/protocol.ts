@@ -147,7 +147,35 @@ export const collectCaptionRequests = (participants: any[] = []) => {
  * language wins (it is the language they chose for the meeting); otherwise the
  * most requested remote language; otherwise en-US.
  */
+/**
+ * English is recognised in the speaker's own variant: the US model mishears
+ * Indian English badly, which is most of "it misses words". Uses an English
+ * locale from the browser's languages if one is set, else en-IN for an India
+ * time zone, else the language as given. Viewers match captions on the base
+ * language ("en"), so the variant never hides a line from anyone.
+ */
+export const localizeEnglish = (lang: string) => {
+  if (baseLanguage(lang) !== 'en') return lang;
+  try {
+    const own = (navigator.languages || [navigator.language]).find(
+      (l) => /^en-/i.test(l) && !/^en-US$/i.test(l),
+    );
+    if (own) return own;
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    if (/Asia\/(Kolkata|Calcutta)/.test(tz)) return 'en-IN';
+  } catch {
+    // keep the given language
+  }
+  return lang;
+};
+
 export const pickRecognitionLanguage = (
+  localLanguage: string | null,
+  remoteLanguages: string[] = [],
+  fallback = 'en-US',
+) => localizeEnglish(pickRawRecognitionLanguage(localLanguage, remoteLanguages, fallback));
+
+const pickRawRecognitionLanguage = (
   localLanguage: string | null,
   remoteLanguages: string[] = [],
   fallback = 'en-US',
