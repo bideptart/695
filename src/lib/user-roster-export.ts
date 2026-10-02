@@ -33,6 +33,8 @@
  * It is pure: no React, no network, no clock. Give it rows, get back a string.
  */
 
+
+import { csvQuoted } from './csv-download';
 /** One person, reduced to the columns that go in the file. */
 export interface RosterExportRow {
   name: string;
@@ -162,8 +164,9 @@ export const toExportRow = (
  */
 export const escapeCell = (value: unknown): string => {
   const raw = Array.isArray(value) ? value.map(text).filter(Boolean).join(' ') : text(value);
-  const safe = /^[=+\-@]/.test(raw) ? `'${raw}` : raw;
-  return `"${safe.replace(/"/g, '""')}"`;
+  /* The shared guard (lib/csv-download.ts), which also looks past leading
+     white space and knows the full-width signs. */
+  return csvQuoted(raw);
 };
 
 /**

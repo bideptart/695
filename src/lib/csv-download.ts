@@ -23,21 +23,51 @@ export const csvValue = (value: CsvCell): string => {
  * caller can put a value into - a name, a label, a number that arrives from
  * outside - can begin with one of those. So text that does is written with an
  * apostrophe in front, which makes the cell text. Some spreadsheets show the
- * apostrophe; that is the price of the cell not being run. A tab or a carriage
- * return in front gets the same, because some spreadsheets skip them before
- * looking for the `=`.
+ * apostrophe; that is the price of the cell not being run.
+ *
+ * THE RULE, which is the strictest one any export in the portal had (the
+ * change log's) and is now the only one:
+ *   - leading white space is looked past, because spreadsheets look past it:
+ *     spaces, tabs, carriage returns, LINE FEEDS and every other control
+ *     character before the first real one;
+ *   - the full-width forms count too (`＝`, `＋`, `－`, `＠`): some spreadsheets
+ *     read them as the plain ones;
+ *   - a cell that itself begins with a tab, a carriage return or a line feed
+ *     is guarded whatever follows.
  *
  * A real number is left alone: -1.5 is a figure, not a formula, and with an
  * apostrophe it would stop adding up. Only a JavaScript number counts - a
  * number that arrives as text is treated as text.
+ *
+ * EVERY CSV THE PORTAL WRITES GOES THROUGH THIS. `csvText` (and so
+ * `downloadCsv`) applies it to every cell; a writer that builds its own lines
+ * uses `csvGuarded` or `csvQuoted` below. tests/csv-guard-test.cjs walks src/
+ * and fails on a writer that does neither.
  */
+const FORMULA_START = /^[=+\-@\uFF1D\uFF0B\uFF0D\uFF20]/;
+
 export const csvSafeCell = (value: CsvCell): CsvCell => {
   if (typeof value !== 'string') return value;
-  return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  let start = 0;
+  while (start < value.length && (value.charCodeAt(start) <= 32 || /\s/.test(value[start]))) start += 1;
+  return FORMULA_START.test(value.slice(start)) || /^[\t\r\n]/.test(value) ? `'${value}` : value;
 };
 
+/** Any value as guarded text, not yet quoted. Numbers and booleans as they are. */
+export const csvGuarded = (value: unknown): string => {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') return String(value);
+  return String(csvSafeCell(String(value)));
+};
+
+/** Guarded, and quoted only where the text needs it. */
+export const csvCellText = (value: unknown): string => csvValue(csvGuarded(value));
+
+/** Guarded, and always in quotes - for the writers that quote every cell. */
+export const csvQuoted = (value: unknown): string => `"${csvGuarded(value).replace(/"/g, '""')}"`;
+
 export const csvText = (head: CsvCell[], rows: CsvCell[][]): string =>
-  [head, ...rows].map((row) => row.map(csvValue).join(',')).join('\n');
+  [head, ...rows].map((row) => row.map((cell) => csvValue(csvSafeCell(cell))).join(',')).join('\n');
 
 /* The bytes that go in the file: BOM, then the text. */
 export const csvFileText = (head: CsvCell[], rows: CsvCell[][]): string => CSV_BOM + csvText(head, rows);

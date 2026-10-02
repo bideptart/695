@@ -216,6 +216,14 @@ try {
     copyFileSync(join(root, 'tests', `${name}-test.cjs`), join(tests, `${name}-test.cjs`));
     run(process.execPath, [join(tests, `${name}-test.cjs`)]);
   }
+  /* Every CSV the portal writes goes through the spreadsheet guard: the rule,
+     and a walk over src/ for a writer that does not use it. */
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/lib/csv-download.ts', '--bundle', '--platform=node', '--format=cjs', '--log-level=warning',
+    `--outfile=${join(tests, 'csv-download.build.cjs')}`,
+  ]);
+  copyFileSync(join(root, 'tests', 'csv-guard-test.cjs'), join(tests, 'csv-guard-test.cjs'));
+  run(process.execPath, [join(tests, 'csv-guard-test.cjs')]);
   /* No console line under src/ is handed a whole API response or error: each
      carries the request it came from, and with it the session token. */
   run(process.execPath, [join(root, 'tests/console-safety-test.cjs')]);

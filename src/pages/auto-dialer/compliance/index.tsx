@@ -10,6 +10,7 @@ import { useEffect, useMemo, useState } from 'react';
    report arrives whole and three tables of it ran to 8305px of scrolling. */
 import { DirectoryPager, pageSlice } from '@/pages/directory/pager';
 import '../campaign-admin-polish.css';
+import { csvCellText } from '@/lib/csv-download';
 
 /**
  * The figures a regulator asks for, read from the campaign call log:
@@ -46,7 +47,9 @@ const pct = (n: number) => `${(Number(n) || 0).toFixed(1)}%`;
 const mins = (s: number) => `${Math.round((Number(s) || 0) / 60)} min`;
 
 const toCsv = (rows: Record<string, any>[], columns: string[]) =>
-  [columns.join(','), ...rows.map((r) => columns.map((c) => JSON.stringify(r[c] ?? '')).join(','))].join('\n');
+  /* Each cell through the spreadsheet guard (lib/csv-download.ts); a count
+     stays a number. */
+  [columns.join(','), ...rows.map((r) => columns.map((c) => csvCellText(r[c])).join(','))].join('\n');
 
 const download = (name: string, text: string) => {
   const blob = new Blob([text], { type: 'text/csv' });
