@@ -95,6 +95,45 @@ test("a secret name in the address line or a form body is hidden; other paramete
 
 /* --- card numbers ------------------------------------------------------------ */
 
+test("the code the log viewer is opened with is hidden in the address line, however it is spelt", () => {
+    /* made up for this file */
+    const code = "viewer-code-7Hq2ExampleExample";
+    for (const name of ["securityCode", "security_code", "SECURITYCODE", "secureCode", "secure_code"]) {
+        assert.equal(isSecretKey(name), true, name);
+        assert.equal(redactLogText(`GET /api/didw/logs?${name}=${code}&file=requests-2026-10-02.log 200 3.1 ms 120`),
+            `GET /api/didw/logs?${name}=${MASK}&file=requests-2026-10-02.log 200 3.1 ms 120`, name);
+        assert.equal(redactLogText(`{"endpoint":"/api/logs?file=a.log&${name}=${code}","level":"error"}`).includes(code), false, name);
+    }
+    /* and the words either side of it are not secret on their own */
+    for (const name of ["security", "code", "country_code", "postal_code", "accountCode", "secure", "security_level"]) assert.equal(isSecretKey(name), false, name);
+    assert.equal(redactLogText("GET /api/x?country_code=US&code=1234 200"), "GET /api/x?country_code=US&code=1234 200");
+});
+
+test("the carrier's API key is hidden wherever it turns up: by its name, by its shape, and inside text that was escaped", () => {
+    /* made up for this file: the shape of a Telnyx key, not a real one */
+    const key = "KEY0199A1B2C3D4E5F60718293A4B5C6D7E_zYxWvUtSrQpOnMlKjIhGfE";
+    const body = { from: "+12125550100", to: "+14155550199", telnyx_details: { telnyx_api_key: key, telnyx_fax_connection_id: "2791200000000000001" } };
+    /* as text: the name hides it */
+    const asText = redactLogText(`Request: POST URL: localhost:3003/api/v1/fax/send - Body: ${JSON.stringify(body)}`);
+    assert.equal(asText.includes(key), false);
+    assert.equal(asText.includes("zYxWvUtSrQpOnMlKjIhGfE"), false);
+    assert.equal(asText.includes('"from":"+12125550100"'), true, "the rest of the line is still readable");
+    /* escaped inside another string, where a name cannot be matched: the shape hides it */
+    const escaped = redactLogText(JSON.stringify({ level: "info", message: "call", data: JSON.stringify(body) }));
+    assert.equal(escaped.includes("zYxWvUtSrQpOnMlKjIhGfE"), false);
+    /* under a name that says nothing, and bare in a sentence */
+    assert.equal(redactLogText(`{"note":"${key}"}`), `{"note":"KEY0199A1${MASK}"}`);
+    assert.equal(redactLogText(`sent with ${key} today`), `sent with KEY0199A1${MASK} today`);
+    /* in an address line */
+    assert.equal(redactLogText(`GET /api/x?k=${key}&page=2 200`).includes("zYxWvUtSrQpOnMlKjIhGfE"), false);
+    /* the whole object is secret by its name: the request logger replaces it where it logs an object */
+    assert.equal(isSecretKey("telnyx_details"), true);
+    assert.equal(isSecretKey("telnyx_api_key"), true);
+    assert.equal(isSecretKey("telnyxDetails"), true);
+    /* and things that merely start the same way are left alone */
+    assert.equal(redactLogText("KEYBOARD_layout_us and KEY123 and a key"), "KEYBOARD_layout_us and KEY123 and a key");
+});
+
 test("a card number is hidden down to its last four digits, however it is spaced", () => {
     assert.equal(redactLogText('{"number":"4242424242424242"}'), '{"number":"************4242"}');
     assert.equal(redactLogText("card 4242 4242 4242 4242 exp 12/30"), "card ************4242 exp 12/30");
