@@ -88,8 +88,15 @@
 #      That is how a change to one of the third round's helpers reaches the
 #      live tree: they are compared by content, and this patch installs every
 #      one of them whose copy on the tree is older than this checkout's -
-#      exactly what that round's own patcher would install. Today that is
-#      this one file. Afterwards that round's patcher finds nothing to do.
+#      exactly what that round's own patcher would install. Afterwards that
+#      round's patcher finds nothing to do.
+#      FROM A CHECKOUT THAT ALSO HAS THE LOG-REDACTION WORK that is three files,
+#      and two of them (requestLogRedaction.js, numbersRound3.js) change what
+#      default-api's logs keep: the service log no longer keeps the body of an
+#      internal answer, and an entry longer than 256 kB is written as its
+#      length. This script SAYS SO whenever it is about to install them - in
+#      its report-only run and again when it is done - with who loses what and
+#      the switch that gives whole answers back (SERVICE_LOG_BODIES=full).
 #
 # Undo and the purchase paths are not touched, and keep working: while a
 # number ages its stock row says `released`, which no claim takes; whoever
@@ -280,8 +287,20 @@ case $ROUND3_RC in
   *) cat "$WORK/round3.err" >&2; die "the third round's patcher cannot read the live files, so no copy can be made to test on. Nothing was changed." ;;
 esac
 python3 "$RULES/patch_dist.py" "$LIVE/dist" --check > "$WORK/live.check" 2> "$WORK/live.err"; LIVE_RC=$?
+# Two of the third round's helpers carry the log redaction's later rules, and
+# with them a change in what the logs keep. If this run would install them on
+# the live files, that is said here and again when it is done (log-redaction/
+# summary-notice.sh; apply-log-redaction.sh and apply-numbers-round-3.sh say
+# the same words).
+LOGS_CHANGE=0
+NOTICE_HERE="$HERE"
+if [ -f "$HERE/log-redaction/summary-notice.sh" ]; then
+  # shellcheck source=log-redaction/summary-notice.sh
+  . "$HERE/log-redaction/summary-notice.sh"
+  if [ $LIVE_RC = 0 ] && grep -qE 'would install: helpers/(requestLogRedaction|numbersRound3)\.js' "$WORK/live.check" && logs_change_arrives "$LIVE/dist"; then LOGS_CHANGE=1; fi
+fi
 case $LIVE_RC in
-  0) cat "$WORK/live.check" ;;
+  0) cat "$WORK/live.check"; [ $LOGS_CHANGE = 0 ] || logs_change_notice "$LIVE" ;;
   4) [ $ROUND3_LIVE = 0 ] || { cat "$WORK/live.err" >&2; die "the live files carry the third round but not everything this patch stands on. Nothing was changed."; } ;;
   5) cat "$WORK/live.err" >&2; die "the live files carry ANOTHER cut of this patch. They are not up to date and cannot be patched over: put the originals back first (the line above says how), then run this again. Nothing was changed." ;;
   *) cat "$WORK/live.err" >&2; die "the live files are not what this patch was cut for" ;;
@@ -534,6 +553,7 @@ case "$STATE" in online\ *) ALIVE=1 ;; *) ALIVE=0 ;; esac
 if [ $UP = 1 ] && [ $ALIVE = 1 ] && [ $ROUTES_OK = 1 ] && [ $PLANS_OK = 1 ] && [ $STILL = 1 ]; then
   say "DONE - number ageing is live in default-api"
   echo
+  if [ $LOGS_CHANGE = 1 ]; then logs_change_notice "$LIVE" installed; echo; fi
   echo "From tonight's run (02:30 UTC) a released call number that has a stock row is no longer given back to"
   echo "the carrier, whatever VOICE_NUMBER_RELEASE_MODE says: when its 30 days are up it is archived and its"
   echo "stock row says released (NUMBER_AGEING_STARTED)."

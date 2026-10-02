@@ -205,7 +205,7 @@ trap 'rm -rf "$WORK"' EXIT
 say() { echo; echo "== $*"; }
 die() { echo; echo "STOPPING: $*" >&2; exit 1; }
 [ -f "$RULES/patch_dist.py" ] && [ -f "$RULES/test/patched-logs.test.cjs" ] && [ -f "$RULES/test/patch-tree.test.sh" ] && [ -f "$RULES/test/lines.cjs" ] \
-  && [ -f "$RULES/restore-tree.sh" ] && [ -f "$SETTLEMENT/test/redaction-timing.test.cjs" ] \
+  && [ -f "$RULES/test/notice.test.sh" ] && [ -f "$RULES/restore-tree.sh" ] && [ -f "$RULES/summary-notice.sh" ] && [ -f "$SETTLEMENT/test/redaction-timing.test.cjs" ] \
   && [ -f "$ROUND3/patch_dist.py" ] && [ -f "$ROUND3/patch-tree.sh" ] && [ -f "$ROUND3/numbersRound3.js" ] \
   && [ -f "$SETTLEMENT/requestLogRedaction.js" ] && [ -f "$SETTLEMENT/test/redaction.test.cjs" ] \
   && [ -f "$HERE/apply-numbers-round-3.sh" ] && [ -d "$LIVE/dist" ] && [ -d "$LIVE/node_modules" ] || die "missing $RULES, $ROUND3, $SETTLEMENT or $LIVE"
@@ -220,6 +220,12 @@ NUMBERS3_PATCHER="$RULES/patch_dist.py"
 # is, for this script, "nothing to put back" (log-redaction/restore-tree.sh).
 # shellcheck source=log-redaction/restore-tree.sh
 . "$RULES/restore-tree.sh"
+# What is said, before and after, when an apply brings the helpers that change
+# what the logs keep (the same words apply-number-ageing.sh and
+# apply-numbers-round-3.sh say).
+NOTICE_HERE="$HERE"
+# shellcheck source=log-redaction/summary-notice.sh
+. "$RULES/summary-notice.sh"
 
 PATCHED_FILES=$(python3 "$RULES/patch_dist.py" "$LIVE/dist" --list | sed -n 's/^patched //p' | tr '\n' ' ')
 HELPER_FILES=$(python3 "$RULES/patch_dist.py" "$LIVE/dist" --list | sed -n 's/^helper //p' | tr '\n' ' ')
@@ -277,6 +283,11 @@ case $LIVE_RC in
   5) cat "$WORK/live.err" >&2; die "the live files carry ANOTHER cut of this patch. They are not up to date and cannot be patched over: put the originals back first (the line above says how), then run this again. Nothing was changed." ;;
   *) cat "$WORK/live.err" >&2; die "the live files are not what this patch was cut for" ;;
 esac
+# Would this apply bring the helpers that change what the logs keep? Then it is
+# said here, and again when it is done.
+LOGS_CHANGE=0
+if [ $LIVE_RC = 0 ] && grep -qE 'would install: helpers/(requestLogRedaction|numbersRound3)\.js' "$WORK/live.check" && logs_change_arrives "$LIVE/dist"; then LOGS_CHANGE=1; fi
+[ $LOGS_CHANGE = 0 ] || logs_change_notice "$LIVE"
 if [ $ROUND3_LIVE = 0 ]; then
   [ $ROUND3_RC = 5 ] && die "the third round on the live files is another cut than this checkout's, so this patch cannot be tested or applied on it from here. Bring the third round up to date first (apply-numbers-round-3.sh says how). Nothing was changed."
   echo "   This run tests a COPY with the third round put on it first. --apply here will refuse until"
@@ -379,6 +390,8 @@ if [ "$(python3 "$RULES/patch_dist.py" "$WORK/before" --check 2> /dev/null | gre
 else
   printf '   %-46s%s\n' "a patcher that dies; --restore; any order:" "not run - the live tree already carries the patch"
 fi
+# That the three scripts which install the helpers say what that changes.
+run "what the logs keep: said before and after:" notice bash "$RULES/test/notice.test.sh" "$WORK/before" "$D"
 # Number ageing's own tests, if the tree carries it: its nightly job writes its
 # lines through the helper this patch brings up to date.
 if [ -f "$AGEING/test/patched-ageing.test.cjs" ] && grep -qs 'MCM_NUMBER_AGEING_V1' "$D/app.js"; then
@@ -537,10 +550,12 @@ if [ $UP = 1 ] && [ $ALIVE = 1 ] && [ $ROUTES_OK = 1 ] && [ $PLANS_OK = 1 ] && [
   echo "From now on default-api writes no stored document's internal address, no sign-in \`credential\` and no signed"
   echo "token to any of its logs, searches no log entry longer than 256 kB (it writes its length), and names nobody by"
   echo "their whole address or number on the lines it writes straight to pm2's log."
+  echo
+  if [ $LOGS_CHANGE = 1 ]; then logs_change_notice "$LIVE" installed; echo; fi
   if [ "$BODIES_WILL" = full ]; then
     echo "SERVICE_LOG_BODIES=full IS SET in $LIVE/.env: the service log still keeps the WHOLE answer of every internal"
     echo "call (through the redaction). Take the line out, and pm2 restart default-api, to keep summaries only."
-  else
+  elif [ $LOGS_CHANGE = 0 ]; then
     echo "THE SERVICE LOG KEEPS A SUMMARY OF AN INTERNAL ANSWER, NOT ITS BODY (a list as \"[list of N]\"). Somebody who"
     echo "needs to see what a service answered while chasing a fault: SERVICE_LOG_BODIES=full in $LIVE/.env, then"
     echo "pm2 restart default-api - and take the line out again afterwards."
