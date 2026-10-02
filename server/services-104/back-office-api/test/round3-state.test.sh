@@ -10,7 +10,10 @@
 # applied to "would install: helpers/exposure.js" - its helper, one commit
 # behind, which the number-ageing script installs. Both scripts read any
 # "would" as "the third round is not there": one stopped, the other told the
-# operator to run the third round's apply again. Neither was right.
+# operator to run the third round's apply again. Neither was right. The same
+# goes for the two helpers the log-redaction patch changes
+# (requestLogRedaction.js, numbersRound3.js), which that patch's script - or
+# the number-ageing one - installs.
 set -uo pipefail
 
 SOURCE="${1:-}"
@@ -45,23 +48,39 @@ is "$WORK/whole" on "" "every edit there and every helper as this checkout has i
 # Its helper exposure.js in an earlier form than this checkout's - what a tree
 # looks like before the number-ageing script has been run.
 cp -a "$WORK/whole" "$WORK/behind" && echo "/* an earlier form */" >> "$WORK/behind/helpers/exposure.js"
-if [ -n "$ROUND3_AGEING_BRINGS" ]; then
+if [ -n "$ROUND3_LATER_BRING" ]; then
   is "$WORK/behind" behind "helpers/exposure.js" "NEGATIVE CONTROL: only helpers/exposure.js behind - which the number-ageing script brings - is the third round ON the tree, with that helper named; it is not 'absent'"
   WORDS="$(round3_behind_words)"
-  if [ "$WORDS" = "round 3's helper exposure.js is one commit behind; apply-number-ageing.sh brings it up to date - not a reason to stop" ]; then
+  if [ "$WORDS" = "round 3's helper exposure.js is one commit behind; ${ROUND3_BROUGHT_BY// / or } brings it up to date - not a reason to stop" ] && echo "$WORDS" | grep -q 'apply-number-ageing.sh'; then
     ok "and what is said of it names the file and the script that brings it"
   else
     bad "what is said of a helper that is behind" "$WORDS"
   fi
   # THE CONTROL: read the way both scripts read it before - any "would" is "not there" - the same tree is refused.
   if grep -q 'would' "$WORK/check"; then ok "THE CONTROL: the old reading (any 'would' in the patcher's words) takes that same tree for one without the third round"; else bad "the patcher says nothing 'would' change on a tree whose helper is behind - the control proves nothing"; fi
+  # The helpers the log-redaction patch changes, the same way - when this
+  # checkout has that patch.
+  if [ -f "$HERE/log-redaction/patch_dist.py" ]; then
+    cp -a "$WORK/behind" "$WORK/three" && echo "/* an earlier form */" >> "$WORK/three/helpers/requestLogRedaction.js" && echo "/* an earlier form */" >> "$WORK/three/helpers/numbersRound3.js"
+    round3_state "$WORK/three" "$WORK/check"
+    WORDS="$(round3_behind_words)"
+    if [ "$ROUND3_STATE" = behind ] && [ "$(echo $ROUND3_BEHIND | tr ' ' '\n' | sort | tr '\n' ' ')" = "helpers/exposure.js helpers/numbersRound3.js helpers/requestLogRedaction.js " ] \
+       && echo "$WORDS" | grep -q "^round 3's helpers .* are behind; .*apply-log-redaction.sh.* brings them up to date - not a reason to stop$"; then
+      ok "the three helpers the later patches change, all behind: the third round is ON the tree, each named, and the scripts that bring them are named"
+    else
+      bad "three helpers behind" "state=$ROUND3_STATE behind=[$ROUND3_BEHIND] pending=$ROUND3_PENDING; $WORDS"
+    fi
+  fi
+  # A helper that is not on the tree at all is not behind: it is missing.
+  cp -a "$WORK/whole" "$WORK/missing" && rm "$WORK/missing/helpers/exposure.js"
+  is "$WORK/missing" absent "" "NEGATIVE CONTROL: helpers/exposure.js NOT THERE AT ALL is not 'behind': the third round is not whole on that tree"
 else
   is "$WORK/behind" absent "" "this checkout has no number-ageing patch that brings helpers/exposure.js: a tree where it differs is a tree the third round's own script must be run on"
 fi
 
 # Anything ELSE of the third round still to be written is the third round not there.
-cp -a "$WORK/whole" "$WORK/other" && echo "/* an earlier form */" >> "$WORK/other/helpers/numbersRound3.js"
-is "$WORK/other" absent "" "another helper of the third round behind (numbersRound3.js) is NOT tolerated: the third round's own script brings that"
+cp -a "$WORK/whole" "$WORK/other" && echo "/* an earlier form */" >> "$WORK/other/helpers/numbersRound3Store.js"
+is "$WORK/other" absent "" "another helper of the third round behind (numbersRound3Store.js) is NOT tolerated: the third round's own script brings that"
 cp -a "$WORK/behind" "$WORK/both" && echo "/* an earlier form */" >> "$WORK/both/helpers/voiceCarrier.js"
 round3_state "$WORK/both" "$WORK/check"
 [ "$ROUND3_STATE" = absent ] && [ "$ROUND3_PENDING" = 1 ] && ok "exposure.js behind AND another helper behind: not there (one file of it still to be written)" || bad "two helpers behind" "state=$ROUND3_STATE pending=$ROUND3_PENDING"

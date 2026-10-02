@@ -147,8 +147,9 @@ NUMBERS3_PATCHER="$RULES/patch_dist.py"
 # shellcheck source=numbers-round-3/patch-tree.sh
 . "$ROUND3/patch-tree.sh"
 # round3_state: whether a tree carries the third round - its edits, by this
-# checkout's cut. A helper of it that the number-ageing patch brings up to date
-# and has not yet installed is "behind", not "absent".
+# checkout's cut. A helper of it that a later patch (number ageing, the log
+# redaction) brings up to date and has not yet installed is "behind", not
+# "absent".
 [ -f "$RULES/round3-state.sh" ] || die "missing $RULES/round3-state.sh"
 # shellcheck source=back-office-api/round3-state.sh
 . "$RULES/round3-state.sh"
@@ -159,8 +160,9 @@ NEW_FILES=$(python3 "$RULES/patch_dist.py" "$LIVE/dist" --list | sed -n 's/^help
 
 say "1. is the third round on the live files, and what would change"
 # The third round's own patcher says whether the live files carry it - this
-# checkout's cut of it: every one of its edits. (One of its helpers may be a
-# commit behind, waiting for the number-ageing script: round3-state.sh.)
+# checkout's cut of it: every one of its edits. (A helper of it may be a
+# commit behind, waiting for the number-ageing or the log-redaction script:
+# round3-state.sh.)
 round3_state "$LIVE/dist" "$WORK/round3.check"
 ROUND3_LIVE=0
 ROUND3_WAS="$ROUND3_STATE"
@@ -206,11 +208,12 @@ python3 "$RULES/patch_dist.py" "$D" --check | grep -q 'would' && die "patching t
 echo "   a second run finds nothing left to do"
 # The third round's patcher must say of the copy that carries this patch what
 # it said before: every edit of its own there, nothing of its own to write -
-# bar the helper that is waiting for the number-ageing script, if it was.
+# bar a helper that is waiting for the number-ageing or the log-redaction
+# script, if it was.
 round3_state "$D" "$WORK/round3.after"
 case $ROUND3_STATE in
   on)     echo "   the third round's patcher finds nothing to do on it either" ;;
-  behind) echo "   the third round's patcher finds none of its edits to make on it either (${ROUND3_BEHIND##*/} still a commit behind, as it was)" ;;
+  behind) echo "   the third round's patcher finds none of its edits to make on it either ($(round3_behind_names) still behind, as before)" ;;
   *)      cat "$WORK/round3.after" "$WORK/round3.after.err" 2> /dev/null | grep -E 'would|STOPPING' | head -8 >&2
           die "the third round's patcher would change, or refuses, a tree that carries this patch" ;;
 esac
@@ -230,7 +233,7 @@ run "the rules, as installed:" installed env BACK_OFFICE_HELPER="$D/helpers/back
 run "who may reach what - the administrator alone:" routes env BACK_OFFICE_DIST="$D" node --test "$RULES/test/patched-routes.test.cjs"
 run "what the back office is told:" admin env BACK_OFFICE_DIST="$D" node --test "$RULES/test/patched-admin.test.cjs"
 # How "is the third round on this tree" is read - a helper of it waiting for
-# the number-ageing script is not the third round absent - on copies of the
+# the number-ageing or the log-redaction script is not the third round absent - on copies of the
 # tree as it was before this patch.
 run "is the third round there: how that is read:" r3state bash "$RULES/test/round3-state.test.sh" "$WORK/before"
 # What the patcher leaves when it does not finish, what --restore will and will
