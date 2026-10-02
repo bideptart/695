@@ -10,6 +10,8 @@
     "dev:production": "env-cmd -f .env.dev vite --mode production",
     "build": "tsc --noEmit false --skipLibCheck && vite build",
     "lint": "eslint .",
+    "test": "node tests/run.cjs",
+    "typecheck": "node tests/typecheck.cjs",
     "preview": "vite preview"
   },
   "dependencies": {

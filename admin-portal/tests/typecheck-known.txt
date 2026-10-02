@@ -1,0 +1,39 @@
+src/components/AiStatistics/ReplyModal.tsx TS6133  # 'Action' is declared but its value is never read.
+src/components/AiStatistics/ReplyModal.tsx TS6133  # 'AiStatisticsList' is declared but its value is never read.
+src/components/AiStatistics/ReplyModal.tsx TS6133  # 'id' is declared but its value is never read.
+src/components/AiStatistics/ReplyModal.tsx TS6133  # 'sendReplyFunc' is declared but its value is never read.
+src/components/AiStatistics/ReplyModal.tsx TS6133  # 'showLoader' is declared but its value is never read.
+src/components/Alerts/AlertRecipients.tsx TS2322  # Type '"email"' is not assignable to type '"number" | "text" | undefined'.
+src/components/CommonTable/type.ts TS6133  # 'T' is declared but its value is never read.
+src/components/Company/assign-did-number.tsx TS2322  # Type 'Resolver<{ country: {}; state: string; city: string; did_name: string; did_number: string; did_cost: number; did_period: { value: string; label: string; }
+src/components/Company/assign-did-number.tsx TS2322  # Type 'string | undefined' is not assignable to type 'null | undefined'.
+src/components/Company/assign-did-number.tsx TS2322  # Type 'string' is not assignable to type 'null | undefined'.
+src/components/Company/assign-did-number.tsx TS2322  # Type '{ label: string; value: string; }[]' is not assignable to type 'never[]'.
+src/components/Company/assign-did-number.tsx TS6133  # 'showErrorToast' is declared but its value is never read.
+src/components/Company/assign-did-number.tsx TS6133  # 'useState' is declared but its value is never read.
+src/components/CompanyPlanDetails/action.ts TS6133  # 'apiClientDup' is declared but its value is never read.
+src/components/CustomPlanRequest/ReplyModal.tsx TS6133  # 'Action' is declared but its value is never read.
+src/components/CustomPlanRequest/ReplyModal.tsx TS6133  # 'showLoader' is declared but its value is never read.
+src/components/DIDNumber/AddDIDCountryDrawer/index.tsx TS2339  # Property 'result' does not exist on type 'AxiosResponse<any, any, {}, any>'.
+src/components/DIDNumber/AddDIDPackageDrawer/BillingPeriods.tsx TS6133  # 'originalPricePath' is declared but its value is never read.
+src/components/DIDNumber/AddDIDPackageDrawer/index.tsx TS2322  # Type 'DID_TYPE[]' is not assignable to type 'never[]'.
+src/components/DIDNumber/AddDIDPackageDrawer/index.tsx TS2339  # Property 'result' does not exist on type 'AxiosResponse<any, any, {}, any>'.
+src/components/DIDNumber/AddDIDPackageDrawer/index.tsx TS2339  # Property 'result' does not exist on type 'AxiosResponse<any, any, {}, any>'.
+src/components/Login/action.ts TS6133  # 'apiClientDup' is declared but its value is never read.
+src/components/Plans/rateDetails.tsx TS7006  # Parameter 'item' implicitly has an 'any' type.
+src/components/Plans/schema.ts TS6133  # 'requiredValue' is declared but its value is never read.
+src/components/Rates/updateRates.tsx TS2322  # Type 'string | undefined' is not assignable to type 'null | undefined'.
+src/components/Rates/updateRates.tsx TS2322  # Type 'string | undefined' is not assignable to type 'null | undefined'.
+src/components/Rates/updateRates.tsx TS2322  # Type 'string | undefined' is not assignable to type 'null | undefined'.
+src/components/Rates/updateRates.tsx TS2322  # Type '{ id: string; label: string; value: string; }[]' is not assignable to type 'never[]'.
+src/components/Rates/updateRates.tsx TS2322  # Type '{ label: string; value: string; }[]' is not assignable to type 'never[]'.
+src/components/Rates/updateRates.tsx TS2322  # Type '{ value: string; label: string; }' is not assignable to type 'null | undefined'.
+src/components/Rates/updateRates.tsx TS2322  # Type '{ value: string; label: string; }' is not assignable to type 'null | undefined'.
+src/components/Rates/updateRates.tsx TS2322  # Type '{ value: string; label: string; }' is not assignable to type 'null | undefined'.
+src/components/Rates/updateRates.tsx TS2339  # Property 'result' does not exist on type 'AxiosResponse<any, any, {}, any>'.
+src/components/Rates/updateRates.tsx TS6133  # 'QueryClient' is declared but its value is never read.
+src/components/Rates/updateRates.tsx TS6133  # 'React' is declared but its value is never read.
+src/components/Rates/updateRates.tsx TS7006  # Parameter 'country' implicitly has an 'any' type.
+src/components/Rates/updateRates.tsx TS7006  # Parameter 'data' implicitly has an 'any' type.
+src/components/Spinner/index.tsx TS6133  # 'border' is declared but its value is never read.
+src/components/UserInfo/Screens/Members/constant.ts TS6133  # 'generate4DigitRandom' is declared but its value is never read.
