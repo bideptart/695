@@ -23,17 +23,22 @@ PASS=0; FAIL=0
 ok()  { PASS=$((PASS + 1)); echo "ok $((PASS + FAIL)) - $1"; }
 bad() { FAIL=$((FAIL + 1)); echo "not ok $((PASS + FAIL)) - $1"; [ -n "${2:-}" ] && echo "$2" | sed 's/^/    /' | head -12; }
 
-if grep -qs 'serviceLogLine' "$BEFORE/helpers/numbersRound3.js"; then
-  ok "(the tree given as 'before' already has the helpers: on it nothing arrives, and nothing is said)"
-  logs_change_arrives "$BEFORE" && bad "a tree that has the helpers is said to be about to get them" || ok "a tree that has the helpers: nothing arrives"
+# The tree given as 'before': it has all of it only if both helpers summarise
+# AND the rules have the ceiling.
+if grep -qs 'serviceLogLine' "$BEFORE/helpers/numbersRound3.js" && grep -qs 'serviceLogLine' "$BEFORE/helpers/requestLogRedaction.js" && grep -qs 'SCAN_MAX' "$BEFORE/helpers/requestLogRedaction.js"; then
+  logs_change_arrives "$BEFORE" && bad "a tree that has the helpers is said to be about to get them" || ok "(the tree given as 'before' already has the helpers: on it nothing arrives, and nothing is said)"
 else
-  logs_change_arrives "$BEFORE" && ok "a tree whose helpers are the earlier ones: the change in what the logs keep ARRIVES with an apply from this checkout" || bad "a tree with the earlier helpers is not said to be about to get the new ones"
+  logs_change_arrives "$BEFORE" && ok "a tree whose helpers are earlier ones: the change in what the logs keep ARRIVES with an apply from this checkout" || bad "a tree with earlier helpers is not said to be about to get the new ones"
 fi
 logs_change_arrives "$AFTER" && bad "a tree that carries this patch is said to be about to get the helpers again" || ok "NEGATIVE CONTROL: a tree that already has them: nothing arrives, and nothing is said"
-# One helper there and the other not: it still arrives.
-mkdir -p "$WORK/half/helpers" && cp "$AFTER/helpers/numbersRound3.js" "$WORK/half/helpers/" && cp "$BEFORE/helpers/requestLogRedaction.js" "$WORK/half/helpers/"
-if grep -qs 'SCAN_MAX' "$BEFORE/helpers/requestLogRedaction.js"; then ok "(the 'before' tree's rules already have the ceiling: the half-installed case cannot be staged)"
-else logs_change_arrives "$WORK/half" && ok "one of the two helpers there and the other not: it still arrives" || bad "a half-installed tree is taken for one that has it all"; fi
+# Part of it there and part not - each way - and it still arrives.
+mkdir -p "$WORK/half/helpers" "$WORK/summary-only/helpers" "$WORK/none/helpers"
+cp "$AFTER/helpers/numbersRound3.js" "$WORK/half/helpers/" && grep -v 'serviceLogLine\|SCAN_MAX' "$AFTER/helpers/requestLogRedaction.js" > "$WORK/half/helpers/requestLogRedaction.js"
+logs_change_arrives "$WORK/half" && ok "one of the two helpers there and the other an earlier one: it still arrives" || bad "a half-installed tree is taken for one that has it all"
+cp "$AFTER/helpers/numbersRound3.js" "$WORK/summary-only/helpers/" && grep -v 'SCAN_MAX' "$AFTER/helpers/requestLogRedaction.js" > "$WORK/summary-only/helpers/requestLogRedaction.js"
+logs_change_arrives "$WORK/summary-only" && ok "the summary there and the ceiling not (helpers from an earlier state of this work): it still arrives" || bad "a tree with the summary and no ceiling is taken for one that has it all"
+: > "$WORK/none/helpers/numbersRound3.js"; : > "$WORK/none/helpers/requestLogRedaction.js"
+logs_change_arrives "$WORK/none" && ok "neither helper has any of it: it arrives" || bad "a tree with none of it is taken for one that has it all"
 
 SAID="$(logs_change_notice /var/www/prod/default-api)"; DONE="$(logs_change_notice /var/www/prod/default-api installed)"
 for words in "NO LONGER KEEPS THE BODY OF AN INTERNAL ANSWER" "WHO LOSES WHAT" "/api/logs" "SERVICE_LOG_BODIES=full in /var/www/prod/default-api/.env" "LONGER THAN 256 kB IS NOT SEARCHED AND NOT KEPT" "apply-log-redaction.sh"; do
