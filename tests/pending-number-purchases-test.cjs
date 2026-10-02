@@ -15,6 +15,7 @@ global.window = {
   localStorage: {
     getItem: (k) => (store.has(k) ? store.get(k) : null),
     setItem: (k, v) => store.set(k, v),
+    removeItem: (k) => store.delete(k),
   },
 };
 
@@ -27,6 +28,11 @@ const {
   pendingPurchaseNotice,
   agoWords,
   PROVISIONING_TIMEOUT_MS,
+  PENDING_RECORD_TTL_MS,
+  pendingOwnerOf,
+  isLivePendingFor,
+  handOverOffers,
+  handOverQuestion,
 } = require('./pending-number-purchases.build.cjs');
 
 let passed = 0, failed = 0;
@@ -36,60 +42,69 @@ const check = (what, actual, expected) => {
 };
 const reset = () => store.clear();
 
-const T0 = 1_000_000;
+const KEY = 'mcm.pendingNumberPurchases.v1';
+const stored = () => JSON.parse(store.get(KEY) || '[]');
+const plant = (rows) => store.set(KEY, JSON.stringify(rows));
+
+/* A note is for one person in one company (since 2 Oct 2026). */
+const ME = { userUuid: 'u-me', companyUuid: 'c-me' };
+/* "A moment ago": a note is only read for a day after its purchase started,
+   so the clock these run against is the real one. */
+const T0 = Date.now() - 1000;
 
 reset();
-rememberPendingPurchase({ didNumber: '+12125550100', startedAt: T0, isFax: true });
+rememberPendingPurchase({ didNumber: '+12125550100', startedAt: T0, isFax: true }, ME);
 check('a fresh purchase shows as provisioning',
-  viewPendingPurchases([], T0 + 5000).map((p) => [p.didNumber, p.status]),
+  viewPendingPurchases([], ME, T0 + 5000).map((p) => [p.didNumber, p.status]),
   [['+12125550100', 'provisioning']]);
 
 /* The ordinary happy path: the webhook lands, the number appears, the pending
    row must disappear - otherwise the customer sees it twice and cannot tell
    which is real. */
 check('once the number is in the inventory the pending row is gone',
-  viewPendingPurchases([{ did_number: '+12125550100' }], T0 + 5000),
+  viewPendingPurchases([{ did_number: '+12125550100' }], ME, T0 + 5000),
   []);
 check('formatting differences still count as arrived',
-  viewPendingPurchases([{ did_number: '+1 (212) 555-0100' }], T0 + 5000),
+  viewPendingPurchases([{ did_number: '+1 (212) 555-0100' }], ME, T0 + 5000),
   []);
 
 /* The reported bug. It must NOT read as failed. */
 check('past the timeout it reads unconfirmed, not failed',
-  viewPendingPurchases([], T0 + PROVISIONING_TIMEOUT_MS + 1).map((p) => p.status),
+  viewPendingPurchases([], ME, T0 + PROVISIONING_TIMEOUT_MS + 1).map((p) => p.status),
   ['unconfirmed']);
 
 /* And it must survive a reload - a toast does not, which is the whole point. */
 check('the pending row survives a page reload',
-  viewPendingPurchases([], T0 + 60_000).length, 1);
+  viewPendingPurchases([], ME, T0 + 60_000).length, 1);
 
 reset();
-rememberPendingPurchase({ didNumber: '+12125550100', startedAt: T0 });
-rememberPendingPurchase({ didNumber: '+12125550100', startedAt: T0 + 100 });
+rememberPendingPurchase({ didNumber: '+12125550100', startedAt: T0 }, ME);
+rememberPendingPurchase({ didNumber: '+12125550100', startedAt: T0 + 100 }, ME);
 check('buying the same number twice records it once',
-  viewPendingPurchases([], T0 + 1000).length, 1);
+  viewPendingPurchases([], ME, T0 + 1000).length, 1);
 
 reset();
-rememberPendingPurchase({ didNumber: '+12125550100', startedAt: T0 });
-rememberPendingPurchase({ didNumber: '+13105550199', startedAt: T0 });
-reconcilePendingPurchases([{ did_number: '+12125550100' }]);
+rememberPendingPurchase({ didNumber: '+12125550100', startedAt: T0 }, ME);
+rememberPendingPurchase({ didNumber: '+13105550199', startedAt: T0 }, ME);
+reconcilePendingPurchases([{ did_number: '+12125550100' }], ME);
 check('reconcile drops only the arrived one',
-  viewPendingPurchases([], T0 + 1000).map((p) => p.didNumber), ['+13105550199']);
+  viewPendingPurchases([], ME, T0 + 1000).map((p) => p.didNumber), ['+13105550199']);
 
-forgetPendingPurchase('+13105550199');
-check('dismiss removes it', viewPendingPurchases([], T0 + 1000), []);
+forgetPendingPurchase('+13105550199', ME);
+check('dismiss removes it', viewPendingPurchases([], ME, T0 + 1000), []);
+check('and an empty store leaves no key behind', store.has(KEY), false);
 
 reset();
-rememberPendingPurchase({ didNumber: '', startedAt: T0 });
-check('a blank number is never recorded', viewPendingPurchases([], T0), []);
+rememberPendingPurchase({ didNumber: '', startedAt: T0 }, ME);
+check('a blank number is never recorded', viewPendingPurchases([], ME, T0), []);
 
 /* Storage is hostile in private modes; a checkout must not die over a note. */
 reset();
-const hostile = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } };
+const hostile = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); }, removeItem: () => { throw new Error('blocked'); } };
 const realStorage = global.window.localStorage;
 global.window.localStorage = hostile;
 let threw = false;
-try { rememberPendingPurchase({ didNumber: '+12125550100', startedAt: T0 }); viewPendingPurchases([], T0); }
+try { rememberPendingPurchase({ didNumber: '+12125550100', startedAt: T0 }, ME); viewPendingPurchases([], ME, T0); forgetPendingPurchase('+12125550100', ME); }
 catch { threw = true; }
 global.window.localStorage = realStorage;
 check('blocked storage never throws', threw, false);
@@ -103,22 +118,119 @@ check('blocked storage never throws', threw, false);
    a person's row exists to prevent. The outcome must not depend on which write
    lands last. */
 reset();
-rememberPendingPurchase({ didNumber: '+12125550100', startedAt: T0, isFax: true, assignTo: { uuid: 'u-1', name: 'Priya Raman' } });
-rememberPendingPurchase({ didNumber: '+12125550100', startedAt: T0 + 40, isFax: true });
+rememberPendingPurchase({ didNumber: '+12125550100', startedAt: T0, isFax: true, assignTo: { uuid: 'u-1', name: 'Priya Raman' } }, ME);
+rememberPendingPurchase({ didNumber: '+12125550100', startedAt: T0 + 40, isFax: true }, ME);
 check('a later write without an assignee does not erase one',
-  getPendingPurchase('+12125550100')?.assignTo, { uuid: 'u-1', name: 'Priya Raman' });
+  getPendingPurchase('+12125550100', ME)?.assignTo, { uuid: 'u-1', name: 'Priya Raman' });
 check('and the earliest startedAt is kept - it is what the customer has waited since',
-  getPendingPurchase('+12125550100')?.startedAt, T0);
+  getPendingPurchase('+12125550100', ME)?.startedAt, T0);
 
 /* The reverse order must work too, or the fix only holds for one call order. */
 reset();
-rememberPendingPurchase({ didNumber: '+13105550199', startedAt: T0, isFax: true });
-rememberPendingPurchase({ didNumber: '+13105550199', startedAt: T0 + 40, isFax: true, assignTo: { uuid: 'u-2', name: 'Umar Ansari' } });
+rememberPendingPurchase({ didNumber: '+13105550199', startedAt: T0, isFax: true }, ME);
+rememberPendingPurchase({ didNumber: '+13105550199', startedAt: T0 + 40, isFax: true, assignTo: { uuid: 'u-2', name: 'Umar Ansari' } }, ME);
 check('an assignee arriving in the later write is kept',
-  getPendingPurchase('+13105550199')?.assignTo?.uuid, 'u-2');
+  getPendingPurchase('+13105550199', ME)?.assignTo?.uuid, 'u-2');
 
-check('no record for an unknown number', getPendingPurchase('+19995550000'), null);
-check('a blank lookup is null', getPendingPurchase(''), null);
+check('no record for an unknown number', getPendingPurchase('+19995550000', ME), null);
+check('a blank lookup is null', getPendingPurchase('', ME), null);
+
+
+/* --- whose note it is, and for how long ------------------------------------ */
+/* A note used to be a number and a time. The Numbers page read whatever was in
+   storage and, for a fax number carrying `assignTo`, handed the line to whoever
+   it named without asking. Storage is not something the server vouches for: a
+   note left by the last person at a shared desk, or planted, moved who receives
+   a line's faxes. */
+const OTHER_PERSON = { userUuid: 'u-other', companyUuid: 'c-me' };
+const OTHER_COMPANY = { userUuid: 'u-me', companyUuid: 'c-other' };
+const note = (extra = {}) => ({ didNumber: '+16146359495', startedAt: T0, isFax: true, owner: ME, expiresAt: T0 + PENDING_RECORD_TTL_MS, ...extra });
+
+check('the owner is read off the signed-in user', pendingOwnerOf({ uuid: 'u-me', company_uuid: 'c-me' }), ME);
+check('or off the places the same ids also live', pendingOwnerOf({ user_info: { uuid: 'u-me' }, company_info: { uuid: 'c-me' } }), ME);
+check('a user who is not loaded yet is nobody', [pendingOwnerOf(undefined), pendingOwnerOf({}), pendingOwnerOf({ uuid: 'u-me' }), pendingOwnerOf({ company_uuid: 'c-me' })], [null, null, null, null]);
+
+reset();
+rememberPendingPurchase({ didNumber: '+16146359495', startedAt: T0, isFax: true }, ME);
+check('a note is written with who it is for', stored()[0].owner, ME);
+check('and when it stops counting: a day after the purchase started', stored()[0].expiresAt, T0 + PENDING_RECORD_TTL_MS);
+check('nobody to write it for: nothing is written', (reset(), rememberPendingPurchase({ didNumber: '+16146359495', startedAt: T0 }, null), store.has(KEY)), false);
+check('the owner in the purchase itself is not believed', (reset(), rememberPendingPurchase({ didNumber: '+16146359495', startedAt: T0, owner: OTHER_PERSON }, ME), stored()[0].owner), ME);
+
+/* A note with no owner: every one written before 2 Oct 2026, and anything
+   planted by somebody who did not know better. */
+reset();
+plant([{ didNumber: '+16146359495', startedAt: T0, isFax: true, assignTo: { uuid: 'u-attacker', name: 'Ada Lovelace' } }]);
+check('a note that says nobody it is for is not shown', viewPendingPurchases([], ME, T0 + 5000), []);
+check('and is deleted on sight', store.has(KEY), false);
+
+reset();
+plant([note({ owner: OTHER_PERSON })]);
+check('a note for a colleague is not shown to me', viewPendingPurchases([], ME, T0 + 5000), []);
+check('and is deleted, so it cannot wait for them either', store.has(KEY), false);
+
+reset();
+plant([note({ owner: OTHER_COMPANY })]);
+check('nor one for me in another company', viewPendingPurchases([], ME, T0 + 5000), []);
+check('which is deleted too', store.has(KEY), false);
+
+reset();
+plant([note(), note({ didNumber: '+13105550199', owner: OTHER_PERSON }), 'junk', null, { startedAt: T0, owner: ME }]);
+check('mine is kept and read', viewPendingPurchases([], ME, T0 + 5000).map((p) => p.didNumber), ['+16146359495']);
+check('and the rest of what was there is gone', stored().map((p) => p.didNumber), ['+16146359495']);
+
+/* Before anybody is known, nothing is read and NOTHING IS DELETED: "the user
+   has not loaded yet" is not "this note is somebody else's". */
+reset();
+plant([note()]);
+check('with nobody loaded nothing is shown', [viewPendingPurchases([], null, T0 + 5000), handOverOffers([{ did_number: '+16146359495' }], null), getPendingPurchase('+16146359495', null)], [[], [], null]);
+reconcilePendingPurchases([{ did_number: '+16146359495' }], null);
+forgetPendingPurchase('+16146359495', null);
+check('and the note is still there for when they are', stored().length, 1);
+
+/* A day, and no longer. */
+reset();
+plant([note()]);
+check('inside a day it counts', isLivePendingFor(note(), ME, T0 + PENDING_RECORD_TTL_MS - 1), true);
+check('a day on it does not', isLivePendingFor(note(), ME, T0 + PENDING_RECORD_TTL_MS), false);
+check('and it is removed when it is next read', (viewPendingPurchases([], ME, T0 + PENDING_RECORD_TTL_MS + 1), store.has(KEY)), false);
+check('a later expiry written into the note does not lengthen its day', isLivePendingFor(note({ expiresAt: T0 + 365 * PENDING_RECORD_TTL_MS }), ME, T0 + PENDING_RECORD_TTL_MS + 1), false);
+check('an earlier one shortens it', isLivePendingFor(note({ expiresAt: T0 + 60_000 }), ME, T0 + 60_001), false);
+check('a note that starts next week is not believed', isLivePendingFor(note({ startedAt: T0 + 7 * PENDING_RECORD_TTL_MS, expiresAt: undefined }), ME, T0), false);
+check('a note with no start time is not believed', [isLivePendingFor(note({ startedAt: undefined }), ME, T0), isLivePendingFor(note({ startedAt: 'soon' }), ME, T0), isLivePendingFor(note({ startedAt: 0 }), ME, T0)], [false, false, false]);
+
+/* --- nothing is handed over because a note says so -------------------------- */
+const arrived = { uuid: 'did-fax-0001', did_number: '+16146359495', user_uuid: null, is_fax_enabled: 1 };
+
+reset();
+plant([note({ assignTo: { uuid: 'u-grace', name: 'WHATEVER THE NOTE SAYS' } })]);
+const offers = handOverOffers([arrived], ME, T0 + 5000);
+check('an arrived line bought for somebody is an offer', offers.map((o) => [o.didNumber, o.assignToUuid, o.line.uuid]), [['+16146359495', 'u-grace', 'did-fax-0001']]);
+check('the offer never carries the name written in the note', JSON.stringify(offers).includes('WHATEVER'), false);
+check('a line that has not arrived is not an offer', handOverOffers([], ME, T0 + 5000), []);
+check('a line the person already holds is not an offer', handOverOffers([{ ...arrived, user_uuid: 'u-grace' }], ME, T0 + 5000), []);
+check('a note with nobody to give it to is not an offer', (plant([note()]), handOverOffers([arrived], ME, T0 + 5000)), []);
+check('a note for somebody else offers nothing, to anybody', (plant([note({ owner: OTHER_PERSON, assignTo: { uuid: 'u-grace', name: 'x' } })]), [handOverOffers([arrived], ME, T0 + 5000), store.has(KEY)]), [[], false]);
+check('an expired note offers nothing', (plant([note({ assignTo: { uuid: 'u-grace', name: 'x' } })]), handOverOffers([arrived], ME, T0 + PENDING_RECORD_TTL_MS + 1)), []);
+
+/* The arrival used to remove the note - and with it the question. An offer
+   waits for its answer; an arrival with nothing to ask goes as before. */
+reset();
+plant([note({ assignTo: { uuid: 'u-grace', name: 'x' } }), note({ didNumber: '+13105550199' })]);
+reconcilePendingPurchases([arrived, { did_number: '+13105550199' }], ME, T0 + 5000);
+check('reconcile keeps the note that is still an offer, and drops the plain arrival', stored().map((p) => p.didNumber), ['+16146359495']);
+check('and it is not shown as still being set up', viewPendingPurchases([arrived], ME, T0 + 5000), []);
+reconcilePendingPurchases([{ ...arrived, user_uuid: 'u-grace' }], ME, T0 + 5000);
+check('once the line is theirs the note goes', store.has(KEY), false);
+
+/* What the page asks before it calls anything. The name is the one handed in -
+   the server's - and the question says what will change. */
+const question = handOverQuestion('+16146359495', 'Grace Hopper', null);
+check('the question names the number and the person', [question.title, question.confirm], ['Give +16146359495 to Grace Hopper?', 'Give the line to Grace Hopper']);
+check('and says what will change, and that nothing has yet',
+  [question.text.includes("will arrive in Grace Hopper's Inbox"), question.text.includes('Nothing changes unless you confirm.'), question.text.includes('+16146359495')], [true, true, true]);
+check('and who stops receiving them, when somebody holds the line now',
+  handOverQuestion('+16146359495', 'Grace Hopper', 'Ada Lovelace').text.includes('Ada Lovelace will stop receiving them'), true);
 
 
 /* --- what the strip SAYS, which is the part a customer acts on --- */
@@ -164,12 +276,12 @@ check('waiting: does not tell anyone to contact support yet', has(waiting.text, 
 
 /* The wording follows the status the store computes, end to end. */
 reset();
-rememberPendingPurchase({ didNumber: '+12125550100', startedAt: T0, isFax: true });
+rememberPendingPurchase({ didNumber: '+12125550100', startedAt: T0, isFax: true }, ME);
 check('a purchase past the timeout gets the unconfirmed wording',
-  viewPendingPurchases([], T0 + PROVISIONING_TIMEOUT_MS + 60_000).map((row) => pendingPurchaseNotice(row).badge),
+  viewPendingPurchases([], ME, T0 + PROVISIONING_TIMEOUT_MS + 60_000).map((row) => pendingPurchaseNotice(row).badge),
   ['Fax · Not confirmed']);
 check('and one inside it gets the setting-up wording',
-  viewPendingPurchases([], T0 + 30_000).map((row) => pendingPurchaseNotice(row).badge),
+  viewPendingPurchases([], ME, T0 + 30_000).map((row) => pendingPurchaseNotice(row).badge),
   ['Fax · Setting up']);
 
 check('agoWords: never "0 minutes"', agoWords(0), '1 minute ago');
