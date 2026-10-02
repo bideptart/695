@@ -31,6 +31,12 @@ const OUT = path.join(__dirname, "build");
 /* bundle name -> source module: built as tests/build/<name>.cjs. */
 const BUNDLES = {
   "plan-schema": "src/components/Plans/schema.ts",
+  "plan-form": "src/lib/planForm.ts",
+  "plan-state": "src/lib/planState.ts",
+  "plan-change": "src/lib/planChange.ts",
+  "addon-plan-table": "src/lib/addonPlanTable.ts",
+  "addon-grants": "src/lib/addonGrants.ts",
+  "addon-state": "src/lib/addonState.ts",
 };
 
 /* Suites of modules that are not in this tree. */

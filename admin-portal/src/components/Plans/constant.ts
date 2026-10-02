@@ -1,3 +1,6 @@
+import { lineLabel, PRODUCT_LINES } from "@/lib/planState";
+import { productLineOptions } from "@/lib/planForm";
+
 export const features = [
   { name: "chat", label: "Chat" },
   { name: "campaign", label: "Campaign", showCustomSelect: true },
@@ -63,35 +66,29 @@ export const TrialCardOptions = [
 
 /* ------------------------------------------------------------ product lines
 
-   A plan belongs to exactly one product, and the pricing page shows one
-   product per tab. The four values are the `product_line` enum on `plans`;
-   the labels are the words a customer reads and are the only ones that may
-   appear on screen. */
+   A plan belongs to exactly one product line. There are FIVE of them - the
+   values of `plans.product_line` - and they are named, ordered and described
+   in one place, lib/planState, in the tenant portal's own words. This file
+   used to keep its own list of four: CX (the Support ladder) was missing, so
+   a Support plan opened in the form as "Business phone" and was saved as one. */
 export const PRODUCT_LINE = {
   BUSINESS: "BUSINESS",
-  SUPPORT: "SUPPORT",
   SELL: "SELL",
+  CX: "CX",
+  SUPPORT: "SUPPORT",
   AI: "AI",
 } as const;
 
-export const PRODUCT_LINE_LABELS: Record<string, string> = {
-  BUSINESS: "Business phone",
-  SUPPORT: "Contact centre",
-  SELL: "Sales dialer",
-  AI: "AI agent",
-};
+export const PRODUCT_LINE_LABELS: Record<string, string> = Object.fromEntries(PRODUCT_LINES.map((line) => [line.key, line.label]));
 
-export const ProductLineOptions = [
-  { label: PRODUCT_LINE_LABELS.BUSINESS, value: PRODUCT_LINE.BUSINESS },
-  { label: PRODUCT_LINE_LABELS.SUPPORT, value: PRODUCT_LINE.SUPPORT },
-  { label: PRODUCT_LINE_LABELS.SELL, value: PRODUCT_LINE.SELL },
-  { label: PRODUCT_LINE_LABELS.AI, value: PRODUCT_LINE.AI },
-];
+export const ProductLineOptions = productLineOptions();
 
 /* The order products are grouped in, on this list and on the pricing page. */
-export const PRODUCT_LINE_ORDER = [PRODUCT_LINE.BUSINESS, PRODUCT_LINE.SUPPORT, PRODUCT_LINE.SELL, PRODUCT_LINE.AI];
+export const PRODUCT_LINE_ORDER = PRODUCT_LINES.map((line) => line.key);
 
-export const productLineLabel = (value?: string | null) => PRODUCT_LINE_LABELS[String(value || "").toUpperCase()] || PRODUCT_LINE_LABELS.BUSINESS;
+/* The line in words. A value nobody knows is shown as it came - it is not
+   called Business phone. */
+export const productLineLabel = (value?: string | null) => lineLabel(value);
 
 /* The rungs each product usually sells. Only suggestions - `tier` is free
    text, so a product can be given a rung nobody has used before without a
@@ -99,6 +96,7 @@ export const productLineLabel = (value?: string | null) => PRODUCT_LINE_LABELS[S
 export const TIER_SUGGESTIONS: Record<string, string[]> = {
   BUSINESS: ["Basic", "Starter", "Professional", "Enterprise"],
   SUPPORT: ["Essentials", "Advanced", "Premium"],
+  CX: ["Essentials", "Advanced", "Premium"],
   SELL: ["Essentials", "Advanced", "Premium"],
   AI: ["Essentials", "Advanced", "Premium"],
 };
@@ -124,7 +122,9 @@ export const BILLING_MODEL_LABELS: Record<string, string> = {
 };
 
 export const planInitialState = {
-  product_line: ProductLineOptions[0],
+  /* Nothing is chosen for a new plan: whoever makes it says which product
+     line it is on. (It used to start on Business phone.) */
+  product_line: null,
   tier: "",
   tier_rank: 0,
   billing_model: BillingModelOptions[0],

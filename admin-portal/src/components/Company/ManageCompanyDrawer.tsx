@@ -2,12 +2,14 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import TextInput from "../TextInput";
-import CustomSelect from "../CustomSelect";
 import CommonButton from "../CommonButton";
 import { showSuccessToast } from "@/Widgets/Toaster";
-import { usePlanList } from "@/hooks/usePlanlist";
-import { productLineLabel } from "../Plans/constant";
 import { formatDate } from "@/utils";
+import PlanPicker from "../PlanPicker";
+import ChangeEffects from "../PlanPicker/ChangeEffects";
+import { useAllPlans } from "../PlanPicker/usePlans";
+import { heldSwitchesKept, NOTHING_TO_CHANGE, planChangeBody, planChangeEffects, refusalOf } from "@/lib/planChange";
+import { cycleOf } from "@/lib/planState";
 import {
   companyOpsFunds,
   companyOpsHistory,
@@ -18,7 +20,20 @@ import {
 
 /* One company, five actions: status, plan, validity, funds, history.
    Every change needs a reason and a second click to confirm; the backend
-   (admin/company-ops) re-checks each rule and records who did what. */
+   (admin/company-ops) re-checks each rule and records who did what.
+
+   THE PLAN TAB chooses the plan in the shared plan picker - every plan,
+   grouped by product line, with the badges and prices the Plans list shows; a
+   deactivated plan only after "Show deactivated plans" - and says, before
+   anything is saved, what the change does: that it is immediate, what is and
+   is not charged, the price from the next renewal, and what happens to the
+   add-ons the company holds (lib/planChange, which is held to what
+   POST admin/company-ops/plan does). The reason stays required.
+
+   A plan's id is an opaque key: it is sent exactly as the plan list gave it
+   and is never checked or tidied as a GUID. When the server refuses the
+   change, its own sentence is shown beside the plan and the form stays as it
+   was - it used to be a toast that was gone in two seconds. */
 
 export const DAY = 24 * 60 * 60 * 1000;
 const TABS = ["Status", "Plan", "Validity", "Funds", "History"];
@@ -114,7 +129,7 @@ export const ActionFooter = ({ reason, setReason, reasonRequired = true, canSubm
   const reasonOk = !reasonRequired || String(reason || "").trim().length >= 3;
   const ready = canSubmit && reasonOk && !isPending;
   return (
-    <div className="flex flex-col gap-3 border-t border-hairline pt-4">
+    <div className="flex flex-col gap-3 border-t border-grey-300 pt-4">
       <Field label={reasonRequired ? "Reason" : "Reason (optional)"} hint="Saved to the company's history.">
         <TextInput
           value={reason}
@@ -174,7 +189,9 @@ const ManageCompanyDrawer = ({ initialData }) => {
   const [company, setCompany] = useState(initialData || {});
   const [tab, setTab] = useState(TABS[0]);
   const uuid = company?.uuid;
-  const { data: planRows } = usePlanList();
+  /* Every plan, described the way the Plans list describes it. */
+  const allPlans = useAllPlans();
+  const planRows = allPlans.rows;
 
   const { data: history = [], isPending: historyPending } = useQuery({
     queryKey: ["companyOpsHistory", uuid],
@@ -238,30 +255,30 @@ const ManageCompanyDrawer = ({ initialData }) => {
   }[statusTarget];
 
   /* ---------- plan ---------- */
+  /* The uuid chosen in the picker; until one is, the company's own plan. */
   const [planChoice, setPlanChoice] = useState(null);
   const [seats, setSeats] = useState(String(company?.licenses || 1));
   const [planReason, setPlanReason] = useState("");
+  /* The server's own sentence, when it refused the last plan change. */
+  const [planRefusal, setPlanRefusal] = useState("");
   const planMutation = useMutation({ mutationFn: (payload) => companyOpsPlan(payload) });
-  const planOptions = useMemo(
-    () =>
-      (planRows || [])
-        .filter((p) => String(p?.status || "A") === "A")
-        .map((p) => ({
-          label: `${productLineLabel(p?.product_line)} · ${p?.tier || p?.plan_name} · ${p?.plan_name}`,
-          value: p.uuid,
-          cap: Number(p?.licenses) || 0,
-        })),
-    [planRows],
-  );
-  const chosenPlan = planOptions.find((o) => o.value === (planChoice?.value || currentPlanUuid)) || null;
+  const currentPlan = useMemo(() => allPlans.plans.find((p) => p.uuid === currentPlanUuid) || null, [allPlans.plans, currentPlanUuid]);
+  const chosenPlan = useMemo(() => allPlans.plans.find((p) => p.uuid === (planChoice || currentPlanUuid)) || null, [allPlans.plans, planChoice, currentPlanUuid]);
   const seatsNum = Number(seats);
-  const seatsError =
-    !Number.isInteger(seatsNum) || seatsNum < 1
-      ? "Whole number, at least 1."
-      : chosenPlan?.cap > 0 && seatsNum > chosenPlan.cap
-        ? `This plan holds up to ${chosenPlan.cap} seats.`
-        : "";
-  const planUnchanged = chosenPlan?.value === currentPlanUuid && seatsNum === Number(company?.licenses);
+  const cycle = cycleOf(company?.plan_duration);
+  /* What the change does, and what stops it: the server's own rules, said
+     before the request (a deactivated plan, seats outside the plan's ceiling,
+     nothing to change). */
+  const planEffects = planChangeEffects({
+    companyName: company?.name || "this company",
+    current: currentPlan,
+    chosen: chosenPlan,
+    currentSeats: Number.isFinite(Number(company?.licenses)) ? Number(company?.licenses) : null,
+    seats: seatsNum,
+    cycleMonths: cycle ? cycle.months : null,
+    renewsOn: ymd(parseDay(company?.plan_expiration_date)) || null,
+    heldSwitchesKept: heldSwitchesKept(planRows),
+  });
 
   /* ---------- validity ---------- */
   const [days, setDays] = useState(null);
@@ -300,7 +317,7 @@ const ManageCompanyDrawer = ({ initialData }) => {
   return (
     <div className="flex h-full flex-col">
       {/* Summary */}
-      <div className="border-b border-hairline px-5 pb-4">
+      <div className="border-b border-grey-300 px-5 pb-4">
         <div className="flex items-center gap-2">
           <h3 className="truncate text-[17px] font-semibold text-secondary">{company?.name || "Company"}</h3>
           {statusPill(displayStatus)}
@@ -334,7 +351,7 @@ const ManageCompanyDrawer = ({ initialData }) => {
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-1 overflow-x-auto border-b border-hairline px-5">
+      <div className="flex gap-1 overflow-x-auto border-b border-grey-300 px-5">
         {TABS.map((t) => (
           <button
             key={t}
@@ -384,34 +401,75 @@ const ManageCompanyDrawer = ({ initialData }) => {
 
         {tab === "Plan" && (
           <div className="flex flex-col gap-4">
-            <Field label="Plan">
-              <CustomSelect
-                options={planOptions}
-                value={chosenPlan}
-                onChange={(v) => setPlanChoice(v || null)}
-                isSearch
-                hideCloseIcon
-                placeholder="Select plan"
+            <Field label="Plan" hint="Every plan, by product line. A deactivated plan is listed only when asked for, and the server does not move a company onto one.">
+              <PlanPicker
+                plans={allPlans.plans}
+                status={allPlans.status}
+                error={allPlans.error}
+                onRetry={allPlans.refetch}
+                label="The plan to move this company to"
+                value={chosenPlan?.uuid || null}
+                currentUuid={currentPlanUuid}
+                onChange={(plan) => {
+                  setPlanChoice(plan.uuid);
+                  setPlanRefusal("");
+                }}
+                listClass="max-h-[22rem] overflow-y-auto"
               />
+              {planRefusal ? (
+                <p id="plan-change-refusal" role="alert" className="scroll-mt-4 rounded-lg border border-red/30 bg-red/5 px-3 py-2 text-[13px] text-red">
+                  <span className="font-semibold">The server refused this change:</span> {planRefusal} <span className="text-grey-900">Nothing was changed.</span>
+                </p>
+              ) : null}
             </Field>
-            <Field label="Seats" hint={seatsError || (chosenPlan?.cap > 0 ? `Up to ${chosenPlan.cap}.` : "")}>
-              <TextInput type="number" min={1} step={1} value={seats} onChange={(e) => setSeats(e.target.value)} />
-            </Field>
-            <p className="text-[12px] text-grey-600">Renewals charge the new plan's current price. Validity is unchanged.</p>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field label="Seats" hint={chosenPlan?.seats?.cap ? `This plan holds up to ${chosenPlan.seats.cap}.` : ""}>
+                <TextInput
+                  type="number"
+                  min={1}
+                  step={1}
+                  value={seats}
+                  onChange={(e) => {
+                    setSeats(e.target.value);
+                    setPlanRefusal("");
+                  }}
+                />
+              </Field>
+              <Field label="Billing cycle" hint="The company's own. A plan change does not change it.">
+                <p className="py-1.5 text-sm font-medium text-grey-900">{cycle ? cycle.label : "not known"}</p>
+              </Field>
+            </div>
+            {planEffects.blockers.includes(NOTHING_TO_CHANGE) ? (
+              <p className="text-[13px] text-grey-700">The company is on this plan with these seats. Choose another plan, or change the seats, to see what the change does.</p>
+            ) : (
+              <ChangeEffects lines={planEffects.lines} blockers={allPlans.status === "ready" ? planEffects.blockers : []} />
+            )}
             <ActionFooter
-              key={`plan-${chosenPlan?.value}-${seats}`}
+              key={`plan-${chosenPlan?.uuid}-${seats}`}
               reason={planReason}
               setReason={setPlanReason}
-              canSubmit={!!chosenPlan && !seatsError && !planUnchanged}
+              canSubmit={allPlans.status === "ready" && !!chosenPlan && planEffects.blockers.length === 0}
               confirmText="Change plan"
-              summary={`Move ${company?.name} to ${planName(chosenPlan?.value) || chosenPlan?.label} with ${seatsNum} seat${seatsNum === 1 ? "" : "s"}?`}
+              summary={planEffects.summary}
               isPending={planMutation.isPending}
-              onConfirm={() =>
-                run(planMutation.mutateAsync, () => {
+              onConfirm={async () => {
+                setPlanRefusal("");
+                try {
+                  const res = await planMutation.mutateAsync(planChangeBody({ companyUuid: uuid, plan: chosenPlan, seats: seatsNum, reason: planReason }));
+                  applied(res);
                   setPlanChoice(null);
                   setPlanReason("");
-                })({ uuid, plan_uuid: chosenPlan?.value, licenses: seatsNum, reason: planReason.trim() })
-              }
+                  return true;
+                } catch (e) {
+                  /* Refused: the server's sentence goes beside the plan, and
+                     the choice, the seats and the reason stay as they were. */
+                  setPlanRefusal(refusalOf(e).message);
+                  /* It is shown beside the plan, which is above the button
+                     that was pressed: bring it into view. */
+                  setTimeout(() => document.getElementById("plan-change-refusal")?.scrollIntoView({ behavior: "smooth", block: "center" }), 0);
+                  return false;
+                }
+              }}
             />
           </div>
         )}
@@ -516,7 +574,7 @@ const ManageCompanyDrawer = ({ initialData }) => {
               <p className="text-sm text-grey-600">No changes yet.</p>
             ) : (
               history.map((row) => (
-                <div key={row.id} className="rounded-lg border border-hairline p-3">
+                <div key={row.id} className="rounded-lg border border-grey-300 p-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-semibold text-grey-900">{ACTION_WORD[row.action] || row.action}</span>
                     <span className="text-[12px] text-grey-600">{formatDate(row.created_at)}</span>

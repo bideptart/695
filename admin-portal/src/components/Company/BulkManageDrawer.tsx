@@ -2,10 +2,11 @@
 import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import TextInput from "../TextInput";
-import CustomSelect from "../CustomSelect";
-import { usePlanList } from "@/hooks/usePlanlist";
-import { productLineLabel } from "../Plans/constant";
 import { formatDate } from "@/utils";
+import PlanPicker from "../PlanPicker";
+import ChangeEffects from "../PlanPicker/ChangeEffects";
+import { useAllPlans } from "../PlanPicker/usePlans";
+import { bulkPlanChangeLines, DEACTIVATED_REFUSED, heldSwitchesKept, planChangeBody, refusalOf } from "@/lib/planChange";
 import { companyOpsFunds, companyOpsPlan, companyOpsStatus, companyOpsValidity } from "./action";
 import {
   ActionFooter,
@@ -23,7 +24,10 @@ import {
 /* The same four actions as ManageCompanyDrawer, for every selected company.
    Each company is checked first (the same rules the backend applies), so the
    admin sees what will change and what is skipped, and why, before confirming.
-   Companies are then changed one at a time; each one is audited on its own. */
+   Companies are then changed one at a time; each one is audited on its own.
+
+   The plan is chosen in the shared plan picker, and what the change does to
+   each company is said before it is confirmed (lib/planChange). */
 
 const TABS = ["Status", "Plan", "Validity", "Funds"];
 const STATUS_ACTIONS = [
@@ -42,7 +46,7 @@ const BulkManageDrawer = ({ companies: initialCompanies = [] }) => {
   const [tab, setTab] = useState(TABS[0]);
   const [running, setRunning] = useState(null); // { done, total }
   const [results, setResults] = useState(null); // { title, rows: [{ name, ok, message }] }
-  const { data: planRows } = usePlanList();
+  const allPlans = useAllPlans();
   const today = todayUtc();
 
   /* ---------- status ---------- */
@@ -59,26 +63,23 @@ const BulkManageDrawer = ({ companies: initialCompanies = [] }) => {
   };
 
   /* ---------- plan ---------- */
-  const [planChoice, setPlanChoice] = useState(null);
+  /* The uuid chosen in the picker. */
+  const [planChoiceUuid, setPlanChoiceUuid] = useState(null);
   const [seatsMode, setSeatsMode] = useState("keep");
   const [seats, setSeats] = useState("1");
   const [planReason, setPlanReason] = useState("");
-  const planOptions = useMemo(
-    () =>
-      (planRows || [])
-        .filter((p) => String(p?.status || "A") === "A")
-        .map((p) => ({
-          label: `${productLineLabel(p?.product_line)} · ${p?.tier || p?.plan_name} · ${p?.plan_name}`,
-          value: p.uuid,
-          name: p?.plan_name,
-          cap: Number(p?.licenses) || 0,
-        })),
-    [planRows],
-  );
+  /* The chosen plan, in the shape the checks below read: its uuid, its name,
+     its seat ceiling (0 for none) and whether it is active. */
+  const planChoice = useMemo(() => {
+    const chosenPlan = allPlans.plans.find((p) => p.uuid === planChoiceUuid);
+    return chosenPlan ? { value: chosenPlan.uuid, name: chosenPlan.name, cap: chosenPlan.seats.cap || 0, active: chosenPlan.active, state: chosenPlan } : null;
+  }, [allPlans.plans, planChoiceUuid]);
   const seatsNum = Number(seats);
   const seatsError = seatsMode === "set" && (!Number.isInteger(seatsNum) || seatsNum < 1) ? "Whole number, at least 1." : "";
   const planCheck = (c) => {
     if (!planChoice) return "Choose a plan.";
+    /* The server refuses a plan that is not active; no company is sent. */
+    if (!planChoice.active) return "The plan is deactivated.";
     if (seatsError) return seatsError;
     const target = seatsMode === "set" ? seatsNum : Number(c?.licenses) || 1;
     if (planChoice.cap > 0 && target > planChoice.cap) return `Has ${target} seats; plan holds up to ${planChoice.cap}.`;
@@ -137,8 +138,8 @@ const BulkManageDrawer = ({ companies: initialCompanies = [] }) => {
           prev.map((p) => (p.uuid === c.uuid ? { ...p, ...(next || {}), ...(balance !== undefined ? { amount: balance } : {}) } : p)),
         );
       } catch (e) {
-        const msg = e?.response?.data?.data?.message || e?.response?.data?.message || "Not changed.";
-        rows.push({ name: c?.name, ok: false, message: msg });
+        /* The server's own sentence, per company. */
+        rows.push({ name: c?.name, ok: false, message: refusalOf(e).message });
       }
       setRunning({ done: i + 1, total: targets.length });
     }
@@ -151,17 +152,21 @@ const BulkManageDrawer = ({ companies: initialCompanies = [] }) => {
     return true;
   };
 
+  /* What the server said when it refused the last plan change, once each -
+     shown beside the plan as well as in the list of results. */
+  const planRefusals = results?.title === "Plan change" ? [...new Set(results.rows.filter((r) => r.ok === false).map((r) => r.message))] : [];
+
   const n = chosen ? eligible.length : 0;
   const skipLine = skipped.length ? ` ${plural(skipped.length, "company")} skipped.` : "";
 
   return (
     <div className="flex h-full flex-col">
-      <div className="border-b border-hairline px-5 pb-4">
+      <div className="border-b border-grey-300 px-5 pb-4">
         <h3 className="text-[17px] font-semibold text-secondary">{plural(companies.length, "company")} selected</h3>
         <p className="mt-1 text-[12px] text-grey-600">Each company is checked and changed on its own.</p>
       </div>
 
-      <div className="flex gap-1 overflow-x-auto border-b border-hairline px-5">
+      <div className="flex gap-1 overflow-x-auto border-b border-grey-300 px-5">
         {TABS.map((t) => (
           <button
             key={t}
@@ -194,8 +199,31 @@ const BulkManageDrawer = ({ companies: initialCompanies = [] }) => {
 
           {tab === "Plan" && (
             <>
-              <Field label="Plan">
-                <CustomSelect options={planOptions} value={planChoice} onChange={(v) => setPlanChoice(v || null)} isSearch hideCloseIcon placeholder="Select plan" />
+              <Field label="Plan" hint="Every plan, by product line. A deactivated plan is listed only when asked for, and the server does not move a company onto one.">
+                <PlanPicker
+                  plans={allPlans.plans}
+                  status={allPlans.status}
+                  error={allPlans.error}
+                  onRetry={allPlans.refetch}
+                  label="The plan to move these companies to"
+                  value={planChoice?.value || null}
+                  onChange={(chosenPlan) => {
+                    setPlanChoiceUuid(chosenPlan.uuid);
+                    setResults(null);
+                  }}
+                  listClass="max-h-[20rem] overflow-y-auto"
+                />
+                {planRefusals.length ? (
+                  <div role="alert" className="rounded-lg border border-red/30 bg-red/5 px-3 py-2 text-[13px] text-red">
+                    <p className="font-semibold">The server refused this plan change:</p>
+                    <ul className="mt-1 flex flex-col gap-0.5">
+                      {planRefusals.map((sentence) => (
+                        <li key={sentence}>{sentence}</li>
+                      ))}
+                    </ul>
+                    <p className="mt-1 text-grey-900">The companies it refused are listed below, unchanged.</p>
+                  </div>
+                ) : null}
               </Field>
               <Field label="Seats" hint={seatsError || (planChoice?.cap > 0 ? `Plan holds up to ${planChoice.cap}.` : "")}>
                 <div className="flex flex-wrap items-center gap-2">
@@ -212,6 +240,7 @@ const BulkManageDrawer = ({ companies: initialCompanies = [] }) => {
                   ) : null}
                 </div>
               </Field>
+              {planChoice ? <ChangeEffects lines={bulkPlanChangeLines(planChoice.state, heldSwitchesKept(allPlans.rows))} blockers={planChoice.active ? [] : [DEACTIVATED_REFUSED]} /> : null}
             </>
           )}
 
@@ -268,8 +297,8 @@ const BulkManageDrawer = ({ companies: initialCompanies = [] }) => {
           )}
 
           {/* What will happen, per company */}
-          <div className="rounded-lg border border-hairline">
-            <div className="flex items-center justify-between border-b border-hairline px-3 py-2 text-[12px] font-semibold uppercase tracking-wide text-grey-800">
+          <div className="rounded-lg border border-grey-300">
+            <div className="flex items-center justify-between border-b border-grey-300 px-3 py-2 text-[12px] font-semibold uppercase tracking-wide text-grey-800">
               <span>Companies</span>
               <span className="normal-case tracking-normal font-medium text-grey-600">
                 {chosen ? `${n} to change${skipped.length ? ` · ${skipped.length} skipped` : ""}` : "Choose an action"}
@@ -279,7 +308,7 @@ const BulkManageDrawer = ({ companies: initialCompanies = [] }) => {
               {plan.map(({ company: c, skip }) => {
                 const end = parseDay(c?.plan_expiration_date);
                 return (
-                  <li key={c.uuid} className="flex items-start justify-between gap-3 border-b border-hairline px-3 py-2 last:border-0">
+                  <li key={c.uuid} className="flex items-start justify-between gap-3 border-b border-grey-300 px-3 py-2 last:border-0">
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-grey-900">{c?.name}</p>
                       <p className="text-[12px] text-grey-600">
@@ -296,13 +325,13 @@ const BulkManageDrawer = ({ companies: initialCompanies = [] }) => {
           {running ? <p className="text-sm text-grey-900">{`Working… ${running.done} of ${running.total}`}</p> : null}
 
           {results ? (
-            <div className="rounded-lg border border-hairline">
-              <div className="border-b border-hairline px-3 py-2 text-sm font-semibold text-grey-900">
+            <div className="rounded-lg border border-grey-300">
+              <div className="border-b border-grey-300 px-3 py-2 text-sm font-semibold text-grey-900">
                 {`${results.title}: ${results.rows.filter((r) => r.ok).length} changed · ${results.rows.filter((r) => r.ok === false).length} failed · ${results.rows.filter((r) => r.ok === null).length} skipped`}
               </div>
               <ul className="max-h-64 overflow-y-auto">
                 {results.rows.map((r, i) => (
-                  <li key={i} className="flex justify-between gap-3 border-b border-hairline px-3 py-2 text-[13px] last:border-0">
+                  <li key={i} className="flex justify-between gap-3 border-b border-grey-300 px-3 py-2 text-[13px] last:border-0">
                     <span className="truncate text-grey-900">{r.name}</span>
                     <span className={`shrink-0 text-right ${r.ok ? "text-green" : r.ok === false ? "text-red" : "text-grey-600"}`}>{r.message}</span>
                   </li>
@@ -344,8 +373,9 @@ const BulkManageDrawer = ({ companies: initialCompanies = [] }) => {
                 runAll(
                   "Plan change",
                   (c) =>
+                    /* The plan's id goes exactly as the plan list gave it. */
                     companyOpsPlan(
-                      { uuid: c.uuid, plan_uuid: planChoice.value, ...(seatsMode === "set" ? { licenses: seatsNum } : {}), reason: planReason.trim() },
+                      planChangeBody({ companyUuid: c.uuid, plan: planChoice.state, seats: seatsMode === "set" ? seatsNum : null, reason: planReason }),
                       true,
                     ),
                   () => setPlanReason(""),

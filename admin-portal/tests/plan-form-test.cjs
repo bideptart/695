@@ -1,0 +1,78 @@
+/* The plan form: a plan keeps the product line it has, and what it includes
+ * each month can be set - or left not set.
+ *
+ * The defect this holds shut: the form offered four of the five product
+ * lines, and fell back to "Business phone" for the one it did not know. A
+ * Support plan (CX) opened as Business phone and was saved as BUSINESS.
+ */
+const F = require('./build/plan-form.cjs');
+const { planValidationSchema } = require('./build/plan-schema.cjs');
+let pass = 0, fail = 0;
+const t = (n, c) => { c ? pass++ : fail++; console.log(`    ${c ? 'PASS' : 'FAIL'}  ${n}`); };
+
+console.log('  --- every product line is offered ---');
+{
+  const values = F.productLineOptions().map((o) => o.value);
+  t('five lines', values.length === 5);
+  t('CX is one of them', values.includes('CX'));
+  t('with the tenant portal\'s names', F.productLineOptions().map((o) => `${o.value}=${o.label}`).join('|') === 'BUSINESS=Business phone|SELL=Sell|CX=Support|SUPPORT=Contact centre|AI=AI agents');
+}
+
+console.log('  --- a plan opens on the line it has, and is saved on it ---');
+for (const line of ['BUSINESS', 'SELL', 'CX', 'SUPPORT', 'AI']) {
+  const opened = F.productLineOption({ product_line: line });
+  t(`${line} opens as ${line}`, opened && opened.value === line);
+  t(`${line} is saved as ${line}`, F.productLineForPayload(opened) === line);
+}
+t('a Support plan (CX) does not open as Business phone', F.productLineOption({ product_line: 'CX' }).label === 'Support');
+t('CX and SUPPORT stay two different lines', F.productLineOption({ product_line: 'CX' }).value !== F.productLineOption({ product_line: 'SUPPORT' }).value);
+t('lower case from the server is read', F.productLineOption({ product_line: 'cx' }).value === 'CX');
+
+console.log('  --- nothing is chosen for anybody ---');
+t('a new plan has no line chosen for it', F.productLineOption(null) === null && F.productLineOption({}) === null);
+t('a line this form does not know is not replaced by a guess', F.productLineOption({ product_line: 'RETAIL' }) === null);
+t('with nothing chosen, no line is sent - it is never BUSINESS by default', F.productLineForPayload(null) === undefined && F.productLineForPayload({}) === undefined && F.productLineForPayload({ value: '' }) === undefined);
+t('a value that is not a line is not sent', F.productLineForPayload({ value: 'RETAIL' }) === undefined);
+
+console.log('  --- the form\'s own rules accept all five, and ask for one ---');
+{
+  const lineErrors = (product_line) => {
+    try {
+      planValidationSchema().validateSyncAt('product_line', { product_line });
+      return null;
+    } catch (e) {
+      return e.message;
+    }
+  };
+  for (const option of F.productLineOptions()) t(`${option.value} passes validation`, lineErrors(option) === null);
+  t('no line chosen is refused', lineErrors(null) !== null && lineErrors({}) !== null);
+  t('a made-up line is refused', lineErrors({ label: 'Retail', value: 'RETAIL' }) !== null);
+}
+
+console.log('  --- minutes, texts and MMS a month ---');
+{
+  t('three allowances have a field', F.PLAN_ALLOWANCES.map((a) => a.field).join(',') === 'free_calls,free_sms,free_outbound_mms');
+  t('a stored figure is shown', F.allowanceText(500) === '500' && F.allowanceText('500') === '500');
+  t('not set is an empty box, not 0', F.allowanceText(null) === '' && F.allowanceText(undefined) === '' && F.allowanceText('') === '');
+  t('a stored 0 is shown as the 0 it is', F.allowanceText(0) === '0');
+  t('an empty box is sent as null - never as 0', F.allowanceForPayload('') === null && F.allowanceForPayload('   ') === null && F.allowanceForPayload(null) === null);
+  t('a typed figure is sent as a number', F.allowanceForPayload('500') === 500 && F.allowanceForPayload(' 500 ') === 500);
+  t('a typed 0 is sent as 0', F.allowanceForPayload('0') === 0);
+  t('untouched: not set stays not set', F.allowanceForPayload(F.allowanceText(null)) === null);
+  t('untouched: a figure stays that figure', F.allowanceForPayload(F.allowanceText(999999)) === 999999);
+  t('untouched: 0 stays 0', F.allowanceForPayload(F.allowanceText(0)) === 0);
+  t('a decimal is refused', /whole number/.test(F.allowanceProblem('Texts included', '2.5')));
+  t('a negative is refused', /whole number/.test(F.allowanceProblem('Texts included', '-5')));
+  t('empty is fine: not set', F.allowanceProblem('Texts included', '') === null);
+  t('in words, for a read-only place', F.allowanceWords(null) === 'not set' && F.allowanceWords(250) === '250');
+}
+
+console.log('  --- sold by sales only ---');
+{
+  t('read from the row', F.salesLedFromRow({ sales_led: 1 }) === true && F.salesLedFromRow({ sales_led: '1' }) === true && F.salesLedFromRow({ sales_led: true }) === true);
+  t('off, and absent, are off', F.salesLedFromRow({ sales_led: 0 }) === false && F.salesLedFromRow({}) === false && F.salesLedFromRow(null) === false);
+  t('the words say what the card does', /Talk to sales/.test(F.SALES_LED_ON) && /still prints the price/.test(F.SALES_LED_ON));
+}
+
+console.log(`\n  ${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

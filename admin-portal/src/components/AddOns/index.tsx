@@ -57,7 +57,7 @@ const AddOns: FC = () => {
       setOpenDrawer({
         content: (
           <UpsertAddOn
-            drawerConfig={{ title: initialData ? "Edit add-on" : "Add add-on", width: "60%" }}
+            drawerConfig={{ title: initialData ? "Edit add-on" : "Add add-on", width: "min(calc(100vw - 1rem), 64rem)" }}
             initialData={initialData}
           />
         ),
