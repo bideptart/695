@@ -39,6 +39,7 @@ const BUNDLES = {
   "addon-state": "src/lib/addonState.ts",
   "addon-grid": "src/lib/addonGrid.ts",
   "leave-guard": "src/lib/leaveGuard.ts",
+  "unsaved-tabs": "src/lib/unsavedTabs.ts",
 };
 
 /* Suites of modules that are not in this tree. */

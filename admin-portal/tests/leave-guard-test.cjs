@@ -70,6 +70,22 @@ console.log('  --- the drawer and the page under it ---');
   t('all gone', L.leaveQuestions().length === 0 && L.mayCloseDrawer(() => false) === true);
 }
 
+console.log('  --- a form that is about to save itself ---');
+{
+  /* The plan form holds two things: the plan (which Update plan saves) and
+     the add-on rows (which it does not). */
+  const removePlan = L.setLeaveGuard(() => 'Changes to this plan are not saved. Leave without saving them?', 'drawer');
+  const removeRows = L.setLeaveGuard(() => '2 add-on settings of this plan are not saved. Leave without saving them?', 'drawer');
+  const asked = [];
+  t('saving asks about what the save leaves behind, and not about the plan it is saving', L.mayCloseDrawer((q) => { asked.push(q); return true; }, 'Changes to this plan are not saved. Leave without saving them?') === true && asked.join('|') === '2 add-on settings of this plan are not saved. Leave without saving them?');
+  asked.length = 0;
+  t('Cancel asks about both', L.mayCloseDrawer((q) => { asked.push(q); return true; }) === true && asked.length === 2);
+  removeRows();
+  t('with only the plan changed, saving asks nothing', L.mayCloseDrawer(() => { throw new Error('asked'); }, 'Changes to this plan are not saved. Leave without saving them?') === true);
+  t('and Cancel asks about the plan', L.mayCloseDrawer(() => false) === false);
+  removePlan();
+}
+
 console.log('  --- a change of page: the route blocker ---');
 {
   /* Times are given, not read from the clock, and are later than anything

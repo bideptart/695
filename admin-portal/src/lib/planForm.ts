@@ -175,3 +175,10 @@ export const fullYearWords = (monthlyTyped: unknown): string => {
   if (monthly === 0) return "The plan is free";
   return `Full year is ${money(monthly * 12)}`;
 };
+
+/* ---- leaving the form with the plan changed ------------------------------------ */
+
+/** The question asked before the plan form is left, or null when nothing in
+    it differs from what it opened with. */
+export const planFormLeaveQuestion = (changed: boolean, isNew: boolean): string | null =>
+  !changed ? null : isNew ? "This new plan is not saved. Leave without saving it?" : "Changes to this plan are not saved. Leave without saving them?";

@@ -1,6 +1,7 @@
 import { COMPANY, dayFromNow } from "./support/api-mock";
 import { atEveryWidth } from "./support/layout";
 import { drawer, expect, rowWith, test } from "./support/session";
+import { answer, followLink, pressLogo, refuseAll, signOut, stillSignedIn } from "./support/leaving";
 
 /*
  * Companies: the list, and the Manage drawer's summary, History and status.
@@ -139,6 +140,169 @@ test.describe("Manage a company", () => {
     await apply.click();
     await expect.poll(() => api.count("admin/company-ops/status")).toBe(1);
     expect(api.lastBody("admin/company-ops/status")).toEqual({ uuid: COMPANY.ACME, status: "SUSPENDED", reason: "Chargeback opened" });
+  });
+});
+
+test.describe("Manage a company - leaving with something entered and not saved asks first", () => {
+  /* Each tab keeps what is entered until its own button saves it. A typed
+     reason, a plan chosen, seats changed: every way out of the drawer asks,
+     and names the tab. Nothing entered asks nothing; a saved tab asks nothing. */
+  const reasonBox = (manage: ReturnType<typeof drawer>) => manage.getByPlaceholder("Reason for this change");
+  const closeButton = (manage: ReturnType<typeof drawer>) => manage.locator("xpath=./button").first();
+  const seatsBox = (manage: ReturnType<typeof drawer>) => manage.locator('input[type="text"][inputmode="decimal"], input[type="number"]').first();
+  const typeReason = async (page: Page, office: import("./support/session").Office) => {
+    const api = await office.open("/companies");
+    const manage = await openManage(page, "Acme Dental Group");
+    await reasonBox(manage).fill("Chargeback opened");
+    return { api, manage };
+  };
+  const QUESTION = /What is entered on the Status tab for Acme Dental Group is not saved/;
+  const opsCalls = (api: Awaited<ReturnType<import("./support/session").Office["open"]>>) =>
+    api.count("admin/company-ops/status") + api.count("admin/company-ops/plan") + api.count("admin/company-ops/validity") + api.count("admin/company-ops/funds");
+
+  test("the drawer's close button asks; No keeps the drawer and the reason typed", async ({ page, office }) => {
+    const { api, manage } = await typeReason(page, office);
+    const asked = answer(page, false);
+    await closeButton(manage).click();
+    await expect.poll(() => asked.length).toBe(1);
+    expect(asked[0]).toMatch(QUESTION);
+    await expect(reasonBox(manage)).toHaveValue("Chargeback opened");
+    expect(opsCalls(api)).toBe(0);
+  });
+
+  test("the drawer's close button asks; Yes closes it and sends nothing", async ({ page, office }) => {
+    const { api, manage } = await typeReason(page, office);
+    const asked = answer(page, true);
+    await closeButton(manage).click();
+    await expect(drawer(page)).toHaveCount(0);
+    expect(asked).toHaveLength(1);
+    expect(opsCalls(api)).toBe(0);
+  });
+
+  test("a navigation link followed by the keyboard asks; No keeps the drawer and the reason", async ({ page, office }) => {
+    const { api, manage } = await typeReason(page, office);
+    const asked = answer(page, false);
+    await followLink(page, "Plans");
+    await expect.poll(() => asked.length, "the browser was asked before leaving").toBe(1);
+    expect(asked[0]).toMatch(QUESTION);
+    await page.waitForTimeout(300);
+    await expect(page).toHaveURL(/\/companies$/);
+    await expect(reasonBox(manage)).toHaveValue("Chargeback opened");
+    expect(opsCalls(api)).toBe(0);
+  });
+
+  test("a navigation link followed by the keyboard asks; Yes leaves, closes the drawer and sends nothing", async ({ page, office }) => {
+    const { api } = await typeReason(page, office);
+    const asked = answer(page, true);
+    await followLink(page, "Plans");
+    await expect(page).toHaveURL(/\/plans$/);
+    expect(asked).toHaveLength(1);
+    await expect(drawer(page)).toHaveCount(0);
+    expect(opsCalls(api)).toBe(0);
+  });
+
+  test("the browser's Back button asks; No keeps the screen, the drawer and the reason", async ({ page, office }) => {
+    await office.open("/plans");
+    await page.locator("aside").getByRole("link", { name: "Companies", exact: true }).click();
+    const manage = await openManage(page, "Acme Dental Group");
+    await reasonBox(manage).fill("Chargeback opened");
+    const asked = answer(page, false);
+    await page.goBack();
+    await expect.poll(() => asked.length, "the browser was asked before leaving").toBe(1);
+    expect(asked[0]).toMatch(QUESTION);
+    await page.waitForTimeout(300);
+    await expect(page).toHaveURL(/\/companies$/);
+    await expect(reasonBox(manage)).toHaveValue("Chargeback opened");
+  });
+
+  test("sign-out and the logo ask; No signs nobody out and keeps the drawer", async ({ page, office }) => {
+    const { manage } = await typeReason(page, office);
+    const asked = refuseAll(page);
+    await signOut(page);
+    await expect.poll(() => asked.length, "the browser was asked before signing out").toBe(1);
+    await page.keyboard.press("Escape");
+    await pressLogo(page);
+    await expect.poll(() => asked.length, "the browser was asked before leaving by the logo").toBe(2);
+    expect(asked.every((question) => QUESTION.test(question))).toBe(true);
+    await page.waitForTimeout(300);
+    await expect(page).toHaveURL(/\/companies$/);
+    expect(await stillSignedIn(page)).toBe(true);
+    await expect(reasonBox(manage)).toHaveValue("Chargeback opened");
+  });
+
+  test("a plan chosen, or seats changed, on the Plan tab asks - and the question names that tab", async ({ page, office }) => {
+    await office.open("/companies");
+    const manage = await openManage(page, "Acme Dental Group");
+    await manage.getByRole("button", { name: "Plan", exact: true }).click();
+    const picker = manage.getByRole("radiogroup").first();
+    await expect(picker.getByRole("listitem").filter({ hasText: "Business Starter" }).first()).toBeVisible();
+    const asked = refuseAll(page);
+
+    /* The plan the company is already on is no change. */
+    await picker.getByRole("listitem").filter({ hasText: "Business Professional" }).first().getByRole("radio").check();
+    await closeButton(manage).click();
+    await expect(drawer(page)).toHaveCount(0);
+    expect(asked).toEqual([]);
+
+    const again = await openManage(page, "Acme Dental Group");
+    await again.getByRole("button", { name: "Plan", exact: true }).click();
+    await again.getByRole("radiogroup").first().getByRole("listitem").filter({ hasText: "Business Starter" }).first().getByRole("radio").check();
+    await closeButton(again).click();
+    await expect.poll(() => asked.length).toBe(1);
+    expect(asked[0]).toMatch(/What is entered on the Plan tab for Acme Dental Group is not saved/);
+
+    /* Back on the company's own plan, with other seats. */
+    await again.getByRole("radiogroup").first().getByRole("listitem").filter({ hasText: "Business Professional" }).first().getByRole("radio").check();
+    await seatsBox(again).fill("14");
+    await closeButton(again).click();
+    await expect.poll(() => asked.length).toBe(2);
+    expect(asked[1]).toMatch(/Plan tab/);
+    await seatsBox(again).fill("12");
+    await closeButton(again).click();
+    await expect(drawer(page)).toHaveCount(0);
+    expect(asked).toHaveLength(2);
+  });
+
+  test("a drawer nobody entered anything into asks nothing, whichever tabs were looked at", async ({ page, office }) => {
+    await office.open("/companies");
+    const manage = await openManage(page, "Acme Dental Group");
+    const asked = refuseAll(page);
+    for (const tab of ["Plan", "Validity", "Funds", "History", "Status"]) await manage.getByRole("button", { name: tab, exact: true }).click();
+    await followLink(page, "Plans");
+    await expect(page).toHaveURL(/\/plans$/);
+    expect(asked).toEqual([]);
+  });
+
+  test("a saved change asks nothing afterwards: the tab is empty again", async ({ page, office }) => {
+    const api = await office.open("/companies");
+    const manage = await openManage(page, "Acme Dental Group");
+    const asked = refuseAll(page);
+    await manage.getByRole("button", { name: "Suspend", exact: true }).click();
+    await reasonBox(manage).fill("Chargeback opened");
+    await manage.getByRole("button", { name: "Suspend", exact: true }).last().click();
+    await manage.getByRole("button", { name: "Suspend", exact: true }).last().click();
+    await expect.poll(() => api.count("admin/company-ops/status")).toBe(1);
+    await expect(reasonBox(manage)).toHaveValue("");
+    await closeButton(manage).click();
+    await expect(drawer(page)).toHaveCount(0);
+    expect(asked).toEqual([]);
+  });
+
+  test("a saved plan change asks nothing afterwards, with the seats it was saved with", async ({ page, office }) => {
+    const api = await office.open("/companies");
+    const manage = await openManage(page, "Acme Dental Group");
+    const asked = refuseAll(page);
+    await manage.getByRole("button", { name: "Plan", exact: true }).click();
+    await manage.getByRole("radiogroup").first().getByRole("listitem").filter({ hasText: "Business Starter" }).first().getByRole("radio").check();
+    await seatsBox(manage).fill("10");
+    await reasonBox(manage).fill("Downsized");
+    await manage.getByRole("button", { name: "Change plan" }).click();
+    await manage.getByRole("button", { name: "Change plan" }).first().click();
+    await expect.poll(() => api.count("admin/company-ops/plan")).toBe(1);
+    await expect(reasonBox(manage)).toHaveValue("");
+    await followLink(page, "Plans");
+    await expect(page).toHaveURL(/\/plans$/);
+    expect(asked).toEqual([]);
   });
 });
 

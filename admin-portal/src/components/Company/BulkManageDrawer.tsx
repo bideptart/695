@@ -7,6 +7,8 @@ import PlanPicker from "../PlanPicker";
 import ChangeEffects from "../PlanPicker/ChangeEffects";
 import { useAllPlans } from "../PlanPicker/usePlans";
 import { bulkPlanChangeLines, DEACTIVATED_REFUSED, heldSwitchesKept, planChangeBody, refusalOf } from "@/lib/planChange";
+import { bulkTabs, runningQuestion, signature, unsavedTabsQuestion } from "@/lib/unsavedTabs";
+import { useLeaveGuard } from "@/lib/useLeaveGuard";
 import { companyOpsFunds, companyOpsPlan, companyOpsStatus, companyOpsValidity } from "./action";
 import {
   ActionFooter,
@@ -120,6 +122,33 @@ const BulkManageDrawer = ({ companies: initialCompanies = [] }) => {
   const plan = companies.map((c) => ({ company: c, skip: chosen ? check(c) : null }));
   const eligible = plan.filter((p) => !p.skip).map((p) => p.company);
   const skipped = plan.filter((p) => p.skip);
+
+  /* LEAVING WITH SOMETHING ENTERED AND NOT RUN ASKS FIRST, as does leaving
+     while a run is part-way through the companies (lib/leaveGuard says who
+     asks). A run keeps its tab's choice on screen beside the results and
+     clears only the reason, so what a completed run applied is remembered
+     and is not "unsaved". */
+  const held = {
+    Status: [statusTarget],
+    Plan: [planChoiceUuid, seatsMode, seatsMode === "set" ? seats : null],
+    Validity: [days, date],
+    Funds: [amount, reference],
+  };
+  const [appliedByTab, setAppliedByTab] = useState({});
+  const markApplied = (name) => setAppliedByTab((prev) => ({ ...prev, [name]: signature(held[name]) }));
+  useLeaveGuard(
+    runningQuestion(running) ??
+      unsavedTabsQuestion(
+        bulkTabs([
+          { name: "Status", now: held.Status, empty: [null], applied: appliedByTab.Status, reason: statusReason },
+          { name: "Plan", now: held.Plan, empty: [null, "keep", null], applied: appliedByTab.Plan, reason: planReason },
+          { name: "Validity", now: held.Validity, empty: [null, ""], applied: appliedByTab.Validity, reason: validityReason },
+          { name: "Funds", now: held.Funds, empty: ["", ""], applied: appliedByTab.Funds, reason: fundsReason },
+        ]),
+        `the ${companies.length} selected ${companies.length === 1 ? "company" : "companies"}`,
+      ),
+    "drawer",
+  );
 
   /* One company at a time; a failure is recorded and the run continues. */
   const runAll = async (title, call, reset) => {
@@ -355,7 +384,10 @@ const BulkManageDrawer = ({ companies: initialCompanies = [] }) => {
                 runAll(
                   STATUS_ACTIONS.find((o) => o.key === statusTarget)?.label,
                   (c) => companyOpsStatus({ uuid: c.uuid, status: statusTarget, reason: statusReason.trim() || undefined }, true),
-                  () => setStatusReason(""),
+                  () => {
+                    setStatusReason("");
+                    markApplied("Status");
+                  },
                 )
               }
             />
@@ -378,7 +410,10 @@ const BulkManageDrawer = ({ companies: initialCompanies = [] }) => {
                       planChangeBody({ companyUuid: c.uuid, plan: planChoice.state, seats: seatsMode === "set" ? seatsNum : null, reason: planReason }),
                       true,
                     ),
-                  () => setPlanReason(""),
+                  () => {
+                    setPlanReason("");
+                    markApplied("Plan");
+                  },
                 )
               }
             />
@@ -396,7 +431,10 @@ const BulkManageDrawer = ({ companies: initialCompanies = [] }) => {
                 runAll(
                   "Validity",
                   (c) => companyOpsValidity({ uuid: c.uuid, ...(date ? { expiration_date: date } : { days }), reason: validityReason.trim() }, true),
-                  () => setValidityReason(""),
+                  () => {
+                    setValidityReason("");
+                    markApplied("Validity");
+                  },
                 )
               }
             />

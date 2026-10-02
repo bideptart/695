@@ -1,6 +1,7 @@
 import { PLAN } from "./support/api-mock";
 import { atEveryWidth } from "./support/layout";
 import { chooseFromMenu, drawer, expect, test, type Office } from "./support/session";
+import { answer, followLink, pressLogo, refuseAll, signOut, stillSignedIn } from "./support/leaving";
 
 /*
  * The plan form (docs/BACK-OFFICE-PLANS.md, section A, last item): every
@@ -181,6 +182,196 @@ test.describe("Plan form - what it sends", () => {
     const { api, form } = await openForm(page, office, "Business Legacy 2024");
     const sent = await save(form, api);
     expect(sent).toMatchObject({ uuid: PLAN.BIZ_LEGACY, status: "D" });
+  });
+});
+
+test.describe("Plan form - leaving with the plan itself changed asks first", () => {
+  /* The form's "This plan's add-ons" section has asked since a39c2a7d (04).
+     The plan's own fields - its name, price, seats, product line, sold by
+     sales - were not guarded: any way out lost the edit without a word. */
+  const name = (form: ReturnType<typeof drawer>) => form.locator('input[name="plan_name"]');
+  const changeName = async (page: Page, office: Office) => {
+    const opened = await openForm(page, office, "Business Starter");
+    await name(opened.form).fill("Business Starter Plus");
+    return opened;
+  };
+  const QUESTION = /Changes to this plan are not saved/;
+
+  test("a navigation link followed by the keyboard asks; No keeps the form and what was typed", async ({ page, office }) => {
+    const { api, form } = await changeName(page, office);
+    const asked = answer(page, false);
+    await followLink(page, "Companies");
+    await expect.poll(() => asked.length, "the browser was asked before leaving").toBe(1);
+    expect(asked[0]).toMatch(QUESTION);
+    await page.waitForTimeout(300);
+    await expect(page).toHaveURL(/\/plans$/);
+    await expect(name(form)).toHaveValue("Business Starter Plus");
+    expect(api.count("admin/plan/create")).toBe(0);
+  });
+
+  test("a navigation link followed by the keyboard asks; Yes leaves, closes the form and sends nothing", async ({ page, office }) => {
+    const { api } = await changeName(page, office);
+    const asked = answer(page, true);
+    await followLink(page, "Companies");
+    await expect(page).toHaveURL(/\/companies$/);
+    expect(asked, "asked once - not once by the link and again by the change of screen").toHaveLength(1);
+    await expect(drawer(page)).toHaveCount(0);
+    expect(api.count("admin/plan/create")).toBe(0);
+  });
+
+  test("the browser's Back button asks; No keeps the screen, the form and what was typed", async ({ page, office }) => {
+    /* Arrive at Plans from another screen, so that Back is a change of screen and not a page load. */
+    const api = await office.open("/companies");
+    await page.locator("aside").getByRole("link", { name: "Plans", exact: true }).click();
+    await expect(planEntry(page, "Business Starter")).toBeVisible();
+    await chooseFromMenu(page, planEntry(page, "Business Starter"), "Edit");
+    const form = drawer(page);
+    await expect(name(form)).toHaveValue("Business Starter");
+    await expect.poll(() => api.count("admin/rate/list")).toBe(5);
+    await name(form).fill("Business Starter Plus");
+    const asked = answer(page, false);
+    await page.goBack();
+    await expect.poll(() => asked.length, "the browser was asked before leaving").toBe(1);
+    expect(asked[0]).toMatch(QUESTION);
+    await page.waitForTimeout(300);
+    await expect(page).toHaveURL(/\/plans$/);
+    await expect(name(form)).toHaveValue("Business Starter Plus");
+  });
+
+  test("sign-out asks; No signs nobody out and keeps the form", async ({ page, office }) => {
+    const { form } = await changeName(page, office);
+    const asked = answer(page, false);
+    await signOut(page);
+    await expect.poll(() => asked.length, "the browser was asked before signing out").toBe(1);
+    expect(asked[0]).toMatch(QUESTION);
+    await page.waitForTimeout(300);
+    await expect(page).toHaveURL(/\/plans$/);
+    expect(await stillSignedIn(page)).toBe(true);
+    await expect(name(form)).toHaveValue("Business Starter Plus");
+  });
+
+  test("sign-out asks; Yes signs out and sends nothing", async ({ page, office }) => {
+    const { api } = await changeName(page, office);
+    const asked = answer(page, true);
+    await signOut(page);
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.locator('input[type="password"]')).toBeVisible();
+    expect(asked).toHaveLength(1);
+    expect(await stillSignedIn(page)).toBe(false);
+    expect(api.count("admin/plan/create")).toBe(0);
+  });
+
+  test("the logo, which goes back to the organisations, asks; No stays", async ({ page, office }) => {
+    const { form } = await changeName(page, office);
+    const asked = answer(page, false);
+    await pressLogo(page);
+    await expect.poll(() => asked.length, "the browser was asked before leaving").toBe(1);
+    expect(asked[0]).toMatch(QUESTION);
+    await page.waitForTimeout(300);
+    await expect(page).toHaveURL(/\/plans$/);
+    expect(await stillSignedIn(page)).toBe(true);
+    await expect(name(form)).toHaveValue("Business Starter Plus");
+  });
+
+  test("Cancel and the drawer's own close button ask; No keeps the form and what was typed", async ({ page, office }) => {
+    const { form } = await changeName(page, office);
+    const asked = refuseAll(page);
+    await form.getByRole("button", { name: "Cancel" }).click();
+    await expect.poll(() => asked.length).toBe(1);
+    await form.locator("xpath=./button").first().click();
+    await expect.poll(() => asked.length).toBe(2);
+    expect(asked.every((question) => QUESTION.test(question))).toBe(true);
+    await expect(name(form)).toHaveValue("Business Starter Plus");
+  });
+
+  test("Cancel asks; Yes closes the form and sends nothing", async ({ page, office }) => {
+    const { api, form } = await changeName(page, office);
+    const asked = answer(page, true);
+    await form.getByRole("button", { name: "Cancel" }).click();
+    await expect(drawer(page)).toHaveCount(0);
+    expect(asked).toHaveLength(1);
+    expect(api.count("admin/plan/create")).toBe(0);
+  });
+
+  for (const [what, change] of [
+    ["the monthly price", async (form: ReturnType<typeof drawer>) => form.locator('input[name="monthly_cost.original_price"]').fill("19")],
+    ["the seats", async (form: ReturnType<typeof drawer>) => form.locator('input[name="licenses"]').fill("30")],
+    ["an included allowance", async (form: ReturnType<typeof drawer>) => minutes(form).fill("650")],
+    ["sold by sales only", async (form: ReturnType<typeof drawer>) => form.getByRole("checkbox", { name: /sold by sales/i }).check()],
+    [
+      "the product line",
+      async (form: ReturnType<typeof drawer>) => {
+        await form.locator("section#product").getByRole("button").first().click();
+        await form.locator("section#product").getByRole("menuitem").filter({ hasText: /^Sell$/ }).click();
+      },
+    ],
+  ] as const) {
+    test(`${what} changed is a change too: Cancel asks`, async ({ page, office }) => {
+      const { form } = await openForm(page, office, "Business Starter");
+      await change(form);
+      const asked = answer(page, false);
+      await form.getByRole("button", { name: "Cancel" }).click();
+      await expect.poll(() => asked.length).toBe(1);
+      expect(asked[0]).toMatch(QUESTION);
+      await expect(form.getByRole("button", { name: "Update plan" })).toBeVisible();
+    });
+  }
+
+  test("a form nobody changed asks nothing: Cancel closes it, and a navigation link leaves", async ({ page, office }) => {
+    const { form } = await openForm(page, office, "Business Starter");
+    const asked = refuseAll(page);
+    /* Looked at, clicked into and tabbed through - and not changed. */
+    await name(form).click();
+    await page.keyboard.press("Tab");
+    await form.getByRole("button", { name: "Cancel" }).click();
+    await expect(drawer(page)).toHaveCount(0);
+    expect(asked).toEqual([]);
+
+    await chooseFromMenu(page, planEntry(page, "Business Starter"), "Edit");
+    await expect(name(drawer(page))).toHaveValue("Business Starter");
+    await followLink(page, "Companies");
+    await expect(page).toHaveURL(/\/companies$/);
+    expect(asked).toEqual([]);
+  });
+
+  test("a name typed and put back as it was asks nothing", async ({ page, office }) => {
+    const { form } = await changeName(page, office);
+    await name(form).fill("Business Starter");
+    const asked = refuseAll(page);
+    await form.getByRole("button", { name: "Cancel" }).click();
+    await expect(drawer(page)).toHaveCount(0);
+    expect(asked).toEqual([]);
+  });
+
+  test("saving does not ask, sends what was typed, and nothing is asked afterwards", async ({ page, office }) => {
+    const { api, form } = await changeName(page, office);
+    const asked = refuseAll(page);
+    const sent = await save(form, api);
+    expect(sent).toMatchObject({ uuid: PLAN.BIZ_STARTER, plan_name: "Business Starter Plus" });
+    await expect(drawer(page)).toHaveCount(0);
+    await followLink(page, "Companies");
+    await expect(page).toHaveURL(/\/companies$/);
+    expect(asked).toEqual([]);
+  });
+
+  test("a new plan with something typed asks; an empty new plan does not", async ({ page, office }) => {
+    const api = await office.open("/plans");
+    await expect(planEntry(page, "Business Starter")).toBeVisible();
+    const asked = refuseAll(page);
+    await page.getByRole("main").getByRole("button", { name: "Add plan", exact: true }).click();
+    await expect.poll(() => api.count("admin/rate/list")).toBe(5);
+    await drawer(page).getByRole("button", { name: "Cancel" }).click();
+    await expect(drawer(page)).toHaveCount(0);
+    expect(asked).toEqual([]);
+
+    await page.getByRole("main").getByRole("button", { name: "Add plan", exact: true }).click();
+    const form = drawer(page);
+    await name(form).fill("Business Team");
+    await form.getByRole("button", { name: "Cancel" }).click();
+    await expect.poll(() => asked.length).toBe(1);
+    expect(asked[0]).toMatch(/This new plan is not saved/);
+    await expect(name(form)).toHaveValue("Business Team");
+    expect(api.count("admin/plan/create")).toBe(0);
   });
 });
 
