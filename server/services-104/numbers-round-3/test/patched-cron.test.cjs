@@ -696,6 +696,8 @@ test("a number that has been released, or has expired, never goes back on sale",
     assert.equal(/UPDATE did_inventory/.test(fs.readFileSync(at("helpers/didInventory.js"), "utf8").split("const returnToInventory")[1]), false, "the put-back no longer writes the stock by the number alone");
     /* and what the release itself writes is `released`, to the one row sold to the releasing company */
     const store = fs.readFileSync(at("helpers/numbersRound3Store.js"), "utf8");
-    assert.deepEqual((store.match(/UPDATE did_inventory SET status = '\w+'/g) || []), ["UPDATE did_inventory SET status = 'released'", "UPDATE did_inventory SET status = 'free'"]);
+    /* the store's three statements on the stock, in the order they are written in the file: a release, the
+       put-back of what an order took, and a number row being written (which takes the number - to sold, never to on sale) */
+    assert.deepEqual((store.match(/UPDATE did_inventory SET status = '\w+'/g) || []), ["UPDATE did_inventory SET status = 'released'", "UPDATE did_inventory SET status = 'free'", "UPDATE did_inventory SET status = 'sold'"]);
     assert.match(store, /WHERE did_number = :number AND status = 'sold' AND company_uuid = :company/);
 });

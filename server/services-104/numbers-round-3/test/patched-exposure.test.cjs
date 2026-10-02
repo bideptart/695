@@ -424,6 +424,17 @@ test("S6: an upload address is for the caller's own company's storage; another c
     const own = res();
     await controller.getUploadSignedUrl({ auth: admin(), body: { uuid: COMPANY, type: "fax", file_name: "a.pdf" } }, own);
     assert.deepEqual(calls, [{ endpoint: "upload/url", uuid: COMPANY }]);
+    /* R1: what was checked is what is sent - the session's company itself, not the body's text for it */
+    calls.length = 0;
+    await controller.getUploadSignedUrl({ auth: admin(), body: { uuid: ` ${COMPANY} `, type: "fax", file_name: "a.pdf" } }, res());
+    assert.deepEqual(calls, [{ endpoint: "upload/url", uuid: COMPANY }]);
+    for (const odd of [[COMPANY], [OTHER_COMPANY, COMPANY], { $ne: null }]) {
+        calls.length = 0;
+        const refused = res();
+        await controller.getUploadSignedUrl({ auth: admin(), body: { uuid: odd, type: "fax", file_name: "a.pdf" } }, refused);
+        assert.equal(refused.statusCode, 403);
+        assert.deepEqual(calls, []);
+    }
 });
 
 test("S6: the internal route has no session and names the company itself, as it always has", async () => {
@@ -656,6 +667,24 @@ test("SR1: an AI agent is given the caller's own number - another company's is a
     for (const odd of [undefined, null, 7, ["did-theirs"], { $ne: null }]) assert.equal((await call("addDidToReceptionist", { agentId: "agent-1", did_uuid: odd, forward_call_actions: handling() })).statusCode, 422);
 });
 
+test("R1: the agent is told the id of the number row that was found - and a list of ids, the caller's own among them, finds nothing", async () => {
+    const given = aiWorld();
+    assert.equal((await given.call("addDidToReceptionist", { agentId: "agent-1", did_uuid: " did-mine ", forward_call_actions: given.handling() })).statusCode, 200);
+    assert.deepEqual(given.agentCalls, [["set", "did-mine"]], "the row's own id, not the body's text again");
+    for (const list of [["did-theirs", "did-mine"], ["did-mine"], { $ne: null }]) {
+        const { call, agentCalls, handling, theirs, ours } = aiWorld();
+        const before = [theirs().forward_call_actions, ours().forward_call_actions];
+        assert.equal((await call("addDidToReceptionist", { agentId: "agent-1", did_uuid: list, forward_call_actions: handling() })).statusCode, 422);
+        const removed = await call("removeDidToReceptionist", { agentId: "agent-1", did_uuid: list });
+        assert.equal(removed.statusCode, 422, "NEGATIVE CONTROL: a list is not a number's id - it found the caller's own number, and the agent was then handed the whole list");
+        assert.deepEqual(agentCalls, []);
+        assert.deepEqual([theirs().forward_call_actions, ours().forward_call_actions], before);
+    }
+    const back = aiWorld();
+    assert.equal((await back.call("removeDidToReceptionist", { agentId: "agent-1", did_uuid: "did-mine" })).statusCode, 200);
+    assert.deepEqual(back.agentCalls, [["remove", "did-mine"]]);
+});
+
 test("SR1: an AI agent gives back the caller's own number only", async () => {
     const { call, agentCalls, theirs, ours } = aiWorld();
     const before = theirs().forward_call_actions;
@@ -716,6 +745,17 @@ test("SR1: a saved card is the caller's company's or it is not there - a wallet 
     }
 });
 
+test("R1: a saved card's id is plain text - a list with the caller's own card in it finds nothing", async () => {
+    for (const [name, handler, body] of cardHandlers()) {
+        for (const odd of [["card-theirs", "card-mine"], ["card-mine"], { $ne: null }]) {
+            const { byId, run } = cardWorld();
+            const out = await run(handler(), { auth: admin({ plan_uuid: PLAN }), body: body(odd), headers: {} });
+            assert.deepEqual(byId().map((where) => where.uuid), [exposureStore.NO_ID], `${name}: looked up by a value no card has`);
+            assert.equal(message(out), "Invalid card!", `NEGATIVE CONTROL (${name}): not found`);
+        }
+    }
+});
+
 test("SR1: the caller's own saved card is still found by each of them", async () => {
     for (const [name, handler, body] of cardHandlers()) {
         const { byId, run } = cardWorld();
@@ -736,7 +776,10 @@ const controllerAnswer = (call, body) => call("assignDidToIdentityCallBack", { a
 const identityWorld = () => {
     reset();
     const carrier = [];
-    stub("helpers/DidwwHelper.js", { callDidwwRequestWholeSaleApi: async (path) => { carrier.push(path); return { status: 500, data: null }; } });
+    /* what the carrier was handed, with each call; and what it answers (nothing useful, unless a test says otherwise) */
+    const handed = [];
+    const answers = {};
+    stub("helpers/DidwwHelper.js", { callDidwwRequestWholeSaleApi: async (path, data) => { carrier.push(path); handed.push([path, data]); return answers[path] || { status: 500, data: null }; } });
     const changed = [];
     const row = (kind, fields) => Object.assign(fields, {
         update: async (values) => { changed.push([kind, "update", fields.user_uuid]); Object.assign(fields, values); return fields; },
@@ -770,7 +813,7 @@ const identityWorld = () => {
         try { await controller[name](Object.assign({ auth: admin(), body: {}, params: {}, headers: {} }, request), out); } finally { console.error = error; fs.unlink = unlink; }
         return out;
     };
-    return { call, carrier, changed };
+    return { call, carrier, changed, handed, answers };
 };
 const FILE = [{ path: "/nonexistent/made-up-upload", originalname: "proof.pdf", mimetype: "application/pdf", filename: "made-up-upload" }];
 /* [what, handler, a request naming an identity/address/proof by id, the answer for one that is not there] */
@@ -799,6 +842,59 @@ test("Z4: another company's identity, address or proof is answered exactly as on
         const absent = await nowhere.call(handler, made);
         assert.deepEqual([absent.statusCode, JSON.stringify(absent.body)], [foreign.statusCode, JSON.stringify(foreign.body)], `${what}: another company's and a missing one are answered alike`);
     }
+});
+
+/* R1. An id is plain text or a number. Each of these, sent where an id belongs, found the caller's OWN row - a
+   list finds any one of its members - passed the check, and was then handed to the carrier whole. */
+const NOT_IDS = [
+    ["a list with another company's id and the caller's own", (mine, theirs) => [theirs, mine]],
+    ["a list of the caller's own id alone", (mine) => [mine]],
+    ["an operator written as an object", () => ({ $ne: null })],
+    ["a nested operator", () => ({ uuid: { like: "%" } })],
+];
+test("R1: an id sent as a list, an object or an operator finds nothing - it is answered as a row that does not exist, and the carrier is handed nothing", async () => {
+    for (const [what, make] of NOT_IDS) {
+        const identity = make("idn-mine", "idn-theirs");
+        const address = make("adr-mine", "adr-theirs");
+        for (const [name, handler, request, missing] of [
+            ["an identity is changed", "identityUpdate", { body: { uuid: identity, first_name: "X" } }, "The provided identity ID does not exist."],
+            ["an address is added to an identity", "identityAddressCreate", { body: { identity_id: identity, city: "X" } }, "The provided identity ID does not exist."],
+            ["an address is changed (the identity)", "identityAddressUpdate", { body: { identity_id: identity, address_id: "adr-mine", city: "X" } }, "The provided identity ID does not exist."],
+            ["an address is changed (the address)", "identityAddressUpdate", { body: { identity_id: "idn-mine", address_id: address, city: "X" } }, "The provided address ID does not exist."],
+            ["a proof is uploaded to an identity", "uploadDidIdentityProof", { body: { identity_id: identity, proof_type_id: ["1"], type: "identity" }, files: FILE }, "The provided identity ID does not exist."],
+            ["a proof is uploaded to an address", "identityAddressUploadProof", { body: { identity_id: "idn-mine", address_id: address, proof_type_id: ["1"], type: "address" }, files: FILE }, "The provided address ID does not exist."],
+            ["a supporting document is uploaded", "uploadSupportingDocument", { body: { identity_id: identity, supporting_document_template_id: ["1"], type: "supporting_document" }, files: FILE }, "The provided identity ID does not exist."],
+            ["an identity is put on a number (the identity)", "assignDidToIdentity", { body: { did_id: "1", identity_id: identity, address_id: "adr-mine", did_number: "+12125550151" } }, "The provided identity ID does not exist."],
+            ["an identity is put on a number (the address)", "assignDidToIdentity", { body: { did_id: "1", identity_id: "idn-mine", address_id: address, did_number: "+12125550151" } }, "The provided address ID does not exist."],
+            ["an identity is put on a number (the number)", "assignDidToIdentity", { body: { did_id: "1", identity_id: "idn-mine", address_id: "adr-mine", did_number: make("+12125550151", "+13105550199") } }, "Didnumber not found"],
+        ]) {
+            const { call, handed, changed } = identityWorld();
+            const out = await call(handler, request);
+            assert.equal(message(out), missing, `${name}, ${what}`);
+            assert.deepEqual(handed, [], `NEGATIVE CONTROL (${name}, ${what}): the carrier was handed nothing`);
+            assert.deepEqual(changed, [], `${name}, ${what}: no row was changed`);
+        }
+    }
+});
+
+test("R1: what the carrier is handed is the id of the row that was found - and a field of the body cannot stand in for it", async () => {
+    /* an address is changed: the body also carries a `uuid` - the carrier's own name for the address - of another company's address */
+    const update = identityWorld();
+    await update.call("identityAddressUpdate", { body: { identity_id: "idn-mine", address_id: "adr-mine", uuid: "adr-theirs", city: "Leeds" } });
+    assert.deepEqual(update.handed, [["identity/address/update", { city: "Leeds", uuid: "adr-mine", identity_id: "idn-mine" }]], "NEGATIVE CONTROL: the address that was checked is the address the carrier is told to change");
+    /* an identity is changed, and an address is added to one */
+    const changedIdentity = identityWorld();
+    await changedIdentity.call("identityUpdate", { body: { uuid: "idn-mine", first_name: "X" } });
+    assert.deepEqual(changedIdentity.handed, [["identity/update", { uuid: "idn-mine", first_name: "X" }]]);
+    const added = identityWorld();
+    await added.call("identityAddressCreate", { body: { identity_id: "idn-mine", city: "Leeds" } });
+    assert.deepEqual(added.handed, [["identity/address/add", { identity_id: "idn-mine", city: "Leeds" }]]);
+    /* an identity is put on a number: the number, the identity and the address are the three rows that were found */
+    const assign = identityWorld();
+    assign.answers["did/order/status"] = { status: 200, data: { uuid: "carrier-did-1" } };
+    await assign.call("assignDidToIdentity", { body: { did_id: "1", identity_id: "idn-mine", address_id: "adr-mine", did_number: "+12125550151", callback_url: "https://api.example.invalid/api/identity/did/assign/callback" } });
+    assert.deepEqual(assign.handed.map(([path]) => path), ["did/order/status", "did/assign/identity/address"]);
+    assert.deepEqual(assign.handed[1][1], { did_id: "carrier-did-1", identity_id: "idn-mine", address_id: "adr-mine", did_number: "+12125550151", callback_url: "https://api.example.invalid/api/identity/did/assign/callback" });
 });
 
 test("Z4: a colleague's identity, address or proof - the same company - is found as before", async () => {
@@ -834,6 +930,10 @@ test("Z4: the carrier's answer about a verification this platform did not start 
         });
         assert.equal(lines.some((line) => line.startsWith("IDENTITY_CALLBACK_IGNORED")), true);
     }
+    /* R3: the line carries the status the callback gave - and nothing else of the body - so that a genuine one can be put in by hand */
+    const lines = await allLines(() => controllerAnswer(call, { address_verification_id: "999", status: "Approved", reject_reason: "made-up reason", note: "made-up-note-7Hq" }));
+    assert.deepEqual(lines.filter((line) => line.startsWith("IDENTITY_CALLBACK_IGNORED")), ["IDENTITY_CALLBACK_IGNORED verification=999 status=Approved reason=this platform started no verification with that id - nothing was changed and nothing was kept."]);
+    assert.equal(lines.join("\n").includes("made-up"), false);
     assert.deepEqual(world.carrierLog, [], "NEGATIVE CONTROL: nothing anybody posts is kept");
     assert.deepEqual(changed, []);
     assert.equal(world.numbers.find((one) => one.uuid === "did-mine").verification_status, undefined);
