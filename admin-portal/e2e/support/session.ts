@@ -1,5 +1,5 @@
 import { test as base, expect, type Page } from "@playwright/test";
-import { ADMIN, mockApi, ORG_LOGO_LARGE, ORG_LOGO_SMALL, ORG_UUID, TOKEN, type MockOptions, type Recorder } from "./api-mock";
+import { ADMIN, mockApi, ORG_LOGO_LARGE, ORG_LOGO_SMALL, ORG_UUID, refusal, TOKEN, type MockOptions, type Recorder } from "./api-mock";
 
 /*
  * Every test starts as a signed-in administrator, and nobody signs in.
@@ -130,6 +130,9 @@ export const test = base.extend<{ office: Office }>({
 });
 
 export { expect };
+
+/** A refusal with the server's own sentence: 422 { success: false, message }. */
+export const refusalOf = (message: string, status = 422) => refusal(message, status);
 
 /*
  * A test for behaviour that is NOT in the build yet.

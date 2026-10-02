@@ -1,6 +1,6 @@
 import { ADDON, PLAN } from "./support/api-mock";
 import { atEveryWidth, outOfReach } from "./support/layout";
-import { because, chooseFromMenu, drawer, expect, pending, type Office } from "./support/session";
+import { because, chooseFromMenu, drawer, expect, pending, test, type Office } from "./support/session";
 
 /*
  * Add-ons - what the list and the form must do (docs/BACK-OFFICE-PLANS.md,
@@ -76,7 +76,7 @@ const ALL_PLANS = [
   "Contact Centre Classic",
 ];
 
-pending.describe("Add-ons list - what every add-on says", () => {
+test.describe("Add-ons list - what every add-on says", () => {
   pending("on how many plans it is included, sold at its own price and not sold", NOT_MERGED, async ({ page, office }) => {
     await openList(page, office);
     const fax = addonEntry(page, "Paper-free fax");
@@ -100,13 +100,16 @@ pending.describe("Add-ons list - what every add-on says", () => {
   pending("warns when it can be bought and does nothing - and only then", NOT_MERGED, async ({ page, office }) => {
     await openList(page, office);
     await expect(addonEntry(page, "Live wallboard").getByRole("alert")).toContainText(/can be bought and does nothing/i);
-    /* It does something, or nobody can buy it: no warning. */
+    /* It does something, or it is not sold from the Add-ons page at all: no warning. */
     await expect(addonEntry(page, "Paper-free fax").getByRole("alert")).toHaveCount(0);
-    await expect(addonEntry(page, "Launch bundle 2024").getByRole("alert")).toHaveCount(0);
+    await expect(addonEntry(page, "Call notes").getByRole("alert")).toHaveCount(0);
     await expect(addonEntry(page, "Texting brand registration").getByRole("alert")).toHaveCount(0);
+    /* (A deactivated add-on that would do nothing cannot be bought today. Whether it
+       is warned about before somebody activates it is the screen's to decide.) */
   });
 
-  pending("its price as a company reads it, and its place in the list", NOT_MERGED, async ({ page, office }) => {
+  /* True of today's list as well, so it is not pending. */
+  test("its price, and its one-off fee", async ({ page, office }) => {
     await openList(page, office);
     await expect(addonEntry(page, "Paper-free fax")).toContainText("$7.25");
     await expect(addonEntry(page, "International calling pool")).toContainText("$13.80");
@@ -133,7 +136,7 @@ pending.describe("Add-ons list - what every add-on says", () => {
   });
 });
 
-pending.describe("Add-on form - the per-plan table", () => {
+test.describe("Add-on form - the per-plan table", () => {
   pending("lists ALL plans, grouped by product line", NOT_MERGED, async ({ page, office }) => {
     const { form } = await openForm(page, office, "Paper-free fax");
     for (const plan of ALL_PLANS) await expect(planRow(form, plan), plan).toBeVisible();
@@ -249,7 +252,7 @@ pending.describe("Add-on form - the per-plan table", () => {
   });
 });
 
-pending.describe("Add-on form - it cannot be saved before everything has loaded", () => {
+test.describe("Add-on form - it cannot be saved before everything has loaded", () => {
   pending("while the plan list is loading: Save is not offered and nothing is sent", NOT_MERGED, async ({ page, office }) => {
     const api = await office.open("/add-ons", { slow: { "admin/addon/list": 0 }, slowPlans: 3500 });
     await expect(addonEntry(page, "Paper-free fax")).toBeVisible();
@@ -306,7 +309,7 @@ pending.describe("Add-on form - it cannot be saved before everything has loaded"
   });
 });
 
-pending.describe("Add-on form - grants", () => {
+test.describe("Add-on form - grants", () => {
   const figure = (form: Loc, label: RegExp) => form.getByRole("group", { name: label });
 
   pending("the fax figures are named fields, opened on what is stored", NOT_MERGED, async ({ page, office }) => {
@@ -349,7 +352,7 @@ pending.describe("Add-on form - grants", () => {
   pending("the raw JSON is kept under Advanced, and says what is wrong with it", NOT_MERGED, async ({ page, office }) => {
     const { api, form } = await openForm(page, office, "International calling pool");
     const advanced = form.getByRole("region", { name: "Advanced" });
-    const raw = advanced.getByRole("textbox");
+    const raw = advanced.getByRole("textbox", { name: /json/i });
     await expect(raw).toHaveValue(/"intl_pool_minutes":\s*2000/);
     await raw.fill('{"intl_pool_minutes": 2000,}');
     await expect(advanced.getByRole("alert")).toContainText(/not valid JSON/i);
@@ -368,7 +371,7 @@ pending.describe("Add-on form - grants", () => {
   });
 });
 
-pending.describe("Add-on form - its place in the list", () => {
+test.describe("Add-on form - its place in the list", () => {
   pending("the position can be set, and is sent", NOT_MERGED, async ({ page, office }) => {
     const { api, form } = await openForm(page, office, "Call notes");
     const position = form.getByRole("textbox", { name: /position/i });
@@ -380,7 +383,7 @@ pending.describe("Add-on form - its place in the list", () => {
   });
 });
 
-pending.describe("Add-ons - at every width", () => {
+test.describe("Add-ons - at every width", () => {
   pending("the list: the page never scrolls sideways and nothing is cut off", NOT_MERGED, async ({ page, office }, testInfo) => {
     await openList(page, office);
     await atEveryWidth(page, office, testInfo, "add-ons list (new)", {

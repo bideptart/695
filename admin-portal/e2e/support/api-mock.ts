@@ -56,6 +56,17 @@ export const dayFromNow = (days: number): string => new Date(Date.now() + days *
 /** `2026-10-20T09:30:00.000Z`. */
 export const stampFromNow = (days: number): string => `${dayFromNow(days)}T09:30:00.000Z`;
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/**
+ * A day as a screen might print it - `2026-10-20` or `20 Oct 2026` - as a
+ * pattern, so a test holds a date without holding its spelling.
+ */
+export const dayOnScreen = (days: number): RegExp => {
+  const iso = dayFromNow(days);
+  const [year, month, day] = iso.split("-");
+  return new RegExp(`${iso}|(?<!\\d)${Number(day)} ${MONTHS[Number(month) - 1]} ${year}`);
+};
+
 /* ---- envelopes ---------------------------------------------------------------- */
 
 const listOf = (rows: unknown[], extra: Json = {}): Json => ({
@@ -773,7 +784,8 @@ const FAX_LINE_SEEDS: Json[] = [
     release_on: null,
     days_left: null,
     licence: { status: "CANCELLED", unit_price: 7.25, ends_at: dayFromNow(18) },
-    used: 131,
+    /* Every included page used, and eleven more charged from the rate card. */
+    used: 120,
     remaining: 0,
     faxes: 22,
     charged_pages: 11,

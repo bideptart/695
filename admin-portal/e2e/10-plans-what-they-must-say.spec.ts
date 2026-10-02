@@ -1,13 +1,13 @@
 import { PLAN } from "./support/api-mock";
 import { atEveryWidth } from "./support/layout";
-import { because, chooseFromMenu, expect, pending } from "./support/session";
+import { because, chooseFromMenu, expect, pending, test } from "./support/session";
 
 /*
  * Plans - what the list must say (docs/BACK-OFFICE-PLANS.md, section A).
  *
  * Written against the document, not against a build: today's list (ffa400d5)
  * has none of it, so every test here is pending. They were tried against the
- * plans work in progress; e2e/README.md says how to do that again.
+ * plans work in progress; e2e/try.sh does that again.
  *
  * A plan is found by its name wherever the screen draws it - a table row on a
  * wide window, a card on a narrow one - so the same test holds at every width.
@@ -34,7 +34,7 @@ const openPlans = async (page: Page, office: import("./support/session").Office,
 /** A row's action, by name, from whatever menu the row carries. */
 const rowAction = (page: Page, name: string, action: string) => chooseFromMenu(page, planEntry(page, name), action);
 
-pending.describe("Plans list - what every plan says at a glance", () => {
+test.describe("Plans list - what every plan says at a glance", () => {
   pending("Active or Deactivated, and on the pricing page or not - with the reason", NOT_MERGED, async ({ page, office }) => {
     await openPlans(page, office);
 
@@ -118,7 +118,7 @@ pending.describe("Plans list - what every plan says at a glance", () => {
   });
 });
 
-pending.describe("Plans - the Pricing page view", () => {
+test.describe("Plans - the Pricing page view", () => {
   const openView = async (page: Page, office: import("./support/session").Office) => {
     await openPlans(page, office);
     await page.getByRole("tab", { name: "Pricing page" }).click();
@@ -164,7 +164,7 @@ pending.describe("Plans - the Pricing page view", () => {
   });
 });
 
-pending.describe("Plans - activate and deactivate say what they will do first", () => {
+test.describe("Plans - activate and deactivate say what they will do first", () => {
   pending("Deactivate: the pricing page at once, the companies on it nothing until renewal - and nothing is sent until it is confirmed", NOT_MERGED, async ({ page, office }) => {
     const api = await openPlans(page, office);
     await rowAction(page, "Business Professional", "Deactivate");
@@ -202,7 +202,7 @@ pending.describe("Plans - activate and deactivate say what they will do first", 
   });
 });
 
-pending.describe("Plans - against a server without the additions, and when it is slow, empty or failing", () => {
+test.describe("Plans - against a server without the additions, and when it is slow, empty or failing", () => {
   pending("a server without the additions: the list works and says less", NOT_MERGED, async ({ page, office }) => {
     await openPlans(page, office, { serverWithoutAdditions: true });
     /* Status and the pricing page are still said - worked out from the plan's own columns. */
@@ -230,7 +230,7 @@ pending.describe("Plans - against a server without the additions, and when it is
   });
 });
 
-pending.describe("Plans - at every width", () => {
+test.describe("Plans - at every width", () => {
   pending("the list: the page never scrolls sideways and nothing is cut off out of reach", NOT_MERGED, async ({ page, office }, testInfo) => {
     await openPlans(page, office);
     await atEveryWidth(page, office, testInfo, "plans list (new)", {

@@ -47,6 +47,9 @@ export default defineConfig({
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     video: "off",
+    /* A control that is not there fails in fifteen seconds, not at the end of
+       the test: on a build that lacks a screen, ninety seconds a test adds up. */
+    actionTimeout: 15_000,
     /* The header prints today's date in IST and the screens print dates in the
        browser's zone; pinned so a screenshot taken at 23:50 UTC is not a
        different picture from one taken at 00:10. */

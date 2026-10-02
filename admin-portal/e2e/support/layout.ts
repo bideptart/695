@@ -114,9 +114,21 @@ export const outOfReach = (page: Page, within = "main"): Promise<OutOfReach[]> =
         /* In the window - but is it the thing one would touch there? The
            portal's navigation and header are fixed and sit above a drawer:
            a control under them is on the page and cannot be reached. */
-        const top = document.elementFromPoint(rect.left + Math.min(rect.width / 2, 12), rect.top + rect.height / 2);
+        const x = rect.left + Math.min(rect.width / 2, 12);
+        const y = rect.top + rect.height / 2;
+        /* Scrolled out of a box of its own is not covered: it can be scrolled back. */
+        let scrolledOut = false;
+        for (let node = el.parentElement; node && node !== document.documentElement; node = node.parentElement) {
+          if (getComputedStyle(node).overflow === "visible") continue;
+          const box = node.getBoundingClientRect();
+          if (x < box.left || x > box.right || y < box.top || y > box.bottom) {
+            scrolledOut = true;
+            break;
+          }
+        }
+        const top = scrolledOut ? null : document.elementFromPoint(x, y);
         const chrome = top ? top.closest("aside, header") : null;
-        if (chrome && !chrome.contains(el) && !root.contains(chrome)) {
+        if (chrome && getComputedStyle(chrome).position === "fixed" && !chrome.contains(el) && !root.contains(chrome)) {
           where = "under the navigation";
           edge = Math.round(rect.left);
         }

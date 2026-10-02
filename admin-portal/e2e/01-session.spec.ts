@@ -22,9 +22,11 @@ test.describe("the session the tests start with", () => {
       }
     });
 
-    await office.open("/add-ons");
-    await expect(page.getByRole("main").getByRole("heading", { name: "Add-ons" })).toBeVisible();
+    const api = await office.open("/add-ons");
+    /* The layout's own header names the screen: nobody was sent to the sign-in page. */
+    await expect(page.getByRole("banner").getByRole("heading", { name: "Add-ons" })).toBeVisible();
     await expect(page).toHaveURL(/\/add-ons$/);
+    await expect.poll(() => api.count("admin/addon/list")).toBeGreaterThan(0);
 
     expect(sent.length).toBeGreaterThan(0);
     for (const request of sent) {
@@ -35,8 +37,9 @@ test.describe("the session the tests start with", () => {
   });
 
   test("a request nobody taught the mock is aborted and written down", async ({ page, office }) => {
-    await office.open("/add-ons");
-    await expect(page.getByRole("main").getByRole("heading", { name: "Add-ons" })).toBeVisible();
+    const api = await office.open("/add-ons");
+    await expect(page.getByRole("banner").getByRole("heading", { name: "Add-ons" })).toBeVisible();
+    await expect.poll(() => api.count("admin/addon/list")).toBeGreaterThan(0);
 
     const outcome = await page.evaluate(async () => {
       try {
@@ -65,7 +68,7 @@ test.describe("the session the tests start with", () => {
     office.allowConsole(/Failed to load resource|ERR_BLOCKED_BY_CLIENT|ERR_FAILED/);
   });
 
-  test("an answer the screen cannot use still opens the company it names", async ({ page, office }) => {
+  test("a company's own screens, which sit outside the main layout, open under the same session", async ({ page, office }) => {
     /* The guard reads the organisation from storage on every route. */
     await office.open(`/company-info/${COMPANY.ACME}/plan-details`);
     await expect(page).toHaveURL(new RegExp(`/company-info/${COMPANY.ACME}/plan-details$`));

@@ -1,6 +1,6 @@
 import { PLAN } from "./support/api-mock";
 import { atEveryWidth, outOfReach } from "./support/layout";
-import { because, chooseFromMenu, drawer, expect, pending, type Office } from "./support/session";
+import { because, chooseFromMenu, drawer, expect, pending, test, type Office } from "./support/session";
 
 /*
  * The plan form - what it must do (docs/BACK-OFFICE-PLANS.md, section A, last
@@ -49,7 +49,7 @@ const minutes = (form: ReturnType<typeof drawer>) => form.getByRole("textbox", {
 const texts = (form: ReturnType<typeof drawer>) => form.getByRole("textbox", { name: /texts|sms/i }).first();
 const mms = (form: ReturnType<typeof drawer>) => form.getByRole("textbox", { name: /mms/i }).first();
 
-pending.describe("Plan form - the product line", () => {
+test.describe("Plan form - the product line", () => {
   pending("offers the Support line and the Contact centre line as two different lines", NOT_MERGED, async ({ page, office }) => {
     const { form } = await openForm(page, office, "Business Starter");
     const product = form.locator("section#product").getByRole("button").first();
@@ -75,7 +75,7 @@ pending.describe("Plan form - the product line", () => {
   });
 });
 
-pending.describe("Plan form - what the plan includes each month", () => {
+test.describe("Plan form - what the plan includes each month", () => {
   pending("has a field for minutes, texts and MMS, opened on the plan's own figures", NOT_MERGED, async ({ page, office }) => {
     const { form } = await openForm(page, office, "Business Starter");
     await expect(minutes(form)).toHaveValue("500");
@@ -112,7 +112,7 @@ pending.describe("Plan form - what the plan includes each month", () => {
   });
 });
 
-pending.describe("Plan form - sold by sales only", () => {
+test.describe("Plan form - sold by sales only", () => {
   pending("is a field of the form, opened as the plan has it and sent as it is left", NOT_MERGED, async ({ page, office }) => {
     const { api, form } = await openForm(page, office, "Business Starter");
     const salesOnly = form.getByRole("checkbox", { name: /sold by sales/i });
@@ -129,50 +129,71 @@ pending.describe("Plan form - sold by sales only", () => {
   });
 });
 
-pending.describe("Plan form - this plan's add-ons", () => {
-  const addons = (form: ReturnType<typeof drawer>) => form.locator("section").filter({ has: form.page().getByRole("heading", { name: /add-ons/i }) }).first();
+test.describe("Plan form - this plan's add-ons", () => {
+  type Form = ReturnType<typeof drawer>;
+  const addons = (form: Form) => form.locator("section").filter({ has: form.page().getByRole("heading", { name: /add-ons/i }) }).first();
+  /* One add-on in the section, however the section is laid out: a table row or a list item. */
+  const addon = (form: Form, name: string) => addons(form).locator("tr, li").filter({ hasText: name }).first();
+  /* The state an add-on is in on this plan: the choice that is on, where the
+     section offers the choice, else the word printed. */
+  const expectState = async (form: Form, name: string, state: "Add-on" | "Included" | "Not sold") => {
+    const entry = addon(form, name);
+    await expect(entry).toBeVisible();
+    if (await entry.getByRole("radio").count()) await expect(entry.getByRole("radio", { name: state, exact: true })).toBeChecked();
+    else await expect(entry).toContainText(state === "Not sold" ? /not sold/i : state);
+  };
 
   pending("shows the state and price of each add-on on this plan", NOT_MERGED, async ({ page, office }) => {
     const { form } = await openForm(page, office, "Business Starter");
-    const section = addons(form);
     /* Starter has its own price for fax; everything else is at the add-on's own. */
-    await expect(section.getByRole("row").filter({ hasText: "Paper-free fax" })).toContainText("$5.60");
-    await expect(section.getByRole("row").filter({ hasText: "Call notes" })).toContainText("$11.00");
-    await expect(section.getByRole("row").filter({ hasText: "International calling pool" })).toContainText("$13.80");
-    await expect(section.getByRole("row").filter({ hasText: "Texting brand registration" })).toContainText(/sold separately|not sold here|Registered on the Numbers page/i);
+    await expectState(form, "Paper-free fax", "Add-on");
+    await expect(addon(form, "Paper-free fax")).toContainText("$5.60");
+    await expect(addon(form, "Call notes")).toContainText("$11.00");
+    await expect(addon(form, "International calling pool")).toContainText("$13.80");
+    await expect(addon(form, "Texting brand registration")).toContainText(/sold separately|not sold here|Registered on the Numbers page/i);
   });
 
   pending("says Included and Not sold where the plan is set so", NOT_MERGED, async ({ page, office }) => {
     const { form } = await openForm(page, office, "Sell Essentials");
-    const section = addons(form);
-    await expect(section.getByRole("row").filter({ hasText: "Call notes" })).toContainText("Included");
-    await expect(section.getByRole("row").filter({ hasText: "Live wallboard" })).toContainText(/not sold/i);
+    await expectState(form, "Call notes", "Included");
+    await expectState(form, "Live wallboard", "Not sold");
+    await expectState(form, "Paper-free fax", "Add-on");
   });
 
   pending("tells a stored Add-on setting from no setting at all", NOT_MERGED, async ({ page, office }) => {
     const { form } = await openForm(page, office, "Business Starter");
-    const section = addons(form);
-    const fax = (await section.getByRole("row").filter({ hasText: "Paper-free fax" }).innerText()).replace(/\s+/g, " ");
-    const notes = (await section.getByRole("row").filter({ hasText: "Call notes" }).innerText()).replace(/\s+/g, " ");
+    const fax = (await addon(form, "Paper-free fax").innerText()).replace(/\s+/g, " ");
+    const notes = (await addon(form, "Call notes").innerText()).replace(/\s+/g, " ");
     expect(fax).toMatch(/own price/i);
     expect(notes).toMatch(/no setting/i);
   });
 
   pending("has a way to where the add-ons are changed", NOT_MERGED, async ({ page, office }) => {
     const { form } = await openForm(page, office, "Business Starter");
+    await expect(addon(form, "Paper-free fax")).toBeVisible();
     await addons(form).getByRole("button", { name: /add-ons page/i }).or(addons(form).getByRole("link", { name: /add-ons/i })).first().click();
     await expect(page).toHaveURL(/\/add-ons$/);
   });
 
-  pending("a server without the additions: the section says it cannot tell, and the form still saves", NOT_MERGED, async ({ page, office }) => {
+  pending("saving the plan does not touch the add-ons' settings", NOT_MERGED, async ({ page, office }) => {
+    const { api, form } = await openForm(page, office, "Business Starter");
+    await expect(addon(form, "Paper-free fax")).toBeVisible();
+    const sent = await save(form, api);
+    expect(sent).not.toHaveProperty("addons");
+    expect(sent).not.toHaveProperty("plan_overrides");
+    expect(api.count("admin/addon/upsert")).toBe(0);
+  });
+
+  pending("a server without the additions: the section shows what it can or says it cannot, and the form still saves", NOT_MERGED, async ({ page, office }) => {
     const { api, form } = await openForm(page, office, "Business Starter", { serverWithoutAdditions: true });
-    await expect(addons(form)).toContainText(/does not send|not sent|server/i);
+    /* Either the settings read from the add-on list itself, or a sentence that this server does not say. */
+    await expect(addons(form)).toContainText(/Paper-free fax|does not send|not sent/i);
     const sent = await save(form, api);
     expect(sent).toMatchObject({ uuid: PLAN.BIZ_STARTER, product_line: "BUSINESS" });
   });
 });
 
-pending.describe("Plan form - at every width", () => {
+test.describe("Plan form - at every width", () => {
   pending("the page never scrolls sideways, nothing is cut off, and Save stays in the window", NOT_MERGED, async ({ page, office }, testInfo) => {
     const { form } = await openForm(page, office, "Business Professional");
     await atEveryWidth(page, office, testInfo, "plan form (new)", {
