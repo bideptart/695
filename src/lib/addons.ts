@@ -26,8 +26,10 @@
  *   describe it.
  *
  *   The on/off state is read, never assumed. Whether a company has an add-on
- *   is decided by what it holds and by the plan features the platform reports,
- *   so the badge on each card is the truth about that account, not a guess.
+ *   is decided by what it holds and by the switch the SERVER names for that
+ *   add-on (`entitlement_key`, set in the back office) in the feature tree the
+ *   platform reports - so the badge on each card is the truth about that
+ *   account, not a guess, and not a mapping kept in the portal.
  *
  * What stays here is wording that is not a figure - what an add-on is for and
  * what it saves somebody doing - keyed by the server's own id.
@@ -41,6 +43,7 @@
 import { priceView, productOf } from './pricing-cards';
 import { describeStoredAllowance } from './plan-catalogue';
 import { knownNumber, roundMoney } from './billing-money';
+import { FAX_ADDON_KEY } from './fax-line-capacity';
 
 /* Where an add-on hangs on the bill. The reference bill nests per-seat add-ons
    under the user licence, per-number ones under the numbers, and the rest on
@@ -83,12 +86,14 @@ export interface AddOn {
   billing: string;
   group: AddOnGroup;
   source: PriceSource;
-  /* The plan-feature path that says whether this account already has it, read
-     from what the platform reports. Left unset where the platform has no flag
-     of its own for this add-on. Sharing another add-on's flag would be worse
-     than having none: it would claim you already had something you have not
-     bought. */
-  featureKey?: string;
+  /* The dotted path in the company's feature tree that the server switches on
+     for this add-on - the catalogue row's `entitlement_key`, set in the back
+     office - or unset where the row names none. It is the server's: the portal
+     used to keep a path of its own per add-on (`calling_rates` for the
+     international pool, `virtual_numbers` for an extra number), and so said
+     "On your plan" of an add-on nobody had bought, because the module that
+     path belongs to was switched on. */
+  entitlementKey?: string;
   /* Extra detail worth expanding, where there is any. No figures. */
   detail?: string[];
 
@@ -156,6 +161,9 @@ export interface CatalogueRow {
   purchasable: boolean;
   reason: string | null;
   grants: Record<string, unknown> | null;
+  /* The switch this add-on turns on in the company's feature tree, as a dotted
+     path, or null when the back office names none. */
+  entitlementKey: string | null;
   /* The server's `included`: the company's plan has it at no charge. The row
      is already what applies to this company - its plan's own price, and
      "Not available on your plan." where the plan does not sell it. */
@@ -208,6 +216,7 @@ export const readCatalogue = (response: unknown): CatalogueRow[] | null => {
       purchasable: raw?.purchasable === true || raw?.purchasable === 1,
       reason: words(raw?.reason) || null,
       grants: parseGrants(raw?.grants),
+      entitlementKey: words(raw?.entitlement_key) || null,
       includedWithPlan: raw?.included === true,
     });
   }
@@ -242,7 +251,6 @@ interface Prose {
   summary: string;
   replaces: string;
   group?: AddOnGroup;
-  featureKey?: string;
   detail?: string[];
 }
 
@@ -250,12 +258,12 @@ interface Prose {
    limit - those are the server's - and nothing in here puts a card on the
    page: a card exists because the server listed the id. An id the server lists
    and this table does not know still gets its card, with the server's name
-   and figures and no description. */
+   and figures and no description. Nor does anything in here say which switch
+   an add-on turns on: that is the row's `entitlement_key`. */
 const PROSE: Record<string, Prose> = {
   international: {
     summary: 'More international landline minutes, on top of what your plan includes.',
     replaces: 'Replaces per-minute charges for landline calls to the countries your plan already covers.',
-    featureKey: 'calling_rates',
     detail: [
       'Adds to the pooled international minutes your plan includes; the pool is shared across the account.',
       'Past the pool, calls carry on at the per-country rate on the destinations page rather than being blocked.',
@@ -265,13 +273,10 @@ const PROSE: Record<string, Prose> = {
   'ai-copilot': {
     summary: 'Transcripts, summaries and sentiment on your own calls.',
     replaces: 'Replaces writing up calls by hand.',
-    featureKey: 'ai',
   },
   'screen-capture': {
     summary: "Record the agent's screen alongside the call.",
     replaces: 'Replaces asking an agent what was on their screen when a call went wrong.',
-    /* No featureKey: the platform reports no flag of its own for screen capture,
-       so the card says it cannot tell rather than borrowing the monitoring flag. */
   },
   'toll-free': {
     summary: 'A number that costs your callers nothing to ring.',
@@ -280,7 +285,6 @@ const PROSE: Record<string, Prose> = {
   'extra-number': {
     summary: 'Another number on the same account.',
     replaces: 'Replaces sharing one number across a whole team.',
-    featureKey: 'virtual_numbers',
   },
   'spam-watch': {
     summary: 'Watch whether your numbers get flagged, and get them cleared.',
@@ -346,7 +350,7 @@ export const cardFromCatalogue = (row: CatalogueRow): AddOn => {
     billing: billingOf(row),
     group: prose?.group ?? groupOf(row.per),
     source: { kind: 'catalogue', id: row.id },
-    featureKey: prose?.featureKey,
+    entitlementKey: row.entitlementKey ?? undefined,
     detail: prose?.detail,
     /* 0 is what an unset price looks like in a catalogue (see `priceLine`), so
        it is carried as "no price" and never as a figure. */
@@ -357,7 +361,7 @@ export const cardFromCatalogue = (row: CatalogueRow): AddOn => {
     reason: row.reason,
     maxQty: row.maxQty,
     includedWithPlan: row.includedWithPlan || undefined,
-    grants: row.id === 'fax' ? [] : grantLines(row.grants),
+    grants: row.id === FAX_ADDON_KEY ? [] : grantLines(row.grants),
   };
 };
 
@@ -383,8 +387,8 @@ const AGENT_CARDS: AgentCard[] = [
     summary: 'An AI voice that answers and speaks to callers, sold as a licence of its own.',
     replaces: 'Replaces somebody having to pick up simply to find out what a caller wants.',
     allowance: { includedField: 'ai_call_free_minutes', rateField: 'ai_call_rate', unit: 'minutes' },
-    /* No featureKey on purpose. This is bought separately from AI copilot and
-       the platform reports no flag of its own for it. */
+    /* No switch of its own: it is a plan record, not a catalogue row, and the
+       platform reports no flag for it. */
     detail: [
       'Past the included minutes it keeps working, and each further minute is charged at the rate shown.',
       'Every minute costs real money to run - speech recognition, the model and the voice - so the rate covers that rather than being set to look cheap.',
@@ -461,44 +465,62 @@ export const addOnsInGroup = (addOns: AddOn[], group: AddOnGroup): AddOn[] =>
 
 export type AddOnState = 'included' | 'not-included' | 'unknown';
 
+/* The boolean at the end of a dotted path in the feature tree, or undefined
+   when the path does not reach one. Read the way the server reads the same
+   path (helpers/permissionTree: readPermission): case-sensitive, and `1`/`0`
+   and "true"/"false" are booleans, because JSON that has been through the
+   database and back has arrived in those shapes. */
+export const switchAt = (tree: unknown, key: string | null | undefined): boolean | undefined => {
+  const parts = String(key ?? '').split('.').map((part) => part.trim()).filter(Boolean);
+  if (!tree || typeof tree !== 'object' || !parts.length) return undefined;
+  let node: any = tree;
+  for (const part of parts) {
+    if (!node || typeof node !== 'object' || !(part in node)) return undefined;
+    node = node[part];
+  }
+  if (typeof node === 'boolean') return node;
+  if (node === 1 || node === '1' || node === 'true') return true;
+  if (node === 0 || node === '0' || node === 'false') return false;
+  return undefined;
+};
+
 /* Whether this company already has an add-on.
  *
  * `held` is how many of it the company holds on its add-on rows, or null when
  * those rows have not been read. Holding one settles it: that is a purchase,
- * and nothing about the plan can make it untrue.
+ * and nothing about the plan can make it untrue. So does the server saying the
+ * company's plan includes it.
  *
- * Otherwise the plan's own flag answers, where the platform has one for this
- * add-on. `unknown` is a real answer and not a failure. If the platform has
- * not told us what the plan includes - the call has not returned, or the shape
- * is not what we expect - then saying "not included" would be a guess, and
- * somebody could buy a thing they already have on the strength of it.
+ * Otherwise the switch the SERVER names for the add-on answers - the row's
+ * `entitlement_key`, the dotted path in the company's feature tree that buying
+ * it turns on. Where the plan's own tree already has that switch on, the plan
+ * carries what the add-on sells, and the card says so. `unknown` is a real
+ * answer and not a failure. If the platform has not told us what the plan
+ * includes - the call has not returned, or the shape is not what we expect -
+ * then saying "not included" would be a guess, and somebody could buy a thing
+ * they already have on the strength of it.
  *
- * An add-on with no flag, bought only from this screen, and of which the
+ * An add-on with no switch, bought only from this screen, and of which the
  * company is known to hold none, is not on the plan: there is no other way to
  * have it.
+ *
+ * FAX IS COUNTED, NOT SWITCHED (docs/FAX-LICENCE-MODEL.md: "Fax is never part
+ * of a seat plan"). A company has fax when it holds a fax licence, whatever a
+ * switch in its plan's tree says: a plan written before the licence model can
+ * still carry `messages.action.send_fax`, and a card reading that would tell a
+ * company with no licence that fax is on its plan.
  */
 export const addOnState = (features: any, addOn: AddOn, held: number | null = null): AddOnState => {
   if (addOn.includedWithPlan) return 'included';
   if (held !== null && held > 0) return 'included';
 
-  if (!addOn.featureKey) {
+  if (!addOn.entitlementKey || addOn.id === FAX_ADDON_KEY) {
     return held === 0 && addOn.purchasable && addOn.source.kind === 'catalogue' ? 'not-included' : 'unknown';
   }
   if (!features || typeof features !== 'object') return 'unknown';
 
-  const node = features[addOn.featureKey];
-  if (node === undefined || node === null) return 'not-included';
-
-  /* The platform reports a feature either as a plain flag or as an object with
-     an IS_SHOW flag on it. Both mean the same thing here. */
-  if (typeof node === 'boolean') return node ? 'included' : 'not-included';
-  if (typeof node === 'object') {
-    const shown = (node as any).IS_SHOW;
-    if (shown === undefined) return 'included';
-    return shown ? 'included' : 'not-included';
-  }
-
-  return 'unknown';
+  /* A path that does not reach a switch is a switch that is not on. */
+  return switchAt(features, addOn.entitlementKey) === true ? 'included' : 'not-included';
 };
 
 export const STATE_LABEL: Record<AddOnState, string> = {
