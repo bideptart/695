@@ -1,4 +1,5 @@
-import { SESSION_NAME } from '@/lib/utils';
+import { PAYMENT_REQUIRED_FLAG_KEY, PLAN_PENDING_FLAG_KEY, SESSION_NAME } from '@/lib/utils';
+import { forgetSignedInPerson, forgetsPersonWhenSessionIsLost } from '@/lib/sign-out-storage';
 import { DASHBOARDCONST } from '@/pages/dashboard/constant';
 import { getUserDetails } from '@/services/api';
 import { fetchSelfProfile, SELF_PROFILE_QUERY_KEY } from '@/services/profile-self';
@@ -90,19 +91,45 @@ export const UserProvider = ({ children }: { children: ReactNode }) => {
     setCurrentUser((prev: any) => ({ ...prev, ...payload }));
   }
 
-  function handleRemoveUser() {
+  /* The end of this browser's session.
+     `forgetPerson` also removes everything else the portal stored for whoever
+     was signed in - their filters, hidden notifications, starred people and
+     the rest - and keeps only what belongs to the device
+     (lib/sign-out-storage.ts says which, and why). */
+  function endLocalSession(forgetPerson: boolean) {
     try {
       if (localStorage.getItem(SESSION_NAME)) {
         localStorage.removeItem(SESSION_NAME);
         localStorage.removeItem(DASHBOARDCONST?.dashboardType);
       }
+      if (forgetPerson) forgetSignedInPerson(window.localStorage, window.sessionStorage);
       setCurrentUser(undefined);
       window.location.reload();
     } catch (error) {
-      console.error('Error during user cleanup:', error);
+      console.error('Error during user cleanup:', (error as Error)?.message);
       // Force user logout even if there's an error
       setCurrentUser(undefined);
     }
+  }
+
+  /* Sign out: the person asked to leave, or their session was ended. */
+  function handleRemoveUser() {
+    endLocalSession(true);
+  }
+
+  /* The session stopped working without anybody asking. Treated as a sign-out
+     unless a sign-up payment or a plan renewal is in progress, which keeps its
+     place in storage as it always has. */
+  function dropUnusableSession() {
+    let paymentRequired = false;
+    let planPending = false;
+    try {
+      paymentRequired = localStorage.getItem(PAYMENT_REQUIRED_FLAG_KEY) === 'true';
+      planPending = localStorage.getItem(PLAN_PENDING_FLAG_KEY) === 'true';
+    } catch {
+      /* Storage that cannot be read holds nothing to keep. */
+    }
+    endLocalSession(forgetsPersonWhenSessionIsLost({ paymentRequired, planPending }));
   }
 
   useEffect(() => {
@@ -118,7 +145,7 @@ export const UserProvider = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     // Only remove user after 3 retries are exhausted (isError and not refetching)
     if (isError && !isFetching) {
-      handleRemoveUser();
+      dropUnusableSession();
       return;
     }
 

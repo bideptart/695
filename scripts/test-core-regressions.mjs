@@ -200,8 +200,10 @@ try {
      One block of its own, so it merges beside other people's additions. Each
      rule is bundled fresh from src/ and run against its test:
        request-error-redaction  a failed request is handed on without the
-                                session token or the body that was sent */
-  for (const name of ['request-error-redaction']) {
+                                session token or the body that was sent
+       sign-out-storage         what a browser keeps when somebody signs out,
+                                and that everything else is forgotten */
+  for (const name of ['request-error-redaction', 'sign-out-storage']) {
     run(join(root, 'node_modules/.bin/esbuild'), [
       `src/lib/${name}.ts`, '--bundle', '--platform=node', '--format=cjs', '--log-level=warning',
       '--alias:@=./src', `--outfile=${join(tests, `${name}.build.cjs`)}`,
