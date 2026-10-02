@@ -82,27 +82,41 @@ test("a payment that succeeds records the add-on in the request: the row, its sw
     assert.deepEqual(bill.purchase_detail, { addon_id: "ai-copilot", addon_uuid: row.uuid, qty: 2, unit_price: "10", monthly_price: "20", setup_fee: "0", prorated_unit: "10", entitlement_key: "advance_call_management.access.TRANSCRIPTION" });
 });
 
+/* The back office has given the add-on a one-off fee - in the table, and in the
+   copy of the catalogue helpers/AddonCatalogue keeps (as it is once that copy
+   has caught up). The copy is this process's and outlives a test: `work` runs
+   with the fee and the copy is put back afterwards. */
+const withSetupFee = async (work) => {
+    const copy = AddonCatalogue.findAddon("ai-copilot");
+    const was = copy.setup_fee;
+    copy.setup_fee = 2;
+    try { return await work(() => { world.catalogue[1].setup_fee = "2.00"; }); } finally { copy.setup_fee = was; }
+};
+
 test("what the request writes is exactly what the webhook writes for the same payment", async () => {
-    /* the request */
-    await start();
-    world.overrides = [{ addon_uuid: "addon-copilot", plan_uuid: PLAN, state: "ADD_ON", override_price: "7.5000" }];
-    world.catalogue[1].setup_fee = "2.00";
-    await buy({ addon_id: "ai-copilot", qty: 3, payment: CARD });
-    const byRequest = { held: world.held.map(comparable), bills: world.bills.map(comparable), features: JSON.stringify(world.company.plan_features) };
-    assert.equal(byRequest.held.length, 1);
-    /* the webhook, for a payment the request left alone */
-    await start();
-    world.overrides = [{ addon_uuid: "addon-copilot", plan_uuid: PLAN, state: "ADD_ON", override_price: "7.5000" }];
-    world.catalogue[1].setup_fee = "2.00";
-    world.stripe.intentStatus = "processing";
-    await buy({ addon_id: "ai-copilot", qty: 3, payment: CARD });
-    assert.deepEqual([world.held, world.bills], [[], []], "a payment still processing is the webhook's");
-    const answered = await webhook(world.payments[0].intent);
-    assert.equal(answered.statusCode, 200, JSON.stringify(answered.body));
-    const byWebhook = { held: world.held.map(comparable), bills: world.bills.map(comparable), features: JSON.stringify(world.company.plan_features) };
-    assert.deepEqual(byRequest, byWebhook);
-    assert.equal(byWebhook.held[0].unit_price, 7.5, "the plan's own price, on the row either way");
-    assert.equal(byWebhook.bills[0].total_amount, 28.5);
+    await withSetupFee(async (inTheTable) => {
+        /* the request */
+        await start();
+        world.overrides = [{ addon_uuid: "addon-copilot", plan_uuid: PLAN, state: "ADD_ON", override_price: "7.5000" }];
+        inTheTable();
+        await buy({ addon_id: "ai-copilot", qty: 3, payment: CARD });
+        const byRequest = { held: world.held.map(comparable), bills: world.bills.map(comparable), features: JSON.stringify(world.company.plan_features) };
+        assert.equal(byRequest.held.length, 1);
+        /* the webhook, for a payment the request left alone */
+        await start();
+        world.overrides = [{ addon_uuid: "addon-copilot", plan_uuid: PLAN, state: "ADD_ON", override_price: "7.5000" }];
+        inTheTable();
+        world.stripe.intentStatus = "processing";
+        await buy({ addon_id: "ai-copilot", qty: 3, payment: CARD });
+        assert.deepEqual([world.held, world.bills], [[], []], "a payment still processing is the webhook's");
+        const answered = await webhook(world.payments[0].intent);
+        assert.equal(answered.statusCode, 200, JSON.stringify(answered.body));
+        const byWebhook = { held: world.held.map(comparable), bills: world.bills.map(comparable), features: JSON.stringify(world.company.plan_features) };
+        assert.deepEqual(byRequest, byWebhook);
+        assert.equal(byWebhook.held[0].unit_price, 7.5, "the plan's own price, on the row either way");
+        assert.equal(byWebhook.held[0].setup_fee, 2);
+        assert.equal(byWebhook.bills[0].total_amount, 28.5);
+    });
 });
 
 /* =============================================================================
@@ -227,14 +241,57 @@ test("if recording fails after the charge, the answer is still a success for the
     }
 });
 
-test("an add-on the catalogue in memory does not hold yet is left whole to the webhook - no ledger row without its add-on", async () => {
+test("NEGATIVE CONTROL: an add-on the minute-old copy of the catalogue does not hold yet - created, or switched back on, within the minute - is recorded when its payment succeeds", async () => {
+    /* helpers/AddonCatalogue keeps a copy of the catalogue and refreshes it every 60 seconds. The quote and the
+       purchase read the row itself; the recording read the copy - so this payment was taken and nothing was written. */
     await start();
     const kept = AddonCatalogue.ADDON_CATALOGUE.splice(0, AddonCatalogue.ADDON_CATALOGUE.length);
     let out;
     let lines;
     try { lines = await errorLines(async () => { out = await buy(); }); } finally { AddonCatalogue.ADDON_CATALOGUE.push(...kept); }
+    assert.equal(out.statusCode, 200, JSON.stringify(out.body));
+    assert.equal(out.body.data.result.fulfilled, true);
+    assert.deepEqual(lines, [], "nothing was deferred");
+    assert.equal(world.held.length, 1);
+    const row = world.held[0];
+    assert.deepEqual([row.company_uuid, row.user_uuid, row.addon_id, row.name, row.qty, row.unit_price, row.setup_fee, row.per, row.entitlement_key, row.status, row.ends_at, row.charge_token],
+        [COMPANY, ADMIN, "ai-copilot", "AI Copilot", 2, 10, 0, "seat", "advance_call_management.access.TRANSCRIPTION", "ACTIVE", null, "pi_test_1"]);
+    assert.equal(switchOn(), true, "its switch is on");
+    assert.equal(world.bills.length, 1);
+    assert.deepEqual([world.bills[0].status, world.bills[0].charge_token, world.bills[0].purchase_detail.addon_uuid], ["Completed", "pi_test_1", row.uuid]);
+});
+
+test("what is recorded from the row read now is what would have been recorded from the copy - field for field", async () => {
+    const bought = (emptyCopy) => withSetupFee(async (inTheTable) => {
+        await start();
+        world.overrides = [{ addon_uuid: "addon-copilot", plan_uuid: PLAN, state: "ADD_ON", override_price: "7.5000" }];
+        inTheTable();
+        const kept = emptyCopy ? AddonCatalogue.ADDON_CATALOGUE.splice(0, AddonCatalogue.ADDON_CATALOGUE.length) : [];
+        try { await buy({ addon_id: "ai-copilot", qty: 3, payment: CARD }); } finally { AddonCatalogue.ADDON_CATALOGUE.push(...kept); }
+        return { held: world.held.map(comparable), bills: world.bills.map(comparable), features: JSON.stringify(world.company.plan_features) };
+    });
+    const fromCopy = await bought(false);
+    const fromRow = await bought(true);
+    assert.equal(fromRow.held.length, 1);
+    assert.deepEqual([fromRow.held[0].setup_fee, fromRow.held[0].unit_price], [2, 7.5]);
+    assert.deepEqual(fromRow, fromCopy);
+});
+
+test("an add-on switched OFF between its quote and its payment is still recorded: it was on sale when it was quoted, and it has been paid for", async () => {
+    await start();
+    world.stripe.onIntent = () => { world.catalogue[1].status = "D"; };
+    const out = await buy();
+    assert.equal(out.body.data.result.fulfilled, true, JSON.stringify(out.body));
+    assert.deepEqual([world.held.length, world.bills.length, world.held[0].addon_id], [1, 1, "ai-copilot"]);
+});
+
+test("a payment that names an add-on that is not in the catalogue at all, or no quantity, is left whole to the webhook - no ledger row without its add-on", async () => {
+    await start();
+    world.stripe.onIntent = () => { world.catalogue = world.catalogue.filter((row) => row.addon_key !== "ai-copilot"); };
+    let out;
+    const lines = await errorLines(async () => { out = await buy(); });
     assert.equal(out.body.data.result.fulfilled, false);
-    assert.match(lines[0], /^ADDON_FULFIL_DEFERRED intent=pi_test_1 .* reason=the add-on is not in the catalogue this process holds yet/);
+    assert.match(lines[0], /^ADDON_FULFIL_DEFERRED intent=pi_test_1 .* reason=the add-on the payment names is not in the catalogue, or the payment carries no quantity/);
     assert.deepEqual([world.held, world.bills], [[], []]);
 });
 

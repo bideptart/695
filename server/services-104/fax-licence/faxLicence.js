@@ -352,6 +352,57 @@ function recordedUnitPrice(meta, cataloguePrice) {
 }
 exports.recordedUnitPrice = recordedUnitPrice;
 
+/** An `addon_catalogue` row in the shape helpers/AddonCatalogue keeps its
+ *  list in (`id`, `name`, `price`, `setup_fee`, `per`, `max_qty`,
+ *  `purchasable`, `reason`, `entitlement_key`, `grants`) - from the row itself,
+ *  read when it is needed, instead of from that list, which is a copy up to a
+ *  minute old. Null in, null out. */
+function catalogueDef(entry) {
+    const row = plain(entry);
+    if (!row) return null;
+    return {
+        id: text(row.addon_key || row.id).toLowerCase(),
+        name: row.name,
+        price: Number(row.price),
+        setup_fee: Number(row.setup_fee),
+        per: row.per,
+        max_qty: Number(row.max_qty),
+        purchasable: Boolean(row.purchasable === true || Number(row.purchasable) === 1),
+        reason: row.reason === undefined ? null : row.reason,
+        entitlement_key: row.entitlement_key || null,
+        grants: row.grants === undefined ? null : row.grants,
+    };
+}
+exports.catalogueDef = catalogueDef;
+
+/** The `company_addons` row a paid purchase is recorded as - field for field
+ *  what helpers/AddonCatalogue.recordShape writes - from an add-on that is
+ *  HANDED IN (catalogueDef of the row read now) instead of looked up in the
+ *  minute-old list. An add-on the back office created, or switched back on,
+ *  seconds before it was bought is not in that list yet: the purchase was
+ *  quoted and charged from the row itself, and must be recorded from it too.
+ *  Null when there is no add-on or the payment carries no whole quantity. */
+function recordFor(meta, addon, companyUuid, userUuid, chargeToken, today) {
+    const qty = Number(meta && meta.qty !== undefined && meta.qty !== null ? meta.qty : 0);
+    if (!addon || !text(addon.id) || !Number.isInteger(qty) || qty < 1) return null;
+    return {
+        company_uuid: companyUuid,
+        user_uuid: userUuid || null,
+        addon_id: addon.id,
+        name: addon.name,
+        qty,
+        unit_price: recordedUnitPrice(meta, addon.price),
+        setup_fee: addon.setup_fee || 0,
+        per: addon.per,
+        entitlement_key: addon.entitlement_key,
+        status: "ACTIVE",
+        starts_at: today,
+        ends_at: null,
+        charge_token: chargeToken,
+    };
+}
+exports.recordFor = recordFor;
+
 /** The held rows as the renewal should charge them. A row keeps the price it
  *  was bought at - a renewal charges what the customer agreed to - except
  *  that an add-on the company's CURRENT plan includes costs nothing for the
