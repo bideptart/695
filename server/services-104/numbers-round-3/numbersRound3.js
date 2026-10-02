@@ -12,6 +12,7 @@
  *   F2  what a plan-renewal session may do about signing out
  *   F7  the carrier's key travels to the SMS service in a header, not a body
  *   F5  when a carrier event is kept
+ *   H1  what the carrier is answered: that the event was taken, and no more
  *   F3  the access log and the error logs written through the redaction the
  *       request log already has
  *
@@ -559,6 +560,13 @@ function readLedger(response) {
 exports.readLedger = readLedger;
 
 const stringOrNull = (value) => (typeof value === "string" && value.trim() ? value.trim() : null);
+/** What the carrier said went wrong, as the SMS service keeps it: plain
+    printable text, at most 200 characters, or nothing. */
+const detailOrNull = (value) => {
+    if (typeof value !== "string") return null;
+    const cleaned = value.replace(/[^\x20-\x7e]/g, "").trim().slice(0, 200);
+    return cleaned || null;
+};
 const wholeOrNull = (value) => { const parsed = given(value); return parsed !== null && Number.isInteger(parsed) && parsed >= 0 ? parsed : null; };
 const moneyOrNull = (value) => { const parsed = given(value); return parsed !== null && parsed >= 0 ? parsed : null; };
 const plain = (row) => (row && typeof row.get === "function" ? row.get({ plain: true }) : row);
@@ -592,6 +600,7 @@ function ledgerRows(smsRows, numbers, usersByUuid) {
             remote_number: e164(row.remote_number) || null,
             status: stringOrNull(row.status),
             failure_reason: stringOrNull(row.failure_reason),
+            failure_detail: detailOrNull(row.failure_detail),
             pages: wholeOrNull(row.pages),
             settled_pages: wholeOrNull(row.settled_pages),
             allowance_pages: wholeOrNull(row.allowance_pages) || 0,
@@ -687,6 +696,76 @@ function webhookSignatureEnforced(setting) {
     return text(setting).toLowerCase() === "enforce";
 }
 exports.webhookSignatureEnforced = webhookSignatureEnforced;
+
+/* =============================================================================
+ * H1. What the carrier is answered
+ * ========================================================================== */
+
+/* The carrier needs to know one thing: was the event taken. The fax webhooks
+   used to answer with the whole event back and, added to it, whose line it was
+   - the person's id, their company's id and their name - to anybody who posted
+   an event naming one of our lines; and with a different status for a number
+   that is on the platform than for one that is not. They answer this, and
+   nothing else. */
+exports.WEBHOOK_ANSWER = Object.freeze({ success: true });
+exports.WEBHOOK_RETRY = Object.freeze({ success: false });
+
+/** What a handler's error means for the carrier.
+ *
+ *    { retry: false }   the event is one we will never be able to use - it
+ *                       names no number of ours, it is not a fax event we can
+ *                       read, it is a fax between two lines of one company.
+ *                       Sending it again would change nothing: it is
+ *                       answered exactly like an event that was taken, so the
+ *                       answer does not say which numbers are ours
+ *    { retry: true }    something that may work next time - the SMS service
+ *                       did not answer, the database was away, a refund could
+ *                       not be given back. The carrier is answered 503, with
+ *                       nothing in it, so that it sends the event again: a
+ *                       failed fax's refund depends on the event being
+ *                       settled
+ *
+ *  An error is "ours to refuse" only when it is one of this controller's own
+ *  refusals (a 4xx that did not come from the SMS service). Everything else
+ *  is retried. */
+function webhookFailure(error) {
+    const status = Number((error && (error.statusCode || error.status)) || 0);
+    const fromSmsService = Boolean(error) && (error.service === "SMS" || error.name === "SmsApiError");
+    if (!fromSmsService && Number.isInteger(status) && status >= 400 && status < 500) return { retry: false, status: 200 };
+    return { retry: true, status: 503 };
+}
+exports.webhookFailure = webhookFailure;
+
+/** One line for an event that was not settled. The route and the reason; never
+    the event. */
+function webhookNotSettledLine({ route, error, retry } = {}) {
+    const status = Number((error && (error.statusCode || error.status)) || 0);
+    return `${retry ? "FAX_WEBHOOK_NOT_SETTLED" : "FAX_WEBHOOK_NOT_USED"} route=${text(route) || "unknown"}${status ? ` status=${status}` : ""}`
+        + ` reason=${oneLine(error && error.message) || "unknown"}`
+        + (retry ? " - the carrier was answered 503 so that it sends the event again." : " - the carrier was answered as for any event; it will not send this one again.");
+}
+exports.webhookNotSettledLine = webhookNotSettledLine;
+
+/** Wraps a carrier webhook handler for a router. Whatever the handler would
+ *  have sent is not sent - it is handed something to write to that keeps
+ *  nothing - and the carrier gets `{ success: true }`, or `{ success: false }`
+ *  with a 503 when the event should come again. Nothing else, on any path. */
+function carrierWebhook(handler, route) {
+    return async (request, response) => {
+        const quiet = { statusCode: 200 };
+        for (const method of ["status", "json", "send", "end", "set", "setHeader", "header", "type", "sendStatus"]) quiet[method] = () => quiet;
+        try {
+            await handler(request, quiet);
+        }
+        catch (error) {
+            const failure = webhookFailure(error);
+            console.error(webhookNotSettledLine({ route, error, retry: failure.retry }));
+            if (failure.retry) return response.status(failure.status).json(exports.WEBHOOK_RETRY);
+        }
+        return response.status(200).json(exports.WEBHOOK_ANSWER);
+    };
+}
+exports.carrierWebhook = carrierWebhook;
 
 /* =============================================================================
  * F3. The other logs

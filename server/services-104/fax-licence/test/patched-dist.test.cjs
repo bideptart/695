@@ -962,11 +962,14 @@ test("routes: the licence and usage need a session; adding a line and giving one
     assert.deepEqual(routes["POST /buy-did-numbers"], ["auth", BUY, ASSIGN, "handler:buyFaxDidNumberRetired"]);
     assert.deepEqual(routes["POST /send"], ["auth", "handler:sendFax"]);
     assert.deepEqual(routes["POST /reserve-did-number"], ["auth", BUY, ASSIGN, "validate", "handler:reserveFaxDidNumber"]);
-    assert.deepEqual(routes["POST /webhook/inbound"], ["signature", "handler:handleInboundFaxWebhook"]);
     /* The third round (apply-numbers-round-3.sh) adds one route, the fax
-       history: a session, and the controller decides whose lines are shown -
-       decided, and tested, in ../../numbers-round-3/test/. */
+       history: a session, and the controller decides whose lines are shown;
+       and it answers the carrier's webhooks through a wrapper of its own
+       ("inline" here: not one of the name tags), so that the carrier is told
+       the event was taken and nothing else - decided, and tested, in
+       ../../numbers-round-3/test/. */
     const ROUND3 = require("node:fs").existsSync(at("helpers/numbersRound3.js"));
+    assert.deepEqual(routes["POST /webhook/inbound"], ROUND3 ? ["signature", "inline"] : ["signature", "handler:handleInboundFaxWebhook"]);
     if (ROUND3) assert.deepEqual(routes["POST /ledger"], ["auth", "handler:faxLedger"]);
     assert.equal(Object.keys(routes).length, ROUND3 ? 15 : 14, "a route was added without deciding who may call it");
     assert.equal(Object.values(routes).some((chain) => chain.includes("handler:buyFaxDidNumber")), false, "no route reaches the old purchase");

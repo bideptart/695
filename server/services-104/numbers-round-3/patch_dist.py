@@ -42,6 +42,7 @@ NEEDS = [
     ("controllers/FaxController.js", "MCM_FAX_SETTLEMENT_V1"),
     ("controllers/FaxController.js", "MCM_FAX_LICENCE_V1"),
     ("routers/faxRoute.js", "MCM_FAX_LICENCE_V1"),
+    ("routers/smsV1Route.js", "MCM_FAX_PURCHASE_RULES_V1"),
     ("controllers/CronController.js", "MCM_FAX_RELEASE_V2"),
     ("controllers/DID/DidwwController.js", "MCM_FAX_RELEASE_V1"),
     ("controllers/DID/DidwwControllerOwn.js", "MCM_FAX_RELEASE_V1"),
@@ -685,6 +686,24 @@ FAILOVER = '''        this.handleFaxFailoverWebhook = (request, response) => __a
             }
 '''
 
+WEBHOOK_ECHO_WAS = '''            return response.status(200).send(new ResponseModel_1.ResponseModel({
+                success: true,
+                data: {
+                    message: "FAX",
+                    getResponseData: webhookData,
+                },
+            }));
+'''
+
+WEBHOOK_ECHO = '''            /*MCM_NUMBERS_ROUND3_V1*/
+            /* The carrier is told the event was taken, and nothing else. This
+               sent the whole event back, with whose line it was added to it
+               (helpers/numbersRound3: WEBHOOK_ANSWER). The router answers for
+               this handler in any case (carrierWebhook); this is so that the
+               handler cannot say more even if it is bound some other way. */
+            return response.status(200).json(numbersRound3.WEBHOOK_ANSWER);
+'''
+
 LEDGER_HANDLER = '''        /*MCM_NUMBERS_ROUND3_V1*/
         /* POST /api/fax/ledger { from?, to?, line?, direction?, status?, page?, limit? }
            - a company's fax history, newest first. Somebody who may buy
@@ -713,6 +732,9 @@ def fax_controller(src):
     src = edit(src, FAILOVER_WAS, FAILOVER, 'failover webhook: keeping the event')
     src = before(src, '        this.handleInboundFaxWebhook = (request, response) => __awaiter(this, void 0, void 0, function* () {\n',
                  LEDGER_HANDLER, 'controller: before the webhook handler')
+    # H1: both webhook handlers answered with the whole event and, for the
+    # inbound one, the line's owner added to it. They say the event was taken.
+    src = edit(src, WEBHOOK_ECHO_WAS, WEBHOOK_ECHO, 'webhooks: what the carrier is answered', times=2)
     # A6: a send on a plan with no fax rate card is still refused - in words
     # that say what is missing and what still works.
     src = edit(src, '                throw this.createAppError("FAX rate card is not configured for the company plan.", 422);\n',
@@ -723,12 +745,40 @@ def fax_controller(src):
 # --- routers ----------------------------------------------------------------------
 
 def fax_route(src):
+    # H1: the two carrier routes answer through the wrapper, on every path.
+    src = edit(src, '''faxRoute.post("/webhook/inbound", TelnyxWebhookAuth_1.default, (0, responseHelper_1.catchErrors)(fax.handleInboundFaxWebhook));
+faxRoute.post("/webhook/failover", TelnyxWebhookAuth_1.default, (0, responseHelper_1.catchErrors)(fax.handleFaxFailoverWebhook));
+''', '''/*MCM_NUMBERS_ROUND3_V1*/
+/* What the carrier is answered is decided in one place
+   (helpers/numbersRound3: carrierWebhook): `{ success: true }` and nothing
+   else - not the event back, not whose line it was, and the same for a number
+   that is ours as for one that is not - or a bare 503 when the event should be
+   sent again. The router's usual error wrapper would have answered an error
+   with its sentence. */
+faxRoute.post("/webhook/inbound", TelnyxWebhookAuth_1.default, require("../helpers/numbersRound3").carrierWebhook(fax.handleInboundFaxWebhook, "inbound"));
+faxRoute.post("/webhook/failover", TelnyxWebhookAuth_1.default, require("../helpers/numbersRound3").carrierWebhook(fax.handleFaxFailoverWebhook, "failover"));
+''', 'routes: the carrier webhooks')
     return after(src, 'faxRoute.post("/usage", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(fax.faxUsage));\n',
                  '''/*MCM_NUMBERS_ROUND3_V1*/
 /* A company's fax history. A session is all the route asks for, as for usage:
    the controller decides whose lines the caller is shown. */
 faxRoute.post("/ledger", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(fax.faxLedger));
 ''', 'routes: after usage')
+
+
+def sms_v1_route(src):
+    """The two older fax webhook addresses: the same rule for keeping an event,
+    and the same answer."""
+    src = edit(src, 'smsV1Route.post(`/webhook/fax`, legacyFaxWebhookAuth, (0, responseHelper_1.catchErrors)(webhookFax));\n',
+               '''/*MCM_NUMBERS_ROUND3_V1*/
+/* These two kept a copy of anything posted and sent it straight back. They
+   keep a copy by the fax webhooks' rule now (helpers/numbersRound3Store:
+   keepLegacyFaxEvent) and answer what those answer: `{ success: true }`. */
+smsV1Route.post(`/webhook/fax`, legacyFaxWebhookAuth, require("../helpers/numbersRound3").carrierWebhook(require("../helpers/numbersRound3Store").keepLegacyFaxEvent, "legacy-fax"));
+''', 'legacy routes: fax')
+    return edit(src, 'smsV1Route.post(`/webhook/fax-failover`, legacyFaxWebhookAuth, (0, responseHelper_1.catchErrors)(webhookFaxFailover));\n',
+                'smsV1Route.post(`/webhook/fax-failover`, legacyFaxWebhookAuth, require("../helpers/numbersRound3").carrierWebhook(require("../helpers/numbersRound3Store").keepLegacyFaxEvent, "legacy-fax-failover"));\n',
+                'legacy routes: fax failover')
 
 
 RELEASE_GUARD = '''/*MCM_NUMBERS_ROUND3_V1*/
@@ -951,6 +1001,7 @@ FILES = [
     ("controllers/FaxController.js", fax_controller),
     ("controllers/UserController.js", user_controller),
     ("routers/faxRoute.js", fax_route),
+    ("routers/smsV1Route.js", sms_v1_route),
     ("routers/didRoute.js", did_route),
     ("routers/didWRoute.js", didw_route),
     ("routers/companyAddonRoute.js", addon_route),

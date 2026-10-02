@@ -70,6 +70,15 @@
 #       signature is enforced.
 #         controllers/FaxController.js, routers/faxRoute.js
 #
+#   H1  THE CARRIER IS TOLD THE EVENT WAS TAKEN, AND NOTHING ELSE. The fax
+#       webhooks answered with the whole event back and whose line it was (the
+#       person's id, their company's id, their name), and with a different
+#       status for a number that is ours than for one that is not. Every path
+#       answers `{ success: true }` now; an event that could not be settled is
+#       answered a bare 503 so that the carrier sends it again. The two older
+#       addresses (/api/v1/webhook/fax, /fax-failover) follow the same rules.
+#         controllers/FaxController.js, routers/faxRoute.js, routers/smsV1Route.js
+#
 #   F1  A person's numbers say which are fax lines.
 #         controllers/DID/DidController.js, controllers/UserController.js
 #   F2  A plan-renewal session may sign out - itself.
@@ -311,13 +320,24 @@ for route in "POST /api/fax/ledger" "POST /api/fax/send" "POST /api/fax/licence"
   echo "   $route with no session: $answer"
   [ "$answer" = "401" ] || ROUTES_OK=0
 done
+# The carrier's webhook, sent an event that names nothing. While the signature
+# is only observed it reaches the handler, which keeps no copy of it (it names
+# no number of ours) and must answer exactly {"success":true}; once the
+# signature is enforced it is refused at the door with 401. Either is right.
+# Anything else - the event sent back, an error's sentence - is not.
+HOOK=$(curl -s -m 5 -w ' %{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "http://127.0.0.1:$PORT/api/fax/webhook/inbound")
+case "$HOOK" in
+  '{"success":true} 200') HOOK_OK=1; echo "   POST /api/fax/webhook/inbound with an empty event: answered {\"success\":true} and nothing else" ;;
+  *' 401')                HOOK_OK=1; echo "   POST /api/fax/webhook/inbound with an empty event: 401 (the signature is enforced)" ;;
+  *)                      HOOK_OK=0; echo "   POST /api/fax/webhook/inbound with an empty event: NOT the bare answer it should give (status ${HOOK##* })" ;;
+esac
 LOGGED=0; LEAKED=0
 grep -a -F -q "probe=$PROBE_ID" "$LIVE/logs/api.log" 2>/dev/null && LOGGED=1
 grep -a -F -q "$PROBE_SECRET" "$LIVE/logs/api.log" 2>/dev/null && LEAKED=1
 echo "   the probe request is in the access log: $([ $LOGGED = 1 ] && echo yes || echo NO)   its secret value is in the access log: $([ $LEAKED = 1 ] && echo YES || echo no)"
 
 case "$STATE" in online\ *) ALIVE=1 ;; *) ALIVE=0 ;; esac
-if [ $UP = 1 ] && [ $ALIVE = 1 ] && [ $ROUTES_OK = 1 ] && [ $LOGGED = 1 ] && [ $LEAKED = 0 ]; then
+if [ $UP = 1 ] && [ $ALIVE = 1 ] && [ $ROUTES_OK = 1 ] && [ $HOOK_OK = 1 ] && [ $LOGGED = 1 ] && [ $LEAKED = 0 ]; then
   say "DONE - the third round is live in default-api"
   echo
   echo "The nightly job (02:30 UTC) does NOT yet tell the voice carrier to let any number go: for each call"

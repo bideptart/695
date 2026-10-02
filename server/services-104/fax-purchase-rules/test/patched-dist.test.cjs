@@ -344,9 +344,13 @@ test("buying is behind the buying permissions; using a line is behind sign-in an
        whatever it is sent), and four routes have joined - each decided, and
        tested, in ../../fax-licence/test/patched-dist.test.cjs. */
     assert.deepEqual(routes["POST /buy-did-numbers"], LICENSED ? ["auth", BUY, ASSIGN, "handler"] : ["auth", BUY, ASSIGN, "validate", "handler"]);
-    /* The carrier has no session; its routes stay behind the signature check. */
-    assert.deepEqual(routes["POST /webhook/inbound"], ["signature", "handler"]);
-    assert.deepEqual(routes["POST /webhook/failover"], ["signature", "handler"]);
+    /* The carrier has no session; its routes stay behind the signature check.
+       With the third round on the tree what follows the check is that round's
+       own wrapper ("inline": not one of the name tags), which answers the
+       carrier that the event was taken and nothing else. */
+    const WRAPPED = require("node:fs").existsSync(at("helpers/numbersRound3.js"));
+    assert.deepEqual(routes["POST /webhook/inbound"], ["signature", WRAPPED ? "inline" : "handler"]);
+    assert.deepEqual(routes["POST /webhook/failover"], ["signature", WRAPPED ? "inline" : "handler"]);
     if (LICENSED) {
         assert.deepEqual(routes["POST /licence"], ["auth", "handler"]);
         assert.deepEqual(routes["POST /usage"], ["auth", "handler"]);

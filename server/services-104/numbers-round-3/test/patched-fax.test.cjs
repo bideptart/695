@@ -291,6 +291,107 @@ test("the failover webhook follows the same rule", async () => {
 });
 
 /* =============================================================================
+ * H1. What the carrier is answered - through the wrapper the routes use
+ * ========================================================================== */
+
+const R3 = require(at("helpers/numbersRound3.js"));
+const store = require(at("helpers/numbersRound3Store.js"));
+/* The route, as routers/faxRoute.js binds it. */
+const carrier = async (body, handler = fax.handleInboundFaxWebhook, route = "inbound") => {
+    const out = res();
+    let lines = [];
+    lines = await allLines(async () => { await R3.carrierWebhook(handler, route)({ body, headers: {}, path: `/webhook/${route}` }, out); });
+    return { status: out.statusCode, text: JSON.stringify(out.body), lines };
+};
+const TAKEN = [200, '{"success":true}'];
+
+test("NEGATIVE CONTROL: a matched event is answered { success: true } - not the event, and not whose line it is", async () => {
+    start();
+    const out = await carrier(received());
+    await settle();
+    assert.deepEqual([out.status, out.text], TAKEN);
+    for (const leak of [ADMIN, COMPANY, "Ada", "Admin", "sender_", "receiver_", "getResponseData", SENDER.slice(1), FAX_LINE.slice(1), "fax-123", "secret-document"]) assert.equal(out.text.includes(leak), false, leak);
+    /* and the event was still settled and its person still told: only the answer changed */
+    assert.equal(world.sms.calls.filter((entry) => entry.endpoint === "fax/webhook/inbound").length, 1);
+    assert.equal(world.notices.length, 1);
+    /* the handler itself says no more either, however it is bound */
+    const direct = await hook(received({ id: "evt-direct" }));
+    await settle();
+    assert.deepEqual([direct.statusCode, JSON.stringify(direct.body)], TAKEN);
+});
+
+test("NEGATIVE CONTROL: an event naming a number that is not ours, no number, or two lines of one company is answered byte for byte like one that was taken", async () => {
+    start();
+    world.numbers.push(numberRow({ uuid: "line-2", did_number: SECOND_LINE, is_fax_enabled: true, user_uuid: COLLEAGUE }));
+    for (const body of [
+        received({}, { to: "+19995550000" }),                                             // not on the platform
+        { data: { event_type: "fax.received", payload: { fax_id: "x", direction: "inbound" } } },   // names no number
+        received({}, { from: SECOND_LINE }),                                              // our own company's other line
+        {},
+    ]) {
+        const out = await carrier(body);
+        assert.deepEqual([out.status, out.text], TAKEN, JSON.stringify(body).slice(0, 80));
+        assert.equal(out.lines.filter((line) => line.startsWith("FAX_WEBHOOK_NOT_USED route=inbound")).length, 1, "and one line says it was not used");
+        assert.equal(out.lines.join("\n").includes("19995550000"), false, "the line does not repeat the event");
+    }
+    /* only the one that names a line of ours was kept (F5): it is a genuine event about our number, refused for another reason */
+    assert.equal(world.kept.length, 1);
+    assert.ok(world.kept[0].includes(SECOND_LINE));
+    await settle();
+});
+
+test("a replayed event and a swallowed shortfall are answered the same", async () => {
+    start();
+    world.sms.webhook = () => ({ fax: null, billing: { action: "none" }, duplicate: true, first_received: false });
+    assert.deepEqual((({ status, text }) => [status, text])(await carrier(received())), TAKEN);
+    /* more pages than were charged for, and no balance to take the difference from: logged, and still taken */
+    start();
+    world.company.amount = 0; world.company.credits = 0;
+    world.sms.webhook = () => ({ fax: { faxId: "fax-9", status: "delivered", direction: "outbound" }, billing: { action: "charge", amount: 5, reason: "more_pages", billed_pages: 1, carrier_pages: 9 }, first_received: false });
+    const out = await carrier({ data: { event_type: "fax.delivered", id: "evt-9", payload: { fax_id: "fax-9", direction: "outbound", from: FAX_LINE, to: DESTINATION, page_count: 9 } } });
+    assert.deepEqual([out.status, out.text], TAKEN);
+    assert.equal(out.lines.filter((line) => line.startsWith("FAX_SETTLEMENT_SHORTFALL")).length, 1);
+});
+
+test("NEGATIVE CONTROL: when the event could not be settled the carrier is answered 503 with nothing in it, so it sends the event again", async () => {
+    start();
+    world.sms.webhookFails = new SmsApiError("SMS API is temporarily unavailable #fax/webhook/inbound", 503);
+    const down = await carrier(received());
+    assert.deepEqual([down.status, down.text], [503, '{"success":false}']);
+    assert.equal(down.lines.filter((line) => line.startsWith("FAX_WEBHOOK_NOT_SETTLED route=inbound status=503")).length, 1);
+    /* the SMS service refusing default-api itself (a 4xx) is not something to swallow */
+    world.sms.webhookFails = new SmsApiError("Unauthorized", 401);
+    assert.equal((await carrier(received())).status, 503);
+    /* the database away while the number is looked up */
+    start();
+    const numbers = require(at("models/DIDNumber.js")).default;
+    const find = numbers.findOne;
+    numbers.findOne = async () => { throw new Error("Lost connection to MySQL server"); };
+    try { assert.deepEqual((({ status, text }) => [status, text])(await carrier(received())), [503, '{"success":false}']); } finally { numbers.findOne = find; }
+});
+
+test("the failover webhook and the two older addresses answer { success: true } too, and keep an event by the same rule", async () => {
+    start();
+    const ours = { data: { event_type: "fax.failed", payload: { fax_id: "f", to: FAX_LINE, from: SENDER } } };
+    const notOurs = { data: { event_type: "fax.failed", payload: { fax_id: "f", to: "+19995550000", from: "+19995550001" } } };
+    await withEnv({ TELNYX_WEBHOOK_MODE: undefined }, async () => {
+        for (const [handler, route] of [[fax.handleFaxFailoverWebhook, "failover"], [store.keepLegacyFaxEvent, "legacy-fax"], [store.keepLegacyFaxEvent, "legacy-fax-failover"]]) {
+            world.kept = [];
+            for (const body of [ours, notOurs, {}, { data: { payload: { to: { nested: true }, from: 42 } } }]) {
+                const out = await carrier(body, handler, route);
+                assert.deepEqual([out.status, out.text], TAKEN, route);
+            }
+            assert.deepEqual(world.kept, [JSON.stringify(ours)], `${route}: only the event that names a number of ours was kept, as it arrived`);
+        }
+    });
+    await withEnv({ TELNYX_WEBHOOK_MODE: "enforce" }, async () => {
+        world.kept = [];
+        assert.deepEqual((({ status, text }) => [status, text])(await carrier(notOurs, store.keepLegacyFaxEvent, "legacy-fax")), TAKEN);
+        assert.deepEqual(world.kept, [JSON.stringify(notOurs)], "signature enforced: kept at once, as before");
+    });
+});
+
+/* =============================================================================
  * C. POST /api/fax/ledger
  * ========================================================================== */
 
@@ -318,7 +419,7 @@ test("ledger: somebody who may buy numbers sees the company's whole history, wit
     assert.deepEqual([result.from, result.to, result.total, result.page, result.limit], ["2026-10-01", "2026-10-31", 2, 1, 50]);
     assert.deepEqual(result.rows[0], {
         fax_id: "fax-1", created_at: "2026-10-01T10:00:00.000Z", finished_at: "2026-10-01T10:01:00.000Z", did_number: FAX_LINE, user_uuid: ADMIN, user_name: "Ada Admin",
-        direction: "outbound", remote_number: DESTINATION, status: "delivered", failure_reason: null, pages: 3, settled_pages: 3, allowance_pages: 2, charged_pages: 1, rate: 0.007, cost: 0.007, refunded: false,
+        direction: "outbound", remote_number: DESTINATION, status: "delivered", failure_reason: null, failure_detail: null, pages: 3, settled_pages: 3, allowance_pages: 2, charged_pages: 1, rate: 0.007, cost: 0.007, refunded: false,
     });
     assert.deepEqual([result.rows[1].did_number, result.rows[1].user_uuid, result.rows[1].user_name], [SECOND_LINE, COLLEAGUE, "Cole League"]);
     /* the SMS service is asked for the company's history - no list of lines - as the caller */
@@ -392,7 +493,7 @@ test("NEGATIVE CONTROL ledger: nothing of the document reaches the answer, whate
     const out = await call(fax.faxLedger, {});
     const text = JSON.stringify(out.body);
     for (const leak of ["diagnosis", "files.example.com", "carrier.example.com", "preview", "evt-1", "Somebody Else", "u-x", "KEY0199", "fileName", "mediaUrl", "Url", "telnyx"]) assert.equal(text.includes(leak), false, leak);
-    assert.equal(Object.keys(out.body.data.result.rows[0]).length, 17);
+    assert.equal(Object.keys(out.body.data.result.rows[0]).length, 18);
 });
 
 test("ledger: what it refuses, and what it says when the SMS service cannot be read", async () => {

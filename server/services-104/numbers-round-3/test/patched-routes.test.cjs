@@ -223,7 +223,55 @@ test("the fax history needs a session and nothing more at the door: the controll
         const routes = chains("routers/faxRoute.js");
         assert.deepEqual(routes["POST /ledger"], ["auth", "handler:faxLedger"]);
         assert.deepEqual(routes["POST /usage"], ["auth", "handler:faxUsage"]);
-        assert.deepEqual(routes["POST /webhook/inbound"], ["signature", "handler:handleInboundFaxWebhook"]);
         assert.equal(Object.keys(routes).length, 15, "one route was added, and it is this one");
+    });
+});
+
+/* =============================================================================
+ * H1. The carrier's routes answer through one wrapper
+ * ========================================================================== */
+
+test("the fax webhooks stand behind the signature check and answer through the wrapper - not through the usual error wrapper, which would send an error's sentence", async () => {
+    await withEnv(cleanEnv, async () => {
+        const routes = chains("routers/faxRoute.js");
+        /* "inline": a handler that is not one of the name tags - helpers/numbersRound3.carrierWebhook */
+        assert.deepEqual(routes["POST /webhook/inbound"], ["signature", "inline"]);
+        assert.deepEqual(routes["POST /webhook/failover"], ["signature", "inline"]);
+        const src = require("node:fs").readFileSync(at("routers/faxRoute.js"), "utf8");
+        assert.equal((src.match(/carrierWebhook\(fax\.(handleInboundFaxWebhook|handleFaxFailoverWebhook), "(inbound|failover)"\)/g) || []).length, 2);
+        assert.equal(/catchErrors\)\(fax\.handle(Inbound|FaxFailover)/.test(src), false);
+        const legacy = require("node:fs").readFileSync(at("routers/smsV1Route.js"), "utf8");
+        assert.equal((legacy.match(/smsV1Route\.post\(`\/webhook\/fax(-failover)?`, legacyFaxWebhookAuth, require\("\.\.\/helpers\/numbersRound3"\)\.carrierWebhook\(require\("\.\.\/helpers\/numbersRound3Store"\)\.keepLegacyFaxEvent, "legacy-fax(-failover)?"\)\);/g) || []).length, 2);
+        assert.equal(/catchErrors\)\(webhookFax/.test(legacy), false, "no route sends a posted event back any more");
+    });
+});
+
+test("NEGATIVE CONTROL: the route itself, run - whatever the controller behind it tries to send, the carrier gets { success: true }", async () => {
+    await withEnv(cleanEnv, async () => {
+        fresh();
+        common();
+        stub("middlewares/PermissionGuard.js", { RequirePermission: () => tag("perm") });
+        /* a controller that answers the way the old one did, and one that throws */
+        let mode = "leak";
+        stub("controllers/FaxController.js", asDefault(class {
+            constructor() {
+                return new Proxy({}, { get: () => async (request, response) => {
+                    if (mode === "throw") throw Object.assign(new Error("DID details not found."), { statusCode: 404 });
+                    return response.status(200).send({ success: true, data: { message: "FAX", getResponseData: { sender_user_uuid: ADMIN, sender_company_uuid: COMPANY, sender_full_name: "Ada Admin" } } });
+                } });
+            }
+        }));
+        const router = require(at("routers/faxRoute.js")).default;
+        for (const routePath of ["/webhook/inbound", "/webhook/failover"]) {
+            const layer = router.stack.find((one) => one.route && one.route.path === routePath);
+            const handle = layer.route.stack[layer.route.stack.length - 1].handle;
+            for (mode of ["leak", "throw"]) {
+                const out = res();
+                const { error } = console;
+                console.error = () => {};
+                try { await handle({ body: {}, headers: {} }, out); } finally { console.error = error; }
+                assert.deepEqual([out.statusCode, JSON.stringify(out.body)], [200, '{"success":true}'], `${routePath} ${mode}`);
+            }
+        }
     });
 });

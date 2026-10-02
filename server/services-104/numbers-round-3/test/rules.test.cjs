@@ -363,19 +363,27 @@ test("the answer's rows: the SMS service's metadata, with the line's person", ()
     const rows = R.ledgerRows([smsRow(), smsRow({ fax_id: "fax-2", did_number: "12125550101", direction: "inbound", status: "received", cost: 0, charged_pages: 0, allowance_pages: 0, rate: null }), smsRow({ fax_id: "fax-3", did_number: "+12125550999" })], numbers, people);
     assert.deepEqual(rows[0], {
         fax_id: "fax-1", created_at: "2026-10-01T10:00:00.000Z", finished_at: "2026-10-01T10:01:00.000Z", did_number: "+12125550100", user_uuid: "u-1", user_name: "Ada Admin",
-        direction: "outbound", remote_number: "+14155550199", status: "delivered", failure_reason: null, pages: 3, settled_pages: 3, allowance_pages: 2, charged_pages: 1, rate: 0.007, cost: 0.007, refunded: false,
+        direction: "outbound", remote_number: "+14155550199", status: "delivered", failure_reason: null, failure_detail: null, pages: 3, settled_pages: 3, allowance_pages: 2, charged_pages: 1, rate: 0.007, cost: 0.007, refunded: false,
     });
     /* a line that belongs to nobody, and a line that is no longer on the account */
     assert.deepEqual([rows[1].did_number, rows[1].user_uuid, rows[1].user_name, rows[1].rate, rows[1].cost], ["+12125550101", null, null, null, 0]);
     assert.deepEqual([rows[2].user_uuid, rows[2].user_name], [null, null]);
     /* exactly the document's fields, in every row */
-    const fields = ["fax_id", "created_at", "finished_at", "did_number", "user_uuid", "user_name", "direction", "remote_number", "status", "failure_reason", "pages", "settled_pages", "allowance_pages", "charged_pages", "rate", "cost", "refunded"];
+    const fields = ["fax_id", "created_at", "finished_at", "did_number", "user_uuid", "user_name", "direction", "remote_number", "status", "failure_reason", "failure_detail", "pages", "settled_pages", "allowance_pages", "charged_pages", "rate", "cost", "refunded"];
     for (const row of rows) assert.deepEqual(Object.keys(row), fields);
     /* money is a number, never text; never negative */
     assert.deepEqual([typeof R.ledgerRows([smsRow({ cost: "0.021", rate: "0.007" })], numbers, people)[0].cost, R.ledgerRows([smsRow({ cost: "0.021", rate: "0.007" })], numbers, people)[0].cost], ["number", 0.021]);
     assert.equal(R.ledgerRows([smsRow({ cost: -1 })], numbers, people)[0].cost, 0);
     assert.deepEqual(R.ledgerRows(null, numbers, people), []);
     assert.deepEqual(R.ledgerRows([null, "row", 7], numbers, people), []);
+});
+
+test("a failed fax's row says what the carrier said went wrong - as plain text, and no more than 200 characters of it", () => {
+    const row = (detail) => R.ledgerRows([smsRow({ status: "failed", failure_reason: "fax_signaling_error", failure_detail: detail })], [], {})[0];
+    assert.deepEqual([row("fs_fax_diconnected_after_permitted_retries").failure_reason, row("fs_fax_diconnected_after_permitted_retries").failure_detail], ["fax_signaling_error", "fs_fax_diconnected_after_permitted_retries"]);
+    assert.equal(row("x".repeat(5000)).failure_detail.length, 200);
+    assert.equal(row("line one\r\nSet-Cookie: a=b\u0000\u00e9\u2028end").failure_detail, "line oneSet-Cookie: a=bend");
+    for (const none of [null, undefined, "", "   ", "\n\t", 42, {}, ["x"], { toString: () => "https://files.example.com/x.pdf" }]) assert.equal(row(none).failure_detail, null);
 });
 
 test("NEGATIVE CONTROL: nothing of the document can pass through the rows, whatever the SMS service sends", () => {
@@ -466,6 +474,62 @@ test("every other call, and a send with no usable credentials, is sent exactly a
 test("a carrier event is kept before it is matched only when the signature is enforced", () => {
     for (const enforce of ["enforce", " ENFORCE ", "Enforce"]) assert.equal(R.webhookSignatureEnforced(enforce), true);
     for (const observe of [undefined, null, "", "observe", "report", "true", "on"]) assert.equal(R.webhookSignatureEnforced(observe), false);
+});
+
+/* =============================================================================
+ * H1. What the carrier is answered
+ * ========================================================================== */
+
+const answerOf = async (handler, route = "inbound") => {
+    const out = { statusCode: null, body: undefined, sent: 0 };
+    const response = { status(code) { out.statusCode = code; return response; }, json(body) { out.body = body; out.sent += 1; return response; }, send(body) { out.body = body; out.sent += 1; return response; } };
+    const lines = [];
+    const { error } = console;
+    console.error = (...parts) => lines.push(parts.map(String).join(" "));
+    try { await R.carrierWebhook(handler, route)({ body: {} }, response); } finally { console.error = error; }
+    return { status: out.statusCode, body: out.body, sent: out.sent, lines };
+};
+const refusal = (message, statusCode) => Object.assign(new Error(message), { statusCode });
+
+test("the carrier is answered { success: true } and nothing else, whatever the handler tries to send", async () => {
+    const leaky = async (request, response) => response.status(200).send({ success: true, data: { message: "FAX", getResponseData: { sender_user_uuid: "u-1", sender_company_uuid: "c-1", sender_full_name: "Ada Admin", data: { payload: {} } } } });
+    const out = await answerOf(leaky);
+    assert.deepEqual([out.status, out.body, out.sent], [200, { success: true }, 1]);
+    assert.equal(JSON.stringify(out.body), '{"success":true}');
+    /* a handler that answers nothing, sets headers, or returns a value: the same */
+    for (const handler of [async () => {}, async (request, response) => { response.set("X-Owner", "u-1"); response.setHeader("X-Company", "c-1"); return { owner: "u-1" }; }, (request, response) => response.status(404).json({ message: "DID details not found." })]) {
+        assert.deepEqual((({ status, body, sent }) => [status, body, sent])(await answerOf(handler)), [200, { success: true }, 1]);
+    }
+});
+
+test("NEGATIVE CONTROL: an event we will never be able to use is answered exactly like one that was taken - the answer does not say which numbers are ours", async () => {
+    const taken = await answerOf(async () => {});
+    for (const error of [refusal("DID details not found.", 404), refusal("Invalid fax webhook payload.", 422), refusal("You can not send fax to your own company DID number.", 422), refusal("Fax user details not found.", 404)]) {
+        const out = await answerOf(async () => { throw error; });
+        assert.deepEqual([out.status, JSON.stringify(out.body)], [taken.status, JSON.stringify(taken.body)], error.message);
+        assert.equal(out.lines.length, 1);
+        assert.match(out.lines[0], /^FAX_WEBHOOK_NOT_USED route=inbound status=4\d\d reason=/);
+    }
+    assert.deepEqual(R.webhookFailure(refusal("x", 404)), { retry: false, status: 200 });
+});
+
+test("NEGATIVE CONTROL: an event that could not be settled is answered 503 and nothing more, so that the carrier sends it again", async () => {
+    const smsDown = Object.assign(new Error("SMS API is temporarily unavailable #fax/webhook/inbound"), { statusCode: 503, service: "SMS", name: "SmsApiError" });
+    const smsRefused = Object.assign(new Error("Unauthorized"), { statusCode: 401, service: "SMS", name: "SmsApiError" });
+    for (const error of [smsDown, smsRefused, new Error("Lost connection to MySQL server"), refusal("refund could not be given back", 500), "a string", null]) {
+        const out = await answerOf(async () => { throw error; });
+        assert.deepEqual([out.status, JSON.stringify(out.body), out.sent], [503, '{"success":false}', 1], String(error && error.message));
+        assert.match(out.lines[0], /^FAX_WEBHOOK_NOT_SETTLED route=inbound/);
+    }
+    /* a 4xx from the SMS service is NOT ours to swallow: it may be a misconfiguration that is put right */
+    assert.deepEqual(R.webhookFailure(smsRefused), { retry: true, status: 503 });
+    assert.deepEqual(R.webhookFailure(refusal("x", 399)), { retry: true, status: 503 });
+});
+
+test("the line about an event that was not settled says the route and the reason, and nothing of the event", () => {
+    const line = R.webhookNotSettledLine({ route: "inbound", error: refusal("DID details not found.", 404), retry: false });
+    assert.equal(line, "FAX_WEBHOOK_NOT_USED route=inbound status=404 reason=DID details not found. - the carrier was answered as for any event; it will not send this one again.");
+    assert.match(R.webhookNotSettledLine({ route: "failover", error: new Error("boom"), retry: true }), /^FAX_WEBHOOK_NOT_SETTLED route=failover reason=boom - the carrier was answered 503 so that it sends the event again\.$/);
 });
 
 /* =============================================================================

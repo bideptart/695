@@ -81,6 +81,22 @@ async function isOurNumber(...numbers) {
 }
 exports.isOurNumber = isOurNumber;
 
+/** The two older fax webhook addresses (/api/v1/webhook/fax and
+ *  /fax-failover). Nothing is configured to call them; all they ever did was
+ *  keep a copy of whatever was posted and send it back. They keep a copy by
+ *  the same rule as the fax webhooks now - at once when the signature is
+ *  enforced, otherwise only an event that names a number on this platform -
+ *  and what is answered is the wrapper's (numbersRound3.carrierWebhook). */
+async function keepLegacyFaxEvent(request) {
+    const body = request && request.body;
+    const payload = (body && body.data && body.data.payload) || {};
+    const numberOf = (value) => String((value && value.phone_number) || (value && value[0] && value[0].phone_number) || (typeof value === "string" ? value : "") || "").trim();
+    if (numbersRound3.webhookSignatureEnforced(process.env.TELNYX_WEBHOOK_MODE) || (await isOurNumber(numberOf(payload.to), numberOf(payload.from)))) {
+        await model("WebhookModel").create({ response: JSON.stringify(body) });
+    }
+}
+exports.keepLegacyFaxEvent = keepLegacyFaxEvent;
+
 /* --- B1: telling the line's person a fax has arrived ----------------------------------- */
 
 /** Tells the person the line belongs to that a fax has arrived, when - and
