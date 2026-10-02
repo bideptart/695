@@ -46,6 +46,8 @@ const conferenceMemberTimelineMap = new Map<
       // MCM_CONF_MEMBER_CONTROL:timeline-type - mute / hold as the switch last reported them
       muted?: boolean;
       held?: boolean;
+      // MCM_CONF_MEMBER_CONTROL:timeline-held-muted - whether they were muted before Hold, so Resume does not unmute them
+      heldMuted?: boolean;
     }
   >
 >();
@@ -217,6 +219,17 @@ export class CallController {
     const memberId = String(target?.memberId || "").trim();
     if (!/^\d+$/.test(memberId)) return refuse("member id not known yet");
 
+    // MCM_CONF_MEMBER_CONTROL:hold-route - hold is done by hand: the switch's own conference hold is only a flag here
+    if (action === "hold" || action === "unhold") {
+      return __holdConferenceMember({
+        confId,
+        uniqueId,
+        memberId,
+        hold: action === "hold",
+        fsServer: target?.fsServer || fsServer,
+        label: `${domain} ext ${requester}`,
+      });
+    }
     const reply = String(
       (await ESLController.api(
         "conference",
@@ -439,9 +452,32 @@ export class CallController {
       console.warn(`Park: cannot resolve leg or domain sipCallId=${sipCallId} leg=${leg || "none"} domain=${domain || "none"}`);
       return;
     }
-    const lot = `park-${domain}`;
-    /* MCM_PARK_PANEL: the slots in use, read from the switch right before
-       parking. null means the switch did not answer. */
+    /* MCM_PARK_V2 */
+    const getvar = async (uuid: string, name: string): Promise<string> => {
+      const value = String(await ESLController.api("uuid_getvar", `${uuid} ${name}`)).trim();
+      return /^-ERR|^_undef_$/.test(value) ? "" : value;
+    };
+    /* Only the switch knows whose call this is. Every leg of a tenant's call
+       carries sip_h_X-Domain; the lot is that tenant's and no other. What the
+       request says about the tenant is never used to choose the lot, only
+       checked: a request naming a different tenant is refused. */
+    const legDomain = (await getvar(leg, "sip_h_X-Domain")) || String(record?.domain || "").trim();
+    if (!legDomain) {
+      console.warn(`Park: refused, tenant of leg ${leg} could not be read owner=${owner}`);
+      return;
+    }
+    if (String(data?.domain || "").trim() && String(data.domain).trim() !== legDomain) {
+      console.warn(`Park: refused, leg ${leg} belongs to ${legDomain}, not ${data.domain} owner=${owner}`);
+      return;
+    }
+    const partner = (await getvar(leg, "signal_bond")) || (await getvar(leg, "bridge_uuid"));
+    if (!partner) {
+      console.warn(`Park: refused, leg ${leg} has nobody bridged to it owner=${owner}`);
+      return;
+    }
+    const lot = `park-${legDomain}`;
+    /* The slots in use, read from the switch right before parking. null means
+       the switch did not answer. */
     let taken: Set<string> | null = null;
     try {
       const xml = await ESLController.api("valet_info", lot);
@@ -477,12 +513,70 @@ export class CallController {
         return;
       }
     }
+
+    /* Who is being parked. On a call the agent placed, the agent's leg is the
+       switch's "inbound" one and its destination is the customer; otherwise
+       the customer is the caller on the other leg. */
+    const safe = (value: string) => String(value || "").replace(/[;,'"\\\n\r]/g, " ").trim().slice(0, 64);
+    const agentPlacedIt = (await getvar(leg, "direction")) === "inbound";
+    const callerNumber = safe(
+      agentPlacedIt ? await getvar(leg, "destination_number") : await getvar(partner, "caller_id_number"),
+    );
+    const callerName = safe(
+      agentPlacedIt ? await getvar(leg, "callee_id_name") : await getvar(partner, "caller_id_name"),
+    );
+    const now = Math.floor(Date.now() / 1000);
+    const timeout = Math.min(900, Math.max(30, Number(process.env.PARK_TIMEOUT_SECONDS) || 120));
+    const earlier = await getvar(partner, "park_log");
+    const origin = (await getvar(partner, "park_origin_leg")) || leg;
+    const facts = [
+      `park_origin_leg=${origin}`,
+      `park_log=${earlier ? `${earlier}|` : ""}${now}:${slot || "auto"}:${safe(owner) || "unknown"}`,
+      `park_parked_by=${safe(owner)}`,
+      `park_caller_number=${callerNumber}`,
+      `park_caller_name=${callerName}`,
+      /* Nobody picked it up: ring the person who parked it. */
+      `valet_parking_timeout=${timeout}`,
+      `valet_parking_orbit_exten=${safe(owner)}`,
+      "valet_parking_orbit_dialplan=XML",
+      "valet_parking_orbit_context=extension",
+    ];
+    if (safe(owner)) {
+      await ESLController.api("uuid_setvar_multi", `${partner} ${facts.join(";")}`);
+    } else {
+      await ESLController.api("uuid_setvar_multi", `${partner} ${facts.slice(0, 5).join(";")}`);
+    }
+
+    /* A recording on the agent's leg stops when that leg ends. Close it there
+       and carry on into the same file from the leg that stays. */
+    const recording = `/opt/call-recordings/tmp/${leg}.wav`;
+    let recordingMoved = false;
+    try {
+      if (require("fs").existsSync(recording)) {
+        const hook = await getvar(leg, "api_hangup_hook");
+        await ESLController.api("uuid_record", `${leg} stop ${recording}`);
+        await ESLController.api("uuid_setvar", `${leg} api_hangup_hook`);
+        await ESLController.api(
+          "uuid_setvar_multi",
+          `${partner} RECORD_APPEND=true${hook && !/[;]/.test(hook) ? `;api_hangup_hook=${hook}` : ""}`,
+        );
+        const started = String(await ESLController.api("uuid_record", `${partner} start ${recording}`)).trim();
+        recordingMoved = started.startsWith("+OK");
+        console.log(`Park: recording ${recording} continues on ${partner}: ${started || "none"}`);
+      }
+    } catch (err) {
+      console.warn("Park: could not carry the recording over", err);
+    }
+
     const destination = slot ? `${lot} ${slot}` : `${lot} auto in 71 79`;
     /* -bleg moves the party the agent is talking to, in either call direction. */
     const reply = String(
       await ESLController.api("uuid_transfer", `${leg} -bleg 'valet_park:${destination}' inline`),
     ).trim();
-    console.log(`Park: partner of ${leg} -> lot=${lot} slot=${slot || "auto"} owner=${owner} reply=${reply || "none"}`);
+    console.log(
+      `Park: partner ${partner} of ${leg} -> lot=${lot} slot=${slot || "auto"} owner=${owner} ` +
+        `timeout=${timeout}s recording=${recordingMoved ? "carried" : "none"} reply=${reply || "none"}`,
+    );
     if (!reply.startsWith("+OK")) return;
     /* The customer is in the lot; the agent's own leg has nobody on it now. */
     setTimeout(() => {
@@ -2433,6 +2527,7 @@ const __upsertConferenceMemberTimeline = (
     // MCM_CONF_MEMBER_CONTROL:timeline-keep-state - a roster rebuild must not forget who is muted or held
     muted: existingMember?.muted === true,
     held: existingMember?.held === true,
+    heldMuted: existingMember?.heldMuted === true, // MCM_CONF_MEMBER_CONTROL:timeline-keep-held-muted
   });
 
   conferenceMemberTimelineMap.set(confId, conferenceTimeline);
@@ -2468,7 +2563,7 @@ const __buildConferenceMembersPayload = (
 const __setConferenceMemberState = (
   confId: string,
   uniqueId: string,
-  state: { muted?: boolean; held?: boolean },
+  state: { muted?: boolean; held?: boolean; heldMuted?: boolean }, // MCM_CONF_MEMBER_CONTROL:state-held-muted
 ) => {
   const timeline = conferenceMemberTimelineMap.get(confId);
   const entry = timeline?.get(uniqueId);
@@ -2481,6 +2576,65 @@ const __setConferenceMemberState = (
   }
   timeline.set(uniqueId, next);
   __publishConferenceMembershipUpdate(confId);
+};
+
+// MCM_CONF_MEMBER_CONTROL:hold-with-music
+// Hold one conference member: they stop being heard (a quiet mute, no
+// "you are muted" prompt) and hear the hold music instead of the room
+// (uuid_displace replaces the audio sent to their leg). FreeSWITCH's own
+// `conference hold` only flags the member here; they kept hearing everyone.
+const conferenceHoldMusic = "local_stream://moh";
+const __holdConferenceMember = async (options: {
+  confId: string;
+  uniqueId: string;
+  memberId: string;
+  hold: boolean;
+  fsServer: string;
+  label: string;
+}) => {
+  const { confId, uniqueId, memberId, hold, label } = options;
+  const entry = conferenceMemberTimelineMap.get(confId)?.get(uniqueId);
+  if (!entry) {
+    return;
+  }
+  const run = async (command: string, arg: string) =>
+    String((await ESLController.api(command, arg, options.fsServer)) || "").trim();
+  const ok = (reply: string) => /^\+?OK/i.test(reply);
+
+  if (hold) {
+    if (entry.held) {
+      return;
+    }
+    const mutedBefore = entry.muted === true;
+    const mute = mutedBefore ? "already muted" : await run("conference", `${confId} mute ${memberId} quiet`);
+    const music = await run("uuid_displace", `${uniqueId} start ${conferenceHoldMusic} 0`);
+    console.log(
+      `[conf-member-control] ${label} hold member ${memberId} in ${confId}: mute=${mute || "no reply"} music=${music || "no reply"}`,
+    );
+    if (!ok(music)) {
+      // No music means no hold: put them back as they were rather than leave them silent.
+      if (!mutedBefore && ok(mute)) await run("conference", `${confId} unmute ${memberId} quiet`);
+      return;
+    }
+    __setConferenceMemberState(confId, uniqueId, {
+      held: true,
+      heldMuted: mutedBefore,
+      ...(mutedBefore || ok(mute) ? { muted: true } : {}),
+    });
+    return;
+  }
+
+  const music = await run("uuid_displace", `${uniqueId} stop ${conferenceHoldMusic}`);
+  const keepMuted = entry.heldMuted === true;
+  const unmute = keepMuted ? "kept muted" : await run("conference", `${confId} unmute ${memberId} quiet`);
+  console.log(
+    `[conf-member-control] ${label} unhold member ${memberId} in ${confId}: music=${music || "no reply"} unmute=${unmute || "no reply"}`,
+  );
+  __setConferenceMemberState(confId, uniqueId, {
+    held: false,
+    heldMuted: false,
+    ...(keepMuted || !ok(unmute) ? {} : { muted: false }),
+  });
 };
 
 const __getConferenceTrackedALegUuids = (confId: string) => {
@@ -4260,6 +4414,7 @@ const __onChannelHangup = async (event) => {
 };
 
 const __onCustom = async (event) => {
+  await __learnBrowserContactNumber(event); // MCM_CONF_MEMBER_CONTROL:browser-number-ask
   const eventInfo = __getMemberInfo(event);
   const eventMemberNumber = eventInfo.userNumber || eventInfo.userName || "";
 
@@ -5525,6 +5680,39 @@ const __getEventInfo = (event) => {
   };
 };
 
+// MCM_CONF_MEMBER_CONTROL:browser-number-learn
+// A browser phone's leg is named after its random contact, and conference
+// events carry no channel variables - so the extension it was dialled as
+// (dialed_user, e.g. "8706_web") is asked of the switch once, when the member
+// joins, and remembered by leg uuid for that member's later events.
+const browserContactNumbers = new Map<string, string>();
+const __learnBrowserContactNumber = async (event) => {
+  if (__getEventValue(event, "Action") !== "add-member") {
+    return;
+  }
+  const channelName = String(__getEventValue(event, "Channel-Name") || "");
+  const uniqueId = String(__getEventValue(event, "Unique-ID") || "").trim();
+  if (!uniqueId || !/@[^@]*\.invalid$/i.test(channelName) || browserContactNumbers.has(uniqueId)) {
+    return;
+  }
+  for (const variable of ["dialed_user", "callee_id_number"]) {
+    const value = String(
+      (await ESLController.api("uuid_getvar", `${uniqueId} ${variable}`, event.fsServer || fsServer)) || "",
+    )
+      .trim()
+      .replace(/_web$|_hw$/, "");
+    if (/^[0-9]{2,8}$/.test(value)) {
+      if (browserContactNumbers.size > 5000) {
+        browserContactNumbers.clear();
+      }
+      browserContactNumbers.set(uniqueId, value);
+      console.log(`[browser-contact-number] ${uniqueId} is ext ${value} (${variable})`);
+      return;
+    }
+  }
+  console.log(`[browser-contact-number] ${uniqueId}: no extension found for ${channelName}`);
+};
+
 const __getMemberInfo = (event) => {
   const dialPrefixes = ["77701", "77705"]; // List of dial prefixes to remove
   const rawUserName = __getConfMemberName(
@@ -5550,6 +5738,7 @@ const __getMemberInfo = (event) => {
   const isBrowserContactChannel = /@[^@]*\.invalid$/i.test(String(channelName || ""));
   if (isBrowserContactChannel) {
     const dialedUser = String(
+      browserContactNumbers.get(String(__getEventValue(event, "Unique-ID") || "").trim()) || // MCM_CONF_MEMBER_CONTROL:browser-number-use
       __firstEventValue(event, ["variable_dialed_user", "variable_user_name"]) || "",
     )
       .trim()
