@@ -20,6 +20,8 @@
  *   Z4  an identity, an address or a proof is its owner's company's; the
  *       carrier's answer about one is kept only when it names a verification
  *       this platform started
+ *   R1  an id is plain text or a number - never a list or an operator - and
+ *       what was checked is what is handed on
  *
  * Installed as dist/helpers/exposure.js by
  * server/services-104/apply-numbers-round-3.sh; tested by
@@ -319,7 +321,55 @@ function verificationCallback(body) {
 }
 exports.verificationCallback = verificationCallback;
 
-function verificationIgnoredLine({ id, why } = {}) {
-    return `IDENTITY_CALLBACK_IGNORED verification=${text(id).slice(0, 64) || "none"} reason=${text(why) || "unknown"} - nothing was changed and nothing was kept.`;
+/** The status a callback carries, as it may be written to a log line: text,
+ *  with control characters taken out, and no longer than 40 characters. It is
+ *  the one thing of an ignored callback that is written down - so that a
+ *  genuine answer which arrived before this platform had recorded the
+ *  verification it is about can be put in by hand. Nothing else of the body
+ *  is. */
+function callbackStatus(body) {
+    const status = body && typeof body === "object" && !Array.isArray(body) ? body.status : undefined;
+    if (typeof status !== "string" && typeof status !== "number") return "none";
+    // eslint-disable-next-line no-control-regex
+    return String(status).replace(/[\u0000-\u001f\u007f-\u009f]/g, "").trim().slice(0, 40) || "none";
+}
+exports.callbackStatus = callbackStatus;
+
+function verificationIgnoredLine({ id, why, status } = {}) {
+    return `IDENTITY_CALLBACK_IGNORED verification=${text(id).slice(0, 64) || "none"} status=${text(status) || "none"} reason=${text(why) || "unknown"} - nothing was changed and nothing was kept.`;
 }
 exports.verificationIgnoredLine = verificationIgnoredLine;
+
+/* =============================================================================
+ * R1. What is checked is what is sent
+ * ========================================================================== */
+
+/** Is a value an id - plain text, or a finite number? A list, an object and
+ *  an operator written as an object ({"$ne": null}, {"like": "%"}) are not.
+ *  A lookup handed a LIST finds any ONE of its members: the caller's own row
+ *  came back, the check passed, and the whole list - somebody else's id in it
+ *  - went on to the carrier. */
+function isPlainId(value) {
+    return (typeof value === "string" && value !== "") || (typeof value === "number" && Number.isFinite(value));
+}
+exports.isPlainId = isPlainId;
+
+/** Is every value a `where` names a plain id? Only its own text keys are
+ *  looked at: a key that is a symbol (an OR the handler itself wrote) is the
+ *  handler's, and what is under it is looked at too, one level down. */
+function plainWhere(where) {
+    if (!where || typeof where !== "object" || Array.isArray(where)) return false;
+    /* a `where` that names nothing finds any row at all: it is not a lookup of one */
+    if (Object.keys(where).length + Object.getOwnPropertySymbols(where).length === 0) return false;
+    for (const key of Object.keys(where)) if (!isPlainId(where[key])) return false;
+    for (const symbol of Object.getOwnPropertySymbols(where)) {
+        const under = where[symbol];
+        const parts = Array.isArray(under) ? under : [under];
+        for (const part of parts) {
+            if (!part || typeof part !== "object" || Array.isArray(part)) return false;
+            for (const key of Object.keys(part)) if (!isPlainId(part[key])) return false;
+        }
+    }
+    return true;
+}
+exports.plainWhere = plainWhere;
