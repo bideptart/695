@@ -61,7 +61,11 @@ independent security review added" below. The four last items before the
 release was frozen (Z1 a stock number is put back on sale only by the order
 that took it; Z3 the billing list's columns; Z4 identities; and the way out of
 the included-number refusal, INCLUDED_NUMBER_MODE=report) are in the same
-sections and in "Z1" at the end.
+sections and in "Z1" at the end. What their review added is there too: an id
+is plain text or a number and what was checked is what is handed on (R1); a
+number row is written only for a number whose stock row is the company's, by
+two hooks on the number model (R2); and an ignored identity callback's status
+is on its log line (R3).
 
 Marker: MCM_NUMBERS_ROUND3_V1. docs/FAX-ROUND-3.md is the specification.
 """
@@ -1855,6 +1859,10 @@ UPLOAD = '''                /*MCM_NUMBERS_ROUND3_V1*/
                         error: { message: uploadOwner.message },
                     }));
                 }
+                /* what was checked is what is sent */
+                if (uploadOwner.session) {
+                    requestData.uuid = uploadOwner.company;
+                }
                 const mediaApiResponse = yield MediaApiService_1.MediaApiService.callMediaApi("upload/url", "POST", requestData);
 '''
 
@@ -2031,7 +2039,7 @@ def user_controller_review(src):
                        there. It was found by its uuid alone. */
                     const cardDetail = yield Card_1.default.findOne({
                         where: {
-                            uuid: payment === null || payment === void 0 ? void 0 : payment.card_id,
+                            uuid: require("../helpers/exposureStore").plainId(payment === null || payment === void 0 ? void 0 : payment.card_id),
                             company_uuid: require("../helpers/exposureStore").callerCompany(req),
                         },
                     });
@@ -2065,6 +2073,13 @@ def ai_controller(src):
     src = edit(src, '''                        where: { uuid: did_uuid }, // Condition to match the record
 ''', '''                        where: { uuid: ownNumber.uuid, company_uuid: ownNumber.company_uuid }, // Condition to match the record
 ''', 'AI: the write onto the number')
+    # (R1) the agent is given the id of the row that was found - not the body's value again
+    src = edit(src, '''                    const savedAgent = yield AiMongoService_1.default.setAgentDid(userData, agentId, did_uuid);
+''', '''                    const savedAgent = yield AiMongoService_1.default.setAgentDid(userData, agentId, ownNumber.uuid);
+''', 'AI: the number the agent is told of')
+    src = edit(src, '''                    const savedAgent = yield AiMongoService_1.default.removeAgentDid(userData, agentId, did_uuid);
+''', '''                    const savedAgent = yield AiMongoService_1.default.removeAgentDid(userData, agentId, findDid.uuid);
+''', 'AI: the number the agent is told it gave back')
     src = edit(src, '''                    const findDid = yield DIDNumber_1.default.findOne({
                         where: {
                             uuid: did_uuid,
@@ -2072,13 +2087,10 @@ def ai_controller(src):
                     });
 ''', '''                    /*MCM_NUMBERS_ROUND3_V1*/
                     /* The caller's company's number, or none: this cleared the
-                       business-hours handling of any company's number. */
-                    const findDid = yield DIDNumber_1.default.findOne({
-                        where: {
-                            uuid: did_uuid,
-                            company_uuid: require("../../helpers/exposureStore").callerCompany(userData),
-                        },
-                    });
+                       business-hours handling of any company's number. The id
+                       is plain text or it finds nothing - a list found any
+                       one of its members (helpers/exposureStore: ownNumber). */
+                    const findDid = yield require("../../helpers/exposureStore").ownNumber(userData, did_uuid);
 ''', 'AI: the number an agent gives back')
     return edit(src, '''                                where: { uuid: did_uuid },
                                 attributes: ["uuid", "did_number"],
@@ -2094,7 +2106,7 @@ def payment_controller_review(src):
     # Three handlers (wallet top-up, the end of a trial, a renewal) with the one
     # line; whatever its indentation, the whole of the line's own text is matched.
     return edit(src, '''const cardDetail = yield Card_1.default.findOne({ where: { uuid: card_id } });
-''', '''/*MCM_NUMBERS_ROUND3_V1*/ /* a saved card is the caller's company's, or it is not there */ const cardDetail = yield Card_1.default.findOne({ where: { uuid: card_id, company_uuid: require("../../helpers/exposureStore").callerCompany(req) } });
+''', '''/*MCM_NUMBERS_ROUND3_V1*/ /* a saved card is the caller's company's, or it is not there */ const cardDetail = yield Card_1.default.findOne({ where: { uuid: require("../../helpers/exposureStore").plainId(card_id), company_uuid: require("../../helpers/exposureStore").callerCompany(req) } });
 ''', 'payments: the saved card', times=3)
 
 
@@ -2140,7 +2152,7 @@ def identity_controller(src):
                    number alone, and the carrier was then asked to put the
                    identity on it - another company's number included. */
                 const didResult = yield DIDNumber_1.default.findOne({
-                    where: { did_number: String(did_number === null || did_number === undefined ? "" : did_number), company_uuid: require("../../helpers/exposureStore").callerCompany(req) },
+                    where: { did_number: require("../../helpers/exposureStore").plainId(did_number), company_uuid: require("../../helpers/exposureStore").callerCompany(req) },
                 });
                 if (!didResult) {
                     return _super.sendError.call(this, res, "Didnumber not found");
@@ -2149,10 +2161,12 @@ def identity_controller(src):
                    caller's company's own (Z4): the carrier was handed
                    whatever ids the body named - another company's verified
                    identity could be put on the caller's number. */
-                if (!(yield IDENTITY_OWN_CALL IdentityModel_1.default, { identity_id: String(identity_id === null || identity_id === undefined ? "" : identity_id) }))) {
+                const ownIdentity = yield IDENTITY_OWN_CALL IdentityModel_1.default, { identity_id });
+                if (!ownIdentity) {
                     return _super.sendError.call(this, res, "The provided identity ID does not exist.");
                 }
-                if (!(yield IDENTITY_OWN_CALL IdentityAddressModel_1.default, { address_id: String(address_id === null || address_id === undefined ? "" : address_id) }))) {
+                const ownAddress = yield IDENTITY_OWN_CALL IdentityAddressModel_1.default, { address_id });
+                if (!ownAddress) {
                     return _super.sendError.call(this, res, "The provided address ID does not exist.");
                 }
 '''.replace("IDENTITY_OWN_CALL ", IDENTITY_OWN), 'identity: the number, the identity and the address that are put together')
@@ -2208,6 +2222,34 @@ def identity_controller(src):
                     ]
                 });
 ''', 'identity: a proof is deleted')
+
+    # R1: WHAT WAS CHECKED IS WHAT IS SENT. An id that is a list, or an operator
+    # written as an object, finds nothing (helpers/exposureStore: ownRow). And
+    # the carrier is handed the id of the row that was found - not the body's
+    # value a second time, and never a field of the body that could stand in
+    # for it.
+    src = edit(src, '''                const response = yield (0, DidwwHelper_1.callDidwwRequestWholeSaleApi)(`identity/update`, Object.assign({}, requestData));
+''', '''                const response = yield (0, DidwwHelper_1.callDidwwRequestWholeSaleApi)(`identity/update`, Object.assign({}, requestData, { uuid: identityExist.identity_id }));
+''', 'identity: update, what the carrier is handed')
+    src = edit(src, '''                const response = yield (0, DidwwHelper_1.callDidwwRequestWholeSaleApi)(`identity/address/add`, Object.assign({}, req.body));
+''', '''                const response = yield (0, DidwwHelper_1.callDidwwRequestWholeSaleApi)(`identity/address/add`, Object.assign({}, req.body, { identity_id: identityExist.identity_id }));
+''', 'identity: an address is added, what the carrier is handed')
+    src = edit(src, '''                const payload = Object.assign({ uuid: address_id, identity_id }, addressData);
+''', '''                /*MCM_NUMBERS_ROUND3_V1*/
+                /* The two ids LAST, and from the rows that were found: the rest
+                   of the body came after them, so a `uuid` in it replaced the
+                   address that had been checked with any address at all. */
+                const payload = Object.assign({}, addressData, { uuid: identityAddressExist.address_id, identity_id: identityExist.identity_id });
+''', 'identity: an address is changed, what the carrier is handed')
+    src = edit(src, '''                formData.append("identity_id", identity_id);
+''', '''                formData.append("identity_id", identity.identity_id);
+''', 'identity: an upload, the identity the carrier is handed', times=3)
+    src = edit(src, '''                formData.append("address_id", address_id);
+''', '''                formData.append("address_id", address.address_id);
+''', 'identity: an upload, the address the carrier is handed')
+    src = edit(src, '''(`did/assign/identity/address`, Object.assign(Object.assign({}, req.body), { did_id: order_id }));
+''', '''(`did/assign/identity/address`, Object.assign(Object.assign({}, req.body), { did_id: order_id, did_number: didResult.did_number, identity_id: ownIdentity.identity_id, address_id: ownAddress.address_id }));
+''', 'identity: assign, what the carrier is handed')
 
     # Z4: the carrier's answer about a verification (no sign-in).
     src = edit(src, '''                const requestData = req.body;
@@ -2355,6 +2397,34 @@ def didww_own_stock(src):
 ''', 'stock: what is put back')
 
 
+# =====================================================================================
+# R2: a number row is written only for a number whose stock row - if it has
+# one - is sold to that company: taken again, and read back, when the row is
+# written (helpers/numbersRound3Store: holdStockRow). Two orders of one company
+# could both believe they held a stock number; the first, failing, put it back
+# on sale, and the second then wrote its number row.
+# =====================================================================================
+
+# --- models/DIDNumber.js -----------------------------------------------------------------
+
+def did_number_model(src):
+    return before(src, 'exports.default = DIDNumber;\n', '''/*MCM_NUMBERS_ROUND3_V1*/
+/* A NUMBER THAT IS ON AN ACCOUNT IS NOT ON SALE. Before a number row is
+   written - by any of the purchase paths, one row or several - the number's
+   row in the platform's own stock (did_inventory), if it has one, is taken for
+   the row's company again, in the same transaction, and read back: a number
+   the stock says is sold to ANOTHER company is not written, and the order's
+   line fails as "That number has just been taken." A number bought at the
+   carrier has no stock row, and this changes nothing for it. */
+DIDNumber.addHook("beforeCreate", "stockRowIsTheirs", (instance, options) => require("../helpers/numbersRound3Store").holdStockRow(instance, options));
+DIDNumber.addHook("beforeBulkCreate", "stockRowsAreTheirs", (instances, options) => __awaiter(void 0, void 0, void 0, function* () {
+    for (const instance of instances) {
+        yield require("../helpers/numbersRound3Store").holdStockRow(instance, options);
+    }
+}));
+''', 'the number model: its stock row when a number row is written')
+
+
 def chain(*edits):
     """One file, several edits, in order."""
     def run(src):
@@ -2371,6 +2441,7 @@ FILES = [
     ("controllers/DID/DidwwControllerOwn.js", chain(cooling_off_handler, didww_own_exposure, didww_own_review, didww_own_stock)),
     ("helpers/CommonHelper.js", common_helper),
     ("helpers/didInventory.js", did_inventory),
+    ("models/DIDNumber.js", did_number_model),
     ("controllers/Stripe/PaymentController.js", chain(payment_controller, payment_controller_wiring, payment_controller_review)),
     ("controllers/CronController.js", chain(cron_controller, cron_controller_wiring)),
     ("controllers/FaxController.js", fax_controller),

@@ -331,6 +331,46 @@ function shelfNotPutBackLine({ didNumber, why } = {}) {
 }
 exports.shelfNotPutBackLine = shelfNotPutBackLine;
 
+/* --- the stock row of a number, when its number row is written ------------------------ */
+
+exports.STOCK_NUMBER_TAKEN = "That number has just been taken. Please choose another.";
+
+/** May a number row be written for this company, given what the number's
+ *  stock row says once it has been taken for the company again? `shelf` is
+ *  that row as it reads AFTER "free or held -> sold to this company" has been
+ *  run, or nothing when the number was never in the stock.
+ *
+ *  Two orders of one company can both believe they have a stock number: the
+ *  first takes it, the second is answered "it is already yours" (which it
+ *  must be - a payment that is tried again has to find its number). If the
+ *  first then fails and puts the number back, the second would write a number
+ *  row for a number that is on sale. So the stock row is taken again when the
+ *  number row is written - and if, in between, it was sold to somebody else,
+ *  the number row is not written.
+ *
+ *    no stock row                     a number bought at the carrier: fine
+ *    sold, to this company            fine
+ *    sold, to another, or to nobody   refused: it is somebody else's
+ *    released, failed, ordering       the stock has nothing to say: fine
+ */
+function stockRowAtWrite(shelf, company) {
+    const rows = Array.isArray(shelf) ? shelf : shelf ? [shelf] : [];
+    const mine = text(company);
+    for (const entry of rows) {
+        const status = text(entry && entry.status).toLowerCase();
+        if (status === "sold" && !(mine && text(entry.company_uuid) === mine)) return { ok: false, message: exports.STOCK_NUMBER_TAKEN };
+        /* free or held AFTER the claim was run cannot be: the claim takes both. If it is, the claim did not run */
+        if (status === "free" || status === "held") return { ok: false, message: exports.STOCK_NUMBER_TAKEN };
+    }
+    return { ok: true };
+}
+exports.stockRowAtWrite = stockRowAtWrite;
+
+function stockNotCheckedLine({ didNumber, why } = {}) {
+    return `NUMBER_STOCK_NOT_CHECKED number=${text(didNumber) || "unknown"} reason=${text(why) || "unknown"} - the number row is written as it always was, without making sure its stock row says sold.`;
+}
+exports.stockNotCheckedLine = stockNotCheckedLine;
+
 exports.UNDO_REUSED = "This number has been given out again, or returned to stock, since it was released, so it cannot be brought back.";
 
 /** The company's own database could not be found for a released number. It

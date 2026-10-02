@@ -662,3 +662,27 @@ test("the line that says a stock row was left where it is", () => {
     assert.equal(R.shelfNotPutBackLine({ didNumber: "+12125550140", why: "x" }), "NUMBER_SHELF_NOT_PUT_BACK number=+12125550140 reason=x - its stock row is left as it is, and is NOT put back on sale.");
     assert.match(R.shelfNotPutBackLine(), /number=unknown reason=unknown/);
 });
+
+/* =============================================================================
+ * R2. The stock row of a number, when its number row is written
+ * ========================================================================== */
+
+test("a number row is written for a number that was never in the stock, or whose stock row is sold to that company", () => {
+    assert.deepEqual(R.stockRowAtWrite([], "c-1"), { ok: true });
+    assert.deepEqual(R.stockRowAtWrite(undefined, "c-1"), { ok: true });
+    assert.deepEqual(R.stockRowAtWrite([{ status: "sold", company_uuid: "c-1" }], "c-1"), { ok: true });
+    assert.deepEqual(R.stockRowAtWrite({ status: "SOLD", company_uuid: " c-1 " }, "c-1"), { ok: true });
+    /* a stock row that says nothing about who has the number does not stand in the way */
+    for (const status of ["released", "failed", "ordering"]) assert.deepEqual(R.stockRowAtWrite([{ status, company_uuid: "c-2" }], "c-1"), { ok: true }, status);
+});
+
+test("a number row is NOT written for a number the stock says is somebody else's, nobody's, or still on sale", () => {
+    const taken = { ok: false, message: "That number has just been taken. Please choose another." };
+    assert.deepEqual(R.stockRowAtWrite([{ status: "sold", company_uuid: "c-2" }], "c-1"), taken);
+    assert.deepEqual(R.stockRowAtWrite([{ status: "sold", company_uuid: null }], "c-1"), taken);
+    assert.deepEqual(R.stockRowAtWrite([{ status: "sold", company_uuid: "c-1" }], ""), taken, "a row for no company is nobody's");
+    /* on sale AFTER the claim was run cannot be - unless the claim did not run */
+    for (const status of ["free", "held"]) assert.deepEqual(R.stockRowAtWrite([{ status, company_uuid: null }], "c-1"), taken, status);
+    assert.equal(R.STOCK_NUMBER_TAKEN, "That number has just been taken. Please choose another.");
+    assert.equal(R.stockNotCheckedLine({ didNumber: "+12125550140", why: "x" }), "NUMBER_STOCK_NOT_CHECKED number=+12125550140 reason=x - the number row is written as it always was, without making sure its stock row says sold.");
+});

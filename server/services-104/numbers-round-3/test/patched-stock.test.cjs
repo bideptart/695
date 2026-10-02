@@ -38,7 +38,22 @@ const statements = [];
         if (flat === "UPDATE did_inventory SET status = 'sold', company_uuid = :company, sold_at = NOW(), held_until = NULL, held_by = NULL WHERE did_number = :number AND status IN ('free', 'held')") {
             const hit = Boolean(row && ["free", "held"].includes(row.status));
             if (hit) world.inventory[asked.number] = Object.assign({}, row, { status: "sold", company_uuid: asked.company });
+            /* (a test may have something happen between one order's claim and what that order does next) */
+            if (hit && world.afterClaim) { const next = world.afterClaim; world.afterClaim = null; await next(asked); }
             return [undefined, hit ? 1 : 0];
+        }
+        /* a number row is being written: its stock row is taken for the row's company, and read back */
+        if (flat === "UPDATE did_inventory SET status = 'sold', company_uuid = :company, sold_at = COALESCE(sold_at, NOW()), held_until = NULL, held_by = NULL WHERE did_number = :number AND status IN ('free', 'held')") {
+            const hit = Boolean(row && ["free", "held"].includes(row.status));
+            if (hit) {
+                world.inventory[asked.number] = Object.assign({}, row, { status: "sold", company_uuid: asked.company });
+                if (options.transaction && options.transaction.undo) options.transaction.undo.push(() => { world.inventory[asked.number] = row; });
+            }
+            world.atWrite.push({ number: asked.number, company: asked.company, took: hit, inTransaction: Boolean(options.transaction) });
+            return [undefined, hit ? 1 : 0];
+        }
+        if (flat === "SELECT status, company_uuid FROM did_inventory WHERE did_number = :number FOR UPDATE") {
+            return row ? [Object.assign({}, row)] : [];
         }
         if (/^SELECT uuid, did_number, .* FROM did_inventory WHERE did_number = :number LIMIT 1$/.test(flat)) {
             return row ? [Object.assign({ uuid: `stock-${asked.number}`, did_number: asked.number, country_iso: "US", region_name: "New York", area_name: "New York" }, row)] : [];
@@ -75,7 +90,7 @@ const CARRIER = "9f1c2d3e-0000-4000-8000-00000000c0de";   /* a number at the car
 const start = () => {
     reset();
     statements.length = 0;
-    world.stockFails = null;
+    world.stockFails = null; world.afterClaim = null; world.atWrite = [];
     world.inventory = {
         [MINE]: { status: "sold", company_uuid: COMPANY },
         [ON_SALE]: { status: "free", company_uuid: null },
@@ -183,4 +198,94 @@ test("if it cannot be found out whether a number row holds it, or the stock cann
     try { lines = await allLines(() => stock.returnToInventory(ON_SALE, { company: COMPANY, takenNow: true })); } finally { DIDNumber.count = count; }
     assert.deepEqual(world.inventory[ON_SALE], { status: "sold", company_uuid: COMPANY });
     assert.equal(lines.some((line) => /could not return number to stock: connection lost/.test(line)), true, "said, as a failed put-back always was - and not thrown at the order");
+});
+
+/* =============================================================================
+ * R2. When a number row is written, the number's stock row is taken again
+ * ========================================================================== */
+
+const store = require(at("helpers/numbersRound3Store.js"));
+const NumberRows = require(at("models/DIDNumber.js")).default;
+/* A number row, written the way every purchase path writes one: through the
+   model, whose hook (stood in for in ./world3.cjs, and held to the real model
+   in ./patched-model.test.cjs) takes the stock row first. */
+const writeRow = (number, company = COMPANY, options) => NumberRows.create({ company_uuid: company, did_number: `+${number}`, user_uuid: ADMIN, type: "P" }, options);
+const liveRows = (number) => world.numbers.filter((row) => row.did_number === `+${number}` && !row.deleted_at).map((row) => row.company_uuid);
+
+test("R2, the interleaving: one company, two orders - X takes a stock number and a carrier number, Y takes the same stock number; X fails and puts it back; Y then writes its number row - and the number is NOT left on sale", async () => {
+    start();
+    world.numbers = [];
+    let y;
+    /* between X's claim of the stock number and whatever X does next, Y's whole order runs: it is answered "already yours" */
+    world.afterClaim = async () => { y = await order([ON_SALE]); };
+    const x = await order([ON_SALE, CARRIER]);
+    assert.equal(y.answer.status, 200, "Y was told the number is its company's - as a payment tried again must be");
+    assert.deepEqual(y.answer.data.map((one) => one.didNumber), [ON_SALE]);
+    assert.match(String(x.answer.failed), /no longer available/, "X went on to the carrier and failed there");
+    assert.deepEqual(world.inventory[ON_SALE], { status: "free", company_uuid: null }, "X put back what it had taken: no number row held it yet. This is the moment the number is on sale again");
+    /* Y writes its number row */
+    await writeRow(ON_SALE);
+    assert.deepEqual(liveRows(ON_SALE), [COMPANY]);
+    assert.deepEqual(world.inventory[ON_SALE], { status: "sold", company_uuid: COMPANY }, "NEGATIVE CONTROL: the number is on an account, and its stock row says sold to that company - not free");
+    assert.deepEqual(world.atWrite, [{ number: ON_SALE, company: COMPANY, took: true, inTransaction: false }]);
+});
+
+test("R2, the same interleaving when somebody else bought the number in between: Y's number row is not written", async () => {
+    start();
+    world.numbers = [];
+    world.afterClaim = async () => { await order([ON_SALE]); };
+    await order([ON_SALE, CARRIER]);
+    assert.equal(world.inventory[ON_SALE].status, "free");
+    /* another company takes the number that is on sale again - and has not written its own number row yet */
+    await stock.claimFromInventory(ON_SALE, OTHER_COMPANY);
+    await assert.rejects(() => writeRow(ON_SALE), (error) => error.message === "That number has just been taken. Please choose another." && error.inventoryConflict === true);
+    assert.deepEqual(liveRows(ON_SALE), [], "NEGATIVE CONTROL: no number row was written for the company that lost it");
+    assert.deepEqual(world.inventory[ON_SALE], { status: "sold", company_uuid: OTHER_COMPANY }, "and it is still the other company's");
+    /* the other company's own number row is written */
+    await writeRow(ON_SALE, OTHER_COMPANY);
+    assert.deepEqual(liveRows(ON_SALE), [OTHER_COMPANY]);
+});
+
+test("R2: the stock row is taken in the transaction the number row is written in - and is put back with it if that is rolled back", async () => {
+    start();
+    world.numbers = [];
+    const db = require(at("config/database.js")).sequelize;
+    const transaction = await db.transaction();
+    await writeRow(ON_SALE, COMPANY, { transaction });
+    assert.deepEqual(world.atWrite, [{ number: ON_SALE, company: COMPANY, took: true, inTransaction: true }]);
+    assert.equal(world.inventory[ON_SALE].status, "sold");
+    await transaction.rollback();
+    assert.deepEqual(world.inventory[ON_SALE], { status: "free", company_uuid: null }, "an order that did not happen leaves the stock as it found it");
+});
+
+test("R2: a number row for a number the company already has in the stock, for one that was never in it, and for one the stock has let go of, is written as before", async () => {
+    start();
+    world.numbers = [];
+    await writeRow(MINE);
+    assert.deepEqual([world.inventory[MINE], world.atWrite.map((one) => one.took)], [{ status: "sold", company_uuid: COMPANY }, [false]]);
+    await writeRow("12125550199");
+    assert.equal(world.inventory["12125550199"], undefined, "a number bought at the carrier gets no stock row");
+    world.inventory["12125550188"] = { status: "released", company_uuid: OTHER_COMPANY };
+    await writeRow("12125550188");
+    assert.deepEqual(world.inventory["12125550188"], { status: "released", company_uuid: OTHER_COMPANY }, "a row the stock has let go of says nothing about who has the number, and is left as it is");
+    assert.equal(world.numbers.length, 3);
+});
+
+test("R2: if the stock cannot be read or written at all, that is said - and the number row is written as it always was", async () => {
+    start();
+    world.numbers = [];
+    world.stockFails = new Error("Table 'did_inventory' doesn't exist");
+    const lines = await allLines(() => writeRow(ON_SALE));
+    assert.deepEqual(lines.filter((line) => line.startsWith("NUMBER_STOCK_NOT_CHECKED")), ["NUMBER_STOCK_NOT_CHECKED number=+12125550141 reason=Table 'did_inventory' doesn't exist - the number row is written as it always was, without making sure its stock row says sold."]);
+    assert.deepEqual(liveRows(ON_SALE), [COMPANY]);
+});
+
+test("R2: a row with no number, or for no company, asks the stock nothing", async () => {
+    start();
+    statements.length = 0;
+    await store.holdStockRow({ company_uuid: COMPANY, did_number: "" }, {});
+    await store.holdStockRow({ company_uuid: "", did_number: `+${ON_SALE}` }, {});
+    await store.holdStockRow(undefined, undefined);
+    assert.deepEqual(statements, []);
+    assert.equal(world.inventory[ON_SALE].status, "free");
 });
