@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { mockApi, signedIn } from './support/api-mock';
+import { ME_UUID, OTHER_UUID, mockApi, signedIn, socketConnected, socketEmits } from './support/api-mock';
 
 /* Journey 6 of 6: sign out.
    This journey has no refusal path - nobody is ever told they may not leave -
@@ -63,6 +63,80 @@ test('signing out forgets what the portal stored for the person, and keeps what 
   expect(left.draft).toBeNull();
   expect(left.local).toContain('mcm-theme');
   expect(left.local).toContain('ucaas-device-id');
+});
+
+/* A message somebody started and did not send.
+ *
+ * The Messenger keeps unsent text for each conversation - in memory, and in
+ * session storage so that it survives a reload. Sign-out emptied session
+ * storage and then reloaded; the reload fired the Messenger's own "leaving the
+ * page" handler, which wrote the drafts it still held in memory straight back.
+ * Session storage survives a reload, so the next person to sign in on that tab
+ * was shown what the last one had been typing, in the same conversation.
+ *
+ * So this types a real draft, in a real conversation, and looks for it after
+ * signing out and again after somebody signs in. */
+const DRAFT = 'Half a message that was never sent';
+const CHAT_ID = `${ME_UUID}_${OTHER_UUID}`;
+const CHAT_URL = `/messenger?chatType=chat&chatId=${CHAT_ID}&type=direct`;
+
+const openTheConversation = async (page: import('@playwright/test').Page) => {
+  await page.goto(CHAT_URL);
+  const composer = page.locator('[data-slate-editor]');
+  /* The server sends the person's conversations over the socket. Said again
+     until the conversation is open: each page load makes a new connection,
+     and what is said before it is made is not heard. */
+  await expect(async () => {
+    expect(socketConnected(page)).toBe(true);
+    socketEmits(page, 'get-chats', {
+      chats: [{
+        chatId: CHAT_ID,
+        isGroupChat: false,
+        isDeleted: false,
+        unreadCount: 0,
+        updatedAt: new Date().toISOString(),
+        users: [
+          { uuid: ME_UUID, first_name: 'Ada', last_name: 'Lovelace', email: 'ada@example.invalid', extension: '1001' },
+          { uuid: OTHER_UUID, first_name: 'Grace', last_name: 'Hopper', email: 'grace@example.invalid', extension: '1002' },
+        ],
+      }],
+    });
+    await expect(composer).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
+  return composer;
+};
+
+const storedText = (page: import('@playwright/test').Page) =>
+  page.evaluate(() => JSON.stringify({ ...window.sessionStorage }) + JSON.stringify({ ...window.localStorage }));
+
+test('a message that was being typed is not left for the next person: gone from the browser at sign-out, and the composer is empty after the next sign-in', async ({ page }) => {
+  await mockApi(page, { socket: {}, messenger: {} });
+  await signedIn(page);
+
+  const composer = await openTheConversation(page);
+  await composer.click();
+  await page.keyboard.type(DRAFT, { delay: 10 });
+  /* It really is being kept: this is the draft, in the browser's storage. */
+  await expect.poll(() => storedText(page)).toContain(DRAFT);
+
+  /* Sign out, from the same screen. */
+  const avatar = page.getByRole('button', { name: 'Ada Lovelace' });
+  await avatar.click();
+  await page.getByText('Sign out', { exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Log in to your account' })).toBeVisible({ timeout: 20_000 });
+
+  /* Nothing of it is left in this tab's storage - not written back by the
+     page as it was torn down, and not under any key. */
+  expect(await storedText(page)).not.toContain(DRAFT);
+  expect(await page.evaluate(() => Object.keys(window.sessionStorage).filter((key) => key.includes('draft')).map((key) => `${key}=${window.sessionStorage.getItem(key)}`))).toEqual([]);
+
+  /* The next sign-in on this tab opens the same conversation to an empty box. */
+  await signedIn(page);
+  const again = await openTheConversation(page);
+  await expect(again).not.toContainText(DRAFT);
+  await expect(again).not.toContainText('Half a message');
+  await expect(page.locator('body')).not.toContainText(DRAFT);
+  expect(await storedText(page)).not.toContain(DRAFT);
 });
 
 test('a signed-out browser cannot reach a screen by typing its address', async ({ page }) => {

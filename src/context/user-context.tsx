@@ -1,5 +1,5 @@
 import { PAYMENT_REQUIRED_FLAG_KEY, PLAN_PENDING_FLAG_KEY, SESSION_NAME } from '@/lib/utils';
-import { forgetSignedInPerson, forgetsPersonWhenSessionIsLost } from '@/lib/sign-out-storage';
+import { forgetSignedInPersonHere, forgetsPersonWhenSessionIsLost } from '@/lib/sign-out-storage';
 import { sessionEndNoticeIsUp } from '@/lib/session-end';
 import { DASHBOARDCONST } from '@/pages/dashboard/constant';
 import { getUserDetails } from '@/services/api';
@@ -103,7 +103,7 @@ export const UserProvider = ({ children }: { children: ReactNode }) => {
         localStorage.removeItem(SESSION_NAME);
         localStorage.removeItem(DASHBOARDCONST?.dashboardType);
       }
-      if (forgetPerson) forgetSignedInPerson(window.localStorage, window.sessionStorage);
+      if (forgetPerson) forgetSignedInPersonHere();
       setCurrentUser(undefined);
       window.location.reload();
     } catch (error) {

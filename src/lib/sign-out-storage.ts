@@ -121,6 +121,50 @@ export const forgetSignedInPerson = (
   return removed;
 };
 
+/* ---- what is held in memory -------------------------------------------------
+ *
+ * Emptying storage is not enough when a screen also holds the person's things
+ * in memory and writes them back as it is torn down. The Messenger does: it
+ * keeps unsent drafts in module memory and persists them on unmount and on
+ * `beforeunload` - and sign-out reloads the page, so the drafts were written
+ * back into session storage AFTER the wipe, and session storage survives a
+ * reload. The next person on that tab was shown what the last one had typed.
+ *
+ * So forgetting has two halves, in this order: first everything that holds
+ * something in memory is told to drop it (an event, because those screens are
+ * loaded on demand and this file must not import them), then storage is
+ * emptied. A holder must also refuse to write once there is no session - see
+ * `mayKeepForSession`.
+ */
+export const PERSON_FORGOTTEN_EVENT = 'mcm:person-forgotten';
+
+/** In this browser: memory first, then storage. Never throws. */
+export const forgetSignedInPersonHere = (): string[] => {
+  if (typeof window === 'undefined') return [];
+  try {
+    window.dispatchEvent(new CustomEvent(PERSON_FORGOTTEN_EVENT));
+  } catch {
+    /* A browser without CustomEvent still has its storage emptied. */
+  }
+  let local: Storage | null = null;
+  let session: Storage | null = null;
+  try {
+    local = window.localStorage;
+    session = window.sessionStorage;
+  } catch {
+    /* Storage blocked outright: nothing is kept there either. */
+  }
+  return forgetSignedInPerson(local, session);
+};
+
+/**
+ * Whether something may be written to storage on behalf of a signed-in
+ * person: only while there is a session. The token is the first thing a
+ * sign-out removes, so anything that checks this cannot write a person's
+ * things back after they have left - however late it runs.
+ */
+export const mayKeepForSession = (token: unknown): boolean => typeof token === 'string' && token.trim().length > 0;
+
 /**
  * Whether a session that simply stopped working takes the person's stored
  * things with it.

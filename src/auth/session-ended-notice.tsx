@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
 import { Button } from '@/components/ui/button';
 import { SESSION_NAME } from '@/lib/utils';
-import { forgetSignedInPerson } from '@/lib/sign-out-storage';
+import { forgetSignedInPersonHere } from '@/lib/sign-out-storage';
 import {
   SESSION_ENDED_EVENT,
   SESSION_ENDED_NOTICE,
@@ -89,7 +89,7 @@ const SessionEndedNotice = () => {
       forgetStorage: () => {
         /* Not if a session has been started since - in another tab, by this
            person - because storage is shared between tabs. */
-        if (!hasToken()) forgetSignedInPerson(window.localStorage, window.sessionStorage);
+        if (!hasToken()) forgetSignedInPersonHere();
       },
     });
   }, [queryClient]);

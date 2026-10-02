@@ -593,6 +593,16 @@ export type MockOptions = {
   /** The plans on sale, as GET /api/plan/list returns them. Unset, the list is empty as before. */
   plans?: Json[];
   /**
+   * The Messenger screen. It reads a second service (inbox-api: inboxes,
+   * labels, teams, conversations) whose lists come in a different envelope -
+   * `{ success, data, meta }` - and it does not open on the empty answer the
+   * rest of this mock gives. Set, those lists are answered empty in their own
+   * shape and the plan carries the chat feature, so a journey can open a
+   * direct conversation with a colleague and type in it. Unset, nothing here
+   * answers and every journey written before it is as it was.
+   */
+  messenger?: Record<string, never>;
+  /**
    * Giving a person a NEW number from People (POST /api/did/assign-number),
    * with the lists its picker reads. Unset, none of it answers and every
    * journey written before it is as it was.
@@ -736,6 +746,13 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
       /* The handshake: a session, nothing to upgrade to, and pings so far
          apart that no journey has to answer one. */
       if (request.method() === 'GET' && !url.searchParams.get('sid')) {
+        /* A page that was reloaded left a long poll waiting. Let it go, or it
+           is handed the new connection's first packet and the new page never
+           hears that it is connected. */
+        if (state.waiting) {
+          state.waiting('6');
+          state.waiting = null;
+        }
         state.queue = [];
         state.connected = false;
         return text(`0${JSON.stringify({ sid: 'e2e-engine', upgrades: [], pingInterval: 600_000, pingTimeout: 600_000, maxPayload: 1_000_000 })}`);
@@ -961,6 +978,8 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
                     ...(options.numberActions ? { virtual_numbers: { IS_SHOW: true, action: { ...FAX_FEATURES.virtual_numbers.action, ...options.numberActions } } } : {}),
                   }
                 : PLAN_FEATURES),
+              /* The chat feature, where a journey opens the Messenger. */
+              ...(options.messenger ? { chat: { IS_SHOW: true, action: { view: true }, access: { DIRECT_MESSAGE: true, TEAM_MESSAGE: true, UPLOAD_FILES: true } } } : {}),
               ...(options.planFeatures || {}),
             },
           },
@@ -1496,6 +1515,12 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
 
       case pathname.endsWith('/api/did/user-assigned') && Boolean(options.userAssigned):
         return json(rows(options.userAssigned?.[String(body?.user_uuid || '')] || []));
+
+      /* --- the Messenger's second service (own block: portal security) ------
+         inbox-api's lists, in its own envelope, answered empty. Only for a
+         journey that sets `messenger`. */
+      case Boolean(options.messenger) && request.method() === 'GET' && /\/api\/(inboxes|labels|teams|conversations|contact_groups|canned_responses|macros|custom_filters|custom_attribute_definitions|translation)(\/|$)/.test(pathname):
+        return json({ success: true, data: [], meta: { total_count: 0, current_page: 1, total_pages: 1 } } as Json);
 
       /* --- a new number for a person (own block: portal security, F7) -------
          Answered only when a journey sets `includedNumbers`. The shapes are

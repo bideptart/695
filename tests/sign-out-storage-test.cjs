@@ -16,6 +16,9 @@ const {
   isKeptAtSignOut,
   forgetSignedInPerson,
   forgetsPersonWhenSessionIsLost,
+  forgetSignedInPersonHere,
+  mayKeepForSession,
+  PERSON_FORGOTTEN_EVENT,
 } = require('./sign-out-storage.build.cjs');
 
 let passed = 0;
@@ -141,6 +144,41 @@ check('every kept key says why', [...KEPT_AT_SIGN_OUT, ...KEPT_PREFIXES_AT_SIGN_
   const unused = [...KEPT_AT_SIGN_OUT, ...KEPT_PREFIXES_AT_SIGN_OUT].map((kept) => kept.key).filter((key) => !text.includes(key));
   check('every kept key is one the portal still uses', unused.length === 0, unused.join(', '));
 }
+
+/* ---- what is held in memory goes first ------------------------------------- */
+/* The Messenger held unsent drafts in memory and wrote them back into session
+   storage as the page was left - after sign-out had emptied it. So whatever
+   holds something is told to drop it BEFORE storage is emptied, and may not
+   write once there is no session. */
+{
+  const local = storageOf({ 'ucaas-public-token': 't', 'mcm-theme': 'dark', other: 'x' });
+  const session = storageOf({ mcm_chat_drafts_saved: '{"c_main":{"message":"half a message"}}' });
+  const order = [];
+  const heard = [];
+  global.CustomEvent = class { constructor(type) { this.type = type; } };
+  global.window = {
+    localStorage: local,
+    sessionStorage: session,
+    dispatchEvent: (event) => { heard.push(event.type); order.push(`event:${session.length}`); return true; },
+  };
+  const removed = forgetSignedInPersonHere();
+  order.push(`after:${session.length}`);
+  check('the holders are told once, by name', JSON.stringify(heard) === JSON.stringify([PERSON_FORGOTTEN_EVENT]) && PERSON_FORGOTTEN_EVENT === 'mcm:person-forgotten');
+  check('and are told BEFORE storage is emptied', JSON.stringify(order) === JSON.stringify(['event:1', 'after:0']), order.join(', '));
+  check('then storage is emptied by the same rule', session.length === 0 && local.getItem('mcm-theme') === 'dark' && local.getItem('other') === null && removed.includes('other'));
+
+  /* A listener that throws must not keep the storage. */
+  const again = storageOf({ other: 'x' });
+  global.window = { localStorage: again, sessionStorage: storageOf({ d: '1' }), dispatchEvent: () => { throw new Error('a holder failed'); } };
+  let threw = false;
+  try { forgetSignedInPersonHere(); } catch { threw = true; }
+  check('a holder that throws does not stop the forgetting', !threw && again.getItem('other') === null && global.window.sessionStorage.length === 0);
+  delete global.window;
+  check('with no browser at all it does nothing, and does not throw', forgetSignedInPersonHere().length === 0);
+  delete global.CustomEvent;
+}
+check('something may be kept only while there is a session', mayKeepForSession('a.session.token') === true);
+check('and not without one', [mayKeepForSession(null), mayKeepForSession(undefined), mayKeepForSession(''), mayKeepForSession('   '), mayKeepForSession(0)].every((kept) => kept === false));
 
 /* ---- a session that stopped working ---------------------------------------- */
 check('a lost session forgets the person', forgetsPersonWhenSessionIsLost({ paymentRequired: false, planPending: false }) === true);
