@@ -87,6 +87,38 @@ test("NEGATIVE CONTROL: SERVICE_LOG_BODIES=full writes whole answers again, stil
     }
 });
 
+test("NEGATIVE CONTROL: a text of an answer is redacted before it is cut, and a line is made short before it meets the ceiling - through the real logger", async () => {
+    /* a signed token longer than the cut, under a name nothing would guess; and JSON in a text whose password the cut would fall inside */
+    const long = ["eyJhbGciOiJSUzI1NiIsImtpZCI6Im1hZGUtdXAifQ", `eyJ${"bWFkZS11cC1wYXlsb2Fk".repeat(40)}`, "c2lnbmF0dXJlLW1hZGUtdXAtZm9yLXRoaXMtZmlsZQ"].join(".");
+    const inner = `${"x".repeat(285)}{"user":"ada","password":"hunter2-made-up-and-long-enough-to-cross"}${"y".repeat(100)}`;
+    let marker = `cut-marker-${Date.now()}`;
+    answer = () => ({ status: 200, data: { success: true, data: { message: marker, result: { blob: long, detail: inner } } } });
+    await SmsApiService.callSmsApi("fax/list", "POST", { page: 1 }, USER);
+    assert.ok(await waitFor(() => logText("combined").includes(marker)));
+    let line = lineWith("combined", marker);
+    assert.equal(line.includes("eyJ"), false, "nothing of the token: not its header, not the beginning of who it is for");
+    assert.equal(line.includes("hunter2"), false, "nothing of the password the cut fell inside");
+    assert.equal(JSON.parse(line).responseData.data.result.blob, `*****...[cut: ${long.length} characters in all]`);
+    /* an answer of megabytes: summarised to a short line, which is searched - not withheld for its length */
+    marker = `big-marker-${Date.now()}`;
+    const many = Array.from({ length: 12000 }, (_, i) => ({ uuid: `u-${i}`, email: `person${i}@example.com`, note: "x".repeat(300) }));
+    answer = () => ({ status: 200, data: { success: true, data: { message: marker, token: "tokMADEUP9f8e7d6c5b4a", result: { rows: many } } } });
+    assert.ok(JSON.stringify(many).length > 3 * 1024 * 1024);
+    await SmsApiService.callSmsApi("fax/list", "POST", { page: 1 }, USER);
+    assert.ok(await waitFor(() => logText("combined").includes(marker)));
+    line = lineWith("combined", marker);
+    assert.ok(line.length < 600 && !line.includes("withheld"), `the line is ${line.length} characters`);
+    assert.deepEqual(JSON.parse(line).responseData.data, { message: marker, token: "*****", result: { rows: "[list of 12000]" } });
+    /* THE CONTROL: with whole answers asked for, that same line is longer than the ceiling - and is then not searched, and not written */
+    marker = `whole-marker-${Date.now()}`;
+    answer = () => ({ status: 200, data: { success: true, data: { message: marker, result: { rows: many } } } });
+    const before = logText("combined").length;
+    process.env.SERVICE_LOG_BODIES = "full";
+    try { await SmsApiService.callSmsApi("fax/list", "POST", { page: 1 }, USER); } finally { delete process.env.SERVICE_LOG_BODIES; }
+    assert.ok(await waitFor(() => /\[withheld: \d+ bytes, too long to scan\]\n?$/.test(logText("combined").slice(before))), "its length, and nothing of it");
+    assert.equal(logText("combined").slice(before).includes("person11999@example.com"), false);
+});
+
 test("an error's line is the line it was: its message and its stack are kept whole", async () => {
     const { catchErrors } = require(at("helpers/responseHelper.js"));
     const marker = `stack-marker-${Date.now()}`;
@@ -203,6 +235,26 @@ test("NEGATIVE CONTROL gap b: the request log of a sign-in with Google does not 
     assert.ok(lines.join("").includes("/api/auth/google/callback?credential=*****&state=1"), lines.join(""));
 });
 
+test("NEGATIVE CONTROL: a request whose body is longer than the ceiling is written to the request log as its length - the logger does not search it, and is not held by it", async () => {
+    /* what the review sent: a JSON body whose text repeats the beginning of a rule's pattern */
+    for (const piece of ["eyJaaaaaaaaa-", "[MASTER_OTP] ", '\\"otp\\": \\"']) {
+        const body = { note: piece.repeat(Math.ceil(300 * 1024 / piece.length)), password: "hunter2-made-up" };
+        const started = Date.now();
+        const text = await requestLogged({ url: "/api/anything", body, answer: JSON.stringify({ success: false }) });
+        const took = Date.now() - started;
+        assert.ok(took < 1000, `${took} ms for 300 kB of ${JSON.stringify(piece)}`);
+        assert.ok(/^\n\[withheld: \d+ bytes, too long to scan\]\n$/.test(text), JSON.stringify(text.slice(0, 80)) + JSON.stringify(text.slice(-40)));
+        assert.equal(text.includes("hunter2"), false);
+    }
+    /* a body under it is searched, and quickly, whatever it repeats */
+    for (const piece of ["eyJaaaaaaaaa-", "[MASTER_OTP] ", '\\"otp\\": \\"']) {
+        const started = Date.now();
+        const text = await requestLogged({ url: "/api/anything", body: { note: piece.repeat(Math.floor(120 * 1024 / piece.length)), password: "hunter2-made-up" }, answer: JSON.stringify({ success: false }) });
+        assert.ok(Date.now() - started < 1000, `${Date.now() - started} ms for 120 kB of ${JSON.stringify(piece)}`);
+        assert.ok(text.includes('"password":"*****"') && text.includes("URL: api.example.invalid/api/anything"), text.slice(0, 120));
+    }
+});
+
 test("NEGATIVE CONTROL: the request apply-log-redaction.sh sends after the restart is in the access log, and none of its three made-up values is", async () => {
     /* exactly what the script sends: a value under the name `credential`, a
        signed token under a name nothing would guess, and a document's address
@@ -232,55 +284,62 @@ test("NEGATIVE CONTROL: the request log of a fax send does not hold the stored d
  * The line written when the support sign-in code is used
  * ========================================================================== */
 
-/* The statement, taken out of the installed file and run with the names it
-   uses: what it writes is what the server would write. */
-const written = (rel, find, names) => {
-    const src = fs.readFileSync(at(rel), "utf8");
-    const found = [...src.matchAll(find)].map((one) => one[0]);
-    return found.map((statement) => {
-        const lines = [];
-        const consoleLike = { warn: (...parts) => lines.push(parts.join(" ")) };
-        const requireLike = (name) => require(path.resolve(path.dirname(at(rel)), name));
-        // eslint-disable-next-line no-new-func
-        new Function("console", "require", "process", ...Object.keys(names), statement)(consoleLike, requireLike, { env: { ENVIRONMENT: "production" } }, ...Object.values(names));
-        return lines.join("\n");
-    });
-};
+/* The lines themselves - where each is, the names it uses, what it must write -
+   are in lines.cjs, which patch-tree.test.sh also runs against a tree whose
+   helper another patch's --restore has put back. */
+const { SITES, WHOLE, written, everyLine } = require("./lines.cjs");
 
-test("NEGATIVE CONTROL: \"[MASTER_OTP] bypass used\" names the person by the first letter of their address and its domain - in both places it is written - and the settings line the same", () => {
-    const used = written("controllers/AuthController.js", /console\.warn\(`\[MASTER_OTP\] bypass used [^\n]*\);/g, { normalizedEmail: "ada.lovelace@example.com", normalizedDeviceId: "7f3c2a10-0000-4000-8000-00000000d001", trustedClientIp: "203.0.113.9" });
-    assert.deepEqual(used, Array(2).fill("[MASTER_OTP] bypass used email=a*****@example.com device=7f3c2a10-0000-4000-8000-00000000d001 ip=203.0.113.9 env=production"), "the sign-in by e-mailed code, and the second step of a sign-in");
-    const changed = written("services/MasterOtpSettingService.js", /console\.warn\(`\[MASTER_OTP\] settings changed [^\n]*\);/g,
-        { replacements: { updated_by_email: "ops.admin@example.com", updated_by: "u-9" }, normalizeIp: (ip) => ip, clientIp: "203.0.113.9", enabled: true, ips: ["203.0.113.9"], newOtp: "x" });
-    assert.deepEqual(changed, ["[MASTER_OTP] settings changed by=o*****@example.com ip=203.0.113.9 enabled=true ips=1 otp_changed=true"]);
-    for (const text of used.concat(changed)) assert.equal(/lovelace|ops\.admin/.test(text), false);
+test("NEGATIVE CONTROL: every line default-api writes straight to pm2's log names a person by the first letter of their address and its domain, or the last four digits of their number - never whole", () => {
+    assert.ok(SITES.length >= 5);
+    for (const { site, wrote, wanted, threw } of everyLine(DIST)) {
+        assert.equal(threw, null, `${site.rel}: ${threw && threw.message}`);
+        assert.deepEqual(wrote, wanted.full, site.rel);
+        for (const line of wrote) for (const whole of WHOLE) assert.equal(line.includes(whole), false, `${site.rel}: ${whole}`);
+    }
+    /* "[MASTER_OTP] bypass used" is written in two places: the sign-in by e-mailed code, and the second step of a sign-in */
+    const used = written(DIST, "controllers/AuthController.js", /console\.warn\(`\[MASTER_OTP\] bypass used [^\n]*\);/g, { normalizedEmail: "ada.lovelace@example.com", normalizedDeviceId: "7f3c2a10-0000-4000-8000-00000000d001", trustedClientIp: "203.0.113.9" });
+    assert.deepEqual(used, Array(2).fill("[MASTER_OTP] bypass used email=a*****@example.com device=7f3c2a10-0000-4000-8000-00000000d001 ip=203.0.113.9 env=production"));
     /* an administrator known only by an id is written as before */
-    assert.deepEqual(written("services/MasterOtpSettingService.js", /console\.warn\(`\[MASTER_OTP\] settings changed [^\n]*\);/g,
+    assert.deepEqual(written(DIST, "services/MasterOtpSettingService.js", /console\.warn\(`\[MASTER_OTP\] settings changed [^\n]*\);/g,
         { replacements: { updated_by: "u-9" }, normalizeIp: (ip) => ip, clientIp: "::1", enabled: false, ips: [], newOtp: "" }), ["[MASTER_OTP] settings changed by=u-9 ip=::1 enabled=false ips=0 otp_changed=false"]);
     /* nothing else of the sign-in was changed: the other [MASTER_OTP] line, which names no address, is as it was */
     const auth = fs.readFileSync(at("controllers/AuthController.js"), "utf8");
     assert.equal(auth.split("console.warn(`[MASTER_OTP] rejected: correct code, ip not allowed ip=${trustedClientIp} allowlist_size=${masterOtpAllowedIps.length} production=${isProduction}`);").length - 1, 2);
-    /* the two other lines of the sign-in that name the person: a trusted device's sign-in that skipped its code, or was refused that */
-    const names = { normalizedEmail: "ada.lovelace@example.com", normalizedDeviceId: "d-1", trustedRows: [{ created_at: "2026-10-01" }], trustDays: 30 };
-    assert.deepEqual(written("controllers/AuthController.js", /console\.warn\(`\[MFA_REQUIRED\] trusted-device skip refused [^\n]*\);/g, names), ["[MFA_REQUIRED] trusted-device skip refused email=a*****@example.com device=d-1"]);
-    assert.deepEqual(written("controllers/AuthController.js", /console\.warn\(`\[TRUSTED_DEVICE\] otp skipped [^\n]*\);/g, names), ["[TRUSTED_DEVICE] otp skipped email=a*****@example.com device=d-1 verified_at=2026-10-01 days=30"]);
-    /* and the back office's allowlist */
-    assert.deepEqual(written("services/AdminPortalAccessService.js", /console\.warn\(`\[ADMIN_ACCESS\] allowlist saved [^\n]*\);/g, { data: { updated_by_email: "ops.admin@example.com" }, me: "203.0.113.9", ips: [1, 2] }),
-        ["[ADMIN_ACCESS] allowlist saved by=o*****@example.com ip=203.0.113.9 count=2"]);
     assert.equal(auth.split("email=${normalizedEmail}").length - 1, 0, "no line of the sign-in is left that writes the address whole");
     assert.equal(auth.split("/*MCM_LOG_REDACTION_V1*/").length - 1, 4);
-    /* THE WHOLE TREE: no console line names a person by `email=` or `by=` without the mask */
+    /* THE WHOLE TREE: no console line writes `email=` or `by=` from a name without the guarded mask */
     const unmasked = [];
     const look = (dir) => {
         for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
             const full = path.join(dir, entry.name);
             if (entry.isDirectory()) { if (entry.name !== "logs") look(full); continue; }
             if (!entry.name.endsWith(".js")) continue;
-            for (const found of fs.readFileSync(full, "utf8").matchAll(/console\.(?:warn|log|error|info)\(`[^`\n]*\b(?:email|by)=\$\{(?!require\("\.\.\/helpers\/requestLogRedaction"\)\.maskEmail\()[^`\n]*`/g)) unmasked.push(`${path.relative(DIST, full)}: ${found[0].slice(0, 60)}`);
+            for (const found of fs.readFileSync(full, "utf8").matchAll(/console\.(?:warn|log|error|info)\(`[^`\n]*\b(?:email|by)=\$\{(?!(?:\/\*MCM_LOG_REDACTION_V1\*\/ )?\(\(value\) => \{ try \{ const mask = require\()[^`\n]*`/g)) unmasked.push(`${path.relative(DIST, full)}: ${found[0].slice(0, 60)}`);
         }
     };
     look(DIST);
     assert.deepEqual(unmasked, []);
+});
+
+test("NEGATIVE CONTROL: not one of those lines can throw - with a helper that has no such function, or that cannot be loaded, each writes a fixed mask and carries on", () => {
+    /* an earlier copy of the helper, as another patch's --restore can put back: it redacts, and knows nothing of maskEmail */
+    const earlier = { redactLogText: (text) => text, isSecretKey: () => false };
+    for (const helper of [earlier, {}, { maskEmail: "not a function", maskContact: null }, new Error("Cannot find module '../helpers/requestLogRedaction'")]) {
+        for (const { site, wrote, wanted, threw } of everyLine(DIST, helper)) {
+            assert.equal(threw, null, `${site.rel}: THREW ${threw && threw.message}`);
+            assert.deepEqual(wrote, wanted.bare, site.rel);
+            for (const line of wrote) for (const whole of WHOLE) assert.equal(line.includes(whole), false, `${site.rel}: ${whole}`);
+        }
+    }
+    /* a function that itself throws: the same */
+    const throwing = { maskEmail() { throw new Error("no"); }, maskContact() { throw new Error("no"); } };
+    for (const { site, wrote, wanted, threw } of everyLine(DIST, throwing)) { assert.equal(threw, null, site.rel); assert.deepEqual(wrote, wanted.bare, site.rel); }
+    /* THE CONTROL: the call as the first cut of this patch made it - require(...).maskEmail(x), unguarded - throws with that same helper,
+       and the [TRUSTED_DEVICE] line stands inside the try whose catch sends the person a code after all */
+    const unguarded = "console.warn(`[TRUSTED_DEVICE] otp skipped email=${require(\"../helpers/requestLogRedaction\").maskEmail(normalizedEmail)} device=${normalizedDeviceId}`);";
+    assert.throws(() => new Function("console", "require", "normalizedEmail", "normalizedDeviceId", unguarded)({ warn() {} }, () => earlier, "ada.lovelace@example.com", "d-1"), /maskEmail is not a function/);
+    const auth = fs.readFileSync(at("controllers/AuthController.js"), "utf8");
+    assert.equal(/requestLogRedaction"\)\.mask[A-Za-z]+\(/.test(auth), false, "no unguarded call is left in the sign-in");
 });
 
 /* =============================================================================
@@ -292,7 +351,8 @@ test("the helpers on the tree are this checkout's, and every service logger stil
     assert.equal(fs.readFileSync(at("helpers/requestLogRedaction.js"), "utf8"), fs.readFileSync(path.join(here, "fax-settlement", "requestLogRedaction.js"), "utf8"));
     assert.equal(fs.readFileSync(at("helpers/numbersRound3.js"), "utf8"), fs.readFileSync(path.join(here, "numbers-round-3", "numbersRound3.js"), "utf8"));
     const redaction = require(at("helpers/requestLogRedaction.js"));
-    for (const name of ["redactLogText", "isSecretKey", "bodyForLog", "maskEmail", "answerForLog", "serviceLogLine", "serviceLogBodies"]) assert.equal(typeof redaction[name], "function", name);
+    for (const name of ["redactLogText", "redactStoredLogText", "isSecretKey", "bodyForLog", "maskEmail", "answerForLog", "serviceLogLine", "serviceLogBodies"]) assert.equal(typeof redaction[name], "function", name);
+    assert.ok(Array.isArray(redaction.RULES) && redaction.SCAN_MAX === 256 * 1024);
     let loggers = 0;
     const walk = (dir) => {
         for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {

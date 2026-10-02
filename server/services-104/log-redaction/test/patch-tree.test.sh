@@ -407,6 +407,34 @@ else
   else
     bad "all taken off: rc=$rc" "$(diff -r "$WORK/base" "$WORK/t" | head -5; tail -4 "$WORK/out")"
   fi
+  # NUMBER AGEING FIRST (it brings the third round's helpers), THEN THIS PATCH,
+  # THEN NUMBER AGEING PUT BACK: its --restore puts the helper back as it was
+  # before it - an earlier copy, with no maskEmail in it - under this patch's
+  # edited lines. Every one of those lines must still run: none may throw (the
+  # [TRUSTED_DEVICE] line stands in the try whose catch sends a code after
+  # all), and each writes a fixed mask in place of the address or the number.
+  if [ -f "$AGEING" ]; then
+    rm -rf "$WORK/t"; cp -a "$WORK/base" "$WORK/t" && on "$WORK/t" age log
+    python3 "$AGEING" "$WORK/t" --restore age > "$WORK/out" 2>&1; rc=$?
+    node "$HERE/lines.cjs" "$WORK/t" > "$WORK/lines.out" 2>&1; rc_lines=$?
+    PARSES=1; for f in $EDITED; do node --check "$WORK/t/$f" 2> /dev/null || PARSES=0; done
+    if grep -q 'maskEmail' "$WORK/t/helpers/requestLogRedaction.js"; then WANT='written by the helper'; else WANT=' 0 written by the helper.s functions, [0-9]* with the fixed mask, 0 wrong'; fi
+    if [ "$rc" = 0 ] && [ "$rc_lines" = 0 ] && [ $PARSES = 1 ] && grep -q "$WANT" "$WORK/lines.out" && grep -q ', 0 wrong$' "$WORK/lines.out" && grep -q 'MCM_LOG_REDACTION_V1' "$WORK/t/controllers/AuthController.js"; then
+      ok "NEGATIVE CONTROL: number ageing first, this patch, then number ageing put back - the helper is an earlier copy again, and every edited line still runs: none throws, each writes a fixed mask ($(tail -1 "$WORK/lines.out"))"
+    else
+      bad "number ageing put back from under this patch: rc=$rc, the lines: rc=$rc_lines" "$(cat "$WORK/lines.out"; tail -3 "$WORK/out")"
+    fi
+    # THE CONTROL: the same order with the call as the first cut of this patch made it - unguarded.
+    sed -i -E 's/\(\(value\) => \{ try \{ const mask = require\("([^"]*)"\)\.(mask[A-Za-z]+); return typeof mask === "function" \? mask\(value\) : "\*{5}"; \} catch \(error\) \{ return "\*{5}"; \} \}\)\(/require("\1").\2(/g' "$WORK/t/controllers/AuthController.js"
+    node "$HERE/lines.cjs" "$WORK/t" > "$WORK/lines.out" 2>&1; rc_lines=$?
+    if grep -q 'maskEmail' "$WORK/t/helpers/requestLogRedaction.js"; then
+      ok "THE CONTROL: (this tree's helper already has the function: the unguarded call cannot be shown to throw here)"
+    elif [ "$rc_lines" != 0 ] && grep -q 'controllers/AuthController.js: THREW .*maskEmail is not a function' "$WORK/lines.out"; then
+      ok "THE CONTROL: the same order with the call unguarded, as the first cut made it - the sign-in's lines THROW 'maskEmail is not a function'"
+    else
+      bad "the unguarded call on a tree whose helper was put back did not throw - the test above proves nothing" "$(cat "$WORK/lines.out")"
+    fi
+  fi
   rm -rf "$WORK"/o.* "$WORK/t" "$WORK/t.before" "$WORK/base"
 fi
 

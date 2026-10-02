@@ -52,6 +52,15 @@ all: every file is worked out before the first is written.
           services/AdminPortalAccessService.js "[ADMIN_ACCESS] allowlist saved
                                                by=": the same
 
+EVERY ONE OF THOSE CALLS IS GUARDED. The helper it calls is the third round's,
+and another patch's --restore can put an EARLIER copy of that helper back -
+one with no maskEmail in it (number ageing applied first, then this patch,
+then number ageing put back). An unguarded call would then throw - and the
+[TRUSTED_DEVICE] line stands inside the try whose catch sends the person a
+code after all: trusted devices would stop skipping it. So each call site
+looks for the function, and if it is not there - or anything at all goes
+wrong - writes a fixed mask (*****) and carries on. It cannot throw.
+
 WHICH CUT. Every file this edits ends with a line naming the cut of the patch
 that wrote it (MCM_LOG_REDACTION_CUT, a short name for this file's exact
 contents). A file that carries the marker AND this cut's stamp is up to date. A
@@ -125,7 +134,17 @@ def edit(src, anchor, replacement, label, times=1):
 # console.warn goes to pm2's error log as it is: nothing redacts it on the
 # way. Each of these lines named a person by their whole address.
 
-MASK = 'require("../helpers/requestLogRedaction").maskEmail'
+def masked(value, function="maskEmail", helpers="../helpers"):
+    """The expression a line writes in place of a person's address or number:
+    the helper's function if the helper on the tree has it, a fixed mask if it
+    has not - or if anything at all goes wrong. It cannot throw (see the top of
+    this file)."""
+    return ('((value) => { try { const mask = require("%s/requestLogRedaction").%s; '
+            'return typeof mask === "function" ? mask(value) : "*****"; } catch (error) { return "*****"; } })(%s)'
+            % (helpers, function, value))
+
+
+NOTE = "/*MCM_LOG_REDACTION_V1*/"
 
 
 def auth_controller(src):
@@ -138,16 +157,17 @@ def auth_controller(src):
                     /* Who it was stays traceable - the first letter of the
                        address and its domain, the device, where from - and
                        the address itself is not written to pm2's log
-                       (helpers/requestLogRedaction: maskEmail). */
-                    console.warn(`[MASTER_OTP] bypass used email=${""" + MASK + """(normalizedEmail)} device=${normalizedDeviceId} ip=${trustedClientIp} env=${process.env.ENVIRONMENT || ""}`);
+                       (helpers/requestLogRedaction: maskEmail; a helper
+                       without it writes a fixed mask, and nothing throws). */
+                    console.warn(`[MASTER_OTP] bypass used email=${""" + masked("normalizedEmail") + """} device=${normalizedDeviceId} ip=${trustedClientIp} env=${process.env.ENVIRONMENT || ""}`);
 """, 'sign-in: the line written when the support code is used', times=2)
     src = edit(src,
                '                        console.warn(`[MFA_REQUIRED] trusted-device skip refused email=${normalizedEmail} device=${normalizedDeviceId}`);\n',
-               '                        /*MCM_LOG_REDACTION_V1*/ console.warn(`[MFA_REQUIRED] trusted-device skip refused email=${' + MASK + '(normalizedEmail)} device=${normalizedDeviceId}`);\n',
+               '                        /*MCM_LOG_REDACTION_V1*/ console.warn(`[MFA_REQUIRED] trusted-device skip refused email=${' + masked("normalizedEmail") + '} device=${normalizedDeviceId}`);\n',
                'sign-in: the line written when a trusted device may not skip its code')
     return edit(src,
                 '                    console.warn(`[TRUSTED_DEVICE] otp skipped email=${normalizedEmail} device=${normalizedDeviceId} verified_at=${trustedRows[0].created_at} days=${trustDays}`);\n',
-                '                    /*MCM_LOG_REDACTION_V1*/ console.warn(`[TRUSTED_DEVICE] otp skipped email=${' + MASK + '(normalizedEmail)} device=${normalizedDeviceId} verified_at=${trustedRows[0].created_at} days=${trustDays}`);\n',
+                '                    /*MCM_LOG_REDACTION_V1*/ console.warn(`[TRUSTED_DEVICE] otp skipped email=${' + masked("normalizedEmail") + '} device=${normalizedDeviceId} verified_at=${trustedRows[0].created_at} days=${trustDays}`);\n',
                 'sign-in: the line written when a trusted device skips its code')
 
 
@@ -158,7 +178,7 @@ def master_otp_settings(src):
         /* The administrator's address as its first letter and its domain
            (helpers/requestLogRedaction: maskEmail). The row itself keeps who
            it was, whole: updated_by, updated_by_email. */
-        console.warn(`[MASTER_OTP] settings changed by=${""" + MASK + """(replacements.updated_by_email || replacements.updated_by || "unknown")} ip=${normalizeIp(clientIp)} enabled=${enabled} ips=${ips.length} otp_changed=${Boolean(newOtp)}`);
+        console.warn(`[MASTER_OTP] settings changed by=${""" + masked('replacements.updated_by_email || replacements.updated_by || "unknown"') + """} ip=${normalizeIp(clientIp)} enabled=${enabled} ips=${ips.length} otp_changed=${Boolean(newOtp)}`);
 """, 'support code settings: the line written when they are changed')
 
 
@@ -168,7 +188,7 @@ def admin_access(src):
                 """        /*MCM_LOG_REDACTION_V1*/
         /* The administrator's address as its first letter and its domain; the
            saved file itself keeps who it was, whole. */
-        console.warn(`[ADMIN_ACCESS] allowlist saved by=${""" + MASK + """(data.updated_by_email || data.updated_by || "unknown")} ip=${me} count=${ips.length}`);
+        console.warn(`[ADMIN_ACCESS] allowlist saved by=${""" + masked('data.updated_by_email || data.updated_by || "unknown"') + """} ip=${me} count=${ips.length}`);
 """, 'back-office access: the line written when the allowlist is saved')
 
 
