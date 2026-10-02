@@ -149,9 +149,17 @@ test(named("the company record is still the administrator's alone, and a company
 });
 
 if (!CONTROL) {
-    /* The back-office portal's source, to read its screens again: BACK_OFFICE_PORTAL_SRC, or admin-portal/src of this checkout. */
-    const PORTAL = [process.env.BACK_OFFICE_PORTAL_SRC, path.join(__dirname, "..", "..", "..", "..", "admin-portal", "src")].find((dir) => dir && fs.existsSync(dir));
-    test("every field a back-office screen reads off the company record is still answered - the portal's screens, read again", { skip: PORTAL ? false : "no back-office portal source here (set BACK_OFFICE_PORTAL_SRC): the lists in helpers/backOffice stand as written" }, () => {
+    /* The back-office portal's source, to read its screens again. EVERY source
+       there is is read: BACK_OFFICE_PORTAL_SRC when it is set (one directory,
+       or several with ":" between them); otherwise admin-portal/src of this
+       checkout, of the back-office integration worktree, and the source of
+       the build that is deployed on this server - each one that exists. Which
+       were read is said in the test's output. */
+    const PORTALS = [...new Set((process.env.BACK_OFFICE_PORTAL_SRC
+        ? process.env.BACK_OFFICE_PORTAL_SRC.split(path.delimiter)
+        : [path.join(__dirname, "..", "..", "..", "..", "admin-portal", "src"), "/root/UCAAS/worktrees/695-admin-int/admin-portal/src", "/home/admin-portal-695/src"]
+    ).filter((dir) => dir && fs.existsSync(dir)).map((dir) => fs.realpathSync(dir)))];
+    const screensOf = (portal) => {
         const read = new Set();
         const callers = [];
         const walk = (dir) => {
@@ -160,7 +168,7 @@ if (!CONTROL) {
                 if (entry.isDirectory()) { if (entry.name !== "node_modules") walk(full); }
                 else if (/\.(ts|tsx)$/.test(entry.name) && !/\.(test|spec)\./.test(entry.name)) {
                     const src = fs.readFileSync(full, "utf8");
-                    if (/getCompanyInfo\(/.test(src) && !/export const getCompanyInfo/.test(src)) callers.push(path.relative(PORTAL, full));
+                    if (/getCompanyInfo\(/.test(src) && !/export const getCompanyInfo/.test(src)) callers.push(path.relative(portal, full));
                     /* a screen handed the record reads it as `companyInfo.<field>` */
                     for (const hit of src.matchAll(/companyInfo\??\.([A-Za-z_]+)(?:\??\.([A-Za-z_]+))?/g)) read.add(hit[1] === "plan" && hit[2] ? `plan.${hit[2]}` : hit[1]);
                     /* Plan Details, when the overview is not there, falls back to the record */
@@ -172,16 +180,23 @@ if (!CONTROL) {
                 }
             }
         };
-        walk(PORTAL);
-        /* ONE place asks for the record - the company's layout - and hands it to the screens under it */
-        assert.deepEqual(callers, ["components/UserInfo/Layout/index.tsx"]);
+        walk(portal);
+        return { read, callers };
+    };
+    test("every field a back-office screen reads off the company record is still answered - the portal's screens, read again in every source there is", { skip: PORTALS.length ? false : "no back-office portal source here (set BACK_OFFICE_PORTAL_SRC): the lists in helpers/backOffice stand as written" }, (t) => {
         /* what the screens ask for and the row never had: undefined before, undefined now */
         const NEVER_THERE = ["phone", "email", "account_number", "users", "sms", "cost", "plan.monthly_cost", "plan.cloud_space_amount", "plan"];
-        const missing = [...read].filter((field) => !NEVER_THERE.includes(field)).filter((field) => (field.startsWith("plan.") ? !B.COMPANY_INFO_PLAN_FIELDS.includes(field.slice(5)) : !B.COMPANY_INFO_FIELDS.includes(field)));
-        assert.deepEqual(missing, [], "a screen reads a field of the company record that helpers/backOffice.COMPANY_INFO_FIELDS does not answer");
-        assert.equal(read.has("name") && read.has("plan_uuid") && read.has("plan.plan_name"), true, "the screens were found");
-        /* no screen reads a proof, or anything that was taken out */
-        for (const gone of ["address_proofs", "identity_proofs", "stripe_token", "db_name", "plan_features_temp", "id"]) assert.equal(read.has(gone), false, gone);
+        for (const portal of PORTALS) {
+            const { read, callers } = screensOf(portal);
+            t.diagnostic(`the portal's screens were read in ${portal}: ${read.size} fields of the company record`);
+            /* ONE place asks for the record - the company's layout - and hands it to the screens under it */
+            assert.deepEqual(callers, ["components/UserInfo/Layout/index.tsx"], portal);
+            const missing = [...read].filter((field) => !NEVER_THERE.includes(field)).filter((field) => (field.startsWith("plan.") ? !B.COMPANY_INFO_PLAN_FIELDS.includes(field.slice(5)) : !B.COMPANY_INFO_FIELDS.includes(field)));
+            assert.deepEqual(missing, [], `${portal}: a screen reads a field of the company record that helpers/backOffice.COMPANY_INFO_FIELDS does not answer`);
+            assert.equal(read.has("name") && read.has("plan_uuid") && read.has("plan.plan_name"), true, `${portal}: the screens were found`);
+            /* no screen reads a proof, or anything that was taken out */
+            for (const gone of ["address_proofs", "identity_proofs", "stripe_token", "db_name", "plan_features_temp", "id"]) assert.equal(read.has(gone), false, `${portal}: ${gone}`);
+        }
     });
 }
 

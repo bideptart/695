@@ -93,18 +93,23 @@
 #
 # Sessions are in the database, so the restart signs nobody out. The API is
 # away for a few seconds. If default-api does not come back, a route is not
-# behind the administrator's guard, the sign-in no longer answers, or the
+# behind the administrator's guard, the guard does not answer a session that
+# names nobody as it should (it is asked with one signed here, for no
+# administrator: see guard_probe), the sign-in no longer answers, or the
 # signed-out plan list is not what it was, the script restores the files it
 # changed - the tree is then what the first patch left - and restarts again by
-# itself.
+# itself. What no probe can show is that an administrator IS let through: the
+# last lines ask for one to sign in while somebody watches.
 #
 # IF THE PATCHER DOES NOT FINISH on the live tree, every file it had changed is
 # put back before this script stops, and nothing is restarted.
 #
-# BACKING OUT HAS AN ORDER, with all four patches live: THIS patch first; then
-# the first back-office patch; then the third round (and only then the SMS
-# service - that script says why); then the plan-id fix, which went live before
-# the third round. The last lines of an --apply print the four commands. Each
+# BACKING OUT HAS AN ORDER: THIS patch first; then the first back-office patch;
+# then the number-ageing patch, if it is on the tree (its own rule: that patch
+# first, then the third round - never the third round alone); then the third
+# round (and only then the SMS service - that script says why); then the
+# plan-id fix, which went live before the third round. The last lines of an
+# --apply print the commands for the patches the tree carries. Each
 # patcher refuses or leaves alone what a later one has written, so the order
 # cannot be got wrong silently - but it is the order.
 #
@@ -143,6 +148,12 @@ die() { echo; echo "STOPPING: $*" >&2; exit 1; }
 NUMBERS3_PATCHER="$RULES/patch_dist.py"
 # shellcheck source=numbers-round-3/patch-tree.sh
 . "$ROUND3/patch-tree.sh"
+# round3_state: whether a tree carries the third round - its edits, by this
+# checkout's cut. A helper of it that the number-ageing patch brings up to date
+# and has not yet installed is "behind", not "absent" - and not a reason to stop.
+[ -f "$FIRST/round3-state.sh" ] || die "missing $FIRST/round3-state.sh"
+# shellcheck source=back-office-api/round3-state.sh
+. "$FIRST/round3-state.sh"
 
 PATCHED_FILES=$(python3 "$RULES/patch_dist.py" "$LIVE/dist" --list | sed -n 's/^patched //p' | tr '\n' ' ')
 HELPER_FILES=$(python3 "$RULES/patch_dist.py" "$LIVE/dist" --list | sed -n 's/^helper //p' | tr '\n' ' ')
@@ -204,7 +215,16 @@ echo "   all $COUNT files parse"
 python3 "$RULES/patch_dist.py" "$D" --check | grep -q 'would' && die "patching the copy a second time would change it again - the patch is not repeatable"
 echo "   a second run finds nothing left to do"
 python3 "$FIRST/patch_dist.py" "$D" --check 2>&1 | grep -qE 'would|STOPPING' && die "the first back-office patch's patcher would change, or refuses, a tree that carries this patch"
-python3 "$ROUND3/patch_dist.py" "$D" --check 2>&1 | grep -qE 'would|STOPPING' && die "the third round's patcher would change, or refuses, a tree that carries this patch"
+# The third round's patcher: every edit of its own there, nothing of its own to
+# write. Its helper exposure.js may be a commit behind - the number-ageing
+# script brings it - which is said, and is not a reason to stop.
+round3_state "$D" "$WORK/round3.after"
+case $ROUND3_STATE in
+  on)     ROUND3_NOTE="" ;;
+  behind) ROUND3_NOTE="$(round3_behind_words)" ;;
+  *)      cat "$WORK/round3.after" "$WORK/round3.after.err" 2> /dev/null | grep -E 'would|STOPPING' | head -8 >&2
+          die "the third round's patcher would change, or refuses, a tree that carries this patch" ;;
+esac
 PLANID_ON=0
 if [ -f "$PLANID/patch_dist.py" ] && grep -q 'MCM_PLAN_ID_V1' "$D/controllers/Admin/CompanyController.js"; then
   PLANID_ON=1
@@ -213,12 +233,18 @@ if [ -f "$PLANID/patch_dist.py" ] && grep -q 'MCM_PLAN_ID_V1' "$D/controllers/Ad
 else
   echo "   the first back-office patch and the third round find nothing to do on it either (the plan-id fix is not on this tree)"
 fi
+[ -z "$ROUND3_NOTE" ] || echo "   ($ROUND3_NOTE)"
 
 # The back-office portal's own source, when this server or this checkout has
 # it: its screens are read again for the fields they take from the company
 # record.
+# EVERY source there is is read - this checkout's, the back-office integration
+# worktree's, and the source of the build that is deployed - and which were
+# read is said.
 PORTAL_SRC=""
-for candidate in "$HERE/../../admin-portal/src" /home/admin-portal-695/src; do [ -d "$candidate" ] && { PORTAL_SRC="$candidate"; break; }; done
+for candidate in "$HERE/../../admin-portal/src" /root/UCAAS/worktrees/695-admin-int/admin-portal/src /home/admin-portal-695/src; do
+  [ -d "$candidate" ] && PORTAL_SRC="${PORTAL_SRC:+$PORTAL_SRC:}$(cd "$candidate" && pwd)"
+done
 
 summary() { grep -E '^# (tests|pass|fail|skipped) ' "$1" | tr '\n' ' '; echo; }
 FAILED=0
@@ -235,6 +261,15 @@ run "the rules, as installed:" installed env BACK_OFFICE_HELPER="$D/helpers/back
 run "who may reach what; the limit; the organisation:" routes env BACK_OFFICE_DIST="$D" node --test "$FIRST/test/patched-routes.test.cjs"
 run "what the back office is told:" admin env BACK_OFFICE_DIST="$D" node --test "$FIRST/test/patched-admin.test.cjs"
 run "the company record, the sign-in, the guard:" exposure env BACK_OFFICE_DIST="$D" BACK_OFFICE_PORTAL_SRC="$PORTAL_SRC" node --test "$RULES/test/patched-exposure.test.cjs"
+if [ -n "$PORTAL_SRC" ]; then
+  echo "     (the portal's screens were read again in: $(echo "$PORTAL_SRC" | sed 's/:/, /g'))"
+else
+  echo "     (no back-office portal source was found here: its screens were NOT read again - the lists in helpers/backOffice stand as written)"
+fi
+# How "is the third round on this tree" is read - a helper of it waiting for
+# the number-ageing script is not the third round absent - on copies of the
+# tree as it was before this patch.
+run "is the third round there: how that is read:" r3state bash "$FIRST/test/round3-state.test.sh" "$WORK/before/dist"
 if [ $BEFORE_CLEAN = 1 ]; then
   # THE NEGATIVE CONTROL: the same requests, on the tree as it is before this
   # patch. Each must show the fault.
@@ -322,12 +357,70 @@ PLANS_BEFORE=$(plan_ids)
 case "$PLANS_BEFORE" in unreadable|"") die "the signed-out plan list could not be read from the running default-api before applying, so there would be nothing to compare it with afterwards. Nothing was changed." ;; esac
 echo "   the signed-out plan list returns ${PLANS_BEFORE%% *} plans now"
 
+# THE ADMINISTRATOR'S GUARD, ASKED WITH A SESSION THIS SERVER WOULD ACCEPT THE
+# SIGNATURE OF. The other probes send no session, or something that is not one:
+# both are refused before the line this patch adds and before the `admins`
+# table is asked - so they would be refused just the same by a guard that had
+# come to refuse everybody, or to fail. These two get past the signature:
+#
+#   nobody    a session for a uuid that is no administrator's. The guard must
+#             look it up and answer that there is no such administrator: 401,
+#             with the words it answers AFTER the lookup.
+#   no-uuid   a session that names nobody at all. The guard used to answer 500
+#             ("#4", with the database library's words); it must answer 401.
+#
+# The session is signed with default-api's own JWT_SECRET, read from its .env
+# INSIDE the one node process that signs, sends and forgets it: the secret and
+# the session are not printed, not written, and not handed to any other
+# command. It is good for sixty seconds and names no administrator, so it
+# opens nothing. What is printed is the answer: "<status> <body>".
+guard_probe() { # <nobody|no-uuid>
+  ( cd "$LIVE" && PROBE_PORT="$PORT" PROBE_KIND="$1" node -e '
+    require("dotenv").config({ quiet: true });
+    const jwt = require("jsonwebtoken");
+    const secret = process.env.JWT_SECRET;
+    if (!secret) { console.log("000 there is no JWT_SECRET in .env"); process.exit(0); }
+    const claims = process.env.PROBE_KIND === "no-uuid"
+        ? { probe: "apply-back-office-api-2" }
+        : { uuid: "00000000-0000-4000-8000-00000000b0b0", probe: "apply-back-office-api-2" };
+    const session = jwt.sign(claims, secret, { expiresIn: 60 });
+    fetch("http://127.0.0.1:" + process.env.PROBE_PORT + "/api/admin/fax/lines", {
+        method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + session }, body: "{}", signal: AbortSignal.timeout(5000),
+    }).then(async (answer) => console.log(String(answer.status), (await answer.text()).replace(/\s+/g, " ").slice(0, 200)))
+      .catch((error) => console.log("000", String((error && error.message) || error).replace(/\s+/g, " ").slice(0, 120)));
+  ' 2> /dev/null ) || echo "000 the probe could not be run"
+}
+# What the guard answers a session that names no administrator, after it has
+# looked: its own words (middlewares/AdminMiddleware.js).
+GUARD_SAYS='401 {"message":"Unauthorized #2: Un-authenticate or deleted User"}'
+# BEFORE anything is changed: the first probe must already be answered so by
+# the guard that is running. If it is not, the probe itself does not work here
+# (the server signs with another secret than its .env's, or is not answering) -
+# and then the guard could not be checked after the restart either.
+GUARD_BEFORE=$(guard_probe nobody)
+[ "$GUARD_BEFORE" = "$GUARD_SAYS" ] || die "the administrator's guard could not be asked before applying: a session signed here for nobody was answered [$GUARD_BEFORE], not [$GUARD_SAYS]. So it could not be checked after the restart either. Nothing was changed."
+echo "   the administrator's guard, asked with a session signed here for nobody: ${GUARD_BEFORE%% *}, after its lookup (the probe works)"
+
 # The stamp of the newest original an earlier patch kept beside one of its
 # files - what its --restore is asked for - or how to find it.
 kept_stamp() { # <file> <patch's word>
   local newest
   newest=$(ls "$LIVE/dist/$1".bak-"$2"-* 2> /dev/null | sed "s/.*\.bak-$2-//" | sort | tail -1)
   echo "${newest:-<the stamp in the names of its *.bak-$2-* files>}"
+}
+# The patches on this tree, newest first: what to put back, in what order.
+back_out_order() { # <this patch's stamp>
+  local n=2
+  echo "  1. this patch            python3 $RULES/patch_dist.py $LIVE/dist --restore $1"
+  echo "  2. the first back-office python3 $FIRST/patch_dist.py $LIVE/dist --restore $(kept_stamp routers/Admin/index.js backoffice)"
+  if grep -q 'MCM_NUMBER_AGEING_V1' "$LIVE/dist/controllers/CronController.js" 2> /dev/null; then
+    n=$((n + 1))
+    echo "  $n. number ageing         python3 $HERE/number-ageing/patch_dist.py $LIVE/dist --restore $(kept_stamp controllers/CronController.js ageing)   (the number-ageing patch first, then the third round - never the third round alone)"
+  fi
+  n=$((n + 1))
+  echo "  $n. the third round       python3 $ROUND3/patch_dist.py $LIVE/dist --restore $(kept_stamp controllers/CronController.js numbers3)   (then, and only then, the SMS service)"
+  n=$((n + 1))
+  echo "  $n. the plan-id fix       python3 $PLANID/patch_dist.py $LIVE/dist --restore $(kept_stamp validators/AddonValidator.js planid)"
 }
 # Defined BEFORE the patcher runs, and called if it does not finish.
 restore() {
@@ -386,6 +479,18 @@ case "$SIGNIN" in
   *' 429')                              SIGNIN_OK=1; echo "   POST /api/admin/login with nothing in it: 429 (the sign-in's own limit has been reached from this address; the handler was not asked)" ;;
   *)                                    SIGNIN_OK=0; echo "   POST /api/admin/login with nothing in it: NOT the answer it should give (status ${SIGNIN##* })" ;;
 esac
+# The guard itself, asked with a session whose signature it accepts (guard_probe,
+# above): one that names nobody's uuid, and one that names no uuid. Both must
+# be answered 401 in the guard's own words for "no such administrator" - the
+# first after the lookup, the second without one. Anything else - 500, the
+# words for a bad signature, no answer - is a guard that is not what was tested.
+GUARD_NOBODY=$(guard_probe nobody)
+GUARD_NO_UUID=$(guard_probe no-uuid)
+GUARD_OK=1
+[ "$GUARD_NOBODY" = "$GUARD_SAYS" ] || GUARD_OK=0
+[ "$GUARD_NO_UUID" = "$GUARD_SAYS" ] || GUARD_OK=0
+echo "   the guard, asked with a session signed here for a uuid that is nobody's: $([ "$GUARD_NOBODY" = "$GUARD_SAYS" ] && echo '401, after its lookup' || echo "NOT what it should answer [$GUARD_NOBODY]")"
+echo "   the guard, asked with a session signed here that names no uuid: $([ "$GUARD_NO_UUID" = "$GUARD_SAYS" ] && echo '401 (it was 500 before this patch)' || echo "NOT what it should answer [$GUARD_NO_UUID]")"
 # The plan list, as the pricing page asks for it: no session. The same plans,
 # in the same order, as before this patch.
 PLANS_AFTER=$(plan_ids)
@@ -394,8 +499,12 @@ PLANS_OK=0
 echo "   GET /api/plan/list with no session: ${PLANS_AFTER%% *} plans, $([ "$PLANS_AFTER" = "$PLANS_BEFORE" ] && echo 'the same ones, in the same order, as before' || echo 'NOT the ones it returned before')"
 
 case "$STATE" in online\ *) ALIVE=1 ;; *) ALIVE=0 ;; esac
-if [ $UP = 1 ] && [ $ALIVE = 1 ] && [ $ROUTES_OK = 1 ] && [ $SIGNIN_OK = 1 ] && [ $PLANS_OK = 1 ]; then
+if [ $UP = 1 ] && [ $ALIVE = 1 ] && [ $ROUTES_OK = 1 ] && [ $SIGNIN_OK = 1 ] && [ $GUARD_OK = 1 ] && [ $PLANS_OK = 1 ]; then
   say "DONE - the second round of the back-office API is live in default-api"
+  echo
+  echo "NOW HAVE AN ADMINISTRATOR SIGN IN TO THE BACK OFFICE ONCE, WHILE YOU WATCH, and open a company. The probes"
+  echo "above show that the guard refuses who it should and that the sign-in answers; only a real sign-in shows"
+  echo "that an administrator is let through. If that fails, the back-out line below puts the first patch's tree back."
   echo
   echo "An administrator who is signed in stays signed in. What the portal kept in the browser from an EARLIER"
   echo "sign-in still holds the hash of that administrator's password until they sign out or sign in again:"
@@ -407,10 +516,7 @@ if [ $UP = 1 ] && [ $ALIVE = 1 ] && [ $ROUTES_OK = 1 ] && [ $SIGNIN_OK = 1 ] && 
   echo
   echo "TO BACK OUT EVERYTHING, THE ORDER MATTERS - newest first, one at a time, each with its own stamp (the"
   echo "stamp is in the names of the originals that apply kept beside the files; the newest of each is shown):"
-  echo "  1. this patch            python3 $RULES/patch_dist.py $LIVE/dist --restore $STAMP"
-  echo "  2. the first back-office python3 $FIRST/patch_dist.py $LIVE/dist --restore $(kept_stamp routers/Admin/index.js backoffice)"
-  echo "  3. the third round       python3 $ROUND3/patch_dist.py $LIVE/dist --restore $(kept_stamp controllers/CronController.js numbers3)   (then, and only then, the SMS service)"
-  echo "  4. the plan-id fix       python3 $PLANID/patch_dist.py $LIVE/dist --restore $(kept_stamp validators/AddonValidator.js planid)"
+  back_out_order "$STAMP"
   echo "  then: pm2 restart default-api"
   echo "  The first back-office patch's patcher REFUSES to be put back while this patch is on: this one comes off first."
   exit 0
