@@ -206,6 +206,13 @@ try {
   ]);
   copyFileSync(join(root, 'tests', 'next-bill-test.cjs'), join(tests, 'next-bill-test.cjs'));
   run(process.execPath, [join(tests, 'next-bill-test.cjs')]);
+  /* No plan price list is kept in the portal: the Sell and Support ladder the
+     pricing page fell back on, the four-plan list in plan-catalogue.ts and the
+     prices beside the product writing are gone, and the test reads the sources
+     to keep them gone. It reuses the product-plans, product-plans-live,
+     plan-catalogue and pricing-cards bundles made at the top. */
+  copyFileSync(join(root, 'tests', 'no-typed-plan-prices-test.cjs'), join(tests, 'no-typed-plan-prices-test.cjs'));
+  run(process.execPath, [join(tests, 'no-typed-plan-prices-test.cjs')]);
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);
