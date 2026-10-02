@@ -82,6 +82,9 @@ const TEXTS = [
     '{"fileName":"contract.pdf","file_name":"Invoice 2026-10.pdf","stored":"*****.pdf"}',
     `{"link":"/api/media/direct/${DOC_COMPANY}/fax/a.pdf","note":"see a.pdf and data.pdf"}`,
     Array.from({ length: 80 }, (_, i) => `/api/media/direct/${DOC_COMPANY}/fax/document-number-${i}.pdf`).join(" ") + " document-number-3.pdf document-number-79.pdf",
+    /* A name too short to be learned is still hidden in its address, plain and encoded. */
+    `{"endpoint":"direct/${DOC_COMPANY}/fax/a.pdf"}`, `GET /x?endpoint=direct%2F${DOC_COMPANY}%2Ffax%2Fa.pdf&y=1 200`,
+    `GET /x?next=http%3A%2F%2Flocalhost%3A3005%2Fapi%2Fv1%2Fdirect%2F${DOC_COMPANY}%2Fvideo_recording%2Fr.mp4 200`,
     /* What a sign-in with Google posts, and a signed token under any name. */
     `Request: POST IP: 203.0.113.9 URL: h/api/auth/google - Body: {"credential":"${SIGNED}","device_id":"d-1"}`,
     `credential=${SIGNED}&g_csrf_token=abc123`, `GET /cb?credential=${SIGNED}&state=1 200`, JSON.stringify({ data: JSON.stringify({ credential: SIGNED }) }),
@@ -331,6 +334,7 @@ test("NEGATIVE CONTROL: the gaps the first hour of the logs showed are closed he
     assert.equal(redactLogText(`{"endpoint":"direct/${DOC_COMPANY}/fax/${FILE}","error":"x"}`), `{"endpoint":"direct/${DOC_COMPANY}/fax/${MASK}","error":"x"}`);
     assert.equal(redactLogText(`call: http://localhost:3005/api/v1/direct/${DOC_COMPANY}/video_recording/room-7731_1790000000-442.mp4 ok`), `call: http://localhost:3005/api/v1/direct/${DOC_COMPANY}/video_recording/${MASK} ok`);
     assert.equal(redactLogText(`GET /redirect/${DOC_COMPANY}/fax/contract-of-sale.pdf 200`), `GET /redirect/${DOC_COMPANY}/fax/contract-of-sale.pdf 200`, "`direct` inside another word is not it");
+    assert.equal(redactLogText(`GET /x?endpoint=direct%2F${DOC_COMPANY}%2Ffax%2Fa.pdf&y=1 200`), `GET /x?endpoint=direct%2F${DOC_COMPANY}%2Ffax%2F${MASK}&y=1 200`, "a short name, in the encoded form");
     /* the file's name beside its address, and a stored fax's name on its own */
     assert.equal(redactLogText(`{"fileName":"room-7731_1790000000-442.mp4","url":"/api/media/direct/${DOC_COMPANY}/video_recording/room-7731_1790000000-442.mp4"}`),
         `{"fileName":"${MASK}","url":"/api/media/direct/${DOC_COMPANY}/video_recording/${MASK}"}`);

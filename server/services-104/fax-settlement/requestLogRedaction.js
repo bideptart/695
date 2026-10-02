@@ -198,10 +198,15 @@ const DOCUMENT_ADDRESS_ENCODED = /((?:(?<=%2F)|(?<![A-Za-z0-9_.~%-]))direct%2F(?
    more addresses than could be a mistake. */
 const DOCUMENT_NAME_MIN = 8;
 const DOCUMENT_NAMES_MAX = 64;
+/* What a text must have for the encoded form of an address, and for a stored
+   fax's name, to be in it at all (see redact). */
+const ENCODED_ADDRESS_HINT = /direct%2F/i;
+const STORED_FAX_HINT = /\.(?:pdf|tiff?)(?![A-Za-z0-9])/i;
 function documentNames(text) {
     const names = new Set();
     if (!/direct(?:\/|%2F)/i.test(text)) return names;
     for (const pattern of [DOCUMENT_ADDRESS, DOCUMENT_ADDRESS_ENCODED]) {
+        if (pattern === DOCUMENT_ADDRESS_ENCODED && !ENCODED_ADDRESS_HINT.test(text)) continue;
         for (const found of text.matchAll(pattern)) {
             const name = found[0].slice(found[1].length);
             if (name.length >= DOCUMENT_NAME_MIN && !/^\*+$/.test(name)) names.add(name);
@@ -257,10 +262,14 @@ function redact(text) {
         .replace(ESCAPED_JSON_PAIR, (pair, name, colon) => (isSecretKey(name) ? `\\"${name}\\"${colon}\\"${MASK}\\"` : pair))
         .replace(QUERY_PAIR, (pair, lead, name) => (isSecretKey(name) ? `${lead}${name}=${MASK}` : pair))
         .replace(SIGNED_ADDRESS_PAIR, `$1$2=${MASK}`)
-        .replace(DOCUMENT_ADDRESS, `$1${MASK}`)
-        .replace(DOCUMENT_ADDRESS_ENCODED, `$1${MASK}`)
-        .replace(STORED_FAX_NAME, `${MASK}$1`)
-        .replace(CARD_CANDIDATE, maskCard);
+        .replace(DOCUMENT_ADDRESS, `$1${MASK}`);
+    /* Two patterns that cannot be found by a plain search for their first
+       letters (each begins by looking behind itself) are tried only on text
+       that has what each of them needs: on a line of megabytes with neither,
+       they were most of the time the whole redaction took. */
+    if (ENCODED_ADDRESS_HINT.test(out)) out = out.replace(DOCUMENT_ADDRESS_ENCODED, `$1${MASK}`);
+    if (STORED_FAX_HINT.test(out)) out = out.replace(STORED_FAX_NAME, `${MASK}$1`);
+    out = out.replace(CARD_CANDIDATE, maskCard);
     for (const name of names) {
         if (out.includes(name)) out = out.split(name).join(MASK);
     }

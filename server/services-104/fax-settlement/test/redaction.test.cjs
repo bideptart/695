@@ -312,6 +312,10 @@ test("NEGATIVE CONTROL: a document's address is hidden in the forms the platform
     assert.equal(redactLogText(`call: http://localhost:3005/api/v1/direct/${COMPANY}/video_recording/${VIDEO} ok`), `call: http://localhost:3005/api/v1/direct/${COMPANY}/video_recording/${MASK} ok`);
     /* the public form is hidden as it was */
     assert.equal(redactLogText(`GET /api/media/direct/${COMPANY}/fax/${FILE} 200`), `GET /api/media/direct/${COMPANY}/fax/${MASK} 200`);
+    /* a name too short to be learned and hidden wherever else it stands is still hidden in its address - plain and encoded */
+    assert.equal(redactLogText(`{"endpoint":"direct/${COMPANY}/fax/a.pdf"}`), `{"endpoint":"direct/${COMPANY}/fax/${MASK}"}`);
+    assert.equal(redactLogText(`GET /x?endpoint=direct%2F${COMPANY}%2Ffax%2Fa.pdf&y=1 200`), `GET /x?endpoint=direct%2F${COMPANY}%2Ffax%2F${MASK}&y=1 200`);
+    assert.equal(redactLogText(`GET /x?next=http%3A%2F%2Flocalhost%3A3005%2Fapi%2Fv1%2Fdirect%2F${COMPANY}%2Fvideo_recording%2Fr.mp4 200`), `GET /x?next=http%3A%2F%2Flocalhost%3A3005%2Fapi%2Fv1%2Fdirect%2F${COMPANY}%2Fvideo_recording%2F${MASK} 200`);
     /* NOT a document's address: `direct` inside another word, another kind of file, a path with no file */
     for (const plain of [
         `GET /redirect/${COMPANY}/fax/contract-of-sale.pdf 200`,
