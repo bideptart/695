@@ -177,3 +177,73 @@ test('when every person can be given their number, the dialog says so and closes
   await expect(page.getByText('Number assigned.').first()).toBeVisible();
   await expect(page.getByTestId('assign-number-report')).toHaveCount(0);
 });
+
+/*
+ * Nobody answered.
+ *
+ * The request orders a number at the carrier, which can take longer than a
+ * gateway will wait. A dropped connection or a 504 says nothing about what the
+ * server went on to do - the order may have completed. The dialog used to say
+ * "The number could not be assigned. Nothing was changed." and offer the same
+ * press again, which could order a second number.
+ */
+for (const [what, answer] of [
+  ['the connection drops', null],
+  ['a gateway gives up with a 504', { status: 504, contentType: 'text/html', body: '<html><body>504 Gateway Time-out</body></html>' }],
+] as const) {
+  test(`when ${what} the dialog says nobody answered, claims nothing, and does not ask again`, async ({ page }) => {
+    const api = await mockApi(page, { includedNumbers: { newSeats: [null, null] } });
+    let asked = 0;
+    await page.route('**/api/did/assign-number', (route) => {
+      asked += 1;
+      return answer ? route.fulfill(answer) : route.abort('connectionreset');
+    });
+    await signedIn(page);
+    await addPeople(page, api, [KATHERINE, DOROTHY]);
+
+    await page.getByRole('button', { name: 'Assign numbers now' }).click();
+    await pickNumber(page, 'Katherine', '9001');
+    await pickNumber(page, 'Dorothy', '9002');
+    await page.getByRole('button', { name: 'Assign Number', exact: true }).click();
+
+    const report = page.getByTestId('assign-number-report');
+    await expect(report).toContainText('No answer for 1 person, 1 person not asked for.');
+    const lines = page.getByTestId('assign-number-outcome');
+    await expect(lines).toHaveCount(1);
+    await expect(lines.first()).toHaveText('Katherine Johnson: No answer from the server. Check People before trying again.');
+    await expect(lines.first()).toHaveAttribute('data-state', 'unknown');
+
+    /* Nothing is claimed either way. */
+    await expect(page.locator('body')).not.toContainText('Nothing was changed');
+    await expect(page.locator('body')).not.toContainText('was not given a number');
+    await expect(page.locator('body')).not.toContainText('Number assigned');
+
+    /* The asking stopped there: the second person was never sent, and is
+       still in the form; the first is not offered again. */
+    expect(asked).toBe(1);
+    await expect(page.locator('div.mt-3.p-3.rounded-xl.flex-col', { hasText: 'Name:' })).toHaveCount(1);
+    await expect(page.locator('div.mt-3.p-3.rounded-xl.flex-col', { hasText: 'Name:' })).toContainText('Dorothy');
+    await page.waitForTimeout(1_500);
+    expect(asked).toBe(1);
+  });
+}
+
+test('Cancel and the close button wait while requests are going out', async ({ page }) => {
+  const api = await mockApi(page, { includedNumbers: { newSeats: [null] } });
+  /* The server is slow to answer, as a carrier order is. */
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/api/did/assign-number', async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await signedIn(page);
+  await addPeople(page, api, [KATHERINE]);
+  await page.getByRole('button', { name: 'Assign a number now' }).click();
+  await pickNumber(page, 'Katherine', '9001');
+  await page.getByRole('button', { name: 'Assign Number', exact: true }).click();
+
+  await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeDisabled();
+  release();
+  await expect(page.getByText('Number assigned.').first()).toBeVisible();
+});

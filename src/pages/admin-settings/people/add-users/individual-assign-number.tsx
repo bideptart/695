@@ -357,7 +357,9 @@ const IndividualAssignNumber = ({ rowData, handleClose }: any) => {
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden pt-2 pr-1">
         {refusal ? (
           <div role="alert" data-testid="assign-number-refusal" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-            <p className="font-semibold">{personName(rowData)} was not given a number.</p>
+            {/* "Not given" is said only when the server refused. When nobody
+                answered, it is not known - and that is what is said. */}
+            {refusal.unknown ? null : <p className="font-semibold">{personName(rowData)} was not given a number.</p>}
             <p>{refusal.message}</p>
             {refusal.noIncludedNumber ? (
               <p className="mt-1 text-gray-700">

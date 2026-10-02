@@ -21,6 +21,8 @@ const {
   assignAnswerOf,
   assignReport,
   personName,
+  keepsAsking,
+  NO_ANSWER_SENTENCE,
 } = require('./included-number.build.cjs');
 
 let passed = 0;
@@ -104,8 +106,29 @@ is('another reason is shown as it was sent, and is not mistaken for this one',
   { assigned: false, message: 'Unable to process DID order', noIncludedNumber: false });
 is('a refusal with only a headline', assignAnswerOf(refusedBy(403, { success: false, message: 'You do not have permission to assign numbers.' })),
   { assigned: false, message: 'You do not have permission to assign numbers.', noIncludedNumber: false });
-is('no answer at all: a plain sentence, and never "assigned"', assignAnswerOf({ ok: false, error: new Error('Network Error') }),
-  { assigned: false, message: 'The number could not be assigned. Nothing was changed.', noIncludedNumber: false });
+/* NOBODY ANSWERED. The request orders a number at the carrier, which can take
+   longer than a gateway waits. A dropped connection or a 502/503/504 says
+   nothing about what the server went on to do - the order may have completed -
+   so the page may not say "Nothing was changed", and may not ask again. */
+const NO_ANSWER = { assigned: false, message: 'No answer from the server. Check People before trying again.', noIncludedNumber: false, unknown: true };
+is('the sentence for no answer', NO_ANSWER_SENTENCE, 'No answer from the server. Check People before trying again.');
+is('a dropped connection: no answer, and nothing is claimed', assignAnswerOf({ ok: false, error: new Error('Network Error') }), NO_ANSWER);
+is('a time-out with no response is the same', assignAnswerOf({ ok: false, error: { code: 'ECONNABORTED', message: 'timeout of 30000ms exceeded' } }), NO_ANSWER);
+for (const status of [502, 503, 504]) {
+  is(`a ${status} from something in front of the server is no answer`, assignAnswerOf(refusedBy(status, '<html><body>Bad Gateway</body></html>')), NO_ANSWER);
+  is(`even a ${status} that carries a sentence`, assignAnswerOf(refusedBy(status, { message: 'upstream timed out' })), NO_ANSWER);
+}
+is('no answer is never "assigned" and never "refused for the seat"', [NO_ANSWER.assigned, NO_ANSWER.noIncludedNumber], [false, false]);
+is('"Nothing was changed" is said nowhere the portal cannot know it', [
+  assignAnswerOf({ ok: false, error: new Error('Network Error') }).message,
+  assignAnswerOf(refusedBy(504, '')).message,
+  assignAnswerOf(refusedBy(500, '')).message,
+  assignAnswerOf(refusedBy(422, {})).message,
+].filter((message) => /nothing was changed/i.test(message)), []);
+/* A refusal the server did send is still a refusal, with or without words. */
+is('a refusal with no words says only that it was refused', assignAnswerOf(refusedBy(422, {})), { assigned: false, message: 'The server refused, and did not say why.', noIncludedNumber: false });
+is('a 500 that carries the server\'s own sentence is that sentence', assignAnswerOf(refusedBy(500, { success: false, message: 'Unable to process DID order' })), { assigned: false, message: 'Unable to process DID order', noIncludedNumber: false });
+is('the asking goes on after a refusal, and stops after a no-answer', [keepsAsking(assignAnswerOf(refusedBy(422, { message: SENTENCE }))), keepsAsking(assignAnswerOf(answered({ success: true, data: { message: 'Number assigned successfully' } }))), keepsAsking(NO_ANSWER)], [true, true, false]);
 /* A 200 is not taken at its word: the route answers 200 "Partial success"
    when part of a batch failed. For one person that cannot mean "given". */
 is('a 200 that carries an error for the one person asked about is a refusal',
@@ -124,10 +147,10 @@ const refused = (person, number, message = SENTENCE) => ({ uuid: person.uuid, na
   is('some given, some refused: the headline counts both', report.headline, '2 people given a number, 2 people not.');
   is('and never claims the lot', [report.allAssigned, report.noneAssigned], [false, false]);
   is('each person has their own line, in order, with the server\'s sentence', report.lines, [
-    { uuid: 'u-ada', ok: true, text: 'Ada Lovelace was given +12135550100.' },
-    { uuid: 'u-grace', ok: false, text: `Grace Hopper was not given a number. ${SENTENCE}` },
-    { uuid: 'u-kay', ok: true, text: 'Kay was given +12135550102.' },
-    { uuid: 'u-cy', ok: false, text: 'Cy Reed was not given a number. Unable to process DID order' },
+    { uuid: 'u-ada', ok: true, state: 'given', text: 'Ada Lovelace was given +12135550100.' },
+    { uuid: 'u-grace', ok: false, state: 'refused', text: `Grace Hopper was not given a number. ${SENTENCE}` },
+    { uuid: 'u-kay', ok: true, state: 'given', text: 'Kay was given +12135550102.' },
+    { uuid: 'u-cy', ok: false, state: 'refused', text: 'Cy Reed was not given a number. Unable to process DID order' },
   ]);
   is('nobody refused is said to have been given a number', report.lines.filter((line) => !line.ok).some((line) => /was given/.test(line.text)), false);
   is('the way to buy one is offered, because a seat had none', report.offerBuy, true);
@@ -145,9 +168,23 @@ const refused = (person, number, message = SENTENCE) => ({ uuid: person.uuid, na
 }
 {
   const report = assignReport([given(ada, '+12135550100'), given(kay, '+12135550102')]);
-  is('everybody given', [report.headline, report.allAssigned, report.offerBuy, report.refused], ['2 numbers assigned.', true, false, []]);
+  is('everybody given', [report.headline, report.allAssigned, report.offerBuy, report.refused, report.unknown, report.notAsked], ['2 numbers assigned.', true, false, [], [], []]);
   is('one given', assignReport([given(ada, '+12135550100')]).headline, 'Number assigned.');
 }
+/* A batch in which nobody answered for one person. */
+{
+  const noAnswer = (person, number) => ({ uuid: person.uuid, name: personName(person), number, ...assignAnswerOf({ ok: false, error: new Error('Network Error') }) });
+  const report = assignReport([given(ada, '+12135550100'), noAnswer(grace, '+12135550101')], [{ uuid: 'u-kay', name: 'Kay' }, { uuid: 'u-cy', name: 'Cy Reed' }]);
+  is('the headline says what is known and what is not', report.headline, '1 person given a number, no answer for 1 person, 2 people not asked for.');
+  is('the person nobody answered for is not said to have been refused, or given', report.lines[1], { uuid: 'u-grace', ok: false, state: 'unknown', text: 'Grace Hopper: No answer from the server. Check People before trying again.' });
+  is('nor is "not given a number" said of them', /Grace Hopper was not given/.test(JSON.stringify(report)), false);
+  is('they are not on the list to try again', [report.refused, report.unknown, report.notAsked], [[], ['u-grace'], ['u-kay', 'u-cy']]);
+  is('and it is not "all assigned"', [report.allAssigned, report.noneAssigned], [false, false]);
+  const alone = assignReport([noAnswer(grace, '+12135550101')]);
+  is('one person, no answer', [alone.headline, alone.allAssigned, alone.offerBuy], ['No answer for 1 person.', false, false]);
+  is('a mix of all three', assignReport([given(ada, 'a'), refused(cy, 'b'), noAnswer(grace, 'c')]).headline, '1 person given a number, 1 person not, no answer for 1 person.');
+}
+
 is('a refusal for another reason does not offer the shop', assignReport([refused(cy, 'x', 'Unable to process DID order')]).offerBuy, false);
 is('no answers is not a success', [assignReport([]).allAssigned, assignReport([]).noneAssigned], [false, true]);
 
