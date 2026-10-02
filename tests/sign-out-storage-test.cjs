@@ -135,7 +135,9 @@ check('every kept key says why', [...KEPT_AT_SIGN_OUT, ...KEPT_PREFIXES_AT_SIGN_
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) walk(full);
-      else if (/\.(ts|tsx|js|html)$/.test(entry.name) && !full.endsWith(path.join('lib', 'sign-out-storage.ts'))) sources.push(full);
+      /* Not the fax test run's built page either: it NAMES every kept key for
+         the tester to look for after signing out, which is not a use of one. */
+      else if (/\.(ts|tsx|js|html)$/.test(entry.name) && !full.endsWith(path.join('lib', 'sign-out-storage.ts')) && !full.endsWith(path.join('fax-test-run', 'page.generated.html'))) sources.push(full);
     }
   };
   walk(path.join(root, 'src'));
