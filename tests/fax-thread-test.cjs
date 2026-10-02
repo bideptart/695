@@ -156,7 +156,7 @@ check('with no total, the rows are added up', faxUnreadTotalOf({}, [row('+141555
   check('the same counts again announce nothing', newFaxSince(before, seeFaxUnread(LINE, quiet, 2), quiet), null);
 
   const arrived = [row('+14155551000', 1, 13), row('+14155551001', 2)];
-  check('a count that rose names who it is from', newFaxSince(before, seeFaxUnread(LINE, arrived, 3), arrived), { from: '+14155551000' });
+  check('a count that rose names who it is from', newFaxSince(before, seeFaxUnread(LINE, arrived, 3), arrived), { from: '+14155551000', conversation: arrived[0].faxMessageId });
 
   const opened = [row('+14155551000', 0), row('+14155551001', 0)];
   check('opening a conversation, which lowers the total, announces nothing', newFaxSince(before, seeFaxUnread(LINE, opened, 0), opened), null);
@@ -167,11 +167,11 @@ check('with no total, the rows are added up', faxUnreadTotalOf({}, [row('+141555
   check('a total that did not rise announces nothing', newFaxSince(before, seeFaxUnread(LINE, swapped, 2), swapped), null);
 
   const both = [row('+14155551000', 1, 13), row('+14155551001', 3, 14)];
-  check('two at once: the most recent is named', newFaxSince(before, seeFaxUnread(LINE, both, 4), both), { from: '+14155551001' });
+  check('two at once: the most recent is named', newFaxSince(before, seeFaxUnread(LINE, both, 4), both), { from: '+14155551001', conversation: both[1].faxMessageId });
 
   /* The total covers the whole line; the rise can be in a conversation that is
      not among the rows on this page. */
-  check('a rise outside these rows is announced without a number', newFaxSince(before, seeFaxUnread(LINE, quiet, 3), quiet), { from: '' });
+  check('a rise outside these rows is announced without a number', newFaxSince(before, seeFaxUnread(LINE, quiet, 3), quiet), { from: '', conversation: '' });
 
   const otherLine = [row('+14155551000', 5)];
   check('switching fax line is not a new fax', newFaxSince(before, seeFaxUnread('+13105550144', otherLine, 5), otherLine), null);
@@ -179,7 +179,7 @@ check('with no total, the rows are added up', faxUnreadTotalOf({}, [row('+141555
   /* A conversation is stored with our number as `from`; if a row ever arrives
      the other way round the other party is still the one named. */
   const reversed = [{ ...row('+14155551000', 1, 13), from: '+14155551000', to: LINE }, row('+14155551001', 2)];
-  check('the other party is named whichever way round the row is', newFaxSince(before, seeFaxUnread(LINE, reversed, 3), reversed), { from: '+14155551000' });
+  check('the other party is named whichever way round the row is', newFaxSince(before, seeFaxUnread(LINE, reversed, 3), reversed), { from: '+14155551000', conversation: reversed[0].faxMessageId });
 }
 
 check('the announcement', newFaxText('+14155551000'), 'New fax from +14155551000');

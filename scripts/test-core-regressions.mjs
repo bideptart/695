@@ -109,6 +109,14 @@ try {
     copyFileSync(join(root, 'tests', `${name}-test.cjs`), join(tests, `${name}-test.cjs`));
     run(process.execPath, [join(tests, `${name}-test.cjs`)]);
   }
+  /* The third round of fax (docs/FAX-ROUND-3.md), B: a fax that has arrived
+     is announced once, whichever of three routes the page hears of it by. */
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/lib/fax-arrival.ts', '--bundle', '--platform=node', '--format=cjs',
+    `--outfile=${join(tests, 'fax-arrival.build.cjs')}`,
+  ]);
+  copyFileSync(join(root, 'tests', 'fax-arrival-test.cjs'), join(tests, 'fax-arrival-test.cjs'));
+  run(process.execPath, [join(tests, 'fax-arrival-test.cjs')]);
   /* What the numbers table says about a number and which actions its row
      offers - a fax line above all, which is not a voice number with something
      missing. These three have @/ imports, so they are bundled with the alias. */

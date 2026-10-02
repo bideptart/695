@@ -198,13 +198,14 @@ export const seeFaxUnread = (line: string, rows: any[], total: number): FaxUnrea
  * (its total is a different number, not a new fax), and a total that fell or
  * stayed put. `from` is the conversation whose count rose, the most recent one
  * when several did; empty when the rise is in a conversation this page of the
- * list does not hold.
+ * list does not hold. `conversation` is that conversation's id, which is what
+ * its faxes are asked for by - so that the fax itself can be named.
  */
 export const newFaxSince = (
   before: FaxUnreadSeen | null,
   after: FaxUnreadSeen,
   rows: any[],
-): { from: string } | null => {
+): { from: string; conversation: string } | null => {
   if (!before || before.line !== after.line) return null;
   if (after.total <= before.total) return null;
 
@@ -220,9 +221,9 @@ export const newFaxSince = (
     );
 
   const newest = risen[0];
-  if (!newest) return { from: '' };
+  if (!newest) return { from: '', conversation: '' };
   const from = digitsOf(newest?.from) === after.line ? newest?.to : newest?.from;
-  return { from: String(from ?? '') };
+  return { from: String(from ?? ''), conversation: String(newest?.faxMessageId ?? '') };
 };
 
 export const newFaxText = (from: string) => (from ? `New fax from ${from}` : 'New fax received');

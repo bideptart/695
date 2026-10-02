@@ -132,20 +132,112 @@ const faxMessages = (faxMessageId: string, count: number, extras: { failedFax?: 
    conversation. One per page, so two tests never share it. The behaviour is
    docs/FAX-V2-CONTRACT.md sections 1, 3 and 4 - written from that page, since
    the server halves were being built at the same time as this mock. */
-type FaxState = { usedKeys: Set<string>; sends: number; unread: number[]; arrived: Set<number> };
+type FaxState = {
+  usedKeys: Set<string>;
+  sends: number;
+  unread: number[];
+  arrived: Set<number>;
+  /* The faxes that arrived while the page was open, by conversation: each is
+     in that conversation's list from then on, with an id of its own. */
+  arrivals: Map<number, { faxId: string; at: string }[]>;
+  arrivalCount: number;
+};
 const faxStates = new WeakMap<Page, FaxState>();
-const newFaxState = (unread: number[] = []): FaxState => ({ usedKeys: new Set(), sends: 0, unread: [...unread], arrived: new Set() });
+const newFaxState = (unread: number[] = []): FaxState => ({ usedKeys: new Set(), sends: 0, unread: [...unread], arrived: new Set(), arrivals: new Map(), arrivalCount: 0 });
 const faxState = (page: Page): FaxState => {
   const state = faxStates.get(page);
   if (!state) throw new Error('mockApi(page) has to be installed before the fax mock is used');
   return state;
 };
 
-/** A fax arrives in a conversation (by its position in the list) while the page is open. */
-export const faxArrives = (page: Page, conversation = 0, faxes = 1) => {
+/**
+ * A fax arrives in a conversation (by its position in the list) while the page
+ * is open. The conversation's unread count goes up, and the fax is in its list
+ * from then on. Returns the ids of the faxes that arrived - what the server's
+ * `fax_received` event carries as `fax_id`.
+ */
+export const faxArrives = (page: Page, conversation = 0, faxes = 1): string[] => {
   const state = faxState(page);
   state.unread[conversation] = (state.unread[conversation] ?? 0) + faxes;
   state.arrived.add(conversation);
+  const ids: string[] = [];
+  for (let i = 0; i < faxes; i += 1) {
+    state.arrivalCount += 1;
+    const faxId = `fax-arrived-${state.arrivalCount}`;
+    /* Later than every fax the conversation started with, and in order. */
+    const at = new Date(Date.UTC(2026, 9, 1, 12, 0) + state.arrivalCount * 60_000).toISOString();
+    state.arrivals.set(conversation, [...(state.arrivals.get(conversation) || []), { faxId, at }]);
+    ids.push(faxId);
+  }
+  return ids;
+};
+
+/* The socket, for the journeys that need the server to say something first.
+   Every other journey still has socket.io cut off (see mockApi). With
+   `socket` set the page gets a server it can connect to: engine.io's
+   long-polling transport, answered from here, which is all a socket.io client
+   needs - it is told there is nothing to upgrade to. What the real services
+   emit, and in what order, was read out of the running socket service: a
+   notification of type T reaches the person's tabs as an event named T
+   carrying the notification's `payload`, then `notification-unread`, after
+   which the app asks for `notification-list` and is answered in its ack. */
+type SocketState = { queue: string[]; waiting: ((packets: string) => void) | null; notifications: Json[]; connected: boolean };
+const socketStates = new WeakMap<Page, SocketState>();
+const socketState = (page: Page): SocketState => {
+  const state = socketStates.get(page);
+  if (!state) throw new Error('mockApi(page, { socket: {} }) has to be installed before the socket mock is used');
+  return state;
+};
+const flushSocket = (state: SocketState) => {
+  if (!state.waiting || !state.queue.length) return;
+  const deliver = state.waiting;
+  state.waiting = null;
+  deliver(state.queue.splice(0).join('\x1e'));
+};
+
+/** Has the page's socket finished connecting? Events sent before that are queued. */
+export const socketConnected = (page: Page) => socketState(page).connected;
+
+/** The server emits an event to this page's socket. */
+export const socketEmits = (page: Page, event: string, payload?: unknown) => {
+  const state = socketState(page);
+  state.queue.push(`42${JSON.stringify(payload === undefined ? [event] : [event, payload])}`);
+  flushSocket(state);
+};
+
+/**
+ * The server says a fax has been received, the way it says everything else to
+ * one person: the notification is stored for the bell, then `fax_received` and
+ * `notification-unread` are emitted.
+ *
+ * `payload` is what the `fax_received` event carries. The contract's is
+ * { type, did_number, from, fax_id, pages }; pass `null` for a server that
+ * emits the event with nothing in it, in which case the sender is only in the
+ * stored notification (`notice.from`).
+ */
+export const faxPushArrives = (
+  page: Page,
+  payload: Json | null,
+  notice: { from: string; id?: string; didNumber?: string } | null = null,
+) => {
+  const state = socketState(page);
+  if (notice) {
+    state.notifications = [
+      {
+        _id: notice.id || `notice-${state.notifications.length + 1}`,
+        type: 'fax_received',
+        from: notice.from,
+        didNumber: notice.didNumber ?? null,
+        description: `You have received a fax from ${notice.from}`,
+        unread: true,
+        time: new Date().toISOString(),
+      },
+      ...state.notifications,
+    ];
+  }
+  if (payload === null) socketEmits(page, 'fax_received');
+  else socketEmits(page, 'fax_received', payload);
+  socketEmits(page, 'notification-unread', { unread: state.notifications.filter((row) => row.unread).length, unreadSMS: 0 });
 };
 
 const FAX_KEY_SHAPE = /^[A-Za-z0-9_-]{16,64}$/;
@@ -338,6 +430,8 @@ export type MockOptions = {
     noLines?: boolean;
     /** The plan and role do NOT carry "send fax". The line alone has to be enough. */
     planWithoutFax?: boolean;
+    /** The plan carries text messages too, so the Inbox has an SMS tab beside the Fax one. */
+    withSms?: boolean;
     /** Unread faxes per conversation, by position in the list: [0, 2] gives the second one two. */
     unread?: number[];
     /** The newest fax of every conversation is one we sent that failed. */
@@ -398,6 +492,12 @@ export type MockOptions = {
   faxUsage?: Json;
   /** What POST /api/fax/send adds to `fax_details` about the allowance. */
   faxSendAllowance?: { included_pages_used: number; charged_pages: number; allowance_remaining: number | null };
+  /**
+   * Give the page a socket it can connect to (see `socketEmits`). Left out,
+   * socket.io is cut off as before. `notifications` is what the bell's list
+   * holds when the page opens.
+   */
+  socket?: { notifications?: Json[] };
   /** The company's saved cards, as POST /api/card/list returns them. */
   savedCards?: Json[];
   /** Add-on rows the company already holds (POST /api/company-addon/list). */
@@ -499,6 +599,59 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
   await page.route(/challenges\.cloudflare\.com|accounts\.google\.com|fonts\.googleapis\.com|fonts\.gstatic\.com|gstatic\.com/, (route) => route.abort());
   // socket.io retries 99999 times (src/lib/utils.ts:572). Cut it off.
   await page.route(/socket\.io|\/ws(\?|$)/, (route) => route.abort());
+
+  if (options.socket) {
+    const state: SocketState = { queue: [], waiting: null, notifications: [...(options.socket.notifications || [])], connected: false };
+    socketStates.set(page, state);
+    /* Registered after the rule above, so for this page it is the one that runs. */
+    await page.route(/\/socket\.io\//, async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      const text = (body: string) =>
+        route.fulfill({ status: 200, contentType: 'text/plain; charset=UTF-8', body }).catch(() => undefined);
+      if (url.searchParams.get('transport') !== 'polling') return route.abort().catch(() => undefined);
+
+      /* The handshake: a session, nothing to upgrade to, and pings so far
+         apart that no journey has to answer one. */
+      if (request.method() === 'GET' && !url.searchParams.get('sid')) {
+        state.queue = [];
+        state.connected = false;
+        return text(`0${JSON.stringify({ sid: 'e2e-engine', upgrades: [], pingInterval: 600_000, pingTimeout: 600_000, maxPayload: 1_000_000 })}`);
+      }
+
+      if (request.method() === 'POST') {
+        for (const packet of String(request.postData() || '').split('\x1e')) {
+          /* 40: the client joins the default namespace. */
+          if (packet.startsWith('40')) {
+            state.queue.push(`40${JSON.stringify({ sid: 'e2e-socket' })}`);
+            state.connected = true;
+          }
+          /* 42<ack id>[event, ...]: something the app emits. Only the bell's
+             list is answered; everything else is heard and left. */
+          const emitted = /^42(\d+)(\[[\s\S]*)$/.exec(packet);
+          if (emitted) {
+            let event = '';
+            try {
+              event = String(JSON.parse(emitted[2])[0]);
+            } catch {
+              event = '';
+            }
+            if (event === 'notification-list') state.queue.push(`43${emitted[1]}${JSON.stringify([{ data: state.notifications }])}`);
+          }
+        }
+        flushSocket(state);
+        return text('ok');
+      }
+
+      /* The long poll: answered when there is something to say. */
+      if (state.waiting) state.waiting('6');
+      if (state.queue.length) return text(state.queue.splice(0).join('\x1e'));
+      const packets = await new Promise<string>((resolve) => {
+        state.waiting = resolve;
+      });
+      return text(packets);
+    });
+  }
 
   /* Fax: what its endpoints remember starts empty for every page, and the
      composer PUTs its PDF to the address /api/media/upload/url hands out
@@ -649,6 +802,10 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
              nothing valid to send, so sign-out could never reach the server
              here whatever the product did. */
           device_token: SESSION_UUID,
+          /* The app opens its socket only for somebody with a SIP domain
+             (src/context/socket-events-context.tsx). Sent only where a journey
+             asked for a socket, so every other one is as it was. */
+          ...(options.socket ? { sip_credentials: { domain: 'e2e.sip.invalid' } } : {}),
           /* AuthProvider sends anyone whose company has no main number to
              /phone-lines-auth and nowhere else (src/auth/auth-provider.tsx:30),
              so without this the app never reaches any of these screens. */
@@ -662,6 +819,7 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
                   ...PLAN_FEATURES,
                   ...FAX_FEATURES,
                   ...(options.fax.planWithoutFax ? { messages: { IS_SHOW: false, action: {} } } : {}),
+                  ...(options.fax.withSms ? { messages: { IS_SHOW: true, action: { ...FAX_FEATURES.messages.action, send_message: true } } } : {}),
                   ...(options.numberActions ? { virtual_numbers: { IS_SHOW: true, action: { ...FAX_FEATURES.virtual_numbers.action, ...options.numberActions } } } : {}),
                 }
               : PLAN_FEATURES,
@@ -738,7 +896,23 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
         const conversation = faxThreads(options.fax.threads ?? 3).findIndex((thread) => thread.faxMessageId === id);
         if (conversation >= 0 && Number(body?.page ?? 1) === 1 && body?.peek !== true) state.unread[conversation] = 0;
         const final = ['delivered', 'received', 'failed'];
-        const list = faxMessages(id, options.fax.faxesPerThread ?? 4, options.fax)
+        const [ours, theirs] = id.split('_').map((digits) => `+${digits}`);
+        const arrivedHere = (conversation >= 0 ? state.arrivals.get(conversation) || [] : []).map((fax, i) => ({
+          _id: fax.faxId,
+          faxId: fax.faxId,
+          faxMessageId: id,
+          direction: 'inbound',
+          from: theirs,
+          to: ours,
+          status: 'received',
+          failureReason: null,
+          pageCount: 2,
+          fileName: `received-${i + 1}.pdf`,
+          storedMediaUrl: `https://api.example.invalid/api/media/direct/c/fax/received-${i + 1}.pdf`,
+          faxCost: null,
+          createdAt: fax.at,
+        }));
+        const list = [...faxMessages(id, options.fax.faxesPerThread ?? 4, options.fax), ...arrivedHere]
           .filter((fax) => !filters.direction || fax.direction === filters.direction)
           .filter((fax) => !filters.status || (filters.status === 'pending' ? !final.includes(fax.status) : fax.status === filters.status));
         return json(rows(list));

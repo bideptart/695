@@ -1794,7 +1794,7 @@ const Inbox = () => {
   const [isCompactLayout, setIsCompactLayout] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 1280 : false,
   );
-  const { formState, number, chatId, faxMessageId } = getAllParams();
+  const { formState, number, chatId, faxMessageId, tab: requestedTab } = getAllParams();
   const { data: dataFetchContact } = useFetchContact();
   const { features } = useCompanyFeatures();
   const planMessagesAccess = features?.plan_features?.messages?.action;
@@ -1913,6 +1913,36 @@ const Inbox = () => {
     });
   }, [canUseFax, canUseMessages]);
 
+  /* `/inbox?tab=fax` opens on the Fax tab: it is where the "new fax" email and
+     the bell's fax notification send somebody, and without it they landed on
+     SMS and had to find the fax themselves. It is acted on once for each time
+     somebody arrives by that address - it waits for the fax lines to be known,
+     since until then nobody "can use fax" - so it never pulls the person back
+     after they have switched tab themselves.
+
+     `gone` is when the parameter was last seen to have left the address. This
+     page writes to the address from several places, each from the copy of it
+     that was current when it was drawn, so one of them can put the parameter
+     back a moment after it was taken off. That is not somebody asking again;
+     the parameter turning up after it has been gone a while is. */
+  const tabRequestRef = useRef({ applied: false, gone: 0 });
+  useEffect(() => {
+    const request = tabRequestRef.current;
+    if (requestedTab !== 'fax') {
+      if (request.applied && !request.gone) request.gone = Date.now();
+      return;
+    }
+    if (!canUseFax) return;
+    const askedAgain = request.applied && request.gone > 0 && Date.now() - request.gone > 1000;
+    if (!request.applied || askedAgain) {
+      tabRequestRef.current = { applied: true, gone: 0 };
+      setSelectedChat({});
+      setType('fax');
+      return;
+    }
+    request.gone = 0;
+  }, [requestedTab, canUseFax]);
+
   /* Keep SMS and fax conversation state isolated when switching tabs.
      This effect drops the OTHER tab's stale URL param and nothing else. It used
      to clear `selectedChat` too, which broke the Fax → SMS round trip: coming
@@ -1921,14 +1951,19 @@ const Inbox = () => {
      changed) and wiped the selection while clearing the stale faxMessageId.
      chatId set with no selection is the loading state, and nothing re-ran to
      resolve it — the thread sat on skeletons for ever. Clearing the selection
-     is the tab switch's job, and it already does it. */
+     is the tab switch's job, and it already does it.
+
+     `tab=fax` goes the same way once it has been acted on and the person is on
+     another tab: the address must not go on saying "fax", or a reload would
+     bring them back to a tab they had left. All of it is taken off in one
+     write - two writes from the same copy of the address undo each other. */
   useEffect(() => {
-    if (type === 'fax' && chatId) {
-      removeParam('chatId');
-    } else if (type === 'messages' && faxMessageId) {
-      removeParam('faxMessageId');
-    }
-  }, [chatId, faxMessageId, type]);
+    const stale: string[] = [];
+    if (type === 'fax' && chatId) stale.push('chatId');
+    if (type === 'messages' && faxMessageId) stale.push('faxMessageId');
+    if (type !== 'fax' && requestedTab === 'fax' && tabRequestRef.current.applied) stale.push('tab');
+    if (stale.length) removeParam(stale);
+  }, [chatId, faxMessageId, type, requestedTab]);
 
   useEffect(() => {
     if (formState === 'contact' && number) {
