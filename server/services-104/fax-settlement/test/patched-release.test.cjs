@@ -153,6 +153,32 @@ for (const rel of [
     "controllers/SmsController.js", "services/TenantApiService.js",
 ]) stub(rel, {});
 
+/* THE THIRD ROUND (apply-numbers-round-3.sh) changes three things these tests
+   pinned, on a tree that carries it:
+
+     * Release on a call number no longer terminates it at the voice carrier
+       at once: every number gets what a fax number gets here - out of service
+       now, 30 days to bring it back, then given back by the nightly job
+     * both handlers mark the row they found on the caller's account, by its
+       id, instead of by its bare digits
+     * Undo asks the number's carrier whether it still has the number first,
+       and brings a fax line back only if a fax licence is spare for it
+     * a call number's owner is told only what is true whichever way the
+       nightly job is set: 30 days, and after that it cannot be brought back
+
+   So on such a tree the three tests of the immediate voice release are
+   skipped (what replaced them is tested in ../../numbers-round-3/test/), the
+   30-day test checks the new statement, and the carriers Undo asks are
+   stand-ins that answer "still here". On a tree without it nothing below is
+   different from before. */
+const ROUND3 = fs.existsSync(at("helpers/numbersRound3.js"));
+const SUPERSEDED = ROUND3 ? "superseded by the third round: a call number is no longer terminated at Release (numbers-round-3/test/)" : false;
+if (ROUND3) {
+    stub("helpers/voiceCarrier.js", { settings: {}, findNumber: async () => ({ listed: true, id: "didww-id-1", terminated: false }), terminateNumber: async () => { throw new Error("nothing here releases at the voice carrier"); } });
+    stub("helpers/faxCarrier.js", { settings: {}, findNumber: async () => ({ listed: true, id: "telnyx-number-id" }), deleteNumber: async () => { throw new Error("nothing here releases at Telnyx"); } });
+    /* A licence is spare here; when one is not is tested where the rule is (numbers-round-3/test/patched-numbers). */
+    stub("helpers/faxLicenceStore.js", { withLineLock: async (_company, work) => work(), capacityFor: async () => ({ held: 1, consumed: 0, spare: 1, continuing: 1 }) });
+}
 const Release = require(at("controllers/DID/DidwwController.js")).default;
 const CoolingOff = require(at("controllers/DID/DidwwControllerOwn.js")).default;
 const Numbers = require(at("controllers/DID/DidController.js")).default;
@@ -176,6 +202,8 @@ const call = async (handler, didNumber, company = OURS) => {
 };
 const NOT_OURS = { success: false, message: "That number is not on this account." };
 const RELEASED = "Number released. It is kept for 30 days in case you need it back, then given back to the carrier.";
+/* What a CALL number's owner is told from the third round on. */
+const CALL_RELEASED = ROUND3 ? "Number released. It is kept for 30 days in case you need it back. After that it cannot be brought back." : RELEASED;
 
 /* =============================================================================
  * 1a. The Release route asks whose number it is, before any carrier
@@ -214,7 +242,7 @@ test("a number this company has already released cannot be released a second tim
     assert.deepEqual([world.voice.lookups, world.voice.terminated], [[], []]);
 });
 
-test("the company's own voice number is released exactly as before: carrier first, then the same two updates", async () => {
+test("the company's own voice number is released exactly as before: carrier first, then the same two updates", { skip: SUPERSEDED }, async () => {
     reset();
     const out = await call(release, "12055550111");
     assert.equal(out.statusCode, 200);
@@ -230,7 +258,7 @@ test("the company's own voice number is released exactly as before: carrier firs
     assert.deepEqual(world.telnyx, []);
 });
 
-test("the company's own voice number stored with a + is found, and still goes to the voice carrier as before", async () => {
+test("the company's own voice number stored with a + is found, and still goes to the voice carrier as before", { skip: SUPERSEDED }, async () => {
     reset();
     const out = await call(release, "+12055550122");
     assert.equal(out.statusCode, 200);
@@ -239,7 +267,7 @@ test("the company's own voice number stored with a + is found, and still goes to
     assert.deepEqual(world.numberUpdates[0].where, { did_number: "12055550122" }, "the statement after the carrier call is the original one");
 });
 
-test("the voice carrier refusing still stops the release, as before", async () => {
+test("the voice carrier refusing still stops the release, as before", { skip: SUPERSEDED }, async () => {
     reset();
     world.voice.refuses = "HTTP 404: Request failed with status code 404";
     await assert.rejects(call(release, "12055550111"), (error) => error === "HTTP 404: Request failed with status code 404");
@@ -333,7 +361,14 @@ test("Undo cannot make a second live row for a number: the table refuses and the
     reset();
     await call(release, "+16145550100");
     world.rows.push({ ...row("d-fax"), uuid: "d-fax-again", deleted_at: null, user_uuid: FAX_USER });
-    await assert.rejects(undoRelease({ auth: { company_uuid: OURS }, params: { uuid: "d-fax" } }, res()), /Validation error/);
+    if (ROUND3) {
+        /* the third round says so in words before the table has to: the number is in use again */
+        const out = res();
+        await undoRelease({ auth: { company_uuid: OURS }, params: { uuid: "d-fax" } }, out);
+        assert.equal(out.statusCode, 409, JSON.stringify(out.body));
+    } else {
+        await assert.rejects(undoRelease({ auth: { company_uuid: OURS }, params: { uuid: "d-fax" } }, res()), /Validation error/);
+    }
     assert.ok(row("d-fax").deleted_at instanceof Date);
     assert.equal(row("d-fax-again").deleted_at, null);
 });
@@ -369,11 +404,17 @@ test("30-day release: the company's own number is marked exactly as before, and 
     reset();
     const out = await call(coolingOff, "12055550111");
     assert.equal(out.statusCode, 200);
-    assert.deepEqual(out.body, { success: true, data: { message: RELEASED } });
+    assert.deepEqual(out.body, { success: true, data: { message: CALL_RELEASED } });
     assert.equal(world.numberUpdates.length, 1);
     assert.deepEqual(Object.keys(world.numberUpdates[0].values), ["deleted_at", "forward_call_actions", "settings", "user_uuid"]);
-    assert.deepEqual(world.numberUpdates[0].where, { did_number: "12055550111" }, "the original statement, untouched");
-    assert.deepEqual(world.userUpdates, [{ values: { caller_id: null }, where: { caller_id: "12055550111" } }]);
+    if (ROUND3) {
+        /* the row that was found, on the caller's account - and this company's caller IDs, in both forms */
+        assert.deepEqual(world.numberUpdates[0].where, { uuid: "d-voice", company_uuid: OURS });
+        assert.deepEqual(world.userUpdates, [{ values: { caller_id: null }, where: { company_uuid: OURS, caller_id: ["12055550111", "+12055550111"] } }]);
+    } else {
+        assert.deepEqual(world.numberUpdates[0].where, { did_number: "12055550111" }, "the original statement, untouched");
+        assert.deepEqual(world.userUpdates, [{ values: { caller_id: null }, where: { caller_id: "12055550111" } }]);
+    }
     assert.ok(row("d-voice").deleted_at instanceof Date);
     assert.deepEqual([world.voice.lookups, world.voice.terminated, world.telnyx], [[], [], []]);
 });

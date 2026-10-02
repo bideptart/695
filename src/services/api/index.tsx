@@ -751,6 +751,22 @@ export const faxReassignLine = quietFax(routes.FAX_REASSIGN_LINE) as (data: {
   assign_to_user_uuid: string | null;
 }) => ReturnType<typeof apiClient>;
 export const getFaxUsage = quietFax(routes.FAX_USAGE) as (data?: { period?: string }) => ReturnType<typeof apiClient>;
+/* A conversation's faxes, asked for in the background to learn which fax has
+   just arrived (pages/inbox/use-fax-conversations.ts). Quiet: if it cannot be
+   read the announcement is made without it, and nobody is shown an error for
+   a question they did not ask. */
+export const getFaxListQuiet = quietFax(routes.FAX_LIST);
+/* The fax history. Quiet like the rest: the History section says in its own
+   place when it cannot be read. */
+export const getFaxLedger = quietFax(routes.FAX_LEDGER) as (data: {
+  from?: string;
+  to?: string;
+  line?: string;
+  direction?: string;
+  status?: string;
+  page?: number;
+  limit?: number;
+}) => ReturnType<typeof apiClient>;
 export const getDIDBillingDetails = (data: any) => {
   return apiClient({
     method: routes.DID_BILLING_DETAILS.METHOD,

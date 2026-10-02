@@ -2,14 +2,17 @@
    tab is open. The columns are that product's visible plans, in the same
    order as the cards; the rows are read off the records. Every decision is in
    src/lib/plan-parity.ts, which mirrors the reference comparison's sections
-   and resolves each row against the plan records.
+   and resolves each row against the plan records. The last section, "Add-ons",
+   is what each plan sells as an add-on - included, at a price, or not at all -
+   from the `addons` list each plan row carries (src/lib/plan-addons.ts); a
+   server that sends none gets a sentence in its place, not a list of ours.
 
    It is a real <table>: the plan names are column headers and the feature
    names are row headers, so a screen reader announces which plan a tick
    belongs to instead of reading a field of ticks. The first column sticks
    while the rest scrolls sideways inside its own container - the page body
    never scrolls horizontally. */
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Check } from '@/assets/icons';
 import { type CompareCell } from '@/lib/plan-compare';
@@ -25,6 +28,17 @@ import {
   withEnterprise,
 } from '@/lib/pricing-cards';
 
+/* A cell with something more to say - why a dash is a dash, where something
+   with a price is bought. The sentence shows on hover and, because the mark
+   can be focused, from the keyboard; it is in the markup, so a screen reader
+   reads it without either. */
+const Hinted = ({ hint, children }: { hint: string; children: ReactNode }) => (
+  <span className="pp-hinted" tabIndex={0} data-hint={hint}>
+    {children}
+    <span className="sr-only"> {hint}</span>
+  </span>
+);
+
 const Cell = ({ cell }: { cell: CompareCell }) => {
   if (cell.kind === 'check')
     return (
@@ -33,13 +47,33 @@ const Cell = ({ cell }: { cell: CompareCell }) => {
         <span className="sr-only">Included</span>
       </span>
     );
-  if (cell.kind === 'none')
+  if (cell.kind === 'none') {
+    if (cell.hint)
+      return (
+        <Hinted hint={cell.hint}>
+          <span className="pp-dash" aria-hidden="true">&ndash;</span>
+        </Hinted>
+      );
     return (
       <span className="pp-dash" aria-hidden="true">
         &ndash;<span className="sr-only">Not included</span>
       </span>
     );
-  return <span className={cell.text === 'Add-on' ? 'pp-addon' : undefined}>{cell.text}</span>;
+  }
+  const body = (
+    <>
+      <span>{cell.text}</span>
+      {cell.sub ? <span className="pp-cellsub">{cell.sub}</span> : null}
+    </>
+  );
+  return cell.hint ? (
+    <Hinted hint={cell.hint}>
+      {body}
+      <span className="pp-hintmark" aria-hidden="true">i</span>
+    </Hinted>
+  ) : (
+    body
+  );
 };
 
 const CompareTable = ({
@@ -57,13 +91,16 @@ const CompareTable = ({
   const found = plansForProduct(plans || [], product);
   /* The quoted rung is a column here too, the way the cards show it. */
   const shown = withEnterprise(found, product);
-  const table = buildParity(shown, cycle, popularUuid(found), product);
+  /* Signed out, always: this table is only drawn on the public pricing page.
+     An add-on a plan does not sell is explained by the plan, not by the
+     server's sentence about a signed-in company's own plan. */
+  const table = buildParity(shown, cycle, popularUuid(found), product, false);
   /* "Only show what differs" hides rows every plan answers the same way. */
   const sections = table.sections
     .map((sec) => ({
       ...sec,
       rows: diffOnly
-        ? sec.rows.filter((r) => new Set(r.cells.map((c) => (c.kind === 'text' ? `t:${c.text}` : c.kind))).size > 1)
+        ? sec.rows.filter((r) => new Set(r.cells.map((c) => (c.kind === 'text' ? `t:${c.text}|${c.sub ?? ''}` : c.kind))).size > 1)
         : sec.rows,
     }))
     .filter((sec) => sec.rows.length);
@@ -177,6 +214,14 @@ const CompareTable = ({
           })}
         </table>
       </div>
+      {/* The plan rows carry what each plan sells as an add-on. Where they do
+          not, the table has no add-on rows, and this says where they are - in
+          words, with no list and no price of the page's own. */}
+      {table.addOnsWords ? (
+        <p className="pp-compare-note" data-testid="pp-addons-words">
+          <strong>Add-ons.</strong> {table.addOnsWords}
+        </p>
+      ) : null}
     </div>
   );
 };

@@ -5,7 +5,7 @@ import CustomSelect from '@/components/custom/custom-select';
 import NumberWithFlag from '@/components/custom/number-with-flag';
 import TableManager from '@/components/custom/table-manager';
 import { invalidateNumberLists } from '@/lib/number-list-cache';
-import { isFaxLine } from '@/lib/number-labels';
+import { isFaxLine, withoutFaxLines } from '@/lib/number-labels';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -134,11 +134,16 @@ const AssignDIDNumber: FC<IAsiignDIDProps> = ({ modalState, setModalState, selec
       accessorKey: 'caller_id',
       cell: ({ getValue, row }) => {
         const data: any = row?.original || {};
-        if (data?.assigned_did && data?.assigned_did?.length > 1) {
+        /* The numbers this person could present as their caller ID. Their fax
+           line is one of their numbers and is not one of these: it makes no
+           calls. The person record says which row that is (`is_fax_enabled`,
+           docs/FAX-ROUND-3.md F1), and it is left out on that. */
+        const callNumbers = withoutFaxLines<any>(data?.assigned_did);
+        if (callNumbers.length > 1) {
           return (
             <CustomSelect
               className="max-w-40"
-              options={data?.assigned_did?.map((v: any) => ({
+              options={callNumbers.map((v: any) => ({
                 label: v?.did_number,
                 value: v?.did_number,
               }))}

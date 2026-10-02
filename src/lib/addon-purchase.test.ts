@@ -53,6 +53,14 @@ test('quoteLines: prorated part, registration, tax, total today, then monthly', 
   assert.match(lines[0].note ?? '', /15 days left of 30/);
 });
 
+test('quoteLines: a tax rate the server did not send is not printed as 0.00%', () => {
+  const lines = quoteLines({ ...quote, tax_percentage: undefined as any });
+  const tax = lines.find((l) => /^Tax/.test(l.label));
+  assert.equal(tax?.label, 'Tax', 'the amount is the server\'s; the rate is left out, not made 0');
+  assert.equal(tax?.amount, 4.95);
+  assert.equal(quoteLines({ ...quote, tax_percentage: 0 }).find((l) => /^Tax/.test(l.label))?.label, 'Tax (0.00%)', 'a rate of 0 the server SENT is a rate');
+});
+
 test('quoteLines: no registration line without a fee; untaxed quote says why', () => {
   const lines = quoteLines({ ...quote, setup_fee: 0, tax_calculation_id: null, tax_amount: 0, tax_note: 'Tax could not be calculated: no billing address', total_amount: 10 });
   assert.equal(lines.some((l) => /Registration/.test(l.label)), false);

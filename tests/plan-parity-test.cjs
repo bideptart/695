@@ -213,5 +213,75 @@ t('the quoted column is marked quoted and prints no price',
   ladder.columns[2].quoted === true && ladder.columns[2].priceLine === 'Priced on a quote'
   && ladder.columns[0].quoted === false);
 
+console.log('  --- what a plan sells as an add-on is the plan row\'s own list ---');
+/* The table used to decide add-on cells itself: a row named an add-on, and a
+   plan without the feature printed the word "Add-on" - the same on every plan,
+   whatever the provider had set for that plan. Fax was worse: a tick wherever
+   the plan record carried `messages.access.FAX`, which the back office turns
+   on for every new plan. The cells are the server's now: each plan row's
+   `addons` list (src/lib/plan-addons.ts). Names and prices here are ones the
+   portal never held. */
+const phone = (over = {}) => ({
+  uuid: 'std', plan_name: 'Business phone Standard', product_line: 'BUSINESS', tier: 'Standard', tier_rank: 1,
+  billing_model: 'PER_SEAT', min_seats: 1, licenses: 50, show_on_pricing: 1, status: 'A', cost: cost(20),
+  features: { plan_features: {
+    messages: { IS_SHOW: true, access: { SMS: true, MMS: true, FAX: true }, action: { send_fax: true } },
+    virtual_numbers: { IS_SHOW: true },
+  } },
+  ...over,
+});
+const fax = (state, over = {}) => ({ id: 'fax', name: 'Paper-free fax', per: 'number', state, price: 7.25, setup_fee: 1.5, purchasable: true, reason: null, ...over });
+const rooms = (state, over = {}) => ({ id: 'big-rooms', name: 'Bigger rooms', per: 'account', state, price: 31, setup_fee: 0, purchasable: true, reason: null, ...over });
+const business = (plans) => f.buildParity(plans, 'MONTHLY', null, 'BUSINESS');
+const three = business([
+  phone({ uuid: 'a', addons: [fax('INCLUDED', { price: 0, setup_fee: 0 }), rooms('ADD_ON')] }),
+  phone({ uuid: 'b', addons: [fax('ADD_ON'), rooms('ADD_ON', { price: null })] }),
+  phone({ uuid: 'c', addons: [fax('NOT_AVAILABLE', { reason: 'Fax is not sold on this plan.' })] }),
+]);
+const addOnSection = three.sections.find((sec) => sec.key === f.ADD_ONS_SECTION_KEY);
+t('the add-ons are a section of their own, last, named from the server\'s rows',
+  !!addOnSection && three.sections.at(-1) === addOnSection && addOnSection.rows.map((r) => r.label).join() === 'Paper-free fax,Bigger rooms');
+t('a plan that includes it says Included', says(three, 'Paper-free fax', 0, 'Included'));
+t('a plan that sells it prints that plan\'s price and unit, and the one-off fee under it',
+  says(three, 'Paper-free fax', 1, '$7.25 a number a month') && cellAt(three, 'Paper-free fax', 1).sub === 'plus $1.50 once');
+t('a plan that does not sell it gets a dash, explained by the plan - signed out, the server\'s sentence is not shown',
+  dash(three, 'Paper-free fax', 2) && cellAt(three, 'Paper-free fax', 2).hint === 'Not available on this plan.');
+const threeSignedIn = f.buildParity([
+  phone({ uuid: 'c', addons: [fax('NOT_AVAILABLE', { price: 10, purchasable: false, reason: 'Fax is not available on your plan yet.' }), rooms('ADD_ON', { price: 12, purchasable: false, reason: 'Bought where the room is booked.' })] }),
+], 'MONTHLY', null, 'BUSINESS', true);
+t('signed in, the server\'s sentence follows the plan\'s wording',
+  cellAt(threeSignedIn, 'Paper-free fax', 0).hint === 'Not available on this plan. Fax is not available on your plan yet.');
+t('a NOT_AVAILABLE cell prints no price, though its entry carries the catalogue\'s', dash(threeSignedIn, 'Paper-free fax', 0) && !/\$|10/.test(JSON.stringify(cellAt(threeSignedIn, 'Paper-free fax', 0))));
+t('something not sold from the Add-ons screen says "Sold separately" and prints no price',
+  says(threeSignedIn, 'Bigger rooms', 0, 'Sold separately') && cellAt(threeSignedIn, 'Bigger rooms', 0).hint === 'Bought where the room is booked.'
+  && !/\$|12/.test(JSON.stringify(cellAt(threeSignedIn, 'Bigger rooms', 0))));
+t('a price that is not set says so, and prints no figure', says(three, 'Bigger rooms', 1, 'Price not set'));
+t('a plan whose list leaves an add-on out does not offer it', dash(three, 'Bigger rooms', 2) && /Not offered/.test(cellAt(three, 'Bigger rooms', 2).hint));
+t('the section counts its rows like any other', addOnSection.total === 2 && addOnSection.have === 2 && three.addOnsWords === null);
+t('no add-on cell is a tick: a quoted column inherits capabilities, never a price',
+  addOnSection.rows.every((r) => r.cells.every((c) => c.kind !== 'check')));
+/* The plan's own flags decide nothing about an add-on. */
+const flagsOff = business([phone({ addons: [fax('INCLUDED', { price: 0 })], features: { plan_features: { messages: { IS_SHOW: true, access: { FAX: false } } } } })]);
+const flagsOn = business([phone({ addons: [fax('NOT_AVAILABLE')] })]);
+t('fax included by the provider is Included though the plan\'s FAX flag is off', says(flagsOff, 'Paper-free fax', 0, 'Included'));
+t('fax taken off a plan is a dash though the plan\'s FAX flag is on', dash(flagsOn, 'Paper-free fax', 0));
+/* With no lists from the server there are no add-on rows and no fallback. */
+const oldServer = business([phone(), phone({ uuid: 'b' })]);
+t('plan rows with no `addons`: no add-on section, and a sentence in its place',
+  !oldServer.sections.some((sec) => sec.key === f.ADD_ONS_SECTION_KEY) && /Add-ons page/.test(oldServer.addOnsWords) && !/[$\d]/.test(oldServer.addOnsWords));
+const everyCell = (table) => table.sections.flatMap((sec) => sec.rows.flatMap((r) => r.cells));
+t('and no cell anywhere says "Add-on" from a list of the portal\'s', !everyCell(oldServer).some((c) => c.kind === 'text' && c.text === 'Add-on')
+  && !everyCell(three).some((c) => c.kind === 'text' && c.text === 'Add-on'));
+t('the rows that were only ever add-ons are gone from the feature sections',
+  !f.PARITY_SECTIONS.flatMap((sec) => sec.rows.map((r) => r.label)).some((l) => /^(Internet fax|Automatic spam call detection|Large meetings|Meeting room devices)$/.test(l)));
+t('no feature row names an add-on any more', [f.PARITY_SECTIONS, f.SUPPORT_PARITY_SECTIONS, f.SELL_PARITY_SECTIONS, f.AI_PARITY_SECTIONS]
+  .every((set) => set.every((sec) => sec.rows.every((r) => !('addon' in r)))));
+/* A feature the plan carries is still a tick; one it lacks is a dash, not an offer. */
+t('a feature row still ticks where the plan carries it', ticks(three, 'Additional numbers', 0));
+t('and is a dash where it does not', dash(business([phone({ features: { plan_features: { virtual_numbers: { IS_SHOW: false } } } })]), 'Additional numbers', 0));
+/* A column with no record behind it - the quoted rung the page adds. */
+const withQuoted = business([phone({ addons: [fax('ADD_ON')] }), { uuid: 'enterprise-business', plan_name: 'Enterprise', billing_model: 'QUOTE', product_line: 'BUSINESS', licenses: null, cost: null }]);
+t('a quoted column with no list says "As agreed", like its other blanks', says(withQuoted, 'Paper-free fax', 1, 'As agreed'));
+
 console.log(`\n  ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

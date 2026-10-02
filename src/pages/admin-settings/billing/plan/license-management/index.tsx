@@ -13,6 +13,7 @@ import { CARDS_TYPE } from '@/constants/common-const';
 import { useUser } from '@/hooks/use-user';
 import { getFullFormateDate, handleAlert } from '@/lib/utils';
 import { formatMoney, knownNumber, moneyOrUnavailable } from '@/lib/billing-money';
+import { readNextBill } from '@/lib/next-bill';
 import AddUsers from '@/pages/admin-settings/people/add-users';
 import {
   getLicenseUserList,
@@ -92,6 +93,12 @@ const LicenseManagement: FC<any> = ({ dataGetMyPlanDetails, restrictPlan }) => {
      "this seat is free" — which is the opposite of what somebody removing a seat
      needs to hear, and the sort of sentence that gets quoted back at us. */
   const perSeatPrice = knownNumber(dataGetMyPlanDetails?.next_billing_details?.original_price);
+  /* What the seats will be charged at the next bill, as the server works it
+     out (`next_bill.plan_amount`, before tax) - at the company's own terms, a
+     discount included. Null where the server sends no `next_bill`: the figure
+     beside "Seats you pay for next" is then the seat price times the seats, as
+     before. */
+  const nextBill = readNextBill(dataGetMyPlanDetails);
   const nextBillingDate = dataGetMyPlanDetails?.next_billing_details?.next_billing_date;
   const nextBillingDateLabel = formatBillingDate(nextBillingDate);
   const periodLabel =
@@ -152,7 +159,7 @@ const LicenseManagement: FC<any> = ({ dataGetMyPlanDetails, restrictPlan }) => {
 
   const invalidateLicenseData = () => {
     queryClient.invalidateQueries({ queryKey: ['getLicenseUserList'] });
-    queryClient.invalidateQueries({ queryKey: ['getMyPlanDetails'] });
+    queryClient.invalidateQueries({ queryKey: ['useGetMyPlanDetails'] });
     queryClient.invalidateQueries({ queryKey: ['getUsersDetails'] });
   };
 
@@ -194,7 +201,7 @@ const LicenseManagement: FC<any> = ({ dataGetMyPlanDetails, restrictPlan }) => {
         text: `You can only add ${availableLicenses} more license(s). Your current total is ${totalLicenses} out of ${maxLicenses} maximum.`,
         type: 'error',
       });
-      queryClient.invalidateQueries({ queryKey: ['getMyPlanDetails'] });
+      queryClient.invalidateQueries({ queryKey: ['useGetMyPlanDetails'] });
       setIsPaymentInitiate(false);
       return;
     }
@@ -551,10 +558,23 @@ const LicenseManagement: FC<any> = ({ dataGetMyPlanDetails, restrictPlan }) => {
             </h4>
             <h4 className="font-semibold text-gray-900 flex items-center justify-end gap-2  text-sm w-1/2">
               {payableLicenses}
-              {perSeatPrice !== null && perSeatPrice > 0 && (
-                <span className="font-normal text-gray-500">
-                  ({currency(payableLicenses * perSeatPrice)}/{periodLabel})
-                </span>
+              {nextBill ? (
+                /* The server's own figure, or nothing where it could not work
+                   one out - not a sum made here. With a cancellation pending
+                   the server sends 0, because nothing will be charged; that is
+                   not printed as a price for the seats. */
+                nextBill.planAmount !== null && restrictPlan !== 'CANCEL' ? (
+                  <span className="font-normal text-gray-500" data-testid="seats-next-amount">
+                    ({currency(nextBill.planAmount)}/{periodLabel}, before tax)
+                  </span>
+                ) : null
+              ) : (
+                perSeatPrice !== null &&
+                perSeatPrice > 0 && (
+                  <span className="font-normal text-gray-500" data-testid="seats-next-amount">
+                    ({currency(payableLicenses * perSeatPrice)}/{periodLabel})
+                  </span>
+                )
               )}
             </h4>
           </div>

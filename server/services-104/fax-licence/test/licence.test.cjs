@@ -139,6 +139,45 @@ test("the helper carries no figure of its own: nothing but 0, 1 and the two deci
  * 2. Every add-on honours the plan override
  * ========================================================================== */
 
+/* --- a plan with no fax rate card (MCM_FAX_LICENCE_V2) ----------------------------- */
+
+test("a plan with no fax rate card is a plan the licence is not sold on - the same shape as NOT_AVAILABLE, its own sentence", () => {
+    const priced = row({ price: "10.0000", setup_fee: "0.79", grants: { fax_included_pages: 1000, fax_max_pages_per_fax: 100 }, max_qty: 10 });
+    const without = L.licenceConfig(priced, null, { fax_rate_card: false });
+    assert.deepEqual([without.on_sale, without.reason], [false, "Fax is not available on your plan yet."]);
+    /* the figures are still reported: lines that exist keep working under them */
+    assert.deepEqual([without.price, without.setup_fee, without.included_pages, without.max_pages_per_fax, without.max_lines], [10, 0.79, 1000, 100, 10]);
+    /* with one, it is on sale; and a caller that says nothing about the plan is answered as before */
+    assert.equal(L.licenceConfig(priced, null, { fax_rate_card: true }).on_sale, true);
+    assert.equal(L.licenceConfig(priced, null).on_sale, true);
+    assert.equal(L.licenceConfig(priced, null, null).on_sale, true);
+    /* the plan's own override still speaks first, and "not purchasable" before either */
+    assert.equal(L.licenceConfig(priced, override("NOT_AVAILABLE"), { fax_rate_card: false }).reason, "Fax licences are not available on your plan.");
+    assert.equal(L.licenceConfig(row({ purchasable: 0, reason: "Coming soon." }), null, { fax_rate_card: false }).reason, "Coming soon.");
+    /* INCLUDED in a plan that cannot send is still not something to hand out */
+    assert.deepEqual([L.licenceConfig(priced, override("INCLUDED"), { fax_rate_card: false }).on_sale, L.licenceConfig(priced, override("INCLUDED"), { fax_rate_card: false }).reason], [false, "Fax is not available on your plan yet."]);
+});
+
+test("the add-on card for fax says the same on a plan with no fax rate card; other add-ons are not touched by it", () => {
+    const priced = row({ price: "10.0000", setup_fee: "0.79" });
+    const card = L.catalogueCard(priced, null, { fax_rate_card: false });
+    assert.deepEqual([card.purchasable, card.reason], [false, "Fax is not available on your plan yet."]);
+    assert.equal(L.catalogueCard(priced, null, { fax_rate_card: true }).purchasable, true);
+    assert.equal(L.catalogueCard(priced, null).purchasable, true);
+    const other = L.catalogueCard({ uuid: "a", addon_key: "ai-copilot", name: "AI Copilot", price: "10.0000", setup_fee: "0.00", per: "seat", max_qty: 5, purchasable: 1, status: "A" }, null, { fax_rate_card: false });
+    assert.deepEqual([other.purchasable, other.reason], [true, null]);
+});
+
+test("what is known of a plan: a rate card is a uuid that is there; no plan row has none", () => {
+    assert.deepEqual(L.planFacts({ uuid: "p", fax_rate_card_uuid: "rc-1" }), { fax_rate_card: true });
+    for (const none of [{ uuid: "p", fax_rate_card_uuid: null }, { uuid: "p", fax_rate_card_uuid: "" }, { uuid: "p", fax_rate_card_uuid: "  " }, { uuid: "p" }, null, undefined]) {
+        assert.deepEqual(L.planFacts(none), { fax_rate_card: false });
+    }
+    assert.equal(L.planLacksFaxRates({ fax_rate_card: false }), true);
+    for (const said of [{ fax_rate_card: true }, {}, null, undefined]) assert.equal(L.planLacksFaxRates(said), false);
+    assert.equal(L.NO_RATE_CARD_SEND, "Faxes cannot be sent on your plan yet: it has no fax rates. Faxes you receive are not affected.");
+});
+
 const copilot = (extra = {}) => Object.assign({ uuid: "addon-copilot", addon_key: "ai-copilot", name: "AI Copilot", price: "10.0000", setup_fee: "0.00", per: "seat", max_qty: 500, purchasable: 1, entitlement_key: null, grants: null, status: "A" }, extra);
 const month = { months: 1, planDays: 30, remainingDays: 30 };
 
@@ -318,7 +357,9 @@ const held = (status, qty = 1, extra = {}) => Object.assign({ addon_id: "fax", s
 
 test("held counts ACTIVE rows and CANCELLED rows not yet at their end, by quantity", () => {
     const rows = [held("ACTIVE", 2), held("CANCELLED", 3, { ends_at: "2026-10-31" }), held("CANCELLED", 1, { ends_at: null })];
-    assert.deepEqual(L.capacity(rows, 1, "2026-10-01"), { held: 6, consumed: 1, spare: 5, continuing: 2 });
+    /* spare is what CONTINUES less what is in use: the four cancelled licences
+       are still held, and are no longer something a new line can be put on */
+    assert.deepEqual(L.capacity(rows, 1, "2026-10-01"), { held: 6, consumed: 1, spare: 1, continuing: 2 });
 });
 
 test("held does not count an ENDED row, a CANCELLED row whose end has come, or another add-on's rows", () => {
@@ -334,12 +375,28 @@ test("held does not count an ENDED row, a CANCELLED row whose end has come, or a
     assert.equal(L.capacity(rows, 0, "2026-09-30").held, 6);
 });
 
-test("spare is held less consumed, and never below 0", () => {
+test("spare is the licences that are staying less the lines in use, and never below 0", () => {
     assert.equal(L.capacity([held("ACTIVE", 2)], 2, "2026-10-01").spare, 0);
     assert.equal(L.capacity([held("ACTIVE", 2)], 5, "2026-10-01").spare, 0);
     assert.equal(L.capacity([], 0, "2026-10-01").spare, 0);
     assert.equal(L.capacity([held("ACTIVE", 2)], 1, "2026-10-01").spare, 1);
     assert.deepEqual(L.capacity(null, undefined, undefined), { held: 0, consumed: 0, spare: 0, continuing: 0 });
+});
+
+test("a licence that has been stopped and is running out its period is held, and is not spare (MCM_FAX_LICENCE_V2)", () => {
+    const stopped = held("CANCELLED", 1, { ends_at: "2026-10-31" });
+    /* the only licence is a stopped one: a line added on it would outlive it */
+    assert.deepEqual(L.capacity([stopped], 0, "2026-10-01"), { held: 1, consumed: 0, spare: 0, continuing: 0 });
+    /* one staying, one stopped, one line: the line is on the one that stays, and nothing is spare */
+    assert.deepEqual(L.capacity([held("ACTIVE", 1), stopped], 1, "2026-10-01"), { held: 2, consumed: 1, spare: 0, continuing: 1 });
+    /* two staying, one stopped, one line: one is spare - not two */
+    assert.deepEqual(L.capacity([held("ACTIVE", 2), stopped], 1, "2026-10-01"), { held: 3, consumed: 1, spare: 1, continuing: 2 });
+    /* more lines than licences that stay (a line is on the stopped one): still none spare, never negative */
+    assert.deepEqual(L.capacity([held("ACTIVE", 1), stopped], 2, "2026-10-01"), { held: 2, consumed: 2, spare: 0, continuing: 1 });
+    /* the negative control: under the old rule (held - consumed) the first of these was 1 */
+    assert.notEqual(L.capacity([stopped], 0, "2026-10-01").spare, L.capacity([stopped], 0, "2026-10-01").held);
+    /* and what a company may still BUY is unchanged: the stopped licence counts towards the most it may hold */
+    assert.deepEqual(L.checkLicenceLimit(L.capacity([stopped], 0, "2026-10-01").held, 1, 1).ok, false);
 });
 
 test("a quantity that is not a whole number counts for nothing", () => {

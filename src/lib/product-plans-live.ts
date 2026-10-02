@@ -34,9 +34,11 @@
 
 import {
   PRODUCTS,
+  type EditorialProduct,
   type PlanFeature,
   type Product,
   type ProductTier,
+  type TierProse,
 } from './product-plans';
 import {
   PRODUCT_BLURB,
@@ -131,7 +133,7 @@ const EDITORIAL_FOR_LINE: Record<ProductLine, string> = {
   AI: 'ai-agent',
 };
 
-const editorialProduct = (line: ProductLine): Product | undefined =>
+const editorialProduct = (line: ProductLine): EditorialProduct | undefined =>
   PRODUCTS.find((p) => p.id === EDITORIAL_FOR_LINE[line]);
 
 const lower = (s: string | null | undefined): string => String(s || '').trim().toLowerCase();
@@ -165,7 +167,7 @@ const proseFor = (
   plan: PricingPlan,
   used: Set<string>,
   claimed: Set<string>,
-): ProductTier | null => {
+): TierProse | null => {
   const product = editorialProduct(line);
   if (!product) return null;
   /* Three spellings of the same rung, tried in order of how certain each one
@@ -195,7 +197,7 @@ const proseFor = (
     planName.startsWith(`${prefix} `) ? planName.slice(prefix.length + 1) : '',
   ].filter(Boolean);
   if (!candidates.length) return null;
-  const free = (t: ProductTier): boolean => !used.has(t.id);
+  const free = (t: TierProse): boolean => !used.has(t.id);
   for (const name of candidates) {
     const hit = product.tiers.find((t) => free(t) && lower(t.name) === name);
     if (hit) return hit;
@@ -320,6 +322,46 @@ export const productsFromPlans = (rows: unknown[]): Product[] => {
 };
 
 /* ------------------------------------------------------------------ */
+/* When there is no price list to build from                           */
+
+/* The screen used to fall back to the hand-written catalogue in
+ * `product-plans.ts` - its tiers and ITS PRICES - whenever the plan records
+ * were on their way, could not be read, or held nothing to show, under the
+ * words "these are our standard published prices". Those figures are typed
+ * into the portal. A price changed in the back office, a plan taken off sale
+ * or a line hidden from the price list went on being shown, at the old figure,
+ * with a "Choose" button under it - on exactly the occasions nobody could
+ * check it against the records.
+ *
+ * Plans and their prices live in the database and reach the portal from the
+ * server. With no list from the server the screen says so in words; none of
+ * these sentences carries a figure, and the test reads them to make sure.
+ */
+export const PRICE_LIST_LOADING_TEXT = 'Reading the current price list…';
+export const PRICE_LIST_NOT_SENT_TEXT =
+  'The price list could not be read just now, so no plans and no prices are shown. Nothing about your plan has changed. Reload the page to try again.';
+export const PRICE_LIST_NONE_TEXT = 'No plans are on the price list for this account just now.';
+
+/**
+ * The sentence to show in place of the plans, or null when there are plans to
+ * show. `count` is how many products the records built; `pending` is true
+ * while the request is on its way, `failed` when it did not come back.
+ */
+export const priceListWords = ({
+  count,
+  pending = false,
+  failed = false,
+}: {
+  count: number;
+  pending?: boolean;
+  failed?: boolean;
+}): string | null => {
+  if (count > 0) return null;
+  if (pending) return PRICE_LIST_LOADING_TEXT;
+  return failed ? PRICE_LIST_NOT_SENT_TEXT : PRICE_LIST_NONE_TEXT;
+};
+
+/* ------------------------------------------------------------------ */
 /* What paying yearly is actually worth                                */
 
 /* The best saving any tier of this product offers for paying yearly, as a
@@ -340,16 +382,3 @@ export const annualSavingPct = (product: Product | null | undefined): number => 
   }
   return best;
 };
-
-/* What a year costs on this tier, for the screen.
- *
- * A tier built from a record carries the record's own figure, including a
- * deliberate `null` where the record offers no year at all. A tier from the
- * static fallback catalogue carries nothing, and only then does the old flat
- * discount apply — which is the honest reading of that file, since a flat
- * percentage is exactly what it always was. */
-export const tierAnnual = (
-  tier: ProductTier,
-  flatDiscount: (monthly: number | null) => number | null,
-): number | null =>
-  tier.annualPrice === undefined ? flatDiscount(tier.monthlyPerSeat) : tier.annualPrice;

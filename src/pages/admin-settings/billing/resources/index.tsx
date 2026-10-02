@@ -13,8 +13,9 @@ import FaxUsage from '@/pages/admin-settings/billing/plan/fax-usage';
 import { moneyOrUnavailable } from '@/lib/billing-money';
 import { userLicenceView, type LicenceLine } from '@/lib/addons';
 import { useQuery } from '@tanstack/react-query';
-import { listCompanyAddonsQuiet } from '@/services/api';
-import { heldLicenceLines, heldMonthlyTotal } from '@/lib/addon-purchase';
+import { getAddonCatalogueQuiet, listCompanyAddonsQuiet } from '@/services/api';
+import { readCatalogue } from '@/lib/addons';
+import { heldLicenceLines, heldMonthlyTotal, includedAddonIds } from '@/lib/addon-purchase';
 import { getFullFormateDate } from '@/lib/utils';
 import '@/components/mcm/mcm-page.css';
 
@@ -27,10 +28,11 @@ import '@/components/mcm/mcm-page.css';
  * belong to the licence underneath that. The arithmetic is `userLicenceView`
  * in `lib/addons.ts`, tested there; this file prints it.
  *
- * What is honest here: the platform does not record which add-on licences a
- * company holds (there is no add-on licence API - the licence endpoints deal
- * in plan seats only), so the add-on line says they are not itemised yet and
- * points at the catalogue, rather than listing add-ons nobody has bought.
+ * The add-ons are the company's own rows from `POST /api/company-addon/list`:
+ * one line each, quantity × the price that purchase renews at. One the
+ * company's plan includes at no charge (the server's catalogue says so for
+ * this plan) is printed as included, not at the price its row carries. Where
+ * the rows cannot be read the line says so, rather than listing none.
  *
  * Below the licence view the live tabs: who holds each seat (assign, remove,
  * restore), the numbers on the account, storage, AI seat costs, and the fax
@@ -59,7 +61,11 @@ const LicenceRow = ({ line }: { line: LicenceLine }) => (
         ? `${line.qty} × ${moneyOrUnavailable(line.rate)}`
         : ''}
     </td>
-    <td className="num">{line.nested ? 'Included' : moneyOrUnavailable(line.amount)}</td>
+    {/* "Included" is what a line with no charge of its own says: an allowance
+        that comes with the seat, or an add-on the plan includes. A held add-on
+        that IS charged prints its amount - it used to say "Included" too,
+        beside its own quantity × rate, because every nested line did. */}
+    <td className="num">{line.nested && line.amount === null ? 'Included' : moneyOrUnavailable(line.amount)}</td>
   </tr>
 );
 
@@ -90,8 +96,22 @@ const BillingResources = () => {
     select: (d) => (d?.data?.data?.result?.addons ?? []) as any[],
     retry: false,
   });
-  const heldLines = useMemo(() => heldLicenceLines(heldRows, (d) => getFullFormateDate(d)), [heldRows]);
-  const heldTotal = useMemo(() => heldMonthlyTotal(heldRows), [heldRows]);
+  /* Which add-ons this company's plan includes at no charge: the server's
+     catalogue, as the company's plan sells it - the same rows, and the same
+     cache entry, as the Add-ons page. Not read: nothing is claimed included. */
+  const { data: addonCatalogue } = useQuery({
+    queryKey: ['addonCatalogue'],
+    queryFn: getAddonCatalogueQuiet,
+    select: readCatalogue,
+    retry: false,
+    staleTime: 60_000,
+  });
+  const includedIds = useMemo(() => includedAddonIds(addonCatalogue), [addonCatalogue]);
+  const heldLines = useMemo(
+    () => heldLicenceLines(heldRows, (d) => getFullFormateDate(d), includedIds),
+    [heldRows, includedIds],
+  );
+  const heldTotal = useMemo(() => heldMonthlyTotal(heldRows, includedIds), [heldRows, includedIds]);
 
   const licences = useMemo(
     () =>

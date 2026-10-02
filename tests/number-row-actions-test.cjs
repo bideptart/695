@@ -13,7 +13,8 @@
  *   it without side effects - a label, a change of owner through the fax
  *   line's own call, a release - none of the ones that would damage it, and a
  *   release warning that says what now happens: its owner loses it at once,
- *   the number is kept for 30 days, and its licence is spare but still billed.
+ *   the number can be brought back for as long as the server says, and its
+ *   licence is spare but still billed.
  */
 
 const {
@@ -26,6 +27,10 @@ const {
   reassignedFaxLineText,
   FAX_LINE_NOBODY,
   RELEASED_TEXT,
+  coolingOffDaysOf,
+  pendingReleaseIntro,
+  daysLeftText,
+  undoReleaseFailure,
   canRename,
   holderName,
   isAssigned,
@@ -227,33 +232,79 @@ for (const row of [faxLine, orphanFax]) {
 
 /* ---- releasing ---------------------------------------------------------- */
 
-const faxRelease = releaseConfirmation(faxLine);
+/* The server's figure for how long a released number can be brought back. */
+const DAYS = 30;
 const has = (text, needle) => text.toLowerCase().includes(needle.toLowerCase());
-is('a fax line is released as it stands, although somebody holds it', faxRelease.blocked, false);
-is('the dialog names the number', has(faxRelease.text, '+16146359495'), true);
-/* What now happens, in the order it matters to whoever is pressing the
-   button (docs/FAX-LICENCE-MODEL.md: released number, 30 days to recover). */
-is('says who loses their fax line, and that it is at once', has(faxRelease.text, 'Grace Hopper loses this fax line at once and can no longer send or receive faxes on it'), true);
-is('says the number is kept for 30 days', has(faxRelease.text, 'kept for 30 days'), true);
-is('says it can be brought back from the Released tab', has(faxRelease.text, 'bring it back from the Released tab'), true);
-is('says it comes back unassigned', has(faxRelease.text, 'it comes back unassigned'), true);
-is('says it then goes back to the carrier for good', has(faxRelease.text, 'given back to the carrier and cannot be recovered'), true);
-is('says its licence becomes spare', has(faxRelease.text, 'Its fax licence becomes spare'), true);
-is('and is still billed until removed on the Add-ons page', has(faxRelease.text, 'still billed until you remove it on the Add-ons page'), true);
-/* The old dialog said the release could not be undone. For 30 days it can. */
-is('no longer says it cannot be undone', has(faxRelease.text, 'cannot be undone'), false);
-is('and names no price', /\$/.test(faxRelease.text), false);
-is('an unassigned line says nobody loses it', has(releaseConfirmation(orphanFax).text, 'Nobody is assigned to it'), true);
-is('and is not blocked either', releaseConfirmation(orphanFax).blocked, false);
-is('a fax line with call handling on it is still not blocked',
-  releaseConfirmation(faxStates['with call handling written onto it']).blocked, false);
 
-const voiceRelease = releaseConfirmation(voiceRows.spare);
-is('a spare voice number can be released', voiceRelease.blocked, false);
-is('and keeps its 30 days', has(voiceRelease.text, 'kept for 30 days'), true);
-is('a routed voice number must be unrouted first', releaseConfirmation(voiceRows['rings a queue']).blocked, true);
-is('an assigned one must be unassigned first', releaseConfirmation(voiceRows["a person's own, routing removed"]).blocked, true);
-is('and is told so', has(releaseConfirmation(voiceRows['rings a queue']).text, 'remove the assignment or forwarding'), true);
+const faxRelease = releaseConfirmation(faxLine, DAYS);
+is('the dialog names the number', has(faxRelease, '+16146359495'), true);
+/* What now happens, in the order it matters to whoever is pressing the button. */
+is('says who loses their fax line, and that it is at once', has(faxRelease, 'Grace Hopper loses this fax line at once and can no longer send or receive faxes on it'), true);
+is('says for how long it can be brought back, and from where', has(faxRelease, 'For 30 days it can be brought back from Numbers \u203a Released \u2014 unassigned.'), true);
+is('says that after that it cannot', has(faxRelease, 'After 30 days it cannot be brought back.'), true);
+is('says its licence becomes spare', has(faxRelease, 'Its fax licence becomes spare'), true);
+is('and is still billed until removed on the Add-ons page', has(faxRelease, 'still billed until you remove it on the Add-ons page'), true);
+/* The old dialog said the release could not be undone. For a time it can. */
+is('no longer says it cannot be undone', has(faxRelease, 'cannot be undone'), false);
+is('and names no price', /\$/.test(faxRelease), false);
+is('an unassigned line says nobody loses it', has(releaseConfirmation(orphanFax, DAYS), 'Nobody is assigned to it'), true);
+
+/* A call number: the sentence the server half confirmed is true of it. */
+is('a call number: what stops, what can be done for 30 days, and what cannot be done after',
+  releaseConfirmation(voiceRows.spare, DAYS),
+  'Release +15551230001? It stops working straight away: it is taken off whoever has it, loses its call handling and is nobody\u2019s caller ID. ' +
+  'For 30 days it can be brought back from Numbers \u203a Released \u2014 unassigned and with no call handling. After 30 days it cannot be brought back.');
+/* It used to have to be unassigned and unrouted first. The server does that
+   itself now, so the dialog is the same whoever has the number - and says so. */
+is('a routed number is released as it stands, and is told what that does',
+  has(releaseConfirmation(voiceRows['rings a queue'], DAYS), 'loses its call handling'), true);
+is('so is an assigned one', has(releaseConfirmation(voiceRows["a person's own, routing removed"], DAYS), 'it is taken off whoever has it'), true);
+is('no dialog tells anybody to remove the assignment first any more',
+  [faxLine, orphanFax, ...Object.values(voiceRows)].some((row) => has(releaseConfirmation(row, DAYS), 'remove the assignment')), false);
+
+/* Two things the dialog must not promise: a date on which the carrier gets the
+   number back, and that bringing it back will work. */
+for (const [what, text] of [['a fax line', faxRelease], ['a call number', releaseConfirmation(voiceRows.spare, DAYS)]]) {
+  is(`${what}: nothing about the carrier getting it back`, /carrier/i.test(text), false);
+  is(`${what}: "can be brought back", never "will"`, /will be brought back|can always|guarantee/i.test(text), false);
+}
+
+/* The number of days is the server's. Without it there is none in the dialog. */
+is('the server\'s figure is the one printed', has(releaseConfirmation(voiceRows.spare, 14), 'For 14 days') && has(releaseConfirmation(voiceRows.spare, 14), 'After 14 days'), true);
+is('one day is one day', has(releaseConfirmation(voiceRows.spare, 1), 'For 1 day it can'), true);
+for (const missing of [undefined, null, 0, NaN]) {
+  const text = releaseConfirmation(voiceRows.spare, missing);
+  is(`no figure from the server (${String(missing)}): no number of days in the dialog`, [/\d+ days?/.test(text), has(text, 'For a limited time it can be brought back'), has(text, 'After that it cannot be brought back.')], [false, true, true]);
+}
+is('nor in a fax line\'s', /\d+ days?/.test(releaseConfirmation(faxLine)), false);
+
+is('the figure is read from the Released answer', [
+  coolingOffDaysOf({ data: { data: { result: { rows: [], cooling_off_days: 30 } } } }),
+  coolingOffDaysOf({ rows: [], cooling_off_days: '14' }),
+], [30, 14]);
+is('an answer without it has none, and none is made up', [coolingOffDaysOf({ data: { data: { result: { rows: [] } } } }), coolingOffDaysOf(undefined), coolingOffDaysOf({ cooling_off_days: 0 }), coolingOffDaysOf({ cooling_off_days: 'soon' })], [null, null, null, null]);
+
+/* ---- the Released tab --------------------------------------------------- */
+
+is('the Released tab says how long, in the server\'s figure', pendingReleaseIntro(30),
+  'A released number can be brought back for 30 days. It comes back unassigned, with no call handling. After 30 days it cannot be brought back.');
+is('and with no figure, says so without one', [/\d/.test(pendingReleaseIntro(null)), has(pendingReleaseIntro(null), 'for a limited time - each row says how long it has left')], [false, true]);
+is('nothing on it promises the carrier a date', /carrier/i.test(pendingReleaseIntro(30) + pendingReleaseIntro(null)), false);
+is('how long a row has left is the row\'s own figure', [daysLeftText(12), daysLeftText(1), daysLeftText('3')], ['12 days left', '1 day left', '3 days left']);
+is('the last day', daysLeftText(0), 'Less than a day');
+is('a row without one says so, and is not given 30', [daysLeftText(undefined), daysLeftText(null), daysLeftText('')], ['Not said', 'Not said', 'Not said']);
+
+/* Bringing one back can be refused, and each refusal means something different. */
+const refused = (status, message) => ({ response: { status, data: { success: false, message } } });
+const GONE = 'The carrier no longer has this number, so it cannot be brought back.';
+const REUSED = 'This number has been given out again, or returned to stock, since it was released, so it cannot be brought back.';
+const UNCHECKED = 'This number could not be checked with the carrier just now, so it was not brought back. Nothing was changed. Please try again in a moment.';
+is('gone at the carrier: the server\'s words, and the list is read again', undoReleaseFailure(refused(409, GONE)), { text: GONE, refetch: true });
+is('given out again: the server\'s words, and the list is read again', undoReleaseFailure(refused(409, REUSED)), { text: REUSED, refetch: true });
+is('could not be checked: the server\'s words, and the row stays - trying again is right', undoReleaseFailure(refused(503, UNCHECKED)), { text: UNCHECKED, refetch: false });
+is('not there any more: read again', undoReleaseFailure(refused(404, 'That number is not waiting to be released.')).refetch, true);
+is('not allowed: the server\'s words', undoReleaseFailure(refused(403, 'You do not have permission to release numbers')).text, 'You do not have permission to release numbers');
+is('no answer at all: nothing is claimed to have changed', undoReleaseFailure(new Error('Network Error')), { text: 'The number could not be brought back. Nothing was changed.', refetch: false });
 
 /* A failed release must never read as a release. */
 const failure = releaseFailure(faxLine, 'HTTP 404: Not Found');
@@ -266,8 +317,14 @@ is('with no server message it still says it', has(releaseFailure(faxLine), 'was 
 const gone = releaseFailure(faxLine, 'That number is not on this account.', 404);
 is('a number the server does not know is said in its words', gone, 'That number is not on this account. Nothing was released.');
 is('and not contradicted', has(gone, 'still on your account'), false);
-is('what is said when the server sends no sentence after a release', RELEASED_TEXT,
-  'Number released. It is kept for 30 days in case you need it back, then given back to the carrier.');
+/* The server's own sentence is shown when it sends one; this is only what is
+   said when it does not, and it carries no number of days of its own. */
+is('what is said when the server sends no sentence after a release', [RELEASED_TEXT, /\d/.test(RELEASED_TEXT)],
+  ['Number released. It can be brought back from Numbers \u203a Released for a limited time.', false]);
+/* The server now checks the release permission, and says so in its own words. */
+is('not allowed: the server\'s sentence, and that nothing was released',
+  [releaseFailure(voiceRows.spare, 'You do not have permission to release numbers.', 403), releaseFailure(faxLine, 'You do not have permission to release numbers.', 403)],
+  ['You do not have permission to release numbers. Nothing was released.', 'You do not have permission to release numbers. Nothing was released.']);
 is('a voice number keeps the server\'s own message', releaseFailure(voiceRows.spare, 'Carrier refused.'), 'Carrier refused.');
 is('or the standing sentence when there is none', has(releaseFailure(voiceRows.spare), 'has NOT been given back'), true);
 

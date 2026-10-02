@@ -48,10 +48,21 @@ async function addonForPlan(addonKey, planUuid, options = {}) {
     return { entry, override };
 }
 
+/** What is known of a plan that fax depends on: whether it has a fax rate
+    card (MCM_FAX_LICENCE_V2). Read now, like everything else here. */
+async function planFactsFor(planUuid, options = {}) {
+    const plan = text(planUuid);
+    const row = plan
+        ? await model("Plan").findOne({ where: { uuid: plan }, attributes: ["uuid", "fax_rate_card_uuid"], transaction: options.transaction })
+        : null;
+    return faxLicence.planFacts(row);
+}
+exports.planFactsFor = planFactsFor;
+
 /** The fax licence's settings for a plan - `faxLicence.licenceConfig`. */
 async function configForPlan(planUuid) {
-    const found = await addonForPlan(faxLicence.ADDON_KEY, planUuid);
-    return found ? faxLicence.licenceConfig(found.entry, found.override) : faxLicence.licenceConfig(null, null);
+    const [found, plan] = await Promise.all([addonForPlan(faxLicence.ADDON_KEY, planUuid), planFactsFor(planUuid)]);
+    return found ? faxLicence.licenceConfig(found.entry, found.override, plan) : faxLicence.licenceConfig(null, null, plan);
 }
 exports.configForPlan = configForPlan;
 
@@ -115,6 +126,11 @@ async function quoteForCompany(company, addonId, qty, period, options = {}) {
     });
     if (!quote.ok) return { ok: false, error: quote.error };
     if (addon.id === faxLicence.ADDON_KEY) {
+        /* A plan with no fax rate card cannot send, so it is not sold a
+           licence: the same answer the licence itself gives. */
+        if (faxLicence.planLacksFaxRates(await planFactsFor(company && company.plan_uuid, options))) {
+            return { ok: false, error: faxLicence.NO_RATE_CARD };
+        }
         const capacity = await capacityFor(company.uuid, options);
         const limit = faxLicence.checkLicenceLimit(capacity.held, quote.qty, addon.max_qty);
         if (!limit.ok) return { ok: false, error: limit.message };
@@ -146,11 +162,25 @@ async function catalogueForCompany(companyUuid) {
         : [];
     const byAddon = {};
     for (const override of overrides) byAddon[override.addon_uuid] = override;
-    return entries.map((entry) => faxLicence.catalogueCard(entry, byAddon[entry.uuid] || null)).filter(Boolean);
+    const planFacts = await planFactsFor(plan);
+    return entries.map((entry) => faxLicence.catalogueCard(entry, byAddon[entry.uuid] || null, planFacts)).filter(Boolean);
 }
 exports.catalogueForCompany = catalogueForCompany;
 
 /* --- a paid add-on, recorded when the payment succeeds ------------------------------ */
+
+/** An add-on as its catalogue row stands NOW, in the shape
+ *  helpers/AddonCatalogue keeps its list in (faxLicence.catalogueDef) - for
+ *  recording a purchase that has been paid for. Whatever the row's status: an
+ *  add-on switched off since it was quoted has still been paid for. Null when
+ *  there is no such row. Used by the request that made the payment (below)
+ *  and by the payment webhook, so that both record from the row and neither
+ *  from the minute-old copy. */
+async function addonDefNow(addonId, options = {}) {
+    const found = await addonForPlan(addonId, null, options);
+    return found ? faxLicence.catalogueDef(found.entry) : null;
+}
+exports.addonDefNow = addonDefNow;
 
 /** Records an add-on whose payment has just SUCCEEDED, in the request that
  *  made the payment - instead of waiting for a payment webhook that may be
@@ -190,12 +220,21 @@ async function fulfilPaidAddon({ intent, company, userUuid }) {
     const stripeLibrary = require("stripe");
     const paymentMethod = await new (stripeLibrary.default || stripeLibrary)(stripeKey).paymentMethods.retrieve(paymentMethodId);
     if (!paymentMethod || !paymentMethod.card) throw new Error("the payment method's card could not be read");
-    const addonDef = catalogue.findAddon(meta.addon_id);
-    const addonRow = catalogue.recordShape(meta, company.uuid, userUuid, intentId, day);
-    /* The webhook would write the ledger row and no add-on here. That is not
-       something to do on purpose: leave all of it to the webhook, which reads
-       the catalogue again when it runs. */
-    if (!addonRow) throw new Error("the add-on is not in the catalogue this process holds yet");
+    /* The add-on's own row, READ NOW - as the quote and the purchase read it.
+       helpers/AddonCatalogue keeps a copy of the catalogue that is up to a
+       minute old; an add-on the back office created or switched back on
+       within that minute was quoted and charged from its row and then not
+       found in the copy, so the payment was taken and nothing was recorded.
+       What is written is field for field what the webhook writes
+       (faxLicence.recordFor is AddonCatalogue.recordShape with the add-on
+       handed in). Whatever its status is now: it was on sale when it was
+       quoted, seconds ago, and it has been paid for. */
+    const addonDef = await addonDefNow(meta.addon_id);
+    const addonRow = faxLicence.recordFor(meta, addonDef, company.uuid, userUuid, intentId, day);
+    /* No such add-on, or no quantity on the payment: the webhook would write
+       the ledger row and no add-on. That is not something to do on purpose;
+       it is left to the webhook, and said by the caller. */
+    if (!addonRow) throw new Error("the add-on the payment names is not in the catalogue, or the payment carries no quantity");
     const Company = model("Company");
     const Billing = model("Billing");
     const tx = await database().transaction();
@@ -296,6 +335,7 @@ async function grantIncluded({ company, userUuid, addon, quote, request }) {
             if (already > 0) throw appError("This add-on is already on your account.", 422);
         }
         if (addon.id === faxLicence.ADDON_KEY) {
+            if (faxLicence.planLacksFaxRates(await planFactsFor(locked.plan_uuid, { transaction }))) throw appError(faxLicence.NO_RATE_CARD, 422);
             const capacity = await capacityFor(company.uuid, { transaction });
             const limit = faxLicence.checkLicenceLimit(capacity.held, quote.qty, addon.max_qty);
             if (!limit.ok) throw appError(limit.message, 422);

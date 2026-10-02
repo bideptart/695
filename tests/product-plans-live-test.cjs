@@ -136,8 +136,8 @@ t('nothing is badged when no record is flagged', f.productsFromPlans(LADDER.map(
 console.log('  --- the year is the record\'s own figure, not a multiplier ---');
 const standard = tierOf('business-phone', 'Standard');
 t('the annual price is read off the record', standard.annualPrice === 200);
-t('and it is NOT the flat 15% the catalogue assumes', cat.annualPerSeat(20) === 204 && standard.annualPrice !== cat.annualPerSeat(20));
-t('a record with the catalogue discount agrees with it', tierOf('contact-centre', 'Essentials').annualPrice === 663 && cat.annualPerSeat(65) === 663);
+t('and it is NOT a flat 15% off twelve months, which is what the file used to assume', standard.annualPrice !== Math.round(20 * 12 * 0.85));
+t('a record whose year is discounted prints that year', tierOf('contact-centre', 'Essentials').annualPrice === 663);
 t('the saving on the control is worked out from the records', f.annualSavingPct(byId('contact-centre')) === 15 && f.annualSavingPct(byId('ai-agent')) === 15);
 t('the best saving in the product wins', f.annualSavingPct(byId('business-phone')) === 17);
 t('a product with nothing to save promises nothing', f.annualSavingPct(byId('sell')) === 0 && f.annualSavingPct(null) === 0);
@@ -145,9 +145,9 @@ const flatYear = f.productsFromPlans([plan({ uuid: 'y', product_line: 'BUSINESS'
 t('a year that is twelve months is a real price with no saving', flatYear[0].tiers[0].annualPrice === 120 && f.annualSavingPct(flatYear[0]) === 0);
 const noYear = f.productsFromPlans([plan({ uuid: 'n', product_line: 'BUSINESS', tier: 'Standard', rank: 2, monthly: 10, cost: [{ type: 'MONTHLY', original_price: 10 }] })]);
 t('a record with no yearly row says so with null, not with a guess', noYear[0].tiers[0].annualPrice === null);
-t('null means the record has no year; the flat discount only covers a tier that never had one', f.tierAnnual(noYear[0].tiers[0], cat.annualPerSeat) === null
-  && f.tierAnnual(standard, cat.annualPerSeat) === 200
-  && f.tierAnnual(edTier('business-phone', 'Standard'), cat.annualPerSeat) === cat.annualPerSeat(edTier('business-phone', 'Standard').monthlyPerSeat));
+t('there is no flat discount left to price a year with: the file exports none, and neither does this one',
+  !('annualPerSeat' in cat) && !('ANNUAL_DISCOUNT' in cat) && !('tierAnnual' in f));
+t('and the writing carries no price of its own', cat.PRODUCTS.every((p) => p.tiers.every((x) => !('monthlyPerSeat' in x) && !('minimumSeats' in x))));
 
 console.log('  --- the editorial writing survives ---');
 t('business phone: who and features are the file\'s, word for word', same(tierOf('business-phone', 'Standard').features, edTier('business-phone', 'Standard').features)
@@ -222,6 +222,26 @@ t('the saving shown on each live product is a whole percent below 100', liveBuil
   const s = f.annualSavingPct(p);
   return Number.isInteger(s) && s >= 0 && s < 100;
 }));
+
+console.log('  --- with no price list there is a sentence, and no price ---');
+/* The screen used to fall back to the hand-written catalogue - its tiers at
+   its own typed prices - while the records were on their way, when they could
+   not be read and when they held nothing. Plans and prices are the server's:
+   with none from it, the screen says so in words. */
+t('plans to show: nothing is said in their place', f.priceListWords({ count: 3 }) === null && f.priceListWords({ count: 1, pending: true, failed: true }) === null);
+t('on its way: says so', f.priceListWords({ count: 0, pending: true }) === f.PRICE_LIST_LOADING_TEXT);
+t('not sent: says so, and that nothing about the plan has changed', f.priceListWords({ count: 0, failed: true }) === f.PRICE_LIST_NOT_SENT_TEXT
+  && /Nothing about your plan has changed/.test(f.PRICE_LIST_NOT_SENT_TEXT));
+t('sent, and nothing on it: a different sentence from "not sent"', f.priceListWords({ count: 0 }) === f.PRICE_LIST_NONE_TEXT
+  && f.PRICE_LIST_NONE_TEXT !== f.PRICE_LIST_NOT_SENT_TEXT);
+t('no list at all builds no product, so there is nothing to price', same(f.productsFromPlans([]), []) && same(f.productsFromPlans(undefined), []));
+t('none of those sentences carries a figure', [f.PRICE_LIST_LOADING_TEXT, f.PRICE_LIST_NOT_SENT_TEXT, f.PRICE_LIST_NONE_TEXT].every((text) => !/[$\d]/.test(text)));
+/* And the screen itself no longer reads the typed catalogue as a price list. */
+const screen = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'pages', 'admin-settings', 'billing', 'plans-pricing', 'index.tsx'), 'utf8')
+  .replace(/\/\*[\s\S]*?\*\//g, '');
+t('the Plans & pricing screen does not import the typed catalogue, its flat discount or its prices',
+  !/\bPRODUCTS\b|ANNUAL_DISCOUNT|annualPerSeat/.test(screen));
+t('and it asks for the sentence', /priceListWords\(/.test(screen));
 
 console.log(`\n  ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

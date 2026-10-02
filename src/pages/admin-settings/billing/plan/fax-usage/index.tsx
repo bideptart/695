@@ -4,6 +4,7 @@ import { ABSOLUTE } from '@/pages/admin-settings/billing/billing-sections';
 import { getFaxLicence, getFaxUsage } from '@/services/api';
 import { faxLicenceFacts, readFaxLicence } from '@/lib/fax-licence';
 import { faxUsageRows, periodLabel, readFaxUsage, type UsageTone } from '@/lib/fax-billing';
+import FaxHistory from './fax-history';
 
 /* Billing ▸ Licences & resources ▸ Fax.
  *
@@ -16,6 +17,8 @@ import { faxUsageRows, periodLabel, readFaxUsage, type UsageTone } from '@/lib/f
  * `POST /api/fax/licence`. A line with no allowance says so in words; it is
  * not drawn as a bar at nought, which would read as "nothing used".
  * (lib/fax-billing.ts decides the words and has the tests.)
+ *
+ * Under it, History: every fax in a range of days, a row each (fax-history.tsx).
  */
 
 const FILL: Record<UsageTone, string> = { ok: '', warn: ' warm', full: ' hot', none: '' };
@@ -137,6 +140,10 @@ const FaxUsage = () => {
           . Received faxes cost nothing and are not counted.
         </p>
       </section>
+
+      {/* The lines the usage answer listed are the ones this person may see,
+          so they are the choices of the history's line filter. */}
+      <FaxHistory lines={usage?.lines ?? []} />
     </div>
   );
 };

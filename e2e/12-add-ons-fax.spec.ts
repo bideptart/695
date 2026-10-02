@@ -102,16 +102,26 @@ test.describe('every figure is the server\'s', () => {
   test('an add-on the server does not list is not offered', async ({ page }) => {
     await openAddOns(page, { addonCatalogue: CATALOGUE.filter((row) => row.id !== 'fax') });
     await expect(card(page, 'AI Copilot')).toBeVisible();
-    await expect(card(page, 'Fax line')).toHaveCount(0);
-    await expect(page.locator('section.mcm-setcard').filter({ hasText: /fax/i })).toHaveCount(0);
+    /* Nothing to buy fax from: no price, no licences to buy, no line to add. */
+    await expect(page.getByRole('button', { name: 'Buy licences' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Add a fax line' })).toHaveCount(0);
+    await expect(page.getByTestId('fax-line-note')).toHaveCount(0);
+    /* The two licences this account already holds are still its own, and still
+       renew with the plan. They are listed apart - what is held, not what is
+       on offer - so that they can be stopped (e2e/24 has the rest of this). */
+    const stillHeld = page.getByTestId('addons-not-offered');
+    await expect(stillHeld.getByRole('heading', { name: 'Fax line', exact: true })).toBeVisible();
+    await expect(stillHeld.getByTestId('addon-price')).toHaveCount(0);
+    await expect(page.locator('section.mcm-setcard').filter({ hasText: /fax/i })).toHaveCount(1);
 
     /* Nor the ones the portal used to list from its own file: storage, an
        extra number, porting. One card for each row the server sent, and no more. */
     for (const gone of ['Extra recording storage', 'Extra local number', 'Number porting', 'Internet fax']) {
       await expect(page.getByRole('heading', { name: gone, exact: true })).toHaveCount(0);
     }
-    /* The page's own explaining card, plus one per catalogue row. */
-    await expect(page.locator('section.mcm-setcard')).toHaveCount(1 + 3);
+    /* The page's own explaining card, one per catalogue row, and the one for
+       what is held and no longer listed. */
+    await expect(page.locator('section.mcm-setcard')).toHaveCount(1 + 3 + 1);
   });
 
   test('a price the server has not set is said in words, never as $0', async ({ page }) => {
@@ -231,6 +241,43 @@ test.describe('the fax card', () => {
     await expect(page.getByText('will end with the current plan period')).toHaveCount(0);
   });
 
+  /* Buying and stopping an add-on now ask the server for the permission to
+     change what the company pays for. Somebody without it is answered 403, and
+     is told so in the server's own words - not "something went wrong". */
+  const NOT_ALLOWED = 'You do not have permission to change what this company pays for.';
+
+  test('somebody who may not buy an add-on is told so in the server\'s words, and nothing is bought', async ({ page }) => {
+    const api = await openAddOns(page, {
+      savedCards: [{ uuid: 'card-1', last4: '4242', brand: 'visa' }],
+      refuse: { '/api/company-addon/buy': refusal(NOT_ALLOWED, 'billing.action.change_plan') },
+    });
+    await card(page, 'Fax line').getByRole('button', { name: 'Buy licences' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('Total today');
+    await dialog.getByText('4242').click();
+    await dialog.getByRole('button', { name: /^Pay \$/ }).click();
+
+    await expect.poll(() => api.count('/api/company-addon/buy')).toBe(1);
+    await expect(page.getByText(NOT_ALLOWED).first()).toBeVisible();
+    /* Not said to have been bought, and the licences are what they were. */
+    await expect(page.getByText(/Payment completed|Added to your plan/)).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(card(page, 'Fax line').getByTestId('fax-fact-Fax licences')).toHaveText('2 held · 1 in use · 1 spare');
+  });
+
+  test('somebody who may not stop an add-on is told so in the server\'s words, and it goes on', async ({ page }) => {
+    const api = await openAddOns(page, {
+      refuse: { '/api/company-addon/cancel': refusal(NOT_ALLOWED, 'billing.action.change_plan') },
+    });
+    const fax = card(page, 'Fax line');
+    await fax.getByRole('button', { name: 'Stop' }).click();
+    await page.getByTestId('stop-addon').getByRole('button', { name: 'Stop at the end of the period' }).click();
+    await expect.poll(() => api.count('/api/company-addon/cancel')).toBe(1);
+    await expect(page.getByText(NOT_ALLOWED).first()).toBeVisible();
+    await expect(page.getByText('will end with the current plan period')).toHaveCount(0);
+  });
+
   test('"Add a fax line" asks who the line is for, and uses the spare licence', async ({ page }) => {
     const api = await openAddOns(page);
     await card(page, 'Fax line').getByRole('button', { name: 'Add a fax line' }).click();
@@ -256,6 +303,8 @@ test.describe('the fax card', () => {
     await expect(fax.getByTestId('fax-line-note')).toHaveText('Not available on your plan.');
     await expect(fax.getByRole('button', { name: 'Buy licences' })).toHaveCount(0);
     await expect(fax.getByRole('button', { name: 'Add a fax line' })).toHaveCount(0);
+    /* The licences already held go on renewing, so they can still be stopped. */
+    await expect(fax.getByRole('button', { name: 'Stop' })).toBeVisible();
     /* The lines that exist keep what they include. */
     await expect(fax.getByTestId('fax-fact-Pages included')).toHaveText('700 a line, each month');
   });

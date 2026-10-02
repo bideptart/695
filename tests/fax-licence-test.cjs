@@ -27,6 +27,7 @@ const {
   waitForFaxLicence,
   faxAnswerOf,
   faxRefusalOf,
+  licencePurchaseNotAllowed,
   lineAddedText,
   licenceLateText,
   lineNotAddedAfterPurchaseText,
@@ -251,6 +252,18 @@ const clock = () => { let t = 0; return { now: () => t, wait: async (ms) => { t 
   /* A refusal's sentence, wherever the server put it. */
   check('at the top, as sendError writes it', faxRefusalOf({ response: { data: { success: false, message: 'No fax licence is spare.' } } }), 'No fax licence is spare.');
   check('under error, as FaxController writes it', faxRefusalOf({ response: { data: { success: false, error: { message: 'That is not a fax number' } } } }), 'That is not a fax number');
+
+  /* Adding a line and buying a licence are different permissions. Somebody who
+     may add lines is refused at the purchase, with a 403, and the dialog has
+     to say what that means - not "something went wrong". */
+  const forbidden = { response: { status: 403, data: { success: false, message: 'You do not have permission to change the plan', permission: 'billing.action.change_plan' } } };
+  const told = licencePurchaseNotAllowed(forbidden);
+  check('the server\'s sentence comes first', told.startsWith('You do not have permission to change the plan. '), true);
+  check('then that nothing was charged and no line was added', told.includes('Nothing was charged and no fax line was added.'), true);
+  check('who can buy one, and where', told.includes('somebody who may change what the company pays for, on Billing \u203a Add-ons'), true);
+  check('and what this person can still do', told.endsWith('Once a licence is spare you can add this line with it.'), true);
+  check('a 403 with no sentence still says what it means', licencePurchaseNotAllowed({ response: { status: 403, data: {} } }).startsWith('You do not have permission to buy a fax licence. '), true);
+  check('any other refusal is not this one', [licencePurchaseNotAllowed({ response: { status: 422, data: { message: 'A payment method is required.' } } }), licencePurchaseNotAllowed(new Error('Network Error')), licencePurchaseNotAllowed(undefined)], [null, null, null]);
   check('no answer at all is no sentence, not the transport\'s', faxRefusalOf(new Error('Network Error')), '');
 
   console.log(`${passed} passed, ${failed} failed`);
