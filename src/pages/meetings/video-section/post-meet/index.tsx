@@ -6,7 +6,8 @@ import { handleAlert } from '@/lib/utils';
 import { userMeetingFeedback } from '@/services/api';
 import { useMutation } from '@tanstack/react-query';
 import { Star, Check } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useRecordingUpload } from '@/services/jitsi/browser-recorder';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import MeetingShell from '../meeting-shell';
 
@@ -22,12 +23,27 @@ const PostMeetLayout = ({ meetState }: { meetState?: any }) => {
   const postMeetingRedirectPath = user?.isGuest && !user?.uuid ? '/' : '/video';
   /* A meeting tab opened from the Meetings page closes itself when you are
      done; any other tab goes back to Meetings (guests: home). */
-  const leave = () => {
+  const doLeave = () => {
     if (window.opener && !window.opener.closed) {
       window.close();
       return;
     }
     navigate(postMeetingRedirectPath);
+  };
+  /* Closing the tab mid-upload killed the recording (it never reached
+     Recordings), so leaving waits until the upload has finished. */
+  const upload = useRecordingUpload();
+  const isUploading = upload.state === 'uploading';
+  const [leaveWhenSaved, setLeaveWhenSaved] = useState(false);
+  useEffect(() => {
+    if (leaveWhenSaved && !isUploading) doLeave();
+  }, [leaveWhenSaved, isUploading]);
+  const leave = () => {
+    if (isUploading) {
+      setLeaveWhenSaved(true);
+      return;
+    }
+    doLeave();
   };
 
   const { mutate, isPending } = useMutation({
@@ -96,6 +112,37 @@ const PostMeetLayout = ({ meetState }: { meetState?: any }) => {
         <h5 className="text-lg font-semibold text-gray-900">Your meeting has ended</h5>
         {isMeetingEnded?.reason && (
           <div className="text-sm font-medium text-gray-700">{getReasonMessage()}</div>
+        )}
+        {upload.state !== 'idle' && (
+          <div
+            className="w-full max-w-[480px] rounded-lg border border-gray-200 bg-gray-50 p-3 text-left"
+            role="status"
+            aria-live="polite"
+          >
+            <div className="flex items-center justify-between text-sm font-medium text-gray-800">
+              <span>
+                {isUploading
+                  ? 'Saving your recording… keep this page open'
+                  : upload.state === 'saved'
+                    ? 'Recording saved to Recordings'
+                    : 'The recording could not be saved; a copy was downloaded'}
+              </span>
+              {isUploading && <span>{Math.round(upload.progress * 100)}%</span>}
+            </div>
+            {isUploading && (
+              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-gray-200">
+                <div
+                  className="h-full rounded-full bg-primary transition-all"
+                  style={{ width: `${Math.max(3, Math.round(upload.progress * 100))}%` }}
+                />
+              </div>
+            )}
+            {leaveWhenSaved && isUploading && (
+              <p className="mt-2 text-xs text-gray-600">
+                This page will close as soon as it is saved.
+              </p>
+            )}
+          </div>
         )}
         <p className="text-center text-sm text-gray-600">
           How was the call? Your rating and feedback help us improve.

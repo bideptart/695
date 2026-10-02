@@ -3,6 +3,7 @@ import '../room.css';
 import { useJitsi } from '@/hooks/use-jitsi';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
+import { useMeetingSessionId } from '@/hooks/use-meeting-session-id';
 import { toggleBackgroundEffect } from '@/services/jitsi/virtual-background/toggleBackgroundsEffect';
 import { adjustmentsActive } from '@/lib/meeting-media-prefs';
 import { useEffect, useRef } from 'react';
@@ -99,6 +100,12 @@ const DuringMeet = ({
     clearPresentationFocus,
   } = useJitsi();
   const { user } = useUser();
+  const meetingSessionId = useMeetingSessionId();
+  const attendeeName =
+    [user?.user_info?.first_name, user?.user_info?.last_name].filter(Boolean).join(' ') ||
+    user?.guest_info?.name ||
+    '';
+  const attendeeEmail = user?.user_info?.email || user?.email || user?.guest_info?.email || '';
   const { socketEventsManager } = useSocketEvents();
   const meetingActorUuid = user?.uuid || user?.guest_info?.uuid;
   const whiteboardWasActiveRef = useRef(false);
@@ -198,6 +205,13 @@ const DuringMeet = ({
           jid: userID,
           meetingId: roomCode,
           userUuid: meetingActorUuid,
+          /* Who joined, so the meeting's attendee list can name them (a guest
+             or a colleague who came by link is not on the invite list). */
+          name: attendeeName,
+          email: attendeeEmail,
+          extension: user?.user_info?.extension || '',
+          type: user?.uuid ? 'USER' : 'GUEST',
+          sessionId: meetingSessionId,
         },
         (response: any) => {
           console.log('meeting-participant-user-insert:', response);
