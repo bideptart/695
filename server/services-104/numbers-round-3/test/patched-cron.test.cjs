@@ -691,7 +691,7 @@ test("a number that has been released, or has expired, never goes back on sale",
         "controllers/DID/DidInventoryController.js: to free where held_by = :token AND status = 'held'",
         "controllers/DID/DidInventoryController.js: to free where status = 'held' AND held_until IS NOT NULL AND held_until < NOW()",
         "controllers/DID/DidInventoryController.js: to held where did_number = :number AND status = 'free'",
-        "helpers/numbersRound3Store.js: to free where did_number = :number AND status = 'sold' AND company_uuid <=> :company",
+        "helpers/numbersRound3Store.js: to free where did_number = :number AND status = 'sold' AND company_uuid <=> :company AND NOT EXISTS (SELECT 1 FROM did_numbers WHERE did_number IN (:number, :plus))",
     ]);
     assert.equal(/UPDATE did_inventory/.test(fs.readFileSync(at("helpers/didInventory.js"), "utf8").split("const returnToInventory")[1]), false, "the put-back no longer writes the stock by the number alone");
     /* and what the release itself writes is `released`, to the one row sold to the releasing company */

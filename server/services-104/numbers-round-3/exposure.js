@@ -335,8 +335,13 @@ function callbackStatus(body) {
 }
 exports.callbackStatus = callbackStatus;
 
+/* The id is what the caller sent, and nobody has said who the caller is: its
+   control characters are taken out as the status's are, so that an id with a
+   line break in it cannot begin a second line in the log. */
 function verificationIgnoredLine({ id, why, status } = {}) {
-    return `IDENTITY_CALLBACK_IGNORED verification=${text(id).slice(0, 64) || "none"} status=${text(status) || "none"} reason=${text(why) || "unknown"} - nothing was changed and nothing was kept.`;
+    // eslint-disable-next-line no-control-regex
+    const named = text(id).replace(/[\u0000-\u001f\u007f-\u009f]/g, "").trim().slice(0, 64);
+    return `IDENTITY_CALLBACK_IGNORED verification=${named || "none"} status=${text(status) || "none"} reason=${text(why) || "unknown"} - nothing was changed and nothing was kept.`;
 }
 exports.verificationIgnoredLine = verificationIgnoredLine;
 
