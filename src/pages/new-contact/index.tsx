@@ -196,7 +196,6 @@ const NewContact: FC = () => {
     scope: 'https://www.googleapis.com/auth/contacts.readonly',
 
     onSuccess: async (tokenResponse) => {
-      console.log('TOKEN RESPONSE RECEIVED:', tokenResponse);
 
       try {
         console.log('Initiating Google API fetch for contacts...');

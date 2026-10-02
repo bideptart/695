@@ -75,7 +75,6 @@ const DialpadAiConversationOverview = ({
     console.log('[DialpadAiConversationOverview] AI session headers', {
       sessionId: session?.id,
       aiAgentId,
-      aiKey,
       aiSessionId,
     });
   }, [aiAgentId, aiKey, aiSessionId, hasAiConversationHeaders, session?.id]);
@@ -133,7 +132,6 @@ const DialpadAiConversationOverview = ({
         console.log('[DialpadAiConversationOverview] AI session API response', {
           ok: response.ok,
           status: response.status,
-          data: responsePayload,
         });
       } catch (error) {
         if ((error as DOMException)?.name === 'AbortError') return;

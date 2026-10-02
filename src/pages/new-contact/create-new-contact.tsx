@@ -408,7 +408,6 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
             ? contactPic
             : `${MEDIA_URL}/${user?.company_info?.uuid}/contact/${encodeURIComponent(contactPic)}`
           : '';
-      console.log(imageSrcUrl, 'imageSrcUrl construction debug');
 
       const genderValue = genderOptions?.find((option) => option?.value === gender);
 

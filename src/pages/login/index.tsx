@@ -271,7 +271,6 @@ const Login = () => {
         navigate('/renew-plan', { replace: true });
         return;
       }
-      console.log({ err });
       setCaptchaToken(null);
       turnstileRef.current?.reset();
     },

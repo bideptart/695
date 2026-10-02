@@ -4306,7 +4306,6 @@ const FilesView = ({
 }) => {
   const { user } = useUser();
   const { messageList } = useSocketEvents();
-  console.log(user);
 
   const currentMessages = useMemo(() => {
     const current = (Array.isArray(messageList) ? messageList : []).find(

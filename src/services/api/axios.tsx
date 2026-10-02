@@ -1,5 +1,6 @@
 import { getEnv, handleAlert, SESSION_NAME } from '@/lib/utils';
 import axios, { AxiosError, AxiosRequestConfig } from 'axios';
+import { redactRequestError } from '@/lib/request-error-redaction';
 
 export interface CustomAxiosRequestConfig extends AxiosRequestConfig {
   hideToastOnError?: boolean;
@@ -170,6 +171,8 @@ apiClient.interceptors.response.use(
       window.dispatchEvent(new CustomEvent('unauthorized-session'));
     }
 
-    return Promise.reject(error);
+    /* The caller is handed the failure without the session token or the body
+       that was sent: most of them print it (lib/request-error-redaction.ts). */
+    return Promise.reject(redactRequestError(error));
   },
 );

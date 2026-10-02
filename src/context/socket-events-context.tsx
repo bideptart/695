@@ -811,7 +811,6 @@ export const SocketEvents = createContext<SocketEventsType>({
 export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
   const { user } = useUser();
   const { mainSiteInfo } = useOrganization();
-  console.log({ user });
   const { updateConferenceDataBySipCallIds } = useDialpad();
   const location = useLocation();
   const navigate = useNavigate();
@@ -4132,7 +4131,6 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
   }
 
   function handleUpdateChannel(payload: any, callback?: (response: any) => void) {
-    console.log('handleUpdateChannel called with payload:', payload);
     if (socketEventsManager) {
       console.log('Emitting UPDATE_CHANNEL event...');
       socketEventsManager.emit(chatEvents.UPDATE_CHANNEL, payload, (response: any) => {
@@ -4773,7 +4771,6 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
   function getAttachmentsByChatId(payload: any, callback?: (response: any) => void) {
     if (socketEventsManager && payload?.chatId) {
       socketEventsManager.emit(chatEvents.NATS_ATTACHMENTS, payload, (response: any) => {
-        console.log('Server ack getAttachmentsByChatId:', response);
         callback?.(response);
       });
     }

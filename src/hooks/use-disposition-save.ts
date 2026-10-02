@@ -251,7 +251,6 @@ export const useDispositionSave = () => {
             queue_uuid: queueId,
             ...AUTOMATIC_AVAILABILITY_REFRESH,
           });
-          console.log('Queue disposition saved', queuePayload);
         } else if (isCampaignCallSession) {
           const campaignNumberId = String(
             session.liveCallData?.campaign_number_uuid ||
@@ -306,7 +305,6 @@ export const useDispositionSave = () => {
           };
 
           await addDispositionInLeadContatc(campaignPayload);
-          console.log('Campaign disposition saved', campaignPayload);
           patchSession(sessionId, { dispositionSaved: true });
 
           const campaignDialMethod = String(campaignType || '')

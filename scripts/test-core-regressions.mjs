@@ -196,6 +196,20 @@ try {
   ]);
   copyFileSync(join(root, 'tests', 'fax-test-run-test.cjs'), join(tests, 'fax-test-run-test.cjs'));
   run(process.execPath, [join(tests, 'fax-test-run-test.cjs')]);
+  /* ---- portal security (feature/portal-security) ---------------------------
+     One block of its own, so it merges beside other people's additions. Each
+     rule is bundled fresh from src/ and run against its test:
+       request-error-redaction  a failed request is handed on without the
+                                session token or the body that was sent */
+  for (const name of ['request-error-redaction']) {
+    run(join(root, 'node_modules/.bin/esbuild'), [
+      `src/lib/${name}.ts`, '--bundle', '--platform=node', '--format=cjs', '--log-level=warning',
+      '--alias:@=./src', `--outfile=${join(tests, `${name}.build.cjs`)}`,
+    ]);
+    copyFileSync(join(root, 'tests', `${name}-test.cjs`), join(tests, `${name}-test.cjs`));
+    run(process.execPath, [join(tests, `${name}-test.cjs`)]);
+  }
+  /* ---- end of portal security ---------------------------------------------- */
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);

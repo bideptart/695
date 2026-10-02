@@ -633,7 +633,6 @@ const normalizeConnectionQualityStats = (stats: any, source: ConnectionQualitySo
 export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
   const { isLoaded: isJitsiLoaded } = useJitsiScript();
   const counter = useRef<number>(0);
-  const { user } = useUser();
   const { mainSiteInfo } = useOrganization();
   const navigate = useNavigate();
   const [{ roomCode = '', ...state }, setState] = useState<InitialStateType>({
@@ -2757,7 +2756,6 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
                 //   },
                 // });
                 transcriptionEmittedRef.current = true;
-                console.log('save-video-transcription emit is disabled', transcriptUrl);
               }
             }
           }
@@ -3243,7 +3241,6 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
         if (room?.setLocalParticipantProperty) {
           room.setLocalParticipantProperty('isHost', `${state.isHost}`);
 
-          console.log('userrrrrrrr', state, user);
           room.setLocalParticipantProperty('isMember', state?.isMember?.toString());
         }
         await initializingConferenceListeners(room);

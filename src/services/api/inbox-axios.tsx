@@ -1,6 +1,7 @@
 import { getEnv, SESSION_NAME } from '@/lib/utils';
 import axios, { AxiosError } from 'axios';
 import type { CustomAxiosRequestConfig } from './axios';
+import { redactRequestError } from '@/lib/request-error-redaction';
 
 /**
  * Second axios client, for inbox-api (mcm-repos/inbox-api) — the Rails
@@ -84,6 +85,8 @@ inboxApiClient.interceptors.response.use(
     if (typeof window !== 'undefined' && isMaintenanceResponse(error)) {
       window.dispatchEvent(new CustomEvent(INBOX_API_MAINTENANCE_EVENT, { detail: true }));
     }
-    return Promise.reject(error);
+    /* Without the session token or the body that was sent
+       (lib/request-error-redaction.ts). */
+    return Promise.reject(redactRequestError(error));
   },
 );
