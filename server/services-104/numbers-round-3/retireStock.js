@@ -19,7 +19,9 @@
  *   changed    a stock row that is `free` and whose number has a number row
  *              (did_numbers - on an account now, or released and still kept)
  *              or a row in the archive of released numbers
- *              (deleted_did_numbers):
+ *              (deleted_did_numbers) - unless the nightly job itself put the
+ *              row back on sale after its number had aged (its note says
+ *              so): that row is on sale by the rule, and is left on sale:
  *                - on an account NOW      -> `sold`, to the company that has it
  *                - released, or archived  -> `released`: the stock's own word
  *                                            for "not on sale, not anybody's".
@@ -73,6 +75,12 @@ exports.columnAccepts = columnAccepts;
 
 const NOTE_MAX = 255;
 
+/* What the nightly job writes at the start of the note of a row it has put
+   back on sale (number-ageing/numberAgeing.js: RELISTED_NOTE_PREFIX - the
+   test holds the two to one text). */
+const RELISTED_NOTE_PREFIX = "back on sale ";
+exports.RELISTED_NOTE_PREFIX = RELISTED_NOTE_PREFIX;
+
 /** What is written on a row that is taken off sale: one that is on an account
  *  is not for sale; one that was released is held back while it ages, and the
  *  nightly job puts it back on sale. The note the row had is kept in it, cut
@@ -98,7 +106,7 @@ exports.retiredNote = retiredNote;
  *  Resolves to
  *    retire              [{ uuid, did_number, to, company, note, was, why }]
  *    soldWithoutNumber   [{ uuid, did_number, company_uuid, sold_at, archived }]
- *    counts              { stock, free, sold, freeAndNeverHeld }
+ *    counts              { stock, free, sold, freeAndNeverHeld, relisted }
  */
 function plan({ stock, numbers, archived, today } = {}) {
     const rowsOf = new Map();
@@ -115,7 +123,7 @@ function plan({ stock, numbers, archived, today } = {}) {
     }
     const retire = [];
     const soldWithoutNumber = [];
-    const counts = { stock: 0, free: 0, sold: 0, freeAndNeverHeld: 0 };
+    const counts = { stock: 0, free: 0, sold: 0, freeAndNeverHeld: 0, relisted: 0 };
     for (const row of Array.isArray(stock) ? stock : []) {
         counts.stock += 1;
         const status = text(row && row.status).toLowerCase();
@@ -126,6 +134,13 @@ function plan({ stock, numbers, archived, today } = {}) {
             counts.free += 1;
             if (!key || (held.length === 0 && archive === 0)) { counts.freeAndNeverHeld += 1; continue; }
             const live = held.filter((one) => one.deleted_at === null || one.deleted_at === undefined);
+            /* A row the nightly job put back on sale after its number had aged
+               is on sale because the rule says so. Its number has been on an
+               account - that is why it aged - and it is NOT taken off sale a
+               second time: the job would only put it back the next night.
+               (A number that is on an account NOW is somebody's, whatever
+               the note says: that row is still put right, below.) */
+            if (live.length === 0 && text(row.status_note).startsWith(RELISTED_NOTE_PREFIX)) { counts.relisted += 1; continue; }
             const to = live.length > 0 ? "sold" : "released";
             const company = to === "sold" ? text(live[0].company_uuid) || null : null;
             /* a number on an account whose company cannot be told is taken off sale as `released`: it is never left on sale */

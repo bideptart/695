@@ -32,9 +32,13 @@
  *                     the back office edits (website_settings is one row of
  *                     branding and credentials per organisation, with fixed
  *                     columns), so there is nowhere in the database to keep it
- *                     yet. For a +1 number a figure under 45 is raised to 45,
- *                     and for any number a figure under the Undo time is
- *                     raised to it: both are said in the log, once a run
+ *                     yet. For a +1 number a figure under 45 is raised to 45
+ *                     and one over 365 brought down to 365, and for any
+ *                     number a figure under the Undo time is raised to it:
+ *                     each is said in the log, once a run. A setting that
+ *                     is there and cannot be read as a whole number of days
+ *                     is NOT replaced by the default: nothing is put back on
+ *                     sale until it is corrected
  *   the Undo time     30 days, and it is NOT set here: it is typed into
  *                     default-api's own code in two places
  *                     (controllers/DID/DidController: RELEASE_COOLING_OFF_DAYS;
@@ -88,42 +92,81 @@ exports.DEFAULT_AGEING_DAYS = 45;
 const isNanp = (didNumber) => /^1\d{10}$/.test(digitsOf(didNumber));
 exports.isNanp = isNanp;
 
+/* The most a +1 number may age: the regulator's ceiling for a number a
+   business had (47 CFR 52.15(f)(1)(ii): 365 days; 90 for a residential one).
+   A larger setting is brought down to it, and said: a figure such as 4500 is
+   a slip of the hand, and would keep every released number off sale for
+   twelve years with nothing to show for it but a rental bill. */
+exports.NANP_MAXIMUM_DAYS = 365;
+
 /** How many days a released stock number ages before it may be sold again.
+ *  `setting` is NUMBER_AGEING_DAYS as it is written in .env.
  *
- *    { days, raised }    `raised` is null, or `{ from, to, why }` when the
- *                        figure asked for was too small for this number:
- *                        "nanp" (a +1 number ages 45 days at least) or "undo"
- *                        (no number ages less than the Undo time)
- *                        or "unread" (the setting is not a whole number of
- *                        days: the default is used)
+ *    { days, raised, unreadable }
  *
- *  `setting` is NUMBER_AGEING_DAYS as it is written in .env. */
+ *    not set, or blank        the default, 45
+ *    a whole number of days   that figure - unless it is too small or too
+ *                             large for this number, and then `raised` says
+ *                             what was done: { from, to, why }
+ *                               "nanp"  a +1 number ages 45 days at least
+ *                               "undo"  no number ages less than the Undo time
+ *                               "cap"   a +1 number ages 365 days at most
+ *    anything else            ("90d", "90 days", "60.0", six digits) it is
+ *                             set and CANNOT BE READ: `days` is null and
+ *                             `unreadable` is the text, cut short. Nothing is
+ *                             guessed, and nothing may be put back on sale
+ *                             until it is corrected - a setting somebody
+ *                             wrote to make numbers wait LONGER must not
+ *                             quietly become 45
+ */
 function ageingDays(setting, didNumber) {
     const written = text(setting);
-    let days = exports.DEFAULT_AGEING_DAYS;
+    if (written && !/^\d{1,5}$/.test(written)) return { days: null, raised: null, unreadable: oneLine(written).slice(0, 20) };
+    let days = written ? Number(written) : exports.DEFAULT_AGEING_DAYS;
     let raised = null;
-    if (written) {
-        if (/^\d{1,5}$/.test(written)) days = Number(written);
-        else raised = { from: written.slice(0, 20), to: days, why: "unread" };
-    }
     const nanp = isNanp(didNumber);
     const least = nanp ? Math.max(exports.NANP_MINIMUM_DAYS, exports.UNDO_WINDOW_DAYS) : exports.UNDO_WINDOW_DAYS;
     if (days < least) {
         raised = { from: days, to: least, why: nanp && least > exports.UNDO_WINDOW_DAYS ? "nanp" : "undo" };
         days = least;
     }
-    return { days, raised };
+    else if (nanp && days > exports.NANP_MAXIMUM_DAYS) {
+        raised = { from: days, to: exports.NANP_MAXIMUM_DAYS, why: "cap" };
+        days = exports.NANP_MAXIMUM_DAYS;
+    }
+    return { days, raised, unreadable: null };
 }
 exports.ageingDays = ageingDays;
 
 function daysRaisedLine(raised) {
+    if (raised && raised.why === "cap") {
+        return `NUMBER_AGEING_DAYS_CAPPED setting=${oneLine(raised.from) || "none"} used=${Number(raised.to) || 0}`
+            + ` - NUMBER_AGEING_DAYS is not used as it is written: a +1 number ages ${exports.NANP_MAXIMUM_DAYS} days at most.`;
+    }
     const why = raised && raised.why === "nanp" ? `a +1 number may not be given to another customer before ${exports.NANP_MINIMUM_DAYS} days after its release`
-        : raised && raised.why === "undo" ? `a number does not age for less than the ${exports.UNDO_WINDOW_DAYS} days in which it can be brought back`
-            : "it is not a whole number of days";
+        : `a number does not age for less than the ${exports.UNDO_WINDOW_DAYS} days in which it can be brought back`;
     return `NUMBER_AGEING_DAYS_RAISED setting=${oneLine(raised && raised.from) || "none"} used=${Number(raised && raised.to) || 0}`
         + ` - NUMBER_AGEING_DAYS is not used as it is written: ${why}.`;
 }
 exports.daysRaisedLine = daysRaisedLine;
+
+function daysUnreadableLine(unreadable) {
+    return `NUMBER_AGEING_DAYS_UNREADABLE setting=${oneLine(unreadable).slice(0, 20) || "none"}`
+        + " - NUMBER_AGEING_DAYS is set in .env and is not a whole number of days (write it as digits only, such as 60)."
+        + " No figure was guessed: NOTHING was put back on sale tonight, and nothing will be until it is corrected and default-api restarted.";
+}
+exports.daysUnreadableLine = daysUnreadableLine;
+
+/** What the setting comes to, in words, for the script that installs this:
+ *  never "as set" for a value that cannot be read. */
+function ageingSettingInWords(setting) {
+    const plus1 = ageingDays(setting, "12000000000");
+    const other = ageingDays(setting, "440000000000");
+    if (plus1.unreadable !== null) return `UNREADABLE ("${plus1.unreadable}"): it is not a whole number of days. NOTHING will be put back on sale until it is corrected`;
+    const said = (rule) => (rule.raised ? ` (the setting, ${rule.raised.from}, is ${rule.raised.why === "cap" ? "brought down" : "raised"} to it)` : "");
+    return `${plus1.days} days for a +1 number${said(plus1)}${other.days === plus1.days ? ", and for any other" : `; ${other.days} days for any other${said(other)}`}${text(setting) ? "" : " - the default"}`;
+}
+exports.ageingSettingInWords = ageingSettingInWords;
 
 /** NUMBER_RELIST_MODE in default-api's .env: may the nightly job put an aged
  *  stock number back on sale?
@@ -177,34 +220,151 @@ exports.STOCK_ROW_CHANGED = "its stock row is not one a release may write (it is
 /* What is written on the stock row. Each fits the column (255). */
 function ageingNote({ releasedAt, days, when } = {}) {
     const released = timeOf(releasedAt);
-    const due = Number.isFinite(released) ? dayOf(released + (Number(days) || 0) * DAY_MS) : "unknown";
-    return `ageing since ${dayOf(when instanceof Date ? when.getTime() : Date.now())}: released ${dayOf(released)}, not given back to the carrier;`
-        + ` the nightly job puts it back on sale once it has aged ${Number(days) || 0} days (not before ${due})`;
+    const lead = `ageing since ${dayOf(when instanceof Date ? when.getTime() : Date.now())}: released ${dayOf(released)}, not given back to the carrier;`;
+    /* (NUMBER_AGEING_DAYS could not be read the night its ageing began: no figure is written that nobody set) */
+    if (!Number.isInteger(days) || days <= 0) return `${lead} the nightly job puts it back on sale once it has aged (NUMBER_AGEING_DAYS)`;
+    const due = Number.isFinite(released) ? dayOf(released + days * DAY_MS) : "unknown";
+    return `${lead} the nightly job puts it back on sale once it has aged ${days} days (not before ${due})`;
 }
 exports.ageingNote = ageingNote;
 
+/* What a re-listed row's note begins with. retire-released-stock.sh knows a
+   row the nightly job put back on sale by it, and leaves that row on sale. */
+exports.RELISTED_NOTE_PREFIX = "back on sale ";
 function relistedNote({ releasedAt, agedDays, when } = {}) {
-    return `back on sale ${dayOf(when instanceof Date ? when.getTime() : Date.now())}: released ${dayOf(timeOf(releasedAt))}, aged ${Number(agedDays) || 0} days`;
+    return `${exports.RELISTED_NOTE_PREFIX}${dayOf(when instanceof Date ? when.getTime() : Date.now())}: released ${dayOf(timeOf(releasedAt))}, aged ${Number(agedDays) || 0} days`;
 }
 exports.relistedNote = relistedNote;
 
-/* A stock row whose number the carrier no longer has is never offered. It
-   stays `released` - the stock's own word for "not stock, and nobody's",
-   which the stock list leaves out and the stock totals do not count the cost
-   of - and its note begins with these words, by which the nightly job knows
-   not to ask about it again. (Not `failed`: the stock list shows a failed row
-   that has an order as "owned, maybe billed, not usable", and a purchase
-   run's record counts it as a number that was charged for and never
-   arrived - neither is true of a number that was sold, used and let go.) */
-exports.GONE_NOTE_PREFIX = "gone at the carrier";
+/* A STOCK ROW WHOSE NUMBER THE CARRIER NO LONGER HAS IS NOT OFFERED. It stays
+   `released` - the stock's own word for "not stock, and nobody's", which the
+   stock list leaves out and the stock totals do not count the cost of. (Not
+   `failed`: the stock list shows a failed row that has an order as "owned,
+   maybe billed, not usable", and a purchase run's record counts it as a
+   number that was charged for and never arrived - neither is true of a
+   number that was sold, used and let go.)
+
+   BUT ONE ANSWER FROM THE CARRIER IS NOT TAKEN AS FINAL. A carrier that
+   answers with an empty list - a wrong key, an account that was split, a
+   bad night - says "not there" about every number at once. So:
+
+     - the first night a number is not there, its note says so and no more
+       ("absent at the carrier since <date>")
+     - only when it is not there again on a LATER night does the note say
+       "gone at the carrier since <first date>"
+     - whatever its note says, the row is asked about again every night, and
+       goes back on sale the night the carrier holds it under the id the row
+       recorded
+     - and on a night when no number asked about was there, nothing is
+       written at all (carrierSuspect, below) */
+exports.ABSENT_NOTE_PREFIX = "absent at the carrier since ";
+exports.GONE_NOTE_PREFIX = "gone at the carrier since ";
 const goneBecause = (how) => (how === "terminated" ? "it is down as terminated there"
     : how === "other" ? "the carrier holds the number under another id than this row's - it is somebody else's now"
         : "it is no longer on the carrier's account");
-function goneNote({ how, when } = {}) {
-    return `${exports.GONE_NOTE_PREFIX} ${dayOf(when instanceof Date ? when.getTime() : Date.now())}: ${goneBecause(how)}, so it is not put back on sale`;
+const today = (when) => dayOf(when instanceof Date ? when.getTime() : Date.now());
+
+function absentNote({ how, when } = {}) {
+    return `${exports.ABSENT_NOTE_PREFIX}${today(when)}: ${goneBecause(how)}; one night is not taken as final - asked again each night`;
+}
+exports.absentNote = absentNote;
+function goneNote({ how, since, when } = {}) {
+    return `${exports.GONE_NOTE_PREFIX}${text(since) || today(when)}, and still on ${today(when)}: ${goneBecause(how)}, so it is not put back on sale; asked again each night`;
 }
 exports.goneNote = goneNote;
-exports.isGoneNote = (note) => text(note).startsWith(exports.GONE_NOTE_PREFIX);
+
+/** What a stock row's note says about the carrier, if it says anything:
+ *  `{ state: "absent" | "gone", since: "YYYY-MM-DD" }`, or null. */
+function sighting(note) {
+    const found = /^(absent|gone) at the carrier since (\d{4}-\d\d-\d\d)/.exec(text(note));
+    return found ? { state: found[1], since: found[2] } : null;
+}
+exports.sighting = sighting;
+
+/** A number that has aged was NOT found held under its row's id tonight
+ *  (`how`: "absent", "terminated", "other"). What is done about it, from what
+ *  the row's note already says:
+ *
+ *    { step: "note", note }     the first night: the note says absent since today
+ *    { step: "wait" }           the note already says absent since TODAY (a
+ *                               second run the same night): nothing more
+ *    { step: "gone", note }     absent since an EARLIER night, and again
+ *                               tonight: the note says gone, with the first date
+ *    { step: "still" }          already said to be gone: nothing more
+ */
+function notHeldStep(note, how, when) {
+    const known = sighting(note);
+    const day = today(when);
+    if (!known) return { step: "note", note: absentNote({ how, when }) };
+    if (known.state === "gone") return { step: "still" };
+    if (known.since >= day) return { step: "wait" };
+    return { step: "gone", since: known.since, note: goneNote({ how, since: known.since, when }) };
+}
+exports.notHeldStep = notHeldStep;
+
+/** Is tonight's answer from the carrier to be believed about what is NOT
+ *  there? `answers` is what each number asked about came to ("held",
+ *  "absent", "terminated", "other", "unconfirmed" - the stock rows that have
+ *  aged, and any number asked about beside them to tell). It is suspect when
+ *  at least one number was asked about and EVERY one came back absent: that
+ *  is what a carrier with the wrong key, or another account, answers. */
+function carrierSuspect(answers) {
+    const asked = (Array.isArray(answers) ? answers : []).filter(Boolean);
+    return asked.length > 0 && asked.every((answer) => answer === "absent");
+}
+exports.carrierSuspect = carrierSuspect;
+
+/* --- a row that can be archived -------------------------------------------------------- */
+
+/* The archive of released numbers (deleted_did_numbers) requires what the
+   number rows do not: a country. A number row with none could never be
+   archived - the nightly job cleared its routing, failed the archive, rolled
+   back and did it again the next night, for ever. A +1 number with no country
+   is written with the value most +1 rows carry; any other with none is
+   written with no country ("" - which the stock list already reads as
+   "unknown"). The number row itself is not changed. */
+exports.NANP_COUNTRY = "US";
+exports.UNKNOWN_COUNTRY = "";
+
+/** The country an archived row is written with, and whether it had to be
+ *  supplied: `{ country, defaulted }`. A row of the table always carries the
+ *  column - NULL when it is not set - and that, or a blank, is what is
+ *  supplied for. */
+function archiveCountry(row) {
+    const has = row && row.did_country;
+    if (has === undefined || text(has)) return { country: has, defaulted: false };
+    return { country: isNanp(row && row.did_number) ? exports.NANP_COUNTRY : exports.UNKNOWN_COUNTRY, defaulted: true };
+}
+exports.archiveCountry = archiveCountry;
+
+/* What the archive requires of a row and the number table does not: the
+   columns that are NOT NULL in deleted_did_numbers (and in
+   models/DeletedDIDNumber) and may be NULL in did_numbers. Held to the model
+   by number-ageing/test/patched-ageing.test.cjs. */
+exports.ARCHIVE_REQUIRES = Object.freeze(["company_uuid", "created_by", "did_number", "did_country", "monthly_cost"]);
+
+/** The fields the archive requires and this row has as NULL (or, but for the
+ *  country, as nothing): [] when it can be archived. */
+function archiveMissing(snapshot) {
+    return exports.ARCHIVE_REQUIRES.filter((name) => {
+        const value = snapshot ? snapshot[name] : undefined;
+        if (value === null) return true;
+        return name !== "did_country" && typeof value === "string" && value.trim() === "";
+    });
+}
+exports.archiveMissing = archiveMissing;
+
+function notArchivableMessage(missing) {
+    return `NUMBER_NOT_ARCHIVABLE reason=the archive of released numbers requires ${missing.join(", ")}, which this row does not have`
+        + " - nothing was asked of the carrier, its routing was not touched, and the row is kept as it is until a person completes it";
+}
+exports.notArchivableMessage = notArchivableMessage;
+
+function countryDefaultedLine({ didNumber, country } = {}) {
+    return `NUMBER_ARCHIVE_COUNTRY_DEFAULTED number=${last4(didNumber)} country=${text(country) || "(none)"}`
+        + " - the number row had no country, which the archive requires: it was archived with this one. The number row was not changed.";
+}
+exports.countryDefaultedLine = countryDefaultedLine;
 
 /* --- has it aged? --------------------------------------------------------------------- */
 
@@ -274,11 +434,11 @@ exports.carrierHolds = carrierHolds;
  *
  *    "held"          the carrier holds it, under that id: it is the same
  *                    holding the provider bought, and can be sold
- *    "absent"        the carrier does not list it          } never offered:
- *    "terminated"    listed, and down as terminated        } the row is
- *    "other"         held, under ANOTHER id: the number    } marked "gone
- *                    was let go and taken again - by       } at the carrier"
- *                    another order, or by the other
+ *    "absent"        the carrier does not list it          } not offered -
+ *    "terminated"    listed, and down as terminated        } and not final
+ *    "other"         held, under ANOTHER id: the number    } on one night's
+ *                    was let go and taken again - by       } answer
+ *                    another order, or by the other        } (notHeldStep)
  *                    deployment that shares the carrier
  *                    account. It is not this stock row's
  *    "unconfirmed"   held, and the stock row recorded no id to hold the
@@ -323,12 +483,26 @@ function relistUndatedLine({ didNumber } = {}) {
 }
 exports.relistUndatedLine = relistUndatedLine;
 
-function relistGoneLine({ didNumber, how, marked } = {}) {
-    return `NUMBER_RELIST_GONE number=${last4(didNumber)}`
-        + ` - it has aged, but ${goneBecause(how)}: it is not put back on sale.`
-        + (marked ? " Its stock row says so now, and it is not asked about again." : " NUMBER_RELIST_MODE is not `relist`, so its stock row was left as it is.");
+function relistAbsentLine({ didNumber, how, noted } = {}) {
+    return `NUMBER_RELIST_ABSENT number=${last4(didNumber)}`
+        + ` - it has aged, but ${goneBecause(how)} tonight: it is not put back on sale. One night is not taken as final: it is asked about again each night.`
+        + (noted ? " Its stock row says since when." : " NUMBER_RELIST_MODE is not `relist`, so its stock row was left as it is.");
+}
+exports.relistAbsentLine = relistAbsentLine;
+
+function relistGoneLine({ didNumber, how, since } = {}) {
+    return `NUMBER_RELIST_GONE number=${last4(didNumber)} since=${text(since) || "unknown"}`
+        + ` - it has aged, and ${goneBecause(how)} - on an earlier night and again tonight: it is not put back on sale. Its stock row says so.`
+        + " It is still asked about each night, and goes back on sale if the carrier holds it under its row's id again.";
 }
 exports.relistGoneLine = relistGoneLine;
+
+function carrierSuspectLine({ asked } = {}) {
+    return `NUMBER_RELIST_CARRIER_SUSPECT asked=${Number(asked) || 0}`
+        + " - every number the carrier was asked about tonight came back as not on its account. That is what a wrong key or another account answers,"
+        + " so nothing was written about any of them: no row was noted absent or gone, and all are asked about again tomorrow.";
+}
+exports.carrierSuspectLine = carrierSuspectLine;
 
 function relistUnconfirmedLine({ didNumber } = {}) {
     return `NUMBER_RELIST_UNCONFIRMED number=${last4(didNumber)}`
@@ -362,15 +536,15 @@ exports.relistNotRunLine = relistNotRunLine;
 /** A new, empty count of one night's run. */
 function newCount(mode) {
     return {
-        mode, released: 0, relisted: 0, wouldRelist: 0, ageing: 0, inUse: 0, undated: 0, unconfirmed: 0, gone: 0, goneBefore: 0, unasked: 0, left: 0, failed: 0,
-        carrierOrigin: null, carrierOriginUnasked: 0, notRun: false,
+        mode, released: 0, relisted: 0, wouldRelist: 0, ageing: 0, inUse: 0, undated: 0, unconfirmed: 0, absent: 0, gone: 0, goneBefore: 0, unasked: 0, left: 0, failed: 0,
+        carrierOrigin: null, carrierOriginUnasked: 0, notRun: false, suspect: false, unreadable: null,
     };
 }
 exports.newCount = newCount;
 
 /** Does the night's count hold something a person has to look at? Such a
  *  summary is written where errors are read. */
-exports.needsAPerson = (count) => Boolean(count && (count.notRun || count.undated > 0 || count.unconfirmed > 0 || count.unasked > 0 || count.failed > 0 || count.left > 0));
+exports.needsAPerson = (count) => Boolean(count && (count.notRun || count.suspect || count.unreadable !== null || count.undated > 0 || count.unconfirmed > 0 || count.unasked > 0 || count.failed > 0 || count.left > 0));
 
 /** One line a night, after the last number.
  *
@@ -383,9 +557,17 @@ exports.needsAPerson = (count) => Boolean(count && (count.notRun || count.undate
  *    unconfirmed                    held at the carrier, and no carrier id
  *                                   on the stock row to hold that against:
  *                                   a person has to look
- *    gone, gone_before              the carrier no longer has it - or holds
- *                                   it for somebody else: found tonight, and
- *                                   marked on an earlier night
+ *    absent                         not held at the carrier under its row's
+ *                                   id TONIGHT, for the first night (or a
+ *                                   night on which nothing is written): one
+ *                                   night is not taken as final
+ *    gone, gone_before              not held on an earlier night and again
+ *                                   tonight: said to be gone tonight, and
+ *                                   said so on an earlier night. Both are
+ *                                   still asked about each night
+ *    carrier_suspect                (only when it is so) every number asked
+ *                                   about tonight came back as not there:
+ *                                   nothing was written about any of them
  *    carrier_not_asked, left,       left for the next night
  *    failed
  *    carrier_origin_past_ageing     call numbers ordered straight from the
@@ -399,10 +581,13 @@ exports.needsAPerson = (count) => Boolean(count && (count.notRun || count.undate
 function relistSummaryLine(count, { days, otherDays } = {}) {
     const c = count || newCount("report");
     const origin = c.carrierOrigin === null || c.carrierOrigin === undefined ? "unknown" : String(Number(c.carrierOrigin) || 0);
-    return `NUMBER_RELIST_SUMMARY mode=${c.mode} ageing_days=${Number(days) || 0}${Number(otherDays) && Number(otherDays) !== Number(days) ? ` ageing_days_outside_plus1=${Number(otherDays)}` : ""}`
+    const figure = c.unreadable !== null && c.unreadable !== undefined ? "unreadable"
+        : `${Number(days) || 0}${Number(otherDays) && Number(otherDays) !== Number(days) ? ` ageing_days_outside_plus1=${Number(otherDays)}` : ""}`;
+    return `NUMBER_RELIST_SUMMARY mode=${c.mode} ageing_days=${figure}`
         + ` released_rows=${c.released} relisted=${c.relisted} would_relist=${c.wouldRelist} still_ageing=${c.ageing} on_an_account=${c.inUse} undated=${c.undated} unconfirmed=${c.unconfirmed}`
-        + ` gone=${c.gone} gone_before=${c.goneBefore} carrier_not_asked=${c.unasked} left=${c.left} failed=${c.failed}`
+        + ` absent=${c.absent} gone=${c.gone} gone_before=${c.goneBefore}${c.suspect ? " carrier_suspect=yes" : ""} carrier_not_asked=${c.unasked} left=${c.left} failed=${c.failed}`
         + ` carrier_origin_past_ageing=${origin}${c.carrierOriginUnasked ? ` carrier_origin_not_asked=${c.carrierOriginUnasked}` : ""}`
-        + (c.mode === "relist" ? "" : " - NUMBER_RELIST_MODE is not `relist`: nothing was put back on sale and no stock row was changed.");
+        + (c.unreadable !== null && c.unreadable !== undefined ? " - NUMBER_AGEING_DAYS could not be read: nothing was put back on sale, and no number's age was worked out."
+            : c.mode === "relist" ? "" : " - NUMBER_RELIST_MODE is not `relist`: nothing was put back on sale and no stock row was changed.");
 }
 exports.relistSummaryLine = relistSummaryLine;
