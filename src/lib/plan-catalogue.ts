@@ -200,90 +200,19 @@ export const yearlySavingPercent = (plan: PlanDefinition): number | null => {
   return Math.round(((twelve - yearly) / twelve) * 100);
 };
 
-export interface AddOnDefinition {
-  id: string;
-  name: string;
-  summary: string;
-  /* Per seat per month unless `per` says otherwise. */
-  monthlyPrice: number;
-  per: 'seat' | 'number' | 'account';
-  included?: { units: number; unit: string };
-  overageRate?: number;
-  maps: Record<string, string>;
-  notes?: string[];
-}
-
-export const PLAN_ADD_ONS: AddOnDefinition[] = [
-  {
-    id: 'ai_voice_agent',
-    name: 'AI voice agent',
-    summary: 'An AI voice that answers and speaks to callers.',
-    monthlyPrice: 45,
-    per: 'seat',
-    included: { units: 100, unit: 'minutes' },
-    overageRate: 0.25,
-    maps: {
-      ai_call_free_minutes: '100',
-      ai_call_rate: '0.25',
-    },
-    notes: [
-      'Every minute costs real money to run - speech recognition, the model, and the voice - so the rate here is set to cover that rather than to look cheap.',
-    ],
-  },
-  {
-    id: 'ai_copilot',
-    name: 'AI copilot',
-    summary: 'Transcription, call summaries, sentiment and topic tracking.',
-    monthlyPrice: 10,
-    per: 'seat',
-    maps: {
-      ai_message_free_reply: 'see plan',
-      ai_message_rate: '0.08',
-    },
-    notes: [
-      'Transcripts and summaries are given away by most of the market, so this is priced for the analysis on top of them rather than for the transcript itself.',
-    ],
-  },
-  {
-    id: 'call_recording',
-    name: 'Call recording',
-    summary: 'Record calls and keep them.',
-    monthlyPrice: 0,
-    per: 'seat',
-    overageRate: 0.005,
-    maps: { per_gb_price: 'storage beyond the plan allowance' },
-    notes: ['Charged per minute recorded rather than as a monthly fee.'],
-  },
-  {
-    id: 'spam_watch',
-    name: 'Spam monitoring',
-    summary: 'Watch whether your numbers get flagged as spam, and get them cleared.',
-    monthlyPrice: 15,
-    per: 'number',
-    maps: {},
-  },
-];
-
-/* Every plan and add-on as one list of "what does a seat cost", which is the
-   question a pricing page answers. */
-export const monthlyCostForSeat = (
-  planId: string,
-  addOnIds: string[] = [],
-): { plan: number; addOns: number; total: number } | null => {
-  const plan = PLANS.find((p) => p.id === planId);
-  if (!plan) return null;
-
-  const addOns = (addOnIds ?? [])
-    .map((id) => PLAN_ADD_ONS.find((a) => a.id === id))
-    .filter((a): a is AddOnDefinition => Boolean(a) && a!.per === 'seat')
-    .reduce((sum, a) => sum + a.monthlyPrice, 0);
-
-  return {
-    plan: plan.monthlyPerSeat,
-    addOns: Math.round(addOns * 100) / 100,
-    total: Math.round((plan.monthlyPerSeat + addOns) * 100) / 100,
-  };
-};
+/* NO ADD-ON AND NO ADD-ON PRICE IS LISTED IN THIS FILE.
+ *
+ * `PLAN_ADD_ONS` used to sit here - four add-ons with a monthly price, an
+ * allowance and an overage rate typed beside each - with `monthlyCostForSeat`,
+ * which added those prices to a plan's. Nothing read either any more, and a
+ * second price list that nobody keeps up is how a screen ends up quoting a
+ * figure the bill does not charge. Add-ons and their figures come from the
+ * server (`GET /api/company-addon/catalogue`, lib/addons.ts); the two AI
+ * agents are plans of their own, priced by their records on the plan list.
+ *
+ * tests/no-typed-addon-prices-test.cjs fails if an add-on list, or an add-on
+ * price, is typed into this file again.
+ */
 
 /* The rates that apply to a named plan, or nothing if we cannot tell which plan
  * somebody is on.

@@ -137,6 +137,21 @@ try {
     ]);
   }
   run(process.execPath, [join(root, 'tests/fax-cover-page-test.cjs'), tests]);
+  /* No add-on price is typed into the portal (docs/FAX-ROUND-3.md, E): the
+     test reads src/lib/product-plans.ts and src/lib/plan-catalogue.ts through
+     the `src` link in this fixture and fails if either lists an add-on or
+     gives one a price again; and it checks that the pricing page, the plan
+     comparison and the example statement print the server's catalogue, or a
+     sentence with no figure in it where there is none. It reuses the
+     product-plans, plan-catalogue and addons bundles made above. */
+  for (const name of ['addon-offer', 'statement']) {
+    run(join(root, 'node_modules/.bin/esbuild'), [
+      `src/lib/${name}.ts`, '--bundle', '--platform=node', '--format=cjs',
+      `--outfile=${join(tests, `${name}.build.cjs`)}`,
+    ]);
+  }
+  copyFileSync(join(root, 'tests', 'no-typed-addon-prices-test.cjs'), join(tests, 'no-typed-addon-prices-test.cjs'));
+  run(process.execPath, [join(tests, 'no-typed-addon-prices-test.cjs')]);
   /* What the numbers table says about a number and which actions its row
      offers - a fax line above all, which is not a voice number with something
      missing. These three have @/ imports, so they are bundled with the alias. */

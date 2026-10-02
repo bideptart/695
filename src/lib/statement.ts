@@ -16,15 +16,23 @@
  *                       the billing ledger, the plan record and the wallet. Where
  *                       the platform does not count something yet, the line says
  *                       so; nothing is estimated.
- *   exampleStatement()  a SAMPLE built from the LIVE plan records and the add-on
- *                       catalogue, for the richest plan on sale with every
- *                       add-on, so every section of the bill has something in
- *                       it. Prices are real; quantities and usage are invented on
- *                       purpose; it is flagged `example: true` and the screen
- *                       watermarks it. Never shown to anyone but an administrator.
+ *   exampleStatement()  a SAMPLE built from the LIVE plan records and the
+ *                       server's add-on catalogue, for the richest plan on sale
+ *                       with the add-ons this account is offered, so every
+ *                       section of the bill has something in it. Plan and
+ *                       add-on prices are the server's; quantities and usage
+ *                       are invented on purpose; it is flagged `example: true`
+ *                       and the screen watermarks it. Never shown to anyone
+ *                       but an administrator.
+ *
+ * No add-on price is kept in the portal. The example's add-on lines are priced
+ * from `GET /api/company-addon/catalogue` (handed in as `readCatalogue()` read
+ * it); an add-on the catalogue does not list, or lists with no price, has no
+ * line, and when the catalogue did not arrive at all the example says so in
+ * words in place of the lines - it never fills in a figure of its own.
  */
 
-import { CATALOGUE_ADD_ONS } from './product-plans';
+import type { CatalogueRow } from './addons';
 import { knownNumber, roundMoney } from './billing-money';
 
 export type Money = number | null;
@@ -313,12 +321,39 @@ export const buildStatement = (input: LiveInputs): Statement => {
 const monthlyOf = (row: any): number =>
   knownNumber((Array.isArray(row?.cost) ? row.cost : []).find((c: any) => c?.type === 'MONTHLY')?.original_price) ?? 0;
 
-const addOn = (id: string) => CATALOGUE_ADD_ONS.find((a) => a.id === id);
-const addOnLine = (id: string, qty: number, detail: string, date: string, ref: string): BillLine | null => {
-  const a = addOn(id);
-  if (!a || a.price === null || !a.available) return null;
-  return { label: a.name, detail, qty, unit: a.per.split(' ')[0], rate: a.price, amount: roundMoney(a.price * qty), kind: 'charge', date, ref, status: 'settled' };
+/* The add-on catalogue the example is priced from: the rows the server sent,
+   or null when it sent none. */
+export type ExampleCatalogue = CatalogueRow[] | null | undefined;
+
+/* One add-on line of the example, priced by the server's row for it. No row,
+   no price on the row, or a row the plan includes at no charge: no line - a
+   line cannot be shown for something with no price to show. 0 is what an unset
+   price looks like in the catalogue, so it is not a price either. */
+const addOnLine = (catalogue: ExampleCatalogue, id: string, qty: number, detail: string, date: string, ref: string): BillLine | null => {
+  const row = (catalogue ?? []).find((candidate) => candidate.id === id);
+  if (!row || row.includedWithPlan || row.price === null || !(row.price > 0)) return null;
+  return { label: row.name, detail, qty, unit: row.per || undefined, rate: row.price, amount: roundMoney(row.price * qty), kind: 'charge', date, ref, status: 'settled' };
 };
+
+/* The one-off fee the server set on an add-on, as a line of its own in the
+   month the add-on is first bought. */
+const addOnFeeLine = (catalogue: ExampleCatalogue, id: string, detail: string, date: string, ref: string): BillLine | null => {
+  const row = (catalogue ?? []).find((candidate) => candidate.id === id);
+  if (!row || row.includedWithPlan || row.setupFee === null || !(row.setupFee > 0)) return null;
+  return { label: `${row.name} — one-off fee`, detail, qty: 1, unit: row.per || undefined, rate: row.setupFee, amount: row.setupFee, kind: 'charge', date, ref, status: 'settled' };
+};
+
+/* Said in the example where its add-on lines would be, when the catalogue did
+   not arrive. Words only: there is no figure to put there. */
+export const EXAMPLE_ADD_ONS_NOT_SENT =
+  'Add-on prices come from this account\u2019s add-on list, which could not be read just now, so the example shows no add-on lines.';
+const addOnsNotSentLine = (date: string): BillLine => ({
+  label: 'Add-ons',
+  detail: EXAMPLE_ADD_ONS_NOT_SENT,
+  amount: null,
+  kind: 'info',
+  date,
+});
 
 /* The richest plan on sale: the Contact centre Premium row when it is there,
    else the dearest per-seat plan shown. Every add-on is hung off it, so every
@@ -332,7 +367,7 @@ export const pickExamplePlan = (rows: any[]): any => {
   );
 };
 
-export const exampleStatement = (rows: any[], today = new Date()): Statement => {
+export const exampleStatement = (rows: any[], today = new Date(), catalogue: ExampleCatalogue = null): Statement => {
   const plan = pickExamplePlan(rows) ?? {};
   const aiVoice = (rows ?? []).find((r) => r?.product_line === 'AI' && /voice/i.test(String(r?.tier ?? r?.plan_name)));
   const aiChat = (rows ?? []).find((r) => r?.product_line === 'AI' && /chat/i.test(String(r?.tier ?? r?.plan_name)));
@@ -345,7 +380,7 @@ export const exampleStatement = (rows: any[], today = new Date()): Statement => 
   const daysInMonth = end.getDate();
 
   /* User licences, add-ons nested under the licence they belong to. */
-  const perSeat = [addOnLine('ai-copilot', seats, `${seats} seats`, on(1), 'EX-A1'), addOnLine('screen-capture', seats, `${seats} seats`, on(1), 'EX-A2')].filter(Boolean) as BillLine[];
+  const perSeat = [addOnLine(catalogue, 'ai-copilot', seats, `${seats} seats`, on(1), 'EX-A1'), addOnLine(catalogue, 'screen-capture', seats, `${seats} seats`, on(1), 'EX-A2')].filter(Boolean) as BillLine[];
   const licences: BillLine[] = [
     {
       label: `${plan.plan_name ?? 'Plan'} — ${seats} seats`,
@@ -363,14 +398,20 @@ export const exampleStatement = (rows: any[], today = new Date()): Statement => 
 
   /* Other services: numbers, devices, one-offs. */
   const other: BillLine[] = [
-    addOnLine('toll-free', 1, '1 number, the month', on(1), 'EX-N1'),
-    addOnLine('extra-number', 3, '3 numbers, the month', on(1), 'EX-N2'),
-    addOnLine('spam-watch', 2, '2 numbers watched', on(1), 'EX-N3'),
-    addOnLine('room-device', 2, '2 meeting-room phones', on(1), 'EX-D1'),
-    addOnLine('large-meeting', 1, '1 host', on(1), 'EX-D2'),
-    addOnLine('compliance', 1, 'Brand registration, the month', on(1), 'EX-C1'),
-    { label: 'Messaging brand registration', detail: 'One-off, first month only', qty: 1, unit: 'registration', rate: 25, amount: 25, kind: 'charge', date: on(1), ref: 'EX-C2', status: 'settled' },
-    addOnLine('storage', 3, '3 GB over the included storage', on(daysInMonth), 'EX-S1'),
+    addOnLine(catalogue, 'toll-free', 1, '1 number, the month', on(1), 'EX-N1'),
+    addOnLine(catalogue, 'extra-number', 3, '3 numbers, the month', on(1), 'EX-N2'),
+    addOnLine(catalogue, 'fax', 2, '2 fax lines, the month', on(1), 'EX-N4'),
+    addOnLine(catalogue, 'spam-watch', 2, '2 numbers watched', on(1), 'EX-N3'),
+    addOnLine(catalogue, 'room-device', 2, '2 meeting-room phones', on(1), 'EX-D1'),
+    addOnLine(catalogue, 'large-meeting', 1, '1 host', on(1), 'EX-D2'),
+    addOnLine(catalogue, 'compliance', 1, 'Brand registration, the month', on(1), 'EX-C1'),
+    /* The registration fee used to be a figure typed in here. It is the
+       catalogue's one-off fee for that add-on, when it has one. */
+    addOnFeeLine(catalogue, 'compliance', 'First month only', on(1), 'EX-C2'),
+    addOnLine(catalogue, 'storage', 3, '3 GB over the included storage', on(daysInMonth), 'EX-S1'),
+    /* No catalogue at all: the lines above are all absent, and the example
+       says why instead of looking like an account with no add-ons. */
+    ...(catalogue ? [] : [addOnsNotSentLine(on(1))]),
   ].filter(Boolean) as BillLine[];
 
   /* Usage beyond the plan, at the rates the plan carries. */

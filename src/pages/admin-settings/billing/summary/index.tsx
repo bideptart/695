@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { getInvoice } from '@/services/api';
+import { getAddonCatalogueQuiet, getInvoice } from '@/services/api';
+import { readCatalogue } from '@/lib/addons';
 import { fetchAllPages } from '@/lib/fetch-all-pages';
 import { useGetMyPlanDetails, useGetPlans, useGetSavedCards } from '@/hooks/common';
 import { useUser } from '@/hooks/use-user';
@@ -136,7 +137,22 @@ const BillingSummary = () => {
   }, [showExample, isPlanPending, isTxnPending, IS_ADMIN, nothingCharged]);
   const exampleOn = IS_ADMIN && showExample === true;
 
-  const statement = useMemo<Statement>(() => (exampleOn ? exampleStatement(rows) : real), [exampleOn, rows, real]);
+  /* The example's add-on lines are priced from the server's add-on catalogue,
+     asked for only when the example is showing. Without it the example has no
+     add-on figures and says so (lib/statement.ts). */
+  const { data: addonCatalogue } = useQuery({
+    queryKey: ['addonCatalogue'],
+    queryFn: getAddonCatalogueQuiet,
+    select: readCatalogue,
+    enabled: exampleOn,
+    retry: false,
+    staleTime: 60_000,
+  });
+
+  const statement = useMemo<Statement>(
+    () => (exampleOn ? exampleStatement(rows, new Date(), addonCatalogue) : real),
+    [exampleOn, rows, real, addonCatalogue],
+  );
 
   /* The summary ignores `nextBilling` and `licenceDetail` when the statement is
      the example — see lib/billing-summary — so real figures cannot leak in. */

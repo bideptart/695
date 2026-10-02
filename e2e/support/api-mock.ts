@@ -507,6 +507,8 @@ export type MockOptions = {
    * holds when the page opens.
    */
   socket?: { notifications?: Json[] };
+  /** The plans on sale, as GET /api/plan/list returns them. Unset, the list is empty as before. */
+  plans?: Json[];
   /** The company's saved cards, as POST /api/card/list returns them. */
   savedCards?: Json[];
   /** Add-on rows the company already holds (POST /api/company-addon/list). */
@@ -1241,6 +1243,9 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
 
       case pathname.endsWith('/api/company-addon/catalogue') && Array.isArray(options.addonCatalogue):
         return json(ok({ addons: options.addonCatalogue }));
+
+      case pathname.endsWith('/api/plan/list') && Array.isArray(options.plans):
+        return json(rows(options.plans));
 
       /* --- people -------------------------------------------------------- */
       case pathname.endsWith('/api/user/list'):

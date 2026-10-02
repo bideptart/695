@@ -53,57 +53,11 @@ export const featuresObj: any = {
   voice_in: 'VOICE-IN',
   voice_out: 'VOICE-OUT',
 };
-export const DEFAULT_PRICE = {
-  original_price: 20,
-  type: 'MONTHLY',
-  service_type: 'Toll-free',
-  gst: 25,
-  country: 'Canada',
-};
-export const DID_NUMBER_PRICE_LIST = [
-  {
-    original_price: 15,
-    type: 'MONTHLY',
-    service_type: 'Local',
-    gst: 20,
-    country: 'United States',
-  },
-  {
-    original_price: 10,
-    type: 'MONTHLY',
-    service_type: 'Local',
-    gst: 25,
-    country: 'Canada',
-  },
-  {
-    original_price: 15,
-    type: 'MONTHLY',
-    service_type: 'Mobile',
-    gst: 20,
-    country: 'United States',
-  },
-  {
-    original_price: 10,
-    type: 'MONTHLY',
-    service_type: 'Mobile',
-    gst: 25,
-    country: 'Canada',
-  },
-  {
-    original_price: 25,
-    type: 'MONTHLY',
-    service_type: 'Toll-free',
-    gst: 20,
-    country: 'United States',
-  },
-  {
-    original_price: 20,
-    type: 'MONTHLY',
-    service_type: 'Toll-free',
-    gst: 25,
-    country: 'Canada',
-  },
-];
+/* No number price is kept here. `DEFAULT_PRICE` and `DID_NUMBER_PRICE_LIST`
+   used to sit at this point - monthly prices and tax rates for local, mobile
+   and toll-free numbers in two countries, typed in. Nothing read them: what a
+   number costs is the server's quote (`POST /api/did/billing-details`,
+   lib/number-price.ts and lib/number-order-amount.ts). */
 
 export const initialState = {
   did_name: '',

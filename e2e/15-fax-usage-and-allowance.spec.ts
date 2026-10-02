@@ -5,6 +5,7 @@ import {
   FAX_NUMBER_ROW,
   ME_UUID,
   OTHER_UUID,
+  VOICE_NUMBER_ROW,
   mockApi,
   refusal,
   signedIn,
@@ -187,6 +188,23 @@ test.describe('Billing: fax lines and their pages this month', () => {
       expect(warning && warning.x >= 0 && warning.x + warning.width <= 360 + 1).toBe(true);
     });
   });
+});
+
+/* A fax line's own monthly cost is 0 on purpose - its licence carries the
+   charge - and the numbers list under Billing printed that as "0.00 Free". */
+test('Billing: a fax line in the numbers list is not called free', async ({ page }) => {
+  await mockApi(page, { fax: {}, numbers: [LINES[0], VOICE_NUMBER_ROW], faxLicence: LICENCE, faxUsage: USAGE });
+  await signedIn(page);
+  await page.goto('/admin-settings/billing/resources');
+  /* The tab, not the settings menu's section of the same name. */
+  await page.locator('.ptabstrip').getByRole('button', { name: 'Numbers', exact: true }).click();
+
+  const faxRow = page.locator('tbody tr', { hasText: '614' });
+  await expect(faxRow.getByTestId('did-cost-fax')).toContainText('Billed with its fax licence');
+  await expect(faxRow).not.toContainText('Free');
+  await expect(faxRow).not.toContainText('0.00');
+  /* A call number whose cost really is 0 is still shown as it was. */
+  await expect(page.locator('tbody tr', { hasText: '213' })).toContainText('Free');
 });
 
 /* ----------------------------------------------------------------- composer */
