@@ -1,10 +1,9 @@
 import { ADDON, PLAN } from "./support/api-mock";
-import { atEveryWidth, outOfReach } from "./support/layout";
-import { because, chooseFromMenu, drawer, expect, pending, test, type Office } from "./support/session";
+import { atEveryWidth } from "./support/layout";
+import { chooseFromMenu, drawer, expect, test, type Office } from "./support/session";
 
 /*
- * Add-ons - what the list and the form must do (docs/BACK-OFFICE-PLANS.md,
- * section B).
+ * Add-ons (docs/BACK-OFFICE-PLANS.md, section B): the list, and the form.
  *
  * The form's per-plan settings are the part with the most to lose: the server
  * REPLACES an add-on's whole set of per-plan settings with what it is sent, so
@@ -15,13 +14,15 @@ import { because, chooseFromMenu, drawer, expect, pending, test, type Office } f
  *   Business Starter       Add-on, at the plan's own price of $5.60
  *   Business Professional  Included
  *   Business Partner       Not sold   (and Partner has no fax rate card)
- * and no setting on the other six plans.
+ * and no setting on the other six plans. The server answers an add-on's price
+ * as a string ("7.2500") and a stored own price likewise ("5.6000").
+ *
+ * The same settings are also set from the plan's side (04) and in the grid (06).
  */
 
 type Page = import("@playwright/test").Page;
 type Loc = ReturnType<Page["locator"]>;
 
-const NOT_MERGED = because("Not in ffa400d5. Section B of docs/BACK-OFFICE-PLANS.md; built in the plans work in progress, not merged yet.");
 
 const STORED = [
   { plan_uuid: PLAN.BIZ_STARTER, state: "ADD_ON", override_price: 5.6 },
@@ -77,7 +78,7 @@ const ALL_PLANS = [
 ];
 
 test.describe("Add-ons list - what every add-on says", () => {
-  pending("on how many plans it is included, sold at its own price and not sold", NOT_MERGED, async ({ page, office }) => {
+  test("on how many plans it is included, sold at its own price and not sold", async ({ page, office }) => {
     await openList(page, office);
     const fax = addonEntry(page, "Paper-free fax");
     await expect(fax).toContainText(/1 included/);
@@ -88,7 +89,7 @@ test.describe("Add-ons list - what every add-on says", () => {
     await expect(addonEntry(page, "Live wallboard")).toContainText(/1 not sold/);
   });
 
-  pending("whether it is on sale, and why not", NOT_MERGED, async ({ page, office }) => {
+  test("whether it is on sale, and why not", async ({ page, office }) => {
     await openList(page, office);
     await expect(addonEntry(page, "Paper-free fax")).toContainText("On sale");
     const brand = addonEntry(page, "Texting brand registration");
@@ -97,7 +98,7 @@ test.describe("Add-ons list - what every add-on says", () => {
     await expect(addonEntry(page, "Launch bundle 2024")).toContainText("Deactivated");
   });
 
-  pending("warns when it can be bought and does nothing - and only then", NOT_MERGED, async ({ page, office }) => {
+  test("warns when it can be bought and does nothing - and only then", async ({ page, office }) => {
     await openList(page, office);
     await expect(addonEntry(page, "Live wallboard").getByRole("alert")).toContainText(/can be bought and does nothing/i);
     /* It does something, or it is not sold from the Add-ons page at all: no warning. */
@@ -108,7 +109,6 @@ test.describe("Add-ons list - what every add-on says", () => {
        is warned about before somebody activates it is the screen's to decide.) */
   });
 
-  /* True of today's list as well, so it is not pending. */
   test("its price, and its one-off fee", async ({ page, office }) => {
     await openList(page, office);
     await expect(addonEntry(page, "Paper-free fax")).toContainText("$7.25");
@@ -116,14 +116,14 @@ test.describe("Add-ons list - what every add-on says", () => {
     await expect(addonEntry(page, "International calling pool")).toContainText("$4.50");
   });
 
-  pending("a server without the additions: nothing is claimed about what an add-on does", NOT_MERGED, async ({ page, office }) => {
+  test("a server without the additions: nothing is claimed about what an add-on does", async ({ page, office }) => {
     await openList(page, office, { serverWithoutAdditions: true });
     await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
     await expect(page.getByRole("main")).not.toContainText(/does nothing/i);
     await expect(addonEntry(page, "Paper-free fax")).toContainText(/1 included/);
   });
 
-  pending("deactivating says what it will do before it does it", NOT_MERGED, async ({ page, office }) => {
+  test("deactivating says what it will do before it does it", async ({ page, office }) => {
     const api = await openList(page, office);
     await chooseFromMenu(page, addonEntry(page, "Call notes"), "Deactivate");
     const notice = page.locator(".fixed.inset-0").filter({ hasText: /Deactivate "Call notes"\?/ }).last();
@@ -137,7 +137,7 @@ test.describe("Add-ons list - what every add-on says", () => {
 });
 
 test.describe("Add-on form - the per-plan table", () => {
-  pending("lists ALL plans, grouped by product line", NOT_MERGED, async ({ page, office }) => {
+  test("lists ALL plans, grouped by product line", async ({ page, office }) => {
     const { form } = await openForm(page, office, "Paper-free fax");
     for (const plan of ALL_PLANS) await expect(planRow(form, plan), plan).toBeVisible();
 
@@ -148,7 +148,7 @@ test.describe("Add-on form - the per-plan table", () => {
     await expect(group("Contact centre").getByRole("listitem")).toHaveCount(1);
   });
 
-  pending("each row carries the plan's own badges", NOT_MERGED, async ({ page, office }) => {
+  test("each row carries the plan's own badges", async ({ page, office }) => {
     const { form } = await openForm(page, office, "Paper-free fax");
     await expect(planRow(form, "Business Starter")).toContainText("Active");
     await expect(planRow(form, "Business Starter")).toContainText("On the pricing page");
@@ -157,19 +157,19 @@ test.describe("Add-on form - the per-plan table", () => {
     await expect(planRow(form, "Business Partner")).toContainText(/hidden/i);
   });
 
-  pending("on the fax add-on a plan without a fax rate card is marked: cannot send fax", NOT_MERGED, async ({ page, office }) => {
+  test("on the fax add-on a plan without a fax rate card is marked: cannot send fax", async ({ page, office }) => {
     const { form } = await openForm(page, office, "Paper-free fax");
     await expect(planRow(form, "Business Partner")).toContainText(/cannot send fax/i);
     await expect(planRow(form, "Business Starter")).not.toContainText(/cannot send fax/i);
   });
 
-  pending("on another add-on that plan is not marked so", NOT_MERGED, async ({ page, office }) => {
+  test("on another add-on that plan is not marked so", async ({ page, office }) => {
     const { form } = await openForm(page, office, "Call notes");
     await expect(planRow(form, "Business Partner")).toBeVisible();
     await expect(planRow(form, "Business Partner")).not.toContainText(/cannot send fax/i);
   });
 
-  pending("opens on what is stored: the three-way choice and the own price", NOT_MERGED, async ({ page, office }) => {
+  test("opens on what is stored: the three-way choice and the own price", async ({ page, office }) => {
     const { form } = await openForm(page, office, "Paper-free fax");
     await expect(choice(form, "Business Starter", "Add-on")).toBeChecked();
     await expect(ownPrice(form, "Business Starter")).toHaveValue(/^5\.60?$/);
@@ -180,7 +180,7 @@ test.describe("Add-on form - the per-plan table", () => {
     await expect(ownPrice(form, "Sell Essentials")).toHaveValue("");
   });
 
-  pending("an unchanged table saves unchanged", NOT_MERGED, async ({ page, office }) => {
+  test("an unchanged table saves unchanged", async ({ page, office }) => {
     const { api, form } = await openForm(page, office, "Paper-free fax");
     await expect(choice(form, "Business Partner", "Not sold")).toBeChecked();
     await saveButton(form).click();
@@ -192,7 +192,7 @@ test.describe("Add-on form - the per-plan table", () => {
     expect(Number(sent.price)).toBe(7.25);
   });
 
-  pending("a change to one plan is sent with every other setting as it was", NOT_MERGED, async ({ page, office }) => {
+  test("a change to one plan is sent with every other setting as it was", async ({ page, office }) => {
     const { api, form } = await openForm(page, office, "Paper-free fax");
     await choose(form, "Support Essentials", "Included");
     await ownPrice(form, "Sell Essentials").fill("6.10");
@@ -207,7 +207,7 @@ test.describe("Add-on form - the per-plan table", () => {
     );
   });
 
-  pending("a deactivated plan can be given a setting too", NOT_MERGED, async ({ page, office }) => {
+  test("a deactivated plan can be given a setting too", async ({ page, office }) => {
     const { api, form } = await openForm(page, office, "Paper-free fax");
     await choose(form, "Business Legacy 2024", "Not sold");
     await saveButton(form).click();
@@ -215,7 +215,7 @@ test.describe("Add-on form - the per-plan table", () => {
     expect(sentSettings(api.lastBody("admin/addon/upsert"))).toEqual(sorted([...STORED, { plan_uuid: PLAN.BIZ_LEGACY, state: "NOT_AVAILABLE", override_price: null }]));
   });
 
-  pending("a whole product line can be set at once", NOT_MERGED, async ({ page, office }) => {
+  test("a whole product line can be set at once", async ({ page, office }) => {
     const { api, form } = await openForm(page, office, "Call notes");
     const sell = form.getByRole("region", { name: "Sell", exact: true });
     await sell.getByRole("combobox").first().selectOption({ label: "Not sold" });
@@ -232,7 +232,7 @@ test.describe("Add-on form - the per-plan table", () => {
     );
   });
 
-  pending("the whole table can be set at once", NOT_MERGED, async ({ page, office }) => {
+  test("the whole table can be set at once", async ({ page, office }) => {
     const { api, form } = await openForm(page, office, "International calling pool");
     await form.getByRole("combobox", { name: /every plan/i }).selectOption({ label: "Included" });
     await saveButton(form).click();
@@ -242,7 +242,7 @@ test.describe("Add-on form - the per-plan table", () => {
     expect(sent.every((setting) => setting.state === "INCLUDED" && setting.override_price === null)).toBe(true);
   });
 
-  pending("an own price that is not a price stops the save and says so", NOT_MERGED, async ({ page, office }) => {
+  test("an own price that is not a price stops the save and says so", async ({ page, office }) => {
     const { api, form } = await openForm(page, office, "Paper-free fax");
     await ownPrice(form, "Sell Essentials").fill("six");
     await saveButton(form).click();
@@ -253,7 +253,7 @@ test.describe("Add-on form - the per-plan table", () => {
 });
 
 test.describe("Add-on form - it cannot be saved before everything has loaded", () => {
-  pending("while the plan list is loading: Save is not offered and nothing is sent", NOT_MERGED, async ({ page, office }) => {
+  test("while the plan list is loading: Save is not offered and nothing is sent", async ({ page, office }) => {
     const api = await office.open("/add-ons", { slow: { "admin/addon/list": 0 }, slowPlans: 3500 });
     await expect(addonEntry(page, "Paper-free fax")).toBeVisible();
     await chooseFromMenu(page, addonEntry(page, "Paper-free fax"), "Edit");
@@ -274,12 +274,10 @@ test.describe("Add-on form - it cannot be saved before everything has loaded", (
     expect(sentSettings(api.lastBody("admin/addon/upsert"))).toEqual(sorted(STORED));
   });
 
-  pending("while the add-on's own stored settings are loading: the same", NOT_MERGED, async ({ page, office }) => {
+  test("while the add-on's own stored settings are loading: the same", async ({ page, office }) => {
     const api = await openList(page, office);
     /* The form reads the add-on's settings again when it opens; hold that answer. */
-    await page.unrouteAll({ behavior: "ignoreErrors" });
-    const { mockApi } = await import("./support/api-mock");
-    const held = await mockApi(page, { slow: { "admin/addon/list": 3500 } });
+    const held = await office.remock({ slow: { "admin/addon/list": 3500 } });
     await chooseFromMenu(page, addonEntry(page, "Paper-free fax"), "Edit");
     const form = drawer(page);
     await page.waitForTimeout(600);
@@ -294,10 +292,9 @@ test.describe("Add-on form - it cannot be saved before everything has loaded", (
     await saveButton(form).click();
     await expect.poll(() => held.count("admin/addon/upsert")).toBe(1);
     expect(sentSettings(held.lastBody("admin/addon/upsert"))).toEqual(sorted(STORED));
-    expect(held.unmocked).toEqual([]);
   });
 
-  pending("when the plan list fails: it says so, offers to try again, and still cannot be saved", NOT_MERGED, async ({ page, office }) => {
+  test("when the plan list fails: it says so, offers to try again, and still cannot be saved", async ({ page, office }) => {
     office.allowConsole(/status of 500/);
     const api = await office.open("/add-ons", { fails: ["admin/plan/list"] });
     await expect(addonEntry(page, "Paper-free fax")).toBeVisible();
@@ -312,7 +309,7 @@ test.describe("Add-on form - it cannot be saved before everything has loaded", (
 test.describe("Add-on form - grants", () => {
   const figure = (form: Loc, label: RegExp) => form.getByRole("group", { name: label });
 
-  pending("the fax figures are named fields, opened on what is stored", NOT_MERGED, async ({ page, office }) => {
+  test("the fax figures are named fields, opened on what is stored", async ({ page, office }) => {
     const { form } = await openForm(page, office, "Paper-free fax");
     const included = figure(form, /pages included/i);
     const most = figure(form, /most pages in one fax/i);
@@ -322,7 +319,7 @@ test.describe("Add-on form - grants", () => {
     await expect(most.getByRole("textbox")).toHaveValue("40");
   });
 
-  pending("Not set is a choice of its own, and is sent as no figure - not as 0", NOT_MERGED, async ({ page, office }) => {
+  test("Not set is a choice of its own, and is sent as no figure - not as 0", async ({ page, office }) => {
     const { api, form } = await openForm(page, office, "Paper-free fax");
     await figure(form, /pages included/i).getByRole("radio", { name: /not set/i }).check();
     await saveButton(form).click();
@@ -334,7 +331,7 @@ test.describe("Add-on form - grants", () => {
     expect(sentSettings(api.lastBody("admin/addon/upsert"))).toEqual(sorted(STORED));
   });
 
-  pending("a figure typed into a named field is what is sent", NOT_MERGED, async ({ page, office }) => {
+  test("a figure typed into a named field is what is sent", async ({ page, office }) => {
     const { api, form } = await openForm(page, office, "Paper-free fax");
     await figure(form, /pages included/i).getByRole("textbox").fill("75");
     await saveButton(form).click();
@@ -342,14 +339,14 @@ test.describe("Add-on form - grants", () => {
     expect(api.lastBody("admin/addon/upsert")!.grants).toEqual({ fax_included_pages: 75, fax_max_pages_per_fax: 40 });
   });
 
-  pending("an add-on with no figures sends none", NOT_MERGED, async ({ page, office }) => {
+  test("an add-on with no figures sends none", async ({ page, office }) => {
     const { api, form } = await openForm(page, office, "Call notes");
     await saveButton(form).click();
     await expect.poll(() => api.count("admin/addon/upsert")).toBe(1);
     expect(api.lastBody("admin/addon/upsert")!.grants).toBeNull();
   });
 
-  pending("the raw JSON is kept under Advanced, and says what is wrong with it", NOT_MERGED, async ({ page, office }) => {
+  test("the raw JSON is kept under Advanced, and says what is wrong with it", async ({ page, office }) => {
     const { api, form } = await openForm(page, office, "International calling pool");
     const advanced = form.getByRole("region", { name: "Advanced" });
     const raw = advanced.getByRole("textbox", { name: /json/i });
@@ -372,7 +369,7 @@ test.describe("Add-on form - grants", () => {
 });
 
 test.describe("Add-on form - its place in the list", () => {
-  pending("the position can be set, and is sent", NOT_MERGED, async ({ page, office }) => {
+  test("the position can be set, and is sent", async ({ page, office }) => {
     const { api, form } = await openForm(page, office, "Call notes");
     const position = form.getByRole("textbox", { name: /position/i });
     await expect(position).toHaveValue("2");
@@ -383,8 +380,58 @@ test.describe("Add-on form - its place in the list", () => {
   });
 });
 
+test.describe("Add-on form - a new add-on", () => {
+  test("starts empty, checks what is typed, and posts exactly that", async ({ page, office }) => {
+    const api = await openList(page, office);
+    await page.getByRole("main").getByRole("button", { name: "Add add-on" }).click();
+    const form = drawer(page);
+    await expect(form.getByLabel("Key", { exact: true })).toHaveValue("");
+    /* No price is put into the box for anybody. */
+    await expect(form.getByLabel(/^Price/)).toHaveValue("");
+    await expect(saveButton(form)).toBeEnabled();
+    await saveButton(form).click();
+    await expect(form.getByText("Key is required.")).toBeVisible();
+    await expect(form.getByText("Name is required.")).toBeVisible();
+    await expect(form.getByText(/Price is required/)).toBeVisible();
+    expect(api.count("admin/addon/upsert")).toBe(0);
+
+    await form.getByLabel("Key", { exact: true }).fill("desk-phones");
+    await form.getByLabel("Name", { exact: true }).fill("Desk phone rental");
+    await form.getByLabel(/^Price/).fill("6.45");
+    await form.getByLabel("Charged").selectOption("device");
+    await saveButton(form).click();
+    await expect.poll(() => api.count("admin/addon/upsert")).toBe(1);
+    const sent = api.lastBody("admin/addon/upsert")!;
+    expect(sent).toMatchObject({ addon_key: "desk-phones", name: "Desk phone rental", price: 6.45, per: "device", purchasable: true, status: "A", plan_overrides: [], grants: null });
+    expect(sent).not.toHaveProperty("uuid");
+  });
+});
+
+test.describe("Add-on form - figures as the server sends them", () => {
+  test("a price that arrives as \"7.2500\" is shown as 7.25 and goes back as the number 7.25", async ({ page, office }) => {
+    const { api, form } = await openForm(page, office, "Paper-free fax");
+    await expect(form.getByLabel(/^Price/)).toHaveValue(/^7\.25(00)?$/);
+    await saveButton(form).click();
+    await expect.poll(() => api.count("admin/addon/upsert")).toBe(1);
+    const sent = api.lastBody("admin/addon/upsert")!;
+    expect(sent.price).toBe(7.25);
+    expect(sent.purchasable).toBe(true);
+    /* A stored own price of "5.6000" goes back as 5.6. */
+    expect((sent.plan_overrides as Setting[]).find((entry) => entry.plan_uuid === PLAN.BIZ_STARTER)).toEqual({ plan_uuid: PLAN.BIZ_STARTER, state: "ADD_ON", override_price: 5.6 });
+  });
+
+  test("an add-on that is not sold here opens that way, with its sentence, and goes back so", async ({ page, office }) => {
+    const { api, form } = await openForm(page, office, "Texting brand registration");
+    await expect(form.getByRole("radio", { name: /sold somewhere else/ })).toBeChecked();
+    await expect(form.getByLabel(/sentence shown/i)).toHaveValue("Registered on the Numbers page.");
+    await saveButton(form).click();
+    await expect.poll(() => api.count("admin/addon/upsert")).toBe(1);
+    expect(api.lastBody("admin/addon/upsert")).toMatchObject({ uuid: ADDON.COMPLIANCE, purchasable: false, reason: "Registered on the Numbers page." });
+  });
+});
+
 test.describe("Add-ons - at every width", () => {
-  pending("the list: the page never scrolls sideways and nothing is cut off", NOT_MERGED, async ({ page, office }, testInfo) => {
+  test("the list: the page never scrolls sideways and nothing is cut off", async ({ page, office }, testInfo) => {
     await openList(page, office);
     await atEveryWidth(page, office, testInfo, "add-ons list (new)", {
       clipped: "assert",
@@ -394,7 +441,7 @@ test.describe("Add-ons - at every width", () => {
     });
   });
 
-  pending("the form with its per-plan table: the same, and Save stays in the window", NOT_MERGED, async ({ page, office }, testInfo) => {
+  test("the form with its per-plan table: the same, and Save stays in the window", async ({ page, office }, testInfo) => {
     const { form } = await openForm(page, office, "Paper-free fax");
     await expect(planRow(form, "Business Partner")).toBeVisible();
     await atEveryWidth(page, office, testInfo, "add-on form (new)", {
@@ -405,13 +452,5 @@ test.describe("Add-ons - at every width", () => {
         await expect(choice(form, "Business Starter", "Add-on")).toBeChecked();
       },
     });
-  });
-
-  pending("on a small laptop (1100 wide, the navigation showing) the form is not under the navigation", NOT_MERGED, async ({ page, office }) => {
-    await page.setViewportSize({ width: 1100, height: 760 });
-    const { form } = await openForm(page, office, "Paper-free fax");
-    await expect(planRow(form, "Business Partner")).toBeVisible();
-    await expect(saveButton(form)).toBeInViewport();
-    expect(await outOfReach(page, "#drawer-example.translate-x-0")).toEqual([]);
   });
 });

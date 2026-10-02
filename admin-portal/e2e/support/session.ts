@@ -72,6 +72,12 @@ export const signedOutState = { cookies: [], origins: [] };
 export type Office = {
   /** Install the mock (with a scenario) and open a path. */
   open(path: string, options?: MockOptions): Promise<Recorder>;
+  /**
+   * Change the scenario under a screen that is already open, without leaving
+   * it: from here on the application's requests are answered by a new mock
+   * (a new world, and a new recorder - which is what this gives back).
+   */
+  remock(options?: MockOptions): Promise<Recorder>;
   /** The recorder of the last `open`. */
   readonly api: Recorder;
   /**
@@ -98,6 +104,11 @@ export const test = base.extend<{ office: Office }>({
     const errors: string[] = [];
     const allowed: RegExp[] = [];
     let recorder: Recorder | null = null;
+    /* Every mock this test installed. A later one is laid OVER the earlier
+       ones - Playwright asks the newest route first - and the earlier are
+       never taken away: taking a mock away while the application is alive
+       leaves a moment in which a request of its goes unanswered by anybody. */
+    const recorders: Recorder[] = [];
 
     page.on("console", (message) => {
       if (message.type() === "error") errors.push(message.text());
@@ -106,9 +117,14 @@ export const test = base.extend<{ office: Office }>({
 
     const office: Office = {
       async open(path, options = {}) {
-        if (recorder) await page.unrouteAll({ behavior: "ignoreErrors" });
         recorder = await mockApi(page, options);
+        recorders.push(recorder);
         await page.goto(path);
+        return recorder;
+      },
+      async remock(options = {}) {
+        recorder = await mockApi(page, options);
+        recorders.push(recorder);
         return recorder;
       },
       get api() {
@@ -122,9 +138,10 @@ export const test = base.extend<{ office: Office }>({
     await use(office);
 
     /* After every test, whatever it asserted: nothing escaped, nothing broke. */
-    if (recorder) {
-      expect((recorder as Recorder).unmocked, "requests the mock was never taught (each was aborted, none reached a server)").toEqual([]);
-    }
+    expect(
+      recorders.flatMap((entry) => entry.unmocked),
+      "requests the mock was never taught (each was aborted, none reached a server)",
+    ).toEqual([]);
     expect(office.consoleErrors(), "console errors during the test").toEqual([]);
   },
 });
@@ -135,17 +152,17 @@ export { expect };
 export const refusalOf = (message: string, status = 422) => refusal(message, status);
 
 /*
- * A test for behaviour that is NOT in the build yet.
+ * A test that fails on purpose: a DEFECT in the source as it stands, written
+ * as the test of the correct behaviour and declared `fixme` with the defect
+ * named - so the suite is green, the defect is on the record in the place
+ * that will notice when it is fixed, and turning the test on is one word.
  *
- * It is written against docs/BACK-OFFICE-PLANS.md and declared `fixme`, with
- * the reason, so the suite stays green on today's source and the test is one
- * word away from running when the fix merges.
+ * It reads:  pending("what it must do", because("DEFECT: what it does instead"), async ({ page, office }) => { ... })
  *
- * It reads:  pending("what it must do", because("why it does not yet"), async ({ page, office }) => { ... })
- *
- * E2E_FIXME=run turns every one of them into a real test. That is how a build
- * of work in progress is tried: build it, point E2E_DIST at it, run with
- * E2E_FIXME=run, and read which already pass.
+ * E2E_FIXME=run turns every one of them into a real test: a fix is checked by
+ * running with it and seeing the pending test pass - then `pending` becomes
+ * `test`. The same switch tries the specs on work that is not merged yet
+ * (e2e/try.sh).
  */
 /* Called from the spec, so the test is reported at its own line. */
 export const pending = (process.env.E2E_FIXME === "run" ? test : test.fixme) as typeof test;
@@ -155,21 +172,6 @@ export const because = (reason: string) => ({ annotation: { type: "pending", des
 
 /* ---- finding things on screens that carry no test ids ------------------------- */
 
-/**
- * The input under a label. The portal's TextInput and CustomSelect print their
- * label as a <p>, not a <label for>, so nothing ties the two together for
- * getByLabel; this walks from the words to the control beside them.
- */
-export const fieldUnder = (scope: Page | ReturnType<Page["locator"]>, label: string) =>
-  scope
-    .locator(`xpath=.//p[normalize-space(.)="${label}" or normalize-space(.)="${label}*"]/ancestor::div[1]/following-sibling::div[1]`)
-    .first();
-
-export const inputUnder = (scope: Page | ReturnType<Page["locator"]>, label: string) => fieldUnder(scope, label).locator("input, textarea").first();
-
-/** The button of a CustomSelect under a label (it shows the chosen option). */
-export const selectUnder = (scope: Page | ReturnType<Page["locator"]>, label: string) => fieldUnder(scope, label).locator("button").first();
-
 /** The side drawer (Widgets/SideDrawer), whichever of its two uses is open. */
 export const drawer = (page: Page) => page.locator("#drawer-example.translate-x-0").last();
 
@@ -177,17 +179,8 @@ export const drawer = (page: Page) => page.locator("#drawer-example.translate-x-
 export const rowWith = (scope: Page | ReturnType<Page["locator"]>, words: string | RegExp) => scope.locator("tbody tr").filter({ hasText: words }).first();
 
 /**
- * Open a row's action menu (Widgets/FormSelect as an action dropdown: a
- * three-dot button with no name, last in the row) and choose from it.
- */
-export const chooseRowAction = async (row: ReturnType<Page["locator"]>, action: string) => {
-  await row.locator("td").last().locator("button").first().click();
-  await row.locator('[role="menu"]').first().getByText(action, { exact: true }).click();
-};
-
-/**
- * Choose from the actions menu of a row or card (the new lists: a button named
- * "Actions for <name>" and a menu of menu items). The row is brought into view
+ * Choose from the actions menu of a row or card (a button named "Actions for
+ * <name>" and a menu of menu items). The row is brought into view
  * first and given a frame: a menu that closes itself when anything scrolls
  * would otherwise be closed by the scroll that reached its own button.
  */
@@ -197,24 +190,4 @@ export const chooseFromMenu = async (page: Page, entry: ReturnType<Page["locator
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   await button.click();
   await page.getByRole("menuitem", { name: action, exact: true }).click();
-};
-
-/** The row or card of one thing in a list, by its name - today's tables and the new lists alike. */
-export const listEntry = (page: Page, name: string) =>
-  page
-    .getByRole("main")
-    .locator("tbody tr:visible, li:visible")
-    .filter({ has: page.getByText(name, { exact: true }) })
-    .first();
-
-/**
- * Choose a row's action whichever menu the list has: the new one (a button
- * named "Actions for ...") or today's (a three-dot button with no name).
- * For the tests that must hold on both sides of a merge.
- */
-export const chooseAction = async (page: Page, name: string, action: string) => {
-  const entry = listEntry(page, name);
-  await expect(entry).toBeVisible();
-  if (await entry.getByRole("button", { name: /actions/i }).count()) return chooseFromMenu(page, entry, action);
-  return chooseRowAction(entry, action);
 };

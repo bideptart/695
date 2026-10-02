@@ -1,10 +1,10 @@
 import { COMPANY, FAX_INCLUDED_PAGES, dayOnScreen } from "./support/api-mock";
 import { atEveryWidth, settle } from "./support/layout";
-import { because, expect, pending, test, type Office } from "./support/session";
+import { FAX_LINES } from "./support/api-mock";
+import { expect, test, type Office } from "./support/session";
 
 /*
- * Fax lines (docs/BACK-OFFICE-PLANS.md, section E) - a screen the back office
- * does not have at all today.
+ * Fax lines (docs/BACK-OFFICE-PLANS.md, section E).
  *
  *   lists every fax line on the platform: the number, the company that holds
  *   it, the person it belongs to (or "nobody"), when it was added, the licence
@@ -19,7 +19,7 @@ import { because, expect, pending, test, type Office } from "./support/session";
  * the list - so the tests count the requests.
  *
  * The mock's lines:
- *   +12125550141  Acme, Priya Raman, live, licence $7.25 Active, 37 of 120 pages
+ *   +12125550141  Acme, Priya Raman, live, licence included with the plan, 37 of 120 pages
  *   +12125550142  Acme, nobody, live, licence Cancelled and ending, all 120 used and 11 charged
  *   +13105550177  Cedar, Tomas Vega, live, NO licence, usage could not be asked
  *   +13125550163  Bolt, Ines Marchetti, released, 11 days left
@@ -28,7 +28,6 @@ import { because, expect, pending, test, type Office } from "./support/session";
 
 type Page = import("@playwright/test").Page;
 
-const NOT_MERGED = because("Not in ffa400d5: the back office has no Fax lines screen. Section E of docs/BACK-OFFICE-PLANS.md; built in the numbers-and-company work in progress, not merged yet.");
 
 const LINES = "admin/fax/lines";
 const CARRIER = "admin/fax/lines/carrier";
@@ -63,7 +62,7 @@ const openFaxLines = async (page: Page, office: Office, options = {}) => {
 const loaded = async (page: Page) => expect(line(page, "12125550141")).toBeVisible();
 
 test.describe("Fax lines - where it is", () => {
-  pending("is in the navigation with the number screens, and opens from it", NOT_MERGED, async ({ page, office }) => {
+  test("is in the navigation with the number screens, and opens from it", async ({ page, office }) => {
     await office.open("/did-inventory");
     await page.getByRole("link", { name: "Fax Lines", exact: true }).click();
     await expect(page).toHaveURL(/\/fax-lines$/);
@@ -77,7 +76,7 @@ test.describe("Fax lines - where it is", () => {
 });
 
 test.describe("Fax lines - what every line says", () => {
-  pending("its number, its company, whose it is and when it was added", NOT_MERGED, async ({ page, office }) => {
+  test("its number, its company, whose it is and when it was added", async ({ page, office }) => {
     await openFaxLines(page, office);
     await loaded(page);
     const first = line(page, "12125550141");
@@ -87,7 +86,7 @@ test.describe("Fax lines - what every line says", () => {
     await expect(table(page).locator("tbody tr")).toHaveCount(5);
   });
 
-  pending("a line that belongs to nobody says nobody", NOT_MERGED, async ({ page, office }) => {
+  test("a line that belongs to nobody says nobody", async ({ page, office }) => {
     await openFaxLines(page, office);
     await loaded(page);
     await expect(line(page, "12125550142")).toContainText(/nobody/i);
@@ -95,8 +94,10 @@ test.describe("Fax lines - what every line says", () => {
     await expect(line(page, "12125550141")).not.toContainText(/nobody/i);
   });
 
-  pending("the licence behind it: price, status, and when it ends", NOT_MERGED, async ({ page, office }) => {
-    await openFaxLines(page, office);
+  test("the licence behind it: price, status, and when it ends", async ({ page, office }) => {
+    /* A licence the company pays for. */
+    const paid = FAX_LINES.map((row) => (row.uuid === "faxline-acme-1" ? { ...row, licence: { status: "ACTIVE", unit_price: 7.25, ends_at: null, included: false } } : row));
+    await openFaxLines(page, office, { faxLines: paid });
     await loaded(page);
     await expect(line(page, "12125550141")).toContainText("$7.25");
     await expect(line(page, "12125550141")).toContainText("Active");
@@ -107,7 +108,35 @@ test.describe("Fax lines - what every line says", () => {
     await expect(line(page, "13105550177")).toContainText(/no licence/i);
   });
 
-  pending("pages used of the pages included this month", NOT_MERGED, async ({ page, office }) => {
+  test("a licence the company's plan includes says so, and is not priced as if it were charged", async ({ page, office }) => {
+    await openFaxLines(page, office);
+    await loaded(page);
+    const included = line(page, "12125550141");
+    await expect(included).toContainText(/included with the plan/i);
+    /* Its row keeps the list price; the company is not charged it. */
+    await expect(included).not.toContainText("$7.25 · Active");
+  });
+
+  test("a licence the server could not read is said so - it is not 'no licence'", async ({ page, office }) => {
+    const unreadLicence = FAX_LINES.map((row) => (row.uuid === "faxline-acme-1" ? { ...row, licence: null, unread: ["licence"] } : row));
+    await openFaxLines(page, office, { faxLines: unreadLicence });
+    await loaded(page);
+    await expect(line(page, "12125550141")).toContainText(/could not be read/i);
+    await expect(line(page, "12125550141")).not.toContainText(/no licence/i);
+    /* A live line of a company that holds none still says none. */
+    await expect(line(page, "13105550177")).toContainText(/no licence/i);
+  });
+
+  test("an allowance the server could not read is said so - it is not 'no allowance'", async ({ page, office }) => {
+    await openFaxLines(page, office, { couldNotRead: ["fax.included_pages"] });
+    await loaded(page);
+    await expect(page.getByRole("main")).toContainText(/could not be read/i);
+    await expect(page.getByRole("main")).not.toContainText(/no allowance set/i);
+    /* The pages used are still the server's own figure. */
+    await expect(line(page, "12125550141")).toContainText("37");
+  });
+
+  test("pages used of the pages included this month", async ({ page, office }) => {
     await openFaxLines(page, office);
     await loaded(page);
     await expect(line(page, "12125550141")).toContainText(new RegExp(`37 of ${FAX_INCLUDED_PAGES}`));
@@ -116,17 +145,17 @@ test.describe("Fax lines - what every line says", () => {
     await expect(line(page, "12125550142")).toContainText(/charged/i);
   });
 
-  pending("usage that could not be asked is said so - it is not 0 pages", NOT_MERGED, async ({ page, office }) => {
+  test("usage that could not be asked is said so - it is not 0 pages", async ({ page, office }) => {
     await openFaxLines(page, office);
     await loaded(page);
     const unknown = line(page, "13105550177");
-    await expect(unknown).toContainText(/could not be asked|not known|did not answer/i);
+    await expect(unknown).toContainText(/could not be asked|could not be read|not known|did not answer/i);
     const text = (await unknown.innerText()).replace(/\s+/g, " ");
     expect(text).not.toMatch(/(^|\s)0 of \d+/);
     expect(text).not.toMatch(/(^|\s)0 pages/);
   });
 
-  pending("its state: live, released and waiting with the days left, or gone", NOT_MERGED, async ({ page, office }) => {
+  test("its state: live, released and waiting with the days left, or gone", async ({ page, office }) => {
     await openFaxLines(page, office);
     await loaded(page);
     await expect(line(page, "12125550141")).toContainText("Live");
@@ -136,7 +165,7 @@ test.describe("Fax lines - what every line says", () => {
     await expect(line(page, "14155550118")).toContainText(/gone/i);
   });
 
-  pending("it is a view: nothing on it assigns, moves or releases a line", NOT_MERGED, async ({ page, office }) => {
+  test("it is a view: nothing on it assigns, moves or releases a line", async ({ page, office }) => {
     await openFaxLines(page, office);
     await loaded(page);
     const actions = page.getByRole("main").getByRole("button", { name: /assign|release|reassign|remove|delete|unassign/i });
@@ -144,7 +173,7 @@ test.describe("Fax lines - what every line says", () => {
     await expect(page.getByRole("main")).toContainText(/view|company.s own portal|tenant/i);
   });
 
-  pending("nothing of a fax itself is asked for or shown", NOT_MERGED, async ({ page, office }) => {
+  test("nothing of a fax itself is asked for or shown", async ({ page, office }) => {
     const api = await openFaxLines(page, office);
     await loaded(page);
     /* Only the line list, the company list for the filter, and nothing about documents. */
@@ -154,7 +183,7 @@ test.describe("Fax lines - what every line says", () => {
 });
 
 test.describe("Fax lines - filters by company and by state", () => {
-  pending("by state: the server is asked with the state's own word", NOT_MERGED, async ({ page, office }) => {
+  test("by state: the server is asked with the state's own word", async ({ page, office }) => {
     const api = await openFaxLines(page, office);
     await loaded(page);
     await page.getByRole("main").getByRole("combobox", { name: /state/i }).selectOption("released");
@@ -167,7 +196,7 @@ test.describe("Fax lines - filters by company and by state", () => {
     expect(lineRequests(api).at(-1)?.body).toMatchObject({ state: "gone" });
   });
 
-  pending("by company: the server is asked with the company's id", NOT_MERGED, async ({ page, office }) => {
+  test("by company: the server is asked with the company's id", async ({ page, office }) => {
     const api = await openFaxLines(page, office);
     await loaded(page);
     await onlyCompany(page, "Acme Dental Group");
@@ -178,7 +207,7 @@ test.describe("Fax lines - filters by company and by state", () => {
     expect(lineRequests(api)[0].body).not.toHaveProperty("state");
   });
 
-  pending("typing a search is one request, not one a letter", NOT_MERGED, async ({ page, office }) => {
+  test("typing a search is one request, not one a letter", async ({ page, office }) => {
     const api = await openFaxLines(page, office);
     await loaded(page);
     const before = lineRequests(api).length;
@@ -188,7 +217,7 @@ test.describe("Fax lines - filters by company and by state", () => {
     expect(lineRequests(api).slice(before).map((call) => call.body?.search)).toEqual(["cedar s"]);
   });
 
-  pending("a filter that matches nothing, and no fax lines at all, are said in words", NOT_MERGED, async ({ page, office }) => {
+  test("a filter that matches nothing, and no fax lines at all, are said in words", async ({ page, office }) => {
     await openFaxLines(page, office);
     await loaded(page);
     await page.getByRole("main").getByRole("searchbox").first().fill("no such company");
@@ -200,7 +229,7 @@ test.describe("Fax lines - filters by company and by state", () => {
 });
 
 test.describe("Fax lines - the carrier is asked for one line, on demand, and never for the list", () => {
-  pending("loading the list, filtering it and paging it ask the carrier nothing", NOT_MERGED, async ({ page, office }) => {
+  test("loading the list, filtering it and paging it ask the carrier nothing", async ({ page, office }) => {
     const api = await openFaxLines(page, office);
     await loaded(page);
     await page.getByRole("main").getByRole("combobox", { name: /state/i }).selectOption("live");
@@ -213,7 +242,7 @@ test.describe("Fax lines - the carrier is asked for one line, on demand, and nev
     expect(carrierRequests(api)).toEqual([]);
   });
 
-  pending("asking about one line is one request, for that line, and its answer is shown on that line", NOT_MERGED, async ({ page, office }) => {
+  test("asking about one line is one request, for that line, and its answer is shown on that line", async ({ page, office }) => {
     const api = await openFaxLines(page, office);
     await loaded(page);
     await line(page, "12125550141").getByRole("button", { name: /ask the carrier/i }).click();
@@ -227,7 +256,7 @@ test.describe("Fax lines - the carrier is asked for one line, on demand, and nev
     expect(lineRequests(api)).toHaveLength(1);
   });
 
-  pending("a released line can be asked about too, and two questions are two requests", NOT_MERGED, async ({ page, office }) => {
+  test("a released line can be asked about too, and two questions are two requests", async ({ page, office }) => {
     const api = await openFaxLines(page, office);
     await loaded(page);
     await line(page, "13125550163").getByRole("button", { name: /ask the carrier/i }).click();
@@ -237,7 +266,7 @@ test.describe("Fax lines - the carrier is asked for one line, on demand, and nev
     expect(carrierRequests(api).map((call) => call.body)).toEqual([{ uuid: "faxline-bolt-1" }, { uuid: "faxline-cedar-1" }]);
   });
 
-  pending("when the carrier cannot be asked the line says so, and nothing is made up", NOT_MERGED, async ({ page, office }) => {
+  test("when the carrier cannot be asked the line says so, and nothing is made up", async ({ page, office }) => {
     office.allowConsole(/status of 502/);
     const said = "The carrier could not be asked about this number just now. Nothing was changed. Please try again in a moment.";
     const api = await openFaxLines(page, office, { refuse: { [CARRIER]: { status: 502, body: { success: false, message: said } } } });
@@ -250,7 +279,7 @@ test.describe("Fax lines - the carrier is asked for one line, on demand, and nev
 });
 
 test.describe("Fax lines - against a server without the additions, and when it fails", () => {
-  pending("a server without the route: the screen says it waits for the server update - not an error, and nothing to retry", NOT_MERGED, async ({ page, office }) => {
+  test("a server without the route: the screen says it waits for the server update - not an error, and nothing to retry", async ({ page, office }) => {
     office.allowConsole(/status of 404/);
     const api = await openFaxLines(page, office, { serverWithoutAdditions: true });
     await expect(page.getByRole("main")).toContainText(/server update/i);
@@ -261,7 +290,7 @@ test.describe("Fax lines - against a server without the additions, and when it f
     expect(carrierRequests(api)).toEqual([]);
   });
 
-  pending("a server that fails: said, with a way to try again", NOT_MERGED, async ({ page, office }) => {
+  test("a server that fails: said, with a way to try again", async ({ page, office }) => {
     office.allowConsole(/status of 500/);
     const api = await openFaxLines(page, office, { fails: [LINES] });
     await expect(page.getByRole("main")).toContainText(/could not load/i);
@@ -272,7 +301,7 @@ test.describe("Fax lines - against a server without the additions, and when it f
 });
 
 test.describe("Fax lines - at every width", () => {
-  pending("the page never scrolls sideways, nothing is cut off, and the table scrolls in its own box", NOT_MERGED, async ({ page, office }, testInfo) => {
+  test("the page never scrolls sideways, nothing is cut off, and the table scrolls in its own box", async ({ page, office }, testInfo) => {
     await openFaxLines(page, office);
     await loaded(page);
     await atEveryWidth(page, office, testInfo, "fax lines", {
@@ -295,7 +324,7 @@ test.describe("Fax lines - at every width", () => {
     });
   });
 
-  pending("on a phone, scrolling the table sideways keeps the fax number in sight", NOT_MERGED, async ({ page, office }) => {
+  test("on a phone, scrolling the table sideways keeps the fax number in sight", async ({ page, office }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openFaxLines(page, office);
     await loaded(page);

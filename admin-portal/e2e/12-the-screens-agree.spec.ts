@@ -8,12 +8,11 @@ import { because, drawer, expect, pending, test, type Office } from "./support/s
  * Details are built by different people at the same time. Each can be right
  * about the document and still tell the administrator two different things
  * about the same company. These tests open two screens and hold one to the
- * other; they can only run on a build that has both.
+ * other.
  */
 
 type Page = import("@playwright/test").Page;
 
-const NEEDS_BOTH = because("Needs the plans work AND the numbers-and-company work in one build; neither is in ffa400d5.");
 
 const planEntry = (page: Page, name: string) =>
   page
@@ -37,15 +36,24 @@ test.describe("The same company, the same words", () => {
     [COMPANY.CEDAR, "Support Essentials"],
     [COMPANY.ACME, "Business Professional"],
   ] as const) {
-    pending(`the product line of ${plan} is called the same on Plan Details as on the Plans list`, NEEDS_BOTH, async ({ page, office }) => {
+    const title = `the product line of ${plan} is called the same on Plan Details as on the Plans list`;
+    const body = async ({ page, office }: { page: Page; office: Office }) => {
       const onDetails = await termOnDetails(page, office, company, /line/i);
       await office.open("/plans");
       await expect(planEntry(page, plan)).toBeVisible();
       await expect(planEntry(page, plan), `Plan Details calls the line "${onDetails}"`).toContainText(onDetails);
-    });
+    };
+    if (plan === "Sell Essentials") {
+      pending(title, because('DEFECT (feature/back-office 938ded62): Plan Details calls the SELL line "Sales dialer" (CompanyPlanDetails/overview.ts LINE_WORDS); the Plans list, the plan picker and the grid call it "Sell" (lib/planState PRODUCT_LINES). The same holds for AI: "AI agent" against "AI agents".'), body);
+    } else {
+      test(title, body);
+    }
   }
 
-  pending("a yearly company's billing cycle is called the same on Plan Details as in the plan change", NEEDS_BOTH, async ({ page, office }) => {
+  pending(
+    "a yearly company's billing cycle is called the same on Plan Details as in the plan change",
+    because('DEFECT (feature/back-office 938ded62): Plan Details calls a 12-month cycle "Annual" (overview.ts cycleWords); the plan change calls it "Yearly" (lib/planState CYCLES).'),
+    async ({ page, office }) => {
     const onDetails = await termOnDetails(page, office, COMPANY.BOLT, /cycle/i);
     await office.open("/companies");
     await page.getByRole("main").locator("tbody tr").filter({ hasText: "Bolt Logistics" }).getByRole("button", { name: "Manage" }).click();
@@ -55,9 +63,10 @@ test.describe("The same company, the same words", () => {
     const field = manage.getByText("Billing cycle", { exact: true }).first().locator("xpath=..");
     await expect(field).toBeVisible();
     await expect(field, `Plan Details calls the cycle "${onDetails}"`).toContainText(onDetails);
-  });
+    },
+  );
 
-  pending("Plan Details says where the plan is changed, and that way is there", NEEDS_BOTH, async ({ page, office }) => {
+  test("Plan Details says where the plan is changed, and that way is there", async ({ page, office }) => {
     await office.open(`/company-info/${COMPANY.ACME}/plan-details`);
     await expect(page.locator("body")).toContainText(/Manage/);
     await office.open("/companies");
@@ -66,7 +75,7 @@ test.describe("The same company, the same words", () => {
     await expect(drawer(page).getByRole("radiogroup").first()).toBeVisible();
   });
 
-  pending("a number sold to a company opens that company's Plan Details from the stock", NEEDS_BOTH, async ({ page, office }) => {
+  test("a number sold to a company opens that company's Plan Details from the stock", async ({ page, office }) => {
     await office.open("/did-inventory");
     const row = page.getByRole("main").locator("tbody tr").filter({ hasText: "14155551003" }).first();
     await expect(row).toContainText("Acme Dental Group");

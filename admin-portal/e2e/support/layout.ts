@@ -17,8 +17,9 @@ import type { Office } from "./session";
  * private layout clips its content (overflow-hidden), so a screen too wide for
  * a phone does not scroll - it is cut off. `outOfReach` finds exactly that:
  * things with words or controls in them that lie beyond the window and that no
- * scrolling container can bring back. A spec for today's screens records what
- * it finds as an annotation; a spec for the new screens asserts there is none.
+ * scrolling container can bring back - and things that are in the window but
+ * lie under the fixed navigation. `coveredControls`, further down, is the
+ * stricter check for a drawer: every control the top element at its centre.
  */
 
 export const WIDTHS = [
@@ -157,9 +158,9 @@ export type EveryWidthOptions = {
   /** Runs at each width after the layout has settled, before the screenshot. */
   check?: WidthCheck;
   /**
-   * "assert": nothing may be cut off out of reach (the new screens).
-   * "record": what is cut off is written into the test's annotations and the
-   *           test goes on (today's screens - the finding is the point).
+   * "assert": nothing may be cut off out of reach.
+   * "record": what is cut off is written into the test's annotations (and
+   *           cut-off.jsonl) and the test goes on.
    * "off":    not looked at.
    */
   clipped?: "assert" | "record" | "off";
@@ -214,3 +215,71 @@ export async function atEveryWidth(page: Page, office: Office, testInfo: TestInf
     await settle(page);
   }
 }
+
+export type Covered = { what: string; why: string };
+
+/**
+ * Every input, select, text box, checkbox and button inside an open drawer (or
+ * any other part of the page) must be the top element at its own centre: what
+ * a person would press there is that control, and not the navigation, the
+ * header or anything else lying over it.
+ *
+ * Each control is first brought into view inside whatever scrolls it - a
+ * control further down a form is not "covered", it is further down. A control
+ * hidden for the eye and worked through its label (a radio button drawn as a
+ * word) is held to its label. What is switched off (`disabled`) is still
+ * looked at - it has to be seen to be understood - and, since a switched-off
+ * control takes no pointer, passes when what lies at its centre is the part
+ * of the drawer it sits in.
+ *
+ * Gives what is covered and by what, at most `most` of them.
+ */
+export const coveredControls = (page: Page, within: string, most = 12): Promise<Covered[]> =>
+  page.evaluate(
+    ({ selector, limit }) => {
+      const root = document.querySelector(selector);
+      if (!root) return [{ what: selector, why: "is not on the page" }];
+      const found: { what: string; why: string }[] = [];
+      const describe = (el: Element) => {
+        const input = el as HTMLInputElement;
+        const words = (el.getAttribute("aria-label") || input.name || input.placeholder || (el.textContent || "").trim() || "").replace(/\s+/g, " ").slice(0, 48);
+        const kind = el.tagName === "INPUT" ? `input[${input.type}]` : el.tagName.toLowerCase();
+        return `${kind} "${words || (el.tagName === "BUTTON" ? "(a button with no name - the drawer's close button has none)" : "")}"`;
+      };
+      for (const control of Array.from(root.querySelectorAll("input, select, textarea, button"))) {
+        const style = getComputedStyle(control);
+        if (style.display === "none" || style.visibility === "hidden") continue;
+        if ((control as HTMLInputElement).type === "hidden") continue;
+        let target: Element = control;
+        const own = control.getBoundingClientRect();
+        if (own.width <= 2 || own.height <= 2) {
+          /* Drawn as its label. */
+          const label = control.closest("label");
+          if (!label) continue;
+          target = label;
+        }
+        target.scrollIntoView({ block: "center", inline: "nearest" });
+        const rect = target.getBoundingClientRect();
+        if (rect.width <= 2 || rect.height <= 2) continue;
+        const x = rect.left + rect.width / 2;
+        const y = rect.top + rect.height / 2;
+        if (x < 0 || y < 0 || x > window.innerWidth || y > window.innerHeight) {
+          found.push({ what: describe(control), why: `its centre (${Math.round(x)}, ${Math.round(y)}) is outside the ${window.innerWidth}x${window.innerHeight} window` });
+        } else {
+          const top = document.elementFromPoint(x, y);
+          /* Itself, something inside it - or, for a control that takes no
+             pointer (switched off), the part of the drawer it sits in: nothing
+             foreign lies over it. */
+          const ownPlace = top !== null && (target === top || target.contains(top) || (root.contains(top) && top.contains(target)));
+          if (!ownPlace) {
+            const chrome = top ? top.closest("aside, header") : null;
+            const by = chrome && !root.contains(chrome) ? `the ${chrome.tagName === "ASIDE" ? "navigation" : "header"}` : top ? `<${top.tagName.toLowerCase()}> "${(top.textContent || "").trim().replace(/\s+/g, " ").slice(0, 30)}"` : "nothing";
+            found.push({ what: describe(control), why: `at its centre (${Math.round(x)}, ${Math.round(y)}) lies ${by}` });
+          }
+        }
+        if (found.length >= limit) break;
+      }
+      return found;
+    },
+    { selector: within, limit: most },
+  );

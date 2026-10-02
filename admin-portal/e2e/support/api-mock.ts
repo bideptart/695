@@ -7,9 +7,12 @@ import type { Page, Route } from "@playwright/test";
  * WHERE THE SHAPES CAME FROM. The envelopes and the fields the screens read
  * were read out of this repository: src/services/axios/apiInstance.tsx (the
  * client returns the BODY, not the axios envelope), src/components/CommonTable
- * (a list is body.data.result.rows), each screen's own action.ts/route.ts, and
- * docs/BACK-OFFICE-PLANS.md for what the admin API adds. Nothing was recorded
- * from a live server and nothing here calls one.
+ * (a list is body.data.result.rows), each screen's own action.ts/route.ts, and -
+ * for what the admin API adds - its final answer shapes: FINAL-SHAPES.md of
+ * the back-office API patch and, for its second round (`unread`, a licence's
+ * `included`, the company record as named fields), the patch's own rules file
+ * (server/services-104/back-office-api/backOffice.js on feature/back-office-api).
+ * Nothing was recorded from a live server and nothing here calls one.
  *
  *   a list            { success, data: { message, result: { rows, total } } }
  *   company-ops/*     { success, message, data }
@@ -71,7 +74,7 @@ export const dayOnScreen = (days: number): RegExp => {
 
 const listOf = (rows: unknown[], extra: Json = {}): Json => ({
   success: true,
-  data: { message: "Success", result: { rows, total: rows.length, totalItems: rows.length, ...extra } },
+  data: { message: "Success", result: { page: 1, limit: Math.max(rows.length, 25), total: rows.length, totalPages: 1, rows, ...extra } },
 });
 const resultOf = (result: unknown): Json => ({ success: true, data: { message: "Success", result } });
 const opsOk = (data: unknown, message = "Saved"): Json => ({ success: true, message, data });
@@ -181,17 +184,23 @@ const plan = (seed: PlanSeed): Json => ({
   ...seed,
 });
 
+/* A plan's id is an opaque key: 1 to 64 of [A-Za-z0-9_-]. Most look like
+   GUIDs. Two here have the SHAPE of a GUID and letters outside hex - as three
+   live plans do - and one of them is the plan most of the mock's companies
+   are on. A screen that checks, tidies or re-cases an id breaks on these. */
 export const PLAN = {
-  BIZ_STARTER: "plan-biz-starter",
-  BIZ_PRO: "plan-biz-professional",
-  BIZ_LEGACY: "plan-biz-legacy-2024",
-  BIZ_PARTNER: "plan-biz-partner",
-  CX_ESSENTIALS: "plan-cx-essentials",
-  CX_ADVANCED: "plan-cx-advanced",
-  SELL_ESSENTIALS: "plan-sell-essentials",
-  SELL_ENTERPRISE: "plan-sell-enterprise",
-  CC_CLASSIC: "plan-cc-classic",
+  BIZ_STARTER: "3f6b1c2e-8a4d-4f7b-9c1e-5d2a7b8c9e01",
+  BIZ_PRO: "a7c0e1d2-f3g4-5678-h9j0-12345678wxyz",
+  BIZ_LEGACY: "9d8c7b6a-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+  BIZ_PARTNER: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+  CX_ESSENTIALS: "k1m2n3p4-q5r6-7890-s1t2-uvw345678xyz",
+  CX_ADVANCED: "5c4d3e2f-1a0b-4c9d-8e7f-6a5b4c3d2e1f",
+  SELL_ESSENTIALS: "7e8f9a0b-1c2d-4e3f-9a4b-5c6d7e8f9a0b",
+  SELL_ENTERPRISE: "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+  CC_CLASSIC: "8a9b0c1d-2e3f-4a4b-8c5d-6e7f8a9b0c1d",
 } as const;
+/** The plan ids that are not GUIDs. */
+export const NOT_A_GUID = [PLAN.BIZ_PRO, PLAN.CX_ESSENTIALS] as const;
 
 const PLAN_SEEDS: Json[] = [
   plan({
@@ -321,7 +330,8 @@ const PLAN_ADDITION_KEYS = ["companies_count", "companies_active_count", "on_pri
  *                Partner (which has no fax rate card), no setting elsewhere
  *   call-notes   included on two plans, does something
  *   intl-pool    no per-plan setting at all
- *   wallboard    on sale and DOES NOTHING (the server says so)
+ *   wallboard    on sale and DOES NOTHING (the server says so); not sold on
+ *                one plan, and a stored "Add-on" row with no price on another
  *   compliance   shown, not sold here (purchasable 0, with the reason)
  *   old-bundle   deactivated
  * ========================================================================== */
@@ -335,7 +345,27 @@ export const ADDON = {
   OLD_BUNDLE: "addon-old-bundle",
 } as const;
 
-const ADDON_SEEDS: Json[] = [
+/* An add-on row as the server answers it: `price` a string of four decimals
+   and `setup_fee` of two (DECIMAL columns), `purchasable` 1 or 0, `reason`
+   null when there is none, and each stored per-plan setting with its own id
+   and its price, when it has one, as a string of four decimals. The seeds
+   below are written the readable way and stored this way. */
+let overrideSerial = 0;
+const asStoredAddon = (row: Json): Json => ({
+  ...row,
+  price: Number(row.price).toFixed(4),
+  setup_fee: Number(row.setup_fee || 0).toFixed(2),
+  purchasable: row.purchasable === false || Number(row.purchasable) === 0 ? 0 : 1,
+  reason: String(row.reason ?? "").trim() || null,
+  plan_overrides: ((row.plan_overrides as Json[]) || []).map((entry) => ({
+    uuid: String(entry.uuid || `override-${String((overrideSerial += 1)).padStart(4, "0")}`),
+    plan_uuid: entry.plan_uuid,
+    state: entry.state,
+    override_price: entry.override_price === null || entry.override_price === undefined || entry.override_price === "" ? null : Number(entry.override_price).toFixed(4),
+  })),
+});
+
+const ADDON_SEEDS_AS_WRITTEN: Json[] = [
   {
     uuid: ADDON.FAX,
     addon_key: "fax",
@@ -408,7 +438,12 @@ const ADDON_SEEDS: Json[] = [
     grants: null,
     sort_order: 4,
     status: "A",
-    plan_overrides: [{ plan_uuid: PLAN.SELL_ESSENTIALS, state: "NOT_AVAILABLE", override_price: null }],
+    plan_overrides: [
+      { plan_uuid: PLAN.SELL_ESSENTIALS, state: "NOT_AVAILABLE", override_price: null },
+      /* A stored row that says Add-on and gives no price of its own: it sells
+         at the add-on's price, like no row at all - and it IS a row. */
+      { plan_uuid: PLAN.BIZ_STARTER, state: "ADD_ON", override_price: null },
+    ],
     /* It can be bought, and nothing on the platform reads it. */
     does_something: false,
   },
@@ -447,6 +482,7 @@ const ADDON_SEEDS: Json[] = [
     does_something: false,
   },
 ];
+const ADDON_SEEDS: Json[] = ADDON_SEEDS_AS_WRITTEN.map(asStoredAddon);
 const ADDON_ADDITION_KEYS = ["does_something"];
 
 /* =============================================================================
@@ -666,6 +702,7 @@ const OVERVIEWS: Record<string, Json> = {
       { at: stampFromNow(-3), admin: "ops.lead@backoffice.test.invalid", action: "funds:add", detail: "Added $25.00; balance $250.40 - Goodwill credit after the outage" },
       { at: stampFromNow(-12), admin: ADMIN.email, action: "plan", detail: "Plan changed to Business Professional, 12 seats - Moved up at the customer's request" },
     ],
+    unread: [],
   },
   /* On a deactivated plan; the next bill could not be worked out: null, not 0. */
   [COMPANY.BOLT]: {
@@ -684,6 +721,8 @@ const OVERVIEWS: Record<string, Json> = {
     addons: [],
     pending_request: null,
     history: [],
+    /* Read, and there is none: a plan amount with no price set is not "unread". */
+    unread: [],
   },
   /* A trial with a downgrade waiting for the next billing date. */
   [COMPANY.CEDAR]: {
@@ -706,7 +745,9 @@ const OVERVIEWS: Record<string, Json> = {
     },
     addons: [{ uuid: "held-cedar-fax", addon_id: "fax", name: "Paper-free fax", qty: 1, unit_price: null, per: "number", status: "ACTIVE", starts_at: dayFromNow(-9), ends_at: null, included: false }],
     pending_request: { type: "DOWNGRADE", plan_uuid: PLAN.BIZ_STARTER, plan_name: "Business Starter", effective_on: dayFromNow(5) },
+    /* The administrators' actions could not be read: null, and named in `unread`. */
     history: null,
+    unread: ["history"],
   },
   [COMPANY.DUNE]: {
     company: {
@@ -724,6 +765,7 @@ const OVERVIEWS: Record<string, Json> = {
     addons: [],
     pending_request: { type: "CANCEL", plan_uuid: null, plan_name: null, effective_on: dayFromNow(-4) },
     history: [],
+    unread: [],
   },
   [COMPANY.EMBER]: {
     company: {
@@ -741,6 +783,7 @@ const OVERVIEWS: Record<string, Json> = {
     addons: [],
     pending_request: null,
     history: [{ at: stampFromNow(-2), admin: ADMIN.email, action: "status:SUSPENDED", detail: "Company suspended - Card declined twice" }],
+    unread: [],
   },
 };
 
@@ -763,13 +806,15 @@ const FAX_LINE_SEEDS: Json[] = [
     released_at: null,
     release_on: null,
     days_left: null,
-    licence: { status: "ACTIVE", unit_price: 7.25, ends_at: null },
+    /* Acme's plan includes fax: the licence is held at its list price and costs nothing. */
+    licence: { status: "ACTIVE", unit_price: 7.25, ends_at: null, included: true },
     used: 37,
     remaining: 83,
     faxes: 9,
     charged_pages: 0,
     cost: 0,
     carrier_id_known: true,
+    unread: [],
   },
   {
     uuid: "faxline-acme-2",
@@ -783,7 +828,7 @@ const FAX_LINE_SEEDS: Json[] = [
     released_at: null,
     release_on: null,
     days_left: null,
-    licence: { status: "CANCELLED", unit_price: 7.25, ends_at: dayFromNow(18) },
+    licence: { status: "CANCELLED", unit_price: 7.25, ends_at: dayFromNow(18), included: true },
     /* Every included page used, and eleven more charged from the rate card. */
     used: 120,
     remaining: 0,
@@ -791,6 +836,7 @@ const FAX_LINE_SEEDS: Json[] = [
     charged_pages: 11,
     cost: 0.66,
     carrier_id_known: false,
+    unread: [],
   },
   {
     uuid: "faxline-cedar-1",
@@ -813,6 +859,7 @@ const FAX_LINE_SEEDS: Json[] = [
     charged_pages: null,
     cost: null,
     carrier_id_known: true,
+    unread: ["usage"],
   },
   {
     uuid: "faxline-bolt-1",
@@ -833,6 +880,7 @@ const FAX_LINE_SEEDS: Json[] = [
     charged_pages: 0,
     cost: 0,
     carrier_id_known: true,
+    unread: [],
   },
   {
     uuid: "faxline-dune-1",
@@ -853,6 +901,7 @@ const FAX_LINE_SEEDS: Json[] = [
     charged_pages: null,
     cost: null,
     carrier_id_known: false,
+    unread: ["usage"],
   },
 ];
 
@@ -1005,6 +1054,18 @@ export type MockOptions = {
   overview?: Record<string, Json | null>;
   /** Replace the fax lines whole. */
   faxLines?: Json[];
+  /**
+   * Parts the server could not READ (it answers null for them and, where the
+   * answer has one, names them in `unread`) - which is not the same as there
+   * being none:
+   *   "plan.companies"      companies_count / companies_active_count null on every plan
+   *   "plan.addons"         addons null on every plan
+   *   "fax.included_pages"  included_pages null, named in the fax answer's `unread`
+   *   "stock.fax"           is_fax_line null on every stock number
+   */
+  couldNotRead?: ("plan.companies" | "plan.addons" | "fax.included_pages" | "stock.fax")[];
+  /** Decide a refusal request by request: answer one to refuse it. */
+  refuseIf?: (call: { path: string; method: string; body: Json | null }) => Refusal | null | undefined;
 };
 
 export type Call = { path: string; method: string; body: Json | null; query: Record<string, string>; at: number };
@@ -1074,6 +1135,7 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
     world.stock = [];
   }
   const bare = Boolean(options.serverWithoutAdditions);
+  const unread = new Set<string>(options.couldNotRead || []);
 
   const planRow = (row: Json): Json => {
     if (bare) return without(row, PLAN_ADDITION_KEYS);
@@ -1082,30 +1144,38 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
     const shownNow = row.status === "A" && Number(row.show_on_pricing) === 1;
     const said = additions.on_pricing_page as Json;
     const onPricing = shownNow === said.shown ? said : { shown: shownNow, reason: shownNow ? null : row.status !== "A" ? "deactivated" : "hidden" };
-    return { ...row, ...additions, on_pricing_page: onPricing, addons: addonCellsFor(String(row.uuid)) };
+    return {
+      ...row,
+      ...additions,
+      ...(unread.has("plan.companies") ? { companies_count: null, companies_active_count: null } : {}),
+      on_pricing_page: onPricing,
+      addons: unread.has("plan.addons") ? null : addonCellsFor(String(row.uuid)),
+    };
   };
+  /* The cell the public plan list carries - figures as numbers, `purchasable`
+     a boolean - with the stored setting beside it. */
   const addonCellsFor = (planUuid: string): Json[] =>
     world.addons
       .filter((addon) => addon.status === "A")
       .map((addon) => {
         const stored = ((addon.plan_overrides as Json[]) || []).find((entry) => entry.plan_uuid === planUuid) || null;
         const state = (stored?.state as string) || "ADD_ON";
-        const ownPrice = stored && stored.state === "ADD_ON" && stored.override_price !== null && stored.override_price !== undefined ? Number(stored.override_price) : null;
+        const ownPrice = stored && stored.override_price !== null && stored.override_price !== undefined ? Number(stored.override_price) : null;
         return {
           id: addon.addon_key,
           name: addon.name,
           per: addon.per,
           state,
-          price: state === "ADD_ON" ? (ownPrice ?? addon.price) : state === "INCLUDED" ? 0 : null,
-          setup_fee: addon.setup_fee,
+          price: state === "INCLUDED" ? 0 : state === "ADD_ON" && ownPrice !== null ? ownPrice : Number(addon.price),
+          setup_fee: state === "INCLUDED" ? 0 : Number(addon.setup_fee),
           purchasable: Number(addon.purchasable) === 1,
           reason: addon.reason || null,
           override: stored ? stored.state : null,
-          override_price: stored ? (stored.override_price ?? null) : null,
+          override_price: stored && stored.state === "ADD_ON" ? ownPrice : null,
         };
       });
   const addonRow = (row: Json): Json => (bare ? without(row, ADDON_ADDITION_KEYS) : row);
-  const stockRow = (row: Json): Json => (bare ? without(row, STOCK_ADDITION_KEYS) : row);
+  const stockRow = (row: Json): Json => (bare ? without(row, STOCK_ADDITION_KEYS) : unread.has("stock.fax") ? { ...row, is_fax_line: null } : row);
 
   const failing = (path: string): boolean => {
     if (options.fails === true) return true;
@@ -1177,6 +1247,8 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
       for (const [suffix, answer] of Object.entries(options.refuse || {})) {
         if (path.endsWith(suffix) || path.includes(`${suffix}/`)) return json(answer.body, answer.status);
       }
+      const decided = options.refuseIf ? options.refuseIf({ path, method, body }) : null;
+      if (decided) return json(decided.body, decided.status);
       const reads = method === "GET" || /\/(list|levels|overview|lines|carrier|info|history|dashboard)(\/|$)/.test(`/${path}`);
       if (reads && failing(path)) return json({ success: false, message: "Something broke on the server (made up by the test)." }, 500);
 
@@ -1233,10 +1305,16 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
       }
       if (is("POST", "admin/addon/upsert")) {
         const sent = body || {};
+        /* The server replaces the add-on's whole set of per-plan settings with what it is sent. */
+        for (const [index, entry] of ((sent.plan_overrides as Json[]) || []).entries()) {
+          if (!world.plans.some((row) => row.uuid === entry.plan_uuid)) {
+            return json({ success: false, message: `"plan_overrides[${index}].plan_uuid" names a plan that does not exist` }, 422);
+          }
+        }
         const existing = world.addons.find((entry) => entry.uuid === sent.uuid);
-        const stored = { ...sent, purchasable: sent.purchasable === false || sent.purchasable === 0 ? 0 : 1 };
+        const stored = asStoredAddon({ ...(existing || { does_something: false, status: "A" }), ...sent });
         if (existing) Object.assign(existing, stored);
-        else world.addons.push({ uuid: `addon-new-${world.addons.length + 1}`, does_something: false, plan_overrides: [], ...stored });
+        else world.addons.push({ ...stored, uuid: `addon-new-${world.addons.length + 1}` });
         return json({ success: true, data: { message: existing ? "Add-on updated successfully" : "Add-on created successfully", result: {} } });
       }
       if (under("PUT", "admin/addon/change-status")) {
@@ -1274,7 +1352,16 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
         const [uuid] = tail("admin/company/info");
         const row = world.companies.find((entry) => entry.uuid === uuid);
         if (!row) return json({ success: false, message: "Company not found." }, 404);
-        return json(resultOf(row));
+        if (bare) return json(resultOf(row));
+        /* The patched server answers the fields the screens read, by name, and nothing else. */
+        const fields = ["uuid", "name", "address", "city", "state", "country", "postal_code", "plan_uuid", "plan_duration", "plan_start_date", "plan_expiration_date", "plan_status", "is_trial", "licenses", "amount", "extra_storage_space", "did_count", "members_count"];
+        const plan = row.plan as Json | null;
+        return json(
+          resultOf({
+            ...Object.fromEntries(fields.map((name) => [name, row[name] === undefined ? null : row[name]])),
+            plan: plan ? { uuid: plan.uuid, plan_name: plan.plan_name, free_storage: plan.free_storage ?? null, per_gb_price: plan.per_gb_price ?? null } : null,
+          }),
+        );
       }
       if (is("POST", "admin/company/action")) {
         const row = world.companies.find((entry) => entry.uuid === body?.uuid);
@@ -1298,7 +1385,7 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
         row.plan_uuid = target.uuid;
         row.plan = planBrief(String(target.uuid));
         if (body?.licenses) row.licenses = Number(body.licenses);
-        return json(opsOk({ company: { plan_uuid: row.plan_uuid, plan: row.plan, licenses: row.licenses } }, "Plan changed"));
+        return json(opsOk({ company: { plan_uuid: row.plan_uuid, plan: row.plan, licenses: row.licenses } }, `Plan changed to ${target.plan_name}.`));
       }
       if (is("POST", "admin/company-ops/status")) {
         const row = world.companies.find((entry) => entry.uuid === body?.uuid);
@@ -1322,6 +1409,7 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
       if (is("POST", "admin/company-ops/overview")) {
         if (bare) return notFound();
         const uuid = String(body?.company_uuid || "");
+        if (!uuid) return json({ success: false, message: "Say which company: company_uuid." }, 422);
         if (options.overview && uuid in options.overview) {
           const laid = options.overview[uuid];
           return laid === null ? json({ success: false, message: "Company not found." }, 404) : json(opsOk({ ...clone(OVERVIEWS[uuid] || {}), ...laid }, "Overview"));
@@ -1329,7 +1417,7 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
         const company = world.companies.find((entry) => entry.uuid === uuid);
         const answer = OVERVIEWS[uuid];
         if (!company || !answer) return json({ success: false, message: "Company not found." }, 404);
-        if (options.empty) return json(opsOk({ ...clone(answer), addons: [], history: [], pending_request: null, next_bill: { plan_amount: null, addons: [], addons_amount: null, total: null } }, "Overview"));
+        if (options.empty) return json(opsOk({ ...clone(answer), addons: [], history: [], pending_request: null, next_bill: { plan_amount: null, addons: [], addons_amount: null, total: null }, unread: [] }, "Overview"));
         return json(opsOk(clone(answer), "Overview"));
       }
 
@@ -1340,6 +1428,7 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
         if (body?.state && !["live", "released", "gone"].includes(String(body.state))) {
           return json({ success: false, message: "The state must be live, released or gone." }, 422);
         }
+        if (Number(body?.limit) > 200) return json({ success: false, message: "The page and the limit must be whole numbers of 1 or more." }, 422);
         let rows = world.faxLines;
         if (body?.company_uuid) rows = rows.filter((row) => row.company_uuid === body.company_uuid);
         if (body?.state) rows = rows.filter((row) => row.state === body.state);
@@ -1352,11 +1441,13 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
               (digits.length >= 2 && String(row.did_number).includes(digits)),
           );
         }
-        return json(resultOf({ total: rows.length, page: pageNo, limit, included_pages: FAX_INCLUDED_PAGES, rows: paged(rows, pageNo, limit) }));
+        const notRead = unread.has("fax.included_pages");
+        return json(resultOf({ total: rows.length, page: pageNo, limit, included_pages: notRead ? null : FAX_INCLUDED_PAGES, rows: paged(rows, pageNo, limit), unread: notRead ? ["included_pages"] : [] }));
       }
       if (is("POST", "admin/fax/lines/carrier")) {
         if (bare) return notFound();
-        const answer = CARRIER_ANSWERS[String(body?.uuid || "")];
+        if (!body?.uuid) return json({ success: false, message: "Say which fax line: uuid." }, 422);
+        const answer = CARRIER_ANSWERS[String(body.uuid)];
         if (!answer) return json({ success: false, message: "That fax line was not found." }, 404);
         return json(resultOf(answer));
       }
@@ -1397,3 +1488,19 @@ export const PLANS = PLAN_SEEDS;
 export const ADDONS = ADDON_SEEDS;
 export const COMPANIES = COMPANY_SEEDS;
 export const FAX_LINES = FAX_LINE_SEEDS;
+
+/** One per-plan setting as the screens send it: the price a number, or null. */
+export type Setting = { plan_uuid: string; state: "ADD_ON" | "INCLUDED" | "NOT_AVAILABLE"; override_price: number | null };
+
+/** What the mock has stored for an add-on's per-plan settings, in the form a save sends them back. */
+export const storedSettings = (addonUuid: string): Setting[] => {
+  const row = ADDON_SEEDS.find((entry) => entry.uuid === addonUuid);
+  return ((row?.plan_overrides as Json[]) || []).map((entry) => ({
+    plan_uuid: String(entry.plan_uuid),
+    state: entry.state as Setting["state"],
+    override_price: entry.override_price === null ? null : Number(entry.override_price),
+  }));
+};
+
+/** Settings in one order, so two sets can be held to each other. */
+export const inOrder = (settings: Setting[]): Setting[] => settings.slice().sort((a, b) => a.plan_uuid.localeCompare(b.plan_uuid));

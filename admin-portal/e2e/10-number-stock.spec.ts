@@ -20,14 +20,12 @@ import { because, expect, pending, test, type Office } from "./support/session";
  *   +18335551008 being ordered     +12135551009 released and gone (Acme)
  *
  * The screen is found by what it is - a heading, a search box, a table in a
- * scrolling region - so these hold for any build that does what the document
- * says.
+ * scrolling region - not by how it is built.
  */
 
 type Page = import("@playwright/test").Page;
 type Loc = ReturnType<Page["locator"]>;
 
-const NOT_MERGED = because("Not in ffa400d5. Section D of docs/BACK-OFFICE-PLANS.md; built in the numbers-and-company work in progress, not merged yet.");
 
 const LIST = "admin/did/inventory/list";
 const LEVELS = "admin/did/inventory/levels";
@@ -47,7 +45,7 @@ const openStock = async (page: Page, office: Office, options = {}) => {
 const loaded = async (page: Page) => expect(numberRow(page, "12125551000")).toBeVisible();
 
 test.describe("Number stock - a number says what it is", () => {
-  pending("on the shelf, held, sold and to which company, released, failed", NOT_MERGED, async ({ page, office }) => {
+  test("on the shelf, held, sold and to which company, released, failed", async ({ page, office }) => {
     await openStock(page, office);
     await loaded(page);
     await expect(numberRow(page, "12125551000")).toContainText(/on the shelf/i);
@@ -60,7 +58,7 @@ test.describe("Number stock - a number says what it is", () => {
     await expect(numberRow(page, "18335551008")).not.toContainText(/on the shelf/i);
   });
 
-  pending("whether it is a fax line", NOT_MERGED, async ({ page, office }) => {
+  test("whether it is a fax line", async ({ page, office }) => {
     await openStock(page, office);
     await loaded(page);
     await expect(numberRow(page, "14155551003")).toContainText(/fax line/i);
@@ -70,7 +68,7 @@ test.describe("Number stock - a number says what it is", () => {
     expect(plain).not.toMatch(/(^| )Fax line( |$)/);
   });
 
-  pending("a released number is never offered back for sale", NOT_MERGED, async ({ page, office }) => {
+  test("a released number is never offered back for sale", async ({ page, office }) => {
     await openStock(page, office);
     await loaded(page);
     for (const number of ["15125551004", "12135551009"]) {
@@ -85,7 +83,17 @@ test.describe("Number stock - a number says what it is", () => {
     await expect(numberRow(page, "15125551004")).toContainText("Bolt Logistics");
   });
 
-  pending("a server without the additions: the list works, and says it cannot tell which numbers are fax lines", NOT_MERGED, async ({ page, office }) => {
+  test("whether a number is a fax line could not be read: said so, not printed as No", async ({ page, office }) => {
+    await openStock(page, office, { couldNotRead: ["stock.fax"] });
+    await loaded(page);
+    const fax = (await numberRow(page, "14155551003").innerText()).replace(/\s+/g, " ");
+    expect(fax).toMatch(/not read/i);
+    expect(fax).not.toMatch(/(^| )No( |$)/);
+    /* Who it is sold to needs no such read. */
+    await expect(numberRow(page, "14155551003")).toContainText("Acme Dental Group");
+  });
+
+  test("a server without the additions: the list works, and says it cannot tell which numbers are fax lines", async ({ page, office }) => {
     await openStock(page, office, { serverWithoutAdditions: true });
     await loaded(page);
     await expect(numberRow(page, "17185551001")).toContainText("Bolt Logistics");
@@ -98,7 +106,7 @@ test.describe("Number stock - a number says what it is", () => {
 });
 
 test.describe("Number stock - the table scrolls in its own box, under a header and filters that stay", () => {
-  pending("the rows scroll inside the table's own container; the page does not move", NOT_MERGED, async ({ page, office }) => {
+  test("the rows scroll inside the table's own container; the page does not move", async ({ page, office }) => {
     await openStock(page, office, { stockRows: 200 });
     await loaded(page);
     const box = scroller(page);
@@ -115,7 +123,7 @@ test.describe("Number stock - the table scrolls in its own box, under a header a
     expect(await page.evaluate(() => document.scrollingElement!.scrollTop), "the page did not scroll").toBe(0);
   });
 
-  pending("the column headings and the filters stay where they are while the rows scroll", NOT_MERGED, async ({ page, office }) => {
+  test("the column headings and the filters stay where they are while the rows scroll", async ({ page, office }) => {
     await openStock(page, office, { stockRows: 200 });
     await loaded(page);
     const head = table(page).locator("thead th").first();
@@ -139,7 +147,7 @@ test.describe("Number stock - the table scrolls in its own box, under a header a
     await expect(search(page)).toBeInViewport();
   });
 
-  pending("scrolling sideways on a phone keeps the number in sight", NOT_MERGED, async ({ page, office }) => {
+  test("scrolling sideways on a phone keeps the number in sight", async ({ page, office }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openStock(page, office);
     await loaded(page);
@@ -156,7 +164,7 @@ test.describe("Number stock - the table scrolls in its own box, under a header a
 });
 
 test.describe("Number stock - it does not ask again, or draw again, for nothing", () => {
-  pending("typing a search is one request, not one a letter", NOT_MERGED, async ({ page, office }) => {
+  test("typing a search is one request, not one a letter", async ({ page, office }) => {
     const api = await openStock(page, office);
     await loaded(page);
     const before = api.count(LIST);
@@ -170,7 +178,7 @@ test.describe("Number stock - it does not ask again, or draw again, for nothing"
     expect(api.count(LEVELS)).toBe(1);
   });
 
-  pending("changing the state shown is one request for the list and none for the totals", NOT_MERGED, async ({ page, office }) => {
+  test("changing the state shown is one request for the list and none for the totals", async ({ page, office }) => {
     const api = await openStock(page, office);
     await loaded(page);
     const before = api.count(LIST);
@@ -187,13 +195,11 @@ test.describe("Number stock - it does not ask again, or draw again, for nothing"
     expect(api.count(LIST) - before).toBe(1);
   });
 
-  pending("while the next answer is on its way the rows on screen stay: the table does not collapse and grow back", NOT_MERGED, async ({ page, office }) => {
+  test("while the next answer is on its way the rows on screen stay: the table does not collapse and grow back", async ({ page, office }) => {
     const api = await openStock(page, office, { stockRows: 200 });
     await loaded(page);
     /* From here on the list answers slowly. */
-    await page.unrouteAll({ behavior: "ignoreErrors" });
-    const { mockApi } = await import("./support/api-mock");
-    const slow = await mockApi(page, { stockRows: 200, slow: { [LIST]: 1500 } });
+    const slow = await office.remock({ stockRows: 200, slow: { [LIST]: 1500 } });
     const rowsBefore = await table(page).locator("tbody tr").count();
     const boxBefore = await scroller(page).boundingBox();
 
@@ -210,7 +216,10 @@ test.describe("Number stock - it does not ask again, or draw again, for nothing"
 });
 
 test.describe("Number stock - loading and empty states that do not jump", () => {
-  pending("the table's box is in the same place, and the same size, before and after the numbers arrive", NOT_MERGED, async ({ page, office }) => {
+  pending(
+    "the table's box is in the same place, and the same size, before and after the numbers arrive",
+    because("DEFECT (feature/back-office 938ded62): the five totals tiles are 86.5px tall while the totals are loading and 82.5px once they have arrived, so the filters and the table move up 4px when they do (table box y 457.5 -> 453.5 at 1280x800)."),
+    async ({ page, office }) => {
     await openStock(page, office, { stockRows: 200, slow: { [LIST]: 1500, [LEVELS]: 900 } });
     /* Nothing has answered yet. */
     const box = scroller(page);
@@ -222,9 +231,9 @@ test.describe("Number stock - loading and empty states that do not jump", () => 
     await settle(page, 200);
     expect(await box.boundingBox(), "the table's box moved or changed size when the numbers arrived").toEqual(whileLoading);
     expect(await search(page).boundingBox(), "the filters moved when the numbers arrived").toEqual(searchWhileLoading);
-  });
+    },
+  );
 
-  /* The next two are true of today's screen as well, so they are not pending. */
   test("no stock at all is said in words, where the numbers would be", async ({ page, office }) => {
     await openStock(page, office, { empty: true });
     await expect(page.getByRole("main")).toContainText(/no numbers|nothing in stock/i);
@@ -241,7 +250,7 @@ test.describe("Number stock - loading and empty states that do not jump", () => 
     expect(await search(page).boundingBox()).toEqual(before);
   });
 
-  pending("a server that fails says so, with a way to try again", NOT_MERGED, async ({ page, office }) => {
+  test("a server that fails says so, with a way to try again", async ({ page, office }) => {
     office.allowConsole(/status of 500/);
     const api = await openStock(page, office, { fails: [LIST] });
     await expect(page.getByRole("main")).toContainText(/could not load|unable to load|could not be loaded/i);
@@ -252,7 +261,7 @@ test.describe("Number stock - loading and empty states that do not jump", () => 
 });
 
 test.describe("Number stock - at every width", () => {
-  pending("the page never scrolls sideways, nothing is cut off, and the filters and totals wrap into the window", NOT_MERGED, async ({ page, office }, testInfo) => {
+  test("the page never scrolls sideways, nothing is cut off, and the filters and totals wrap into the window", async ({ page, office }, testInfo) => {
     await openStock(page, office);
     await loaded(page);
     await atEveryWidth(page, office, testInfo, "number stock (new)", {
@@ -277,7 +286,7 @@ test.describe("Number stock - at every width", () => {
     });
   });
 
-  pending("the numbers can be reached with the wheel at every width", NOT_MERGED, async ({ page, office }) => {
+  test("the numbers can be reached with the wheel at every width", async ({ page, office }) => {
     for (const size of [
       { width: 390, height: 844 },
       { width: 1280, height: 800 },

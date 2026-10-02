@@ -1,6 +1,6 @@
 import { COMPANY, dayOnScreen } from "./support/api-mock";
 import { atEveryWidth } from "./support/layout";
-import { because, expect, pending, test, type Office } from "./support/session";
+import { expect, test, type Office } from "./support/session";
 
 /*
  * A company's Plan Details (docs/BACK-OFFICE-PLANS.md, section C):
@@ -13,8 +13,9 @@ import { because, expect, pending, test, type Office } from "./support/session";
  *
  * The standing rule this page is most likely to break: a part the server
  * could not work out is null, and null is said in words - "not set", a dash -
- * NEVER as 0. Today's tab prints "$0 / mo" for a company whose plan has no
- * monthly price in the answer. The mock's companies are chosen for it:
+ * NEVER as 0. And a part the server could not READ (named in the answer's
+ * `unread`) is not the same as there being none. The mock's companies are
+ * chosen for it:
  *
  *   Acme   everything known
  *   Bolt   on a deactivated plan; price bought at, plan amount and total null
@@ -25,7 +26,6 @@ import { because, expect, pending, test, type Office } from "./support/session";
 type Page = import("@playwright/test").Page;
 type Loc = ReturnType<Page["locator"]>;
 
-const NOT_MERGED = because("Not in ffa400d5. Section C of docs/BACK-OFFICE-PLANS.md (Plan Details); built in the numbers-and-company work in progress, not merged yet.");
 
 /** The part of the page under a heading: its nearest section. */
 const part = (page: Page, heading: RegExp): Loc => page.locator("section").filter({ has: page.getByRole("heading", { name: heading }) }).last();
@@ -52,7 +52,7 @@ const expectNoZeroAmount = async (where: Loc) => {
 };
 
 test.describe("Plan Details - what the company is on", () => {
-  pending("its plan, product line, cycle, the price it bought at, when it renews, status, trial and seats", NOT_MERGED, async ({ page, office }) => {
+  test("its plan, product line, cycle, the price it bought at, when it renews, status, trial and seats", async ({ page, office }) => {
     const api = await openDetails(page, office, COMPANY.ACME);
     await expect(term(page, /^Plan$/)).toContainText("Business Professional");
     await expect(term(page, /line/i)).toContainText("Business phone");
@@ -67,28 +67,28 @@ test.describe("Plan Details - what the company is on", () => {
     expect(api.bodies("admin/company-ops/overview")).toEqual([{ company_uuid: COMPANY.ACME }]);
   });
 
-  pending("a company on a deactivated plan: the plan is named and said to be deactivated", NOT_MERGED, async ({ page, office }) => {
+  test("a company on a deactivated plan: the plan is named and said to be deactivated", async ({ page, office }) => {
     await openDetails(page, office, COMPANY.BOLT);
     await expect(term(page, /^Plan$/)).toContainText("Business Legacy 2024");
     await expect(term(page, /^Plan$/)).toContainText(/deactivated/i);
     await expect(term(page, /cycle/i)).toContainText(/yearly|annual/i);
   });
 
-  pending("a trial says it is one, and when it ends", NOT_MERGED, async ({ page, office }) => {
+  test("a trial says it is one, and when it ends", async ({ page, office }) => {
     await openDetails(page, office, COMPANY.CEDAR);
     await expect(term(page, /^Trial$/)).toContainText(/on a trial|yes/i);
     await expect(terms(page)).toContainText(dayOnScreen(5));
     await expect(term(page, /line/i)).toContainText("Support");
   });
 
-  pending("a suspended company says Suspended, not only what is stored", NOT_MERGED, async ({ page, office }) => {
+  test("a suspended company says Suspended, not only what is stored", async ({ page, office }) => {
     await openDetails(page, office, COMPANY.EMBER);
     await expect(term(page, /status/i)).toContainText("Suspended");
   });
 });
 
 test.describe("Plan Details - what the company holds", () => {
-  pending("each add-on with its quantity, price, status and end date", NOT_MERGED, async ({ page, office }) => {
+  test("each add-on with its quantity, price, status and end date", async ({ page, office }) => {
     await openDetails(page, office, COMPANY.ACME);
     const row = (name: string) => holds(page).locator("div, tr, li").filter({ hasText: name }).last();
     await expect(holds(page)).toContainText("Paper-free fax");
@@ -108,14 +108,14 @@ test.describe("Plan Details - what the company holds", () => {
     await expect(row("Paper-free fax")).toContainText(/included/i);
   });
 
-  pending("holding nothing is said; it is not a blank", NOT_MERGED, async ({ page, office }) => {
+  test("holding nothing is said; it is not a blank", async ({ page, office }) => {
     await openDetails(page, office, COMPANY.BOLT);
     await expect(holds(page)).toContainText(/no add-ons|holds nothing|none/i);
   });
 });
 
 test.describe("Plan Details - the next bill", () => {
-  pending("the plan, each add-on and the total, before tax", NOT_MERGED, async ({ page, office }) => {
+  test("the plan, each add-on and the total, before tax", async ({ page, office }) => {
     await openDetails(page, office, COMPANY.ACME);
     const bill = nextBill(page);
     await expect(bill).toContainText(/before tax/i);
@@ -128,7 +128,7 @@ test.describe("Plan Details - the next bill", () => {
     await expectNoZeroAmount(bill);
   });
 
-  pending("an amount the server could not work out is said in words - never as 0", NOT_MERGED, async ({ page, office }) => {
+  test("an amount the server could not work out is said in words - never as 0", async ({ page, office }) => {
     await openDetails(page, office, COMPANY.BOLT);
     await expectNoZeroAmount(nextBill(page));
     await expectNoZeroAmount(terms(page));
@@ -137,7 +137,7 @@ test.describe("Plan Details - the next bill", () => {
     await expect(term(page, /bought at/i)).not.toContainText("$");
   });
 
-  pending("an add-on with no price: its line and the total say so, and no figure is made up", NOT_MERGED, async ({ page, office }) => {
+  test("an add-on with no price: its line and the total say so, and no figure is made up", async ({ page, office }) => {
     await openDetails(page, office, COMPANY.CEDAR);
     const bill = nextBill(page);
     await expect(bill).toContainText("$94.80");
@@ -151,19 +151,19 @@ test.describe("Plan Details - the next bill", () => {
 });
 
 test.describe("Plan Details - what is waiting, and what administrators did", () => {
-  pending("a plan change that is waiting: to which plan, and when", NOT_MERGED, async ({ page, office }) => {
+  test("a plan change that is waiting: to which plan, and when", async ({ page, office }) => {
     await openDetails(page, office, COMPANY.CEDAR);
     await expect(waiting(page)).toContainText("Business Starter");
     await expect(waiting(page)).toContainText(/downgrade|plan change/i);
     await expect(waiting(page)).toContainText(dayOnScreen(5));
   });
 
-  pending("a cancellation that is waiting is said as one", NOT_MERGED, async ({ page, office }) => {
+  test("a cancellation that is waiting is said as one", async ({ page, office }) => {
     await openDetails(page, office, COMPANY.DUNE);
     await expect(waiting(page)).toContainText(/cancel/i);
   });
 
-  pending("the last actions administrators took: what, who, when", NOT_MERGED, async ({ page, office }) => {
+  test("the last actions administrators took: what, who, when", async ({ page, office }) => {
     await openDetails(page, office, COMPANY.ACME);
     await expect(actions(page)).toContainText("ops.lead@backoffice.test.invalid");
     await expect(actions(page)).toContainText("Goodwill credit after the outage");
@@ -171,7 +171,7 @@ test.describe("Plan Details - what is waiting, and what administrators did", () 
     await expect(actions(page)).toContainText(dayOnScreen(-3));
   });
 
-  pending("no actions yet, and a list the server could not read, are two different sentences", NOT_MERGED, async ({ page, office }) => {
+  test("no actions yet, and a list the server could not read, are two different sentences", async ({ page, office }) => {
     await openDetails(page, office, COMPANY.BOLT);
     const none = (await actions(page).innerText()).replace(/\s+/g, " ");
     await openDetails(page, office, COMPANY.CEDAR);
@@ -181,8 +181,43 @@ test.describe("Plan Details - what is waiting, and what administrators did", () 
   });
 });
 
+test.describe("Plan Details - could not be read is not none", () => {
+  test("a waiting request the server could not read is not printed as nothing waiting", async ({ page, office }) => {
+    await openDetails(page, office, COMPANY.ACME, { overview: { [COMPANY.ACME]: { pending_request: null, unread: ["pending_request"] } } });
+    await expect(waiting(page)).toContainText(/could not be read/i);
+    await expect(waiting(page)).not.toContainText(/no plan change or cancellation is waiting/i);
+  });
+
+  test("with nothing unread, nothing waiting is said as nothing waiting", async ({ page, office }) => {
+    await openDetails(page, office, COMPANY.ACME);
+    await expect(waiting(page)).toContainText(/no plan change or cancellation is waiting/i);
+  });
+
+  test("held add-ons the server could not read are not printed as holding none", async ({ page, office }) => {
+    await openDetails(page, office, COMPANY.ACME, { overview: { [COMPANY.ACME]: { addons: null, unread: ["addons"] } } });
+    await expect(holds(page)).toContainText(/could not/i);
+    await expect(holds(page)).not.toContainText(/holds no add-ons/i);
+  });
+
+  test("the next bill's add-on lines the server could not read are said so, and the total is not made up", async ({ page, office }) => {
+    await openDetails(page, office, COMPANY.ACME, {
+      overview: { [COMPANY.ACME]: { next_bill: { plan_amount: 271.15, addons: null, addons_amount: null, total: null }, unread: ["next_bill.addons"] } },
+    });
+    await expect(nextBill(page)).toContainText("$271.15");
+    await expect(nextBill(page)).toContainText(/could not be read/i);
+    await expectNoZeroAmount(nextBill(page));
+    const total = nextBill(page).locator("div, tr, li").filter({ hasText: /total/i }).last();
+    await expect(total).not.toContainText("$");
+  });
+
+  test("a company with no plan at all says so", async ({ page, office }) => {
+    await openDetails(page, office, COMPANY.ACME, { overview: { [COMPANY.ACME]: { plan: null, next_bill: { plan_amount: null, addons: [], addons_amount: 0, total: null }, unread: [] } } });
+    await expect(term(page, /^Plan$/)).toContainText(/no plan/i);
+  });
+});
+
 test.describe("Plan Details - the company's own fax lines", () => {
-  pending("are listed on the page, asked for by this company only", NOT_MERGED, async ({ page, office }) => {
+  test("are listed on the page, asked for by this company only", async ({ page, office }) => {
     const api = await openDetails(page, office, COMPANY.ACME);
     const fax = page.locator("section, div").filter({ has: page.getByRole("heading", { name: /^fax lines$/i }) }).last();
     await expect(fax).toContainText("+12125550141");
@@ -196,7 +231,7 @@ test.describe("Plan Details - the company's own fax lines", () => {
 });
 
 test.describe("Plan Details - against a server without the additions, and when it fails", () => {
-  pending("a server without the overview: the page still shows the plan it has, says once what is missing, and prints no $0", NOT_MERGED, async ({ page, office }) => {
+  test("a server without the overview: the page still shows the plan it has, says once what is missing, and prints no $0", async ({ page, office }) => {
     office.allowConsole(/status of 404/);
     const api = await office.open(`/company-info/${COMPANY.ACME}/plan-details`, { serverWithoutAdditions: true });
     await expect(page.getByRole("heading", { name: /plan details/i })).toBeVisible();
@@ -210,7 +245,7 @@ test.describe("Plan Details - against a server without the additions, and when i
     expect(api.count("admin/company-ops/history")).toBeGreaterThan(0);
   });
 
-  pending("a server that fails: said, with a way to try again - and no figure in its place", NOT_MERGED, async ({ page, office }) => {
+  test("a server that fails: said, with a way to try again - and no figure in its place", async ({ page, office }) => {
     office.allowConsole(/status of 500/);
     const api = await office.open(`/company-info/${COMPANY.ACME}/plan-details`, { fails: ["admin/company-ops/overview", "admin/fax/lines"] });
     await expect(page.getByRole("heading", { name: /plan details/i })).toBeVisible();
@@ -224,7 +259,7 @@ test.describe("Plan Details - against a server without the additions, and when i
 });
 
 test.describe("Plan Details - at every width", () => {
-  pending("the page never scrolls sideways and nothing is cut off out of reach", NOT_MERGED, async ({ page, office }, testInfo) => {
+  test("the page never scrolls sideways and nothing is cut off out of reach", async ({ page, office }, testInfo) => {
     await openDetails(page, office, COMPANY.ACME);
     await expect(nextBill(page)).toContainText("$422.95");
     await atEveryWidth(page, office, testInfo, "company plan details (new)", {
@@ -236,7 +271,7 @@ test.describe("Plan Details - at every width", () => {
     });
   });
 
-  pending("on a phone the plan's terms are readable: each label beside its value, in the window", NOT_MERGED, async ({ page, office }) => {
+  test("on a phone the plan's terms are readable: each label beside its value, in the window", async ({ page, office }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openDetails(page, office, COMPANY.ACME);
     const box = await terms(page).boundingBox();
