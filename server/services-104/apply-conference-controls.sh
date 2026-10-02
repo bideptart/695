@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Conference roster: real names, and Mute / Hold / Hang up for one person.
+# Conference calls: real names, Mute / Hold / Hang up for one person, and a
+# participant (not only the host) adding someone into the conference.
 #
 #   bash server/services-104/apply-conference-controls.sh
 #
@@ -16,12 +17,20 @@
 #          of the room (uuid_displace local_stream://moh); Resume undoes both.
 #        - every member in the roster carries is_muted / is_held, taken from
 #          the switch's own mute / hold events
+#        - (round 3) a participant who merges their other call while in a
+#          conference brings that person into THE SAME conference, and is told
+#          at once if it cannot be done (full, not answered yet, ...); the
+#          roster says who added each person (added_by); a participant's own
+#          phone recognises the conference; no add into another tenant's
+#          conference. Ordinary two-call merges are unchanged.
 #      Restarting it interrupts call control for a few seconds. Audio of calls
 #      in progress is not carried by it.
 #
 #   2. socket-api (the browsers' socket)  conference-controls/patch_socket_conf_member_control.py
 #        - forwards `conf-member-control` to esl-manager, with the asker's
 #          extension and tenant taken from their login token
+#        - (round 3) stamps the asker's extension and tenant from the token on
+#          `add-call-conf` as two new fields (requester_extension/_domain)
 #      Restarting it drops every browser's socket for a moment; the pages
 #      reconnect by themselves.
 #
@@ -58,9 +67,9 @@ pm2_status() {
 }
 
 echo "=== 1. esl-manager: building a patched copy (nothing live is touched yet) ==="
-# 'browser-contact-number' arrived with round 2; a call manager that has only
-# round 1 ('conf-member-control' without it) is rebuilt with both.
-if grep -qF 'browser-contact-number' "$APP/lib/index.js"; then
+# 'conference-merge-result' arrived with round 3; a call manager with an
+# earlier round is rebuilt with all of them (each edit is skipped if present).
+if grep -qF 'conference-merge-result' "$APP/lib/index.js"; then
   echo "  already applied"
 else
   mkdir -p "$WORK/app"
@@ -80,10 +89,17 @@ open(path, "w").write(text)
 PY
   (cd "$WORK/app" && npx webpack --mode=production >"$WORK/build.log" 2>&1) || { tail -20 "$WORK/build.log"; echo "build FAILED - nothing changed"; exit 1; }
   BUILT="$WORK/app/lib/index.js"
-  for needle in 'conf-member-control' 'is_muted' 'browser-contact-number' 'uuid_displace' 'local_stream://moh' 'callcenter.park.lots' 'callfsevents' 'transcript.request'; do
+  for needle in 'conf-member-control' 'is_muted' 'browser-contact-number' 'uuid_displace' 'local_stream://moh' 'conference-merge-result' 'mcm_conf_added_by' 'other_loopback_leg_uuid' 'callcenter.park.lots' 'callfsevents' 'transcript.request'; do
     grep -qF -- "$needle" "$BUILT" || { echo "built file lacks '$needle' - nothing changed"; exit 1; }
   done
   node --check "$BUILT" || { echo "built file does not parse - nothing changed"; exit 1; }
+  # The participant-merge decision, run on the patched source with a fake switch.
+  ESBUILD="$HERE/../../node_modules/.bin/esbuild"
+  if [ -x "$ESBUILD" ]; then
+    python3 "$HERE/conference-controls/member_merge_check.py" "$WORK/app" "$ESBUILD" || { echo "nothing changed"; exit 1; }
+  else
+    echo "  (scenario check skipped: no esbuild at $ESBUILD)"
+  fi
   echo "  built ok: $(wc -c <"$BUILT") bytes (live: $(wc -c <"$APP/lib/index.js"))"
 
   echo "=== conferences and calls in progress right now ==="
@@ -114,7 +130,7 @@ fi
 
 echo
 echo "=== 2. socket-api: forward the roster controls ==="
-if grep -qF 'MCM_CONF_MEMBER_CONTROL' "$SOCKET"; then
+if grep -qF 'MCM_CONF_ADD_REQUESTER' "$SOCKET"; then
   echo "  already applied"
 else
   cp -a "$SOCKET" "$WORK/socket-index.js"
@@ -141,5 +157,6 @@ fi
 
 echo
 echo "Next: start a conference (call someone, Add call, Merge calls), then on the"
-echo "roster press Mute / Hold / Hang up on one person. Each press is logged:"
-echo "  grep -a 'conf-member-control' /root/.pm2/logs/esl-manager-out.log /root/.pm2/logs/esl-manager-error.log | tail -5"
+echo "roster press Mute / Hold / Hang up on one person. Then, as a participant who"
+echo "is not the host, call someone else and press Merge calls. Each step is logged:"
+echo "  grep -a -E 'conf-member-control|conf-member-merge|conf-add' /root/.pm2/logs/esl-manager-out.log /root/.pm2/logs/esl-manager-error.log | tail -8"
