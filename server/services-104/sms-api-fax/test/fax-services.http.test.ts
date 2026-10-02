@@ -56,6 +56,22 @@ test("the carrier is asked to send with the application id, the numbers and the 
     });
 });
 
+test("the carrier is not asked to keep a preview unless the send asks for one", async () => {
+    const { FaxCarrierService } = await import("@/services/FaxCarrierService");
+    const plain = { connection_id: "3061048511446386562", from: "+12125550100", to: "+14155550199", media_url: "https://api.example.test/api/media/direct/c/fax/a.pdf" };
+    carrierReply = { status: 200, body: { data: { id: "fax-abc", status: "queued" } } };
+    for (const storePreview of [false, undefined]) {
+        seen.length = 0;
+        await FaxCarrierService.send({ ...request, storePreview });
+        assert.deepEqual(seen[0].body, plain, String(storePreview));
+    }
+    /* Not even with a format named: a format is how a preview is kept, not a request for one. */
+    seen.length = 0;
+    const { storePreview: _asked, ...unasked } = request;
+    await FaxCarrierService.send(unasked);
+    assert.deepEqual(seen[0].body, plain);
+});
+
 test("carrier errors are turned into something the sender can act on", async () => {
     const { FaxCarrierService, FaxCarrierError } = await import("@/services/FaxCarrierService");
     const failsWith = async (status: number, text: RegExp) => {

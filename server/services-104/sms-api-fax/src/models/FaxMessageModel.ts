@@ -23,6 +23,10 @@ const faxMessageSchema = new Schema(
 
         status: { type: String, default: "queued" },
         failureReason: { type: String, default: null },
+        /* The carrier's own account of the failure (`internal_failure_reason`),
+           cleaned: what the carrier asks for when a failed fax is taken up
+           with it. */
+        failureDetail: { type: String, default: null },
 
         /* What was billed for, and what the carrier says actually went. They can
            differ: the first comes from the sender's browser. */
@@ -46,11 +50,18 @@ const faxMessageSchema = new Schema(
         /* Allowance pages given back when the fax was settled. */
         allowanceReturned: { type: Number, default: 0 },
 
+        /* What to call the document when it is shown: the name of the file
+           somebody attached, cleaned, or the name in its address when none was
+           sent. A label only - the document is found by the addresses below,
+           never by this. */
         fileName: { type: String, default: null },
         mediaUrl: { type: String, default: null },
         storedMediaUrl: { type: String, default: null },
         originalMediaUrl: { type: String, default: null },
         previewUrl: { type: String, default: null },
+        /* The send asked the carrier to keep a preview. Only then is a preview
+           link on a carrier event kept for a fax we sent. */
+        previewRequested: { type: Boolean, default: false },
 
         faxRate: { type: Number, default: null },
         faxCost: { type: Number, default: null },
@@ -62,7 +73,8 @@ const faxMessageSchema = new Schema(
         usageWebhookFulfilled: { type: Boolean, default: false },
         usageCreditsDeducted: { type: Number, default: 0 },
         usageWalletDeducted: { type: Number, default: 0 },
-        /* The whole charge went back, because the fax failed. */
+        /* The whole charge went back, because the fax failed. False for a
+           failed fax nothing was charged for: there was no charge to go back. */
         usageRefunded: { type: Boolean, default: false },
 
         /* True once a received fax has been added to its thread's unread count.

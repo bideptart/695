@@ -19,6 +19,11 @@ export const faxSendValidation = Joi.object().unknown(true).keys({
         "any.required": "A fax document is required",
         "string.empty": "A fax document is required",
     }),
+    /* The name of the file somebody attached. A label: cleanFileName in
+       helpers/fax.ts makes it safe to keep and show, or passes it over.
+       Whatever is sent - long, odd, not text at all - is cleaned or ignored,
+       never refused: a name is no reason not to send a fax. */
+    fileName: Joi.any().optional(),
     pageCount: Joi.number().integer().min(1).max(1000).required().messages({
         "any.required": "Page count is required",
         "number.base": "Page count must be a whole number",

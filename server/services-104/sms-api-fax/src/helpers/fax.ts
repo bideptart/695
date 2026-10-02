@@ -354,6 +354,125 @@ export const carrierPages = (value: unknown): number | null => {
 export const faxPages = (fax: { carrierPageCount?: unknown; pageCount?: unknown } | null | undefined): number | null =>
     carrierPages(fax?.carrierPageCount) ?? carrierPages(fax?.pageCount);
 
+/* --- what the carrier said went wrong ---------------------------------------- */
+
+export const MAX_FAILURE_DETAIL = 200;
+
+/**
+ * The carrier's own account of a failure - `internal_failure_reason` on its
+ * event, something like `fs_fax_diconnected_after_permitted_retries` - as it
+ * may be kept and shown. It is what the carrier asks for when a fax that
+ * failed is taken up with it; `failureReason` beside it is the short word.
+ *
+ * It is text from outside, so it is kept plain: the printable characters of
+ * ASCII and nothing else - no line break to split a log line or a CSV row
+ * with, nothing a screen would draw as something it is not - and no more than
+ * 200 of them. Anything that is not text, or has nothing left, is no detail.
+ */
+export const cleanFailureDetail = (value: unknown): string | null => {
+    if (typeof value !== "string") return null;
+    const plain = value.replace(/[^\x20-\x7E]/g, "").trim().slice(0, MAX_FAILURE_DETAIL).trim();
+    return plain || null;
+};
+
+/* --- the document's own name ---------------------------------------------------- */
+
+export const MAX_FILE_NAME = 120;
+const PDF = ".pdf";
+/* Characters that draw nothing or change how what follows is drawn: control
+   characters (CR, LF, NUL, tab...), the line and paragraph separators, and the
+   "format" ones - zero-width, right-to-left overrides - that can make a name
+   read as another, and half of a character that takes two. Built from text:
+   the service is compiled for a version of the language older than the one
+   it runs on. */
+const UNSEEN = new RegExp("[\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029]", "gu");
+
+/**
+ * The name of the file somebody attached, as it may be kept and shown - or
+ * null when what was sent is not a name.
+ *
+ * The composer sends it as `fileName`. Without it the only name a fax has is
+ * the one in its address, which the media store made up (a random id), and
+ * that is what the person saw in their history.
+ *
+ * IT IS A LABEL. It is whatever a browser said, so nothing may ever be found,
+ * fetched or stored by it: the document is where `mediaUrl` says it is. So it
+ * is made harmless to show and to keep, and nothing more is asked of it:
+ *
+ *   only the last part of a path   `a/b\c.pdf` is `c.pdf`. No `/` or `\`
+ *                                  is ever in it
+ *   nothing unseen                 control and format characters are dropped
+ *   no leading dots                and no space either end
+ *   it ends `.pdf`                 added when it does not
+ *   at most 120 characters         the front of the name is kept, and `.pdf`
+ *
+ * It is not escaped for a web page: the portal draws it as text, and escaping
+ * it here would show the escapes.
+ */
+export const cleanFileName = (value: unknown): string | null => {
+    if (typeof value !== "string") return null;
+    const parts = value.replace(UNSEEN, "").split(/[/\\]/).map((part) => part.trim()).filter(Boolean);
+    const last = parts.length > 0 ? parts[parts.length - 1] : "";
+    const named = /\.pdf$/i.test(last) ? last.slice(0, -PDF.length) : last;
+    let stem = named.replace(/^[.\s]+/, "").trim().slice(0, MAX_FILE_NAME - PDF.length);
+    /* A cut that fell between the two halves of one character leaves half a character. */
+    if (/[\uD800-\uDBFF]$/.test(stem)) stem = stem.slice(0, -1);
+    stem = stem.trim();
+    /* Only dots is no name: `....`, and `.pdf` once its ending is taken off. */
+    if (!stem || /^\.+$/.test(stem)) return null;
+    return `${stem}${PDF}`;
+};
+
+/* --- the carrier's copy of what was sent ------------------------------------------ */
+
+/**
+ * Does this send ask the carrier to keep a preview of the fax? Only the
+ * boolean `true` does. The composer no longer asks; a portal built before
+ * that still sends `storePreview: true`, and is still given its preview.
+ * "true" in quotes is not the boolean, and is not a yes.
+ */
+export const asksForPreview = (value: unknown): boolean => value === true;
+
+/**
+ * May a preview link on a carrier event be kept on this fax? For a fax we
+ * sent, only if the send asked for a preview and the record says so: a link
+ * nobody asked for is the document, held by the carrier, at an address that
+ * works for whoever has it - not something to collect because it was offered.
+ * (A fax whose record does not say - one a carrier event reached before the
+ * send was recorded, or one sent before this was noted - did not ask, as far
+ * as anybody can tell.) A received fax is as it was.
+ */
+export const keepsPreview = (direction: unknown, fax: { previewRequested?: unknown } | null | undefined): boolean =>
+    direction === "inbound" || fax?.previewRequested === true;
+
+/* --- when the whole charge went back ------------------------------------------------ */
+
+/**
+ * "The whole charge went back", as the database is to work it out at the
+ * moment a fax is settled, from the fax's record as it stands then: the fax
+ * FAILED, money had been taken for it, and there was some to give back. That
+ * is exactly when refundFor answers with a refund.
+ *
+ * It is worked out there, in the update that claims the settlement, and not
+ * written a moment later: a fax marked settled must never be left saying the
+ * wrong thing about its money because a second write was lost.
+ *
+ * A failed fax that was never charged - wholly inside the line's allowance, or
+ * not charged at all - had no charge to go back. Its allowance pages are given
+ * back all the same; that is not a refund.
+ */
+export const refundedInFull = (newStatus: unknown): Record<string, unknown> | boolean => {
+    if (String(newStatus ?? "").toLowerCase() !== "failed") return false;
+    const taken = (field: string) => ({ $max: [{ $ifNull: [field, 0] }, 0] });
+    return {
+        $and: [
+            { $eq: ["$direction", "outbound"] },
+            { $eq: ["$usageChargeDeducted", true] },
+            { $gt: [{ $add: [taken("$usageCreditsDeducted"), taken("$usageWalletDeducted")] }, 0] },
+        ],
+    };
+};
+
 /* --- the carrier's credentials --------------------------------------------- */
 
 /* default-api knows which carrier account a company's faxes go out on and says
@@ -954,7 +1073,7 @@ export const checkLedgerRequest = (
    added to a fax's record later. There is no file name here, no address of
    the document or its preview, no event id, and nobody's id. */
 const LEDGER_FIELDS = {
-    faxId: 1, createdAt: 1, finishedAt: 1, direction: 1, status: 1, failureReason: 1,
+    faxId: 1, createdAt: 1, finishedAt: 1, direction: 1, status: 1, failureReason: 1, failureDetail: 1,
     localNumber: 1, remoteNumber: 1, from: 1, to: 1,
     pageCount: 1, carrierPageCount: 1, settledPages: 1, allowancePages: 1, allowanceReturned: 1,
     faxRate: 1, usageRefunded: 1,
@@ -1010,6 +1129,7 @@ export interface LedgerRow {
     remote_number: string | null;
     status: string;
     failure_reason: string | null;
+    failure_detail: string | null;
     pages: number;
     settled_pages: number | null;
     allowance_pages: number;
@@ -1049,7 +1169,8 @@ const isoOf = (value: unknown): string | null => {
  *   cost             what was paid for it in the end, as usage counts it:
  *                    what it settled at; nothing when the whole charge went
  *                    back; before it is settled, what is being held for it
- *   refunded         the whole charge went back, because the fax failed
+ *   refunded         the whole charge went back, because the fax failed. A
+ *                    failed fax nothing was charged for had none to go back
  *
  * Money is a number of dollars, to the four places a settlement uses, and no
  * figure here is ever below zero.
@@ -1069,6 +1190,8 @@ export const ledgerRow = (fax: Record<string, any> | null | undefined): LedgerRo
         remote_number: toE164(fax?.remoteNumber || (inbound ? fax?.from : fax?.to)) || null,
         status: String(fax?.status ?? ""),
         failure_reason: fax?.failureReason ? String(fax.failureReason) : null,
+        /* The carrier's own words for it; cleaned again on the way out, whatever the record holds. */
+        failure_detail: cleanFailureDetail(fax?.failureDetail),
         pages: fax?.status === "failed" ? faxPages(fax) ?? 0 : count(fax?.usagePages),
         settled_pages: settled ? count(fax?.settledPages) : null,
         allowance_pages: inbound ? 0 : Math.max(count(fax?.allowancePages) - count(fax?.allowanceReturned), 0),

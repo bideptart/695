@@ -186,11 +186,23 @@ const message = (r) => r.body?.error?.message ?? r.body?.data?.message ?? null;
   const { telnyx_details: inTheBody, ...withoutCredentials } = sendable;
   const carrier = { "x-fax-carrier": JSON.stringify({ telnyx_api_key: FAKE_KEY, telnyx_fax_connection_id: "smoke-connection" }) };
 
+  /* The same request names its document as somebody hostile might: a path, a
+     line break and a header, markup. The name is a field of the body, so it is
+     in the log - written by JSON, which writes a line break as two characters
+     and so cannot be made to start a line of the log. */
+  const HOSTILE_NAME = "a\r\nSet-Cookie: x=1\n[2026-01-01T00:00:00.000Z] Request: POST forged ../../etc/passwd <img src=x onerror=alert(1)>.pdf";
   let mark = logMark();
-  r = await call(port, "fax/send", { ...withoutCredentials, to: "+14155550142" }, { ...tenant, ...carrier });
+  r = await call(port, "fax/send", { ...withoutCredentials, to: "+14155550142", fileName: HOSTILE_NAME }, { ...tenant, ...carrier });
   check("credentials in the x-fax-carrier header are taken: the send gets as far as checking the line", r.status, 503);
   let written = loggedSince(mark);
   check("...the request is in the request log, with its ordinary fields", [written.includes("fax/send"), written.includes('"to":"+14155550142"')], [true, true]);
+  const entries = written.split("\n").filter((line) => line !== "");
+  check("...as one line for the request and one for the answer, whatever the document was called",
+    [entries.length, /^\[[^\]]+\] Request: POST \S+\/api\/v1\/fax\/send - Body: \{.*\}$/.test(entries[0] ?? ""), /^\[[^\]]+\] Response: 503 - Body: \{.*\}$/.test(entries[1] ?? "")],
+    [2, true, true]);
+  check("...the name's line breaks written out as text, not as line breaks",
+    [written.includes("\r"), written.includes('"fileName":"a\\r\\nSet-Cookie: x=1\\n[2026-01-01T00:00:00.000Z] Request: POST forged'), written.split("\n").filter((line) => /Request: POST forged/.test(line) && !/fax\/send/.test(line)).length],
+    [false, true, 0]);
   check("...and nothing of the key is: not the key, not either half of it, not its field, not the header",
     [FAKE_KEY, FAKE_KEY_ID, FAKE_KEY_SECRET, "telnyx_details", "telnyx_api_key", "smoke-connection", "x-fax-carrier"].filter((secret) => written.includes(secret)), []);
   check("...nor in what was sent back", JSON.stringify(r.body).includes("KEY"), false);
@@ -270,15 +282,20 @@ const message = (r) => r.body?.error?.message ?? r.body?.data?.message ?? null;
     data: { id, event_type: type, payload: { fax_id: "smoke-out-1", direction: "outbound", ...extra } },
     direction: "outbound", fromNumber: OUR, toNumber: THEIR, sender_user_uuid: "user-1",
   });
-  r = await call(port, "fax/webhook/inbound", outboundEvent("fax.failed", "f1", { failure_reason: "user_busy" }), tenant);
+  r = await call(port, "fax/webhook/inbound", outboundEvent("fax.failed", "f1", { failure_reason: "fax_signaling_error", internal_failure_reason: "fs_fax_diconnected_after_permitted_retries" }), tenant);
   check("a failed charged fax asks default-api for a refund of exactly what was taken",
     [r.status, r.body?.data?.result?.billing], [200, { action: "refund", credits_deducted: 0.004, wallet_deducted: 0.01 }]);
   check("...a fax we sent is never one that has arrived; its pages are the ones asked for",
     [r.body?.data?.result?.first_received, r.body?.data?.result?.fax?.pages], [false, 2]);
   r = await call(port, "fax/webhook/inbound", outboundEvent("fax.failed", "f2", { failure_reason: "user_busy" }), tenant);
   check("a second failure event refunds nothing", [r.status, r.body?.data?.result?.billing], [200, { action: "none" }]);
-  r = await call(port, "fax/webhook/inbound", outboundEvent("fax.delivered", "f3", {}), tenant);
+  r = await call(port, "fax/webhook/inbound", outboundEvent("fax.delivered", "f3", { preview_url: `${fake.base}/carrier/preview.pdf` }), tenant);
   check("a late 'delivered' does not un-fail it", r.body?.data?.result?.fax?.status, "failed");
+  const failedFax = await messages.findOne({ faxId: "smoke-out-1" });
+  check("the failed fax keeps the carrier's own account of the failure, beside the reason, through the events that said nothing",
+    [failedFax?.failureReason, failedFax?.failureDetail], ["fax_signaling_error", "fs_fax_diconnected_after_permitted_retries"]);
+  check("...says its whole charge went back, because it did", failedFax?.usageRefunded, true);
+  check("...and keeps no preview link, having asked the carrier for none", [failedFax?.previewUrl ?? null, JSON.stringify(failedFax).includes("preview.pdf")], [null, false]);
 
   /* --- charged outbound faxes the carrier counted differently --------------- */
   const charged = (faxId, extra) => ({
@@ -406,7 +423,7 @@ const message = (r) => r.body?.error?.message ?? r.body?.data?.message ?? null;
     charged("smoke-on-its-way", { ...inFebruary, pageCount: 4, allowancePages: 1, usageWalletDeducted: 0.021, faxCost: 0.021 }),
   ]);
   const failedEvent = (faxId, id) => ({
-    data: { id, event_type: "fax.failed", payload: { fax_id: faxId, direction: "outbound", failure_reason: "user_busy" } },
+    data: { id, event_type: "fax.failed", payload: { fax_id: faxId, direction: "outbound", failure_reason: "user_busy", internal_failure_reason: "remote hung up\r\n(cause 16) \u00e9" } },
     direction: "outbound", fromNumber: OUR, toNumber: THEIR, sender_user_uuid: "user-1",
   });
   r = await call(port, "fax/webhook/inbound", delivered("smoke-part", "a1", 1), tenant);
@@ -476,7 +493,7 @@ const message = (r) => r.body?.error?.message ?? r.body?.data?.message ?? null;
   /* February 2020 holds the four faxes of the settlement tests above, made in
      one moment: newest first is then the last one written first. */
   const february = { from: "2020-02-01", to: "2020-02-29" };
-  const ROW = ["fax_id", "created_at", "finished_at", "did_number", "direction", "remote_number", "status", "failure_reason",
+  const ROW = ["fax_id", "created_at", "finished_at", "did_number", "direction", "remote_number", "status", "failure_reason", "failure_detail",
     "pages", "settled_pages", "allowance_pages", "charged_pages", "rate", "cost", "refunded"];
   r = await call(port, "fax/ledger", february, tenant);
   check("the history answers in the usual envelope", [r.status, r.body?.success, message(r), Object.keys(result(r) ?? {})],
@@ -486,7 +503,7 @@ const message = (r) => r.body?.error?.message ?? r.body?.data?.message ?? null;
   check("...newest first", result(r)?.rows.map((row) => row.fax_id), ["smoke-on-its-way", "smoke-free-ok", "smoke-free", "smoke-part"]);
   check("...each row the named fields, in the order they are documented in, and no others", result(r)?.rows.map((row) => Object.keys(row)), [ROW, ROW, ROW, ROW]);
   const finished = (row) => ({ ...row, finished_at: row.finished_at === null ? null : /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(row.finished_at) });
-  const ours = { created_at: "2020-02-10T12:00:00.000Z", did_number: OUR, direction: "outbound", remote_number: THEIR, rate: 0.007 };
+  const ours = { created_at: "2020-02-10T12:00:00.000Z", did_number: OUR, direction: "outbound", remote_number: THEIR, failure_detail: null, rate: 0.007 };
   /* `check` compares what is written out, so the fields are put in the row's own order. */
   const asRow = (fields) => Object.fromEntries(ROW.map((name) => [name, fields[name]]));
   check("a fax still on its way: what was asked for, and what is being held for it", finished(result(r)?.rows[0]), asRow({
@@ -497,7 +514,9 @@ const message = (r) => r.body?.error?.message ?? r.body?.data?.message ?? null;
     pages: 2, settled_pages: 2, allowance_pages: 2, charged_pages: 0, cost: 0, refunded: false }));
   check("a failed fax: how big it was, why it failed, and nothing standing against the line", finished(result(r)?.rows[2]), asRow({
     fax_id: "smoke-free", ...ours, finished_at: true, status: "failed", failure_reason: "user_busy",
-    pages: 5, settled_pages: 0, allowance_pages: 0, charged_pages: 0, cost: 0, refunded: true }));
+    /* What the carrier said, as plain text. Nothing had been charged for it, so nothing was refunded. */
+    failure_detail: "remote hung up(cause 16)",
+    pages: 5, settled_pages: 0, allowance_pages: 0, charged_pages: 0, cost: 0, refunded: false }));
   check("a fax delivered short: what went, what was given back, what it cost in the end", finished(result(r)?.rows[3]), asRow({
     fax_id: "smoke-part", ...ours, finished_at: true, status: "delivered", failure_reason: null,
     pages: 1, settled_pages: 1, allowance_pages: 1, charged_pages: 0, cost: 0, refunded: false }));
@@ -535,7 +554,7 @@ const message = (r) => r.body?.error?.message ?? r.body?.data?.message ?? null;
   const receivedRow = result(r)?.rows[0] ?? {};
   check("a received fax's row", { ...receivedRow, created_at: typeof receivedRow.created_at, finished_at: typeof receivedRow.finished_at }, {
     fax_id: "smoke-in-1", created_at: "string", finished_at: "string", did_number: OUR, direction: "inbound", remote_number: THEIR,
-    status: "received", failure_reason: null, pages: 4, settled_pages: null, allowance_pages: 0, charged_pages: 0, rate: null, cost: 0, refunded: false });
+    status: "received", failure_reason: null, failure_detail: null, pages: 4, settled_pages: null, allowance_pages: 0, charged_pages: 0, rate: null, cost: 0, refunded: false });
   const kept = await messages.findOne({ faxId: "smoke-in-1" });
   check("...whose record does hold the document's name and addresses",
     [kept?.fileName, kept?.storedMediaUrl?.endsWith("/fax/stored-in.pdf"), kept?.mediaUrl?.endsWith("/carrier/in.pdf")], ["stored-in.pdf", true, true]);

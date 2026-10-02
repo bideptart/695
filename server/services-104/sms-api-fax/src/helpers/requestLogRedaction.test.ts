@@ -79,6 +79,17 @@ const TEXTS = [
     '{"pass\\"word":"odd name","to\\\\ken":"odd"}', '{"PASSWORD":"UP","Otp":"1"}',
     "host/api/v1/sms/list?securityCode=open-sesame&page=2", "host/x?token=abc&otp=123456&to=%2B1415&secure_code=zzz#frag",
     "host/x?token=*****&page=1", "host/x?hotplug=1&laptop=2", "a=1&password=p%40ss&b=2", "?otp=", "?otp", "&=x",
+    /* Signed addresses: what makes the link work is hidden, in an address and nowhere else. */
+    '{"success":true,"data":{"result":{"url":"https://bucket.example/c/fax/3f2b.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIDEXAMPLE%2F20261002%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261002T090000Z&X-Amz-Expires=3600&X-Amz-SignedHeaders=host&X-Amz-Signature=0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0","file_name":"3f2b.pdf"}}}',
+    "PUT https://bucket.example/c/fax/3f2b.pdf?X-Amz-Security-Token=FwoGZXIvYXdzExample%2F%2F&X-Amz-Signature=abcdef0123456789 done",
+    "https://files.example/preview.pdf?AWSAccessKeyId=AKIDEXAMPLE&Expires=1790000000&Signature=dGhpcyBpcyBub3QgcmVhbA%3D%3D",
+    "https://carrier.example/media/in.pdf?sig=Zm9vYmFyYmF6&exp=1790000000", "https://carrier.example/media/in.pdf?exp=1790000000&SIG=Zm9vYmFyYmF6#page=1",
+    '{"note":"open \\"https://files.example/p.pdf?Signature=dGhpcw%3D%3D&x=1\\" today"}',
+    '{"preview":"https:\\/\\/files.example\\/p.pdf?X-Amz-Signature=abcdef0123\\u0026x=1"}',
+    "https://files.example/p.pdf?Signature=*****&x=1", "https://files.example/p.pdf?sig=", "https://files.example/p.pdf?signature_id=7&design=2&sign=ok",
+    /* A field of a body called `signature` is somebody's sign-off, not a secret. */
+    '{"signature":"Kind regards, Alice","sig":"A.","Signature":"Bob","message":"x-amz-signature is a header"}',
+    "signature=Kind+regards&sig=A", "Signature: dGhpcw==", "x?a=1&X-Amz-SignedHeaders=host&X-Amz-Expires=3600",
     /* Card numbers: real schemes with a valid check digit, and long numbers that are not cards. */
     "card 4242424242424242 was used", "card 4242 4242 4242 4242 was used", "card 4242-4242-4242-4242", "amex 378282246310005",
     "5555555555554444 and 2223003122003222 and 6011111111111117 and 3530111333300000",
@@ -88,7 +99,7 @@ const TEXTS = [
     /* Nothing secret: left exactly as it is. */
     "", " ", "\n", "plain text", '{"from":"+12125550100","to":"+14155550199","pageCount":7}', "Response: 200 - Body: undefined",
     '{"success":false,"error":{"message":"Limit must be a whole number from 1 to 200"}}',
-    "unbalanced {\"password\":\"abc", "\"password\":", '{"a":"b\\"c","password":"q\\"r"}', "\u0000  odd bytes 😀 token=abc",
+    "unbalanced {\"password\":\"abc", "\"password\":", '{"a":"b\\"c","password":"q\\"r"}', "\u0000\u2028 odd bytes \ud83d\ude00 token=abc",
     `${"x".repeat(5000)}"token":"abc"${"y".repeat(5000)}`,
 ];
 const TEXT_INPUTS: unknown[] = [...TEXTS, null, undefined, 42, true, { a: 1 }, ["token=abc"], { toString() { throw new Error("no text"); } }];
@@ -235,6 +246,18 @@ test("a response is logged as it was sent unless it holds a secret-named field, 
     const quiet = `{"data":{"note":"${FAKE_KEY}"}}`;
     assert.equal(responseBodyForLog(quiet), quiet);
     assert.equal(redactLogText(`Response: 200 - Body: ${responseBodyForLog(quiet)}`).includes(KEY_SECRET), false);
+});
+
+test("what makes a signed address work is hidden; the address, and a body's `signature`, are left to be read", () => {
+    const signed = "https://bucket.example/c/fax/3f2b.pdf?X-Amz-Credential=AKIDEXAMPLE%2Fs3&X-Amz-Expires=3600&X-Amz-Signature=0f1e2d3c4b5a6978";
+    assert.equal(redactLogText(`Response: 200 - Body: {"url":"${signed}","file_name":"3f2b.pdf"}`),
+        `Response: 200 - Body: {"url":"https://bucket.example/c/fax/3f2b.pdf?X-Amz-Credential=${MASK}&X-Amz-Expires=3600&X-Amz-Signature=${MASK}","file_name":"3f2b.pdf"}`);
+    assert.equal(redactLogText("https://files.example/p.pdf?Expires=1790000000&Signature=dGhpcw%3D%3D"), `https://files.example/p.pdf?Expires=1790000000&Signature=${MASK}`);
+    assert.equal(redactLogText("https://carrier.example/in.pdf?sig=Zm9vYmFy&exp=1"), `https://carrier.example/in.pdf?sig=${MASK}&exp=1`);
+    /* Inside a string inside a string, the value ends at the backslash before the closing quote. */
+    assert.equal(redactLogText('{"note":"open \\"https://f.example/p.pdf?Signature=dGhpcw\\" today"}'), `{"note":"open \\"https://f.example/p.pdf?Signature=${MASK}\\" today"}`);
+    /* Not in an address: left exactly as it is. */
+    for (const plain of ['{"signature":"Kind regards, Alice","sig":"A."}', "signature=Kind+regards", "Signature: dGhpcw=="]) assert.equal(redactLogText(plain), plain);
 });
 
 test("the code an internal call is let in by is hidden in the address and in a body", () => {

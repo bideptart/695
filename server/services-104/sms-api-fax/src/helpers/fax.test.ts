@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import {
     allowanceKey, allowanceSplit, carrierPages, checkAllowanceRequest, checkLedgerRequest, checkMediaUrl, checkUsageRequest,
     claimVerdict, clearsUnread, digitsOf, faxPages, historyFilter, isAllowancePeriod, isFinalStatus, isIdempotencyKey,
+    asksForPreview, cleanFailureDetail, cleanFileName, keepsPreview, refundedInFull,
     isLedgerDate, ledgerAnswer, ledgerPipeline, ledgerRow, lineDigits, periodBounds, periodOf, publicApiOrigins, refundFor,
     sendAllowance, sendBodyWithCarrier, settlementFor, shouldAdvance, statusFromEvent, threadIdFor, toE164, unreadOf, usageAnswer,
     usagePipeline, FAX_CARRIER_HEADER,
@@ -376,6 +377,127 @@ test("whatever the carrier counted, pages and money add up", () => {
             }
         }
     }
+});
+
+/* --- what the carrier said went wrong ------------------------------------------ */
+
+test("the carrier's own account of a failure is kept as plain text, 200 characters at most", () => {
+    assert.equal(cleanFailureDetail("fs_fax_diconnected_after_permitted_retries"), "fs_fax_diconnected_after_permitted_retries");
+    assert.equal(cleanFailureDetail("  Remote side hung up (cause 16).  "), "Remote side hung up (cause 16).");
+    /* Control characters, line breaks and anything outside ASCII are taken out, not swapped for something else. */
+    assert.equal(cleanFailureDetail("line one\r\nSet-Cookie: x=1\tend\u0000\u001b[31m"), "line oneSet-Cookie: x=1end[31m");
+    assert.equal(cleanFailureDetail("caf\u00e9 \u202egnp.exe \ud83d\ude00 \u2028ok\u007f"), "caf gnp.exe  ok");
+    const long = cleanFailureDetail("x".repeat(5000))!;
+    assert.deepEqual([long.length, long], [200, "x".repeat(200)]);
+    /* The cut does not leave a space hanging at the end. */
+    assert.equal(cleanFailureDetail(`${"y".repeat(199)} and more`), "y".repeat(199));
+    for (const out of ["a\r\nb", "x".repeat(5000), "\u00e9t\u00e9"]) assert.match(cleanFailureDetail(out)!, /^[\x20-\x7E]{1,200}$/);
+});
+
+test("anything that is not text, or has nothing left once cleaned, is no detail at all", () => {
+    for (const nothing of ["", "   ", "\r\n\t", "\u00e9\u00e8", "\ud83d\ude00", null, undefined, 0, 17, true, {}, { reason: "x" }, ["fs_error"], { toString: () => "fs_error" }]) {
+        assert.equal(cleanFailureDetail(nothing), null, JSON.stringify(nothing));
+    }
+});
+
+/* --- the document's own name ----------------------------------------------------- */
+
+test("the name of the attached file is kept as a label, and ends .pdf", () => {
+    assert.equal(cleanFileName("Quarterly report.pdf"), "Quarterly report.pdf");
+    assert.equal(cleanFileName("  Scan 12.PDF  "), "Scan 12.pdf");
+    assert.equal(cleanFileName("report"), "report.pdf");
+    assert.equal(cleanFileName("report.docx"), "report.docx.pdf");
+    assert.equal(cleanFileName("r\u00e9sum\u00e9 (final) \u2013 v2.pdf"), "r\u00e9sum\u00e9 (final) \u2013 v2.pdf");
+    assert.equal(cleanFileName("\u5408\u540c.pdf"), "\u5408\u540c.pdf");
+    /* Only the file's own name, wherever a browser or a person says it was. */
+    assert.equal(cleanFileName("C:\\fakepath\\Invoice (final).pdf"), "Invoice (final).pdf");
+    assert.equal(cleanFileName("/home/alice/faxes/contract.pdf"), "contract.pdf");
+    assert.equal(cleanFileName("..hidden.pdf"), "hidden.pdf");
+    assert.equal(cleanFileName(". . name.pdf"), "name.pdf");
+});
+
+test("a hostile name is made harmless to keep and to show: no path, nothing unseen, no leading dot, 120 characters", () => {
+    const cases: Array<[unknown, string | null]> = [
+        ["../../etc/passwd", "passwd.pdf"],
+        ["..\\..\\windows\\system32\\x.pdf", "x.pdf"],
+        ["..%2F..%2Fetc%2Fpasswd", "%2F..%2Fetc%2Fpasswd.pdf"],
+        ["a\r\nSet-Cookie: x=1.pdf", "aSet-Cookie: x=1.pdf"],
+        ["tab\there\u0000nul\u001b[0m.pdf", "tabherenul[0m.pdf"],
+        /* Not escaped: the portal draws it as text, and an escape would be shown as one. */
+        ["<img src=x onerror=alert(1)>.pdf", "<img src=x onerror=alert(1)>.pdf"],
+        ["\"quoted\" & 'single'.pdf", "\"quoted\" & 'single'.pdf"],
+        /* A right-to-left override that would make `fdp.exe` read as `exe.pdf`, and a zero-width space. */
+        ["invoice\u202efdp.exe", "invoicefdp.exe.pdf"],
+        ["a\u200bb\u2028c\u2029d.pdf", "abcd.pdf"],
+        ["x".repeat(5000), `${"x".repeat(116)}.pdf`],
+        [`${"y".repeat(5000)}.pdf`, `${"y".repeat(116)}.pdf`],
+        [`${"z".repeat(200)}.PDF`, `${"z".repeat(116)}.pdf`],
+        /* Nothing usable: the caller falls back to the name in the document's address. */
+        ["", null], [".pdf", null], ["....", null], ["   ", null], ["..pdf", null], [". . .", null], ["/", null], ["\\\\", null], ["../..", null],
+        ["\r\n", null], ["\u200b.pdf", null], [undefined, null], [null, null], [17, null], [true, null], [{}, null], [["a.pdf"], null],
+        [{ toString: () => "a.pdf" }, null],
+    ];
+    for (const [sent, expected] of cases) {
+        const out = cleanFileName(sent);
+        assert.equal(out, expected, JSON.stringify(sent)?.slice(0, 60));
+        if (out === null) continue;
+        assert.ok(out.length <= 120, `${out.length} characters`);
+        assert.equal(/[\/\\]/.test(out), false, "a path separator");
+        assert.equal(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e]/.test(out), false, "a control character");
+        assert.equal(/^[.\s]/.test(out), false, "a leading dot or space");
+        assert.equal(out.endsWith(".pdf"), true);
+        /* Cleaning what is already clean changes nothing. */
+        assert.equal(cleanFileName(out), out);
+    }
+});
+
+test("cutting a name to 120 characters keeps .pdf and never leaves half a character", () => {
+    const faces = cleanFileName("\ud83d\ude00".repeat(200))!;
+    assert.deepEqual([faces.length, faces], [120, `${"\ud83d\ude00".repeat(58)}.pdf`]);
+    /* The 116th and 117th code units are one character: it is left out whole. */
+    const split = cleanFileName(`${"x".repeat(115)}\ud83d\ude00tail.pdf`)!;
+    assert.deepEqual([split.length, split], [119, `${"x".repeat(115)}.pdf`]);
+    /* Half a character on its own is not a character. */
+    assert.equal(cleanFileName("\ud83d.pdf"), null);
+    assert.equal(cleanFileName("a\ude00b.pdf"), "ab.pdf");
+});
+
+/* --- the carrier's copy of what was sent ------------------------------------------- */
+
+test("only the boolean true asks the carrier for a preview", () => {
+    assert.equal(asksForPreview(true), true);
+    for (const no of [undefined, null, false, "true", "TRUE", "1", 1, "yes", {}, [], [true]]) assert.equal(asksForPreview(no), false, JSON.stringify(no));
+});
+
+test("a preview link is kept for a fax we sent only if the send asked for one", () => {
+    assert.equal(keepsPreview("outbound", { previewRequested: true }), true);
+    for (const record of [{ previewRequested: false }, {}, null, undefined, { previewRequested: "true" }, { previewRequested: 1 }]) {
+        assert.equal(keepsPreview("outbound", record as any), false, JSON.stringify(record));
+    }
+    /* A received fax is as it was. */
+    assert.equal(keepsPreview("inbound", null), true);
+    assert.equal(keepsPreview("inbound", { previewRequested: false }), true);
+});
+
+/* --- when the whole charge went back ------------------------------------------------ */
+
+test("the whole charge went back only for a fax that failed, was charged, and had money taken", () => {
+    /* Nothing but a failure is a refund in full: a fax delivered short is refunded in part. */
+    for (const status of ["delivered", "received", "sending", "queued", "", null, undefined]) assert.equal(refundedInFull(status), false, String(status));
+    const taken = (field: string) => ({ $max: [{ $ifNull: [field, 0] }, 0] });
+    assert.deepEqual(refundedInFull("failed"), {
+        $and: [
+            { $eq: ["$direction", "outbound"] },
+            { $eq: ["$usageChargeDeducted", true] },
+            { $gt: [{ $add: [taken("$usageCreditsDeducted"), taken("$usageWalletDeducted")] }, 0] },
+        ],
+    });
+    assert.deepEqual(refundedInFull("FAILED"), refundedInFull("failed"));
+    /* The same three conditions refundFor answers a refund on - the repository's tests hold the two together. */
+    assert.equal(refundFor({ ...charged, usageChargeDeducted: false }, "failed").action, "none");
+    assert.equal(refundFor({ ...charged, usageCreditsDeducted: 0, usageWalletDeducted: 0 }, "failed").action, "none");
+    assert.equal(refundFor({ ...charged, direction: "inbound" }, "failed").action, "none");
+    assert.equal(refundFor(charged, "failed").action, "refund");
 });
 
 /* --- the carrier's credentials ------------------------------------------------ */
@@ -972,14 +1094,14 @@ const DOCUMENT_FIELDS = [
     "remoteCompanyId", "remoteName", "companyId", "faxMessageId", "telnyx_details", "telnyx_api_key", "document",
 ];
 const ROW_FIELDS = [
-    "fax_id", "created_at", "finished_at", "did_number", "direction", "remote_number", "status", "failure_reason",
+    "fax_id", "created_at", "finished_at", "did_number", "direction", "remote_number", "status", "failure_reason", "failure_detail",
     "pages", "settled_pages", "allowance_pages", "charged_pages", "rate", "cost", "refunded",
 ];
 
 test("only named fields leave the database for a history row, and none of them is the document's", () => {
     const fields = (ledgerPipeline(COMPANY, asked({})) as any[])[1].$project;
     assert.deepEqual(Object.keys(fields).sort(), [
-        "allowancePages", "allowanceReturned", "carrierPageCount", "createdAt", "direction", "failureReason", "faxId", "faxRate",
+        "allowancePages", "allowanceReturned", "carrierPageCount", "createdAt", "direction", "failureDetail", "failureReason", "faxId", "faxRate",
         "finishedAt", "from", "localNumber", "pageCount", "remoteNumber", "settledPages", "status", "to",
         "usageChargedPages", "usageCost", "usagePages", "usageRefunded",
     ]);
@@ -1011,7 +1133,7 @@ const sentFax = {
 test("a history row says when, which line, who with, how it ended and what it cost", () => {
     assert.deepEqual(ledgerRow(sentFax), {
         fax_id: "fax-1", created_at: "2026-10-02T09:15:00.000Z", finished_at: null,
-        did_number: "+12125550100", direction: "outbound", remote_number: "+14155550199", status: "sending", failure_reason: null,
+        did_number: "+12125550100", direction: "outbound", remote_number: "+14155550199", status: "sending", failure_reason: null, failure_detail: null,
         /* Not settled yet: what was asked for, and what is being held for it. */
         pages: 7, settled_pages: null, allowance_pages: 3, charged_pages: 4, rate: 0.007, cost: 0.028, refunded: false,
     });
@@ -1037,13 +1159,24 @@ test("a failed fax's row shows how big it was, that it cost nothing and that its
     });
     assert.deepEqual(failed, {
         fax_id: "fax-1", created_at: "2026-10-02T09:15:00.000Z", finished_at: "2026-10-02T09:16:00.000Z",
-        did_number: "+12125550100", direction: "outbound", remote_number: "+14155550199", status: "failed", failure_reason: "user_busy",
+        did_number: "+12125550100", direction: "outbound", remote_number: "+14155550199", status: "failed", failure_reason: "user_busy", failure_detail: null,
         pages: 7, settled_pages: 0, allowance_pages: 0, charged_pages: 0, rate: 0.007, cost: 0, refunded: true,
     });
     /* The carrier's count, when it gave one for a fax that did not arrive. */
     assert.equal(ledgerRow({ ...sentFax, status: "failed", carrierPageCount: 2, settledPages: 0, usagePages: 0 }).pages, 2);
     /* The whole charge went back even if what it settled at was never written down. */
     assert.equal(ledgerRow({ ...sentFax, status: "failed", usageRefunded: true, usagePages: 7, usageCost: 0.028 }).cost, 0);
+});
+
+test("a row carries the carrier's own account of a failure, cleaned, after the reason", () => {
+    const failed = { ...sentFax, status: "failed", failureReason: "fax_signaling_error", failureDetail: "fs_fax_diconnected_after_permitted_retries" };
+    const row = ledgerRow(failed);
+    assert.deepEqual([row.failure_reason, row.failure_detail], ["fax_signaling_error", "fs_fax_diconnected_after_permitted_retries"]);
+    assert.equal(Object.keys(row).indexOf("failure_detail"), Object.keys(row).indexOf("failure_reason") + 1);
+    /* Whatever the record holds, what goes out is plain text or nothing. */
+    assert.equal(ledgerRow({ ...failed, failureDetail: "a\r\nb\u00e9" }).failure_detail, "ab");
+    assert.equal(ledgerRow({ ...failed, failureDetail: "z".repeat(900) }).failure_detail, "z".repeat(200));
+    for (const none of [null, undefined, "", "  ", 7, { $ne: "" }]) assert.equal(ledgerRow({ ...failed, failureDetail: none }).failure_detail, null);
 });
 
 test("a received fax's row has the carrier's page count, and no allowance, charge or rate", () => {
@@ -1054,7 +1187,7 @@ test("a received fax's row has the carrier's page count, and no allowance, charg
         usagePages: 3, usageChargedPages: 0, usageCost: 0,
     }), {
         fax_id: "in-1", created_at: "2026-10-02T10:00:00.000Z", finished_at: "2026-10-02T10:01:00.000Z",
-        did_number: "+12125550100", direction: "inbound", remote_number: "+14155550199", status: "received", failure_reason: null,
+        did_number: "+12125550100", direction: "inbound", remote_number: "+14155550199", status: "received", failure_reason: null, failure_detail: null,
         pages: 3, settled_pages: null, allowance_pages: 0, charged_pages: 0, rate: null, cost: 0, refunded: false,
     });
     /* Allowance pages on a received fax's record are not pages of the line's allowance. */
@@ -1075,7 +1208,7 @@ test("a history row is sound whatever the record holds: no negative figure, no s
 
     /* Nothing at all still makes a row of the right shape. */
     assert.deepEqual(ledgerRow(undefined), {
-        fax_id: "", created_at: null, finished_at: null, did_number: "", direction: "outbound", remote_number: null, status: "", failure_reason: null,
+        fax_id: "", created_at: null, finished_at: null, did_number: "", direction: "outbound", remote_number: null, status: "", failure_reason: null, failure_detail: null,
         pages: 0, settled_pages: null, allowance_pages: 0, charged_pages: 0, rate: null, cost: 0, refunded: false,
     });
     assert.equal(ledgerRow({ ...sentFax, createdAt: "not a time" }).created_at, null);

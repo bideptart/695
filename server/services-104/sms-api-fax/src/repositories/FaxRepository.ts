@@ -1,10 +1,11 @@
 import { randomUUID } from "crypto";
 import { HttpException } from "@/exceptions/HttpException";
 import {
-    allowanceKey, allowanceSplit, BillingAction, carrierPages, checkAllowanceRequest, checkLedgerRequest, checkMediaUrl,
-    checkUsageRequest, claimVerdict, clearsUnread, digitsOf, FAX_NOT_CONFIGURED, faxPages, historyFilter, isAllowancePeriod, isFinalStatus,
-    isIdempotencyKey, ledgerAnswer, ledgerPipeline, periodOf, publicApiOrigins, sendAllowance, settlementFor,
-    shouldAdvance, statusFromEvent, threadIdFor, toE164, unreadOf, usageAnswer, usagePipeline,
+    allowanceKey, allowanceSplit, asksForPreview, BillingAction, carrierPages, checkAllowanceRequest, checkLedgerRequest,
+    checkMediaUrl, checkUsageRequest, claimVerdict, cleanFailureDetail, cleanFileName, clearsUnread, digitsOf, FAX_NOT_CONFIGURED,
+    faxPages, historyFilter, isAllowancePeriod, isFinalStatus, isIdempotencyKey, keepsPreview, ledgerAnswer, ledgerPipeline,
+    periodOf, publicApiOrigins, refundedInFull, sendAllowance, settlementFor, shouldAdvance, statusFromEvent, threadIdFor,
+    toE164, unreadOf, usageAnswer, usagePipeline,
 } from "@/helpers/fax";
 import { FaxAllowanceModel } from "@/models/FaxAllowanceModel";
 import { FaxMessageModel } from "@/models/FaxMessageModel";
@@ -19,7 +20,7 @@ import { FaxMediaStore } from "@/services/FaxMediaStore";
    and the carrier event ids, are this service's working state, not the
    customer's business - what they ended up paying for is. */
 const PUBLIC_FIELDS =
-    "faxId faxMessageId direction from to status failureReason pageCount carrierPageCount settledPages settledCost " +
+    "faxId faxMessageId direction from to status failureReason failureDetail pageCount carrierPageCount settledPages settledCost " +
     "fileName mediaUrl storedMediaUrl originalMediaUrl previewUrl faxRate faxCost remoteName createdAt updatedAt finishedAt";
 
 /* A request's hold on an idempotency key, or the fax the key already sent. */
@@ -207,12 +208,13 @@ export class FaxRepository {
             claim = { id: outcome.id, token: outcome.token };
         }
 
+        const previewAsked = asksForPreview(body?.storePreview);
         let sent: { id: string; status?: string };
         try {
             sent = await this.carrier.send({
                 apiKey, connectionId, from, to,
                 mediaUrl: String(body.mediaUrl).trim(),
-                storePreview: Boolean(body?.storePreview),
+                storePreview: previewAsked,
                 previewFormat: body?.previewFormat,
             });
         } catch (error: any) {
@@ -232,10 +234,16 @@ export class FaxRepository {
             direction: "outbound",
             from, to, localNumber: from, remoteNumber: to,
             pageCount: Number(body?.pageCount) || 0,
-            fileName: media.fileName,
+            /* What the person called the document, made safe to show. It is a
+               label and nothing else: the document is where mediaUrl says, and
+               nothing is ever found, fetched or stored by this name. Without
+               one, the name in the address - the media store's own - as before. */
+            fileName: cleanFileName(body?.fileName) ?? media.fileName,
             mediaUrl: String(body.mediaUrl).trim(),
             /* Our own copy: the portal uploaded it to our media store. */
             storedMediaUrl: String(body.mediaUrl).trim(),
+            /* Whether a preview link the carrier sends later is ours to keep. */
+            previewRequested: previewAsked,
             faxRate: Number(body?.fax_rate) || 0,
             faxCost: Number(body?.usage_deducted_amount ?? body?.fax_cost) || 0,
             /* False for a fax wholly inside the line's allowance: no money was
@@ -406,8 +414,14 @@ export class FaxRepository {
         const pages = carrierPages(payload?.page_count);
         if (pages !== null) set.carrierPageCount = pages;
         if (payload?.failure_reason && (advance || !current?.failureReason)) set.failureReason = String(payload.failure_reason);
+        /* The carrier's own account of it, kept on the same terms as the
+           reason: the one that came with the event that ended the fax, and
+           never wiped by a later event that says nothing. */
+        const detail = cleanFailureDetail(payload?.internal_failure_reason);
+        if (detail !== null && (advance || !current?.failureDetail)) set.failureDetail = detail;
         if (payload?.original_media_url) set.originalMediaUrl = String(payload.original_media_url);
-        if (payload?.preview_url) set.previewUrl = String(payload.preview_url);
+        /* A preview of a fax we sent is kept only if the send asked for one. */
+        if (payload?.preview_url && keepsPreview(direction, current)) set.previewUrl = String(payload.preview_url);
 
         if (direction === "inbound") {
             if (pages !== null) set.pageCount = pages;
@@ -469,7 +483,10 @@ export class FaxRepository {
                     faxId, usageWebhookFulfilled: { $ne: true },
                     $or: [{ usageChargeDeducted: true }, { allowancePages: { $gt: 0 } }],
                 },
-                { $set: { usageWebhookFulfilled: true, usageRefunded: status === "failed" } },
+                /* One update, with the rule for "the whole charge went back"
+                   inside it, applied to the record it finds: see
+                   refundedInFull. */
+                [{ $set: { usageWebhookFulfilled: true, usageRefunded: refundedInFull(status) } }],
                 { new: false },
             ).lean();
             if (claimed) {
