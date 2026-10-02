@@ -205,6 +205,21 @@ check('every kept key says why', [...KEPT_AT_SIGN_OUT, ...KEPT_PREFIXES_AT_SIGN_
 check('something may be kept only while there is a session', mayKeepForSession('a.session.token') === true);
 check('and not without one', [mayKeepForSession(null), mayKeepForSession(undefined), mayKeepForSession(''), mayKeepForSession('   '), mayKeepForSession(0)].every((kept) => kept === false));
 
+/* ---- nothing writes the person back after the wipe --------------------------- */
+/* The softphone marks which tab owns the line under a key that names the
+   person's extension, on a two-second heartbeat. It wrote that key back within
+   two seconds of the wipe. It does not write once the session is over. */
+{
+  const dialpad = fs.readFileSync(path.join(process.cwd(), 'src', 'context', 'dialpad-context.tsx'), 'utf8').replace(/\r\n/g, '\n');
+  const writer = dialpad.slice(dialpad.indexOf('const writeOwnership = () => {'), dialpad.indexOf('const claimOwnership = () => {'));
+  const code = writer.replace(/\/\*[\s\S]*?\*\//g, '');
+  check('the tab-owner heartbeat is found', writer.length > 0 && /window\.localStorage\.setItem\(ownerKey/.test(code));
+  check('it writes nothing once the session is over, or with no session', /^const writeOwnership = \(\) => \{\s*if \(sessionIsOverHere\(\) \|\| !localStorage\.getItem\(SESSION_NAME\)\) return;/.test(code), code.slice(0, 140));
+  const writes = [...dialpad.matchAll(/localStorage\.setItem\(ownerKey/g)].length;
+  check('and it is the only place that key is written', writes === 1, `${writes} writes`);
+  check('the key is not one the browser keeps at sign-out', !isKeptAtSignOut('mcm_sip_owner_v1:sip.example.invalid:1001'));
+}
+
 /* ---- a session that stopped working ---------------------------------------- */
 check('a lost session forgets the person', forgetsPersonWhenSessionIsLost({ paymentRequired: false, planPending: false }) === true);
 check('but not in the middle of a sign-up payment', forgetsPersonWhenSessionIsLost({ paymentRequired: true, planPending: false }) === false);

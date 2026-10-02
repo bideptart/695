@@ -2756,6 +2756,12 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
     };
 
     const writeOwnership = () => {
+      /* Not once the session is over, and not with no session at all. This
+         runs on a two-second heartbeat, and it wrote
+         `mcm_sip_owner_v1:<domain>:<extension>` - the person's extension, by
+         name - back into storage within two seconds of sign-out or a session
+         end having emptied it. */
+      if (sessionIsOverHere() || !localStorage.getItem(SESSION_NAME)) return;
       const owner: SipTabOwner = {
         tabId,
         expiresAt: Date.now() + SIP_TAB_OWNER_TTL_MS,
