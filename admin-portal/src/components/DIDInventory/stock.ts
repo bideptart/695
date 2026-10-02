@@ -384,3 +384,26 @@ export const inventoryListParams = (filters: InventoryListFilters): Record<strin
   if (filters.search) params.search = filters.search;
   return params;
 };
+
+/* ---- how the list is laid out ------------------------------------------------- */
+
+/* By the width of the table's own box. Seven columns need 950 px; in a box
+   narrower than that the last of them - where the number is, what it costs
+   and the link to its company - were off the right edge. So below it the same
+   things are folded into four columns, two to a cell. */
+export type StockLayout = "full" | "folded";
+
+export const STOCK_FULL_FROM = 952;
+
+export const stockLayoutFor = (boxWidth: number | null): StockLayout =>
+  boxWidth !== null && Number.isFinite(boxWidth) && boxWidth < STOCK_FULL_FROM ? "folded" : "full";
+
+/** Whether a number is a fax line, in words, for a cell that carries it beside something else. */
+export const faxLineWords = (described: Pick<StockDescription, "faxLine" | "faxLineSaid">): string =>
+  described.faxLine === true
+    ? "fax line"
+    : described.faxLine === false
+      ? "not a fax line"
+      : described.faxLineSaid
+        ? "fax line not read"
+        : "fax line not said";

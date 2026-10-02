@@ -167,6 +167,45 @@ t('a live line is not labelled, and is warned as before', m.detail === '3 faxes'
 t('a row with no state is not labelled', F.usageMeter({ used: 10, faxes: 1 }, 1000).detail === '1 fax');
 t('days_left 0 still reads "due to go tonight"', F.lineStateWords({ state: 'released', days_left: 0 }).words === 'Released — due to go tonight');
 
+console.log('  --- the whole of a line in sight: how the list is laid out ---');
+/* By the width of the list's own box. At 1280 the box is about 952 px, at 1366 about 1038: five folded columns, nothing off the right edge. */
+t('a laptop\'s box gets the folded table', F.faxLayoutFor(952) === 'folded' && F.faxLayoutFor(1038) === 'folded' && F.faxLayoutFor(1120) === 'folded');
+t('eight columns only where all eight fit', F.faxLayoutFor(1600) === 'full' && F.faxLayoutFor(1583) === 'folded' && F.faxLayoutFor(F.FAX_FULL_FROM) === 'full');
+t('a card for each line when the box is narrower than the folded table', F.faxLayoutFor(704) === 'cards' && F.faxLayoutFor(338) === 'cards' && F.faxLayoutFor(F.FAX_FOLDED_FROM - 1) === 'cards' && F.faxLayoutFor(F.FAX_FOLDED_FROM) === 'folded');
+t('before the box is measured it is the folded table', F.faxLayoutFor(null) === 'folded' && F.faxLayoutFor(NaN) === 'folded');
+{
+  /* The table layouts' columns add up to no more than the box they are chosen for, so no column is cut off. */
+  const panel = fs.readFileSync(path.join(__dirname, '..', 'src/components/FaxLines/FaxLinesPanel.tsx'), 'utf8');
+  const widthsOf = (name) => {
+    const from = panel.indexOf(`const ${name} = `);
+    const body = panel.slice(from, panel.indexOf('\n];', from));
+    const out = {};
+    body.replace(/key: "(\w+)",[\s\S]*?width: (\d+)/g, (_, key, width) => { out[key] = Number(width); return ''; });
+    return out;
+  };
+  const sum = (widths, without) => Object.keys(widths).filter((k) => k !== without).reduce((a, k) => a + widths[k], 0);
+  const full = widthsOf('fullColumns');
+  const folded = widthsOf('foldedColumns');
+  t('the full table has eight columns', Object.keys(full).length === 8);
+  t('and fits the box it is chosen for', sum(full) <= F.FAX_FULL_FROM - 2);
+  t('the folded table shows five columns with every company\'s lines', Object.keys(folded).filter((k) => k !== 'person').join() === 'number,company,usage,state,carrier');
+  t('and fits the box it is chosen for', sum(folded, 'person') <= F.FAX_FOLDED_FROM - 2);
+  t('on a company\'s own page whose line it is takes the company\'s place, and it fits too', sum(folded, 'company') <= F.FAX_FOLDED_FROM - 2);
+  t('its last two columns are the state and the carrier', Object.keys(folded).slice(-2).join() === 'state,carrier');
+}
+s = F.lineStateWords({ state: 'released', released_at: '2026-09-21', release_on: '2026-10-21', days_left: 19 });
+t('a narrow column says the state in fewer words', s.brief === 'Released · 19 days left' && s.words === 'Released, waiting — 19 days left');
+t('due tonight stays due tonight', F.lineStateWords({ state: 'released', days_left: 0 }).brief === 'Released · due tonight');
+t('days left not sent is still said', F.lineStateWords({ state: 'released' }).brief === 'Released · days left not sent');
+t('live and gone are one word either way', F.lineStateWords({ state: 'live' }).brief === 'Live' && F.lineStateWords({ state: 'gone' }).brief === 'Gone');
+t('the carrier\'s answer in a word', F.carrierWords({ listed: true, status: 'active', application: null }).brief === 'Listed' && F.carrierWords({ listed: false }).brief === 'Not listed' && F.carrierWords({ status: 'active' }).brief === 'Answered');
+r = F.faxLineRow({ uuid: 'l', state: 'live', licence: { status: 'ACTIVE', unit_price: 12 }, used: 120, remaining: 880, faxes: 20 }, 1000);
+t('under the meter of the folded table: the licence, then what else was counted', F.underTheMeter(r) === '$12.00 · Active · 20 faxes');
+r = F.faxLineRow({ uuid: 'l', state: 'live', licence: { status: 'ACTIVE', unit_price: 12, included: true }, used: null }, 1000);
+t('with usage unknown it is the licence alone', F.underTheMeter(r) === F.LICENCE_INCLUDED_TEXT);
+r = F.faxLineRow({ uuid: 'l', state: 'released', licence: null, used: 5, remaining: 995, faxes: 1 }, 1000);
+t('a released line: none now, up to its release', F.underTheMeter(r) === 'None now · up to its release · 1 fax');
+
 console.log('  --- one row, and the list ---');
 const ANSWER = { success: true, data: { message: 'Success', result: {
   total: 63, page: 2, limit: 25, included_pages: 1000,
