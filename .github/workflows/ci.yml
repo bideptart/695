@@ -220,11 +220,29 @@ jobs:
           node --test server/services-104/number-ageing/test/rules.test.cjs
           grep -v -E '^(#|$)' server/services-104/number-ageing/test/superseded-round-3-tests.txt | while IFS= read -r name; do grep -q -F "test(\"$name\"" server/services-104/numbers-round-3/test/patched-cron.test.cjs || { echo "not a test of the third round's nightly-release suite: $name"; exit 1; }; done
 
+      # The gaps in the log redaction: the rules themselves (a document's
+      # address in the platform's internal forms, a sign-in's credential, a
+      # signed token, the address on a tagged line, what an internal answer is
+      # for the service log) are in "Fax rules" above, in both services' copies.
+      # Here: that the patcher, its tests and the script parse. The tests that
+      # need default-api itself - its service files with their own loggers, its
+      # request logger, its access log - run inside apply-log-redaction.sh, on
+      # the server, before anything is changed.
+      - name: Log redaction gaps
+        run: |
+          bash -n server/services-104/apply-log-redaction.sh
+          bash -n server/services-104/log-redaction/test/patch-tree.test.sh
+          python3 -c "import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]" server/services-104/log-redaction/patch_dist.py server/services-104/log-redaction/test/dying_patcher.py
+          python3 server/services-104/log-redaction/patch_dist.py . --list | grep -qx 'helper helpers/requestLogRedaction.js'
+          node --check server/services-104/log-redaction/test/patched-logs.test.cjs
+          node --check server/services-104/log-rotation/scrub-request-logs.cjs
+
       # The log rotation, the owner-only modes and the request-log scrub, run
       # for real in a throwaway directory tree: the bare run changes nothing,
       # a wrong argument is refused, --apply writes exactly what it says, a
       # second --apply changes nothing, and - with a writer holding a log open
-      # throughout - no line is lost to a rotation.
+      # throughout - no line is lost to a rotation, nor to the scrub of a file
+      # that is being appended to (it is scrubbed where it stands).
       - name: Log rotation and request-log scrub (sandbox)
         run: |
           bash -n server/services-104/install-log-rotation.sh

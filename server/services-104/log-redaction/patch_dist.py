@@ -36,16 +36,20 @@ afterwards that patcher finds nothing to do. Today that is
     helpers/exposure.js              (if number ageing has not brought it up to
                                      date already: an ignored callback's id)
 
-and two existing files are edited - each edit an exact-text anchor that must
-occur exactly as many times as stated. If default-api has changed underneath,
+and three existing files are edited - each edit an exact-text anchor that
+must occur exactly as many times as stated. If default-api has changed underneath,
 this stops and names the anchor rather than guessing, and writes nothing at
 all: every file is worked out before the first is written.
 
-    edit  controllers/AuthController.js        "[MASTER_OTP] bypass used email=":
-                                               the person's address is written
-                                               as its first letter and its
-                                               domain (two places)
+    edit  controllers/AuthController.js        "[MASTER_OTP] bypass used email="
+                                               (two places), "[MFA_REQUIRED]
+                                               ... email=", "[TRUSTED_DEVICE]
+                                               ... email=": the person's
+                                               address is written as its first
+                                               letter and its domain
           services/MasterOtpSettingService.js  "[MASTER_OTP] settings changed
+                                               by=": the same
+          services/AdminPortalAccessService.js "[ADMIN_ACCESS] allowlist saved
                                                by=": the same
 
 WHICH CUT. Every file this edits ends with a line naming the cut of the patch
@@ -76,7 +80,8 @@ patch touches is another patch's too. For every file that apply touched:
     nothing of this patch              patch's any more (the third round, or
                                        number ageing, has written it since)
     it is something else, and DOES     REFUSED, exit 6, nothing put back. The
-    carry this patch                   message says what to do
+    carry this patch - or is what a    message says what to do (a later apply
+    LATER apply of this patch wrote    goes back first)
 
 A helper put back is the helper as it was before this patch: the redaction
 then has the gaps again. Nothing else of the third round is disturbed.
@@ -116,40 +121,62 @@ def edit(src, anchor, replacement, label, times=1):
     return src.replace(anchor, replacement)
 
 
-# --- controllers/AuthController.js ---------------------------------------------------------
-# The sign-in, in its two forms (with a code sent by e-mail, and the second
-# step of a sign-in), writes one line to pm2's log when the support code was
-# used instead of the person's own. The line named the person's address.
+# --- the lines that name a person in pm2's log ----------------------------------------------
+# console.warn goes to pm2's error log as it is: nothing redacts it on the
+# way. Each of these lines named a person by their whole address.
+
+MASK = 'require("../helpers/requestLogRedaction").maskEmail'
+
 
 def auth_controller(src):
-    return edit(src,
-                '                    console.warn(`[MASTER_OTP] bypass used email=${normalizedEmail} device=${normalizedDeviceId} ip=${trustedClientIp} env=${process.env.ENVIRONMENT || ""}`);\n',
-                '''                    /*MCM_LOG_REDACTION_V1*/
+    """The sign-in, in its two forms (a code sent by e-mail, and the second
+    step of a sign-in): the support code used instead of the person's own; a
+    trusted device's sign-in that skipped its code, or was refused that."""
+    src = edit(src,
+               '                    console.warn(`[MASTER_OTP] bypass used email=${normalizedEmail} device=${normalizedDeviceId} ip=${trustedClientIp} env=${process.env.ENVIRONMENT || ""}`);\n',
+               """                    /*MCM_LOG_REDACTION_V1*/
                     /* Who it was stays traceable - the first letter of the
                        address and its domain, the device, where from - and
                        the address itself is not written to pm2's log
                        (helpers/requestLogRedaction: maskEmail). */
-                    console.warn(`[MASTER_OTP] bypass used email=${require("../helpers/requestLogRedaction").maskEmail(normalizedEmail)} device=${normalizedDeviceId} ip=${trustedClientIp} env=${process.env.ENVIRONMENT || ""}`);
-''', 'sign-in: the line written when the support code is used', times=2)
+                    console.warn(`[MASTER_OTP] bypass used email=${""" + MASK + """(normalizedEmail)} device=${normalizedDeviceId} ip=${trustedClientIp} env=${process.env.ENVIRONMENT || ""}`);
+""", 'sign-in: the line written when the support code is used', times=2)
+    src = edit(src,
+               '                        console.warn(`[MFA_REQUIRED] trusted-device skip refused email=${normalizedEmail} device=${normalizedDeviceId}`);\n',
+               '                        /*MCM_LOG_REDACTION_V1*/ console.warn(`[MFA_REQUIRED] trusted-device skip refused email=${' + MASK + '(normalizedEmail)} device=${normalizedDeviceId}`);\n',
+               'sign-in: the line written when a trusted device may not skip its code')
+    return edit(src,
+                '                    console.warn(`[TRUSTED_DEVICE] otp skipped email=${normalizedEmail} device=${normalizedDeviceId} verified_at=${trustedRows[0].created_at} days=${trustDays}`);\n',
+                '                    /*MCM_LOG_REDACTION_V1*/ console.warn(`[TRUSTED_DEVICE] otp skipped email=${' + MASK + '(normalizedEmail)} device=${normalizedDeviceId} verified_at=${trustedRows[0].created_at} days=${trustDays}`);\n',
+                'sign-in: the line written when a trusted device skips its code')
 
-
-# --- services/MasterOtpSettingService.js ----------------------------------------------------
 
 def master_otp_settings(src):
     return edit(src,
                 '        console.warn(`[MASTER_OTP] settings changed by=${replacements.updated_by_email || replacements.updated_by || "unknown"} ip=${normalizeIp(clientIp)} enabled=${enabled} ips=${ips.length} otp_changed=${Boolean(newOtp)}`);\n',
-                '''        /*MCM_LOG_REDACTION_V1*/
+                """        /*MCM_LOG_REDACTION_V1*/
         /* The administrator's address as its first letter and its domain
            (helpers/requestLogRedaction: maskEmail). The row itself keeps who
            it was, whole: updated_by, updated_by_email. */
-        console.warn(`[MASTER_OTP] settings changed by=${require("../helpers/requestLogRedaction").maskEmail(replacements.updated_by_email || replacements.updated_by || "unknown")} ip=${normalizeIp(clientIp)} enabled=${enabled} ips=${ips.length} otp_changed=${Boolean(newOtp)}`);
-''', 'support code settings: the line written when they are changed')
+        console.warn(`[MASTER_OTP] settings changed by=${""" + MASK + """(replacements.updated_by_email || replacements.updated_by || "unknown")} ip=${normalizeIp(clientIp)} enabled=${enabled} ips=${ips.length} otp_changed=${Boolean(newOtp)}`);
+""", 'support code settings: the line written when they are changed')
+
+
+def admin_access(src):
+    return edit(src,
+                '        console.warn(`[ADMIN_ACCESS] allowlist saved by=${data.updated_by_email || data.updated_by || "unknown"} ip=${me} count=${ips.length}`);\n',
+                """        /*MCM_LOG_REDACTION_V1*/
+        /* The administrator's address as its first letter and its domain; the
+           saved file itself keeps who it was, whole. */
+        console.warn(`[ADMIN_ACCESS] allowlist saved by=${""" + MASK + """(data.updated_by_email || data.updated_by || "unknown")} ip=${me} count=${ips.length}`);
+""", 'back-office access: the line written when the allowlist is saved')
 
 
 # (file, the edit)
 FILES = [
     ("controllers/AuthController.js", auth_controller),
     ("services/MasterOtpSettingService.js", master_otp_settings),
+    ("services/AdminPortalAccessService.js", admin_access),
 ]
 
 
@@ -277,6 +304,21 @@ def restore(dist, stamp):
             return 6
     files = [rel for rel, _ in FILES] + [rel for _, rel in HELPERS]
     put_back, remove, left_alone, refused, leftovers, notes = [], [], [], [], [], []
+    # What OTHER applies of this patch wrote: a file that is now what one of
+    # them wrote was written by a later apply, and that one goes back first.
+    later = set()
+    prefix, suffix = os.path.basename(manifest_path(dist, "")).split(".json")[0], ".json"
+    for name in os.listdir(dist):
+        if not (name.startswith(prefix) and name.endswith(suffix)) or os.path.join(dist, name) == note:
+            continue
+        try:
+            theirs = json.loads(read(os.path.join(dist, name))).get("files", {})
+        except (ValueError, AttributeError, OSError):
+            continue
+        for rel, sum_written in theirs.items():
+            path = os.path.join(dist, rel)
+            if os.path.isfile(path) and digest(read(path)) == sum_written and written.get(rel) != sum_written:
+                later.add(rel)
     if os.path.exists("%s.%s" % (note, PARTIAL)):
         leftovers.append("%s.%s" % (note, PARTIAL))
     for rel in files:
@@ -298,7 +340,7 @@ def restore(dist, stamp):
             put_back.append(rel)  # the file is gone and its original was kept: the original goes back
         elif rel in written and digest(now) == written[rel]:
             (put_back if was is not None else remove).append(rel)
-        elif MARKER in now or rel in OWNED:
+        elif MARKER in now or rel in OWNED or rel in later:
             refused.append(rel)
         else:
             left_alone.append(rel)

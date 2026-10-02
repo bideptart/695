@@ -209,6 +209,12 @@
 #       log, the access log and the error logs.
 #         helpers/requestLogRedaction.js (and install-log-rotation.sh
 #         --scrub-old for what is already written)
+#       What the first hour of these logs then showed was still written - the
+#       address in the forms the platform uses inside itself, a sign-in's
+#       `credential`, whole answers of internal calls in the service log, a
+#       person's address on the [MASTER_OTP] lines in pm2's log - is closed
+#       by apply-log-redaction.sh, which goes on top of this round and brings
+#       its two helpers (requestLogRedaction.js, numbersRound3.js) up to date.
 #   SR1 A ROW IS FOUND BY ITS ID AND THE CALLER'S COMPANY - NEVER BY ITS ID
 #       ALONE. GET /api/numbers/release/:uuid emptied the call handling of any
 #       company's number for anybody signed in: nothing calls it, and it is
