@@ -383,6 +383,8 @@ const StockNumbers = memo(() => {
     staleTime: 30000,
   });
 
+  const showing = useMemo(() => JSON.stringify(filters), [filters]);
+
   const onSearch = useCallback((text: string) => {
     setSearch(text);
     setPage(1);
@@ -452,6 +454,7 @@ const StockNumbers = memo(() => {
         phase={isPending ? "loading" : isPlaceholderData ? "updating" : "ready"}
         notice={notice}
         skeletonRows={12}
+        showing={showing}
       />
 
       <Pager

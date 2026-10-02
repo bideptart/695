@@ -10,9 +10,7 @@ export const ROUTE = {
     METHOD: "POST",
     URL: "admin/fax/lines/carrier",
   },
-  /* The existing company list, for the company filter's choices. */
-  COMPANIES: {
-    METHOD: "POST",
-    URL: "admin/company/list",
-  },
+  /* These two are everything this screen asks. The company filter is made
+     from the fax lines answer itself: the company list answers with far more
+     than names for every company, and is not asked from here. */
 };

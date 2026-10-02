@@ -16,7 +16,8 @@ const FILL: Record<UsageMeterState["tone"], string> = {
 
 const UsageMeter = ({ usage }: { usage: UsageMeterState }) => {
   const note = usage.warning ?? usage.detail;
-  const noteTone = usage.tone === "full" ? "text-[#9c1f15]" : usage.tone === "warn" ? "text-[#8a5f0b]" : "text-grey-700";
+  /* Only a warning is coloured. What else the server counted is a plain note, whatever the bar's colour. */
+  const noteTone = !usage.warning ? "text-grey-700" : usage.tone === "full" ? "text-[#9c1f15]" : usage.tone === "warn" ? "text-[#8a5f0b]" : "text-grey-700";
   const title = [usage.text, usage.warning, usage.detail].filter(Boolean).join(" — ");
   return (
     <div className="min-w-0" title={title} data-usage-tone={usage.tone}>

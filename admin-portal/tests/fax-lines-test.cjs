@@ -102,6 +102,71 @@ t('a released line has none behind it now - not "the company holds none"', l.wor
 t('nor has one that is gone', F.licenceWords(null, 'gone').words === 'None now');
 t('the row hands its state to the licence', F.faxLineRow({ uuid: 'x', state: 'gone', licence: null }, 1000).licence.words === 'None now' && F.faxLineRow({ uuid: 'x', state: 'live', licence: null }, 1000).licence.words === 'No licence');
 
+console.log('  --- "could not be read" is not "none" ---');
+/* The server keeps its nulls and names, in `unread`, the ones it could not read. */
+let r;
+l = F.licenceWords(null, 'live', true);
+t('a licence that could not be read says so', l.words === 'Could not be read' && l.tone === 'unread');
+t('not "No licence"', l.words !== 'No licence' && /not the same as none/.test(l.detail));
+r = F.faxLineRow({ uuid: 'l', state: 'live', licence: null, used: 5, unread: ['licence'] }, 1000);
+t('the row reads its own unread list for the licence', r.licence.words === 'Could not be read');
+r = F.faxLineRow({ uuid: 'l', state: 'live', licence: null, used: 5 }, 1000);
+t('without the list a null licence is "No licence", as before', r.licence.words === 'No licence');
+r = F.faxLineRow({ uuid: 'l', state: 'live', licence: null, used: 5, unread: [] }, 1000);
+t('an empty list names nothing', r.licence.words === 'No licence');
+r = F.faxLineRow({ uuid: 'l', state: 'live', licence: { status: 'ACTIVE', unit_price: 12, ends_at: null }, used: 5, unread: ['licence'] }, 1000);
+t('a licence that WAS sent is shown, whatever the list says', r.licence.words === '$12.00 · Active');
+m = F.usageMeter({ used: null, unread: ['usage'] }, 1000);
+t('usage that could not be read says so', m.text === 'Could not be read' && m.percent === null && /not a count of nought/.test(m.detail));
+m = F.usageMeter({ used: null }, 1000);
+t('without the list null usage is "Could not be asked", as before', m.text === 'Could not be asked');
+
+let unreadList = F.readFaxLines({ total: 2, page: 1, limit: 25, included_pages: null, unread: ['included_pages'], rows: [
+  { uuid: 'a', did_number: '16465550001', state: 'live', used: 340, remaining: null, faxes: 12, charged_pages: 0, cost: 0 },
+  { uuid: 'b', did_number: '16465550002', state: 'live', used: null, remaining: null, faxes: null, charged_pages: null, cost: null },
+] });
+t('the list says its allowance could not be read', unreadList.includedPages === null && unreadList.includedUnread === true);
+t('the sentence under the table says so', F.includedPagesWords(unreadList) === F.INCLUDED_NOT_READ_TEXT && /could not be read/.test(F.INCLUDED_NOT_READ_TEXT));
+t('not "No allowance set"', F.includedPagesWords(unreadList) !== F.NO_ALLOWANCE_TEXT);
+m = unreadList.rows[0].usage;
+t('a line\'s meter says the allowance could not be read', m.text === 'Allowance could not be read' && m.text !== F.NO_ALLOWANCE_TEXT && m.percent === null);
+t('and still says the pages it knows were used', m.detail === '340 pages used · 12 faxes');
+t('a line whose usage is unknown still says that', unreadList.rows[1].usage.text === 'Could not be asked');
+let asNow = F.readFaxLines({ total: 1, page: 1, limit: 25, included_pages: null, rows: [{ uuid: 'a', state: 'live', used: 340, charged_pages: 340, cost: 2.38 }] });
+t('without the list a null allowance is "No allowance set", as before', asNow.includedUnread === false && F.includedPagesWords(asNow) === F.NO_ALLOWANCE_TEXT && asNow.rows[0].usage.text === F.NO_ALLOWANCE_TEXT);
+asNow = F.readFaxLines({ total: 0, page: 1, limit: 25, included_pages: 1000, unread: ['included_pages'], rows: [] });
+t('an allowance that WAS sent is shown, whatever the list says', asNow.includedUnread === false && /1,000 pages a month/.test(F.includedPagesWords(asNow)));
+t('a list that is not a list of names is no list', F.readFaxLines({ included_pages: null, unread: 'included_pages', rows: [] }).includedUnread === false);
+
+console.log('  --- a licence the plan includes ---');
+l = F.licenceWords({ status: 'ACTIVE', unit_price: 12, ends_at: null, included: true }, 'live');
+t('it says included with the plan, no charge', l.words === 'Included with the plan — no charge' && l.words === F.LICENCE_INCLUDED_TEXT);
+t('the stored price is not printed as the price charged', !/\$/.test(l.words));
+t('it is a note beside it, said to be not charged', l.detail === 'Active · list price $12.00, not charged');
+l = F.licenceWords({ status: 'CANCELLED', unit_price: 12, ends_at: '2026-10-31', included: true }, 'live');
+t('with when it ends', l.detail === 'Cancelled · ends on 31 Oct 2026 · list price $12.00, not charged' && l.tone === 'ending');
+l = F.licenceWords({ status: 'ACTIVE', unit_price: null, included: true }, 'live');
+t('and no price note when no price is stored', l.words === F.LICENCE_INCLUDED_TEXT && l.detail === 'Active');
+l = F.licenceWords({ status: 'ACTIVE', unit_price: 12, ends_at: null, included: false }, 'live');
+t('one that is not included shows its price, as before', l.words === '$12.00 · Active');
+t('and so does one that does not say', F.licenceWords({ status: 'ACTIVE', unit_price: 12 }, 'live').words === '$12.00 · Active');
+t('included sent as anything but true is not included', F.licenceWords({ status: 'ACTIVE', unit_price: 12, included: 'true' }, 'live').words === '$12.00 · Active');
+
+console.log('  --- a released line\'s usage is up to its release ---');
+m = F.usageMeter({ state: 'released', used: 120, remaining: 880, faxes: 20, charged_pages: 0, cost: 0 }, 1000);
+t('the figure is labelled', m.text === '120 of 1,000 included pages used' && m.detail === 'up to its release · 20 faxes');
+m = F.usageMeter({ state: 'gone', used: 1000, remaining: 0, faxes: 166, charged_pages: 40, cost: 0.28 }, 1000);
+t('a gone line too, with what was charged', m.detail === 'up to its release · 166 faxes · 40 pages beyond the allowance · $0.28' && m.tone === 'full');
+t('and is not warned about pages still to send - it sends none', m.warning === null);
+m = F.usageMeter({ state: 'released', used: 900, remaining: 100 }, 1000);
+t('nor told how many are left before pages are charged', m.warning === null && m.detail === 'up to its release');
+m = F.usageMeter({ state: 'released', used: 12, charged_pages: 12, cost: 0.084 }, null);
+t('with no allowance it is labelled too', m.text === F.NO_ALLOWANCE_TEXT && m.detail === 'up to its release · 12 pages charged · $0.084');
+m = F.usageMeter({ state: 'live', used: 900, remaining: 100, faxes: 3 }, 1000);
+t('a live line is not labelled, and is warned as before', m.detail === '3 faxes' && /100 pages left/.test(m.warning));
+t('a row with no state is not labelled', F.usageMeter({ used: 10, faxes: 1 }, 1000).detail === '1 fax');
+t('days_left 0 still reads "due to go tonight"', F.lineStateWords({ state: 'released', days_left: 0 }).words === 'Released — due to go tonight');
+
 console.log('  --- one row, and the list ---');
 const ANSWER = { success: true, data: { message: 'Success', result: {
   total: 63, page: 2, limit: 25, included_pages: 1000,
@@ -111,7 +176,7 @@ const ANSWER = { success: true, data: { message: 'Success', result: {
   ] } } };
 let list = F.readFaxLines(ANSWER);
 t('the answer is read through its envelope', list && list.rows.length === 2 && list.total === 63 && list.page === 2 && list.limit === 25 && list.includedPages === 1000);
-let r = list.rows[0];
+r = list.rows[0];
 t('the number carries its plus', r.number === '+16465552000' && list.rows[1].number === '+16465552001');
 t('whose it is', r.person === 'Amara Okafor' && r.assigned === true);
 t('a line nobody holds says Nobody', list.rows[1].person === 'Nobody' && list.rows[1].assigned === false);
@@ -120,6 +185,15 @@ t('the meter is worked out against the list\'s allowance', r.usage.tone === 'war
 t('the second line could not be asked', list.rows[1].usage.text === 'Could not be asked');
 t('carrier id known is read', r.carrierIdKnown === true && list.rows[1].carrierIdKnown === false);
 t('and is not claimed when it was not sent', F.faxLineRow({ uuid: 'x' }, 1000).carrierIdKnown === null);
+/* The server asks the carrier about a line by its NUMBER: a line with no carrier id can still be asked about. */
+t('no carrier id is a note, not a reason the carrier cannot be asked', F.CARRIER_ID_NOT_KNOWN === 'No carrier id on record' && !/cannot be asked/.test(F.CARRIER_ID_NOT_KNOWN));
+{
+  const panel = fs.readFileSync(path.join(__dirname, '..', 'src/components/FaxLines/FaxLinesPanel.tsx'), 'utf8');
+  const cell = panel.slice(panel.indexOf('const CarrierCell'), panel.indexOf('CarrierCell.displayName'));
+  const beforeButton = cell.slice(0, cell.indexOf('Ask the carrier'));
+  t('the Ask the carrier button is not behind the carrier id', cell.includes('Ask the carrier') && !/carrierIdKnown === false\) \{\s*return/.test(beforeButton) && !/if \(row\.carrierIdKnown/.test(beforeButton));
+  t('and the note sits beside it', /carrierIdKnown === false \? \(/.test(cell) && cell.indexOf('CARRIER_ID_NOT_KNOWN') > cell.indexOf('Ask the carrier'));
+}
 t('the bare object is read too', F.readFaxLines({ total: 0, rows: [] }).rows.length === 0);
 t('and the company-ops envelope', F.readFaxLines({ success: true, message: 'OK', data: { total: 1, rows: [{ uuid: 'z' }] } }).rows.length === 1);
 t('an answer with no rows is not a list', F.readFaxLines({ data: { message: 'x' } }) === null && F.readFaxLines(undefined) === null);
@@ -133,7 +207,7 @@ r = F.faxLineRow({ uuid: ODD_LINE, did_number: '16465550000', company_uuid: ODD_
 t('a line id of GUID shape with letters outside hex is kept exactly', r.uuid === ODD_LINE && r.key === ODD_LINE);
 t('and the company id', r.company.uuid === ODD_CO);
 t('the company filter sends the id back exactly', F.faxLinesRequest({ companyUuid: ODD_CO, page: 1, limit: 25 }).company_uuid === ODD_CO);
-t('and the filter\'s choices carry it exactly', F.companyChoices({ rows: [{ uuid: ODD_CO, name: 'Calder Valley Vets' }] })[0].value === ODD_CO);
+t('and the row hands that exact id on as the company to narrow to', F.companyPinOf(r).uuid === ODD_CO && F.companyPinOf(r).name === 'Calder Valley Vets');
 
 console.log('  --- nothing of a fax document reaches the screen ---');
 /* An answer that carried more than it should. Every field name a document
@@ -152,7 +226,7 @@ t('control: what should be there is', /16465559999/.test(flat) && /Okafor Freigh
 const source = fs.readFileSync(path.join(__dirname, '..', 'src/components/FaxLines/faxLines.ts'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 t('the reader names no document field', !/row\.(file|file_name|filename|document|media|media_url|content|pages_file|url)\b/.test(source));
 const routes = fs.readFileSync(path.join(__dirname, '..', 'src/components/FaxLines/route.ts'), 'utf8');
-t('the screen asks only the list, the carrier and the company list', (routes.match(/URL:/g) || []).length === 3 && !/media|download|document/.test(routes.replace(/\/\*[\s\S]*?\*\//g, '')));
+t('the screen asks only the list and the carrier', (routes.match(/URL:/g) || []).length === 2 && !/media|download|document/.test(routes.replace(/\/\*[\s\S]*?\*\//g, '')));
 t('and has no assign, reassign or release route', !/assign|release|delete/i.test(routes.replace(/\/\*[\s\S]*?\*\//g, '')));
 
 console.log('  --- what the list is asked for ---');
@@ -175,10 +249,23 @@ c = F.carrierWords({ status: 'active' });
 t('an answer that does not say listed does not claim it', c.listed === null && /without saying/.test(c.headline));
 t('no answer is no answer', F.carrierWords({ data: { message: 'x' } }) === null && F.carrierWords(null) === null);
 
-console.log('  --- the company filter ---');
-let ch = F.companyChoices({ success: true, data: { message: 'ok', result: { rows: [{ uuid: 'b', name: 'Zed' }, { uuid: 'a', name: 'Alpha' }, { name: 'no id' }, { uuid: 'c' }], count: 4 } } });
-t('companies by name, those without an id left out', ch.map((x) => x.label).join() === 'Alpha,c,Zed');
-t('no list is no choices', F.companyChoices(null).length === 0);
+console.log('  --- one company\'s lines, without the company list ---');
+/* admin/company/list answers with far more than names for every company on
+   the platform. This screen does not ask it: a row of the fax lines answer
+   names its company, and narrowing to it sends that id back to the same list. */
+{
+  const dir = path.join(__dirname, '..', 'src/components/FaxLines');
+  const all = fs.readdirSync(dir).filter((f) => /\.(ts|tsx)$/.test(f)).map((f) => fs.readFileSync(path.join(dir, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\{\/\*[\s\S]*?\*\/\}/g, ''));
+  t('the screen\'s source was found', all.length >= 5);
+  t('no file of the screen names admin/company/list', !all.some((text) => /company\/list/.test(text)));
+  t('nor any admin route but the two fax ones', all.every((text) => (text.match(/["\'`]admin\/[^"\'`]*/g) || []).every((url) => /^.admin\/fax\/lines(\/carrier)?$/.test(url))));
+  t('control: the check finds the route when it is there', /company\/list/.test('URL: "admin/company/list"'));
+  t('the reader no longer makes choices from a company list', typeof F.companyChoices === 'undefined');
+}
+let pin = F.companyPinOf(F.faxLineRow({ uuid: 'l-1', company_uuid: 'c-1', company_name: 'Okafor Freight' }, 1000));
+t('a row names the company it can be narrowed to', pin.uuid === 'c-1' && pin.name === 'Okafor Freight');
+t('and that is what the list is asked for again', F.faxLinesRequest({ companyUuid: pin.uuid, page: 1, limit: 25 }).company_uuid === 'c-1');
+t('a row that does not carry its company\'s id offers nothing to narrow to', F.companyPinOf(F.faxLineRow({ uuid: 'l-2', company_name: 'No Id Ltd' }, 1000)) === null);
 
 console.log('  --- in step with the tenant\'s Billing ---');
 const tenant = path.join(__dirname, '..', '..', 'src', 'lib', 'fax-billing.ts');

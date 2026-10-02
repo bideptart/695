@@ -11,7 +11,7 @@
  * - A notice (refused, needs the server update, failed, empty) takes the
  *   place of the rows inside the same box, held to the visible width.
  */
-import { memo, type ReactNode } from "react";
+import { memo, useEffect, useRef, type ReactNode } from "react";
 
 export interface Column<Row, Extra = undefined> {
   key: string;
@@ -93,6 +93,12 @@ interface DataTableProps<Row, Extra> {
   skeletonRows?: number;
   /** Pixels. Every row, and every skeleton row, is this tall. */
   rowHeight?: number;
+  /**
+   * What is being shown: the filters and the page, as one string. When it
+   * changes the box goes back to its first row - a new page read from where
+   * the last one was left would start in its middle.
+   */
+  showing?: string;
   testId?: string;
 }
 
@@ -106,11 +112,17 @@ const DataTable = <Row, Extra = undefined>({
   notice,
   skeletonRows = 10,
   rowHeight = ROW_HEIGHT,
+  showing,
   testId,
 }: DataTableProps<Row, Extra>) => {
   const minWidth = columns.reduce((sum, column) => sum + column.width, 0);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (box.current) box.current.scrollTop = 0;
+  }, [showing]);
   return (
     <div
+      ref={box}
       role="region"
       aria-label={label}
       aria-busy={phase !== "ready"}

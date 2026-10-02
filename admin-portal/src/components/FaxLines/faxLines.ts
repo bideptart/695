@@ -34,6 +34,7 @@
 
 import {
   COULD_NOT_BE_ASKED,
+  COULD_NOT_BE_READ,
   answerWith,
   countWords,
   dayWords,
@@ -46,6 +47,7 @@ import {
   numberWords,
   plural,
   smallMoneyWords,
+  unreadParts,
 } from "../BackOffice/words";
 
 export const ALLOWANCE_WARN_AT = 0.8;
@@ -75,13 +77,18 @@ export interface UsageMeterState {
 
 export const NO_ALLOWANCE_TEXT = "No allowance set — every page is charged per page.";
 export const USAGE_NOT_ASKED_DETAIL = "The usage service did not answer for this line. This is not a count of nought.";
+export const USAGE_NOT_READ_DETAIL = "The server could not read this line’s usage. This is not a count of nought.";
+export const ALLOWANCE_NOT_READ_TEXT = "Allowance could not be read";
+/* A line that has been released sends no more faxes: what the server reports
+   for it is this month's use up to the day it was released. */
+export const UP_TO_RELEASE = "up to its release";
 
 const allowanceOf = (value: unknown): number | null => {
   const parsed = knownCount(value);
   return parsed !== null && parsed > 0 ? parsed : null;
 };
 
-const detailOf = (faxes: number | null, chargedPages: number | null, cost: unknown, hasAllowance: boolean): string | null => {
+const detailOf = (faxes: number | null, chargedPages: number | null, cost: unknown, hasAllowance: boolean): string[] => {
   const parts: string[] = [];
   if (faxes !== null) parts.push(plural(faxes, "fax", "faxes"));
   if (chargedPages !== null && chargedPages > 0) {
@@ -89,32 +96,64 @@ const detailOf = (faxes: number | null, chargedPages: number | null, cost: unkno
     const charged = smallMoneyWords(cost) ?? "cost not sent";
     parts.push(`${plural(chargedPages, "page")} ${hasAllowance ? "beyond the allowance" : "charged"} · ${charged}`);
   }
-  return parts.length ? parts.join(" · ") : null;
+  return parts;
 };
+
+export interface UsageContext {
+  /** The list's `included_pages`: per line, per month. */
+  includedPages: unknown;
+  /** The list said it could not read `included_pages`: its null is not "no allowance". */
+  includedUnread?: boolean;
+}
 
 /**
  * Where a line stands against its monthly allowance.
  *
  * `remaining` is the server's when it sends one - it is the count the charge
  * is decided on - and otherwise what `included - used` leaves.
+ *
+ * Three different nothings are kept apart: usage the server could not ask for
+ * or read (said in words, never 0), an allowance it could not read (not "no
+ * allowance set"), and no allowance at all.
  */
-export const usageMeter = (line: unknown, includedPages: unknown): UsageMeterState => {
+export const usageMeter = (line: unknown, context: unknown): UsageMeterState => {
   const row = line && typeof line === "object" ? (line as Record<string, unknown>) : {};
+  /* Called with the included pages alone, or with what the list said about them. */
+  const given: UsageContext =
+    context !== null && typeof context === "object" ? (context as UsageContext) : { includedPages: context };
   const used = knownCount(row.used);
   const faxes = knownCount(row.faxes);
   const chargedPages = knownCount(row.charged_pages);
-  const included = allowanceOf(row.included_pages ?? includedPages);
+  const ownAllowance = Object.prototype.hasOwnProperty.call(row, "included_pages") && row.included_pages !== null && row.included_pages !== undefined;
+  const included = allowanceOf(ownAllowance ? row.included_pages : given.includedPages);
+  const state = (knownText(row.state) ?? "").toLowerCase();
+  const released = state === "released" || state === "gone";
+  const lead = released ? [UP_TO_RELEASE] : [];
+  const join = (parts: string[]): string | null => (parts.length ? parts.join(" · ") : null);
 
   if (used === null) {
-    return { tone: "unknown", text: COULD_NOT_BE_ASKED, percent: null, warning: null, detail: USAGE_NOT_ASKED_DETAIL };
+    const unread = unreadParts(row.unread).includes("usage");
+    return unread
+      ? { tone: "unknown", text: COULD_NOT_BE_READ, percent: null, warning: null, detail: USAGE_NOT_READ_DETAIL }
+      : { tone: "unknown", text: COULD_NOT_BE_ASKED, percent: null, warning: null, detail: USAGE_NOT_ASKED_DETAIL };
   }
   if (included === null) {
+    if (given.includedUnread && !ownAllowance) {
+      /* The pages used are known; what they are a share of is not. No bar, and not "no allowance set". */
+      return {
+        tone: "unknown",
+        text: ALLOWANCE_NOT_READ_TEXT,
+        percent: null,
+        warning: null,
+        detail: join([...lead, `${plural(used, "page")} used`, ...detailOf(faxes, chargedPages, row.cost, false)]),
+      };
+    }
     return {
       tone: "none",
       text: NO_ALLOWANCE_TEXT,
       percent: null,
       warning: null,
-      detail: detailOf(faxes, chargedPages, row.cost, false),
+      detail: join([...lead, ...detailOf(faxes, chargedPages, row.cost, false)]),
     };
   }
 
@@ -128,12 +167,15 @@ export const usageMeter = (line: unknown, includedPages: unknown): UsageMeterSta
     tone: exhausted ? "full" : shouldWarn ? "warn" : "ok",
     text: `${countWords(spent)} of ${countWords(included)} included pages used`,
     percent: Math.min(100, Math.round(fraction * 100)),
-    warning: exhausted
-      ? "All included pages are used. Further pages this month are charged per page."
-      : shouldWarn
-        ? `${plural(remaining, "page")} left this month before pages are charged.`
-        : null,
-    detail: detailOf(faxes, chargedPages, row.cost, true),
+    /* The warning is about pages still to be sent this month; a released line sends none. */
+    warning: released
+      ? null
+      : exhausted
+        ? "All included pages are used. Further pages this month are charged per page."
+        : shouldWarn
+          ? `${plural(remaining, "page")} left this month before pages are charged.`
+          : null,
+    detail: join([...lead, ...detailOf(faxes, chargedPages, row.cost, true)]),
   };
 };
 
@@ -198,21 +240,32 @@ export const lineStateWords = (line: unknown): LineStateWords => {
 /* ---- the licence behind a line ----------------------------------------------- */
 
 export interface LicenceWords {
-  /** "$12.00 · Active" / "No licence". */
+  /** "$12.00 · Active" / "Included with the plan — no charge" / "No licence" / "Could not be read". */
   words: string;
   detail: string | null;
-  tone: "ok" | "ending" | "none";
+  tone: "ok" | "ending" | "none" | "unread";
 }
 
 const LICENCE_STATUS: Record<string, string> = { ACTIVE: "Active", CANCELLED: "Cancelled", ENDED: "Ended" };
 
+export const LICENCE_INCLUDED_TEXT = "Included with the plan — no charge";
+
 /**
  * The licence behind a line. The server names one for a LIVE line only: a
  * line that has been released or is gone has none behind it, and that is not
- * the same as a live line the company holds no licence for.
+ * the same as a live line the company holds no licence for - nor as a licence
+ * the server could not read (`unread`), which is said as that.
+ *
+ * `included: true` is a licence the company's plan includes: its row keeps
+ * the list price and the renewal charges nothing for it. Then "no charge" is
+ * what is said, and the stored price is a note beside it - never printed as
+ * the price charged.
  */
-export const licenceWords = (licence: unknown, lineState?: unknown): LicenceWords => {
+export const licenceWords = (licence: unknown, lineState?: unknown, unread = false): LicenceWords => {
   if (!licence || typeof licence !== "object") {
+    if (unread) {
+      return { words: COULD_NOT_BE_READ, detail: "the server could not read this line’s licence — that is not the same as none", tone: "unread" };
+    }
     const state = (knownText(lineState) ?? "").toLowerCase();
     if (state === "released" || state === "gone") {
       return { words: "None now", detail: "a licence stands behind a live line only", tone: "none" };
@@ -222,9 +275,9 @@ export const licenceWords = (licence: unknown, lineState?: unknown): LicenceWord
   const row = licence as Record<string, unknown>;
   const raw = (knownText(row.status) ?? "").toUpperCase();
   const status = LICENCE_STATUS[raw] ?? knownText(row.status) ?? "Status not sent";
-  const price = moneyWords(row.unit_price) ?? "Price not set";
+  const price = moneyWords(row.unit_price);
   const ends = dayWords(row.ends_at);
-  const detail =
+  const when =
     raw === "ENDED"
       ? ends
         ? `ended ${ends}`
@@ -234,7 +287,12 @@ export const licenceWords = (licence: unknown, lineState?: unknown): LicenceWord
         : raw === "CANCELLED"
           ? "end date not sent"
           : null;
-  return { words: `${price} · ${status}`, detail, tone: raw === "ACTIVE" && !ends ? "ok" : "ending" };
+  const tone = raw === "ACTIVE" && !ends ? "ok" : "ending";
+  if (row.included === true) {
+    const parts = [status, when, price ? `list price ${price}, not charged` : null];
+    return { words: LICENCE_INCLUDED_TEXT, detail: parts.filter(Boolean).join(" · "), tone };
+  }
+  return { words: `${price ?? "Price not set"} · ${status}`, detail: when, tone };
 };
 
 /* ---- one row ------------------------------------------------------------------ */
@@ -251,11 +309,16 @@ export interface FaxLineRow {
   state: LineStateWords;
   licence: LicenceWords;
   usage: UsageMeterState;
-  /** false: the platform holds no carrier id for it, so the carrier cannot be asked. null: not said. */
+  /**
+   * false: the platform holds no carrier id for the line. The carrier can
+   * still be asked - the server looks the line up at the carrier by its
+   * NUMBER - and these are the lines most worth asking about. null: not said.
+   */
   carrierIdKnown: boolean | null;
 }
 
-export const faxLineRow = (input: unknown, includedPages: unknown, index = 0): FaxLineRow => {
+/** One row. `context` is the list's included pages, or `{ includedPages, includedUnread }`. */
+export const faxLineRow = (input: unknown, context: unknown, index = 0): FaxLineRow => {
   const row = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
   const uuid = knownId(row.uuid) ?? "";
   const number = numberWords(row.did_number);
@@ -269,8 +332,8 @@ export const faxLineRow = (input: unknown, includedPages: unknown, index = 0): F
     assigned: Boolean(person || knownId(row.user_uuid)),
     addedOn: dayWords(row.added_on) ?? "Not sent",
     state: lineStateWords(row),
-    licence: licenceWords(row.licence, row.state),
-    usage: usageMeter(row, includedPages),
+    licence: licenceWords(row.licence, row.state, unreadParts(row.unread).includes("licence")),
+    usage: usageMeter(row, context),
     carrierIdKnown: Object.prototype.hasOwnProperty.call(row, "carrier_id_known") ? knownFlag(row.carrier_id_known) : null,
   };
 };
@@ -282,21 +345,37 @@ export interface FaxLineList {
   total: number | null;
   page: number | null;
   limit: number | null;
-  /** Per line, per month. null: no allowance - every page is charged. */
+  /** Per line, per month. null: no allowance - every page is charged - unless `includedUnread`. */
   includedPages: number | null;
+  /** The server said it could not read what a line includes: the null above is not "no allowance". */
+  includedUnread: boolean;
 }
 
 export const readFaxLines = (body: unknown): FaxLineList | null => {
   const answer = answerWith(body, ["rows"]);
   if (!answer || !Array.isArray(answer.rows)) return null;
   const included = allowanceOf(answer.included_pages);
+  const includedUnread = included === null && unreadParts(answer.unread).includes("included_pages");
+  const context: UsageContext = { includedPages: included, includedUnread };
   return {
-    rows: (answer.rows as unknown[]).map((row, index) => faxLineRow(row, included, index)),
+    rows: (answer.rows as unknown[]).map((row, index) => faxLineRow(row, context, index)),
     total: knownNumber(answer.total),
     page: knownNumber(answer.page),
     limit: knownNumber(answer.limit),
     includedPages: included,
+    includedUnread,
   };
+};
+
+export const INCLUDED_NOT_READ_TEXT =
+  "What each line includes a month could not be read. That is not the same as no allowance: the pages used are shown without a share.";
+
+/** The sentence under the table about what a line includes. */
+export const includedPagesWords = (list: Pick<FaxLineList, "includedPages" | "includedUnread">): string => {
+  if (list.includedPages !== null) {
+    return `Each line includes ${countWords(list.includedPages)} pages a month. The allowance is per line and is not shared; pages beyond it are charged per page.`;
+  }
+  return list.includedUnread ? INCLUDED_NOT_READ_TEXT : NO_ALLOWANCE_TEXT;
 };
 
 /** What the list is asked for. Empty filters are left out, not sent as "". */
@@ -343,21 +422,21 @@ export const carrierWords = (body: unknown): CarrierWords | null => {
   };
 };
 
-export const CARRIER_ID_NOT_KNOWN = "No carrier id on record — the carrier cannot be asked";
+/* A note beside the button, not a reason to hide it: the server asks the
+   carrier about the line by its number, whatever id the row holds. */
+export const CARRIER_ID_NOT_KNOWN = "No carrier id on record";
 
-/* ---- the company filter's choices ------------------------------------------------ */
+/* ---- one company's lines ----------------------------------------------------------- */
 
-/** `{ uuid, name }` for each company in the company list's answer, by name. */
-export const companyChoices = (body: unknown): { value: string; label: string }[] => {
-  const answer = answerWith(body, ["rows"]);
-  const rows = answer && Array.isArray(answer.rows) ? (answer.rows as unknown[]) : [];
-  const choices: { value: string; label: string }[] = [];
-  rows.forEach((entry) => {
-    if (!entry || typeof entry !== "object") return;
-    const row = entry as Record<string, unknown>;
-    const value = knownId(row.uuid);
-    if (!value) return;
-    choices.push({ value, label: knownText(row.name) ?? value });
-  });
-  return choices.sort((a, b) => a.label.localeCompare(b.label));
-};
+/* The company filter is made from the list's own rows: a row names its
+   company, and choosing it asks the list again for that company's id. The
+   company list (admin/company/list) is never asked from this screen - it
+   answers with far more than names for every company on the platform. */
+export interface CompanyPin {
+  uuid: string;
+  name: string;
+}
+
+/** The company a row can be narrowed to, or null when the row does not carry its id. */
+export const companyPinOf = (row: Pick<FaxLineRow, "company">): CompanyPin | null =>
+  row.company.uuid ? { uuid: row.company.uuid, name: row.company.name } : null;
