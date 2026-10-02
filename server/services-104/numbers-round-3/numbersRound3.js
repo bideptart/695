@@ -299,6 +299,38 @@ function shelfReleasedLine({ didNumber, rows } = {}) {
 }
 exports.shelfReleasedLine = shelfReleasedLine;
 
+/* --- a stock number an order took and then went on without ---------------------------- */
+
+/** May a stock number be put back on sale? An order for several numbers takes
+ *  each one that is on the shelf; when the rest of the order has to go to the
+ *  carrier instead, what was taken is put back. "Taken" used to mean "this
+ *  company's row says sold" - which is also what the row of a number the
+ *  company bought last year says. So an order that named a stock number the
+ *  company ALREADY HAD, beside a carrier number, put the customer's own
+ *  number back on sale. It is put back only when all of this is true:
+ *
+ *    takenNow     THIS order changed the row from free/held to sold a moment
+ *                 ago (the claim's own count of rows changed - never a row
+ *                 that merely reads `sold`)
+ *    heldRows     no row of did_numbers holds the number - on an account now,
+ *                 or released and waiting out its 30 days. A number that is
+ *                 somebody's, or has been released, does not go on sale
+ *
+ *  `{ ok: true }`, or `{ ok: false, why }`. */
+function shelfPutBack({ takenNow, heldRows } = {}) {
+    if (takenNow !== true) return { ok: false, why: "this order did not take it from the shelf: its row said sold before the order began" };
+    /* a count, as a count: nothing else is taken for "none" */
+    if (typeof heldRows !== "number" || !Number.isInteger(heldRows) || heldRows < 0) return { ok: false, why: "it could not be found out whether the number is on an account" };
+    if (heldRows > 0) return { ok: false, why: "the number is on an account, or has been released and is waiting out its 30 days" };
+    return { ok: true };
+}
+exports.shelfPutBack = shelfPutBack;
+
+function shelfNotPutBackLine({ didNumber, why } = {}) {
+    return `NUMBER_SHELF_NOT_PUT_BACK number=${text(didNumber) || "unknown"} reason=${text(why) || "unknown"} - its stock row is left as it is, and is NOT put back on sale.`;
+}
+exports.shelfNotPutBackLine = shelfNotPutBackLine;
+
 exports.UNDO_REUSED = "This number has been given out again, or returned to stock, since it was released, so it cannot be brought back.";
 
 /** The company's own database could not be found for a released number. It

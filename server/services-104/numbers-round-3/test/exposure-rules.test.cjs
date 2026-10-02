@@ -176,6 +176,52 @@ test("what is not a list of pairs is no filter", () => {
     assert.deepEqual(E.listFilter([null, undefined, "x", 7, [], [{ key: "status", value: "a" }]]), []);
 });
 
+/* =============================================================================
+ * S5, the way out. Z3. Z4.
+ * ========================================================================== */
+
+test("the included number, with its way out: report mode orders it and counts nothing; anything else refuses", () => {
+    assert.deepEqual(E.includedNumberFor({ did_entitlement_total: 1, did_entitlement_used: 0 }, undefined), { ok: true, used: 0, count: true });
+    assert.deepEqual(E.includedNumberFor({ did_entitlement_total: 1, did_entitlement_used: 0 }, "report"), { ok: true, used: 0, count: true }, "a seat that has one is counted in either mode");
+    const none = { uuid: "u-1", did_entitlement_total: 0, did_entitlement_used: 0 };
+    for (const mode of [undefined, null, "", "off", "enforce", "true", "reports", 1]) {
+        assert.deepEqual(E.includedNumberFor(none, mode), { ok: false, message: "This seat has no included number left. Buy a number for it instead." }, String(mode));
+    }
+    for (const mode of ["report", "REPORT", " report "]) {
+        const rule = E.includedNumberFor(none, mode);
+        assert.deepEqual([rule.ok, rule.count, rule.used], [true, false, undefined]);
+        assert.equal(rule.line, "INCLUDED_NUMBER_REPORT user=u-1 total=0 used=0 - this seat has no included number left and would have been refused; INCLUDED_NUMBER_MODE=report, so the number is ordered with no payment, as before.");
+    }
+});
+
+test("what the person is told when nothing could be assigned: the reason, when it is the one reason", () => {
+    const none = "This seat has no included number left. Buy a number for it instead.";
+    assert.equal(E.assignRefusalMessage([none]), none);
+    assert.equal(E.assignRefusalMessage([none, none]), none);
+    for (const errors of [[], [none, "User x not found or deleted"], ["Unable to process DID order"], undefined, null, "x"]) assert.equal(E.assignRefusalMessage(errors), "Unable to assign number(s).");
+});
+
+test("Z3: a row of the billing list carries what the billing screens read - and none of what they do not", () => {
+    for (const hidden of ["id", "charge_token", "payment_method_id", "ip_address", "user_agent", "card_id", "response_text", "tax_calculation_id", "user_uuid", "company_uuid", "did_uuid", "start_date", "renewal_date", "balance", "paid_date", "reason", "updated_at"]) {
+        assert.equal(E.BILLING_LIST_SHOWN.includes(hidden), false, hidden);
+    }
+    /* what src/lib/statement.ts, src/lib/billing-summary.ts and the Invoices screen read off a row */
+    for (const read of ["uuid", "bill_no", "plan_uuid", "type", "mode", "desc", "amount", "total_amount", "total_license", "promo_applied", "promo_discount", "refund_amount", "refund_date", "last_four_digit", "brand", "status", "purchase_detail", "tax_amount", "tax_percentage", "tax_detail", "created_at"]) {
+        assert.equal(E.BILLING_LIST_SHOWN.includes(read), true, read);
+    }
+    assert.equal(E.BILLING_LIST_SHOWN.length, 21);
+});
+
+test("Z4: a callback names a verification by plain text or a number - anything else names none", () => {
+    assert.deepEqual(E.verificationCallback({ address_verification_id: " 19 " }), { ok: true, id: "19" });
+    assert.deepEqual(E.verificationCallback({ address_verification_id: 19 }), { ok: true, id: 19 });
+    for (const body of [undefined, null, {}, [], "x", { address_verification_id: "" }, { address_verification_id: "  " }, { address_verification_id: null }, { address_verification_id: { $ne: null } }, { address_verification_id: ["19"] }, { address_verification_id: NaN }, { address_verification_id: "x".repeat(101) }, { address_verification_id: true }]) {
+        assert.deepEqual(E.verificationCallback(body), { ok: false });
+    }
+    assert.equal(E.verificationIgnoredLine({ id: "19", why: "x" }), "IDENTITY_CALLBACK_IGNORED verification=19 reason=x - nothing was changed and nothing was kept.");
+    assert.match(E.verificationIgnoredLine(), /verification=none reason=unknown/);
+});
+
 test("the sentences", () => {
     assert.equal(E.RETIRED, "This route has been retired.");
     assert.equal(E.RELEASE_INSTEAD, "Call handling is taken off a number with POST /api/did/remove-forward-call-actions.");
