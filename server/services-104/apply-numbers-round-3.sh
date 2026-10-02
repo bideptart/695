@@ -209,6 +209,20 @@
 #       log, the access log and the error logs.
 #         helpers/requestLogRedaction.js (and install-log-rotation.sh
 #         --scrub-old for what is already written)
+#       What the first hour of these logs then showed was still written - the
+#       address in the forms the platform uses inside itself, a sign-in's
+#       `credential`, whole answers of internal calls in the service log, a
+#       person's address on the [MASTER_OTP] lines in pm2's log - is closed
+#       by apply-log-redaction.sh, which goes on top of this round and brings
+#       its two helpers (requestLogRedaction.js, numbersRound3.js) up to date.
+#       THOSE TWO HELPERS ARE THIS ROUND'S FILES, installed by content: an
+#       --apply of THIS script from a checkout that has that work installs
+#       them too, and with them a change in what the logs keep - the service
+#       log no longer keeps the body of an internal answer, and an entry longer
+#       than 256 kB is written as its length. This script SAYS SO whenever it
+#       is about to install them, in its report-only run and again when it is
+#       done, with who loses what and the switch that gives whole answers back
+#       (SERVICE_LOG_BODIES=full).
 #   SR1 A ROW IS FOUND BY ITS ID AND THE CALLER'S COMPANY - NEVER BY ITS ID
 #       ALONE. GET /api/numbers/release/:uuid emptied the call handling of any
 #       company's number for anybody signed in: nothing calls it, and it is
@@ -456,8 +470,20 @@ HELPER_FILES=$(python3 "$RULES/patch_dist.py" "$LIVE/dist" --list | sed -n 's/^h
 
 say "1. what would change in the live files"
 python3 "$RULES/patch_dist.py" "$LIVE/dist" --check > "$WORK/live.check" 2> "$WORK/live.err"; LIVE_RC=$?
+# Two of this round's helpers carry the log redaction's later rules, and with
+# them a change in what the logs keep. If this run would install them on the
+# live files, that is said here and again when it is done (log-redaction/
+# summary-notice.sh; apply-log-redaction.sh and apply-number-ageing.sh say the
+# same words).
+LOGS_CHANGE=0
+NOTICE_HERE="$HERE"
+if [ -f "$HERE/log-redaction/summary-notice.sh" ]; then
+  # shellcheck source=log-redaction/summary-notice.sh
+  . "$HERE/log-redaction/summary-notice.sh"
+  if [ $LIVE_RC = 0 ] && grep -qE 'would install: helpers/(requestLogRedaction|numbersRound3)\.js' "$WORK/live.check" && logs_change_arrives "$LIVE/dist"; then LOGS_CHANGE=1; fi
+fi
 case $LIVE_RC in
-  0) cat "$WORK/live.check" ;;
+  0) cat "$WORK/live.check"; [ $LOGS_CHANGE = 0 ] || logs_change_notice "$LIVE" ;;
   4) cat "$WORK/live.err" >&2; die "the live files do not carry the three fax patches this one stands on. Nothing was changed." ;;
   5) cat "$WORK/live.err" >&2; die "the live files carry ANOTHER cut of this patch. They are not up to date and cannot be patched over: put the originals back first (the line above says how), then run this again. Nothing was changed." ;;
   *) cat "$WORK/live.err" >&2; die "the live files are not what this patch was cut for" ;;
@@ -691,6 +717,7 @@ case "$STATE" in online\ *) ALIVE=1 ;; *) ALIVE=0 ;; esac
 if [ $UP = 1 ] && [ $ALIVE = 1 ] && [ $ROUTES_OK = 1 ] && [ $HOOK_OK = 1 ] && [ $PLANS_OK = 1 ] && [ $LOGGED = 1 ] && [ $LEAKED = 0 ]; then
   say "DONE - the third round is live in default-api"
   echo
+  if [ $LOGS_CHANGE = 1 ]; then logs_change_notice "$LIVE" installed; echo; fi
   echo "The nightly job (02:30 UTC) does NOT yet tell the voice carrier to let any number go: for each call"
   echo "number released more than 30 days ago that the carrier still holds, it writes"
   echo "VOICE_NUMBER_RELEASE_REPORT and keeps the row. When those lines have been read and the request has"

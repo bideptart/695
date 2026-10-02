@@ -149,8 +149,9 @@ NUMBERS3_PATCHER="$RULES/patch_dist.py"
 # shellcheck source=numbers-round-3/patch-tree.sh
 . "$ROUND3/patch-tree.sh"
 # round3_state: whether a tree carries the third round - its edits, by this
-# checkout's cut. A helper of it that the number-ageing patch brings up to date
-# and has not yet installed is "behind", not "absent" - and not a reason to stop.
+# checkout's cut. A helper of it that a later patch (number ageing, the log
+# redaction) brings up to date and has not yet installed is "behind", not
+# "absent" - and not a reason to stop.
 [ -f "$FIRST/round3-state.sh" ] || die "missing $FIRST/round3-state.sh"
 # shellcheck source=back-office-api/round3-state.sh
 . "$FIRST/round3-state.sh"
@@ -216,8 +217,8 @@ python3 "$RULES/patch_dist.py" "$D" --check | grep -q 'would' && die "patching t
 echo "   a second run finds nothing left to do"
 python3 "$FIRST/patch_dist.py" "$D" --check 2>&1 | grep -qE 'would|STOPPING' && die "the first back-office patch's patcher would change, or refuses, a tree that carries this patch"
 # The third round's patcher: every edit of its own there, nothing of its own to
-# write. Its helper exposure.js may be a commit behind - the number-ageing
-# script brings it - which is said, and is not a reason to stop.
+# write. A helper of it may be a commit behind - the number-ageing script or
+# the log-redaction script brings it - which is said, and is not a reason to stop.
 round3_state "$D" "$WORK/round3.after"
 case $ROUND3_STATE in
   on)     ROUND3_NOTE="" ;;
@@ -267,7 +268,7 @@ else
   echo "     (no back-office portal source was found here: its screens were NOT read again - the lists in helpers/backOffice stand as written)"
 fi
 # How "is the third round on this tree" is read - a helper of it waiting for
-# the number-ageing script is not the third round absent - on copies of the
+# the number-ageing or the log-redaction script is not the third round absent - on copies of the
 # tree as it was before this patch.
 run "is the third round there: how that is read:" r3state bash "$FIRST/test/round3-state.test.sh" "$WORK/before/dist"
 if [ $BEFORE_CLEAN = 1 ]; then

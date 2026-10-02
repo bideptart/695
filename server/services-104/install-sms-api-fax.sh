@@ -31,14 +31,24 @@
 #      (One other state is accepted: an earlier install of this module was
 #      backed out, so the bundle running is the one this script kept.)
 #   2. copies the source to a temporary directory, adds the module, builds
-#   3. runs the fax tests (rules, repository on a throwaway MongoDB, the carrier
-#      and media calls on local stand-ins, and the built bundle over HTTP)
+#   3. runs the fax tests (rules, what the request log may hold - compared
+#      rule for rule with default-api's copy -, repository on a throwaway
+#      MongoDB, the carrier and media calls on local stand-ins, and the built
+#      bundle over HTTP)
 #   -- report-only stops here --
 #   4. writes the module into the service's source, keeps the old bundle beside
 #      the new one, restarts sms-api
 #   5. asks the running service whether the fax routes answer - as THIS module
 #      answers them - and the SMS routes still do; if not, puts the old bundle
 #      back by itself
+#
+# THE LOG RULES ARE PART OF THE BUNDLE. This service's request logger masks with
+# its own copy of default-api's rules (sms-api-fax/src/helpers/
+# requestLogRedaction.ts). A change to a rule - the gaps closed on 2 October
+# 2026: a document's address in the platform's internal forms, a sign-in's
+# `credential`, a signed token under any name - reaches this service only by a
+# rebuild of its one bundle, which is this script: the same one command, and
+# the same restart of sms-api. (default-api's copy: apply-log-redaction.sh.)
 #
 # It needs nothing new installed and no new settings: it reads PRIVATE_CALL_SECRET,
 # MAIN_API_URL and WEBHOOK_URL, which sms-api already has.
@@ -307,11 +317,25 @@ grep -q 'securityCode' "$WORK/new/src/middleware/SecurityAlertBarrier.ts" && gre
 echo "   built: $(stat -c %s "$NEW") bytes, sha $(sha256sum "$NEW" | cut -c1-12)  (running: $(stat -c %s "$BUNDLE") bytes)"
 
 say "3. tests"
-if ! ( cd "$WORK/new" && bash test/run-fax-tests.sh ) > "$WORK/tests.log" 2>&1; then
+# What the request log may hold is decided by this service's copy of the rules
+# default-api uses (fax-settlement/requestLogRedaction.js). The rules' own test
+# compares the two, input by input, when it is told where the other copy is -
+# so it is told: a rule that is in one and not in the other stops the install.
+REDACTION_REFERENCE="$HERE/fax-settlement/requestLogRedaction.js"
+[ -f "$REDACTION_REFERENCE" ] || die "missing $REDACTION_REFERENCE: this service's log rules could not be compared with default-api's. Nothing was installed."
+if ! ( cd "$WORK/new" && FAX_REDACTION_REFERENCE="$REDACTION_REFERENCE" bash test/run-fax-tests.sh ) > "$WORK/tests.log" 2>&1; then
   sed 's/^/   /' "$WORK/tests.log" | tail -40
   die "the fax tests failed. Nothing was installed."
 fi
 sed 's/^/   /' "$WORK/tests.log"
+# The same rules reach default-api by another script. Which copy it is running
+# is said here, and is not a reason to stop: the two are installed one after
+# the other, in either order.
+RUNNING_RULES="$(dirname "$DEFAULT_API_ENV")/dist/helpers/requestLogRedaction.js"
+if [ -f "$RUNNING_RULES" ]; then
+  if cmp -s "$REDACTION_REFERENCE" "$RUNNING_RULES"; then echo "   default-api is running these same log rules"
+  else echo "   NOTE: default-api is running an EARLIER copy of the log rules than this checkout's - apply-log-redaction.sh --apply brings it"; fi
+fi
 
 if [ $APPLY = 0 ]; then
   say "report only - nothing was changed. Re-run with --apply to install this bundle and restart sms-api."

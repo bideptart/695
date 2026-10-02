@@ -1002,11 +1002,25 @@ exports.redactedStream = redactedStream;
 
 /** A winston format that redacts the finished line. It goes LAST in a logger's
     format, after the line has been made into text, and changes only that
-    text. */
+    text.
+
+    Before it is redacted the line is made again without the body of the
+    answer it carries (helpers/requestLogRedaction: serviceLogLine). Every call
+    to another service wrote that service's whole answer here - lists of
+    users, of contacts - megabytes a line. A list is now written as its
+    length and an object as its own fields, cut to a depth; a line with
+    nothing of the kind in it is the line the logger made, untouched.
+    SERVICE_LOG_BODIES=full in .env, and a restart, writes whole answers
+    again (still redacted) for as long as somebody needs to read one. */
 function redactedFormat(winston) {
     const MESSAGE = Symbol.for("message");
     return winston.format((info) => {
-        if (typeof info[MESSAGE] === "string") info[MESSAGE] = redact(info[MESSAGE]);
+        if (typeof info[MESSAGE] === "string") {
+            const helper = require("./requestLogRedaction");
+            /* (a redaction helper from before the summary has no such function: the line is then redacted as it is) */
+            const line = typeof helper.serviceLogLine === "function" ? helper.serviceLogLine(info, info[MESSAGE], process.env.SERVICE_LOG_BODIES) : info[MESSAGE];
+            info[MESSAGE] = redact(line);
+        }
         return info;
     })();
 }
