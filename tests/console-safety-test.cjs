@@ -284,5 +284,64 @@ for (const file of files) {
 }
 check(`no console line under src/ is handed a whole API response or error (${files.length} files read)`, all.length === 0, `${all.length} found\n     ${all.join('\n     ')}\n     print a field instead: error?.message, response?.data?.data?.message, response.status`);
 
+/* ---- every way out of every API client is cleaned ---------------------------- */
+/* The cleaning is only as good as its coverage. One client had none, and one
+   branch of another (the "temporarily unavailable" early return) left before
+   it. So: in each client file, nothing after `interceptors.response.use(` hands
+   a response or an error on untouched. */
+{
+  const clients = [
+    path.join('src', 'services', 'api', 'axios.tsx'),
+    path.join('src', 'services', 'api', 'inbox-axios.tsx'),
+    path.join('src', 'services', 'agentic-api', 'axios.tsx'),
+  ];
+  /* and there is no fourth: every file that makes a client is one of these. */
+  const makers = files.filter((file) => /axios\.create\(/.test(fs.readFileSync(file, 'utf8'))).map((file) => path.relative(root, file)).sort();
+  check('the API clients are the three that are checked', JSON.stringify(makers) === JSON.stringify([...clients].sort()), makers.join(', '));
+  for (const client of clients) {
+    const text = fs.readFileSync(path.join(root, client), 'utf8');
+    const at = text.indexOf('interceptors.response.use(');
+    const handler = at >= 0 ? text.slice(at) : '';
+    check(`${client}: has a response handler`, at >= 0);
+    const bare = handler.match(/Promise\.reject\(\s*error\s*\)/g) || [];
+    check(`${client}: no failure leaves the response handler uncleaned`, bare.length === 0, `${bare.length} bare Promise.reject(error)`);
+    check(`${client}: failures are cleaned`, /Promise\.reject\(redactRequestError\(error\)\)/.test(handler));
+    check(`${client}: answers are cleaned`, /redactRequestRecord\(response\)/.test(handler) && !/\(response\) => response\b/.test(handler) && !/return response;/.test(handler));
+  }
+}
+
+/* ---- a socket's connection error --------------------------------------------- */
+/* socket.io's error object holds the request that failed, and the address of
+   that request carries the session token in its query. Only its message is
+   printed. */
+{
+  const offenders = [];
+  for (const file of files) {
+    const text = fs.readFileSync(file, 'utf8');
+    if (!text.includes('connect_error')) continue;
+    const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, /\.(tsx|jsx)$/.test(file) ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+    const visit = (node) => {
+      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'on' && node.arguments.length >= 2 && ts.isStringLiteral(node.arguments[0]) && /^(connect_error|error|reconnect_error)$/.test(node.arguments[0].text)) {
+        const handler = node.arguments[1];
+        if ((ts.isArrowFunction(handler) || ts.isFunctionExpression(handler)) && handler.parameters[0] && ts.isIdentifier(handler.parameters[0].name)) {
+          const name = handler.parameters[0].name.text;
+          const look = (child) => {
+            if (ts.isCallExpression(child) && ts.isPropertyAccessExpression(child.expression) && ts.isIdentifier(child.expression.expression) && child.expression.expression.text === 'console') {
+              if (child.arguments.some((argument) => ts.isIdentifier(argument) && argument.text === name)) {
+                offenders.push(`${path.relative(root, file)}:${sf.getLineAndCharacterOfPosition(child.getStart(sf)).line + 1}`);
+              }
+            }
+            ts.forEachChild(child, look);
+          };
+          look(handler.body);
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+  }
+  check('no socket error handler prints the error object whole', offenders.length === 0, offenders.join(', '));
+}
+
 console.log(`console-safety: ${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

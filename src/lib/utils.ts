@@ -5,6 +5,7 @@ import { Slide, toast, type TypeOptions } from 'react-toastify';
 import { twMerge } from 'tailwind-merge';
 import moment from 'moment';
 import { io } from 'socket.io-client';
+import { errorText } from '@/lib/request-error-redaction';
 import countryData from '@/lib/countries.json';
 import { v4 as uuidv4 } from 'uuid';
 import {
@@ -656,7 +657,10 @@ export const makeAISocketConnection = (token?: string): ReturnType<typeof io> | 
   });
 
   socket.on('connect_error', (error: unknown) => {
-    console.warn('[AI socket] connection failed', url, error);
+    /* The message and nothing else. The error object holds the request that
+       failed, and its address carries the session token in its query (the
+       `query: { token }` above) - printing it whole printed the session. */
+    console.warn('[AI socket] connection failed:', errorText(error));
   });
 
   return socket;

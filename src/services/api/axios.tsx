@@ -156,7 +156,8 @@ apiClient.interceptors.response.use(
         typeof msg === 'string' &&
         msg.toLowerCase().includes('temporarily unavailable')
       ) {
-        return Promise.reject(error);
+        /* This way out used to skip the cleaning at the end of the handler. */
+        return Promise.reject(redactRequestError(error));
       }
       if (msg) {
         handleAlert({
