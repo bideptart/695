@@ -1,29 +1,20 @@
 import { useEffect, useMemo, useState, type ComponentType } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
-  BarChart3,
-  Building2,
   Calendar,
   ChevronDown,
   Clock,
-  Contact,
-  Crown,
   Disc,
   Folder,
   Inbox,
-  LayoutDashboard,
   Lock,
-  Settings,
   Share2,
   User,
-  Users,
   Video,
 } from 'lucide-react';
 import { useCompanyFeatures } from '@/hooks/rbac';
-import { useVideoAccess, type VideoTier } from '@/lib/video-access';
 import { getRoutePrefetchHandlers } from '@/router/route-prefetch';
 import { cn } from '@/lib/utils';
-import CustomTooltip from '@/components/custom/custom-tooltip';
 
 type IconCmp = ComponentType<{ size?: number; 'aria-hidden'?: boolean }>;
 
@@ -48,10 +39,9 @@ export const isNavActive = (pathname: string, path: string) =>
     ? UPCOMING_PATHS.includes(pathname)
     : pathname === path || pathname.startsWith(`${path}/`);
 
-/** Meetings + Workspace navigation for the hub, gated by plan and role. */
+/** Meetings navigation for the hub, gated by plan. */
 export const useHubNav = () => {
   const { features, IS_ADMIN } = useCompanyFeatures();
-  const access = useVideoAccess();
   const recordingsOn = Boolean(features?.plan_features?.video?.access?.RECORDING);
 
   return useMemo(() => {
@@ -79,48 +69,8 @@ export const useHubNav = () => {
         ],
       });
     }
-    const workspace: HubNavItem[] = [
-      { title: 'Dashboard', path: '/video/dashboard', icon: LayoutDashboard },
-      ...(access.can('directory.view')
-        ? [{ title: 'Directory', path: '/video/directory', icon: Contact }]
-        : []),
-      ...(access.can('analytics.view')
-        ? [{ title: 'Analytics', path: '/video/analytics', icon: BarChart3 }]
-        : []),
-      ...(access.can('settings.view')
-        ? [{ title: 'Settings', path: '/video/settings', icon: Settings }]
-        : []),
-    ];
-    return { meetings, workspace };
-  }, [IS_ADMIN, access, recordingsOn]);
-};
-
-const ROLE_ICON: Record<VideoTier, IconCmp> = {
-  admin: Crown,
-  location_admin: Building2,
-  manager: Users,
-  agent: User,
-};
-
-/** Static role pill (replaces the prototype's demo user switcher). */
-export const RolePill = () => {
-  const { tier, tierLabel, scopeLabel } = useVideoAccess();
-  const RoleIcon = ROLE_ICON[tier];
-  return (
-    <CustomTooltip text={`Signed in as ${tierLabel} · ${scopeLabel}`} side="bottom">
-      <span
-        className="vmx-role-pill"
-        data-role={tier}
-        tabIndex={0}
-        aria-label={`Your role: ${tierLabel}`}
-      >
-        <span className="vmx-role-pill-icon" aria-hidden="true">
-          <RoleIcon size={13} aria-hidden={true} />
-        </span>
-        {tierLabel}
-      </span>
-    </CustomTooltip>
-  );
+    return { meetings };
+  }, [IS_ADMIN, recordingsOn]);
 };
 
 const NavButton = ({ item, child = false }: { item: HubNavItem; child?: boolean }) => {
@@ -182,14 +132,13 @@ const NavGroup = ({ group }: { group: HubNavGroup }) => {
   );
 };
 
-/** Desktop sidebar: header (title + role pill), Meetings list, Workspace group. */
+/** Desktop sidebar: "Meetings" title and the meetings list. */
 const Sidebar = () => {
-  const { meetings, workspace } = useHubNav();
+  const { meetings } = useHubNav();
   return (
     <aside className="vmx-sidebar" aria-label="Meetings navigation">
       <div className="vmx-sidebar-header">
         <h2 className="vmx-sidebar-title">Meetings</h2>
-        <RolePill />
       </div>
       <nav className="vmx-sidebar-body">
         <ul className="vmx-sidebar-list">
@@ -203,14 +152,6 @@ const Sidebar = () => {
             ),
           )}
         </ul>
-        <h3 className="vmx-sidebar-group-title">Workspace</h3>
-        <ul className="vmx-sidebar-list">
-          {workspace.map((e) => (
-            <li key={e.path}>
-              <NavButton item={e} />
-            </li>
-          ))}
-        </ul>
       </nav>
     </aside>
   );
@@ -218,16 +159,14 @@ const Sidebar = () => {
 
 /** ≤810px: the sidebar becomes one horizontal strip of chips. */
 export const MobileNav = () => {
-  const { meetings, workspace } = useHubNav();
+  const { meetings } = useHubNav();
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const flat: HubNavItem[] = [
-    ...meetings.flatMap((e) => (isGroup(e) ? e.children : [e])),
-    ...workspace,
-  ].filter((i) => !i.locked);
+  const flat: HubNavItem[] = meetings
+    .flatMap((e) => (isGroup(e) ? e.children : [e]))
+    .filter((i) => !i.locked);
   return (
     <nav className="vmx-mobile-nav" aria-label="Meetings sections">
-      <RolePill />
       {flat.map((item) => {
         const active = isNavActive(pathname, item.path);
         const Icon = item.icon;

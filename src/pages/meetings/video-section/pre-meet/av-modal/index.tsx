@@ -27,8 +27,22 @@ import { describeMediaError } from '../../utils';
 import { BackgroundPicker } from '../../during-meet/meet-footer/widgets/VirtualBackgroundModal';
 import { copyToClipboard, initialsOf, meetingLinkFor } from '../../during-meet/room-utils';
 import { joinPrefs } from '../../room-prefs';
+import { playTestTone, useStreamLevel } from '@/lib/media-preview';
+import { AUTOJOIN_PARAM, takeJoinPrefs, type MeetingJoinPrefs } from '@/lib/meeting-join-prefs';
 
 let removeListener: any = () => null;
+
+/* Choices handed over by the Meetings page's join popup (?autojoin=1). Read
+   once per meeting code and kept here, so a second render cannot lose them. */
+let autoJoinCache: { code: string; prefs: MeetingJoinPrefs | null } | null = null;
+const readAutoJoinPrefs = (): MeetingJoinPrefs | null => {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get(AUTOJOIN_PARAM) !== '1') return null;
+  const code = params.get('meetCode') || '';
+  if (!code) return null;
+  if (autoJoinCache?.code !== code) autoJoinCache = { code, prefs: takeJoinPrefs(code) };
+  return autoJoinCache.prefs;
+};
 
 const getFriendlyPasswordError = (error: any) => {
   const safeParseJson = (value: string) => {
@@ -87,86 +101,6 @@ const getFriendlyPasswordError = (error: any) => {
 
 const METER_BARS = 10;
 
-/* Live input level (0..1) of a MediaStream, from a Web Audio analyser. */
-const useStreamLevel = (stream: MediaStream | null | undefined, enabled: boolean) => {
-  const [level, setLevel] = useState(0);
-  useEffect(() => {
-    if (!enabled || !stream || !stream.getAudioTracks?.().length) {
-      setLevel(0);
-      return;
-    }
-    const AudioCtx: typeof AudioContext | undefined =
-      window.AudioContext || (window as any).webkitAudioContext;
-    if (!AudioCtx) return;
-    let ctx: AudioContext | null = null;
-    let raf = 0;
-    let last = 0;
-    try {
-      ctx = new AudioCtx();
-      const source = ctx.createMediaStreamSource(stream);
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 512;
-      source.connect(analyser);
-      const data = new Uint8Array(analyser.fftSize);
-      const tick = (now: number) => {
-        raf = requestAnimationFrame(tick);
-        if (now - last < 66) return;
-        last = now;
-        analyser.getByteTimeDomainData(data);
-        let sum = 0;
-        for (let i = 0; i < data.length; i += 1) {
-          const v = (data[i] - 128) / 128;
-          sum += v * v;
-        }
-        setLevel(Math.min(1, Math.sqrt(sum / data.length) * 4));
-      };
-      raf = requestAnimationFrame(tick);
-    } catch (err) {
-      console.warn('Mic level meter unavailable', err);
-    }
-    return () => {
-      cancelAnimationFrame(raf);
-      void ctx?.close().catch(() => null);
-    };
-  }, [stream, enabled]);
-  return level;
-};
-
-/* A short tone on the chosen output device, for "Test" beside the speaker. */
-const playTestTone = async (speakerDeviceId: string) => {
-  const AudioCtx: typeof AudioContext | undefined =
-    window.AudioContext || (window as any).webkitAudioContext;
-  if (!AudioCtx) return false;
-  const ctx = new AudioCtx();
-  const oscillator = ctx.createOscillator();
-  const gain = ctx.createGain();
-  const destination = ctx.createMediaStreamDestination();
-  oscillator.type = 'sine';
-  oscillator.frequency.value = 523.25;
-  gain.gain.setValueAtTime(0.0001, ctx.currentTime);
-  gain.gain.exponentialRampToValueAtTime(0.2, ctx.currentTime + 0.05);
-  gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.9);
-  oscillator.connect(gain).connect(destination);
-  const audio = new Audio();
-  audio.srcObject = destination.stream;
-  try {
-    if (speakerDeviceId && typeof (audio as any).setSinkId === 'function') {
-      await (audio as any).setSinkId(speakerDeviceId);
-    }
-    oscillator.start();
-    await audio.play();
-    oscillator.stop(ctx.currentTime + 1);
-    window.setTimeout(() => {
-      audio.pause();
-      void ctx.close().catch(() => null);
-    }, 1100);
-    return true;
-  } catch (err) {
-    console.warn('Speaker test failed', err);
-    void ctx.close().catch(() => null);
-    return false;
-  }
-};
 
 /*
  * Pre-join lobby (prototype Start Meeting / pre-join, spec 1.7-1.8): camera
@@ -199,6 +133,14 @@ const AVModal = ({ meetState, setMeetState }: { meetState: any; setMeetState: an
      "Connecting…" for as long as the tab was left open, with nothing saying
      what was being waited for or that anything was wrong. */
   const [isSetupStalled, setIsSetupStalled] = useState(false);
+  /* pending: joining by itself with the popup's choices; failed: show this
+     screen as usual (password needed, setup stalled, join refused, or the
+     person cancelled). */
+  const [autoPrefs] = useState(readAutoJoinPrefs);
+  const [autoState, setAutoState] = useState<'idle' | 'pending' | 'failed' | 'done'>(
+    autoPrefs ? 'pending' : 'idle',
+  );
+  const autoTriedRef = useRef(false);
 
   useEffect(() => {
     if (isSetupComplete) {
@@ -263,6 +205,24 @@ const AVModal = ({ meetState, setMeetState }: { meetState: any; setMeetState: an
     setVirtualBackgroundOptions,
   } = useJitsi();
 
+  /* After initializeSystemAVConfig, which fills in default devices from a
+     snapshot of state: applied any earlier, the popup's choices would be
+     overwritten by those defaults. Devices that have gone away are skipped. */
+  const applyAutoJoinPrefs = async () => {
+    if (!autoPrefs) return;
+    try {
+      const all = await navigator.mediaDevices.enumerateDevices();
+      const has = (kind: MediaDeviceKind, id?: string) =>
+        Boolean(id) && all.some((d) => d.kind === kind && d.deviceId === id);
+      if (has('audioinput', autoPrefs.micId)) setMicDeviceId(autoPrefs.micId);
+      if (has('videoinput', autoPrefs.camId)) setCameraDeviceId(autoPrefs.camId);
+      if (has('audiooutput', autoPrefs.speakerId)) setSpeakerDeviceId(autoPrefs.speakerId);
+    } catch {
+      // Keep the defaults.
+    }
+    if (autoPrefs.background) setVirtualBackgroundOptions(autoPrefs.background);
+  };
+
   useEffect(() => {
     navigator.mediaDevices
       .getUserMedia({
@@ -276,12 +236,14 @@ const AVModal = ({ meetState, setMeetState }: { meetState: any; setMeetState: an
         });
         (async () => {
           removeListener = await initializeSystemAVConfig();
+          await applyAutoJoinPrefs();
         })();
       })
       .catch((err) => {
         setMediaError(describeMediaError(err));
         (async () => {
           removeListener = await initializeSystemAVConfig();
+          await applyAutoJoinPrefs();
         })();
       });
 
@@ -369,7 +331,13 @@ const AVModal = ({ meetState, setMeetState }: { meetState: any; setMeetState: an
     meetState?.isPasswordRequired && !meetState?.isPasswordAuth && !isHost,
   );
 
-  const proceedToJoinMeeting = async ({ withVideo = false }: { withVideo?: boolean }) => {
+  const proceedToJoinMeeting = async ({
+    withVideo = false,
+    micOff,
+  }: {
+    withVideo?: boolean;
+    micOff?: boolean;
+  }): Promise<boolean> => {
     if (
       isJoining ||
       !isSocketConnected ||
@@ -377,18 +345,19 @@ const AVModal = ({ meetState, setMeetState }: { meetState: any; setMeetState: an
       !meetingActorUuid ||
       !isSetupComplete
     )
-      return;
+      return false;
     try {
       setIsJoining(true);
       /* The Jitsi join always starts with the mic live; the room mutes it
          straight after if it was off here. */
-      joinPrefs.micOff = Boolean(isAVAudioMuted);
+      joinPrefs.micOff = micOff ?? Boolean(isAVAudioMuted);
       const didJoin = await joinMeetHandler(meetState?.meetName, { withVideo });
       /* Only tear the preview down once we are actually in. Doing it
          unconditionally meant a failed join also killed the camera, so the
          screen you were left on could no longer show you yourself either. */
       if (didJoin) destroyAVTracks();
       else joinPrefs.micOff = false;
+      return didJoin;
     } finally {
       setIsJoining(false);
     }
@@ -480,6 +449,44 @@ const AVModal = ({ meetState, setMeetState }: { meetState: any; setMeetState: an
       : micLevel > 0.08
         ? { text: 'Mic is working', tone: 'good' }
         : { text: 'Say something to test', tone: '' };
+
+  /* Auto-join from the Meetings page popup: go in as soon as the connection is
+     ready, with the mic/camera chosen there. Anything that needs a person -
+     a password, a stalled setup, a refused join - drops back to this screen. */
+  useEffect(() => {
+    if (autoState !== 'pending' || autoTriedRef.current) return;
+    if (isPasswordValidationRequired || mediaError || isSetupStalled) {
+      setAutoState('failed');
+      return;
+    }
+    if (!isReadyToJoin) return;
+    autoTriedRef.current = true;
+    void (async () => {
+      const ok = await proceedToJoinMeeting({
+        withVideo: Boolean(autoPrefs?.camOn) && canPreviewVideo,
+        micOff: !autoPrefs?.micOn,
+      });
+      setAutoState(ok ? 'done' : 'failed');
+    })();
+  }, [autoState, isReadyToJoin, isPasswordValidationRequired, mediaError, isSetupStalled]);
+
+  if (autoState === 'pending' || autoState === 'done') {
+    return (
+      <div className="vmx-room vmx-lobby-page">
+        <div className="lobby-card lobby-autojoin" role="status" aria-live="polite">
+          <span className="lobby-header-icon" aria-hidden="true">
+            <Video className="h-5 w-5" />
+          </span>
+          <h1 className="lobby-title">Joining {meetState?.meetName || 'the meeting'}…</h1>
+          <p className="lobby-sub">Using the microphone, camera and background you picked.</p>
+          <span className="lobby-autojoin-spinner" aria-hidden="true" />
+          <button type="button" className="live-btn" onClick={() => setAutoState('failed')}>
+            Show join options
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="vmx-room vmx-lobby-page">

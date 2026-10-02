@@ -1,14 +1,9 @@
 import { useState } from 'react';
-import moment from 'moment';
-import { useMutation } from '@tanstack/react-query';
 import { CalendarPlus, MapPin, Plus, Users, Video } from 'lucide-react';
 import CustomTooltip from '@/components/custom/custom-tooltip';
-import { createMeeting } from '@/services/api';
-import { handleAlert } from '@/lib/utils';
-import { getApiErrorMessage } from '../lib/list-feedback';
 import JoinMeetingModal from '../upcoming-meetings/join-meeting-modal';
 import { AvatarStack } from './primitives';
-import { avatarPeople, membersOf, openMeeting } from './meeting-utils';
+import { avatarPeople, membersOf } from './meeting-utils';
 import type { MeetingActions } from './use-meeting-actions';
 
 const LockedButton = ({ tip, children }: { tip: string; children: React.ReactNode }) => (
@@ -24,37 +19,6 @@ const Hero = ({ ongoing, actions }: { ongoing: any[]; actions: MeetingActions })
   const [joinOpen, setJoinOpen] = useState(false);
   const { access } = actions;
   const canCreate = access.can('meeting.create');
-
-  const { mutate: startInstant, isPending } = useMutation({
-    mutationFn: createMeeting,
-    onSuccess: (data: any) => {
-      const meetingId = data?.data?.data?.result?.meetingId;
-      if (!meetingId) {
-        handleAlert({ text: "Couldn't start the meeting. Please try again.", type: 'error' });
-        return;
-      }
-      openMeeting(meetingId);
-    },
-    onError: (error: any) =>
-      handleAlert({
-        text: getApiErrorMessage(error, "Couldn't start the meeting. Please try again."),
-        type: 'error',
-      }),
-  });
-
-  const start = () => {
-    if (isPending) return;
-    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    startInstant({
-      name: '',
-      startTime: moment().format('YYYY-MM-DD HH:mm:ss'),
-      allowHost: 'Y',
-      timezone: tz === 'Asia/Calcutta' ? 'Asia/Kolkata' : tz,
-      meetingType: 'INSTANT',
-      mode: 'VIDEO',
-      duration: 0,
-    });
-  };
 
   const liveNames = Array.from(new Set(ongoing.flatMap((m) => avatarPeople(m))));
   const participants = ongoing.reduce((n, m) => n + membersOf(m).filter((p: any) => p?.meetJoined).length, 0);
@@ -96,9 +60,9 @@ const Hero = ({ ongoing, actions }: { ongoing: any[]; actions: MeetingActions })
       </div>
       <div className="vmx-hero-actions">
         {canCreate ? (
-          <button type="button" className="vmx-btn vmx-btn-primary" onClick={start} disabled={isPending}>
+          <button type="button" className="vmx-btn vmx-btn-primary" onClick={actions.startNew}>
             <Video size={15} aria-hidden="true" />
-            {isPending ? 'Starting…' : 'Start Meeting'}
+            Start Meeting
           </button>
         ) : (
           <CustomTooltip text="Your role cannot start meetings." side="bottom">
@@ -129,7 +93,9 @@ const Hero = ({ ongoing, actions }: { ongoing: any[]; actions: MeetingActions })
           </LockedButton>
         )}
       </div>
-      {joinOpen && <JoinMeetingModal modalState={joinOpen} setModalState={setJoinOpen} />}
+      {joinOpen && (
+        <JoinMeetingModal modalState={joinOpen} setModalState={setJoinOpen} onValidated={actions.join} />
+      )}
     </div>
   );
 };
