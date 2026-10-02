@@ -227,6 +227,7 @@ const DLCBrands = lazy(() => import('@/pages/admin-settings/compliance/10DLC-bra
 const DNC = lazy(() => import('@/pages/auto-dialer/dnc'));
 const AdminHome = lazy(() => import('@/pages/admin-settings/admin-home'));
 const CallCoverage = lazy(() => import('@/pages/admin-settings/call-coverage'));
+const FaxTestRun = lazy(() => import('@/pages/admin-settings/fax-test-run'));
 const StatementOfAccount = lazy(() => import('@/pages/admin-settings/billing/statement'));
 const BillingSummary = lazy(() => import('@/pages/admin-settings/billing/summary'));
 const CostCentres = lazy(() => import('@/pages/admin-settings/billing/cost-centres'));
@@ -1051,6 +1052,20 @@ export const router = createBrowserRouter([
               <ProtectedRoute
                 element={<AgentPlayground />}
                 guard={{ feature: 'ai.IS_SHOW', permission: 'ai.IS_SHOW' }}
+              />
+            ),
+          },
+          {
+            /* The hand-run fax test plan, kept on the site it tests.
+               Administrator-only, and the screen itself refuses to show on a
+               production site: it tells its reader to pay with a real card. */
+            path: 'fax-test-run',
+            id: 'fax-test-run',
+            element: (
+              <ProtectedRoute
+                element={<FaxTestRun />}
+                guard={{ adminOnly: true }}
+                sectionName="Fax test run"
               />
             ),
           },

@@ -1,0 +1,362 @@
+/* Builds the fax test-run page from cases.mjs, page.css and page.js into ONE
+ * self-contained HTML file.
+ *
+ *   node scripts/fax-test-run/build.mjs            # writes the page the portal serves
+ *   node scripts/fax-test-run/build.mjs <file>     # writes it somewhere else
+ *
+ * The portal shows that file at /admin-settings/fax-test-run, to a signed-in
+ * administrator, on the staging site (src/pages/admin-settings/fax-test-run).
+ * The built file is committed, so the portal's build does not have to run
+ * this; tests/fax-test-run-page-test.cjs fails if the two drift apart.
+ *
+ * What may go on the page: it is read by any administrator of any company on
+ * the staging site, so no person's or customer's name, no key, no token, and
+ * no phone number but the platform's own test line.
+ */
+import { writeFileSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { groups, cases } from './cases.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const OUT = process.argv[2] || join(here, '..', '..', 'src', 'pages', 'admin-settings', 'fax-test-run', 'page.generated.html');
+
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/* **control**, [[screen text]], {{code}}, and bare https links. */
+const fmt = (raw) => {
+  const kept = [];
+  const keep = (html) => `\u0001${kept.push(html) - 1}\u0001`;
+  let s = esc(raw);
+  s = s.replace(/\{\{([\s\S]+?)\}\}(?!\})/g, (_, c) => keep(`<code>${c}</code>`));
+  s = s.replace(/https:\/\/[^\s<)]+/g, (u) => keep(`<a href="${u}" target="_blank" rel="noopener">${u.replace(/^https:\/\//, '')}</a>`));
+  s = s.replace(/\[\[([\s\S]+?)\]\]/g, (_, q) => `<span class="q">“${q}”</span>`);
+  s = s.replace(/\*\*([^*]+?)\*\*/g, (_, b) => `<b class="ui">${b}</b>`);
+  return s.replace(/\u0001(\d+)\u0001/g, (_, i) => kept[Number(i)]);
+};
+
+const FLAG = {
+  pay: { label: 'Real payment', title: 'Takes a real charge on a real card' },
+  fax: { label: 'Needs outside fax', title: 'Needs a fax number outside the company' },
+  op: { label: 'Operator', title: 'Needs server access, or the carrier or Stripe dashboard' },
+  set: { label: 'Changes a setting for everyone', title: 'Changes a setting other companies share until it is put back' },
+};
+
+const ids = new Set();
+for (const c of cases) {
+  if (ids.has(c.id)) throw new Error(`duplicate id ${c.id}`);
+  ids.add(c.id);
+  if (!groups.some((g) => g.key === c.g)) throw new Error(`unknown group on ${c.id}`);
+}
+
+const chipsOf = (c) => {
+  const out = [];
+  if (c.smoke) out.push('<span class="chip smoke" title="One of the dozen cases in the short run">Smoke run</span>');
+  for (const f of c.flags || []) out.push(`<span class="chip ${f}" title="${FLAG[f].title}">${FLAG[f].label}</span>`);
+  if (c.opt) out.push('<span class="chip opt" title="May be left Not run; say why in the note">Optional</span>');
+  return out.join('');
+};
+
+const stepHtml = (step) => {
+  const [a, see, obs] = Array.isArray(step) ? step : [step];
+  return `<li><div class="do">${fmt(a)}</div>${
+    see
+      ? `<div class="see${obs ? ' obs' : ''}"><span class="k">${obs ? 'Observe' : 'See'}</span><span>${fmt(see)}</span></div>`
+      : ''
+  }</li>`;
+};
+
+const RESULTS = [
+  ['pass', 'Pass'],
+  ['fail', 'Fail'],
+  ['blocked', 'Blocked'],
+  ['', 'Not run'],
+];
+
+const caseHtml = (c) => {
+  const flagWords = [...(c.flags || []), c.smoke ? 'smoke' : '', c.opt ? 'opt' : ''].filter(Boolean).join(' ');
+  return `
+<details class="case" id="${c.id}" data-case="${c.id}" data-g="${c.g}" data-flags="${flagWords}" data-min="${c.est.toFixed(1)}" data-r="" open>
+<summary><span class="srow">
+<span class="cid">${c.id}</span>
+<span class="ctitle">${esc(c.title)}</span>
+<span class="chips">${chipsOf(c)}</span>
+<span class="pill" data-pill>Not run</span>
+</span></summary>
+<div class="cbody">
+<p class="meta"><span class="k">Signed in as</span> ${esc(c.as)} <span class="dot">·</span> <span class="k">About</span> ${c.min} min</p>
+${c.needs ? `<p class="needs"><span class="k">Before this</span> ${fmt(c.needs)}</p>` : ''}
+<ol class="steps">${c.steps.map(stepHtml).join('')}</ol>
+${c.caution ? `<p class="caution"><span class="k">Take care</span> ${fmt(c.caution)}</p>` : ''}
+<p class="expect"><span class="k">Expected result</span> ${fmt(c.expect)}</p>
+<p class="why"><span class="k">Why it matters</span> ${fmt(c.why)}</p>
+<fieldset class="result">
+<legend>Result for ${c.id}</legend>
+<div class="rrow">
+<div class="seg">
+${RESULTS.map(
+  ([v, label]) =>
+    `<label data-v="${v || 'none'}"><input type="radio" name="r-${c.id}" id="r-${c.id}-${v || 'none'}" value="${v}"${v === '' ? ' checked' : ''}><span>${label}</span></label>`,
+).join('')}
+</div>
+<label class="note" for="n-${c.id}"><span class="k">Note</span>
+<textarea id="n-${c.id}" rows="2" placeholder="What you saw, with one piece of evidence: a screenshot name, the exact words, an amount."></textarea></label>
+</div>
+</fieldset>
+</div>
+</details>`;
+};
+
+/* About 25 seconds a step, plus the waiting a case has. */
+const WAIT = { 'SND-04': 2, 'SND-06': 4, 'MON-04': 1, 'MON-06': 4, 'RCV-01': 1, 'RCV-03': 1, 'REG-01': 1, 'REG-02': 1, 'REG-04': 1, 'REG-06': 2, 'SIG-04': 3, 'TWO-02': 1, 'TWO-03': 1 };
+for (const c of cases) { c.est = c.steps.length * 0.4 + (WAIT[c.id] || 0); c.min = Math.max(1, Math.round(c.est)); }
+const minutesOf = (list) => Math.round(list.reduce((n, c) => n + c.est, 0));
+const handRun = cases.filter((c) => !c.opt && !(c.flags || []).includes('op'));
+const smoke = cases.filter((c) => c.smoke);
+
+const groupHtml = (g, i) => {
+  const mine = cases.filter((c) => c.g === g.key);
+  return `
+<section class="group" id="g-${g.key}" data-group="${g.key}">
+<details open>
+<summary><div class="srow">
+<span class="gnum">${String(i + 1).padStart(2, '0')}</span>
+<h2>${esc(g.title)}</h2>
+<span class="gmeta"><span>${mine.length} ${mine.length === 1 ? 'case' : 'cases'}</span><span>about ${minutesOf(mine)} min</span><span data-gtally>none recorded</span></span>
+</div></summary>
+<p class="gintro">${fmt(g.intro)}</p>
+${g.warn ? `<p class="gwarn" role="note"><span class="k">Warning</span> ${fmt(g.warn)}</p>` : ''}
+${mine.map(caseHtml).join('\n')}
+</details>
+</section>`;
+};
+
+const checklist = [
+  `**Admin A**: an admin, who may buy and assign numbers, of the company that holds the fax line +16146359495. Use the login of the person that line belongs to if you can.`,
+  `**User B**: an ordinary user of the same company whose role has no "buy numbers", no "assign number" and no "send fax", and who has no fax line yet.`,
+  `**Back-office login** for https://admin-695.mycountrymobile.com that can edit **Add-ons**.`,
+  `**A real card that does not ask for 3-D Secure.** It is charged up to three times: LIC-04, ADD-04 and REG-02.`,
+  `**An outside fax number** that can both send and receive: a real fax machine, or another provider's online fax number. Somebody has to be at it to send faxes in. Faxing between two numbers of the same company is refused by design.`,
+  `**A number that is not a fax machine** (a mobile will do), to make a fax fail.`,
+  `**Documents**: a PDF of 1 page, one of 3 pages, one of 7 pages or more, a .docx, and a PDF over 10 MB. Optional: a password-protected PDF.`,
+  `**Two browsers** (or one browser and a private window) so Admin A and User B stay signed in side by side, and a phone or a narrowed window for the phone group.`,
+  `**The current settings** are as listed under "Settings today". PS-01 checks them and has you write them in the notebook.`,
+  `**For the Operator cases**: somebody with a shell on the server and the carrier and Stripe dashboards.`,
+  `**Optional**: a company on a trial (ADD-06), a second admin (TWO-03), an admin of a different company (REG-03), a company with no balance (MON-09).`,
+];
+
+const known = [
+  [`Payments that need 3-D Secure, and renewals, are not recorded here.`, `This site shares a Stripe account whose events go to another deployment. A card that succeeds at once is recorded in the same moment, which is why LIC-04 and ADD-04 work. A card that needs 3-D Secure can be charged without the licence ever appearing, and every renewal depends on the same events. Do not test with a 3-D Secure card.`],
+  [`No push for a new fax.`, `A new fax is noticed within 30 seconds on the Fax tab, or on coming back to the window. Nothing is shown on other pages.`],
+  [`Cover page.`, `Not live. A fax is the PDF and nothing else. A third round is in development.`],
+  [`Shared lines.`, `Not live. A fax line belongs to one person; only that person sees its faxes and sends from it.`],
+  [`A company-wide fax history.`, `Not live. An admin sees on Billing how many pages each line has used, and no fax that is not on a line of their own.`],
+  [`Fax by email.`, `Not live. A received fax is in the Inbox only.`],
+  [`Stopping part of a multi-licence purchase.`, `Not possible. **Stop** ends a whole purchase: licences bought together (a quantity of 3) stop together. To keep some of them, buy them one at a time.`],
+  [`Lines above licences at the end of a period.`, `Not reconciled. If a company ends a period with more lines than licences, nothing takes a line away and nothing bills for it.`],
+  [`The backend runs as patches to compiled files.`, `A rebuild of the server from older source loses the fax changes until the operator applies them again. If fax stops working after a server rebuild, that is the first thing to check.`],
+  [`The signature check on carrier events.`, `In observe mode until the last group on this page has been run.`],
+];
+
+const settings = [
+  ['A line, a month', '$10.00'],
+  ['One-off fee', '$0.79'],
+  ['Pages included, each line each month', '1,000'],
+  ['Most pages in one fax', '100'],
+  ['Most lines a company may hold', '10'],
+  ['A page beyond the allowance', '$0.007'],
+];
+
+const notebook = [
+  ['nb-tester', 'Tester', 'text', ''],
+  ['nb-date', 'Date (UTC)', 'text', ''],
+  ['nb-build', 'Build tested (from SET-01)', 'text', ''],
+  ['nb-price', 'Price', 'text', '10.00'],
+  ['nb-fee', 'Set-up fee (one-off)', 'text', '0.79'],
+  ['nb-max', 'Maximum quantity', 'text', '10'],
+  ['nb-purch', 'Purchasable here', 'text', 'Yes - can be bought'],
+  ['nb-plans', 'Included on these plans', 'text', 'none'],
+  ['nb-l2', 'L2 (added in ADD-02)', 'text', ''],
+  ['nb-l3', 'L3 (added in ADD-04)', 'text', ''],
+  ['nb-balance', 'Balance at the start of MON-02', 'text', ''],
+];
+
+const css = readFileSync(join(here, 'page.css'), 'utf8');
+const js = readFileSync(join(here, 'page.js'), 'utf8');
+
+const index = cases.map((c) => ({ id: c.id, g: c.g, t: c.title }));
+
+const html = `<title>695 Fax Test Run</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap">
+<style>
+${css}
+</style>
+
+<div class="wrap">
+
+<header class="mast">
+<p class="txline" aria-hidden="true"><span>TX/RX REPORT</span><span>695.MYCOUNTRYMOBILE.COM</span><span>LIVE SINCE 02 OCT 2026</span><span>${cases.length} CASES</span></p>
+<h1>Fax test run</h1>
+<p class="lede">Manual test cases for fax on the live 695 site, to work through by hand. Record Pass, Fail or Blocked on each case as you go; <b class="ui">Copy results</b> turns what you recorded into a text report to paste back to the developer.</p>
+</header>
+
+<section class="first" aria-labelledby="first-h">
+<h2 id="first-h">Read this first</h2>
+<p class="money" role="note"><span class="k">Real money</span> This site takes payments on a LIVE Stripe account, and the owner has decided to keep it. Every card payment here is a real charge on a real card. The three cases that take one are marked <span class="chip pay">Real payment</span>: LIC-04, ADD-04 and REG-02. Use a card that does not ask for 3-D Secure; a payment that completes later is not recorded on this site yet.</p>
+<div class="facts">
+<div class="fact">
+<h3>Where</h3>
+<dl>
+<dt>Portal</dt><dd><a href="https://695.mycountrymobile.com" target="_blank" rel="noopener">695.mycountrymobile.com</a></dd>
+<dt>Back office</dt><dd><a href="https://admin-695.mycountrymobile.com" target="_blank" rel="noopener">admin-695.mycountrymobile.com</a></dd>
+</dl>
+</div>
+<div class="fact">
+<h3>The line that already exists</h3>
+<p><span class="mono">+16146359495</span>, belonging to one person in the test company (Numbers shows who). It has a licence priced at 0.00, so the account starts at 1 held, 1 in use, 0 spare.</p>
+</div>
+<div class="fact">
+<h3>Settings today</h3>
+<table class="settings"><tbody>
+${settings.map(([k, v]) => `<tr><th scope="row">${k}</th><td>${v}</td></tr>`).join('')}
+</tbody></table>
+</div>
+<div class="fact">
+<h3>What you cannot do alone</h3>
+<p>Sending needs a fax number <em>outside</em> the company, and receiving needs somebody outside to send one in. Those cases are marked <span class="chip fax">Needs outside fax</span>.</p>
+<p>The check on the carrier's signature is in observe mode until one real event has been verified. Switching it to enforce is the last group.</p>
+</div>
+</div>
+
+<div class="how">
+<h3>How to read a case</h3>
+<ul>
+<li>Each numbered step is one action. <span class="k see-k">See</span> is what the screen should show after it.</li>
+<li>Text in <span class="q">“quotation marks”</span> is what the screen says, word for word. A <b class="ui">bold</b> word is a button, a tab or a menu entry.</li>
+<li><span class="k obs-k">Observe</span> marks a result whose exact wording is not fixed: do the step, check the behaviour described, and write what you actually saw in the note.</li>
+<li>Inside a quotation, L2, L3, Admin A and User B stand for the real number or name, and … for anything else that varies.</li>
+<li><b>Pass</b> means every step showed what it should. <b>Fail</b> means something did not. <b>Blocked</b> means the case could not be run because something was missing; it is never a pass. A case marked <span class="chip opt">Optional</span> may stay Not run; say why.</li>
+<li>Run the groups in order: each one sets up what the next needs. The cases you run by hand take about two hours (${minutesOf(handRun)} minutes at a steady pace, waiting for faxes included); the Operator and Optional cases are extra. The ${smoke.length} cases marked <span class="chip smoke">Smoke run</span> are the short run, about ${minutesOf(smoke)} minutes, in the order they appear: choose Smoke run under Filters.</li>
+</ul>
+</div>
+</section>
+
+<section class="prep" aria-labelledby="prep-h">
+<details open>
+<summary><div class="srow"><h2 id="prep-h">Before you start</h2><span class="gmeta"><span data-cktally>0 of ${checklist.length} ready</span></span></div></summary>
+<ul class="checks">
+${checklist.map((t, i) => `<li><input type="checkbox" id="ck-${i + 1}"><label for="ck-${i + 1}">${fmt(t)}</label></li>`).join('\n')}
+</ul>
+</details>
+</section>
+
+<section class="prep" aria-labelledby="nb-h">
+<details open>
+<summary><div class="srow"><h2 id="nb-h">Notebook</h2><span class="gmeta"><span>settings to put back, and the numbers you add</span></span></div></summary>
+<p class="gintro">PS-01 has you copy the back office's fax settings here before anything is changed. The grey text in each box is what the setting is believed to be today; type what you actually find. Everything here stays in this browser and goes into the report.</p>
+<div class="nb">
+${notebook.map(([id, label, , ph]) => `<label for="${id}"><span>${label}</span><input type="text" id="${id}" autocomplete="off"${ph ? ` placeholder="${esc(ph)}"` : ''}></label>`).join('\n')}
+<label class="wide" for="nb-grants"><span>Grants (optional JSON), character for character</span><textarea id="nb-grants" rows="2" spellcheck="false" placeholder='{"fax_included_pages": 1000, "fax_max_pages_per_fax": 100}'></textarea></label>
+</div>
+</details>
+</section>
+
+<section class="prep" aria-labelledby="known-h">
+<details open>
+<summary><div class="srow"><h2 id="known-h">Known not to work yet, or not built</h2><span class="gmeta"><span>do not report these as failures</span></span></div></summary>
+<dl class="known">
+${known.map(([t, d]) => `<div><dt>${fmt(t)}</dt><dd>${fmt(d)}</dd></div>`).join('\n')}
+</dl>
+</details>
+</section>
+
+<div class="tally" id="tally" role="region" aria-label="Results so far">
+<div class="counts" role="group" aria-label="Show cases by result">
+<button type="button" data-rf="all" aria-pressed="true"><b data-n="all">${cases.length}</b><span>All</span></button>
+<button type="button" data-rf="pass" aria-pressed="false"><b data-n="pass">0</b><span>Pass</span></button>
+<button type="button" data-rf="fail" aria-pressed="false"><b data-n="fail">0</b><span>Fail</span></button>
+<button type="button" data-rf="blocked" aria-pressed="false"><b data-n="blocked">0</b><span>Blocked</span></button>
+<button type="button" data-rf="none" aria-pressed="false"><b data-n="none">${cases.length}</b><span>Not run</span></button>
+</div>
+<div class="bar" aria-hidden="true"><i data-bar="pass"></i><i data-bar="fail"></i><i data-bar="blocked"></i></div>
+<div class="tally-actions">
+<a href="#filters" class="tlink">Filters</a>
+<button type="button" class="btn primary" id="copyBtn">Copy results</button>
+</div>
+<p class="restore" id="restoreWarn" hidden><span class="k">Not put back</span> The fax allowance may still be lowered for every company. Run <a href="#MON-10" data-goto="MON-10">MON-10, Put the allowance back</a>, before you stop.</p>
+</div>
+
+<div class="filters" id="filters">
+<label for="f-group"><span>Group</span>
+<select id="f-group">
+<option value="">All groups</option>
+${groups.map((g, i) => `<option value="${g.key}">${String(i + 1).padStart(2, '0')} ${esc(g.title)}</option>`).join('')}
+</select></label>
+<label for="f-flag"><span>Marked</span>
+<select id="f-flag">
+<option value="">Any</option>
+<option value="smoke">Smoke run</option>
+<option value="pay">Real payment</option>
+<option value="fax">Needs outside fax</option>
+<option value="op">Operator</option>
+<option value="set">Changes a setting for everyone</option>
+<option value="opt">Optional</option>
+<option value="hand">Not operator, not optional</option>
+</select></label>
+<div class="fbtns">
+<button type="button" class="btn" id="clearBtn">Show all</button>
+<button type="button" class="btn" id="foldBtn" aria-pressed="false">Fold finished</button>
+<button type="button" class="btn danger" id="resetBtn">Reset results</button>
+</div>
+<p class="fstate" id="fstate" aria-live="polite">Showing all ${cases.length} cases.</p>
+<div class="confirm" id="resetConfirm" hidden role="group" aria-label="Confirm reset">
+<p>Erase every result and note recorded in this browser? The notebook and the checklist are kept. This cannot be undone; copy the results first if you may need them.</p>
+<button type="button" class="btn danger" id="resetYes">Erase results</button>
+<button type="button" class="btn" id="resetNo">Keep them</button>
+</div>
+<p class="storage" id="storageNote" hidden>This browser is not saving anything for this page, so results last only until the page is closed. Copy the results before you leave.</p>
+</div>
+
+<main id="cases">
+${groups.map(groupHtml).join('\n')}
+<p class="empty" id="emptyNote" hidden>No case matches these filters. <button type="button" class="btn" id="emptyClear">Show all</button></p>
+</main>
+
+<section class="report" id="report" aria-labelledby="report-h">
+<h2 id="report-h">Report</h2>
+<p class="gintro"><b class="ui">Copy results</b> puts this text on the clipboard. If your browser refuses, press <b class="ui">Select the text</b> and copy it yourself.</p>
+<div class="fbtns">
+<button type="button" class="btn primary" id="copyBtn2">Copy results</button>
+<button type="button" class="btn" id="selectBtn">Select the text</button>
+<span class="copied" id="copied" role="status" aria-live="polite"></span>
+</div>
+<label class="sr" for="reportText">The report as text</label>
+<textarea id="reportText" rows="14" readonly spellcheck="false"></textarea>
+</section>
+
+<footer class="foot">
+<p>Built from the written plan for this release and checked against the screens' own wording on 2 October 2026. Results and notes stay in this browser until you copy them.</p>
+</footer>
+
+</div>
+
+<script>
+const CASE_INDEX = ${JSON.stringify(index)};
+${js}
+</script>
+`;
+
+writeFileSync(OUT, html);
+
+/* A summary for the report. */
+const byGroup = groups.map((g, i) => {
+  const mine = cases.filter((c) => c.g === g.key);
+  return `${String(i + 1).padStart(2, '0')} ${g.title}: ${mine.length} cases, ${minutesOf(mine)} min`;
+});
+console.log(byGroup.join('\n'));
+console.log(`total ${cases.length}; hand-run ${handRun.length} cases ${minutesOf(handRun)} min; smoke ${smoke.length} cases ${minutesOf(smoke)} min: ${smoke.map((c) => c.id).join(', ')}`);
+console.log(`optional ${cases.filter((c) => c.opt).length}; operator ${cases.filter((c) => (c.flags || []).includes('op')).length}; pay ${cases.filter((c) => (c.flags || []).includes('pay')).map((c) => c.id)}; set ${cases.filter((c) => (c.flags || []).includes('set')).map((c) => c.id)}; fax ${cases.filter((c) => (c.flags || []).includes('fax')).map((c) => c.id)}`);
+const loose = [];
+for (const c of cases) c.steps.forEach((s, i) => { if (Array.isArray(s) && s[2]) loose.push(`${c.id} step ${i + 1}`); });
+console.log(`observe steps (${loose.length}): ${loose.join('; ')}`);
+console.log(`bytes ${Buffer.byteLength(html)}`);
