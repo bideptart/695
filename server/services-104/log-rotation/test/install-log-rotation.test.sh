@@ -700,6 +700,28 @@ is "in place, a line that cannot be fitted: it is written as stars, whole, at it
 is "in place, a line that cannot be fitted: the same file at the same size" "$(stat -c '%i %s' "$PL")" "$SIZE"
 has "in place, a line that cannot be fitted: the report counts it" "$OUT" "In place, 1 lines were withheld whole"
 
+# ---- in place: a bare digit under a secret name, and the file's time ----------------
+fresh
+PL="$SB/pm2/logs/default-api-error.log"
+printf '{"otp":1}\n{"otp":7,"a":2}\nan ordinary line\n' > "$PL"
+touch -d '2026-09-20 12:00:00 UTC' "$PL"
+SIZE=$(stat -c '%i %s %Y' "$PL")
+OUT=$("${RUN[@]}" "REDACTION_HELPER=$HELPER" bash "$SCRIPT" --scrub-old --apply 2>&1); RC=$?
+is "in place, a bare digit: completes" "$RC" 0
+is "in place, a bare digit: \"otp\":1 is written as \"otp\":0 - the line is kept, at its length, and the digit is gone" "$(cat "$PL")" "$(printf '{"otp":0}\n{"otp":0,"a":2}\nan ordinary line')"
+lacks "in place, a bare digit: no line was withheld" "$OUT" "withheld whole"
+is "in place: the same file at the same size WITH THE TIME IT HAD - the daily job's clocks are not started again" "$(stat -c '%i %s %Y' "$PL")" "$SIZE"
+OUT=$("${RUN[@]}" "REDACTION_HELPER=$HELPER" bash "$SCRIPT" --scrub-old --apply 2>&1)
+has "in place, a bare digit: a second run finds nothing left" "$OUT" "DONE - 0 files rewritten (0 lines, 0 masks), and 0 files scrubbed in place (0 lines, 0 masks)."
+# The control for the time: a writer appending while the scrub runs - then the time is the writer's, not the old one.
+make_writer
+printf '{"otp":"771904"}\n' > "$SB/default-api/logs/api.log"; touch -d '2026-09-20 12:00:00 UTC' "$SB/default-api/logs/api.log"
+start_writer "$SB/default-api/logs/api.log" hold "$SB/ctl/timed"
+wait_for "$SB/ctl/timed/started"
+"${RUN[@]}" "REDACTION_HELPER=$HELPER" bash "$SCRIPT" --scrub-old --apply > /dev/null 2>&1
+: > "$SB/ctl/timed/stop"; wait_for "$SB/ctl/timed/count"
+holds "NEGATIVE CONTROL in place: a file that WAS appended to meanwhile keeps the time of its last line, not the old one" [ "$(stat -c %Y "$SB/default-api/logs/api.log")" -gt "$(date -u -d '2026-09-21' +%s)" ]
+
 # ---- a long line of an old log: searched and kept, not replaced by its length ---------
 fresh
 L="$SB/default-api/logs"
@@ -715,6 +737,56 @@ is "a long line of an old log: the file is shorter by exactly what the mask save
 is "NEGATIVE CONTROL a long line: the LIVE logger's function would not have searched it - it writes its length" \
    "$("$NODE" -e 'const h = require(process.argv[1]); const line = "{\"token\":\"longFAKEtoken999\",\"pad\":\"" + "x".repeat(300000) + "\"}"; process.stdout.write(h.redactLogText(line))' "$HELPER")" "[withheld: 300037 bytes, too long to scan]"
 
+# ---- in place: the file SHRINKS under the scrub -------------------------------------
+# A helper that, asked about one line, truncates the file being scrubbed - what
+# a copy-then-truncate rotation, or a hand, does at the worst moment. Without a
+# look at the size before the write, the line would be written at its old
+# offset, beyond the new end, and everything between would be zero bytes.
+fresh
+PL="$SB/pm2/logs/default-api-error.log"
+cat > "$SB/tmp/shrinking-helper.js" <<EOF
+const real = require("$HELPER");
+exports.WITHHELD = real.WITHHELD;
+exports.redactLogText = (text) => { if (text.includes("the line it shrinks at")) require("fs").truncateSync("$PL", 40); return real.redactLogText(text); };
+EOF
+{ printf 'a first line, with nothing to hide in it\n'; for i in $(seq 1 200); do echo "filler line $i"; done; printf '{"otp":"771904","note":"the line it shrinks at"}\nafter\n'; } > "$PL"
+OUT=$("${RUN[@]}" "REDACTION_HELPER=$SB/tmp/shrinking-helper.js" bash "$SCRIPT" --scrub-old --apply 2>&1); RC=$?
+fails "a file that shrinks under the scrub: the run does NOT end well" [ "$RC" = 0 ]
+has "a file that shrinks under the scrub: it is said, with the two sizes and nothing of the file" "$(printf '%s' "$OUT" | tr -s ' ')" "default-api-error.log NOT scrubbed: it SHRANK while it was being scrubbed ("
+has "a file that shrinks under the scrub: the run says some files could not be scrubbed" "$OUT" "some files could not be scrubbed"
+is "a file that shrinks under the scrub: it is the 40 bytes it was cut to - nothing was written beyond its end" "$(stat -c %s "$PL")" 40
+is "a file that shrinks under the scrub: not one zero byte is in it" "$(tr -d -c '\000' < "$PL" | wc -c)" 0
+is "a file that shrinks under the scrub: nothing of its lines is printed" "$(printf '%s' "$OUT" | grep -c -e 771904 -e 'filler line')" 0
+# THE CONTROL: the same write with no look at the size first.
+printf 'forty bytes are all that is left of it..\n' > "$SB/tmp/cut.log"
+"$NODE" -e 'const fs = require("fs"); const fd = fs.openSync(process.argv[1], "r+"); fs.writeSync(fd, Buffer.from("{\"otp\":\"*****\"}"), 0, 15, 3000); fs.closeSync(fd);' "$SB/tmp/cut.log"
+holds "THE CONTROL: the same write made without looking leaves a file of zero bytes between its end and the line" [ "$(tr -d -c '\000' < "$SB/tmp/cut.log" | wc -c)" -gt 2900 ]
+
+# ---- in place: the scrub is STOPPED part-way ----------------------------------------
+# A helper that, asked about one line, sends the scrub the signal a Ctrl-C or a
+# kill sends. The scrub hears it between two blocks, stops between two lines,
+# says how far it got and ends with an error; a second run does the rest.
+fresh
+PL="$SB/pm2/logs/default-api-error.log"
+cat > "$SB/tmp/stopping-helper.js" <<EOF
+const real = require("$HELPER");
+exports.WITHHELD = real.WITHHELD;
+exports.redactLogText = (text) => { if (text.includes("the line it is stopped at")) process.kill(process.pid, "SIGTERM"); return real.redactLogText(text); };
+EOF
+{ printf '{"otp":"771904","note":"the line it is stopped at"}\n'; for i in $(seq 1 60000); do echo "filler line $i, long enough that the file is more than one block of a megabyte"; done; printf '{"otp":"880215","note":"in a later block"}\nlast\n'; } > "$PL"
+SIZE=$(stat -c '%i %s' "$PL")
+OUT=$("${RUN[@]}" "REDACTION_HELPER=$SB/tmp/stopping-helper.js" bash "$SCRIPT" --scrub-old --apply 2>&1); RC=$?
+fails "a scrub that is stopped: the run does NOT end well" [ "$RC" = 0 ]
+has "a scrub that is stopped: it says so, how far it got, and that a second run does the rest" "$(printf '%s' "$OUT" | tr -s ' ')" \
+    "default-api-error.log NOT scrubbed: stopped before it was finished; 1 of its lines had been scrubbed, and a second run does the rest"
+is "a scrub that is stopped: the same file at the same size" "$(stat -c '%i %s' "$PL")" "$SIZE"
+is "a scrub that is stopped: the line it had done is done, and whole; the one in a later block is as it was, and whole" \
+   "$(head -1 "$PL" | sed 's/ *$//'; grep -c '{"otp":"880215","note":"in a later block"}' "$PL")" "$(printf '{"otp":"*****","note":"the line it is stopped at"}\n1')"
+is "a scrub that is stopped: every other line is byte for byte what it was" "$(grep -c '^filler line [0-9]*, long enough that the file is more than one block of a megabyte$' "$PL")" 60000
+OUT=$("${RUN[@]}" "REDACTION_HELPER=$HELPER" bash "$SCRIPT" --scrub-old --apply 2>&1); RC=$?
+is "a scrub that is stopped: a second run completes" "$RC" 0
+has "a scrub that is stopped: ...and does only what was left" "$(printf '%s' "$OUT" | grep 'default-api-error.log' | tr -s ' ')" "1 changed, 1 masks applied IN PLACE"
+is "a scrub that is stopped: ...neither code is in the file any more" "$(grep -c -e 771904 -e 880215 "$PL")" 0
 fi   # node
 
 echo

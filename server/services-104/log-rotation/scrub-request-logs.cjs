@@ -37,13 +37,37 @@
  *             its line end; if the mask makes the line LONGER than it was (a
  *             one-digit value becomes five stars) the masks in that line are
  *             written as one star each; if that is still too long (the value
- *             was empty: there was nothing to hide) they are left out; and if
- *             it is STILL too long the whole line is written as stars -
- *             withheld, and counted. None of the three forms can hold what
- *             was masked: each is the redacted line with stars taken away.
- *             A last line with no line end yet is left for the next run: its
- *             writer may be in the middle of it. A .gz file is never scrubbed
- *             this way.
+ *             was empty: there was nothing to hide) they are left out; if it
+ *             is still too long (a bare digit under a secret name: "otp":1)
+ *             a mask that stands as a whole quoted value is written as 0; and
+ *             if it is STILL too long the whole line is written as stars -
+ *             withheld, and counted. None of these forms can hold what was
+ *             masked: each is the redacted line with its stars taken away or
+ *             changed. A last line with no line end yet is left for the next
+ *             run: its writer may be in the middle of it. A .gz file is never
+ *             scrubbed this way.
+ *
+ *             WHAT CAN GO WRONG WITH IT, AND WHAT THEN.
+ *             The file SHRINKS under the scrub (something truncated it - a
+ *             copy-then-truncate rotation, a hand): a write at an offset
+ *             beyond the new end would fill the gap with zero bytes. The size
+ *             is looked at before every write, and before every block that is
+ *             read: once it is below what it was when the scrub began, that
+ *             file is stopped, said to have failed, and the run ends non-zero.
+ *             (Between the look and the write there is no lock; a file
+ *             truncated in those microseconds can still get one line written
+ *             past its end.)
+ *             The scrub is STOPPED (Ctrl-C, a kill): it stops between two
+ *             lines, says how far it got, and ends non-zero. A line is written
+ *             with ONE write of the bytes that differ, so it is either as it
+ *             was or as it should be. A kill that cannot be caught (-9) can
+ *             land inside that one write: one line may then be part new, part
+ *             old - the same length, nothing of another line touched. In
+ *             every case a second run finishes the work: a line already done
+ *             is left as it is.
+ *             The file's TIME: a file nothing appended to meanwhile is given
+ *             back the modification time it had, so the daily job's 7- and
+ *             90-day clocks are not started again by the scrub.
  *
  * How a file is read: as a stream, one line at a time - a line being what the
  * logger wrote in one go - so memory is bounded by the longest line, not by the
@@ -105,7 +129,10 @@ const dropTemporary = () => {
     }
 };
 process.on("exit", dropTemporary);
-for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => process.exit(1));
+/* Asked to stop: the file in hand is stopped between two lines, and said so. */
+let stopping = false;
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => { stopping = true; });
+const breathe = () => new Promise((resolve) => setImmediate(resolve));
 
 async function scrub(file, WRITE) {
     const before = fs.lstatSync(file);
@@ -142,6 +169,7 @@ async function scrub(file, WRITE) {
 
     let lines = 0, changed = 0, masks = 0;
     const line = async (bytes) => {
+        if (stopping) throw new Refused("stopped before it was finished: it is as it was");
         lines += 1;
         const text = bytes.toString("utf8");
         const redacted = redactLine(text);
@@ -206,18 +234,20 @@ async function scrub(file, WRITE) {
 }
 
 /* A masked line as it is written in place: exactly `want` bytes. */
+const QUOTED_STAR_RUN = /"\*{5,}"/g;
 function fitted(want, redacted) {
     let bytes = Buffer.from(redacted, "utf8");
     let withheld = false;
     if (bytes.length > want) bytes = Buffer.from(redacted.replace(STAR_RUN, "*"), "utf8");
     if (bytes.length > want) bytes = Buffer.from(redacted.replace(STAR_RUN, ""), "utf8");
+    if (bytes.length > want) bytes = Buffer.from(redacted.replace(QUOTED_STAR_RUN, "0").replace(STAR_RUN, ""), "utf8");
     if (bytes.length > want) { bytes = Buffer.alloc(want, 0x2a); withheld = true; }
     if (bytes.length < want) bytes = Buffer.concat([bytes, Buffer.alloc(want - bytes.length, 0x20)], want);
     return { bytes, withheld };
 }
 
 /* A file that is being appended to, or held open: scrubbed where it stands. */
-function scrubInPlace(file, WRITE) {
+async function scrubInPlace(file, WRITE) {
     if (file.endsWith(".gz")) throw new Refused("a .gz file is not scrubbed in place");
     const fd = fs.openSync(file, WRITE ? "r+" : "r");
     try {
@@ -226,6 +256,12 @@ function scrubInPlace(file, WRITE) {
         /* Nothing at or after this is read or written: it is the service's to append to. */
         const size = stat.size;
         let lines = 0, changed = 0, masks = 0, withheld = 0;
+        const sofar = () => (WRITE && changed ? `; ${changed} of its lines had been scrubbed, and a second run does the rest` : "");
+        /* The file must be at least as long as it was: a write beyond a new end would fill the gap with zero bytes. */
+        const stillWhole = () => {
+            const now = fs.fstatSync(fd).size;
+            if (now < size) throw new Refused(`it SHRANK while it was being scrubbed (${size} bytes when the scrub began, ${now} now): stopped${sofar()}`);
+        };
         const line = (bytes, offset) => {
             lines += 1;
             const body = bytes.subarray(0, bytes.length - 1);
@@ -241,18 +277,27 @@ function scrubInPlace(file, WRITE) {
             masks += Math.max(1, starRuns(redacted) - starRuns(text));
             if (made.withheld) withheld += 1;
             if (WRITE) {
-                let done = 0;
-                while (done < made.bytes.length) done += fs.writeSync(fd, made.bytes, done, made.bytes.length - done, offset + done);
+                /* ONE write, of the bytes from the first that differs to the last: the line is as it was or as it should be. */
+                let first = 0, last = body.length;
+                while (first < last && made.bytes[first] === body[first]) first += 1;
+                while (last > first && made.bytes[last - 1] === body[last - 1]) last -= 1;
+                stillWhole();
+                let done = first;
+                while (done < last) done += fs.writeSync(fd, made.bytes, done, last - done, offset + done);
             }
         };
         const chunk = Buffer.allocUnsafe(1 << 20);
         let position = 0, parts = [], partsBytes = 0, lineStart = 0;
         while (position < size) {
+            /* between two blocks: anything that is waiting - a signal to stop - is heard */
+            await breathe();
+            stillWhole();
             const got = fs.readSync(fd, chunk, 0, Math.min(chunk.length, size - position), position);
             if (got <= 0) break;
             const read = chunk.subarray(0, got);
             let from = 0, at;
             while ((at = read.indexOf(10, from)) !== -1) {
+                if (stopping) throw new Refused(`stopped before it was finished${sofar()}`);
                 const piece = read.subarray(from, at + 1);
                 const whole = parts.length ? Buffer.concat([...parts, piece], partsBytes + piece.length) : Buffer.from(piece);
                 parts = []; partsBytes = 0;
@@ -266,7 +311,15 @@ function scrubInPlace(file, WRITE) {
             }
             position += got;
         }
-        if (WRITE && changed) fs.fsyncSync(fd);
+        if (WRITE && changed) {
+            fs.fsyncSync(fd);
+            /* Nothing was appended meanwhile: the file keeps the time it had, and the daily job's clocks with it. */
+            if (fs.fstatSync(fd).size === size) {
+                fs.futimesSync(fd, stat.atimeMs / 1000, stat.mtimeMs / 1000);
+                /* ...unless a line arrived in that very moment: then its time is now. */
+                if (fs.fstatSync(fd).size !== size) { const now = Date.now() / 1000; fs.futimesSync(fd, now, now); }
+            }
+        }
         return { state: changed ? (WRITE ? "scrubbed" : "would-scrub") : "clean", lines, changed, masks, withheld };
     }
     finally {
@@ -280,8 +333,9 @@ function scrubInPlace(file, WRITE) {
         let answer;
         try {
             let result;
+            if (stopping) throw new Refused("not begun: the scrub was stopped");
             if (mode === "inplace" || mode === "report-inplace") {
-                result = scrubInPlace(file, mode === "inplace");
+                result = await scrubInPlace(file, mode === "inplace");
             }
             else {
                 /* A file is read through first. Only one that needs masking is then

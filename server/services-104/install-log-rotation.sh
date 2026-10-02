@@ -179,11 +179,23 @@
 #                name is a file the service is not writing to.) To keep the
 #                length a masked line is padded with spaces; where the mask is
 #                LONGER than what it hides the line's masks are written as one
-#                star each (or left out, where the value was empty); and a line
+#                star each (or left out, where the value was empty; or as 0,
+#                where a bare digit stood under a secret name); and a line
 #                that still does not fit is written as stars, whole - withheld,
 #                and counted in the report. A last line
 #                with no line end yet is left for the next run. A .gz that a
 #                process has open is skipped, and said.
+#                IF THE FILE SHRINKS UNDER IT (something truncated it), that
+#                file is stopped at once and the run ends with an error: a
+#                write beyond the new end would fill the gap with zero bytes.
+#                IF THE SCRUB IS STOPPED (Ctrl-C, a kill) it stops between two
+#                lines and says how far it got; each line is one write, so it
+#                is as it was or as it should be (a kill -9 inside that one
+#                write can leave ONE line part new, part old, at its own
+#                length). Either way: run it again - what is done is left.
+#                A file nothing appended to meanwhile keeps the modification
+#                time it had, so the daily job's 7- and 90-day clocks are not
+#                started again.
 #
 # A LONG LINE OF AN OLD LOG IS SEARCHED AND KEPT. The live logger no longer
 # searches an entry of more than 256 kB at all (it writes its length instead: a
