@@ -122,7 +122,10 @@ export const quoteLines = (quote: AddonQuote | null | undefined): QuoteLine[] =>
     });
   }
   lines.push({
-    label: quote.tax_calculation_id ? `Tax (${Number(quote.tax_percentage ?? 0).toFixed(2)}%)` : 'Tax',
+    /* The rate is printed when the server sent one. A rate it did not send is
+       not "0.00%": the tax amount beside it is still the server's, and a
+       percentage of nought next to it would say no tax was charged. */
+    label: quote.tax_calculation_id && knownNumber(quote.tax_percentage) !== null ? `Tax (${Number(quote.tax_percentage).toFixed(2)}%)` : 'Tax',
     amount: quote.tax_calculation_id ? roundMoney(quote.tax_amount) : null,
     note: quote.tax_note ?? undefined,
   });

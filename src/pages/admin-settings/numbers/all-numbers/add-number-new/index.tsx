@@ -30,7 +30,9 @@ const AddNumber = ({ handleClose, onCancel, onDirtyChange }: any) => {
   const [status, setStatus] = useState(1);
   const schemaContext = useRef(null);
   const [modalState, setModalState] = useState(false);
-  const [amount, setAmount] = useState(0);
+  /* What the order costs today, by the server's quote; null until there is one.
+     Worked out on the Checkout step (step-two.tsx, lib/number-order-amount.ts). */
+  const [amount, setAmount] = useState<number | null>(null);
   const [rowData, setRowData] = useState<any>(null);
   const [features, setFeatures] = useState<any>([]);
   /* This wizard buys call numbers. It does not sell fax: a fax line is added
@@ -595,10 +597,13 @@ const AddNumber = ({ handleClose, onCancel, onDirtyChange }: any) => {
                 </Button>
               )}
               {currentStep === steps?.length && (
+                /* With no quote there is no amount to show, and nobody is
+                   asked to pay an amount they cannot see. The step says why. */
                 <Button
                   variant="outline"
                   className="min-w-0 flex-1 px-3 sm:min-w-32 sm:flex-none"
                   onClick={() => setModalState(true)}
+                  disabled={amount === null}
                 >
                   Pay
                 </Button>

@@ -68,6 +68,9 @@ export const invoiceRowsFromStatement = (statement: Statement): InvoiceRow[] => 
   const rows: InvoiceRow[] = [];
   let i = 0;
   const push = (line: BillLine) => {
+    /* A line that only says something - it is neither a charge nor a payment,
+       so it is not a row of the invoice history. */
+    if (line.kind === 'info') return;
     rows.push({
       id: `${line.ref ?? 'line'}-${i++}`,
       date: line.date ?? null,

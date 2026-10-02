@@ -12,7 +12,9 @@ import {
   taxOf,
   invoiceOf,
   exampleInvoiceTxn,
+  EXAMPLE_ADD_ONS_NOT_SENT,
 } from './statement';
+import { readCatalogue } from './addons';
 
 /* Shapes as /api/billing/list and current-plan-detail return them (15 Sep 2026). */
 const txn = (type: string, total: number, status = 'completed', created_at = '2026-09-10T10:00:00Z', tax = 0) => ({
@@ -127,10 +129,30 @@ test('allowances come from the record times seats and say when nothing counts th
   assert.equal(s.summary.totalTax, null, 'no charges: no tax figure, not zero');
 });
 
+/* The add-on catalogue as GET /api/company-addon/catalogue answers, read the
+   way the screens read it. The example's add-on lines are priced from this and
+   from nothing kept in the portal. */
+const catalogue = readCatalogue({
+  data: {
+    data: {
+      result: {
+        addons: [
+          { id: 'ai-copilot', name: 'AI copilot', price: 10, setup_fee: 0, per: 'seat', purchasable: true },
+          { id: 'screen-capture', name: 'Screen capture', price: 6, setup_fee: 0, per: 'seat', purchasable: true },
+          { id: 'toll-free', name: 'Toll-free number', price: 12, setup_fee: 0, per: 'number', purchasable: true },
+          { id: 'spam-watch', name: 'Spam monitoring', price: 15, setup_fee: 0, per: 'number', purchasable: true },
+          { id: 'compliance', name: 'Messaging compliance pack', price: 10, setup_fee: 25, per: 'brand', purchasable: true },
+          { id: 'storage', name: 'Extra recording storage', price: 0, setup_fee: 0, per: 'GB', purchasable: false },
+        ],
+      },
+    },
+  },
+});
+
 test('the example picks the richest plan on sale and hangs every add-on off it', () => {
   assert.equal(pickExamplePlan(rows)?.uuid, 'ccp', 'Contact centre Premium');
   assert.equal(pickExamplePlan(rows.filter((r) => r.uuid !== 'ccp'))?.uuid, 'aiv', 'else the dearest per-seat plan shown');
-  const s = exampleStatement(rows, new Date('2026-09-15T12:00:00Z'));
+  const s = exampleStatement(rows, new Date('2026-09-15T12:00:00Z'), catalogue);
   assert.equal(s.example, true);
   assert.equal(s.plan.name, 'Contact centre Premium');
   assert.equal(s.plan.seats, 8);
@@ -142,6 +164,9 @@ test('the example picks the richest plan on sale and hangs every add-on off it',
   assert.equal(by.licences.subtotal, 1000 + 80 + 48 + 45 + 25, 'seats + nested add-ons + the two AI seats');
   assert.ok(by.other.lines.some((l) => l.label === 'Toll-free number' && l.amount === 12));
   assert.ok(by.other.lines.some((l) => l.label === 'Spam monitoring' && l.amount === 30));
+  assert.ok(by.other.lines.some((l) => l.label === 'Messaging compliance pack — one-off fee' && l.amount === 25), 'the one-off fee is the catalogue\'s');
+  assert.ok(!by.other.lines.some((l) => l.label === 'Extra recording storage'), 'a price of 0 in the catalogue is an unset price: no line');
+  assert.ok(!by.other.lines.some((l) => l.kind === 'info'), 'with a catalogue nothing is said about a missing one');
   assert.ok(by.beyond.lines.some((l) => /AI voice minutes/.test(l.label) && l.amount === 11.5), '46 × $0.25 from the AI voice record');
   assert.equal(by.changes.lines[0].qty, 1);
   assert.ok((by.changes.subtotal ?? 0) > 0 && (by.changes.subtotal ?? 0) < 125, 'prorated seat');
@@ -150,6 +175,16 @@ test('the example picks the richest plan on sale and hangs every add-on off it',
   assert.equal(s.summary.failed, 50, 'the declined top-up');
   assert.ok(s.allowances.some((a) => a.label === 'Text messages' && Number(a.used) > Number(a.included)), 'texts overrun so the meter shows "over"');
   assert.ok(s.summary.totalDue !== null && s.summary.totalDue > 0, 'usage and the change are owing on the next date');
+});
+
+test('with no add-on catalogue the example has no add-on figure, and says so', () => {
+  const s = exampleStatement(rows, new Date('2026-09-15T12:00:00Z'));
+  const by = Object.fromEntries(s.sections.map((x) => [x.id, x]));
+  assert.equal(by.licences.lines[0].children?.length, 0, 'no add-on nested under the licence');
+  assert.equal(by.licences.subtotal, 1000 + 45 + 25, 'the seats and the two AI seats, from the plan records');
+  assert.deepEqual(by.other.lines.map((l) => [l.label, l.kind, l.amount, l.detail]), [['Add-ons', 'info', null, EXAMPLE_ADD_ONS_NOT_SENT]]);
+  assert.equal(by.other.subtotal, null, 'nothing charged there: no subtotal, not zero');
+  assert.ok(!/[$\d]/.test(EXAMPLE_ADD_ONS_NOT_SENT), 'words, with no figure in them');
 });
 
 test('one invoice: seats × rate, tax from the record, paid line, promotion as credit', () => {

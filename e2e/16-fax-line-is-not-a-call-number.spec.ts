@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import {
   FAX_NUMBER_ROW,
+  OTHER_UUID,
   UNROUTED_NUMBER_ROW,
   VOICE_NUMBER_ROW,
   mockApi,
@@ -56,4 +57,36 @@ test('the number picker for a person does not offer a fax line', async ({ page }
   expect(shown).not.toContain(digitsOf(FAX_NUMBER_ROW.did_number));
   expect(shown).not.toContain(digitsOf(SPARE_FAX_ROW.did_number));
   expect(api.count('/api/did/assign-did')).toBe(0);
+});
+
+/*
+ * Somebody else's numbers. An admin choosing a caller ID for another person
+ * reads that person's own numbers off their record (`assigned_did`), and their
+ * fax line is one of them. The admin's own fax lines say nothing about it, so
+ * it can only be told apart by the mark the server now puts on the row
+ * (`is_fax_enabled`, docs/FAX-ROUND-3.md F1).
+ */
+test('the caller-ID choice for another person leaves out the row the server marks as their fax line', async ({ page }) => {
+  const graceVoice = { did_number: '+12135550111', did_name: 'Direct line', is_fax_enabled: 0 };
+  const graceVoice2 = { did_number: '+12135550122', did_name: 'Second line', is_fax_enabled: 0 };
+  const graceFax = { did_number: FAX_NUMBER_ROW.did_number, did_name: 'Fax DID', is_fax_enabled: 1 };
+  await mockApi(page, {
+    fax: {},
+    numberActions: { set_forwarding: true, update_forwarding: true, remove_forwarding: true, release: true },
+    numbers: [FAX_NUMBER_ROW, VOICE_NUMBER_ROW, UNROUTED_NUMBER_ROW],
+    assignedDid: { [OTHER_UUID]: [graceVoice, graceFax, graceVoice2] },
+  });
+  await signedIn(page);
+  await page.goto('/admin-settings/numbers/all');
+
+  await page.locator('tbody tr', { hasText: 'Spare DID' }).getByRole('button', { name: 'Assign Number', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  const grace = dialog.locator('tbody tr', { hasText: 'grace@example.invalid' });
+  await expect(grace).toBeVisible();
+
+  /* The caller-ID choice is a list because she has more than one call number. */
+  await grace.locator('.custom-react-select__control').click();
+  const options = page.locator('.custom-react-select__option');
+  await expect(options).toHaveText([graceVoice.did_number, graceVoice2.did_number]);
+  await expect(page.locator('.custom-react-select__menu')).not.toContainText(FAX_NUMBER_ROW.did_number);
 });

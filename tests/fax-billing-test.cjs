@@ -147,6 +147,16 @@ check('nor for a limit of 0 or rubbish', [compose({ pages: 50, maxPagesPerFax: 0
 check('the limit applies even when usage could not be read',
   composerAllowance({ usage: null, didNumber: '+12125550100', pages: 101, maxPagesPerFax: 100 }).refusal !== null, true);
 
+/* A cover page is a page (docs/FAX-ROUND-3.md, D): `pages` is the document's
+   and one more. It comes out of the allowance like any other, and it counts
+   towards the limit - where the refusal says it is the cover that did it. */
+check('a 100-page PDF with a cover page is over a limit of 100', compose({ pages: 101, withCover: true }).refusal,
+  'With its cover page this fax has 101 pages. One fax can carry at most 100 pages, so this one cannot be sent. Send it without the cover page, or split it and send it in parts.');
+check('a 99-page PDF with a cover page is exactly the limit', compose({ pages: 100, withCover: true }).refusal, null);
+check('the cover page is counted in what the fax takes from the allowance',
+  [compose({ pages: 150, maxPagesPerFax: null, withCover: true }).faxText, compose({ pages: 151, maxPagesPerFax: null, withCover: true }).faxText],
+  ['This fax is inside the allowance — nothing extra to pay.', '1 of its 151 pages is beyond the allowance, charged per page.']);
+
 /* What is not known is not said. */
 check('no usage answer: nothing claimed about the allowance',
   composerAllowance({ usage: null, didNumber: '+12125550100', pages: 3, maxPagesPerFax: null }), { lineText: null, faxText: null, refusal: null });

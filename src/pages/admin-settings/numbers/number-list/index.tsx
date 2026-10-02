@@ -8,6 +8,7 @@ import { useUser } from '@/hooks/use-user';
 import { capitalizeFirstLetter, handleAlert } from '@/lib/utils';
 import {
   allNumbersList,
+  pendingReleaseList,
   releasedNumbersList,
   releaseDidToCarrierQuiet,
   removeAssignNumber,
@@ -49,6 +50,7 @@ import {
 } from '@/lib/number-labels';
 import {
   RELEASED_TEXT,
+  coolingOffDaysOf,
   canRename,
   faxLineDestination,
   numberRowActions,
@@ -394,7 +396,7 @@ const NumberList = () => {
     mutationFn: (did: any) => releaseDidToCarrierQuiet(did?.did_number),
     onSuccess: (data: any, did: any) => {
       invalidateNumberLists(queryClient);
-      /* The number is now in its 30 days, on the Released tab. */
+      /* The number is now on the Released tab, for as long as it can be brought back. */
       queryClient.invalidateQueries({ queryKey: ['pendingReleaseNumbers'] });
       /* A fax line released is a licence spare again, and one line fewer in
          the usage list and in its owner's Inbox. */
@@ -893,10 +895,20 @@ const NumberList = () => {
   }, [view.showFeatures, virtualNumberAccess, mainNumber, isPendingMakeMain, mutateMakeMain, destinationNote]);
 
   const selected = numberState.selectedDID;
-  /* What the Release dialog says and whether it can be confirmed - different
-     for a fax line, which is released as it stands: its owner loses it at
-     once, and its licence becomes spare (lib/number-row-actions.ts). */
-  const release = releaseConfirmation(selected);
+  /* How long a released number can be brought back for, in the server's own
+     figure - read from the same answer, and the same cache entry, as the
+     Released tab. Asked for only by somebody who can release a number. With no
+     answer the dialog says "for a limited time" and names no number of days. */
+  const { data: coolingOffDays = null } = useQuery({
+    queryKey: ['pendingReleaseNumbers'],
+    queryFn: pendingReleaseList,
+    select: coolingOffDaysOf,
+    enabled: Boolean(virtualNumberAccess?.action?.release),
+    retry: false,
+  });
+  /* What the Release dialog says. A fax line says two things more: whose line
+     it is, and that its licence becomes spare (lib/number-row-actions.ts). */
+  const releaseText = releaseConfirmation(selected, coolingOffDays);
 
   return (
     <>
@@ -1016,7 +1028,9 @@ const NumberList = () => {
           ) : (
             <>
             {view.isArchive ? (
-              <PendingReleasePanel canUndo={Boolean(virtualNumberAccess?.action?.assign_number)} />
+              /* Bringing a number back asks the server for the same
+                 permission as releasing one. */
+              <PendingReleasePanel canUndo={Boolean(virtualNumberAccess?.action?.release)} />
             ) : (
               /* Numbers paid for but not yet delivered. Renders nothing when there
                  are none, so it costs an empty div on every other visit. */
@@ -1131,13 +1145,12 @@ const NumberList = () => {
             onConfirm: () => mutateReleaseForwarding(selected),
             open: numberState.releaseConfirmationAlert,
             setOpen: () => closeAlert('releaseConfirmationAlert'),
-            descriptionTextComp: release.text,
-            confirmBtnDisabled: release.blocked,
-            /* A fax line's release takes the line off somebody, so its dialog
+            descriptionTextComp: releaseText,
+            /* A release takes the number off whoever has it, so the dialog
                and its button say what they do rather than "Confirm". */
             ...(isFaxLine(selected)
               ? { headerText: 'Release fax number', confirmBtnText: 'Release fax number' }
-              : {}),
+              : { headerText: 'Release number', confirmBtnText: 'Release number' }),
           }}
         />
       )}

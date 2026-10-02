@@ -11,11 +11,15 @@ import {
 } from '@/lib/fax-idempotency';
 import {
   FAX_FILTERS,
+  anyFaxInFlight,
   canSendFaxAgain,
   emptyFaxFilterText,
   faxCostText,
+  faxDocumentName,
+  faxFailure,
   faxListBody,
   faxPagesText,
+  faxStatusWord,
   faxUnreadOf,
   sendAgainBody,
   sendAgainPages,
@@ -52,10 +56,12 @@ const getOtherFaxNumber = (faxMessageId: string, selectedDID?: string) => {
   return from.replace(/\+/g, '') === normalizedDid ? to : from;
 };
 
-const formatStatus = (status?: string) =>
-  String(status || 'pending')
-    .replace(/[._-]+/g, ' ')
-    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+/* How often a conversation with a fax still on its way is asked for again. A
+   fax takes from seconds to a couple of minutes; five seconds shows the
+   outcome about when it happens without asking more often than it changes. */
+const IN_FLIGHT_REFRESH_MS = 5_000;
+
+const rowsOf = (response: any): any[] => response?.data?.data?.result?.rows || [];
 
 const getStatusTagClassName = (status?: string) => {
   const normalizedStatus = String(status || '').toLowerCase();
@@ -111,6 +117,41 @@ const FaxContent = ({
      so that looking at part of a conversation does not mark it read. */
   const faxPayload = useMemo(() => faxListBody(faxMessageId, filter), [faxMessageId, filter]);
 
+  /* Whether a fax of this conversation is still on its way, as far as this
+     screen knows: the last look at the whole conversation said so, or one has
+     just been sent from here. Kept with the conversation it is about. */
+  const [underWay, setUnderWay] = useState<{ conversation: string; value: boolean }>({
+    conversation: faxMessageId,
+    value: false,
+  });
+  const faxUnderWay = underWay.conversation === faxMessageId && underWay.value;
+
+  /* A filtered view shows only part of the conversation, and the fax that is
+     still on its way may not be in it - somebody on "Failed" is waiting for
+     exactly the fax that has not failed yet. So while a filter is on and a fax
+     is known to be under way, the whole conversation is watched beside it:
+     read with `peek`, which marks nothing read, every five seconds, until it
+     holds no fax that is unfinished. With nothing under way it is not asked
+     for at all. */
+  const watchPayload = useMemo(() => ({ ...faxListBody(faxMessageId, 'all'), peek: true }), [faxMessageId]);
+  const watching = Boolean(faxMessageId) && filter !== 'all' && faxUnderWay;
+  const { data: watched, dataUpdatedAt: watchedAt } = useQuery({
+    queryKey: ['faxList', 'watch', watchPayload],
+    queryFn: () => getFaxList(watchPayload),
+    select: (data) => anyFaxInFlight(rowsOf(data)),
+    enabled: watching,
+    refetchInterval: watching ? IN_FLIGHT_REFRESH_MS : false,
+    /* Each watch starts from a fresh answer, not from what an earlier one saw. */
+    staleTime: 0,
+    gcTime: 0,
+  });
+
+  /* The conversation on screen. It used to be fetched once, so a fax that was
+     "Sending" when the conversation was opened stayed "Sending" on the screen
+     long after the carrier had delivered or failed it. While any fax in it is
+     still on its way it is asked for again every five seconds, and not at all
+     once every fax in it is finished. The request is the same one as always,
+     so a filtered view still carries `peek`. */
   const {
     data: faxMessages = [],
     isLoading,
@@ -120,9 +161,28 @@ const FaxContent = ({
   } = useQuery({
     queryKey: ['faxList', faxPayload],
     queryFn: () => getFaxList(faxPayload),
-    select: (data) => data?.data?.data?.result?.rows || [],
+    select: rowsOf,
     enabled: Boolean(faxMessageId),
+    refetchInterval: (query) =>
+      anyFaxInFlight(rowsOf(query.state.data)) || watching ? IN_FLIGHT_REFRESH_MS : false,
   });
+
+  /* What the answers say about a fax being under way. The whole conversation
+     is the authority: an "All" answer settles it either way. A filtered answer
+     can only say yes - the fax it does not show may still be going. */
+  useEffect(() => {
+    if (!faxMessageId || !dataUpdatedAt) return;
+    const inFlight = anyFaxInFlight(faxMessages);
+    if (filter === 'all' || inFlight) setUnderWay({ conversation: faxMessageId, value: inFlight });
+  }, [dataUpdatedAt, faxMessageId, faxMessages, filter]);
+
+  /* The watch says the last fax has finished: the filtered view was read up to
+     five seconds before that, so it is read once more, and the watch stops. */
+  useEffect(() => {
+    if (!watching || !watchedAt || watched !== false) return;
+    setUnderWay({ conversation: faxMessageId, value: false });
+    refetch({ cancelRefetch: false });
+  }, [faxMessageId, refetch, watched, watchedAt, watching]);
 
   /* Reading the whole conversation is what clears its unread count, on the
      server. The list of conversations only finds that out by asking again, so
@@ -145,6 +205,20 @@ const FaxContent = ({
        been opened, rather than asking twice. */
     refetch({ cancelRefetch: false });
   }, [faxMessageId, filter, refetch, unreadHere]);
+
+  /* The 30-second refresh of the conversation list says something has
+     happened in this conversation - its last activity has a new time - so the
+     conversation is read again. The first time is the conversation being
+     opened, which fetches it anyway. */
+  const lastActivity = selectedChat?.faxMessageId === faxMessageId ? String(selectedChat?.metaData?.timestamp ?? '') : '';
+  const seenActivityRef = useRef<{ conversation: string; at: string } | null>(null);
+  useEffect(() => {
+    if (!faxMessageId || !lastActivity) return;
+    const seen = seenActivityRef.current;
+    seenActivityRef.current = { conversation: faxMessageId, at: lastActivity };
+    if (!seen || seen.conversation !== faxMessageId || seen.at === lastActivity) return;
+    refetch({ cancelRefetch: false });
+  }, [faxMessageId, lastActivity, refetch]);
 
   /* "Send again" on a failed fax. The key is made when the question is asked
      and kept until it is answered, so pressing the button twice, or again
@@ -178,6 +252,8 @@ const FaxContent = ({
     resendingRef.current = true;
     try {
       const response = await sendFaxAgain(sendAgainBody(resend.fax, resend.key));
+      /* A fax is on its way from here on, whatever view is showing. */
+      setUnderWay({ conversation: faxMessageId, value: true });
       queryClient.invalidateQueries({ queryKey: ['faxList'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['faxToNumberList'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['getUsersDetails'], exact: false });
@@ -336,7 +412,9 @@ const FaxContent = ({
               {messages.map((fax: any) => {
                 const isOutbound = fax?.direction === 'outbound';
                 const mediaUrl = getFaxMediaUrl(fax);
-                const failureReason = formatStatus(fax?.failureReason);
+                /* Why it failed, in words, with the carrier's code kept for
+                   the small print (lib/fax-thread.ts). */
+                const failure = faxFailure(fax);
                 /* The settled bill when the server has one: what the carrier
                    counted, and what that came to (lib/fax-thread.ts). */
                 const costText = faxCostText(fax);
@@ -366,8 +444,10 @@ const FaxContent = ({
                           <FileText className="h-5 w-5" />
                         </div>
                         <div className="min-w-0 flex-1">
-                          <p className="truncate font-bold">
-                            {fax?.fileName || 'Fax document.pdf'}
+                          {/* The name the document had when it was attached, as
+                              the server kept it; text, whatever is in it. */}
+                          <p className="truncate font-bold" title={faxDocumentName(fax)} data-testid="fax-doc-name">
+                            {faxDocumentName(fax)}
                           </p>
                           <p
                             className="text-[10.5px]"
@@ -401,8 +481,8 @@ const FaxContent = ({
                           }`,
                         }}
                       >
-                        <span className={getStatusTagClassName(fax?.status)}>
-                          {formatStatus(fax?.status)}
+                        <span className={getStatusTagClassName(fax?.status)} data-testid="fax-status">
+                          {faxStatusWord(fax?.status, fax?.direction)}
                         </span>
                         {costText ? (
                           <span
@@ -415,13 +495,24 @@ const FaxContent = ({
                           </span>
                         ) : null}
                       </div>
-                      {fax?.failureReason ? (
-                        <p
-                          className="text-[11px]"
-                          style={{ color: isOutbound ? '#ffe0e0' : 'var(--mcm-crit)' }}
-                        >
-                          Reason: {failureReason}
-                        </p>
+                      {failure ? (
+                        <div data-testid="fax-failure">
+                          <p
+                            className="text-[11.5px] leading-snug"
+                            style={{ color: isOutbound ? '#ffe0e0' : 'var(--mcm-crit)' }}
+                          >
+                            {failure.sentence}
+                          </p>
+                          {failure.smallPrint ? (
+                            <p
+                              className="mcm-num mt-0.5 break-all text-[9.5px]"
+                              style={{ color: isOutbound ? 'rgba(255,255,255,0.65)' : 'var(--mcm-ink-4)' }}
+                              data-testid="fax-failure-code"
+                            >
+                              {failure.smallPrint}
+                            </p>
+                          ) : null}
+                        </div>
                       ) : null}
                       {canSendFaxAgain(fax) ? (
                         <button

@@ -32,6 +32,7 @@ import {
   faxLineStep,
   faxRefusalOf,
   licenceLateText,
+  licencePurchaseNotAllowed,
   licencePriceWords,
   lineAddedText,
   lineNotAddedAfterPurchaseText,
@@ -119,6 +120,9 @@ const AddFaxLineDialog = ({ open, person, onClose }: AddFaxLineDialogProps) => {
   const [checking, setChecking] = useState(false);
   /* Whether the server said the card payment went through. */
   const [paymentConfirmed, setPaymentConfirmed] = useState(false);
+  /* Set when the purchase was refused because this person may not buy a
+     licence (a 403), to the sentence that says so. */
+  const [purchaseNotAllowed, setPurchaseNotAllowed] = useState<string | null>(null);
   /* How many licences were held when the purchase began; the new one has
      arrived when the server reports more. */
   const heldBeforeRef = useRef(0);
@@ -198,6 +202,7 @@ const AddFaxLineDialog = ({ open, person, onClose }: AddFaxLineDialogProps) => {
     setPickedUuid('');
     setPhase('choose');
     setNotice('');
+    setPurchaseNotAllowed(null);
     setAdding(false);
     setChecking(false);
     setPaymentConfirmed(false);
@@ -328,7 +333,13 @@ const AddFaxLineDialog = ({ open, person, onClose }: AddFaxLineDialogProps) => {
       void waitThenAdd(result?.payment_verified === true || result?.free === true);
     },
     /* The request layer says the server's refusal. Nothing was bought, so the
-       dialog stays where it is. */
+       dialog stays where it is. When the refusal is that this person may not
+       buy a licence at all, the dialog says so itself and stops offering the
+       payment: trying another card would be refused the same way. */
+    onError: (error: unknown) => {
+      paymentRef.current?.resetPaymentState?.();
+      setPurchaseNotAllowed(licencePurchaseNotAllowed(error));
+    },
   });
 
   /* "Check again", once the wait has run out: one more look, and the line is
@@ -607,13 +618,21 @@ const AddFaxLineDialog = ({ open, person, onClose }: AddFaxLineDialogProps) => {
               )}
             </div>
 
-            {quote && !quoteError && free ? (
+            {quote && !quoteError && free && !purchaseNotAllowed ? (
               /* Nothing to pay, so no card is asked for. */
               <div className="flex justify-end">
                 <Button type="button" disabled={buying || quoting} onClick={() => buy(freeBuyPayloadOf(quote))}>
                   {buying ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Add the licence and the line'}
                 </Button>
               </div>
+            ) : purchaseNotAllowed ? (
+              <p
+                role="alert"
+                data-testid="fax-licence-not-allowed"
+                className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-gray-900"
+              >
+                {purchaseNotAllowed}
+              </p>
             ) : quote && !quoteError ? (
               <PaymentScreen
                 ref={paymentRef}
@@ -637,6 +656,7 @@ const AddFaxLineDialog = ({ open, person, onClose }: AddFaxLineDialogProps) => {
                 disabled={busy}
                 onClick={() => {
                   /* Back to the number, with nothing bought. */
+                  setPurchaseNotAllowed(null);
                   setPhase('choose');
                 }}
               >

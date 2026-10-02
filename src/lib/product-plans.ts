@@ -444,130 +444,18 @@ export const productById = (id: string): Product | undefined =>
 
 /* ------------------------------------------------------------------ */
 
-export interface CatalogueAddOn {
-  id: string;
-  name: string;
-  summary: string;
-  price: number | null;
-  /* What the price is charged against. Printed beside the figure, because
-     "$12" means three different things across this list. */
-  per: string;
-  /* False where the add-on is designed but not yet built. The page says so
-     rather than letting somebody order it. */
-  available: boolean;
-  /* Set where the thing IS built and on sale but this list has no price for
-     it - fax, whose price is set per plan in the provider's back office and
-     reaches the portal from the server. The words say how it is sold, with no
-     figure. Without it the screens said "Not available yet" beside something
-     people are buying, which is exactly the kind of billing-screen untruth
-     this file exists to avoid. */
-  soldAs?: string;
-}
-
-export const CATALOGUE_ADD_ONS: CatalogueAddOn[] = [
-  {
-    id: 'toll-free',
-    name: 'Toll-free number',
-    summary: 'A free-to-call number, plus $0.02 a minute for calls in.',
-    price: 12,
-    per: 'number a month',
-    available: true,
-  },
-  {
-    id: 'extra-number',
-    name: 'Extra local number',
-    summary: 'Another number on the same account.',
-    price: 3,
-    per: 'number a month',
-    available: true,
-  },
-  {
-    id: 'international',
-    name: 'Extra international minutes',
-    summary: '2,000 more landline minutes across the same 20 countries your plan covers.',
-    price: 20,
-    per: 'seat a month',
-    available: true,
-  },
-  {
-    id: 'storage',
-    name: 'Extra recording storage',
-    summary: 'More room for recordings beyond what the plan includes.',
-    price: 0.5,
-    per: 'GB a month',
-    available: true,
-  },
-  {
-    id: 'ai-copilot',
-    name: 'AI copilot',
-    summary: 'Transcripts, summaries and sentiment on your own calls.',
-    price: 10,
-    per: 'seat a month',
-    available: true,
-  },
-  {
-    id: 'screen-capture',
-    name: 'Screen capture',
-    summary: "Record the agent's screen alongside the call.",
-    price: 6,
-    per: 'seat a month',
-    available: true,
-  },
-  {
-    id: 'spam-watch',
-    name: 'Spam monitoring',
-    summary: 'Watch whether your numbers get flagged, and get them cleared.',
-    price: 15,
-    per: 'number a month',
-    available: true,
-  },
-  {
-    id: 'compliance',
-    name: 'Messaging compliance pack',
-    summary: 'Brand and campaign registration so your texts get delivered.',
-    price: 10,
-    per: 'brand a month, plus $25 to register',
-    available: true,
-  },
-  {
-    id: 'room-device',
-    name: 'Conference room device',
-    summary: 'A licence for a phone in a meeting room.',
-    price: 8,
-    per: 'device a month',
-    available: true,
-  },
-  {
-    id: 'large-meeting',
-    name: 'Large meeting',
-    summary: 'Up to 300 people in one meeting.',
-    price: 25,
-    per: 'host a month',
-    available: true,
-  },
-  {
-    id: 'fax',
-    name: 'Internet fax',
-    summary: 'Send and receive fax from the portal, on its own fax number.',
-    /* Deliberately null, and not because fax is unsold. Fax is an add-on: a
-       licence per fax line, bought on the Add-ons page (or in the same step
-       as adding a line). Its price is set per plan in the provider's back
-       office and comes from the server, so this list - which is typed into
-       the portal - carries no figure for it. One written here would go on
-       being shown after the real one changed. `available` stays false for
-       the reason it always had: it means "can be priced from this list", and
-       fax cannot. (docs/FAX-LICENCE-MODEL.md) */
-    price: null,
-    per: 'fax line a month',
-    available: false,
-    soldAs: 'Add-on, per fax line',
-  },
-  {
-    id: 'porting',
-    name: 'Number porting',
-    summary: 'Bring an existing number across from another provider. Not built yet.',
-    price: null,
-    per: 'number',
-    available: false,
-  },
-];
+/* NO ADD-ON AND NO ADD-ON PRICE IS LISTED IN THIS FILE.
+ *
+ * It used to end with `CATALOGUE_ADD_ONS`: every add-on with a price typed
+ * beside it, which the pricing page, the plan comparison and the example
+ * statement printed. A price changed in the provider's back office then went
+ * on being shown here at the old figure. Add-ons, and everything about them
+ * that is a figure - price, unit, one-off fee, how many may be held - live in
+ * the database and reach the portal from `GET /api/company-addon/catalogue`
+ * (read by lib/addons.ts; turned into what those screens print by
+ * lib/addon-offer.ts). With no answer from the server the screens say so in
+ * words; nothing here stands in for it.
+ *
+ * tests/no-typed-addon-prices-test.cjs fails if an add-on list, or an add-on
+ * price, is typed into this file again.
+ */

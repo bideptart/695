@@ -2,13 +2,15 @@ import { useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { handleAlert } from '@/lib/utils';
 import {
+  faxListBody,
   faxUnreadTotalOf,
   newFaxSince,
-  newFaxText,
   seeFaxUnread,
   type FaxUnreadSeen,
 } from '@/lib/fax-thread';
-import { faxToNumberList } from '@/services/api';
+import { newestFaxIdOf } from '@/lib/fax-arrival';
+import { faxToNumberList, getFaxListQuiet } from '@/services/api';
+import { faxAnnouncer } from '@/hooks/use-fax-arrival-push';
 
 /**
  * The conversations of one fax line, and how many faxes in them are unread.
@@ -18,8 +20,10 @@ import { faxToNumberList } from '@/services/api';
  * The key is the one the list has always used, so everything that already
  * invalidates `faxToNumberList` (sending a fax, for one) still reaches it.
  *
- * There is no push for fax in this round (docs/FAX-V2-CONTRACT.md, section 3):
- * a new fax is found by asking again. `useFaxUnreadWatch` below does the asking.
+ * A new fax is found by asking again. `useFaxUnreadWatch` below does the asking
+ * every 30 seconds; since the third round the server also says so over the
+ * socket, and hooks/use-fax-arrival-push.ts asks at once when it does. The
+ * 30-second refresh stays as the fallback for a tab whose socket is down.
  */
 
 /* How often the list is asked for while the Fax tab is showing. */
@@ -121,9 +125,32 @@ export const useFaxUnreadWatch = (
     const now = seeFaxUnread(faxLine, conversations, unreadTotal);
     const arrived = newFaxSince(seenRef.current, now, conversations);
     seenRef.current = now;
-    /* `handleAlert` replaces whatever toast is up, so several faxes found in
-       one answer are still one announcement. */
-    if (arrived) handleAlert({ type: 'info', text: newFaxText(arrived.from) });
+    if (!arrived) return;
+
+    /* The push may already have said so - or may be about to. Both go through
+       the one announcer, which knows a fax by its id (lib/fax-arrival.ts). The
+       list of conversations does not say which fax arrived, so the
+       conversation's received faxes are asked for - with `peek`, which reads
+       without marking anything read - and the newest one's id goes with the
+       report. If that cannot be read the report goes without an id and is
+       matched by its sender instead. `handleAlert` replaces whatever toast is
+       up, so several faxes found in one answer are still one announcement. */
+    /* Not called off when the list changes again or the Inbox is left: the
+       fax did arrive, and the next answer is often only this one being read. */
+    const announce = async () => {
+      let faxId = '';
+      if (arrived.conversation) {
+        try {
+          const response = await getFaxListQuiet(faxListBody(arrived.conversation, 'received'));
+          faxId = newestFaxIdOf(response?.data?.data?.result?.rows);
+        } catch {
+          faxId = '';
+        }
+      }
+      const text = faxAnnouncer.report({ source: 'refresh', from: arrived.from, faxId }, Date.now());
+      if (text) handleAlert({ type: 'info', text });
+    };
+    void announce();
   }, [conversations, faxLine, hasAnswer, unreadTotal]);
 
   return unreadTotal;

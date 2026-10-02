@@ -116,6 +116,202 @@ export const faxCostText = (fax: any): string | null => {
   return `$${fax.faxCost}`;
 };
 
+/* ---- how a fax stands, in words --------------------------------------------- */
+
+/* The statuses the fax service gives a fax that is not finished: still on its
+   way out, or still arriving. The filter calls all of these "pending"
+   (section 4). */
+const IN_FLIGHT = ['queued', 'processing', 'sending', 'receiving', 'pending'];
+
+const statusOf = (value: unknown): string => String(value ?? '').trim().toLowerCase();
+
+/**
+ * True while a fax is still on its way. Only the statuses above count: one
+ * this page has not met is not taken to be "under way", or a conversation
+ * holding it would be asked for every five seconds for as long as it was open.
+ */
+export const faxIsInFlight = (fax: any): boolean => IN_FLIGHT.includes(statusOf(fax?.status));
+
+/** Is any fax in this list still on its way? Then the list is worth asking for again. */
+export const anyFaxInFlight = (faxes: unknown): boolean =>
+  Array.isArray(faxes) && faxes.some((fax) => faxIsInFlight(fax));
+
+/**
+ * A fax's status as a word for a person: on its bubble, and as the preview on
+ * its conversation's row. The row used to print the stored status as it came -
+ * the bare lowercase word "failed" - and the bubble a capitalised copy of it.
+ *
+ * `direction` decides how a fax that is still under way is described; a
+ * status this page has not met is printed as words rather than hidden.
+ */
+export const faxStatusWord = (status: unknown, direction?: unknown): string => {
+  const known = statusOf(status);
+  if (known === 'delivered') return 'Delivered';
+  if (known === 'received') return 'Received';
+  if (known === 'failed') return 'Failed';
+  if (known === 'receiving') return 'Receiving\u2026';
+  if (!known || IN_FLIGHT.includes(known)) return direction === 'inbound' ? 'Receiving\u2026' : 'Sending\u2026';
+  const words = known.replace(/[._-]+/g, ' ').trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
+/* ---- why a fax failed -------------------------------------------------------- */
+
+/* What happened, and what to do about it, for each reason the carrier gives.
+   `advice` starts a sentence of its own; when the fax's own figures say that
+   nothing was charged it is joined on after that ("Nothing was charged - try
+   Send again."). `retry` is whether sending it again is worth doing as it
+   stands. */
+interface FailureWords {
+  what: string;
+  advice: string;
+  retry: boolean;
+}
+
+const TRY_AGAIN = 'Try Send again.';
+const FAILURES: { codes: string[]; words: FailureWords }[] = [
+  {
+    codes: ['fax_signaling_error'],
+    words: { what: 'The other fax machine answered, but the two could not complete the connection. This is usually temporary.', advice: TRY_AGAIN, retry: true },
+  },
+  {
+    codes: ['fax_initial_communication_timeout', 'receiver_incompatible_destination'],
+    words: { what: 'The number answered, but it is not a fax machine.', advice: 'Check the number: Send again will not help unless a fax machine answers it.', retry: false },
+  },
+  { codes: ['user_busy'], words: { what: 'The other fax line was busy.', advice: 'Try Send again in a few minutes.', retry: true } },
+  {
+    codes: ['receiver_no_answer', 'receiver_no_response'],
+    words: { what: 'Nobody answered at the other end.', advice: 'Check that their fax machine is switched on, then try Send again.', retry: true },
+  },
+  {
+    codes: ['receiver_call_dropped', 'sender_call_dropped', 'receiver_communication_error'],
+    words: { what: 'The call was cut off before the fax had gone through.', advice: TRY_AGAIN, retry: true },
+  },
+  {
+    codes: ['receiver_decline'],
+    words: { what: 'The other end refused the call.', advice: 'Check the number with the person you are faxing, then try Send again.', retry: true },
+  },
+  {
+    codes: ['receiver_unallocated_number', 'destination_invalid', 'receiver_invalid_number_format'],
+    words: { what: 'This number does not exist.', advice: 'Check it: Send again will not help.', retry: false },
+  },
+  {
+    codes: ['destination_not_in_countries_whitelist', 'destination_not_in_service_plan'],
+    words: { what: 'Faxes to this destination are not allowed on this account.', advice: 'Contact your administrator.', retry: false },
+  },
+  {
+    codes: ['connection_channel_limit_exceeded', 'user_channel_limit_exceeded', 'outbound_profile_channel_limit_exceeded'],
+    words: { what: 'Too many faxes were going out at once.', advice: 'Try Send again in a minute.', retry: true },
+  },
+  {
+    codes: ['service_unavailable', 'destination_unreachable'],
+    words: { what: 'The other end could not be reached just now.', advice: 'Try Send again in a few minutes.', retry: true },
+  },
+  {
+    codes: ['account_disabled', 'no_outbound_profile', 'outbound_profile_daily_spend_limit_exceeded'],
+    words: { what: 'This fax could not be sent because of a problem on our side.', advice: 'Contact support and quote the code below.', retry: false },
+  },
+];
+
+const UNKNOWN_FAILURE: FailureWords = {
+  what: 'The fax could not be sent.',
+  advice: 'Try Send again; if it keeps failing, contact support and quote the code below.',
+  retry: true,
+};
+const NO_REASON_FAILURE: FailureWords = {
+  what: 'The fax could not be sent, and the carrier gave no reason.',
+  advice: 'Try Send again; if it keeps failing, contact support.',
+  retry: true,
+};
+
+/* A code as the carrier writes it: lower case, words joined by underscores. */
+const codeOf = (value: unknown): string => String(value ?? '').trim().toLowerCase().replace(/[\s.-]+/g, '_');
+
+/**
+ * Did this fax end up costing nothing, by its own figures? Only a settled
+ * cost of exactly 0 on a fax we sent says so - the same test that makes the
+ * bubble print "Not charged". With no settled figure nothing is claimed.
+ */
+export const faxWasNotCharged = (fax: any): boolean => {
+  const raw = fax?.settledCost;
+  if (raw === null || raw === undefined || raw === '') return false;
+  return isOutbound(fax) && Number(raw) === 0;
+};
+
+export interface FaxFailure {
+  /** What happened and what to do, as one plain sentence or two. */
+  sentence: string;
+  /** Whether sending the same fax again is worth doing. */
+  retry: boolean;
+  /** The carrier's own code(s), for the small print: support needs them. Null when it gave none. */
+  smallPrint: string | null;
+}
+
+/**
+ * Why a fax failed, for the person who sent it.
+ *
+ * The bubble used to print "Reason: Fax Signaling Error" - the carrier's code
+ * with its underscores taken out - which says nothing about what happened or
+ * what to do. This turns the code into a sentence that does, and keeps the
+ * code itself for the small print, where whoever is asked for help can read
+ * it. `failureDetail`, the carrier's internal reason, goes in the small print
+ * too when the server sends one, and nowhere else.
+ *
+ * "Nothing was charged" is said only when the fax's own figures say so.
+ *
+ * Null for a fax that did not fail. A fax we did not send that failed to
+ * arrive is not ours to send again, and says so.
+ */
+export const faxFailure = (fax: any): FaxFailure | null => {
+  if (!isFailed(fax)) return null;
+
+  const code = codeOf(fax?.failureReason);
+  const detail = String(fax?.failureDetail ?? '').trim();
+  const smallPrint = code || detail ? `Carrier code: ${[code, detail].filter(Boolean).join(' \u00b7 ')}` : null;
+
+  if (!isOutbound(fax)) {
+    return {
+      sentence: 'This fax did not arrive in full. Ask the sender to send it again.',
+      retry: false,
+      smallPrint,
+    };
+  }
+
+  const words = !code ? NO_REASON_FAILURE : FAILURES.find((entry) => entry.codes.includes(code))?.words ?? UNKNOWN_FAILURE;
+  const advice = faxWasNotCharged(fax)
+    ? `Nothing was charged - ${words.advice.charAt(0).toLowerCase()}${words.advice.slice(1)}`
+    : words.advice;
+
+  return { sentence: `${words.what} ${advice}`, retry: words.retry, smallPrint };
+};
+
+/* ---- the document's name ------------------------------------------------------ */
+
+/* The last part of an address, as a file name: no query, no folders. */
+const nameFromAddress = (address: unknown): string => {
+  const path = String(address ?? '').split(/[?#]/)[0];
+  const last = path.slice(path.lastIndexOf('/') + 1);
+  try {
+    return decodeURIComponent(last).trim();
+  } catch {
+    return last.trim();
+  }
+};
+
+/**
+ * What a fax's document is called on its bubble.
+ *
+ * The server keeps a cleaned copy of the name the document had when it was
+ * attached and sends it back as `fileName`; that is the name the person knows
+ * it by. A fax recorded before that carries only the name it was stored under,
+ * which is shown instead of nothing. It is a name and is printed as text.
+ */
+export const faxDocumentName = (fax: any): string =>
+  String(fax?.fileName ?? '').trim() ||
+  nameFromAddress(fax?.storedMediaUrl) ||
+  nameFromAddress(fax?.mediaUrl) ||
+  'Fax document.pdf';
+
 /* ---- send again (section 5) ---------------------------------------------- */
 
 const resendDocument = (fax: any) => String(fax?.storedMediaUrl || fax?.mediaUrl || '').trim();
@@ -198,13 +394,14 @@ export const seeFaxUnread = (line: string, rows: any[], total: number): FaxUnrea
  * (its total is a different number, not a new fax), and a total that fell or
  * stayed put. `from` is the conversation whose count rose, the most recent one
  * when several did; empty when the rise is in a conversation this page of the
- * list does not hold.
+ * list does not hold. `conversation` is that conversation's id, which is what
+ * its faxes are asked for by - so that the fax itself can be named.
  */
 export const newFaxSince = (
   before: FaxUnreadSeen | null,
   after: FaxUnreadSeen,
   rows: any[],
-): { from: string } | null => {
+): { from: string; conversation: string } | null => {
   if (!before || before.line !== after.line) return null;
   if (after.total <= before.total) return null;
 
@@ -220,9 +417,9 @@ export const newFaxSince = (
     );
 
   const newest = risen[0];
-  if (!newest) return { from: '' };
+  if (!newest) return { from: '', conversation: '' };
   const from = digitsOf(newest?.from) === after.line ? newest?.to : newest?.from;
-  return { from: String(from ?? '') };
+  return { from: String(from ?? ''), conversation: String(newest?.faxMessageId ?? '') };
 };
 
 export const newFaxText = (from: string) => (from ? `New fax from ${from}` : 'New fax received');

@@ -28,7 +28,8 @@
  */
 
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 
 import { AdminPage } from '@/pages/admin-settings/page-shell';
 import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
@@ -40,12 +41,14 @@ import {
   PRODUCTS,
   ANNUAL_DISCOUNT,
   annualPerSeat,
-  CATALOGUE_ADD_ONS,
   type Product,
   type ProductTier,
   type PlanFeature,
 } from '@/lib/product-plans';
 import { annualSavingPct, productsFromPlans, tierAnnual } from '@/lib/product-plans-live';
+import { readCatalogue } from '@/lib/addons';
+import { ADD_ONS_NOT_SENT_TEXT, addOnOffer } from '@/lib/addon-offer';
+import { getAddonCatalogueQuiet } from '@/services/api';
 
 type Billing = 'monthly' | 'yearly';
 
@@ -223,6 +226,22 @@ const PlansPricing = () => {
   const { data: planRows, isPending, isError } = useGetPlans();
   const live = useMemo(() => productsFromPlans((planRows as unknown[]) || []), [planRows]);
 
+  /* The add-ons, from the server's catalogue - the same rows, and the same
+     cache entry, as the Add-ons page sells from. This page used to print a
+     list with prices that was typed into the portal; it holds none now, and
+     says so in words when the list has not arrived (lib/addon-offer.ts). */
+  const { data: addonCatalogue, isPending: addonsPending } = useQuery({
+    queryKey: ['addonCatalogue'],
+    queryFn: getAddonCatalogueQuiet,
+    select: readCatalogue,
+    retry: false,
+    staleTime: 60_000,
+  });
+  const addOns = useMemo(
+    () => addOnOffer({ catalogue: addonCatalogue, pending: addonsPending }),
+    [addonCatalogue, addonsPending],
+  );
+
   /* The hand-written catalogue is the fallback and nothing more. It only shows
      while the price list is in flight, or when it could not be fetched at all
      — and the page says so when it does, because those prices are the
@@ -353,31 +372,57 @@ const PlansPricing = () => {
         <SettingCard
           title="Add-ons"
           description="Extras you can put on top of any plan."
-          note="Add-ons are licences on your plan, not switches on this page. To add or remove one, speak to your account manager."
+          note="Add-ons are licences on your plan, not switches on this page. They are bought, and stopped, on the Add-ons page."
         >
-          {CATALOGUE_ADD_ONS.map((addOn) => (
-            <SettingRow
-              key={addOn.id}
-              label={addOn.name}
-              description={addOn.summary}
-              control={
-                addOn.available && addOn.price !== null ? (
-                  <span className="whitespace-nowrap text-sm font-semibold tabular-nums text-gray-900 dark:text-gray-100">
-                    {formatMoney(addOn.price)}
-                    <span className="ml-1 text-xs font-normal text-gray-500 dark:text-muted-foreground">
-                      a {addOn.per}
-                    </span>
-                  </span>
-                ) : (
-                  /* On sale but not priced from this list (fax): how it is
-                     sold, in words, and no figure. */
-                  <span className="whitespace-nowrap text-xs text-gray-500 dark:text-muted-foreground">
-                    {addOn.soldAs ?? 'Not available yet'}
-                  </span>
-                )
-              }
-            />
-          ))}
+          {addOns.kind === 'words' ? (
+            /* Amber where the list should have come and did not; plain
+               guidance while it is on its way or where none is offered. */
+            <p
+              className={`mcm-setrow-note${addOns.text === ADD_ONS_NOT_SENT_TEXT ? '' : ' is-info'}`}
+              style={{ marginTop: 10 }}
+              data-testid="pricing-addons-words"
+            >
+              {addOns.text}
+            </p>
+          ) : (
+            addOns.rows.map((addOn) => (
+              <div key={addOn.id} data-testid="pricing-addon">
+                <SettingRow
+                  label={addOn.name}
+                  description={addOn.unavailable ? `${addOn.summary} ${addOn.unavailable}`.trim() : addOn.summary}
+                  control={
+                    addOn.price ? (
+                      <span
+                        className="whitespace-nowrap text-sm font-semibold tabular-nums text-gray-900 dark:text-gray-100"
+                        data-testid="pricing-addon-price"
+                      >
+                        {addOn.price}
+                        <span className="ml-1 text-xs font-normal text-gray-500 dark:text-muted-foreground">
+                          {addOn.priceWords}
+                          {addOn.oneOff ? `, ${addOn.oneOff}` : ''}
+                        </span>
+                      </span>
+                    ) : (
+                      /* No price from the server: said in words, and no figure
+                         put in its place. */
+                      <span
+                        className="whitespace-nowrap text-xs text-gray-500 dark:text-muted-foreground"
+                        data-testid="pricing-addon-price"
+                      >
+                        {addOn.priceWords}
+                      </span>
+                    )
+                  }
+                />
+              </div>
+            ))
+          )}
+          <p className="py-2 text-xs text-gray-500 dark:text-muted-foreground">
+            <Link to={ABSOLUTE('add-ons')} className="font-medium text-primary hover:underline">
+              Open Add-ons
+            </Link>{' '}
+            to buy one or to see what this account already holds.
+          </p>
         </SettingCard>
 
         <SettingCard

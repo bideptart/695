@@ -26,7 +26,10 @@
  *                                                   person unassigns it.
  *   Release         DELETE /api/did/delete-did/:n   takes the line out of
  *                                                   service and keeps the
- *                                                   number for 30 days.
+ *                                                   number for a time, during
+ *                                                   which it can be brought
+ *                                                   back (the server says how
+ *                                                   long).
  *
  *   NOT offered:
  *   Assign / Swap   POST /api/did/assign-did/:uuid  is for a call number. It
@@ -178,29 +181,57 @@ export const faxLineDestination = (did: any): { text: string; assigned: boolean 
   return { text: 'Not assigned to anyone, so its faxes reach no Inbox', assigned: false };
 };
 
-export interface ReleaseConfirmation {
-  /** True when the number must be freed up first; the dialog then cannot be confirmed. */
-  blocked: boolean;
-  text: string;
-}
+/* How long a released number can be brought back for, as the server says it
+   (`cooling_off_days` on `GET /api/did/pending-release`). Null when it has not
+   said: the sentences below are then written without a figure - a number of
+   days is not kept in the portal to fall back on. */
+export const coolingOffDaysOf = (answer: unknown): number | null => {
+  const a = answer as any;
+  const raw = a?.data?.data?.result?.cooling_off_days ?? a?.data?.result?.cooling_off_days ?? a?.result?.cooling_off_days ?? a?.cooling_off_days;
+  if (raw === null || raw === undefined || raw === '') return null;
+  const days = Number(raw);
+  return Number.isFinite(days) && days > 0 ? Math.floor(days) : null;
+};
+
+const daysWords = (days: number) => `${days} ${days === 1 ? 'day' : 'days'}`;
+
+/* "For 30 days ... After 30 days ..." - or the same two sentences with no
+   figure in them. */
+const bringBackWindow = (coolingOffDays: number | null | undefined) =>
+  typeof coolingOffDays === 'number' && coolingOffDays > 0
+    ? { during: `For ${daysWords(coolingOffDays)}`, after: `After ${daysWords(coolingOffDays)}` }
+    : { during: 'For a limited time', after: 'After that' };
 
 /**
- * What the Release dialog says, and whether it can be confirmed.
+ * What the Release dialog says.
  *
- * A voice number has to be unassigned and unrouted first, and is then kept for
- * 30 days - both said as they always were.
+ * Releasing any number - a call number or a fax line - does the same thing on
+ * the server (docs/FAX-ROUND-3.md, A2): it is taken out of service at once and
+ * kept for a number of days, during which it can be brought back from the
+ * Released tab. So the dialog says what stops, and what can and cannot be done
+ * afterwards.
  *
- * A fax line is released as it stands: it is always somebody's, and being
- * released is how it stops being theirs. So the dialog says the four things
- * that then happen, in the order they matter to the person pressing the
- * button. Whoever holds the line loses it at once - they are named, since the
- * person releasing is rarely the person faxing. The number is kept for 30
- * days and can be brought back from the Released tab, unassigned; after that
- * it goes back to the carrier for good. And the licence the line was using is
- * spare again, which is not the same as no longer paid for: it is billed until
- * it is removed on the Add-ons page.
+ * It does not say on what date the carrier gets the number back, and it does
+ * not say that bringing it back will work: the server checks with the carrier
+ * first, and refuses when the number is gone or has been given out again.
+ *
+ * A call number used to have to be unassigned and unrouted before it could be
+ * released. The server takes it off whoever has it and clears its call
+ * handling itself now, so nothing blocks the dialog; it says that this is what
+ * will happen instead.
+ *
+ * A fax line says two things more, as it always has. Whoever holds the line
+ * loses it at once - they are named, since the person releasing is rarely the
+ * person faxing. And the licence the line was using is spare again, which is
+ * not the same as no longer paid for: it is billed until it is removed on the
+ * Add-ons page.
+ *
+ * `coolingOffDays` is the server's figure; without it the sentences carry no
+ * number of days.
  */
-export const releaseConfirmation = (did: any): ReleaseConfirmation => {
+export const releaseConfirmation = (did: any, coolingOffDays?: number | null): string => {
+  const window = bringBackWindow(coolingOffDays);
+
   if (isFaxLine(did)) {
     const number = clean(did?.did_number) || 'this fax number';
     const name = holderName(did);
@@ -209,28 +240,64 @@ export const releaseConfirmation = (did: any): ReleaseConfirmation => {
       : isAssigned(did)
         ? 'The person it is assigned to loses this fax line at once and can no longer send or receive faxes on it.'
         : 'Nobody is assigned to it at the moment.';
-    return {
-      blocked: false,
-      text:
-        `Release ${number}? ${loses} ` +
-        'The number is kept for 30 days, during which you can bring it back from the Released tab; it comes back unassigned. ' +
-        'After that it is given back to the carrier and cannot be recovered. ' +
-        'Its fax licence becomes spare, and is still billed until you remove it on the Add-ons page.',
-    };
+    return (
+      `Release ${number}? ${loses} ` +
+      `${window.during} it can be brought back from Numbers \u203a Released \u2014 unassigned. ` +
+      `${window.after} it cannot be brought back. ` +
+      'Its fax licence becomes spare, and is still billed until you remove it on the Add-ons page.'
+    );
   }
 
-  const blocked = Boolean(holderOf(did)) || Boolean(did?.forward_call_actions);
-  return {
-    blocked,
-    text: blocked
-      ? ' You must remove the assignment or forwarding before releasing this number.'
-      : 'Release this number? It stops taking calls now and is kept for 30 days, during which you can bring it back from the Released tab. After that it goes back to the carrier and may be issued to somebody else, so you cannot get it back. To stop it taking calls but keep the number, use Remove forwarding instead.',
-  };
+  const number = clean(did?.did_number) || 'this number';
+  return (
+    `Release ${number}? It stops working straight away: it is taken off whoever has it, loses its call handling and is nobody\u2019s caller ID. ` +
+    `${window.during} it can be brought back from Numbers \u203a Released \u2014 unassigned and with no call handling. ` +
+    `${window.after} it cannot be brought back.`
+  );
 };
 
 /** What is said once a release has happened, when the server sent no sentence of its own. */
-export const RELEASED_TEXT =
-  'Number released. It is kept for 30 days in case you need it back, then given back to the carrier.';
+export const RELEASED_TEXT = 'Number released. It can be brought back from Numbers \u203a Released for a limited time.';
+
+/* ---- the Released tab ------------------------------------------------------- */
+
+/** The sentence over the numbers that can still be brought back. */
+export const pendingReleaseIntro = (coolingOffDays: number | null | undefined): string => {
+  const window = bringBackWindow(coolingOffDays);
+  return typeof coolingOffDays === 'number' && coolingOffDays > 0
+    ? `A released number can be brought back for ${daysWords(coolingOffDays)}. It comes back unassigned, with no call handling. ${window.after} it cannot be brought back.`
+    : 'A released number can be brought back for a limited time - each row says how long it has left. It comes back unassigned, with no call handling. After that it cannot be brought back.';
+};
+
+/* How long a row has left, from the server's `days_left`. A row without one
+   says so; it is not given a number of days from here. */
+export const daysLeftText = (daysLeft: unknown): string => {
+  if (daysLeft === null || daysLeft === undefined || daysLeft === '') return 'Not said';
+  const days = Number(daysLeft);
+  if (!Number.isFinite(days)) return 'Not said';
+  if (days <= 0) return 'Less than a day';
+  return `${daysWords(Math.floor(days))} left`;
+};
+
+/**
+ * What to say when a number could not be brought back, and whether the list
+ * should be read again.
+ *
+ * The server's sentence is given as it came - it says which of four things
+ * happened: the number is not there (404), the carrier no longer has it or it
+ * has been given out again (409), or the carrier could not be asked just now
+ * (503, when nothing was changed and trying again is right). After a 404 or a
+ * 409 the row on screen is no longer true, so the list is read again.
+ */
+export const undoReleaseFailure = (error: unknown): { text: string; refetch: boolean } => {
+  const response = (error as any)?.response;
+  const status = Number(response?.status);
+  const said = clean(response?.data?.message ?? response?.data?.error?.message);
+  return {
+    text: said || 'The number could not be brought back. Nothing was changed.',
+    refetch: status === 404 || status === 409,
+  };
+};
 
 /**
  * What to say when a release did not happen.
@@ -243,11 +310,13 @@ export const RELEASED_TEXT =
  *
  * A 404 is the other way round: the server is saying the number is not on the
  * account at all, so "still on your account" would contradict it. Its
- * sentence is given as it came.
+ * sentence is given as it came. So is a 403: the server checks that the person
+ * may release numbers, and says so in its own words when they may not.
  */
 export const releaseFailure = (did: any, serverMessage?: unknown, status?: number): string => {
   const detail = clean(serverMessage);
   if (status === 404) return `${detail || 'That number is not on this account.'} Nothing was released.`;
+  if (status === 403) return `${detail || 'You do not have permission to release numbers.'} Nothing was released.`;
   if (isFaxLine(did)) {
     const number = clean(did?.did_number) || 'The fax number';
     return `${number} was NOT released. It is still on your account, and nothing about it has changed.${detail ? ` (${detail})` : ''}`;

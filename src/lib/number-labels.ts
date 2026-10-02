@@ -153,14 +153,18 @@ export const isFaxLine = (did: any): boolean => {
 /**
  * A person's numbers without their fax lines.
  *
- * A fax line is a number of theirs, so the two places a person's own numbers
- * come from - `POST /api/did/user-assigned` and `assigned_did` on the session -
- * list it with the rest, and neither says which one it is: those rows carry no
- * `is_fax_enabled`. Left in, somebody's fax line is offered as the number they
- * call or text from. So it is taken out by what IS known: the person's fax
- * lines, from the fax endpoint (`faxLines`), compared by their digits. A row
- * that does carry the flag is taken out on the flag, for the day those
- * endpoints send it.
+ * A fax line is a number of theirs, so the two places a person's numbers come
+ * from - `POST /api/did/user-assigned` and `assigned_did` on a person record -
+ * list it with the rest. Left in, somebody's fax line is offered as the number
+ * they call or text from.
+ *
+ * Since the third round of fax work the server marks the row
+ * (`is_fax_enabled`, docs/FAX-ROUND-3.md F1), and a row that carries the mark
+ * is taken out on it. That is the only way to tell when an admin is looking at
+ * SOMEBODY ELSE's numbers - their caller ID, the numbers that ring them. For
+ * the signed-in person there is a second way, which also covers a server that
+ * does not send the mark yet: their own fax lines, from the fax endpoint
+ * (`faxLines`), compared by their digits.
  */
 export const withoutFaxLines = <T,>(numbers: T[] | null | undefined, faxLines: any[] | null | undefined = []): T[] => {
   const digitsOf = (value: unknown): string => String(value ?? '').replace(/\D/g, '');
