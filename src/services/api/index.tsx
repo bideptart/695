@@ -845,13 +845,6 @@ export const didCreateOrder = (data: any) => {
     data,
   });
 };
-export const didCompleteProcess = (data: any) => {
-  return apiClient({
-    method: routes.DID_COMPLETE_PROCESS.METHOD,
-    url: routes.DID_COMPLETE_PROCESS.URL,
-    data,
-  });
-};
 export const userUpdateStatus = (data: any) => {
   return apiClient({
     method: routes.USER_UPDATE_STATUS.METHOD,

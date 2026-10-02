@@ -214,6 +214,10 @@ try {
     copyFileSync(join(root, 'tests', `${name}-test.cjs`), join(tests, `${name}-test.cjs`));
     run(process.execPath, [join(tests, `${name}-test.cjs`)]);
   }
+  /* The routes the third-round server retired are called from nowhere, and
+     the sign-out route is only ever sent the caller's own id. Reads src/ from
+     the repository, like the pricing-page runner above. */
+  run(process.execPath, [join(root, 'tests/retired-routes-test.cjs')]);
   /* ---- end of portal security ---------------------------------------------- */
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
