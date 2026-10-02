@@ -164,6 +164,7 @@ ask_site PRE_CODE "$WORK/pre.html"
 echo "   the local web server answers $PRE_CODE for $SITE_URL/index.html${SITE_RESOLVE:+ (asked at $SITE_RESOLVE)}"
 
 FROM=""
+ELSEWHERE=""
 RECORDED="$({ sed -n 's/^commit=//p' "$RECORD" 2>/dev/null || true; } | head -1)"
 if [ -n "$RECORDED" ]; then
   # A build this script installed. It counts only if the commit is still part
@@ -176,6 +177,7 @@ if [ -n "$RECORDED" ]; then
       echo "   the commit this script last installed from (${RECORDED:0:12}) does not rebuild to what is served"
     fi
   else
+    ELSEWHERE="$RECORDED"
     echo "   the commit this script last installed from (${RECORDED:0:12}) is not part of what is checked out"
   fi
 fi
@@ -186,6 +188,17 @@ if [ -z "$FROM" ]; then
   if same_tree "$WORK/baseline/$APP/dist" "$LIVE"; then
     FROM="$BASELINE"
     echo "   yes: the baseline rebuilds to exactly the served build, file for file"
+  elif [ -n "$ELSEWHERE" ]; then
+    # This script installed the served build - from a commit this checkout
+    # does not have. Installing from here would take away whatever that
+    # commit holds and this one does not.
+    die "the served build is NOT one this checkout rebuilds to.
+  served:                        ${SERVED_ENTRY:-no entry file}
+  the baseline ${BASELINE:0:12} rebuilds to:  $BASELINE_ENTRY
+  This script installed the served build from commit ${ELSEWHERE:0:12}, and that commit is not part of
+  what is checked out here (${HEAD_SHA:0:12}). Installing from here would take away what it holds.
+  Run this from a checkout that contains ${ELSEWHERE:0:12} - merge it in first.
+  Nothing was changed."
   else
     die "the served build is NOT what this repository rebuilds to.
   served:                        ${SERVED_ENTRY:-no entry file}

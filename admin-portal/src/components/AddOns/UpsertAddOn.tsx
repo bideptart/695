@@ -60,6 +60,7 @@ import {
 import { effectOf, formFromAddon, formProblems, isFaxAddon, payloadFromForm, PER_UNITS, saveGuard, upsertRefusal, type AddonFormValues, type AddonPayload, type UpsertRefusal } from "@/lib/addonState";
 import { CANNOT_SEND_FAX, CANNOT_SEND_FAX_WHY, idOf, type PlanState } from "@/lib/planState";
 import PlanPicker from "../PlanPicker";
+import OverrideControl from "../PlanPicker/OverrideControl";
 import { useAllPlans } from "../PlanPicker/usePlans";
 import { messageOf, upsertAddon, type DrawerConfig } from "../PlanPicker/typed";
 import { failureKind, ListFailed, ListLoading, ListRefused } from "../ListState";
@@ -285,41 +286,17 @@ const UpsertAddOn = ({ initialData = null }: { initialData?: Record<string, unkn
 
   const rowControl = (plan: PlanState) => {
     const row = table?.rows[plan.uuid];
-    if (!row) return null;
-    const name = `addon-plan-${plan.uuid}`;
+    if (!row || !table) return null;
     return (
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <div role="radiogroup" aria-label={`How ${plan.name} sells this add-on`} className="inline-flex max-w-full flex-wrap overflow-hidden rounded-lg border border-grey-400">
-          {OVERRIDE_STATES.map((option) => {
-            const on = row.state === option.value;
-            return (
-              <label
-                key={option.value}
-                title={option.hint}
-                className={`cursor-pointer border-r border-grey-400 px-2.5 py-1 text-[12px] font-semibold last:border-r-0 focus-within:ring-2 focus-within:ring-primary/40 ${on ? "bg-primary text-white" : "bg-white text-grey-900 hover:bg-primary/5"}`}
-              >
-                <input type="radio" name={name} className="sr-only" checked={on} onChange={() => setTable((current) => (current ? setRow(current, plan.uuid, { state: option.value }) : current))} />
-                {option.label}
-              </label>
-            );
-          })}
-        </div>
-        {row.state === "ADD_ON" ? (
-          <label className="flex items-center gap-1.5 text-[12px] text-grey-800">
-            <span className="whitespace-nowrap">Own price $</span>
-            <input
-              type="text"
-              inputMode="decimal"
-              value={row.ownPrice}
-              onChange={(event) => setTable((current) => (current ? setRow(current, plan.uuid, { ownPrice: event.target.value }) : current))}
-              placeholder="the add-on's own"
-              aria-label={`Own price of this add-on on ${plan.name}. Empty: the add-on's own price.`}
-              aria-invalid={!!(table && problemOf(table, plan.uuid))}
-              className={`w-32 rounded-md border bg-white px-2 py-1 text-[12px] text-grey-900 placeholder:text-grey-600 placeholder:normal-case! focus:border-primary focus:outline-none ${table && problemOf(table, plan.uuid) ? "border-red" : "border-grey-400"}`}
-            />
-          </label>
-        ) : null}
-      </div>
+      <OverrideControl
+        name={`addon-plan-${plan.uuid}`}
+        label={`How ${plan.name} sells this add-on`}
+        state={row.state}
+        ownPrice={row.ownPrice}
+        onState={(state) => setTable((current) => (current ? setRow(current, plan.uuid, { state }) : current))}
+        onOwnPrice={(ownPrice) => setTable((current) => (current ? setRow(current, plan.uuid, { ownPrice }) : current))}
+        invalid={!!problemOf(table, plan.uuid)}
+      />
     );
   };
 
@@ -593,7 +570,7 @@ const UpsertAddOn = ({ initialData = null }: { initialData?: Record<string, unkn
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-grey-300 bg-white px-4 py-3 sm:px-5">
-        <p aria-live="polite" className={`min-w-0 flex-1 text-[12px] ${!guard.allowed || refusal || (tried && problemCount) ? "font-medium text-red" : "text-grey-700"}`}>
+        <p aria-live="polite" className={`min-w-[14rem] flex-1 text-[12px] ${!guard.allowed || refusal || (tried && problemCount) ? "font-medium text-red" : "text-grey-700"}`}>
           {!guard.allowed
             ? guard.reason
             : refusal

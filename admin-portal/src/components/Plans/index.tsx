@@ -163,7 +163,7 @@ const Plans = () => {
     <>
       <section className="flex h-full w-full min-w-0 flex-col overflow-y-auto bg-white">
         <header className="flex shrink-0 flex-wrap items-end justify-between gap-3 px-4 pt-4 sm:px-5">
-          <p className="min-w-0 max-w-[70ch] flex-1 text-[13px] text-grey-700">
+          <p className="min-w-[16rem] max-w-[70ch] flex-1 text-[13px] text-grey-700">
             Every price, seat ceiling and allowance here is what companies are sold and what the pricing page prints.
           </p>
           <div className="flex flex-wrap items-center gap-2">
@@ -270,7 +270,7 @@ const Plans = () => {
                 out by the box's own width: a table when there is room for its
                 columns, a card per plan when there is not. (The stylesheet sets
                 every table cell not to wrap; these cells are told to.) */}
-            <div className="@container mx-4 mt-3 mb-1 min-h-[16rem] flex-1 overflow-auto rounded-lg border border-grey-300 sm:mx-5">
+            <div className="@container relative mx-4 mt-3 mb-1 min-h-[16rem] flex-1 overflow-auto rounded-lg border border-grey-300 sm:mx-5">
               {state ?? (
                 <>
                   <ul className="flex flex-col divide-y divide-grey-300 @5xl:hidden" aria-label="Plans, in the pricing page's order">

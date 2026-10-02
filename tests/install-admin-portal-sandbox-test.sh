@@ -251,6 +251,19 @@ V4_SUM=$(sum "$LIVE")
 check 'the new build is on disk' "$( [ "$V4_SUM" != "$V3_SUM" ] && echo new || echo old )" new
 echo ok > "$MODE_FILE"
 
+# --- the served build was installed from a commit this checkout does not have -------------
+# (Two people, two branches: one installs, the other must merge before installing.)
+git -C "$WORK" checkout --quiet -b other-branch "$BASELINE_SHA"
+cp "$SCRIPT" "$WORK/server/services-104/install-admin-portal.sh"
+echo 'entry from the other branch' > "$WORK/admin-portal/pages/index.txt"; commit 'the other branch'
+expect 'a checkout without the installed commit stops, and says which commit to merge' 1 'is not part of' -- run --apply
+has 'it names the commit the served build was installed from' "$OUT" "Run this from a checkout that contains $(sed -n 's/^commit=//p' "$LIVE.installed-from" | cut -c1-12)"
+check 'and installed nothing' "$(sum "$LIVE")" "$V4_SUM"
+git -C "$WORK" merge --quiet --no-edit -X theirs main >/dev/null 2>&1
+expect 'once that commit is merged into the checkout, a report goes through' 0 'yes: it is the build this script installed from' -- run
+check 'and still changed nothing' "$(sum "$LIVE")" "$V4_SUM"
+git -C "$WORK" checkout --quiet main
+
 # --- one install at a time ---------------------------------------------------------------
 sleep 1
 echo 'entry v5' > "$WORK/admin-portal/pages/index.txt"; commit 'v5'
