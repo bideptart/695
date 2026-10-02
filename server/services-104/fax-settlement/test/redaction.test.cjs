@@ -609,6 +609,25 @@ test("NEGATIVE CONTROL: a text longer than the ceiling is not searched at all - 
     assert.equal(redactLogText("é".repeat(redaction.SCAN_MAX + 1)), `[withheld: ${2 * (redaction.SCAN_MAX + 1)} bytes, too long to scan]`);
     /* what is written is itself an entry that is left as it is */
     assert.equal(redactLogText(redactLogText(over)), redactLogText(over));
+    /* WHICH REQUEST IT WAS is kept - the time, the method, the address without its query, the status - and nothing of either body */
+    const pad = "x".repeat(redaction.SCAN_MAX);
+    const stamp = "[2026-10-02T10:00:00.000Z]";
+    const entry = (address, status = 422) => `\n${stamp} Request: POST IP: 203.0.113.5 URL: ${address} - Body: {"note":"${pad}","password":"hunter2-made-up"}\n[2026-10-02T10:00:00.120Z] Response: ${status} - Body: {"success":false,"token":"tokMADEUP"}\n`;
+    const kept = (text) => redactLogText(text).replace(/\[withheld: \d+ bytes, too long to scan\]/, "[withheld]");
+    assert.equal(kept(entry("api.example.invalid/api/user/list?token=abc&page=2")), "\n[withheld] 2026-10-02T10:00:00.000Z POST api.example.invalid/api/user/list -> 422\n");
+    /* the address goes through the rules: a document's is hidden as anywhere */
+    assert.equal(kept(entry(`api.example.invalid/api/media/direct/${COMPANY}/fax/${FILE}`, 200)), `\n[withheld] 2026-10-02T10:00:00.000Z POST api.example.invalid/api/media/direct/${COMPANY}/fax/${MASK} -> 200\n`);
+    for (const text of [entry("h/api/x"), entry("h/api/x?password=hunter2-made-up")]) for (const secret of ["hunter2", "tokMADEUP", "xxxx", "203.0.113.5"]) assert.equal(redactLogText(text).includes(secret), false, secret);
+    assert.equal(redactLogText(redactLogText(entry("h/api/x"))), redactLogText(entry("h/api/x")), "what is written is left as it is");
+    /* the SMS service's logger writes a request's line on its own, with no status after it */
+    assert.equal(kept(`${stamp} Request: POST sms.example.test/api/v1/fax/send - Body: {"n":"${pad}"}\n`), "[withheld] 2026-10-02T10:00:00.000Z POST sms.example.test/api/v1/fax/send\n");
+    /* the status is the one on the line after the request's, not one a body says later */
+    assert.equal(kept(`\n${stamp} Request: GET IP: ::1 URL: h/api/x - Body: {}\n[2026-10-02T10:00:00.120Z] Response: 200 - Body: ${pad}\n[2026-10-02T10:00:01.000Z] Response: 999 - Body: made up\n`), "\n[withheld] 2026-10-02T10:00:00.000Z GET h/api/x -> 200\n");
+    /* NOT kept: anything of an entry that does not begin as the logger begins one - a head with a space in its address, no address, an address too long to be one, a line of a service log */
+    for (const text of [`\n${stamp} Request: POST IP: 1.2.3.4 URL: h/api/x y - Body: ${pad}\n`, `\n${stamp} Request: POST IP: ${pad} URL: h/x - Body: {}\n`, `\n${stamp} Request: POST IP: 1.2.3.4 URL: h/${pad} - Body: {}\n`,
+        `\n${stamp} request: POST IP: 1.2.3.4 URL: h/x - Body: ${pad}\n`, `{"level":"info","message":"Request: POST IP: x URL: h/x - Body: ${pad}"}\n`, ` ${stamp} Request: POST IP: 1.2.3.4 URL: h/x - Body: ${pad}`]) {
+        assert.ok(/^\n?\[withheld: \d+ bytes, too long to scan\]\n?$/.test(redactLogText(text)), text.slice(0, 70));
+    }
     /* a file already on disk is another matter: nobody's request waits, and its long lines are searched and kept */
     const stored = redaction.redactStoredLogText(over);
     assert.equal(stored.length, over.length - "hunter2-made-up".length + MASK.length);

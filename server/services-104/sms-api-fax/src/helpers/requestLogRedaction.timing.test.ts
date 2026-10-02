@@ -31,7 +31,7 @@ import { createRequire } from "node:module";
 import * as ours from "./requestLogRedaction.ts";
 
 const here = path.dirname(path.resolve(process.argv[1]));
-const { pieces, timeRules, timeAtTheCeiling, timeStoredLine, table, maskFunctions, timeMasks, maskTable, MASK_PIECES } = createRequire(path.join(here, "requestLogRedaction.timing.test.ts"))(path.resolve(here, "../../test/adversarial.cjs"));
+const { pieces, timeRules, timeAtTheCeiling, timeStoredLine, timeWithheld, table, maskFunctions, timeMasks, maskTable, MASK_PIECES } = createRequire(path.join(here, "requestLogRedaction.timing.test.ts"))(path.resolve(here, "../../test/adversarial.cjs"));
 const LIMIT_AT_5_MB = Number(process.env.REDACTION_TIMING_LIMIT_MS || 500);
 const LIMIT_AT_THE_CEILING = Number(process.env.REDACTION_CEILING_LIMIT_MS || 250);
 const LIMIT_FOR_A_MASK = Number(process.env.REDACTION_MASK_LIMIT_MS || 50);
@@ -66,6 +66,10 @@ test(`NEGATIVE CONTROL: the whole redaction of any such text at the ceiling - th
     if (process.env.REDACTION_TIMING_TABLE) console.log(`# the whole redaction at the ceiling (${ours.SCAN_MAX} characters): slowest ${worst.ms.toFixed(0)} ms, ${worst.piece}`);
     assert.deepEqual(searched, []);
     assert.ok(worst.ms <= LIMIT_AT_THE_CEILING, `${Math.round(worst.ms)} ms on ${worst.piece}`);
+    const withheld = timeWithheld(ours, LIMIT_FOR_A_MASK);
+    if (process.env.REDACTION_TIMING_TABLE) console.log(`# an entry of 5 MB withheld, its head read: slowest ${withheld.worst.ms.toFixed(1)} ms, ${withheld.worst.piece}`);
+    assert.deepEqual(withheld.searched, []);
+    assert.ok(withheld.worst.ms <= LIMIT_FOR_A_MASK, `${Math.round(withheld.worst.ms)} ms on ${withheld.worst.piece}`);
 });
 
 test(`NEGATIVE CONTROL: no function that masks a person's address or number takes more than ${LIMIT_FOR_A_MASK} ms on 5 MB of anything - no ceiling stands before them`, () => {

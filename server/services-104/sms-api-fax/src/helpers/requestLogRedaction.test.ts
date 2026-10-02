@@ -226,6 +226,15 @@ test("this service's rules are default-api's: every input comes out of both the 
         assert.equal(ours.SCAN_MAX, theirs.SCAN_MAX);
         const long = `{"password":"p"}${" ".repeat(ours.SCAN_MAX)}`;
         assert.ok(redactLogText(long) === theirs.redactLogText(long) && ours.redactStoredLogText(long) === theirs.redactStoredLogText(long));
+        /* ...and, of an entry that begins as a request's does, the same head kept: which request it was, and nothing of its bodies */
+        const pad = "x".repeat(ours.SCAN_MAX);
+        for (const entry of [
+            `\n[2026-10-02T10:00:00.000Z] Request: POST IP: 203.0.113.5 URL: h/api/media/direct/${DOC_COMPANY}/fax/21281509-aaaa-4bbb-8ccc-0123456789ab.pdf?token=abc - Body: {"n":"${pad}"}\n[2026-10-02T10:00:00.120Z] Response: 422 - Body: {}\n`,
+            `[2026-10-02T10:00:00.000Z] Request: POST sms.example.test/api/v1/fax/send - Body: {"n":"${pad}"}\n`,
+            `\n[2026-10-02T10:00:00.000Z] Request: POST IP: 1.2.3.4 URL: h/api/x y - Body: ${pad}\n`, `\n[2026-10-02T10:00:00.000Z] Request: GET IP: ::1 URL: h/x - Body: {}\n${pad}`,
+        ]) assert.ok(redactLogText(entry) === theirs.redactLogText(entry), `redactLogText differs for an entry over the ceiling: ${entry.slice(0, 80)}`);
+        assert.equal(redactLogText(`[2026-10-02T10:00:00.000Z] Request: POST sms.example.test/api/v1/fax/send?securityCode=abc - Body: {"n":"${pad}"}\n`).replace(/\d+ bytes/, "N bytes"),
+            "[withheld: N bytes, too long to scan] 2026-10-02T10:00:00.000Z POST sms.example.test/api/v1/fax/send\n");
         /* Every made name, and every piece of the text made to be slow (a few kB of each), through both. */
         for (const name of WORD_NAMES) {
             assert.equal(isSecretKey(name), theirs.isSecretKey(name), name);

@@ -44,7 +44,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { pieces, timeRules, timeAtTheCeiling, timeStoredLine, table, maskFunctions, timeMasks, maskTable, MASK_PIECES } = require("./adversarial.cjs");
+const { pieces, timeRules, timeAtTheCeiling, timeStoredLine, timeWithheld, table, maskFunctions, timeMasks, maskTable, MASK_PIECES } = require("./adversarial.cjs");
 
 const helperPath = process.env.REDACTION_HELPER ? path.resolve(process.env.REDACTION_HELPER) : path.join(__dirname, "..", "requestLogRedaction.js");
 const helper = require(helperPath);
@@ -94,6 +94,11 @@ test(`NEGATIVE CONTROL: the whole redaction of any such text at the ceiling - th
     if (process.env.REDACTION_TIMING_TABLE) console.log(`# the whole redaction at the ceiling (${helper.SCAN_MAX} characters): slowest ${worst.ms.toFixed(0)} ms, ${worst.piece}`);
     assert.deepEqual(searched, []);
     assert.ok(worst.ms <= LIMIT_AT_THE_CEILING, `${Math.round(worst.ms)} ms on ${worst.piece}`);
+    /* an entry of 5 MB that begins as a request's does: which request it was is read from its head, and that is all the reading there is */
+    const withheld = timeWithheld(helper, LIMIT_FOR_A_MASK);
+    if (process.env.REDACTION_TIMING_TABLE) console.log(`# an entry of 5 MB withheld, its head read: slowest ${withheld.worst.ms.toFixed(1)} ms, ${withheld.worst.piece}`);
+    assert.deepEqual(withheld.searched, []);
+    assert.ok(withheld.worst.ms <= LIMIT_FOR_A_MASK, `${Math.round(withheld.worst.ms)} ms on ${withheld.worst.piece}`);
 });
 
 test(`NEGATIVE CONTROL: no function that masks a person's address or number takes more than ${LIMIT_FOR_A_MASK} ms on 5 MB of anything - they are called with what a caller sent, and no ceiling stands before them`, () => {

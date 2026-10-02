@@ -535,7 +535,48 @@ exports.WITHHELD = WITHHELD;
    an ordinary large answer is summarised, not withheld. */
 const SCAN_MAX = 256 * 1024;
 exports.SCAN_MAX = SCAN_MAX;
-const tooLongToScan = (text) => `${text.startsWith("\n") ? "\n" : ""}[withheld: ${Buffer.byteLength(text, "utf8")} bytes, too long to scan]${text.endsWith("\n") ? "\n" : ""}`;
+/* WHICH REQUEST IT WAS is kept. An entry of the request log begins with a line
+   the logger itself made - the time, the method, the address - before any
+   body; and after the request's line comes the answer's, which begins with
+   its status. Those are read from where they stand: the first two thousand
+   characters of the entry, for the head (a pattern tied to the very start, on
+   that short piece alone); and, for the status, the eighty characters after
+   the first line end - found by a plain search for that one character, not a
+   pattern (a request's body is written as JSON, on one line). Neither body
+   is searched, and nothing of either is kept. The address is kept WITHOUT
+   what follows its "?", and goes through the rules like any short text - it
+   may be a document's. An entry that does not begin that way keeps nothing
+   but its length. */
+const HEAD_MAX = 2048;
+const HEAD_OF_AN_ENTRY = /^\n?\[(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z)\] Request: ([A-Z]{1,16}) /;
+const STATUS_OF_AN_ANSWER = /^\[\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z\] Response: (\d{3}) - Body: /;
+function whichRequest(text) {
+    const head = text.slice(0, HEAD_MAX);
+    const opened = HEAD_OF_AN_ENTRY.exec(head);
+    if (!opened) return "";
+    let from = opened[0].length;
+    /* default-api writes "IP: <where from> URL: <address>"; the SMS service writes the address at once */
+    if (head.startsWith("IP: ", from)) {
+        const labelled = head.indexOf(" URL: ", from);
+        if (labelled < 0 || labelled - from > 120) return "";
+        from = labelled + 6;
+    }
+    const ends = head.indexOf(" - Body: ", from);
+    if (ends < 0) return "";
+    let address = head.slice(from, ends);
+    const query = address.indexOf("?");
+    if (query >= 0) address = address.slice(0, query);
+    if (!address || address.length > 1024) return "";
+    for (let i = 0; i < address.length; i += 1) if (isSpace(address.charCodeAt(i))) return "";
+    const lineEnd = text.indexOf("\n", 1);
+    const answered = lineEnd > 0 ? STATUS_OF_AN_ANSWER.exec(text.slice(lineEnd + 1, lineEnd + 81)) : null;
+    return ` ${opened[1]} ${opened[2]} ${redact(address)}${answered ? ` -> ${answered[1]}` : ""}`;
+}
+const tooLongToScan = (text) => {
+    let kept = "";
+    try { kept = whichRequest(text); } catch (error) { kept = ""; }
+    return `${text.startsWith("\n") ? "\n" : ""}[withheld: ${Buffer.byteLength(text, "utf8")} bytes, too long to scan]${kept}${text.endsWith("\n") ? "\n" : ""}`;
+};
 
 /** The log entry as it may be written to the file. Never throws: an entry that
     cannot be checked is withheld, not written as it is; one longer than the

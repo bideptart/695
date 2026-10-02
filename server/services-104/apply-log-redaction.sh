@@ -86,9 +86,11 @@
 #      this: an ordinary large answer is summarised to a short line, not
 #      withheld. WHO LOSES WHAT: in the request log, a request whose body and
 #      answer together are longer than that (a large list's answer; a handful
-#      a day) leaves only that marker - not even which request it was (api.log
-#      still has its line); and with SERVICE_LOG_BODIES=full, a whole answer
-#      longer than that is not kept either.
+#      a day) leaves that marker and WHICH REQUEST IT WAS - the time, the
+#      method, the address without its query, the status, read from the head
+#      the logger itself made - and nothing of either body; and with
+#      SERVICE_LOG_BODIES=full, a whole answer longer than that is not kept
+#      either.
 #   4  THE LINES IN pm2's LOG that named a person by their whole address or
 #      telephone number write the first letter and the domain, or the last four
 #      digits, instead (twelve edited files, 27 lines; log-redaction/
@@ -249,7 +251,7 @@ echo "     address called, the status and an error's message and stack are kept 
 echo "     restart, writes whole answers again - for somebody chasing a fault who needs to see what a service answered."
 echo "   - A LOG ENTRY LONGER THAN 256 kB IS NOT SEARCHED AND NOT KEPT: it is written as its length. A request cannot hold"
 echo "     the service by what it sends to be logged; in the request log, a request whose bodies are longer than that leaves"
-echo "     only that marker."
+echo "     its length and which request it was (time, method, address without its query, status) - nothing of either body."
 echo "   - The lines default-api writes straight to pm2's log name a person by the first letter of their address and its"
 echo "     domain, or the last four digits of their number: \"[MASTER_OTP] bypass used\", the sign-in's and the settings'"
 echo "     other lines, invitations, queue alerts, the lines about texts, missed calls and voicemail (27 lines in all)."

@@ -43,8 +43,8 @@ logs_change_notice() {
      and take the line out again afterwards.
    - A LOG ENTRY LONGER THAN 256 kB IS NOT SEARCHED AND NOT KEPT: it is written as "[withheld: N bytes, too long to scan]".
      In the request log that is a request whose body and answer together are longer than that (a large list's answer; a
-     handful a day) - the entry says nothing else, not even which request it was; api.log still has its line. With
-     SERVICE_LOG_BODIES=full it is also any whole answer longer than that.
+     handful a day): the entry keeps WHICH REQUEST IT WAS - the time, the method, the address without its query, the
+     status - and nothing of either body. With SERVICE_LOG_BODIES=full it is also any whole answer longer than that.
    - More is masked in every log: a document's address in the forms the platform uses inside itself and by the company's
      id, the document's name beside it, a sign-in's \`credential\`, a signed token under any name.
    The rest of that work - the lines default-api writes straight to pm2's log - is apply-log-redaction.sh.

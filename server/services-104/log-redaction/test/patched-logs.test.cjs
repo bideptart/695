@@ -235,16 +235,17 @@ test("NEGATIVE CONTROL gap b: the request log of a sign-in with Google does not 
     assert.ok(lines.join("").includes("/api/auth/google/callback?credential=*****&state=1"), lines.join(""));
 });
 
-test("NEGATIVE CONTROL: a request whose body is longer than the ceiling is written to the request log as its length - the logger does not search it, and is not held by it", async () => {
+test("NEGATIVE CONTROL: a request whose body is longer than the ceiling is written to the request log as its length and which request it was - the logger does not search it, and is not held by it", async () => {
     /* what the review sent: a JSON body whose text repeats the beginning of a rule's pattern */
     for (const piece of ["eyJaaaaaaaaa-", "[MASTER_OTP] ", '\\"otp\\": \\"']) {
         const body = { note: piece.repeat(Math.ceil(300 * 1024 / piece.length)), password: "hunter2-made-up" };
         const started = Date.now();
-        const text = await requestLogged({ url: "/api/anything", body, answer: JSON.stringify({ success: false }) });
+        const text = await requestLogged({ url: "/api/anything?token=tokMADEUP9f8e7d&page=2", body, answer: JSON.stringify({ success: false, token: "tokMADEUP9f8e7d" }) });
         const took = Date.now() - started;
         assert.ok(took < 1000, `${took} ms for 300 kB of ${JSON.stringify(piece)}`);
-        assert.ok(/^\n\[withheld: \d+ bytes, too long to scan\]\n$/.test(text), JSON.stringify(text.slice(0, 80)) + JSON.stringify(text.slice(-40)));
-        assert.equal(text.includes("hunter2"), false);
+        /* its length; and, read from the head the logger made, the time, the method, the address without its query, the status - nothing of either body */
+        assert.ok(/^\n\[withheld: \d+ bytes, too long to scan\] \d{4}-\d{2}-\d{2}T[\d:.]+Z POST api\.example\.invalid\/api\/anything -> 200\n$/.test(text), JSON.stringify(text.slice(0, 160)) + JSON.stringify(text.slice(-40)));
+        for (const secret of ["hunter2", "tokMADEUP", "page=2", piece.slice(0, 8)]) assert.equal(text.includes(secret), false, secret);
     }
     /* a body under it is searched, and quickly, whatever it repeats */
     for (const piece of ["eyJaaaaaaaaa-", "[MASTER_OTP] ", '\\"otp\\": \\"']) {

@@ -203,6 +203,29 @@ function timeStoredLine(helper, result, limit) {
     return worst;
 }
 
+/** An entry LONGER than the ceiling that begins as an entry of the request log
+    does - the head the logger kept is read from it - with, after each
+    beginning, 5 MB of what that reading looks for. The slowest. */
+function timeWithheld(helper, limit) {
+    const stamp = "[2026-10-02T10:00:00.000Z]";
+    const heads = [`\n${stamp} Request: POST `, `\n${stamp} Request: POST IP: `, `\n${stamp} Request: POST IP: 203.0.113.5 URL: `, `\n${stamp} Request: POST IP: 203.0.113.5 URL: h/api/x`,
+        `\n${stamp} Request: POST IP: 203.0.113.5 URL: h/api/x - Body: `, `\n${stamp} Request: POST IP: 203.0.113.5 URL: h/api/x - Body: {}\n${stamp} Response: `, `${stamp} Request: POST h/api/x`];
+    const runs = [" ", "\n", "a", "?", "/", " URL: ", " - Body: ", "IP: ", "\n[", `\n${stamp} Response: 200 - Body: `, `${stamp} Request: POST `, "direct/c/fax/a.pdf ", "%2F", "]"];
+    let worst = { ms: 0, piece: "" };
+    const searched = [];
+    for (const head of heads) {
+        for (const run of runs) {
+            const text = repeated(run, 5 * MB, head);
+            let out = "";
+            const took = timed(() => { out = helper.redactLogText(text); }, limit);
+            const name = `${JSON.stringify(head.slice(-24))} then ${JSON.stringify(run.slice(0, 24))}`;
+            if (took > worst.ms) worst = { ms: took, piece: name };
+            if (!/^\n?\[withheld: \d+ bytes, too long to scan\][^\n]{0,1200}\n?$/.test(out)) searched.push(name);
+        }
+    }
+    return { worst, searched };
+}
+
 /** The table: one line for each rule. */
 function table(result, what) {
     const lines = [`rule | slowest at 1 MB | slowest at 5 MB   (${result.pieces} pieces, ${result.rules} rules; ${what})`];
@@ -275,4 +298,4 @@ function maskTable(result, what) {
     return lines;
 }
 
-module.exports = { pieces, repeated, timeRules, timeAtTheCeiling, timeStoredLine, table, maskFunctions, timeMasks, maskTable, BEGINNINGS, RUNS, NESTED, SHAPES, MASK_PIECES };
+module.exports = { pieces, repeated, timeRules, timeAtTheCeiling, timeStoredLine, timeWithheld, table, maskFunctions, timeMasks, maskTable, BEGINNINGS, RUNS, NESTED, SHAPES, MASK_PIECES };
