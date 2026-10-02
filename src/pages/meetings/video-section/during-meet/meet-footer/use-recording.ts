@@ -13,12 +13,11 @@ import { useEffect, useRef, useState } from 'react';
  * mounted exactly once per room (the REST call fires from an effect).
  */
 
-/* Shown before the browser's share picker opens, so the person knows to pick
-   this tab and keep its audio. */
+/* Shown in the start confirm. The recording is composed in this browser
+   from the meeting's own video and audio, so there is no share picker. */
 export const RECORDING_START_EXPLAINER =
-  'Your browser will ask what to share: choose "This tab" and keep "Also share tab audio" ' +
-  'ticked so everyone\'s voice is recorded. Keep this tab open while recording; the file is ' +
-  'saved to Recordings when you stop.';
+  'Recording starts now and everyone in the meeting will see REC. Keep this page open ' +
+  'while recording; the file is saved to Recordings when you stop.';
 export const useRecordingControl = () => {
   const { isHost, isActiveRecording, stopRecording, startRecording, roomCode, recordingLoader } =
     useJitsi();
@@ -125,19 +124,12 @@ export const useRecordingControl = () => {
          recording has really stopped. */
       stopRecording();
     } else {
-      /* startRecording resolves with {status:'error'|'cancelled'} rather than
-         rejecting. Called straight from the click (or the confirm button) so
-         the browser still counts it as a user gesture for the share picker. */
+      /* startRecording resolves with {status:'error'} rather than rejecting. */
       const startTime = new Date().toISOString();
       const result: any = await startRecording();
       if (result?.status === 'success') {
         recordingStartedHereRef.current = true;
         setLocalRecordingStartTime(startTime);
-      } else if (result?.status === 'cancelled') {
-        handleAlert({
-          type: 'info',
-          text: 'Recording not started. To record, choose "This tab" when your browser asks.',
-        });
       } else if (result?.status === 'error') {
         handleAlert({
           type: 'error',

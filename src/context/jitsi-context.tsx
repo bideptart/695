@@ -22,8 +22,9 @@ import {
   BrowserMeetingRecorder,
   holdPageOpen,
   isBrowserRecordingSupported,
-  RecordingCancelledError,
   uploadMeetingRecording,
+  type RecordingParticipant,
+  type RecordingSources,
 } from '@/services/jitsi/browser-recorder';
 import { cameraHeight, mediaPrefs } from '@/lib/meeting-media-prefs';
 import moment from 'moment';
@@ -85,6 +86,24 @@ const STABLE_SUBTITLE_FACTOR = 0.85;
 const WHITEBOARD_COMMAND = 'WHITEBOARD_ACTION';
 const KICK_PREPARE_MESSAGE_TYPE = 'PREPARE_KICK';
 const KICK_PREPARE_ACK_MESSAGE_TYPE = 'PREPARE_KICK_ACK';
+
+/* Requests that act on another participant: honoured only from a host. */
+const HOST_ONLY_MESSAGE_TYPES = new Set([
+  KICK_PREPARE_MESSAGE_TYPE,
+  'ASSIGN_HOST',
+  'MUTE_SINGLE_MIC',
+  'MUTE_SINGLE_CAM',
+  'MUTE_ALL_MIC',
+  'ALLOW_SCREENSHARE',
+  'FORBID_SCREENSHARE',
+]);
+const isHostParticipant = (participant: any) => {
+  try {
+    return String(participant?.getProperty?.('isHost')) === 'true';
+  } catch {
+    return false;
+  }
+};
 const KICK_PREPARE_DELAY_MS = 800;
 
 interface InitialStateType {
@@ -646,8 +665,84 @@ type ActiveBrowserRecording = {
   recorder: BrowserMeetingRecorder;
   sessionId: string;
   startedAt: Date;
+  /* Taken at start: by the time a leave/end/kick stops the recording the
+     room state (roomCode) has often been reset already. */
+  meetCode: string;
+  companyUuid: string;
   releasePage: () => void;
   stopping?: Promise<void>;
+};
+
+const streamOfTrack = (jitsiTrack: any): MediaStream | null => {
+  try {
+    return jitsiTrack?.stream || jitsiTrack?.getOriginalStream?.() || null;
+  } catch {
+    return null;
+  }
+};
+
+/* What the recording draws and hears, read from the live context state on
+   every frame: everyone's camera, a screen share if any, remote audio. */
+const buildRecordingSources = (snapshot: any): RecordingSources => {
+  if (!snapshot) return { participants: [], audioStreams: [] };
+  const remoteTracks: Record<string, any> = snapshot.remoteTracks || {};
+  const participants: RecordingParticipant[] = [
+    {
+      id: 'local',
+      name: String(snapshot.userName || '').trim() || 'You',
+      camera: streamOfTrack(snapshot.localVideoTrack),
+      cameraMuted: isTrackMuted(snapshot.localVideoTrack),
+    },
+  ];
+  const names: Record<string, string> = {};
+  (snapshot.participantsListing || []).forEach((p: any) => {
+    const id = String(p?._id || p?.getId?.() || '');
+    if (!id) return;
+    const name = String(p?._displayName || p?.getDisplayName?.() || '').trim() || 'Guest';
+    names[id] = name;
+    const camera = remoteTracks[id]?.camera || remoteTracks[id]?.video;
+    participants.push({
+      id,
+      name,
+      camera: streamOfTrack(camera),
+      cameraMuted: isTrackMuted(camera),
+    });
+  });
+
+  let screenShare: RecordingSources['screenShare'] = null;
+  const localDesktop = snapshot.isScreenShareEnabled ? snapshot.desktopVideoTrack : null;
+  if (localDesktop && !isTrackMuted(localDesktop) && streamOfTrack(localDesktop)) {
+    screenShare = {
+      id: 'local',
+      name: participants[0].name,
+      stream: streamOfTrack(localDesktop) as MediaStream,
+    };
+  } else {
+    const ids = Object.keys(remoteTracks);
+    const sharerId =
+      [snapshot.currentActiveScreenShareId, ...ids].find((id: string) => {
+        const desktop = id ? remoteTracks[id]?.desktop : null;
+        return Boolean(desktop && !isTrackMuted(desktop) && streamOfTrack(desktop));
+      }) || '';
+    if (sharerId) {
+      screenShare = {
+        id: sharerId,
+        name: names[sharerId] || 'Someone',
+        stream: streamOfTrack(remoteTracks[sharerId].desktop) as MediaStream,
+      };
+    }
+  }
+
+  const audioStreams = Object.entries(remoteTracks)
+    .map(([id, tracks]: [string, any]) => ({ id, stream: streamOfTrack(tracks?.audio) }))
+    .filter((entry): entry is { id: string; stream: MediaStream } => Boolean(entry.stream));
+
+  return {
+    meetingName: String(snapshot.meetingName || snapshot.roomCode || ''),
+    participants,
+    screenShare,
+    audioStreams,
+  };
 };
 
 const getLocalMicTrack = (jitsiTrack: any): MediaStreamTrack | null => {
@@ -2814,6 +2909,15 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
         window.JitsiMeetJS.events.conference.ENDPOINT_MESSAGE_RECEIVED,
         async (participant: any, message: any) => {
           const { msg = '', type = '' } = message;
+          /* Actions on someone else (mute, stop video, remove, make host,
+             screen-share rules, lobby decisions) are requests each browser
+             carries out on itself, so they were obeyed from anyone. Only a
+             host's (or co-host's) request counts now. */
+          const isLobbyDecision = type === 'LOBBY_APPROVED' && (msg === 'APPROVED' || msg === 'REJECTED');
+          if ((HOST_ONLY_MESSAGE_TYPES.has(type) || isLobbyDecision) && !isHostParticipant(participant)) {
+            console.warn(`Ignored "${type}" from a participant who is not a host`);
+            return;
+          }
           if (type === KICK_PREPARE_MESSAGE_TYPE) {
             try {
               if (room?.isJoined?.()) {
@@ -3494,8 +3598,8 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
              recording-time hold can be released right after. */
           void uploadMeetingRecording({
             blob: result.blob,
-            meetCode: latestStateRef.current?.roomCode || '',
-            companyUuid: user?.company_info?.uuid || (user as any)?.company_uuid || '',
+            meetCode: active.meetCode,
+            companyUuid: active.companyUuid,
             durationSeconds: result.durationSeconds,
             startedAt: active.startedAt,
           });
@@ -3506,9 +3610,21 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
       await active.stopping;
       return true;
     },
-    [user],
+    [],
   );
   requestRecordingStopRef.current = () => requestRecordingStop();
+
+  /* Every way out of the room (leave, end, kick, the meeting ended elsewhere,
+     a dropped conference) resets the room state; if a recording is still
+     running then, finish it and upload it with the code taken at start. */
+  const wasRoomJoinedRef = useRef(false);
+  useEffect(() => {
+    const joined = Boolean(state.isRoomJoined && roomCode);
+    if (wasRoomJoinedRef.current && !joined && browserRecorderRef.current) {
+      void requestRecordingStop({ waitForRecorderOff: true });
+    }
+    wasRoomJoinedRef.current = joined;
+  }, [state.isRoomJoined, roomCode, requestRecordingStop]);
 
   const startRecording = useCallback(async () => {
     const room = latestStateRef.current?.roomInstance;
@@ -3521,15 +3637,17 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
     if (!isBrowserRecordingSupported()) {
       return {
         status: 'error',
-        message:
-          'This browser cannot record meetings. Please use a desktop browser such as Chrome or Edge.',
+        message: 'This browser cannot record meetings. Please update it or use another browser.',
       };
     }
+    const meetCode = String(latestStateRef.current?.roomCode || '');
+    const companyUuid = String(user?.company_info?.uuid || (user as any)?.company_uuid || '');
 
     setState((prev) => ({ ...prev, recordingLoader: true }));
     const recorder = new BrowserMeetingRecorder({
+      getSources: () => buildRecordingSources(latestStateRef.current),
       getMicTrack: () => getLocalMicTrack(latestStateRef.current?.localAudioTrack),
-      // "Stop sharing" in the browser bar: finish and save like a normal stop.
+      // The recorder failed on its own: save what it has like a normal stop.
       onEnded: () => {
         void requestRecordingStopRef.current?.();
       },
@@ -3539,9 +3657,6 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
       await recorder.start();
     } catch (err: any) {
       setState((prev) => ({ ...prev, recordingLoader: false }));
-      if (err instanceof RecordingCancelledError) {
-        return { status: 'cancelled', message: 'Recording was not started.' };
-      }
       console.error('Could not start the browser recording', err);
       return {
         status: 'error',
@@ -3555,6 +3670,8 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
       recorder,
       sessionId,
       startedAt: new Date(),
+      meetCode,
+      companyUuid,
       releasePage: holdPageOpen(),
     };
     isActiveRecordingRef.current = true;
@@ -3572,12 +3689,10 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
     }));
     handleAlert({
       type: 'success',
-      text: recorder.hasTabAudio
-        ? 'Recording started. Keep this tab open until it has been saved.'
-        : 'Recording started. Tab audio was not shared, so voices are recorded straight from the meeting.',
+      text: 'Recording started. Keep this page open until it has been saved.',
     });
     return { status: 'success' };
-  }, []);
+  }, [user]);
 
   const stopRecording = useCallback(() => {
     void requestRecordingStop();

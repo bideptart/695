@@ -139,8 +139,7 @@ const MeetFooter = () => {
       onConfirm: () => recording.handleRecordingToggle(),
     });
 
-  /* The share picker must open from this confirm click (a user gesture), and
-     the person needs to know to pick this tab with its audio. */
+  /* Everyone will see REC, so starting is confirmed first. */
   const startRecordingWithConfirm = () =>
     confirm({
       title: 'Start recording?',
