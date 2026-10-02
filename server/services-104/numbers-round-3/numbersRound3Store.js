@@ -99,11 +99,19 @@ async function putBackOnShelf(didNumber, taken) {
         console.error(numbersRound3.shelfNotPutBackLine({ didNumber: `+${number}`, why: rule.why }));
         return 0;
     }
+    /* The same condition again, INSIDE the statement: a number row written
+       between the count above and this statement is seen by it, and the stock
+       row is then left as it is. Either stored form of the number, a released
+       row included - as the count. */
     const [, changed] = await require("../config/database").sequelize.query(
         "UPDATE did_inventory SET status = 'free', company_uuid = NULL, sold_at = NULL, held_until = NULL, held_by = NULL"
-        + " WHERE did_number = :number AND status = 'sold' AND company_uuid <=> :company",
-        { replacements: { number, company: text(taken && taken.company) || null }, type: "UPDATE" });
-    return Number(changed) || 0;
+        + " WHERE did_number = :number AND status = 'sold' AND company_uuid <=> :company AND NOT EXISTS (SELECT 1 FROM did_numbers WHERE did_number IN (:number, :plus))",
+        { replacements: { number, plus: `+${number}`, company: text(taken && taken.company) || null }, type: "UPDATE" });
+    const rows = Number(changed) || 0;
+    if (rows === 0) {
+        console.error(numbersRound3.shelfNotPutBackLine({ didNumber: `+${number}`, why: "a number row holds the number now, or its stock row is no longer this order's" }));
+    }
+    return rows;
 }
 exports.putBackOnShelf = putBackOnShelf;
 
@@ -119,7 +127,8 @@ exports.putBackOnShelf = putBackOnShelf;
  *  If the stock cannot be read or written at all, that is said in the error
  *  log (NUMBER_STOCK_NOT_CHECKED) and the number row is written as it always
  *  was: a broken stock table must not stop every number on the platform from
- *  being bought. */
+ *  being bought. The one exception is a deadlock or a lock-wait timeout
+ *  inside the caller's transaction, which is thrown on to the caller. */
 async function holdStockRow(row, options) {
     const number = numbersRound3.digitsOf(row && row.did_number);
     const company = text(row && row.company_uuid);
@@ -136,6 +145,12 @@ async function holdStockRow(row, options) {
             "SELECT status, company_uuid FROM did_inventory WHERE did_number = :number FOR UPDATE",
             { replacements: { number }, type: "SELECT", transaction });
     } catch (error) {
+        /* A deadlock, or a lock waited for too long, inside the caller's
+           transaction: the caller is told, and stops (numbersRound3.
+           stockErrorStops) - on a deadlock the database has already undone
+           the transaction, and what the caller wrote next would be kept on
+           its own. Anything else is said in the log, and the row is written. */
+        if (numbersRound3.stockErrorStops(error, Boolean(transaction))) throw error;
         console.error(numbersRound3.stockNotCheckedLine({ didNumber: `+${number}`, why: text(error && error.message) || "unknown error" }));
         return;
     }

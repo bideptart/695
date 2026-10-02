@@ -121,3 +121,22 @@ test("NEGATIVE CONTROL: several rows at once, one of them another company's - no
     await assert.rejects(() => DIDNumber.bulkCreate([row("12125550141"), row("12125550142")]), /That number has just been taken/);
     assert.equal(kinds().includes("number:insert"), false);
 });
+
+test("a deadlock while the stock row is taken inside a transaction is thrown on by the real model: no number row is inserted", async () => {
+    start({ "12125550141": { status: "free", company_uuid: null } });
+    const { query } = db;
+    db.query = async (sql, options = {}) => {
+        const text = (typeof sql === "string" ? sql : sql.query).replace(/\s+/g, " ").trim();
+        if (/^UPDATE did_inventory/.test(text)) throw Object.assign(new Error("Deadlock found when trying to get lock; try restarting transaction"), { parent: { errno: 1213, code: "ER_LOCK_DEADLOCK" } });
+        return query(sql, options);
+    };
+    try {
+        await assert.rejects(() => DIDNumber.create(row("12125550141"), { transaction: new Transaction("the purchase path") }), /Deadlock found/);
+        assert.equal(kinds().includes("number:insert"), false, "NEGATIVE CONTROL: nothing was inserted after the transaction was undone");
+        /* with no transaction it is said in the log and the row is written, as any stock error is */
+        statements.length = 0;
+        const { error } = console; console.error = () => {};
+        try { await DIDNumber.create(row("12125550141")); } finally { console.error = error; }
+        assert.deepEqual(kinds(), ["number:insert"]);
+    } finally { db.query = query; }
+});

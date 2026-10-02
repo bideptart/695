@@ -222,6 +222,20 @@ test("Z4: a callback names a verification by plain text or a number - anything e
     assert.match(E.verificationIgnoredLine(), /verification=none status=none reason=unknown/);
 });
 
+test("the id on an ignored callback's line cannot begin a second line: its control characters are taken out", () => {
+    const forged = "19\nIDENTITY_CALLBACK_IGNORED verification=20 status=Approved reason=made up\r\n\t\u001b[31mred\u0000";
+    const line = E.verificationIgnoredLine({ id: forged, status: "Approved", why: "this platform started no verification with that id" });
+    assert.equal(line.split(/[\r\n]/).length, 1, "NEGATIVE CONTROL: exactly one line");
+    // eslint-disable-next-line no-control-regex
+    assert.equal(/[\u0000-\u001f\u007f-\u009f]/.test(line), false, "no control character at all - no line break, no tab, no escape");
+    assert.equal(line, "IDENTITY_CALLBACK_IGNORED verification=19IDENTITY_CALLBACK_IGNORED verification=20 status=Approved reas status=Approved reason=this platform started no verification with that id - nothing was changed and nothing was kept.", "what is left of it is cut at 64 characters, on the one line");
+    /* an ordinary id, a number, a long one and none are as they were */
+    assert.match(E.verificationIgnoredLine({ id: " 19 ", why: "x" }), /^IDENTITY_CALLBACK_IGNORED verification=19 status=none reason=x /);
+    assert.match(E.verificationIgnoredLine({ id: 19, why: "x" }), /verification=19 /);
+    assert.equal(/verification=x{64} /.test(E.verificationIgnoredLine({ id: "x".repeat(500), why: "x" })), true);
+    assert.match(E.verificationIgnoredLine({ id: "\n\r\t", why: "x" }), /verification=none /);
+});
+
 test("R3: the status of an ignored callback is written as plain text - no control characters, 40 characters at most, and nothing else of the body", () => {
     assert.equal(E.callbackStatus({ status: "Approved" }), "Approved");
     assert.equal(E.callbackStatus({ status: " Rejected\n" }), "Rejected");

@@ -686,3 +686,17 @@ test("a number row is NOT written for a number the stock says is somebody else's
     assert.equal(R.STOCK_NUMBER_TAKEN, "That number has just been taken. Please choose another.");
     assert.equal(R.stockNotCheckedLine({ didNumber: "+12125550140", why: "x" }), "NUMBER_STOCK_NOT_CHECKED number=+12125550140 reason=x - the number row is written as it always was, without making sure its stock row says sold.");
 });
+
+test("a deadlock or a lock-wait timeout inside a transaction stops the number row from being written; nothing else does", () => {
+    const deadlock = { parent: { errno: 1213, code: "ER_LOCK_DEADLOCK" } };
+    const timeout = { original: { errno: 1205, code: "ER_LOCK_WAIT_TIMEOUT" } };
+    assert.equal(R.stockErrorStops(deadlock, true), true);
+    assert.equal(R.stockErrorStops(timeout, true), true);
+    assert.equal(R.stockErrorStops({ errno: 1213 }, true), true, "the number is read wherever the library put it");
+    assert.equal(R.stockErrorStops({ parent: { errno: "1213" } }, true), true);
+    /* NEGATIVE CONTROL: with no transaction there is nothing the database has undone, and the row is written as it always was */
+    assert.equal(R.stockErrorStops(deadlock, false), false);
+    assert.equal(R.stockErrorStops(timeout, false), false);
+    /* any other error - a table that is not there, a connection lost - is said in the log and does not stop the row */
+    for (const error of [{ parent: { errno: 1146 } }, { parent: { errno: 2006 } }, new Error("connection lost"), {}, null, undefined, "x"]) assert.equal(R.stockErrorStops(error, true), false);
+});

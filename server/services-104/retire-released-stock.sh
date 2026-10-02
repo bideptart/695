@@ -22,6 +22,14 @@
 # checks that the status column can hold the word, and refuses if it cannot.
 # The note each row had is kept inside the new note.
 #
+# ONCE THE THIRD ROUND IS IN, A ROW THIS HAS MARKED `released` IS TREATED AS
+# ANY RELEASED CALL NUMBER. The company that released the number can bring it
+# back with Undo until its 30 days end. After that the nightly job deals with
+# it as a released call number: it tells the carrier to let the number go only
+# when VOICE_NUMBER_RELEASE_MODE=release is set, and otherwise writes one
+# report line for it each night and keeps the row. The carrier goes on billing
+# for the number until it has been terminated there.
+#
 # WHAT IT ONLY REPORTS - a stock row that says `sold` for a number that has no
 # number row at all. It is not on sale, so the rule is not broken; what it
 # should say is for a person to decide. It is listed, and never changed.

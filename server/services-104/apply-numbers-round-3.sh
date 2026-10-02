@@ -6,7 +6,7 @@
 # What was wrong, and what this changes in default-api (compiled dist/, patched
 # in place):
 #
-#   A1  WHOSE NUMBER IT IS. Six number routes found the number, or its row, by
+#   A1  WHOSE NUMBER IT IS. Five number routes found the number, or its row, by
 #       the number or the id alone: anybody signed in to any company could give
 #       another company's free number to one of their own people, take its call
 #       handling off or rewrite it, clear its people's caller IDs, or take it
@@ -19,7 +19,7 @@
 #       release-forwarding's helper (CommonHelper.releaseDidForwarding) found
 #       the number a second time, by the number alone. It is handed the row now
 #       - its id and its company - by each of its three callers: the route, the
-#       nightly job for a company whose plan lapsed long ago, and a lost
+#       hourly job for a company whose plan lapsed long ago, and a lost
 #       payment dispute (which could have taken a number that had been released
 #       and sold on from the company that has it now).
 #         helpers/CommonHelper.js, controllers/CronController.js,
@@ -686,7 +686,8 @@ if [ $UP = 1 ] && [ $ALIVE = 1 ] && [ $ROUTES_OK = 1 ] && [ $HOOK_OK = 1 ] && [ 
   echo
   echo "To back out:"
   echo "  python3 $RULES/patch_dist.py $LIVE/dist --restore $STAMP && pm2 restart default-api"
-  echo "  (puts every *.bak-numbers3-$STAMP original back over its file and removes the three helpers that were new)"
+  NEW_HELPERS=$(find "$LIVE/dist" -name "*.new-numbers3-$STAMP" 2>/dev/null | wc -l | tr -d ' ')
+  echo "  (puts every *.bak-numbers3-$STAMP original back over its file and removes the $NEW_HELPERS helper(s) that were new)"
   echo "  THE ORDER MATTERS: back out default-api - this - FIRST, and only THEN the SMS service"
   echo "  (install-sms-api-fax.sh printed its line). Never the SMS service alone: with this patch default-api"
   echo "  sends the carrier's key only in the x-fax-carrier header, which the SMS bundle from before this round"

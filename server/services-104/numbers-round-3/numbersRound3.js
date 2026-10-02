@@ -366,6 +366,28 @@ function stockRowAtWrite(shelf, company) {
 }
 exports.stockRowAtWrite = stockRowAtWrite;
 
+/** The stock could not be read or written while a number row was being
+ *  written. Is that an error the number row must NOT be written after?
+ *
+ *    a deadlock (1213), or a lock that was waited for too long (1205),
+ *    INSIDE A TRANSACTION          yes. On a deadlock the database has
+ *                                  already rolled the whole transaction
+ *                                  back: what the caller wrote before is
+ *                                  gone, and what it writes next would
+ *                                  each be kept on its own. The caller must
+ *                                  be told, so that it stops
+ *    anything else, or the same
+ *    with no transaction           no: it is said in the log, and the
+ *                                  number row is written as it always was
+ */
+function stockErrorStops(error, inTransaction) {
+    if (!inTransaction) return false;
+    const of = (one) => Number(one && one.errno);
+    const errno = of(error && error.parent) || of(error && error.original) || of(error);
+    return errno === 1213 || errno === 1205;
+}
+exports.stockErrorStops = stockErrorStops;
+
 function stockNotCheckedLine({ didNumber, why } = {}) {
     return `NUMBER_STOCK_NOT_CHECKED number=${text(didNumber) || "unknown"} reason=${text(why) || "unknown"} - the number row is written as it always was, without making sure its stock row says sold.`;
 }

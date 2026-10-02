@@ -58,7 +58,16 @@ const statements = [];
         if (/^SELECT uuid, did_number, .* FROM did_inventory WHERE did_number = :number LIMIT 1$/.test(flat)) {
             return row ? [Object.assign({ uuid: `stock-${asked.number}`, did_number: asked.number, country_iso: "US", region_name: "New York", area_name: "New York" }, row)] : [];
         }
-        /* the put-back: sold TO THAT COMPANY -> free. A null company matches only a row sold to nobody. */
+        /* the put-back: sold TO THAT COMPANY -> free, and only while no number row holds the number -
+           in either stored form, a released row included. A null company matches only a row sold to nobody. */
+        if (flat === "UPDATE did_inventory SET status = 'free', company_uuid = NULL, sold_at = NULL, held_until = NULL, held_by = NULL WHERE did_number = :number AND status = 'sold' AND company_uuid <=> :company AND NOT EXISTS (SELECT 1 FROM did_numbers WHERE did_number IN (:number, :plus))") {
+            assert.equal(asked.plus, `+${asked.number}`);
+            const heldNow = world.numbers.some((one) => one.did_number === asked.number || one.did_number === asked.plus);
+            const hit = Boolean(row && row.status === "sold" && (row.company_uuid === undefined ? null : row.company_uuid) === asked.company) && !heldNow;
+            if (hit) world.inventory[asked.number] = Object.assign({}, row, { status: "free", company_uuid: null });
+            return [undefined, hit ? 1 : 0];
+        }
+        /* (an earlier cut's put-back, which did not look at the number rows inside the statement) */
         if (flat === "UPDATE did_inventory SET status = 'free', company_uuid = NULL, sold_at = NULL, held_until = NULL, held_by = NULL WHERE did_number = :number AND status = 'sold' AND company_uuid <=> :company") {
             const hit = Boolean(row && row.status === "sold" && (row.company_uuid === undefined ? null : row.company_uuid) === asked.company);
             if (hit) world.inventory[asked.number] = Object.assign({}, row, { status: "free", company_uuid: null });
@@ -288,4 +297,61 @@ test("R2: a row with no number, or for no company, asks the stock nothing", asyn
     await store.holdStockRow(undefined, undefined);
     assert.deepEqual(statements, []);
     assert.equal(world.inventory[ON_SALE].status, "free");
+});
+
+/* =============================================================================
+ * The put-back and the hook, once more: nothing is decided between two
+ * statements, and a deadlock is not swallowed
+ * ========================================================================== */
+
+test("a number row written between the put-back's read and its write leaves the stock row NOT free: the condition is in the statement itself", async () => {
+    start();
+    world.numbers = [];
+    await stock.claimFromInventory(ON_SALE, COMPANY);
+    /* the read finds no number row - and at that moment one is written (another order of the same company, finishing) */
+    const { count } = NumberRows;
+    NumberRows.count = async (options) => { const found = await count(options); world.numbers.push(numberRow({ uuid: "did-just-now", did_number: `+${ON_SALE}` })); return found; };
+    let lines;
+    try { lines = await allLines(() => stock.returnToInventory(ON_SALE, { company: COMPANY, takenNow: true })); } finally { NumberRows.count = count; }
+    assert.deepEqual(world.inventory[ON_SALE], { status: "sold", company_uuid: COMPANY }, "NEGATIVE CONTROL: the number is on an account, and its stock row still says sold");
+    assert.equal(statements.filter((statement) => statement.startsWith("UPDATE did_inventory SET status = 'free'")).length, 1, "the statement was made - and changed nothing");
+    assert.deepEqual(notPutBack(lines), ["NUMBER_SHELF_NOT_PUT_BACK number=+12125550141 reason=a number row holds the number now, or its stock row is no longer this order's - its stock row is left as it is, and is NOT put back on sale."]);
+});
+
+test("the same for a number row that is stored without its +, and for one that is released and kept", async () => {
+    for (const row of [{ did_number: ON_SALE }, { did_number: `+${ON_SALE}`, deleted_at: new Date(Date.now() - 24 * 60 * 60 * 1000) }]) {
+        start();
+        world.numbers = [];
+        await stock.claimFromInventory(ON_SALE, COMPANY);
+        const { count } = NumberRows;
+        NumberRows.count = async (options) => { const found = await count(options); world.numbers.push(numberRow(Object.assign({ uuid: "did-just-now" }, row))); return found; };
+        try { await allLines(() => stock.returnToInventory(ON_SALE, { company: COMPANY, takenNow: true })); } finally { NumberRows.count = count; }
+        assert.equal(world.inventory[ON_SALE].status, "sold", JSON.stringify(row));
+    }
+});
+
+const lockError = (errno, code) => Object.assign(new Error(code), { name: "SequelizeDatabaseError", parent: { errno, code }, original: { errno, code } });
+
+test("a deadlock, or a lock waited for too long, while the stock row is taken INSIDE A TRANSACTION is thrown on: the number row is not written", async () => {
+    for (const [errno, code] of [[1213, "ER_LOCK_DEADLOCK"], [1205, "ER_LOCK_WAIT_TIMEOUT"]]) {
+        start();
+        world.numbers = [];
+        world.stockFails = lockError(errno, code);
+        const transaction = await require(at("config/database.js")).sequelize.transaction();
+        const lines = await allLines(() => assert.rejects(() => writeRow(ON_SALE, COMPANY, { transaction }), (error) => error.parent.errno === errno));
+        assert.deepEqual(liveRows(ON_SALE), [], `NEGATIVE CONTROL (${code}): no number row was written after the database had undone the transaction`);
+        assert.deepEqual(lines.filter((line) => line.startsWith("NUMBER_STOCK_NOT_CHECKED")), [], "it is not passed over as a stock that could not be checked");
+    }
+});
+
+test("NEGATIVE CONTROL: the same two errors with no transaction, and any other error inside one, are said in the log and the number row is written as before", async () => {
+    for (const [fails, options] of [[lockError(1213, "ER_LOCK_DEADLOCK"), undefined], [lockError(1205, "ER_LOCK_WAIT_TIMEOUT"), {}], [lockError(1146, "ER_NO_SUCH_TABLE"), "in a transaction"], [new Error("connection lost"), "in a transaction"]]) {
+        start();
+        world.numbers = [];
+        world.stockFails = fails;
+        const given = options === "in a transaction" ? { transaction: await require(at("config/database.js")).sequelize.transaction() } : options;
+        const lines = await allLines(() => writeRow(ON_SALE, COMPANY, given));
+        assert.deepEqual(liveRows(ON_SALE), [COMPANY], fails.message);
+        assert.equal(lines.filter((line) => line.startsWith("NUMBER_STOCK_NOT_CHECKED")).length, 1, fails.message);
+    }
 });

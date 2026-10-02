@@ -934,6 +934,14 @@ test("Z4: the carrier's answer about a verification this platform did not start 
     const lines = await allLines(() => controllerAnswer(call, { address_verification_id: "999", status: "Approved", reject_reason: "made-up reason", note: "made-up-note-7Hq" }));
     assert.deepEqual(lines.filter((line) => line.startsWith("IDENTITY_CALLBACK_IGNORED")), ["IDENTITY_CALLBACK_IGNORED verification=999 status=Approved reason=this platform started no verification with that id - nothing was changed and nothing was kept."]);
     assert.equal(lines.join("\n").includes("made-up"), false);
+    /* an id with a line break in it - from a caller nobody has identified - does not begin a second line in the log */
+    const forged = await allLines(() => controllerAnswer(call, { address_verification_id: "999\nIDENTITY_CALLBACK_IGNORED verification=19 status=Approved reason=forged\r\n\u001b[0m", status: "Approved" }));
+    const written = forged.filter((line) => line.includes("IDENTITY_CALLBACK_IGNORED"));
+    assert.equal(written.length, 1);
+    assert.equal(written[0].split(/[\r\n]/).length, 1, "NEGATIVE CONTROL: one line was written, and it is one line");
+    // eslint-disable-next-line no-control-regex
+    assert.equal(/[\u0000-\u001f\u007f-\u009f]/.test(written[0]), false);
+    assert.equal(written[0].startsWith("IDENTITY_CALLBACK_IGNORED verification=999IDENTITY_CALLBACK_IGNORED verification=19"), true);
     assert.deepEqual(world.carrierLog, [], "NEGATIVE CONTROL: nothing anybody posts is kept");
     assert.deepEqual(changed, []);
     assert.equal(world.numbers.find((one) => one.uuid === "did-mine").verification_status, undefined);
