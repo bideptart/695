@@ -6,7 +6,7 @@ import {
   TIMEOUT_TICK,
   timerWorkerScript,
 } from '@/services/jitsi/virtual-background/TimerWorker';
-import { createElement } from 'react';
+import { createElement, useSyncExternalStore } from 'react';
 
 /*
  * Meeting recording made in the host's own browser.
@@ -200,7 +200,10 @@ const hueOf = (text: string) => {
 };
 
 const initialsOf = (name: string) => {
-  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  const parts = String(name || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
   if (!parts.length) return '?';
   const first = parts[0][0] || '';
   const last = parts.length > 1 ? parts[parts.length - 1][0] || '' : '';
@@ -320,7 +323,9 @@ export class BrowserMeetingRecorder {
   async start() {
     if (this.recorder) throw new Error('Recording is already running');
     if (!isBrowserRecordingSupported()) {
-      throw new Error('This browser cannot record meetings. Please update it or use another browser.');
+      throw new Error(
+        'This browser cannot record meetings. Please update it or use another browser.',
+      );
     }
 
     try {
@@ -364,7 +369,9 @@ export class BrowserMeetingRecorder {
       this.chunks = [];
       this.recorder = new MediaRecorder(recordStream, {
         ...(this.mime ? { mimeType: this.mime } : {}),
-        videoBitsPerSecond: 2_500_000,
+        // 1.2 Mbps is plenty for 720p meeting video and halves the upload
+        // (about 9 MB a minute), so a recording is saved before people leave.
+        videoBitsPerSecond: 1_200_000,
         audioBitsPerSecond: 128_000,
       });
       this.mime = this.recorder.mimeType || this.mime || 'video/webm';
@@ -909,6 +916,48 @@ export const holdPageOpen = () => {
   };
 };
 
+/* Where the last recording upload stands, for the room and the post-meeting
+   screen: they show progress and keep the page open until it is saved. */
+export type RecordingUploadState = {
+  state: 'idle' | 'uploading' | 'saved' | 'failed';
+  progress: number;
+  fileName: string;
+};
+let uploadState: RecordingUploadState = { state: 'idle', progress: 0, fileName: '' };
+const uploadListeners = new Set<() => void>();
+const setUploadState = (next: Partial<RecordingUploadState>) => {
+  uploadState = { ...uploadState, ...next };
+  uploadListeners.forEach((fn) => fn());
+};
+export const recordingUploadStore = {
+  get: () => uploadState,
+  subscribe: (fn: () => void) => {
+    uploadListeners.add(fn);
+    return () => uploadListeners.delete(fn);
+  },
+};
+export const useRecordingUpload = () =>
+  useSyncExternalStore(
+    recordingUploadStore.subscribe,
+    recordingUploadStore.get,
+    recordingUploadStore.get,
+  );
+
+/* PUT with upload progress (fetch has none). Resolves like fetch: { ok, status }. */
+const putWithProgress = (url: string, blob: Blob, onProgress: (fraction: number) => void) =>
+  new Promise<{ ok: boolean; status: number }>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', url);
+    xhr.setRequestHeader('Content-Type', blob.type || 'video/webm');
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && e.total) onProgress(e.loaded / e.total);
+    };
+    xhr.onload = () => resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status });
+    xhr.onerror = () => reject(new Error('the network connection failed during upload'));
+    xhr.onabort = () => reject(new Error('the upload was interrupted'));
+    xhr.send(blob);
+  });
+
 export type UploadDeps = {
   getUploadUrl: (data: { uuid: string; type: string; file_name: string }) => Promise<any>;
   saveWebhook: (data: {
@@ -931,8 +980,7 @@ const defaultDeps = (): UploadDeps => ({
 });
 
 export type UploadOutcome =
-  | { status: 'saved'; fileName: string }
-  | { status: 'failed'; fileName: string; message: string };
+  { status: 'saved'; fileName: string } | { status: 'failed'; fileName: string; message: string };
 
 /*
  * mediaUploadUrl → PUT the file → save-recording webhook. Never throws: a
@@ -963,6 +1011,7 @@ export const uploadMeetingRecording = async (
       return { status: 'failed', fileName: wantedName, message: 'empty recording' };
     }
     deps.notify('Saving recording…', 'info');
+    setUploadState({ state: 'uploading', progress: 0, fileName: wantedName });
     try {
       if (!companyUuid) throw new Error('your company account could not be identified');
       if (!meetCode) throw new Error('the meeting code is missing');
@@ -975,11 +1024,15 @@ export const uploadMeetingRecording = async (
       const result = ask?.data?.data?.result;
       if (!result?.url || !result?.file_name) throw new Error('no upload address was returned');
 
-      const put = await deps.fetchImpl(result.url, {
-        method: 'PUT',
-        headers: { 'Content-Type': blob.type || 'video/webm' },
-        body: blob,
-      });
+      const put = overrides.fetchImpl
+        ? await deps.fetchImpl(result.url, {
+            method: 'PUT',
+            headers: { 'Content-Type': blob.type || 'video/webm' },
+            body: blob,
+          })
+        : await putWithProgress(result.url, blob, (fraction) =>
+            setUploadState({ progress: Math.min(0.99, fraction) }),
+          );
       if (!put.ok) throw new Error(`storage refused the file (${put.status})`);
 
       const saved = await deps.saveWebhook({
@@ -996,12 +1049,14 @@ export const uploadMeetingRecording = async (
         throw new Error('the file was uploaded but could not be linked to this meeting');
       }
 
+      setUploadState({ state: 'saved', progress: 1 });
       deps.notify('Recording saved to Recordings', 'success');
       return { status: 'saved', fileName: result.file_name };
     } catch (err: any) {
       const reason =
         err?.response?.data?.error?.message || err?.message || 'an unexpected error occurred';
       console.error('Saving the meeting recording failed', err);
+      setUploadState({ state: 'failed' });
       let saveAgain: (() => void) | undefined;
       try {
         const handle = deps.download(blob, wantedName);
