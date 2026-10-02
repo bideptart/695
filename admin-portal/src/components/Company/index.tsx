@@ -195,7 +195,7 @@ const Company: FC = () => {
         content: (
           <BulkManageDrawer
             key={selectedList.map((c) => c.uuid).join(",")}
-            drawerConfig={{ title: "Manage Selected Companies", width: "48%", closeOnEsc: true }}
+            drawerConfig={{ title: "Manage Selected Companies", width: "min(calc(100vw - 1rem), max(48%, 40rem))", closeOnEsc: true }}
             companies={selectedList}
           />
         ),
@@ -210,7 +210,7 @@ const Company: FC = () => {
         content: (
           <ManageCompanyDrawer
             key={company?.uuid}
-            drawerConfig={{ title: "Manage Company", width: "44%", closeOnEsc: true }}
+            drawerConfig={{ title: "Manage Company", width: "min(calc(100vw - 1rem), max(44%, 40rem))", closeOnEsc: true }}
             initialData={company}
           />
         ),

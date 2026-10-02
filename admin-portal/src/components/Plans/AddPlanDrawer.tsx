@@ -12,6 +12,11 @@
  * as four flex-1 inputs, which is why they collapsed to a sliver), the required
  * marks, inline error text, and the money section, which now shows what the
  * customer will actually see.
+ *
+ * 2 Oct 2026 (docs/BACK-OFFICE-PLANS.md, lib/planForm): all FIVE product lines
+ * are offered and a plan opens on the line it has. CX (Support) was missing,
+ * the form fell back to Business phone, and the next Save wrote BUSINESS over
+ * a Support plan.
  */
 import { useMemo, useState, useEffect } from "react";
 import { useForm } from "react-hook-form";
@@ -35,6 +40,7 @@ import FormTextarea from "../FormTextArea";
 import { INITIAL_FEATURES } from "@/constants";
 import { showSuccessToast } from "@/Widgets/Toaster";
 import conf from "@/conf";
+import { productLineForPayload, productLineOption } from "@/lib/planForm";
 
 const WEB_APP_URL = String(conf.VITE_WEB_APP_URL || "").replace(/\/$/, "");
 
@@ -281,6 +287,7 @@ const AddPlanDrawer = ({ initialData = null }) => {
   /* How the plan is charged decides what the rest of this form may ask for.
      A plan saved before product lines existed arrives without a model and is
      charged per user - the column default - so a blank reads as PER_SEAT. */
+  /* Only for the rung suggestions below. It decides nothing that is sent. */
   const productLine = watch("product_line")?.value || "BUSINESS";
   const billingModel = watch("billing_model")?.value || BILLING_MODEL.PER_SEAT;
   const isPerSeatPlan = billingModel === BILLING_MODEL.PER_SEAT;
@@ -423,7 +430,9 @@ const AddPlanDrawer = ({ initialData = null }) => {
       /* Product line. `tier` is the rung's name, `tier_rank` its place in
          this product's ladder - both are read by the pricing page, which
          groups by product and orders by rank. */
-      product_line: product_line?.value || "BUSINESS",
+      /* The line the form shows - never a default. A plan used to be sent as
+         BUSINESS whenever the form did not know its line. */
+      product_line: productLineForPayload(product_line),
       tier: String(tier || "").trim(),
       tier_rank: Number(tier_rank) || 0,
       billing_model: model,
@@ -559,7 +568,11 @@ const AddPlanDrawer = ({ initialData = null }) => {
     /* Product line. A plan saved before these columns existed comes back with
        the database defaults - BUSINESS, PER_SEAT, rank 0, one seat - which is
        what it has always been sold as, so the drawer shows exactly that. */
-    setValue("product_line", ProductLineOptions.find((option) => option.value === String(initialData?.product_line || "").toUpperCase()) || ProductLineOptions[0]);
+    /* The line the plan HAS. It used to fall back to the first option, so a
+       Support plan (CX, which was not among the options) opened as Business
+       phone and was saved as one. A value this form does not know is left
+       unchosen and asked for; it is not replaced by a guess. */
+    setValue("product_line", productLineOption(initialData));
     setValue("tier", initialData?.tier || "");
     setValue("tier_rank", Number(initialData?.tier_rank) || 0);
     setValue("billing_model", BillingModelOptions.find((option) => option.value === String(initialData?.billing_model || "").toUpperCase()) || BillingModelOptions[0]);
@@ -696,12 +709,12 @@ const AddPlanDrawer = ({ initialData = null }) => {
                   placeholder="Select"
                   options={ProductLineOptions}
                   value={watch("product_line")}
-                  onChange={(value) => setValue("product_line", value || ProductLineOptions[0], { shouldDirty: true, shouldValidate: true })}
+                  onChange={(value) => setValue("product_line", value ?? null, { shouldDirty: true, shouldValidate: true })}
                   error={errors?.product_line?.value?.message || errors?.product_line?.message}
                   hideCloseIcon
                 />
                 <ErrorText message={errors?.product_line?.value?.message || errors?.product_line?.message} />
-                <Hint>A plan belongs to exactly one product, and the pricing page shows one product per tab.</Hint>
+                <Hint>A plan belongs to exactly one product line, and keeps the one it has unless it is changed here. Support and Contact centre are two different lines.</Hint>
               </div>
               <div>
                 <TextInput

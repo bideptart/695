@@ -131,7 +131,10 @@ export const planValidationSchema = () =>
     product_line: yup
       .object({
         label: yup.string().required("Product is required"),
-        value: yup.string().oneOf(["BUSINESS", "SUPPORT", "SELL", "AI"], "Product is required").required("Product is required"),
+        /* All five values of `plans.product_line`. CX (the Support ladder) was
+           missing here and in the form's options, which is how a Support plan
+           came to be saved as Business phone. */
+        value: yup.string().oneOf(["BUSINESS", "SELL", "CX", "SUPPORT", "AI"], "Product is required").required("Product is required"),
       })
       .required("Product is required"),
     tier: yup

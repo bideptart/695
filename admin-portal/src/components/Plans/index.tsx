@@ -166,7 +166,8 @@ const Plans: FC = () => {
                     <AddPlanDrawer
                       drawerConfig={{
                         title: "Update Plan",
-                        width: "75%",
+                        /* never wider than the window */
+                        width: "min(calc(100vw - 1rem), 72rem)",
                       }}
                       initialData={initialData}
                     />
@@ -422,7 +423,8 @@ const Plans: FC = () => {
           <AddPlanDrawer
             drawerConfig={{
               title: "Add Plan",
-              width: "75%",
+              /* never wider than the window */
+                        width: "min(calc(100vw - 1rem), 72rem)",
             }}
           />
         ),
