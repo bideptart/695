@@ -2,7 +2,8 @@ import CustomAvatar from '@/components/custom/custom-avatar';
 import NumberWithFlag from '@/components/custom/number-with-flag';
 import { useSearchParamManager } from '@/hooks/use-search-params';
 import { cn } from '@/lib/utils';
-import { faxToNumberList, smsListViaDID } from '@/services/api';
+import { faxUnreadOf } from '@/lib/fax-thread';
+import { smsListViaDID } from '@/services/api';
 import { useQuery } from '@tanstack/react-query';
 import {
   ArrowDownLeft,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react';
 import moment from 'moment';
 import { useEffect, useMemo } from 'react';
+import { useFaxConversations } from './use-fax-conversations';
 import { isSameNumber, useSmsUnread } from './use-sms-unread';
 
 const normalizeDidNumber = (number?: string) => {
@@ -127,19 +129,12 @@ const ListItem = ({
     enabled: Boolean(selectedDID?.value && !isFaxTab),
   });
 
-  const { data: faxListing = [], isLoading: isFaxLoading } = useQuery({
-    queryKey: [
-      'faxToNumberList',
-      {
-        fromVirtualNumber: normalizedDid,
-        page: 1,
-        limit: 25,
-      },
-    ],
-    queryFn: ({ queryKey }) => faxToNumberList(queryKey[1]),
-    select: (data) => data?.data?.data?.result?.rows || [],
-    enabled: Boolean(selectedDID?.value && isFaxTab),
-  });
+  /* Shared with the Fax tab's unread total (use-fax-conversations.ts), which
+     is also what keeps it fresh: one request, one cached answer, two readers. */
+  const { conversations: faxListing, isLoading: isFaxLoading } = useFaxConversations(
+    normalizedDid,
+    { enabled: isFaxTab },
+  );
 
   const faxListingFiltered = useMemo(() => {
     const normalizedSearch = search.trim().toLowerCase();
@@ -278,7 +273,11 @@ const ListItem = ({
             : conversation?.chatId === selectedChat?.chatId;
           const lastStatus = conversation?.metaData?.lastMessage;
           const isUnknownContact = Boolean(name?.includes('+'));
-          const unreadCount = isFaxTab ? 0 : getUnread(otherNumber || conversation?.phone);
+          /* Fax counts come with the row itself, from the server; SMS counts
+             come over the socket. Either way it is the same badge. */
+          const unreadCount = isFaxTab
+            ? faxUnreadOf(conversation)
+            : getUnread(otherNumber || conversation?.phone);
           const isFailedFax = isFaxTab && String(lastStatus).toLowerCase() === 'failed';
           const previewText = isFaxTab
             ? lastStatus || 'Fax'

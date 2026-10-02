@@ -91,6 +91,10 @@ var parseActions = (raw) => {
   }
 };
 var normaliseLabel = (raw) => String(raw ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+var isFaxLine = (did) => {
+  const flag = did?.is_fax_enabled;
+  return flag === true || flag === 1 || flag === "1" || flag === "true";
+};
 var LINE_TYPES = [
   FORWARD_TYPES.DEPARTMENT,
   FORWARD_TYPES.QUEUE,
@@ -122,6 +126,7 @@ var currentRouteOf = (did) => {
 };
 var canAttach = (did) => {
   if (!did?.uuid) return { ok: false, reason: "This number has no record to save against." };
+  if (isFaxLine(did)) return { ok: false, reason: "This is a fax line. It takes no calls, so it cannot ring a queue." };
   return { ok: true };
 };
 var buildQueueAttachPatch = (did, queue) => {

@@ -1,9 +1,38 @@
+import AlertConfirm from '@/components/custom/alert-confirm';
 import NumberWithFlag from '@/components/custom/number-with-flag';
 import CustomAvatar from '@/components/custom/custom-avatar';
 import { useSearchParamManager } from '@/hooks/use-search-params';
-import { cn, formatChatDate } from '@/lib/utils';
-import { getFaxList } from '@/services/api';
-import { useQuery } from '@tanstack/react-query';
+import {
+  FAX_ALREADY_SENT_TEXT,
+  FAX_NO_ANSWER_TEXT,
+  FAX_SENT_TEXT,
+  newFaxIdempotencyKey,
+  wasFaxAlreadySent,
+} from '@/lib/fax-idempotency';
+import {
+  FAX_FILTERS,
+  canSendFaxAgain,
+  emptyFaxFilterText,
+  faxCostText,
+  faxListBody,
+  faxPagesText,
+  faxUnreadOf,
+  sendAgainBody,
+  sendAgainPages,
+  sendAgainQuestion,
+  type FaxFilter,
+} from '@/lib/fax-thread';
+import {
+  composerAllowance,
+  faxSentAllowanceText,
+  readFaxUsage,
+  sendAllowanceOf,
+  usageAfterSend,
+  type FaxUsage,
+} from '@/lib/fax-billing';
+import { cn, formatChatDate, handleAlert } from '@/lib/utils';
+import { getFaxList, getFaxUsage, sendFax } from '@/services/api';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   ExternalLink,
@@ -12,9 +41,10 @@ import {
   Loader2,
   MessageSquareOff,
   RefreshCw,
+  RotateCcw,
 } from 'lucide-react';
 import moment from 'moment';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 const getOtherFaxNumber = (faxMessageId: string, selectedDID?: string) => {
   const [from = '', to = ''] = String(faxMessageId || '').split('_');
@@ -65,28 +95,118 @@ const FaxContent = ({
   const { getAllParams } = useSearchParamManager();
   const { faxMessageId = '' } = getAllParams();
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const queryClient = useQueryClient();
 
-  const faxPayload = useMemo(
-    () => ({
-      search: '',
-      page: 1,
-      limit: 25,
-      filters: { faxMessageId },
-    }),
-    [faxMessageId],
-  );
+  /* Which faxes of the conversation are shown. The choice is remembered with
+     the conversation it was made in, so opening another one starts from All
+     at once - resetting it in an effect would first ask for the new
+     conversation with the old filter. */
+  const [view, setView] = useState<{ conversation: string; filter: FaxFilter }>({
+    conversation: faxMessageId,
+    filter: 'all',
+  });
+  const filter: FaxFilter = view.conversation === faxMessageId ? view.filter : 'all';
+
+  /* A new filter is a new request from page 1; a filtered one carries `peek`
+     so that looking at part of a conversation does not mark it read. */
+  const faxPayload = useMemo(() => faxListBody(faxMessageId, filter), [faxMessageId, filter]);
 
   const {
     data: faxMessages = [],
     isLoading,
     isFetching,
     refetch,
+    dataUpdatedAt,
   } = useQuery({
     queryKey: ['faxList', faxPayload],
     queryFn: () => getFaxList(faxPayload),
     select: (data) => data?.data?.data?.result?.rows || [],
     enabled: Boolean(faxMessageId),
   });
+
+  /* Reading the whole conversation is what clears its unread count, on the
+     server. The list of conversations only finds that out by asking again, so
+     it is asked again after every such read - which is also what takes the
+     badge off the row and the total off the Fax tab. */
+  useEffect(() => {
+    if (!dataUpdatedAt || filter !== 'all') return;
+    queryClient.invalidateQueries({ queryKey: ['faxToNumberList'], exact: false });
+  }, [dataUpdatedAt, filter, queryClient]);
+
+  /* The list says this conversation, the one on screen, has unread faxes: one
+     arrived while it was open, or the answer on screen is a few seconds old.
+     Read it again so the fax appears and its count clears. Keyed on the count,
+     so it runs once per change and cannot chase its own tail if the count
+     stays up - as it does, by design, while a filter is on. */
+  const unreadHere = selectedChat?.faxMessageId === faxMessageId ? faxUnreadOf(selectedChat) : 0;
+  useEffect(() => {
+    if (!faxMessageId || unreadHere <= 0) return;
+    /* Joins the request already under way when the conversation has only just
+       been opened, rather than asking twice. */
+    refetch({ cancelRefetch: false });
+  }, [faxMessageId, filter, refetch, unreadHere]);
+
+  /* "Send again" on a failed fax. The key is made when the question is asked
+     and kept until it is answered, so pressing the button twice, or again
+     after the connection dropped, is still one fax. */
+  const [resend, setResend] = useState<{ fax: any; key: string } | null>(null);
+  const resendingRef = useRef(false);
+  const { mutateAsync: sendFaxAgain, isPending: isSendingAgain } = useMutation({
+    mutationFn: sendFax,
+  });
+
+  /* Where this fax's line stands against its monthly pages, so the question
+     can say whether sending again costs anything. The same answer the
+     composer reads; when it cannot be had the question is the plain one. */
+  const { data: faxUsage } = useQuery({
+    queryKey: ['faxUsage'],
+    queryFn: async () => readFaxUsage(await getFaxUsage({})),
+    retry: false,
+    staleTime: 30_000,
+  });
+  const resendForecast = resend
+    ? composerAllowance({
+        usage: faxUsage,
+        didNumber: resend.fax?.from,
+        pages: sendAgainPages(resend.fax),
+        maxPagesPerFax: null,
+      }).faxText
+    : null;
+
+  const confirmSendAgain = async () => {
+    if (!resend || resendingRef.current) return;
+    resendingRef.current = true;
+    try {
+      const response = await sendFaxAgain(sendAgainBody(resend.fax, resend.key));
+      queryClient.invalidateQueries({ queryKey: ['faxList'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['faxToNumberList'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['getUsersDetails'], exact: false });
+      /* What the send did to the line's pages is in its answer. */
+      const sent = wasFaxAlreadySent(response) ? null : sendAllowanceOf(response);
+      if (sent) {
+        queryClient.setQueryData<FaxUsage | null>(['faxUsage'], (held) => usageAfterSend(held, resend.fax?.from, sent));
+      }
+      queryClient.invalidateQueries({ queryKey: ['faxUsage'] });
+      handleAlert({
+        type: 'success',
+        text: wasFaxAlreadySent(response)
+          ? FAX_ALREADY_SENT_TEXT
+          : faxSentAllowanceText(sent) ?? FAX_SENT_TEXT,
+      });
+      setResend(null);
+    } catch (error: any) {
+      /* The question stays up, with its key, so the next press is a retry of
+         this fax and not another one. */
+      handleAlert({
+        type: 'error',
+        text: error?.response
+          ? error.response?.data?.error?.message || 'Failed to send fax'
+          : FAX_NO_ANSWER_TEXT,
+      });
+    } finally {
+      resendingRef.current = false;
+    }
+  };
 
   const groupedFaxMessages = useMemo(() => {
     const sortedMessages = [...faxMessages].sort(
@@ -177,6 +297,24 @@ const FaxContent = ({
         </button>
       </div>
 
+      {/* A row of its own, not part of the header: on a phone the header has
+          room for the other party's number and nothing else. */}
+      <div className="mcm-thread-filter">
+        <div className="mcm-seg" role="group" aria-label="Show faxes">
+          {FAX_FILTERS.map((choice) => (
+            <button
+              key={choice.value}
+              type="button"
+              data-state={filter === choice.value ? 'active' : 'inactive'}
+              aria-pressed={filter === choice.value}
+              onClick={() => setView({ conversation: faxMessageId, filter: choice.value })}
+            >
+              {choice.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       {isLoading ? (
         <div className="mcm-thread justify-end gap-3">
           {[0, 1, 2].map((row) => (
@@ -198,8 +336,10 @@ const FaxContent = ({
               {messages.map((fax: any) => {
                 const isOutbound = fax?.direction === 'outbound';
                 const mediaUrl = getFaxMediaUrl(fax);
-                const pageCount = Number(fax?.pageCount || 0);
                 const failureReason = formatStatus(fax?.failureReason);
+                /* The settled bill when the server has one: what the carrier
+                   counted, and what that came to (lib/fax-thread.ts). */
+                const costText = faxCostText(fax);
 
                 return (
                   <div
@@ -235,9 +375,7 @@ const FaxContent = ({
                               color: isOutbound ? 'rgba(255,255,255,0.75)' : 'var(--mcm-ink-4)',
                             }}
                           >
-                            {pageCount > 0
-                              ? `${pageCount} page${pageCount === 1 ? '' : 's'}`
-                              : 'PDF document'}
+                            {faxPagesText(fax)}
                           </p>
                         </div>
                         {mediaUrl ? (
@@ -266,14 +404,14 @@ const FaxContent = ({
                         <span className={getStatusTagClassName(fax?.status)}>
                           {formatStatus(fax?.status)}
                         </span>
-                        {fax?.faxCost !== null && fax?.faxCost !== undefined ? (
+                        {costText ? (
                           <span
                             className="mcm-num text-[10.5px]"
                             style={{
                               color: isOutbound ? 'rgba(255,255,255,0.8)' : 'var(--mcm-ink-4)',
                             }}
                           >
-                            ${fax.faxCost}
+                            {costText}
                           </span>
                         ) : null}
                       </div>
@@ -284,6 +422,16 @@ const FaxContent = ({
                         >
                           Reason: {failureReason}
                         </p>
+                      ) : null}
+                      {canSendFaxAgain(fax) ? (
+                        <button
+                          type="button"
+                          className="mcm-showmore inline-flex items-center gap-1"
+                          onClick={() => setResend({ fax, key: newFaxIdempotencyKey() })}
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          Send again
+                        </button>
                       ) : null}
                     </div>
                     <span
@@ -302,8 +450,10 @@ const FaxContent = ({
       ) : (
         <div className="mcm-empty">
           <MessageSquareOff className="mcm-empty-ic" />
-          <div className="mcm-empty-title">No fax messages found</div>
-          <p>This fax conversation does not have any history yet.</p>
+          <div className="mcm-empty-title">
+            {filter === 'all' ? 'No fax messages found' : 'Nothing to show'}
+          </div>
+          <p>{emptyFaxFilterText(filter)}</p>
         </div>
       )}
       {onSendNewFax ? (
@@ -317,6 +467,19 @@ const FaxContent = ({
           <FilePlus2 className="h-4 w-4" />
           <span>New fax</span>
         </button>
+      ) : null}
+      {resend ? (
+        <AlertConfirm
+          open
+          setOpen={(open) => {
+            if (!open) setResend(null);
+          }}
+          onConfirm={confirmSendAgain}
+          apiLoading={isSendingAgain}
+          headerText="Send again"
+          confirmBtnText="Send fax"
+          descriptionTextComp={<div className="text-md">{sendAgainQuestion(resend.fax, resendForecast)}</div>}
+        />
       ) : null}
     </div>
   );

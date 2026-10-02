@@ -33,7 +33,21 @@ export interface AddonQuote {
      purchase then goes through untaxed, and the dialog says so. */
   tax_note: string | null;
   period_end: string | null;
+  /* True when the company's plan includes this add-on at no charge. The totals
+     are then 0, there is no tax, and the purchase takes no card. */
+  free?: boolean;
 }
+
+/* A quote that costs nothing because the plan includes the add-on. Read off
+   the server's own flag, never off a total that happens to be 0. */
+export const isFreeQuote = (quote: AddonQuote | null | undefined): boolean => quote?.free === true;
+
+export const FREE_QUOTE_TEXT =
+  'Included with your plan. Nothing is charged today, and nothing is added to your bill.';
+
+/* What is sent to take an add-on the plan includes: the id and the quantity,
+   and no card, because nothing is charged. */
+export const freeBuyPayloadOf = (quote: AddonQuote) => ({ addon_id: quote.addon_id, qty: quote.qty });
 
 export interface HeldAddon {
   uuid: string;

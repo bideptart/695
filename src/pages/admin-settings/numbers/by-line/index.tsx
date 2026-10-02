@@ -8,6 +8,7 @@ import { allNumbersList } from '@/services/api';
 import {
   canEditLabel,
   groupByLine,
+  isFaxLine,
   labelOf,
   matchesLineSearch,
   numberTypeOf,
@@ -65,7 +66,13 @@ const NumbersByLine: FC<NumbersByLineProps> = ({ search, onEditLabel, canLabel }
     () => groups.filter((group) => matchesLineSearch(group, search)),
     [groups, search],
   );
-  const unlinked = useMemo(() => numbersWithoutLine(numbers).length, [numbers]);
+  /* The sentence this feeds says these numbers "ring a person, or nothing at
+     all". A fax line does neither - it takes no calls - so it is left out of
+     the count rather than described as a number that rings nothing. */
+  const unlinked = useMemo(
+    () => numbersWithoutLine(numbers).filter((did) => !isFaxLine(did)).length,
+    [numbers],
+  );
   const hasUnroutedLine = useMemo(
     () => groups.some((group) => NOT_CARRIED_OUT.includes(group.line.type)),
     [groups],

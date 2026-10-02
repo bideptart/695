@@ -369,7 +369,7 @@ const PlanComparison = ({ currentPlanUuid }: { currentPlanUuid?: string | null }
                       {addOn.name}
                       {!addOn.available ? (
                         <span className="text-[11px] font-normal text-amber-700">
-                          {addOn.soldElsewhere ? 'Sold under Numbers' : 'Not available yet'}
+                          {addOn.soldAs ?? 'Not available yet'}
                         </span>
                       ) : null}
                     </span>
@@ -378,12 +378,16 @@ const PlanComparison = ({ currentPlanUuid }: { currentPlanUuid?: string | null }
                     </span>
                   </td>
                   <td className="border-b border-gray-100 py-2.5 pr-4 tabular-nums text-gray-800">
+                    {/* An add-on that is on sale but priced by the server says
+                        where its price is, and prints no figure here. */}
                     {addOn.available && addOn.price !== null
                       ? moneyOrUnavailable(addOn.price)
-                      : UNAVAILABLE}
+                      : addOn.soldAs
+                        ? 'On the Add-ons page'
+                        : UNAVAILABLE}
                   </td>
                   <td className="border-b border-gray-100 py-2.5 text-gray-600">
-                    {addOn.available && addOn.price !== null ? `per ${addOn.per}` : '—'}
+                    {(addOn.available && addOn.price !== null) || addOn.soldAs ? `per ${addOn.per}` : '—'}
                   </td>
                 </tr>
               ))}

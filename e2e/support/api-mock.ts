@@ -21,6 +21,8 @@ export const OTHER_UUID = 'bbbbbbbb-0000-0000-0000-000000000002';
 export const AGENT_ROLE_UUID = 'cccccccc-0000-0000-0000-000000000003';
 export const OWNER_ROLE_UUID = 'dddddddd-0000-0000-0000-000000000004';
 export const VALID_OTP = '123456';
+/** This browser's session row, as /api/user/info reports it in `device_token`. */
+export const SESSION_UUID = 'eeeeeeee-0000-0000-0000-000000000005';
 
 type Json = Record<string, unknown>;
 
@@ -91,11 +93,20 @@ const faxThreads = (count: number) =>
     };
   });
 
-const faxMessages = (faxMessageId: string, count: number) => {
+const faxMessages = (faxMessageId: string, count: number, extras: { failedFax?: boolean; settledFax?: boolean } = {}) => {
   const [ours, theirs] = faxMessageId.split('_').map((digits) => `+${digits}`);
   return Array.from({ length: count }, (_, i) => {
-    const outbound = i % 2 === 0;
-    const failed = i % 6 === 4;
+    /* `failedFax` makes the newest fax one we sent that failed - the fax
+       "Send again" is offered on - whatever its position would have made it. */
+    const forcedFailure = Boolean(extras.failedFax) && i === count - 1;
+    const outbound = forcedFailure || i % 2 === 0;
+    const failed = forcedFailure || i % 6 === 4;
+    /* `settledFax` makes the oldest fax one the carrier cut short: five pages
+       asked for and charged, three sent, and the bill settled on three
+       (docs/FAX-V2-CONTRACT.md, section 2). */
+    const settled = extras.settledFax && i === 0
+      ? { pageCount: 5, carrierPageCount: 3, settledPages: 3, faxCost: 0.035, settledCost: 0.021 }
+      : {};
     return {
       _id: `fax-${i}`,
       faxId: `fax-${i}`,
@@ -111,11 +122,213 @@ const faxMessages = (faxMessageId: string, count: number) => {
       storedMediaUrl: `https://api.example.invalid/api/media/direct/c/fax/document-${i}.pdf`,
       faxCost: outbound ? Number((((i % 9) + 1) * 0.007).toFixed(3)) : null,
       createdAt: new Date(Date.UTC(2026, 8, 28, 9, 0) + i * 5_400_000).toISOString(),
+      ...settled,
     };
   });
 };
 
+/* What the fax endpoints remember between requests, as the real services do:
+   which idempotency keys have been used, and how many faxes are unread in each
+   conversation. One per page, so two tests never share it. The behaviour is
+   docs/FAX-V2-CONTRACT.md sections 1, 3 and 4 - written from that page, since
+   the server halves were being built at the same time as this mock. */
+type FaxState = { usedKeys: Set<string>; sends: number; unread: number[]; arrived: Set<number> };
+const faxStates = new WeakMap<Page, FaxState>();
+const newFaxState = (unread: number[] = []): FaxState => ({ usedKeys: new Set(), sends: 0, unread: [...unread], arrived: new Set() });
+const faxState = (page: Page): FaxState => {
+  const state = faxStates.get(page);
+  if (!state) throw new Error('mockApi(page) has to be installed before the fax mock is used');
+  return state;
+};
+
+/** A fax arrives in a conversation (by its position in the list) while the page is open. */
+export const faxArrives = (page: Page, conversation = 0, faxes = 1) => {
+  const state = faxState(page);
+  state.unread[conversation] = (state.unread[conversation] ?? 0) + faxes;
+  state.arrived.add(conversation);
+};
+
+const FAX_KEY_SHAPE = /^[A-Za-z0-9_-]{16,64}$/;
+const FAX_DIRECTIONS = ['outbound', 'inbound'];
+const FAX_STATUSES = ['delivered', 'received', 'failed', 'pending'];
+/* A fax endpoint's refusal, as default-api's FaxController writes it - the
+   message is under `error`, not at the top where `refusal()` above puts it. */
+const faxError = (message: string) => ({ success: false, error: { message } });
+
+/* A fax line and an ordinary number, as POST /api/numbers/list sends them
+   (default-api DidController.list: the row's own columns plus the joined User
+   and Site). The fax row is the first real one on the live site with the
+   person changed: bought for one person, type "P", no call routing at all, and
+   `features: ["fax"]`. The ordinary row is what the rest of that list looks
+   like: type "F", `features: null`, routing set. */
+export const FAX_NUMBER_ROW = {
+  uuid: 'did-fax-0001',
+  did_number: '+16146359495',
+  did_name: 'Fax DID',
+  did_type: 'L',
+  is_fax_enabled: 1,
+  type: 'P',
+  did_country: 'United States',
+  did_state: 'OH',
+  did_city: 'Columbus',
+  buy_date: '2026-10-01',
+  renewal_date: '2026-10-31',
+  monthly_cost: 0,
+  forward_call_actions: null,
+  outgoing_call_recording: null,
+  user_uuid: OTHER_UUID,
+  site_uuid: 'site-1',
+  owner_type: 'person',
+  owner_uuid: OTHER_UUID,
+  features: ['fax'],
+  did_status_response: null,
+  User: { first_name: 'Grace', last_name: 'Hopper', email: 'grace@example.invalid', extension: '1002' },
+  Site: { name: 'Head office' },
+};
+
+export const VOICE_NUMBER_ROW = {
+  uuid: 'did-voice-0001',
+  did_number: '+12135103420',
+  did_name: 'Main DID',
+  did_type: 'L',
+  is_fax_enabled: 0,
+  type: 'F',
+  did_country: 'United States',
+  did_state: 'CA',
+  did_city: 'Los Angeles',
+  buy_date: '2026-08-01',
+  renewal_date: '2026-11-01',
+  monthly_cost: 0,
+  forward_call_actions: JSON.stringify({
+    call_handling: { business_hours: { type: 'QUEUE', value: 'queue-1', name: 'Front desk' } },
+  }),
+  outgoing_call_recording: null,
+  user_uuid: null,
+  site_uuid: 'site-1',
+  owner_type: 'queue',
+  owner_uuid: 'queue-1',
+  features: null,
+  did_status_response: null,
+  User: null,
+  Site: { name: 'Head office' },
+};
+
+/* A voice number nobody has pointed anywhere: no person, no call handling.
+   This is the row "Not routed" is for. */
+export const UNROUTED_NUMBER_ROW = {
+  ...VOICE_NUMBER_ROW,
+  uuid: 'did-voice-0002',
+  did_number: '+13235550177',
+  did_name: 'Spare DID',
+  forward_call_actions: null,
+  owner_type: null,
+  owner_uuid: null,
+};
+
+/* The server's add-on catalogue row for fax (GET /api/company-addon/catalogue,
+   from the addon_catalogue table). The price really is 0 there - an unset
+   column, not a free product - and it is not sold from the Add-ons screen. The
+   reason is the live sentence as far as it was quoted to us; its ending is a
+   guess. */
+export const FAX_CATALOGUE_ROW = {
+  id: 'fax',
+  name: 'Internet fax',
+  price: 0,
+  setup_fee: 0,
+  per: 'number',
+  max_qty: 0,
+  purchasable: false,
+  reason: 'Bought on the Numbers page, where the number itself is chosen. Price not set here.',
+};
+
+/* A catalogue as the server sends it once every card takes its figures from
+   it: fax as an ordinary, purchasable add-on ("Fax line", per number, with a
+   one-off fee), beside two others. The prices are deliberately not ones the
+   portal ever held, so a figure on the page can only have come from here. */
+export const FAX_LINE_CATALOGUE_ROW = {
+  id: 'fax',
+  name: 'Fax line',
+  price: 9.5,
+  setup_fee: 2,
+  per: 'number',
+  max_qty: 10,
+  purchasable: true,
+  reason: null,
+  included: false,
+  grants: { fax_included_pages: 700, fax_max_pages_per_fax: 60 },
+};
+export const COPILOT_CATALOGUE_ROW = {
+  id: 'ai-copilot',
+  name: 'AI Copilot',
+  price: 11,
+  setup_fee: 0,
+  per: 'seat',
+  max_qty: 0,
+  purchasable: true,
+  reason: null,
+  included: false,
+  grants: null,
+};
+export const COMPLIANCE_CATALOGUE_ROW = {
+  id: 'compliance',
+  name: 'Messaging compliance pack',
+  price: 10,
+  setup_fee: 25,
+  per: 'brand',
+  max_qty: 20,
+  purchasable: true,
+  reason: null,
+  included: false,
+  grants: null,
+};
+
+/* The licence when a test says nothing else: on sale, priced, none held. */
+export const DEFAULT_FAX_LICENCE = {
+  on_sale: true,
+  reason: null as string | null,
+  price: 10 as number | null,
+  setup_fee: 0.79 as number | null,
+  included_pages: null as number | null,
+  max_pages_per_fax: null as number | null,
+  max_lines: null as number | null,
+  held: 0,
+};
+
+/* The plan period every quote is worked out over: a 30-day period with 15
+   days left, so half a month is due. */
+const PLAN_DAYS = 30;
+const REMAINING_DAYS = 15;
+const TAX_PERCENT = 10;
+const cents = (value: number) => Number(value.toFixed(2));
+
+/* What the licence and add-on endpoints remember between requests, as the
+   real ones do: how many fax licences are held, a purchase still on its way,
+   the add-on rows, and the company's numbers - which adding, reassigning and
+   releasing a fax line change. One per page. */
+type AccountState = {
+  held: number;
+  pending: { qty: number; arrives: 'never' | number; reads: number } | null;
+  addons: any[];
+  numbers: any[] | null;
+  bought: number;
+  /* Faxes sent since the page opened, with what each did to its line's allowance. */
+  sent: { line: string; included_pages_used: number; charged_pages: number; allowance_remaining: number | null }[];
+};
+const accountStates = new WeakMap<Page, AccountState>();
+
+const isFaxRow = (row: any) => [true, 1, '1', 'true'].includes(row?.is_fax_enabled);
+
 export type MockOptions = {
+  /** The company's numbers, as POST /api/numbers/list returns them. Unset, the list is empty as before. */
+  numbers?: Json[];
+  /** The server's add-on catalogue rows. Unset, the catalogue is empty as before. */
+  addonCatalogue?: Json[];
+  /**
+   * What the plan lets an admin do to a number (plan_features.virtual_numbers.action),
+   * on top of view / buy / assign_number. Only read together with `fax`, which is
+   * what puts virtual_numbers on the plan at all.
+   */
+  numberActions?: Record<string, boolean>;
   /** Give the company a fax plan, a fax line, conversations and number stock. */
   fax?: {
     threads?: number;
@@ -125,7 +338,70 @@ export type MockOptions = {
     noLines?: boolean;
     /** The plan and role do NOT carry "send fax". The line alone has to be enough. */
     planWithoutFax?: boolean;
+    /** Unread faxes per conversation, by position in the list: [0, 2] gives the second one two. */
+    unread?: number[];
+    /** The newest fax of every conversation is one we sent that failed. */
+    failedFax?: boolean;
+    /** The oldest fax of every conversation was cut short by the carrier and its bill settled. */
+    settledFax?: boolean;
+    /**
+     * How POST /api/fax/send behaves. Left out, every fax is sent - once per
+     * `idempotency_key`: a key seen before is answered `duplicate: true`.
+     *
+     * 'conflict'    - 409 "This fax is already being sent." every time.
+     * 'answer-lost' - the first request is carried out, then the connection
+     *                 drops before the answer. Later requests are answered.
+     */
+    send?: 'conflict' | 'answer-lost';
   };
+  /**
+   * The fax licence, as POST /api/fax/licence reports it (docs/FAX-LICENCE-MODEL.md
+   * and the answers default-api confirmed on 1 Oct 2026). Anything left out
+   * takes the value in DEFAULT_FAX_LICENCE; `null` means "not set" and is sent
+   * as null. `consumed` and `spare` are not set here: they are counted from the
+   * fax lines in `numbers`, as the server counts them.
+   *
+   * With `fax` set and this left out, the licence is the default one - on sale,
+   * none held - so a journey written before licences existed still reaches a
+   * dialog that can sell one.
+   */
+  faxLicence?: {
+    on_sale?: boolean;
+    reason?: string | null;
+    price?: number | null;
+    setup_fee?: number | null;
+    included_pages?: number | null;
+    max_pages_per_fax?: number | null;
+    max_lines?: number | null;
+    /** Licences held when the page opens. */
+    held?: number;
+    /** Left out, it is worked out: on sale and under the limit. */
+    can_buy?: boolean;
+    /** Left out, it is worked out from the price and the fee. Null: the server sent none. */
+    due_today_for_one?: number | null;
+    /**
+     * When a licence that has just been bought shows up in `held`.
+     * 'at-once' (the default): by the time `buy` answers, as the server now does
+     * for a card that succeeds straight away. A number N: on the Nth
+     * `licence` request after the purchase - the payment webhook was slow.
+     * 'never': the purchase is taken and the licence does not appear.
+     */
+    arrives?: 'at-once' | 'never' | number;
+  };
+  /** What POST /api/fax/assign-line answers instead of adding the line. */
+  faxAssignLine?: Refusal;
+  /**
+   * The `result` of POST /api/fax/usage. Left out, the endpoint is not answered
+   * (the portal then says nothing about usage) unless `faxLicence` is set, in
+   * which case every fax line in `numbers` is listed with nothing used.
+   */
+  faxUsage?: Json;
+  /** What POST /api/fax/send adds to `fax_details` about the allowance. */
+  faxSendAllowance?: { included_pages_used: number; charged_pages: number; allowance_remaining: number | null };
+  /** The company's saved cards, as POST /api/card/list returns them. */
+  savedCards?: Json[];
+  /** Add-on rows the company already holds (POST /api/company-addon/list). */
+  heldAddons?: Json[];
   /** Paths (suffix match on the URL) that must be refused, and with what. */
   refuse?: Record<string, Refusal>;
   /** Make a company setting locked, so a personal control cannot be edited. */
@@ -224,6 +500,67 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
   // socket.io retries 99999 times (src/lib/utils.ts:572). Cut it off.
   await page.route(/socket\.io|\/ws(\?|$)/, (route) => route.abort());
 
+  /* Fax: what its endpoints remember starts empty for every page, and the
+     composer PUTs its PDF to the address /api/media/upload/url hands out
+     below, which is not under /api/ - without this the send never starts. */
+  faxStates.set(page, newFaxState(options.fax?.unread));
+
+  /* The licence model. `licenceOn` is whether the licence endpoints answer at
+     all; without it they fall to the catch-all, as on a server without them. */
+  const licenceOn = Boolean(options.faxLicence || options.fax);
+  const licenceSetting = { ...DEFAULT_FAX_LICENCE, ...(options.faxLicence || {}) };
+  const account: AccountState = {
+    held: licenceSetting.held,
+    pending: null,
+    addons: [...((options.heldAddons as any[]) || [])],
+    numbers: Array.isArray(options.numbers) ? [...(options.numbers as any[])] : null,
+    bought: 0,
+    sent: [],
+  };
+  accountStates.set(page, account);
+  if (account.held > 0 && !account.addons.some((row) => row?.addon_id === 'fax')) {
+    account.addons.push({
+      uuid: 'addon-fax-held', addon_id: 'fax', name: 'Fax line', qty: account.held,
+      unit_price: licenceSetting.price, setup_fee: licenceSetting.setup_fee, per: 'number',
+      status: 'ACTIVE', starts_at: '2026-09-16', ends_at: null,
+    });
+  }
+  const consumed = () => (account.numbers || []).filter(isFaxRow).length;
+  const catalogueRow = (id: string): any =>
+    ((options.addonCatalogue as any[]) || []).find((row) => row?.id === id) ??
+    (id === 'fax' && licenceOn
+      ? { id: 'fax', name: 'Fax line', price: licenceSetting.price, setup_fee: licenceSetting.setup_fee, per: 'number', max_qty: licenceSetting.max_lines ?? 0, purchasable: licenceSetting.on_sale, reason: licenceSetting.reason }
+      : null);
+  /* What one licence costs today, before tax: the rest of the period plus the
+     one-off fee. Null where the server would not work one out. */
+  const dueTodayForOne = () => {
+    if (options.faxLicence && 'due_today_for_one' in options.faxLicence) return options.faxLicence.due_today_for_one ?? null;
+    if (!licenceSetting.on_sale || licenceSetting.price === null) return null;
+    if (licenceSetting.max_lines !== null && account.held >= licenceSetting.max_lines) return null;
+    return cents((licenceSetting.price / PLAN_DAYS) * REMAINING_DAYS + (licenceSetting.setup_fee ?? 0));
+  };
+  const licenceAnswer = () => {
+    const underLimit = licenceSetting.max_lines === null || account.held < licenceSetting.max_lines;
+    return {
+      on_sale: licenceSetting.on_sale,
+      reason: licenceSetting.reason,
+      price: licenceSetting.price,
+      setup_fee: licenceSetting.setup_fee,
+      included_pages: licenceSetting.included_pages,
+      max_pages_per_fax: licenceSetting.max_pages_per_fax,
+      max_lines: licenceSetting.max_lines,
+      held: account.held,
+      consumed: consumed(),
+      spare: Math.max(0, account.held - consumed()),
+      can_buy: options.faxLicence?.can_buy ?? (licenceSetting.on_sale && underLimit),
+      plan_days: PLAN_DAYS,
+      remaining_days: REMAINING_DAYS,
+      due_today_for_one: dueTodayForOne(),
+    };
+  };
+  const refused = (message: string, status = 422) => ({ status, body: { success: false, message } });
+  await page.route('https://upload.example.invalid/**', (route) => route.fulfill({ status: 200, body: '' }));
+
   await page.route('**/api/**', async (route: Route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -304,6 +641,14 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
         return json(ok({
           ...person(ME_UUID, 'Ada', 'Lovelace', 'ACCOUNT_OWNER', OWNER_ROLE_UUID),
           company_uuid: COMPANY_UUID,
+          /* The uuid of THIS signed-in session. The real endpoint always sends
+             it (default-api UserController.info: device_token = the session
+             row AuthMiddleware matched the token to), and POST /api/logout
+             cannot end one session without it: its validator requires
+             device_securities to name at least one. Left out, the portal has
+             nothing valid to send, so sign-out could never reach the server
+             here whatever the product did. */
+          device_token: SESSION_UUID,
           /* AuthProvider sends anyone whose company has no main number to
              /phone-lines-auth and nowhere else (src/auth/auth-provider.tsx:30),
              so without this the app never reaches any of these screens. */
@@ -317,6 +662,7 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
                   ...PLAN_FEATURES,
                   ...FAX_FEATURES,
                   ...(options.fax.planWithoutFax ? { messages: { IS_SHOW: false, action: {} } } : {}),
+                  ...(options.numberActions ? { virtual_numbers: { IS_SHOW: true, action: { ...FAX_FEATURES.virtual_numbers.action, ...options.numberActions } } } : {}),
                 }
               : PLAN_FEATURES,
           },
@@ -358,12 +704,44 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
           { uuid: 'fax-line-2', did_number: FAX_LINE_2, did_name: 'Fax DID' },
         ]));
 
-      case pathname.endsWith('/api/fax/to-number-list'):
-        return json(rows(options.fax ? faxThreads(options.fax.threads ?? 3) : []));
+      /* Each row carries metaData.unread, and the result unreadTotal - the
+         sum over the fax line (contract section 3). */
+      case pathname.endsWith('/api/fax/to-number-list'): {
+        if (!options.fax) return json(rows([]));
+        const state = faxState(page);
+        const list = faxThreads(options.fax.threads ?? 3).map((thread, i) => ({
+          ...thread,
+          metaData: {
+            ...thread.metaData,
+            ...(state.arrived.has(i) ? { lastMessage: 'received', direction: 'inbound' } : {}),
+            unread: state.unread[i] ?? 0,
+          },
+        }));
+        const unreadTotal = list.reduce((sum, thread) => sum + thread.metaData.unread, 0);
+        return json(ok({ rows: list, total: list.length, totalPages: 1, count: list.length, unreadTotal }));
+      }
 
+      /* filters.direction and filters.status narrow the conversation; anything
+         else in them is a 422. Reading page 1 marks the conversation read,
+         unless the body says `peek: true` (contract sections 3 and 4). */
       case pathname.endsWith('/api/fax/list'): {
-        const id = String((body?.filters as any)?.faxMessageId || '');
-        return json(rows(options.fax && id ? faxMessages(id, options.fax.faxesPerThread ?? 4) : []));
+        const filters = (body?.filters || {}) as Record<string, unknown>;
+        const id = String(filters.faxMessageId || '');
+        if (!options.fax || !id) return json(rows([]));
+        if (filters.direction !== undefined && !FAX_DIRECTIONS.includes(String(filters.direction))) {
+          return json(faxError('That is not a fax direction'), 422);
+        }
+        if (filters.status !== undefined && !FAX_STATUSES.includes(String(filters.status))) {
+          return json(faxError('That is not a fax status'), 422);
+        }
+        const state = faxState(page);
+        const conversation = faxThreads(options.fax.threads ?? 3).findIndex((thread) => thread.faxMessageId === id);
+        if (conversation >= 0 && Number(body?.page ?? 1) === 1 && body?.peek !== true) state.unread[conversation] = 0;
+        const final = ['delivered', 'received', 'failed'];
+        const list = faxMessages(id, options.fax.faxesPerThread ?? 4, options.fax)
+          .filter((fax) => !filters.direction || fax.direction === filters.direction)
+          .filter((fax) => !filters.status || (filters.status === 'pending' ? !final.includes(fax.status) : fax.status === filters.status));
+        return json(rows(list));
       }
 
       case pathname.endsWith('/api/fax/did/country/list'):
@@ -386,11 +764,258 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
       case pathname.endsWith('/api/fax/reserve-did-number'):
         return json(ok({ reservation_id: 'reservation-1' }, 'Fax DID reserved successfully.'));
 
-      case pathname.endsWith('/api/fax/send'):
-        return json(ok({ fax_details: { page_count: body?.pageCount, fax_cost: 0.007 } }, 'Fax queued'));
+      /* One fax per idempotency_key (contract section 1). The answer is
+         default-api's own shape - data.fax_details, not data.result - read off
+         its FaxController and the contract. */
+      case pathname.endsWith('/api/fax/send'): {
+        const state = faxState(page);
+        const key = body?.idempotency_key;
+        if (key !== undefined && !FAX_KEY_SHAPE.test(String(key))) return json(faxError('That is not a valid idempotency key'), 422);
+        if (options.fax?.send === 'conflict') return json(faxError('This fax is already being sent.'), 409);
+        const pages = Number(body?.pageCount) || 1;
+        const details = { fax_rate: 0.007, page_count: pages };
+        if (key && state.usedKeys.has(String(key))) {
+          return json({ success: true, data: { fax_details: { ...details, duplicate: true, usage_charge_deducted: false, fax_cost: 0 } } });
+        }
+        if (key) state.usedKeys.add(String(key));
+        state.sends += 1;
+        /* The fax went; the sender is never told. */
+        if (options.fax?.send === 'answer-lost' && state.sends === 1) return route.abort('connectionreset');
+        /* What the send did to the line's allowance, when a test says so - and
+           the usage answer follows it, as the real one does. */
+        const allowance = options.faxSendAllowance || {};
+        if (options.faxSendAllowance) account.sent.push({ line: String(body?.from || ''), ...options.faxSendAllowance });
+        return json({ success: true, data: { fax_details: { ...details, ...allowance, fax_cost: Number((pages * 0.007).toFixed(4)), usage_charge_deducted: true } } });
+      }
+
+      /* --- fax licences ------------------------------------------------------
+         docs/FAX-LICENCE-MODEL.md, "What each service does - default-api", with
+         the envelope and refusals default-api confirmed on 1 Oct 2026. */
+      case pathname.endsWith('/api/fax/licence') && licenceOn: {
+        /* A licence that was bought and is on its way arrives on the Nth look. */
+        if (account.pending && account.pending.arrives !== 'never') {
+          account.pending.reads += 1;
+          if (account.pending.reads >= account.pending.arrives) {
+            account.held += account.pending.qty;
+            account.pending = null;
+          }
+        }
+        return json(ok(licenceAnswer()));
+      }
+
+      case pathname.endsWith('/api/fax/assign-line') && licenceOn: {
+        if (options.faxAssignLine) return json(options.faxAssignLine.body, options.faxAssignLine.status);
+        if (!licenceSetting.on_sale) return json(refused('Fax lines are not on sale.').body, 422);
+        if (account.held - consumed() <= 0) return json(refused('No fax licence is spare.', 409).body, 409);
+        const holder = String(body?.assign_to_user_uuid || ME_UUID);
+        if (![ME_UUID, OTHER_UUID].includes(holder)) return json(refused('That person is not on this account.').body, 422);
+        const uuid = `did-fax-new-${(account.numbers || []).length + 1}`;
+        const row = {
+          ...FAX_NUMBER_ROW,
+          uuid,
+          did_number: String(body?.did_number || ''),
+          did_name: 'Fax DID',
+          user_uuid: holder,
+          owner_uuid: holder,
+          User: holder === OTHER_UUID
+            ? { first_name: 'Grace', last_name: 'Hopper', email: 'grace@example.invalid', extension: '1002' }
+            : { first_name: 'Ada', last_name: 'Lovelace', email: 'ada@example.invalid', extension: '1001' },
+        };
+        account.numbers = [...(account.numbers || []), row];
+        return json(ok({ did_number: row.did_number, uuid }, 'Fax line added.'));
+      }
+
+      case pathname.endsWith('/api/fax/reassign-line') && licenceOn: {
+        const row = (account.numbers || []).find((candidate) => candidate?.uuid === body?.uuid);
+        if (!row) return json(refused('That fax line is not on this account.', 404).body, 404);
+        if (!isFaxRow(row)) return json(refused('That number is not a fax line.').body, 422);
+        if (!body || !('assign_to_user_uuid' in body)) {
+          return json(refused("Say who the line is for: a person's uuid, or null for nobody.").body, 422);
+        }
+        const holder = body.assign_to_user_uuid as string | null;
+        if (holder !== null && ![ME_UUID, OTHER_UUID].includes(String(holder))) {
+          return json(refused('That person is not on this account.').body, 422);
+        }
+        account.numbers = (account.numbers || []).map((candidate) =>
+          candidate?.uuid !== row.uuid
+            ? candidate
+            : {
+                ...candidate,
+                user_uuid: holder,
+                owner_uuid: holder,
+                owner_type: holder ? 'person' : null,
+                User: holder === OTHER_UUID
+                  ? { first_name: 'Grace', last_name: 'Hopper', email: 'grace@example.invalid', extension: '1002' }
+                  : holder === ME_UUID
+                    ? { first_name: 'Ada', last_name: 'Lovelace', email: 'ada@example.invalid', extension: '1001' }
+                    : null,
+              },
+        );
+        return json(ok({ uuid: row.uuid, did_number: row.did_number, user_uuid: holder }, holder ? 'Fax line assigned.' : 'Fax line unassigned.'));
+      }
+
+      case pathname.endsWith('/api/fax/usage') && Boolean(options.faxUsage || options.faxLicence): {
+        if (options.faxUsage) {
+          const digits = (value: unknown) => String(value ?? '').replace(/\D/g, '');
+          const lines = ((options.faxUsage.lines as any[]) || []).map((line) => {
+            let next = { ...line };
+            for (const sent of account.sent.filter((fax) => digits(fax.line) === digits(line.did_number))) {
+              next = {
+                ...next,
+                used: Number(next.used || 0) + sent.included_pages_used,
+                remaining: sent.allowance_remaining,
+                charged_pages: Number(next.charged_pages || 0) + sent.charged_pages,
+                pages: Number(next.pages || 0) + sent.included_pages_used + sent.charged_pages,
+                faxes: Number(next.faxes || 0) + 1,
+              };
+            }
+            return next;
+          });
+          return json(ok({ ...options.faxUsage, lines }));
+        }
+        const included = licenceSetting.included_pages;
+        return json(ok({
+          period: '2026-10',
+          included_pages: included,
+          lines: (account.numbers || []).filter(isFaxRow).map((row) => ({
+            did_number: row.did_number,
+            user_uuid: row.user_uuid ?? null,
+            user_name: row.User ? `${row.User.first_name} ${row.User.last_name}` : null,
+            used: 0,
+            remaining: included,
+            faxes: 0,
+            pages: 0,
+            charged_pages: 0,
+            cost: 0,
+          })),
+        }));
+      }
+
+      /* Retired. Nothing in the portal may call it; if something does, this is
+         what the server now says, and a test counting the path will see it. */
+      case pathname.endsWith('/api/fax/buy-did-numbers'):
+        return json(refused('Fax lines are added with a fax licence. Buy a licence, then add the line.', 409).body, 409);
+
+      /* The ordinary number-assign, asked for a fax line. */
+      case pathname.includes('/api/did/assign-did/') && (account.numbers || []).some((row) => isFaxRow(row) && row?.did_number === body?.did_number):
+        return json(refused('A fax line is assigned from its own action, not as a call number.').body, 422);
+
+      /* Giving up a number: kept for 30 days, then returned to the carrier. */
+      case pathname.includes('/api/did/delete-did/') && Array.isArray(account.numbers): {
+        const wanted = decodeURIComponent(pathname.split('/api/did/delete-did/')[1] || '').replace(/\D/g, '');
+        const row = account.numbers.find((candidate) => String(candidate?.did_number || '').replace(/\D/g, '') === wanted);
+        if (!row) return json(refused('That number is not on this account.', 404).body, 404);
+        account.numbers = account.numbers.filter((candidate) => candidate !== row);
+        return json({ success: true, data: { message: 'Number released. It is kept for 30 days in case you need it back, then given back to the carrier.' } });
+      }
+
+      case pathname.endsWith('/api/card/list') && Array.isArray(options.savedCards):
+        return json(rows(options.savedCards));
+
+      /* --- add-ons: what is held, a quote, a purchase, a stop ----------------
+         Shapes from default-api's CompanyAddonController: the quote is prorated
+         over what is left of the period, with the one-off fee and tax on top;
+         the purchase answers with the payment's state. */
+      case pathname.endsWith('/api/company-addon/list') && (licenceOn || Array.isArray(options.heldAddons)): {
+        const held: Record<string, number> = {};
+        for (const row of account.addons) {
+          if (row.status === 'ACTIVE' || row.status === 'CANCELLED') held[row.addon_id] = (held[row.addon_id] || 0) + Number(row.qty || 0);
+        }
+        return json(ok({ addons: account.addons, held }));
+      }
+
+      case pathname.endsWith('/api/company-addon/quote') && (licenceOn || Array.isArray(options.addonCatalogue)): {
+        const addon = catalogueRow(String(body?.addon_id || ''));
+        const qty = Number(body?.qty);
+        if (!addon) return json(refused('Unknown add-on.').body, 422);
+        if (!addon.purchasable) return json(refused(addon.reason || 'This add-on cannot be bought here.').body, 422);
+        if (!Number.isInteger(qty) || qty < 1) return json(refused('Quantity must be a whole number of at least 1.').body, 422);
+        if (addon.id === 'fax' && licenceSetting.max_lines !== null && account.held + qty > licenceSetting.max_lines) {
+          return json(refused(`At most ${licenceSetting.max_lines} fax licences can be held on this account, and it holds ${account.held}.`).body, 422);
+        }
+        const base = { addon_id: addon.id, name: addon.name, per: addon.per, qty, plan_days: PLAN_DAYS, remaining_days: REMAINING_DAYS, period_end: '2026-10-16' };
+        if (addon.included) {
+          return json(ok({ ...base, free: true, monthly_price: 0, setup_fee: 0, prorated_unit: 0, actual_cost: 0, sub_total: 0, monthly_total: 0, tax_calculation_id: null, tax_amount: 0, tax_percentage: 0, total_amount: 0, tax_note: null }));
+        }
+        const proratedUnit = cents((Number(addon.price) / PLAN_DAYS) * REMAINING_DAYS);
+        const setup = Number(addon.setup_fee || 0);
+        const subTotal = cents((proratedUnit + setup) * qty);
+        const tax = cents((subTotal * TAX_PERCENT) / 100);
+        return json(ok({
+          ...base,
+          monthly_price: addon.price,
+          setup_fee: setup,
+          prorated_unit: proratedUnit,
+          actual_cost: cents(proratedUnit + setup),
+          sub_total: subTotal,
+          monthly_total: cents(Number(addon.price) * qty),
+          tax_calculation_id: 'taxcalc_e2e_1',
+          tax_amount: tax,
+          tax_percentage: TAX_PERCENT,
+          total_amount: cents(subTotal + tax),
+          tax_note: null,
+        }));
+      }
+
+      case pathname.endsWith('/api/company-addon/buy') && (licenceOn || Array.isArray(options.addonCatalogue)): {
+        const addon = catalogueRow(String(body?.addon_id || ''));
+        const qty = Number(body?.qty);
+        if (!addon || !addon.purchasable) return json(refused('This add-on cannot be bought here.').body, 422);
+        const payment = (body?.payment || {}) as Record<string, unknown>;
+        if (!addon.included && !payment.card_id && !payment.payment_method_id) {
+          return json(refused('A payment method is required.').body, 422);
+        }
+        account.bought += 1;
+        const row = {
+          uuid: `addon-${addon.id}-bought-${account.bought}`, addon_id: addon.id, name: addon.name, qty,
+          unit_price: addon.included ? 0 : addon.price, setup_fee: addon.setup_fee || 0, per: addon.per,
+          status: 'ACTIVE', starts_at: '2026-10-01', ends_at: null,
+        };
+        const arrives = options.faxLicence?.arrives ?? 'at-once';
+        if (addon.id === 'fax' && arrives !== 'at-once') {
+          /* Paid, and not on the account yet. */
+          account.pending = { qty, arrives, reads: 0 };
+        } else {
+          account.addons.push(row);
+          if (addon.id === 'fax') account.held += qty;
+        }
+        if (addon.included) {
+          return json(ok({ requires_action: false, payment_intent: null, payment_verified: true, free: true, addon: row }, 'Added to your plan.'));
+        }
+        return json(ok({ requires_action: false, payment_intent: 'pi_e2e_secret_never_logged', payment_verified: true }, 'Payment completed successfully'));
+      }
+
+      case pathname.endsWith('/api/company-addon/cancel') && (licenceOn || Array.isArray(options.heldAddons)): {
+        const row = account.addons.find((candidate) => candidate.uuid === body?.uuid && candidate.status === 'ACTIVE');
+        if (!row) return json(refused('Add-on not found.').body, 422);
+        /* A fax licence that a line is using cannot be stopped. */
+        if (row.addon_id === 'fax' && account.held - Number(row.qty || 0) < consumed()) {
+          return json(refused('Release a fax line first.').body, 422);
+        }
+        row.status = 'CANCELLED';
+        row.ends_at = '2026-10-16';
+        return json(ok({ addon: row }, 'The add-on will end with the current plan period.'));
+      }
 
       case pathname.endsWith('/api/media/upload/url'):
         return json(ok({ url: 'https://upload.example.invalid/put-here', file_name: `e2e-${String(body?.file_name || 'file.pdf')}` }));
+
+      /* --- numbers and add-ons ---------------------------------------------
+         Only answered when a test supplies them, so every journey written
+         before these existed still gets the empty list it was written against.
+         `type` narrows the list the way DidController.list does: in_use is
+         held by a person or routed somewhere, inventory is neither. */
+      case pathname.endsWith('/api/numbers/list') && Array.isArray(account.numbers): {
+        const all = account.numbers as any[];
+        const used = (row: any) => Boolean(row?.user_uuid) || Boolean(row?.forward_call_actions);
+        const type = String(body?.type || '');
+        const wanted = type === 'in_use' ? all.filter(used) : type === 'inventory' ? all.filter((row) => !used(row)) : all;
+        const search = String(body?.search || '').replace(/\s/g, '').toLowerCase();
+        return json(rows(search ? wanted.filter((row) => `${row?.did_number}${row?.did_name}`.toLowerCase().includes(search)) : wanted));
+      }
+
+      case pathname.endsWith('/api/company-addon/catalogue') && Array.isArray(options.addonCatalogue):
+        return json(ok({ addons: options.addonCatalogue }));
 
       /* --- people -------------------------------------------------------- */
       case pathname.endsWith('/api/user/list'):

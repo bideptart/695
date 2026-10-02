@@ -369,8 +369,10 @@ const PlansPricing = () => {
                     </span>
                   </span>
                 ) : (
+                  /* On sale but not priced from this list (fax): how it is
+                     sold, in words, and no figure. */
                   <span className="whitespace-nowrap text-xs text-gray-500 dark:text-muted-foreground">
-                    Not available yet
+                    {addOn.soldAs ?? 'Not available yet'}
                   </span>
                 )
               }

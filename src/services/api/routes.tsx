@@ -460,9 +460,24 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/fax/reserve-did-number',
   },
-  FAX_BUY_DID_NUMBERS: {
+  /* A fax line is added with a fax licence (docs/FAX-LICENCE-MODEL.md). The
+     old combined purchase, /api/fax/buy-did-numbers, is retired on the server
+     and has no route here on purpose: nothing in the portal may call it. */
+  FAX_LICENCE: {
     METHOD: 'POST',
-    URL: '/api/fax/buy-did-numbers',
+    URL: '/api/fax/licence',
+  },
+  FAX_ASSIGN_LINE: {
+    METHOD: 'POST',
+    URL: '/api/fax/assign-line',
+  },
+  FAX_REASSIGN_LINE: {
+    METHOD: 'POST',
+    URL: '/api/fax/reassign-line',
+  },
+  FAX_USAGE: {
+    METHOD: 'POST',
+    URL: '/api/fax/usage',
   },
   DID_BILLING_DETAILS: {
     METHOD: 'POST',

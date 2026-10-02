@@ -729,13 +729,28 @@ export const reserveFaxDidNumber = (data: { did_number: string }) => {
     data,
   });
 };
-export const buyFaxDidNumbers = (data: any) => {
-  return apiClient({
-    method: routes.FAX_BUY_DID_NUMBERS.METHOD,
-    url: routes.FAX_BUY_DID_NUMBERS.URL,
-    data,
-  });
-};
+/* Fax licences (docs/FAX-LICENCE-MODEL.md). All four are quiet: the screens
+   that call them word a refusal themselves, in the place it applies to, so a
+   second toast from the request layer would only say it twice.
+
+   `faxAssignLine` orders the chosen number at the carrier and records it for
+   the named person, using a spare licence. It is never a payment.
+   `faxReassignLine` changes who a fax line belongs to and nothing else;
+   `assign_to_user_uuid: null` has to be sent to unassign - a missing field is
+   refused, so a slip cannot take a line off somebody. */
+const quietFax = (route: { METHOD: string; URL: string }) => (data: object = {}) =>
+  apiClient({ method: route.METHOD, url: route.URL, data, hideToastOnError: true } as CustomAxiosRequestConfig);
+export const getFaxLicence = quietFax(routes.FAX_LICENCE);
+export const faxAssignLine = quietFax(routes.FAX_ASSIGN_LINE) as (data: {
+  did_number: string;
+  reservation_id?: string;
+  assign_to_user_uuid?: string;
+}) => ReturnType<typeof apiClient>;
+export const faxReassignLine = quietFax(routes.FAX_REASSIGN_LINE) as (data: {
+  uuid: string;
+  assign_to_user_uuid: string | null;
+}) => ReturnType<typeof apiClient>;
+export const getFaxUsage = quietFax(routes.FAX_USAGE) as (data?: { period?: string }) => ReturnType<typeof apiClient>;
 export const getDIDBillingDetails = (data: any) => {
   return apiClient({
     method: routes.DID_BILLING_DETAILS.METHOD,
@@ -1939,6 +1954,19 @@ export const releaseDidToCarrier = (didNumber: string) => {
   });
 };
 
+/* The same call without the automatic error toast, for the numbers table,
+   which words a failed release itself: the server's message for a carrier
+   refusal can be as bare as "HTTP 404", and the reader has to be told the
+   number is still theirs. */
+export const releaseDidToCarrierQuiet = (didNumber: string) => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.RELEASE_DID_TO_CARRIER.METHOD,
+    url: `${routes.RELEASE_DID_TO_CARRIER.URL}/${didNumber}`,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
+};
+
 // User Template
 export const upsertTemplate = ({ uuid = '', ...data }) => {
   return apiClient({
@@ -3136,6 +3164,29 @@ export const logout = (data: any) => {
   });
 };
 
+/* The same endpoint, as sign-out itself calls it (lib/sign-out.ts).
+   Quiet, because nobody leaving should be shown an error about leaving; and a
+   401 is not passed to the session-expired handler, because "your session has
+   already ended" is the answer sign-out wanted, not a reason to raise the
+   Session Terminated dialog over somebody who pressed Sign out. The timeout
+   stops a request nobody is waiting for any more: sign-out itself gives up
+   after SIGN_OUT_WAIT_MS (four seconds) and carries on. */
+export const logoutThisSession = (data: {
+  type: 'single';
+  user_uuid: string;
+  device_securities: string[];
+}) => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.LOGOUT.METHOD,
+    url: routes.LOGOUT.URL,
+    data,
+    hideToastOnError: true,
+    allowUnauthorized: true,
+    timeout: 8000,
+  };
+  return apiClient(config);
+};
+
 export const renewPlan = (data: any) => {
   return apiClient({
     method: routes.RENEW_PLAN.METHOD,
@@ -4211,6 +4262,10 @@ export const buyAddon = (data: object) =>
   apiClient({ method: routes.COMPANY_ADDON_BUY.METHOD, url: routes.COMPANY_ADDON_BUY.URL, data });
 export const cancelAddon = (data: { uuid: string }) =>
   apiClient({ method: routes.COMPANY_ADDON_CANCEL.METHOD, url: routes.COMPANY_ADDON_CANCEL.URL, data });
+/* The numbers list, for the Add-ons page to count fax lines with. Quiet: a
+   count that cannot be read is said on the card ("Could not be counted just
+   now"), not raised as an error over a billing page. */
+export const allNumbersListQuiet = quiet(routes.ALL_NUMBERS_LIST);
 
 export const getSmsTemplateList = (data?: any) => {
   return apiClient({

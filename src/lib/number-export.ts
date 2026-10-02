@@ -1,5 +1,12 @@
 import { type CsvCell } from '@/lib/csv-download';
-import { labelOf, lineOf, numberTypeOf, parseActions, smsCapability } from '@/lib/number-labels';
+import {
+  isFaxLine,
+  labelOf,
+  lineOf,
+  numberTypeOf,
+  parseActions,
+  smsCapability,
+} from '@/lib/number-labels';
 import { isMainNumber, type MainNumberSettings } from '@/lib/main-number';
 
 /**
@@ -91,6 +98,17 @@ export const ownerOf = (did: any): { name: string; kind: string } => {
 
 /** Where a caller actually ends up, in the vocabulary the screens use. */
 export const routesTo = (did: any): string => {
+  /* A fax line takes no calls, so none are dropped. The file said "Nowhere —
+     calls are dropped" of the one number on the account that was working
+     exactly as bought. What does happen to it is that its faxes reach whoever
+     it is assigned to. */
+  if (isFaxLine(did)) {
+    const person = ownerOf(did);
+    if (person.kind === 'Person') return `Fax — ${person.name}'s Inbox`;
+    return String(did?.user_uuid || '').trim()
+      ? "Fax — its owner's Inbox"
+      : 'Fax — not assigned to anyone';
+  }
   const hours = parseActions(did?.forward_call_actions)?.call_handling?.business_hours;
   const type = String(hours?.type || '').trim();
   if (!type) return 'Nowhere — calls are dropped';
@@ -113,6 +131,9 @@ export const routesTo = (did: any): string => {
  * to make visible in a file somebody can sort.
  */
 export const catchesUnanswered = (did: any): string => {
+  /* The column is about calls. Scoring a fax line "No" in it would put the
+     line on somebody's list of numbers to fix. */
+  if (isFaxLine(did)) return 'Not applicable — fax line';
   const hours = parseActions(did?.forward_call_actions)?.call_handling?.business_hours;
   const type = String(hours?.type || '').trim();
   if (!type) return 'No — no call handling';

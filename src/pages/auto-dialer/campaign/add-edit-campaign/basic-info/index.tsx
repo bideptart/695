@@ -1,4 +1,5 @@
 import CustomSelect from '@/components/custom/custom-select';
+import { isFaxLine } from '@/lib/number-labels';
 import UploadContacts from '@/pages/leads/upload-contacts.tsx';
 import { DIALER_TYPE, isCampaignLocked, leadEditLock } from '../consts';
 import { Button } from '@/components/ui/button';
@@ -48,7 +49,10 @@ const BasicInformation: FC<any> = ({
   const leadLock = leadEditLock(campaignStatus, watch('dialMethod'));
   const callerIdOptions = useMemo(
     () =>
-      (inventoryNumberList || []).map(
+      /* A fax line makes no calls, so it is not a caller ID a campaign can
+         dial from. Filtered here and not where the list is fetched: the same
+         list is read elsewhere to look a campaign's own number up. */
+      (inventoryNumberList || []).filter((item: unknown) => !isFaxLine(item)).map(
         (item: { did_number: string; uuid: string; User?: any }) => {
           const number = item?.did_number?.startsWith('+')
             ? item?.did_number
