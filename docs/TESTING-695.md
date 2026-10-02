@@ -2,7 +2,9 @@
 
 Written 1 Oct 2026 for the second release of the day: branch `feature/fax-round-2` (commit
 `cc114aa9`), and brought up to date on 2 Oct 2026 for the third round, branch
-`feature/fax-round-3`. It replaces this morning's plan, which described fax as a number bought
+`feature/fax-round-3`, and again that afternoon for the plans and add-ons wiring (what each plan
+sells, the next bill, who may change a plan) and for the portal security changes on
+`feature/portal-security`. It replaces this morning's plan, which described fax as a number bought
 with a card. Fax is now sold as a licence for each fax line: what that means is in
 `docs/FAX-LICENCE-MODEL.md` and `docs/FAX-V2-CONTRACT.md`, what round 3 adds is in
 `docs/FAX-ROUND-3.md`, and the order each round goes live in is `docs/FAX-ROLLOUT-RUNBOOK.md`.
@@ -13,7 +15,11 @@ again** delivered it). No fax has been *received* yet: I1 to I18 have not been r
 built and is not live.** Sections A to N are the plan for rounds 1 and 2, with what round 3
 changes corrected where it changes it (each such row says "since round 3" or is marked in
 section 0). Sections Q to W are the round-3 behaviour. Do not run Q to W, nor the rows that say
-"since round 3", until the round-3 steps in the runbook are done and P14 to P19 read "done".
+"since round 3", until the round-3 steps in the runbook are done and P14 to P20 read "done". The
+plans and add-ons wiring (what each plan sells, the next bill, who may change a plan) goes live
+with round 3, so its rows say "since round 3" too. Rows marked **after the portal security branch
+is merged** describe code that is on `feature/portal-security` and is not in the portal on 695 yet:
+leave them NOT RUN until P21 reads "done".
 
 Run this after `staging` has been deployed to 695. `main` stays frozen until every
 **blocking** scenario passes and the owner signs section P.
@@ -55,7 +61,7 @@ fax number. Q to V, which come after N, take about another hour (V needs one mor
 | P9 | Telnyx application `FAX-MCM-695`, webhook `https://695api.mycountrymobile.com/api/fax/webhook/inbound`, outbound voice profile set | Telnyx portal | done |
 | P10 | Its Application ID is stored on 695 | `bash server/services-104/set-telnyx-fax-connection.sh 3061048511446386562` says "nothing to do" | done |
 | P11 | `TELNYX_PUBLIC_KEY` is the real 44-character key | section J | done: eight genuine events verified, and the check has **enforced** since 2 Oct 2026, 08:11 UTC |
-| P12 | The test company's plan has a fax rate card | Back office → **Plans**, and **Rate Cards** for the per-page rate ($0.007 today) | check for your test company (P19) |
+| P12 | The test company's plan has a fax rate card | Back office → **Plans**, and **Rate Cards** for the per-page rate (the provider sets it; the examples below use $0.007) | check for your test company (P19) |
 | P13 | Round 2 is deployed to 695 (runbook, round 2, step 6) | `https://695.mycountrymobile.com/version.json` names a `staging` commit that contains `cc114aa9` | done (staging `cd26f403`) |
 | P14 | Round 3: the SMS service has the third-round module (runbook, round 3, step 1) | `curl -s -o /dev/null -w '%{http_code}' -X POST localhost:3004/api/v1/fax/ledger` prints `401` (not `404`); `grep -c x-fax-carrier /var/www/prod/sms-api/dist/src/index.js` prints a number above 0 | **pending** |
 | P15 | Round 3: default-api has the third-round patch (runbook, round 3, step 2, run straight after step 1) | `grep -c MCM_NUMBERS_ROUND3_V1 /var/www/prod/default-api/dist/routers/faxRoute.js` prints a number above 0 | **pending** |
@@ -63,6 +69,8 @@ fax number. Q to V, which come after N, take about another hour (V needs one mor
 | P17 | Round 3: the old request logs are scrubbed, and scrubbed again after 00:00 UTC | `bash server/services-104/install-log-rotation.sh --scrub-old` (report only) says no file would be rewritten | **pending** |
 | P18 | Round 3: the portal is deployed to 695 (runbook, round 3, step 4) | `https://695.mycountrymobile.com/version.json` names the `staging` commit that holds `feature/fax-round-3` | **pending** (the site is on `cd26f403`) |
 | P19 | The test company's plan has a fax rate card (round 3 refuses fax, in words, on a plan without one) | Back office → **Plans**, the plan's rate cards; row V7 is the case where it has none | check for your test company |
+| P20 | Round 3: the plans and add-ons wiring is in default-api (it comes with the step of P15) | `ls /var/www/prod/default-api/dist/helpers/planWiring.js` lists the file; `grep -c MCM_NUMBERS_ROUND3_V1 /var/www/prod/default-api/dist/controllers/UserController.js` prints a number above 0 | **pending** |
+| P21 | The portal security changes (`feature/portal-security`) are in the portal on 695 | `https://695.mycountrymobile.com/version.json` names a `staging` commit that holds the last commit of that branch (`git log -1 feature/portal-security`) | **pending** (not merged) |
 
 **What you need**
 
@@ -78,7 +86,8 @@ fax number. Q to V, which come after N, take about another hour (V needs one mor
 | Operator | For the rows marked *(operator)*: somebody with a shell on 695 and the Telnyx and Stripe dashboards |
 | Admin C | *(optional, for V)* An admin of the same company whose role has **Virtual Number → Buy** and **Assign Number**, and neither **Virtual Number → Release** nor **Billing → Change Plan**. The account owner passes every permission check, so Admin C must not be the owner |
 | A mailbox | *(for S6 to S9)* The mailbox User B's e-mail address points to, readable by the tester |
-| Optional | A company on a trial (E22), a second admin (K5), an admin of a different company (N3), a company on a plan with no fax rate card (V7), a password-protected PDF (G19, R10), a Far end whose machine can be switched off (T9) |
+| Optional | A company on a trial (E22), a second admin (K5), an admin of a different company (N3), a company on a plan with no fax rate card (V7, V8), a password-protected PDF (G19, R10), a Far end whose machine can be switched off (T9), a private window for the public pricing page (C40), a spreadsheet program (F30), a person whose seat has no included number left, named by the operator (U11, U12) |
+| Browser tools | *(for M9 to M13, after the portal security branch is merged)* A browser whose developer tools can show Local Storage and Session Storage (Chrome and Edge: **Application**; Firefox: **Storage**), the **Console** and the **Network** panel |
 
 **Names used below**
 
@@ -142,12 +151,12 @@ Do not use **Delete** on the row at any point.
 | C6 | Admin A | **Admin settings → People** → any person's row menu → **Add a fax line** | A dialog headed "Add a fax line". "Fax licence, a month" shows the new price. Press **Cancel** | |
 | C7 | Back office | Put **Price** back to the figure from C2 and press **Update** | The row shows the old price | |
 | C8 | Back office | Set **Purchasable here** to "No - shown, not sold here", type a sentence of your own in **Reason shown to the admin** (example: "Fax is paused for a test."), press **Update** | Purchasable reads "No - " and your sentence | |
-| C9 | Admin A | Reload the Add-ons page | The fax card is still there with its price and its "Pages included" line. Where the buttons were it says your sentence. No **Buy licences**. The "Fax lines" row says your sentence and has no **Add a fax line** | |
+| C9 | Admin A | Reload the Add-ons page | The fax card is still there with its price and its "Pages included" line. The row "On your plan: 1" says your sentence and then, since round 3: "What you already hold stays on your plan and renews with it until you stop it; once stopped it ends with the period." It still has **Stop**, because the company holds a licence it pays for, and no **Buy licences**. The "Fax lines" row says your sentence and has no **Add a fax line**. A failure is a card with no **Stop** (a licence that is held can be stopped whether or not it is still sold) | |
 | C10 | Admin A | **People** → a row menu → **Add a fax line** | The dialog shows your sentence in a yellow box. No "Choose a number", no price, and only **Close** | |
 | C11 | Admin A | **Inbox → Fax** (as the owner of L1) | L1 is still in "Fax number" and its conversations still open: not on sale stops new lines, not the lines that exist | |
 | C12 | Back office | Set **Purchasable here** back to "Yes - can be bought" and press **Update** | Purchasable reads "Yes" | |
 | C13 | Back office | **Edit** → under "Included on these plans" choose the test company's plan in "Add a plan..." → set it to "Not available on this plan" → **Update** | Included on reads "1 plan blocked" | |
-| C14 | Admin A | Reload the Add-ons page | Where the buttons were the card says "Not available on your plan." The "Fax lines" row says "Fax licences are not available on your plan." No **Buy licences**, no **Add a fax line** | |
+| C14 | Admin A | Reload the Add-ons page | The row "On your plan: 1" says "Not available on your plan." and then, since round 3: "What you already hold stays on your plan and renews with it until you stop it; once stopped it ends with the period." It still has **Stop**. The "Fax lines" row says "Fax licences are not available on your plan." No **Buy licences**, no **Add a fax line** | |
 | C15 | Admin A | **People** → a row menu → **Add a fax line** | "Fax licences are not available on your plan." Nothing to choose; only **Close** | |
 | C16 | Back office | **Edit** → change that plan's line to "Add-on (extra, at this price)" and type a price of its own in "Base price" (example: 7) → **Update** | Saved | |
 | C17 | Admin A | Reload the Add-ons page | The fax card shows the plan's own price ("$7.00"), not the one from C2 | |
@@ -158,10 +167,22 @@ Do not use **Delete** on the row at any point.
 | C22 | Admin A | **People** → a row menu → **Add a fax line** | "Fax licence, a month" reads "No charge on your plan"; "One-off fee" reads "None". Press **Cancel** | |
 | C23 | Back office | **Edit** → press **Remove** on that plan's line → **Update** | Included on reads "Every plan, as an add-on" again | |
 | C24 | Back office | Row menu → **Deactivate** | Status reads "Inactive" | |
-| C25 | Admin A | Reload the Add-ons page | There is no fax card at all | |
+| C25 | Admin A | Reload the Add-ons page | There is no fax card: the portal lists only what the server offers. Below the cards, since round 3, a heading "On your plan, and no longer on offer" and the sentence "These are not sold any more, so they have no card above." followed by "What you already hold stays on your plan and renews with it until you stop it; once stopped it ends with the period." Under it a card named after the licence (the name it was bought under) with a line for what the company holds (L1's licence reads "1 at $0 a number a month"), "Renews with your plan.", and **Stop**. No price, no **Buy licences**, no **Add a fax line**. A failure is that heading missing while the company holds licences: they would then renew with no way to stop them | |
 | C26 | Admin A | **People** → a row menu → **Add a fax line** | "Fax licences are not on sale." (or the sentence from C8, if the back office kept it). Only **Close** | |
 | C27 | Back office | Row menu → **Activate** | Status reads "Active" | |
 | C28 | Admin A | Reload the Add-ons page | The fax card is back and every figure is what it was in C3 | |
+| C29 | Back office | **Edit** → under "Included on these plans" choose the test company's plan in "Add a plan..." → "Not available on this plan" → **Update** (as C13) | Included on reads "1 plan blocked" | |
+| C30 | Admin A | Reload the Add-ons page. Press **Stop** on the fax card and read the question; then press **Keep it** (since round 3) | A question headed "Stop Internet fax?": "1 at $… a number a month stays on your plan until the end of the current plan period and is not charged again after it. Nothing is refunded for the time left." The price is the one the licence was bought at (L1's reads "$0"), not today's. **Keep it** closes the question and changes nothing. A failure is a card with no **Stop**: what is held and paid for can be stopped on a plan that no longer sells it | |
+| C31 | Admin A | **Billing → Plan**. Under "What each plan includes" find the line "Add-ons on each plan", the fax row in it, and the column of your own plan (since round 3) | A dash, with no price, although the back office row has one. Hover over it, or move to it with the keyboard: "Not available on this plan. Not available on your plan." (the plan's words, then the server's own sentence). A failure is a price, or the word "Included", in that cell | |
+| C32 | Back office | **Edit** → change that plan's line to "Add-on (extra, at this price)" and type a price of its own in "Base price" (example: 7) → **Update** (as C16) | Saved | |
+| C33 | Admin A | Reload **Billing → Plan**; the fax row of "Add-ons on each plan"; your plan's column (since round 3) | The plan's own price, in the screen's own money: "$7.00 a number a month", and under it the one-off fee: "plus $0.79 once" (examples; read yours). Another plan's column reads as that plan is sold: "Included"; its own price; "Price not set" where it is sold and no price is set; "Sold separately" for an add-on that is bought somewhere other than Add-ons (a number, for one); or a dash. A failure is the catalogue's price in your column where the plan has one of its own | |
+| C34 | Back office | **Edit** → change that plan's line to "Included (free on this plan)" → **Update** (as C19) | Included on reads "1 plan free" | |
+| C35 | Admin A | Reload **Billing → Plan**; the fax row of "Add-ons on each plan"; your plan's column (since round 3) | "Included", in green, with no price and no "plus … once". A failure is a price | |
+| C36 | Admin A | **Billing → Add-ons**: press **Stop** on the fax card, read the question, press **Keep it** (since round 3) | "Stop Internet fax?" and "1, included with your plan stays on your plan until the end of the current plan period and is not charged again after it. Nothing is refunded for the time left." No price in the question, whatever price the licence row carries. **Keep it** changes nothing. A failure is a price in the question | |
+| C37 | Admin A | **Billing → Licences & resources**, tab **Licences** (since round 3) | Under the plan seats the fax licence reads "1 × Included with your plan — not charged while you are on it" and, in the last column, "Included": not a quantity × price and not an amount. "Add-ons, a month" leaves it out. A failure is a price or an amount on that line | |
+| C38 | Admin A | **Billing → Plan**, the card "Next Billing", the add-on line for the fax licence (since round 3) | "1 × Internet fax", under it "Included with your plan", and on the right "No charge". No "$" on that line. A failure is a "$" figure there | |
+| C39 | Back office | **Edit** → press **Remove** on that plan's line → **Update** (as C23) | Included on reads "Every plan, as an add-on" again | |
+| C40 | Admin A | Open a private window, not signed in, at https://695.mycountrymobile.com/pricing; open the product tab of the test company's plan, press **Compare features**, and at the foot of the table find the section "Add-ons" (since round 3) | A row for each add-on the back office lists, and a column for each plan. Where a plan includes it: "Included". Where it sells it: its price ("… a number a month") and under it "plus … once". Where it does not: a dash that explains itself on hover or from the keyboard ("Not available on this plan."), without the sentence the server writes for a signed-in company's own plan, and with no price. No tick on any add-on row and no cell that says only "Add-on". If the plan list carries no add-ons the section is replaced by one sentence with no figure in it | |
 
 ## D. The Add-ons page: holding and buying fax licences — blocking
 
@@ -179,8 +200,17 @@ Signed in as Admin A, on **Admin settings → Billing → Add-ons**.
 | D8 | Admin A | **REAL PAYMENT.** With "How many?" at 1, choose or enter the card and press **Pay $…** (the button carries "Total today") | A green message "Payment completed successfully". The dialog closes. No 3-D Secure window. If the message goes on "The add-on will appear on your account shortly.", the card was charged and the licence has not been recorded yet: write it down, **do not pay again**, reload the page after a minute, and record FAIL if the licence is still not there | |
 | D9 | Admin A | Read the fax card | "2 held · 1 in use · 1 spare". "On your plan: 2". The "Fax lines" row now says "1 fax licence spare. This uses it — nothing extra to buy." | |
 | D10 | Operator | Open the payment in the Stripe dashboard | One payment, equal to "Total today" in D8 to the cent | |
-| D11 | Admin A | **Billing → Licences & resources**, tab **Licences** | Under the plan seats, a line for each fax licence purchase with its quantity and the price it was bought at (the one for L1 at $0), and a line "Add-ons, a month" | |
+| D11 | Admin A | **Billing → Licences & resources**, tab **Licences** | Under the plan seats, a line for each fax licence purchase still running: the add-on's name, under it "1 × $… a number a month", in the middle column "1 × $…" (the price it was bought at: L1's licence at $0.00) and in the last column its amount (since round 3 an amount, not the word "Included"), and a line "Add-ons, a month" that adds the amounts | |
 | D12 | Admin A | Same page, tab **Fax** | A card "Fax lines" with "Period" and this month's name; "Fax licences": "2 held · 1 in use · 1 spare"; "Pages included": "1,000 a line, each month"; one line for L1 with its owner's name and "… of 1,000 included pages used"; at the foot "Received faxes cost nothing and are not counted." | |
+| D13 | Admin A | **Admin settings → Billing → Plan**; the card "Next Billing" (since round 3: P15, P18, P20) | A figure with "for the next month, before tax" beside it ("for the next year, before tax" on a yearly plan) and "Auto-renews on" a date. Under it "Next bill, before tax :" and a table: the plan, a line for each add-on the company holds, and "Total, before tax". No line "Next billing charges for … licenses :" and no sum written "$… X … = $…": either one means the portal did not get the server's next bill (P15, P20) | |
+| D14 | Admin A | The plan line of that table | The plan's name, under it "N seats" (the seats the next renewal charges for), and on the right the plan's amount before tax. It is the server's figure: a company on a discount sees what it pays, not the list price times the seats (a six-month plan is the exception: O11). A failure is a plan amount equal to the list price times the seats where the company pays less | |
+| D15 | Admin A | The add-on lines of that table (after D8 the company holds two licences) | One line for each licence purchase still running: "1 × Internet fax", under it "… each", and its amount on the right. L1's licence, held at nothing (P7), reads "1 × Internet fax" with "No charge" on the right, no "$" on the line, and not "Included with your plan": the plan does not include it, the company holds it at no charge. A licence that has been stopped is not a line (F29) | |
+| D16 | Admin A | The last line, "Total, before tax", and the figure at the top of the card | They are the same figure, and it is the plan's amount plus the add-ons' amounts. Add them up: the portal adds nothing, so a total that is not that sum is a FAIL; tell the operator | |
+| D17 | Admin A | **Billing → Summary**, tab **Current billing** (if it says "Example only.", press **Show my real billing**) | "Next bill estimate" shows the same total, and under it "Plan $… · add-ons $… · before tax". Below the figures a table "Next bill" with the column "Amount, before tax" and the same lines as D14 to D16. No sentence saying that the estimate "does not include" the add-ons. A failure is a total that is not D16's | |
+| D18 | Admin A | **Billing → Licences & resources**, tab **Licences**, the panel under the table: "Seats you pay for next" | The number of seats and, beside it, the plan's amount of D14: "($…/month, before tax)" ("/year" on a yearly plan). A failure is another amount | |
+| D19 | Admin A | *(optional — cannot be forced by hand; `e2e/25-next-bill-and-plan-add-ons.spec.ts` covers it)* If the server cannot work a part of the bill out | That part reads "Not available yet", on its own line and, with it, on the total and at the top of the card; never "$0.00". A failure is a "$0.00" where "Not available yet" belongs | |
+| D20 | Admin A | *(optional — it asks for a cancellation; do not run it in the last days of a period, and do D21 straight after)* **Billing → Plan** → **Cancel Subscription** and, in the dialog "Confirm Cancellation", **Confirm** | The card "Next Billing" is gone and the page says "A cancellation request is active, with cancellation set for" the date, "Revoke to continue your subscription", with **Revoke Request**. **Billing → Summary**: "Next bill estimate" reads "No further bill" and under it "A cancellation is pending, so nothing will be charged when this period ends." Neither says "$0"; a bill printed as "$0.00" is a FAIL | |
+| D21 | Admin A | Press **Revoke Request** and, at "Are you sure, you want to revoke your plan cancellation request?", **Confirm**; reload **Billing → Plan** | The cancellation request is gone and "Next Billing" is back with the figures of D13 to D16. A failure is a card that stays missing: tell the operator before anything else | |
 
 ## E. Adding a fax line — blocking
 
@@ -252,6 +282,9 @@ Signed in as Admin A, on **Admin settings → Numbers → All numbers**.
 | F25 | Admin A | **Billing → Add-ons**. With licences from more than one purchase the fax card has one **Stop** for each, named by what it is ("Stop 1 at $10 a number a month"). Press the one for a licence you bought in this plan, then **Stop at the end of the period** | A green message that it ends with the current plan period. Under the card: "Stopping: 1 ends" and a date. The card reads "3 held · 2 in use · 0 spare" until that date (since round 3): the stopped licence is still held, and counts towards the most you may hold, but it is no longer spare because it is not staying. **Billing → Licences & resources → Licences** shows which licence it was: that line now says "ends" and the date | |
 | F26 | Admin A | Press a **Stop** that is still there, and confirm | A red message "Release a fax line first." Two licences carry on and two lines use them | |
 | F27 | Admin A | **People** → a row menu → **Add a fax line** (since round 3) | The dialog does **not** say a licence is spare: a stopped licence cannot carry a new line. It says "All your fax licences are in use. Adding this line buys another." and shows the price and "Due today, before tax". Press **Cancel** | |
+| F28 | Admin A | **Numbers → Released** → **Bring back** on L3 (it was released in F24, and the licence stopped in F25 left none spare) (since round 3) | A red message, the server's sentence: "No fax licence is spare." L3 stays in the panel "Can still be brought back" and is not in **All numbers**. A failure is "L3 is back on the account" while the fax card reads "3 held · 2 in use · 0 spare": a line would then outlive its licence | |
+| F29 | Admin A | Reload **Billing → Plan** and read the card "Next Billing" beside **Billing → Licences & resources → Licences** (since round 3) | The licence that says "ends" and a date on the Licences tab (F25) is not a line of the next bill; the other licences are, each with its amount or "No charge". A stopped licence is paid up to the end of its period and is not charged again. A failure is a line for the stopped licence | |
+| F30 | Admin A | **Numbers → All numbers** → L2 → **Edit Label**, type `=1+1`, press **Save label**; then press **Export** above the table and open the file it saves ("numbers-", today's date, ".csv": "numbers-2026-10-02.csv" on 2 Oct 2026) in a spreadsheet *(after the portal security branch is merged)* | "Exported N numbers." In L2's row the Label cell shows the characters `=1+1` as text (some spreadsheets show an apostrophe in front of it) and not the figure 2; no cell in the file shows a result or an error, and each "Phone number" is text. A failure is a cell that computes. Put the label back to "Accounts fax" (F4) afterwards | |
 
 From here on the company has L1 and L2 in use, and L3 waiting out its 30 days.
 
@@ -285,7 +318,7 @@ appendix 2, rows 5 to 7.
 ## H. Money: the included pages, the pages beyond them, refunds — blocking
 
 A fax inside the line's included pages costs nothing. Pages beyond them are charged a page
-at a time, from the company's balance, at the plan's fax rate ($0.007 a page today). To see
+at a time, from the company's balance, at the plan's fax rate (the rate card's figure; the examples use $0.007 a page). To see
 that happen without sending a thousand pages, this section lowers the included pages for a
 few minutes and puts them back in H21. While they are lowered they are lowered for every
 company on this site.
@@ -421,9 +454,17 @@ dialogs without paying.
 | M6 | Admin A | *(optional — needs the browser console)* Plant a 25-minute-old note as in appendix 3, then open **Numbers → All numbers** | A yellow strip above the table with the number, a badge "Fax · Not confirmed" and: "We could not confirm this order. It was placed 25 minutes ago and the number is still not in your inventory. Your card may have been charged. Do not buy this number again - contact support and quote +12025550100, and they will find the order." It does **not** say the card was not charged, and it does not say "cancelled" | |
 | M7 | Admin A | *(optional)* Plant a 1-minute-old note as in appendix 3, then reload | A blue strip with a badge "Fax · Setting up" and: "Payment authorized. This number is being set up - it should appear in the list below on its own, usually within a minute." After ten minutes it turns into the strip from M6 | |
 | M8 | Admin A | *(optional)* Press the cross on the strip | The strip goes and does not come back on a reload | |
+| M9 | Admin A | *(after the portal security branch is merged)* Plant the note of M6 in its **first** form (appendix 3: no owner named), then open **Numbers → All numbers** | No strip: a note that does not name the person signed in, in their company, is deleted unread. Open the browser's **Application** panel (Firefox: **Storage**) → **Local Storage** → this site: the entry `mcm.pendingNumberPurchases.v1` is gone. A failure is a strip | |
+| M10 | Admin A | *(after the portal security branch is merged; optional)* Make L2 nobody's (**Numbers** → L2 → **Reassign fax line** → "Nobody — take it off User B and leave it unassigned"), plant a note in its **second** form (appendix 3) with L2's number and `assignTo` naming User B's id, then open **Numbers → All numbers** | A blue strip with the number and "Fax · Arrived": "This fax line has arrived. A note in this browser says it was ordered for User B. It is not assigned to anyone yet. Nothing has been changed." (User B's name is the server's, not the note's.) Wait a minute: the line is still nobody's. Press **Give it to User B…**: "Give L2 to User B?", "A note in this browser says fax line L2 was ordered for User B. If you go ahead, faxes sent to L2 will arrive in User B's Inbox from now on. Nothing changes unless you confirm." with **Leave it as it is** and **Give the line to User B**. Press **Leave it as it is**, then the cross on the strip: the strip goes, the entry is removed, the line is still nobody's. A failure is the line moving without the question. Give L2 back to User B afterwards (I16) | |
+| M11 | Admin A | *(after the portal security branch is merged)* Use the portal for a few minutes: open Inbox, People, Numbers and Billing, and in **Directory → People** open a row's menu and choose **Add to favourites** (it then shows in **Directory → Favourites**). Open the browser's **Application** panel (Firefox: **Storage**) → **Local Storage** → this site, and **Session Storage**: see what is there (names only; do not read a value out). Then press **Sign out** and look again | Before: several entries. After the sign-in page appears, Local Storage holds only entries that belong to the browser and not to a person: `ucaas-device-id`, `ucaas-remember-device` and `ucaas-device-secret` (the last two belong to the sign-in page's "remember this device" box and may not be there), `mcm-theme`, `org_uuid`, `mcm-site-info:` followed by the site, `mcm_chat_sidebar_width_v2`, `mcm_contact_panel_width`, `unified_webrtc_audio_devices_v1`, `mcm_sip_browser_contact_v1`, `signup_v2` and `fax695TestRun.v1` (the test run's own notes). Session Storage is empty. A failure is the session token (`ucaas-public-token`) or an entry that carries a person's id, notes, filters or favourites (`mcm-directory-favourites`, `mcm.pendingNumberPurchases.v1`, a name that ends in a person's id). An entry you do not recognise: write its name down and ask the operator | |
+| M12 | User B | *(after the portal security branch is merged)* In the same browser, right after M11, sign in as User B and open **Directory → Favourites** | "No favourites yet — open People or External Contacts and use the ☆ on a row to pin someone here." Nothing of Admin A's is shown. A failure is the row Admin A starred | |
+| M13 | Admin A | *(after the portal security branch is merged)* Open the browser's **Console** panel (Firefox: **Web Console**), clear it, reload the portal, and use Dashboard, **Inbox → Fax** (open a received fax's PDF), Numbers and Billing for a few minutes. Then in the **Network** panel choose **Offline**, press the refresh button on a fax conversation, and go back online | Nothing printed shows the signed-in person (an object with a name, an e-mail or ids), a session token ("Bearer" and letters), the web address of a fax document (an address with `/fax/` and a file name in it), or the body of a request. A failed request that is printed shows no `Authorization` header, and its `data`, where it sent a body, reads `[removed]`. Lines with none of that are fine. A failure is any of the four on screen | |
 
 Nothing in this release makes such a note: a fax line is added, or it is not (E16). The
-strip is kept for the notes the old purchase left in people's browsers.
+strip is kept for the notes the old purchase left in people's browsers. After the portal security
+branch is merged a note is read only for the person it names, in their company, and for a day at
+most (M9, M10); until then M6 and M7 plant the note as appendix 3 gives it first, and after it they
+need its second form, which names its owner.
 
 ## N. Nothing else broke — blocking
 
@@ -555,18 +596,21 @@ number X**.
 | U6 | Admin A | After U5 | A green message: "Number released. It is kept for 30 days in case you need it back. After that it cannot be brought back." (a call number's message says nothing about the carrier: section O, row 9). X leaves **All numbers**. User B no longer has it and it is not their caller ID | |
 | U7 | Admin A | **Numbers → Released**; also open the same page in a second browser tab and leave it | A panel "Can still be brought back": "A released number can be brought back for 30 days. It comes back unassigned, with no call handling. After 30 days it cannot be brought back." X's row: "Number", "Label", "Time left to bring it back" reading "30 days left" (or "29": the server's count) and a **Bring back** button | |
 | U8 | Admin A | In the first tab press **Bring back** on X | A green message in the server's words: "X is back on the account. It is unassigned and has no forwarding; set those up again from Numbers." X leaves the panel and is in **All numbers** with "Not routed", assigned to nobody | |
-| U9 | Admin A | In the second tab, whose list is out of date, press **Bring back** on X | A red message in the server's own words (it says the number is not waiting to be released); the row goes when the list is read again; X stays on the account. A refusal never says the number is back | |
+| U9 | Admin A | In the second tab, whose list is out of date, press **Bring back** on X | A red message, the server's sentence: "That number is not waiting to be released, or its 30 days are over and it can no longer be brought back." The row goes when the list is read again; X stays on the account. A refusal never says the number is back | |
 | U10 | Admin A | Release X again, as in U5, and leave it released | It is on the **Released** panel, and not in **All numbers**. It stays released | |
+| U11 | Admin A | *(after the portal security branch is merged; needs a person whose seat has no included number left, which the operator can name, and the operator's word that `INCLUDED_NUMBER_MODE=report` is not set: in that mode a number is ordered instead)* **People** → that person's row menu → **Assign a number**; turn **Choose From Inventory** off (if the dialog has no such switch it offers only numbers the company owns, and this row is BLOCKED for that person); choose a country, a state, an area code, a number group and a number; press **Assign Number** | A red box: "… was not given a number." with the server's sentence "This seat has no included number left. Buy a number for it instead." and "Nothing else about them has changed. Give them a number the company already owns with **Choose From Inventory**, or buy one in Numbers." (**buy one in Numbers** is a link to **Numbers → All numbers**). Nothing says a number was assigned and the person is unchanged in People. Before the branch is merged the same sentence is a red message and nothing more. A failure is a green "Number assigned." for that person | |
+| U12 | Admin A | *(after the portal security branch is merged; optional — it adds a person, who is sent an invitation: use an address you can read, and remove the person afterwards in People. The company needs a spare seat; if the wizard asks for a card, stop)* **People → Add people**, fill in one person, press **Add 1 person**, and read the dialog "Person added" | "They can sign in now, but they have no phone number yet." Where the answer to adding the person says the new seat has no included number left, under it "…: this seat has no included number left, so a new one cannot be given here. Buy a number in Numbers, or give them one the company already owns.", with **Go to Numbers** and **Do it later** and no **Assign a number now**. Where the seat has one, or the answer does not say: "Calls to them will not connect until one is assigned." and **Assign a number now** (going on orders a real number at no charge, or is refused as in U11: press **Do it later** unless that is wanted). A failure is **Assign a number now** offered under the sentence about no included number, or a green message that a number was assigned to somebody who was refused | |
 
 ## V. Who may spend and release; a plan with no fax rates — blocking
 
 Round 3 stops anybody signed in from spending the company's money or giving its numbers away with a
 hand-made request. Buying or stopping an add-on now needs **Billing → Change Plan**; releasing a
-number, and **Bring back**, need **Virtual Number → Release**. The account owner always passes.
-V1 to V5 need **Admin C** (section 0). Run them in the state section N leaves: no licence spare, so
-that nothing below can succeed by accident. If a refusal that a row expects does not happen, record
-FAIL at once and tell the operator: either the permission check is not enforcing, or Admin C's role
-has the permission after all.
+number, and **Bring back**, need **Virtual Number → Release**. Scheduling a plan change, withdrawing
+one, and paying to change the plan now need **Billing → Change Plan** as well (V9, V10, W12).
+The account owner always passes. V1 to V5 and V9 need **Admin C** (section 0). Run V1 to V5 in the
+state section N leaves: no licence spare, so that nothing below can succeed by accident. If a
+refusal that a row expects does not happen, record FAIL at once and tell the operator: either the
+permission check is not enforcing, or Admin C's role has the permission after all.
 
 | ID | As | Do this | You should see | Tick |
 |---|---|---|---|---|
@@ -576,7 +620,10 @@ has the permission after all.
 | V4 | Admin C | **Numbers → All numbers** | No **Release Number** on any row, voice or fax, whatever its owner | |
 | V5 | Admin C | **Numbers → Released** | The panel "Can still be brought back" lists X with its time left, and has no **Bring back** button | |
 | V6 | Admin A | The same page | Admin A (the owner) sees **Release Number** and **Bring back**: nothing was taken from the people who may | |
-| V7 | Admin of a company on a plan with no fax rate card | *(optional — needs such a company; the back office will not save a plan without one, so only an older plan has none)* **Billing → Add-ons**, then **People** → **Add a fax line**, then, if the company has a line, **Inbox → Fax → New → Send New Fax** with the 1-page PDF to the Far end | The fax card, in place of the buttons, and the "Fax lines" row say "Fax is not available on your plan yet."; no **Buy licences**, no **Add a fax line**; the dialog shows the same sentence and only **Close**. The send is refused with "Faxes cannot be sent on your plan yet: it has no fax rates. Faxes you receive are not affected." and the composer stays open with the file still attached; nothing is charged and nothing appears in the conversation. A fax sent to the line still arrives | |
+| V7 | Admin of a company on a plan with no fax rate card | *(optional — needs such a company; the back office will not save a plan without one, so only an older plan has none)* **Billing → Add-ons**, then **People** → **Add a fax line**, then, if the company has a line, **Inbox → Fax → New → Send New Fax** with the 1-page PDF to the Far end | The fax card says "Fax is not available on your plan yet.", in the row "On your plan: N" (in "Add to your plan" if the company holds no licence) and in the row "Fax lines". No **Buy licences** and no **Add a fax line**. A company that holds licences still has **Stop**, and under the sentence: "What you already hold stays on your plan and renews with it until you stop it; once stopped it ends with the period." The dialog **Add a fax line** shows the same sentence and only **Close**. The send is refused with "Faxes cannot be sent on your plan yet: it has no fax rates. Faxes you receive are not affected." and the composer stays open with the file still attached; nothing is charged and nothing appears in the conversation. A fax sent to the line still arrives | |
+| V8 | Admin of the same company | *(optional, as V7)* **Billing → Plan**, "What each plan includes", "Add-ons on each plan", the fax row, your plan's column (since round 3) | A dash with no price. Hover over it, or move to it with the keyboard: "Not available on this plan. Fax is not available on your plan yet." Another plan's column, one that has a fax rate card, reads as that plan sells fax. A failure is a price, or "Included", in a plan that cannot send | |
+| V9 | Admin C | **Billing → Plan**, beside "Current Plan" (since round 3) | No **Change Plan** button: the portal does not offer it to a role without Billing → Change Plan, and the server refuses a hand-made request for it (W12). **Cancel Subscription** is not hidden by the portal; the server decides what it does, so leave it alone here. A failure is a **Change Plan** button | |
+| V10 | Admin A | The same screen (a company that is not on a trial) | **Change Plan** is there: the account owner passes every permission check. A failure is an owner without it | |
 
 ## W. Operator checks for round 3 — blocking
 
@@ -595,6 +642,9 @@ Read-only, unless a row says otherwise. Never paste a key into a note; counts ar
 | W9 | Another company's number is answered as not found | Appendix 2, row 14 | Not found, nothing changed | |
 | W10 | The history cannot be read wider than it should | Appendix 2, row 15 | User B sees only their own line; a line that is not theirs has no faxes | |
 | W11 | The carrier's key is rotated | The carrier's portal: a new API key. Stored where the old one was kept; first check whether another deployment uses it | Faxes still send and arrive; recommended after W4 | |
+| W12 | A plan change by hand is refused, in words | Appendix 2, rows 16 and 17 | Without the permission: 403 for both requests. With it: 422 and the five sentences of row 17 | |
+| W13 | Signing out ends only the caller's own sessions | Appendix 2, row 18 | 403, and nobody else's sessions were ended | |
+| W14 | A retired route answers in words | Appendix 2, row 19 | 410 "This route has been retired." | |
 
 
 ## O. Known not to work yet, and not built
@@ -614,10 +664,12 @@ section P.
 | 8 | The backend is patched compiled code | default-api and the SMS service were changed by patch scripts, not rebuilt from source. A rebuild from older source loses the changes; re-run the install and apply scripts after one (the order is in the runbook, "Still accepted") |
 | 9 | A released call number is not yet handed back to the carrier | The nightly job (02:30 UTC) only reports, and keeps the row, until `VOICE_NUMBER_RELEASE_MODE=release` is set after the pre-checks in the runbook (three numbers released on 7 Sep, listed in the release notes, must be checked with the other deployment first). The server's sentence on a release, "...then given back to the carrier", is true of a fax line and not yet of a call number |
 | 10 | The carrier's key was readable in a log | The two real sends of 2 Oct wrote it, in clear, to the SMS service's request log. The scrub masks it; rotating the key at the carrier afterwards is recommended (W11) |
+| 11 | A six-month plan renews at the plan's price today | The renewal job finds a company on a six-month cycle never to be "on the same cycle" it bought, so it charges the plan's price as it stands, not the price the company bought at; one-, three- and twelve-month companies are charged what they bought at. The next bill on Billing (D13 to D18) asks the same rule, so it shows what will be charged, not what was agreed. Kept as the job has always behaved |
 
 ## P. Sign-off — what lifts the freeze on `main`
 
 - [ ] Every scenario in A–N and Q–W is PASS, or is a recorded known gap the owner has accepted in writing.
+- [ ] The rows marked "after the portal security branch is merged" (F30, M9 to M13, U11, U12) are PASS, or the owner has written down that the branch is not in the portal yet and they stay NOT RUN.
 - [ ] No FAIL is open. No blocking scenario is NOT RUN, apart from rows marked optional.
 - [ ] Every gap in section O is accepted by the owner in writing, or has a date.
 - [ ] Every setting changed in C, E and H is back to what was written down in C2.
@@ -640,23 +692,23 @@ For whoever has to find the cause of a FAIL. The tester does not need this.
 
 | Section | Server calls behind it | Automated check |
 |---|---|---|
-| C | Back office `POST /api/admin/addon/upsert`; portal `GET /api/company-addon/catalogue`, `POST /api/fax/licence` | `e2e/12`, `e2e/14` |
-| D | `GET /api/company-addon/catalogue`, `POST /api/company-addon/quote`, `buy`, `cancel`, `POST /api/fax/licence`, `POST /api/fax/usage` | `e2e/12`, `e2e/15` |
+| C | Back office `POST /api/admin/addon/upsert`; portal `GET /api/company-addon/catalogue`, `POST /api/fax/licence`, `POST /api/company-addon/list` (what is held), `GET /api/plan/list` (each plan's `addons`, for C31 to C40) | `e2e/12`, `e2e/14`, `e2e/24`, `e2e/25` |
+| D | `GET /api/company-addon/catalogue`, `POST /api/company-addon/quote`, `buy`, `cancel`, `POST /api/fax/licence`, `POST /api/fax/usage`; `POST /api/user/current-plan-detail` (its `next_bill`, for D13 to D21); `POST /api/plan/change/request` and `GET /api/plan/cancel/request/:uuid` for D20, D21 | `e2e/12`, `e2e/15`, `e2e/24`, `e2e/25` |
 | E | `POST /api/fax/licence`, `available-did-numbers`, `reserve-did-number`, `assign-line`; `POST /api/company-addon/quote`, `buy` | `e2e/09`, `e2e/14` |
-| F | `PATCH /api/did/:uuid`, `POST /api/fax/reassign-line`, `DELETE /api/did/delete-did/:number`, `GET /api/did/pending-release` and `POST /api/did/undo-release/:uuid` | `e2e/13`, `e2e/16` |
+| F | `PATCH /api/did/:uuid`, `POST /api/fax/reassign-line`, `DELETE /api/did/delete-did/:number`, `GET /api/did/pending-release` and `POST /api/did/undo-release/:uuid`; `POST /api/user/current-plan-detail` for F29; nothing of its own for F30: the Numbers export is made in the browser from the rows the list sent | `e2e/13`, `e2e/16`, `e2e/25`, `tests/number-row-actions-test.cjs` |
 | G | `POST /api/fax/did/number/assigned`, `send`, `list`, `to-number-list` | `e2e/09`, `e2e/10` |
 | H | `POST /api/fax/send` (the claim on the included pages, then the charge), `POST /api/fax/usage`, the settlement on the carrier's last event | `e2e/10`, `e2e/15` |
 | I | `POST /api/fax/webhook/inbound`, `to-number-list` (unread counts), `list` with and without `peek` | `e2e/10` |
 | J | The signature check on `/api/fax/webhook/inbound` | — |
 | K | `idempotency_key` on `POST /api/fax/send`; settling a fax once | `e2e/10` |
 | L | — | `e2e/08`, and the "on a phone" parts of `e2e/10`, `12`, `13`, `14`, `15` |
-| M | `POST /api/logout`; the browser's own note of an old purchase | `e2e/06`, `e2e/11`, `e2e/10-pending-purchase-notice` |
+| M | `POST /api/logout`; the browser's own note of an old purchase; M9 to M13 (after the portal security branch is merged) read the browser's storage and console only | `e2e/06`, `e2e/11`, `e2e/10-pending-purchase-notice` (`e2e/06`'s storage test and the owner tests of `e2e/10-pending-purchase-notice` are on `feature/portal-security`) |
 | Q | `POST /api/fax/ledger` (default-api) → `POST /api/v1/fax/ledger` (SMS service); `POST /api/fax/usage` for the line choice | `e2e/18` |
 | R | Nothing of its own: the cover is built in the browser as page 1 of the uploaded PDF, and `POST /api/fax/send` carries the page count with it | `e2e/19` |
 | S | The socket event `fax_received`, `POST /api/fax/list` with `peek`, `to-number-list`; the e-mail is sent by `POST /api/fax/webhook/inbound` when the SMS service says the fax has just arrived | `e2e/17-fax-arrival-push` |
 | T | `POST /api/fax/list` every 5 seconds while a fax is under way; the failure sentences are `src/lib/fax-thread.ts`; `fileName` on `POST /api/fax/send` | `e2e/22` |
-| U | `POST /api/did/billing-details`, `POST /api/didw/create-order`, `DELETE /api/did/delete-did/:number`, `GET /api/did/pending-release`, `POST /api/did/undo-release/:uuid` | `e2e/21`, `e2e/13` |
-| V | `POST /api/company-addon/buy` and `cancel`, `DELETE /api/did/delete-did/:number`, `POST /api/did/undo-release/:uuid`; `POST /api/fax/send` on a plan with no fax rates | `e2e/12`, `e2e/13`, `e2e/14` |
+| U | `POST /api/did/billing-details`, `POST /api/didw/create-order`, `DELETE /api/did/delete-did/:number`, `GET /api/did/pending-release`, `POST /api/did/undo-release/:uuid`; `POST /api/did/assign-number` for U11 and U12 | `e2e/21`, `e2e/13`, `e2e/25-add-people-included-number` (on `feature/portal-security`) |
+| V | `POST /api/company-addon/buy` and `cancel`, `DELETE /api/did/delete-did/:number`, `POST /api/did/undo-release/:uuid`; `POST /api/fax/send` on a plan with no fax rates; `GET /api/plan/list` for V8; the Change Plan button follows `billing.action.change_plan` | `e2e/12`, `e2e/13`, `e2e/14`, `e2e/15`, `e2e/25` |
 | W | The scripts' own tests; the logs; `.env` | — |
 
 ## Appendix 2. Operator checks with hand-made requests
@@ -681,14 +733,19 @@ Stripe by any of them.
 | 13 | A person whose role has no **Virtual Number → Release**: `DELETE /api/did/delete-did/+10000000000` (a number that is not on the account) and `POST /api/did/undo-release/<any id>` (since round 3) | `403` for both. Without the permission check they would answer "not found", and change nothing either |
 | 14 | An admin of a different company, against one of Company 1's numbers: assign it to one of their own people, change its call forwarding, release it (`DELETE /api/did/delete-did/<number>`) | Each is answered exactly as for a number that does not exist, and Company 1's number is unchanged. **Do this only if you are ready to put the number back**: on a server without round 3 these would change it |
 | 15 | `POST /api/fax/ledger` as User B with the body `{}`, then with `{"line":"<L1>"}`; as Admin A with `{"limit":201}` and with `{"from":"2026-10-31","to":"2026-10-01"}` | User B: only L2's faxes, then no rows and a total of 0. Admin A: `422` "Limit must be a whole number from 1 to 200." and `422` "From must not be after To." No row carries a file name, a document address or a preview |
+| 16 | A person whose role has no **Billing → Change Plan** (Admin C): `POST /api/plan/change/request` with the body `{}`, and `GET /api/plan/cancel/request/<any id>` (since round 3) | `403` for both, with the server's sentence (write it down), before anything is validated. Without the permission check the first would answer `422 Say whether this is an upgrade, a downgrade or a cancellation.` Neither changes anything |
+| 17 | A person who may change the plan (Admin A): `POST /api/plan/change/request` with each of these bodies in turn: `{"type":"IMMEDIATE"}`; `{"action_type":"SIDEWAYS"}`; `{"action_type":"UPGRADE"}`; `{"action_type":"UPGRADE","requested_plan_uuid":"00000000-0000-0000-0000-000000000000","duration":1}`; `{"action_type":"UPGRADE","requested_plan_uuid":"x"}` (since round 3) | `422` each, with: `A plan is changed by paying for it.`; `Say whether this is an upgrade, a downgrade or a cancellation.`; `That plan cannot be chosen.`; `That plan cannot be chosen.`; `That plan has no price for the billing cycle chosen.` No request is stored, the company's plan does not move, nothing is charged. (A sixth sentence, `That billing cycle cannot be chosen.`, is for a plan that prices a cycle the renewal cannot run; it cannot be provoked without storing a request, so it is not tried) |
+| 18 | Admin A, with a body that names User B: `POST /api/logout` with `{"type":"all","user_uuid":"<User B's id>"}`. **Do this only if User B can be signed in again**: if it is not refused, their sessions were ended (since round 3) | `403 You can only sign out your own sessions.` User B's session still works |
+| 19 | Any signed-in person: `GET /api/did/list` (since round 3) | `410 This route has been retired.` Nothing is returned. Seven more answer the same way: appendix 4 |
 
-## Appendix 3. Planting a stalled-purchase note (for M6 and M7)
+## Appendix 3. Planting a stalled-purchase note (for M6, M7, M9 and M10)
 
 The strip on Numbers is drawn from a note in the browser, and nothing makes one any more. To
 see the wording, open the browser console on the portal, signed in as Admin A, and paste one
-line. Use a number that is **not** on the account.
+line. Use a number that is **not** on the account (M10 is the exception: it names L2).
 
-For M6, a purchase that never finished (25 minutes old):
+**First form** (the portal as it is now; and M9, which plants a note that names nobody). For M6, a
+purchase that never finished (25 minutes old):
 
     localStorage.setItem('mcm.pendingNumberPurchases.v1', JSON.stringify([{ didNumber: '+12025550100', startedAt: Date.now() - 25 * 60000, isFax: true }]))
 
@@ -696,6 +753,72 @@ For M7, a purchase still inside its ten minutes (1 minute old):
 
     localStorage.setItem('mcm.pendingNumberPurchases.v1', JSON.stringify([{ didNumber: '+12025550100', startedAt: Date.now() - 60000, isFax: true }]))
 
+**Second form** (after the portal security branch is merged). A note is read only for the person
+it names, in their company, and for a day at most; a note that names nobody is deleted unread. So
+the note must carry the signed-in person's two ids. Read them from the browser's **Network** panel:
+the answer to the request named `info` that the portal makes after sign-in has `uuid` (or
+`user_info.uuid`), the person's, and `company_uuid` (or `company_info.uuid`), the company's. Write
+them into the line where it says `<person id>` and `<company id>`, and nowhere else. For M6:
+
+    localStorage.setItem('mcm.pendingNumberPurchases.v1', JSON.stringify([{ didNumber: '+12025550100', startedAt: Date.now() - 25 * 60000, isFax: true, owner: { userUuid: '<person id>', companyUuid: '<company id>' } }]))
+
+For M7, the same with `Date.now() - 60000`. For M10 (a note that names somebody to give a line
+to), the number is L2's, and `assignTo` is User B's id (the `uuid` that User B's own `info` answer
+carries, or that the People list's answer shows beside their name); the name in it is never shown:
+
+    localStorage.setItem('mcm.pendingNumberPurchases.v1', JSON.stringify([{ didNumber: '<L2>', startedAt: Date.now() - 60000, isFax: true, owner: { userUuid: '<person id>', companyUuid: '<company id>' }, assignTo: { uuid: '<User B id>', name: 'anyone' } }]))
+
 To clear it without the cross:
 
     localStorage.removeItem('mcm.pendingNumberPurchases.v1')
+
+## Appendix 4. What changes for existing users when round 3 is installed
+
+For the owner and for whoever answers the questions that follow the release. Round 3 changes what
+some screens do and refuses some things that used to go through. None of it is a fault. The first
+table is what a person meets on a screen and the sentence they are shown; the sentences are copied
+from the code, and where the server writes one, the server's is the one given. Prices, allowances
+and limits are the provider's settings and are not repeated. "After the security branch" means the
+rows that describe `feature/portal-security`, which is not in the portal on 695 yet (P21).
+
+| Where a person meets it | What is different | What is shown |
+|---|---|---|
+| Numbers → **Release Number**, a call number | It no longer has to be unassigned and unrouted first: the server takes it off whoever has it, clears its call handling and keeps it for 30 days. It is not handed back to the carrier at once | The dialog "Release number": "Release X? It stops working straight away: it is taken off whoever has it, loses its call handling and is nobody’s caller ID. For 30 days it can be brought back from Numbers › Released — unassigned and with no call handling. After 30 days it cannot be brought back." Afterwards: "Number released. It is kept for 30 days in case you need it back. After that it cannot be brought back." |
+| Numbers → **Release Number**, a fax line | The same 30 days, then it is given back to the carrier. Its licence is spare at once and is still billed | The dialog "Release fax number" (F11). Afterwards: "Number released. It is kept for 30 days in case you need it back, then given back to the carrier." |
+| Numbers → **Released** → **Bring back** (new) | A released number comes back, unassigned and with no call handling, for as long as the server says | "X is back on the account. It is unassigned and has no forwarding; set those up again from Numbers." Refused: "That number is not waiting to be released, or its 30 days are over and it can no longer be brought back." (404); "This number has been given out again, or returned to stock, since it was released, so it cannot be brought back." (409); "The carrier no longer has this number, so it cannot be brought back." (409); "This number could not be checked with the carrier just now, so it was not brought back. Nothing was changed. Please try again in a moment." (503: the row stays, try again); and for a fax line with no spare licence "No fax licence is spare." (409) |
+| **Release Number** and **Bring back**, for a role without Virtual Number → Release | Neither button is drawn for that role, and the server refuses the request if it is made anyway | The server's sentence, then "Nothing was released." If the server sent none: "You do not have permission to release numbers. Nothing was released." |
+| Numbers → **Add number**, the amount | The amount charged is the one the server works out; what the browser sends is only checked | "Total due today:" in the order summary. If the server says another amount: "This order costs $… today, not $…. Nothing has been charged. The amount below is now the right one - pay again to go ahead." The server's own words: "The amount due for this number is $…, not $…. Nothing was charged - please refresh the page and try again." Without a price: "This number's price is not set, so it cannot be bought here." Past the end of the period: "There are no days left in this billing period to charge a number for. Renew the plan, then buy the number." When the screen has no quote: "The price of this order could not be read just now, so it cannot be paid for yet. Go back and choose the number again, or try again in a moment." |
+| People → give a person a new number (Add people, **Assign a number now**; a person's row, **Assign a number**) | A new number is ordered with no payment only for a seat that still has its included number | "This seat has no included number left. Buy a number for it instead." (422). Until the security branch it is a red message. After the security branch: "… was not given a number." beside the person, the same sentence, and "Nothing else about them has changed. Give them a number the company already owns with Choose From Inventory, or buy one in Numbers."; and in "Person added": "…: this seat has no included number left, so a new one cannot be given here. Buy a number in Numbers, or give them one the company already owns." The people stay added either way. The operator can turn the refusal back into a log line with `INCLUDED_NUMBER_MODE=report` |
+| Billing → Add-ons, an add-on that is not sold to the account any more (switched off, not on its plan, no price) | What the company already holds can still be **Stop**ped; before, the button was drawn only where it could also be bought | "What you already hold stays on your plan and renews with it until you stop it; once stopped it ends with the period." Switched off altogether: the heading "On your plan, and no longer on offer" and "These are not sold any more, so they have no card above." |
+| Billing → Add-ons → **Stop** | The question says what the licence was bought at, or that the plan includes it | "Stop …?" and "N at $… a number a month stays on your plan until the end of the current plan period and is not charged again after it. Nothing is refunded for the time left." For an add-on the plan includes: "N, included with your plan stays on your plan until …". A licence a line uses: "Release a fax line first." |
+| Billing → Add-ons, **Buy licences**; **Add a fax line**, for a role without Billing → Change Plan | The server refuses to sell the licence | The server's sentence; then, in the dialog, "Nothing was charged and no fax line was added. A fax licence has to be bought by somebody who may change what the company pays for, on Billing › Add-ons. Once a licence is spare you can add this line with it." |
+| **Add a fax line**, when no line can be added | A licence that has been stopped is no longer counted as spare | "All your fax licences are in use. Adding this line buys another." / "Every fax licence is in use, and this account already holds the most it may: N. Release a fax line to free a licence." / "Fax licences are not on sale." / "Fax licences are not available on your plan." / "Fax licences have no price yet." / "Fax is not available on your plan yet." / "No fax licence is spare." |
+| Sending a fax from a plan with no fax rate card | Refused before a page is priced | "Faxes cannot be sent on your plan yet: it has no fax rates. Faxes you receive are not affected." (422). Lines that exist keep receiving |
+| Billing → Plan, Summary, Licences & resources: the next bill | It is what the next renewal will charge: the plan at the company's own price, each add-on held, the total, before tax. Before, it was the list price of a seat times the seats | "Next bill, before tax :", "Total, before tax", "Included with your plan", "No charge", "Not available yet" for a part that cannot be worked out, and, while a cancellation is pending, "No further bill" and "A cancellation is pending, so nothing will be charged when this period ends." Where the server sends no next bill the old figure is shown |
+| Billing → Plan → **Change Plan**, and Cancel Subscription | A role without Billing → Change Plan does not see **Change Plan**, and the server refuses its requests. A plan is not changed without a payment, and a request for the next billing date must name a plan that is for sale and a cycle it prices | The server's sentence for the missing permission; otherwise "A plan is changed by paying for it." / "Say whether this is an upgrade, a downgrade or a cancellation." / "That plan cannot be chosen." / "That plan has no price for the billing cycle chosen." / "That billing cycle cannot be chosen." |
+| Billing → Plan ("Add-ons on each plan"), Billing → Plans & pricing, the public pricing page | What each plan sells as an add-on is read from the plan list: included, its own price, "Price not set", "Sold separately", or a dash. No add-on list and no price is kept in the portal | When the lists are not sent: "What can be added to each plan is not listed plan by plan here. The add-ons for your own plan, and what each one costs, are on the Add-ons page." (signed in) and "What can be added to a plan, and what it costs, is shown on the Add-ons page in Billing once you are signed in." (signed out). When the price list is not sent: "The price list could not be read just now, so no plans and no prices are shown. Nothing about your plan has changed. Reload the page to try again." |
+| Billing → Licences & resources → Licences | Each held add-on shows what it costs; "Included" only where the plan includes it | "1 × $…" and its amount; for an included one "Included with your plan — not charged while you are on it" |
+| After the security branch: Sign out | Everything the portal stored for the person goes, except what belongs to the browser | M11, M12. The cover-page tick, favourites, hidden notifications and filters have to be set again after signing in |
+| After the security branch: Numbers → **Export** | A cell that begins with `=`, `+`, `-` or `@` is written as text | F30. Some spreadsheets show an apostrophe in front of such a cell, the telephone numbers included |
+| After the security branch: a note about a stalled number purchase | Read only for the person it names and for a day at most; a fax line is never handed to somebody because a note says so | M9, M10 |
+
+**Only the server shows these** (no screen words them; a hand-made request, or an old bookmark, meets them).
+
+| Path or rule | Answer |
+|---|---|
+| `GET /api/did/list`, `GET /api/did/owned-list`, `POST /api/didw/list`, `GET /api/didw/owned-list` | `410 This route has been retired.` |
+| `POST /api/did/create-order`, `POST /api/didw/order` | `410 This route has been retired. Numbers are bought with POST /api/didw/create-order.` |
+| `POST /api/did/complete-did-process` | `410 This route has been retired. A number is ordered when its payment is confirmed; nothing more needs to be sent.` |
+| `GET /api/numbers/release/:uuid` | `410 This route has been retired. Call handling is taken off a number with POST /api/did/remove-forward-call-actions.` |
+| `POST /api/fax/buy-did-numbers` (since round 2) | `409 Fax lines are added with a fax licence. Buy a licence, then add the line.` Nothing is authorised or charged |
+| `POST /api/company-addon/buy`, `POST /api/company-addon/cancel`, `POST /api/plan/change/request`, `GET /api/plan/cancel/request/:uuid`, `POST /api/payment/charge` | `403` without Billing → Change Plan. The account owner passes. The operator can turn the check into a log line for a while: `ADDON_PERMISSION_MODE=report` (add-ons) or `PLAN_CHANGE_PERMISSION_MODE=report` (plan routes and the payment) |
+| `DELETE /api/did/delete-did/:number`, `DELETE /api/didw/delete-did`, `POST /api/did/undo-release/:uuid` | `403` without Virtual Number → Release. The account owner passes. The operator's way out: `NUMBER_RELEASE_PERMISSION_MODE=report` |
+| A number, or another row, that is another company's | Answered as one that is not there: for a release, `404 That number is not on this account.` |
+| A request that names another company | `403 That company is not yours.` |
+| `POST /api/logout` naming somebody else | `403 You can only sign out your own sessions.` Signing somebody out is People → Sign out everywhere |
+| A plan-renewal session signing out somebody else | `403 A plan renewal session can only sign itself out.` |
+| An upload, or a question about storage, naming another company | `403 You can only upload to your own company's storage.` / `403 You can only ask about your own company's storage.` |
+| A number type that is not a type | `422 That number type is not known.` |
+| `POST /api/did/assign-number` for a seat with no included number | `422 This seat has no included number left. Buy a number for it instead.` |
+| `POST /api/fax/ledger` with a bad range or limit | `422 From must not be after To.` / `422 Limit must be a whole number from 1 to 200.` |
+| `/api-docs` | Not served unless the operator sets `SWAGGER_PUBLIC=true` |
