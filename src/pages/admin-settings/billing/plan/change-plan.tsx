@@ -213,7 +213,12 @@ const ChangePlan = ({
     mutationFn: upgradeRequestPlan,
     onSuccess: ({ data }: any) => {
       refetch();
-      queryClient.invalidateQueries(['getMyPlanDetails'], { exact: true });
+      /* Everything, on purpose. A plan change moves more than the plan detail:
+         the add-ons on offer and their prices are per plan, and so are the
+         allowances and the next bill. (This used to name a key nothing is held
+         under, in a form the query library reads as "every query" - so it did
+         this already, by accident.) */
+      queryClient.invalidateQueries();
       handleAlert({ text: data?.data?.message || 'Plan upgraded successfully', type: 'success' });
       setOpen(false);
     },
@@ -255,7 +260,8 @@ const ChangePlan = ({
     setPlanDuration(Number(companyInfo?.plan_duration) || 1);
     setOpen(false);
     setTimeout(() => {
-      queryClient.invalidateQueries(['getMyPlanDetails'], { exact: true });
+      /* Everything: see the note on the request above. */
+      queryClient.invalidateQueries();
       refetch();
     }, 1000);
   };

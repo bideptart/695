@@ -207,7 +207,7 @@ const Plan = () => {
       mutationFn: cancelUpgradeRequestPlan,
       onSuccess: ({ data }) => {
         refetch();
-        queryClient.invalidateQueries({ queryKey: ['getMyPlanDetails'] });
+        queryClient.invalidateQueries({ queryKey: ['useGetMyPlanDetails'] });
         handleAlert({
           text: data?.data?.message || 'Plan req cancelled successfully',
           type: 'success',
@@ -220,7 +220,7 @@ const Plan = () => {
     mutationFn: upgradeRequestPlan,
     onSuccess: () => {
       refetch();
-      queryClient.invalidateQueries({ queryKey: ['getMyPlanDetails'] });
+      queryClient.invalidateQueries({ queryKey: ['useGetMyPlanDetails'] });
       handleAlert({
         text: 'Subscription cancellation request sent successfully',
         type: 'success',

@@ -152,7 +152,7 @@ const LicenseManagement: FC<any> = ({ dataGetMyPlanDetails, restrictPlan }) => {
 
   const invalidateLicenseData = () => {
     queryClient.invalidateQueries({ queryKey: ['getLicenseUserList'] });
-    queryClient.invalidateQueries({ queryKey: ['getMyPlanDetails'] });
+    queryClient.invalidateQueries({ queryKey: ['useGetMyPlanDetails'] });
     queryClient.invalidateQueries({ queryKey: ['getUsersDetails'] });
   };
 
@@ -194,7 +194,7 @@ const LicenseManagement: FC<any> = ({ dataGetMyPlanDetails, restrictPlan }) => {
         text: `You can only add ${availableLicenses} more license(s). Your current total is ${totalLicenses} out of ${maxLicenses} maximum.`,
         type: 'error',
       });
-      queryClient.invalidateQueries({ queryKey: ['getMyPlanDetails'] });
+      queryClient.invalidateQueries({ queryKey: ['useGetMyPlanDetails'] });
       setIsPaymentInitiate(false);
       return;
     }

@@ -596,6 +596,13 @@ export type MockOptions = {
   savedCards?: Json[];
   /** Add-on rows the company already holds (POST /api/company-addon/list). */
   heldAddons?: Json[];
+  /**
+   * More of the company's feature tree (`company_info.plan_features` on GET
+   * /api/user/info), laid over what the other options put there: the switches
+   * a plan carries, or one an add-on purchase turned on. Unset, the tree is
+   * as it was.
+   */
+  planFeatures?: Record<string, Json>;
   /** Paths (suffix match on the URL) that must be refused, and with what. */
   refuse?: Record<string, Refusal>;
   /** Make a company setting locked, so a personal control cannot be edited. */
@@ -914,15 +921,18 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
             name: 'Test company',
             free_did: true,
             is_trial: 'N',
-            plan_features: options.fax
-              ? {
-                  ...PLAN_FEATURES,
-                  ...FAX_FEATURES,
-                  ...(options.fax.planWithoutFax ? { messages: { IS_SHOW: false, action: {} } } : {}),
-                  ...(options.fax.withSms ? { messages: { IS_SHOW: true, action: { ...FAX_FEATURES.messages.action, send_message: true } } } : {}),
-                  ...(options.numberActions ? { virtual_numbers: { IS_SHOW: true, action: { ...FAX_FEATURES.virtual_numbers.action, ...options.numberActions } } } : {}),
-                }
-              : PLAN_FEATURES,
+            plan_features: {
+              ...(options.fax
+                ? {
+                    ...PLAN_FEATURES,
+                    ...FAX_FEATURES,
+                    ...(options.fax.planWithoutFax ? { messages: { IS_SHOW: false, action: {} } } : {}),
+                    ...(options.fax.withSms ? { messages: { IS_SHOW: true, action: { ...FAX_FEATURES.messages.action, send_message: true } } } : {}),
+                    ...(options.numberActions ? { virtual_numbers: { IS_SHOW: true, action: { ...FAX_FEATURES.virtual_numbers.action, ...options.numberActions } } } : {}),
+                  }
+                : PLAN_FEATURES),
+              ...(options.planFeatures || {}),
+            },
           },
           user_info: {
             extension: '1001',

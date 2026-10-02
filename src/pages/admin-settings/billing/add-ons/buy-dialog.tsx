@@ -32,6 +32,7 @@ import { handleAlert } from '@/lib/utils';
 import { formatMoney, moneyOrUnavailable } from '@/lib/billing-money';
 import { buyAddon, quoteAddonQuiet } from '@/services/api';
 import {
+  ADDON_PURCHASE_REFRESHES,
   FREE_QUOTE_TEXT,
   buyPayloadOf,
   freeBuyPayloadOf,
@@ -85,11 +86,7 @@ export const AddonBuyDialog = ({
       text: message || 'Payment taken. The add-on appears on your plan as soon as the payment is confirmed.',
       type: 'success',
     });
-    queryClient.invalidateQueries({ queryKey: ['companyAddons'] });
-    /* A fax licence bought here is one more held, and one more spare. */
-    queryClient.invalidateQueries({ queryKey: ['faxLicence'] });
-    queryClient.invalidateQueries({ queryKey: ['getMyPlanDetails'] });
-    queryClient.invalidateQueries({ queryKey: ['getBillingList'] });
+    for (const queryKey of ADDON_PURCHASE_REFRESHES) queryClient.invalidateQueries({ queryKey });
     onClose();
   };
 
