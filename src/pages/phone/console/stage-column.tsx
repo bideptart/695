@@ -673,6 +673,48 @@ const StageColumn = ({
     }, 12000);
     return () => window.clearTimeout(timeout);
   }, [mergePending]);
+  /* A participant who is not the host merging their other call into the
+     conference they are in: the call manager answers on the tenant's socket
+     room (2 Oct 2026). Only our own answer counts. The stage stops waiting at
+     once and says why, instead of "Merge unconfirmed" twelve seconds later. */
+  const myExtension = String(
+    user?.user_info?.extension || (user as any)?.sip_credentials?.extension || '',
+  ).trim();
+  const unholdCallRef = useRef(dialpad.unholdCall);
+  unholdCallRef.current = dialpad.unholdCall;
+  useEffect(() => {
+    if (!socketEventsManager || !myExtension) return;
+    const timers: number[] = [];
+    const onResult = (result: any) => {
+      if (String(result?.requester_extension || '').trim() !== myExtension) return;
+      setMergePending(false);
+      setMergeUnconfirmed(false);
+      if (!result?.ok) {
+        toast.error(String(result?.reason || '').trim() || 'These calls could not be merged. Both calls are unchanged.');
+        return;
+      }
+      toast.success('They are joining the conference.');
+      /* The switch ends your own line to the person you added; the conference
+         line you put on hold to call them is then the only call left, and is
+         resumed. Never resumes anything while a second call is still up. */
+      let tries = 0;
+      const resumeHeldConferenceLine = () => {
+        tries += 1;
+        const live = Object.values(sessionsRef.current || {}).filter((leg) => !isTerminalSession(leg));
+        if (live.length === 1) {
+          if (live[0].isOnHold) unholdCallRef.current(live[0].id);
+          return;
+        }
+        if (tries < 8) timers.push(window.setTimeout(resumeHeldConferenceLine, 1000));
+      };
+      timers.push(window.setTimeout(resumeHeldConferenceLine, 2500));
+    };
+    socketEventsManager.on('conference-merge-result', onResult);
+    return () => {
+      socketEventsManager.off('conference-merge-result', onResult);
+      timers.forEach((id) => window.clearTimeout(id));
+    };
+  }, [socketEventsManager, myExtension]);
   const mergeBlocked = mergePending || mergeUnconfirmed;
   const canMerge = !hasConference && liveSessions.length === 2 && liveSessions.every((leg) =>
     leg.hasAnswered && ['accepted', 'confirmed'].includes(String(leg.status || '').toLowerCase()),
