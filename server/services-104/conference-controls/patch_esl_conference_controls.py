@@ -443,6 +443,289 @@ LEARN_CALL_NEW = """const __onCustom = async (event) => {
 """
 
 
+# ---------------------------------------------------------------------------
+# Round 3 (2 Oct 2026): a participant who is not the host adds someone to the
+# host's conference (owner's decisions: anyone in the conference may add;
+# only the host controls people; everyone sees who added whom).
+#
+#  - Merge from a participant: their phone sends the usual add-call-conf for
+#    "my call to Umar" + "my call from the conference". The conference leg has
+#    no Call-ID the switch tracked, so this used to stop at "missing UUIDs"
+#    (or, had both resolved, build a SECOND conference and pull the
+#    participant out of the host's). Now, when the asker - from the login
+#    token, stamped by socket-api - is in a conference and the merge involves
+#    it, the far end of their other call is moved into THAT conference and
+#    their own line to it is ended. Merges of two ordinary calls are untouched.
+#  - The asker gets a `conference-merge-result` {ok, reason} on their tenant's
+#    socket room, so a refusal is said at once instead of timing out.
+#  - Who added each person: `mcm_conf_added_by` is set on the leg (dial or
+#    transfer), read back when it joins, and sent as `added_by` in the roster.
+#  - A browser-phone participant's own Call-ID (sip_call_id of the leg the
+#    switch sent to their browser) is added to the conference's sip_call_ids,
+#    so their phone recognises the conference and shows its roster.
+#  - add-call-conf into a conference of another tenant is refused.
+# ---------------------------------------------------------------------------
+
+MEMBER_FACTS_CALL_OLD = """  await __learnBrowserContactNumber(event); // MCM_CONF_MEMBER_CONTROL:browser-number-ask
+"""
+MEMBER_FACTS_CALL_NEW = """  await __learnBrowserContactNumber(event); // MCM_CONF_MEMBER_CONTROL:browser-number-ask
+  await __learnConferenceMemberFacts(event); // @@MARK@@
+"""
+
+MEMBER_FACTS_HELPER_OLD = """const __getMemberInfo = (event) => {
+"""
+MEMBER_FACTS_HELPER_NEW = """// @@MARK@@
+// Facts about a member that conference events do not carry, asked of the
+// switch once when they join: who added them (mcm_conf_added_by, set by the
+// add or merge that brought them in) and, for a browser phone, the Call-ID of
+// the leg the switch sent to that browser - the id the phone itself knows.
+const conferenceAddedBy = new Map<string, string>();
+const browserContactSipIds = new Map<string, string>();
+const __switchVar = async (uniqueId: string, variable: string, targetFsServer?: string) => {
+  const value = String(
+    (await ESLController.api("uuid_getvar", `${uniqueId} ${variable}`, targetFsServer || fsServer)) || "",
+  ).trim();
+  return value === "_undef_" || /^-ERR/i.test(value) ? "" : value;
+};
+const __learnConferenceMemberFacts = async (event) => {
+  if (__getEventValue(event, "Action") !== "add-member") {
+    return;
+  }
+  const uniqueId = String(__getEventValue(event, "Unique-ID") || "").trim();
+  if (!uniqueId) {
+    return;
+  }
+  if (conferenceAddedBy.size > 5000) conferenceAddedBy.clear();
+  if (browserContactSipIds.size > 5000) browserContactSipIds.clear();
+  const addedBy = __normalizeUser(await __switchVar(uniqueId, "mcm_conf_added_by", event.fsServer));
+  if (/^[0-9A-Za-z_.-]{1,32}$/.test(addedBy)) {
+    conferenceAddedBy.set(uniqueId, addedBy);
+  }
+  const channelName = String(__getEventValue(event, "Channel-Name") || "");
+  if (browserContactSipIds.has(uniqueId)) {
+    return;
+  }
+  // The phone's own leg: the member itself when the browser leg was moved in,
+  // or - when the conference dialled the person (loopback/<ext>-a) - the leg
+  // bridged to the other half of that loopback.
+  let phoneLeg = "";
+  if (/@[^@]*\\.invalid$/i.test(channelName)) {
+    phoneLeg = uniqueId;
+  } else if (/^loopback\\//i.test(channelName)) {
+    const otherHalf = await __switchVar(uniqueId, "other_loopback_leg_uuid", event.fsServer);
+    if (otherHalf) {
+      phoneLeg =
+        (await __switchVar(otherHalf, "bridge_uuid", event.fsServer)) ||
+        (await __switchVar(otherHalf, "signal_bond", event.fsServer));
+    }
+  }
+  if (!/^[0-9a-f-]{36}$/i.test(phoneLeg)) {
+    return;
+  }
+  const sipCallId = await __switchVar(phoneLeg, "sip_call_id", event.fsServer);
+  if (/^[A-Za-z0-9@._:+-]{6,128}$/.test(sipCallId)) {
+    browserContactSipIds.set(uniqueId, sipCallId);
+  }
+};
+
+const __getMemberInfo = (event) => {
+"""
+
+ROSTER_ADDED_BY_OLD = """    is_held: member.held === true,
+"""
+ROSTER_ADDED_BY_NEW = """    is_held: member.held === true,
+    added_by: conferenceAddedBy.get(member.unique_id) || null, // @@MARK@@
+"""
+
+SIP_IDS_OLD = """        .map((member) => member?.xCid || member?.sipCallId)
+"""
+SIP_IDS_NEW = """        .map(
+          (member) =>
+            member?.xCid ||
+            member?.sipCallId ||
+            browserContactSipIds.get(member?.uniqueId), // @@MARK@@
+        )
+"""
+
+MEMBER_MERGE_HELPER_OLD = """const __createConferenceFromBridgedCalls = async (data) => {
+"""
+MEMBER_MERGE_HELPER_NEW = """// @@MARK@@
+// Who asked, from the login token: socket-api stamps requester_extension and
+// requester_domain on add-call-conf. Absent (an older socket-api) means none
+// of the participant paths below run and everything behaves as before.
+const __trustedRequester = (data) => {
+  const extension = __normalizeUser(data?.requester_extension);
+  const domain = String(data?.requester_domain || "").trim();
+  return {
+    extension: /^[0-9A-Za-z_.-]{1,32}$/.test(extension) ? extension : "",
+    domain,
+    domainKey: domain.toLowerCase(),
+  };
+};
+
+const __publishConferenceMergeResult = (
+  requester: { extension: string; domain: string },
+  result: { ok: boolean; reason?: string; confId?: string },
+) => {
+  console.log(
+    `[conf-member-merge] ${requester.domain} ext ${requester.extension}: ${result.ok ? "joined" : "refused"} ${result.confId || ""} ${result.reason || ""}`,
+  );
+  NatsController.publishEvent("socket.emitRoom", {
+    socketId: requester.domain,
+    emitter: "conference-merge-result",
+    payload: {
+      requester_extension: requester.extension,
+      conference_id: result.confId || "",
+      ok: result.ok,
+      reason: result.reason || "",
+      at: new Date().toISOString(),
+    },
+  });
+};
+
+/** A participant (host or not) merging their other call into the conference
+ *  they are in. Returns true when this merge was theirs to handle - joined or
+ *  refused - and false when it is an ordinary two-call merge. */
+const __mergeIntoMemberConference = async (data, callerUuid: string, childUuid: string) => {
+  const requester = __trustedRequester(data);
+  if (!requester.extension || !requester.domainKey) {
+    return false;
+  }
+  const allMembers = (store.getState().conferenceMembers || []) as any[];
+  const myMember = allMembers
+    .filter(
+      (member) =>
+        __normalizeUser(__conferenceMemberNumber(member)) === requester.extension &&
+        String(member?.domain || "").trim().toLowerCase() === requester.domainKey,
+    )
+    .sort((a, b) => (b?.member_joined_timestamp || 0) - (a?.member_joined_timestamp || 0))[0];
+  if (!myMember?.confId) {
+    return false;
+  }
+  const confId = String(myMember.confId);
+  const confMembers = __getConferenceMembersSnapshot(confId);
+  const memberUuids = new Set(confMembers.map((member) => member?.uniqueId).filter(Boolean));
+  const bridgeCalls = ((store.getState() as any).bridgeCalls || []) as any[];
+  const bridgeOf = (uuid: string) =>
+    bridgeCalls.find((call) => call?.callerUniqueId === uuid || call?.calledUniqueId === uuid);
+  const inConference = (uuid: string) => {
+    if (memberUuids.has(uuid)) return true;
+    const bridge = bridgeOf(uuid);
+    return Boolean(bridge && (memberUuids.has(bridge.callerUniqueId) || memberUuids.has(bridge.calledUniqueId)));
+  };
+  const legs = [callerUuid, childUuid].filter(Boolean);
+  const outside = legs.filter((uuid) => !inConference(uuid));
+  // Theirs only when the conference is one of the two calls: it is either the
+  // leg the switch could not place (the call the conference sent to their
+  // browser has no Call-ID the switch tracked) or a leg already in it.
+  if (legs.length === 2 && outside.length === 2) {
+    return false;
+  }
+  const refuse = (reason: string) => {
+    __publishConferenceMergeResult(requester, { ok: false, reason, confId });
+    return true;
+  };
+  if (outside.length !== 1) {
+    return refuse("Your other call was not found on the switch. Try Merge again in a moment.");
+  }
+  if (confMembers.length >= 5) {
+    return refuse("This conference is full (5 people). Someone has to leave before another can join.");
+  }
+  const bridge = bridgeOf(outside[0]);
+  if (!bridge) {
+    return refuse("Your other call is not connected yet. Merge once they have answered.");
+  }
+  // The asker's own side of that call: their extension on the channel scores
+  // above a browser contact (*.invalid), so a call to a colleague on a browser
+  // phone still tells the two sides apart.
+  const sideScore = (channelName: string, user: string) => {
+    const name = String(channelName || "");
+    if (
+      name.includes(`/${requester.extension}@`) ||
+      name.includes(`/${requester.extension}_`) ||
+      __normalizeUser(user) === requester.extension
+    ) {
+      return 2;
+    }
+    return name.includes(".invalid") ? 1 : 0;
+  };
+  const callerScore = sideScore(bridge.callerchannelName, bridge.callerUser);
+  const calledScore = sideScore(bridge.calledchannelName, bridge.calledUser);
+  if (callerScore === calledScore) {
+    return refuse("Could not tell which side of your other call to bring in.");
+  }
+  const mine = callerScore > calledScore ? bridge.callerUniqueId : bridge.calledUniqueId;
+  const far = callerScore > calledScore ? bridge.calledUniqueId : bridge.callerUniqueId;
+  if (!far || memberUuids.has(far)) {
+    return refuse("That person is already in this conference.");
+  }
+  const targetFsServer = bridge.fsServer || myMember.fsServer || fsServer;
+  await ESLController.api("uuid_setvar", `${far} mcm_conf_added_by ${requester.extension}`, targetFsServer);
+  const moved = String(
+    (await ESLController.api("uuid_transfer", `${far} ${confId} XML conference`, targetFsServer)) || "",
+  ).trim();
+  console.log(
+    `[conf-member-merge] move ${far} into ${confId} for ext ${requester.extension}: ${moved || "no reply"}`,
+  );
+  if (!/^\\+?OK/i.test(moved)) {
+    return refuse("The switch did not move the call into the conference. Both calls are unchanged.");
+  }
+  // Their own line to that person has nobody on it now; end it.
+  if (mine && !memberUuids.has(mine)) {
+    setTimeout(() => {
+      ESLController.api("uuid_kill", `${mine} NORMAL_CLEARING`, targetFsServer);
+    }, 2500);
+  }
+  __publishConferenceMergeResult(requester, { ok: true, confId });
+  return true;
+};
+
+const __createConferenceFromBridgedCalls = async (data) => {
+"""
+
+MEMBER_MERGE_CALL_OLD = """  const confId = `${callerUniqueId}_${childUniqueId}`;
+"""
+MEMBER_MERGE_CALL_NEW = """  // @@MARK@@ - a merge that involves the conference the asker is already in
+  if (await __mergeIntoMemberConference(data, callerUniqueId, childUniqueId)) {
+    return;
+  }
+
+  const confId = `${callerUniqueId}_${childUniqueId}`;
+"""
+
+ADD_TENANT_OLD = """  let fsServer = initialFsServer;
+"""
+ADD_TENANT_NEW = """  let fsServer = initialFsServer;
+
+  // @@MARK@@ - the asker comes from the login token (socket-api). Never add
+  // into another tenant's conference; remember who added the person.
+  const addRequester = __trustedRequester(data);
+  if (addRequester.domainKey) {
+    const conferenceDomains = conferenceMembers
+      .filter((member) => member.confId === confId)
+      .map((member) => String(member?.domain || "").trim().toLowerCase())
+      .filter(Boolean);
+    if (conferenceDomains.length && !conferenceDomains.includes(addRequester.domainKey)) {
+      console.warn(`[conf-add] refused: conference ${confId} is not in ${addRequester.domain}`);
+      return;
+    }
+  }
+  const addedByVar = addRequester.extension ? `,mcm_conf_added_by=${addRequester.extension}` : "";
+  if (childUniqueId && addRequester.extension) {
+    await ESLController.api(
+      "uuid_setvar",
+      `${childUniqueId} mcm_conf_added_by ${addRequester.extension}`,
+      initialFsServer || undefined,
+    );
+  }
+"""
+
+ADD_DIAL_OLD = """      arg: `${confId} dial {sip_from_user=${user},sip_h_X-Domain=${domain},conference_name=${confId}}loopback/${newcall}/internal`,
+"""
+ADD_DIAL_NEW = """      arg: `${confId} dial {sip_from_user=${user},sip_h_X-Domain=${domain},conference_name=${confId}${addedByVar}}loopback/${newcall}/internal`, // @@MARK@@
+"""
+
+
 def main() -> None:
     if len(sys.argv) != 2:
         raise SystemExit(__doc__)
@@ -466,6 +749,15 @@ def main() -> None:
     edit(call, LEARN_HELPER_OLD, LEARN_HELPER_NEW, "browser-number-learn")
     edit(call, LEARN_USE_OLD, LEARN_USE_NEW, "browser-number-use")
     edit(call, LEARN_CALL_OLD, LEARN_CALL_NEW, "browser-number-ask")
+    # round 3
+    edit(call, MEMBER_FACTS_HELPER_OLD, MEMBER_FACTS_HELPER_NEW, "member-facts")
+    edit(call, MEMBER_FACTS_CALL_OLD, MEMBER_FACTS_CALL_NEW, "member-facts-ask")
+    edit(call, ROSTER_ADDED_BY_OLD, ROSTER_ADDED_BY_NEW, "roster-added-by")
+    edit(call, SIP_IDS_OLD, SIP_IDS_NEW, "browser-sip-ids")
+    edit(call, MEMBER_MERGE_HELPER_OLD, MEMBER_MERGE_HELPER_NEW, "member-merge")
+    edit(call, MEMBER_MERGE_CALL_OLD, MEMBER_MERGE_CALL_NEW, "member-merge-route")
+    edit(call, ADD_TENANT_OLD, ADD_TENANT_NEW, "add-tenant-and-added-by")
+    edit(call, ADD_DIAL_OLD, ADD_DIAL_NEW, "add-dial-added-by")
 
 
 if __name__ == "__main__":
