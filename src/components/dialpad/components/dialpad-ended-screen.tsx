@@ -49,6 +49,7 @@ import { isExtensionDialTarget } from '@/lib/extension-utility';
 import { getMonitoringCallLabel } from '../session-display';
 import { isInsufficientInternationalCredit } from '../session-status';
 import DialpadCreditNotice from './dialpad-credit-notice';
+import { errorText } from '@/lib/request-error-redaction';
 
 type DialpadEndedScreenProps = {
   session: DialpadSession | null;
@@ -489,19 +490,17 @@ const DialpadEndedScreen = ({
               }));
               return;
             }
-            console.log('campaign-system-events response:', res);
           },
         );
 
         try {
-          const availabilityResponse = await makeCallQueueAvailable({
+          await makeCallQueueAvailable({
             campaign_uuid: normalizedCampaignId,
             ...AUTOMATIC_AVAILABILITY_REFRESH,
             ...sipContactField(sipContact),
           });
-          console.log('makeCallQueueAvailable response:', availabilityResponse);
         } catch (error) {
-          console.error('makeCallQueueAvailable failed for predictive campaign:', error);
+          console.error('makeCallQueueAvailable failed for predictive campaign:', errorText(error));
         }
 
         return;
@@ -555,7 +554,7 @@ const DialpadEndedScreen = ({
       clearAllSessions();
     } catch (error) {
       wrapupAvailabilityCallRef.current = null;
-      console.error('Failed to mark queue available after wrap-up timer end', error);
+      console.error('Failed to mark queue available after wrap-up timer end', errorText(error));
     }
   }, [clearAllSessions, session?.id, session?.queueMetaData?.id]);
 
@@ -1035,7 +1034,7 @@ const DialpadEndedScreen = ({
           setIsScheduleCallbackOpen(false);
         }
       } catch (error) {
-        console.error('Failed to create the callback reminder task', error);
+        console.error('Failed to create the callback reminder task', errorText(error));
         if (!hasCampaignSession) {
           handleAlert({
             text: 'The callback reminder could not be created. Try again, or note the time yourself.',

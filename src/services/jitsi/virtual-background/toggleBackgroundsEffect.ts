@@ -20,6 +20,7 @@ import createTFLiteModule from './vendor/tflite/tflite.js'
 // Import WASM files with proper URL resolution for production
 import tfliteWasmUrl from './vendor/tflite/tflite.wasm?url';
 import tfliteSimdWasmUrl from './vendor/tflite/tflite-simd.wasm?url';
+import { errorText } from '@/lib/request-error-redaction';
 
 let modelBuffer: ArrayBuffer;
 let tflite: any;
@@ -72,7 +73,7 @@ export async function createVirtualBackgroundEffect(virtualBackground: any) {
       console.error('WASM file not accessible:', wasmTestResponse.status, wasmTestResponse.statusText);
     }
   } catch (wasmTestError) {
-    console.error('WASM file accessibility test failed:', wasmTestError);
+    console.error('WASM file accessibility test failed:', errorText(wasmTestError));
   }
 
   // Test if model file is accessible
@@ -83,7 +84,7 @@ export async function createVirtualBackgroundEffect(virtualBackground: any) {
       console.error('Model file not accessible:', modelTestResponse.status, modelTestResponse.statusText);
     }
   } catch (modelTestError) {
-    console.error('Model file accessibility test failed:', modelTestError);
+    console.error('Model file accessibility test failed:', errorText(modelTestError));
   }
 
   if (!tflite) {
@@ -143,7 +144,7 @@ export async function createVirtualBackgroundEffect(virtualBackground: any) {
       tflite.HEAPU8.set(new Uint8Array(modelBuffer), tflite._getModelBufferMemoryOffset());
       tflite._loadModel(modelBuffer.byteLength);
     } catch (err) {
-      console.error('Error loading TensorFlow Lite model:', err);
+      console.error('Error loading TensorFlow Lite model:', errorText(err));
       throw err;
     }
   }

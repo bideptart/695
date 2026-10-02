@@ -61,3 +61,51 @@ export const redactRequestError = <T>(error: T): T => {
   }
   return error;
 };
+
+/**
+ * The same cleaning for an answer that SUCCEEDED.
+ *
+ * A response carries the request it answered exactly as an error does
+ * (`response.config`), and "print the response to see what came back" is the
+ * most natural debugging line there is: five of them were printing the session
+ * token on success paths on 2 Oct 2026. The answer itself - status, headers,
+ * body - is untouched.
+ */
+export const redactRequestRecord = <T>(response: T): T => {
+  try {
+    const config = (response as { config?: Record<string, unknown> } | null)?.config;
+    if (config && typeof config === 'object') {
+      stripHeaders(config.headers);
+      if (config.data !== undefined && config.data !== null && config.data !== REDACTED) config.data = REDACTED;
+    }
+  } catch {
+    /* Left as it was. */
+  }
+  return response;
+};
+
+/**
+ * What a console line may say about a failure: one sentence.
+ *
+ * The server's own message when the failure is an API answer, the error's
+ * message otherwise - never the object. A console line that is handed the
+ * whole error is handed the request inside it (tests/console-safety-test.cjs
+ * fails the build on one).
+ */
+export const errorText = (error: unknown): string => {
+  try {
+    const source = error as { response?: { status?: unknown; data?: { message?: unknown; error?: { message?: unknown } } }; message?: unknown } | null;
+    const fromServer = source?.response?.data?.message ?? source?.response?.data?.error?.message;
+    const words = typeof fromServer === 'string' && fromServer.trim()
+      ? fromServer.trim()
+      : typeof source?.message === 'string' && source.message.trim()
+        ? source.message.trim()
+        : typeof error === 'string' && error.trim()
+          ? error.trim()
+          : 'unknown error';
+    const status = source?.response?.status;
+    return typeof status === 'number' ? `${words} (${status})` : words;
+  } catch {
+    return 'unknown error';
+  }
+};

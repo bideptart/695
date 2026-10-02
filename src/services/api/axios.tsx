@@ -1,6 +1,6 @@
 import { getEnv, handleAlert, SESSION_NAME } from '@/lib/utils';
 import axios, { AxiosError, AxiosRequestConfig } from 'axios';
-import { redactRequestError } from '@/lib/request-error-redaction';
+import { redactRequestError, redactRequestRecord } from '@/lib/request-error-redaction';
 
 export interface CustomAxiosRequestConfig extends AxiosRequestConfig {
   hideToastOnError?: boolean;
@@ -124,7 +124,10 @@ apiClient.interceptors.response.use(
       }
     }
 
-    return response;
+    /* The answer is handed on without the request's token or body in it: a
+       response printed whole would otherwise print the session
+       (lib/request-error-redaction.ts). */
+    return redactRequestRecord(response);
   },
   (error: AxiosError) => {
     const config = error.config as CustomAxiosRequestConfig | undefined;

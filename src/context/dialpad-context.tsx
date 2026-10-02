@@ -46,6 +46,7 @@ import {
   setAudioOutputDevice,
   WEBRTC_AUDIO_DEVICE_EVENT,
 } from '@/lib/webrtc-audio-devices';
+import { errorText } from '@/lib/request-error-redaction';
 
 /* A skip in progress: everything the side panel needs to ask the agent why,
    plus the way back to the card that started it. onConfirm is the card's own
@@ -1093,7 +1094,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
            refresh that never landed. */
         joinedRingContactRef.current = previousContact;
         pendingRingRefreshRef.current = true;
-        console.error('[campaign] could not refresh the campaign ring contact', error);
+        console.error('[campaign] could not refresh the campaign ring contact', errorText(error));
       });
   }, [activeCampaign?.dialMethod, isRegistered, joinedCampaignId, sessions, sipContact]);
 

@@ -92,8 +92,28 @@ const buildEnvGuard = (): Plugin => ({
   },
 });
 
-export default defineConfig({
+/* What a production bundle does not say.
+ *
+ * The portal has several hundred `console.log` lines, many of them written to
+ * watch a response or a session object go by - and a response carries the
+ * request it answered, with the session token in its Authorization header.
+ * Deleting them one at a time is never finished and the next one written puts
+ * the leak back. So a BUILT bundle has no `console.log`, `console.info` or
+ * `console.debug` in it at all: the minifier is told they are calls with no
+ * effect and removes them (an argument that itself does something - a call, an
+ * assignment - is kept and still runs). `console.warn` and `console.error`
+ * stay: they are how a fault in the field is found, and what they are handed
+ * is checked in source (tests/console-safety-test.cjs).
+ *
+ * Only for `vite build`. The dev server keeps every line, which is where they
+ * are read. e2e/28-built-bundle-says-nothing.spec.ts reads the built files and
+ * fails if one of the three is still there.
+ */
+const SILENCED_IN_A_BUILD = ['console.log', 'console.info', 'console.debug'];
+
+export default defineConfig(({ command }) => ({
   envDir,
+  ...(command === 'build' ? { esbuild: { pure: SILENCED_IN_A_BUILD } } : {}),
   define: {
     global: 'globalThis',
     Lame: {},
@@ -147,4 +167,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

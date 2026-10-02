@@ -100,6 +100,7 @@ import { useUsersDirectory } from '@/hooks/use-users-directory';
 import AiAssist from '../content/ai-assist';
 import { AI_SETTINGS_TYPES } from '../constants';
 import { useIsDarkTheme } from '@/hooks/use-is-dark-theme';
+import { errorText } from '@/lib/request-error-redaction';
 
 // const MESSAGE_LIMIT = 30;
 const PAGINATION_DEBOUNCE_MS = 500;
@@ -2010,7 +2011,9 @@ const AttachmentPreviewStage = ({
   const togglePlay = () => {
     if (!videoRef.current) return;
     if (videoRef.current.paused) {
-      videoRef.current.play().catch((err) => console.log('Video play interrupted:', err));
+      videoRef.current.play().catch((err) => {
+        console.log('Video play interrupted:', err);
+      });
     } else {
       videoRef.current.pause();
     }
@@ -3019,7 +3022,7 @@ export const ChatFooter = ({
           });
           isFileUploaded = true;
         } catch (error) {
-          console.error('Attachment upload failed:', error);
+          console.error('Attachment upload failed:', errorText(error));
         } finally {
           setAttachmentUploadProgress((prev) => ({
             ...prev,
@@ -3194,7 +3197,7 @@ export const ChatFooter = ({
 
       clearDraftFromStores(currentDraftKey);
     } catch (error) {
-      console.error('Audio upload failed:', error);
+      console.error('Audio upload failed:', errorText(error));
       handleAlert({ type: 'error', text: 'Failed to send voice message. Please try again.' });
     } finally {
       setIsSending(false);

@@ -8,6 +8,7 @@ import type { DialpadSession } from '@/context/dialpad-context';
 import { cn, getAiBaseUrl } from '@/lib/utils';
 import { Sparkles, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { errorText } from '@/lib/request-error-redaction';
 
 type DialpadScreenState = 'idle' | 'ringing' | 'connected' | 'ended';
 
@@ -137,7 +138,7 @@ const DialpadAiConversationOverview = ({
         if ((error as DOMException)?.name === 'AbortError') return;
         setConversationStatusCode(0);
         setConversationMessages([]);
-        console.error('[DialpadAiConversationOverview] Failed to fetch AI session details', error);
+        console.error('[DialpadAiConversationOverview] Failed to fetch AI session details', errorText(error));
       } finally {
         if (!controller.signal.aborted) {
           setIsConversationLoading(false);

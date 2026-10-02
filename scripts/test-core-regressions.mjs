@@ -216,6 +216,9 @@ try {
     copyFileSync(join(root, 'tests', `${name}-test.cjs`), join(tests, `${name}-test.cjs`));
     run(process.execPath, [join(tests, `${name}-test.cjs`)]);
   }
+  /* No console line under src/ is handed a whole API response or error: each
+     carries the request it came from, and with it the session token. */
+  run(process.execPath, [join(root, 'tests/console-safety-test.cjs')]);
   /* The routes the third-round server retired are called from nowhere, and
      the sign-out route is only ever sent the caller's own id. Reads src/ from
      the repository, like the pricing-page runner above. */

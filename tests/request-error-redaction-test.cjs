@@ -10,7 +10,7 @@
  * Run by the core gate against a fresh bundle:
  *   npx esbuild src/lib/request-error-redaction.ts --bundle --platform=node --format=cjs --outfile=tests/request-error-redaction.build.cjs
  */
-const { redactRequestError, REDACTED } = require('./request-error-redaction.build.cjs');
+const { redactRequestError, redactRequestRecord, errorText, REDACTED } = require('./request-error-redaction.build.cjs');
 
 let passed = 0;
 let failed = 0;
@@ -80,6 +80,33 @@ const failure = (headers, data) => {
   let threw = false;
   try { redactRequestError(hostile); } catch { threw = true; }
   check('an object that cannot be read does not throw', !threw);
+}
+
+/* ---- an answer that succeeded ----------------------------------------------- */
+/* A response carries its request exactly as an error does, and five lines were
+   printing one whole on success paths. */
+{
+  const config = { url: '/api/call-queue/available', method: 'post', headers: new ClientHeaders({ Authorization: `Bearer ${TOKEN}`, Accept: 'application/json' }), data: JSON.stringify({ sip_contact: 'x' }) };
+  const response = { status: 200, data: { success: true, data: { message: 'Saved' } }, headers: { 'content-type': 'application/json' }, config };
+  const same = redactRequestRecord(response);
+  const printed = JSON.stringify(same);
+  check('a response is handed back as the same object', same === response);
+  check('with no token in it', !printed.includes(TOKEN) && !/bearer/i.test(printed), printed);
+  check('and no posted body', response.config.data === REDACTED && !printed.includes('sip_contact'));
+  check('its status, body and address are untouched', response.status === 200 && response.data.data.message === 'Saved' && response.config.url === '/api/call-queue/available');
+  check('a response with no request on it does not throw', redactRequestRecord({ status: 204 }).status === 204 && redactRequestRecord(null) === null);
+}
+
+/* ---- what a console line may say about a failure ----------------------------- */
+{
+  const apiFailure = failure(new ClientHeaders({ Authorization: `Bearer ${TOKEN}` }), JSON.stringify({ password: 'CorrectHorse1!' }));
+  const words = errorText(apiFailure);
+  check('the server\'s sentence and the status', words === 'Wrong password (401)', words);
+  check('and nothing of the request', !words.includes(TOKEN) && !words.includes('CorrectHorse1!'));
+  check('an ordinary error is its message', errorText(new Error('boom')) === 'boom');
+  check('a message nested the other way is read too', errorText({ response: { status: 500, data: { error: { message: 'Database is down' } } } }) === 'Database is down (500)');
+  check('text is text', errorText('timed out') === 'timed out');
+  check('and nothing is "unknown error", never an object', errorText(null) === 'unknown error' && errorText({}) === 'unknown error' && typeof errorText({ response: { data: { message: { nested: TOKEN } } } }) === 'string' && !errorText({ response: { data: { message: { nested: TOKEN } } } }).includes(TOKEN));
 }
 
 console.log(`request-error-redaction: ${passed} passed, ${failed} failed`);

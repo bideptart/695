@@ -12,6 +12,7 @@ import {
   queueDisposition,
 } from '@/services/api';
 import { useCallback, useMemo, useState } from 'react';
+import { errorText } from '@/lib/request-error-redaction';
 
 /**
  * Saving a call's label (disposition) and moving the agent on.
@@ -351,16 +352,14 @@ export const useDispositionSave = () => {
                       }));
                       return;
                     }
-                    console.log('campaign-system-events response:', res);
                   },
                 );
 
-                const availabilityResponse = await makeCallQueueAvailable({
+                await makeCallQueueAvailable({
                   campaign_uuid: campaignId,
                   ...AUTOMATIC_AVAILABILITY_REFRESH,
                   ...sipContactField(sipContact),
                 });
-                console.log('makeCallQueueAvailable response:', availabilityResponse);
 
                 if (!isDialpadOpen) {
                   openDialpad('maxi');
@@ -386,7 +385,7 @@ export const useDispositionSave = () => {
               }
               shouldClearAllSessions = false;
             } catch (error) {
-              console.error('Failed to fetch campaign contacts after disposition save', error);
+              console.error('Failed to fetch campaign contacts after disposition save', errorText(error));
             }
           }
         }
@@ -396,7 +395,7 @@ export const useDispositionSave = () => {
         }
         return true;
       } catch (error) {
-        console.error('Failed to save disposition', error);
+        console.error('Failed to save disposition', errorText(error));
         return false;
       } finally {
         savingSessions.delete(sessionId);

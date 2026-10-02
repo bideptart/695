@@ -26,6 +26,7 @@ import { useUser } from '@/hooks/use-user';
 import { useOrganization } from '@/hooks/use-organisation';
 import HandRaiseNotify from '../assets/audio/hand-raise-notify.mp3';
 import { chatEvents } from './socket-events';
+import { errorText } from '@/lib/request-error-redaction';
 
 function canEnableNoiseSuppression(localAudio: any) {
   if (!localAudio) {
@@ -1964,7 +1965,7 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
       }
       setLocalAudioTrack(refTrack);
     } catch (err) {
-      console.log(err, 'Unable to update local audio track');
+      console.log(errorText(err), 'Unable to update local audio track');
       handleAlert({ text: "Couldn't switch to that microphone.", type: 'error' });
     }
   }
@@ -2098,7 +2099,7 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
       try {
         await stopAndDisposeJitsiTrack(desktopTrack);
       } catch (disposeErr) {
-        console.error(disposeErr);
+        console.error(errorText(disposeErr));
       }
     }
 
@@ -2110,7 +2111,7 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
       try {
         await stopAndDisposeJitsiTrack(state.desktopAudioTrack);
       } catch (err) {
-        console.error(err);
+        console.error(errorText(err));
       }
     }
     setState((prev) => ({

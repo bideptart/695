@@ -26,6 +26,7 @@ import { useUser } from '@/hooks/use-user';
 import { handleAlert } from '@/lib/utils';
 import { decideRingClaim } from '@/lib/ring-claim';
 import { getRunningCampaigns, makeCallQueueAvailable } from '@/services/api';
+import { errorText } from '@/lib/request-error-redaction';
 
 /* The campaigns workspace (`/my-campaigns`) joins an assigned agent to a
    running campaign by itself - but only while that page is open. An agent
@@ -194,7 +195,7 @@ const CampaignAutoJoiner = () => {
              join there. A server-dialled campaign cannot ring somebody who is
              not Available on its queue, so for it the write has to succeed. */
           if (serverDialled) throw error;
-          console.warn('[campaign] preview join: queue status not written', error);
+          console.warn('[campaign] preview join: queue status not written', errorText(error));
         }
         writeCampaignRingContact(campaignId, sipContact);
         setRingRecordVersion((version) => version + 1);
@@ -210,7 +211,7 @@ const CampaignAutoJoiner = () => {
             : `You are on ${campaign?.name || 'the campaign'} - open the dialer to take the next contact.`,
         });
       } catch (error) {
-        console.error('[campaign] could not join automatically', error);
+        console.error('[campaign] could not join automatically', errorText(error));
         setJoinedCampaignId(null);
         setActiveCampaign(null);
         clearCampaignRingContact();
@@ -301,7 +302,7 @@ const CampaignAutoJoiner = () => {
         }
         console.log(`[campaign] this window took the ring for ${decision.campaignId} (${sipContact})`);
       } catch (error) {
-        console.error('[campaign] could not move the ring to this window', error);
+        console.error('[campaign] could not move the ring to this window', errorText(error));
       } finally {
         claimingRef.current = false;
       }
