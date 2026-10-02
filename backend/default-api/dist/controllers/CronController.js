@@ -37,6 +37,11 @@ const axios_1 = __importDefault(require("axios"));
 const stripeHelper_1 = require("../helpers/stripeHelper");
 const AddonRenewal_1 = require("../helpers/AddonRenewal");
 const DidwwControllerOwn_1 = __importDefault(require("./DID/DidwwControllerOwn"));
+/*MCM_FAX_SETTLEMENT_V1*/
+const TelnyxService_1 = require("../services/TelnyxService");
+const faxSettlement = require("../helpers/faxSettlement");
+/*MCM_FAX_RELEASE_V2*/
+const faxCarrier = require("../helpers/faxCarrier");
 const AzureTtsVoice_1 = __importDefault(require("../models/AzureTtsVoice"));
 const MediaApiService_1 = require("../services/MediaApiService");
 const SocketApiService_1 = require("../services/SocketApiService");
@@ -908,6 +913,53 @@ class CronController extends BaseController_1.default {
             throw lastError;
         });
     }
+    /*MCM_FAX_SETTLEMENT_V1*/
+    /*MCM_FAX_RELEASE_V1*/
+    /*MCM_FAX_RELEASE_V2*/
+    /* The last step for a fax number that was let go. It is held at Telnyx,
+       not at the voice carrier, so that is where it is given back - and it is
+       given back BY ITS NUMBER.
+
+       The id on the row (did_id) is not trusted: what a number order answers
+       with is the order line's id, not the number's, and a release by it
+       fails. So Telnyx is asked for the number first (helpers/faxCarrier):
+
+         it lists the number    released by the id Telnyx has just given
+         it does not list it    there is nothing to give back and nothing
+                                being paid for: the row is archived as
+                                released. This is the ONLY thing that means
+                                "already released" - not a 404 from a release
+         it cannot be asked     no key, no answer, an answer that cannot be
+                                read: thrown
+
+       Anything thrown here is logged by the caller, which keeps the row; the
+       number is tried again the next night and is never forgotten while it
+       may still be being paid for. */
+    releaseFaxNumberForPurge(dbName, didNumber, did, faxRelease) {
+        return __awaiter(this, void 0, void 0, function* () {
+            if (faxRelease.refuse) {
+                throw new Error(faxRelease.refuse);
+            }
+            let held;
+            try {
+                held = yield faxCarrier.findNumber(didNumber, did.company_uuid);
+            }
+            catch (lookupError) {
+                throw new Error(faxSettlement.releaseRefusedLine({ didNumber, carrierId: faxRelease.carrierId, error: lookupError, asking: true }));
+            }
+            yield this.releaseDidForwardingForPurge(dbName, didNumber);
+            if (!held.listed) {
+                console.log(`CRON:- cleanupDeletedDIDNumbersCron ${faxSettlement.alreadyReleasedLine({ didNumber, carrierId: faxRelease.carrierId })}`);
+                return;
+            }
+            try {
+                yield faxCarrier.deleteNumber(held.id, did.company_uuid);
+            }
+            catch (carrierError) {
+                throw new Error(faxSettlement.releaseRefusedLine({ didNumber, carrierId: held.id, error: carrierError }));
+            }
+        });
+    }
     releaseDidForwardingForPurge(dbName, didNumber) {
         return __awaiter(this, void 0, void 0, function* () {
             var _a, _b, _c, _d;
@@ -1089,8 +1141,19 @@ class CronController extends BaseController_1.default {
                     company_uuid: (_e = did.company_uuid) !== null && _e !== void 0 ? _e : null,
                 };
                 try {
-                    yield this.releaseDidForwardingForPurge(company.db_name, didNumber);
-                    yield this.releaseDidNumberWithRetry(didw, didNumber, authLikePayload);
+                    /*MCM_FAX_SETTLEMENT_V1*/
+                    /* A fax number goes back to Telnyx. It used to be sent to
+                       the voice carrier with every other number, which does
+                       not hold it. FAX_NUMBER_RELEASE_MODE=report in .env
+                       keeps fax numbers (and only those) and logs instead. */
+                    const faxRelease = faxSettlement.carrierReleaseFor(didSnapshot, process.env.FAX_NUMBER_RELEASE_MODE);
+                    if (faxRelease.carrier === "telnyx") {
+                        yield this.releaseFaxNumberForPurge(company.db_name, didNumber, didSnapshot, faxRelease);
+                    }
+                    else {
+                        yield this.releaseDidForwardingForPurge(company.db_name, didNumber);
+                        yield this.releaseDidNumberWithRetry(didw, didNumber, authLikePayload);
+                    }
                     yield database_1.sequelize.transaction((transaction) => __awaiter(this, void 0, void 0, function* () {
                         const existingArchivedDid = (archivedDidSnapshot === null || archivedDidSnapshot === void 0 ? void 0 : archivedDidSnapshot.uuid)
                             ? yield DeletedDIDNumber_1.default.findOne({

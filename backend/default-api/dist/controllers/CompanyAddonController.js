@@ -21,6 +21,8 @@ const CompanyAddon_1 = __importDefault(require("../models/CompanyAddon"));
 const CommonHelper_1 = __importDefault(require("../helpers/CommonHelper"));
 const stripeHelper_1 = require("../helpers/stripeHelper");
 const AddonCatalogue_1 = require("../helpers/AddonCatalogue");
+/*MCM_FAX_LICENCE_V1*/
+const faxLicenceStore = require("../helpers/faxLicenceStore");
 const periodOf = (company) => __awaiter(void 0, void 0, void 0, function* () {
     const { remainingDays, planDays } = yield CommonHelper_1.default.calculateRemainingAndPlanDays(company === null || company === void 0 ? void 0 : company.plan_expiration_date, Number((company === null || company === void 0 ? void 0 : company.plan_duration) || 1));
     return { remainingDays, planDays };
@@ -91,7 +93,23 @@ class CompanyAddonController extends BaseController_1.default {
     }
     catalogue(req, res) {
         return __awaiter(this, void 0, void 0, function* () {
-            return (0, responseHelper_1.sendSuccess)(res, "Success", { addons: AddonCatalogue_1.ADDON_CATALOGUE });
+            /*MCM_FAX_LICENCE_V1*/
+            /* Each add-on as THIS company would be sold it: the price after
+               its plan's override, "Not available on your plan." where the
+               plan does not sell it, price 0 and `included` where the plan
+               includes it - so a card says what the quote will charge. Every
+               field that was here is still here; `included` is new. If the
+               overrides cannot be read the list as it was is answered, and
+               one line says so: the quote is still what decides a price. */
+            let addons;
+            try {
+                addons = yield faxLicenceStore.catalogueForCompany(req.auth && req.auth.company_uuid);
+            }
+            catch (catalogueError) {
+                console.error("ADDON_CATALOGUE_PLAN_UNREAD the add-on list was answered without the plan's overrides:", (catalogueError && catalogueError.message) || catalogueError);
+                addons = AddonCatalogue_1.ADDON_CATALOGUE.map((addon) => Object.assign({}, addon, { included: false }));
+            }
+            return (0, responseHelper_1.sendSuccess)(res, "Success", { addons });
         });
     }
     list(req, res) {
@@ -124,12 +142,23 @@ class CompanyAddonController extends BaseController_1.default {
             const why = refusal(company, remainingDays);
             if (why)
                 return (0, responseHelper_1.sendError)(res, why);
-            const addon = (0, AddonCatalogue_1.findAddon)(addon_id);
-            if (!addon)
-                return (0, responseHelper_1.sendError)(res, "Unknown add-on.");
-            const q = (0, AddonCatalogue_1.quoteFor)(addon, qty, planDays, remainingDays);
-            if (!q.ok)
-                return (0, responseHelper_1.sendError)(res, q.error);
+            /*MCM_FAX_LICENCE_V1*/
+            /* The add-on as this company's PLAN sees it, read now from
+               addon_catalogue and addon_plan_overrides: not sold on the plan,
+               sold at the plan's own price, or included in it. The price of
+               the rest of the period is worked out so that it agrees with what
+               a renewal charges (helpers/faxLicence: prorate), and for fax the
+               licences held may not pass the most a company may hold. */
+            const priced = yield faxLicenceStore.quoteForCompany(company, addon_id, qty, { planDays, remainingDays });
+            if (!priced.ok)
+                return (0, responseHelper_1.sendError)(res, priced.error);
+            const addon = priced.addon;
+            const q = priced.quote;
+            /* Included in the plan: nothing is due, so there is no tax to ask
+               about. */
+            if (q.free) {
+                return (0, responseHelper_1.sendSuccess)(res, "Success", Object.assign(Object.assign({}, q), { tax_calculation_id: null, tax_amount: 0, tax_percentage: 0, total_amount: 0, tax_note: null, period_end: company.plan_expiration_date }));
+            }
             let tax = { tax_calculation_id: null, sub_total: q.sub_total, tax_amount: 0, tax_percentage: 0, total_amount: q.sub_total, tax_note: null };
             try {
                 tax = Object.assign({ tax_note: null }, (yield taxCalculationFor(company, q.sub_total)));
@@ -152,17 +181,32 @@ class CompanyAddonController extends BaseController_1.default {
             const why = refusal(company, remainingDays);
             if (why)
                 return (0, responseHelper_1.sendError)(res, why);
-            const addon = (0, AddonCatalogue_1.findAddon)(addon_id);
-            if (!addon)
-                return (0, responseHelper_1.sendError)(res, "Unknown add-on.");
-            const q = (0, AddonCatalogue_1.quoteFor)(addon, qty, planDays, remainingDays);
-            if (!q.ok)
-                return (0, responseHelper_1.sendError)(res, q.error);
+            /*MCM_FAX_LICENCE_V1*/
+            /* The add-on as this company's PLAN sees it, read now from
+               addon_catalogue and addon_plan_overrides: not sold on the plan,
+               sold at the plan's own price, or included in it. The price of
+               the rest of the period is worked out so that it agrees with what
+               a renewal charges (helpers/faxLicence: prorate), and for fax the
+               licences held may not pass the most a company may hold. */
+            const priced = yield faxLicenceStore.quoteForCompany(company, addon_id, qty, { planDays, remainingDays });
+            if (!priced.ok)
+                return (0, responseHelper_1.sendError)(res, priced.error);
+            const addon = priced.addon;
+            const q = priced.quote;
             /* Account-wide add-ons can be held once. */
             if (addon.max_qty === 1) {
                 const already = yield CompanyAddon_1.default.count({ where: { company_uuid, addon_id: addon.id, status: "ACTIVE" } });
                 if (already > 0)
                     return (0, responseHelper_1.sendError)(res, "This add-on is already on your account.");
+            }
+            /*MCM_FAX_LICENCE_V1*/
+            /* Included in the plan: there is nothing to pay, so there is no
+               payment and no payment webhook to record the add-on. It is
+               recorded here instead, with a ledger row for no charge
+               (faxLicenceStore.grantIncluded). No card is asked for. */
+            if (q.free) {
+                const granted = yield faxLicenceStore.grantIncluded({ company, userUuid: uuid, addon, quote: q, request: req });
+                return (0, responseHelper_1.sendSuccess)(res, "This add-on is included in your plan. It has been added at no charge.", { requires_action: false, payment_intent: null, payment_verified: true, free: true, addon: granted });
             }
             let payment_method;
             const customer_id = company.stripe_token;
@@ -233,6 +277,29 @@ class CompanyAddonController extends BaseController_1.default {
             else if (intent.status === "succeeded") {
                 responsePayload.payment_verified = true;
                 message = "Payment completed successfully";
+                /*MCM_FAX_LICENCE_V1*/
+                /* The payment has succeeded, so the add-on is recorded now,
+                   in this request, rather than left to a payment webhook that
+                   may be late or may never arrive. It writes what the webhook
+                   writes and is idempotent on the same ledger row
+                   (faxLicenceStore.fulfilPaidAddon), so whichever of the two
+                   runs second does nothing. Any other status - a card that
+                   needs authentication, a payment still processing - is left
+                   to the webhook exactly as before.
+
+                   If it cannot be recorded here the card has still been
+                   charged: the answer is still a success for the payment - it
+                   must not invite a second purchase - it says the add-on will
+                   appear shortly, and one line is logged. */
+                try {
+                    yield faxLicenceStore.fulfilPaidAddon({ intent, company, userUuid: uuid });
+                    responsePayload.fulfilled = true;
+                }
+                catch (fulfilError) {
+                    console.error(require("../helpers/faxLicence").fulfilDeferredLine({ intent, companyUuid: company_uuid, error: fulfilError }));
+                    responsePayload.fulfilled = false;
+                    message = "Payment completed successfully. The add-on will appear on your account shortly.";
+                }
             }
             return (0, responseHelper_1.sendSuccess)(res, message, responsePayload);
         });
@@ -248,6 +315,12 @@ class CompanyAddonController extends BaseController_1.default {
             const row = yield CompanyAddon_1.default.findOne({ where: { uuid, company_uuid, status: "ACTIVE" } });
             if (!row)
                 return (0, responseHelper_1.sendError)(res, "Add-on not found.");
+            /*MCM_FAX_LICENCE_V1*/
+            /* A fax licence that a line is using cannot be removed: release a
+               line first. Every other add-on is cancelled as before. */
+            const cancelRule = yield faxLicenceStore.cancelRuleFor(row, company_uuid);
+            if (!cancelRule.ok)
+                return (0, responseHelper_1.sendError)(res, cancelRule.message, null, 422);
             const company = yield Company_1.default.findOne({ where: { uuid: company_uuid }, attributes: ["uuid", "plan_expiration_date"] });
             yield row.update({ status: "CANCELLED", ends_at: (company === null || company === void 0 ? void 0 : company.plan_expiration_date) || null });
             return (0, responseHelper_1.sendSuccess)(res, "The add-on will end with the current plan period.", { addon: row });

@@ -15,6 +15,13 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const fs_1 = __importDefault(require("fs"));
 const path_1 = __importDefault(require("path"));
 const CommonHelper_1 = __importDefault(require("../helpers/CommonHelper"));
+/*MCM_FAX_SETTLEMENT_V1*/
+/* What this file may hold is decided in helpers/requestLogRedaction: field
+   names the list below does not know (otp, card numbers), values that are
+   secret whatever they are called (Stripe's client secret arrives in a field
+   named payment_intent), and the address line. It changes the text written to
+   the log file and nothing else - not the request, not the response. */
+const requestLogRedaction = require("../helpers/requestLogRedaction");
 const sensitiveLogKeys = [
     "password",
     "token",
@@ -41,7 +48,7 @@ const maskSensitiveLogData = (value) => {
     return Object.entries(value).reduce((result, [key, item]) => {
         const normalizedKey = key.toLowerCase();
         const isSensitive = sensitiveLogKeys.some((sensitiveKey) => normalizedKey.includes(sensitiveKey));
-        result[key] = isSensitive ? "*****" : maskSensitiveLogData(item);
+        result[key] = (isSensitive || requestLogRedaction.isSecretKey(key)) ? "*****" : maskSensitiveLogData(item);
         return result;
     }, {});
 };
@@ -81,7 +88,7 @@ const Logger = (req, res, next) => __awaiter(void 0, void 0, void 0, function* (
         !Buffer.isBuffer(req.body) &&
         ("page" in req.body || "limit" in req.body));
     const logRequestDetails = () => {
-        const requestBodyForLog = maskSensitiveLogData(req.body);
+        const requestBodyForLog = maskSensitiveLogData(requestLogRedaction.bodyForLog(req.body));
         return `[${new Date().toISOString()}] Request: ${req.method} IP: ${clientIp} URL: ${req.headers.host}${req.url} - Body: ${JSON.stringify(requestBodyForLog)}`;
     };
     const formatResponseBodyForLog = (responseBody) => {
@@ -129,7 +136,7 @@ const Logger = (req, res, next) => __awaiter(void 0, void 0, void 0, function* (
             return;
         }
         const log = `\n${requestLog}\n[${new Date().toISOString()}] Response: ${statusCode} - Body: ${formatResponseBodyForLog(responseBody)}\n`;
-        fs_1.default.appendFile(logFilePath, log, (error) => {
+        fs_1.default.appendFile(logFilePath, requestLogRedaction.redactLogText(log), (error) => {
             if (error) {
                 console.error("Unable to append request log:", error);
             }

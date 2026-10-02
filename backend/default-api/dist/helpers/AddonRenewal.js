@@ -36,6 +36,9 @@ const Billing_1 = __importDefault(require("../models/Billing"));
 const CommonHelper_1 = __importDefault(require("./CommonHelper"));
 const stripeHelper_1 = require("./stripeHelper");
 const AddonCatalogue_1 = require("./AddonCatalogue");
+/*MCM_FAX_LICENCE_V1*/
+const faxLicence = require("./faxLicence");
+const faxLicenceStore = require("./faxLicenceStore");
 const taxFor = (company, subTotal) => __awaiter(void 0, void 0, void 0, function* () {
     var _a;
     const stripeDetails = yield CommonHelper_1.default.getStripeDetails(company.uuid, null);
@@ -75,7 +78,25 @@ const chargeHeldAddons = (args) => __awaiter(void 0, void 0, void 0, function* (
         if (ended.length) {
             yield CompanyAddon_1.default.update({ status: "ENDED" }, { where: { uuid: { [sequelize_1.Op.in]: ended } } });
         }
-        const due = (0, AddonCatalogue_1.renewalLines)(plain, months);
+        /*MCM_FAX_LICENCE_V1*/
+        /* An add-on the company's plan INCLUDES is not charged for at
+           renewal. Every other row renews at the price it was bought at, as
+           before. The plan renewal has just reset companies.plan_features,
+           and the payment webhook puts back only the switches of the add-ons
+           that were charged for - so the switches of the included ones are
+           put back here. If that fails it is logged; the charge for the
+           others still goes ahead. */
+        const pricedForPlan = yield faxLicenceStore.rowsForRenewal(plain, company.plan_uuid);
+        const includedSwitches = faxLicence.includedSwitches(pricedForPlan);
+        if (includedSwitches.length) {
+            try {
+                yield faxLicenceStore.switchOn(company.uuid, includedSwitches);
+            }
+            catch (switchError) {
+                console.error(`CRON:- addon renewal for ${company.uuid}: the switches of the add-ons its plan includes could not be put back (${includedSwitches.join(", ")}):`, (switchError && switchError.message) || switchError);
+            }
+        }
+        const due = (0, AddonCatalogue_1.renewalLines)(pricedForPlan, months);
         if (!due.lines.length || !(due.sub_total > 0))
             return { charged: false, reason: "nothing held" };
         let tax = { tax_calculation_id: null, sub_total: due.sub_total, tax_amount: 0, tax_percentage: 0, total_amount: due.sub_total };

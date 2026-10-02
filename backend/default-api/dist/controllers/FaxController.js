@@ -30,6 +30,12 @@ const SmsApiService_1 = require("../services/SmsApiService");
 const ResponseModel_1 = require("../base/ResponseModel");
 const stripeHelper_1 = require("../helpers/stripeHelper");
 const CompanyUsageBillingHelper_1 = __importDefault(require("../helpers/CompanyUsageBillingHelper"));
+/*MCM_FAX_SETTLEMENT_V1*/
+const faxSettlement = require("../helpers/faxSettlement");
+/*MCM_FAX_LICENCE_V1*/
+const faxLicence = require("../helpers/faxLicence");
+const faxLicenceStore = require("../helpers/faxLicenceStore");
+const faxCarrier = require("../helpers/faxCarrier");
 /*MCM_FAX_PURCHASE_RULES_V1*/
 const faxPurchaseRules = require("../helpers/faxPurchaseRules");
 class FaxController extends BaseController_1.default {
@@ -113,26 +119,80 @@ class FaxController extends BaseController_1.default {
                 const receiverData = receiver;
                 fax = Object.assign(Object.assign({}, fax), { from,
                     to, receiver_uuid: receiverData.user_uuid, receiver_companyId: receiverData.tenant_uuid, receiver_full_name: receiverData.user_name, receiver_profile: receiverData.user_profile, pageCount, fax_rate: faxRate, fax_cost: faxCost });
-                const reservation = yield this.reserveFaxUsage(companyUuid, faxCost, faxRateDetails.allowCredits);
+                /*MCM_FAX_LICENCE_V1*/
+                /* The licence decides two things about a send, and both are
+                   the provider's settings, read now (docs/FAX-LICENCE-MODEL.md):
+
+                   the most pages in one fax   more is refused here, before
+                                               anything is claimed or charged
+                   the pages a line includes   claimed from the SMS service,
+                                               which keeps the count per line
+                                               per month. Only the pages beyond
+                                               the allowance are charged; a fax
+                                               wholly inside it is charged
+                                               nothing and needs no balance
+
+                   A claim that cannot be made fails the send (see
+                   claimFaxAllowance). A claim that was made is given back if
+                   the charge fails, if the send fails, and if the send turns
+                   out to be one already sent. */
+                const faxLicenceConfig = yield faxLicenceStore.configForCompany(companyUuid);
+                const pagesRule = faxLicence.checkPagesPerFax(pageCount, faxLicenceConfig.max_pages_per_fax);
+                if (!pagesRule.ok) {
+                    throw this.createAppError(pagesRule.message, 422);
+                }
+                const allowanceClaim = yield this.claimFaxAllowance(req, companyUuid, from, pageCount, faxLicenceConfig.included_pages);
+                let reservation;
+                try {
+                    const chargedCost = CompanyUsageBillingHelper_1.default.normalizeCharge(faxRate * allowanceClaim.charged);
+                    fax = Object.assign(Object.assign(Object.assign({}, fax), { fax_cost: chargedCost }), faxLicence.sendAllowanceFields(allowanceClaim));
+                    /* The billing helper refuses a charge of nothing, so a fax
+                       with no page to pay for does not go near it. */
+                    reservation = allowanceClaim.charged > 0
+                        ? yield this.reserveFaxUsage(companyUuid, chargedCost, faxRateDetails.allowCredits)
+                        : faxLicence.noCharge();
+                }
+                catch (chargeError) {
+                    yield this.releaseFaxAllowance(req, companyUuid, from, allowanceClaim);
+                    throw chargeError;
+                }
                 let faxApiResponse;
                 try {
-                    faxApiResponse = yield SmsApiService_1.SmsApiService.callSmsApi("fax/send", "POST", Object.assign(Object.assign({}, fax), { telnyx_details: telnyxDetails, usage_charge_deducted: true, usage_webhook_fulfilled: false, usage_deducted_amount: reservation.totalCharge, usage_credits_deducted: reservation.creditsDeducted, usage_wallet_deducted: reservation.walletDeducted }), req);
+                    faxApiResponse = yield SmsApiService_1.SmsApiService.callSmsApi("fax/send", "POST", Object.assign(Object.assign({}, fax), { telnyx_details: telnyxDetails, usage_charge_deducted: reservation.totalCharge > 0, usage_webhook_fulfilled: false, usage_deducted_amount: reservation.totalCharge, usage_credits_deducted: reservation.creditsDeducted, usage_wallet_deducted: reservation.walletDeducted }), req);
                 }
                 catch (error) {
+                    yield this.releaseFaxAllowance(req, companyUuid, from, allowanceClaim);
                     yield this.rollbackFaxUsage(companyUuid, reservation);
                     throw error;
                 }
+                /*MCM_FAX_SETTLEMENT_V1*/
+                /* The SMS service had already sent this very fax - same
+                   idempotency key - and did not send it again. The charge
+                   taken a moment ago paid for nothing, so it goes straight
+                   back, and the answer says so. If it cannot be given back
+                   that is an error, not a success: one line names what is
+                   still held, and the caller is not told "not charged". */
+                if (faxSettlement.isDuplicateSend(faxApiResponse)) {
+                    /*MCM_FAX_LICENCE_V1*/
+                    /* Nothing was sent for this request, so the pages it
+                       claimed from the line's allowance go back as well. */
+                    yield this.releaseFaxAllowance(req, companyUuid, from, allowanceClaim);
+                    try {
+                        yield this.rollbackFaxUsage(companyUuid, reservation);
+                    }
+                    catch (refundError) {
+                        console.error(faxSettlement.duplicateRefundFailedLine({ companyUuid, reservation, error: refundError }));
+                        throw refundError;
+                    }
+                    return response.status(200).json(Object.assign(Object.assign({}, faxApiResponse.data), { data: {
+                            fax_details: faxSettlement.duplicateFaxDetails({ faxRate: fax.fax_rate, pageCount }),
+                        } }));
+                }
+                /*MCM_FAX_LICENCE_V1*/
+                /* The same fields as before, and how the pages were split:
+                   included_pages_used, charged_pages, allowance_remaining. */
                 return response.status(200).json(Object.assign(Object.assign({}, faxApiResponse.data), { data: {
-                        fax_details: {
-                            fax_rate: fax.fax_rate,
-                            page_count: pageCount,
-                            fax_cost: reservation.totalCharge,
-                            credits_used: reservation.creditsDeducted,
-                            credits_remaining: reservation.creditsRemaining,
-                            wallet_amount_used: reservation.walletDeducted,
-                            usage_charge_deducted: true,
-                            usage_webhook_fulfilled: false,
-                        },
+                        fax_details: faxLicence.sendDetails({ faxRate: fax.fax_rate, pageCount, reservation, claim: allowanceClaim }),
                     } }));
             }
             catch (error) {
@@ -495,6 +555,210 @@ class FaxController extends BaseController_1.default {
                 amount: payableCost,
             });
         });
+        /*MCM_FAX_LICENCE_V1*/
+        /* POST /api/fax/licence - what a fax licence is on this company's
+           plan, what the company holds, and what one more would cost today.
+           Every figure is the back office's; null is "not set". */
+        this.faxLicence = (request, res) => __awaiter(this, void 0, void 0, function* () {
+            const auth = request.auth || {};
+            const companyUuid = String(auth.company_uuid || "").trim();
+            if (!companyUuid) {
+                throw this.createAppError("Company UUID not found for logged in user.", 422);
+            }
+            const company = yield Company_1.default.findOne({
+                where: { uuid: companyUuid },
+                attributes: ["uuid", "plan_uuid", "plan_duration", "plan_expiration_date", "is_trial", "plan_status"],
+            });
+            if (!company) {
+                throw this.createAppError("Company does not exist.", 422);
+            }
+            const period = yield CommonHelper_1.default.calculateRemainingAndPlanDays(company.plan_expiration_date, Number(company.plan_duration || 1));
+            const [config, capacity, mayBuy, mayAssign] = yield Promise.all([
+                faxLicenceStore.configForPlan(company.plan_uuid),
+                faxLicenceStore.capacityFor(companyUuid),
+                faxLicenceStore.mayDo(auth, "virtual_numbers.action.buy"),
+                faxLicenceStore.mayDo(auth, "virtual_numbers.action.assign_number"),
+            ]);
+            const dueToday = yield faxLicenceStore.dueTodayForOne(company, period, config);
+            return this.sendSuccess(res, globalResponse_1.default.SUCCESS, {
+                on_sale: config.on_sale,
+                reason: config.reason,
+                price: config.price,
+                setup_fee: config.setup_fee,
+                included_pages: config.included_pages,
+                max_pages_per_fax: config.max_pages_per_fax,
+                max_lines: config.max_lines,
+                held: capacity.held,
+                consumed: capacity.consumed,
+                spare: capacity.spare,
+                can_buy: mayBuy && mayAssign,
+                plan_days: period.planDays,
+                remaining_days: period.remainingDays,
+                due_today_for_one: dueToday,
+            });
+        });
+        /* POST /api/fax/assign-line - adds a fax line with a spare licence.
+           No payment is taken here, ever: the licence was the purchase. The
+           rules are the ones the old purchase had - a US local number, not on
+           a trial or an expired plan, the person in this company - and one
+           more: a licence must be spare. */
+        this.assignFaxLine = (request, res) => __awaiter(this, void 0, void 0, function* () {
+            const auth = request.auth || {};
+            const companyUuid = String(auth.company_uuid || "").trim();
+            const callerUuid = String(auth.uuid || "").trim();
+            const asked = faxLicence.assignRequest(request.body);
+            if (!asked.ok) {
+                throw this.createAppError(asked.message, 422);
+            }
+            const didNumber = asked.didNumber ? CommonHelper_1.default.sanitizePhoneNumber(asked.didNumber, false) : "";
+            if (!companyUuid || !callerUuid || !didNumber) {
+                throw this.createAppError("Invalid fax line request.", 422);
+            }
+            const numberRule = faxPurchaseRules.checkUsLocalNumber(didNumber);
+            if (!numberRule.ok) {
+                throw this.createAppError(numberRule.message, 422);
+            }
+            const company = yield Company_1.default.findOne({
+                where: { uuid: companyUuid },
+                attributes: ["uuid", "is_trial", "plan_status", "plan_uuid"],
+            });
+            const planRule = faxPurchaseRules.checkPlanState(company);
+            if (!planRule.ok) {
+                throw this.createAppError(planRule.message, 422);
+            }
+            if (asked.assignee) {
+                const assignee = yield User_1.default.findOne({
+                    where: { uuid: asked.assignee },
+                    attributes: ["uuid", "company_uuid"],
+                });
+                const assigneeRule = faxPurchaseRules.checkAssignee(assignee, companyUuid);
+                if (!assigneeRule.ok) {
+                    throw this.createAppError(assigneeRule.message, 422);
+                }
+            }
+            /* Not on sale - no row, switched off, not sold on this plan - means
+               no new lines either. Lines that exist keep working. */
+            const config = yield faxLicenceStore.configForPlan(company.plan_uuid);
+            if (!config.on_sale) {
+                throw this.createAppError(config.reason || faxLicence.NOT_ON_SALE, 422);
+            }
+            const added = yield faxLicenceStore.withLineLock(companyUuid, () => this.addFaxLineWithLicence({
+                companyUuid,
+                callerUuid,
+                ownerUuid: asked.assignee,
+                siteUuid: String(auth.site_uuid || "").trim(),
+                didNumber,
+                reservationId: asked.reservationId,
+            }));
+            return this.sendSuccess(res, "Fax line added.", added);
+        });
+        /* POST /api/fax/usage - pages used of pages included, per line, for a
+           month. A person sees their own lines; somebody who may buy numbers
+           sees every fax line of the company. The count is the SMS service's;
+           what a line includes is the back office's. */
+        this.faxUsage = (request, res) => __awaiter(this, void 0, void 0, function* () {
+            const auth = request.auth || {};
+            const companyUuid = String(auth.company_uuid || "").trim();
+            const callerUuid = String(auth.uuid || "").trim();
+            if (!companyUuid || !callerUuid) {
+                throw this.createAppError("Company UUID not found for logged in user.", 422);
+            }
+            const askedPeriod = request.body ? request.body.period : undefined;
+            const period = askedPeriod === undefined || askedPeriod === null || askedPeriod === "" ? null : askedPeriod;
+            if (period !== null && !faxLicence.isPeriod(period)) {
+                throw this.createAppError("The period must be a month written as YYYY-MM.", 422);
+            }
+            const seesAll = yield faxLicenceStore.mayDo(auth, "virtual_numbers.action.buy", { strict: true });
+            const where = { company_uuid: companyUuid, is_fax_enabled: true, deleted_at: null };
+            if (!seesAll) {
+                where.user_uuid = callerUuid;
+            }
+            const [config, numbers] = yield Promise.all([
+                faxLicenceStore.configForCompany(companyUuid),
+                DIDNumber_1.default.findAll({
+                    where,
+                    attributes: ["uuid", "did_number", "user_uuid"],
+                    order: [["created_at", "ASC"]],
+                }),
+            ]);
+            let usage = { period: period || faxLicence.currentPeriod(), lines: [] };
+            const people = {};
+            if (numbers.length) {
+                const answer = faxLicence.readUsage(yield SmsApiService_1.SmsApiService.callSmsApi("fax/usage", "POST", Object.assign({ lines: numbers.map((number) => number.did_number) }, (period ? { period } : {})), auth));
+                if (!answer) {
+                    throw this.createAppError("The fax usage could not be read. Please try again.", 502);
+                }
+                usage = { period: answer.period || usage.period, lines: answer.lines };
+                const owners = [...new Set(numbers.map((number) => number.user_uuid).filter(Boolean))];
+                if (owners.length) {
+                    const users = yield User_1.default.findAll({
+                        where: { uuid: owners, company_uuid: companyUuid },
+                        attributes: ["uuid", "first_name", "last_name"],
+                    });
+                    for (const user of users) {
+                        people[user.uuid] = user;
+                    }
+                }
+            }
+            return this.sendSuccess(res, globalResponse_1.default.SUCCESS, {
+                period: usage.period,
+                included_pages: config.included_pages,
+                lines: faxLicence.usageLines(numbers, people, usage.lines, config.included_pages),
+            });
+        });
+        /* POST /api/fax/reassign-line { uuid, assign_to_user_uuid } - gives a
+           fax line to another person in the company, or to nobody (null). It
+           changes who the line is for and nothing else: no call handling, no
+           caller ID, no licence used, no money. The general "assign this
+           number" action does all of the first three, which is why a fax line
+           is refused there (DidController.assignDid) and has this instead.
+           The row is saved as an instance, so the model's own hook keeps its
+           owner columns in step. */
+        this.reassignFaxLine = (request, res) => __awaiter(this, void 0, void 0, function* () {
+            const auth = request.auth || {};
+            const companyUuid = String(auth.company_uuid || "").trim();
+            if (!companyUuid) {
+                throw this.createAppError("Company UUID not found for logged in user.", 422);
+            }
+            const asked = faxLicence.reassignRequest(request.body);
+            if (!asked.ok) {
+                throw this.createAppError(asked.message, asked.status);
+            }
+            /* The caller's own company, and not a released number: anything
+               else is answered as a line that is not there. */
+            const line = yield DIDNumber_1.default.findOne({
+                where: { uuid: asked.uuid, company_uuid: companyUuid, deleted_at: null },
+            });
+            const target = faxLicence.checkReassignTarget(line);
+            if (!target.ok) {
+                throw this.createAppError(target.message, target.status);
+            }
+            if (asked.assignee) {
+                const assignee = yield User_1.default.findOne({
+                    where: { uuid: asked.assignee },
+                    attributes: ["uuid", "company_uuid"],
+                });
+                const assigneeRule = faxPurchaseRules.checkAssignee(assignee, companyUuid);
+                if (!assigneeRule.ok) {
+                    throw this.createAppError(assigneeRule.message, 422);
+                }
+            }
+            line.user_uuid = asked.assignee;
+            yield line.save();
+            return this.sendSuccess(res, asked.assignee ? "Fax line assigned." : "Fax line unassigned.", {
+                uuid: line.uuid,
+                did_number: line.did_number,
+                user_uuid: line.user_uuid || null,
+            });
+        });
+        /* POST /api/fax/buy-did-numbers is retired. It authorised a card and
+           left the payment webhook to order the number; a payment that
+           succeeded and a number that failed left somebody charged for nothing
+           they could see. A licence is bought as an add-on, and the line is
+           added with it. Nothing is reserved, authorised or charged here. */
+        this.buyFaxDidNumberRetired = (request, res) => __awaiter(this, void 0, void 0, function* () {
+            return this.sendError(res, faxLicence.RETIRED, null, 409);
+        });
         this.handleInboundFaxWebhook = (request, response) => __awaiter(this, void 0, void 0, function* () {
             var _a, _b, _c, _d, _e;
             const webhookData = request.body;
@@ -545,6 +809,35 @@ class FaxController extends BaseController_1.default {
                     walletDeducted: Number(billingAction.wallet_deducted || 0),
                 });
             }
+            /*MCM_FAX_SETTLEMENT_V1*/
+            /* The carrier sent more pages than were charged for when the fax
+               was sent. The difference is taken the way a send takes its
+               charge: from credits if the destination is one the plan covers
+               and they stretch to it, otherwise from the wallet. If it cannot
+               be taken - no balance, no rate - the fax has still gone: one
+               line in the log, and the event is acknowledged all the same.
+               Refusing it would only make the carrier send it again, and the
+               SMS service settles a fax once. */
+            const extraCharge = faxSettlement.extraChargeFrom(billingAction);
+            if (extraCharge) {
+                try {
+                    if (direction !== "outbound") {
+                        throw this.createAppError("An extra charge was asked for a fax this account did not send.", 422);
+                    }
+                    const settlementRate = yield this.getFaxRate(remoteNumber, faxUser.company_uuid);
+                    yield this.reserveFaxUsage(faxUser.company_uuid, extraCharge.amount, settlementRate.allowCredits);
+                }
+                catch (settlementError) {
+                    console.error(faxSettlement.shortfallLine({
+                        companyUuid: faxUser.company_uuid,
+                        faxId: payload.fax_id,
+                        amount: extraCharge.amount,
+                        billedPages: extraCharge.billedPages,
+                        carrierPages: extraCharge.carrierPages,
+                        error: settlementError,
+                    }));
+                }
+            }
             return response.status(200).send(new ResponseModel_1.ResponseModel({
                 success: true,
                 data: {
@@ -576,6 +869,126 @@ class FaxController extends BaseController_1.default {
             const planRule = faxPurchaseRules.checkPlanState(company);
             if (!planRule.ok) {
                 throw this.createAppError(planRule.message, 403);
+            }
+        });
+    }
+    /*MCM_FAX_LICENCE_V1*/
+    /* Takes this fax's pages from the line's allowance for the month. The SMS
+       service keeps the count and decides, atomically, how many of the pages
+       are free.
+
+       If it cannot be asked, or what it answers cannot be read, the fax is NOT
+       sent. The other two things this could do are both wrong: send without
+       charging (pages that should be paid for go out free), or charge for
+       every page (pages the line includes get paid for). One line in the log
+       says what happened; nothing was charged, and nothing is given back by
+       guesswork, because whether the claim was recorded is not known. */
+    claimFaxAllowance(auth, companyUuid, line, pages, includedPages) {
+        return __awaiter(this, void 0, void 0, function* () {
+            if (!faxLicence.hasAllowance(includedPages)) {
+                return faxLicence.unclaimed(pages);
+            }
+            let answer;
+            try {
+                answer = yield SmsApiService_1.SmsApiService.callSmsApi("fax/allowance/claim", "POST", { line, pages, included: includedPages }, auth);
+            }
+            catch (claimError) {
+                /* 422 is the SMS service refusing the request itself - nothing
+                   was claimed, and its sentence says why. */
+                const refusal = faxLicence.claimRefusal(claimError);
+                if (!refusal.known) {
+                    console.error(faxLicence.allowanceUnknownLine({ companyUuid, line, pages, error: claimError }));
+                }
+                throw this.createAppError(refusal.message, refusal.status);
+            }
+            const claim = faxLicence.readClaim(answer, pages, includedPages);
+            if (!claim) {
+                console.error(faxLicence.allowanceUnknownLine({ companyUuid, line, pages }));
+                throw this.createAppError(faxLicence.ALLOWANCE_UNAVAILABLE, 503);
+            }
+            return claim;
+        });
+    }
+    /* Gives a claim back. It never throws: it runs on the way out of a send
+       that has already failed, and must not hide why. A claim that cannot be
+       given back is one line in the log. */
+    releaseFaxAllowance(auth, companyUuid, line, claim) {
+        return __awaiter(this, void 0, void 0, function* () {
+            if (!claim || !claim.claimed || !(claim.free > 0)) {
+                return;
+            }
+            try {
+                yield SmsApiService_1.SmsApiService.callSmsApi("fax/allowance/release", "POST", { line, pages: claim.free, period: claim.period }, auth);
+            }
+            catch (releaseError) {
+                console.error(faxLicence.allowanceNotReturnedLine({ companyUuid, line, claim, error: releaseError }));
+            }
+        });
+    }
+    /* The part of adding a line that runs one at a time per company
+       (faxLicenceStore.withLineLock): is a licence spare, order the number on
+       the company's fax application, record it. The row is created through
+       the model, so its owner columns are filled by the model's own hook. If
+       the row cannot be written the number goes straight back to the carrier
+       - the licence was never used, and nothing was paid here. */
+    addFaxLineWithLicence({ companyUuid, callerUuid, ownerUuid, siteUuid, didNumber, reservationId }) {
+        return __awaiter(this, void 0, void 0, function* () {
+            const existingDid = yield DIDNumber_1.default.findOne({
+                where: { did_number: didNumber },
+                attributes: ["uuid"],
+            });
+            if (existingDid) {
+                throw this.createAppError("DID already in use. Please choose another number.", 422);
+            }
+            const capacity = yield faxLicenceStore.capacityFor(companyUuid);
+            if (capacity.spare < 1) {
+                throw this.createAppError(faxLicence.NO_SPARE, 409);
+            }
+            let order;
+            try {
+                order = yield TelnyxService_1.TelnyxService.buyFaxDidNumber({
+                    did_number: didNumber,
+                    country_name: "United States",
+                    country_iso: faxPurchaseRules.FAX_OFFER.countryIso,
+                    did_type: faxPurchaseRules.FAX_OFFER.didType,
+                    features: ["fax"],
+                    reservation_id: reservationId,
+                }, companyUuid);
+            }
+            catch (orderError) {
+                const refused = faxLicence.carrierOrderError(orderError);
+                throw this.createAppError(refused.message, refused.status);
+            }
+            /* The id an order answers with is the order line's, not the
+               number's: a release by it fails. The number's own id comes
+               from the carrier's list of numbers, where a number just
+               ordered can take a moment to appear - so it is waited for, a
+               few short tries (helpers/faxCarrier). If it is still not
+               listed the row is written without an id rather than with a
+               wrong one: a release finds the number by itself anyway. */
+            const atCarrier = yield faxCarrier.waitForNumber(didNumber, companyUuid);
+            const row = faxLicence.lineRow(Object.assign({ companyUuid, siteUuid, ownerUuid, callerUuid, didNumber, order, carrierId: atCarrier.listed ? atCarrier.id : null }, faxLicenceStore.lineDates()));
+            try {
+                const created = yield DIDNumber_1.default.create(row);
+                return { did_number: created.did_number || didNumber, uuid: created.uuid };
+            }
+            catch (recordError) {
+                const about = { companyUuid, didNumber, carrierId: row.did_id, orderId: row.did_order_id };
+                console.error(faxLicence.lineNotRecordedLine(Object.assign({ error: recordError }, about)));
+                /* Given back by its number: the carrier is asked for it again
+                   and it is released by the id that answer carries. */
+                let givenBack = false;
+                try {
+                    const back = yield faxCarrier.releaseNumber(didNumber, companyUuid);
+                    givenBack = back.released === true;
+                    if (!givenBack) {
+                        console.error(faxLicence.lineNotReturnedLine(Object.assign({ notListed: true }, about)));
+                    }
+                }
+                catch (releaseError) {
+                    console.error(faxLicence.lineNotReturnedLine(Object.assign({ error: releaseError }, about)));
+                }
+                throw this.createAppError(givenBack ? faxLicence.LINE_GIVEN_BACK : faxLicence.LINE_NOT_GIVEN_BACK, 500);
             }
         });
     }

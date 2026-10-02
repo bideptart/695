@@ -25,6 +25,8 @@ const User_1 = __importDefault(require("../../models/User"));
 const CommonHelper_1 = __importDefault(require("../../helpers/CommonHelper"));
 const commonUtils_1 = require("../../utils/commonUtils");
 const inputSecurity_1 = require("../../utils/inputSecurity");
+/*MCM_FAX_RELEASE_V1*/
+const faxSettlement = require("../../helpers/faxSettlement");
 class DidwwController extends BaseController_1.default {
     constructor() {
         super();
@@ -513,6 +515,36 @@ class DidwwController extends BaseController_1.default {
             let { did_number } = req.params;
             if (did_number) {
                 did_number = did_number.replace(/\D/g, "");
+                /*MCM_FAX_RELEASE_V1*/
+                /* Whose number is it? Nothing here asked: anybody signed in
+                   could have any company's number terminated at the carrier
+                   by naming it. It is looked up on the caller's own account
+                   first, in both forms a number is stored in, and a number
+                   that is not theirs is answered like one that does not
+                   exist - before any carrier is called. */
+                const releaseCompany = String((req.auth && req.auth.company_uuid) || "").trim();
+                const releaseForms = faxSettlement.storedNumberForms(did_number);
+                const ownedNumber = releaseCompany && releaseForms.length
+                    ? yield DIDNumber_1.default.findOne({
+                        where: { company_uuid: releaseCompany, did_number: releaseForms, deleted_at: null },
+                        attributes: ["uuid", "did_number", "is_fax_enabled"],
+                    })
+                    : null;
+                if (!ownedNumber) {
+                    return _super.sendError.call(this, res, faxSettlement.NUMBER_NOT_ON_ACCOUNT, null, 404);
+                }
+                /* A fax number is not at the voice carrier, so asking it could
+                   only fail. It gets what every released number gets: out of
+                   service now - assignment, routing and caller ID cleared, as
+                   the 30-day release in DidwwControllerOwn does - restorable
+                   from Numbers > Released for 30 days, and given back to
+                   Telnyx by the nightly job after that. No carrier is called
+                   here. Only this one row, on this one account. */
+                if (faxSettlement.isFaxNumber(ownedNumber)) {
+                    yield DIDNumber_1.default.update({ deleted_at: new Date(), forward_call_actions: null, settings: null, user_uuid: null }, { where: { uuid: ownedNumber.uuid, company_uuid: releaseCompany } });
+                    yield User_1.default.update({ caller_id: null }, { where: { company_uuid: releaseCompany, caller_id: releaseForms } });
+                    return _super.sendSuccess.call(this, res, faxSettlement.FAX_NUMBER_RELEASED);
+                }
                 const fetchedId = yield (0, didHelper_1.findDidNumber)(did_number);
                 yield (0, didHelper_1.releaseDidNumber)(fetchedId);
                 yield DIDNumber_1.default.update({ deleted_at: new Date(), forward_call_actions: null, settings: null }, { where: { did_number } });

@@ -202,7 +202,12 @@ const recordShape = (meta, companyUuid, userUuid, chargeToken, today) => {
         addon_id: addon.id,
         name: addon.name,
         qty,
-        unit_price: addon.price,
+        /*MCM_FAX_LICENCE_V1*/
+        /* The price the purchase was quoted at, which the payment carries:
+           a plan's own price (addon_plan_overrides) is what the row holds
+           and what every renewal charges. The catalogue's when the payment
+           carries none. */
+        unit_price: require("./faxLicence").recordedUnitPrice(meta, addon.price),
         setup_fee: addon.setup_fee || 0,
         per: addon.per,
         entitlement_key: addon.entitlement_key,

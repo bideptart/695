@@ -10,6 +10,7 @@ import { AddBrandResellerValidation, BrandDeleteValidation, BrandValidation, Cam
 import { TendDlcBrandController } from "@/controllers/TenDlcBrandController";
 import { FaxController } from "@/controllers/FaxController";
 import { faxListValidation, faxSendValidation, faxToNumberListValidation } from "@/schemas/Fax";
+import { faxAllowanceClaimValidation, faxAllowanceReleaseValidation, faxUsageValidation } from "@/schemas/Fax";
 
 export class ApiRoute implements Routes {
     public path = "/api/v1";
@@ -70,6 +71,10 @@ export class ApiRoute implements Routes {
         this.router.post(`${this.path}/fax/to-number-list`, SmsAuth, Validator(faxToNumberListValidation, 'body'), this.fax.toNumberList);
         this.router.post(`${this.path}/fax/list`, SmsAuth, Validator(faxListValidation, 'body'), this.fax.faxList);
         this.router.post(`${this.path}/fax/webhook/inbound`, SmsAuth, this.fax.webhook);
+        // The page allowance of a fax line, and what each line used in a month.
+        this.router.post(`${this.path}/fax/allowance/claim`, SmsAuth, Validator(faxAllowanceClaimValidation, 'body'), this.fax.allowanceClaim);
+        this.router.post(`${this.path}/fax/allowance/release`, SmsAuth, Validator(faxAllowanceReleaseValidation, 'body'), this.fax.allowanceRelease);
+        this.router.post(`${this.path}/fax/usage`, SmsAuth, Validator(faxUsageValidation, 'body'), this.fax.usage);
 
         //Brand Creation
         this.router.post(`${this.path}/brand/create`, Validator(BrandValidation, 'body'), SmsAuth, this.brand.creatBrand);

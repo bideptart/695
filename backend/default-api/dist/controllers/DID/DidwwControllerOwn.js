@@ -33,6 +33,8 @@ const logger_1 = require("../../utils/logger");
 const sequelize_1 = require("sequelize");
 const DidCountryModel_1 = __importDefault(require("../../models/Admin/DidCountryModel"));
 const inputSecurity_1 = require("../../utils/inputSecurity");
+/*MCM_FAX_RELEASE_V1*/
+const faxSettlement = require("../../helpers/faxSettlement");
 class DidwwControllerOwn extends BaseController_1.default {
     static getDialCodeByCountry(country) {
         return __awaiter(this, void 0, void 0, function* () {
@@ -1437,6 +1439,22 @@ class DidwwControllerOwn extends BaseController_1.default {
             let { did_number } = req.params;
             if (did_number) {
                 did_number = did_number.replace(/\D/g, "");
+                /*MCM_FAX_RELEASE_V1*/
+                /* Whose number is it? This marked any company's number as
+                   released for anybody signed in who named it. It is looked
+                   up on the caller's own account first; nothing else here
+                   has changed. */
+                const releaseCompany = String((req.auth && req.auth.company_uuid) || "").trim();
+                const releaseForms = faxSettlement.storedNumberForms(did_number);
+                const ownedNumber = releaseCompany && releaseForms.length
+                    ? yield DIDNumber_1.default.findOne({
+                        where: { company_uuid: releaseCompany, did_number: releaseForms, deleted_at: null },
+                        attributes: ["uuid", "did_number", "is_fax_enabled"],
+                    })
+                    : null;
+                if (!ownedNumber) {
+                    return _super.sendError.call(this, res, faxSettlement.NUMBER_NOT_ON_ACCOUNT, null, 404);
+                }
                 /* Cooling-off (audit row 1.12, 14 Sep 2026). The number is taken out
                    of service now - routing and caller ID cleared, hidden from every
                    list - but NOT handed back to the carrier yet: it sits soft-deleted

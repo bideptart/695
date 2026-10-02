@@ -38,7 +38,18 @@ faxRoute.post("/did/number/assigned", AuthMiddleware_1.default, (0, validator_1.
 /** DID Number FAX Routes **/
 faxRoute.post("/did/country/list", AuthMiddleware_1.default, canBuyNumbers, (0, validator_1.validate)(FaxValidator_1.paginationCountryListSchema), (0, responseHelper_1.catchErrors)(fax.faxDidCountryList));
 faxRoute.post("/available-did-numbers", AuthMiddleware_1.default, canBuyNumbers, (0, validator_1.validate)(FaxValidator_1.availableDidNumbersValidation), (0, responseHelper_1.catchErrors)(fax.forFaxAvailableDidNumbers));
-faxRoute.post("/buy-did-numbers", AuthMiddleware_1.default, canBuyNumbers, canAssignNumbers, (0, validator_1.validate)(FaxValidator_1.buyFaxDidNumberValidation), (0, responseHelper_1.catchErrors)(fax.buyFaxDidNumber));
+/*MCM_FAX_LICENCE_V1*/
+/* Fax is a licence now (docs/FAX-LICENCE-MODEL.md). The old purchase answers
+   409 to anybody who could have used it, whatever they send - so its validator
+   is gone and its handler is the retired one. Adding a line, and giving one
+   to somebody else, keep the two buying permissions; reading the licence and
+   one's own usage needs only a session, and the controller decides how much
+   of either the caller sees. */
+faxRoute.post("/buy-did-numbers", AuthMiddleware_1.default, canBuyNumbers, canAssignNumbers, (0, responseHelper_1.catchErrors)(fax.buyFaxDidNumberRetired));
+faxRoute.post("/licence", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(fax.faxLicence));
+faxRoute.post("/assign-line", AuthMiddleware_1.default, canBuyNumbers, canAssignNumbers, (0, responseHelper_1.catchErrors)(fax.assignFaxLine));
+faxRoute.post("/usage", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(fax.faxUsage));
+faxRoute.post("/reassign-line", AuthMiddleware_1.default, canBuyNumbers, canAssignNumbers, (0, responseHelper_1.catchErrors)(fax.reassignFaxLine));
 /*MCM_TELNYX_WEBHOOK_SIGNATURE_V1*/
 const TelnyxWebhookAuth_1 = require("../middlewares/TelnyxWebhookAuth");
 /* Telnyx has no session, so these cannot sit behind `auth` - they sit behind a

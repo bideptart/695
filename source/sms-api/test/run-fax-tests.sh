@@ -16,7 +16,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$HERE"
 BOX="$(mktemp -d)"
-MONGO_PORT=$(( 37000 + RANDOM % 2000 ))
+MONGO_PORT=""
 MONGO_PID=""
 cleanup() {
   [ -n "$MONGO_PID" ] && kill "$MONGO_PID" 2>/dev/null && wait "$MONGO_PID" 2>/dev/null
@@ -25,14 +25,32 @@ cleanup() {
 trap cleanup EXIT
 
 command -v mongod >/dev/null || { echo "mongod is not installed - the repository and bundle tests need it" >&2; exit 2; }
-mkdir -p "$BOX/db"
-mongod --dbpath "$BOX/db" --port "$MONGO_PORT" --bind_ip 127.0.0.1 --nounixsocket --quiet --logpath "$BOX/mongod.log" &
-MONGO_PID=$!
-for _ in $(seq 1 40); do
-  (exec 3<>"/dev/tcp/127.0.0.1/$MONGO_PORT") 2>/dev/null && break
-  sleep 0.25
-done
-(exec 3<>"/dev/tcp/127.0.0.1/$MONGO_PORT") 2>/dev/null || { echo "the throwaway mongod did not start:" >&2; tail -5 "$BOX/mongod.log" >&2; exit 2; }
+
+# The port is a guess, and another run of these tests on this host may have
+# guessed the same. So a port that answers is not enough: it has to be OUR
+# mongod answering, or the tests would run in - and then drop - somebody else's
+# database. A mongod that finds its port taken exits at once; then try another.
+start_mongod() {
+  local attempt
+  for attempt in 1 2 3 4 5; do
+    MONGO_PORT=$(( 37000 + RANDOM % 2000 ))
+    rm -rf "$BOX/db" && mkdir -p "$BOX/db"
+    mongod --dbpath "$BOX/db" --port "$MONGO_PORT" --bind_ip 127.0.0.1 --nounixsocket --quiet --logpath "$BOX/mongod.log" --logappend &
+    MONGO_PID=$!
+    for _ in $(seq 1 40); do
+      kill -0 "$MONGO_PID" 2>/dev/null || break
+      if (exec 3<>"/dev/tcp/127.0.0.1/$MONGO_PORT") 2>/dev/null; then
+        sleep 0.5
+        kill -0 "$MONGO_PID" 2>/dev/null && return 0
+        break
+      fi
+      sleep 0.25
+    done
+    kill "$MONGO_PID" 2>/dev/null; wait "$MONGO_PID" 2>/dev/null; MONGO_PID=""
+  done
+  return 1
+}
+start_mongod || { echo "the throwaway mongod did not start:" >&2; tail -5 "$BOX/mongod.log" >&2; exit 2; }
 export FAX_TEST_MONGO_URL="mongodb://127.0.0.1:$MONGO_PORT"
 
 FAILED=0

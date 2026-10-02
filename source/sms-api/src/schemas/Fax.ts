@@ -1,7 +1,16 @@
 import Joi from "joi";
+import { ALLOWANCE_MESSAGES, MAX_FAX_PAGES, MAX_USAGE_LINES } from "@/helpers/fax";
 
 /* default-api adds its own fields to the body it forwards (the rate, what it
    charged, who the receiver is), so unknown keys are allowed throughout. */
+
+const IDEMPOTENCY_KEY_MESSAGE = "The idempotency key must be 16 to 64 letters, digits, hyphens or underscores";
+
+const PERIOD = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/* Whatever is wrong with a field, the caller is told the one sentence that
+   says what the field must be. */
+const sameMessage = (message: string) => ({ "*": message });
 
 export const faxSendValidation = Joi.object().unknown(true).keys({
     from: Joi.string().trim().required().messages({ "any.required": "From is required", "string.empty": "From is required" }),
@@ -20,6 +29,48 @@ export const faxSendValidation = Joi.object().unknown(true).keys({
         telnyx_api_key: Joi.string().required(),
         telnyx_fax_connection_id: Joi.string().required(),
     }).required().messages({ "any.required": "Fax is not configured for this account." }),
+    /* One per composed fax, made by the portal. Leaving it out is allowed and
+       means "send, as before"; anything else that is not a key is refused -
+       quietly sending without the protection the caller asked for would be
+       worse than saying so. */
+    idempotency_key: Joi.string().pattern(/^[A-Za-z0-9_-]{16,64}$/).optional().messages({
+        "string.base": IDEMPOTENCY_KEY_MESSAGE,
+        "string.empty": IDEMPOTENCY_KEY_MESSAGE,
+        "string.pattern.base": IDEMPOTENCY_KEY_MESSAGE,
+    }),
+    /* How many of the pages default-api claimed from the line's allowance, and
+       the month it claimed them in. Checked again by sendAllowance in
+       helpers/fax.ts, which is what the repository goes by. */
+    allowance_pages: Joi.number().integer().min(0).max(Joi.ref("pageCount")).optional().allow(null)
+        .messages(sameMessage(ALLOWANCE_MESSAGES.sendPages)),
+    allowance_period: Joi.string().pattern(PERIOD).optional().allow(null).messages(sameMessage(ALLOWANCE_MESSAGES.sendPeriod)),
+});
+
+/* The allowance and usage calls. Each has one sentence per field, the same one
+   checkAllowanceRequest and checkUsageRequest give: the repository checks
+   again, because the body is used as it arrived and is also called without
+   these schemas. */
+const lineItem = Joi.alternatives().try(Joi.string().trim().pattern(/^\+?\d{5,20}$/), Joi.number().integer().positive());
+const line = lineItem.required();
+
+export const faxAllowanceClaimValidation = Joi.object().unknown(true).keys({
+    line: line.messages(sameMessage(ALLOWANCE_MESSAGES.line)),
+    pages: Joi.number().integer().min(1).max(MAX_FAX_PAGES).required().messages(sameMessage(ALLOWANCE_MESSAGES.pages)),
+    included: Joi.number().integer().min(0).optional().allow(null).messages(sameMessage(ALLOWANCE_MESSAGES.included)),
+    period: Joi.string().pattern(PERIOD).optional().allow(null).messages(sameMessage(ALLOWANCE_MESSAGES.period)),
+});
+
+export const faxAllowanceReleaseValidation = Joi.object().unknown(true).keys({
+    line: line.messages(sameMessage(ALLOWANCE_MESSAGES.line)),
+    pages: Joi.number().integer().min(1).max(MAX_FAX_PAGES).required().messages(sameMessage(ALLOWANCE_MESSAGES.pages)),
+    period: Joi.string().pattern(PERIOD).required().messages(sameMessage(ALLOWANCE_MESSAGES.period)),
+});
+
+export const faxUsageValidation = Joi.object().unknown(true).keys({
+    /* An empty list is a fair question - somebody with no fax line - and has an empty answer. */
+    lines: Joi.array().items(lineItem.messages(sameMessage(ALLOWANCE_MESSAGES.lines))).max(MAX_USAGE_LINES).required()
+        .messages(sameMessage(ALLOWANCE_MESSAGES.lines)),
+    period: Joi.string().pattern(PERIOD).optional().allow(null).messages(sameMessage(ALLOWANCE_MESSAGES.period)),
 });
 
 export const faxToNumberListValidation = Joi.object().unknown(true).keys({
@@ -38,7 +89,18 @@ export const faxListValidation = Joi.object().unknown(true).keys({
             "string.empty": "A fax conversation is required",
             "string.pattern.base": "That is not a fax conversation",
         }),
+        /* The same words as historyFilter in helpers/fax.ts, which checks
+           again: the repository is also called without this schema. */
+        direction: Joi.valid("outbound", "inbound").optional().messages({
+            "any.only": "Direction must be outbound or inbound",
+        }),
+        status: Joi.valid("delivered", "received", "failed", "pending").optional().messages({
+            "any.only": "Status must be delivered, received, failed or pending",
+        }),
     }).required().messages({ "any.required": "A fax conversation is required" }),
     page: Joi.number().integer().min(1).optional(),
     limit: Joi.number().integer().min(1).max(100).optional(),
+    /* Strict: the body is used as it arrived, and "true" in quotes would pass a
+       lenient check here and then not be the boolean the repository looks for. */
+    peek: Joi.boolean().strict().optional().messages({ "boolean.base": "Peek must be true or false" }),
 });

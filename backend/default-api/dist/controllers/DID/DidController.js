@@ -41,6 +41,8 @@ const TenantApiService_1 = require("../../services/TenantApiService");
 const DeletedDIDNumber_1 = __importDefault(require("../../models/DeletedDIDNumber"));
 const DeviceSecurityModel_1 = __importDefault(require("../../models/DeviceSecurityModel"));
 const inputSecurity_1 = require("../../utils/inputSecurity");
+/*MCM_FAX_LICENCE_V1*/
+const faxLicence = require("../../helpers/faxLicence");
 /* Audit rows 1.2 / 1.12 (14 Sep 2026). */
 const MAX_NUMBERS_PER_PERSON = 30;
 const RELEASE_COOLING_OFF_DAYS = 30;
@@ -775,6 +777,32 @@ class DidController extends BaseController_1.default {
                 const heldCount = yield DIDNumber_1.default.count({ where: { user_uuid: uuid, company_uuid } });
                 if (heldCount >= MAX_NUMBERS_PER_PERSON) {
                     return _super.sendError.call(this, res, `${findUser.first_name || "This person"} already has ${MAX_NUMBERS_PER_PERSON} numbers, which is the most one person can hold. Take one away first.`);
+                }
+                /*MCM_FAX_LICENCE_V1*/
+                /* A fax line is not a call number. What follows would give it
+                   call handling that rings this person's extension, mark it
+                   as included with the plan (type F), and perhaps make it
+                   their outgoing caller ID - and with "re-assign" would first
+                   take it from whoever has it. So a fax line stops here,
+                   before anything is changed; it is given to somebody with
+                   POST /api/fax/reassign-line. Another company's fax line is
+                   answered as a number that is not there, and is not touched
+                   (helpers/faxLicence: callNumberRefusal). */
+                const faxLineRow = yield DIDNumber_1.default.findOne({
+                    where: {
+                        did_number: {
+                            [sequelize_1.Op.or]: [
+                                { [sequelize_1.Op.eq]: did_number },
+                                { [sequelize_1.Op.eq]: sanitizeNumber },
+                            ],
+                        },
+                        is_fax_enabled: true,
+                    },
+                    attributes: ["uuid", "company_uuid"],
+                });
+                const faxLineRefusal = faxLicence.callNumberRefusal(faxLineRow, company_uuid, type);
+                if (faxLineRefusal) {
+                    return _super.sendError.call(this, res, faxLineRefusal.message, null, faxLineRefusal.status);
                 }
                 if (type == "re-assign") {
                     const unassignResult = yield unassignDidNumber(did_number);
