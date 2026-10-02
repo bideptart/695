@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Applies the third round of numbers and fax work to a default-api dist/ tree.
 
-    patch_dist.py <dist dir> --check     say what would change, write nothing
-    patch_dist.py <dist dir>             write
+    patch_dist.py <dist dir> --check             say what would change, write nothing
+    patch_dist.py <dist dir>                     write
+    patch_dist.py <dist dir> --restore <stamp>   put back what the apply with that
+                                                 stamp changed
 
 Used twice by apply-numbers-round-3.sh: on a scratch copy, which the tests then
 run against, and on the live tree - so what is tested is what is installed.
@@ -10,8 +12,25 @@ run against, and on the live tree - so what is tested is what is installed.
 Every edit is an exact-text anchor that must occur exactly as many times as it
 is said to (once, unless stated). If default-api has changed underneath, this
 stops and names the anchor rather than guessing, and writes nothing at all:
-every file is worked out before the first is written. A file that already
-carries the marker is left alone.
+every file is worked out before the first is written.
+
+WHICH CUT. Every file this writes ends with a line naming the cut of the patch
+that wrote it (MCM_NUMBERS_ROUND3_CUT, a short name for this file's exact
+contents). A file that carries the marker AND this cut's stamp is left alone:
+it is up to date. A file that carries the marker with another cut's stamp, or
+with none, was written by a different cut of this same patch - an earlier one,
+with a mistake since put right. It is NOT up to date and cannot be patched over
+(its anchors are gone), so the run is refused, loudly, naming the files: exit 5,
+nothing written. Put the originals back (--restore) and run again. The helpers
+are not part of the cut: they are compared by content and installed again
+whenever they differ.
+
+HOW IT WRITES. With PATCH_STAMP set, every original is kept first
+(<file>.bak-numbers3-<stamp>; a helper that was not there before is noted as
+<file>.new-numbers3-<stamp>) and only then is anything written; each file is
+written whole or not at all (beside its name, then moved onto it). So a patcher
+that dies has either changed nothing or left every original to put back, and
+--restore <stamp> puts back exactly what that apply changed.
 
 It sits ON TOP of the three fax patches that are live (purchase rules,
 settlement and release, licences): it uses text they wrote as anchors and their
@@ -234,39 +253,44 @@ RELEASE_FORWARDING = '''            const { db_name } = req.auth;
                 return _super.sendError.call(this, res, "DID number not found");
             }
             try {
-                const response = yield CommonHelper_1.default.releaseDidForwarding(db_name, did_number);
+                /* ...and THAT row is the one taken off its account: the helper
+                   is handed its id and its company, and no longer looks the
+                   number up again by itself. */
+                const response = yield CommonHelper_1.default.releaseDidForwarding(db_name, did_number, { uuid: ownedForRelease.uuid, company_uuid: forwardingOwner });
 '''
 
 UNDO_WAS = '''            yield DIDNumber_1.default.update({ deleted_at: null }, { where: { uuid, company_uuid }, paranoid: false });
 '''
 
 UNDO = '''            /*MCM_NUMBERS_ROUND3_V1*/
-            /* A number comes back only if its carrier still has it. The
-               carrier is asked now (a read: helpers/voiceCarrier for a call
-               number, helpers/faxCarrier for a fax line). One it no longer
-               lists, or has been told to let go, is not brought back - the row
-               would show a number that does not ring, and bill for it. If the
-               carrier cannot be asked, nothing is changed and the person is
-               told to try again. */
-            let stillAtCarrier;
-            try {
-                /* Nor one that has been given out again, or put back in the
-                   platform's stock, since: it is somebody else's now. */
-                const reuse = yield numbersRound3Store.numberInUseAgain(row);
-                if (reuse.reused) {
-                    return _super.sendError.call(this, res, numbersRound3.UNDO_REUSED, null, 409);
-                }
-                stillAtCarrier = yield numbersRound3Store.carrierHolds(row);
+            /* A number comes back only if it is still this company's to have
+               (helpers/numbersRound3Store: bringBack):
+
+                 not one that has been given out again, or put back in the
+                 platform's stock, since - a number this company itself bought
+                 off that stock is its own, and comes back;
+                 only if its carrier still has it. The carrier is asked now (a
+                 read). One it no longer lists, or has been told to let go, is
+                 not brought back - the row would show a number that does not
+                 ring, and bill for it. If the carrier cannot be asked, nothing
+                 is changed and the person is told to try again;
+                 and a fax line only if a fax licence is spare for it - the
+                 one it had may have gone to another line since, or been
+                 stopped. Counted and written under the lock that adding a
+                 line takes, so two cannot pass on one licence. */
+            const undone = yield numbersRound3Store.bringBack(row, company_uuid);
+            if (!undone.ok) {
+                return _super.sendError.call(this, res, undone.message, null, undone.status);
             }
-            catch (carrierError) {
-                console.error(numbersRound3.undoUncheckedLine({ didNumber: row.did_number, companyUuid: company_uuid, error: carrierError }));
-                return _super.sendError.call(this, res, numbersRound3.UNDO_UNCHECKED, null, 503);
-            }
-            const undoRule = numbersRound3.undoDecision(stillAtCarrier);
-            if (!undoRule.ok) {
-                return _super.sendError.call(this, res, undoRule.message, null, undoRule.status);
-            }
-            yield DIDNumber_1.default.update({ deleted_at: null }, { where: { uuid, company_uuid }, paranoid: false });
+'''
+
+UNDO_NOT_WAITING_WAS = '''                return _super.sendError.call(this, res, "That number is not waiting to be released, or its 30 days are over and it has gone back to the carrier.", null, 404);
+'''
+
+UNDO_NOT_WAITING = '''                /*MCM_NUMBERS_ROUND3_V1*/
+                /* Said without a word about the carrier: a call number past
+                   its 30 days may or may not have been given back. */
+                return _super.sendError.call(this, res, numbersRound3.UNDO_NOT_WAITING, null, 404);
 '''
 
 
@@ -285,6 +309,7 @@ def did_controller(src):
     src = edit(src, FORWARDING_FIND_WAS, FORWARDING_FIND, 'call-forwarding: the number')
     src = edit(src, FORWARDING_WRITE_WAS, FORWARDING_WRITE, 'call-forwarding: the write')
     src = edit(src, RELEASE_FORWARDING_WAS, RELEASE_FORWARDING, 'release-forwarding: whose number')
+    src = edit(src, UNDO_NOT_WAITING_WAS, UNDO_NOT_WAITING, 'undo-release: a number that is not waiting')
     src = edit(src, UNDO_WAS, UNDO, 'undo-release: before the row is brought back')
     # F1: a picker can leave a fax line out when an admin edits somebody else.
     src = edit(src, '                    attributes: ["uuid", "did_number", "did_country"],\n',
@@ -324,18 +349,24 @@ RELEASE = '''                /*MCM_NUMBERS_ROUND3_V1*/
                    one row, found on the caller's own account above, in either
                    stored form), kept for 30 days, restorable from Numbers >
                    Released, and given back to its carrier by the nightly job
-                   after that - once (CronController). No carrier is called
-                   here, so there is nothing for Undo to bring back that the
-                   carrier has let go. */
+                   after that, once (CronController) - a fax line always, a
+                   call number when that has been switched on. No carrier is
+                   called here, so there is nothing for Undo to bring back
+                   that the carrier has let go. */
                 {
                     yield DIDNumber_1.default.update({ deleted_at: new Date(), forward_call_actions: null, settings: null, user_uuid: null }, { where: { uuid: ownedNumber.uuid, company_uuid: releaseCompany } });
                     yield User_1.default.update({ caller_id: null }, { where: { company_uuid: releaseCompany, caller_id: releaseForms } });
-                    return _super.sendSuccess.call(this, res, faxSettlement.FAX_NUMBER_RELEASED);
+                    /* What the person is told is true whatever the nightly
+                       job is set to do: a fax line is given back to its
+                       carrier; of a call number only what is certain is said. */
+                    return _super.sendSuccess.call(this, res, numbersRound3.releasedSentence(faxSettlement.isFaxNumber(ownedNumber), faxSettlement.FAX_NUMBER_RELEASED));
                 }
 '''
 
 
 def release_handler(src):
+    src = after(src, '/*MCM_FAX_RELEASE_V1*/\nconst faxSettlement = require("../../helpers/faxSettlement");\n',
+                '/*MCM_NUMBERS_ROUND3_V1*/\nconst numbersRound3 = require("../../helpers/numbersRound3");\n', 'release imports')
     return edit(src, RELEASE_WAS, RELEASE, 'release: what happens to the number')
 
 
@@ -358,6 +389,15 @@ COOLING_OFF = '''                /*MCM_NUMBERS_ROUND3_V1*/
                    are this company's, in both forms the number is written. */
                 yield DIDNumber_1.default.update({ deleted_at: new Date(), forward_call_actions: null, settings: null, user_uuid: null }, { where: { uuid: ownedNumber.uuid, company_uuid: releaseCompany } });
                 yield User_1.default.update({ caller_id: null }, { where: { company_uuid: releaseCompany, caller_id: releaseForms } });
+'''
+
+COOLING_OFF_ANSWER_WAS = '''                return _super.sendSuccess.call(this, res, "Number released. It is kept for 30 days in case you need it back, then given back to the carrier.");
+'''
+
+COOLING_OFF_ANSWER = '''                /* What the person is told is true whatever the nightly job is
+                   set to do: a fax line is given back to its carrier; of a
+                   call number only what is certain is said. */
+                return _super.sendSuccess.call(this, res, numbersRound3.releasedSentence(faxSettlement.isFaxNumber(ownedNumber), faxSettlement.FAX_NUMBER_RELEASED));
 '''
 
 CHARGE_WAS = '''                const amountToBePaidCents = Math.round((requestedData === null || requestedData === void 0 ? void 0 : requestedData.amount) * 100);
@@ -440,6 +480,7 @@ def cooling_off_handler(src):
     src = after(src, '/*MCM_FAX_RELEASE_V1*/\nconst faxSettlement = require("../../helpers/faxSettlement");\n',
                 '/*MCM_NUMBERS_ROUND3_V1*/\nconst numbersRound3 = require("../../helpers/numbersRound3");\n', 'purchase imports')
     src = edit(src, COOLING_OFF_WAS, COOLING_OFF, '30-day release: the row that is marked')
+    src = edit(src, COOLING_OFF_ANSWER_WAS, COOLING_OFF_ANSWER, '30-day release: what the person is told')
     src = edit(src, CHARGE_WAS, CHARGE, 'create-order: the amount')
     src = edit(src, METADATA_WAS, METADATA, 'create-order: what the payment carries')
     src = edit(src, ANSWER_WAS, ANSWER, 'create-order: the answer')
@@ -449,7 +490,41 @@ def cooling_off_handler(src):
 
 # --- helpers/CommonHelper.js ------------------------------------------------------
 
+FORWARDING_HELPER_WAS = '''    static releaseDidForwarding(db_name, did_number) {
+        return __awaiter(this, void 0, void 0, function* () {
+            var _a, _b, _c, _d;
+            const transaction = yield database_1.sequelize.transaction();
+            try {
+                const ivrs = [];
+                const model = yield DIDNumber_1.default.findOne({
+                    where: {
+                        did_number,
+                    },
+                    transaction,
+                });
+'''
+
+FORWARDING_HELPER = '''    /*MCM_NUMBERS_ROUND3_V1*/
+    /* `owned` is the row the caller has in hand - its id and its company. When
+       it is given, THAT row is the one taken off its account. This found the
+       number by the number alone: whichever company's live row of it there
+       was, whoever was asking - and its three callers each already had the
+       row (helpers/numbersRound3: forwardingRow). */
+    static releaseDidForwarding(db_name, did_number, owned) {
+        return __awaiter(this, void 0, void 0, function* () {
+            var _a, _b, _c, _d;
+            const transaction = yield database_1.sequelize.transaction();
+            try {
+                const ivrs = [];
+                const model = yield DIDNumber_1.default.findOne({
+                    where: require("./numbersRound3").forwardingRow(did_number, owned),
+                    transaction,
+                });
+'''
+
+
 def common_helper(src):
+    src = edit(src, FORWARDING_HELPER_WAS, FORWARDING_HELPER, 'release-forwarding helper: the row it acts on')
     return edit(src, '''                        monthly_cost: requestedData === null || requestedData === void 0 ? void 0 : requestedData.amount,
 ''', '''                        /*MCM_NUMBERS_ROUND3_V1*/
                         /* The package's monthly price, as the purchase states
@@ -507,11 +582,17 @@ CARRIER_BRANCH = '''                    /*MCM_NUMBERS_ROUND3_V1*/
                        could be the one in use). If it cannot be found out,
                        this throws and the row is kept. */
                     const inUseAgain = yield numbersRound3Store.numberInUseAgain(didSnapshot);
+                    /* How the number's carrier gave it up, once it has:
+                       "released", "already" or "absent". Stays null for a
+                       number that is in use again - its carrier was told
+                       nothing, and its stock row is not this row's. */
+                    let givenUp = null;
                     if (inUseAgain.reused) {
                         console.log(`CRON:- cleanupDeletedDIDNumbersCron ${numbersRound3.releaseSupersededLine({ didNumber, reuse: inUseAgain })}`);
                     }
                     else if (faxRelease.carrier === "telnyx") {
                         yield this.releaseFaxNumberForPurge(companyDbName, didNumber, didSnapshot, faxRelease);
+                        givenUp = "released";
                     }
                     else {
                         /* A call number goes back to the voice carrier the
@@ -522,8 +603,132 @@ CARRIER_BRANCH = '''                    /*MCM_NUMBERS_ROUND3_V1*/
                            ever. The carrier is only TOLD to let a number go
                            when VOICE_NUMBER_RELEASE_MODE=release is set in
                            .env; until then the job says what it would do. */
-                        yield this.releaseVoiceNumberForPurge(companyDbName, didNumber, didSnapshot);
+                        givenUp = yield this.releaseVoiceNumberForPurge(companyDbName, didNumber, didSnapshot);
                     }
+'''
+
+# The archive: the stock row of a number the carrier has given up.
+SHELF_WAS = '''                        const destroyWhere = did.uuid ? { uuid: did.uuid } : { id: did.id };
+'''
+
+SHELF = '''                        /*MCM_NUMBERS_ROUND3_V1*/
+                        /* A number that came off the platform's own stock has
+                           a row there that says `sold`, to this company, for
+                           as long as nothing changes it. Now that the carrier
+                           has given the number up it says `released` - not
+                           `sold` (nobody has it) and not `free` (it cannot be
+                           sold: the carrier no longer has it). In the same
+                           transaction as the archive: both, or neither and
+                           the row is kept for the next night. */
+                        if (givenUp) {
+                            yield numbersRound3Store.shelfGivenUp(didSnapshot, givenUp, transaction);
+                        }
+                        const destroyWhere = did.uuid ? { uuid: did.uuid } : { id: did.id };
+'''
+
+# A number the job may not release yet is counted, not failed.
+COUNTERS_WAS = '''            let processedCount = 0;
+            let failedCount = 0;
+            for (const did of didRows) {
+'''
+
+COUNTERS = '''            let processedCount = 0;
+            let failedCount = 0;
+            /*MCM_NUMBERS_ROUND3_V1*/
+            /* Call numbers past their 30 days that the voice carrier still
+               holds and the job may not release (VOICE_NUMBER_RELEASE_MODE).
+               They are not failures; they are work waiting on a person, and
+               the last line of the run says how many. */
+            let voiceHeldCount = 0;
+            for (const did of didRows) {
+'''
+
+FAILED_WAS = '''                catch (error) {
+                    failedCount += 1;
+                    console.error(`CRON:- cleanupDeletedDIDNumbersCron failed to archive/purge DID ${didNumber} (uuid=${did.uuid}): ${error === null || error === void 0 ? void 0 : error.message}`);
+                }
+            }
+            console.log(`CRON:- cleanupDeletedDIDNumbersCron completed. Processed=${processedCount}, Failed=${failedCount}.`);
+'''
+
+FAILED = '''                catch (error) {
+                    /*MCM_NUMBERS_ROUND3_V1*/
+                    if (numbersRound3.isVoiceReleaseReport(error)) {
+                        voiceHeldCount += 1;
+                        console.error(`CRON:- cleanupDeletedDIDNumbersCron ${error.message}`);
+                    }
+                    else {
+                        failedCount += 1;
+                        console.error(`CRON:- cleanupDeletedDIDNumbersCron failed to archive/purge DID ${didNumber} (uuid=${did.uuid}): ${error === null || error === void 0 ? void 0 : error.message}`);
+                    }
+                }
+            }
+            /*MCM_NUMBERS_ROUND3_V1*/
+            /* One line for the whole run: how many call numbers are waiting
+               on VOICE_NUMBER_RELEASE_MODE. An error line when there are any,
+               so that it stands out where errors are read. */
+            (voiceHeldCount > 0 ? console.error : console.log)(`CRON:- cleanupDeletedDIDNumbersCron ${numbersRound3.voiceReleasePendingLine(voiceHeldCount)}`);
+            console.log(`CRON:- cleanupDeletedDIDNumbersCron completed. Processed=${processedCount}, Failed=${failedCount}, HeldNotReleased=${voiceHeldCount}.`);
+'''
+
+# The routing of the row in hand, and a call menu in a database that is not there.
+PURGE_FORWARDING_WAS = '''    releaseDidForwardingForPurge(dbName, didNumber) {
+        return __awaiter(this, void 0, void 0, function* () {
+            var _a, _b, _c, _d;
+            const transaction = yield database_1.sequelize.transaction();
+            try {
+                const ivrs = [];
+                const didModel = yield DIDNumber_1.default.findOne({
+                    where: {
+                        did_number: didNumber,
+                    },
+                    paranoid: false,
+                    transaction,
+                });
+'''
+
+PURGE_FORWARDING = '''    /*MCM_NUMBERS_ROUND3_V1*/
+    /* `rowUuid` is the row the job is working on. This found the number by
+       the number alone, released rows included - and could find another row
+       of the same number than the one being released. */
+    releaseDidForwardingForPurge(dbName, didNumber, rowUuid) {
+        return __awaiter(this, void 0, void 0, function* () {
+            var _a, _b, _c, _d;
+            const transaction = yield database_1.sequelize.transaction();
+            try {
+                const ivrs = [];
+                const didModel = yield DIDNumber_1.default.findOne({
+                    where: rowUuid ? { uuid: rowUuid } : { did_number: didNumber },
+                    paranoid: false,
+                    transaction,
+                });
+'''
+
+PURGE_MENU_WAS = '''                if (ivrs.length) {
+                    yield database_1.sequelize.query(`UPDATE ${dbName}.ivrs SET did_number = NULL WHERE extension IN (:ivrs)`, {
+'''
+
+PURGE_MENU = '''                /*MCM_NUMBERS_ROUND3_V1*/
+                /* The call menus are in the company's own database. When that
+                   could not be found this ran against a database called
+                   "null", failed, and the row was kept - every night, for
+                   ever. The menu is left as it is, a line says so, and the
+                   release goes on. */
+                if (ivrs.length && !dbName) {
+                    console.error(`CRON:- cleanupDeletedDIDNumbersCron ${numbersRound3.menuNotUnlinkedLine({ didNumber })}`);
+                }
+                if (ivrs.length && dbName) {
+                    yield database_1.sequelize.query(`UPDATE ${dbName}.ivrs SET did_number = NULL WHERE extension IN (:ivrs)`, {
+'''
+
+# Numbers taken off a company whose plan lapsed long ago: the row in hand.
+INACTIVE_WAS = '''                            yield CommonHelper_1.default.releaseDidForwarding(company === null || company === void 0 ? void 0 : company.db_name, did === null || did === void 0 ? void 0 : did.did_number);
+'''
+
+INACTIVE = '''                            /*MCM_NUMBERS_ROUND3_V1*/
+                            /* This company's row, by its id - not whichever
+                               row holds the number. */
+                            yield CommonHelper_1.default.releaseDidForwarding(company === null || company === void 0 ? void 0 : company.db_name, did === null || did === void 0 ? void 0 : did.did_number, { uuid: did === null || did === void 0 ? void 0 : did.uuid, company_uuid: company === null || company === void 0 ? void 0 : company.uuid });
 '''
 
 VOICE_METHOD = '''    /*MCM_NUMBERS_ROUND3_V1*/
@@ -550,7 +755,8 @@ VOICE_METHOD = '''    /*MCM_NUMBERS_ROUND3_V1*/
        number is tried again the next night and is never forgotten while it
        may still be being paid for. A row the caller goes on to archive can no
        longer be found by Undo, so a number the carrier has let go cannot be
-       brought back. */
+       brought back. Resolves to how the carrier gave the number up:
+       "released", "already" or "absent". */
     releaseVoiceNumberForPurge(dbName, didNumber, did) {
         return __awaiter(this, void 0, void 0, function* () {
             let held;
@@ -566,12 +772,12 @@ VOICE_METHOD = '''    /*MCM_NUMBERS_ROUND3_V1*/
                the carrier - archiving a row whose number it no longer has -
                goes on either way. */
             if (step === "terminate" && numbersRound3.voiceReleaseMode(process.env.VOICE_NUMBER_RELEASE_MODE) !== "release") {
-                throw new Error(numbersRound3.voiceReleaseReportLine({ didNumber, carrierId: held.id }));
+                throw numbersRound3.voiceReleaseReport({ didNumber, carrierId: held.id });
             }
             if (step === "keep") {
                 throw new Error(numbersRound3.voiceReleaseRefusedLine({ didNumber, carrierId: held.id, error: new Error(numbersRound3.NO_COMPANY_DATABASE) }));
             }
-            yield this.releaseDidForwardingForPurge(dbName, didNumber);
+            yield this.releaseDidForwardingForPurge(dbName, didNumber, did.uuid);
             if (step === "terminate") {
                 try {
                     yield voiceCarrier.terminateNumber(held.id);
@@ -584,7 +790,10 @@ VOICE_METHOD = '''    /*MCM_NUMBERS_ROUND3_V1*/
             else {
                 console.log(`CRON:- cleanupDeletedDIDNumbersCron ${numbersRound3.voiceAlreadyReleasedLine({ didNumber, carrierId: held.id, terminated: step === "already" })}`);
             }
-            yield numbersRound3Store.recordRelease(numbersRound3.releaseAudit({ didNumber, did, outcome: step === "terminate" ? "released" : step, carrierId: held.id }));
+            const outcome = step === "terminate" ? "released" : step;
+            yield numbersRound3Store.recordRelease(numbersRound3.releaseAudit({ didNumber, did, outcome, carrierId: held.id }));
+            /* How the carrier gave the number up: the caller marks its stock row by it. */
+            return outcome;
         });
     }
 '''
@@ -596,7 +805,15 @@ def cron_controller(src):
                 'cron imports')
     src = edit(src, NO_DATABASE_WAS, NO_DATABASE, 'cron: a company with no database name')
     src = edit(src, CARRIER_BRANCH_WAS, CARRIER_BRANCH, 'cron: the carrier release')
-    src = before(src, '    releaseDidForwardingForPurge(dbName, didNumber) {\n', VOICE_METHOD, 'cron: the voice release method')
+    src = edit(src, SHELF_WAS, SHELF, 'cron: the stock row of a number given up')
+    src = edit(src, COUNTERS_WAS, COUNTERS, 'cron: the count of numbers held')
+    src = edit(src, FAILED_WAS, FAILED, 'cron: a number held is not a failure, and the summary line')
+    # The fax release (the settlement patch's) clears the routing of the row it was given.
+    src = edit(src, '            yield this.releaseDidForwardingForPurge(dbName, didNumber);\n            if (!held.listed) {\n',
+               '            yield this.releaseDidForwardingForPurge(dbName, didNumber, did.uuid);\n            if (!held.listed) {\n', 'cron: the fax release clears its own row')
+    src = edit(src, PURGE_MENU_WAS, PURGE_MENU, 'cron: a call menu with no company database')
+    src = edit(src, INACTIVE_WAS, INACTIVE, 'cron: a lapsed company\'s numbers')
+    src = edit(src, PURGE_FORWARDING_WAS, VOICE_METHOD + PURGE_FORWARDING, 'cron: the voice release method, and the routing of the row in hand')
     return src
 
 
@@ -991,12 +1208,30 @@ def sms_api_service(src):
     return edit(src, SMS_CALL_WAS, SMS_CALL, 'the call to the SMS service: what it carries')
 
 
+# --- controllers/Stripe/PaymentController.js ---------------------------------------------
+# A lost dispute takes the numbers that payment bought out of service.
+
+def payment_controller(src):
+    return edit(src, '''                    yield CommonHelper_1.default.releaseDidForwarding(companyDbName, didNumber);
+''', '''                    /*MCM_NUMBERS_ROUND3_V1*/
+                    /* The row the payment bought, by its id, on the company
+                       that paid - not whichever row holds the number now. The
+                       rows read above include released ones; found again by
+                       its number alone, a number that had been released and
+                       sold on would have been taken from whoever has it now.
+                       A row that is already released is not found, and is
+                       logged by the catch below. */
+                    yield CommonHelper_1.default.releaseDidForwarding(companyDbName, didNumber, { uuid: didModel.uuid, company_uuid: resolvedCompany.uuid });
+''', 'a lost dispute: the row the payment bought')
+
+
 # (file, the edit)
 FILES = [
     ("controllers/DID/DidController.js", did_controller),
     ("controllers/DID/DidwwController.js", release_handler),
     ("controllers/DID/DidwwControllerOwn.js", cooling_off_handler),
     ("helpers/CommonHelper.js", common_helper),
+    ("controllers/Stripe/PaymentController.js", payment_controller),
     ("controllers/CronController.js", cron_controller),
     ("controllers/FaxController.js", fax_controller),
     ("controllers/UserController.js", user_controller),
@@ -1025,6 +1260,39 @@ HELPERS = [
 ]
 
 BACKUP = "bak-numbers3"
+# Left beside a helper that was not there before the patch, so that putting the
+# originals back knows to remove it. Empty.
+CREATED = "new-numbers3"
+# A file on its way to being written. Moved onto its name in one step, so a
+# patcher that is killed never leaves half a file under a real name.
+PARTIAL = "tmp-numbers3"
+
+
+def this_cut():
+    """Which cut of the patch this file is: a short name for its exact contents.
+
+    Every file this patcher writes is stamped with it. A tree patched by ANOTHER
+    cut - an earlier one, with a mistake since put right - carries the marker
+    too, and must not be mistaken for a tree that is up to date."""
+    import hashlib
+    with open(os.path.abspath(__file__), "rb") as handle:
+        return hashlib.sha256(handle.read()).hexdigest()[:12]
+
+
+CUT_LABEL = "MCM_NUMBERS_ROUND3_CUT"
+
+
+def stamp_of(src):
+    """The cut a patched file says it was written by, or None if it says none."""
+    at = src.rfind("/*%s " % CUT_LABEL)
+    if at < 0:
+        return None
+    end = src.find("*/", at)
+    return src[at + len(CUT_LABEL) + 3:end].strip() if end > 0 else None
+
+
+def stamped(src, cut):
+    return "%s%s/*%s %s*/\n" % (src, "" if src.endswith("\n") else "\n", CUT_LABEL, cut)
 
 
 def missing_groundwork(dist):
@@ -1037,29 +1305,105 @@ def missing_groundwork(dist):
     return missing
 
 
+def put(path, text):
+    """Writes a file whole or not at all: beside its name first, then moved onto
+    it. The file keeps the mode and owner it had; a new one takes its folder's
+    owner."""
+    partial = "%s.%s" % (path, PARTIAL)
+    with open(partial, "w") as handle:
+        handle.write(text)
+        handle.flush()
+        os.fsync(handle.fileno())
+    like = os.stat(path) if os.path.exists(path) else None
+    owner = like or os.stat(os.path.dirname(path))
+    os.chmod(partial, (like.st_mode & 0o7777) if like else 0o644)
+    try:
+        os.chown(partial, owner.st_uid, owner.st_gid)
+    except OSError:
+        pass  # not root: the file is ours, which is what it would have been
+    os.replace(partial, path)
+
+
+def keep(path, stamp):
+    """Keeps the original of a file that is about to be written, whole or not
+    at all, with its times, mode and owner."""
+    backup = "%s.%s-%s" % (path, BACKUP, stamp)
+    partial = "%s.%s" % (backup, PARTIAL)
+    shutil.copy2(path, partial)
+    like = os.stat(path)
+    try:
+        os.chown(partial, like.st_uid, like.st_gid)
+    except OSError:
+        pass
+    os.replace(partial, backup)
+
+
+def restore(dist, stamp):
+    """Puts back what an apply with this stamp changed: every original it kept
+    goes back over its file, and every helper it created is removed. It reads
+    only what that apply left beside the files, so it works on a tree the
+    patcher died half-way through - and on one it never started on."""
+    put_back = removed = 0
+    files = [rel for rel, _ in FILES] + [rel for _, rel in HELPERS]
+    for rel in files:
+        path = os.path.join(dist, rel)
+        backup = "%s.%s-%s" % (path, BACKUP, stamp)
+        created = "%s.%s-%s" % (path, CREATED, stamp)
+        for leftover in ("%s.%s" % (path, PARTIAL), "%s.%s" % (backup, PARTIAL)):
+            if os.path.exists(leftover):
+                os.remove(leftover)
+        if os.path.isfile(backup):
+            partial = "%s.%s" % (path, PARTIAL)
+            shutil.copy2(backup, partial)
+            like = os.stat(backup)
+            try:
+                os.chown(partial, like.st_uid, like.st_gid)
+            except OSError:
+                pass
+            os.replace(partial, path)
+            put_back += 1
+        elif os.path.exists(created):
+            if os.path.exists(path):
+                os.remove(path)
+                removed += 1
+        if os.path.exists(created):
+            os.remove(created)
+    print("   restored: %d files put back, %d new helpers removed (stamp %s)" % (put_back, removed, stamp))
+    return 0
+
+
 def main():
     if len(sys.argv) < 2:
         sys.stderr.write(__doc__)
         return 2
     dist = sys.argv[1]
-    extra = [arg for arg in sys.argv[2:] if arg not in ("--check", "--list")]
+    args = sys.argv[2:]
+    if args[:1] == ["--restore"]:
+        if len(args) != 2 or not args[1].replace("-", "").isalnum():
+            sys.stderr.write("STOPPING: --restore takes exactly the stamp of the apply to undo. Nothing was changed.\n")
+            return 2
+        return restore(dist, args[1])
+    extra = [arg for arg in args if arg not in ("--check", "--list")]
     if extra:
         sys.stderr.write("STOPPING: unknown argument '%s'. Nothing was changed.\n" % extra[0])
         return 2
-    if "--list" in sys.argv[2:]:
+    if "--list" in args:
         # For the script that applies this: the files it touches, one per line.
         for rel, _ in FILES:
             print("patched %s" % rel)
         for _, rel in HELPERS:
             print("helper %s" % rel)
         return 0
-    check_only = "--check" in sys.argv[2:]
+    check_only = "--check" in args
     missing = missing_groundwork(dist)
     if missing:
         sys.stderr.write("STOPPING: this patch goes on top of the fax purchase rules, the fax settlement patch and the fax licence patch, and this tree does not carry them: %s. "
                          "Run apply-fax-purchase-rules.sh, apply-fax-settlement.sh and apply-fax-licence.sh first. Nothing was written.\n" % ", ".join(missing))
         return 4
+    cut = this_cut()
     planned = []
+    current = []
+    stale = []
     rel = ""
     try:
         for rel, patch in FILES:
@@ -1068,12 +1412,27 @@ def main():
                 raise Stop("the file is not there")
             src = open(path).read()
             if MARKER in src:
-                print("   already patched: %s" % rel)
+                # Patched already - but by THIS cut? A file another cut wrote
+                # cannot be patched over (its anchors are gone) and must not be
+                # passed off as up to date.
+                if stamp_of(src) == cut:
+                    current.append(rel)
+                else:
+                    stale.append("%s (%s)" % (rel, stamp_of(src) or "an unstamped cut"))
                 continue
-            planned.append((path, rel, patch(src)))
+            planned.append((path, rel, stamped(patch(src), cut)))
     except Stop as stop:
         sys.stderr.write("STOPPING: %s (%s). The file has changed; re-cut the patch. Nothing was written.\n" % (stop, rel))
         return 3
+    if stale:
+        sys.stderr.write("STOPPING: this tree carries ANOTHER cut of this same patch (%s) in %d file%s: %s. This is cut %s. "
+                         "It is not up to date and it cannot be patched over. Put the originals back first - "
+                         "`python3 %s %s --restore <stamp>`, with the stamp in the names of the *.%s-<stamp> files that apply left beside each file "
+                         "(check that nothing else has patched those files since) - then run this again. Nothing was written.\n"
+                         % (MARKER, len(stale), "" if len(stale) == 1 else "s", ", ".join(stale), cut, os.path.abspath(__file__), dist, BACKUP))
+        return 5
+    for rel in current:
+        print("   already patched: %s" % rel)
     helpers = []
     for name, rel in HELPERS:
         helper_src = open(os.path.join(HERE, name)).read()
@@ -1087,18 +1446,23 @@ def main():
     if check_only:
         return 0
     stamp = os.environ.get("PATCH_STAMP")
-    # The helpers first: a patched file that is loaded before its helper exists
+    # First, every original is kept - before anything is written. A patcher
+    # that dies while keeping them has changed nothing; one that dies while
+    # writing has every original to put back (--restore).
+    if stamp:
+        for path, _, _ in helpers:
+            if os.path.exists(path):
+                keep(path, stamp)
+            else:
+                open("%s.%s-%s" % (path, CREATED, stamp), "w").close()
+        for path, _, _ in planned:
+            keep(path, stamp)
+    # Then the helpers: a patched file that is loaded before its helper exists
     # cannot start.
     for path, _, new_src in helpers:
-        if stamp and os.path.exists(path):
-            shutil.copy2(path, "%s.%s-%s" % (path, BACKUP, stamp))
-        with open(path, "w") as handle:
-            handle.write(new_src)
+        put(path, new_src)
     for path, _, new_src in planned:
-        if stamp:
-            shutil.copy2(path, "%s.%s-%s" % (path, BACKUP, stamp))
-        with open(path, "w") as handle:
-            handle.write(new_src)
+        put(path, new_src)
     return 0
 
 

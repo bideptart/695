@@ -86,7 +86,7 @@ test("NEGATIVE CONTROL VOICE_NUMBER_RELEASE_MODE: the carrier is told to let a n
 });
 
 test("a released number that is in use again, released again since, or back in stock is not this row's to give back", () => {
-    const row = { uuid: "old", did_number: "+12125550150", deleted_at: "2026-09-01 10:00:00" };
+    const row = { uuid: "old", company_uuid: "company-m", did_number: "+12125550150", deleted_at: "2026-09-01 10:00:00" };
     assert.deepEqual(R.numberReuse(row, [row], null), { reused: false });
     assert.deepEqual(R.numberReuse(row, [], undefined), { reused: false });
     /* on an account again - stored either way */
@@ -95,8 +95,11 @@ test("a released number that is in use again, released again since, or back in s
     assert.deepEqual(R.numberReuse(row, [row, { uuid: "new", did_number: "+12125550150", deleted_at: "2026-09-20 10:00:00" }], null), { reused: true, where: "released-later" });
     /* an OLDER release of the same number does not hold this one back: this is the latest */
     assert.deepEqual(R.numberReuse(row, [row, { uuid: "older", did_number: "+12125550150", deleted_at: "2026-08-01 10:00:00" }], null), { reused: false });
-    /* in stock, whatever its state there */
-    for (const status of ["free", "held", "ordering", "sold", "failed"]) assert.deepEqual(R.numberReuse(row, [row], { status }), { reused: true, where: "shelf", status });
+    /* in stock again - on sale, held for a buyer, or being ordered */
+    for (const status of ["free", "held", "ordering"]) assert.deepEqual(R.numberReuse(row, [row], [{ status, company_uuid: null }]), { reused: true, where: "shelf", status });
+    /* sold again, to another company - or to nobody that can be named */
+    assert.deepEqual(R.numberReuse(row, [row], [{ status: "sold", company_uuid: "company-x" }]), { reused: true, where: "shelf-sold", status: "sold" });
+    assert.deepEqual(R.numberReuse(row, [row], [{ status: "sold", company_uuid: null }]), { reused: true, where: "shelf-sold", status: "sold" });
     assert.deepEqual(R.numberReuse(row, [row], {}), { reused: false });
     /* a row of another number says nothing about this one */
     assert.deepEqual(R.numberReuse(row, [{ uuid: "x", did_number: "+12125550151", deleted_at: null }], null), { reused: false });
@@ -105,7 +108,77 @@ test("a released number that is in use again, released again since, or back in s
     assert.equal(R.numberReuse({ uuid: "old", did_number: "+12125550150", deleted_at: null }, [{ uuid: "new", did_number: "+12125550150", deleted_at: "2026-09-20" }], null).reused, true);
     assert.match(R.releaseSupersededLine({ didNumber: "+12125550150", reuse: { reused: true, where: "account" } }), /^NUMBER_RELEASE_SUPERSEDED number=\+12125550150 reason=the number is on an account again, so its carrier was NOT asked to let it go; this old row is archived\.$/);
     assert.match(R.releaseSupersededLine({ didNumber: "+12125550150", reuse: { reused: true, where: "shelf", status: "free" } }), /in the platform's own stock \(free\)/);
+    assert.match(R.releaseSupersededLine({ didNumber: "+12125550150", reuse: { reused: true, where: "shelf-sold", status: "sold" } }), /reason=the number was sold again from the platform's own stock, to another company, so its carrier was NOT asked/);
     assert.equal(R.UNDO_REUSED, "This number has been given out again, or returned to stock, since it was released, so it cannot be brought back.");
+});
+
+test("NEGATIVE CONTROL: a number its own company bought off the platform's stock is NOT in use again - a stock row that says sold, to that company, is the ordinary state of a customer's number", () => {
+    const row = { uuid: "old", company_uuid: "company-m", did_number: "+12125550150", deleted_at: "2026-09-01 10:00:00" };
+    const own = { status: "sold", company_uuid: "company-m" };
+    assert.deepEqual(R.numberReuse(row, [row], [own]), { reused: false });
+    assert.deepEqual(R.numberReuse(row, [row], own), { reused: false }, "one row, not in a list");
+    assert.deepEqual(R.shelfReuse(row, [own]), { reused: false });
+    /* what the stock has no more to say about: an order that failed, a number already given up */
+    for (const status of ["failed", "released", "", "SOLD "]) {
+        assert.deepEqual(R.numberReuse(row, [row], [{ status, company_uuid: status.trim() ? "company-m" : null }]), { reused: false }, status);
+    }
+    assert.deepEqual(R.numberReuse(row, [row], [{ status: "failed", company_uuid: "company-x" }, { status: "released", company_uuid: "company-x" }]), { reused: false });
+    /* the other rows of the number still decide first: bought off the shelf, released, and on an account again */
+    assert.deepEqual(R.numberReuse(row, [row, { uuid: "new", did_number: "+12125550150", deleted_at: null }], [own]), { reused: true, where: "account" });
+    /* a released row that names no company owns no sale */
+    assert.equal(R.numberReuse({ uuid: "old", did_number: "+12125550150", deleted_at: "2026-09-01" }, [], [{ status: "sold", company_uuid: null }]).reused, true);
+    assert.equal(R.numberReuse({ uuid: "old", company_uuid: "", did_number: "+12125550150", deleted_at: "2026-09-01" }, [], [{ status: "sold", company_uuid: "" }]).reused, true);
+    /* any one row that says stock, or somebody else's, is enough */
+    assert.equal(R.numberReuse(row, [row], [own, { status: "free", company_uuid: null }]).reused, true);
+});
+
+test("the stock row of a number its carrier has given up: what is written on it, and the line", () => {
+    const when = new Date("2026-10-02T02:30:00Z");
+    assert.equal(R.shelfGivenUpNote("released", when), "given back to the carrier 2026-10-02, after its 30 days released");
+    assert.equal(R.shelfGivenUpNote("already", when), "already terminated at the carrier 2026-10-02, after its 30 days released");
+    assert.equal(R.shelfGivenUpNote("absent", when), "no longer on the carrier's account 2026-10-02, after its 30 days released");
+    assert.ok(R.shelfGivenUpNote("released").length <= 255, "it fits the column");
+    assert.match(R.shelfReleasedLine({ didNumber: "+12125550150", rows: 1 }), /^NUMBER_SHELF_ROW_RELEASED number=\+12125550150 rows=1 - .* marked released, not put back on sale\.$/);
+});
+
+test("what a person is told when a number is released is true whichever way the nightly job is set", () => {
+    const FAX = "Number released. It is kept for 30 days in case you need it back, then given back to the carrier.";
+    assert.equal(R.CALL_NUMBER_RELEASED, "Number released. It is kept for 30 days in case you need it back. After that it cannot be brought back.");
+    assert.equal(R.releasedSentence(true, FAX), FAX, "a fax line is given back to its carrier, and is told so");
+    assert.equal(R.releasedSentence(false, FAX), R.CALL_NUMBER_RELEASED);
+    assert.equal(R.releasedSentence(undefined, FAX), R.CALL_NUMBER_RELEASED);
+    assert.equal(R.releasedSentence(true, ""), R.CALL_NUMBER_RELEASED, "with no fax sentence to give, the one that promises less");
+    assert.equal(R.UNDO_NOT_WAITING, "That number is not waiting to be released, or its 30 days are over and it can no longer be brought back.");
+    /* NEGATIVE CONTROL: nothing a call number's owner is told says what the carrier was told */
+    for (const said of [R.CALL_NUMBER_RELEASED, R.UNDO_NOT_WAITING]) assert.equal(/carrier/i.test(said), false, said);
+});
+
+test("a number the nightly job may not release is counted, not failed - and the run ends with one line saying how many", () => {
+    const held = R.voiceReleaseReport({ didNumber: "+12125550150", carrierId: "abc" });
+    assert.ok(held instanceof Error);
+    assert.equal(held.message, R.voiceReleaseReportLine({ didNumber: "+12125550150", carrierId: "abc" }));
+    assert.equal(R.isVoiceReleaseReport(held), true);
+    /* NEGATIVE CONTROL: a failure that only quotes the words is still a failure */
+    for (const other of [new Error(held.message), new Error("VOICE_NUMBER_RELEASE_REPORT"), { voiceReleaseReport: "true" }, null, undefined]) assert.equal(R.isVoiceReleaseReport(other), false);
+    assert.equal(R.voiceReleasePendingLine(0), "VOICE_NUMBER_RELEASE_PENDING count=0 - no released call number is waiting on VOICE_NUMBER_RELEASE_MODE.");
+    assert.equal(R.voiceReleasePendingLine(1), "VOICE_NUMBER_RELEASE_PENDING count=1 - 1 call number is released more than 30 days ago, still held by the voice carrier and still being paid for. NOT released: VOICE_NUMBER_RELEASE_MODE is not `release`. Each has a VOICE_NUMBER_RELEASE_REPORT line above.");
+    assert.match(R.voiceReleasePendingLine(15), /^VOICE_NUMBER_RELEASE_PENDING count=15 - 15 call numbers are released more than 30 days ago,/);
+    for (const odd of [-1, 1.5, "3", null, undefined, NaN]) assert.match(R.voiceReleasePendingLine(odd), /count=0 /, String(odd));
+});
+
+test("release-forwarding acts on the row it is handed - and a row half-named finds nothing rather than everything", () => {
+    assert.deepEqual(R.forwardingRow("+12125550150", { uuid: "did-1", company_uuid: "company-m" }), { uuid: "did-1", company_uuid: "company-m" });
+    /* no row named: as it was, for a caller that has not been changed */
+    assert.deepEqual(R.forwardingRow("+12125550150"), { did_number: "+12125550150" });
+    assert.deepEqual(R.forwardingRow("+12125550150", null), { did_number: "+12125550150" });
+    /* NEGATIVE CONTROL: a row named without its id, or without its company, never widens to "any row" */
+    for (const half of [{}, { uuid: "did-1" }, { company_uuid: "company-m" }, { uuid: "", company_uuid: "" }, { uuid: null, company_uuid: undefined }]) {
+        const where = R.forwardingRow("+12125550150", half);
+        assert.deepEqual(Object.keys(where).sort(), ["company_uuid", "uuid"], JSON.stringify(half));
+        assert.ok(where.uuid && where.company_uuid, "neither is blank: a blank would match rows that have none");
+        assert.equal("did_number" in where, false);
+    }
+    assert.match(R.menuNotUnlinkedLine({ didNumber: "+12125550150" }), /^NUMBER_RELEASE_MENU_NOT_UNLINKED number=\+12125550150 - /);
 });
 
 test("the lines the nightly job writes name the number and the reason, and never the request", () => {

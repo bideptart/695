@@ -16,7 +16,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const W = require("./world3.cjs");
-const { world, reset, res, at, catchErrors, numberRow, stub, asDefault, allLines, COMPANY, OTHER_COMPANY, ADMIN, COLLEAGUE, STRANGER } = W;
+const { world, reset, res, at, catchErrors, numberRow, stub, asDefault, allLines, heldRow, COMPANY, OTHER_COMPANY, ADMIN, COLLEAGUE, STRANGER } = W;
 
 for (const rel of [
     "models/Site.js", "models/Role.js", "models/Country.js", "models/OmniChannel.js", "models/DeletedDIDNumber.js", "models/DeviceSecurityModel.js",
@@ -212,7 +212,18 @@ test("release-forwarding: the company's own number goes through exactly as befor
     start();
     const out = await call(numbers.releaseDid, { params: { did_number: OURS_HELD } });
     assert.deepEqual(answer(out), [200, { success: true, data: { message: "DID Released Successfully." } }]);
-    assert.deepEqual(world.forwardingReleases, [["mcm_test", OURS_HELD]]);
+    assert.deepEqual(world.forwardingReleases, [["mcm_test", OURS_HELD, { uuid: "ours-held", company_uuid: COMPANY }]], "the helper is handed the row that was found: its id and its company");
+    assert.ok(row("ours-held").deleted_at instanceof Date);
+});
+
+test("NEGATIVE CONTROL release-forwarding: the row taken off its account is the one found on the caller's account - not another company's row of the same number", async () => {
+    start();
+    /* the same text on another account, live, and FIRST in the table: what a lookup by the number alone finds */
+    world.numbers.unshift(numberRow({ uuid: "theirs-same-text", did_number: OURS_HELD, company_uuid: OTHER_COMPANY, user_uuid: STRANGER, forward_call_actions: HANDLING }));
+    const out = await call(numbers.releaseDid, { params: { did_number: OURS_HELD } });
+    assert.equal(out.statusCode, 200, JSON.stringify(out.body));
+    assert.ok(row("ours-held").deleted_at instanceof Date, "ours is released");
+    assert.deepEqual([row("theirs-same-text").deleted_at, row("theirs-same-text").user_uuid, row("theirs-same-text").forward_call_actions], [null, STRANGER, HANDLING], "theirs is untouched");
 });
 
 test("NEGATIVE CONTROL release-forwarding: another company's number is not there, and is not taken off its account", async () => {
@@ -223,7 +234,7 @@ test("NEGATIVE CONTROL release-forwarding: another company's number is not there
     assert.deepEqual(answer(out), [422, { success: false, message: "DID number not found" }]);
     assert.deepEqual(answer(out), answer(missing));
     assert.equal(theirs(), before);
-    assert.deepEqual(world.forwardingReleases, [], "the helper that finds a number by itself was never called");
+    assert.deepEqual(world.forwardingReleases, [], "the helper was never called");
     /* the company's own number written another way is answered as it always was: the helper matches the stored text */
     const digits = await call(numbers.releaseDid, { params: { did_number: OURS_HELD.slice(1) } });
     assert.deepEqual(answer(digits), [422, { success: false, message: "DID number not found" }]);
@@ -245,7 +256,11 @@ test("set-default-did, assign-to-ivr and rename were already the caller's own: a
  * A2. Release - both routes - leaves ONE state
  * ========================================================================== */
 
-const RELEASED = "Number released. It is kept for 30 days in case you need it back, then given back to the carrier.";
+/* What the person is told. A fax line IS given back to its carrier by the
+   nightly job. A call number is only once that has been switched on, so its
+   sentence says what is true either way - and nothing about the carrier. */
+const RELEASED = "Number released. It is kept for 30 days in case you need it back. After that it cannot be brought back.";
+const FAX_RELEASED = "Number released. It is kept for 30 days in case you need it back, then given back to the carrier.";
 
 for (const [name, handler] of [["DELETE /api/did/delete-did (the portal's Release)", release], ["DELETE /api/didw/delete-did (the 30-day release)", coolingOff]]) {
     test(`${name}: a call number stored with a "+" is marked - asked for with or without the "+"`, async () => {
@@ -259,6 +274,22 @@ for (const [name, handler] of [["DELETE /api/did/delete-did (the portal's Releas
             assert.equal(world.users[COLLEAGUE].caller_id, null, "and nobody's caller ID");
             assert.deepEqual(world.did.bulkUpdates.map((update) => update.where), [{ uuid: "ours-held", company_uuid: COMPANY }], "one statement, by the row's id, on the caller's account");
         }
+    });
+
+    test(`${name}: a fax line is told it goes back to the carrier; a call number is told only what is true whichever way the nightly job is set`, async () => {
+        for (const mode of [undefined, "report", "release"]) {
+            start();
+            world.numbers.push(numberRow({ uuid: "ours-fax", did_number: "+16145550100", is_fax_enabled: true, user_uuid: ADMIN }));
+            const was = process.env.VOICE_NUMBER_RELEASE_MODE;
+            if (mode === undefined) delete process.env.VOICE_NUMBER_RELEASE_MODE; else process.env.VOICE_NUMBER_RELEASE_MODE = mode;
+            try {
+                assert.deepEqual(answer(await call(handler, { params: { did_number: "+16145550100" } })), [200, { success: true, data: { message: FAX_RELEASED } }], String(mode));
+                assert.deepEqual(answer(await call(handler, { params: { did_number: OURS_FREE } })), [200, { success: true, data: { message: RELEASED } }], String(mode));
+            } finally {
+                if (was === undefined) delete process.env.VOICE_NUMBER_RELEASE_MODE; else process.env.VOICE_NUMBER_RELEASE_MODE = was;
+            }
+        }
+        assert.equal(/carrier/i.test(RELEASED), false, "a call number's sentence makes no claim about the carrier");
     });
 
     test(`${name}: a number stored WITHOUT a "+" is marked too`, async () => {
@@ -367,6 +398,7 @@ test("NEGATIVE CONTROL Undo: if the carrier cannot be asked, nothing is changed 
 
 test("Undo: a fax line is asked of Telnyx - listed comes back, not listed does not", async () => {
     start();
+    world.held = [heldRow({ qty: 1 })];
     world.numbers.push(numberRow({ uuid: "ours-fax", did_number: "+16145550100", is_fax_enabled: true, user_uuid: ADMIN, did_id: "order-line-id" }));
     world.telnyx.held = [{ id: "3061122464919586658", phone_number: "+16145550100", status: "active", connection_id: "conn-1" }];
     await call(release, { params: { did_number: "+16145550100" } });
@@ -385,10 +417,11 @@ test("Undo: a fax line is asked of Telnyx - listed comes back, not listed does n
 test("Undo: another company's release, an id that is not there, and one whose 30 days are over are 404 - and no carrier is asked", async () => {
     start();
     await call(release, { params: { did_number: OURS_HELD } });
-    assert.equal((await undo("ours-held", { company_uuid: OTHER_COMPANY, uuid: STRANGER })).statusCode, 404);
-    assert.equal((await undo("no-such-id")).statusCode, 404);
+    const NOT_WAITING = [404, { success: false, message: "That number is not waiting to be released, or its 30 days are over and it can no longer be brought back." }];
+    assert.deepEqual(answer(await undo("ours-held", { company_uuid: OTHER_COMPANY, uuid: STRANGER })), NOT_WAITING);
+    assert.deepEqual(answer(await undo("no-such-id")), NOT_WAITING);
     row("ours-held").deleted_at = new Date(Date.now() - 31 * 24 * 60 * 60 * 1000);
-    assert.equal((await undo("ours-held")).statusCode, 404);
+    assert.deepEqual(answer(await undo("ours-held")), NOT_WAITING, "nothing is said about the carrier: a call number past its 30 days may not have been given back");
     assert.deepEqual(world.voice.lookups, []);
     assert.ok(row("ours-held").deleted_at instanceof Date);
 });
@@ -410,13 +443,16 @@ test("NEGATIVE CONTROL Undo: a number that is on an account again is not brought
     }
 });
 
-test("NEGATIVE CONTROL Undo: a number that has gone back into the platform's stock is not brought back - it could be sold twice", async () => {
-    for (const status of ["free", "held", "sold"]) {
+test("NEGATIVE CONTROL Undo: a number that has gone back into the platform's stock, or been sold from it to another company, is not brought back - it could be sold twice", async () => {
+    for (const shelf of [{ status: "free", company_uuid: null }, { status: "held", company_uuid: null }, { status: "ordering", company_uuid: null },
+        { status: "sold", company_uuid: OTHER_COMPANY }, { status: "sold", company_uuid: null }]) {
         start();
         await call(release, { params: { did_number: OURS_HELD } });
-        world.inventory["12125550151"] = status;
-        assert.deepEqual(answer(await undo("ours-held")), REUSED, status);
+        world.inventory["12125550151"] = shelf;
+        assert.deepEqual(answer(await undo("ours-held")), REUSED, JSON.stringify(shelf));
         assert.ok(row("ours-held").deleted_at instanceof Date);
+        assert.deepEqual(world.voice.lookups, [], "the carrier is not asked about a number that is somebody else's now");
+        assert.deepEqual(world.inventoryWrites, [], "and the stock is only read");
     }
     /* and if the stock cannot be read, nothing is brought back either */
     start();
@@ -426,6 +462,115 @@ test("NEGATIVE CONTROL Undo: a number that has gone back into the platform's sto
     await allLines(async () => { out = await undo("ours-held"); });
     assert.equal(out.statusCode, 503);
     assert.ok(row("ours-held").deleted_at instanceof Date);
+});
+
+test("Undo: a number the company itself bought off the platform's stock comes back - its stock row says sold, to this company, and that is the ordinary state of such a number", async () => {
+    start();
+    /* bought off the shelf: the row there says sold, to us, and nothing ever changes it */
+    world.inventory["12125550151"] = { status: "sold", company_uuid: COMPANY };
+    await call(release, { params: { did_number: OURS_HELD } });
+    const out = await undo("ours-held");
+    assert.equal(out.statusCode, 200, JSON.stringify(out.body));
+    assert.match(out.body.data.message, /^\+12125550151 is back on the account\./);
+    assert.equal(row("ours-held").deleted_at, null);
+    assert.deepEqual(world.voice.lookups, ["12125550151"], "the carrier WAS asked, and said it still has the number");
+    assert.match(world.inventoryReads[0], /^SELECT status, company_uuid FROM did_inventory WHERE did_number = :number$/, "the stock is asked who the number was sold to, not only whether it has a row");
+    assert.deepEqual([world.inventory["12125550151"], world.inventoryWrites], [{ status: "sold", company_uuid: COMPANY }, []], "its stock row is left as it is");
+    /* the carrier's word still decides: the same number, no longer at the carrier, does not come back */
+    await call(release, { params: { did_number: OURS_HELD } });
+    delete world.voice.numbers["12125550151"];
+    assert.deepEqual(answer(await undo("ours-held")), [409, { success: false, message: "The carrier no longer has this number, so it cannot be brought back." }]);
+    /* and a stock row that has nothing to say - a failed order, a number already given up - does not stand in the way */
+    for (const status of ["failed", "released"]) {
+        start();
+        world.inventory["12125550151"] = { status, company_uuid: OTHER_COMPANY };
+        await call(release, { params: { did_number: OURS_HELD } });
+        assert.equal((await undo("ours-held")).statusCode, 200, status);
+    }
+});
+
+/* =============================================================================
+ * Undo of a fax line needs a licence that is spare
+ * ========================================================================== */
+
+const FAX_A = "+16145550100";
+const FAX_B = "+16145550101";
+const NO_SPARE = [409, { success: false, message: "No fax licence is spare." }];
+const faxLines = (licences) => {
+    start();
+    world.held = licences;
+    world.numbers.push(numberRow({ uuid: "fax-a", did_number: FAX_A, is_fax_enabled: true, user_uuid: ADMIN }));
+    world.telnyx.held = [
+        { id: "3061122464919586658", phone_number: FAX_A, status: "active", connection_id: "conn-1" },
+        { id: "3061122464919586659", phone_number: FAX_B, status: "active", connection_id: "conn-1" },
+    ];
+};
+
+test("NEGATIVE CONTROL Undo: a fax line whose licence has gone to another line since is NOT brought back - the company would have more lines than licences", async () => {
+    faxLines([heldRow({ qty: 1 })]);
+    await call(release, { params: { did_number: FAX_A } });
+    /* line B is added on the licence that A's release freed */
+    world.numbers.push(numberRow({ uuid: "fax-b", did_number: FAX_B, is_fax_enabled: true, user_uuid: COLLEAGUE }));
+    const out = await undo("fax-a");
+    assert.deepEqual(answer(out), NO_SPARE);
+    assert.ok(row("fax-a").deleted_at instanceof Date, "the line stays released");
+    assert.deepEqual(world.did.bulkUpdates.filter((update) => update.values.deleted_at === null), [], "no statement brought anything back");
+    assert.deepEqual(world.lock.asked, [`mcm-fax-line:${COMPANY}`], "counted under the lock that adding a line takes");
+    assert.deepEqual(world.lock.released, world.lock.asked, "and the lock was let go");
+    /* a second licence is bought: now it comes back */
+    world.held.push(heldRow({ qty: 1 }));
+    assert.equal((await undo("fax-a")).statusCode, 200);
+    assert.equal(row("fax-a").deleted_at, null);
+});
+
+test("NEGATIVE CONTROL Undo: a fax line is not brought back on a licence that has been stopped, has run out, or was never held", async () => {
+    for (const [what, licences] of [
+        ["stopped, and running out its period", [heldRow({ qty: 1, status: "CANCELLED", ends_at: "2099-01-01" })]],
+        ["ended", [heldRow({ qty: 1, status: "ENDED" })]],
+        ["none held", []],
+    ]) {
+        faxLines(licences);
+        await call(release, { params: { did_number: FAX_A } });
+        assert.deepEqual(answer(await undo("fax-a")), NO_SPARE, what);
+        assert.ok(row("fax-a").deleted_at instanceof Date, what);
+    }
+});
+
+test("NEGATIVE CONTROL Undo: two Undos at once cannot both pass on one spare licence", async () => {
+    faxLines([heldRow({ qty: 2 })]);
+    world.numbers.push(numberRow({ uuid: "fax-b", did_number: FAX_B, is_fax_enabled: true, user_uuid: COLLEAGUE }));
+    world.numbers.push(numberRow({ uuid: "fax-c", did_number: "+16145550102", is_fax_enabled: true, user_uuid: COLLEAGUE }));
+    world.telnyx.held.push({ id: "3061122464919586660", phone_number: "+16145550102", status: "active", connection_id: "conn-1" });
+    /* three lines on two licences cannot be: release two, leaving one line and one licence spare */
+    await call(release, { params: { did_number: FAX_A } });
+    await call(release, { params: { did_number: FAX_B } });
+    const [first, second] = await Promise.all([undo("fax-a"), undo("fax-b")]);
+    assert.deepEqual([first.statusCode, second.statusCode].sort(), [200, 409], "one comes back, the other is refused");
+    assert.deepEqual(answer(first.statusCode === 409 ? first : second), NO_SPARE);
+    assert.equal(world.numbers.filter((r) => r.is_fax_enabled && r.deleted_at === null).length, 2, "two live lines, on two licences");
+    assert.equal(world.lock.asked.length, 2);
+    assert.deepEqual(world.lock.released, world.lock.asked);
+});
+
+test("Undo of a fax line: another line being added just now is the licence helper's own refusal, and nothing is changed; a call number needs no licence and takes no lock", async () => {
+    faxLines([heldRow({ qty: 1 })]);
+    await call(release, { params: { did_number: FAX_A } });
+    world.lock.heldElsewhere = true;
+    const busy = await undo("fax-a");
+    assert.deepEqual(answer(busy), [503, { success: false, message: "Another fax line is being added for this account. Please try again in a moment." }]);
+    assert.ok(row("fax-a").deleted_at instanceof Date);
+    /* the carrier is asked BEFORE the lock is taken, not while it is held */
+    world.lock.heldElsewhere = false;
+    world.lock.asked = []; world.telnyx.lookups = [];
+    world.telnyx.held = [];
+    assert.equal((await undo("fax-a")).statusCode, 409);
+    assert.deepEqual(world.lock.asked, [], "a line its carrier no longer has is refused without taking the lock");
+    /* a call number: no licence, no lock */
+    start();
+    world.held = [];
+    await call(release, { params: { did_number: OURS_HELD } });
+    assert.equal((await undo("ours-held")).statusCode, 200);
+    assert.deepEqual(world.lock.asked, []);
 });
 
 test("Undo of the LATEST release of a number is not held back by an older release of the same number", async () => {

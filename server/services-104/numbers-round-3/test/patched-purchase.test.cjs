@@ -23,7 +23,7 @@ const assert = require("node:assert/strict");
 const Module = require("node:module");
 
 const W = require("./world3.cjs");
-const { world, reset, res, at, catchErrors, stub, asDefault, numberRow, allLines, COMPANY, OTHER_COMPANY, ADMIN, COLLEAGUE } = W;
+const { world, reset, res, at, catchErrors, stub, asDefault, numberRow, allLines, COMPANY, OTHER_COMPANY, ADMIN, COLLEAGUE, STRANGER } = W;
 
 const moduleStub = (name, exports) => {
     const filename = require.resolve(name, { paths: [W.DIST] });
@@ -332,4 +332,91 @@ test("another company's package row and numbers play no part: the payment names 
     /* the duplicate check is the caller's own company's; the carrier and the table's own key decide the rest */
     assert.equal(out.statusCode, 200, JSON.stringify(out.body));
     assert.equal(world.intents[0].metadata.company_uuid, COMPANY);
+});
+
+/* =============================================================================
+ * release-forwarding's helper, and the two other callers that had the row in hand
+ * ========================================================================== */
+
+const HANDLING = JSON.stringify({ call_handling: { business_hours: { type: "EXTENSION", value: 2001 } } });
+const quietly = async (work) => { let thrown = null; let result; await allLines(async () => { try { result = await work(); } catch (error) { thrown = error; } }); if (thrown) throw thrown; return result; };
+const twoCompanies = () => {
+    start();
+    /* the same number, as the same text, on two accounts - the other company's row FIRST, which is the one a lookup by the number alone finds */
+    world.numbers = [
+        numberRow({ uuid: "theirs", did_number: A, company_uuid: OTHER_COMPANY, user_uuid: STRANGER, forward_call_actions: HANDLING }),
+        numberRow({ uuid: "ours", did_number: A, company_uuid: COMPANY, user_uuid: ADMIN, forward_call_actions: HANDLING, deleted_at: null }),
+    ];
+    /* the stand-in table refuses two live rows of one number on an update, not on a test's own set-up */
+};
+const state = (uuid) => { const found = world.numbers.find((r) => r.uuid === uuid); return [found.deleted_at instanceof Date, found.user_uuid, found.forward_call_actions]; };
+
+test("CommonHelper.releaseDidForwarding: handed a row, it acts on THAT row - by its id, on its company - not on whichever row holds the number", async () => {
+    const DIDNumber = require(at("models/DIDNumber.js")).default;
+    const real = DIDNumber.findOne;
+    const asked = [];
+    DIDNumber.findOne = async (options) => { asked.push(options.where); return real(options); };
+    try {
+        twoCompanies();
+        assert.equal(await quietly(() => CommonHelper.releaseDidForwarding("mcm_test", A, { uuid: "ours", company_uuid: COMPANY })), true);
+        assert.deepEqual(asked, [{ uuid: "ours", company_uuid: COMPANY }], "found by its id, on its company - not by the number");
+        assert.deepEqual(state("ours"), [true, null, null], "ours is taken off its account");
+        assert.deepEqual(state("theirs"), [false, STRANGER, HANDLING], "the other company's row of the same number is untouched");
+        /* NEGATIVE CONTROL: the right id with the wrong company, or half a row, finds nothing and changes nothing */
+        for (const owned of [{ uuid: "theirs", company_uuid: COMPANY }, { uuid: "theirs" }, { company_uuid: OTHER_COMPANY }, {}]) {
+            await assert.rejects(quietly(() => CommonHelper.releaseDidForwarding("mcm_test", A, owned)), /DID number not found/, JSON.stringify(owned));
+            assert.deepEqual(state("theirs"), [false, STRANGER, HANDLING], JSON.stringify(owned));
+        }
+        /* and what it did before - a caller that names no row has the number found by itself, whoever's it is */
+        asked.length = 0;
+        assert.equal(await quietly(() => CommonHelper.releaseDidForwarding("mcm_test", A)), true);
+        assert.deepEqual(asked, [{ did_number: A }]);
+        assert.deepEqual(state("theirs"), [true, null, null], "which is why no caller is left that names no row");
+    } finally {
+        DIDNumber.findOne = real;
+    }
+});
+
+test("NEGATIVE CONTROL: every caller of releaseDidForwarding hands it the row - none is left that finds a number by the number alone", () => {
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const calls = [];
+    const walk = (dir) => {
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+            const full = path.join(dir, entry.name);
+            if (entry.isDirectory()) walk(full);
+            else if (entry.name.endsWith(".js")) {
+                fs.readFileSync(full, "utf8").split("\n").forEach((line) => {
+                    if (/CommonHelper(_1\.default)?\.releaseDidForwarding\(/.test(line) && !/^\s*\/\//.test(line)) calls.push([path.relative(W.DIST, full), line.trim()]);
+                });
+            }
+        }
+    };
+    walk(W.DIST);
+    assert.deepEqual(calls.map((found) => found[0]).sort(), ["controllers/CronController.js", "controllers/DID/DidController.js", "controllers/Stripe/PaymentController.js"]);
+    for (const [file, line] of calls) assert.match(line, /releaseDidForwarding\([^;]*, \{ uuid: [^;]*, company_uuid: [^;]* \}\);$/, `${file}: ${line}`);
+});
+
+test("NEGATIVE CONTROL a lost dispute: the number that payment bought, released since and sold on to another company, is NOT taken from the company that has it now", async () => {
+    twoCompanies();
+    /* ours was released long ago; the other company bought the number afterwards and has it live */
+    world.numbers.find((r) => r.uuid === "ours").deleted_at = new Date(Date.now() - 5 * 24 * 60 * 60 * 1000);
+    const lines = await allLines(() => payments.releaseDidServiceForLostDispute({
+        dispute: { id: "dp_test_1", status: "lost" }, transitionedToLost: true,
+        company: { uuid: COMPANY, db_name: "mcm_test" },
+        billing: { type: "DID Purchase", company_uuid: COMPANY, did_uuid: "ours", charge_token: "pi_test_dispute" },
+    }));
+    assert.deepEqual(state("theirs"), [false, STRANGER, HANDLING], "the company that has the number now keeps it, routed and assigned");
+    assert.equal(lines.filter((line) => /Failed to release DID service for lost dispute dp_test_1/.test(line)).length, 1, "and the row that could not be found is said, once");
+});
+
+test("a lost dispute: the company's own live number is taken out of service, as before", async () => {
+    start();
+    world.numbers = [numberRow({ uuid: "ours", did_number: A, company_uuid: COMPANY, user_uuid: ADMIN, forward_call_actions: HANDLING })];
+    await allLines(() => payments.releaseDidServiceForLostDispute({
+        dispute: { id: "dp_test_2", status: "lost" }, transitionedToLost: true,
+        company: { uuid: COMPANY, db_name: "mcm_test" },
+        billing: { type: "DID Purchase", company_uuid: COMPANY, did_uuid: "ours", charge_token: "pi_test_dispute" },
+    }));
+    assert.deepEqual(state("ours"), [true, null, null]);
 });

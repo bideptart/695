@@ -78,8 +78,9 @@ stub("models/User.js", asDefault({
 stub("models/DIDNumber.js", asDefault({
     findOne: async ({ where, paranoid }) => {
         if (paranoid === false) {
-            /* the nightly job, clearing a row's routing before it is purged */
-            const row = world.softDeleted.find((r) => r.did_number === where.did_number);
+            /* the nightly job, clearing a row's routing before it is purged -
+               found by its number, or (from the third round on) by its id */
+            const row = world.softDeleted.find((r) => (where.uuid !== undefined ? r.uuid === where.uuid : r.did_number === where.did_number));
             return row ? { user_uuid: null, forward_call_actions: null, save: async () => { world.unrouted.push(row.did_number); } } : null;
         }
         return where.did_number === world.faxLine.did_number ? world.faxLine : null;
@@ -534,7 +535,7 @@ test("Telnyx does not list the number on the account: it is archived as released
     assert.deepEqual(lines, [], "it is not an error");
     const said = world.logged.filter((line) => line.includes("FAX_NUMBER_ALREADY_RELEASED"));
     assert.deepEqual(said, [`CRON:- cleanupDeletedDIDNumbersCron FAX_NUMBER_ALREADY_RELEASED number=+16145550100 carrier_id=${ORDER_LINE_ID} reason=Telnyx does not list this number on the account, so there is nothing to give back; the row is archived as released.`]);
-    assert.ok(world.logged.some((line) => /completed\. Processed=1, Failed=0\./.test(line)));
+    assert.ok(world.logged.some((line) => /completed\. Processed=1, Failed=0[.,]/.test(line)));
 });
 
 test("another number that merely contains the same digits is not this number: it is neither released nor taken for it", async () => {

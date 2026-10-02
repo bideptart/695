@@ -24,7 +24,15 @@ for (const rel of [
     "services/CRMApiService.js", "services/alerts/AlertService.js", "services/alerts/QueueAlertService.js", "helpers/AddonRenewal.js",
 ]) stub(rel, {});
 world.archived = [];
-stub("models/DeletedDIDNumber.js", asDefault({ findOne: async () => null, create: async (row) => { world.archived.push(row); return row; } }));
+/* What is archived inside a transaction is taken back if that transaction is rolled back. */
+stub("models/DeletedDIDNumber.js", asDefault({
+    findOne: async () => null,
+    create: async (row, options) => {
+        world.archived.push(row);
+        if (options && options.transaction && options.transaction.undo) options.transaction.undo.push(() => { world.archived = world.archived.filter((kept) => kept !== row); });
+        return row;
+    },
+}));
 /* What the job called before this round. Its address is not one the carrier
    has: nothing may reach it now. */
 world.oldRelease = [];
@@ -209,16 +217,173 @@ test("NEGATIVE CONTROL: a released number that is on an account again is NOT ter
     assert.deepEqual(world.voice.terminations, []);
 });
 
-test("NEGATIVE CONTROL: a number back in the platform's own stock is NOT terminated, whatever its state there", async () => {
-    for (const status of ["free", "sold", "held", "ordering"]) {
+test("NEGATIVE CONTROL: a number back in the platform's own stock, or sold from it to another company, is NOT terminated - and its stock row is left alone", async () => {
+    for (const [shelf, why] of [
+        [{ status: "free", company_uuid: null }, /in the platform's own stock \(free\)/],
+        [{ status: "held", company_uuid: null }, /in the platform's own stock \(held\)/],
+        [{ status: "ordering", company_uuid: null }, /in the platform's own stock \(ordering\)/],
+        [{ status: "sold", company_uuid: OTHER_COMPANY }, /sold again from the platform's own stock, to another company/],
+        [{ status: "sold", company_uuid: null }, /sold again from the platform's own stock, to another company/],
+    ]) {
+        for (const mode of ["release", undefined]) {
+            start([voiceRow()]);
+            world.voice.numbers["12055550111"] = { id: "didww-abc", terminated: false };
+            world.inventory["12055550111"] = shelf;
+            const lines = await nightly({ VOICE_NUMBER_RELEASE_MODE: mode });
+            const what = `${JSON.stringify(shelf)} ${mode}`;
+            assert.deepEqual([world.voice.lookups, world.voice.terminations], [[], []], what);
+            assert.deepEqual(world.archived.map((row) => row.uuid), ["d-voice"], what);
+            assert.match(about(lines, "NUMBER_RELEASE_SUPERSEDED")[0], why);
+            assert.deepEqual([world.inventory["12055550111"], world.inventoryWrites], [shelf, []], "the stock row is somebody else's, or stock: it is not written");
+            assert.equal(about(lines, "VOICE_NUMBER_RELEASE_PENDING count=0").length, 1, what);
+        }
+    }
+});
+
+/* =============================================================================
+ * A number its company bought off the platform's own stock. Its stock row says
+ * `sold`, to that company, for good - the ordinary state of such a number - and
+ * the job must treat it exactly as a number bought the ordinary way.
+ * ========================================================================== */
+
+const OWN_SALE = () => ({ status: "sold", company_uuid: COMPANY });
+/* One night, with and without a stock row that says "sold to this row's company". */
+const bothWays = async (prepare, env) => {
+    const night = async (shelf) => {
+        start([voiceRow()]);
+        if (shelf) world.inventory["12055550111"] = OWN_SALE();
+        prepare();
+        const lines = await nightly(env);
+        return {
+            lines, lookups: world.voice.lookups, terminations: world.voice.terminations, archived: world.archived.map((row) => row.uuid),
+            left: world.numbers.map((row) => row.uuid), carrierLog: world.carrierLog, shelf: world.inventory["12055550111"], writes: world.inventoryWrites,
+        };
+    };
+    return { ordinary: await night(false), offTheShelf: await night(true) };
+};
+const exceptShelfLine = (lines) => lines.filter((line) => !line.includes("NUMBER_SHELF_ROW_RELEASED"));
+
+test("NEGATIVE CONTROL release mode: a number bought off the platform's stock IS given back to the carrier when its 30 days are up - exactly as one bought the ordinary way", async () => {
+    const { ordinary, offTheShelf } = await bothWays(() => { world.voice.numbers["12055550111"] = { id: "didww-abc", terminated: false }; }, { VOICE_NUMBER_RELEASE_MODE: "release" });
+    for (const night of [ordinary, offTheShelf]) {
+        assert.deepEqual([night.lookups, night.terminations], [["12055550111"], ["didww-abc"]], "the carrier is asked, and told to let the number go");
+        assert.deepEqual([night.archived, night.left], [["d-voice"], []]);
+        assert.equal(about(night.lines, "VOICE_NUMBER_RELEASED number=+12055550111 carrier_id=didww-abc").length, 1);
+        assert.equal(about(night.lines, "NUMBER_RELEASE_SUPERSEDED").length, 0, "it is NOT taken for a number in use again");
+        assert.deepEqual(night.carrierLog.map((entry) => entry.response_payload), [{ terminated: true, did_id: "didww-abc" }]);
+    }
+    assert.deepEqual(exceptShelfLine(offTheShelf.lines), ordinary.lines, "line for line the same night");
+    /* and the stock row no longer says sold: the carrier has given the number up */
+    assert.equal(offTheShelf.shelf.status, "released");
+    assert.match(offTheShelf.shelf.status_note, /^given back to the carrier \d{4}-\d\d-\d\d, after its 30 days released$/);
+    assert.deepEqual(offTheShelf.writes.map((write) => [write.number, write.company, write.changed, write.inTransaction]), [["12055550111", COMPANY, 1, true]], "written with the archive, in its transaction");
+    assert.equal(about(offTheShelf.lines, "NUMBER_SHELF_ROW_RELEASED number=+12055550111 rows=1").length, 1);
+    /* a number that was never on the shelf has no stock row to mark, and none is made */
+    assert.deepEqual([ordinary.shelf, ordinary.writes.map((write) => write.changed)], [undefined, [0]]);
+});
+
+test("NEGATIVE CONTROL report mode: a number bought off the platform's stock is KEPT, with its VOICE_NUMBER_RELEASE_REPORT line and counted as waiting - not archived unasked", async () => {
+    for (const mode of [undefined, "report"]) {
+        const { ordinary, offTheShelf } = await bothWays(() => { world.voice.numbers["12055550111"] = { id: "didww-abc", terminated: false }; }, { VOICE_NUMBER_RELEASE_MODE: mode });
+        for (const night of [ordinary, offTheShelf]) {
+            assert.deepEqual([night.lookups, night.terminations], [["12055550111"], []], "the carrier is asked - a read - and told nothing");
+            assert.deepEqual([night.archived, night.left], [[], ["d-voice"]], "the row is kept: the carrier still rents the number");
+            assert.equal(about(night.lines, "VOICE_NUMBER_RELEASE_REPORT number=+12055550111 carrier_id=didww-abc").length, 1);
+            assert.equal(about(night.lines, "VOICE_NUMBER_RELEASE_PENDING count=1 - 1 call number is released more than 30 days ago").length, 1);
+            assert.equal(about(night.lines, "NUMBER_RELEASE_SUPERSEDED").length, 0);
+        }
+        assert.deepEqual(offTheShelf.lines, ordinary.lines, "line for line the same night");
+        assert.deepEqual([offTheShelf.shelf, offTheShelf.writes], [OWN_SALE(), []], "its stock row still says sold, to its company: that is still true");
+    }
+});
+
+test("a number bought off the platform's stock that the carrier no longer has, or already has down as terminated: archived in either mode, and its stock row stops saying sold", async () => {
+    for (const mode of ["release", undefined]) {
+        for (const [carrierHas, note, line] of [
+            [null, /^no longer on the carrier's account /, "VOICE_NUMBER_ALREADY_RELEASED"],
+            [{ id: "didww-abc", terminated: true }, /^already terminated at the carrier /, "VOICE_NUMBER_ALREADY_RELEASED"],
+        ]) {
+            const { ordinary, offTheShelf } = await bothWays(() => { if (carrierHas) world.voice.numbers["12055550111"] = Object.assign({}, carrierHas); }, { VOICE_NUMBER_RELEASE_MODE: mode });
+            for (const night of [ordinary, offTheShelf]) {
+                assert.deepEqual([night.terminations, night.archived, night.left], [[], ["d-voice"], []]);
+                assert.equal(about(night.lines, line).length, 1);
+            }
+            assert.deepEqual(exceptShelfLine(offTheShelf.lines), ordinary.lines);
+            assert.equal(offTheShelf.shelf.status, "released", "never put back on sale: the carrier no longer has it");
+            assert.match(offTheShelf.shelf.status_note, note);
+        }
+    }
+});
+
+test("NEGATIVE CONTROL: only the stock row sold to the released row's own company is marked - and never as free", async () => {
+    /* sold to this company: marked. The statement itself names the company and the status it changes. */
+    start([voiceRow()]);
+    world.inventory["12055550111"] = OWN_SALE();
+    await nightly();
+    assert.equal(world.inventory["12055550111"].status, "released");
+    assert.notEqual(world.inventory["12055550111"].status, "free");
+    /* a stock row with nothing to say (a failed order, one already given up) is not reuse, and is not rewritten */
+    for (const status of ["failed", "released"]) {
         start([voiceRow()]);
         world.voice.numbers["12055550111"] = { id: "didww-abc", terminated: false };
-        world.inventory["12055550111"] = status;
-        const lines = await nightly();
-        assert.deepEqual([world.voice.lookups, world.voice.terminations], [[], []], status);
-        assert.deepEqual(world.archived.map((row) => row.uuid), ["d-voice"], status);
-        assert.match(about(lines, "NUMBER_RELEASE_SUPERSEDED")[0], new RegExp(`in the platform's own stock \\(${status}\\)`));
+        world.inventory["12055550111"] = { status, company_uuid: COMPANY, status_note: "as it was" };
+        await nightly();
+        assert.deepEqual(world.voice.terminations, ["didww-abc"], status);
+        assert.deepEqual(world.inventory["12055550111"], { status, company_uuid: COMPANY, status_note: "as it was" }, status);
+        assert.deepEqual(world.inventoryWrites.map((write) => write.changed), [0], status);
     }
+});
+
+test("NEGATIVE CONTROL: if the stock row cannot be written the archive is taken back with it - the row is kept, and the next night finishes both", async () => {
+    start([voiceRow()]);
+    world.voice.numbers["12055550111"] = { id: "didww-abc", terminated: false };
+    world.inventory["12055550111"] = OWN_SALE();
+    world.inventoryWriteFails = new Error("Lock wait timeout exceeded");
+    const lines = await nightly();
+    assert.deepEqual(world.voice.terminations, ["didww-abc"], "the carrier had been told");
+    kept();
+    assert.equal(world.inventory["12055550111"].status, "sold");
+    assert.equal(about(lines, "failed to archive/purge DID +12055550111").length, 1);
+    /* the next night: the carrier has it down as terminated, so it is not told again; the row is archived and the stock row marked */
+    world.inventoryWriteFails = null;
+    await nightly();
+    assert.deepEqual(world.voice.terminations, ["didww-abc"], "told once");
+    assert.deepEqual(world.archived.map((row) => row.uuid), ["d-voice"]);
+    assert.equal(world.inventory["12055550111"].status, "released");
+    assert.match(world.inventory["12055550111"].status_note, /^already terminated at the carrier /);
+});
+
+/* =============================================================================
+ * The line that ends every run: how many numbers are waiting on a person
+ * ========================================================================== */
+
+test("the run ends with ONE line counting the call numbers it would have released - which are not failures", async () => {
+    const rows = () => [
+        voiceRow(), voiceRow({ uuid: "d-voice-2", did_number: "+12055550122" }), voiceRow({ uuid: "d-voice-3", did_number: "+12055550133" }),
+        voiceRow({ uuid: "d-gone", did_number: "+12055550144" }),
+    ];
+    start(rows());
+    for (const digits of ["12055550111", "12055550122", "12055550133"]) world.voice.numbers[digits] = { id: `didww-${digits.slice(-3)}`, terminated: false };
+    const lines = await nightly({ VOICE_NUMBER_RELEASE_MODE: undefined });
+    assert.equal(about(lines, "VOICE_NUMBER_RELEASE_REPORT number=").length, 3, "a line for each");
+    const summary = about(lines, "VOICE_NUMBER_RELEASE_PENDING");
+    assert.deepEqual(summary, ["CRON:- cleanupDeletedDIDNumbersCron VOICE_NUMBER_RELEASE_PENDING count=3 - 3 call numbers are released more than 30 days ago, still held by the voice carrier and still being paid for. NOT released: VOICE_NUMBER_RELEASE_MODE is not `release`. Each has a VOICE_NUMBER_RELEASE_REPORT line above."]);
+    assert.equal(lines.indexOf(summary[0]), lines.length - 2, "after the last number, just before the run's own last line");
+    assert.equal(lines[lines.length - 1], "CRON:- cleanupDeletedDIDNumbersCron completed. Processed=1, Failed=0, HeldNotReleased=3.");
+    assert.equal(about(lines, "failed to archive/purge").length, 0, "a number that is waiting is not a failure");
+    /* NEGATIVE CONTROL: a real failure is still a failure, and is not counted as waiting */
+    start(rows());
+    for (const digits of ["12055550111", "12055550122", "12055550133"]) world.voice.numbers[digits] = { id: `didww-${digits.slice(-3)}`, terminated: false };
+    world.voice.lookupFails = new Error("connect ETIMEDOUT");
+    const failing = await nightly({ VOICE_NUMBER_RELEASE_MODE: undefined });
+    assert.equal(failing[failing.length - 1], "CRON:- cleanupDeletedDIDNumbersCron completed. Processed=0, Failed=4, HeldNotReleased=0.");
+    assert.equal(about(failing, "VOICE_NUMBER_RELEASE_PENDING count=0").length, 1);
+    /* switched on, nothing waits */
+    start(rows());
+    for (const digits of ["12055550111", "12055550122", "12055550133"]) world.voice.numbers[digits] = { id: `didww-${digits.slice(-3)}`, terminated: false };
+    const released = await nightly({ VOICE_NUMBER_RELEASE_MODE: "release" });
+    assert.equal(released[released.length - 1], "CRON:- cleanupDeletedDIDNumbersCron completed. Processed=4, Failed=0, HeldNotReleased=0.");
+    assert.equal(about(released, "VOICE_NUMBER_RELEASE_PENDING count=0 - no released call number is waiting").length, 1);
 });
 
 test("NEGATIVE CONTROL: a number released a second time since is given back by the LATER release, not by this old row", async () => {
@@ -322,6 +487,76 @@ test("a record that cannot be written does not make a release that happened look
     const lines = await nightly();
     assert.deepEqual(world.archived.map((row) => row.did_number), [VOICE]);
     assert.equal(about(lines, "VOICE_NUMBER_RELEASE_NOT_RECORDED number=12055550111").length, 1);
+});
+
+/* =============================================================================
+ * A number routed to a call menu, and the row whose routing is cleared
+ * ========================================================================== */
+
+const MENU = JSON.stringify({ call_handling: { business_hours: { type: "IVR", value: "5000" }, closed_hours: { type: "IVR", value: "5001" } } });
+
+test("NEGATIVE CONTROL: a number removed for a lapsed renewal, still routed to a call menu, whose company has no database is archived - it is not kept for ever on a statement that cannot run", async () => {
+    /* a renewal lapse marks the row and leaves its routing and its person on it */
+    start([voiceRow({ forward_call_actions: MENU, user_uuid: W.COLLEAGUE })]);
+    world.company.db_name = null;
+    const lines = await nightly();
+    assert.deepEqual(world.archived.map((row) => row.uuid), ["d-voice"], lines.join("\n"));
+    assert.equal(world.numbers.length, 0);
+    assert.deepEqual(world.menuUpdates, [], "no statement was sent to a database that is not there");
+    assert.equal(about(lines, "NUMBER_RELEASE_MENU_NOT_UNLINKED number=+12055550111").length, 1);
+    assert.equal(about(lines, "failed to archive/purge").length, 0);
+    /* a fax line in the same state is given back to Telnyx and archived too */
+    start([faxRow({ forward_call_actions: MENU })]);
+    world.company.db_name = null;
+    world.telnyx.held = [{ id: "3061122464919586658", phone_number: FAX, status: "active", connection_id: "conn-1" }];
+    await nightly();
+    assert.deepEqual([world.telnyx.deletes, world.archived.map((row) => row.uuid)], [["3061122464919586658"], ["d-fax"]]);
+});
+
+test("with the company's database there, the call menu is let go of the number as before", async () => {
+    start([voiceRow({ forward_call_actions: MENU })]);
+    const lines = await nightly();
+    assert.deepEqual(world.menuUpdates, [{ database: world.company.db_name, menus: ["5000", "5001"] }]);
+    assert.equal(about(lines, "NUMBER_RELEASE_MENU_NOT_UNLINKED").length, 0);
+    assert.deepEqual(world.archived.map((row) => row.uuid), ["d-voice"]);
+});
+
+test("the routing that is cleared is the routing of the row being released - found by its id, not by its number", async () => {
+    const DIDNumber = require(at("models/DIDNumber.js")).default;
+    const real = DIDNumber.findOne;
+    const asked = [];
+    DIDNumber.findOne = async (options) => { asked.push(options.where); return real(options); };
+    try {
+        start([voiceRow({ forward_call_actions: MENU }), faxRow({ forward_call_actions: MENU })]);
+        world.telnyx.held = [{ id: "3061122464919586658", phone_number: FAX, status: "active", connection_id: "conn-1" }];
+        await nightly();
+        assert.deepEqual(asked, [{ uuid: "d-voice" }, { uuid: "d-fax" }]);
+        assert.deepEqual(world.did.saved, ["d-voice", "d-fax"]);
+    } finally {
+        DIDNumber.findOne = real;
+    }
+});
+
+/* =============================================================================
+ * Numbers taken off a company whose plan lapsed long ago (releaseInactiveDID)
+ * ========================================================================== */
+
+test("NEGATIVE CONTROL: a lapsed company's numbers are taken off ITS account, row by row - another company's row of the same number is not touched", async () => {
+    start([
+        numberRow({ uuid: "theirs-same", did_number: VOICE, company_uuid: OTHER_COMPANY, deleted_at: null, user_uuid: W.STRANGER }),
+        voiceRow({ uuid: "ours-live", deleted_at: null, user_uuid: ADMIN }),
+    ]);
+    const Company = require(at("models/Company.js")).default;
+    const real = Company.findAll;
+    Company.findAll = async () => [{ uuid: COMPANY, db_name: "mcm_test" }];
+    try {
+        assert.equal(await cron.releaseInactiveDID(), "Success");
+    } finally {
+        Company.findAll = real;
+    }
+    assert.deepEqual(world.forwardingReleases, [["mcm_test", VOICE, { uuid: "ours-live", company_uuid: COMPANY }]]);
+    assert.ok(world.numbers.find((row) => row.uuid === "ours-live").deleted_at instanceof Date);
+    assert.deepEqual([world.numbers.find((row) => row.uuid === "theirs-same").deleted_at, world.numbers.find((row) => row.uuid === "theirs-same").user_uuid], [null, W.STRANGER]);
 });
 
 /* =============================================================================
