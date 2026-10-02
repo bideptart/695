@@ -2,6 +2,7 @@ import { getEnv, SESSION_NAME } from '@/lib/utils';
 import axios, { AxiosError } from 'axios';
 import type { CustomAxiosRequestConfig } from './axios';
 import { redactRequestError, redactRequestRecord } from '@/lib/request-error-redaction';
+import { endSessionHere } from '@/lib/session-end';
 
 /**
  * Second axios client, for inbox-api (mcm-repos/inbox-api) — the Rails
@@ -77,11 +78,8 @@ inboxApiClient.interceptors.response.use(
   (error: AxiosError) => {
     const config = error.config as CustomAxiosRequestConfig | undefined;
     if (error?.response?.status === 401 && !config?.allowUnauthorized) {
-      if (typeof window !== 'undefined') {
-        (window as any).isSessionTerminated = true;
-      }
-      localStorage.removeItem(SESSION_NAME);
-      window.dispatchEvent(new CustomEvent('unauthorized-session'));
+      /* As the main client does (lib/session-end.ts). */
+      endSessionHere();
     }
     if (typeof window !== 'undefined' && isMaintenanceResponse(error)) {
       window.dispatchEvent(new CustomEvent(INBOX_API_MAINTENANCE_EVENT, { detail: true }));

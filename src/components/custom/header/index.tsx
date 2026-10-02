@@ -29,10 +29,9 @@ import { useOrganization } from '@/hooks/use-organisation';
 import PendingChatRequestsDrawer from './PendingChatRequestsDrawer';
 import { Ellipsis, Wallet, X } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
-import { getEnv, SESSION_NAME } from '@/lib/utils';
-import { SESSION_ENDED_EVENT } from '@/lib/session-end';
+import { getEnv } from '@/lib/utils';
+import { SESSION_ENDED_EVENT, endSessionHere } from '@/lib/session-end';
 import { formatMoney } from '@/lib/billing-money';
-import { DASHBOARDCONST } from '@/pages/dashboard/constant';
 import { toast } from 'react-toastify';
 import { getRoutePrefetchHandlers, prefetchRoute } from '@/router/route-prefetch';
 
@@ -157,18 +156,14 @@ const Header = () => {
     if (!logoutUuid || !deviceToken) return;
 
     if (logoutUuid === deviceToken) {
-      if (typeof window !== 'undefined') {
-        (window as any).isSessionTerminated = true;
-      }
       toast.dismiss();
       disconnectSocket();
-      localStorage.removeItem(SESSION_NAME);
-      localStorage.removeItem(DASHBOARDCONST?.dashboardType);
-      /* The same event a 401 and the idle timeout raise. The guard round the
-         signed-in screens answers it by taking them off the page and showing
-         the notice in their place (auth/auth-provider.tsx) - this header with
+      /* The same ending a 401 and the idle timeout have (lib/session-end.ts):
+         the token and what was stored for the person go now, and the guard
+         round the signed-in screens takes them off the page and shows the
+         notice in their place (auth/auth-provider.tsx) - this header with
          them, which is why the notice is no longer a dialog drawn here. */
-      window.dispatchEvent(new CustomEvent(SESSION_ENDED_EVENT));
+      endSessionHere();
     }
   }, [userLogoutData, user, disconnectSocket]);
 

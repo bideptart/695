@@ -1,4 +1,5 @@
 import { SESSION_NAME } from '@/lib/utils';
+import { endSessionHere } from '@/lib/session-end';
 
 /**
  * The one place the captain-api base path is written down.
@@ -45,13 +46,8 @@ export const captainFetch = async (input: string, init: RequestInit = {}) => {
   });
 
   if (response.status === 401) {
-    try {
-      (window as any).isSessionTerminated = true;
-      localStorage.removeItem(SESSION_NAME);
-      window.dispatchEvent(new CustomEvent('unauthorized-session'));
-    } catch {
-      // Same spirit as the read above: never let session cleanup itself throw.
-    }
+    /* As the API clients do; it never throws (lib/session-end.ts). */
+    endSessionHere();
   }
 
   return response;

@@ -1,6 +1,7 @@
 import { getEnv, handleAlert, SESSION_NAME } from '@/lib/utils';
 import axios, { AxiosError, AxiosRequestConfig } from 'axios';
 import { redactRequestError, redactRequestRecord } from '@/lib/request-error-redaction';
+import { endSessionHere } from '@/lib/session-end';
 
 export interface CustomAxiosRequestConfig extends AxiosRequestConfig {
   hideToastOnError?: boolean;
@@ -167,11 +168,10 @@ apiClient.interceptors.response.use(
     }
 
     if (error?.response?.status === 401 && !config?.allowUnauthorized) {
-      if (typeof window !== 'undefined') {
-        (window as any).isSessionTerminated = true;
-      }
-      localStorage.removeItem(SESSION_NAME);
-      window.dispatchEvent(new CustomEvent('unauthorized-session'));
+      /* The session is over: the token goes, what was stored for the person
+         is forgotten, and the signed-in screens are taken off the page - now,
+         not when somebody presses Okay (lib/session-end.ts). */
+      endSessionHere();
     }
 
     /* The caller is handed the failure without the session token or the body

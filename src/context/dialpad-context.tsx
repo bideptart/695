@@ -24,6 +24,7 @@ import { decideRingRefresh } from '@/lib/ring-contact-refresh';
 import { sipContactField } from '@/lib/ring-contact-payload';
 import { attributeCampaignCall, attributionNote } from '@/lib/campaign-call-identity';
 import { getEnv, handleAlert, makeAISocketConnection, SESSION_NAME } from '@/lib/utils';
+import { SESSION_ENDED_EVENT, sessionHasEnded } from '@/lib/session-end';
 import { queueIdFromHeaders } from '@/lib/queue-session';
 import JsSIP from 'jssip';
 import {
@@ -3991,8 +3992,31 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
     [patchSession, sessions],
   );
 
+  /* WHEN THE SESSION ENDS THE SOFTPHONE GOES WITH IT. This provider sits above
+     the signed-in screens, so taking them off the page (auth/auth-provider.tsx)
+     does not stop it: it stayed registered as the person's extension, and
+     rang, behind the Session Terminated notice until somebody pressed Okay.
+     On the session-ended event it is stopped - unregistered, its calls ended -
+     and the effect below does not start it again. A fresh sign-in stores a
+     new token, which lifts this the same way it lifts the API clients' own
+     guard (services/api/axios.tsx). */
+  const [sessionEnded, setSessionEnded] = useState<boolean>(() => sessionHasEnded());
+  useEffect(() => {
+    const onSessionEnded = () => {
+      if (uaRef.current) disconnectSip();
+      setSessionEnded(true);
+    };
+    window.addEventListener(SESSION_ENDED_EVENT, onSessionEnded);
+    return () => window.removeEventListener(SESSION_ENDED_EVENT, onSessionEnded);
+  }, [disconnectSip]);
+
   useEffect(() => {
     if (!sipCredentials) {
+      if (uaRef.current) disconnectSip();
+      return;
+    }
+
+    if (sessionEnded && !localStorage.getItem(SESSION_NAME)) {
       if (uaRef.current) disconnectSip();
       return;
     }
@@ -4007,7 +4031,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
     }
 
     connectSip();
-  }, [connectSip, disconnectSip, hasLiveSession, isSipTabOwner, sipCredentials]);
+  }, [connectSip, disconnectSip, hasLiveSession, isSipTabOwner, sessionEnded, sipCredentials]);
 
   useEffect(() => {
     if (activeCampaign) {

@@ -1,7 +1,5 @@
-import { PAYMENT_REQUIRED_FLAG_KEY, PLAN_PENDING_FLAG_KEY, SESSION_NAME } from '@/lib/utils';
-import { forgetSignedInPersonHere, forgetsPersonWhenSessionIsLost } from '@/lib/sign-out-storage';
-import { sessionEndNoticeIsUp } from '@/lib/session-end';
-import { DASHBOARDCONST } from '@/pages/dashboard/constant';
+import { SESSION_NAME } from '@/lib/utils';
+import { dropSessionHere, sessionEndNoticeIsUp, signOutHere } from '@/lib/session-end';
 import { getUserDetails } from '@/services/api';
 import { fetchSelfProfile, SELF_PROFILE_QUERY_KEY } from '@/services/profile-self';
 import { useQuery } from '@tanstack/react-query';
@@ -97,13 +95,9 @@ export const UserProvider = ({ children }: { children: ReactNode }) => {
      was signed in - their filters, hidden notifications, starred people and
      the rest - and keeps only what belongs to the device
      (lib/sign-out-storage.ts says which, and why). */
-  function endLocalSession(forgetPerson: boolean) {
+  function endLocalSession(leave: () => void) {
     try {
-      if (localStorage.getItem(SESSION_NAME)) {
-        localStorage.removeItem(SESSION_NAME);
-        localStorage.removeItem(DASHBOARDCONST?.dashboardType);
-      }
-      if (forgetPerson) forgetSignedInPersonHere();
+      leave();
       setCurrentUser(undefined);
       window.location.reload();
     } catch (error) {
@@ -113,24 +107,17 @@ export const UserProvider = ({ children }: { children: ReactNode }) => {
     }
   }
 
-  /* Sign out: the person asked to leave, or their session was ended. */
+  /* Sign out: the person asked to leave. The token, then everything stored
+     for them (lib/session-end.ts: one rule for every way a session leaves). */
   function handleRemoveUser() {
-    endLocalSession(true);
+    endLocalSession(signOutHere);
   }
 
   /* The session stopped working without anybody asking. Treated as a sign-out
      unless a sign-up payment or a plan renewal is in progress, which keeps its
      place in storage as it always has. */
   function dropUnusableSession() {
-    let paymentRequired = false;
-    let planPending = false;
-    try {
-      paymentRequired = localStorage.getItem(PAYMENT_REQUIRED_FLAG_KEY) === 'true';
-      planPending = localStorage.getItem(PLAN_PENDING_FLAG_KEY) === 'true';
-    } catch {
-      /* Storage that cannot be read holds nothing to keep. */
-    }
-    endLocalSession(forgetsPersonWhenSessionIsLost({ paymentRequired, planPending }));
+    endLocalSession(dropSessionHere);
   }
 
   useEffect(() => {

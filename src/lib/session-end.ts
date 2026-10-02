@@ -24,7 +24,133 @@
  * clean-up (tests/session-end-test.cjs).
  */
 
+import { forgetSignedInPersonHere, forgetsPersonWhenSessionIsLost } from './sign-out-storage';
+
 export const SESSION_ENDED_EVENT = 'unauthorized-session';
+
+/* The three keys this file has to name. They are `SESSION_NAME`,
+   `PAYMENT_REQUIRED_FLAG_KEY` and `PLAN_PENDING_FLAG_KEY` of lib/utils.ts,
+   written out here because that file drags the whole interface in with it and
+   this one is read by the API clients. tests/session-end-test.cjs fails if
+   the two ever disagree. */
+export const SESSION_TOKEN_KEY = 'ucaas-public-token';
+const PAYMENT_REQUIRED_KEY = 'ucaas-payment-required';
+const PLAN_PENDING_KEY = 'ucaas-plan-pending';
+
+const storage = (): Storage | null => {
+  try {
+    return typeof window === 'undefined' ? null : window.localStorage;
+  } catch {
+    return null;
+  }
+};
+
+const removeToken = (): void => {
+  try {
+    storage()?.removeItem(SESSION_TOKEN_KEY);
+  } catch {
+    /* Storage that cannot be written holds no token to remove. */
+  }
+};
+
+/* ONE RULE FOR HOW A SESSION LEAVES THIS BROWSER.
+ *
+ * There were several. A 401 removed the token and left everything else until
+ * "Okay" was pressed, where a second rule (`clearSessionKeepingDevice`) wiped
+ * storage and with it the remembered-device secret; the idle timeout and a
+ * sign-out from another device did the same as the 401; Sign out had its own
+ * list; leaving the renewal page removed four keys. Each of them is now one of
+ * the three functions below, and all three forget through the same keep list
+ * (lib/sign-out-storage.ts).
+ *
+ *   signOutHere      somebody left on purpose
+ *   endSessionHere   the session was ended under them: a 401, the idle
+ *                    timeout, a sign-out from another device
+ *   dropSessionHere  the session could not be read any more
+ *
+ * THE ORDER IS THE SAME IN ALL THREE: the token goes first - so that anything
+ * running late finds no session to write for - then what was stored for the
+ * person. The second and third forget only when there WAS a session, and keep
+ * the storage while a sign-up payment or a plan renewal is in progress:
+ *
+ *   - a 401 can be answered to a browser that is not signed in at all (a
+ *     sign-up form's draft, a wrong step in a flow). There is no person to
+ *     forget then, and emptying storage would throw away the sign-up the
+ *     visitor is half way through;
+ *   - during a sign-up payment or a renewal the person carries on from the
+ *     step they were on. The token goes either way.
+ */
+
+const hasToken = (): boolean => {
+  try {
+    return Boolean(storage()?.getItem(SESSION_TOKEN_KEY));
+  } catch {
+    return false;
+  }
+};
+
+/** Whether a sign-up payment or a plan renewal is in progress in this browser. */
+const flowInProgress = (): { paymentRequired: boolean; planPending: boolean } => {
+  try {
+    const local = storage();
+    return {
+      paymentRequired: local?.getItem(PAYMENT_REQUIRED_KEY) === 'true',
+      planPending: local?.getItem(PLAN_PENDING_KEY) === 'true',
+    };
+  } catch {
+    return { paymentRequired: false, planPending: false };
+  }
+};
+
+/** Forget the person unless a sign-up payment or a renewal is in progress. */
+export const forgetPersonAtSessionEnd = (): boolean => {
+  if (!forgetsPersonWhenSessionIsLost(flowInProgress())) return false;
+  forgetSignedInPersonHere();
+  return true;
+};
+
+/* Whether what was stored goes with a session that was not left on purpose:
+   there was one, and no sign-up payment or renewal is in progress. Read
+   BEFORE the token is removed. */
+const forgetsWithLostSession = (): boolean => hasToken() && forgetsPersonWhenSessionIsLost(flowInProgress());
+
+/** Somebody pressed Sign out, or left the renewal page: the token, and everything stored for them. */
+export const signOutHere = (): void => {
+  removeToken();
+  forgetSignedInPersonHere();
+};
+
+/** The session could not be read any more. No notice: there is nothing on screen to explain. */
+export const dropSessionHere = (): void => {
+  const forget = forgetsWithLostSession();
+  removeToken();
+  if (forget) forgetSignedInPersonHere();
+};
+
+/**
+ * The session was ended under the person. In this order, in one turn: the
+ * window is marked (the API clients send nothing more), the token is removed,
+ * what was stored for the person is forgotten, and the event is raised - which
+ * takes the signed-in screens off the page and stops the softphone.
+ *
+ * Never throws. The event is raised every time: several requests can be
+ * refused at once, and everything that answers it does so harmlessly twice -
+ * whereas a window whose mark was left by an earlier ending (a sign-in that
+ * did not reload the page) must still be told about this one.
+ */
+export const endSessionHere = (): void => {
+  if (typeof window === 'undefined') return;
+  const mark = window as unknown as { isSessionTerminated?: boolean };
+  const forget = forgetsWithLostSession();
+  mark.isSessionTerminated = true;
+  removeToken();
+  if (forget) forgetSignedInPersonHere();
+  try {
+    window.dispatchEvent(new CustomEvent(SESSION_ENDED_EVENT));
+  } catch {
+    /* Nobody to tell. */
+  }
+};
 
 /** Whether this window's session has been ended (the mark the API clients leave). */
 export const sessionHasEnded = (): boolean =>

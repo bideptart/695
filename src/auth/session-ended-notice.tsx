@@ -4,11 +4,11 @@ import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
 import { Button } from '@/components/ui/button';
 import { SESSION_NAME } from '@/lib/utils';
-import { forgetSignedInPersonHere } from '@/lib/sign-out-storage';
 import {
   SESSION_ENDED_EVENT,
   SESSION_ENDED_NOTICE,
   cleanUpEndedSession,
+  forgetPersonAtSessionEnd,
   markSessionEndNoticeUp,
   sessionHasEnded,
 } from '@/lib/session-end';
@@ -87,9 +87,11 @@ const SessionEndedNotice = () => {
       cancelRequests: () => queryClient.cancelQueries(),
       clearCache: () => queryClient.clear(),
       forgetStorage: () => {
-        /* Not if a session has been started since - in another tab, by this
-           person - because storage is shared between tabs. */
-        if (!hasToken()) forgetSignedInPersonHere();
+        /* Already done by whatever ended the session (endSessionHere); said
+           again here by the same rule, so that the notice cannot be up with
+           the person's things still stored. Not if a session has been started
+           since - in another tab - because storage is shared between tabs. */
+        if (!hasToken()) forgetPersonAtSessionEnd();
       },
     });
   }, [queryClient]);

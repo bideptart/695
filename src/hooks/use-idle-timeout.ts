@@ -53,6 +53,7 @@ import { useUser } from '@/hooks/use-user';
 import { COMPANY_DEFAULTS_QUERY_KEY, fetchCompanyDefaults } from '@/lib/company-defaults';
 import { tellServerSignedOut } from '@/lib/sign-out';
 import { SESSION_NAME } from '@/lib/utils';
+import { endSessionHere } from '@/lib/session-end';
 import { logoutThisSession } from '@/services/api';
 
 const SECURITY_KEY = 'company_security';
@@ -328,9 +329,7 @@ export const useIdleTimeout = (options: UseIdleTimeoutOptions = {}): UseIdleTime
         /* Private-mode localStorage failures must not stop the sign-out. */
       }
       void tellServerSignedOut(userRef.current, logoutThisSession).finally(() => {
-        (window as any).isSessionTerminated = true;
-        localStorage.removeItem(SESSION_NAME);
-        window.dispatchEvent(new CustomEvent('unauthorized-session'));
+        endSessionHere();
       });
     };
 
