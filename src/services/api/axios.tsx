@@ -1,7 +1,7 @@
 import { getEnv, handleAlert, SESSION_NAME } from '@/lib/utils';
 import axios, { AxiosError, AxiosRequestConfig } from 'axios';
 import { redactRequestError, redactRequestRecord } from '@/lib/request-error-redaction';
-import { endSessionHere } from '@/lib/session-end';
+import { endSessionHere, tabIsCutOff } from '@/lib/session-end';
 
 export interface CustomAxiosRequestConfig extends AxiosRequestConfig {
   hideToastOnError?: boolean;
@@ -88,6 +88,15 @@ apiClient.interceptors.request.use(
        requests here, before the network. A fresh sign-in stores a new token,
        which lifts the guard without a reload. */
     if (!accessToken && typeof window !== 'undefined' && (window as any).isSessionTerminated) {
+      return Promise.reject(
+        Object.assign(new Error('Session ended; request not sent'), { sessionTerminated: true }),
+      );
+    }
+
+    /* Another tab signed in as somebody else while this one was seeing out a
+       call. The token in storage is theirs: this tab sends nothing under it
+       (lib/session-end.ts: tabIsCutOff). */
+    if (tabIsCutOff()) {
       return Promise.reject(
         Object.assign(new Error('Session ended; request not sent'), { sessionTerminated: true }),
       );

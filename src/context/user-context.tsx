@@ -1,5 +1,14 @@
 import { SESSION_NAME } from '@/lib/utils';
-import { dropSessionHere, sessionEndNoticeIsUp, signOutHere, tabMustReloadFor } from '@/lib/session-end';
+import {
+  dropSessionHere,
+  endSessionForThisTab,
+  sessionEndNoticeIsUp,
+  signOutHere,
+  somethingIsLiveHere,
+  tabIsCutOff,
+  tabMustReloadFor,
+  whenNothingIsLiveHere,
+} from '@/lib/session-end';
 import { getUserDetails } from '@/services/api';
 import { fetchSelfProfile, SELF_PROFILE_QUERY_KEY } from '@/services/profile-self';
 import { useQuery } from '@tanstack/react-query';
@@ -130,6 +139,20 @@ export const UserProvider = ({ children }: { children: ReactNode }) => {
     const onStorage = (event: StorageEvent) => {
       if (event.storageArea && event.storageArea !== window.localStorage) return;
       if (!tabMustReloadFor({ key: event.key, oldValue: event.oldValue, newValue: event.newValue }, tokenInUseRef.current)) return;
+      /* NOT UNDER A CALL OR A MEETING. A reload ends both, and the person on
+         the call did not cause this. So the session is ended for this tab
+         without the reload: it is cut off from the API (the token in storage
+         may be somebody else's now), the signed-in screens come off the page
+         and the softphone takes nothing new - and the reload waits until what
+         is in progress has ended. Where the Session Terminated notice is up by
+         then, it stays, and its Okay does the leaving. */
+      if (somethingIsLiveHere()) {
+        endSessionForThisTab();
+        whenNothingIsLiveHere(() => {
+          if (!sessionEndNoticeIsUp()) window.location.reload();
+        });
+        return;
+      }
       window.location.reload();
     };
     window.addEventListener('storage', onStorage);
@@ -154,6 +177,10 @@ export const UserProvider = ({ children }: { children: ReactNode }) => {
          in, so every later attempt fails - and reloading on that would take
          the notice away before it had been read. "Okay" does the leaving. */
       if (sessionEndNoticeIsUp()) return;
+      /* Nor from under a call or a meeting this tab is seeing out after
+         another tab took the session (see the storage listener below): the
+         reload waits for it to end, and storage is the other tab's. */
+      if (tabIsCutOff()) return;
       dropUnusableSession();
       return;
     }
