@@ -1,6 +1,6 @@
 import { ADDON, PLAN } from "./support/api-mock";
 import { atEveryWidth } from "./support/layout";
-import { because, chooseRowAction, drawer, expect, inputUnder, pending, rowWith, test } from "./support/session";
+import { because, chooseAction, chooseRowAction, drawer, expect, inputUnder, pending, rowWith, test } from "./support/session";
 
 /*
  * Add-ons - the list and the form as they are today (ffa400d5), and the two
@@ -145,11 +145,11 @@ test.describe("Add-on form (today)", () => {
       "ffa400d5: the form builds its override rows from the plan list. Saved while that list is still loading it posts plan_overrides: [] and the server, which replaces the whole set, deletes all three stored settings.",
     ),
     async ({ page, office }) => {
+      /* Written to hold on today's list and form and on the ones that replace them. */
       const api = await office.open("/add-ons", { slowPlans: 4000 });
-      await expect(table(page).locator("tbody tr")).toHaveCount(6);
-      await chooseRowAction(rowWith(table(page), "Paper-free fax"), "Edit");
+      await chooseAction(page, "Paper-free fax", "Edit");
       const form = drawer(page);
-      const save = form.getByRole("button", { name: /^(Update|Save)/ }).last();
+      const save = form.getByRole("button", { name: /^(Update|Save|Waiting)/ }).last();
       await expect(save).toBeVisible();
 
       /* The plan list has been asked for and has not answered. */
@@ -173,13 +173,14 @@ test.describe("Add-on form (today)", () => {
     because("ffa400d5: onSubmit returns silently when JSON.parse throws - Update does nothing and no message is shown."),
     async ({ page, office }) => {
       const api = await office.open("/add-ons");
-      const form = await openEdit(page, "International calling pool");
-      /* Wherever the raw JSON lives (today a text input; later under Advanced). */
-      const advanced = form.getByRole("button", { name: /Advanced/ });
-      if (await advanced.count()) await advanced.first().click();
+      await chooseAction(page, "International calling pool", "Edit");
+      const form = drawer(page);
+      /* Wherever the raw JSON lives: today a text input, later a box under Advanced. */
       const raw = form.locator('textarea, input[placeholder*="intl_pool_minutes"]').last();
+      await expect(raw).toHaveValue(/intl_pool_minutes/);
       await raw.fill('{"intl_pool_minutes": 2000,}');
-      await form.getByRole("button", { name: /^(Update|Save)/ }).last().click();
+      const save = form.getByRole("button", { name: /^(Update|Save)/ }).last();
+      if (await save.isEnabled()) await save.click();
       await expect(form.getByText(/not valid JSON|cannot be saved|must be/i).first()).toBeVisible();
       expect(api.count("admin/addon/upsert")).toBe(0);
     },

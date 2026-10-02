@@ -181,6 +181,9 @@ export async function atEveryWidth(page: Page, office: Office, testInfo: TestInf
     await page.setViewportSize({ width: size.width, height: size.height });
     await settle(page);
 
+    /* The picture first: when one of the checks below fails, it is the evidence. */
+    await page.screenshot({ path: path.join(folder, `${slug(name)}-${size.width}.png`), fullPage: true });
+
     const overflow = await sidewaysOverflow(page);
     expect(overflow, `${name} at ${size.width}px: the page scrolls sideways by ${overflow}px`).toBe(0);
 
@@ -201,8 +204,6 @@ export async function atEveryWidth(page: Page, office: Office, testInfo: TestInf
     }
 
     if (options.check) await options.check(size);
-
-    await page.screenshot({ path: path.join(folder, `${slug(name)}-${size.width}.png`), fullPage: true });
 
     expect(office.api.unmocked, `${name} at ${size.width}px: requests the mock was never taught`).toEqual([]);
     expect(office.consoleErrors(), `${name} at ${size.width}px: console errors`).toEqual([]);

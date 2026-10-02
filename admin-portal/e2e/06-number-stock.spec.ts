@@ -73,9 +73,11 @@ test.describe("Number stock (today)", () => {
       "ffa400d5: the screen is 3,384px of content in a 698px box whose parent is overflow-hidden and it has no scrolling container of its own - at 1280x800 the table's rows start below the window and the wheel moves nothing.",
     ),
     async ({ page, office }) => {
+      /* Written to hold on today's screen and on the one that replaces it. */
       await office.open("/did-inventory");
-      await expect(numbers(page).locator("tbody tr")).toHaveCount(64);
-      const row = numbers(page).locator("tbody tr").nth(20);
+      const list = page.getByRole("main").locator("table").last();
+      await expect(list.locator("tbody tr").filter({ hasText: /\d{10,}/ }).first()).toBeAttached();
+      const row = list.locator("tbody tr").nth(20);
       await page.mouse.move(760, 500);
       for (let turn = 0; turn < 12 && !(await row.evaluate((el) => el.getBoundingClientRect().top < window.innerHeight - 40)); turn += 1) {
         await page.mouse.wheel(0, 600);
@@ -91,11 +93,13 @@ test.describe("Number stock (today)", () => {
     because("ffa400d5: `search` is in the query key with no debounce - six letters are six list requests."),
     async ({ page, office }) => {
       const api = await office.open("/did-inventory");
-      await expect(numbers(page).locator("tbody tr").first()).toBeVisible();
+      const list = page.getByRole("main").locator("table").last();
+      await expect(list.locator("tbody tr").filter({ hasText: /\d{10,}/ }).first()).toBeAttached();
       const before = api.count("admin/did/inventory/list");
-      const search = page.getByRole("main").getByRole("textbox").first();
+      const search = page.locator("#inv-search");
+      await search.scrollIntoViewIfNeeded();
       await search.pressSequentially("555101", { delay: 60 });
-      await expect(numbers(page).locator("tbody tr").first()).toContainText("555101");
+      await expect(list.locator("tbody tr").first()).toContainText("555101");
       await page.waitForTimeout(1500);
       expect(api.count("admin/did/inventory/list") - before).toBeLessThanOrEqual(2);
     },

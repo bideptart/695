@@ -1,6 +1,6 @@
 import { PLAN } from "./support/api-mock";
 import { atEveryWidth } from "./support/layout";
-import { because, chooseRowAction, drawer, expect, inputUnder, pending, rowWith, selectUnder, test } from "./support/session";
+import { because, chooseAction, chooseRowAction, drawer, expect, inputUnder, pending, rowWith, selectUnder, test } from "./support/session";
 
 /*
  * The plan form (Add plan / Update plan) as it is today, and the one defect
@@ -92,10 +92,15 @@ test.describe("Plan form (today)", () => {
     "a Support plan keeps its product line when it is opened and saved",
     because("ffa400d5: CX is missing from the form's product options and its schema, so a Support plan opens as Business phone and Update plan posts product_line BUSINESS. Fixed in the plans work in progress (lib/planForm.ts)."),
     async ({ page, office }) => {
+      /* Written to hold on today's list and on the one that replaces it. */
       const api = await office.open("/plans");
-      const form = await openEdit(page, "Support Essentials");
-      await expect(selectUnder(form, "Product")).toContainText("Support");
-      await expect(selectUnder(form, "Product")).not.toContainText("Business phone");
+      await chooseAction(page, "Support Essentials", "Edit");
+      const form = drawer(page);
+      await expect(form.getByRole("button", { name: "Update plan" })).toBeVisible();
+      await expect(form.locator('input[name="plan_name"]')).toHaveValue("Support Essentials");
+      const product = form.locator("section#product").getByRole("button").first();
+      await expect(product).toContainText("Support");
+      await expect(product).not.toContainText("Business phone");
       await form.getByRole("button", { name: "Update plan" }).click();
       await expect.poll(() => api.count("admin/plan/create")).toBe(1);
       expect(api.lastBody("admin/plan/create")).toMatchObject({ uuid: PLAN.CX_ESSENTIALS, product_line: "CX" });

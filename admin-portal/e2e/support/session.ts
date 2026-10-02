@@ -198,3 +198,23 @@ export const chooseFromMenu = async (page: Page, entry: ReturnType<Page["locator
   await button.click();
   await page.getByRole("menuitem", { name: action, exact: true }).click();
 };
+
+/** The row or card of one thing in a list, by its name - today's tables and the new lists alike. */
+export const listEntry = (page: Page, name: string) =>
+  page
+    .getByRole("main")
+    .locator("tbody tr:visible, li:visible")
+    .filter({ has: page.getByText(name, { exact: true }) })
+    .first();
+
+/**
+ * Choose a row's action whichever menu the list has: the new one (a button
+ * named "Actions for ...") or today's (a three-dot button with no name).
+ * For the tests that must hold on both sides of a merge.
+ */
+export const chooseAction = async (page: Page, name: string, action: string) => {
+  const entry = listEntry(page, name);
+  await expect(entry).toBeVisible();
+  if (await entry.getByRole("button", { name: /actions/i }).count()) return chooseFromMenu(page, entry, action);
+  return chooseRowAction(entry, action);
+};
