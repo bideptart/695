@@ -10,9 +10,9 @@
  *
  * `needs` is the line "Before this": what has to have happened first. A case that
  * needs something that is NOT LIVE YET says so there, beginning "Not live yet: needs"
- * and one of these short phrases: portal security; portal security, final commit;
- * the number-ageing patch; the second back-office API round; the back office
- * install of 2 Oct evening. Take the phrase off when the thing is live.
+ * and one of these short phrases: portal security; the number-ageing patch;
+ * the second back-office API round; the back office install of 2 Oct evening.
+ * Take the phrase off when the thing is live.
  *
  * No price, allowance or limit is written here as a fact: they are the provider's
  * settings in the back office. A case says "the notebook's price" (PS-01 has the
@@ -169,7 +169,6 @@ export const cases = [
       [`Read-only: {{grep -c MCM_NUMBER_AGEING_V1 /var/www/prod/default-api/dist/controllers/CronController.js}}`, `{{0}} on 2 October 2026: the number-ageing patch is not installed, and OPS-16 stays Not run. A number above 0: it is in.`],
       [`Read-only: {{grep -c MCM_BACK_OFFICE_API_V2 /var/www/prod/default-api/dist/middlewares/AdminMiddleware.js}}`, `{{0}} on 2 October 2026: the second back-office API round is not installed, and BO-10 stays Not run. A number above 0: it is in.`],
       [`Read-only: {{cat /var/www/admin-695/dist.installed-from}}`, `Three lines; the last begins {{installed=}} and gives the day and time (UTC) the back office was last installed. A time of 15:19 on 2 October 2026 is the afternoon's install: BO-08 and BO-09 stay Not run. A later one: they can be run.`],
-      [`The last of the portal security changes (a call that is kept through the end of a session): ask the developer whether the commit named in https://695.mycountrymobile.com/version.json holds it.`, `Yes or no. Until it is yes, OUT-10 stays Not run.`, 'o'],
     ],
     expect: `You know which of the cases marked "Not live yet" can be run today, and which stay Not run.`,
     why: `A case run against something that is not installed fails for a reason that is not a fault, and wastes the afternoon of whoever reads the report.`,
@@ -553,15 +552,16 @@ export const cases = [
     why: `The label is the only thing that tells three fax lines apart at a glance.`,
   },
   {
-    id: 'NUM-11', g: 'NUM', title: 'The Numbers export opens as text in a spreadsheet', as: 'Admin A', min: 3,
+    id: 'NUM-11', g: 'NUM', title: 'The Numbers export cannot be run as a formula', as: 'Admin A', min: 3,
     steps: [
       [`L2 → **Edit Label**, type {{=1+1}} and press **Save label**.`, `The Label column reads [[=1+1]].`],
       [`Press **Export** above the table.`, `[[Exported … numbers.]] and a file named [[numbers-]], then today's date, then [[.csv]].`],
-      [`Open the file in a spreadsheet.`, `In L2's row the Label cell shows the characters =1+1 as text, not the figure 2. No cell in the file shows a result or an error. Every [[Phone number]] now has an apostrophe in front of it (some spreadsheets hide it, some show it): that is on purpose, because a number begins with a plus sign, and it is not a fault to report. The same goes for any cell that begins with =, +, - or @.`],
+      [`Open the file in a spreadsheet and find L2's row.`, `The Label cell shows the characters =1+1 as text, not the figure 2 (some spreadsheets show an apostrophe in front of it, some hide it). No cell in the file shows a result or an error.`],
+      [`Look at the column [[Phone number]].`, `Each number is written as it is, a plus sign and digits, with NO apostrophe in front. That is on purpose: a cell that is only a plus sign and digits, or only a signed figure, cannot run anything, and an apostrophe there would show in the sheet and break the file if it were imported again. Everything else that begins with =, +, - or @ keeps the apostrophe: a number written with brackets or dashes, two numbers in one cell, a name or a label that starts with a sign.`],
       [`Put the label back: L2 → **Edit Label** → Accounts fax → **Save label**.`, `[[Accounts fax]] again.`],
     ],
-    expect: `Nothing a customer typed into a label or a name is run as a formula by whoever opens the file.`,
-    why: `A spreadsheet runs a cell that begins with =, +, - or @, and a formula in a file somebody was sent can read the rest of the sheet or reach out to another machine. The fax history file already had this guard; the Numbers export did not.`,
+    expect: `Nothing a customer typed into a label or a name is run as a formula by whoever opens the file, and a plain phone number is left as a phone number.`,
+    why: `A spreadsheet runs a cell that begins with =, +, - or @, and a formula in a file somebody was sent can read the rest of the sheet or reach out to another machine. The Numbers export had no guard at all.`,
     needs: `Not live yet: needs portal security (the portal published after 2 October 2026, 16:00 UTC). NUM-02 passed. Needs a spreadsheet program.`,
   },
   {
@@ -1056,10 +1056,10 @@ export const cases = [
     id: 'HIS-03', g: 'HIS', title: 'Download the history as a CSV file', as: 'Admin A', min: 2,
     steps: [
       [`Press **Download CSV**.`, `A file named [[fax-history_<first day>_<last day>.csv]] (for this month, the first and last day of the month in the form 2026-10-01). Beside the button: [[faxes written to the file.]] with the total in front.`],
-      [`Open the file in a spreadsheet.`, `The first row is the column names: [[fax_id]], [[created_at]], [[finished_at]], [[did_number]], [[user_name]], [[user_uuid]], [[direction]], [[remote_number]], [[status]], [[failure_reason]], [[pages]], [[settled_pages]], [[allowance_pages]], [[charged_pages]], [[rate]], [[cost]] and [[refunded]]. One row for each fax of the whole range, not just the page on screen. A telephone number begins with an apostrophe so that the spreadsheet shows it as text; no cell is a formula. No file name and no web address of any document. (Choose Status **Failed** and download again: the file then holds only the failed faxes, as many as the table says.)`],
+      [`Open the file in a spreadsheet.`, `The first row is the column names: [[fax_id]], [[created_at]], [[finished_at]], [[did_number]], [[user_name]], [[user_uuid]], [[direction]], [[remote_number]], [[status]], [[failure_reason]], [[pages]], [[settled_pages]], [[allowance_pages]], [[charged_pages]], [[rate]], [[cost]] and [[refunded]]. One row for each fax of the whole range, not just the page on screen. No cell is a formula: a name or a reason that begins with =, +, - or @ has an apostrophe in front. A telephone number that is only a plus sign and digits is written as it is, with no apostrophe (in a portal published before 2 October 2026, 16:00 UTC it has one; neither is a fault). No file name and no web address of any document. (Choose Status **Failed** and download again: the file then holds only the failed faxes, as many as the table says.)`],
     ],
     expect: `The file is the whole chosen range, narrowed as the table is, with nothing in it a spreadsheet can run.`,
-    why: `A fax number begins with a plus sign, which a spreadsheet takes for a formula.`,
+    why: `A name, a far-end number or a carrier's reason can begin with a sign a spreadsheet takes for the start of a formula.`,
     needs: `HIS-01 passed.`,
   },
   {
@@ -1292,26 +1292,30 @@ export const cases = [
     needs: `Not live yet: needs portal security (the portal published after 2 October 2026, 16:00 UTC).`,
   },
   {
-    id: 'OUT-06', g: 'OUT', title: 'A message being typed is not left for the next person', as: 'Admin A', min: 3,
+    id: 'OUT-06', g: 'OUT', title: 'A message being typed is not left for the next person', as: 'Admin A, in one tab and then in two', min: 5,
     steps: [
       [`**Chat**: open a conversation with a colleague, type a sentence you will recognise into the message box, and do NOT send it.`, `The sentence is in the box.`],
       [`From that same screen press your avatar → **Sign out**. On the sign-in page open the storage panel → **Session Storage** → this site.`, `Empty: no entry there holds the sentence.`],
       [`In the same tab sign in as Admin A again and open the same conversation.`, `The message box is empty, and the sentence is nowhere on the page.`],
+      [`Now with two tabs. Open the portal in a second tab of the same browser, and in the SECOND tab open the conversation and type another sentence without sending it. Go to the FIRST tab and press your avatar → **Sign out**.`, `The second tab, which you did not touch, goes to the sign-in page by itself (OUT-08).`],
+      [`In the second tab sign in as Admin A again and open the same conversation. Then look at that tab's **Session Storage**.`, `The message box is empty, and no entry holds the second sentence: the tab that learned its session was gone emptied its own drafts before it reloaded.`],
     ],
-    expect: `An unsent message is gone from the browser at sign-out and is not shown after the next sign-in.`,
-    why: `The Messenger wrote its unsent drafts back into the browser as the page was torn down, after sign-out had emptied it; the next person to sign in on that tab was shown what the last one had been typing.`,
+    expect: `An unsent message is gone from the browser at sign-out, in the tab that signs out and in every other tab, and is not shown after the next sign-in.`,
+    why: `The Messenger wrote its unsent drafts back into the browser as the page was torn down, after sign-out had emptied it; and a draft typed in a second tab stayed in that tab's own storage, which the sign-out could not reach. The next person to sign in on the tab was shown what the last one had been typing. A draft is now also kept under the person as well as the conversation, so one that is left behind is nobody else's to be shown.`,
     needs: `Not live yet: needs portal security (the portal published after 2 October 2026, 16:00 UTC). Needs Chat on the company's plan.`,
   },
   {
-    id: 'OUT-08', g: 'OUT', title: 'Signing out in one tab takes the other tabs with it', as: 'Admin A, in two tabs of one browser', min: 2,
+    id: 'OUT-08', g: 'OUT', title: 'Other tabs follow a sign-out; a tab with no session is left alone', as: 'Admin A, in three tabs of one browser', min: 3,
     steps: [
-      `Signed in as Admin A, open the portal in a second tab of the same browser: **Dashboard** in one tab, **Admin settings → People** in the other.`,
-      [`In the first tab press your avatar → **Sign out**.`, `The sign-in page.`],
-      [`Look at the second tab without touching it.`, `Within a few seconds it reloads by itself and shows the sign-in page, [[Log in to your account]]. The list of people is not left on it.`],
-      [`Sign in again in the first tab, and look at the second.`, `The second tab is left alone: a tab that is not signed in is not reloaded when another tab signs in. Reload it yourself and it is signed in.`, 'o'],
+      `Sign out, so that this browser holds no session. On the sign-in page type half an e-mail address into the e-mail box and leave that tab as it is: it is the tab with no session.`,
+      [`Open a second tab and sign in as Admin A there. Open a third tab on **Admin settings → People**.`, `The second and third tabs show the portal. The first is left alone: still the sign-in page, with what you typed still in the box.`],
+      [`In the second tab press your avatar → **Sign out**.`, `The sign-in page.`],
+      [`Look at the third tab without touching it.`, `Within a few seconds it reloads by itself and shows the sign-in page, [[Log in to your account]]. The list of people is not left on it.`],
+      [`Look at the first tab.`, `Untouched: it was not reloaded, the half-typed address is still in the box, and there is no [[Session Terminated]] notice on it.`],
     ],
-    expect: `No tab carries on showing one person's screens after that person has signed out in another tab.`,
-    why: `Signing out in one tab used to take the session from under the others, which went on showing the person's screens; signing in as somebody else left them showing the first person's lists under the second person's session.`,
+    expect: `A tab that holds a session follows it when another tab signs out. A tab that holds none (a sign-in half typed, a sign-up form, a guest in a meeting) is never reloaded from under what is on it.`,
+    why: `Signing out in one tab used to take the session from under the others, which went on showing the person's screens. And once that was put right, a tab with no session of its own was reloaded too, throwing away whatever was half filled in on it.`,
+    caution: `The same holds when another tab signs in as somebody else: a tab that held the first person's session is reloaded, or, if it will not reload, loses its screens to the [[Session Terminated]] notice and sends nothing under the new person's session. That cannot be made by hand without signing out first, so it is not a step here. A tab with a call on the portal's phone is not reloaded either: OUT-10.`,
     needs: `Not live yet: needs portal security (the portal published after 2 October 2026, 16:00 UTC).`,
   },
   {
@@ -1328,17 +1332,23 @@ export const cases = [
     needs: `Not live yet: needs portal security (the portal published after 2 October 2026, 16:00 UTC). A session that runs out by itself (the idle timeout) ends the same way; Sign out everywhere is used here because it does not have to be waited for.`,
   },
   {
-    id: 'OUT-10', g: 'OUT', title: 'A session that ends during a call does not drop the call', as: 'User B on a call, and Admin A', min: 5,
+    id: 'OUT-10', g: 'OUT', title: 'A session that ends during a call does not drop the call', as: 'User B on a call, and Admin A', min: 7,
     steps: [
       [`User B: from the portal's phone call a mobile, answer it, and keep the call up.`, `Two-way audio.`],
       `Admin A: **Admin settings → People** → User B's **More** menu → **Sign out everywhere**, and confirm.`,
-      [`User B: watch the screen and keep talking.`, `The signed-in screens go and the notice of OUT-07 takes their place, but the call carries on: a small strip for the call stays on the page, with **Mute** and **Hang up**. Audio still passes both ways. Write down what the strip says.`, 'o'],
-      [`Press **Mute**, then **Mute** again; then press **Hang up**.`, `Mute works both ways, and Hang up ends the call. Only then is nothing of the session left on the page.`, 'o'],
-      [`Sign in as User B, start another call and, while it is up, press your avatar → **Sign out**.`, `A question first, saying that a call is up. Nothing is ended until you answer it. Write down its words; then keep the call, and hang up yourself.`, 'o'],
+      [`User B: keep talking and watch the screen. (If nothing changes within half a minute, click anything in the portal.)`, `The signed-in screens go and the notice [[Session Terminated]] takes their place, as in OUT-07. Under its sentence: [[Your call is still connected]] and [[You have been signed out, but the call has not been ended. You can sign in again when it is over.]] Then a strip with who the call is with (a name and the number, the number alone, or [[Unknown caller]]), a clock counting the call's minutes and seconds, and two buttons, **Mute** and **Hang up**. **Okay** cannot be pressed while the call is up. Audio still passes both ways.`],
+      [`Press **Mute**, then **Unmute**.`, `While the microphone is off the button reads [[Unmute]] and the other party cannot hear you; then they can again.`],
+      [`With the call still up, open the storage panel → **Local Storage** → this site.`, `No {{ucaas-public-token}}, and only the device entries of OUT-04: what was stored for User B went at once. Only the call was kept.`],
+      [`Have somebody ring User B's number from another phone while the call is still up.`, `Nothing rings in the browser and nothing new is shown: once the session is over the portal's phone takes no new call and none can be dialled. Write down what the caller hears.`, 'o'],
+      [`Press **Hang up**.`, `The call ends and the strip goes. **Okay** can now be pressed: press it, and you are on the sign-in page.`],
+      [`Sign in as User B, start another call and, while it is up, press your avatar → **Sign out**.`, `In the menu, in place of the Sign out row: [[You are on a call. Signing out will end it.]] with **End the call and sign out** and **Stay signed in**. Nothing has been ended.`],
+      [`Press **Stay signed in**. Then hang up the call yourself.`, `The menu is as it was, the call was not touched, and you are still signed in.`],
+      [`If you can: with a call up in one tab, press **Sign out** in a second tab of the same browser.`, `The second tab signs out without asking, because the call is not in it. The tab with the call is not reloaded: its screens go, the same notice and strip take their place, and the call carries on until you hang up.`, 'o'],
     ],
-    expect: `The end of a session never cuts a customer off in the middle of a sentence: the call is the one thing left on the page, with the two buttons it needs, and Sign out pressed during a call asks first.`,
-    why: `Taking the signed-in screens off the page the moment a session ends also stopped the softphone, and with it any call somebody was on.`,
-    needs: `Not live yet: needs portal security, final commit. The change that keeps a call through the end of a session is being finished, and this case is written as it will be. In a build without it, a session that ends also ends the call: leave the case as Not run, never Fail, and say in the note which build you were on.`,
+    expect: `The end of a session never cuts a customer off in the middle of a sentence. The screens still go and what was stored is still forgotten at once; the call is the one thing left, with who it is with, how long it has run, Mute and Hang up; and Sign out pressed during a call asks first.`,
+    why: `A session can end in the middle of a call for reasons the person on it did not cause: the token runs out, the account is signed out elsewhere, an idle rule fires, another tab signs out. Taking the signed-in screens off the page at that moment also stopped the portal's phone, and with it the call.`,
+    caution: `Only a call on the portal's phone is kept. A video meeting, or a call started from Chat, runs inside the signed-in screens and still ends when they come off the page; Sign out asks first while you are in a meeting too. A call that is only ringing in when the session ends is refused: the screen it would have been answered on is gone.`,
+    needs: `Not live yet: needs portal security (the portal published after 2 October 2026, 16:00 UTC). Needs a mobile to call, and a second phone for the sixth step.`,
   },
   {
     id: 'OUT-09', g: 'OUT', title: 'Nothing personal in the browser console', as: 'Admin A', min: 4,
@@ -1539,6 +1549,7 @@ export const cases = [
     expect: `A new number is ordered with no payment only for a seat that still has its included number. Anybody else is refused in words that say what to do instead, and is left exactly as they were.`,
     why: `The route that gives a person a new number orders it at the carrier and takes no payment. Until round 3 anybody who could assign numbers could order as many as they liked, free.`,
     needs: `Not live yet: needs portal security (the portal published after 2 October 2026, 16:00 UTC); before it the same sentence is a red message and nothing more. Needs a person whose seat has no included number left (the operator can name one), and the operator's word that INCLUDED_NUMBER_MODE=report is not set: in that mode the number is ordered instead.`,
+    caution: `If nobody answers (the connection drops, or something in front of the server gives up waiting), the dialog says [[No answer from the server. Check People before trying again.]] It does not say that a number was or was not given, it does not offer the same press again, and where several people were being asked for it does not send the rest. A tester cannot force this. If you see it, look at the person in People before you assign again: the number may have been ordered.`,
   },
   {
     id: 'CAL-06', g: 'CAL', title: 'Adding a person whose seat has no included number', as: 'Admin A', min: 3, opt: true,
@@ -1550,7 +1561,7 @@ export const cases = [
     ],
     expect: `The person is added whatever happens to the number, nobody refused is said to have been given one, and a step that would be refused is not offered.`,
     why: `Most seats have no included number left. The wizard used to offer every new person a free number and then answer "Partial success", which names nobody.`,
-    caution: `This adds a real person, who is sent an invitation, and it needs a spare seat: if the wizard asks for a card, stop.`,
+    caution: `This adds a real person, who is sent an invitation, and it needs a spare seat: if the wizard asks for a card, stop. If you go on to **Assign a number now** and nobody answers, the dialog says [[No answer from the server. Check People before trying again.]] and asks for nobody else: look at People before trying again (CAL-05).`,
     needs: `Not live yet: needs portal security (the portal published after 2 October 2026, 16:00 UTC).`,
   },
 
