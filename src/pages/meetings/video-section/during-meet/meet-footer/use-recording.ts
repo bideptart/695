@@ -5,12 +5,20 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 
 /*
- * The recording side of the old meet footer, unchanged: the Jibri start/stop
- * from the Jitsi context, the REST bookkeeping (`startStopRecording`), and the
- * elapsed timer read from `getMeetingDetails`. Lifted into a hook so the
- * toolbar button and the header REC pill share one instance; it must be
+ * The recording side of the meet footer: start/stop from the Jitsi context
+ * (now a recording made in this browser, see services/jitsi/browser-recorder,
+ * since the server has no Jibri), the REST bookkeeping (`startStopRecording`),
+ * and the elapsed timer read from `getMeetingDetails`. Lifted into a hook so
+ * the toolbar button and the header REC pill share one instance; it must be
  * mounted exactly once per room (the REST call fires from an effect).
  */
+
+/* Shown before the browser's share picker opens, so the person knows to pick
+   this tab and keep its audio. */
+export const RECORDING_START_EXPLAINER =
+  'Your browser will ask what to share: choose "This tab" and keep "Also share tab audio" ' +
+  'ticked so everyone\'s voice is recorded. Keep this tab open while recording; the file is ' +
+  'saved to Recordings when you stop.';
 export const useRecordingControl = () => {
   const { isHost, isActiveRecording, stopRecording, startRecording, roomCode, recordingLoader } =
     useJitsi();
@@ -19,6 +27,9 @@ export const useRecordingControl = () => {
   const [fallbackRecordingStartTime, setFallbackRecordingStartTime] = useState<string | null>(null);
   const prevIsActiveRecording = useRef(isActiveRecording);
   const recordingJustStoppedRef = useRef(false);
+  /* This browser made the recording, so it owes the REST "stopped" call however
+     the recording ends (button, the browser's Stop sharing, ending the meeting). */
+  const recordingStartedHereRef = useRef(false);
   const queryClient = useQueryClient();
 
   const { data: meetingDetails } = useQuery({
@@ -52,6 +63,16 @@ export const useRecordingControl = () => {
     prevIsActiveRecording.current = isActiveRecording;
 
     if (wasRecording && !isActiveRecording) {
+      if (recordingStartedHereRef.current) {
+        recordingStartedHereRef.current = false;
+        setLocalRecordingStartTime(null);
+        const now = new Date().toISOString();
+        startStopRecordingMutate({
+          meetingId: roomCode,
+          recordingStartTime: now,
+          recordingEndTime: now,
+        });
+      }
       queryClient.removeQueries({ queryKey: ['meetingDetails', roomCode] });
       setFallbackRecordingStartTime(null);
       recordingJustStoppedRef.current = true;
@@ -100,18 +121,27 @@ export const useRecordingControl = () => {
 
   const handleRecordingToggle = async () => {
     if (isActiveRecording) {
+      /* The REST "stopped" call goes out from the effect above once the
+         recording has really stopped. */
       stopRecording();
-      setLocalRecordingStartTime(null);
-      startStopRecordingHandler();
     } else {
-      /* startRecording resolves with {status:'error'} rather than rejecting, so
-         dropping the result on the floor made a failed recording look like a
-         no-op: the spinner cleared and nothing else happened. */
+      /* startRecording resolves with {status:'error'|'cancelled'} rather than
+         rejecting. Called straight from the click (or the confirm button) so
+         the browser still counts it as a user gesture for the share picker. */
+      const startTime = new Date().toISOString();
       const result: any = await startRecording();
-      if (result?.status === 'error') {
+      if (result?.status === 'success') {
+        recordingStartedHereRef.current = true;
+        setLocalRecordingStartTime(startTime);
+      } else if (result?.status === 'cancelled') {
+        handleAlert({
+          type: 'info',
+          text: 'Recording not started. To record, choose "This tab" when your browser asks.',
+        });
+      } else if (result?.status === 'error') {
         handleAlert({
           type: 'error',
-          text: 'Could not start recording. The recording service did not respond.',
+          text: result?.message || 'Could not start recording.',
         });
       }
     }

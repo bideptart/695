@@ -1,5 +1,11 @@
 import ConnectionStateBadge from '@/components/custom/connection-state-badge';
 import {
+  pipSupported,
+  togglePictureInPicture,
+  useAutoPictureInPicture,
+  usePictureInPictureActive,
+} from '@/lib/picture-in-picture';
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -13,6 +19,7 @@ import {
   EyeOff,
   Hand,
   Maximize2,
+  PictureInPicture2,
   Mic,
   MicOff,
   Minimize2,
@@ -221,6 +228,10 @@ export const LiveTile = ({
   };
 
   const isMain = variant === 'main';
+  /* Picture-in-picture of the main stage video: the button below, and the
+     browser's automatic PiP when you switch tabs. */
+  const pipActive = usePictureInPictureActive(videoRef);
+  useAutoPictureInPicture(videoRef, isMain && showVideo);
   const select = () => {
     if (isMain) return;
     pin(tile.id);
@@ -295,6 +306,18 @@ export const LiveTile = ({
             ) : null}
           </div>
           <div className="live-tile-tools" onClick={(e) => e.stopPropagation()}>
+            {showVideo && pipSupported() ? (
+              <button
+                type="button"
+                className={`live-solid-btn${pipActive ? ' is-on' : ''}`}
+                aria-label={pipActive ? 'Close picture-in-picture' : 'Picture-in-picture'}
+                aria-pressed={pipActive}
+                title={pipActive ? 'Close picture-in-picture' : 'Picture-in-picture'}
+                onClick={() => void togglePictureInPicture(videoRef.current)}
+              >
+                <PictureInPicture2 className="h-4 w-4" />
+              </button>
+            ) : null}
             <button
               type="button"
               className="live-solid-btn"

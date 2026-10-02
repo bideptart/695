@@ -2108,4 +2108,10 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/v1/sms/template/delete',
   },
+  /* Unauthenticated default-api webhook that links an uploaded meeting
+     recording (media type video_recording) to its meeting in video-api. */
+  MEETING_RECORDING_WEBHOOK: {
+    METHOD: 'POST',
+    URL: '/api/v1/webhook/meeting/save-recording',
+  },
 };

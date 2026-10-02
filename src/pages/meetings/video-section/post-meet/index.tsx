@@ -19,12 +19,28 @@ const PostMeetLayout = ({ meetState }: { meetState?: any }) => {
   const [searchParams] = useSearchParams();
   const meetingId = searchParams?.get('meetCode') || '';
   const { user } = useUser();
-  const postMeetingRedirectPath = user?.isGuest && !user?.uuid ? '/' : '/dashboard';
+  const postMeetingRedirectPath = user?.isGuest && !user?.uuid ? '/' : '/video';
+  /* A meeting tab opened from the Meetings page closes itself when you are
+     done; any other tab goes back to Meetings (guests: home). */
+  const leave = () => {
+    if (window.opener && !window.opener.closed) {
+      window.close();
+      return;
+    }
+    navigate(postMeetingRedirectPath);
+  };
 
   const { mutate, isPending } = useMutation({
     mutationFn: userMeetingFeedback,
     mutationKey: ['userMeetingFeedback'],
     onSuccess: () => setIsSubmit(true),
+    // Failures were silent, so feedback looked sent when it was not.
+    onError: (error: any) =>
+      handleAlert({
+        type: 'error',
+        text:
+          error?.response?.data?.error?.message || "Couldn't save your feedback. Please try again.",
+      }),
   });
 
   const getReasonMessage = () => {
@@ -41,17 +57,30 @@ const PostMeetLayout = ({ meetState }: { meetState?: any }) => {
     }
   };
   const handleSubmit = () => {
-    const guestName = user?.guest_info?.name || userName;
-    const guestEmail = user?.guest_info?.email || userEmail;
-    const payload = {
-      name: user?.uuid ? user?.user_info?.first_name + ' ' + user?.user_info?.last_name : guestName,
-      email: user?.uuid ? user?.user_info?.email : guestEmail,
-      feedback: comment,
-      meetingId,
+    const info = user?.user_info || {};
+    const portalName = [info.first_name || user?.first_name, info.last_name || user?.last_name]
+      .filter(Boolean)
+      .join(' ');
+    const name =
+      (user?.uuid ? portalName : '') || user?.guest_info?.name || userName || 'Participant';
+    const email =
+      (user?.uuid ? info.email || user?.email : '') || user?.guest_info?.email || userEmail || '';
+    if (!email) {
+      handleAlert({
+        type: 'error',
+        text: "Couldn't find your email address to save the feedback.",
+      });
+      return;
+    }
+    mutate({
+      name: String(name).trim(),
+      email: String(email).trim(),
+      feedback: comment.trim(),
+      meetingId: meetingId || meetState?.meetUniqueKey || '',
       rating,
-    };
-    mutate(payload);
+    });
   };
+
   return (
     <MeetingShell
       status="Meeting ended"
@@ -88,7 +117,7 @@ const PostMeetLayout = ({ meetState }: { meetState?: any }) => {
             </div>
             <div className="w-full max-w-[480px]">
               <textarea
-                placeholder="Write feedback..."
+                placeholder="Write feedback (optional)..."
                 rows={4}
                 value={comment}
                 maxLength={500}
@@ -107,14 +136,10 @@ const PostMeetLayout = ({ meetState }: { meetState?: any }) => {
               />
             </div>
             <div className="flex gap-2 mt-3">
-              <Button variant={'transparent'} onClick={() => navigate(postMeetingRedirectPath)}>
+              <Button variant={'transparent'} onClick={leave}>
                 Skip
               </Button>
-              <Button
-                variant={'outline'}
-                disabled={isPending || comment?.length < 1}
-                onClick={handleSubmit}
-              >
+              <Button variant={'outline'} disabled={isPending || rating < 1} onClick={handleSubmit}>
                 {isPending ? <Loader variant="blue" /> : 'Submit'}
               </Button>
             </div>
@@ -122,7 +147,7 @@ const PostMeetLayout = ({ meetState }: { meetState?: any }) => {
         ) : (
           <>
             <h5 className="text-sm font-medium text-gray-900">Thanks for your feedback</h5>
-            <Button variant={'primary'} onClick={() => navigate(postMeetingRedirectPath)}>
+            <Button variant={'primary'} onClick={leave}>
               Done
             </Button>
           </>
