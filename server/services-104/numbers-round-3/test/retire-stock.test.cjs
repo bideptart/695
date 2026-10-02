@@ -43,8 +43,9 @@ test("a free row for a number that was released - its number row kept, in either
         ["s-2", "released", null, "released and still kept (1 number row)"],
         ["s-3", "released", null, "in the archive of released numbers (2 rows)"],
     ]);
-    assert.equal(made.retire[0].note, "not for sale since 2026-10-02: the number was on an account and has been released (was free; note was: released 2026-09-18: unused)");
-    assert.equal(made.retire[1].note, "not for sale since 2026-10-02: the number was on an account and has been released (was free)");
+    /* a released number is held back while it ages - the nightly job puts it back on sale (number-ageing) - and the note says so */
+    assert.equal(made.retire[0].note, "held back since 2026-10-02 while it ages: the number was on an account and has been released (was free; note was: released 2026-09-18: unused)");
+    assert.equal(made.retire[1].note, "held back since 2026-10-02 while it ages: the number was on an account and has been released (was free)");
     assert.deepEqual(made.retire[0].was, { status: "free", status_note: "released 2026-09-18: unused", company_uuid: null, sold_at: null, held_until: null, held_by: null, updated_at: "2026-09-11 10:57:44" });
 });
 
@@ -68,7 +69,30 @@ test("NEGATIVE CONTROL: a free row for a number no company has had stays on sale
         archived: [],
     });
     assert.deepEqual(made.retire, []);
-    assert.deepEqual(made.counts, { stock: 6, free: 2, sold: 0, freeAndNeverHeld: 2 });
+    assert.deepEqual(made.counts, { stock: 6, free: 2, sold: 0, freeAndNeverHeld: 2, relisted: 0 });
+});
+
+test("NEGATIVE CONTROL: a row the nightly job put back on sale after its number had aged is left on sale - it is not taken off sale a second time", () => {
+    const ageing = require(path.join(__dirname, "..", "..", "number-ageing", "numberAgeing.js"));
+    assert.equal(R.RELISTED_NOTE_PREFIX, ageing.RELISTED_NOTE_PREFIX, "the two files know a re-listed row by the same words");
+    const relisted = ageing.relistedNote({ releasedAt: new Date("2026-09-18T11:10:26Z"), agedDays: 45, when: new Date("2026-11-03T02:30:00Z") });
+    const rows = {
+        stock: [
+            stock("s-relisted", "12125551627", "free", { status_note: relisted }),                         /* aged, and put back on sale by the job */
+            stock("s-early", "12125551628", "free", { status_note: "released 2026-09-18: unused" }),       /* put back the moment it was released: what this script is for */
+            stock("s-early-2", "12125551629", "free", { status_note: `was ${relisted}` }),                  /* the words must BEGIN the note */
+        ],
+        numbers: [],
+        archived: [{ did_number: "+12125551627" }, { did_number: "+12125551628" }, { did_number: "+12125551629" }],
+        today: "2026-11-04",
+    };
+    const made = R.plan(rows);
+    assert.deepEqual(made.retire.map((one) => [one.uuid, one.to]), [["s-early", "released"], ["s-early-2", "released"]]);
+    assert.deepEqual(made.counts, { stock: 3, free: 3, sold: 0, freeAndNeverHeld: 0, relisted: 1 });
+    assert.equal(R.statements(made).some((one) => one.values.includes("s-relisted")), false, "no statement names the re-listed row");
+    /* a re-listed number that is on an account again NOW is somebody's: its row is not on sale by any rule, and is still put right */
+    const sold = R.plan(Object.assign({}, rows, { numbers: [{ did_number: "+12125551627", company_uuid: MINE, deleted_at: null }] }));
+    assert.deepEqual(sold.retire.map((one) => [one.uuid, one.to, one.company]).slice(0, 1), [["s-relisted", "sold", MINE]]);
 });
 
 test("a sold row whose number has no number row at all is reported - with whether the archive knows it - and is never in what is changed", () => {
@@ -107,7 +131,7 @@ test("how it is put back: every column it changed, as it was - for the row, and 
 test("a note is cut to fit its column", () => {
     const note = R.retiredNote("released", "2026-10-02", "x".repeat(400));
     assert.equal(note.length, 255);
-    assert.match(note, /^not for sale since 2026-10-02: the number was on an account and has been released \(was free; note was: x+\.\.\.\)$/);
+    assert.match(note, /^held back since 2026-10-02 while it ages: the number was on an account and has been released \(was free; note was: x+\.\.\.\)$/);
 });
 
 test("two plans are the same plan when they change the same rows to the same states", () => {

@@ -375,6 +375,13 @@
 #     line says Processed, Failed and HeldNotReleased apart). Until the mode is
 #     switched on, that count is work waiting on a person:
 #         pm2 logs default-api --err --lines 200 | grep VOICE_NUMBER_RELEASE_PENDING
+#     DO NOT SWITCH IT ON BEFORE NUMBER AGEING IS INSTALLED
+#     (apply-number-ageing.sh --apply). With this round alone, `release` makes
+#     the job terminate at the carrier EVERY released call number whose 30
+#     days are up - the provider's own stock numbers too, which are meant to
+#     age and go back on sale, and cannot once the carrier has let them go.
+#     With number ageing in, a number that has a stock row is never
+#     terminated by the job, and the switch is about the others only.
 #   * WHAT THE JOB DOES IN EITHER MODE, because it tells the carrier nothing:
 #     a released number that is ON AN ACCOUNT AGAIN, was released a second
 #     time since, is back in the platform's own stock (did_inventory: free,
@@ -501,7 +508,25 @@ run "the rules:" rules node --test "$RULES/test/rules.test.cjs"
 run "the rules, as installed:" installed env NUMBERS_ROUND3_HELPER="$D/helpers/numbersRound3.js" node --test "$RULES/test/rules.test.cjs"
 run "numbers: whose they are, release, Undo:" numbers env NUMBERS_ROUND3_DIST="$D" node --test "$RULES/test/patched-numbers.test.cjs"
 run "a call number's price, with the real webhook:" purchase env NUMBERS_ROUND3_DIST="$D" node --test "$RULES/test/patched-purchase.test.cjs"
-run "the nightly release of a call number:" cron env NUMBERS_ROUND3_DIST="$D" node --test "$RULES/test/patched-cron.test.cjs"
+# On a tree that carries the number-ageing patch (apply-number-ageing.sh, which
+# goes on top of this round) a call number that came from the provider's own
+# stock is no longer given back to the carrier when its 30 days are up: it
+# ages, and the nightly job puts it back on sale - the owner's later rule. The
+# tests of this suite that state the EARLIER rule can only fail there, so on
+# such a tree they are left out, by name, from the list that patch keeps
+# (number-ageing/test/superseded-round-3-tests.txt). Its own tests state the
+# new rule in their place, and its script proves each time it runs that
+# exactly the listed tests - no more, no fewer - fail on such a tree.
+CRON_SKIP=()
+SUPERSEDED="$HERE/number-ageing/test/superseded-round-3-tests.txt"
+if grep -q 'MCM_NUMBER_AGEING_V1' "$D/controllers/CronController.js" && [ -f "$SUPERSEDED" ]; then
+  while IFS= read -r name; do
+    case "$name" in ''|'#'*) continue ;; esac
+    CRON_SKIP+=("--test-skip-pattern=^$(printf '%s' "$name" | sed 's/[][\\.*^$()+?{}|/]/\\&/g')\$")
+  done < "$SUPERSEDED"
+fi
+run "the nightly release of a call number:" cron env NUMBERS_ROUND3_DIST="$D" node --test ${CRON_SKIP[@]+"${CRON_SKIP[@]}"} "$RULES/test/patched-cron.test.cjs"
+[ ${#CRON_SKIP[@]} = 0 ] || printf '   %-46s%s\n' "" "(${#CRON_SKIP[@]} tests of the earlier stock rule left out: this tree carries number ageing, whose own tests replace them)"
 run "fax: arrival, history, events kept, no rates:" fax env NUMBERS_ROUND3_DIST="$D" node --test "$RULES/test/patched-fax.test.cjs"
 run "who may call what:" routes env NUMBERS_ROUND3_DIST="$D" node --test "$RULES/test/patched-routes.test.cjs"
 run "a plan-renewal session signing out:" session env NUMBERS_ROUND3_DIST="$D" node --test "$RULES/test/patched-session.test.cjs"
@@ -670,7 +695,8 @@ if [ $UP = 1 ] && [ $ALIVE = 1 ] && [ $ROUTES_OK = 1 ] && [ $HOOK_OK = 1 ] && [ 
   echo "number released more than 30 days ago that the carrier still holds, it writes"
   echo "VOICE_NUMBER_RELEASE_REPORT and keeps the row. When those lines have been read and the request has"
   echo "been proved on one number (the top of this script says how): VOICE_NUMBER_RELEASE_MODE=release in"
-  echo "$LIVE/.env, then restart default-api."
+  echo "$LIVE/.env, then restart default-api. NOT BEFORE apply-number-ageing.sh --apply has been run: with this"
+  echo "round alone that switch also gives the provider's own stock numbers back to the carrier."
   echo "If an administrator is refused a release or an add-on purchase they should be able to make:"
   echo "NUMBER_RELEASE_PERMISSION_MODE=report or ADDON_PERMISSION_MODE=report there, and a restart."
   echo "If an administrator is refused when asking for the plan to change at its next billing date, when"

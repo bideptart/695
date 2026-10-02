@@ -20,6 +20,12 @@
  * file is: a file that is missing then fails the one answer that needed it,
  * not the start of default-api.
  *
+ * MCM_BACK_OFFICE_API_V2 (apply-back-office-api-2.sh brings this file up to
+ * date): what could not be read is noted for the answer's `unread`; a fax
+ * line's licence says whether the plan includes it; the companies on a plan
+ * are counted across the platform; the carrier is waited for a few seconds
+ * and no longer.
+ *
  * Installed as dist/helpers/backOfficeStore.js by
  * server/services-104/apply-back-office-api.sh; exercised by
  * back-office-api/test/patched-*.test.cjs with stand-ins for the models, the
@@ -39,21 +45,26 @@ const plain = (row) => (row && typeof row.get === "function" ? row.get({ plain: 
 const today = () => require("../utils").formatDate();
 
 /* How long one company's fax usage is waited for before the list is answered
-   without it. A patience, not a figure of the business: the list must still
-   answer when the SMS service is slow or away. */
-exports.settings = { usageWaitMs: 4000 };
+   without it, and how long the carrier is waited for before the lookup says
+   it could not be asked. Patiences, not figures of the business: the list
+   must still answer when the SMS service is slow or away, and a request must
+   not hang on a carrier that does not answer. */
+exports.settings = { usageWaitMs: 4000, carrierWaitMs: 8000 };
 
 /** One SELECT, with every value as a replacement. */
 const select = (statement) => database().query(statement.sql, { replacements: statement.replacements, type: "SELECT" });
 
 /** A part of an answer: its value, or `fallback` and one line in the log when
-    it could not be read. An answer is not lost for one part of it. */
-async function part(name, work, fallback) {
+    it could not be read. An answer is not lost for one part of it. What could
+    not be read is also noted in `failed`, under `key`, when the caller keeps
+    such a list - that is what the answer's `unread` is made from. */
+async function part(name, work, fallback, failed, key) {
     try {
         return await work();
     }
     catch (error) {
         console.error(backOffice.unreadLine(name, error));
+        if (failed && key) failed.push(key);
         return fallback;
     }
 }
@@ -67,15 +78,19 @@ async function part(name, work, fallback) {
  *
  *  It never throws: the list was answered before these additions existed and
  *  is still answered if they cannot be made - as it was, with a line in the
- *  log. */
-async function adminPlanRows(planRows, org) {
+ *  log.
+ *
+ *  The companies are counted ACROSS THE PLATFORM. (The handler still hands in
+ *  the organisation the back office is open for, as it did when the count was
+ *  narrowed to it; it is not used.) */
+async function adminPlanRows(planRows) {
     try {
         const rows = await require("./planWiringStore").plansWithAddons(planRows);
         const seatCost = require("./planWiring").seatCost;
         const plans = [...new Set(rows.map((row) => text(row && row.uuid)).filter(Boolean))];
         if (!plans.length) return backOffice.adminPlanRows(rows, { counts: [], overrides: [], seatCost });
         const [counts, overrides] = await Promise.all([
-            part("plan list: the companies on each plan", () => select(backOffice.planCountsStatement(plans, org)), null),
+            part("plan list: the companies on each plan", () => select(backOffice.planCountsStatement(plans)), null),
             part("plan list: each plan's add-on settings", () => select(backOffice.planOverridesStatement(plans)), null),
         ]);
         return backOffice.adminPlanRows(rows, { counts, overrides, seatCost });
@@ -115,6 +130,16 @@ exports.adminAddonRows = adminAddonRows;
 
 /* --- 3: a company's plan --------------------------------------------------------------------- */
 
+/** Held rows, each as it is STORED, with `included_in_plan` set on the ones
+ *  the plan includes. Asked the way the renewal asks it (faxLicenceStore.
+ *  rowsForRenewal answers the same rows, in the same order, with the included
+ *  ones marked - and priced at nothing, which is the renewal's business: here
+ *  a row keeps the price it carries). */
+async function includedMarked(rows, planUuid) {
+    const asRenewed = await require("./faxLicenceStore").rowsForRenewal(rows, planUuid);
+    return rows.map((row, index) => Object.assign({}, row, { included_in_plan: Boolean(asRenewed[index]) && asRenewed[index].uuid === row.uuid && asRenewed[index].included_in_plan === true }));
+}
+
 const COMPANY_FIELDS = ["uuid", "name", "plan_uuid", "plan_status", "plan_expiration_date", "plan_duration", "licenses", "is_trial", "purchase_plan_detail"];
 
 /* The actions table is made the first time an administrator acts on any
@@ -134,7 +159,8 @@ async function actionsOf(statement) {
 
 /** POST /api/admin/company-ops/overview. Null when there is no such company;
  *  otherwise backOffice.overview's answer. Each part is read on its own: one
- *  that cannot be read is null in the answer, with a line in the log.
+ *  that cannot be read is null in the answer, with a line in the log - and is
+ *  NAMED in the answer's `unread`, so that "not read" is not taken for "none".
  *
  *  THE NEXT BILL is planWiringStore.nextBill - the function the tenant's own
  *  current-plan answer calls - asked for the same company and the same seats
@@ -146,37 +172,34 @@ async function companyOverview(companyUuid, org) {
     const company = plain(await model("Company").findOne({ where: Object.assign({ uuid: companyUuid }, scope ? { website_uuid: scope } : {}), attributes: COMPANY_FIELDS }));
     if (!company) return null;
     const planWiring = require("./planWiring");
+    const failed = [];
     const planNamed = (uuid) => (text(uuid)
         ? model("Plan").findOne({ where: { uuid: text(uuid) }, attributes: ["uuid", "plan_name", "product_line", "status"], paranoid: false })
         : null);
     const [plan, seats, held, request, history, lastStatus] = await Promise.all([
-        part("company overview: its plan", async () => plain(await planNamed(company.plan_uuid)), null),
+        part("company overview: its plan", async () => plain(await planNamed(company.plan_uuid)), null, failed, "plan"),
+        /* the seats feed the plan's part of the next bill, and nothing else */
         part("company overview: its seats", async () => backOffice.payableSeats(company.licenses,
-            await model("CompanyLicense").findAll({ where: { company_uuid: company.uuid }, attributes: ["is_license_revoked"] })), null),
+            await model("CompanyLicense").findAll({ where: { company_uuid: company.uuid }, attributes: ["is_license_revoked"] })), null, failed, "next_bill.plan_amount"),
         part("company overview: what it holds", async () => {
             const rows = (await model("CompanyAddon").findAll({ where: { company_uuid: company.uuid, status: ["ACTIVE", "CANCELLED"] }, order: [["created_at", "ASC"]] })).map(plain);
-            /* `included` is asked the way the renewal asks it, of the plan the
-               company is on (it answers the same rows, in the same order,
-               with the included ones marked - and priced at nothing, which
-               is the renewal's business: here a row keeps the price it carries) */
-            const asRenewed = await require("./faxLicenceStore").rowsForRenewal(rows, company.plan_uuid);
-            return rows.map((row, index) => Object.assign({}, row, { included_in_plan: Boolean(asRenewed[index]) && asRenewed[index].uuid === row.uuid && asRenewed[index].included_in_plan === true }));
-        }, null),
+            return includedMarked(rows, company.plan_uuid);
+        }, null, failed, "addons"),
         /* the request for the next billing date, as the renewal job reads it */
         part("company overview: a request that is waiting", async () => plain(await model("RequestPlan").findOne({
             where: { company_uuid: company.uuid }, attributes: ["uuid", "plan_uuid", "action_type", "duration", "next_billing_date"],
-        })), null),
-        part("company overview: its history", () => actionsOf(backOffice.historyStatement(company.uuid)), null),
+        })), null, failed, "pending_request"),
+        part("company overview: its history", () => actionsOf(backOffice.historyStatement(company.uuid)), null, failed, "history"),
         part("company overview: its last status action", async () => {
             const rows = await actionsOf(backOffice.lastStatusStatement(company.uuid));
             return rows.length ? rows[0].action : null;
-        }, null),
+        }, null, failed, "company.status"),
     ]);
-    const requestedPlan = request ? await part("company overview: the plan asked for", async () => plain(await planNamed(request.plan_uuid)), null) : null;
+    const requestedPlan = request ? await part("company overview: the plan asked for", async () => plain(await planNamed(request.plan_uuid)), null, failed, "pending_request.plan_name") : null;
     /* It never throws, and answers null for a part it cannot work out. */
     const bill = await require("./planWiringStore").nextBill(company.uuid, seats);
     return backOffice.overview({
-        company, plan, lastStatusAction: lastStatus, nextBill: bill.next_bill, held, request, requestedPlan, history, seatCost: planWiring.seatCost,
+        company, plan, lastStatusAction: lastStatus, nextBill: bill.next_bill, held, request, requestedPlan, history, seatCost: planWiring.seatCost, failed,
     });
 }
 exports.companyOverview = companyOverview;
@@ -212,10 +235,18 @@ async function faxLines(ask, { adminUuid, org } = {}) {
     const statements = backOffice.faxLinesStatements(ask, org);
     const [found, counted] = await Promise.all([select(statements.list), select(statements.count)]);
     const companies = [...new Set(found.map((row) => text(row.company_uuid)).filter(Boolean))];
-    const withLiveLines = [...new Set(found.filter((row) => row.state === "live").map((row) => text(row.company_uuid)).filter(Boolean))];
+    const liveRows = found.filter((row) => row.state === "live" && text(row.company_uuid));
+    const withLiveLines = [...new Set(liveRows.map((row) => text(row.company_uuid)))];
 
-    const includedPages = await part("fax lines: the pages a line includes", async () => (await require("./faxLicenceStore").configForPlan(null)).included_pages, null);
+    const general = [];
+    const includedPages = await part("fax lines: the pages a line includes", async () => (await require("./faxLicenceStore").configForPlan(null)).included_pages, null, general, "included_pages");
 
+    /* THE LICENCES. Read once for the page; then marked, plan by plan, with
+       whether that plan INCLUDES the licence - the renewal's own answer. A
+       company whose licences, or whose plan's answer, could not be read has
+       "licence" in the `unread` of its live lines: null there is then "not
+       read", not "holds none". */
+    const licenceUnread = new Set();
     const [licenceRows, liveLines] = withLiveLines.length ? await Promise.all([
         part("fax lines: the licences held", async () => (await model("CompanyAddon").findAll({
             where: { company_uuid: withLiveLines, addon_id: faxLicence.ADDON_KEY, status: ["ACTIVE", "CANCELLED"] },
@@ -227,11 +258,24 @@ async function faxLines(ask, { adminUuid, org } = {}) {
         })).map(plain), null),
     ]) : [[], []];
     const behind = new Map();
-    if (licenceRows && liveLines) {
+    if (!licenceRows || !liveLines) withLiveLines.forEach((company) => licenceUnread.add(company));
+    else {
         const day = today();
+        const planOf = new Map(liveRows.map((row) => [text(row.company_uuid), text(row.company_plan_uuid)]));
+        const marked = new Map();
+        /* one question a PLAN, not one a company: the companies on a plan share its answer */
+        await Promise.all([...new Set(withLiveLines.map((company) => planOf.get(company) || ""))].map(async (planUuid) => {
+            const onPlan = withLiveLines.filter((company) => (planOf.get(company) || "") === planUuid);
+            const rows = licenceRows.filter((row) => onPlan.includes(text(row.company_uuid)));
+            const answer = rows.length ? await part(`fax lines: whether plan ${planUuid || "(none)"} includes the licence`, () => includedMarked(rows, planUuid), null) : [];
+            /* (a company that holds no licence was not asked about: its "none" was read) */
+            if (!answer) rows.forEach((row) => licenceUnread.add(text(row.company_uuid)));
+            else answer.forEach((row) => marked.set(row.uuid, row));
+        }));
         for (const company of withLiveLines) {
+            if (licenceUnread.has(company)) continue;
             const lines = liveLines.filter((line) => text(line.company_uuid) === company).map((line) => line.uuid);
-            const rows = licenceRows.filter((row) => text(row.company_uuid) === company);
+            const rows = licenceRows.filter((row) => text(row.company_uuid) === company).map((row) => marked.get(row.uuid) || row);
             for (const [uuid, licence] of backOffice.licencesFor(lines, rows, faxLicence.capacity, day)) behind.set(uuid, licence);
         }
     }
@@ -252,10 +296,12 @@ async function faxLines(ask, { adminUuid, org } = {}) {
         ask,
         total: counted && counted[0] ? counted[0].total : null,
         includedPages,
+        includedUnread: general.includes("included_pages"),
         rows: found.map((raw) => backOffice.faxLineRow(raw, {
             now,
             usage: (usage.get(text(raw.company_uuid)) || new Map()).get(text(raw.did_number)) || null,
             licence: behind.get(raw.uuid),
+            licenceUnread: licenceUnread.has(text(raw.company_uuid)),
         })),
     });
 }
@@ -274,12 +320,14 @@ exports.faxLines = faxLines;
  *
  *  A lookup BY THE NUMBER, on the account of the line's company
  *  (helpers/faxCarrier.findNumber): it reads the carrier's list and changes
- *  nothing there. */
+ *  nothing there. ONE try, waited for no longer than settings.carrierWaitMs:
+ *  a carrier that does not answer in that time "could not be asked", the same
+ *  as one that refuses - the request does not hang on it. */
 async function faxLineAtCarrier(uuid, org) {
     const rows = await select(backOffice.faxLineStatement(uuid, org));
     if (!rows.length) return { found: false };
     try {
-        const answer = backOffice.carrierAnswer(await require("./faxCarrier").findNumber(rows[0].did_number, rows[0].company_uuid));
+        const answer = backOffice.carrierAnswer(await within(exports.settings.carrierWaitMs, require("./faxCarrier").findNumber(rows[0].did_number, rows[0].company_uuid)));
         if (!answer) throw new Error("the carrier's answer could not be read");
         return { found: true, answer };
     }

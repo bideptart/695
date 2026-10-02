@@ -59,7 +59,7 @@ const noTable = (error) => String((error && ((error.original && error.original.c
     const plans = (await read({ sql: "SELECT uuid FROM plans WHERE deleted_at IS NULL LIMIT 200", replacements: {} })).map((row) => row.uuid);
     const counts = await check("the companies on each plan, in one grouped statement", B.planCountsStatement(plans.length ? plans : [NOBODY]),
         (rows) => has(rows, ["plan_uuid", "companies_count", "companies_active_count"]) || (B.adminPlanRows(plans.map((uuid) => ({ uuid, addons: [] })), { counts: rows, overrides: [] }).some((row) => row.companies_count === null) ? "a count could not be read as a figure" : null));
-    await check("the same, for one organisation", B.planCountsStatement(plans.length ? plans : [NOBODY], NOBODY), (rows) => (rows.length ? "an organisation that is not there has companies" : null));
+    await check("the same again: it is not narrowed to an organisation", B.planCountsStatement(plans.length ? plans : [NOBODY], NOBODY), (rows) => (rows.length !== counts.length ? "an organisation handed in changed the count" : null));
     await check("each plan's add-on settings, in one statement", B.planOverridesStatement(plans.length ? plans : [NOBODY]), (rows) => has(rows, ["plan_uuid", "addon_key", "state", "override_price"]));
     /* 3: a company's history - the table is made the first time an administrator acts on a company */
     for (const [name, statement] of [["a company's last actions", B.historyStatement(NOBODY)], ["a company's last status action", B.lastStatusStatement(NOBODY)]]) {
@@ -67,16 +67,17 @@ const noTable = (error) => String((error && ((error.original && error.original.c
         catch (error) { if (noTable(error)) ok(name, "no actions table yet - that is an empty history"); else bad(name, error.message); }
     }
     /* 4: the fax lines */
-    const FIELDS = 18;
-    const lineShape = (state) => (rows) => has(rows, ["uuid", "did_number", "company_uuid", "company_name", "user_uuid", "first_name", "last_name", "state", "added_at", "released_at", "carrier_id"])
+    const FIELDS = 19;
+    const lineShape = (state) => (rows) => has(rows, ["uuid", "did_number", "company_uuid", "company_name", "company_plan_uuid", "user_uuid", "first_name", "last_name", "state", "added_at", "released_at", "carrier_id"])
         || (rows.length > 5 ? "more rows than the page asked for" : null)
         || (rows.some((row) => !B.FAX_LINE_STATES.includes(row.state) || (state && row.state !== state)) ? "a row in a state that was not asked for" : null)
         || (rows.some((row) => Object.keys(B.faxLineRow(row, {})).length !== FIELDS || B.faxLineRow(row, {}).added_on === null) ? "a row the answer could not be made from" : null);
     let first = null;
     let total = null;
-    for (const body of [{}, { state: "live" }, { state: "released" }, { state: "gone" }, { search: "a" }, { search: "+1 (212) 555" }, { company_uuid: NOBODY }, { page: 2 }]) {
+    for (const body of [{}, { state: "live" }, { state: "released" }, { state: "gone" }, { search: "a" }, { search: "+1 (212) 555" }, { company_uuid: NOBODY }, { page: 2 }, { page: B.FAX_LINES_MAX_PAGE, limit: B.FAX_LINES_MAX_LIMIT }]) {
+        /* (the last is the furthest page there is, at the most a page holds: the largest offset the database is ever handed) */
         const statements = B.faxLinesStatements(B.faxLinesAsk(Object.assign({ limit: 5 }, body)));
-        const rows = await check(`the fax lines ${JSON.stringify(body)}`, statements.list, lineShape(body.state));
+        const rows = await check(`the fax lines ${JSON.stringify(body)}`, statements.list, body.limit ? (answer) => (answer.length ? "a page that far has rows" : null) : lineShape(body.state));
         const counted = await check("  and how many there are", statements.count, (answer) => (answer.length !== 1 || !Number.isInteger(Number(answer[0].total)) || Number(answer[0].total) < rows.length ? "the count is not a figure, or is less than the page" : null));
         if (!Object.keys(body).length) { first = rows[0] || null; total = counted[0] ? Number(counted[0].total) : null; }
     }
