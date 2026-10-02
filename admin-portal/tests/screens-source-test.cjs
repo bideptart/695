@@ -94,7 +94,7 @@ console.log('  --- the Plans list ---');
 console.log('  --- the Add-ons list and the named figures ---');
 {
   const list = code('components/AddOns/index.tsx');
-  t('the "does nothing" warning is the module\'s, shown where it gives one', /effectOf\(row\)/.test(list) && /addon\.effect\.warning \?/.test(list));
+  t('the "does nothing" warning is the module\'s, shown where it gives one', /effectOf\(row\)/.test(list) && /<EffectBadge effect=\{addon\.effect\} \/>/.test(list) && /effect\.warning \? \(/.test(list));
   t('on how many plans, counted against the whole plan list', /planCountsOf\(row, planUuids\)/.test(list));
   t('activate and deactivate say first what they will do', /addonStatusNotice\(statusChange\.row, statusChange\.to\)/.test(list) && (list.match(/statusMutation\.mutate\(/g) || []).length === 1);
   t('no Delete is offered: the server never removes an add-on', !/deleteAddon/.test(list) && !/name: "Delete"/.test(list));
@@ -109,18 +109,18 @@ console.log('  --- a plan\'s add-ons, set in place in the plan form ---');
 {
   const form = code('components/Plans/AddPlanDrawer.tsx');
   t('the plan form holds the section', /<PlanAddonsEditor plan=\{described\} \/>/.test(form));
-  t('Cancel asks first when something is unsaved', /if \(mayLeave\(\)\) dispatch\(setCloseDrawer\(\)\)/.test(form));
-  t('and so does saving the plan, which closes the form', /if \(!mayLeave\(\)\) return;\s*mutateAddFeatures\(payload\)/.test(form));
+  t('Cancel asks first when something is unsaved', /if \(mayCloseDrawer\(\)\) dispatch\(setCloseDrawer\(\)\)/.test(form));
+  t('and so does saving the plan, which closes the form', /if \(!mayCloseDrawer\(\)\) return;\s*mutateAddFeatures\(payload\)/.test(form));
   const editor = code('components/Plans/PlanAddonsEditor.tsx');
   t('it reads the add-ons fresh, and waits for that answer before anything can be set', /useAllAddons\(\{\s*freshOnMount:\s*true\s*\}\)/.test(editor) && /!fresh && !addonsQuery\.lastReadFailed\)\) return <ListLoading/.test(editor));
   t('only this plan\'s changed rows are sent', /saver\.save\(edits, \[planUuid\]\)/.test(editor) && /changedCells\(addons, \[planUuid\], edits\)/.test(editor));
   t('Save is off with nothing changed', /disabled=\{!count \|\| problems > 0 \|\| saver\.isSaving\}/.test(editor));
-  t('unsaved rows guard the way out', /setLeaveGuard\(/.test(editor) && /beforeunload/.test(editor));
+  t('unsaved rows guard the way out, as part of the drawer', /useLeaveGuard\(count \? [^\n]*, "drawer"\);/.test(editor));
   t('each row says what was saved or what the server said', /<CellOutcome result=\{saver\.results\[key\]\} \/>/.test(editor));
   t('it says when a change takes effect', /WHEN_IT_TAKES_EFFECT\.map/.test(editor));
   t('the fax add-on is marked on a plan with no fax rate card', /isFaxAddon\(addon\.key\) && !plan\.hasFaxRates/.test(editor));
   const drawer = code('Widgets/SideDrawer/index.tsx');
-  t('the side drawer\'s own close button asks too', /else if \(mayLeave\(\)\)/.test(drawer));
+  t('the side drawer\'s own close button asks too', /else if \(mayCloseDrawer\(\)\)/.test(drawer));
 }
 
 console.log('  --- Add-ons by plan ---');
@@ -133,11 +133,68 @@ console.log('  --- Add-ons by plan ---');
   t('the header row and the first column stay in place', /sticky left-0 top-0 z-30/.test(grid) && /sticky top-0 z-20/.test(grid) && /sticky left-0 z-10/.test(grid));
   t('the grid scrolls in its own box', /overflow-auto/.test(grid));
   t('a cell uses the same control as the add-on form\'s table', /<OverrideControl/.test(grid) && /<OverrideControl/.test(code('components/AddOns/UpsertAddOn.tsx')) && /<OverrideControl/.test(code('components/Plans/PlanAddonsEditor.tsx')));
-  t('leaving with unsaved cells asks first: tab, route and window', /setLeaveGuard\(/.test(grid) && /useBlocker\(count > 0\)/.test(grid) && /beforeunload/.test(grid) && /mayLeave\(\)/.test(code('components/AddOns/index.tsx')));
+  t('leaving with unsaved cells asks first: tab, route and window', /useLeaveGuard\(count \? /.test(grid) && !/useBlocker/.test(grid) && /mayLeave\(\)/.test(code('components/AddOns/index.tsx')));
   const saver = code('components/AddOns/useCellSaver.ts');
   t('the add-ons are read again before anything is sent', /fetchQuery\(\{ queryKey: ALL_ADDONS_KEY, queryFn: fetchAllAddons, staleTime: 0 \}\)/.test(saver));
   t('one request per changed cell, each from what the last one left', /for \(const cell of cells\)/.test(saver) && /await upsertAddon\(step\.payload\)/.test(saver) && /storedNow\.set\(addon\.uuid, step\.storedAfter\)/.test(saver));
   t('a refusal is kept as the server\'s sentence and the run goes on', /catch \(error\) \{[\s\S]{0,200}?upsertRefusal\(error, step\.payload\)/.test(saver) && !/catch \(error\) \{[\s\S]{0,400}?break;/.test(saver));
+}
+
+console.log('  --- every way out asks while something is unsaved ---');
+{
+  const hook = code('lib/useLeaveGuard.ts');
+  t('a screen\'s guard is registered while it has a question, and the window asks before it is closed or reloaded', /setLeaveGuard\(\(\) => question, where\)/.test(hook) && /beforeunload/.test(hook) && /if \(question === null\) return undefined;/.test(hook));
+  const form = code('components/AddOns/UpsertAddOn.tsx');
+  t('the add-on form guards what is typed into it, its per-plan table and its grants', /useLeaveGuard\(/.test(form) && /addonFormLeaveQuestion\(\{ fields: changedFields\(opened\.current\.values, values\)\.length, plans: changed, grants: /.test(form));
+  t('its Cancel asks', /const cancel = \(\) => \{\s*if \(mayCloseDrawer\(\)\) dispatch\(setCloseDrawer\(\)\);/.test(form) && /onClick=\{cancel\}>\s*Cancel/.test(form));
+  t('it is guarded as part of the drawer: closing it does not ask about the page underneath', /\n\s*"drawer",\n\s*\);\n\s*const cancel/.test(form));
+  t('saving does not ask', /onSuccess: \(answer\) => \{[\s\S]{0,400}?dispatch\(setCloseDrawer\(\)\);/.test(form) && /opened\.current && !isPending/.test(form));
+  const nav = code('components/Layout/PrivateLayout/LeftSidebar.tsx');
+  t('a link in the navigation asks before it closes the drawer, and "no" stops the link', /const handleNavClick = \(event\) => \{[\s\S]{0,160}?if \(!mayLeave\(\)\) \{\s*event\.preventDefault\(\);\s*return;\s*\}\s*dispatch\(setCloseDrawer\(\)\);/.test(nav));
+  const header = code('components/Layout/PrivateLayout/WorkspaceHeader.tsx');
+  t('sign-out asks before anything is cleared', /const handleLogout = \(\) => \{\s*if \(!mayLeave\(\)\) return;/.test(header));
+  t('and so does the way back to the organisations', /const handleBackToOrganizations = \(\) => \{\s*if \(!mayLeave\(\)\) return;/.test(header));
+  const blocker = code('Widgets/SideDrawer/LeaveBlocker.tsx');
+  t('one route blocker stops a change of page (the browser\'s Back, any other link) and asks the same question', /useBlocker\(leavesThePage\)/.test(blocker) && /currentLocation\.pathname !== nextLocation\.pathname && blocksLeaving\(\)/.test(blocker));
+  t('"yes" closes the drawer and goes; "no" puts the page back', /if \(mayLeave\(\)\) \{\s*dispatch\(setCloseDrawer\(\)\);\s*blocker\.proceed\(\);\s*\} else \{\s*blocker\.reset\(\);/.test(blocker));
+  t('it is mounted once, by the private layout', (code('components/Layout/PrivateLayout/PrivateLayout.tsx').match(/<LeaveBlocker \/>/g) || []).length === 1);
+  const others = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(path.join(SRC, dir), { withFileTypes: true })) {
+      const rel = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(rel);
+      else if (/\.(ts|tsx)$/.test(entry.name) && /useBlocker\(/.test(code(rel)) && rel !== path.join('Widgets', 'SideDrawer', 'LeaveBlocker.tsx')) others.push(rel);
+    }
+  };
+  walk('.');
+  t(`no screen brings a route blocker of its own - the router supports one (${others.join(', ') || 'none'})`, others.length === 0);
+}
+
+console.log('  --- a price that is not set is never $0.00 ---');
+{
+  t('a new plan starts with no monthly price in the box - 0 is a free plan and has to be typed', /monthly_cost: \{\s*original_price: "",/.test(code('components/Plans/constant.ts')));
+  const form = code('components/Plans/AddPlanDrawer.tsx');
+  t('a stored monthly price that is not set opens as an empty box, not as 0', /key === "monthly_cost" && \(item\?\.original_price === null \|\| item\?\.original_price === undefined \|\| item\?\.original_price === ""\) \? "" : toTwoDecimalNumber/.test(form));
+  t('the preview under the price fields is worked out by lib/planForm', /pricePreview\(\{\s*monthly: monthlyCost\?\.original_price,/.test(form) && /fullYearWords\(monthlyCost\?\.original_price\)/.test(form));
+  t('the prices dialog prints the list price as words when there is none', /cycle\.listText/.test(code('components/Plans/PlanPricesTable.tsx')) && !/money\(cycle\.list\)/.test(code('components/Plans/PlanPricesTable.tsx')));
+}
+
+console.log('  --- the lists leave the room to the rows ---');
+{
+  const plans = code('components/Plans/index.tsx');
+  const addons = code('components/AddOns/index.tsx');
+  t('the views, what the screen is, the totals and the buttons are one header line', /<header className="flex shrink-0 flex-wrap items-center[^"]*">\s*<div role="tablist"/.test(plans) && /<header className="flex shrink-0 flex-wrap items-center[^"]*">\s*<div role="tablist"/.test(addons));
+  t('a filter\'s label is read out, not drawn above it', /<span className="sr-only">\{label\}<\/span>/.test(plans) && /<span className="sr-only">On sale<\/span>/.test(addons));
+  t('a table from a tablet up, cards only on a phone', [plans, addons].every((list) => /<ul className="[^"]* @2xl:hidden"/.test(list) && /<table className="hidden [^"]*@2xl:table/.test(list)));
+  t('the plans are listed a product line at a time, the line said once', /groups\.map\(\(group\) => \(\s*<tbody key=\{group\.line\.key\}>/.test(plans) && /scope="colgroup"/.test(plans));
+  t('a plan\'s badges are side by side, and its add-ons are one short line with the long one on hover', /<PlanBadges plan=\{plan\} \/>/.test(plans) && /title=\{`Add-ons: \$\{plan\.addons\.text\}`\}/.test(plans) && /plan\.addons\.short/.test(plans));
+  t('an add-on that does nothing says so in a badge, the sentence on hover', /<Badge tone="red" title=\{effect\.note \?\? undefined\}>\s*\{effect\.warning\}/.test(addons));
+  t('the header row stays while the list scrolls in its own box', /<thead className="sticky top-0 z-10/.test(plans) && /<thead className="sticky top-0 z-10/.test(addons) && /flex-1 overflow-auto/.test(plans) && /flex-1 overflow-auto/.test(addons));
+  const companies = code('components/Company/index.tsx');
+  t('the companies list keeps the company\'s name, with Manage, in place when scrolled sideways', /mainClass: COMPANY_COLUMN_STAYS/.test(companies) && /md:\[&_td:nth-child\(3\)\]:sticky md:\[&_td:nth-child\(3\)\]:left-0/.test(companies) && /md:\[&_td:nth-child\(3\)\]:bg-white/.test(companies));
+  const columns = companies.slice(companies.indexOf('const callColumns = ['));
+  const headers = [...columns.matchAll(/\n    \{\s*header: ("[^"]*"|\()/g)].map((m) => m[1]);
+  t(`and the company is still the third column (${headers.slice(0, 3).join(', ')})`, headers[2] === '"Company"');
 }
 
 console.log('  --- a form opens above the navigation ---');
@@ -152,7 +209,7 @@ console.log('  --- a form opens above the navigation ---');
     t(`${rel}: every drawer it opens has the backdrop (${calls.length})`, calls.length > 0 && calls.every((call) => /header:\s*true/.test(call)));
   }
   t('the plan form and the add-on form are never wider than the window', /PLAN_DRAWER_WIDTH = "min\(calc\(100vw - 1rem\)/.test(code('components/Plans/index.tsx')) && /ADDON_DRAWER_WIDTH = "min\(calc\(100vw - 1rem\)/.test(code('components/AddOns/index.tsx')));
-  t('nor are the two company drawers', (code('components/Company/index.tsx').match(/width: "min\(calc\(100vw - 1rem\)/g) || []).length === 2);
+  t('nor are the three company drawers - Manage, Manage selected, Add company', (code('components/Company/index.tsx').match(/width: "min\(calc\(100vw - 1rem\)/g) || []).length === 3);
   t('the forms fill the drawer rather than measuring the window', !/100vh/.test(code('components/AddOns/UpsertAddOn.tsx')) && /className="flex h-full flex-col"/.test(code('components/Plans/AddPlanDrawer.tsx')));
   t('control: a drawer opened under the navigation would be caught', !/header:\s*true/.test('content: <Form />,\n      })'));
 }

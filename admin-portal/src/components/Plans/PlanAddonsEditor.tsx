@@ -39,7 +39,7 @@ import {
   type GridAddon,
 } from "@/lib/addonGrid";
 import { isFaxAddon } from "@/lib/addonState";
-import { setLeaveGuard } from "@/lib/leaveGuard";
+import { useLeaveGuard } from "@/lib/useLeaveGuard";
 import { CANNOT_SEND_FAX, CANNOT_SEND_FAX_WHY, givenNumber, money, type PlanState } from "@/lib/planState";
 import { useAllAddons } from "../AddOns/useAddons";
 import { useCellSaver, type CellResult } from "../AddOns/useCellSaver";
@@ -86,21 +86,11 @@ const PlanAddonsEditor = ({ plan }: { plan: PlanState | null }) => {
   const changed = useMemo(() => (planUuid ? changedCells(addons, [planUuid], edits) : []), [addons, planUuid, edits]);
   const problems = planUuid ? addons.filter((addon) => cellProblem(addon, planUuid, edits)).length : 0;
 
-  /* Leaving the form asks first while a row is unsaved. */
+  /* Leaving the form asks first while a row is unsaved - by Cancel, the
+     drawer's close button, Update plan, a link in the navigation, the
+     browser's Back or signing out (lib/leaveGuard says who asks). */
   const count = changed.length;
-  useEffect(() => {
-    if (!count) return undefined;
-    const remove = setLeaveGuard(() => `${count} add-on setting${count === 1 ? "" : "s"} of this plan ${count === 1 ? "is" : "are"} not saved. Leave without saving ${count === 1 ? "it" : "them"}?`);
-    const beforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", beforeUnload);
-    return () => {
-      remove();
-      window.removeEventListener("beforeunload", beforeUnload);
-    };
-  }, [count]);
+  useLeaveGuard(count ? `${count} add-on setting${count === 1 ? "" : "s"} of this plan ${count === 1 ? "is" : "are"} not saved. Leave without saving ${count === 1 ? "it" : "them"}?` : null, "drawer");
 
   if (!plan) {
     return (

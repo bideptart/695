@@ -21,7 +21,7 @@
  * No React and no I/O. Proved by tests/plan-form-test.cjs.
  */
 
-import { isOn, isProductLineKey, PRODUCT_LINES } from "./planState";
+import { CYCLES, givenNumber, isOn, isProductLineKey, money, NOT_SET, PRODUCT_LINES } from "./planState";
 
 export interface Option {
   label: string;
@@ -112,3 +112,66 @@ export const SALES_LED_ON = "The pricing page still prints the price, and the ca
 export const SALES_LED_OFF = "The card offers Buy now, and Start free trial when the plan has a trial.";
 
 export const salesLedFromRow = (row: unknown): boolean => isOn((row as { sales_led?: unknown } | null | undefined)?.sales_led);
+
+/* ---- the price preview --------------------------------------------------------
+ *
+ * "What the customer will see", under the price fields: each cycle's price as
+ * it follows from the monthly price typed above it. With no monthly price
+ * typed there is no price to preview, and it says "not set" - it used to say
+ * $0.00 four times over, which is the price of a free plan. A monthly price of
+ * 0 IS a free plan and reads "Free". */
+
+export interface PreviewTerm {
+  months: number;
+  label: string;
+  /* What a company pays for the cycle: a figure, "Free", or "not set". */
+  pays: string;
+  /* The undiscounted price struck through beside it, when a discount applies. */
+  struck: string | null;
+  /* The line under the figure: "per month", "$15.00 / mo". */
+  per: string | null;
+  set: boolean;
+}
+
+const typedPrice = (typed: unknown): number | null => {
+  const parsed = givenNumber(typed);
+  return parsed === null || parsed < 0 ? null : parsed;
+};
+
+export const pricePreview = (input: {
+  monthly: unknown;
+  monthlyDiscountOn: boolean;
+  monthlyDiscountPrice: unknown;
+  annualDiscountOn: boolean;
+  annualDiscountPrice: unknown;
+  pool: boolean;
+}): PreviewTerm[] => {
+  const monthly = typedPrice(input.monthly);
+  /* A pool is bought a month at a time: the longer cycles would be prices
+     nobody is offered. */
+  const cycles = input.pool ? CYCLES.filter((cycle) => cycle.months === 1) : CYCLES;
+  return cycles.map((cycle) => {
+    if (monthly === null) return { months: cycle.months, label: cycle.label, pays: NOT_SET, struck: null, per: null, set: false };
+    if (monthly === 0) return { months: cycle.months, label: cycle.label, pays: "Free", struck: null, per: null, set: true };
+    const full = monthly * cycle.months;
+    const discountOn = cycle.months === 1 ? input.monthlyDiscountOn : cycle.months === 12 ? input.annualDiscountOn : false;
+    const discounted = discountOn ? typedPrice(cycle.months === 1 ? input.monthlyDiscountPrice : input.annualDiscountPrice) : null;
+    const pays = discounted !== null && discounted > 0 && discounted < full ? discounted : full;
+    return {
+      months: cycle.months,
+      label: cycle.label,
+      pays: money(pays),
+      struck: pays < full ? money(full) : null,
+      per: cycle.months === 1 ? (input.pool ? "for the whole pool" : "per month") : `$${(pays / cycle.months).toFixed(2)} / mo`,
+      set: true,
+    };
+  });
+};
+
+/** Under "Discount the annual price": what a full year comes to. */
+export const fullYearWords = (monthlyTyped: unknown): string => {
+  const monthly = typedPrice(monthlyTyped);
+  if (monthly === null) return "Follows the monthly price, which is not set";
+  if (monthly === 0) return "The plan is free";
+  return `Full year is ${money(monthly * 12)}`;
+};

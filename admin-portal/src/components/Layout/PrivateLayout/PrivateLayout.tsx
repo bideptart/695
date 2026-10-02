@@ -4,6 +4,7 @@ import { Outlet, useLocation } from "react-router";
 import { SideDrawer } from "@/Widgets";
 import WorkspaceHeader from "./WorkspaceHeader";
 import LeftSidebar from "./LeftSidebar";
+import LeaveBlocker from "@/Widgets/SideDrawer/LeaveBlocker";
 
 const PrivateLayout: FC = () => {
   const { pathname } = useLocation();
@@ -55,6 +56,7 @@ const PrivateLayout: FC = () => {
       </main>
 
       <SideDrawer />
+      <LeaveBlocker />
     </div>
   );
 };

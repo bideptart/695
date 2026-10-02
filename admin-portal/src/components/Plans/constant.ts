@@ -150,7 +150,9 @@ export const planInitialState = {
   is_trial: TrialPlanOptions[1],
   trial_period: {},
   monthly_cost: {
-    original_price: 0,
+    /* No price is put in the box for anybody: 0 is the price of a free plan
+       and has to be typed. Empty is "not set", and the form asks for it. */
+    original_price: "",
     discount_price: 0,
     discount: 0,
     type: "MONTHLY",

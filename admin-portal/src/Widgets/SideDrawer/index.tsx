@@ -2,7 +2,7 @@
 import { useDispatch, useSelector } from "react-redux";
 import { setCloseDrawer } from "@/services/redux/drawerSlice";
 import { CloseIcon } from "@/assets/Icons";
-import { mayLeave } from "@/lib/leaveGuard";
+import { mayCloseDrawer } from "@/lib/leaveGuard";
 
 const SideDrawer = ({ isOpenProp = null, isHeaderProp = null, contentProp = null, drawerConfigProp = null, onClose = null } = {}) => {
   const dispatch = useDispatch();
@@ -17,7 +17,7 @@ const SideDrawer = ({ isOpenProp = null, isHeaderProp = null, contentProp = null
   const handleClose = () => {
     if (onClose) {
       onClose();
-    } else if (mayLeave()) {
+    } else if (mayCloseDrawer()) {
       /* A form with unsaved changes asks first (lib/leaveGuard). With nothing
          unsaved this closes exactly as it always has. */
       dispatch(setCloseDrawer());
