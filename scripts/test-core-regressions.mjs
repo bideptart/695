@@ -174,6 +174,15 @@ try {
     copyFileSync(join(root, 'tests', name), join(tests, name));
     run(process.execPath, [join(tests, name)]);
   }
+  /* The fax test run the portal shows to an administrator on the staging
+     site: the committed page is what its sources build, it names nobody and
+     carries no key, and it is not shown on production. */
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/lib/fax-test-run.ts', '--bundle', '--platform=node', '--format=cjs',
+    `--outfile=${join(tests, 'fax-test-run.build.cjs')}`,
+  ]);
+  copyFileSync(join(root, 'tests', 'fax-test-run-test.cjs'), join(tests, 'fax-test-run-test.cjs'));
+  run(process.execPath, [join(tests, 'fax-test-run-test.cjs')]);
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);
