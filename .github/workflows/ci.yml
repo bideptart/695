@@ -185,6 +185,29 @@ jobs:
           python3 -m py_compile server/services-104/back-office-api/patch_dist.py
           node --test server/services-104/back-office-api/test/rules.test.cjs
 
+      # Number ageing, which needs no database: how long a released stock
+      # number ages (45 days at least for a +1 number, whatever the setting
+      # says, and never less than the 30 days in which it can be brought
+      # back), that a number with a stock row is the provider's own, that a
+      # number has aged only when whole days of 24 hours have passed since its
+      # LATEST release - and not at all when no dated release is recorded -
+      # what the carrier's answer means, the lines written (the number by its
+      # last four digits), and that an ignored number callback's order id
+      # cannot begin a second log line. The tests that need default-api itself
+      # - the nightly job run night by night - run inside
+      # apply-number-ageing.sh, on the server, before anything is changed.
+      - name: Number ageing rules
+        run: |
+          bash -n server/services-104/apply-number-ageing.sh
+          bash -n server/services-104/number-ageing/test/patch-tree.test.sh
+          python3 -c "import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]" server/services-104/number-ageing/patch_dist.py server/services-104/number-ageing/test/dying_patcher.py
+          node --check server/services-104/number-ageing/numberAgeingStore.js
+          node --check server/services-104/number-ageing/test/worlda.cjs
+          node --check server/services-104/number-ageing/test/patched-ageing.test.cjs
+          node --check server/services-104/number-ageing/test/live-statements.cjs
+          node --test server/services-104/number-ageing/test/rules.test.cjs
+          grep -v -E '^(#|$)' server/services-104/number-ageing/test/superseded-round-3-tests.txt | while IFS= read -r name; do grep -q -F "test(\"$name\"" server/services-104/numbers-round-3/test/patched-cron.test.cjs || { echo "not a test of the third round's nightly-release suite: $name"; exit 1; }; done
+
       # The log rotation, the owner-only modes and the request-log scrub, run
       # for real in a throwaway directory tree: the bare run changes nothing,
       # a wrong argument is refused, --apply writes exactly what it says, a

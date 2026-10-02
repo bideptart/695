@@ -1,0 +1,27 @@
+# The tests of the third round's nightly-release suite
+# (numbers-round-3/test/patched-cron.test.cjs) that state the EARLIER rule for
+# a call number that came from the provider's own stock: "given back to the
+# carrier when its 30 days are up (or kept and reported while the release is
+# switched off), and never back on sale".
+#
+# The owner's later rule (2 October 2026) is number ageing: such a number is
+# not given back - it ages, and the nightly job puts it back on sale. On a
+# tree that carries the number-ageing patch these tests can only fail, so
+# apply-numbers-round-3.sh leaves them out there - by the names below, one a
+# line, exactly as the suite writes them - and
+# number-ageing/test/patched-ageing.test.cjs states the new rule in their
+# place. apply-number-ageing.sh proves the list each time it runs: on its
+# patched copy exactly these tests fail, no more and no fewer.
+#
+# Each name is followed by the test that replaces it.
+
+# -> "a stock number whose 30 days are up, and that the carrier still holds, is NOT given back to the carrier - whatever the release switch says - and its ageing begins"
+NEGATIVE CONTROL release mode: a number bought off the platform's stock IS given back to the carrier when its 30 days are up - exactly as one bought the ordinary way
+# -> the same test (the release switched off), and "NEGATIVE CONTROL: a call number ordered straight from the carrier ... is dealt with as before"
+NEGATIVE CONTROL report mode: a number bought off the platform's stock is KEPT, with its VOICE_NUMBER_RELEASE_REPORT line and counted as waiting - not archived unasked
+# -> "a row that was taken off sale by hand ages the same way: it is not given back either" and "NEGATIVE CONTROL: a stock row that changed between the look and the write is not written over ..."
+NEGATIVE CONTROL: only the stock row sold to the released row's own company is marked - and never as free
+# -> "NEGATIVE CONTROL: if the stock row cannot be written the archive is taken back with it - the row is kept, and the next night finishes both"
+NEGATIVE CONTROL: if the stock row cannot be written the archive is taken back with it - the row is kept, and the next night finishes both
+# -> "a number that has been released is not back on sale before it has aged, and only by the nightly job"
+a number that has been released, or has expired, never goes back on sale

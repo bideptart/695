@@ -98,8 +98,13 @@ function rowsWaitingForNumber(rows) {
 }
 exports.rowsWaitingForNumber = rowsWaitingForNumber;
 
+/* The order id is whatever the caller sent - a caller with no sign-in. A line
+   break in it would begin a second line in the log, written by the caller;
+   control characters are taken out before it is cut and written. */
 function callbackIgnoredLine({ orderId, why } = {}) {
-    return `NUMBER_CALLBACK_IGNORED order=${text(orderId).slice(0, 64) || "none"} reason=${text(why) || "unknown"} - nothing was changed and nothing was kept.`;
+    // eslint-disable-next-line no-control-regex
+    const named = text(orderId).replace(/[\u0000-\u001f\u007f-\u009f]/g, "").trim().slice(0, 64);
+    return `NUMBER_CALLBACK_IGNORED order=${named || "none"} reason=${text(why) || "unknown"} - nothing was changed and nothing was kept.`;
 }
 exports.callbackIgnoredLine = callbackIgnoredLine;
 

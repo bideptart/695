@@ -114,6 +114,10 @@ has "the bare run: ...and the one that is not" "$OUT" "12125558235  (row s-orpha
 has "the bare run: prints how each row would be put back" "$OUT" "UPDATE did_inventory SET status = 'free', company_uuid = NULL, status_note = 'released 2026-09-18: unused', sold_at = NULL, held_until = NULL, held_by = NULL, updated_at = '2026-09-18 11:10:26' WHERE uuid = 's-rel-1' AND status = 'released';"
 has "the bare run: a quote in a note is written so that it stays inside the note" "$OUT" "status_note = 'it''s back'"
 has "the bare run: says it is a report" "$OUT" "report only - nothing was changed. Re-run with --apply to take the 4 row(s) above off sale."
+has "the bare run: says a released number is held back while it ages, and who puts it back on sale" "$OUT" "A row marked released is held back while its number ages; the nightly job puts it back on sale once it has (apply-number-ageing.sh)."
+has "the bare run: a released number's new note says it is held back while it ages" "$OUT" "-> held back since $(date -u +%Y-%m-%d) while it ages: the number was on an account and has been released (was free"
+has "the bare run: a number on an account is not for sale, and its note says so" "$OUT" "-> not for sale since $(date -u +%Y-%m-%d): the number is on an account (was free"
+is "NEGATIVE CONTROL the bare run: nothing says a released number is never sold again" "$(printf '%s' "$OUT" | grep -c -i -E 'never goes back|not for sale since [0-9-]+: the number was on an account')" "0"
 lacks "the bare run: a number no company has had is not named" "$OUT" "12125550101"
 lacks "the bare run: a held row is not named" "$OUT" "12125550111"
 is "NEGATIVE CONTROL the bare run: only reads were made - no write, no transaction" "$(words)" "connect database=given select schema select stock select numbers select archive end"
@@ -125,6 +129,7 @@ is "the bare run: nothing was kept, because nothing was to be written" "$([ -e "
 OUT=$("${RUN[@]}" bash "$SCRIPT" --apply 2>&1); RC=$?
 is "--apply: completes" "$RC" 0
 has "--apply: says it is done" "$OUT" "DONE - 4 stock row(s) taken off sale. Nothing was restarted."
+has "--apply: says a released number is held back while it ages, and who puts it back on sale" "$OUT" "A row marked released is held back while its number ages; the nightly job puts it back on sale once it has (apply-number-ageing.sh)."
 is "--apply: a released number is released" "$(row s-rel-1)" "released - -"
 is "--apply: the other released number is released" "$(row s-rel-2)" "released - -"
 is "--apply: a number only in the archive is released" "$(row s-arch-1)" "released - -"
@@ -140,7 +145,7 @@ is "--apply: the files are the owner's alone" "$(stat -c '%a' "$BEFORE_FILE" "$B
 is "--apply: the kept file holds what each changed row said before" "$("$NODE" -e 'const k = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log(k.rows.map((r) => [r.uuid, r.status, r.status_note, r.updated_at].join("|")).sort().join(" ; "))' "$BEFORE_FILE")" "s-arch-1|free||2026-09-11 10:57:44 ; s-live-1|free|it's back|2026-09-11 10:57:44 ; s-rel-1|free|released 2026-09-18: unused|2026-09-18 11:10:26 ; s-rel-2|free|released 2026-09-18: unused|2026-09-18 11:10:26"
 is "--apply: the put-back file has one statement a changed row" "$(grep -c '^UPDATE did_inventory SET status = ' "$BACK_FILE")" "4"
 has "--apply: a put-back statement names the row and the state it was left in" "$(cat "$BACK_FILE")" "WHERE uuid = 's-live-1' AND status = 'sold';"
-has "--apply: the rows are read again and shown" "$OUT" "12125551627  released  company -  note: not for sale since"
+has "--apply: the rows are read again and shown" "$OUT" "12125551627  released  company -  note: held back since"
 AFTER=$(digest)
 
 # ---- a second run: nothing left --------------------------------------------------------
