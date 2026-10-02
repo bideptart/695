@@ -18,8 +18,9 @@ import { expect, test } from "./support/session";
  *   the action     whether each row's own action - the Actions menu, Manage,
  *                  Open company, Ask the carrier - is in sight without
  *                  scrolling the list sideways, and by how many pixels it is
- *                  not; and whether the column that says WHICH row it is
- *                  stays in sight when the list is scrolled to its far end
+ *                  not; and whether the cell that says WHICH row it is is
+ *                  still in sight when the list is scrolled sideways to its
+ *                  far end (null: the list does not scroll sideways)
  *
  * Written to <E2E_SHOTS>/usability.json, with a screenshot of each.
  */
@@ -36,11 +37,12 @@ const WORLD = {
 };
 
 const LISTS = [
-  { name: "Plans", path: "/plans", action: "button[aria-haspopup='menu']", actionName: "Actions" },
-  { name: "Add-ons", path: "/add-ons", action: "button[aria-haspopup='menu']", actionName: "Actions" },
-  { name: "Companies", path: "/companies", action: "button", actionName: "Manage" },
-  { name: "Number stock", path: "/did-inventory", action: "a[href*='/company-info/']", actionName: "Open company" },
-  { name: "Fax lines", path: "/fax-lines", action: "button", actionName: "Ask the carrier" },
+  /* `names`: the cell that says WHICH row it is (on the Companies list that is the third column, not the first). */
+  { name: "Plans", path: "/plans", action: "button[aria-haspopup='menu']", actionName: "Actions", names: "th[scope='row']" },
+  { name: "Add-ons", path: "/add-ons", action: "button[aria-haspopup='menu']", actionName: "Actions", names: "th[scope='row']" },
+  { name: "Companies", path: "/companies", action: "button", actionName: "Manage", names: "td:nth-child(3)" },
+  { name: "Number stock", path: "/did-inventory", action: "a[href*='/company-info/']", actionName: "Open company", names: "td:first-child, th:first-child" },
+  { name: "Fax lines", path: "/fax-lines", action: "button", actionName: "Ask the carrier", names: "td:first-child, th:first-child" },
 ] as const;
 
 const SIZES = [
@@ -67,7 +69,7 @@ test.describe("The lists on a laptop - measured", () => {
         await page.screenshot({ path: path.join(folder, `${list.name.replace(/\s+/g, "-").toLowerCase()}-${size.width}x${size.height}.png`) });
 
         const measured = await page.evaluate(
-          ({ action, actionName }) => {
+          ({ action, actionName, names }) => {
             const shown = (el: Element) => (el as HTMLElement).offsetParent !== null;
             const tables = Array.from(document.querySelectorAll("main table")).filter(shown);
             const cards = Array.from(document.querySelectorAll("main ul[aria-label]")).filter(shown);
@@ -100,13 +102,12 @@ test.describe("The lists on a laptop - measured", () => {
               .map((row) => Array.from(row.querySelectorAll(action)).find((el) => (el.textContent || "").trim().includes(actionName)) as HTMLElement | undefined)
               .filter((el): el is HTMLElement => Boolean(el));
             const hidden = actions.map((el) => Math.max(0, Math.round(el.getBoundingClientRect().right - sightRight)));
-            /* Does the first column - the one that names the row - stay when the list is scrolled to its far end? */
-            const firstCell = rows[0] ? ((asCards ? rows[0].firstElementChild : rows[0].querySelector("th, td")) as HTMLElement) : null;
-            const before = firstCell ? firstCell.getBoundingClientRect().left : 0;
+            /* Is the cell that names the row still in sight, whole, when the list is scrolled to its far end? */
+            const nameCell = rows[0] ? ((asCards ? rows[0].firstElementChild : rows[0].querySelector(names)) as HTMLElement | null) : null;
             const room = box.scrollWidth - box.clientWidth;
             box.scrollLeft = room;
-            const after = firstCell ? firstCell.getBoundingClientRect().left : 0;
-            const namedWhenScrolled = room <= 1 ? null : Math.abs(after - before) < 2;
+            const after = nameCell ? nameCell.getBoundingClientRect() : null;
+            const namedWhenScrolled = room <= 1 || !after ? null : after.left >= boxRect.left - 1 && after.right <= sightRight + 1 && after.width > 0;
             box.scrollLeft = 0;
             return {
               drawnAs: asCards ? "a card a row" : "a table",
@@ -123,7 +124,7 @@ test.describe("The lists on a laptop - measured", () => {
               nameColumnStaysWhenScrolledSideways: namedWhenScrolled,
             };
           },
-          { action: list.action, actionName: list.actionName },
+          { action: list.action, actionName: list.actionName, names: list.names },
         );
         results.push({ list: list.name, action: list.actionName, window: `${size.width}x${size.height}`, ...measured });
       }

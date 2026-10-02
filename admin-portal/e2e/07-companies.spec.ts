@@ -47,6 +47,39 @@ test.describe("Companies list", () => {
     expect(api.to("admin/company/list").slice(before).map((call) => call.body?.search)).toEqual(["bolt"]);
   });
 
+  /* New with a39c2a7d: the list is wider than a laptop and scrolls sideways in its own box; the company and its Manage button stay. */
+  for (const size of [
+    { width: 1280, height: 800 },
+    { width: 1366, height: 768 },
+    { width: 768, height: 1024 },
+  ]) {
+    test(`at ${size.width}x${size.height} the company's name and Manage stay in sight when the list is scrolled sideways to its end`, async ({ page, office }) => {
+      await page.setViewportSize(size);
+      await office.open("/companies");
+      await expect(table(page).locator("tbody tr")).toHaveCount(5);
+      const row = rowWith(table(page), "Bolt Logistics");
+      const scrolled = await table(page).evaluate((el) => {
+        let box = el.parentElement;
+        while (box && !/(auto|scroll)/.test(getComputedStyle(box).overflowX)) box = box.parentElement;
+        const room = box!.scrollWidth - box!.clientWidth;
+        box!.scrollLeft = room;
+        return room;
+      });
+      expect(scrolled, "the list is wider than its box").toBeGreaterThan(50);
+      await page.waitForTimeout(150);
+      await expect(row.getByText("Bolt Logistics", { exact: true })).toBeInViewport({ ratio: 1 });
+      await expect(row.getByRole("button", { name: "Manage" })).toBeInViewport({ ratio: 1 });
+      /* And Manage can be pressed there: it is the top element at its own centre. */
+      const onTop = await row.getByRole("button", { name: "Manage" }).evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        const top = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        return Boolean(top && (top === el || el.contains(top)));
+      });
+      expect(onTop, "Manage is the top element at its own centre").toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "the page does not scroll sideways").toBe(true);
+    });
+  }
+
   test("at phone, tablet, laptop and wide widths the page never scrolls sideways", async ({ page, office }, testInfo) => {
     await office.open("/companies");
     await expect(table(page).locator("tbody tr")).toHaveCount(5);
