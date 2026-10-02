@@ -1,0 +1,433 @@
+/* Draws the plans and add-ons screens in a real browser, against stand-in
+ * data, at three widths - and checks what a screenshot is too easy to miss:
+ * that the page itself never scrolls sideways, that a drawer fits the window,
+ * that nothing inside a drawer is cut off, and that the words the screens are
+ * meant to say are on them.
+ *
+ * It is run by tests/render/run.sh inside the Playwright image; it is not part
+ * of `npm run test` (there is no browser where the unit tests run).
+ *
+ *   DIST        the built app (with the stand-in API origin baked in)
+ *   OUT         where the screenshots and the report go
+ *   PLAYWRIGHT  the folder that holds playwright-core
+ *
+ * No request leaves the browser: every call to the stand-in API origin is
+ * answered here, from fixtures.cjs. Nothing is signed in to.
+ */
+const http = require("node:http");
+const fs = require("node:fs");
+const path = require("node:path");
+const F = require("./fixtures.cjs");
+
+const DIST = process.env.DIST;
+const OUT = process.env.OUT;
+const { chromium } = require(path.join(process.env.PLAYWRIGHT || "/pw/node_modules", "playwright-core"));
+
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".otf": "font/otf", ".ico": "image/x-icon", ".csv": "text/csv" };
+const server = http.createServer((req, res) => {
+  const clean = decodeURIComponent(req.url.split("?")[0]);
+  let file = path.join(DIST, clean);
+  if (!file.startsWith(DIST) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(DIST, "index.html");
+  res.writeHead(200, { "Content-Type": TYPES[path.extname(file)] || "application/octet-stream" });
+  fs.createReadStream(file).pipe(res);
+});
+
+const VIEWPORTS = [
+  { name: "380", width: 380, height: 800 },
+  { name: "768", width: 768, height: 900 },
+  { name: "1440", width: 1440, height: 900 },
+];
+
+const results = [];
+const note = (scenario, viewport, ok, what) => {
+  results.push({ scenario, viewport, ok, what });
+  console.log(`${ok ? "  ok  " : "  FAIL"} [${viewport}] ${scenario}: ${what}`);
+};
+
+/* One page, signed in by stand-in state, with every API call answered here. */
+const open = async (browser, viewport, server_, route) => {
+  const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height } });
+  await context.addInitScript(() => {
+    localStorage.setItem("organisation_uuid", "00000000-0000-4000-8000-00000000org1");
+    localStorage.setItem("organisation_name", "Stand-in organisation");
+    localStorage.setItem(
+      "persist:root",
+      JSON.stringify({
+        auth: JSON.stringify({}),
+        user: JSON.stringify({ user: { token: "stand-in-not-a-token" }, userInfo: null, showMessagePreview: false }),
+        _persist: JSON.stringify({ version: 1, rehydrated: true }),
+      }),
+    );
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  const problems = [];
+  page.on("pageerror", (error) => problems.push(`page error: ${error.message}`));
+  page.on("console", (message) => {
+    if (message.type() === "error" && !/Failed to load resource/.test(message.text())) problems.push(`console: ${message.text().slice(0, 300)}`);
+  });
+  await page.route("http://api.standin.invalid/**", async (request) => {
+    const url = new URL(request.request().url());
+    const answer = await route(url.pathname.replace(/^\/api\//, ""), request.request());
+    if (answer && answer.status) return request.fulfill({ status: answer.status, contentType: "application/json", body: JSON.stringify(answer.body) });
+    return request.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(answer || F.page([])) });
+  });
+  return { context, page, problems };
+};
+
+const serverKinds = {
+  new: { plans: F.PLANS_NEW_SERVER, addons: F.ADDONS_NEW_SERVER },
+  old: { plans: F.PLANS_OLD_SERVER, addons: F.ADDONS_OLD_SERVER },
+};
+
+const routeFor = (kind, extra = {}) => async (pathname, request) => {
+  if (extra[pathname]) return extra[pathname](request);
+  if (pathname === "admin/plan/list") return F.page(serverKinds[kind].plans);
+  if (pathname === "admin/addon/list") return F.page(serverKinds[kind].addons);
+  if (pathname === "admin/company/list") return F.page(F.COMPANIES);
+  if (pathname === "admin/rate/list" || pathname === "admin/rate/call-rate/list") return F.RATE_CARDS;
+  if (pathname.startsWith("admin/company-ops/history/")) return { success: true, message: "History", data: [] };
+  return F.page([]);
+};
+
+/* What every screenshot is held to. */
+const layout = async (page, scenario, viewport, { drawer = false } = {}) => {
+  /* A drawer slides in; it is measured once it has arrived. */
+  if (drawer) await page.waitForTimeout(450);
+  const facts = await page.evaluate((withDrawer) => {
+    const doc = document.documentElement;
+    const out = { pageWide: doc.scrollWidth - window.innerWidth, pageTall: doc.scrollHeight - window.innerHeight, drawer: null, clipped: [] };
+    if (withDrawer) {
+      const el = document.getElementById("drawer-example");
+      if (el) {
+        const rect = el.getBoundingClientRect();
+        out.drawer = { left: Math.round(rect.left), right: Math.round(rect.right), width: Math.round(rect.width), window: window.innerWidth };
+        /* Anything inside the drawer that sticks out of it sideways, unless it
+           is inside something that scrolls sideways on purpose. */
+        for (const node of el.querySelectorAll("*")) {
+          const r = node.getBoundingClientRect();
+          if (r.width === 0 || r.height === 0) continue;
+          if (r.right <= rect.right + 1 && r.left >= rect.left - 14) continue;
+          let scroller = node.parentElement;
+          let inScroller = false;
+          while (scroller && scroller !== el) {
+            const style = getComputedStyle(scroller);
+            if (["auto", "scroll", "hidden"].includes(style.overflowX)) { inScroller = true; break; }
+            scroller = scroller.parentElement;
+          }
+          if (!inScroller) out.clipped.push(`${node.tagName.toLowerCase()}.${String(node.className).slice(0, 60)} right=${Math.round(r.right)} left=${Math.round(r.left)}`);
+          if (out.clipped.length >= 5) break;
+        }
+      }
+    }
+    return out;
+  }, drawer);
+  note(scenario, viewport.name, facts.pageWide <= 1, `the page does not scroll sideways (overflow ${facts.pageWide}px)`);
+  note(scenario, viewport.name, facts.pageTall <= 1, `the page itself does not scroll down (overflow ${facts.pageTall}px)`);
+  if (drawer) {
+    note(scenario, viewport.name, !!facts.drawer, "the drawer is open");
+    if (facts.drawer) {
+      note(scenario, viewport.name, facts.drawer.left >= 0 && facts.drawer.right <= facts.drawer.window + 1, `the drawer fits the window (left ${facts.drawer.left}, right ${facts.drawer.right} of ${facts.drawer.window})`);
+      note(scenario, viewport.name, facts.clipped.length === 0, facts.clipped.length ? `sticks out of the drawer: ${facts.clipped.join(" | ")}` : "nothing sticks out of the drawer");
+    }
+  }
+};
+
+/* What is on the page, as somebody reads it: only what is displayed (a list
+   that is drawn as cards at this width does not also count as a table), and
+   without regard to case, since small labels are set in capitals by CSS. */
+const wordsOn = (page) => page.evaluate(() => document.body.innerText.replace(/\s+/g, " ").toLowerCase());
+const says = async (page, scenario, viewport, texts) => {
+  const body = await wordsOn(page);
+  for (const text of texts) note(scenario, viewport.name, body.includes(text.toLowerCase()), `says "${text}"`);
+};
+const doesNotSay = async (page, scenario, viewport, texts) => {
+  const body = await wordsOn(page);
+  for (const text of texts) note(scenario, viewport.name, !body.includes(text.toLowerCase()), `does not say "${text}"`);
+};
+
+const shot = async (page, scenario, viewport) => {
+  await page.screenshot({ path: path.join(OUT, `${scenario}-${viewport.name}.png`) });
+};
+
+/* The first thing with these words that is actually displayed. */
+const seen = (page, text) => page.getByText(text).filter({ visible: true }).first();
+
+/* A row's action, on either kind of list: the lists' own "Actions for <name>"
+   menu, or - on a list that still has it - the older three-dot dropdown. */
+const rowAction = async (page, name, action) => {
+  const menu = page.getByRole("button", { name: `Actions for ${name}` }).filter({ visible: true });
+  if (await menu.count()) {
+    await menu.first().click();
+    await page.getByRole("menuitem", { name: action, exact: true }).click();
+    return;
+  }
+  await page.locator("tr", { hasText: name }).first().locator("button").last().click();
+  await page.getByText(action, { exact: true }).filter({ visible: true }).last().click();
+};
+
+const openManagePlan = async (page) => {
+  await page.goto("http://127.0.0.1:4173/companies");
+  await seen(page, "Northwind Traders Ltd").waitFor();
+  await page.getByRole("button", { name: "Manage", exact: true }).first().click();
+  await page.getByRole("button", { name: "Plan", exact: true }).click();
+  await seen(page, "Business phone Professional").waitFor();
+};
+
+const SCENARIOS = [
+  {
+    name: "08-plan-form-support-plan",
+    run: async (page, viewport) => {
+      await page.goto("http://127.0.0.1:4173/plans");
+      await seen(page, "Business phone Starter").waitFor();
+      await rowAction(page, "Support Advanced", "Edit");
+      await seen(page, "Product and tier").waitFor();
+      await page.waitForTimeout(700);
+      const product = await page.evaluate(() => (document.getElementById("product") ? document.getElementById("product").innerText : ""));
+      const chosen = product.split("Tier name")[0];
+      note("08-plan-form-support-plan", viewport.name, /Support/.test(chosen) && !/Business phone/.test(chosen), "a Support (CX) plan opens as Support, not as Business phone");
+      await layout(page, "08-plan-form-support-plan", viewport, { drawer: true });
+    },
+  },
+  {
+    name: "09-plan-form-new",
+    run: async (page, viewport) => {
+      await page.goto("http://127.0.0.1:4173/plans");
+      await seen(page, "Business phone Starter").waitFor();
+      await page.getByRole("button", { name: /^Add( plan)?$/ }).filter({ visible: true }).first().click();
+      await seen(page, "Product and tier").waitFor();
+      await page.waitForTimeout(500);
+      const product = await page.evaluate(() => (document.getElementById("product") ? document.getElementById("product").innerText : ""));
+      note("09-plan-form-new", viewport.name, !/Business phone/.test(product.split("Tier name")[0]), "a new plan has no product line chosen for it");
+      await layout(page, "09-plan-form-new", viewport, { drawer: true });
+    },
+  },
+  {
+    name: "12-addon-form-fax",
+    run: async (page, viewport) => {
+      await page.goto("http://127.0.0.1:4173/add-ons");
+      await seen(page, "Fax line").waitFor();
+      await rowAction(page, "Fax line", "Edit");
+      await seen(page, "On each plan").waitFor();
+      await seen(page, "Business phone Starter").waitFor();
+      await says(page, "12-addon-form-fax", viewport, ["Position in the list", "Update add-on", "Saving sends them back unchanged", "Settings for plans that are not in the plan list"]);
+      await layout(page, "12-addon-form-fax", viewport, { drawer: true });
+      await shot(page, "12-addon-form-fax-top", viewport);
+      await page.locator("#addon-plans").scrollIntoViewIfNeeded();
+      await says(page, "12-addon-form-fax", viewport, ["Cannot send fax", "Set every plan listed to", "Set Business phone to", "Show deactivated plans (1)", "Own price $", "Deactivated", "Not shown"]);
+      await layout(page, "12-addon-form-fax-plans", viewport, { drawer: true });
+    },
+  },
+  {
+    name: "13-addon-form-untouched-save",
+    run: async (page, viewport, ctx) => {
+      await page.goto("http://127.0.0.1:4173/add-ons");
+      await seen(page, "Fax line").waitFor();
+      await rowAction(page, "Fax line", "Edit");
+      await seen(page, "Business phone Starter").waitFor();
+      await page.getByRole("button", { name: "Update add-on" }).click();
+      await page.waitForTimeout(500);
+      const sent = ctx.sent["admin/addon/upsert"];
+      const stored = F.ADDONS_NEW_SERVER[0];
+      const expected = stored.plan_overrides.map((o) => ({ plan_uuid: o.plan_uuid, state: o.state, override_price: o.override_price === null ? null : Number(o.override_price) }));
+      note("13-addon-form-untouched-save", viewport.name, !!sent, "an untouched form can be saved once everything has loaded");
+      note("13-addon-form-untouched-save", viewport.name, !!sent && JSON.stringify(sent.plan_overrides) === JSON.stringify(expected), "and what it sends for the plans is exactly what was loaded");
+      note("13-addon-form-untouched-save", viewport.name, !!sent && sent.plan_overrides.some((o) => o.plan_uuid === F.ODD_IDS[2]) && sent.plan_overrides.some((o) => o.plan_uuid === F.ODD_IDS[3]), "with the plan ids that are not GUIDs exactly as the server gave them");
+      note("13-addon-form-untouched-save", viewport.name, !!sent && JSON.stringify(sent.grants) === JSON.stringify(stored.grants) && sent.sort_order === 1 && sent.price === 9, "and the grants, the position and the price it was loaded with");
+    },
+  },
+  {
+    name: "14-addon-form-plans-still-loading",
+    slowPlans: true,
+    run: async (page, viewport, ctx) => {
+      await page.goto("http://127.0.0.1:4173/add-ons");
+      await seen(page, "Fax line").waitFor();
+      await rowAction(page, "Fax line", "Edit");
+      await seen(page, "On each plan").waitFor();
+      await says(page, "14-addon-form-plans-still-loading", viewport, ["The plan list has not loaded yet", "Waiting…"]);
+      const disabled = await page.getByRole("button", { name: "Waiting…" }).isDisabled();
+      note("14-addon-form-plans-still-loading", viewport.name, disabled, "Save is switched off while the plan list is loading");
+      note("14-addon-form-plans-still-loading", viewport.name, !ctx.sent["admin/addon/upsert"], "and nothing was sent");
+      await layout(page, "14-addon-form-plans-still-loading", viewport, { drawer: true });
+    },
+  },
+  {
+    name: "15-addon-form-bad-json",
+    run: async (page, viewport, ctx) => {
+      await page.goto("http://127.0.0.1:4173/add-ons");
+      await seen(page, "Fax line").waitFor();
+      await rowAction(page, "International calling pool", "Edit");
+      await seen(page, "Business phone Starter").waitFor();
+      await page.getByLabel("Grants (JSON)").fill('{"intl_pool_minutes": "lots"}');
+      await page.getByRole("button", { name: "Update add-on" }).click();
+      await page.waitForTimeout(300);
+      await says(page, "15-addon-form-bad-json", viewport, ['"intl_pool_minutes" must be a number', "to put right before this can be saved"]);
+      note("15-addon-form-bad-json", viewport.name, !ctx.sent["admin/addon/upsert"], "malformed grants are not sent, and the form says why");
+      await layout(page, "15-addon-form-bad-json", viewport, { drawer: true });
+    },
+  },
+  {
+    name: "16-addon-form-new",
+    run: async (page, viewport) => {
+      await page.goto("http://127.0.0.1:4173/add-ons");
+      await seen(page, "Fax line").waitFor();
+      await page.getByRole("button", { name: "Add add-on" }).click();
+      await seen(page, "On each plan").waitFor();
+      const price = await page.getByLabel("Price, per month ($)").inputValue();
+      const unit = await page.getByLabel("Charged").inputValue();
+      note("16-addon-form-new", viewport.name, price === "" && unit === "", "a new add-on starts with no price and no unit typed for it");
+      await layout(page, "16-addon-form-new", viewport, { drawer: true });
+    },
+  },
+  {
+    name: "16b-addon-form-refused-by-the-server",
+    extra: { "admin/addon/upsert": () => ({ status: 422, body: { status: false, message: '"plan_overrides[1].plan_uuid" must be a valid GUID', errors: '"plan_overrides[1].plan_uuid" must be a valid GUID' } }) },
+    run: async (page, viewport) => {
+      await page.goto("http://127.0.0.1:4173/add-ons");
+      await seen(page, "Fax line").waitFor();
+      await rowAction(page, "Fax line", "Edit");
+      await seen(page, "Business phone Starter").waitFor();
+      await page.getByRole("button", { name: "Update add-on" }).click();
+      await seen(page, "The server refused the save").waitFor();
+      await says(page, "16b-addon-form-refused-by-the-server", viewport, ['"plan_overrides[1].plan_uuid" must be a valid GUID', "that is the setting for Business phone Starter", "Nothing was saved."]);
+      note("16b-addon-form-refused-by-the-server", viewport.name, await page.getByRole("button", { name: "Update add-on" }).isVisible(), "the form stays open after a refusal");
+      await layout(page, "16b-addon-form-refused-by-the-server", viewport, { drawer: true });
+    },
+  },
+  {
+    name: "17-company-plan-change",
+    run: async (page, viewport, ctx) => {
+      await openManagePlan(page);
+      await says(page, "17-company-plan-change", viewport, ["Current plan", "Show deactivated plans (1)", "Billing cycle", "Monthly"]);
+      await doesNotSay(page, "17-company-plan-change", viewport, ["Business phone Legacy 2024"]);
+      await page.getByRole("radio", { name: /Business phone Professional/ }).check();
+      await says(page, "17-company-plan-change", viewport, ["What this change does", "At once", "Nothing is charged and nothing is refunded", "From its next renewal on 2026-11-02", "$25.00 a seat for a month, for 5 seats", "They stay held, at the price each was bought at", "Kept.", "Reason"]);
+      await layout(page, "17-company-plan-change", viewport, { drawer: true });
+      await shot(page, "17-company-plan-change-chosen", viewport);
+      await page.getByPlaceholder("Reason for this change").fill("moved at the customer's request");
+      await page.getByRole("button", { name: "Change plan" }).click();
+      await page.getByRole("button", { name: "Change plan" }).first().click();
+      await page.waitForTimeout(400);
+      const sent = ctx.sent["admin/company-ops/plan"];
+      note("17-company-plan-change", viewport.name, !!sent && sent.plan_uuid === F.ODD_IDS[3] && sent.licenses === 5 && sent.reason === "moved at the customer's request", "the change is sent with the plan's id exactly as the server gave it (not a GUID), the seats and the reason");
+      await openManagePlan(page);
+      await page.getByLabel(/Show deactivated plans/).check();
+      await page.getByRole("radio", { name: /Business phone Legacy 2024/ }).check();
+      await says(page, "17-company-plan-change", viewport, ["This plan is deactivated", "That plan is not active."]);
+      const blocked = await page.getByRole("button", { name: "Change plan" }).isDisabled();
+      note("17-company-plan-change", viewport.name, blocked, "a deactivated plan can be chosen only after asking for it, and cannot be saved");
+    },
+  },
+  {
+    name: "17b-company-plan-change-refused",
+    extra: { "admin/company-ops/plan": () => ({ status: 422, body: { success: false, message: '"plan_uuid" must be a valid GUID' } }) },
+    run: async (page, viewport) => {
+      await openManagePlan(page);
+      await page.getByRole("radio", { name: /Business phone Professional/ }).check();
+      await page.getByPlaceholder("Reason for this change").fill("moved at the customer's request");
+      await page.getByRole("button", { name: "Change plan" }).click();
+      await page.getByRole("button", { name: "Change plan" }).first().click();
+      await seen(page, "The server refused this change:").waitFor();
+      await says(page, "17b-company-plan-change-refused", viewport, ['"plan_uuid" must be a valid GUID', "Nothing was changed."]);
+      const reason = await page.getByPlaceholder("Reason for this change").inputValue();
+      note("17b-company-plan-change-refused", viewport.name, reason === "moved at the customer's request", "the form stays open with the reason as it was typed");
+      note("17b-company-plan-change-refused", viewport.name, await page.getByRole("radio", { name: /Business phone Professional/ }).isChecked(), "and the plan still chosen");
+      await layout(page, "17b-company-plan-change-refused", viewport, { drawer: true });
+    },
+  },
+  {
+    name: "18-company-plan-change-old-server",
+    server: "old",
+    run: async (page, viewport) => {
+      await openManagePlan(page);
+      await page.getByRole("radio", { name: /Sell Essentials/ }).check();
+      await says(page, "18-company-plan-change-old-server", viewport, ["This moves the company from the Business phone line to the Sell line.", "back on by that add-on's next renewal at the latest", "worked out here"]);
+      await doesNotSay(page, "18-company-plan-change-old-server", viewport, ["Kept."]);
+      await layout(page, "18-company-plan-change-old-server", viewport, { drawer: true });
+    },
+  },
+  {
+    name: "19-plan-change-plans-refused",
+    extra: { "admin/plan/list": () => ({ status: 403, body: { success: false, message: "Forbidden" } }) },
+    run: async (page, viewport) => {
+      await page.goto("http://127.0.0.1:4173/companies");
+      await seen(page, "Northwind Traders Ltd").waitFor();
+      await page.getByRole("button", { name: "Manage", exact: true }).first().click();
+      await page.getByRole("button", { name: "Plan", exact: true }).click();
+      await seen(page, "You do not have access to plans.").waitFor();
+      note("19-plan-change-plans-refused", viewport.name, await page.getByRole("button", { name: "Change plan" }).isDisabled(), "with the plan list refused, no plan change can be sent");
+      await layout(page, "19-plan-change-plans-refused", viewport, { drawer: true });
+    },
+  },
+  {
+    name: "21-bulk-plan-change",
+    run: async (page, viewport) => {
+      await page.goto("http://127.0.0.1:4173/companies");
+      await seen(page, "Northwind Traders Ltd").waitFor();
+      const boxes = page.locator('tbody input[type="checkbox"]');
+      if ((await boxes.count()) < 2) {
+        note("21-bulk-plan-change", viewport.name, true, "(the companies list draws no row checkboxes - the bulk drawer was not drawn)");
+        return;
+      }
+      await boxes.nth(0).check();
+      await boxes.nth(1).check();
+      await page.getByRole("button", { name: /Manage selected/ }).click();
+      await page.getByRole("button", { name: "Plan", exact: true }).click();
+      await seen(page, "Business phone Professional").waitFor();
+      await page.getByRole("radio", { name: /Business phone Professional/ }).check();
+      await says(page, "21-bulk-plan-change", viewport, ["At once, one company after another", "its own billing cycle and seats"]);
+      await layout(page, "21-bulk-plan-change", viewport, { drawer: true });
+    },
+  },
+];
+
+(async () => {
+  fs.mkdirSync(OUT, { recursive: true });
+  await new Promise((resolve) => server.listen(4173, "127.0.0.1", resolve));
+  const browser = await chromium.launch();
+  const only = process.env.ONLY ? process.env.ONLY.split(",") : null;
+  for (const scenario of SCENARIOS) {
+    if (only && !only.some((prefix) => scenario.name.startsWith(prefix))) continue;
+    for (const viewport of VIEWPORTS) {
+      const ctx = { sent: {} };
+      const extra = {
+        "admin/addon/upsert": (request) => {
+          ctx.sent["admin/addon/upsert"] = request.postDataJSON();
+          return { success: true, data: { message: "Add-on updated successfully" } };
+        },
+        "admin/company-ops/plan": (request) => {
+          ctx.sent["admin/company-ops/plan"] = request.postDataJSON();
+          return { success: true, message: "Plan changed.", data: { company: { ...F.COMPANIES[0], plan_uuid: request.postDataJSON().plan_uuid } } };
+        },
+        ...(scenario.extra || {}),
+        ...(scenario.slowPlans
+          ? {
+              "admin/plan/list": async () => {
+                await new Promise((resolve) => setTimeout(resolve, 20000));
+                return F.page(F.PLANS_NEW_SERVER);
+              },
+            }
+          : {}),
+      };
+      const { context, page, problems } = await open(browser, viewport, server, routeFor(scenario.server || "new", extra));
+      try {
+        await scenario.run(page, viewport, ctx);
+        await shot(page, scenario.name, viewport);
+      } catch (error) {
+        note(scenario.name, viewport.name, false, `did not get through: ${String(error.message).split("\n")[0]}`);
+        await shot(page, `${scenario.name}-FAILED`, viewport).catch(() => {});
+      }
+      /* A scenario that has the stand-in server refuse something expects the
+         browser to say so in its console. */
+      const real = problems.filter((problem) => !(scenario.extra && /status of (403|422|500)|Request failed/.test(problem)));
+      note(scenario.name, viewport.name, real.length === 0, real.length ? `browser errors: ${real.slice(0, 3).join(" || ")}` : "no browser errors");
+      await context.close();
+    }
+  }
+  await browser.close();
+  server.close();
+  const failed = results.filter((result) => !result.ok);
+  fs.writeFileSync(path.join(OUT, "report.json"), JSON.stringify(results, null, 2));
+  console.log(`\n${results.length - failed.length} checks passed, ${failed.length} failed. Screenshots in ${OUT}`);
+  process.exit(failed.length ? 1 : 0);
+})();
