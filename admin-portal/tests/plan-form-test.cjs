@@ -6,7 +6,7 @@
  * Support plan (CX) opened as Business phone and was saved as BUSINESS.
  */
 const F = require('./build/plan-form.cjs');
-const { planValidationSchema } = require('./build/plan-schema.cjs');
+const { planValidationSchema, PLAN_SECTIONS } = require('./build/plan-schema.cjs');
 let pass = 0, fail = 0;
 const t = (n, c) => { c ? pass++ : fail++; console.log(`    ${c ? 'PASS' : 'FAIL'}  ${n}`); };
 
@@ -65,6 +65,21 @@ console.log('  --- minutes, texts and MMS a month ---');
   t('a negative is refused', /whole number/.test(F.allowanceProblem('Texts included', '-5')));
   t('empty is fine: not set', F.allowanceProblem('Texts included', '') === null);
   t('in words, for a read-only place', F.allowanceWords(null) === 'not set' && F.allowanceWords(250) === '250');
+  const includes = PLAN_SECTIONS.find((s) => s.id === 'includes').fields;
+  t('the form counts their errors under "Plan includes"', ['free_calls', 'free_sms', 'free_outbound_mms'].every((f) => includes.includes(f)));
+  const schemaErrors = (data) => {
+    const out = {};
+    for (const field of ['free_calls', 'free_sms', 'free_outbound_mms']) {
+      try {
+        planValidationSchema().validateSyncAt(field, data);
+      } catch (e) {
+        out[field] = e.message;
+      }
+    }
+    return out;
+  };
+  t('the form\'s rules pass empty and whole numbers', Object.keys(schemaErrors({ free_calls: '', free_sms: '250', free_outbound_mms: 0 })).length === 0);
+  t('and refuse anything else', Object.keys(schemaErrors({ free_calls: '1.5', free_sms: '-2', free_outbound_mms: 'lots' })).length === 3);
 }
 
 console.log('  --- sold by sales only ---');
@@ -72,6 +87,7 @@ console.log('  --- sold by sales only ---');
   t('read from the row', F.salesLedFromRow({ sales_led: 1 }) === true && F.salesLedFromRow({ sales_led: '1' }) === true && F.salesLedFromRow({ sales_led: true }) === true);
   t('off, and absent, are off', F.salesLedFromRow({ sales_led: 0 }) === false && F.salesLedFromRow({}) === false && F.salesLedFromRow(null) === false);
   t('the words say what the card does', /Talk to sales/.test(F.SALES_LED_ON) && /still prints the price/.test(F.SALES_LED_ON));
+  t('the form counts it under "Pricing page"', PLAN_SECTIONS.find((s) => s.id === 'pricing-page').fields.includes('sales_led'));
 }
 
 console.log(`\n  ${pass} passed, ${fail} failed`);
