@@ -144,9 +144,20 @@ for (const area of areas) {
 
 const tableRows = truth.permissionAreaRows();
 
+/* The fixture is the 21 September census. Routes that began to refuse AFTER it
+   are not in it, and are written in the module as dated amendments
+   (ENFORCEMENT_AMENDMENTS). A label is derived from the census rows plus those,
+   so the evidence for a label is the same sum. */
+const withAmendments = (areaId, counted) => ({
+  enforce: counted.enforce + (truth.ENFORCEMENT_AMENDMENTS || [])
+    .filter((entry) => entry.areaId === areaId)
+    .reduce((n, entry) => n + entry.enforceRows, 0),
+  report: counted.report,
+});
+
 for (const row of tableRows) {
-  const area = areas.find((a) => a.id === row.id);
-  const real = countFor(area.keys);
+  const area = truth.amendedArea(areas.find((a) => a.id === row.id));
+  const real = withAmendments(row.id, countFor(area.keys));
 
   check(`6.${row.id} a "refused" label has a cited enforce-mode route`, () => {
     if (row.status !== 'refused') return;
@@ -276,8 +287,11 @@ check('7.1 the note names the date and does not say a bare "is enforced"', () =>
 check('7.2 every area the note lists as refused really is', () => {
   for (const label of refusedLabels) assert.ok(note.includes(label), `missing: ${label}`);
 });
-check('7.3 the five areas PE-7-a was raised over are named as NOT refused', () => {
-  const mustBeRecorded = ['Numbers', 'Campaigns', 'Messaging and fax', 'Video', 'Billing'];
+check('7.3 the areas PE-7-a was raised over are named as NOT refused', () => {
+  /* Billing was the fifth. Since the round-3 server change four of its routes
+     refuse (ENFORCEMENT_AMENDMENTS), so it is "partly" - still not "refused" -
+     and is checked in 7.3c. */
+  const mustBeRecorded = ['Numbers', 'Campaigns', 'Messaging and fax', 'Video'];
   for (const label of mustBeRecorded) {
     assert.ok(recordedLabels.includes(label), `${label} must be labelled recorded`);
     assert.ok(note.includes(label), `${label} must be named in the note`);
@@ -286,6 +300,13 @@ check('7.3 the five areas PE-7-a was raised over are named as NOT refused', () =
   for (const label of mustBeRecorded) {
     assert.ok(recordedClause.includes(label), `${label} must sit in the recorded clause`);
   }
+});
+check('7.3c Billing is partly refused since the amendment, and never called refused', () => {
+  const billing = tableRows.find((r) => r.id === 'billing');
+  assert.strictEqual(billing.status, 'partly');
+  assert.ok(!refusedLabels.includes('Billing'), 'Billing must not be labelled refused: paying and renewing still only record');
+  assert.ok(/company-addon\/buy/.test(billing.citation) && /plan\/change\/request/.test(billing.citation), 'the citation must name the routes that refuse');
+  assert.ok(/records only on/.test(billing.citation), 'and say where it only records');
 });
 check('7.3b the note carries the unguarded clause and names its areas', () => {
   const unguardedLabels = tableRows.filter((r) => r.status === 'unguarded').map((r) => r.label);

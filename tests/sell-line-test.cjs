@@ -82,12 +82,12 @@ t('Advanced builds on Essentials and Premium on Advanced',
   rung('Advanced').builtOn === 'Essentials' && rung('Premium').builtOn === 'Advanced');
 t('exactly one rung is the recommended one',
   dialer.tiers.filter((x) => x.recommended).length === 1 && rung('Advanced').recommended === true);
-t('the seat floor never drops as you climb',
-  dialer.tiers.every((x, i, a) => i === 0 || x.minimumSeats >= a[i - 1].minimumSeats));
+t('the writing carries no seat floor: that is the record\'s',
+  dialer.tiers.every((x) => !('minimumSeats' in x)));
 
 console.log('  --- the commercial wording ---');
-t('every rung is quoted; this file invents no dialer price',
-  dialer.tiers.every((x) => x.monthlyPerSeat === null));
+t('this file invents no dialer price: no rung of the writing carries one',
+  dialer.tiers.every((x) => !('monthlyPerSeat' in x)));
 t('the note says the price is quoted, and on what', /quoted on your volume/i.test(dialer.note)
   && /list size/i.test(dialer.note) && /how many agents/i.test(dialer.note));
 t('the note says a dialer seat carries a Business phone Pro seat',

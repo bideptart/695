@@ -597,6 +597,20 @@ export type MockOptions = {
   /** Add-on rows the company already holds (POST /api/company-addon/list). */
   heldAddons?: Json[];
   /**
+   * `plan_info` on GET /api/user/info: the company's plan as that answer
+   * carries it, with `plan_requests` for a plan change or a cancellation that
+   * is waiting for the period to end. Unset, the answer carries none.
+   */
+  planInfo?: Record<string, Json>;
+  /**
+   * More of what POST /api/user/current-plan-detail answers, laid over the
+   * mock's own: `current_plan_details` and `license_detail` are merged key by
+   * key, anything else (`next_billing_details`, `next_bill`, `last_billing`)
+   * is taken whole. Unset, the answer is as it was - and carries no
+   * `next_bill`, which is the server before it sent one.
+   */
+  planDetail?: Record<string, Json>;
+  /**
    * More of the company's feature tree (`company_info.plan_features` on GET
    * /api/user/info), laid over what the other options put there: the switches
    * a plan carries, or one an add-on purchase turned on. Unset, the tree is
@@ -901,6 +915,10 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
         return json(ok({
           ...person(ME_UUID, 'Ada', 'Lovelace', 'ACCOUNT_OWNER', OWNER_ROLE_UUID),
           company_uuid: COMPANY_UUID,
+          /* The plan block of the same answer (`plan_requests` is a plan
+             change or a cancellation waiting for the period to end). Sent only
+             where a journey asks for it. */
+          ...(options.planInfo ? { plan_info: options.planInfo } : {}),
           /* The uuid of THIS signed-in session. The real endpoint always sends
              it (default-api UserController.info: device_token = the session
              row AuthMiddleware matched the token to), and POST /api/logout
@@ -1489,17 +1507,21 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
       /* Spare seats, so the Add-people wizard does not route through Stripe.
          The maths is licence total minus used, and the smaller of that and the
          reported free count (add-user-info/index.tsx:192). */
-      case pathname.endsWith('/api/user/current-plan-detail'):
+      case pathname.endsWith('/api/user/current-plan-detail'): {
+        const extra = (options.planDetail || {}) as Record<string, any>;
         return json(ok({
+          ...extra,
           current_plan_details: {
             original_price: 0, discount_enabled: false, discount_price: 0,
             /* The fax quote prorates over what is left of the billing period
                (src/lib/fax-pricing.ts): a one-month plan with 15 days to run. */
             plan_duration: 1,
             plan_expiration_date: new Date(Date.now() + 15 * 86_400_000).toISOString().slice(0, 10),
+            ...(extra.current_plan_details || {}),
           },
-          license_detail: { total_licenses: 10, used_licenses: 2, free_licenses: 8, free_revoked_licenses: 0 },
+          license_detail: { total_licenses: 10, used_licenses: 2, free_licenses: 8, free_revoked_licenses: 0, ...(extra.license_detail || {}) },
         }));
+      }
 
       /* The platform's own check on an email or extension before the wizard
          will move on. 200 here means "nobody has this". */

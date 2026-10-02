@@ -45,6 +45,7 @@ import { normalizeDidCountries } from '@/lib/did-countries';
 import { describeStoredAllowance } from '@/lib/plan-catalogue';
 import { formatMoney, moneyOrUnavailable } from '@/lib/billing-money';
 import { billingModelOf, type PricingPlan } from '@/lib/pricing-cards';
+import { nextBillLines, readNextBill } from '@/lib/next-bill';
 import RateDetails, { RateType } from './rate-details';
 
 interface RateModalState {
@@ -164,6 +165,24 @@ const Plan = () => {
   const planFeatures = features?.plan_features?.billing || {};
   const aiFeatures = features?.plan_features?.ai?.IS_SHOW || false;
   const totalPaybleLicences = dataGetMyPlanDetails?.license_detail?.payable_licenses || 0;
+  /* The next bill as the server will charge it: the plan at the company's own
+     terms, each add-on it holds, and the total, before tax. Null on a server
+     that does not send `next_bill`; the card below then prints what it always
+     did. Nothing here is multiplied or added up (lib/next-bill.ts). */
+  const nextBill = readNextBill(dataGetMyPlanDetails);
+  /* Which plan the next bill is for: the one a pending request moves the
+     company to, when there is one - the bill is then that plan's - and the
+     current one otherwise. A requested plan the list does not name is left
+     unnamed rather than called by the current plan's name. */
+  const planChangePending = Boolean(requestedPlanInfo) && requestedPlanInfo?.action_type !== 'CANCEL';
+  const nextBillRows = nextBill
+    ? nextBillLines(nextBill, {
+        planName: planChangePending
+          ? tempReqPlan?.plan_name
+          : dataGetMyPlanDetails?.current_plan_details?.plan_name,
+        seats: dataGetMyPlanDetails?.license_detail?.payable_licenses,
+      })
+    : [];
   const queryClient: any = useQueryClient();
   const [getTaxes, setGetTaxes] = useState<any>({});
 
@@ -391,6 +410,12 @@ const Plan = () => {
             const nextPrice = Number(dataGetMyPlanDetails?.next_billing_details?.original_price);
             if (!Number.isFinite(nowPrice) || !Number.isFinite(nextPrice)) return null;
             if (nowPrice === nextPrice) return null;
+            /* Where the server sends the next bill itself, the two older
+               fields are not what decides the next charge - a company on a
+               discount has a list price above what it pays and no change coming
+               at all. The banner is then for a plan change that has actually
+               been requested, and for nothing else. */
+            if (nextBill && !planChangePending) return null;
             const cheaper = nextPrice < nowPrice;
             const renews = dataGetMyPlanDetails?.next_billing_details?.next_billing_date;
             return (
@@ -574,6 +599,18 @@ const Plan = () => {
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
+                        {nextBill ? (
+                          /* The whole next bill, as the server will charge it:
+                             not a seat price from the list. */
+                          <h4 className="font-bold text-gray-900  text-base xxl:text-lg" data-testid="next-bill-headline">
+                            {moneyOrUnavailable(nextBill.total)}
+                            <span className="ml-1 text-xs font-normal text-gray-600">
+                              for the next{' '}
+                              {dataGetMyPlanDetails?.current_plan_details?.plan_duration === 12 ? 'year' : 'month'},
+                              before tax
+                            </span>
+                          </h4>
+                        ) : (
                         <h4 className="font-bold text-gray-900  text-base xxl:text-lg">
                           {moneyOrUnavailable(
                             dataGetMyPlanDetails?.next_billing_details?.original_price,
@@ -584,6 +621,7 @@ const Plan = () => {
                             : 'month'}
                           {currentPerUnit}
                         </h4>
+                        )}
                         <span className="text-sm">
                           Auto-renews on{' '}
                           {dataGetMyPlanDetails?.next_billing_details?.next_billing_date
@@ -593,6 +631,39 @@ const Plan = () => {
                             : 'NA'}
                         </span>
                       </div>
+                      {nextBill ? (
+                        <div className="w-full" data-testid="next-bill">
+                          <div className="flex flex-col gap-2 border-t border-gray-100 px-0 pt-3">
+                            <h4 className="font-semibold text-gray-900 text-sm">
+                              Next bill, before tax :
+                            </h4>
+                            {/* One line for the plan, one for each add-on the
+                                account holds, and the total - each the server's
+                                own figure. An add-on the plan includes says so
+                                and shows no charge; a part the server could not
+                                work out says so in words, never as $0. */}
+                            <table className="w-full border-collapse text-sm">
+                              <tbody>
+                                {nextBillRows.map((line) => (
+                                  <tr
+                                    key={line.key}
+                                    data-testid={`next-bill-${line.kind}`}
+                                    className={line.kind === 'total' ? 'border-t border-gray-200 font-semibold text-gray-900' : 'text-gray-800'}
+                                  >
+                                    <td className="py-1.5 pr-3 align-top">
+                                      {line.label}
+                                      {line.detail ? (
+                                        <span className="block text-xs font-normal text-gray-600">{line.detail}</span>
+                                      ) : null}
+                                    </td>
+                                    <td className="py-1.5 text-right align-top tabular-nums">{line.value}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      ) : (
                       <div className="w-full">
                         <div className="flex flex-col gap-2 border-t border-gray-100 px-0 pt-3">
                           <h4 className="font-semibold text-gray-900 text-sm">
@@ -614,6 +685,7 @@ const Plan = () => {
                           </span>
                         </div>
                       </div>
+                      )}
                     </div>
                   ) : null}
 

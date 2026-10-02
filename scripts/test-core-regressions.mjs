@@ -196,6 +196,45 @@ try {
   ]);
   copyFileSync(join(root, 'tests', 'fax-test-run-test.cjs'), join(tests, 'fax-test-run-test.cjs'));
   run(process.execPath, [join(tests, 'fax-test-run-test.cjs')]);
+  /* What each plan sells as an add-on, as the pricing comparison and Billing's
+     plan comparison print it: from the `addons` list each plan row carries, in
+     the three states the provider can set, with a sentence and no list of the
+     portal's own where the server sends none. The test also reads the
+     comparison's sources through the `src` link in this fixture and fails if
+     an add-on name, key or price is typed into them again. */
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/lib/plan-addons.ts', '--bundle', '--platform=node', '--format=cjs',
+    `--outfile=${join(tests, 'plan-addons.build.cjs')}`,
+  ]);
+  copyFileSync(join(root, 'tests', 'plan-addons-test.cjs'), join(tests, 'plan-addons-test.cjs'));
+  run(process.execPath, [join(tests, 'plan-addons-test.cjs')]);
+  /* The next bill is the server's own - the plan at the company's terms, each
+     held add-on and the total, before tax - printed part by part with nothing
+     added up in the portal, a part the server could not work out said in
+     words, and the old display kept where the answer carries no `next_bill`. */
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/lib/next-bill.ts', '--bundle', '--platform=node', '--format=cjs',
+    `--outfile=${join(tests, 'next-bill.build.cjs')}`,
+  ]);
+  copyFileSync(join(root, 'tests', 'next-bill-test.cjs'), join(tests, 'next-bill-test.cjs'));
+  run(process.execPath, [join(tests, 'next-bill-test.cjs')]);
+  /* No plan price list is kept in the portal: the Sell and Support ladder the
+     pricing page fell back on, the four-plan list in plan-catalogue.ts and the
+     prices beside the product writing are gone, and the test reads the sources
+     to keep them gone. It reuses the product-plans, product-plans-live,
+     plan-catalogue and pricing-cards bundles made at the top. */
+  copyFileSync(join(root, 'tests', 'no-typed-plan-prices-test.cjs'), join(tests, 'no-typed-plan-prices-test.cjs'));
+  run(process.execPath, [join(tests, 'no-typed-plan-prices-test.cjs')]);
+  /* What the Roles screens say the server does about the billing permissions:
+     the September census is left as measured, and the four billing routes that
+     have begun to refuse since - add-on buy and stop, plan change and its
+     withdrawal - are a dated amendment the labels are derived from. */
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/lib/server-enforcement-truth.ts', '--bundle', '--platform=node', '--format=cjs',
+    `--outfile=${join(tests, 'server-enforcement-truth.build.cjs')}`,
+  ]);
+  copyFileSync(join(root, 'tests', 'server-enforcement-amendments-test.cjs'), join(tests, 'server-enforcement-amendments-test.cjs'));
+  run(process.execPath, [join(tests, 'server-enforcement-amendments-test.cjs')]);
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);
