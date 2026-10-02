@@ -290,6 +290,27 @@ export const faxRefusalOf = (error: unknown): string => {
   ).trim();
 };
 
+/**
+ * What the dialog says when a licence could not be bought because this person
+ * may not buy one, or null when the refusal is about something else.
+ *
+ * Adding a fax line and buying a licence are different permissions on the
+ * server: somebody who may add lines can use a spare licence, and is answered
+ * 403 when the dialog tries to buy one for them. The licence answer's
+ * `can_buy` does not know that - it says whether a licence is on sale to the
+ * company - so the dialog only finds out at the purchase. The server's own
+ * sentence is given first; then what was and was not done, and who can do it.
+ */
+export const licencePurchaseNotAllowed = (error: unknown): string | null => {
+  if (Number((error as any)?.response?.status) !== 403) return null;
+  const said = faxRefusalOf(error) || 'You do not have permission to buy a fax licence.';
+  return (
+    `${/[.!?]$/.test(said) ? said : `${said}.`} Nothing was charged and no fax line was added. ` +
+    'A fax licence has to be bought by somebody who may change what the company pays for, on Billing \u203a Add-ons. ' +
+    'Once a licence is spare you can add this line with it.'
+  );
+};
+
 export const lineAddedText = (didNumber: string, personName?: string | null): string =>
   personName ? `${didNumber} is now ${personName}'s fax line.` : `${didNumber} is now a fax line on this account.`;
 

@@ -547,6 +547,21 @@ export type MockOptions = {
     quoteAfterRefusal?: Json;
     stock?: Json[];
   };
+  /**
+   * Released numbers that can still be brought back (GET /api/did/pending-release,
+   * POST /api/did/undo-release/:uuid). The endpoint is answered whenever
+   * `numbers` is set; a number released during the journey joins the list.
+   *
+   * `coolingOffDays` is the server's figure for how long that is - 30 unless
+   * a journey says otherwise, and `null` for a server that sends none.
+   * `rows` are numbers already released when the page opens. `undo` is what
+   * bringing a row back answers instead of doing it, by the row's uuid.
+   */
+  pendingRelease?: {
+    coolingOffDays?: number | null;
+    rows?: Json[];
+    undo?: Record<string, Refusal>;
+  };
   /** The plans on sale, as GET /api/plan/list returns them. Unset, the list is empty as before. */
   plans?: Json[];
   /** The company's saved cards, as POST /api/card/list returns them. */
@@ -763,6 +778,9 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
     };
   };
   const refused = (message: string, status = 422) => ({ status, body: { success: false, message } });
+  /* The numbers that have been released and can still be brought back. */
+  const coolingOffDays = options.pendingRelease && 'coolingOffDays' in options.pendingRelease ? options.pendingRelease.coolingOffDays : 30;
+  let pendingRelease: any[] = [...((options.pendingRelease?.rows as any[]) || [])];
   /* What the number order remembers: whether an amount has been refused, and
      how many orders were taken. */
   const numberOrder = { refused: false, placed: 0 };
@@ -1180,7 +1198,49 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
         const row = account.numbers.find((candidate) => String(candidate?.did_number || '').replace(/\D/g, '') === wanted);
         if (!row) return json(refused('That number is not on this account.', 404).body, 404);
         account.numbers = account.numbers.filter((candidate) => candidate !== row);
+        pendingRelease = [
+          {
+            uuid: `released-${row.uuid}`,
+            did_number: row.did_number,
+            did_name: row.did_name,
+            did_type: row.did_type,
+            did_country: row.did_country,
+            released_at: '2026-10-02T09:00:00.000Z',
+            release_on: '2026-11-01T09:00:00.000Z',
+            days_left: coolingOffDays ?? 30,
+            /* Kept so that bringing it back can put the row on the account again. */
+            was: row,
+          },
+          ...pendingRelease,
+        ];
         return json({ success: true, data: { message: 'Number released. It is kept for 30 days in case you need it back, then given back to the carrier.' } });
+      }
+
+      /* The numbers that can still be brought back, and for how long. */
+      case pathname.endsWith('/api/did/pending-release') && Array.isArray(account.numbers):
+        return json(ok({
+          rows: pendingRelease.map(({ was: _was, ...row }) => row),
+          ...(coolingOffDays === null || coolingOffDays === undefined ? {} : { cooling_off_days: coolingOffDays }),
+        }));
+
+      /* Bringing one back: it returns unassigned, with no call handling. */
+      case pathname.includes('/api/did/undo-release/') && Array.isArray(account.numbers): {
+        const uuid = decodeURIComponent(pathname.split('/api/did/undo-release/')[1] || '');
+        const refusedUndo = options.pendingRelease?.undo?.[uuid];
+        if (refusedUndo) {
+          /* The carrier no longer has it, or it has been given out again: it
+             is no longer something that can be brought back. */
+          if (refusedUndo.status === 409) pendingRelease = pendingRelease.filter((candidate) => candidate.uuid !== uuid);
+          return json(refusedUndo.body, refusedUndo.status);
+        }
+        const row = pendingRelease.find((candidate) => candidate.uuid === uuid);
+        if (!row) return json(refused('That number is not waiting to be released.', 404).body, 404);
+        pendingRelease = pendingRelease.filter((candidate) => candidate !== row);
+        account.numbers = [
+          ...account.numbers,
+          { ...(row.was || {}), uuid: (row.was && row.was.uuid) || uuid, did_number: row.did_number, did_name: row.did_name, user_uuid: null, owner_uuid: null, owner_type: null, User: null, forward_call_actions: null },
+        ];
+        return json({ success: true, data: { message: `${row.did_number} is back on the account. It is unassigned and has no forwarding; set those up again from Numbers.` } });
       }
 
       /* --- buying a call number --------------------------------------------

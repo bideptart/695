@@ -231,6 +231,43 @@ test.describe('the fax card', () => {
     await expect(page.getByText('will end with the current plan period')).toHaveCount(0);
   });
 
+  /* Buying and stopping an add-on now ask the server for the permission to
+     change what the company pays for. Somebody without it is answered 403, and
+     is told so in the server's own words - not "something went wrong". */
+  const NOT_ALLOWED = 'You do not have permission to change what this company pays for.';
+
+  test('somebody who may not buy an add-on is told so in the server\'s words, and nothing is bought', async ({ page }) => {
+    const api = await openAddOns(page, {
+      savedCards: [{ uuid: 'card-1', last4: '4242', brand: 'visa' }],
+      refuse: { '/api/company-addon/buy': refusal(NOT_ALLOWED, 'billing.action.change_plan') },
+    });
+    await card(page, 'Fax line').getByRole('button', { name: 'Buy licences' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('Total today');
+    await dialog.getByText('4242').click();
+    await dialog.getByRole('button', { name: /^Pay \$/ }).click();
+
+    await expect.poll(() => api.count('/api/company-addon/buy')).toBe(1);
+    await expect(page.getByText(NOT_ALLOWED).first()).toBeVisible();
+    /* Not said to have been bought, and the licences are what they were. */
+    await expect(page.getByText(/Payment completed|Added to your plan/)).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(card(page, 'Fax line').getByTestId('fax-fact-Fax licences')).toHaveText('2 held · 1 in use · 1 spare');
+  });
+
+  test('somebody who may not stop an add-on is told so in the server\'s words, and it goes on', async ({ page }) => {
+    const api = await openAddOns(page, {
+      refuse: { '/api/company-addon/cancel': refusal(NOT_ALLOWED, 'billing.action.change_plan') },
+    });
+    const fax = card(page, 'Fax line');
+    await fax.getByRole('button', { name: 'Stop' }).click();
+    await page.getByTestId('stop-addon').getByRole('button', { name: 'Stop at the end of the period' }).click();
+    await expect.poll(() => api.count('/api/company-addon/cancel')).toBe(1);
+    await expect(page.getByText(NOT_ALLOWED).first()).toBeVisible();
+    await expect(page.getByText('will end with the current plan period')).toHaveCount(0);
+  });
+
   test('"Add a fax line" asks who the line is for, and uses the spare licence', async ({ page }) => {
     const api = await openAddOns(page);
     await card(page, 'Fax line').getByRole('button', { name: 'Add a fax line' }).click();

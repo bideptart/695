@@ -213,6 +213,42 @@ test.describe('no licence is spare', () => {
     neverTheOldWay(api);
   });
 
+  /* Adding a fax line and buying a licence are different permissions on the
+     server. Somebody who may add lines but not change what the company pays is
+     shown the price - the licence answer cannot know - and is refused at the
+     purchase, with a 403. The dialog says what that means. */
+  test('somebody who may add lines but not buy a licence is told so clearly, and nothing is charged or added', async ({ page }) => {
+    const said = 'You do not have permission to change what this company pays for.';
+    const api = await openDialog(page, {
+      faxLicence: { held: 0 },
+      refuse: { '/api/company-addon/buy': refusal(said, 'billing.action.change_plan') },
+    });
+    const dialog = dialogOf(page);
+    await dialog.getByRole('button', { name: /^\+1212555/ }).first().click();
+    await dialog.getByRole('button', { name: 'Continue to payment' }).click();
+    await expect(dialog.getByTestId('fax-licence-quote')).toContainText('Total today');
+    await payWithSavedCard(page);
+
+    await expect.poll(() => api.count('/api/company-addon/buy')).toBe(1);
+    const notice = dialog.getByTestId('fax-licence-not-allowed');
+    await expect(notice).toHaveText(
+      `${said} Nothing was charged and no fax line was added. ` +
+        'A fax licence has to be bought by somebody who may change what the company pays for, on Billing › Add-ons. ' +
+        'Once a licence is spare you can add this line with it.',
+    );
+    /* The card form is gone: trying another card would be refused the same way. */
+    await expect(dialog.getByRole('button', { name: /^Pay \$/ })).toHaveCount(0);
+    /* No line was added, and nothing says one was. */
+    expect(api.count('/api/fax/assign-line')).toBe(0);
+    await expect(page.getByText(/is now .* fax line/)).toHaveCount(0);
+    neverTheOldWay(api);
+
+    /* Back to the number: the dialog is still usable, for when a licence is spare. */
+    await dialog.getByRole('button', { name: 'Back' }).click();
+    await expect(dialog.getByTestId('fax-licence-not-allowed')).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: 'Continue to payment' })).toBeVisible();
+  });
+
   test('a licence that does not arrive: it says what is true, and adds nothing', async ({ page }) => {
     const api = await openDialog(page, { faxLicence: { held: 0, arrives: 'never' } });
     const dialog = dialogOf(page);

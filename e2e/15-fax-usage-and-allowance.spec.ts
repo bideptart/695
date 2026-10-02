@@ -345,6 +345,26 @@ test.describe('the composer', () => {
     expect(keys[0]).toBe(keys[1]);
   });
 
+  /* A plan with no fax rates cannot send a fax; the server says so, and says
+     that receiving is not affected (docs/FAX-ROUND-3.md, A6). */
+  test('a plan with no fax rates: the server\'s sentence is shown, and the composer stays open', async ({ page }) => {
+    const said = 'Faxes cannot be sent on your plan yet: it has no fax rates. Faxes you receive are not affected.';
+    const api = await openComposer(page, {
+      refuse: { '/api/fax/send': { status: 422, body: { success: false, error: { message: said } } } },
+    });
+    await page.getByLabel('Recipient').fill('+14155559000');
+    await attach(page);
+    await sendButton(page).click();
+
+    await expect(page.getByText(said).first()).toBeVisible();
+    await expect.poll(() => api.count('/api/fax/send')).toBe(1);
+    /* Nothing is said to have been sent, and the fax is still there. */
+    await expect(page.getByText(/Fax sent/)).toHaveCount(0);
+    await expect(sendButton(page)).toBeEnabled();
+    await expect(page.getByLabel('Recipient')).toHaveValue('+14155559000');
+    await expect(page.locator('.mcm-doc')).toBeVisible();
+  });
+
   test('"Send again" says what the allowance means for that fax, not that it will be charged', async ({ page }) => {
     /* The failed fax has four pages and its line has 150 left: sending it
        again costs nothing, so the question must not promise a charge. */
