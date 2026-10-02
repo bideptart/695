@@ -115,6 +115,16 @@ t('renews on', term('renews').label === 'Renews on' && term('renews').value === 
 t('active', term('status').value === 'Active' && term('status').tone === 'good');
 t('not a trial', term('trial').value === 'Not a trial');
 t('seats', term('seats').value === '14');
+/* The words are the back office's one vocabulary, lib/planState: this page says what the Plans list and the plan change say. */
+const PS = require('./bundle-source.cjs')('src/lib/planState.ts');
+t('a cycle is worded as lib/planState words it, whatever the length', [1, 3, 6, 12, 24, 0, null].every((m) => O.cycleWords(m) === PS.cycleWords(m)));
+t('and a product line likewise', ['BUSINESS', 'SELL', 'CX', 'SUPPORT', 'AI', 'ai', 'LOGISTICS', null].every((l) => O.productLineWords(l) === PS.productLineWords(l)));
+t('every line lib/planState lists has its word here', PS.PRODUCT_LINES.every((line) => O.productLineWords(line.key) === line.label));
+t('every cycle it lists has its word here', PS.CYCLES.every((cycle) => O.cycleWords(cycle.months) === cycle.label));
+{
+  const source = require('fs').readFileSync(require('path').join(__dirname, '..', 'src/components/CompanyPlanDetails/overview.ts'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  t('this module keeps no word of its own for a line or a cycle', !/Business phone|Contact centre|Sales dialer|AI agents?|"Annual"|"Yearly"|"Monthly"/.test(source) && /from "@\/lib\/planState"/.test(source));
+}
 t('twelve months is Annual, as the Plans list, the plan change and the pricing page say', O.cycleWords(12) === 'Annual' && O.cycleWords(12) !== 'Yearly');
 t('three and six months in the checkout\'s words', O.cycleWords(3) === 'Every 3 months' && O.cycleWords(6) === 'Every 6 months');
 t('a length nobody named is still said', O.cycleWords(24) === 'Every 24 months');

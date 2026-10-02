@@ -37,7 +37,6 @@
 import {
   COULD_NOT_BE_WORKED_OUT,
   NOT_SET,
-  PLAN_WORDS,
   answerList,
   answerWith,
   countWords,
@@ -52,6 +51,7 @@ import {
   plural,
   unreadParts,
 } from "../BackOffice/words";
+import { cycleWords, productLineWords } from "@/lib/planState";
 
 const record = (value: unknown): Record<string, unknown> | null =>
   value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
@@ -316,20 +316,12 @@ export interface Term {
   tone: "plain" | "good" | "warn" | "bad";
 }
 
-/* A line this back office has no name for is printed as it was sent. It is
-   never called "Business phone" for want of a name - that is how a Support
-   plan came to be saved as a Business phone one. */
-export const productLineWords = (value: string | null): string | null => {
-  if (!value) return null;
-  /* The line's key is one of five words in capitals, not an id: it is matched as written by the server. */
-  const key = value.toUpperCase();
-  return Object.prototype.hasOwnProperty.call(PLAN_WORDS.productLines, key) ? PLAN_WORDS.productLines[key] : value;
-};
-
-export const cycleWords = (months: number | null): string | null => {
-  if (months === null || months <= 0) return null;
-  return Object.prototype.hasOwnProperty.call(PLAN_WORDS.cycles, months) ? PLAN_WORDS.cycles[months] : `Every ${countWords(months)} months`;
-};
+/* The words for a product line and a billing cycle are the back office's one
+   vocabulary, `@/lib/planState`: the Plans list, the plan change and this page
+   say the same. A line it has no name for is printed as it was sent - never
+   as "Business phone" for want of a name, which is how a Support plan came to
+   be saved as a Business phone one. */
+export { cycleWords, productLineWords };
 
 const STATUS_WORDS: Record<string, { words: string; tone: Term["tone"] }> = {
   ACTIVE: { words: "Active", tone: "good" },

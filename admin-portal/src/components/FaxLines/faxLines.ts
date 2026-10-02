@@ -186,6 +186,8 @@ export type LineStateKind = "live" | "released" | "gone" | "unknown";
 export interface LineStateWords {
   kind: LineStateKind;
   words: string;
+  /** The same in fewer words, for a narrow column: "Released · 19 days left". The whole of it is in `words`. */
+  brief: string;
   detail: string | null;
   /** A released line on its last day: the nightly job gives it back tonight. */
   dueTonight: boolean;
@@ -203,21 +205,33 @@ export const lineStateWords = (line: unknown): LineStateWords => {
   const releaseOn = dayWords(row.release_on);
   const daysLeft = knownCount(row.days_left);
 
-  if (state === "live") return { kind: "live", words: "Live", detail: null, dueTonight: false };
+  if (state === "live") return { kind: "live", words: "Live", brief: "Live", detail: null, dueTonight: false };
 
   if (state === "released") {
     /* No days left is not "0 days left", as if that were a count like any
        other: the line is due to go back to the carrier tonight. */
     if (daysLeft === 0) {
       const parts = [releasedAt ? `released ${releasedAt}` : null, "the nightly job gives it back to the carrier tonight"];
-      return { kind: "released", words: "Released — due to go tonight", detail: parts.filter(Boolean).join(" · "), dueTonight: true };
+      return {
+        kind: "released",
+        words: "Released — due to go tonight",
+        brief: "Released · due tonight",
+        detail: parts.filter(Boolean).join(" · "),
+        dueTonight: true,
+      };
     }
     const left = daysLeft === null ? "days left not sent" : `${plural(daysLeft, "day")} left`;
     const parts = [
       releasedAt ? `released ${releasedAt}` : null,
       releaseOn ? `given back to the carrier on ${releaseOn}` : "can still be brought back by the company",
     ];
-    return { kind: "released", words: `Released, waiting — ${left}`, detail: parts.filter(Boolean).join(" · "), dueTonight: false };
+    return {
+      kind: "released",
+      words: `Released, waiting — ${left}`,
+      brief: `Released · ${left}`,
+      detail: parts.filter(Boolean).join(" · "),
+      dueTonight: false,
+    };
   }
 
   if (state === "gone") {
@@ -225,13 +239,14 @@ export const lineStateWords = (line: unknown): LineStateWords => {
       releasedAt ? `released ${releasedAt}` : null,
       releaseOn ? `given back to the carrier ${releaseOn}` : "given back to the carrier",
     ];
-    return { kind: "gone", words: "Gone", detail: parts.filter(Boolean).join(" · "), dueTonight: false };
+    return { kind: "gone", words: "Gone", brief: "Gone", detail: parts.filter(Boolean).join(" · "), dueTonight: false };
   }
 
   const said = knownText(row.state);
   return {
     kind: "unknown",
     words: said ? `State “${said}”` : "State not sent",
+    brief: said ? `State “${said}”` : "State not sent",
     detail: "this back office does not know that state",
     dueTonight: false,
   };
@@ -402,6 +417,8 @@ export const faxLinesRequest = (filters: {
 export interface CarrierWords {
   listed: boolean | null;
   headline: string;
+  /** The headline in a word or two, for a narrow column: "Listed", "Not listed". */
+  brief: string;
   lines: string[];
 }
 
@@ -413,11 +430,12 @@ export const carrierWords = (body: unknown): CarrierWords | null => {
   const status = knownText(answer.status);
   const application = knownText(answer.application);
   if (listed === false) {
-    return { listed, headline: "The carrier does not list this number", lines: status ? [`Status: ${status}`] : [] };
+    return { listed, headline: "The carrier does not list this number", brief: "Not listed", lines: status ? [`Status: ${status}`] : [] };
   }
   return {
     listed,
     headline: listed === true ? "The carrier lists this number" : "The carrier answered, without saying whether it lists the number",
+    brief: listed === true ? "Listed" : "Answered",
     lines: [`Status: ${status ?? "not given"}`, `Application: ${application ?? "none named"}`],
   };
 };
@@ -440,3 +458,36 @@ export interface CompanyPin {
 /** The company a row can be narrowed to, or null when the row does not carry its id. */
 export const companyPinOf = (row: Pick<FaxLineRow, "company">): CompanyPin | null =>
   row.company.uuid ? { uuid: row.company.uuid, name: row.company.name } : null;
+
+/* ---- how the list is laid out ------------------------------------------------------- */
+
+/* The list is laid out by the width of its own box, not of the window: the
+ * same panel sits on the Fax lines screen, inside a company's page, and
+ * beside a navigation that can be folded away.
+ *
+ *   full    eight columns, one thing each. Needs the width for all eight.
+ *   folded  five columns, two things in a cell: number and added, company and
+ *           whose it is, pages and licence, the state, the carrier. Nothing is
+ *           out of sight sideways - the state and the Ask the carrier button
+ *           are what the screen is opened for.
+ *   cards   a card for each line, two abreast when there is room.
+ *
+ * The widths are the least each table layout can be drawn at without cutting
+ * a column off: the sum of its columns' widths, and the box's two borders.
+ */
+export type FaxLayout = "full" | "folded" | "cards";
+
+export const FAX_FULL_FROM = 1584;
+export const FAX_FOLDED_FROM = 944;
+
+/** The layout for a box of this width. Before the box has been measured: folded. */
+export const faxLayoutFor = (boxWidth: number | null): FaxLayout => {
+  if (boxWidth === null || !Number.isFinite(boxWidth)) return "folded";
+  if (boxWidth >= FAX_FULL_FROM) return "full";
+  if (boxWidth >= FAX_FOLDED_FROM) return "folded";
+  return "cards";
+};
+
+/** A line's licence and what else its usage counted, as one line under the meter of the folded layout. */
+export const underTheMeter = (row: Pick<FaxLineRow, "licence" | "usage">): string =>
+  [row.licence.words, row.usage.percent === null ? null : row.usage.detail].filter(Boolean).join(" \u00b7 ");

@@ -112,6 +112,23 @@ t('a company id of GUID shape with letters outside hex is kept exactly', d.compa
 t('and the link to the company carries it unchanged', S.stockRowActions({ state: 'assigned', stage: 'live', company_uuid: ODD, company_name: 'Calder Valley Vets' })[0].to === `/company-info/${ODD}/plan-details`);
 t("a row's own id is its key, exactly", S.stockRow({ uuid: ' Zz-9 ', did_number: '1' }).key === ' Zz-9 ');
 
+console.log('  --- nothing off the right edge: how the list is laid out ---');
+t('seven columns where there is room for seven', S.stockLayoutFor(960) === 'full' && S.stockLayoutFor(1600) === 'full' && S.stockLayoutFor(S.STOCK_FULL_FROM) === 'full');
+t('four folded columns in a narrower box', S.stockLayoutFor(704) === 'folded' && S.stockLayoutFor(338) === 'folded' && S.stockLayoutFor(S.STOCK_FULL_FROM - 1) === 'folded');
+t('before the box is measured: seven', S.stockLayoutFor(null) === 'full');
+{
+  const fs = require('fs');
+  const path = require('path');
+  const screen = fs.readFileSync(path.join(__dirname, '..', 'src/components/DIDInventory/index.tsx'), 'utf8');
+  const widths = (from, to) => (screen.slice(screen.indexOf(from), screen.indexOf(to, screen.indexOf(from))).match(/width: (\d+)/g) || []).map((w) => Number(w.slice(7)));
+  const full = widths('const COLUMNS: Column<StockRow>[] = [', 'const FOLDED_COLUMNS');
+  const folded = widths('const FOLDED_COLUMNS: Column<StockRow>[] = [', 'const rowKey');
+  t('the seven columns fit the box they are chosen for', full.length === 7 && full.reduce((a, b) => a + b, 0) <= S.STOCK_FULL_FROM - 2);
+  t('the folded ones fit the box of a 1024 px window', folded.length === 3 && folded.reduce((a, b) => a + b, 0) + full[6] <= 702);
+}
+t('whether it is a fax line is still said in the folded cell', S.faxLineWords({ faxLine: true, faxLineSaid: true }) === 'fax line' && S.faxLineWords({ faxLine: false, faxLineSaid: true }) === 'not a fax line');
+t('and "not read" is not "not said"', S.faxLineWords({ faxLine: null, faxLineSaid: true }) === 'fax line not read' && S.faxLineWords({ faxLine: null, faxLineSaid: false }) === 'fax line not said');
+
 console.log('  --- the row as printed ---');
 let r = S.stockRow({ uuid: 'u-1', did_number: '12125551000', did_type: 'local', country: 'US', region: 'NY', city: 'New York', monthly_cost: 1.15, state: 'free', stage: 'shelf' });
 t('the number carries its plus', r.number === '+12125551000');

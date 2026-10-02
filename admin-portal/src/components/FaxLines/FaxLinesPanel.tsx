@@ -1,7 +1,15 @@
-/* The fax lines table with its filters and paging.
+/* The fax lines list with its filters and paging.
  *
  * Used twice: by the Fax lines screen (every line on the platform) and by a
  * company's Plan Details (that company's lines only).
+ *
+ * THE WHOLE OF A LINE IS IN SIGHT. The state of a line and what the carrier
+ * says about it are what this list is opened for, so they are never off the
+ * right edge. The list is laid out by the width of its own box (faxLines.ts,
+ * faxLayoutFor): eight columns where there is room for eight; five where
+ * there is not, with two things folded into a cell; and a card for each line
+ * when the box is narrower still. Nothing is shrunk to fit and nothing has to
+ * be scrolled sideways.
  *
  * One company's lines are reached from the list itself: the search finds a
  * company by its name, and the funnel beside a company's name narrows the
@@ -15,7 +23,7 @@
  * The carrier is asked about one line, when somebody presses "Ask the
  * carrier", and never for the list.
  */
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ListFilter, RotateCw, X } from "lucide-react";
 import { Link } from "react-router";
@@ -25,6 +33,7 @@ import Pager from "../BackOffice/Pager";
 import { Pill, type PillTone } from "../BackOffice/Pill";
 import SearchBox from "../BackOffice/SearchBox";
 import { failureWords, readFailure, type Failure } from "../BackOffice/failure";
+import { useBoxWidth } from "../BackOffice/useBoxWidth";
 import { idInPath } from "../BackOffice/words";
 import { askCarrierAboutLine, getFaxLines } from "./action";
 import UsageMeter from "./UsageMeter";
@@ -33,11 +42,14 @@ import {
   FAX_LINE_STATES,
   carrierWords,
   companyPinOf,
+  faxLayoutFor,
   faxLinesRequest,
   includedPagesWords,
   readFaxLines,
+  underTheMeter,
   type CarrierWords,
   type CompanyPin,
+  type FaxLayout,
   type FaxLineRow,
   type LineStateKind,
 } from "./faxLines";
@@ -47,7 +59,7 @@ export const FAX_PERMISSION = "fax.view";
 /* A little taller than the usual row, for the meter's bar between its two
    lines - and no more, so that a window 800 px tall shows eight lines. A
    sentence that does not fit its cell is cut with an ellipsis and is whole in
-   the tooltip. */
+   the tooltip; on a card it is whole. */
 const FAX_ROW_HEIGHT = 50;
 
 type CarrierState =
@@ -56,85 +68,269 @@ type CarrierState =
   | { phase: "failed"; failure: Failure };
 
 const STATE_TONE: Record<LineStateKind, PillTone> = { live: "green", released: "amber", gone: "slate", unknown: "slate" };
+const stateTone = (row: FaxLineRow): PillTone => (row.state.dueTonight ? "red" : STATE_TONE[row.state.kind]);
 
 const askButton =
-  "rounded-lg border border-grey-400 bg-white px-2.5 py-1 text-[12px] font-medium text-secondary hover:border-primary hover:text-primary";
+  "shrink-0 rounded-lg border border-grey-400 bg-white px-2.5 py-1 text-[12px] font-medium text-secondary hover:border-primary hover:text-primary";
 
-const CarrierCell = memo(({ row, state, onAsk }: { row: FaxLineRow; state: CarrierState | undefined; onAsk: (uuid: string) => void }) => {
-  if (!row.uuid) return <span className="text-[12px] text-grey-700">Line id not sent</span>;
-  if (!state) {
-    /* Always offered. The server asks the carrier about a line by its NUMBER,
-       so a line with no carrier id on record can be asked about - and is the
-       line most worth asking about. The note says what is missing; it hides nothing. */
-    return (
-      <span className="flex min-w-0 items-center gap-x-2">
-        <button type="button" className={`${askButton} shrink-0`} onClick={() => onAsk(row.uuid)}>
-          Ask the carrier
-        </button>
-        {row.carrierIdKnown === false ? (
-          <span
-            className="min-w-0 truncate text-[12px] leading-4 text-grey-700"
-            title="No carrier id on record. The platform holds no carrier id for this line; the carrier is asked about it by its number."
-            data-testid="carrier-id-note"
-          >
-            {CARRIER_ID_NOT_KNOWN}
-          </span>
-        ) : null}
-      </span>
-    );
-  }
-  if (state.phase === "asking") {
-    return (
-      <span className="text-[12px] text-grey-700" role="status">
-        Asking the carrier&hellip;
-      </span>
-    );
-  }
+const CARRIER_ID_TITLE = "No carrier id on record. The platform holds no carrier id for this line; the carrier is asked about it by its number.";
 
-  let main: string;
-  let sub: string | null;
+/* What the carrier said, or why it did not: a few words, and the rest of it. */
+const carrierSaid = (state: Exclude<CarrierState, { phase: "asking" }>): { brief: string; main: string; rest: string | null } => {
   if (state.phase === "failed") {
     /* The server's own sentence is shown: that the line was not found, or that the carrier could not be asked just now. */
-    main =
-      state.failure.kind === "needs-update"
-        ? "Asking needs the server update"
-        : state.failure.kind === "refused"
-          ? "No access to ask the carrier"
-          : "No answer from the carrier";
-    sub = state.failure.kind === "failed" || state.failure.kind === "session" ? failureWords(state.failure, "what the carrier says", FAX_PERMISSION).body : null;
-  } else if (!state.words) {
-    main = "The carrier’s answer could not be read";
-    sub = null;
-  } else {
-    main = state.words.headline;
-    sub = state.words.lines.join(" · ") || null;
+    const rest =
+      state.failure.kind === "failed" || state.failure.kind === "session"
+        ? failureWords(state.failure, "what the carrier says", FAX_PERMISSION).body
+        : null;
+    if (state.failure.kind === "needs-update") return { brief: "Needs the server update", main: "Asking needs the server update", rest };
+    if (state.failure.kind === "refused") return { brief: "No access", main: "No access to ask the carrier", rest };
+    return { brief: "No answer", main: "No answer from the carrier", rest };
   }
+  if (!state.words) return { brief: "Not readable", main: "The carrier’s answer could not be read", rest: null };
+  return { brief: state.words.brief, main: state.words.headline, rest: state.words.lines.join(" · ") || null };
+};
 
+/**
+ * The Ask the carrier button and what came back. Always offered: the server
+ * asks the carrier about a line by its NUMBER, so a line with no carrier id
+ * on record can be asked about - and is the line most worth asking about.
+ * The note says what is missing; it hides nothing.
+ */
+const CarrierCell = memo(
+  ({ row, state, onAsk, card = false }: { row: FaxLineRow; state: CarrierState | undefined; onAsk: (uuid: string) => void; card?: boolean }) => {
+    if (!row.uuid) return <span className="text-[12px] text-grey-700">Line id not sent</span>;
+    if (!state) {
+      return (
+        <span className={card ? "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1" : "flex min-w-0 flex-col items-start gap-0.5"}>
+          <button type="button" className={askButton} onClick={() => onAsk(row.uuid)}>
+            Ask the carrier
+          </button>
+          {row.carrierIdKnown === false ? (
+            <span
+              className={`max-w-full text-[12px] leading-4 text-grey-700 ${card ? "" : "truncate"}`}
+              title={CARRIER_ID_TITLE}
+              data-testid="carrier-id-note"
+            >
+              {CARRIER_ID_NOT_KNOWN}
+            </span>
+          ) : null}
+        </span>
+      );
+    }
+    if (state.phase === "asking") {
+      return (
+        <span className="text-[12px] text-grey-700" role="status">
+          Asking the carrier&hellip;
+        </span>
+      );
+    }
+
+    const said = carrierSaid(state);
+    return (
+      <span className="flex min-w-0 items-center gap-2" data-testid="carrier-answer">
+        {card ? (
+          <span className="min-w-0 flex-1 text-[13px] leading-5">
+            <span className="block break-words text-secondary">{said.main}</span>
+            {said.rest ? <span className="block break-words text-[12px] leading-4 text-grey-700">{said.rest}</span> : null}
+          </span>
+        ) : (
+          <TwoLines main={said.brief} sub={said.rest} title={[said.main, said.rest].filter(Boolean).join(" — ")} />
+        )}
+        <button
+          type="button"
+          aria-label="Ask the carrier again"
+          title="Ask the carrier again"
+          onClick={() => onAsk(row.uuid)}
+          className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-grey-700 hover:bg-[#f2f4f7] hover:text-primary"
+        >
+          <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      </span>
+    );
+  },
+);
+CarrierCell.displayName = "CarrierCell";
+
+/* A company's name, as a link to its plan details, and the funnel that narrows the list to it. */
+const CompanyName = ({ row, onCompany }: { row: FaxLineRow; onCompany: (pin: CompanyPin) => void }) => {
+  const pin = companyPinOf(row);
+  if (!pin) return <OneLine>{row.company.name}</OneLine>;
   return (
-    <span className="flex min-w-0 items-center gap-2" data-testid="carrier-answer">
-      <TwoLines main={main} sub={sub} title={[main, sub].filter(Boolean).join(" — ")} />
+    <span className="flex min-w-0 items-center gap-1">
+      <Link
+        to={`/company-info/${idInPath(pin.uuid)}/plan-details`}
+        title={`${pin.name} — open its plan details`}
+        className="min-w-0 truncate leading-5 text-grey-800 hover:text-primary hover:underline"
+      >
+        {pin.name}
+      </Link>
       <button
         type="button"
-        aria-label="Ask the carrier again"
-        title="Ask the carrier again"
-        onClick={() => onAsk(row.uuid)}
-        className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-grey-700 hover:bg-[#f2f4f7] hover:text-primary"
+        aria-label={`Show only ${pin.name}’s fax lines`}
+        title={`Show only ${pin.name}’s fax lines`}
+        onClick={() => onCompany(pin)}
+        className="grid h-5 w-5 shrink-0 place-items-center rounded-md text-grey-700 hover:bg-[#f2f4f7] hover:text-primary"
       >
-        <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
+        <ListFilter className="h-3.5 w-3.5" aria-hidden="true" />
       </button>
     </span>
   );
-});
-CarrierCell.displayName = "CarrierCell";
+};
 
-const rowKey = (row: FaxLineRow) => row.key;
+const StateCell = ({ row }: { row: FaxLineRow }) => (
+  <span className="block min-w-0" title={[row.state.words, row.state.detail].filter(Boolean).join(" — ")}>
+    <Pill tone={stateTone(row)}>{row.state.brief}</Pill>
+    {row.state.detail ? <span className="mt-0.5 block truncate text-[12px] leading-4 text-grey-700">{row.state.detail}</span> : null}
+  </span>
+);
+
+type FaxColumn = Column<FaxLineRow, CarrierState | undefined>;
+
+const numberCell = (row: FaxLineRow) => <span className="tabular-nums">{row.number}</span>;
+const personCell = (row: FaxLineRow) => (row.assigned ? <OneLine>{row.person}</OneLine> : <span className="text-grey-700">Nobody</span>);
+
+/* Eight columns, one thing each: for a box wide enough to show all eight. */
+const fullColumns = (onAsk: (uuid: string) => void, onCompany: (pin: CompanyPin) => void): FaxColumn[] => [
+  { key: "number", header: "Fax number", width: 150, cell: (row) => <OneLine strong>{numberCell(row)}</OneLine> },
+  { key: "company", header: "Company", width: 200, cell: (row) => <CompanyName row={row} onCompany={onCompany} /> },
+  { key: "person", header: "Belongs to", width: 150, cell: personCell },
+  { key: "added", header: "Added", width: 100, cell: (row) => <OneLine>{row.addedOn}</OneLine> },
+  {
+    key: "licence",
+    header: "Licence",
+    width: 250,
+    cell: (row) => (
+      <TwoLines main={row.licence.words} sub={row.licence.detail} title={[row.licence.words, row.licence.detail].filter(Boolean).join(" — ")} />
+    ),
+  },
+  { key: "usage", header: "Pages this month", width: 260, cell: (row) => <UsageMeter usage={row.usage} /> },
+  { key: "state", header: "State", width: 235, cell: (row) => <StateCell row={row} /> },
+  { key: "carrier", header: "The carrier says", width: 235, cell: (row, extra) => <CarrierCell row={row} state={extra} onAsk={onAsk} /> },
+];
+
+/* Five columns, two things in a cell, so that the state and the carrier are
+   in sight on a laptop without scrolling sideways. Their widths add up to the
+   least the box can be for this layout (faxLines.ts, FAX_FOLDED_FROM). */
+const foldedColumns = (onAsk: (uuid: string) => void, onCompany: (pin: CompanyPin) => void): FaxColumn[] => [
+  {
+    key: "number",
+    header: "Fax number · added",
+    width: 140,
+    cell: (row) => (
+      <TwoLines main={<span className="font-medium">{numberCell(row)}</span>} sub={`added ${row.addedOn}`} title={`${row.number} — added ${row.addedOn}`} />
+    ),
+  },
+  {
+    key: "company",
+    header: "Company · belongs to",
+    width: 180,
+    cell: (row) => (
+      <span className="block min-w-0">
+        <CompanyName row={row} onCompany={onCompany} />
+        <span className="block truncate text-[12px] leading-4 text-grey-700" title={row.person}>
+          {row.person}
+        </span>
+      </span>
+    ),
+  },
+  /* On a company's own page there is no company to name: the cell is whose line it is. */
+  { key: "person", header: "Belongs to", width: 180, cell: personCell },
+  {
+    key: "usage",
+    header: "Pages this month · licence",
+    width: 250,
+    cell: (row) => <UsageMeter usage={row.usage} under={underTheMeter(row)} />,
+  },
+  { key: "state", header: "State", width: 200, cell: (row) => <StateCell row={row} /> },
+  { key: "carrier", header: "The carrier says", width: 170, cell: (row, extra) => <CarrierCell row={row} state={extra} onAsk={onAsk} /> },
+];
+
+/* A card for one line: everything about it, each sentence whole. */
+const FaxLineCard = memo(
+  ({
+    row,
+    state,
+    showCompany,
+    onAsk,
+    onCompany,
+  }: {
+    row: FaxLineRow;
+    state: CarrierState | undefined;
+    showCompany: boolean;
+    onAsk: (uuid: string) => void;
+    onCompany: (pin: CompanyPin) => void;
+  }) => (
+    <article className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-grey-300 bg-white px-3 py-2.5 text-[13px] leading-5" data-fax-card data-fax-line>
+      <div className="flex min-w-0 items-center justify-between gap-2">
+        <div className="min-w-0 truncate font-medium tabular-nums text-secondary">{row.number}</div>
+        <span className="min-w-0 shrink">
+          <Pill tone={stateTone(row)} title={row.state.words}>
+            {row.state.brief}
+          </Pill>
+        </span>
+      </div>
+      {row.state.detail ? <div className="break-words text-[12px] leading-4 text-grey-700">{row.state.detail}</div> : null}
+      {showCompany ? <CompanyName row={row} onCompany={onCompany} /> : null}
+      <div className="break-words text-[12px] leading-4 text-grey-700">
+        {row.assigned ? `Belongs to ${row.person}` : "Belongs to nobody"} &middot; added {row.addedOn}
+      </div>
+      <UsageMeter usage={row.usage} wrap />
+      <div className="break-words text-[12px] leading-4 text-grey-800">
+        <span className="text-grey-700">Licence: </span>
+        {row.licence.words}
+        {row.licence.detail ? <span className="text-grey-700"> &middot; {row.licence.detail}</span> : null}
+      </div>
+      <CarrierCell row={row} state={state} onAsk={onAsk} card />
+    </article>
+  ),
+);
+FaxLineCard.displayName = "FaxLineCard";
+
+/* The cards' box: it scrolls up and down inside itself like the table's, and never sideways. */
+const CardList = ({
+  children,
+  busy,
+  dimmed,
+  fill,
+  showing,
+}: {
+  children: ReactNode;
+  busy: boolean;
+  dimmed: boolean;
+  fill: boolean;
+  showing: string;
+}) => {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (box.current) box.current.scrollTop = 0;
+  }, [showing]);
+  return (
+    <div
+      ref={box}
+      role="region"
+      aria-label="Fax lines"
+      aria-busy={busy}
+      tabIndex={0}
+      data-testid="fax-lines-cards"
+      style={fill ? { minHeight: 480 } : undefined}
+      className={`@container relative w-full min-w-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain bg-[#f8fafc] outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+        fill ? "[contain:size]" : "min-h-0"
+      }`}
+    >
+      <div className={`grid grid-cols-1 gap-2 p-2 @[640px]:grid-cols-2 ${dimmed ? "opacity-60" : ""}`}>{children}</div>
+    </div>
+  );
+};
+
 const selectClass =
   "h-8 min-w-0 max-w-full rounded-lg border border-grey-400 bg-white px-2 text-[13px] text-secondary outline-none focus:border-primary";
+const rowKey = (row: FaxLineRow) => row.key;
 
 interface FaxLinesPanelProps {
   /** Only this company's lines; the company filter and column are left out. */
   companyUuid?: string;
-  /** Inside another page: the table takes a bounded height of its own. */
+  /** Inside another page: the list takes a bounded height of its own. */
   embedded?: boolean;
   /** Told once when this server does not have the fax lines route. */
   onServerLacksIt?: () => void;
@@ -148,6 +344,8 @@ const FaxLinesPanel = ({ companyUuid, embedded = false, onServerLacksIt }: FaxLi
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(25);
   const [carrier, setCarrier] = useState<Record<string, CarrierState>>({});
+  const [panel, panelWidth] = useBoxWidth<HTMLDivElement>();
+  const layout: FaxLayout = faxLayoutFor(panelWidth);
 
   const request = useMemo(
     () => faxLinesRequest({ companyUuid: companyUuid ?? company?.uuid, state, search, page, limit }),
@@ -188,85 +386,12 @@ const FaxLinesPanel = ({ companyUuid, embedded = false, onServerLacksIt }: FaxLi
     setPage(1);
   }, []);
 
-  const columns = useMemo<Column<FaxLineRow, CarrierState | undefined>[]>(() => {
-    const all: Column<FaxLineRow, CarrierState | undefined>[] = [
-      {
-        key: "number",
-        header: "Fax number",
-        width: 150,
-        cell: (row) => (
-          <OneLine strong>
-            <span className="tabular-nums">{row.number}</span>
-          </OneLine>
-        ),
-      },
-      {
-        key: "company",
-        header: "Company",
-        width: 200,
-        cell: (row) => {
-          const pin = companyPinOf(row);
-          if (!pin) return <OneLine>{row.company.name}</OneLine>;
-          return (
-            <span className="flex min-w-0 items-center gap-1">
-              <Link
-                to={`/company-info/${idInPath(pin.uuid)}/plan-details`}
-                title={`${pin.name} — open its plan details`}
-                className="min-w-0 truncate leading-5 text-grey-800 hover:text-primary hover:underline"
-              >
-                {pin.name}
-              </Link>
-              <button
-                type="button"
-                aria-label={`Show only ${pin.name}’s fax lines`}
-                title={`Show only ${pin.name}’s fax lines`}
-                onClick={() => onCompany(pin)}
-                className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-grey-700 hover:bg-[#f2f4f7] hover:text-primary"
-              >
-                <ListFilter className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            </span>
-          );
-        },
-      },
-      {
-        key: "person",
-        header: "Belongs to",
-        width: 150,
-        cell: (row) => (row.assigned ? <OneLine>{row.person}</OneLine> : <span className="text-grey-700">Nobody</span>),
-      },
-      { key: "added", header: "Added", width: 100, cell: (row) => <OneLine>{row.addedOn}</OneLine> },
-      {
-        key: "licence",
-        header: "Licence",
-        width: 262,
-        cell: (row) => (
-          <TwoLines main={row.licence.words} sub={row.licence.detail} title={[row.licence.words, row.licence.detail].filter(Boolean).join(" — ")} />
-        ),
-      },
-      { key: "usage", header: "Pages this month", width: 300, cell: (row) => <UsageMeter usage={row.usage} /> },
-      {
-        key: "state",
-        header: "State",
-        width: 300,
-        cell: (row) => (
-          <span className="block min-w-0" title={[row.state.words, row.state.detail].filter(Boolean).join(" — ")}>
-            <Pill tone={row.state.dueTonight ? "red" : STATE_TONE[row.state.kind]}>{row.state.words}</Pill>
-            {row.state.detail ? (
-              <span className="mt-0.5 block truncate text-[12px] leading-4 text-grey-700">{row.state.detail}</span>
-            ) : null}
-          </span>
-        ),
-      },
-      {
-        key: "carrier",
-        header: "The carrier says",
-        width: 320,
-        cell: (row, extra) => <CarrierCell row={row} state={extra} onAsk={onAsk} />,
-      },
-    ];
-    return companyUuid ? all.filter((column) => column.key !== "company") : all;
-  }, [companyUuid, onAsk, onCompany]);
+  const columns = useMemo<FaxColumn[]>(() => {
+    const all = layout === "full" ? fullColumns(onAsk, onCompany) : foldedColumns(onAsk, onCompany);
+    /* On a company's own page the company is not named; with every company's lines the folded "belongs to" is in the company's cell. */
+    if (companyUuid) return all.filter((column) => column.key !== "company");
+    return layout === "full" ? all : all.filter((column) => column.key !== "person");
+  }, [layout, companyUuid, onAsk, onCompany]);
 
   const extraFor = useCallback((row: FaxLineRow) => carrier[row.uuid], [carrier]);
 
@@ -292,13 +417,15 @@ const FaxLinesPanel = ({ companyUuid, embedded = false, onServerLacksIt }: FaxLi
   ) : undefined;
 
   return (
-    /* On the Fax lines screen the card takes what the window has left and its
-       table box is never shorter than six rows (DataTable); it is not clipped,
-       so that its own least height can count that floor. Inside a company's
-       page it is as tall as its rows, up to a limit. */
+    /* On the Fax lines screen the panel takes what the window has left and its
+       list is never shorter than a floor of its own; it is not clipped, so
+       that its own least height can count that floor. Inside a company's page
+       it is as tall as its lines, up to a limit. */
     <div
+      ref={panel}
       className={`flex min-w-0 flex-col rounded-xl border border-grey-300 bg-white ${embedded ? "max-h-[520px] overflow-hidden" : "flex-1"}`}
       data-testid="fax-lines-panel"
+      data-layout={layout}
     >
       <div className="shrink-0 border-b border-grey-300 px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-2">
@@ -334,8 +461,8 @@ const FaxLinesPanel = ({ companyUuid, embedded = false, onServerLacksIt }: FaxLi
               <span className="min-w-0 truncate">Only {company.name}</span>
               <button
                 type="button"
-                aria-label={`Show every company’s fax lines again`}
-                title="Show every company’s fax lines again"
+                aria-label={"Show every company’s fax lines again"}
+                title={"Show every company’s fax lines again"}
                 onClick={() => onCompany(null)}
                 className="grid h-6 w-6 shrink-0 place-items-center rounded-md hover:bg-white"
               >
@@ -352,22 +479,43 @@ const FaxLinesPanel = ({ companyUuid, embedded = false, onServerLacksIt }: FaxLi
         )}
       </div>
 
-      <DataTable
-        label="Fax lines"
-        testId="fax-lines-table"
-        columns={columns}
-        rows={rows}
-        rowKey={rowKey}
-        extraFor={extraFor}
-        phase={isPending ? "loading" : isPlaceholderData ? "updating" : "ready"}
-        notice={notice}
-        skeletonRows={embedded ? 3 : 10}
-        rowHeight={FAX_ROW_HEIGHT}
-        showing={showing}
-        fill={!embedded}
-      />
+      {layout === "cards" ? (
+        <CardList busy={isPending || isPlaceholderData} dimmed={isPlaceholderData} fill={!embedded} showing={showing}>
+          {notice ? (
+            <div className="col-span-full rounded-xl border border-grey-300 bg-white">{notice}</div>
+          ) : isPending ? (
+            Array.from({ length: embedded ? 2 : 4 }, (_, index) => (
+              <div key={`skeleton-${index}`} aria-hidden="true" className="flex h-[176px] flex-col gap-3 rounded-xl border border-grey-300 bg-white p-3">
+                <span className="h-3.5 w-32 animate-pulse rounded bg-[#eef1f5]" />
+                <span className="h-3 w-44 animate-pulse rounded bg-[#eef1f5]" />
+                <span className="h-3 w-full animate-pulse rounded bg-[#eef1f5]" />
+                <span className="h-3 w-40 animate-pulse rounded bg-[#eef1f5]" />
+              </div>
+            ))
+          ) : (
+            rows.map((row) => (
+              <FaxLineCard key={row.key} row={row} state={carrier[row.uuid]} showCompany={!companyUuid} onAsk={onAsk} onCompany={onCompany} />
+            ))
+          )}
+        </CardList>
+      ) : (
+        <DataTable
+          label="Fax lines"
+          testId="fax-lines-table"
+          columns={columns}
+          rows={rows}
+          rowKey={rowKey}
+          extraFor={extraFor}
+          phase={isPending ? "loading" : isPlaceholderData ? "updating" : "ready"}
+          notice={notice}
+          skeletonRows={embedded ? 3 : 10}
+          rowHeight={FAX_ROW_HEIGHT}
+          showing={showing}
+          fill={!embedded}
+        />
+      )}
 
-      {/* Under the table, not over it: it arrives with the rows, and here its arrival moves none of them. */}
+      {/* Under the list, not over it: it arrives with the lines, and here its arrival moves none of them. */}
       {data && !notice ? (
         <div
           className="shrink-0 border-t border-grey-300 px-4 py-1.5 text-[12px] leading-4 text-grey-700 lg:truncate"

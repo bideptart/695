@@ -31,17 +31,20 @@ import { memo, useCallback, useMemo, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { AccessDenied, FailureNotice, StateNotice } from "../BackOffice/Notice";
-import DataTable, { OneLine, type Column } from "../BackOffice/DataTable";
+import DataTable, { OneLine, TwoLines, type Column } from "../BackOffice/DataTable";
 import Pager from "../BackOffice/Pager";
 import { Pill, type PillTone } from "../BackOffice/Pill";
 import SearchBox from "../BackOffice/SearchBox";
 import { readFailure, type Failure } from "../BackOffice/failure";
 import { useAccess } from "../BackOffice/useAccess";
+import { useBoxWidth } from "../BackOffice/useBoxWidth";
 import { countWords, moneyWords } from "../BackOffice/words";
 import { getInventoryLevels, getInventoryList } from "./action";
 import {
+  faxLineWords,
   readStockLevels,
   readStockList,
+  stockLayoutFor,
   stockTabs,
   type InventoryListFilters,
   type StockKind,
@@ -129,6 +132,38 @@ const COLUMNS: Column<StockRow>[] = [
         </Link>
       )),
   },
+];
+
+/* The same seven things in four columns, for a box too narrow for seven:
+   nothing is left off the right edge. Their widths add up to 680. */
+const FOLDED_COLUMNS: Column<StockRow>[] = [
+  {
+    key: "number",
+    header: "Number · type",
+    width: 140,
+    cell: (row) => <TwoLines main={<span className="font-medium tabular-nums">{row.number}</span>} sub={row.type} title={`${row.number} — ${row.type}`} />,
+  },
+  {
+    key: "what",
+    header: "What it is · fax line",
+    width: 270,
+    cell: (row) => {
+      const under = [row.described.detail, faxLineWords(row.described)].filter(Boolean).join(" · ");
+      return (
+        <span className="block min-w-0" title={[row.described.words, under].join(" — ")}>
+          <Pill tone={KIND_TONE[row.described.kind]}>{row.described.words}</Pill>
+          <span className={`mt-0.5 block truncate text-[12px] leading-4 ${row.described.faxLine === true ? "text-[#1f4f9c]" : "text-grey-700"}`}>{under}</span>
+        </span>
+      );
+    },
+  },
+  {
+    key: "where",
+    header: "Where · per month",
+    width: 170,
+    cell: (row) => <TwoLines main={row.where} sub={row.monthlyKnown ? `${row.monthly} a month` : `Cost ${row.monthly.toLowerCase()}`} title={`${row.where} — ${row.monthly}`} />,
+  },
+  COLUMNS[COLUMNS.length - 1],
 ];
 
 const rowKey = (row: StockRow) => row.key;
@@ -405,6 +440,8 @@ const StockNumbers = memo(() => {
   });
 
   const showing = useMemo(() => JSON.stringify(filters), [filters]);
+  const [card, cardWidth] = useBoxWidth<HTMLDivElement>();
+  const layout = stockLayoutFor(cardWidth);
 
   const onSearch = useCallback((text: string) => {
     setSearch(text);
@@ -450,7 +487,7 @@ const StockNumbers = memo(() => {
        window the page scrolls down to the card instead of squeezing the rows
        out of it. Not clipped: the card's own least height has to be able to
        count that floor. */
-    <div className="flex min-w-0 flex-1 flex-col rounded-xl border border-grey-300 bg-white" data-testid="stock-numbers">
+    <div ref={card} className="flex min-w-0 flex-1 flex-col rounded-xl border border-grey-300 bg-white" data-testid="stock-numbers" data-layout={layout}>
       <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-grey-300 px-4 py-2.5">
         <Tabs tabs={data?.tabs ?? TABS_BEFORE_THE_ANSWER} known={Boolean(data)} value={status} onChange={onTab} />
         {/* Beside the tabs when there is room for both, on a line of its own when there is not; the search takes what is left, up to a limit. */}
@@ -469,7 +506,7 @@ const StockNumbers = memo(() => {
       <DataTable
         label="Number stock"
         testId="stock-table"
-        columns={COLUMNS}
+        columns={layout === "full" ? COLUMNS : FOLDED_COLUMNS}
         rows={rows}
         rowKey={rowKey}
         phase={isPending ? "loading" : isPlaceholderData ? "updating" : "ready"}
