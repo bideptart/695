@@ -70,6 +70,7 @@ export const iconMap: Record<IconType, (typeof Icons)[keyof typeof Icons]> = {
   Download: Icons.Download,
   AddAppIcon: Icons.AddAppIcon,
   TaskIcon: Icons.TaskIcon,
+  ParkIcon: Icons.ParkIcon,
   PDFIcon: Icons.PDFIcon,
   LinkIcon: Icons.LinkIcon,
   PhoneIcon1: Icons.PhoneIcon1,
