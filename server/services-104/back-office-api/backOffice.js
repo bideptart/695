@@ -30,6 +30,15 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 
 exports.MARKER = "MCM_BACK_OFFICE_API_V1";
+/* MCM_BACK_OFFICE_API_V2 - what the review of the live patch asked for is in
+   this same file (apply-back-office-api-2.sh installs it): a fax line's
+   licence says whether the plan includes it; every answer says which of its
+   parts could NOT BE READ (`unread`), so that "none" and "not read" are never
+   the same null; an organisation that is named and cannot be read is refused;
+   the companies on a plan are counted across the platform; a page beyond the
+   ceiling is refused; and the company record the back office is given is
+   made of named fields (companyInfo) instead of the company's whole row. */
+exports.MARKER_2 = "MCM_BACK_OFFICE_API_V2";
 
 const text = (value) => String(value === null || value === undefined ? "" : value).trim();
 const plain = (row) => (row && typeof row.get === "function" ? row.get({ plain: true }) : row);
@@ -161,22 +170,46 @@ function onPricingPage(planRow, { seatCost } = {}) {
 exports.onPricingPage = onPricingPage;
 
 /* THE ORGANISATION. The back office is opened for one organisation (the portal
-   sends it as X-ORG-ID, and the administrator's guard keeps it as `org_id`),
-   and its other lists - companies, numbers, the stock - show that
-   organisation's companies. So do these: when an organisation is given, a
-   company outside it is not counted, not listed and not found. When none is
-   given nothing is narrowed, as the stock list has it. */
+   sends it as the X-ORG-ID header), and its other lists - companies, numbers,
+   the stock - show that organisation's companies. So do a company's overview
+   and the fax lines: when an organisation is given, a company outside it is
+   not listed and not found. When none is given nothing is narrowed, as the
+   stock list has it.
+
+   AN ORGANISATION THAT IS NAMED AND CANNOT BE READ IS REFUSED (orgAsk). It
+   used to narrow nothing: a header that was blank, too long or not a key was
+   taken for no header at all, and the answer was then every organisation's -
+   the opposite of what was asked. */
 const orgOf = (value) => idOf(typeof value === "number" ? String(value) : value);
 exports.orgOf = orgOf;
+exports.ORG_NOT_READABLE = "The organisation named in X-ORG-ID is not an organisation's id.";
+
+/** The X-ORG-ID header, as the request carries it:
+ *
+ *    { ok: true, org: null }        no header: nothing is narrowed
+ *    { ok: true, org }              a key: only that organisation's companies
+ *    { ok: false, status: 422, message }   a header that is there and is not a
+ *                                   key - blank, over 64 letters, other
+ *                                   characters, sent twice */
+function orgAsk(header) {
+    if (header === undefined || header === null) return { ok: true, org: null };
+    const org = idOf(header);
+    return org ? { ok: true, org } : refuse(exports.ORG_NOT_READABLE);
+}
+exports.orgAsk = orgAsk;
 
 /** How many companies are on each of these plans: ONE statement for the whole
-    page, grouped by plan - never one a plan. A deleted company is not counted. */
-function planCountsStatement(planUuids, org) {
-    const scope = orgOf(org);
+ *  page, grouped by plan - never one a plan. A deleted company is not counted.
+ *
+ *  ACROSS THE PLATFORM, whichever organisation the back office is open for: a
+ *  plan is the platform's, and "how many companies are on it" is asked before
+ *  it is deactivated or repriced - for every company that will meet the
+ *  change, not for one organisation's share of them. */
+function planCountsStatement(planUuids) {
     return {
         sql: "SELECT c.plan_uuid, COUNT(*) AS companies_count, SUM(CASE WHEN c.plan_status = 'ACTIVE' THEN 1 ELSE 0 END) AS companies_active_count"
-            + ` FROM companies c WHERE c.deleted_at IS NULL AND c.plan_uuid IN (:plans)${scope ? " AND c.website_uuid = :org" : ""} GROUP BY c.plan_uuid`,
-        replacements: Object.assign({ plans: planUuids }, scope ? { org: scope } : {}),
+            + " FROM companies c WHERE c.deleted_at IS NULL AND c.plan_uuid IN (:plans) GROUP BY c.plan_uuid",
+        replacements: { plans: planUuids },
     };
 }
 exports.planCountsStatement = planCountsStatement;
@@ -525,14 +558,35 @@ function lastStatusStatement(companyUuid) {
 }
 exports.lastStatusStatement = lastStatusStatement;
 
+/* The parts of the overview that can fail to be read, in the order they are
+   named in `unread`. Each is the path of the key it leaves null (or, for the
+   company's status, unable to tell suspended from deactivated). */
+const OVERVIEW_PARTS = ["plan", "company.status", "next_bill.plan_amount", "next_bill.addons", "addons", "pending_request", "pending_request.plan_name", "history"];
+exports.OVERVIEW_PARTS = OVERVIEW_PARTS;
+
 /** The answer of POST /api/admin/company-ops/overview.
  *
  *  `nextBill` is helpers/planWiringStore.nextBill's `next_bill` - the object
  *  the tenant's current-plan answer carries - handed in whole and handed on
- *  whole. `history` is null when it could not be read, [] when there is none. */
-function overview({ company, plan, lastStatusAction, nextBill, held, request, requestedPlan, history, seatCost } = {}) {
+ *  whole. `history` is null when it could not be read, [] when there is none.
+ *
+ *  `unread` names the parts that COULD NOT BE READ, so that a null that means
+ *  "not read" is told from a null that means "none": `pending_request: null`
+ *  with "pending_request" in `unread` is "it is not known whether anything is
+ *  waiting", and with it absent is "nothing is waiting". It is [] when
+ *  everything was read. `failed` is what the caller could not read (names
+ *  from OVERVIEW_PARTS); the next bill's own nulls are added here - its
+ *  add-ons are null only when they could not be read. A plan amount that is
+ *  null because no price is set is NOT in `unread`: that was read, and there
+ *  is none. */
+function overview({ company, plan, lastStatusAction, nextBill, held, request, requestedPlan, history, seatCost, failed } = {}) {
     const row = plain(company);
     const planRow = plain(plan);
+    const notRead = new Set(Array.isArray(failed) ? failed : []);
+    if (!nextBill) { notRead.add("next_bill.plan_amount"); notRead.add("next_bill.addons"); }
+    else if (nextBill.addons === null || nextBill.addons === undefined) notRead.add("next_bill.addons");
+    if (!Array.isArray(held)) notRead.add("addons");
+    if (!Array.isArray(history)) notRead.add("history");
     return {
         company: {
             uuid: row.uuid,
@@ -555,6 +609,7 @@ function overview({ company, plan, lastStatusAction, nextBill, held, request, re
         addons: Array.isArray(held) ? held.map(heldAddon) : null,
         pending_request: pendingRequest(request, requestedPlan),
         history: Array.isArray(history) ? history.map(historyRow) : null,
+        unread: OVERVIEW_PARTS.filter((name) => notRead.has(name)),
     };
 }
 exports.overview = overview;
@@ -576,6 +631,12 @@ exports.FAX_LINES_MAX_LIMIT = 200;
 exports.FAX_LINES_BAD_STATE = "The state must be live, released or gone.";
 exports.FAX_LINES_BAD_COMPANY = "That is not a company's id.";
 exports.FAX_LINES_BAD_PAGE = "The page and the limit must be whole numbers of 1 or more.";
+/* The furthest page that is answered. Not a figure of the business: a page
+   number beyond anything the table could hold is refused in a sentence here,
+   so that it never reaches the database as an offset it would refuse in words
+   of its own. */
+exports.FAX_LINES_MAX_PAGE = 10000;
+exports.FAX_LINES_PAGE_TOO_FAR = "There is no page that far: the page must be no more than 10000.";
 
 /** POST /api/admin/fax/lines, read from its body:
  *  `{ company_uuid?, state?, search?, page?, limit? }`. Nothing asked for is
@@ -599,6 +660,7 @@ function faxLinesAsk(body) {
         if (figure === null || !Number.isInteger(figure) || figure < 1) return refuse(exports.FAX_LINES_BAD_PAGE);
         ask[name] = figure;
     }
+    if (ask.page > exports.FAX_LINES_MAX_PAGE) return refuse(exports.FAX_LINES_PAGE_TOO_FAR);
     ask.limit = Math.min(ask.limit, exports.FAX_LINES_MAX_LIMIT);
     return ask;
 }
@@ -653,7 +715,8 @@ function faxLinesStatements(ask, org) {
     const filter = where.length ? ` WHERE ${where.join(" AND ")}` : "";
     return {
         list: {
-            sql: "SELECT f.uuid, f.did_number, f.company_uuid, c.name AS company_name, f.user_uuid, u.first_name, u.last_name,"
+            /* (the company's plan is read for one thing: whether that plan includes the licence) */
+            sql: "SELECT f.uuid, f.did_number, f.company_uuid, c.name AS company_name, c.plan_uuid AS company_plan_uuid, f.user_uuid, u.first_name, u.last_name,"
                 + ` f.state, f.added_at, f.released_at, f.carrier_id ${FAX_LINES_FROM}${filter}`
                 + " ORDER BY FIELD(f.state, 'live', 'released', 'gone'), f.added_at DESC, f.did_number LIMIT :limit OFFSET :offset",
             replacements: Object.assign({}, replacements, { limit: ask.limit, offset: (ask.page - 1) * ask.limit }),
@@ -684,11 +747,18 @@ exports.carrierIdKnown = carrierIdKnown;
  *  holds has none.
  *
  *    lineUuids   the company's live fax lines, oldest first
- *    rows        its fax licence rows
+ *    rows        its fax licence rows, each as it is STORED - with
+ *                `included_in_plan: true` on a row the company's plan
+ *                includes (the renewal's own answer, faxLicenceStore.
+ *                rowsForRenewal)
  *    capacity    helpers/faxLicence.capacity, handed in: asked of ONE row it
  *                says how many of its licences are held and how many stay
  *
- *  Gives a Map of line uuid -> `{ status, unit_price, ends_at }`. */
+ *  Gives a Map of line uuid -> `{ status, unit_price, ends_at, included }`.
+ *  `unit_price` is the price the row carries; `included` is whether the plan
+ *  includes the licence - the renewal then charges nothing for it, whatever
+ *  that price is. An included licence is stored at the list price, so without
+ *  `included` a free licence read as one that costs. */
 function licencesFor(lineUuids, rows, capacity, today) {
     const units = [];
     const list = (Array.isArray(rows) ? rows : []).map(plain).filter(Boolean)
@@ -697,7 +767,7 @@ function licencesFor(lineUuids, rows, capacity, today) {
         for (const row of list) {
             const held = capacity([row], 0, today);
             if ((held.continuing > 0) !== staying) continue;
-            for (let unit = 0; unit < held.held; unit += 1) units.push({ status: row.status, unit_price: given(row.unit_price), ends_at: day(row.ends_at) });
+            for (let unit = 0; unit < held.held; unit += 1) units.push({ status: row.status, unit_price: given(row.unit_price), ends_at: day(row.ends_at), included: row.included_in_plan === true });
         }
     }
     const behind = new Map();
@@ -715,8 +785,15 @@ exports.licencesFor = licencesFor;
  *    usage     this month's figures for the line (helpers/faxLicence.
  *              usageLines' entry), or null when the SMS service could not be
  *              asked: then every figure is null, not 0
- *    licence   licencesFor's entry, or nothing */
-function faxLineRow(raw, { now, usage, licence } = {}) {
+ *    licence   licencesFor's entry, or nothing
+ *    licenceUnread   true when the company's licences (or whether its plan
+ *              includes them) could not be read
+ *
+ *  `unread` names what could not be read for THIS row: "licence" on a live
+ *  line whose licence is null because it could not be read (without it, null
+ *  is "the company holds none for this line"), "usage" when the five figures
+ *  are null. It is [] when everything was read. */
+function faxLineRow(raw, { now, usage, licence, licenceUnread } = {}) {
     const state = exports.FAX_LINE_STATES.includes(raw.state) ? raw.state : null;
     const released = state === "live" ? null : moment(raw.released_at);
     const due = state === "released" && released ? new Date(released.getTime() + exports.RELEASE_KEEP_DAYS * DAY_MS) : null;
@@ -735,20 +812,28 @@ function faxLineRow(raw, { now, usage, licence } = {}) {
         /* the day the nightly job gives it back, and how many days that is from now */
         release_on: due ? day(due) : null,
         days_left: due ? Math.max(Math.ceil((due.getTime() - at.getTime()) / DAY_MS), 0) : null,
-        licence: state === "live" && licence ? { status: licence.status, unit_price: licence.unit_price, ends_at: licence.ends_at } : null,
+        licence: state === "live" && licence && !licenceUnread ? { status: licence.status, unit_price: licence.unit_price, ends_at: licence.ends_at, included: licence.included === true } : null,
         used: figure("used"),
         remaining: figure("remaining"),
         faxes: figure("faxes"),
         charged_pages: figure("charged_pages"),
         cost: figure("cost"),
         carrier_id_known: carrierIdKnown(raw.carrier_id),
+        unread: [state === "live" && licenceUnread ? "licence" : null, usage ? null : "usage"].filter(Boolean),
     };
 }
 exports.faxLineRow = faxLineRow;
 
-/** The answer of POST /api/admin/fax/lines. */
-function faxLinesAnswer({ ask, total, includedPages, rows } = {}) {
-    return { total: count(total), page: ask.page, limit: ask.limit, included_pages: count(includedPages), rows };
+/** The answer of POST /api/admin/fax/lines. `includedUnread` is true when
+    what a line includes could not be read: `included_pages` is then null and
+    `unread` says ["included_pages"] - without it, null is "not set". */
+function faxLinesAnswer({ ask, total, includedPages, includedUnread, rows } = {}) {
+    return {
+        total: count(total), page: ask.page, limit: ask.limit,
+        included_pages: includedUnread ? null : count(includedPages),
+        rows,
+        unread: includedUnread ? ["included_pages"] : [],
+    };
 }
 exports.faxLinesAnswer = faxLinesAnswer;
 
@@ -759,6 +844,12 @@ exports.faxLinesAnswer = faxLinesAnswer;
 exports.LINE_NOT_NAMED = "Say which fax line: uuid.";
 exports.LINE_NOT_FOUND = "That fax line was not found.";
 exports.CARRIER_NOT_ASKED = "The carrier could not be asked about this number just now. Nothing was changed. Please try again in a moment.";
+/* How many times a minute one administrator may ask the carrier, and what is
+   said to the one who asks more. A patience, not a price: each question is a
+   call to the carrier on the provider's account. */
+exports.CARRIER_ASKS_A_MINUTE = 10;
+exports.CARRIER_TOO_MANY = "The carrier has been asked too many times in a minute. Please try again in a minute.";
+exports.NOT_READ_NOW = "That could not be read just now. Nothing was changed. Please try again in a moment.";
 
 /** POST /api/admin/fax/lines/carrier, read from its body: `{ uuid }`. */
 function carrierAsk(body) {
@@ -844,6 +935,56 @@ function stockAnswer(answer, faxUuids) {
     return Object.assign({}, answer, { rows: answer.rows.map((row) => stockRow(row, faxUuids)) });
 }
 exports.stockAnswer = stockAnswer;
+
+/* =============================================================================
+ * 7. The company record the back office is given (MCM_BACK_OFFICE_API_V2)
+ * ========================================================================== */
+
+/* GET /api/admin/company/info/:uuid answered the company's WHOLE row to the
+ * back-office browser: the payment provider's customer id (`stripe_token`),
+ * the name of the company's own database (`db_name`), the row's internal id,
+ * a second copy of its feature tree, and the two proof columns. The answer is
+ * now made of the fields the back office's screens read, by name, and of
+ * nothing else:
+ *
+ *   UserInfo/Layout/Sidebar                  name
+ *   UserInfo/Screens/Profile                 uuid, name, address, city, state, country, postal_code,
+ *                                            plan_start_date, plan_expiration_date, amount,
+ *                                            did_count, members_count, plan.plan_name
+ *   UserInfo/Screens/Settings                plan_uuid, plan_duration
+ *   UserInfo/Screens/PlanDetails (the build  licenses, extra_storage_space,
+ *     that is deployed)                      plan.free_storage, plan.per_gb_price
+ *   CompanyPlanDetails/overview (the Plan    uuid, name, is_trial, plan_status, plan_expiration_date,
+ *     Details fallback)                      plan_duration, licenses, plan_uuid, plan.uuid, plan.plan_name
+ *
+ * (Those screens also ask for `phone`, `email`, `account_number`, `users`,
+ * `sms`, `cost`, `plan.monthly_cost` and `plan.cloud_space_amount`, which the
+ * row never had: they were undefined before and are undefined now.) No screen
+ * shows a proof, so `address_proofs` and `identity_proofs` are not answered. */
+const COMPANY_INFO_FIELDS = Object.freeze([
+    "uuid", "name", "address", "city", "state", "country", "postal_code",
+    "plan_uuid", "plan_duration", "plan_start_date", "plan_expiration_date", "plan_status", "is_trial",
+    "licenses", "amount", "extra_storage_space", "did_count", "members_count",
+]);
+exports.COMPANY_INFO_FIELDS = COMPANY_INFO_FIELDS;
+const COMPANY_INFO_PLAN_FIELDS = Object.freeze(["uuid", "plan_name", "free_storage", "per_gb_price"]);
+exports.COMPANY_INFO_PLAN_FIELDS = COMPANY_INFO_PLAN_FIELDS;
+
+const named = (row, names) => {
+    const made = {};
+    for (const name of names) made[name] = row[name] === undefined ? null : row[name];
+    return made;
+};
+
+/** The company record the back office is given: the named fields, each with
+    the value the row had, and its plan's four. */
+function companyInfo(entry) {
+    const row = plain(entry && typeof entry.toJSON === "function" ? entry.toJSON() : entry);
+    if (!row || typeof row !== "object") return null;
+    const plan = row.plan && typeof row.plan.toJSON === "function" ? row.plan.toJSON() : plain(row.plan);
+    return Object.assign(named(row, COMPANY_INFO_FIELDS), { plan: plan && typeof plan === "object" ? named(plan, COMPANY_INFO_PLAN_FIELDS) : null });
+}
+exports.companyInfo = companyInfo;
 
 /* One line for the log when a part of an answer could not be read. */
 function unreadLine(part, error) {
