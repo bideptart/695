@@ -6,6 +6,9 @@
  *   the header row stays at the top of the box and the first column at its
  *   left edge.
  * - Every row is the same height, and so is every skeleton row.
+ * - Its box fills what the window has left under the filters, and is never
+ *   shorter than six rows: on a short or narrow window the page scrolls down
+ *   to it instead.
  * - Rows are memoised: a row draws again only when its own data changes, not
  *   when a filter above the table is typed into or a tab is pressed.
  * - A notice (refused, needs the server update, failed, empty) takes the
@@ -22,8 +25,10 @@ export interface Column<Row, Extra = undefined> {
   cell: (row: Row, extra: Extra) => ReactNode;
 }
 
-/* One line and a smaller one under it. A table whose cells carry a sentence asks for more. */
-export const ROW_HEIGHT = 56;
+/* One line and a smaller one under it. Kept low, so that a window 800 px
+   tall shows eight rows or more: a list is there to be looked down. */
+export const ROW_HEIGHT = 44;
+export const HEAD_HEIGHT = 34;
 
 interface RowProps<Row, Extra> {
   row: Row;
@@ -99,6 +104,16 @@ interface DataTableProps<Row, Extra> {
    * the last one was left would start in its middle.
    */
   showing?: string;
+  /**
+   * How the box takes its height. true (the usual): it fills what its card
+   * has left, never less than `minRows` rows, and its own rows do not count
+   * towards the card's height - so the card can be as tall as the window
+   * allows and no taller. false: it is as tall as its rows, for a short list
+   * inside another page.
+   */
+  fill?: boolean;
+  /** With `fill`: the fewest rows the box shows, however short the window. */
+  minRows?: number;
   testId?: string;
 }
 
@@ -113,6 +128,8 @@ const DataTable = <Row, Extra = undefined>({
   skeletonRows = 10,
   rowHeight = ROW_HEIGHT,
   showing,
+  fill = true,
+  minRows = 6,
   testId,
 }: DataTableProps<Row, Extra>) => {
   const minWidth = columns.reduce((sum, column) => sum + column.width, 0);
@@ -128,7 +145,10 @@ const DataTable = <Row, Extra = undefined>({
       aria-busy={phase !== "ready"}
       tabIndex={0}
       data-testid={testId}
-      className="@container relative min-h-0 w-full min-w-0 flex-1 overflow-auto overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+      style={fill ? { minHeight: HEAD_HEIGHT + minRows * rowHeight } : undefined}
+      className={`@container relative w-full min-w-0 flex-1 overflow-auto overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+        fill ? "[contain:size]" : "min-h-0"
+      }`}
     >
       <table className="w-full table-fixed border-separate border-spacing-0 text-[13px]" style={{ minWidth }}>
         <colgroup>
@@ -142,7 +162,8 @@ const DataTable = <Row, Extra = undefined>({
               <th
                 key={column.key}
                 scope="col"
-                className={`sticky top-0 border-b border-grey-300 bg-[#f8fafc] px-3 py-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-grey-700 ${
+                style={{ height: HEAD_HEIGHT }}
+                className={`sticky top-0 border-b border-grey-300 bg-[#f8fafc] px-3 py-0 text-[11px] font-semibold uppercase tracking-[0.06em] text-grey-700 ${
                   index === 0 ? "left-0 z-[3] pl-4 shadow-[1px_0_0_#eceff0]" : "z-[2]"
                 } ${column.align === "right" ? "text-right" : "text-left"}`}
               >

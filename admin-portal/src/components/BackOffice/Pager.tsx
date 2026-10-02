@@ -20,13 +20,13 @@ interface PagerProps {
 }
 
 const stepButton =
-  "grid h-8 w-8 place-items-center rounded-lg border border-grey-400 bg-white text-grey-800 hover:border-primary hover:text-primary";
+  "grid h-7 w-7 place-items-center rounded-lg border border-grey-400 bg-white text-grey-800 hover:border-primary hover:text-primary";
 
 const Pager = ({ page, limit, total, shown, busy = false, noun, onPage, onLimit }: PagerProps) => {
   const last = lastPage(total, limit);
   const next = hasNextPage(total, page, limit, shown);
   return (
-    <div className="flex min-h-[52px] shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-grey-300 px-4 py-2 text-[13px] text-grey-800">
+    <div className="flex min-h-[44px] shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-t border-grey-300 px-4 py-1.5 text-[13px] text-grey-800">
       <span aria-live="polite" className="tabular-nums" data-testid="pager-words">
         {busy && shown === 0 ? `Loading ${noun}…` : `${pageWords(total, page, limit, shown)}${shown ? ` ${noun}` : ""}`}
       </span>
@@ -36,7 +36,7 @@ const Pager = ({ page, limit, total, shown, busy = false, noun, onPage, onLimit 
           <select
             value={limit}
             onChange={(event) => onLimit(Number(event.target.value))}
-            className="h-8 rounded-lg border border-grey-400 bg-white px-2 text-[13px] text-secondary outline-none focus:border-primary"
+            className="h-7 rounded-lg border border-grey-400 bg-white px-2 text-[13px] text-secondary outline-none focus:border-primary"
           >
             {LIMITS.map((value) => (
               <option key={value} value={value}>
