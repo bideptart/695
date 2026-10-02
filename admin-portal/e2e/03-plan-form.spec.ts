@@ -1,6 +1,6 @@
 import { PLAN } from "./support/api-mock";
 import { atEveryWidth } from "./support/layout";
-import { because, chooseFromMenu, drawer, expect, pending, test, type Office } from "./support/session";
+import { chooseFromMenu, drawer, expect, test, type Office } from "./support/session";
 
 /*
  * The plan form (docs/BACK-OFFICE-PLANS.md, section A, last item): every
@@ -185,9 +185,9 @@ test.describe("Plan form - what it sends", () => {
 });
 
 test.describe("Plan form - at every width", () => {
-  pending(
+  /* Was pending at 938ded62 (the drawer slid under the navigation at 1280); the form opens above it since 2213ea71. */
+  test(
     "the page never scrolls sideways, nothing is cut off or covered, and Save stays in the window",
-    because("DEFECT (feature/back-office 938ded62): at 1280 wide the plan form's drawer (min(100vw - 1rem, 72rem), z-31) slides under the left navigation (z-35) and its left 124px - labels, the Product select, the checkboxes - is covered. 13-drawers has the control-by-control check."),
     async ({ page, office }, testInfo) => {
       const { form } = await openForm(page, office, "Business Professional");
       await atEveryWidth(page, office, testInfo, "plan form", {

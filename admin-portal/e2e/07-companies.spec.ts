@@ -33,7 +33,7 @@ test.describe("Companies list", () => {
     await expect(rowWith(table(page), "Cedar Support Co")).toContainText("Trial");
     await expect(rowWith(table(page), "Dune Outbound")).toContainText("Expired");
     await expect(rowWith(table(page), "Dune Outbound")).toContainText("Overdue");
-    await expect(rowWith(table(page), "Bolt Logistics")).toContainText("Yearly");
+    await expect(rowWith(table(page), "Bolt Logistics")).toContainText("Annual"); // "Yearly" until 2213ea71: one word for twelve months on every screen
 
     expect(api.count("admin/company/list")).toBe(1);
   });

@@ -1,5 +1,5 @@
 import { atEveryWidth, outOfReach, settle } from "./support/layout";
-import { because, expect, pending, test, type Office } from "./support/session";
+import { expect, test, type Office } from "./support/session";
 
 /*
  * Number stock - what it must do (docs/BACK-OFFICE-PLANS.md, section D):
@@ -216,9 +216,9 @@ test.describe("Number stock - it does not ask again, or draw again, for nothing"
 });
 
 test.describe("Number stock - loading and empty states that do not jump", () => {
-  pending(
+  /* Was pending at 938ded62 (the totals were 4px taller while loading); each total keeps a slot of fixed height since 2213ea71. */
+  test(
     "the table's box is in the same place, and the same size, before and after the numbers arrive",
-    because("DEFECT (feature/back-office 938ded62): the five totals tiles are 86.5px tall while the totals are loading and 82.5px once they have arrived, so the filters and the table move up 4px when they do (table box y 457.5 -> 453.5 at 1280x800)."),
     async ({ page, office }) => {
     await openStock(page, office, { stockRows: 200, slow: { [LIST]: 1500, [LEVELS]: 900 } });
     /* Nothing has answered yet. */
@@ -303,10 +303,27 @@ test.describe("Number stock - at every width", () => {
       expect(box!.y, `the table's box is in the window at ${size.width}x${size.height}`).toBeLessThan(size.height - 120);
       await page.mouse.move(box!.x + box!.width / 2, Math.min(box!.y + box!.height / 2, size.height - 40));
       const row = table(page).locator("tbody tr").nth(20);
-      for (let turn = 0; turn < 20 && !(await row.evaluate((el) => el.getBoundingClientRect().top < window.innerHeight - 60 && el.getBoundingClientRect().top > 0)); turn += 1) {
-        await page.mouse.wheel(0, 240);
+      /* In sight means inside the table's own box as well as the window: since
+         2213ea71 the box ends above the pager, inside the window, and a row can
+         be in the window's coordinates and still be scrolled out of its box. */
+      /* Which way the wheel has to turn to bring the row into its box: 0 when it is there.
+         (On a window where the pointer was over the box from the start, the
+         first turn of the wheel has already taken the box past the row.) */
+      const whichWay = async () => {
+        const around = await scroller(page).boundingBox();
+        const rect = await row.boundingBox();
+        const head = await table(page).locator("thead").boundingBox();
+        if (!around || !rect) return 1;
+        const ceiling = Math.max(around.y, head ? head.y + head.height : 0, 0);
+        const floor = Math.min(around.y + around.height, size.height);
+        if (rect.y < ceiling) return -1;
+        return rect.y + rect.height > floor ? 1 : 0;
+      };
+      for (let turn = 0, way = await whichWay(); turn < 60 && way !== 0; turn += 1, way = await whichWay()) {
+        await page.mouse.wheel(0, way * 100);
         await page.waitForTimeout(60);
       }
+      expect(await whichWay(), `row 21 is inside the table's box at ${size.width}x${size.height}`).toBe(0);
       await expect(row, `row 21 at ${size.width}x${size.height}`).toBeInViewport();
       expect(await outOfReach(page), `at ${size.width}x${size.height}`).toEqual([]);
     }

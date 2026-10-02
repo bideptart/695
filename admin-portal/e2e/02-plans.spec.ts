@@ -134,12 +134,14 @@ test.describe("Plans list - what a row opens", () => {
     await expect(prices).toContainText("$328.80");
     await expect(prices).toContainText("$263.04");
     /* A cycle nobody priced is charged nothing it can name: said in words. */
-    await expect(prices.getByRole("row").filter({ hasText: "Quarterly" })).toContainText(/not set/i);
+    /* (Since 2213ea71 a three-month cycle is "Every 3 months", the tenant portal's words; it was "Quarterly".) */
+    await expect(prices.getByRole("row").filter({ hasText: "Every 3 months" })).toContainText(/not set/i);
+    await expect(prices.getByRole("row").filter({ hasText: "Annual" })).toContainText("$263.04");
   });
 
   pending(
     "View prices never prints $0.00 for a cycle nobody priced",
-    because('DEFECT, small (feature/back-office 938ded62): the Prices dialog prints "List price $0.00" on the Quarterly and Six-monthly rows of a plan that has no price for them, beside "Charged: not set" on the same row. The standing rule is that a price that is not set is said in words, never as 0.'),
+    because('DEFECT, small (feature/back-office 2213ea71, as at 938ded62): the Prices dialog prints "List price $0.00" on the "Every 3 months" and "Every 6 months" rows of a plan that has no price for them, beside "Charged: not set" on the same row. The standing rule is that a price that is not set is said in words, never as 0.'),
     async ({ page, office }) => {
       await openPlans(page, office);
       await rowAction(page, "Business Professional", "View prices");

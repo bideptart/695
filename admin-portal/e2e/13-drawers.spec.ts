@@ -8,12 +8,14 @@ import { because, chooseFromMenu, drawer, expect, pending, test, type Office } f
  *
  * A drawer here is fixed to the right edge of the window and as wide as its
  * screen asks. The navigation is fixed to the left edge, 252px wide from
- * 1024px up, and - for a drawer opened without the dimmed backdrop - lies
- * ABOVE the drawer. So a drawer that asks for more than the room beside the
- * navigation slides under it, and the left of the form is on the page and
- * cannot be read or pressed. That shipped once: the plan form at 1280 and the
- * add-on form below 1276. "The page does not scroll sideways" does not see
- * it, and neither does a check at 390, 768, 1280 and 1920 alone.
+ * 1024px up. A drawer opened without the dimmed backdrop lies UNDER the
+ * navigation, so one that asks for more than the room beside it slides under
+ * it, and the left of the form is on the page and cannot be read or pressed.
+ * That shipped once (938ded62): the plan form from 1024 to 1366 and the
+ * add-on form at 1024 and 1100. Since 2213ea71 both forms open above the
+ * navigation, over a backdrop, as Manage does. "The page does not scroll
+ * sideways" does not see such a thing, and neither does a check at 390, 768,
+ * 1280 and 1920 alone.
  *
  * So, for each drawer at each of eight widths: every input, select, text box,
  * checkbox and button inside the open drawer must be the top element at its
@@ -97,20 +99,10 @@ const DRAWERS: Drawer[] = [
 ];
 
 /* What is known to fail on the source as it stands, and why - so the rest of
-   the grid of drawers and widths is held green and these are one word away
-   from being held too. */
-const KNOWN: Record<string, { widths: number[]; defect: string }> = {
-  "plan form": {
-    widths: [1024, 1100, 1280, 1366],
-    defect:
-      "DEFECT (feature/back-office 938ded62): the plan form's drawer is min(100vw - 1rem, 72rem) wide and, opened without a backdrop, sits at z-31 under the navigation (z-35, 252px). From 1024 to about 1403px wide its left edge - the close button, labels, the Product and Pricing model selects, the checkboxes - is under the navigation.",
-  },
-  "add-on form": {
-    widths: [1024, 1100],
-    defect:
-      "DEFECT (feature/back-office 938ded62): the add-on form's drawer is min(100vw - 1rem, 64rem) wide at z-31, under the navigation (z-35, 252px). From 1024 to about 1275px wide its left edge - Key, Price, Charged, Position, the close button - is under the navigation.",
-  },
-};
+   the grid of drawers and widths is held green and a known one is a word away
+   from being held too. Empty since 2213ea71: the plan form (1024, 1100, 1280,
+   1366) and the add-on form (1024, 1100) were here at 938ded62. */
+const KNOWN: Record<string, { widths: number[]; defect: string }> = {};
 
 for (const which of DRAWERS) {
   test.describe(`Drawer: ${which.name}`, () => {

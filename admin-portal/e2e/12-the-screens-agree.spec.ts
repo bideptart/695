@@ -1,5 +1,5 @@
 import { COMPANY } from "./support/api-mock";
-import { because, drawer, expect, pending, test, type Office } from "./support/session";
+import { drawer, expect, test, type Office } from "./support/session";
 
 /*
  * The screens agree with each other.
@@ -43,28 +43,26 @@ test.describe("The same company, the same words", () => {
       await expect(planEntry(page, plan)).toBeVisible();
       await expect(planEntry(page, plan), `Plan Details calls the line "${onDetails}"`).toContainText(onDetails);
     };
-    if (plan === "Sell Essentials") {
-      pending(title, because('DEFECT (feature/back-office 938ded62): Plan Details calls the SELL line "Sales dialer" (CompanyPlanDetails/overview.ts LINE_WORDS); the Plans list, the plan picker and the grid call it "Sell" (lib/planState PRODUCT_LINES). The same holds for AI: "AI agent" against "AI agents".'), body);
-    } else {
-      test(title, body);
-    }
+    /* Sell was pending at 938ded62 ("Sales dialer" on Plan Details); one set of words since 2213ea71. */
+    test(title, body);
   }
 
-  pending(
-    "a yearly company's billing cycle is called the same on Plan Details as in the plan change",
-    because('DEFECT (feature/back-office 938ded62): Plan Details calls a 12-month cycle "Annual" (overview.ts cycleWords); the plan change calls it "Yearly" (lib/planState CYCLES).'),
-    async ({ page, office }) => {
+  /* Was pending at 938ded62 ("Annual" on Plan Details, "Yearly" in the plan change); "Annual" on every screen since 2213ea71. */
+  test("a twelve-month company's billing cycle is called the same on Plan Details as in the plan change and on the Companies list", async ({ page, office }) => {
     const onDetails = await termOnDetails(page, office, COMPANY.BOLT, /cycle/i);
+    expect(onDetails).toBe("Annual");
     await office.open("/companies");
-    await page.getByRole("main").locator("tbody tr").filter({ hasText: "Bolt Logistics" }).getByRole("button", { name: "Manage" }).click();
+    const row = page.getByRole("main").locator("tbody tr").filter({ hasText: "Bolt Logistics" });
+    await expect(row, `Plan Details calls the cycle "${onDetails}"`).toContainText(onDetails);
+    await row.getByRole("button", { name: "Manage" }).click();
     const manage = drawer(page);
     await manage.getByRole("button", { name: "Plan", exact: true }).click();
     /* The cycle as the plan change prints it: the words beside its own "Billing cycle" label. */
     const field = manage.getByText("Billing cycle", { exact: true }).first().locator("xpath=..");
     await expect(field).toBeVisible();
     await expect(field, `Plan Details calls the cycle "${onDetails}"`).toContainText(onDetails);
-    },
-  );
+    await expect(manage).not.toContainText(/yearly/i);
+  });
 
   test("Plan Details says where the plan is changed, and that way is there", async ({ page, office }) => {
     await office.open(`/company-info/${COMPANY.ACME}/plan-details`);

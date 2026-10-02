@@ -383,19 +383,56 @@ test.describe("This plan's add-ons - leaving with a change unsaved asks first", 
     expect(asked).toBe(0);
   });
 
+  test("while the form is open the navigation cannot be clicked: the form's backdrop lies over it", async ({ page, office }) => {
+    /* Since 2213ea71 the plan form opens above the navigation, over a backdrop. */
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await changeOne(page, office);
+    const link = page.locator("aside").getByRole("link", { name: "Companies", exact: true });
+    const onTop = await link.evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      const top = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      return Boolean(top && (top === el || el.contains(top)));
+    });
+    expect(onTop, "the Companies link is the top element at its own centre").toBe(false);
+  });
+
+  const NO_ROUTE_BLOCKER =
+    "DEFECT (feature/back-office 2213ea71; was 'the navigation click leaves without asking' at 938ded62): the plan form now opens over a backdrop, so the navigation cannot be clicked - but the form still registers no route blocker (the Add-ons by plan grid does, with useBlocker), and LeftSidebar.handleNavClick still closes the drawer without asking lib/leaveGuard. ";
+
   pending(
-    "going to another screen by the navigation asks as well",
-    because("DEFECT (feature/back-office 938ded62): with a change unsaved in This plan's add-ons, a click on a navigation link closes the plan form and opens the other screen without asking - the change is lost. Cancel, the close button and Update plan all ask (lib/leaveGuard); the navigation's own click closes the drawer directly (LeftSidebar.handleNavClick -> setCloseDrawer) and the plan form registers no route blocker, as the Add-ons by plan grid does."),
+    "going to another screen by the keyboard asks as well",
+    because(`${NO_ROUTE_BLOCKER}Focus is not kept inside the form: a navigation link under the backdrop takes the keyboard, and Enter on it closes the form and opens the other screen with the change lost.`),
     async ({ page, office }) => {
-      /* The plan form leaves the navigation in reach (on a wide window it sits beside the form). */
       await page.setViewportSize({ width: 1600, height: 900 });
       const { form } = await changeOne(page, office);
       const asked = answer(page, false);
-      await page.locator("aside").getByRole("link", { name: "Companies", exact: true }).click();
+      await page.locator("aside").getByRole("link", { name: "Companies", exact: true }).focus();
+      await page.keyboard.press("Enter");
       await page.waitForTimeout(500);
       expect(asked.length, "the browser was asked before leaving").toBe(1);
       await expect(form.getByRole("button", { name: "Update plan" })).toBeVisible();
       await expect(page).toHaveURL(/\/plans$/);
+    },
+  );
+
+  pending(
+    "the browser's Back button asks as well",
+    because(`${NO_ROUTE_BLOCKER}Smaller than the keyboard's: the browser's Back changes the screen under the open form without asking - the form stays open, over the other screen, with the change still in it.`),
+    async ({ page, office }) => {
+      /* Arrive at Plans from another screen, so that Back is a change of screen and not a page load. */
+      await office.open("/companies");
+      await page.locator("aside").getByRole("link", { name: "Plans", exact: true }).click();
+      await expect(planEntry(page, "Business Starter")).toBeVisible();
+      await chooseFromMenu(page, planEntry(page, "Business Starter"), "Edit");
+      const form = drawer(page);
+      await loaded(form);
+      await choose(form, "Call notes", "Included");
+      const asked = answer(page, false);
+      await page.goBack();
+      await page.waitForTimeout(500);
+      expect(asked.length, "the browser was asked before leaving").toBe(1);
+      await expect(page).toHaveURL(/\/plans$/);
+      await expect(addon(form, "Call notes").getByRole("radio", { name: "Included", exact: true })).toBeChecked();
     },
   );
 });

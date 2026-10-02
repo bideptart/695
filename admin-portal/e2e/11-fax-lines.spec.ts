@@ -170,7 +170,8 @@ test.describe("Fax lines - what every line says", () => {
     await loaded(page);
     const actions = page.getByRole("main").getByRole("button", { name: /assign|release|reassign|remove|delete|unassign/i });
     await expect(actions).toHaveCount(0);
-    await expect(page.getByRole("main")).toContainText(/view|company.s own portal|tenant/i);
+    /* The heading's sentence was shortened in 2213ea71 to "…, to look at only."; the longer one is its tooltip. */
+    await expect(page.getByRole("main").getByRole("heading", { name: /fax lines/i }).locator("xpath=..")).toContainText(/to look at only|a view|company.s own portal/i);
   });
 
   test("nothing of a fax itself is asked for or shown", async ({ page, office }) => {
