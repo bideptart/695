@@ -290,7 +290,7 @@ test("NEGATIVE CONTROL: the request log of a fax send does not hold the stored d
 const { SITES, WHOLE, written, everyLine } = require("./lines.cjs");
 
 test("NEGATIVE CONTROL: every line default-api writes straight to pm2's log names a person by the first letter of their address and its domain, or the last four digits of their number - never whole", () => {
-    assert.ok(SITES.length >= 5);
+    assert.ok(SITES.length >= 26);
     for (const { site, wrote, wanted, threw } of everyLine(DIST)) {
         assert.equal(threw, null, `${site.rel}: ${threw && threw.message}`);
         assert.deepEqual(wrote, wanted.full, site.rel);
@@ -299,22 +299,26 @@ test("NEGATIVE CONTROL: every line default-api writes straight to pm2's log name
     /* "[MASTER_OTP] bypass used" is written in two places: the sign-in by e-mailed code, and the second step of a sign-in */
     const used = written(DIST, "controllers/AuthController.js", /console\.warn\(`\[MASTER_OTP\] bypass used [^\n]*\);/g, { normalizedEmail: "ada.lovelace@example.com", normalizedDeviceId: "7f3c2a10-0000-4000-8000-00000000d001", trustedClientIp: "203.0.113.9" });
     assert.deepEqual(used, Array(2).fill("[MASTER_OTP] bypass used email=a*****@example.com device=7f3c2a10-0000-4000-8000-00000000d001 ip=203.0.113.9 env=production"));
-    /* an administrator known only by an id is written as before */
+    /* an administrator known only by an id, a caller with no number, a voicemail e-mailed to nobody: written as before */
     assert.deepEqual(written(DIST, "services/MasterOtpSettingService.js", /console\.warn\(`\[MASTER_OTP\] settings changed [^\n]*\);/g,
         { replacements: { updated_by: "u-9" }, normalizeIp: (ip) => ip, clientIp: "::1", enabled: false, ips: [], newOtp: "" }), ["[MASTER_OTP] settings changed by=u-9 ip=::1 enabled=false ips=0 otp_changed=false"]);
+    assert.deepEqual(written(DIST, "controllers/MissedCallProcess/index.js", /console\.log\(`missed-call \$\{callUuid\}: ext=[^\n]*no person on that extension`\);/g, { callUuid: "c", extension: "1001", from: "" }),
+        ["missed-call c: ext=1001 from=unknown skipped: no person on that extension"]);
+    assert.deepEqual(written(DIST, "controllers/VoicemailProcess/index.js", /console\.log\(`voicemail-process \$\{callUuid\}: [^\n]*\);/g,
+        { callUuid: "c", decision: { on: false, source: "company" }, result: { transcript: "", emailed_to: "", sent: "", notes: [] } }), ["voicemail-process c: to_text=off (company) transcript=none emailed=no sent=none "]);
     /* nothing else of the sign-in was changed: the other [MASTER_OTP] line, which names no address, is as it was */
     const auth = fs.readFileSync(at("controllers/AuthController.js"), "utf8");
     assert.equal(auth.split("console.warn(`[MASTER_OTP] rejected: correct code, ip not allowed ip=${trustedClientIp} allowlist_size=${masterOtpAllowedIps.length} production=${isProduction}`);").length - 1, 2);
     assert.equal(auth.split("email=${normalizedEmail}").length - 1, 0, "no line of the sign-in is left that writes the address whole");
     assert.equal(auth.split("/*MCM_LOG_REDACTION_V1*/").length - 1, 4);
-    /* THE WHOLE TREE: no console line writes `email=` or `by=` from a name without the guarded mask */
+    /* THE WHOLE TREE: no console line writes `email=`, `by=`, `from=`, `to=` or `customer=` from a name without the guarded mask */
     const unmasked = [];
     const look = (dir) => {
         for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
             const full = path.join(dir, entry.name);
             if (entry.isDirectory()) { if (entry.name !== "logs") look(full); continue; }
             if (!entry.name.endsWith(".js")) continue;
-            for (const found of fs.readFileSync(full, "utf8").matchAll(/console\.(?:warn|log|error|info)\(`[^`\n]*\b(?:email|by)=\$\{(?!(?:\/\*MCM_LOG_REDACTION_V1\*\/ )?\(\(value\) => \{ try \{ const mask = require\()[^`\n]*`/g)) unmasked.push(`${path.relative(DIST, full)}: ${found[0].slice(0, 60)}`);
+            for (const found of fs.readFileSync(full, "utf8").matchAll(/console\.(?:warn|log|error|info)\(`[^`\n]*\b(?:email|by|from|to|customer|emailed)=\$\{(?!(?:\/\*MCM_LOG_REDACTION_V1\*\/ )?\(\(value\) => \{ try \{ const mask = require\()[^`\n]*`/g)) unmasked.push(`${path.relative(DIST, full)}: ${found[0].slice(0, 60)}`);
         }
     };
     look(DIST);
@@ -351,7 +355,7 @@ test("the helpers on the tree are this checkout's, and every service logger stil
     assert.equal(fs.readFileSync(at("helpers/requestLogRedaction.js"), "utf8"), fs.readFileSync(path.join(here, "fax-settlement", "requestLogRedaction.js"), "utf8"));
     assert.equal(fs.readFileSync(at("helpers/numbersRound3.js"), "utf8"), fs.readFileSync(path.join(here, "numbers-round-3", "numbersRound3.js"), "utf8"));
     const redaction = require(at("helpers/requestLogRedaction.js"));
-    for (const name of ["redactLogText", "redactStoredLogText", "isSecretKey", "bodyForLog", "maskEmail", "answerForLog", "serviceLogLine", "serviceLogBodies"]) assert.equal(typeof redaction[name], "function", name);
+    for (const name of ["redactLogText", "redactStoredLogText", "isSecretKey", "bodyForLog", "maskEmail", "maskPhone", "maskContact", "answerForLog", "serviceLogLine", "serviceLogBodies"]) assert.equal(typeof redaction[name], "function", name);
     assert.ok(Array.isArray(redaction.RULES) && redaction.SCAN_MAX === 256 * 1024);
     let loggers = 0;
     const walk = (dir) => {

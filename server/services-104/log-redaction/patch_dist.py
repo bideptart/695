@@ -36,21 +36,37 @@ afterwards that patcher finds nothing to do. Today that is
     helpers/exposure.js              (if number ageing has not brought it up to
                                      date already: an ignored callback's id)
 
-and three existing files are edited - each edit an exact-text anchor that
+and twelve existing files are edited - each edit an exact-text anchor that
 must occur exactly as many times as stated. If default-api has changed underneath,
 this stops and names the anchor rather than guessing, and writes nothing at
 all: every file is worked out before the first is written.
 
-    edit  controllers/AuthController.js        "[MASTER_OTP] bypass used email="
-                                               (two places), "[MFA_REQUIRED]
-                                               ... email=", "[TRUSTED_DEVICE]
-                                               ... email=": the person's
-                                               address is written as its first
-                                               letter and its domain
-          services/MasterOtpSettingService.js  "[MASTER_OTP] settings changed
-                                               by=": the same
-          services/AdminPortalAccessService.js "[ADMIN_ACCESS] allowlist saved
-                                               by=": the same
+THE LINES default-api WRITES STRAIGHT TO pm2's LOG (console.*), past every
+redaction, that named a person by their whole e-mail address or telephone
+number. Each writes what the helper makes of it instead - an address as its
+first letter and its domain, a number as its last four digits:
+
+    controllers/AuthController.js            [MASTER_OTP] bypass used (two
+                                             places), [MFA_REQUIRED] trusted-
+                                             device skip refused,
+                                             [TRUSTED_DEVICE] otp skipped
+    services/MasterOtpSettingService.js      [MASTER_OTP] settings changed by=
+    services/AdminPortalAccessService.js     [ADMIN_ACCESS] allowlist saved by=
+    services/UserInviteService.js            an invitation that did not send (2)
+    services/alerts/QueueAlertService.js     an alert that could not be delivered
+    services/CompanySelfService.js           [company-self] (2): who changed
+                                             the company's own details
+    controllers/UserController.js            addMember: an invitation that failed
+    controllers/Admin/UserController.js      the same, from the back office
+    controllers/SmsController.js             [SMS_OFF], [SMS_BLOCKED],
+                                             [SMS_KEYWORD] (3), [SMS_NOTIFY]:
+                                             who a text came from, and to
+                                             which number
+    lib/smsMessagingRules.js                 [SMS_OPTOUT] (3), [SMS_KEYWORD]:
+                                             the customer's number
+    controllers/MissedCallProcess/index.js   missed-call (3): who called
+    controllers/VoicemailProcess/index.js    voicemail-process: who it was
+                                             e-mailed to
 
 EVERY ONE OF THOSE CALLS IS GUARDED. The helper it calls is the third round's,
 and another patch's --restore can put an EARLIER copy of that helper back -
@@ -199,11 +215,93 @@ def admin_access(src):
 """, 'back-office access: the line written when the allowlist is saved')
 
 
+def in_line(src, was, value, label, helpers="../helpers", times=1):
+    """One ${...} of a console line: `was` is the text of the line around it,
+    with @@ where the value stands. The marker goes inside the ${...}, where a
+    comment may stand."""
+    assert was.count("@@") == 1
+    return edit(src, was.replace("@@", "${%s}" % value), was.replace("@@", "${%s %s}" % (NOTE, masked(value, "maskContact", helpers))), label, times=times)
+
+
+def user_invite(src):
+    src = in_line(src, "did not send to @@ (notification-api answered", "user.email", "invitation: the line written when the template did not send")
+    return in_line(src, "UserInviteService: invite e-mail to @@ failed:", "user.email", "invitation: the line written when the e-mail failed")
+
+
+def queue_alert(src):
+    return in_line(src, "rule ${rule.id} to @@: ${deliveryError}", "recipient.email || recipient.phone", "queue alerts: the line written when an alert could not be delivered", helpers="../../helpers")
+
+
+def company_self(src):
+    src = edit(src, "by: actor.uuid, email: actor.email, ip: actor.ip, changed: [] })",
+               "by: actor.uuid, email: /*MCM_LOG_REDACTION_V1*/ %s, ip: actor.ip, changed: [] })" % masked("actor.email", "maskContact"),
+               "the company's own details: the line written when nothing changed")
+    return edit(src, "        by: actor.uuid,\n        email: actor.email,\n        ip: actor.ip,\n        changed: diff,\n",
+                "        by: actor.uuid,\n        /*MCM_LOG_REDACTION_V1*/ email: %s,\n        ip: actor.ip,\n        changed: diff,\n" % masked("actor.email", "maskContact"),
+                "the company's own details: the line written when they changed")
+
+
+def user_controller(src):
+    return in_line(src, "addMember: invite for @@ failed:", "created === null || created === void 0 ? void 0 : created.email", "people: the line written when an invitation failed")
+
+
+def admin_user_controller(src):
+    return in_line(src, "Admin addMember: invite for @@ failed:", "normalizedEmail", "back office, people: the line written when an invitation failed", helpers="../../helpers")
+
+
+def sms_controller(src):
+    was_from = "decodedData === null || decodedData === void 0 ? void 0 : decodedData.SMS_SRC_ADDR"
+    was_to = "decodedData === null || decodedData === void 0 ? void 0 : decodedData.SMS_DST_ADDR"
+    both = "from=${%s} to=${%s}" % (was_from, was_to)
+    both_masked = "from=${%s %s} to=${%s}" % (NOTE, masked(was_from, "maskContact"), masked(was_to, "maskContact"))
+    src = edit(src, both + ' keyword=${keyword || "none"}', both_masked + ' keyword=${keyword || "none"}', "texts: the line written when texting is off for the company")
+    src = edit(src, both + " block=${block", both_masked + " block=${block", "texts: the line written when the sender is blocked")
+    swapped = "from ${%s %s} to ${%s}:" % (NOTE, masked("to", "maskContact"), masked("from", "maskContact"))
+    src = edit(src, "[SMS_KEYWORD] help from ${to} to ${from}: no HELP reply saved", "[SMS_KEYWORD] help %s no HELP reply saved" % swapped, "texts: the line written when there is no HELP reply to send")
+    src = edit(src, "[SMS_KEYWORD] ${keyword} from ${to} to ${from}: already answered within the hour", "[SMS_KEYWORD] ${keyword} %s already answered within the hour" % swapped,
+               "texts: the line written when a keyword was already answered")
+    src = edit(src, 'console.warn(`[SMS_KEYWORD] ${keyword} ${failed ? "reply refused" : "replied"} from=${from} to=${to} status=${status}',
+               'console.warn(`[SMS_KEYWORD] ${keyword} ${failed ? "reply refused" : "replied"} from=${%s %s} to=${%s} status=${status}' % (NOTE, masked("from", "maskContact"), masked("to", "maskContact")),
+               "texts: the line written when a keyword was answered")
+    return edit(src, 'console.log(`[SMS_NOTIFY] inbound to=${to} ext=${extension || "?"} from=${from || "unknown"} ${sent}',
+                '/*MCM_LOG_REDACTION_V1*/ console.log(`[SMS_NOTIFY] inbound to=${%s} ext=${extension || "?"} from=${%s} ${sent}' % (masked("to", "maskContact"), masked('from || "unknown"', "maskContact")),
+                "texts: the line written when a person is told of a text")
+
+
+def sms_rules(src):
+    src = in_line(src, "treating @@ as opted out:", "customer_number", "texts: the line written when the opt-out list could not be read")
+    src = edit(src, "customer=${customer_number} via=${(0, exports.normaliseNumber)(our)}",
+               "customer=${%s %s} via=${%s}" % (NOTE, masked("customer_number", "maskContact"), masked("(0, exports.normaliseNumber)(our)", "maskContact")),
+               "texts: the line written when a customer opts out or back in")
+    src = in_line(src, "failed to record ${keyword} for @@:", "customer_number", "texts: the line written when an opt-out could not be recorded")
+    return in_line(src, "not replying to @@:", "customer_number", "texts: the line written when a keyword is not answered")
+
+
+def missed_call(src):
+    value = 'from || "unknown"'
+    src = in_line(src, "from=@@ skipped: company ${companyUuid} not found`", value, "missed call: the line written when the company is not found", helpers="../../helpers")
+    src = in_line(src, "from=@@ skipped: no person on that extension`", value, "missed call: the line written when nobody has the extension", helpers="../../helpers")
+    return in_line(src, 'from=@@ ${result.sent || "nothing sent"}', value, "missed call: the line written when a person is told", helpers="../../helpers")
+
+
+def voicemail(src):
+    return in_line(src, "emailed=@@ sent=", 'result.emailed_to || "no"', "voicemail: the line written when a voicemail is passed on", helpers="../../helpers")
+
+
 # (file, the edit)
 FILES = [
     ("controllers/AuthController.js", auth_controller),
     ("services/MasterOtpSettingService.js", master_otp_settings),
     ("services/AdminPortalAccessService.js", admin_access),
+    ("services/UserInviteService.js", user_invite),
+    ("services/alerts/QueueAlertService.js", queue_alert),
+    ("services/CompanySelfService.js", company_self),
+    ("controllers/UserController.js", user_controller),
+    ("controllers/Admin/UserController.js", admin_user_controller),
+    ("controllers/SmsController.js", sms_controller),
+    ("lib/smsMessagingRules.js", sms_rules),
+    ("controllers/MissedCallProcess/index.js", missed_call),
+    ("controllers/VoicemailProcess/index.js", voicemail),
 ]
 
 

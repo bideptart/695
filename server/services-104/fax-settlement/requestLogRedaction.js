@@ -349,6 +349,37 @@ function maskEmail(value) {
 }
 exports.maskEmail = maskEmail;
 
+/** A telephone number as a log line may carry it: its last four digits. What
+    has fewer than seven digits - a short code, "unknown", a name - comes back
+    as it is. Never throws. */
+function maskPhone(value) {
+    try {
+        const text = String(value === null || value === undefined ? "" : value);
+        const digits = text.replace(/\D/g, "");
+        return digits.length < 7 ? text : `${MASK}${digits.slice(-4)}`;
+    }
+    catch (error) {
+        return MASK;
+    }
+}
+exports.maskPhone = maskPhone;
+
+/** Whoever a line names, by an address or a number - or several, with commas
+    between them: each as maskEmail or maskPhone writes it. Never throws. */
+function maskContact(value) {
+    try {
+        const text = String(value === null || value === undefined ? "" : value);
+        /* (a number may be written with spaces in it; an address may not) */
+        const one = (part) => (!part.includes("@") ? maskPhone(part)
+            : part.split(/(\s+)/).map((word, at) => (at % 2 || !word.includes("@") ? word : maskEmail(word))).join(""));
+        return text.split(/(\s*[,;]\s*)/).map((part, at) => (at % 2 ? part : one(part))).join("");
+    }
+    catch (error) {
+        return MASK;
+    }
+}
+exports.maskContact = maskContact;
+
 /* THE RULES, in the order they are applied. Each is one step: text in, text
    out. They are a list - and exported - so that the test of how long each one
    takes (test/redaction-timing.test.cjs) runs every one of them, the very

@@ -212,6 +212,12 @@ test("this service's rules are default-api's: every input comes out of both the 
         }
         assert.equal(compared, NAMES.length * values.length * 3);
 
+        /* A person's address and number, as a line may carry them. */
+        for (const value of ["+12125550100", "(212) 555-0100", "88811", "unknown", "", null, undefined, 12125550100, "ada.lovelace@example.com", "a@x.com,b.c@y.org", "+1 212 555 0100; ada@example.com", "to ada@example.com now", "*****0100", "a*****@example.com"]) {
+            assert.equal(ours.maskPhone(value), theirs.maskPhone(value), `maskPhone(${JSON.stringify(value)})`);
+            assert.equal(ours.maskContact(value), theirs.maskContact(value), `maskContact(${JSON.stringify(value)})`);
+            assert.equal(ours.maskEmail(value), theirs.maskEmail(value), `maskEmail(${JSON.stringify(value)})`);
+        }
         /* The same rules, by name and in the same order; the same ceiling; and the same answer for a text over it. */
         assert.deepEqual(ours.RULES.map((rule) => rule.name), theirs.RULES.map((rule: { name: string }) => rule.name));
         assert.equal(ours.LEARNING.name, theirs.LEARNING.name);

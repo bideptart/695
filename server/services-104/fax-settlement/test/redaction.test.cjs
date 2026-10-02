@@ -398,6 +398,26 @@ const ROWS = Array.from({ length: 500 }, (_, i) => ({ uuid: `00000000-0000-4000-
 const ANSWER = { success: true, data: { message: "Contacts", result: { rows: ROWS, count: 500, page: 1, limit: 500 } } };
 const entry = (extra = {}) => Object.assign({ level: "info", message: "Contact API call successful: http://localhost:3004/api/v1/contact/list", responseStatus: 200, responseData: ANSWER, timestamp: "2026-10-02T15:00:00.000Z" }, extra);
 
+test("a telephone number is written as its last four digits, and whoever a line names - by address or number, one or several - each in its own way", () => {
+    const { maskPhone, maskContact, maskEmail } = redaction;
+    for (const [value, wanted] of [["+12125550100", "*****0100"], ["12125550100", "*****0100"], ["(212) 555-0100", "*****0100"], ["+44 20 7946 0958", "*****0958"], [12125550100, "*****0100"],
+        /* not a number worth hiding: a short code, a word, nothing */
+        ["88811", "88811"], ["unknown", "unknown"], ["", ""], [null, ""], [undefined, ""], ["ext 1001", "ext 1001"],
+        /* already written that way */
+        ["*****0100", "*****0100"]]) assert.equal(maskPhone(value), wanted, JSON.stringify(value));
+    for (const [value, wanted] of [["+12125550100", "*****0100"], ["ada.lovelace@example.com", "a*****@example.com"], ["(212) 555-0100", "*****0100"],
+        ["ada@example.com,grace.hopper@example.org", "a*****@example.com,g*****@example.org"], ["+1 212 555 0100; ada@example.com", "*****0100; a*****@example.com"],
+        ["to ada@example.com now", "to a*****@example.com now"], ["unknown", "unknown"], ["no", "no"], ["", ""], [null, ""], ["u-9", "u-9"],
+        ["a*****@example.com", "a*****@example.com"], ["*****0100", "*****0100"]]) {
+        assert.equal(maskContact(value), wanted, JSON.stringify(value));
+        assert.equal(maskContact(maskContact(value)), wanted, "twice is once");
+    }
+    assert.equal(maskEmail("ada.lovelace@example.com"), "a*****@example.com");
+    /* never throws: what cannot be read is a fixed mask */
+    const unreadable = { toString() { throw new Error("no"); } };
+    assert.deepEqual([maskPhone(unreadable), maskContact(unreadable), maskEmail(unreadable)], [MASK, MASK, MASK]);
+});
+
 test("NEGATIVE CONTROL: the body of a list answer is never written to the service log - a list is written as its length", () => {
     const info = entry();
     const whole = JSON.stringify(info);

@@ -32,7 +32,10 @@
 #   1  THE RULES (helpers/requestLogRedaction.js - used by the request log, the
 #      access log and all thirteen service loggers). Masked from now on:
 #        - a document's address in the platform's internal forms, plain and
-#          percent-encoded: direct/<company>/fax|video_recording/<file>
+#          percent-encoded: direct/<company>/fax|video_recording/<file>; and
+#          with no `direct/` before it, by the company's id:
+#          <uuid>/fax|video_recording/<file> (/api/media/<company>/
+#          video_recording/..., the store's own address of a recording)
 #        - the document's NAME wherever else the same log entry says it (the
 #          `fileName` beside the address), and a stored fax's name by its shape
 #          (<uuid>.pdf|tif|tiff), address or no address
@@ -44,33 +47,56 @@
 #   2  THE SERVICE LOG NO LONGER KEEPS THE BODY OF AN INTERNAL ANSWER
 #      (helpers/numbersRound3.js: redactedFormat, which every service logger
 #      already ends in). Each line is made again before it is redacted: a list
-#      is written as "[list of N]", a text over 300 characters is cut with
-#      "...[cut: N characters in all]", an object deeper than four levels or
-#      wider than forty fields is summarised - so a line that was 2.8 MB is
-#      under 300 characters. What a line says about the call - its message, the
-#      address called, the status, an error's message and stack - is kept whole.
+#      is written as "[list of N]", a text over 300 characters is redacted and
+#      THEN cut with "...[cut: N characters in all]", an object deeper than four
+#      levels or wider than forty fields is summarised - so a line that was
+#      2.8 MB is under 300 characters. What a line says about the call - its
+#      message, the address called, the status, an error's message and stack -
+#      is kept whole.
 #      ONE SWITCH, in default-api's .env (a restart reads it):
 #        SERVICE_LOG_BODIES   `full` writes whole answers again (still through
-#                             the redaction). Anything else - and NOT SET, which
-#                             is how this patch arrives - is the summary.
+#                             the redaction, and up to the ceiling of item 3).
+#                             Anything else - and NOT SET, which is how this
+#                             patch arrives - is the summary.
 #      WHO LOSES WHAT BY THE DEFAULT: anybody who reads combined-<date>.log or
 #      errors-<date>.log (on the host, or through the back office's log viewers
 #      at /api/logs and /api/didw/logs) TO SEE WHAT AN INTERNAL SERVICE
 #      ANSWERED - which rows a list held, a long text, the inside of a deep
-#      object. They now see how many rows, how long, and which fields. To see an
-#      answer whole while chasing a fault: SERVICE_LOG_BODIES=full, restart,
-#      reproduce, and take the line out again. The request log (what a browser
-#      sent and was answered) is not touched by this.
-#   3  THE FOUR LINES IN pm2's LOG that named a person by their address write
-#      the first letter and the domain instead (three edited files):
-#        controllers/AuthController.js          [MASTER_OTP] bypass used (two
-#                                               places), [MFA_REQUIRED] trusted-
-#                                               device skip refused,
-#                                               [TRUSTED_DEVICE] otp skipped
-#        services/MasterOtpSettingService.js    [MASTER_OTP] settings changed by=
-#        services/AdminPortalAccessService.js   [ADMIN_ACCESS] allowlist saved by=
-#      The device, the ip and the time stay, so a use of the support code is
-#      still traceable to a sign-in; the rows in the database keep who it was.
+#      object, the items of a list inside an error's answer. They now see how
+#      many rows, how long, and which fields. To see an answer whole while
+#      chasing a fault: SERVICE_LOG_BODIES=full, restart, reproduce, and take
+#      the line out again.
+#   3  A CEILING: A LOG ENTRY LONGER THAN 256 kB IS NOT SEARCHED, AND NOT KEPT.
+#      The request logger runs the rules on the event loop, on whatever a
+#      request carried, BEFORE anybody has signed in - and default-api accepts
+#      5 MB of JSON. Two of the new rules, and one the live helper has had all
+#      along, took time that grew out of hand on text made for it (a 200 kB
+#      body held the service for eight seconds). Every rule is now ONE search
+#      with a fixed replacement, and is held to a time by a test that runs each
+#      of them on 5 MB of text made to be slow (fax-settlement/test/
+#      redaction-timing.test.cjs: none may take more than 500 ms) - and, beyond
+#      that, an entry longer than 256 kB is written as "[withheld: N bytes, too
+#      long to scan]" and nothing of it. The summary of item 2 is made BEFORE
+#      this: an ordinary large answer is summarised to a short line, not
+#      withheld. WHO LOSES WHAT: in the request log, a request whose body and
+#      answer together are longer than that (a large list's answer; a handful
+#      a day) leaves only that marker - not even which request it was (api.log
+#      still has its line); and with SERVICE_LOG_BODIES=full, a whole answer
+#      longer than that is not kept either.
+#   4  THE LINES IN pm2's LOG that named a person by their whole address or
+#      telephone number write the first letter and the domain, or the last four
+#      digits, instead (twelve edited files, 27 lines; log-redaction/
+#      patch_dist.py lists them): [MASTER_OTP], [MFA_REQUIRED],
+#      [TRUSTED_DEVICE], [ADMIN_ACCESS], [company-self], invitations that
+#      failed, a queue alert that could not be delivered, [SMS_OFF],
+#      [SMS_BLOCKED], [SMS_KEYWORD], [SMS_NOTIFY], [SMS_OPTOUT], missed-call,
+#      voicemail-process. The device, the ip and the time stay, so a use of the
+#      support code is still traceable to a sign-in; the rows in the database
+#      keep who it was. EVERY ONE OF THOSE CALLS IS GUARDED: if the helper on
+#      the tree is an earlier copy with no such function - another patch's
+#      --restore can put one back - the line writes a fixed mask and carries
+#      on. It cannot throw. (NOT touched: the lines of the nightly job and of
+#      the number orders that write one of the COMPANY'S OWN numbers.)
 #
 # HOW THE FIX REACHES THE LIVE TREE. Items 1 and 2 are in two helpers the third
 # round installed (apply-numbers-round-3.sh). Its patcher installs helpers BY
@@ -142,12 +168,16 @@
 # Only the helpers changing is not another cut: they are compared by content
 # and installed again.
 #
-# BACKING OUT puts the three edited files and the helpers this apply brought
+# BACKING OUT puts the twelve edited files and the helpers this apply brought
 # back as they were (the script prints the line). It takes nothing of another
 # patch with it: a file another patch has written since is left alone, and said.
 # The helpers are then the earlier ones - the gaps are open again - until the
 # next apply of this script, of number ageing or of the third round from this
-# checkout brings them again. To have whole answers in the service log without
+# checkout brings them again (each of the three says so when it does). A stamp
+# no apply ever had is an error, not "restored". THE ORDER, when other patches
+# are on the tree: this patch may come off in any order - its edited lines run
+# with whatever copy of the helper is there - but the third round itself comes
+# off only after this patch (two of the files this edits are that round's). To have whole answers in the service log without
 # backing anything out: SERVICE_LOG_BODIES=full.
 #
 # A patched dist/ does not survive a rebuild or a host move. Re-run the scripts
@@ -174,9 +204,10 @@ trap 'rm -rf "$WORK"' EXIT
 
 say() { echo; echo "== $*"; }
 die() { echo; echo "STOPPING: $*" >&2; exit 1; }
-[ -f "$RULES/patch_dist.py" ] && [ -f "$RULES/test/patched-logs.test.cjs" ] && [ -f "$RULES/test/patch-tree.test.sh" ] && [ -f "$RULES/test/lines.cjs" ] && [ -f "$RULES/restore-tree.sh" ] \
+[ -f "$RULES/patch_dist.py" ] && [ -f "$RULES/test/patched-logs.test.cjs" ] && [ -f "$RULES/test/patch-tree.test.sh" ] && [ -f "$RULES/test/lines.cjs" ] \
+  && [ -f "$RULES/restore-tree.sh" ] && [ -f "$SETTLEMENT/test/redaction-timing.test.cjs" ] \
   && [ -f "$ROUND3/patch_dist.py" ] && [ -f "$ROUND3/patch-tree.sh" ] && [ -f "$ROUND3/numbersRound3.js" ] \
-  && [ -f "$SETTLEMENT/requestLogRedaction.js" ] && [ -f "$SETTLEMENT/test/redaction.test.cjs" ] && [ -f "$SETTLEMENT/test/redaction-timing.test.cjs" ] \
+  && [ -f "$SETTLEMENT/requestLogRedaction.js" ] && [ -f "$SETTLEMENT/test/redaction.test.cjs" ] \
   && [ -f "$HERE/apply-numbers-round-3.sh" ] && [ -d "$LIVE/dist" ] && [ -d "$LIVE/node_modules" ] || die "missing $RULES, $ROUND3, $SETTLEMENT or $LIVE"
 
 # restore_tree and patch_tree: how a tree is patched, and put back if the
@@ -196,15 +227,20 @@ HELPER_FILES=$(python3 "$RULES/patch_dist.py" "$LIVE/dist" --list | sed -n 's/^h
 
 say "what this changes in what default-api does"
 echo "   What it WRITES TO ITS LOGS, and nothing else - no request is answered differently:"
-echo "   - A stored document's address in the platform's internal forms (direct/<company>/fax|video_recording/<file>),"
-echo "     the document's name beside it, and a stored fax's name are masked in every log default-api writes."
+echo "   - A stored document's address in the platform's internal forms (direct/<company>/fax|video_recording/<file>, and"
+echo "     <company's id>/fax|video_recording/<file> with nothing before it), the document's name beside it, and a stored"
+echo "     fax's name are masked in every log default-api writes."
 echo "   - The \`credential\` of a sign-in with Google, and a signed token under any name, are masked."
 echo "   - THE SERVICE LOG (combined-<date>.log, errors-<date>.log) NO LONGER KEEPS THE BODY OF AN INTERNAL ANSWER:"
-echo "     a list is written as \"[list of N]\", a long text is cut and says how long it was. The message, the address"
-echo "     called, the status and an error's message and stack are kept whole. SERVICE_LOG_BODIES=full in .env, and a"
+echo "     a list is written as \"[list of N]\", a long text is redacted, cut, and says how long it was. The message, the"
+echo "     address called, the status and an error's message and stack are kept whole. SERVICE_LOG_BODIES=full in .env, and a"
 echo "     restart, writes whole answers again - for somebody chasing a fault who needs to see what a service answered."
-echo "   - \"[MASTER_OTP] bypass used\", and the three lines like it in pm2's log, name the person by the first letter"
-echo "     of their address and its domain; the device, the ip and the time stay."
+echo "   - A LOG ENTRY LONGER THAN 256 kB IS NOT SEARCHED AND NOT KEPT: it is written as its length. A request cannot hold"
+echo "     the service by what it sends to be logged; in the request log, a request whose bodies are longer than that leaves"
+echo "     only that marker."
+echo "   - The lines default-api writes straight to pm2's log name a person by the first letter of their address and its"
+echo "     domain, or the last four digits of their number: \"[MASTER_OTP] bypass used\", the sign-in's and the settings'"
+echo "     other lines, invitations, queue alerts, the lines about texts, missed calls and voicemail (27 lines in all)."
 
 say "1. is the third round on the live files, and what would change"
 # The third round's own patcher says whether the live files carry it - this
@@ -499,7 +535,8 @@ if [ $UP = 1 ] && [ $ALIVE = 1 ] && [ $ROUTES_OK = 1 ] && [ $PLANS_OK = 1 ] && [
   say "DONE - the log redaction's gaps are closed in default-api"
   echo
   echo "From now on default-api writes no stored document's internal address, no sign-in \`credential\` and no signed"
-  echo "token to any of its logs, and names nobody by their whole address on the [MASTER_OTP] lines in pm2's log."
+  echo "token to any of its logs, searches no log entry longer than 256 kB (it writes its length), and names nobody by"
+  echo "their whole address or number on the lines it writes straight to pm2's log."
   if [ "$BODIES_WILL" = full ]; then
     echo "SERVICE_LOG_BODIES=full IS SET in $LIVE/.env: the service log still keeps the WHOLE answer of every internal"
     echo "call (through the redaction). Take the line out, and pm2 restart default-api, to keep summaries only."
@@ -516,7 +553,7 @@ if [ $UP = 1 ] && [ $ALIVE = 1 ] && [ $ROUTES_OK = 1 ] && [ $PLANS_OK = 1 ] && [
   echo
   echo "To back out:"
   echo "  python3 $RULES/patch_dist.py $LIVE/dist --restore $STAMP && pm2 restart default-api"
-  echo "  (puts every *.bak-logredaction-$STAMP original back over its file: the three edited files, and the third"
+  echo "  (puts every *.bak-logredaction-$STAMP original back over its file: the twelve edited files, and the third"
   echo "  round's helpers as they were before this apply. A file another patch has written since is left alone, and"
   echo "  said. The next apply of this script, of number ageing or of the third round from this checkout brings the"
   echo "  helpers again.)"
