@@ -542,6 +542,34 @@ test("NEGATIVE CONTROL: a text longer than the ceiling is not searched at all - 
     assert.equal(redaction.redactStoredLogText("{\"otp\":\"771904\"}"), redactLogText("{\"otp\":\"771904\"}"), "under the ceiling the two are the same");
 });
 
+test("NEGATIVE CONTROL: a text of an answer is redacted BEFORE it is cut - a long token, and a secret the cut would fall inside", () => {
+    /* a signed token longer than the cut, under a name nothing would guess */
+    const long = ["eyJhbGciOiJSUzI1NiIsImtpZCI6Im1hZGUtdXAifQ", `eyJ${"bWFkZS11cC1wYXlsb2Fk".repeat(40)}`, "c2lnbmF0dXJlLW1hZGUtdXAtZm9yLXRoaXMtZmlsZQ"].join(".");
+    assert.ok(long.length > 600);
+    const answer = redaction.answerForLog({ blob: long, note: "kept" });
+    assert.deepEqual(answer, { blob: `${MASK}...[cut: ${long.length} characters in all]`, note: "kept" });
+    assert.equal(JSON.stringify(answer).includes("eyJ"), false);
+    /* JSON inside a text, with a password that straddles the three-hundredth character */
+    for (const at of [270, 285, 295, 299, 300]) {
+        const inner = `${"x".repeat(at)}{"user":"ada","password":"hunter2-made-up-and-long-enough-to-cross"}${"y".repeat(100)}`;
+        const cut = redaction.answerForLog({ detail: inner }).detail;
+        assert.equal(cut.includes("hunter2"), false, `the cut at ${at}: ${cut.slice(-80)}`);
+        assert.ok(cut.endsWith(`...[cut: ${inner.length} characters in all]`), cut.slice(-60));
+        /* and as the logger writes it: the line made, then redacted */
+        const line = redactLogText(redaction.serviceLogLine({ level: "info", message: "call successful", responseData: { detail: inner } }, "(the line as the logger made it)", undefined));
+        assert.equal(line.includes("hunter2"), false, line.slice(-120));
+    }
+    /* the same in a field of the line itself, which is cut much later */
+    const stack = `${"x".repeat(7990)}?token=tokMADEUP9f8e7d6c5b4a&page=2${"y".repeat(50)}`;
+    const line = redaction.serviceLogLine({ level: "error", message: stack }, "(the line)", undefined);
+    assert.equal(line.includes("tokMADEUP"), false);
+    /* a text within the limit is not touched here: it is redacted where it stands, in the finished line */
+    assert.equal(redaction.answerForLog({ password: "short" }).password, "short");
+    assert.equal(redactLogText(JSON.stringify(redaction.answerForLog({ password: "short" }))), `{"password":"${MASK}"}`);
+    /* a text longer than the ceiling is its length */
+    assert.equal(redaction.answerForLog("z".repeat(redaction.SCAN_MAX + 1)), `[withheld: ${redaction.SCAN_MAX + 1} bytes, too long to scan]...[cut: ${redaction.SCAN_MAX + 1} characters in all]`);
+});
+
 test("a signed token is found where a run of its characters begins - and a text of such runs is not searched twice", () => {
     const token = ["eyJhbGciOiJSUzI1NiIsImtpZCI6Im1hZGUtdXAifQ", "eyJlbWFpbCI6ImFkYUBleGFtcGxlLmNvbSJ9", "c2lnbmF0dXJlLW1hZGUtdXA"].join(".");
     for (const lead of ['"', "'", " ", "=", ":", "/", "(", "\n", ".", ","]) assert.equal(redactLogText(`x${lead}${token} y`), `x${lead}${MASK} y`, JSON.stringify(lead));

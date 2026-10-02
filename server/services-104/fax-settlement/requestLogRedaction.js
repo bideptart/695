@@ -453,7 +453,16 @@ const ANSWER_FIELDS_MAX = 40;
 const LINE_TEXT_MAX = 8000;
 exports.ANSWER_LIMITS = Object.freeze({ text: ANSWER_TEXT_MAX, depth: ANSWER_DEPTH_MAX, fields: ANSWER_FIELDS_MAX, lineText: LINE_TEXT_MAX });
 
-const cutText = (text, limit) => (text.length > limit ? `${text.slice(0, limit)}...[cut: ${text.length} characters in all]` : text);
+/* A text that is cut is redacted FIRST, whole: cut first, a signed token under
+   an innocent name is its first three hundred characters - its header and the
+   beginning of who it is for - with nothing left for the rule to know it by,
+   and a "password":"..." that the cut falls inside keeps the beginning of its
+   value. (A text within the limit is not cut, and is redacted where it
+   stands, in the finished line.) */
+const cutText = (text, limit) => {
+    if (text.length <= limit) return text;
+    return `${redactLogText(text).slice(0, limit)}...[cut: ${text.length} characters in all]`;
+};
 
 function answerPart(value, depth) {
     if (value === null || value === undefined) return value;
