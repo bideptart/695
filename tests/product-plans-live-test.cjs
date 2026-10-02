@@ -136,8 +136,8 @@ t('nothing is badged when no record is flagged', f.productsFromPlans(LADDER.map(
 console.log('  --- the year is the record\'s own figure, not a multiplier ---');
 const standard = tierOf('business-phone', 'Standard');
 t('the annual price is read off the record', standard.annualPrice === 200);
-t('and it is NOT the flat 15% the catalogue assumes', cat.annualPerSeat(20) === 204 && standard.annualPrice !== cat.annualPerSeat(20));
-t('a record with the catalogue discount agrees with it', tierOf('contact-centre', 'Essentials').annualPrice === 663 && cat.annualPerSeat(65) === 663);
+t('and it is NOT a flat 15% off twelve months, which is what the file used to assume', standard.annualPrice !== Math.round(20 * 12 * 0.85));
+t('a record whose year is discounted prints that year', tierOf('contact-centre', 'Essentials').annualPrice === 663);
 t('the saving on the control is worked out from the records', f.annualSavingPct(byId('contact-centre')) === 15 && f.annualSavingPct(byId('ai-agent')) === 15);
 t('the best saving in the product wins', f.annualSavingPct(byId('business-phone')) === 17);
 t('a product with nothing to save promises nothing', f.annualSavingPct(byId('sell')) === 0 && f.annualSavingPct(null) === 0);
@@ -145,9 +145,9 @@ const flatYear = f.productsFromPlans([plan({ uuid: 'y', product_line: 'BUSINESS'
 t('a year that is twelve months is a real price with no saving', flatYear[0].tiers[0].annualPrice === 120 && f.annualSavingPct(flatYear[0]) === 0);
 const noYear = f.productsFromPlans([plan({ uuid: 'n', product_line: 'BUSINESS', tier: 'Standard', rank: 2, monthly: 10, cost: [{ type: 'MONTHLY', original_price: 10 }] })]);
 t('a record with no yearly row says so with null, not with a guess', noYear[0].tiers[0].annualPrice === null);
-t('null means the record has no year; the flat discount only covers a tier that never had one', f.tierAnnual(noYear[0].tiers[0], cat.annualPerSeat) === null
-  && f.tierAnnual(standard, cat.annualPerSeat) === 200
-  && f.tierAnnual(edTier('business-phone', 'Standard'), cat.annualPerSeat) === cat.annualPerSeat(edTier('business-phone', 'Standard').monthlyPerSeat));
+t('there is no flat discount left to price a year with: the file exports none, and neither does this one',
+  !('annualPerSeat' in cat) && !('ANNUAL_DISCOUNT' in cat) && !('tierAnnual' in f));
+t('and the writing carries no price of its own', cat.PRODUCTS.every((p) => p.tiers.every((x) => !('monthlyPerSeat' in x) && !('minimumSeats' in x))));
 
 console.log('  --- the editorial writing survives ---');
 t('business phone: who and features are the file\'s, word for word', same(tierOf('business-phone', 'Standard').features, edTier('business-phone', 'Standard').features)
