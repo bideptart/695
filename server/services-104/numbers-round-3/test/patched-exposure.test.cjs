@@ -345,6 +345,7 @@ test("S5: a seat with none left is refused BEFORE anything is ordered at the car
         const out = await assign();
         assert.equal(out.statusCode, 422);
         assert.deepEqual(out.body.data.errors, ["This seat has no included number left. Buy a number for it instead."]);
+        assert.equal(out.body.message, "This seat has no included number left. Buy a number for it instead.", "the portal shows `message` and nothing else: it is the reason, not \"Unable to assign number(s).\"");
         assert.deepEqual(orders, [], "NEGATIVE CONTROL: nothing was ordered");
         assert.deepEqual(world.numbers, []);
         assert.equal(world.users[COLLEAGUE].did_entitlement_used, seat.used);
@@ -356,6 +357,48 @@ test("S5: the second free number for the same seat is refused - one included num
     assert.equal((await assign()).statusCode, 200);
     assert.equal((await assign()).statusCode, 422);
     assert.equal(orders.length, 1);
+});
+
+test("S5, the way out: INCLUDED_NUMBER_MODE=report turns the refusal back into a log line - the number is ordered as before, and nothing is counted", async () => {
+    for (const seat of [{ total: 1, used: 1 }, { total: 0, used: 0 }]) {
+        const { assign, orders } = assignWorld(seat);
+        let out;
+        const lines = await withEnv({ INCLUDED_NUMBER_MODE: "report" }, () => allLines(async () => { out = await assign(); }));
+        assert.equal(out.statusCode, 200);
+        assert.equal(orders.length, 1, "ordered, with no payment, as it was before the rule");
+        assert.equal(world.users[COLLEAGUE].did_entitlement_used, seat.used, "and the count of included numbers used is left alone");
+        assert.deepEqual(lines.filter((line) => line.startsWith("INCLUDED_NUMBER_REPORT")), [`INCLUDED_NUMBER_REPORT user=${COLLEAGUE} total=${seat.total} used=${seat.used} - this seat has no included number left and would have been refused; INCLUDED_NUMBER_MODE=report, so the number is ordered with no payment, as before.`]);
+    }
+    /* a seat that HAS one left is counted in report mode too, and writes no line */
+    const left = assignWorld({ total: 1, used: 0 });
+    let lines;
+    await withEnv({ INCLUDED_NUMBER_MODE: "report" }, async () => { lines = await allLines(() => left.assign()); });
+    assert.equal(world.users[COLLEAGUE].did_entitlement_used, 1);
+    assert.deepEqual(lines.filter((line) => line.startsWith("INCLUDED_NUMBER_REPORT")), []);
+    /* NEGATIVE CONTROL: any other value is not the switch */
+    for (const value of ["off", "enforce", "true", "", undefined]) {
+        const strict = assignWorld({ total: 1, used: 1 });
+        const out = await withEnv({ INCLUDED_NUMBER_MODE: value }, () => strict.assign());
+        assert.equal(out.statusCode, 422, String(value));
+        assert.deepEqual(strict.orders, []);
+    }
+});
+
+test("S5: when people were refused for different reasons, the answer says so in its list and keeps the general sentence", async () => {
+    const { orders } = assignWorld({ total: 1, used: 1 });
+    const Controller = real("controllers/DID/DidController.js").default;
+    const out = res();
+    const { error } = console; console.error = () => {};
+    try {
+        await new Controller().assignNumbers({ auth: admin(), body: { users: [
+            { id: "12125550177", user_uuid: COLLEAGUE, country: "US", city: "New York", extension: 1002, name: "Cole League" },
+            { id: "12125550178", user_uuid: "nobody-here", country: "US", city: "New York", extension: 1003, name: "No Body" },
+        ] } }, out);
+    } finally { console.error = error; }
+    assert.equal(out.statusCode, 422);
+    assert.equal(out.body.message, "Unable to assign number(s).");
+    assert.equal(out.body.data.errors.length, 2);
+    assert.deepEqual(orders, []);
 });
 
 /* =============================================================================
@@ -537,6 +580,29 @@ test("SR1: the billing list - a filter cannot take the list out of the caller's 
     assert.deepEqual(Object.keys(odd), ["company_uuid"]);
 });
 
+test("Z3: a row of the billing list carries the columns the billing screens read, and no others", async () => {
+    reset();
+    const Controller = real("controllers/BillingController.js").default;
+    const table = model("models/Billing.js");
+    const asked = [];
+    const before = table.findAndCountAll;
+    table.findAndCountAll = async (options) => { asked.push(options); return { rows: [], count: 0 }; };
+    try { await new Controller().list(listRequest(admin(), {}), res()); } catch (ignored) { /* after the question was asked */ } finally { table.findAndCountAll = before; }
+    assert.equal(asked.length, 1);
+    const { attributes, include } = asked[0];
+    assert.deepEqual(attributes, ["uuid", "bill_no", "plan_uuid", "type", "mode", "desc", "amount", "total_amount", "total_license", "promo_applied", "promo_discount", "refund_amount", "refund_date",
+        "last_four_digit", "brand", "status", "purchase_detail", "tax_amount", "tax_percentage", "tax_detail", "created_at"]);
+    for (const hidden of ["charge_token", "payment_method_id", "ip_address", "user_agent", "card_id", "response_text", "tax_calculation_id", "user_uuid", "company_uuid"]) {
+        assert.equal(attributes.includes(hidden), false, `NEGATIVE CONTROL: ${hidden} is not answered`);
+    }
+    assert.notEqual(attributes, exposure.BILLING_LIST_SHOWN, "a copy: a handler cannot lengthen the rule's own list");
+    /* the two things joined to a row are as they were: the number it was for, and a dispute */
+    assert.deepEqual(include.map((one) => one.as), ["did_detail", "payment_dispute"]);
+    /* the statement, as the server writes it for this list: none of those columns is selected */
+    const text = generator.selectQuery("billings", { attributes, where: asked[0].where });
+    for (const hidden of ["charge_token", "payment_method_id", "ip_address"]) assert.equal(text.includes(hidden), false, hidden);
+});
+
 test("SR1: the people list and the signed-in devices list - a filter cannot take them out of the caller's company", async () => {
     reset();
     const Controller = real("controllers/UserController.js").default;
@@ -659,21 +725,135 @@ test("SR1: the caller's own saved card is still found by each of them", async ()
     }
 });
 
-/* --- the number an identity is put on ------------------------------------------------------------- */
-test("SR1: an identity is put on the caller's own number - another company's is not found, and the carrier is not asked", async () => {
+/* =============================================================================
+ * SR1, Z4. Identities, their addresses and their proofs are their owner's
+ * company's; the carrier's answer about one is kept only when it is ours
+ * ========================================================================== */
+
+const controllerAnswer = (call, body) => call("assignDidToIdentityCallBack", { auth: undefined, body }, true);
+/* The identity tables carry the person who made a row, and no company. Rows
+   made by COLLEAGUE are this company's; rows made by STRANGER are another's. */
+const identityWorld = () => {
     reset();
     const carrier = [];
-    stub("helpers/DidwwHelper.js", { callDidwwRequestWholeSaleApi: async (path, data) => { carrier.push(path); return { status: 404, data: null }; } });
+    stub("helpers/DidwwHelper.js", { callDidwwRequestWholeSaleApi: async (path) => { carrier.push(path); return { status: 500, data: null }; } });
+    const changed = [];
+    const row = (kind, fields) => Object.assign(fields, {
+        update: async (values) => { changed.push([kind, "update", fields.user_uuid]); Object.assign(fields, values); return fields; },
+        destroy: async () => { changed.push([kind, "destroy", fields.user_uuid]); },
+    });
+    const tables = {
+        "models/Identity/IdentityModel.js": [row("identity", { identity_id: "idn-mine", user_uuid: COLLEAGUE }), row("identity", { identity_id: "idn-theirs", user_uuid: STRANGER })],
+        "models/Identity/IdentityAddressModel.js": [row("address", { address_id: "adr-mine", identity_id: "idn-mine", user_uuid: COLLEAGUE }), row("address", { address_id: "adr-theirs", identity_id: "idn-theirs", user_uuid: STRANGER })],
+        "models/Identity/IdentityProofModel.js": [row("proof", { proof_id: "prf-mine", uuid: "p-1", user_uuid: COLLEAGUE, filename: "made-up-proof-that-is-in-no-directory-a.pdf" }), row("proof", { proof_id: "prf-theirs", uuid: "p-2", user_uuid: STRANGER, filename: "made-up-proof-that-is-in-no-directory-b.pdf" })],
+        "models/Identity/didAdressVerificationModel.js": [row("verification", { address_verification_id: "19", did_number: "+12125550151", user_uuid: COLLEAGUE })],
+    };
+    for (const [rel, rows] of Object.entries(tables)) {
+        const table = model(rel);
+        table.findOne = async ({ where }) => { if (world.identityLookupFails) throw world.identityLookupFails; return rows.find((one) => W.whereFits(one, where)) || null; };
+        table.findAll = async () => [];
+        table.destroy = async () => 0;
+    }
+    world.identityLookupFails = null;
     world.numbers.push(numberRow({ uuid: "did-mine", did_number: "+12125550151", did_order_id: "ord-1" }), numberRow({ uuid: "did-theirs", did_number: "+13105550199", company_uuid: OTHER_COMPANY, did_order_id: "ord-2" }));
+    for (const number of world.numbers) Object.defineProperty(number, "update", { enumerable: false, value: async (values) => Object.assign(number, values) });
     const Controller = real("controllers/Identity/IdentityController.js").default;
     const controller = new Controller();
-    const assign = async (number) => { const out = res(); const { error } = console; console.error = () => {}; try { await controller.assignDidToIdentity({ auth: admin(), body: { did_id: "1", identity_id: "i-1", address_id: "a-1", did_number: number } }, out); } finally { console.error = error; } return out; };
-    const foreign = await assign("+13105550199");
-    assert.equal(message(foreign), "Didnumber not found");
-    assert.deepEqual(carrier, [], "NEGATIVE CONTROL: the carrier was not asked about another company's number");
-    assert.equal(JSON.stringify((await assign("+19995550000")).body), JSON.stringify(foreign.body), "answered as a number that does not exist");
-    await assign("+12125550151");
-    assert.deepEqual(carrier, ["did/order/status"], "the caller's own number goes on to the carrier as before");
+    /* `loud` leaves what the handler writes to the error log for the test to read */
+    /* (a handler that deletes a proof also deletes its file, by a path under the working directory: not from a test) */
+    const call = async (name, request, loud = false) => {
+        const out = res();
+        const { error } = console;
+        const { unlink } = fs;
+        if (!loud) console.error = () => {};
+        fs.unlink = (file, done) => { changed.push(["file", "unlink", String(file)]); if (typeof done === "function") done(null); };
+        try { await controller[name](Object.assign({ auth: admin(), body: {}, params: {}, headers: {} }, request), out); } finally { console.error = error; fs.unlink = unlink; }
+        return out;
+    };
+    return { call, carrier, changed };
+};
+const FILE = [{ path: "/nonexistent/made-up-upload", originalname: "proof.pdf", mimetype: "application/pdf", filename: "made-up-upload" }];
+/* [what, handler, a request naming an identity/address/proof by id, the answer for one that is not there] */
+const identityActs = (identity, address, proof) => [
+    ["an identity is changed", "identityUpdate", { body: { uuid: identity, first_name: "X" } }, "The provided identity ID does not exist."],
+    ["an identity is deleted", "identityDelete", { params: { identity_id: identity } }, "Invalid identity_id"],
+    ["an address is added to an identity", "identityAddressCreate", { body: { identity_id: identity, city: "X" } }, "The provided identity ID does not exist."],
+    ["an address is changed", "identityAddressUpdate", { body: { identity_id: identity, address_id: address, city: "X" } }, /^The provided (identity|address) ID does not exist\.$/],
+    ["an address is deleted", "identityAddressDelete", { params: { address_id: address } }, /./],
+    ["a proof is uploaded to an identity", "uploadDidIdentityProof", { body: { identity_id: identity, proof_type_id: ["1"], type: "identity" }, files: FILE }, "The provided identity ID does not exist."],
+    ["a proof is uploaded to an address", "identityAddressUploadProof", { body: { identity_id: identity, address_id: address, proof_type_id: ["1"], type: "address" }, files: FILE }, /^The provided (identity|address) ID does not exist\.$/],
+    ["a supporting document is uploaded", "uploadSupportingDocument", { body: { identity_id: identity, supporting_document_template_id: ["1"], type: "supporting_document" }, files: FILE }, "The provided identity ID does not exist."],
+    ["a proof is deleted", "identityAddressProofDelete", { params: { proof_id: proof, type: "identity" } }, "The provided proof ID does not exist."],
+];
+
+test("Z4: another company's identity, address or proof is answered exactly as one that does not exist - nothing is changed, and the carrier is not asked", async () => {
+    for (const [what, handler, request, missing] of identityActs("idn-theirs", "adr-theirs", "prf-theirs")) {
+        const theirs = identityWorld();
+        const foreign = await theirs.call(handler, request);
+        assert.deepEqual(theirs.carrier, [], `NEGATIVE CONTROL (${what}): the carrier was not asked to do anything with another company's row`);
+        assert.deepEqual(theirs.changed, [], `NEGATIVE CONTROL (${what}): no row was changed or deleted`);
+        if (typeof missing === "string") assert.equal(message(foreign), missing, what); else assert.match(String(message(foreign)), missing, what);
+        /* ...and it is the very answer a made-up id gets */
+        const nowhere = identityWorld();
+        const [, , made] = identityActs("idn-nowhere", "adr-nowhere", "prf-nowhere").find(([name]) => name === what);
+        const absent = await nowhere.call(handler, made);
+        assert.deepEqual([absent.statusCode, JSON.stringify(absent.body)], [foreign.statusCode, JSON.stringify(foreign.body)], `${what}: another company's and a missing one are answered alike`);
+    }
+});
+
+test("Z4: a colleague's identity, address or proof - the same company - is found as before", async () => {
+    for (const [what, handler, request, missing] of identityActs("idn-mine", "adr-mine", "prf-mine")) {
+        const { call, carrier, changed } = identityWorld();
+        const out = await call(handler, request);
+        const said = String(message(out));
+        assert.equal(typeof missing === "string" ? said === missing : /does not exist|Invalid identity_id/.test(said), false, `${what}: it is not answered as missing (it said: ${said})`);
+        if (!/uploaded/.test(what)) assert.equal(carrier.length + changed.length > 0, true, `${what}: it went on to the carrier`);
+    }
+});
+
+test("SR1, Z4: an identity is put on the caller's own number, and is the caller's company's own identity and address - the carrier is asked for nothing else", async () => {
+    const { call, carrier } = identityWorld();
+    const assign = (body) => call("assignDidToIdentity", { body: Object.assign({ did_id: "1", identity_id: "idn-mine", address_id: "adr-mine", did_number: "+12125550151" }, body) });
+    const foreignNumber = await assign({ did_number: "+13105550199" });
+    assert.equal(message(foreignNumber), "Didnumber not found");
+    assert.equal(JSON.stringify((await assign({ did_number: "+19995550000" })).body), JSON.stringify(foreignNumber.body), "another company's number is answered as one that does not exist");
+    assert.equal(message(await assign({ identity_id: "idn-theirs" })), "The provided identity ID does not exist.");
+    assert.equal(message(await assign({ address_id: "adr-theirs" })), "The provided address ID does not exist.");
+    for (const odd of [undefined, null, 7, ["idn-theirs"], { $ne: null }]) assert.equal(message(await assign({ identity_id: odd })), "The provided identity ID does not exist.");
+    assert.deepEqual(carrier, [], "NEGATIVE CONTROL: the carrier was asked nothing about another company's number, identity or address");
+    await assign({});
+    assert.deepEqual(carrier, ["did/order/status"], "the caller's own number, identity and address go on to the carrier as before");
+});
+
+test("Z4: the carrier's answer about a verification this platform did not start changes nothing and is not kept", async () => {
+    const { call, changed } = identityWorld();
+    for (const body of [{ address_verification_id: "999", status: "Approved" }, { status: "Approved" }, {}, { address_verification_id: { $ne: null }, status: "Approved" }, { address_verification_id: ["19"], status: "Approved" }, { address_verification_id: "", status: "x" }]) {
+        const lines = await allLines(async () => {
+            const out = await controllerAnswer(call, body);
+            assert.deepEqual([out.statusCode, message(out)], [200, "callback recived"], "the same answer as ever");
+        });
+        assert.equal(lines.some((line) => line.startsWith("IDENTITY_CALLBACK_IGNORED")), true);
+    }
+    assert.deepEqual(world.carrierLog, [], "NEGATIVE CONTROL: nothing anybody posts is kept");
+    assert.deepEqual(changed, []);
+    assert.equal(world.numbers.find((one) => one.uuid === "did-mine").verification_status, undefined);
+});
+
+test("Z4: if the verification cannot be looked up, the callback is treated as naming nothing of ours", async () => {
+    const { call, changed } = identityWorld();
+    world.identityLookupFails = new Error("connection lost");
+    const out = await call("assignDidToIdentityCallBack", { auth: undefined, body: { address_verification_id: "19", status: "Approved" } });
+    assert.deepEqual([out.statusCode, message(out)], [200, "callback recived"]);
+    assert.deepEqual([world.carrierLog, changed], [[], []]);
+});
+
+test("Z4: the carrier's answer about a verification this platform started is acted on and kept, as before", async () => {
+    const { call, changed } = identityWorld();
+    const out = await call("assignDidToIdentityCallBack", { auth: undefined, body: { address_verification_id: "19", status: "Approved", reject_reason: null } });
+    assert.deepEqual([out.statusCode, message(out)], [200, "callback recived"]);
+    assert.deepEqual(changed, [["verification", "update", COLLEAGUE]]);
+    assert.equal(world.numbers.find((one) => one.uuid === "did-mine").verification_status, "approved");
+    assert.deepEqual(world.carrierLog.map((entry) => [entry.action, entry.success, entry.response_payload.address_verification_id]), [["Assign did CallBack", true, "19"]]);
 });
 
 /* =============================================================================

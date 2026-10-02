@@ -664,9 +664,13 @@ test("a number that has been released, or has expired, never goes back on sale",
     /* THE WHOLE TREE: every statement that can put a stock row on sale. There
        are three, and none of them is reached by a release or by an expiry:
        two let go of a HOLD that was never a sale (somebody choosing a number
-       who went away), and one puts back a number claimed a moment ago by a
-       purchase that then failed in the same request - a number nobody held.
-       A fourth would be a way back on sale, and fails this test. */
+       who went away), and one puts back a number an order took a moment ago
+       and then went on without - only for the company whose order it was,
+       only when the claim itself took it, and only when no number row holds
+       it (helpers/numbersRound3Store: putBackOnShelf; test/patched-stock).
+       It used to be in helpers/didInventory, by the number alone - which put
+       a number its company already HAD back on sale. A fourth statement would
+       be a way back on sale, and fails this test. */
     const fs = require("node:fs");
     const path = require("node:path");
     const toFree = [];
@@ -687,10 +691,11 @@ test("a number that has been released, or has expired, never goes back on sale",
         "controllers/DID/DidInventoryController.js: to free where held_by = :token AND status = 'held'",
         "controllers/DID/DidInventoryController.js: to free where status = 'held' AND held_until IS NOT NULL AND held_until < NOW()",
         "controllers/DID/DidInventoryController.js: to held where did_number = :number AND status = 'free'",
-        "helpers/didInventory.js: to free where did_number = :number AND status = 'sold'",
+        "helpers/numbersRound3Store.js: to free where did_number = :number AND status = 'sold' AND company_uuid <=> :company",
     ]);
+    assert.equal(/UPDATE did_inventory/.test(fs.readFileSync(at("helpers/didInventory.js"), "utf8").split("const returnToInventory")[1]), false, "the put-back no longer writes the stock by the number alone");
     /* and what the release itself writes is `released`, to the one row sold to the releasing company */
     const store = fs.readFileSync(at("helpers/numbersRound3Store.js"), "utf8");
-    assert.deepEqual((store.match(/UPDATE did_inventory SET status = '\w+'/g) || []), ["UPDATE did_inventory SET status = 'released'"]);
+    assert.deepEqual((store.match(/UPDATE did_inventory SET status = '\w+'/g) || []), ["UPDATE did_inventory SET status = 'released'", "UPDATE did_inventory SET status = 'free'"]);
     assert.match(store, /WHERE did_number = :number AND status = 'sold' AND company_uuid = :company/);
 });

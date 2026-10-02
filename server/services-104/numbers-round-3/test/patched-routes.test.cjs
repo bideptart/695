@@ -432,3 +432,129 @@ test("NEGATIVE CONTROL: a member whose role cannot change the plan cannot change
         assert.equal((await through(guard, { uuid: ADMIN })).passed, true);
     });
 });
+
+/* =============================================================================
+ * Z2. The six back-office routers that are mounted with no guard AT THE MOUNT
+ * (/api/admin/company, /campaign, /organisation, /ai, /alerts, /otp): every
+ * route under them carries the administrator's guard itself - bar one, which
+ * is the public branding of a domain and is read before anybody has signed in.
+ * ========================================================================== */
+
+const adminChains = (rel) => {
+    fresh();
+    common();
+    stub("middlewares/AdminMiddleware.js", asDefault(tag("admin")));
+    stub("middlewares/upload.js", { upload: { single: () => tag("upload") } });
+    /* the validators these routers load read two lists off the rate model's file */
+    Object.assign(require(at("models/Admin/SmsRate.js")), { types: ["Mobile", "Landline"], services: ["CALL", "BUNDLE", "DID", "SMS", "FAX", "MMS"] });
+    for (const name of ["CompanyController", "TenantController", "CampaignController", "OrganisationController", "AiController", "AlertController", "OtpController", "SiteController"]) {
+        try { stub(`controllers/Admin/${name}.js`, asDefault(anything())); } catch (missing) { /* not every tree has every one */ }
+    }
+    /* routers/Admin/organisationRoute makes its upload directory, under the
+       working directory, when it is loaded. Not from a test. */
+    const fs = require("node:fs");
+    const { existsSync } = fs;
+    fs.existsSync = () => true;
+    let router;
+    try { router = require(at(rel)).default; } finally { fs.existsSync = existsSync; }
+    const routes = {};
+    for (const layer of router.stack) {
+        if (layer.route) {
+            for (const method of Object.keys(layer.route.methods)) routes[`${method.toUpperCase()} ${layer.route.path}`] = layer.route.stack.map((s) => s.handle.tag || "inline");
+        } else {
+            /* a router mounted inside this one: what stands in front of it */
+            routes["USE (nested router)"] = (routes["USE (nested router)"] || []).concat(layer.handle.tag || "router");
+        }
+    }
+    return routes;
+};
+const guardedByAdmin = (chain) => { const at = chain.indexOf("admin"); const handler = chain.findIndex((step) => step.startsWith("handler:") || step === "router" || step === "upload" || step === "inline"); return at >= 0 && (handler < 0 || at < handler); };
+
+test("Z2: the back-office index - which mounts carry the administrator's guard, and which leave it to their routes", () => {
+    const src = require("node:fs").readFileSync(at("routers/Admin/index.js"), "utf8");
+    const mounts = [...src.matchAll(/adminRoute\.use\("([^"]+)", (AdminMiddleware_1\.default, )?\w+\.default\);/g)].map((found) => [found[1], Boolean(found[2])]);
+    assert.deepEqual(mounts.filter(([, guarded]) => !guarded).map(([mount]) => mount), ["/company", "/campaign", "/organisation", "/ai", "/alerts", "/otp"], "these six, and no seventh");
+    assert.equal(mounts.filter(([, guarded]) => guarded).length >= 14, true, "the rest are guarded where they are mounted");
+});
+
+test("Z2: every route under the six mounts carries the administrator's guard itself, before its handler - the full table", async () => {
+    await withEnv(cleanEnv, async () => {
+        const table = {};
+        for (const name of ["company", "campaign", "organisation", "ai", "alert", "otp"]) table[name] = adminChains(`routers/Admin/${name}Route.js`);
+        const A = "admin";
+        const V = "validate";
+        assert.deepEqual(table.company, {
+            "POST /list": [A, "handler:list"], "POST /billing": [A, V, "handler:billingList"], "GET /info/:uuid": [A, "handler:info"], "POST /upsert": [A, "handler:upsert"],
+            "POST /member/list": [A, V, "handler:memberList"], "POST /call-history/": [A, "handler:list"], "POST /settings": [A, "handler:companySettings"], "POST /action": [A, "handler:action"],
+            "POST /plan-update": [A, "handler:planUpdate"], "POST /create": [A, "handler:create"], "POST /verify-payment": [A, "handler:verifyPayment"], "GET /list-sms": [A, "handler:listSms"],
+            "GET /list-video": [A, "handler:listVideo"], "GET /list-tenant": [A, "handler:listTenant"], "USE (nested router)": [A, "router"],
+        });
+        assert.deepEqual(table.campaign, {
+            "POST /dnc/upload": [A, "upload", "handler:uploadDnc"], "POST /dnc/add": [A, "handler:addNumberToDnc"], "POST /dnc/list": [A, "handler:dncNumberList"], "DELETE /dnc/remove": [A, "handler:removeDnc"],
+        });
+        const details = (name) => [V, A, `handler:${name}`];
+        assert.deepEqual(table.organisation, {
+            "POST /list": details("listAllOrganisations"), "POST /add-domain-source": details("addDomainAndSourceName"), "PUT /update-domain-source/:uuid": details("updateDomainAndSourceName"),
+            "GET /get/:uuid": [A, "handler:getOrganisation"], "PUT /update/:uuid": [A, "inline", V, "handler:updateOrganisation"], "PUT /add-email-preferences/:uuid": [A, "inline", V, "handler:addEmailPreferences"],
+            "POST /toggle-status": details("toggleOrganisationStatus"),
+            /* THE ONE PUBLIC ROUTE: the branding of a domain, read by the sign-in page */
+            "POST /get-meta-data": [V, "handler:getMetaData"],
+            "POST /add-stripe-details": details("addStripeDetails"), "POST /add-ai-details": details("addAIDetails"), "POST /add-omni-details": details("addOmniDetails"), "POST /add-google-details": details("addGoogleDetails"),
+            "POST /add-azure-details": details("addAzureDetails"), "POST /add-telnyx-details": details("addTelnyxDetails"), "POST /add-hubspot-details": details("addHubspotDetails"), "POST /add-zoho-details": details("addZohoDetails"),
+            "POST /add-monday-details": details("addMondayDetails"), "POST /add-pipedrive-details": details("addPipedriveDetails"), "POST /add-zenddesk-details": details("addZenddeskDetails"), "POST /add-salesforce-details": details("addSalesforceDetails"),
+        });
+        assert.deepEqual(table.ai, {
+            "POST /active-agents-list": details("getActiveAgents"), "POST /company-usages": [A, "handler:getAiUsages"], "POST /update-welcome-greeting": details("updateWelcomeGreeting"), "POST /update-voice-prompt": details("updateVoicePrompt"),
+            "POST /update-chat-prompt": details("updateChatPrompt"), "POST /voice-list": details("aiVoiceList"), "POST /voice-preview": details("aiVoicePreview"), "POST /voice-enabled": details("aiVoiceEnabled"),
+        });
+        assert.deepEqual(table.alert, {
+            "GET /recipients": [A, "handler:recipients"], "PUT /recipients": [A, V, "handler:saveRecipients"], "GET /rules": [A, "handler:rules"], "PUT /rules": [A, V, "handler:saveRules"], "POST /list": [A, "handler:list"],
+            "GET /:uuid": [A, "handler:detail"], "POST /:uuid/acknowledge": [A, "handler:acknowledge"], "POST /:uuid/resolve": [A, "handler:resolve"], "POST /:uuid/release-block": [A, "handler:releaseBlock"],
+        });
+        assert.deepEqual(table.otp, {
+            "GET /countries": [A, "handler:countries"], "PUT /countries": [A, V, "handler:saveCountries"], "GET /master": [A, "handler:masterOtp"], "PUT /master": ["rate", A, "handler:saveMasterOtp"],
+            "GET /portal-access": [A, "handler:portalAccess"], "PUT /portal-access": ["rate", A, "handler:savePortalAccess"],
+        });
+        /* NEGATIVE CONTROL: said once more as a rule, so that a route added without the guard fails here whatever it is called */
+        const unguarded = [];
+        for (const [name, routes] of Object.entries(table)) for (const [route, chain] of Object.entries(routes)) if (!guardedByAdmin(chain)) unguarded.push(`${name}: ${route}`);
+        assert.deepEqual(unguarded, ["organisation: POST /get-meta-data"]);
+    });
+});
+
+test("Z2: the one public route answers a domain's branding and nothing else - no key, no secret, no company's data", () => {
+    const src = require("node:fs").readFileSync(at("controllers/Admin/OrganisationController.js"), "utf8");
+    const columns = JSON.parse(`[${/const ORGANISATION_METADATA_ATTRIBUTES = \[([^\]]+)\]/.exec(src)[1].replace(/,\s*$/, "")}]`);
+    assert.deepEqual(columns.filter((column) => /secret|password|token|api_key|private|client_id|webhook|account|sid\b/i.test(column)), []);
+    /* the one key in it is the payments provider's PUBLISHABLE key - the one a browser is given */
+    assert.deepEqual(columns.filter((column) => /key/i.test(column)), ["stripe_publish_key"]);
+    assert.equal(/attributes: \[\.\.\.ORGANISATION_METADATA_ATTRIBUTES\]/.test(src.split("this.getOrganisationMetaDataFromDb = ")[1].split("this.sendDuplicateFieldError")[0]), true, "and the query selects exactly those columns");
+});
+
+test("Z2: the administrator's guard itself - no session 401, a tenant's session 401, an administrator through", async () => {
+    fresh();
+    const jwt = require(require.resolve("jsonwebtoken", { paths: [W.DIST] }));
+    const SECRET = "made-up-signing-secret-for-this-test";
+    const STAFF = "a0000000-0000-4000-8000-0000000000ad";
+    stub("models/Admin/Admin.js", asDefault({ findOne: async ({ where }) => (where.uuid === STAFF ? { uuid: STAFF, toJSON: () => ({ uuid: STAFF }) } : null) }));
+    delete require.cache[require.resolve(at("middlewares/AdminMiddleware.js"))];
+    const guard = require(at("middlewares/AdminMiddleware.js")).default;
+    const run = async (authorization) => {
+        const out = res();
+        let passed = false;
+        await guard({ headers: authorization === undefined ? {} : { authorization } }, out, () => { passed = true; });
+        for (let i = 0; i < 20 && !passed && out.statusCode === 200; i += 1) await new Promise((resolve) => setImmediate(resolve));
+        return { passed, status: passed ? "through" : out.statusCode };
+    };
+    await withEnv({ JWT_SECRET: SECRET }, async () => {
+        assert.deepEqual(await run(undefined), { passed: false, status: 401 }, "no session");
+        assert.deepEqual(await run("Bearer"), { passed: false, status: 401 });
+        assert.deepEqual(await run("Bearer not-a-token"), { passed: false, status: 401 });
+        /* a tenant's session: signed by this very server, for a person who is not staff - an account owner included */
+        assert.deepEqual(await run(`Bearer ${jwt.sign({ uuid: ADMIN, company_uuid: COMPANY, role: "ADMIN" }, SECRET)}`), { passed: false, status: 401 }, "NEGATIVE CONTROL: a tenant's session is not an administrator's");
+        assert.deepEqual(await run(`Bearer ${jwt.sign({ uuid: COLLEAGUE, company_uuid: COMPANY, purpose: "signup" }, SECRET)}`), { passed: false, status: 401 }, "nor is the sign-up's token");
+        /* a token that names a member of staff but was not signed by this server */
+        assert.deepEqual(await run(`Bearer ${jwt.sign({ uuid: STAFF }, "another-secret")}`), { passed: false, status: 401 });
+        assert.deepEqual(await run(`Bearer ${jwt.sign({ uuid: STAFF }, SECRET)}`), { passed: true, status: "through" }, "an administrator's session goes through");
+    });
+});
