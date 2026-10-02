@@ -3,7 +3,7 @@
  *
  *   NUMBERS_ROUND3_DIST=/path/to/dist node --test test/patched-routes.test.cjs
  *
- * Two readings of the same four routers:
+ * Two readings of the same routers:
  *   1. what stands in front of each route (the middlewares are name tags), and
  *   2. the permission guard itself - default-api's own middlewares/
  *      PermissionGuard and helpers/permissionTree, the real ones - run for a
@@ -31,10 +31,25 @@ const common = () => {
     stub("middlewares/TelnyxWebhookAuth.js", asDefault(tag("signature")));
     stub("middlewares/RateLimit.js", { RateLimit: tag("rate") });
     stub("middlewares/SignupTokenAuth.js", { signupPurchaseAuth: tag("signup"), ownCompanyDidProcess: tag("own-company") });
-    stub("middlewares/AuditTrail.js", { AuditTrail: () => (req, res, next) => next(), NUMBER_RULES: {} });
+    stub("middlewares/AuditTrail.js", { AuditTrail: () => (req, res, next) => next(), NUMBER_RULES: {}, NUMBER_RELEASE_RULES: {} });
+    stub("middlewares/SecurityActionGuard.js", { createSecurityActionGuard: ({ ruleKey }) => tag(`velocity:${ruleKey}`), authenticatedUserScope: {} });
+    stub("middlewares/PaymentAmountAlertGuard.js", { createPaymentAmountAlertGuard: () => tag("amount") });
     stub("helpers/responseHelper.js", { catchErrors: (fn) => tag(`handler:${(fn && fn.method) || "?"}`) });
-    for (const rel of ["controllers/DID/DidwwController.js", "controllers/DID/DidController.js", "controllers/DID/DidwwControllerOwn.js", "controllers/FaxController.js", "controllers/CompanyAddonController.js", "controllers/PlanController.js"]) stub(rel, asDefault(anything()));
+    for (const rel of ["controllers/DID/DidwwController.js", "controllers/DID/DidController.js", "controllers/DID/DidwwControllerOwn.js", "controllers/FaxController.js", "controllers/CompanyAddonController.js", "controllers/PlanController.js", "controllers/Stripe/PaymentController.js"]) stub(rel, asDefault(anything()));
     stub("controllers/DID/DidInventoryController.js", asDefault(new Proxy({}, { get: (_, name) => Object.assign(() => {}, { method: String(name) }) })));
+};
+/* The guards of helpers/exposureStore are the real ones. They carry no name
+   tag, so they are named here by which of them they are; a retired route is
+   named by what it answers (it reads nothing from the request). */
+const exposureName = (handle) => {
+    const store = require(at("helpers/exposureStore.js"));
+    for (const [name, label] of [["sessionOrSignupToken", "session-or-signup"], ["ownCompanyOnly", "own-company"], ["ownCompanyWhenNamed", "own-company-when-named"]]) if (handle === store[name]) return label;
+    if (handle.length === 2 && /status\(410\)/.test(String(handle))) {
+        const out = res();
+        handle({}, out);
+        return `retired:${out.statusCode}:${out.body.message}`;
+    }
+    return "inline";
 };
 /* 1. the name tags */
 const chains = (rel) => {
@@ -45,7 +60,7 @@ const chains = (rel) => {
     const routes = {};
     for (const layer of router.stack) {
         if (!layer.route) continue;
-        for (const method of Object.keys(layer.route.methods)) routes[`${method.toUpperCase()} ${layer.route.path}`] = layer.route.stack.map((s) => s.handle.tag || "inline");
+        for (const method of Object.keys(layer.route.methods)) routes[`${method.toUpperCase()} ${layer.route.path}`] = layer.route.stack.map((s) => s.handle.tag || exposureName(s.handle));
     }
     return routes;
 };
@@ -57,7 +72,7 @@ const guardOf = (rel, route) => {
     const router = require(at(rel)).default;
     const [method, routePath] = route.split(" ");
     const layer = router.stack.find((one) => one.route && one.route.path === routePath && one.route.methods[method.toLowerCase()]);
-    const guards = layer.route.stack.map((s) => s.handle).filter((handle) => !handle.tag);
+    const guards = layer.route.stack.map((s) => s.handle).filter((handle) => !handle.tag && exposureName(handle) === "inline");
     assert.equal(guards.length, 1, `${route}: one guard that is not a name tag`);
     return guards[0];
 };
@@ -103,7 +118,6 @@ test("every other number route is as it was", async () => {
         assert.deepEqual(did["POST /remove-assign-did"], ["auth", shadow("assign_number"), "handler:removeAssignedDid"]);
         assert.deepEqual(did["POST /remove-forward-call-actions"], ["auth", shadow("remove_forwarding"), "handler:removeForwardCallAction"]);
         assert.deepEqual(did["POST /call-forwarding"], ["auth", shadow("set_forwarding"), "handler:callForwarding"]);
-        assert.deepEqual(did["POST /create-order"], ["auth", shadow("buy"), "handler:createOrder"]);
         assert.deepEqual(did["POST /user-assigned"], ["auth", "handler:getUserAssignedDid"]);
         assert.deepEqual(did["PATCH /:uuid"], ["auth", shadow("update_forwarding"), "handler:update"]);
         assert.equal(Object.keys(did).length, 40, "no number route was added or removed");
@@ -321,5 +335,100 @@ test("NEGATIVE CONTROL: the route itself, run - whatever the controller behind i
                 assert.deepEqual([out.statusCode, JSON.stringify(out.body)], [200, '{"success":true}'], `${routePath} ${mode}`);
             }
         }
+    });
+});
+
+/* =============================================================================
+ * S4, S5, SR1. Routes with no sign-in, routes that order with no payment, a
+ * row changed by its id alone
+ * ========================================================================== */
+
+const RETIRED = "retired:410:This route has been retired.";
+const BUY_INSTEAD = `${RETIRED} Numbers are bought with POST /api/didw/create-order.`;
+
+test("S4: the routes that answered the carrier account's whole number list to anybody are retired", async () => {
+    await withEnv(cleanEnv, async () => {
+        const did = chains("routers/didRoute.js");
+        const didw = chains("routers/didWRoute.js");
+        assert.deepEqual([did["GET /list"], did["GET /owned-list"], didw["POST /list"], didw["GET /owned-list"]], [[RETIRED], [RETIRED], [RETIRED], [RETIRED]]);
+    });
+});
+
+test("S4, S5: the routes that ordered a number with no payment - or with no sign-in at all - are retired", async () => {
+    await withEnv(cleanEnv, async () => {
+        const did = chains("routers/didRoute.js");
+        const didw = chains("routers/didWRoute.js");
+        assert.deepEqual(didw["POST /order"], [BUY_INSTEAD]);
+        assert.deepEqual(did["POST /create-order"], ["auth", BUY_INSTEAD]);
+        assert.deepEqual(did["POST /complete-did-process"], ["rate", "auth", `${RETIRED} A number is ordered when its payment is confirmed; nothing more needs to be sent.`]);
+        /* NEGATIVE CONTROL: no handler stands behind any of them any more */
+        for (const chain of [didw["POST /order"], did["POST /create-order"], did["POST /complete-did-process"], did["GET /list"]]) assert.equal(chain.some((step) => step.startsWith("handler:")), false);
+        /* the route numbers ARE bought by is as it was */
+        assert.deepEqual(didw["POST /create-order"], ["auth", "handler:createOrder"]);
+    });
+});
+
+test("S4: holding, letting go of and claiming a number on the shelf, and reserving one at the carrier, need a session or the sign-up's token", async () => {
+    await withEnv(cleanEnv, async () => {
+        const did = chains("routers/didRoute.js");
+        const didw = chains("routers/didWRoute.js");
+        assert.deepEqual(did["POST /inventory/hold"], ["rate", "session-or-signup", "handler:hold"]);
+        assert.deepEqual(did["POST /inventory/release"], ["session-or-signup", "handler:release"]);
+        assert.deepEqual(did["POST /inventory/claim"], ["rate", "session-or-signup", "own-company", "handler:claim"], "and a number is claimed for the caller's own company");
+        assert.deepEqual(didw["POST /reservation/general"], ["session-or-signup", "handler:reservation"]);
+        assert.deepEqual(didw["POST /reservation/quantity"], ["session-or-signup", "handler:reservationQuantity"]);
+        /* what somebody choosing a number reads before they have an account is as it was */
+        assert.deepEqual([did["GET /inventory/options"], did["GET /inventory/available"], didw["POST /available"], didw["GET /country-list"]], [["handler:options"], ["handler:available"], ["handler:AvailableDidNumbers"], ["handler:countryList"]]);
+        /* the carrier's callback has no sign-in - it cannot have one; what it may do is the handler's (patched-exposure) */
+        assert.deepEqual(didw["POST /callback"], ["handler:callBack"]);
+    });
+});
+
+test("S4: a tax quote that names a company must prove whose it is; the contact form is rate-limited", async () => {
+    await withEnv(cleanEnv, async () => {
+        const routes = chains("routers/planRoute.js");
+        assert.deepEqual(routes["POST /calculate-tax"], ["own-company-when-named", "handler:calculatePlanTax"]);
+        assert.deepEqual(routes["POST /customize-plan"], ["rate", "handler:customizePlan"]);
+    });
+});
+
+test("SR1: GET /api/numbers/release/:uuid is retired; the numbers list is as it was", async () => {
+    await withEnv(cleanEnv, async () => {
+        const routes = chains("routers/numberRoute.js");
+        assert.deepEqual(routes, {
+            "POST /list": ["auth", "handler:list"],
+            "GET /release/:uuid": ["auth", `${RETIRED} Call handling is taken off a number with POST /api/did/remove-forward-call-actions.`],
+        });
+    });
+});
+
+test("SR1: paying to change the plan, and ending a trial, are for the caller's own company; changing the plan by paying asks for the plan-change permission", async () => {
+    await withEnv(cleanEnv, async () => {
+        const routes = chains("routers/paymentRoute.js");
+        assert.deepEqual(routes["POST /charge"], ["auth", "own-company", CHANGE, "velocity:payment_action_velocity", "handler:charge"]);
+        assert.deepEqual(routes["POST /upgrade-trial-plan"], ["auth", "own-company", "velocity:renewal_action_velocity", "handler:upgradeTrialPlan"]);
+        /* the rest are as they were */
+        assert.deepEqual(routes["POST /plan-renew"], ["auth", "velocity:renewal_action_velocity", "validate", "handler:renewPlanPayment"]);
+        assert.deepEqual(routes["POST /add-fundV2"], ["auth", "velocity:payment_action_velocity", "amount", "handler:addFundV2"]);
+        assert.deepEqual(routes["POST /webhook/payment-status"], ["handler:paymentStatusWebhook"]);
+        assert.deepEqual(routes["POST /initial-plan-payment"], ["rate", "handler:initialPlanPayment"]);
+        assert.equal(Object.keys(routes).length, 6, "no route was added or lost");
+    });
+    await withEnv(Object.assign({}, cleanEnv, { PLAN_CHANGE_PERMISSION_MODE: "report" }), async () => {
+        assert.deepEqual(chains("routers/paymentRoute.js")["POST /charge"], ["auth", "own-company", `${CHANGE}:report`, "velocity:payment_action_velocity", "handler:charge"], "the same way out as the plan routes");
+    });
+});
+
+test("NEGATIVE CONTROL: a member whose role cannot change the plan cannot change it by paying for it either", async () => {
+    await withEnv(cleanEnv, async () => {
+        const guard = guardOf("routers/paymentRoute.js", "POST /charge");
+        reset();
+        world.permissions = ["billing.action.view", "billing.action.invoice_download"];
+        const refused = await through(guard);
+        assert.deepEqual([refused.passed, refused.out.statusCode, refused.out.body.permission], [false, 403, "billing.action.change_plan"]);
+        world.permissions = ["billing.action.change_plan"];
+        assert.equal((await through(guard)).passed, true);
+        world.permissions = null;
+        assert.equal((await through(guard, { uuid: ADMIN })).passed, true);
     });
 });

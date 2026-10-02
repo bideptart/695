@@ -155,6 +155,82 @@
 #       (helpers/faxLicenceStore.js) and by the payment webhook
 #       (controllers/Stripe/PaymentController.js).
 #
+# CLOSING DATA EXPOSURE (the security pass that joined this round, and the
+# independent review of the same day; the decisions are in
+# numbers-round-3/exposure.js and exposureStore.js):
+#
+#   S2  THE INTERNAL CODE IS NOT TAKEN FROM AN ADDRESS. The internal routes
+#       accepted PRIVATE_CALL_SECRET as `?securityCode=`; an address is what
+#       access logs and proxies keep. Every caller sends the x-secure-code
+#       header; the address form is no longer read. (The SMS service's own
+#       barrier is changed the same way by install-sms-api-fax.sh.)
+#         middlewares/SecurityAlertBarrier.js
+#   S3  SIGNING OUT ENDS THE CALLER'S OWN SESSIONS. POST /api/logout took the
+#       person from the body, in all three of its kinds (single, all,
+#       except_himself): anybody signed in could end every session of anybody,
+#       in any company. A body that names somebody else is refused (403).
+#       An administrator signing somebody out is POST /api/person/sign-out.
+#         controllers/AuthController.js
+#   S4  ROUTES WITH NO SIGN-IN. The carrier's order callback acts only on an
+#       order this platform placed, never rewrites a row that holds a number,
+#       and keeps a copy only of a callback about an order of ours (a body with
+#       no order id matched every row that has none). Four routes that answered
+#       the carrier account's whole number list, and a test route that placed
+#       an order, are RETIRED (410). Reserving a number at the carrier, and
+#       holding, letting go of and claiming one on the shelf, need a session or
+#       the sign-up's token; a claim is for the caller's own company. A tax
+#       quote that names a company must prove whose it is (it answered any
+#       company's billing address and plan price). The contact form is
+#       rate-limited.
+#         controllers/DID/DidwwControllerOwn.js, routers/didRoute.js,
+#         routers/didWRoute.js, routers/planRoute.js, middlewares/AuthMiddleware.js
+#   S5  A NUMBER IS NOT ORDERED WITHOUT ITS PAYMENT. POST /api/did/assign-number
+#       ordered at the carrier and took no payment, and never looked whether
+#       the seat had an included number left: it does now, under a lock, and
+#       counts the number as used. POST /api/did/complete-did-process and the
+#       legacy POST /api/did/create-order - nothing calls them - are RETIRED.
+#         controllers/DID/DidController.js, routers/didRoute.js
+#   S6  AN UPLOAD GOES INTO THE CALLER'S OWN COMPANY'S STORAGE, and how much a
+#       company stores is asked about the caller's own.
+#         controllers/Media/MediaController.js
+#   S7  NOTHING FROM A REQUEST IS PASTED INTO A STATEMENT. The number type in
+#       the price lookup is refused unless it has the shape of a type, and is
+#       then handed to the statement as a value; the back office's plan
+#       features go into the role trees as a value too.
+#         controllers/DID/DidwwControllerOwn.js, controllers/Admin/PlansController.js
+#   S8  A FAX DOCUMENT'S ADDRESS IS NOT WRITTEN TO A LOG WHOLE. The file part
+#       of /api/media/direct/<company>/fax/<file>, and the carrier's addresses
+#       of a fax (mediaUrl, storedMediaUrl, originalMediaUrl, previewUrl,
+#       media_url, original_media_url, preview_url), are masked in the request
+#       log, the access log and the error logs.
+#         helpers/requestLogRedaction.js (and install-log-rotation.sh
+#         --scrub-old for what is already written)
+#   SR1 A ROW IS FOUND BY ITS ID AND THE CALLER'S COMPANY - NEVER BY ITS ID
+#       ALONE. GET /api/numbers/release/:uuid emptied the call handling of any
+#       company's number for anybody signed in: nothing calls it, and it is
+#       RETIRED (its handler is kept to the caller's company as well). The same
+#       shape, wherever else it was found:
+#         - a number given to, or taken back from, an AI agent: the body's call
+#           handling was written onto ANY company's number
+#           (controllers/Ai/AIController.js)
+#         - the numbers list, the billing list, the people list and the
+#           signed-in devices list: a filter pair naming the company column
+#           replaced the caller's company with "anything"
+#           (controllers/DID/DidController.js, BillingController.js,
+#           UserController.js)
+#         - a saved card: found by its id alone in a wallet top-up, the end of
+#           a trial, a renewal and a seat purchase
+#           (controllers/Stripe/PaymentController.js, UserController.js)
+#         - paying to change the plan, and ending a trial, took the COMPANY
+#           from the body: they are for the caller's own, and changing the
+#           plan by paying asks for the permission that asking for a plan
+#           change does (routers/paymentRoute.js)
+#         - the number an identity is put on (controllers/Identity/
+#           IdentityController.js)
+#   SR5 THE INTERACTIVE API DOCUMENTS ARE SERVED ONLY WHEN ASKED FOR BY NAME:
+#       /api-docs was served whenever ENVIRONMENT was anything but
+#       "production". It is served only when SWAGGER_PUBLIC=true.       app.js
+#
 #   bash server/services-104/apply-numbers-round-3.sh            # patch a COPY, test it, change nothing
 #   bash server/services-104/apply-numbers-round-3.sh --apply    # also patch the live files and restart default-api
 #
@@ -177,6 +253,25 @@
 #     The same permission is now asked for scheduling a plan change or a
 #     cancellation (POST /api/plan/change/request) and for withdrawing one;
 #     its own way out is PLAN_CHANGE_PERMISSION_MODE=report.
+#     POST /api/payment/charge - paying to change the plan there and then -
+#     asks for it too, with the same way out.
+#   * /api-docs IS GONE unless SWAGGER_PUBLIC=true is in default-api's .env
+#     (and it is restarted). Set it only on a host that is not reachable from
+#     the internet, and take it out again afterwards.
+#   * EIGHT ROUTES ANSWER 410 "This route has been retired." Nothing in the
+#     portal calls any of them, and none is in any kept request log beyond a
+#     handful of calls: GET /api/did/list, GET /api/did/owned-list,
+#     POST /api/didw/list, GET /api/didw/owned-list, POST /api/didw/order,
+#     POST /api/did/create-order, POST /api/did/complete-did-process and
+#     GET /api/numbers/release/:uuid. If something of yours calls one, it is
+#     told so in words - and the back-out line at the end puts them back.
+#   * POST /api/did/assign-number (People > Add users, "give them a number")
+#     now gives a seat its INCLUDED number and nothing more: a seat that has
+#     none left (users.did_entitlement_total - did_entitlement_used) is
+#     answered "This seat has no included number left. Buy a number for it
+#     instead." Look at what the seats hold before --apply:
+#         SELECT did_entitlement_total, did_entitlement_used, COUNT(*) FROM users
+#          GROUP BY 1, 2;
 #   * THE NIGHTLY JOB (02:30 UTC) DOES NOT TELL THE VOICE CARRIER ANYTHING until
 #     VOICE_NUMBER_RELEASE_MODE=release is set in default-api's .env (and it is
 #     restarted). Until then, for a call number whose 30 days are up and which
@@ -337,6 +432,11 @@ run "fax: arrival, history, events kept, no rates:" fax env NUMBERS_ROUND3_DIST=
 run "who may call what:" routes env NUMBERS_ROUND3_DIST="$D" node --test "$RULES/test/patched-routes.test.cjs"
 run "a plan-renewal session signing out:" session env NUMBERS_ROUND3_DIST="$D" node --test "$RULES/test/patched-session.test.cjs"
 run "the other logs, and the carrier's key:" logs env NUMBERS_ROUND3_DIST="$D" node --test "$RULES/test/patched-logs.test.cjs"
+# Closing data exposure: the rules, the same file as installed, and the patched
+# handlers and guards themselves.
+run "exposure: the rules:" e-rules node --test "$RULES/test/exposure-rules.test.cjs"
+run "exposure: the rules, as installed:" e-installed env EXPOSURE_HELPER="$D/helpers/exposure.js" node --test "$RULES/test/exposure-rules.test.cjs"
+run "exposure: whose row, whose company, what text:" e-dist env NUMBERS_ROUND3_DIST="$D" node --test "$RULES/test/patched-exposure.test.cjs"
 # Plans and add-ons: the rules, the same file as installed, and the patched
 # files - with the renewal job itself run, so that the next bill a company is
 # shown is compared with what the job charges and not with a copy of its rule.
@@ -426,12 +526,40 @@ ROUTES_OK=1
 for route in "POST /api/fax/ledger" "POST /api/fax/send" "POST /api/fax/licence" "POST /api/company-addon/buy" "POST /api/company-addon/cancel" "POST /api/company-addon/quote" \
              "DELETE /api/did/delete-did/0" "DELETE /api/didw/delete-did/0" "POST /api/did/undo-release/0" "GET /api/did/release-forwarding/0" "POST /api/did/assign-did/0" \
              "POST /api/did/call-forwarding" "POST /api/did/remove-forward-call-actions" "POST /api/didw/create-order" "POST /api/did/user-assigned" "POST /api/logout" \
-             "POST /api/plan/change/request" "GET /api/plan/cancel/request/0" "POST /api/user/current-plan-detail"; do
+             "POST /api/plan/change/request" "GET /api/plan/cancel/request/0" "POST /api/user/current-plan-detail" \
+             "GET /api/numbers/release/0" "POST /api/numbers/list" "POST /api/billing/list" "POST /api/payment/charge" "POST /api/payment/upgrade-trial-plan" \
+             "POST /api/did/assign-number" "POST /api/did/create-order" "POST /api/did/complete-did-process" "POST /api/did/inventory/hold" "POST /api/did/inventory/release" \
+             "POST /api/did/inventory/claim" "POST /api/didw/reservation/general" "POST /api/didw/reservation/quantity" "POST /api/ai/receptionist/add-did" \
+             "POST /api/ai/receptionist/remove-did" "POST /api/identity/did/assign" "POST /api/media/upload/url"; do
   set -- $route
   answer=$(probe "$2" "$1")
   echo "   $route with no session: $answer"
   [ "$answer" = "401" ] || ROUTES_OK=0
 done
+# The routes that asked nobody who they were and are retired: 410, whoever asks.
+for route in "GET /api/did/list" "GET /api/did/owned-list" "POST /api/didw/list" "GET /api/didw/owned-list" "POST /api/didw/order"; do
+  set -- $route
+  answer=$(probe "$2" "$1")
+  echo "   $route (retired): $answer"
+  [ "$answer" = "410" ] || ROUTES_OK=0
+done
+# A tax quote that names a company, from somebody who has not said who they are.
+answer=$(curl -s -o /dev/null -m 5 -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"company_uuid":"00000000-0000-4000-8000-000000000000"}' "http://127.0.0.1:$PORT/api/plan/calculate-tax")
+echo "   POST /api/plan/calculate-tax naming a company, with no session: $answer"
+[ "$answer" = "401" ] || ROUTES_OK=0
+# The carrier's order callback, sent a body that names no order: the same bare
+# answer as ever, and (helpers/exposureStore) nothing changed and nothing kept.
+answer=$(probe "/api/didw/callback")
+echo "   POST /api/didw/callback with an empty body: $answer"
+[ "$answer" = "200" ] || ROUTES_OK=0
+# The interactive API documents: not there, unless they were asked for by name.
+DOCS=$(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:$PORT/api-docs/")
+if grep -qiE '^SWAGGER_PUBLIC=["'"'"']?true' "$LIVE/.env" 2>/dev/null; then
+  echo "   GET /api-docs/: $DOCS (SWAGGER_PUBLIC=true is set in .env, so they are served - take it out when you are done)"
+else
+  echo "   GET /api-docs/: $DOCS"
+  [ "$DOCS" = "404" ] || ROUTES_OK=0
+fi
 # The carrier's webhook, sent an event that names nothing. While the signature
 # is only observed it reaches the handler, which keeps no copy of it (it names
 # no number of ours) and must answer exactly {"success":true}; once the
@@ -468,8 +596,10 @@ if [ $UP = 1 ] && [ $ALIVE = 1 ] && [ $ROUTES_OK = 1 ] && [ $HOOK_OK = 1 ] && [ 
   echo "$LIVE/.env, then restart default-api."
   echo "If an administrator is refused a release or an add-on purchase they should be able to make:"
   echo "NUMBER_RELEASE_PERMISSION_MODE=report or ADDON_PERMISSION_MODE=report there, and a restart."
-  echo "If an administrator is refused when asking for the plan to change at its next billing date, or"
-  echo "when withdrawing that: PLAN_CHANGE_PERMISSION_MODE=report there, and a restart."
+  echo "If an administrator is refused when asking for the plan to change at its next billing date, when"
+  echo "withdrawing that, or when paying to change the plan now: PLAN_CHANGE_PERMISSION_MODE=report there,"
+  echo "and a restart."
+  echo "The interactive API documents (/api-docs) are served only with SWAGGER_PUBLIC=true there, and a restart."
   echo
   echo "Until then the nightly run ends with VOICE_NUMBER_RELEASE_PENDING count=<n> in the error log: how many"
   echo "such numbers are waiting. Read it:  pm2 logs default-api --err --lines 200 | grep VOICE_NUMBER_RELEASE_PENDING"
