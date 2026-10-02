@@ -1,6 +1,15 @@
 /* Feature rows mirroring the reference comparison, mapped onto our own
-   plan_features keys. A row with neither a module nor an add-on is one we
-   genuinely do not have, and reads as a dash on every plan.
+   plan_features keys. A row with no module is one we genuinely do not have,
+   and reads as a dash on every plan.
+
+   NO ADD-ON IS LISTED IN THIS FILE. Rows used to name one each (fax, a
+   toll-free number, spam watch, large meetings...), and a plan that did not
+   have the feature printed the word "Add-on" - on every plan alike, whatever
+   the provider had set for that plan, and for add-ons the provider had taken
+   off sale. What a plan sells as an add-on is the plan row's own `addons` list
+   from the server, turned into rows by lib/plan-addons.ts and added to the
+   table as a section of its own. A feature row here says only whether the
+   PLAN carries the feature.
 
    There is one set of rows per product. Until now there was only one set, the
    business-phone one, and it was shown under every tab - so a visitor on the
@@ -15,7 +24,6 @@ export interface ParityRow {
   gap?: boolean;
   always?: boolean;
   field?: string;
-  addon?: string;
   /* An allowance column on the record, printed as a number. Blank or zero is a
      dash on a priced plan - the plan does not include it - and "As agreed" on a
      quoted one, where a blank means nobody typed a figure into a record that is
@@ -37,14 +45,13 @@ export const PARITY_SECTIONS: ParitySection[] = [
     title: 'Business phone system',
     rows: [
       { label: 'Unlimited calling', module: 'advance_call_management' },
-      { label: 'Internet fax', module: 'messages', access: 'FAX', addon: 'fax' },
       { label: 'HD voice', module: 'advance_call_management' },
       { label: 'Business phone numbers (per seat)', module: 'virtual_numbers' },
-      { label: 'Additional numbers', module: 'virtual_numbers', addon: 'extra_number' },
+      { label: 'Additional numbers', module: 'virtual_numbers' },
       { label: 'Multi-level auto attendant (IVR)', module: 'phone_system_action', access: 'IVR' },
       { label: 'Visual voicemail', module: 'advance_call_management' },
       { label: 'Extensions', gap: true },
-      { label: 'Toll-free number support', module: 'virtual_numbers', addon: 'toll_free' },
+      { label: 'Toll-free number support', module: 'virtual_numbers' },
       { label: 'Groups and ring groups', module: 'phone_system_action', access: 'DEPARTMENT' },
       { label: 'Hold queues', module: 'phone_system_action', access: 'QUEUE' },
       { label: 'Custom call routing', module: 'phone_system_action' },
@@ -52,8 +59,7 @@ export const PARITY_SECTIONS: ParitySection[] = [
       { label: 'Three-way calling', module: 'advance_call_management', access: 'CONFERENCE' },
       { label: 'Exec-assistant pairings', gap: true },
       { label: 'Call recording', module: 'advance_call_management', access: 'RECORDING' },
-      { label: 'Automatic spam call detection', addon: 'spam_watch' },
-      { label: 'Number porting', module: 'virtual_numbers', addon: 'porting' },
+      { label: 'Number porting', module: 'virtual_numbers' },
       { label: 'Number forwarding', module: 'advance_call_management' },
       { label: 'Switch calls between devices', gap: true },
       { label: 'Contact syncing', module: 'contact' },
@@ -93,21 +99,19 @@ export const PARITY_SECTIONS: ParitySection[] = [
       { label: 'Desktop and mobile apps', module: 'video' },
       { label: 'Audio recordings', module: 'video', access: 'RECORDING' },
       { label: 'Screen and video recordings', module: 'video', access: 'RECORDING' },
-      { label: 'Large meetings', addon: 'large_meeting' },
       { label: 'In-meeting chat', module: 'video', access: 'CHAT' },
       { label: 'Waiting room', gap: true },
       { label: 'Whiteboarding', gap: true },
       { label: 'Schedule from your calendar', gap: true },
       { label: 'Virtual backgrounds', gap: true },
-      { label: 'Meeting room devices', addon: 'room_device' },
     ],
   },
   {
     key: 'built_in_ai_analytics',
     title: 'Built-in AI and analytics',
     rows: [
-      { label: 'Real-time call transcription', module: 'advance_call_management', access: 'TRANSCRIPTION', addon: 'ai' },
-      { label: 'Meeting transcription', module: 'video', access: 'TRANSCRIPTION', addon: 'ai' },
+      { label: 'Real-time call transcription', module: 'advance_call_management', access: 'TRANSCRIPTION' },
+      { label: 'Meeting transcription', module: 'video', access: 'TRANSCRIPTION' },
       { label: 'Voicemail transcription', gap: true },
       { label: 'Real-time analytics and reporting', module: 'reports' },
       { label: 'Call quality reports', module: 'monitoring' },
@@ -191,7 +195,7 @@ export const SUPPORT_PARITY_SECTIONS: ParitySection[] = [
     title: 'AI',
     rows: [
       { label: 'AI call summaries', module: 'advance_call_management', access: 'REALTIME' },
-      { label: 'Call transcription', module: 'advance_call_management', access: 'TRANSCRIPTION', addon: 'ai' },
+      { label: 'Call transcription', module: 'advance_call_management', access: 'TRANSCRIPTION' },
       { label: 'Moments - keyword and phrase tracking', module: 'monitoring' },
       { label: 'Custom moments', gap: true },
       { label: 'AI chat agent', module: 'ai', access: 'CHAT' },
@@ -391,7 +395,7 @@ export const SELL_PARITY_SECTIONS: ParitySection[] = [
       { label: 'Call recording', module: 'advance_call_management', access: 'RECORDING' },
       { label: 'Call transfer and merge', module: 'advance_call_management', access: 'TRANSFER' },
       { label: 'AI call summaries', module: 'advance_call_management', access: 'REALTIME' },
-      { label: 'Call transcription', module: 'advance_call_management', access: 'TRANSCRIPTION', addon: 'ai' },
+      { label: 'Call transcription', module: 'advance_call_management', access: 'TRANSCRIPTION' },
     ],
   },
   {
@@ -437,11 +441,25 @@ import {
   type CompareCell,
   type CompareColumn,
 } from './plan-compare';
-import { billingModelOf, type Cycle, type PricingPlan, type ProductLine } from './pricing-cards';
+import { billingModelOf, money, type Cycle, type PricingPlan, type ProductLine } from './pricing-cards';
+import {
+  PLAN_ADDON_INCLUDED_TEXT,
+  PLAN_ADDON_PRICE_NOT_SET_TEXT,
+  PLAN_ADDON_SOLD_SEPARATELY_TEXT,
+  planAddonCellHint,
+  planAddonTable,
+  type PlanAddonCell,
+} from './plan-addons';
 
 export interface ParityResolvedRow { key: string; label: string; cells: CompareCell[] }
 export interface ParityResolvedSection { key: string; title: string; rows: ParityResolvedRow[]; have: number; total: number }
-export interface ParityTable { columns: CompareColumn[]; sections: ParityResolvedSection[] }
+export interface ParityTable {
+  columns: CompareColumn[];
+  /* The feature sections, then - when the plan rows carry them - the add-ons. */
+  sections: ParityResolvedSection[];
+  /* Said in place of an add-ons section when there are no rows for one. */
+  addOnsWords: string | null;
+}
 
 const blobOf = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
 const moduleBlob = (plan: PricingPlan, key: string) => blobOf(blobOf(plan.features?.plan_features)[key]);
@@ -518,38 +536,75 @@ const includedIn = (row: ParityRow, plan: PricingPlan): boolean => {
 };
 
 /** One cell as the plan's own record answers it, before a quoted column
-    inherits anything and before the add-on fallback. */
+    inherits anything. */
 const ownCell = (row: ParityRow, plan: PricingPlan): CompareCell => {
   if (row.always) return { kind: 'check' };
   /* Seat minimums keep seatCell, not the AI branch's seatText: seatCell alone
      knows a quoted record with no number reads "As agreed" rather than "1",
      which is the behaviour plan-compare-test.cjs already pins for the seat
-     row. The addon fallback is deliberately NOT applied here - see withAddon
-     below for why the ordering matters. */
+     row. */
   if (row.field) return seatCell(plan, row.field);
   if (row.count) return allowance(row, plan, countText(plan, row.count));
   if (row.rate) return allowance(row, plan, rateText(plan, row.rate, row.unit));
   return includedIn(row, plan) ? { kind: 'check' } : { kind: 'none' };
 };
 
-/** Anything the plan does not carry but we sell separately says so rather than
-    reading as a flat dash, which would understate what is on offer. Applied
-    last, so a quoted column that inherits the capability shows the tick it
-    inherited rather than being told to buy an add-on for something the plans
-    beside it include. */
-const withAddon = (row: ParityRow, cell: CompareCell): CompareCell =>
-  cell.kind === 'none' && row.addon ? { kind: 'text', text: 'Add-on' } : cell;
-
 /** One cell, read against a single plan with nothing else on the page to
     inherit from. buildParity is what the table uses. */
-export const parityCell = (row: ParityRow, plan: PricingPlan): CompareCell =>
-  withAddon(row, ownCell(row, plan));
+export const parityCell = (row: ParityRow, plan: PricingPlan): CompareCell => ownCell(row, plan);
+
+/* ---- what each plan sells as an add-on ------------------------------------- */
+
+export const ADD_ONS_SECTION_KEY = 'add_ons';
+
+/** One add-on cell, in the table's own cell shape. A quoted column with no
+    record behind it (the Enterprise rung the page adds) carries no add-on list;
+    like every other blank on a quoted column it says "As agreed". `signedIn`
+    decides whose sentence is behind a dash: see planAddonCellHint. */
+const addOnCell = (cell: PlanAddonCell, plan: PricingPlan, signedIn: boolean): CompareCell => {
+  const hint = planAddonCellHint(cell, signedIn) ?? undefined;
+  switch (cell.kind) {
+    case 'included':
+      return { kind: 'text', text: PLAN_ADDON_INCLUDED_TEXT };
+    case 'price':
+      return { kind: 'text', text: cell.text, ...(cell.fee ? { sub: cell.fee } : {}) };
+    case 'not-set':
+      return { kind: 'text', text: PLAN_ADDON_PRICE_NOT_SET_TEXT };
+    case 'sold-separately':
+      return { kind: 'text', text: PLAN_ADDON_SOLD_SEPARATELY_TEXT, ...(hint ? { hint } : {}) };
+    case 'unknown':
+      return billingModelOf(plan) === 'QUOTE' ? { kind: 'text', text: 'As agreed' } : { kind: 'none', hint };
+    default:
+      return { kind: 'none', hint };
+  }
+};
+
+/** The add-ons these plans sell, as a section of the table - or the sentence
+    to print instead, when the plan rows carry no add-on lists. Every name,
+    price and unit in it is the server's (lib/plan-addons.ts). */
+export const addOnsOfPlans = (
+  plans: PricingPlan[],
+  signedIn = false,
+): { section: ParityResolvedSection | null; words: string | null } => {
+  const offer = planAddonTable(plans, money);
+  if (offer.kind === 'words') return { section: null, words: offer.text };
+  const rows = offer.rows.map((row) => ({
+    key: `${ADD_ONS_SECTION_KEY}-${row.id}`,
+    label: row.name,
+    cells: row.cells.map((cell, i) => addOnCell(cell, plans[i], signedIn)),
+  }));
+  const have = rows.filter((r) => r.cells.some((c) => c.kind !== 'none')).length;
+  return { section: { key: ADD_ONS_SECTION_KEY, title: 'Add-ons', rows, have, total: rows.length }, words: null };
+};
 
 export const buildParity = (
   plans: PricingPlan[],
   cycle: Cycle,
   popular: string | null,
   product?: ProductLine,
+  /* Whether somebody is signed in: only then is the server's own sentence -
+     written about their plan - put behind an add-on's dash. */
+  signedIn = false,
 ): ParityTable => {
   const columns = compareColumns(plans, cycle, popular);
   /* A quoted column fills its blanks from the priced columns below it, exactly
@@ -562,25 +617,19 @@ export const buildParity = (
      a dash everywhere - every gap row on the AI tab - stays a dash, because
      there is no tick to copy.
 
-     Order matters here and it is not arbitrary: ownCell first (bare, no addon
-     fallback), THEN withInheritedTicks, THEN withAddon. A quoted column that
-     inherits a capability must show the tick it inherited, not "Add-on" for
-     something the plans beside it already include - which is exactly what
-     happens if the addon fallback runs before inheritance ever sees the
-     cell. parityCell (below) applies withAddon right after ownCell instead,
-     which is correct there because it answers one plan alone, with no row of
-     other columns to inherit from. */
+     The add-ons are not part of that: a quoted column inherits capabilities,
+     never somebody else's price. They are built apart (addOnsOfPlans) from each
+     plan row's own list and put last. */
   const from = inheritSources(plans);
   const sections = sectionsForProduct(product).map((section) => {
     const rows = section.rows.map((row, i) => ({
       key: `${section.key}-${i}`,
       label: row.label,
-      cells: withInheritedTicks(plans.map((plan) => ownCell(row, plan)), from).map((cell) =>
-        withAddon(row, cell),
-      ),
+      cells: withInheritedTicks(plans.map((plan) => ownCell(row, plan)), from),
     }));
     const have = rows.filter((r) => r.cells.some((c) => c.kind !== 'none')).length;
     return { key: section.key, title: section.title, rows, have, total: rows.length };
   });
-  return { columns, sections };
+  const addOns = addOnsOfPlans(plans, signedIn);
+  return { columns, sections: addOns.section ? [...sections, addOns.section] : sections, addOnsWords: addOns.words };
 };

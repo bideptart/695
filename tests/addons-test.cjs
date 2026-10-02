@@ -27,6 +27,7 @@ const {
   grantLines,
   STATE_LABEL,
   countByState,
+  switchAt,
   estimateMonthlyCost,
   findAgentPlan,
   includedLines,
@@ -65,12 +66,12 @@ const rows = [
    envelope. Figures chosen so that none of them is one the portal ever held. */
 const answer = (addons) => ({ data: { data: { result: { addons } } } });
 const SERVER_ROWS = [
-  { id: 'international', name: 'International calling pool', price: 23, setup_fee: 0, per: 'seat', max_qty: 500, purchasable: true, reason: null, grants: { intl_pool_minutes: 1500 } },
-  { id: 'ai-copilot', name: 'AI Copilot', price: 11, setup_fee: 0, per: 'seat', max_qty: 500, purchasable: true, reason: null, grants: null },
+  { id: 'international', name: 'International calling pool', price: 23, setup_fee: 0, per: 'seat', max_qty: 500, purchasable: true, reason: null, entitlement_key: null, grants: { intl_pool_minutes: 1500 } },
+  { id: 'ai-copilot', name: 'AI Copilot', price: 11, setup_fee: 0, per: 'seat', max_qty: 500, purchasable: true, reason: null, entitlement_key: 'advance_call_management.access.TRANSCRIPTION', grants: null },
   { id: 'compliance', name: 'Messaging compliance pack', price: 10, setup_fee: 25, per: 'brand', max_qty: 20, purchasable: true, reason: null, grants: null },
   { id: 'large-meeting', name: 'Large meetings', price: 25, setup_fee: 0, per: 'account', max_qty: 1, purchasable: true, reason: null, grants: null },
   { id: 'toll-free', name: 'Toll-free number', price: 12, setup_fee: 0, per: 'number', max_qty: 0, purchasable: false, reason: 'Bought on the Numbers page, where the number itself is chosen.', grants: null },
-  { id: 'fax', name: 'Fax line', price: 9.5, setup_fee: 2, per: 'number', max_qty: 10, purchasable: true, reason: null, grants: { fax_included_pages: 700, fax_max_pages_per_fax: 60 } },
+  { id: 'fax', name: 'Fax line', price: 9.5, setup_fee: 2, per: 'number', max_qty: 10, purchasable: true, reason: null, entitlement_key: 'messages.action.send_fax', grants: { fax_included_pages: 700, fax_max_pages_per_fax: 60 } },
 ];
 const catalogue = readCatalogue(answer(SERVER_ROWS));
 const cards = addOnCards(catalogue, rows);
@@ -174,19 +175,47 @@ is('but has its card, so it can say so', Boolean(card('ai_voice', quoted)), true
 
 /* ---- reading whether a company already has it -------------------------- */
 
+/* THE SWITCH IS THE SERVER'S. Which path in the company's feature tree an
+   add-on turns on is the catalogue row's `entitlement_key`, set in the back
+   office. The portal used to keep a path of its own for three add-ons -
+   `calling_rates` for the international pool, `ai` for the copilot,
+   `virtual_numbers` for an extra number - and so said "On your plan" of an
+   add-on nobody had bought, because the MODULE that path belongs to was on. */
 const ai = card('ai-copilot');
+const intl = card('international');
+const transcription = (on) => ({ advance_call_management: { IS_SHOW: true, access: { TRANSCRIPTION: on } } });
 
-is('a feature reported as an object with IS_SHOW true is included', addOnState({ ai: { IS_SHOW: true } }, ai), 'included');
-is('IS_SHOW false is not included', addOnState({ ai: { IS_SHOW: false } }, ai), 'not-included');
-/* Some features are reported as a bare object with no flag - the platform's way
-   of saying "you have this". */
-is('an object with no flag counts as included', addOnState({ ai: { action: {} } }, ai), 'included');
-is('a plain true is included', addOnState({ ai: true }, ai), 'included');
-is('a plain false is not included', addOnState({ ai: false }, ai), 'not-included');
-is('a feature simply absent is not included', addOnState({ video: true }, ai), 'not-included');
-/* AI voice is bought separately and has no flag, so it must never claim to be
-   included just because AI copilot is. */
-is('an add-on with no flag is unknown even on a full plan', addOnState({ ai: { IS_SHOW: true } }, voice), 'unknown');
+is('the switch a card reads is the row\'s entitlement_key', ai.entitlementKey, 'advance_call_management.access.TRANSCRIPTION');
+is('a row with no entitlement_key has no switch', [intl.entitlementKey, card('compliance').entitlementKey], [undefined, undefined]);
+is('a key changed in the back office is the key the card reads',
+  cardFromCatalogue(readCatalogue(answer([{ ...SERVER_ROWS[1], entitlement_key: 'video.access.TRANSCRIPTION' }]))[0]).entitlementKey,
+  'video.access.TRANSCRIPTION');
+is('a blank key is no key', cardFromCatalogue(readCatalogue(answer([{ ...SERVER_ROWS[1], entitlement_key: '  ' }]))[0]).entitlementKey, undefined);
+
+is('the switch on in the company\'s tree is included', addOnState(transcription(true), ai), 'included');
+is('the switch off is not included', addOnState(transcription(false), ai), 'not-included');
+is('a tree that does not reach the switch is not included', addOnState({ video: { IS_SHOW: true } }, ai), 'not-included');
+/* What the portal used to read for this card: the whole AI module. */
+is('the AI module being on does not put the copilot on the plan', addOnState({ ai: { IS_SHOW: true }, ...transcription(false) }, ai), 'not-included');
+/* And for the international pool: the calling-rates module, which every plan
+   with a price list has. No switch, none held: it is not on the plan. */
+is('the calling-rates module being on does not put the international pool on the plan',
+  addOnState({ calling_rates: { IS_SHOW: true } }, intl, 0), 'not-included');
+is('nor does it when what is held is not known - then nothing is claimed', addOnState({ calling_rates: { IS_SHOW: true } }, intl, null), 'unknown');
+is('nor an extra number, because the numbers module is on',
+  addOnState({ virtual_numbers: { IS_SHOW: true } }, cardFromCatalogue(readCatalogue(answer([{ id: 'extra-number', name: 'Extra local number', price: 3, per: 'number', purchasable: false, reason: 'Bought on the Numbers page.' }]))[0]), 0),
+  'unknown');
+/* The agents are plan records, not catalogue rows, and have no switch. */
+is('an add-on with no switch is unknown even on a full plan', addOnState({ ai: { IS_SHOW: true } }, voice), 'unknown');
+
+/* The path is read the way the server reads it. */
+is('a path is walked to its boolean', switchAt({ a: { b: { C: true } } }, 'a.b.C'), true);
+is('false is false, not missing', switchAt({ a: { b: { C: false } } }, 'a.b.C'), false);
+is('1 / 0 and "true" / "false" are booleans, as the server reads them', [switchAt({ a: 1 }, 'a'), switchAt({ a: 0 }, 'a'), switchAt({ a: 'true' }, 'a'), switchAt({ a: 'false' }, 'a')], [true, false, true, false]);
+is('a path that stops short is undefined', [switchAt({ a: { b: {} } }, 'a.b.C'), switchAt({ a: true }, 'a.b'), switchAt({}, 'a')], [undefined, undefined, undefined]);
+is('a module is not a switch', switchAt({ a: { IS_SHOW: true } }, 'a'), undefined);
+is('no tree, or no key, is undefined', [switchAt(null, 'a'), switchAt({ a: true }, ''), switchAt({ a: true }, null)], [undefined, undefined, undefined]);
+is('the path is case-sensitive', switchAt({ a: { transcription: true } }, 'a.TRANSCRIPTION'), undefined);
 
 /* The distinction this module exists for. */
 is('no plan data at all is unknown, not "no"', addOnState(null, ai), 'unknown');
@@ -196,12 +225,22 @@ is('a non-object is unknown', addOnState('yes', ai), 'unknown');
 /* What the company holds settles it, whatever the plan says. */
 const fax = card('fax');
 is('holding one is having it', addOnState(null, fax, 2), 'included');
-is('holding one beats a plan flag that says no', addOnState({ ai: false }, ai, 1), 'included');
+is('holding one beats a switch that says no', addOnState(transcription(false), ai, 1), 'included');
 is('holding none of something only bought here is not having it', addOnState(null, fax, 0), 'not-included');
 is('not knowing what is held is not knowing', addOnState(null, fax, null), 'unknown');
 is('holding none of something NOT sold here proves nothing', addOnState(null, card('toll-free'), 0), 'unknown');
 const includedFax = cardFromCatalogue(readCatalogue(answer([{ ...SERVER_ROWS[5], price: 0, included: true }]))[0]);
 is('an add-on the plan includes is on the plan', addOnState(null, includedFax, 0), 'included');
+
+/* FAX IS COUNTED, NOT SWITCHED. Its row names a switch too
+   (`messages.action.send_fax`), and a plan written before fax was a licence
+   still carries that switch on. A company on such a plan with no licence does
+   not have fax: the licence is what is sold, and what is held is what counts. */
+const faxSwitchOn = { messages: { IS_SHOW: true, access: { FAX: true }, action: { send_fax: true } } };
+is('the fax row does name a switch', fax.entitlementKey, 'messages.action.send_fax');
+is('that switch on, and no licence held, is not fax on the plan', addOnState(faxSwitchOn, fax, 0), 'not-included');
+is('nor is it "on the plan" while the licences are still being read', addOnState(faxSwitchOn, fax, null), 'unknown');
+is('a licence held is fax on the plan, whatever the switch says', addOnState({ messages: { action: { send_fax: false } } }, fax, 1), 'included');
 
 /* ---- the wording ------------------------------------------------------ */
 
@@ -212,10 +251,10 @@ is('unknown does not claim absence', STATE_LABEL.unknown, 'Cannot tell from your
 
 /* ---- counting --------------------------------------------------------- */
 
-const heldOf = (id) => (id === 'fax' ? 3 : id === 'compliance' ? 0 : null);
-const someOn = countByState({ ai: { IS_SHOW: true }, calling_rates: { IS_SHOW: false } }, cards, heldOf);
-is('included are counted: one by its flag, one by what is held', someOn.included, 2);
-is('not included: one by its flag, one by holding none', someOn.notIncluded, 2);
+const heldOf = (id) => (id === 'fax' ? 3 : id === 'compliance' ? 0 : id === 'international' ? 0 : null);
+const someOn = countByState({ ...transcription(true), calling_rates: { IS_SHOW: true } }, cards, heldOf);
+is('included are counted: one by its switch, one by what is held', someOn.included, 2);
+is('not included: two by holding none - a module being on counts for nothing', someOn.notIncluded, 2);
 is('the three counts cover every card', someOn.included + someOn.notIncluded + someOn.unknown, cards.length);
 
 const noPlan = countByState(null, cards);

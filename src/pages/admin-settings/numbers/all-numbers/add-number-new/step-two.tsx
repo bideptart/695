@@ -7,7 +7,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { useEffect } from 'react';
 import { useWatch } from 'react-hook-form';
+import { NO_QUOTE_TEXT, amountText, dueTodayFor } from '@/lib/number-order-amount';
 
 export const formatString = (str: string) => {
   if (!str) return '';
@@ -37,48 +39,23 @@ const StepTwo = ({ formInstance, billingDetails, setAmount }: any) => {
      one; the voice path never sets the field and so never shows the line. */
   const setupCost = Number(billingDetails?.setup_cost) || 0;
 
-  /* The prorated share of this billing period, before any one-off charge. */
-  const proratedTotal = () => {
-    const fullPrice = data?.virtualNumbers?.length
-      ? data?.virtualNumbers?.length * billingDetails?.prorated_cost
-      : data?.quantity?.value * billingDetails?.prorated_cost;
-    return Number.isFinite(fullPrice) ? fullPrice : null;
-  };
-
-  const getPriceWithTax = () => {
-    const fullPrice = proratedTotal();
-    // if (isNaN(billingDetails?.tax) || isNaN(billingDetails?.prorated_cost)) {
-    //   setAmount(0);
-    //   return 0;
-    // }
-    // if (isNaN(billingDetails?.tax)) {
-    //   setAmount(fullPrice);
-    //   return fullPrice;
-    // }
-    // const totalPrice = fullPrice + billingDetails?.tax;
-    if (fullPrice === null) {
-      setAmount(0);
-      return '--';
-    }
-    /* What the card is actually charged: the prorated month plus the one-off
-       setup fee, which is exactly what the server totals for a fax DID. */
-    const totalPrice = Number((fullPrice + setupCost).toFixed(2));
-    setAmount(totalPrice);
-    return `$${totalPrice}`; // rounded to 2 decimal places
-  };
-  // const getPriceWithTax = (isOnlyTax = false) => {
-  //   if (isNaN(priceData?.original_price) || isNaN(priceData?.gst)) {
-  //     return 0;
-  //   }
-  //   const fullPrice = priceData?.original_price * Number(data?.virtualNumbers?.length || 0);
-  //   const taxAmount = (fullPrice * priceData?.gst) / 100;
-
-  //   if (isOnlyTax) return Number(taxAmount.toFixed(2)); // rounded to 2 decimal places
-  //   const totalPrice = fullPrice + taxAmount;
-  //   return Number(totalPrice.toFixed(2)); // rounded to 2 decimal places
-  // }
-
   const numberCount = data?.virtualNumbers?.length || data?.quantity?.value || 0;
+
+  /* The prorated share of this billing period, before any one-off charge.
+     Null when the server quoted none - a missing quote times a count used to
+     come out as 0 here and print as "$0.00". */
+  const proratedTotal = () => dueTodayFor({ prorated_cost: billingDetails?.prorated_cost }, numberCount);
+
+  /* What is due today, by the server's quote for the numbers chosen
+     (lib/number-order-amount.ts). Null when there is no quote: the order then
+     has no amount, which is said in words below and is never shown - or sent -
+     as $0. The checkout is told through an effect; this used to be done while
+     the row was being drawn. */
+  const dueToday = dueTodayFor(billingDetails, numberCount);
+  useEffect(() => {
+    setAmount?.(dueToday);
+  }, [dueToday, setAmount]);
+
   const nextCycleStart = moment(billingDetails?.plan_expiration_date, 'YYYY-MM-DD').add(1, 'day');
 
   return (
@@ -191,9 +168,15 @@ const StepTwo = ({ formInstance, billingDetails, setAmount }: any) => {
                 </li>
               ) : null}
               <li className="flex items-center justify-between gap-2 border-t border-gray-100 pt-2">
-                <span className="font-semibold">Total due today:</span> {getPriceWithTax()}
+                <span className="font-semibold">Total due today:</span>{' '}
+                <span data-testid="number-due-today">{amountText(dueToday) ?? '--'}</span>
               </li>
             </ul>
+            {dueToday === null ? (
+              <p className="mt-2 text-xs font-medium text-red-700" role="alert" data-testid="number-no-quote">
+                {NO_QUOTE_TEXT}
+              </p>
+            ) : null}
 
             {/* The line above is only today's prorated charge. Without this
                 the recurring monthly price never appears anywhere in

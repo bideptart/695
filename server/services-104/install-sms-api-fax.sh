@@ -18,8 +18,9 @@
 # by the carrier's page count, unread counts, filters) added no route. The third
 # (docs/FAX-LICENCE-MODEL.md: a page allowance per line and a usage summary)
 # adds three - fax/allowance/claim, fax/allowance/release and fax/usage - and
-# they are added to a source that has the first four as well as to one that has
-# none.
+# the fourth (docs/FAX-ROUND-3.md: a company's fax history, and a webhook answer
+# that says when a fax has just arrived) adds one, fax/ledger. Each set is added
+# to a source that has the ones before it as well as to one that has none.
 #
 #   bash server/services-104/install-sms-api-fax.sh            # build + test, change nothing
 #   bash server/services-104/install-sms-api-fax.sh --apply    # also install and restart sms-api
@@ -43,6 +44,14 @@
 # MAIN_API_URL and WEBHOOK_URL, which sms-api already has.
 #
 # To back out by hand: --apply prints the exact line.
+#
+# BACKING OUT HAS AN ORDER once default-api carries the third round
+# (apply-numbers-round-3.sh --apply): default-api FIRST, then this service. A
+# round-3 default-api sends the carrier's key to this service in the
+# x-fax-carrier header and nowhere else; a bundle from before this round does
+# not read that header, so with the old bundle back and default-api left as it
+# is, every fax send is refused "Fax is not configured". --apply says so beside
+# the line it prints, whenever the bundle it would put back is such a one.
 set -uo pipefail
 
 case "${1:-}" in
@@ -70,15 +79,18 @@ die() { echo; echo "STOPPING: $*" >&2; exit 1; }
 [ -f "$BUNDLE" ] || die "$BUNDLE not found"
 
 patch_routes() { # $1 = path to routes/api.ts. Idempotent.
-  # Two sets of routes: the four of the first install, then the three of the
-  # allowance. A source that already has the four is given only the three, and
-  # ends up the same, line for line, as one that had none.
+  # Three sets of routes: the four of the first install, then the three of the
+  # allowance, then the history's one. A source that already has some of them
+  # is given only the rest, and ends up the same, line for line, as one that
+  # had none.
   python3 - "$1" <<'PY'
 import sys
 path = sys.argv[1]
 src = open(path).read()
 FIRST_IMPORT = 'import { faxListValidation, faxSendValidation, faxToNumberListValidation } from "@/schemas/Fax";\n'
 WEBHOOK_ROUTE = '        this.router.post(`${this.path}/fax/webhook/inbound`, SmsAuth, this.fax.webhook);\n'
+ALLOWANCE_IMPORT = 'import { faxAllowanceClaimValidation, faxAllowanceReleaseValidation, faxUsageValidation } from "@/schemas/Fax";\n'
+USAGE_ROUTE = "        this.router.post(`${this.path}/fax/usage`, SmsAuth, Validator(faxUsageValidation, 'body'), this.fax.usage);\n"
 first = [
     ('import { TendDlcBrandController } from "@/controllers/TenDlcBrandController";\n',
      'import { FaxController } from "@/controllers/FaxController";\n' + FIRST_IMPORT, 'after'),
@@ -94,19 +106,26 @@ first = [
      + WEBHOOK_ROUTE + '\n', 'before'),
 ]
 allowance = [
-    (FIRST_IMPORT,
-     'import { faxAllowanceClaimValidation, faxAllowanceReleaseValidation, faxUsageValidation } from "@/schemas/Fax";\n', 'after'),
+    (FIRST_IMPORT, ALLOWANCE_IMPORT, 'after'),
     (WEBHOOK_ROUTE,
      '        // The page allowance of a fax line, and what each line used in a month.\n'
      "        this.router.post(`${this.path}/fax/allowance/claim`, SmsAuth, Validator(faxAllowanceClaimValidation, 'body'), this.fax.allowanceClaim);\n"
      "        this.router.post(`${this.path}/fax/allowance/release`, SmsAuth, Validator(faxAllowanceReleaseValidation, 'body'), this.fax.allowanceRelease);\n"
-     "        this.router.post(`${this.path}/fax/usage`, SmsAuth, Validator(faxUsageValidation, 'body'), this.fax.usage);\n", 'after'),
+     + USAGE_ROUTE, 'after'),
+]
+ledger = [
+    (ALLOWANCE_IMPORT, 'import { faxLedgerValidation } from "@/schemas/Fax";\n', 'after'),
+    (USAGE_ROUTE,
+     "        // A company's fax history: a row per fax, and nothing of the documents.\n"
+     "        this.router.post(`${this.path}/fax/ledger`, SmsAuth, Validator(faxLedgerValidation, 'body'), this.fax.ledger);\n", 'after'),
 ]
 steps = []
 if 'FaxController' not in src:
     steps += first
 if 'fax/allowance/claim' not in src:
     steps += allowance
+if 'fax/ledger' not in src:
+    steps += ledger
 for anchor, addition, where in steps:
     if src.count(anchor) != 1:
         sys.stderr.write('anchor not found exactly once: %r\n' % anchor.strip())
@@ -117,8 +136,86 @@ if steps:
 PY
 }
 
+# The three files of the service's OWN that the fax module needs changed, each
+# by exact text that must be there exactly once. Idempotent: a file that carries
+# the marker (MCM_FAX_LOG_V1) is left alone, so a source that has been through
+# this before ends up the same, byte for byte, as one that has not. If a file
+# is not what this was cut for, nothing is written to any of the three.
+#
+#   src/middleware/Logger.ts            the request log. It wrote every request
+#       and response body to logs/requests-<date>.log and hid one thing, a
+#       top-level `password`: the carrier's key, one-time codes, signed
+#       addresses and the address of every fax document went into the file as
+#       they were. The logged COPY of each body, and the finished line - the
+#       address included - now go through helpers/requestLogRedaction (the same
+#       rules default-api's request log has, held to them by a test). Only the
+#       text written to the file changes: the request the handlers see and the
+#       answer the caller gets are not touched.
+#   src/base/BaseController.ts          an error answer said where in the
+#       service's code the error was thrown (`location`: a webpack path and
+#       line). That stays in the service's own log line; it is no longer sent
+#       to the caller.
+#   src/middleware/SecurityAlertBarrier.ts   the internal code was accepted in
+#       the address (?securityCode=), which is what a request log, a proxy and
+#       an access log keep. Every caller sends it in the x-secure-code header;
+#       the address form is no longer accepted.
+patch_shared() { # $1 = an sms-api source root. Idempotent; all three or none.
+  python3 - "$1" <<'PY'
+import sys
+root = sys.argv[1]
+MARK = "MCM_FAX_LOG_V1"
+
+LOGGER = [
+    ('import path from "path";\n',
+     'import path from "path";\n'
+     '/* MCM_FAX_LOG_V1: what this file may write is decided in helpers/requestLogRedaction -\n'
+     '   field names it never knew (otp, the carrier\'s credentials, a document\'s address),\n'
+     '   values that are secret whatever they are called, and the address line. Only the text\n'
+     '   written to the log changes: not the request, not the response. */\n'
+     'import { redactLogText, requestBodyForLog as bodyAsLogged, responseBodyForLog as answerAsLogged } from "@/helpers/requestLogRedaction";\n'),
+    ('        const requestBodyForLog = { ...req.body };\n',
+     '        const requestBodyForLog: any = bodyAsLogged(req.body);\n'),
+    ('            const log = `[${new Date().toISOString()}] Request: ${req.method} ${req.headers.host}${req.url} - Body: ${JSON.stringify(requestBodyForLog)}\\n`;\n            fs.appendFileSync(logFilePath, log);\n',
+     '            const log = `[${new Date().toISOString()}] Request: ${req.method} ${req.headers.host}${req.url} - Body: ${JSON.stringify(requestBodyForLog)}\\n`;\n            fs.appendFileSync(logFilePath, redactLogText(log));\n'),
+    ('            const log = `[${new Date().toISOString()}] Response: ${statusCode} - Body: ${responseBody}\\n\\n`;\n            fs.appendFileSync(logFilePath, log);\n',
+     '            const log = `[${new Date().toISOString()}] Response: ${statusCode} - Body: ${answerAsLogged(responseBody)}\\n\\n`;\n            fs.appendFileSync(logFilePath, redactLogText(log));\n'),
+]
+CONTROLLER = [
+    ('                error: {\n                    message,\n                    location, // add location info in response if needed\n                },\n',
+     '                error: {\n'
+     '                    /* MCM_FAX_LOG_V1: where in the code it happened is in this service\'s\n'
+     '                       own log line above; it is not sent to whoever is calling. */\n'
+     '                    message,\n                },\n'),
+]
+BARRIER = [
+    ('        String(req.headers["x-secure-code"] || "").trim() ||\n        String(req.query?.securityCode || "").trim() ||\n        String((req.body as any)?.securityCode || "").trim();\n',
+     '        /* MCM_FAX_LOG_V1: from the header (or the body) - not from the address,\n'
+     '           which is what a request log, a proxy and an access log keep. */\n'
+     '        String(req.headers["x-secure-code"] || "").trim() ||\n        String((req.body as any)?.securityCode || "").trim();\n'),
+]
+planned = []
+for rel, edits in (("src/middleware/Logger.ts", LOGGER), ("src/base/BaseController.ts", CONTROLLER), ("src/middleware/SecurityAlertBarrier.ts", BARRIER)):
+    path = root + "/" + rel
+    try:
+        src = open(path).read()
+    except OSError:
+        sys.stderr.write("the service's own file is not there: %s\n" % rel)
+        sys.exit(3)
+    if MARK in src:
+        continue
+    for anchor, replacement in edits:
+        if src.count(anchor) != 1:
+            sys.stderr.write("anchor not found exactly once in %s: %r\n" % (rel, anchor.strip()[:90]))
+            sys.exit(3)
+        src = src.replace(anchor, replacement)
+    planned.append((path, src))
+for path, src in planned:
+    open(path, "w").write(src)
+PY
+}
+
 add_module() { # $1 = an sms-api source root
-  cp -a "$OVERLAY/src/." "$1/src/" && mkdir -p "$1/test" && cp -a "$OVERLAY/test/." "$1/test/" && patch_routes "$1/src/routes/api.ts"
+  cp -a "$OVERLAY/src/." "$1/src/" && mkdir -p "$1/test" && cp -a "$OVERLAY/test/." "$1/test/" && patch_routes "$1/src/routes/api.ts" && patch_shared "$1"
 }
 
 build_in() { # $1 = source root; builds dist/src/index.js there
@@ -175,6 +272,38 @@ copy_source "$WORK/new" || die "could not copy $SRC"
 add_module "$WORK/new" || die "could not add the module (see the anchor message above)"
 build_in "$WORK/new" || { tail -20 "$WORK/build.log"; die "the bundle with the fax module does not build"; }
 NEW="$WORK/new/dist/src/index.js"
+# The module and the changes to the service's own files go in the same way
+# every time. Proved here, on copies, before anything is tested or installed:
+#   again   the module is added a second time to the copy that already has it:
+#           not a byte of the source changes
+#   fresh   a copy of the source as it was before it ever had the module (the
+#           routes file this script kept at the first install, and none of the
+#           module's own files) is given the module: it ends up byte for byte
+#           the source that is built above
+sums() { ( cd "$1" && find src test -type f -exec sha256sum {} + 2>/dev/null | sort -k2 ); }
+sums "$WORK/new" > "$WORK/new.sums"
+add_module "$WORK/new" || die "adding the module a second time failed (see the anchor message above)"
+sums "$WORK/new" > "$WORK/again.sums"
+cmp -s "$WORK/new.sums" "$WORK/again.sums" || die "adding the module a second time CHANGED the source - it must not. Nothing was installed."
+echo "   added a second time: not a byte of the source changes"
+FIRST_KEPT=$(ls "$SRC"/src/routes/api.ts.bak-fax-* 2>/dev/null | sort | head -1)
+if [ -n "$FIRST_KEPT" ] && ! grep -q 'FaxController' "$FIRST_KEPT"; then
+  copy_source "$WORK/fresh" || die "could not copy $SRC"
+  cp "$FIRST_KEPT" "$WORK/fresh/src/routes/api.ts"
+  ( cd "$OVERLAY" && find src test -type f ) | while IFS= read -r f; do rm -f "$WORK/fresh/$f"; done
+  add_module "$WORK/fresh" || die "could not add the module to the source as it was before it had one"
+  sums "$WORK/fresh" > "$WORK/fresh.sums"
+  cmp -s "$WORK/new.sums" "$WORK/fresh.sums" || die "a source that never had the module does NOT end up the same as one that had: $(diff "$WORK/new.sums" "$WORK/fresh.sums" | grep -c '^[<>]') files differ. Nothing was installed."
+  echo "   a source that never had the module ends up byte for byte the same"
+elif [ $SOURCE_HAS_FAX = 0 ]; then
+  echo "   the source has never had the module: this is the first install"
+else
+  echo "   (no copy of the routes file from before the first install was found to compare with)"
+fi
+for own in src/middleware/Logger.ts src/base/BaseController.ts src/middleware/SecurityAlertBarrier.ts; do
+  grep -q 'MCM_FAX_LOG_V1' "$WORK/new/$own" || die "$own was not changed in the copy. Nothing was installed."
+done
+grep -q 'securityCode' "$WORK/new/src/middleware/SecurityAlertBarrier.ts" && grep -q 'req.query' "$WORK/new/src/middleware/SecurityAlertBarrier.ts" && die "the internal code is still read from the address in the copy. Nothing was installed."
 echo "   built: $(stat -c %s "$NEW") bytes, sha $(sha256sum "$NEW" | cut -c1-12)  (running: $(stat -c %s "$BUNDLE") bytes)"
 
 say "3. tests"
@@ -195,19 +324,41 @@ fi
 
 say "4. installing"
 # Kept whenever the routes file is about to change: on a first install, and
-# when the allowance routes are added to an earlier one.
-if [ $SOURCE_HAS_FAX = 0 ] || ! grep -q 'fax/allowance/claim' "$SRC/src/routes/api.ts"; then
+# when the allowance routes or the history's are added to an earlier one.
+if [ $SOURCE_HAS_FAX = 0 ] || ! grep -q 'fax/allowance/claim' "$SRC/src/routes/api.ts" || ! grep -q 'fax/ledger' "$SRC/src/routes/api.ts"; then
   cp -a "$SRC/src/routes/api.ts" "$SRC/src/routes/api.ts.bak-fax-$STAMP"
 fi
+# And the three files of the service's own that are about to change (patch_shared).
+for own in src/middleware/Logger.ts src/base/BaseController.ts src/middleware/SecurityAlertBarrier.ts; do
+  grep -q 'MCM_FAX_LOG_V1' "$SRC/$own" 2>/dev/null || cp -a "$SRC/$own" "$SRC/$own.bak-fax-$STAMP" || die "could not keep a copy of $SRC/$own. Nothing was installed."
+done
 add_module "$SRC" || die "could not write the module into $SRC. The running service was not touched."
 mkdir -p "$SRC/dist/src" && cp "$NEW" "$SRC/dist/src/index.js"
 echo "   source updated: $SRC"
 BACKUP="$BUNDLE.bak-fax-$STAMP"
 cp -a "$BUNDLE" "$BACKUP" || die "could not back up the running bundle. Nothing was installed."
+# The line that puts the previous bundle back - and what has to be backed out
+# BEFORE it, when the previous bundle cannot read what a round-3 default-api sends.
+ORDER=""
+grep -q 'x-fax-carrier' "$BACKUP" || ORDER="FIRST back out default-api if it carries the third round (apply-numbers-round-3.sh prints the line: patch_dist.py <dist> --restore <stamp>, then pm2 restart default-api) - the bundle being put back does not read the x-fax-carrier header, and a round-3 default-api sends the carrier's key nowhere else, so every fax send would be refused \"Fax is not configured\". THEN: "
+backout() {
+  if [ -n "$ORDER" ]; then
+    echo "  BACK OUT default-api FIRST, THEN THIS SERVICE - never this service alone:"
+    echo "  the bundle this puts back does not read the x-fax-carrier header. If default-api carries the third"
+    echo "  round (apply-numbers-round-3.sh --apply), it sends the carrier's key in that header and nowhere else,"
+    echo "  and every fax send would be refused \"Fax is not configured\". So:"
+    echo "    1. default-api: the back-out line apply-numbers-round-3.sh printed"
+    echo "       (python3 .../numbers-round-3/patch_dist.py <default-api>/dist --restore <its stamp> && pm2 restart default-api)"
+    echo "    2. then: cp -a $BACKUP $BUNDLE && pm2 restart sms-api"
+  else
+    echo "  cp -a $BACKUP $BUNDLE && pm2 restart sms-api"
+    echo "  (the bundle this puts back reads the x-fax-carrier header too, so default-api can stay as it is)"
+  fi
+}
 cp "$NEW" "$BUNDLE.new-$STAMP" && chown --reference="$BACKUP" "$BUNDLE.new-$STAMP" && chmod --reference="$BACKUP" "$BUNDLE.new-$STAMP" \
   && mv "$BUNDLE.new-$STAMP" "$BUNDLE" || die "could not put the new bundle in place. The running service was not touched."
 echo "   bundle installed (previous kept as $(basename "$BACKUP"))"
-pm2 restart sms-api > /dev/null || die "pm2 could not restart sms-api. Put the old bundle back: cp -a $BACKUP $BUNDLE && pm2 restart sms-api"
+pm2 restart sms-api > /dev/null || die "pm2 could not restart sms-api. Put the old bundle back: ${ORDER}cp -a $BACKUP $BUNDLE && pm2 restart sms-api"
 echo "   sms-api restarted"
 
 say "5. is the running service right?"
@@ -247,6 +398,13 @@ F=$(probe fax/usage '{"lines":["10000000000"],"period":"2000-01"}' "${TENANT[@]}
 G=$(probe fax/allowance/claim '{"pages":1,"included":1}' "${TENANT[@]}")
 H=$(probe fax/allowance/release '{"line":"10000000000","pages":1}' "${TENANT[@]}")
 I=$(probe fax/allowance/claim '{"line":"10000000000","pages":1,"included":1}')
+# The history, which only this module has - the one before it answers 404.
+# Asked for no line at all, it is answered without the database being read;
+# asked for more rows than one answer may carry, it is refused; and without
+# the internal secret it says nothing, like the rest.
+J=$(probe fax/ledger '{"lines":[]}' "${TENANT[@]}")
+K=$(probe fax/ledger '{"limit":201}' "${TENANT[@]}")
+L=$(probe fax/ledger '{}')
 echo "   fax/list, as default-api calls it:        $A"
 echo "   fax/list, without the internal secret:    $B"
 echo "   fax/list, with a status that is not one:  $E"
@@ -255,6 +413,9 @@ echo "   fax/usage, for a line nobody has:         $F"
 echo "   fax/allowance/claim with no line:         $G"
 echo "   fax/allowance/release with no month:      $H"
 echo "   fax/allowance/claim, without the secret:  $I"
+echo "   fax/ledger, for no line at all:           $J"
+echo "   fax/ledger, for 201 rows at once:         $K"
+echo "   fax/ledger, without the internal secret:  $L"
 echo "   sms/did-list, as before:                  $C"
 OK=1
 [ "$A" = "200 rows=0" ] || OK=0
@@ -265,13 +426,16 @@ case "$D" in "422 "*) ;; *) OK=0 ;; esac
 [ "$G" = "422 Line must be a fax number" ] || OK=0
 [ "$H" = "422 Period must be a month, as YYYY-MM" ] || OK=0
 case "$I" in "401 Unauthorized internal request") ;; *) OK=0 ;; esac
+[ "$J" = "200 rows=0" ] || OK=0
+[ "$K" = "422 Limit must be a whole number from 1 to 200" ] || OK=0
+case "$L" in "401 Unauthorized internal request") ;; *) OK=0 ;; esac
 case "$C" in "200 "*) ;; *) OK=0 ;; esac
 
 if [ $OK = 1 ]; then
   say "DONE - the fax routes answer and the SMS routes still do"
   echo
   echo "To back out:"
-  echo "  cp -a $BACKUP $BUNDLE && pm2 restart sms-api"
+  backout
   exit 0
 fi
 
@@ -279,4 +443,4 @@ echo
 echo "   NOT right - putting the previous bundle back"
 cp -a "$BACKUP" "$BUNDLE" && pm2 restart sms-api > /dev/null \
   && die "the new bundle did not behave and the previous one was restored. The source at $SRC still has the module; nothing else changed." \
-  || die "the new bundle did not behave AND the previous one could not be restored. Run: cp -a $BACKUP $BUNDLE && pm2 restart sms-api"
+  || die "the new bundle did not behave AND the previous one could not be restored. Run: ${ORDER}cp -a $BACKUP $BUNDLE && pm2 restart sms-api"

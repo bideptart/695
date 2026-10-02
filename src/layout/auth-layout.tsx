@@ -12,6 +12,7 @@ import { useAvCall } from '@/hooks/use-av-call';
 import { useCampaign } from '@/hooks/use-campaign';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { useSocketEvents } from '@/hooks/use-socket-events';
+import { useFaxArrivalPush } from '@/hooks/use-fax-arrival-push';
 import { CAMPAIGN_STATUS_CONST } from '@/pages/auto-dialer/campaign/const';
 import MeetRinging from '@/pages/messenger/chat/meet-ringing';
 import { GlobalCallbackReminder } from '@/components/custom/callback-reminder/global-callback-reminder';
@@ -33,6 +34,10 @@ const AuthLayout = () => {
      nothing at all unless a company has switched it on. */
   // Idle timeout paused 30 Sep 2026 at the owner's request; re-enable by restoring this call.
   // useIdleTimeout();
+
+  /* A fax that has just arrived is announced, and the fax conversations asked
+     for again, wherever in the portal the person is - not only on the Inbox. */
+  useFaxArrivalPush();
 
   // Same source the rail uses, so the gutter and the rail agree.
   const { hasRail } = useAreaNav();

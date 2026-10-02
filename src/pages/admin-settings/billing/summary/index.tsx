@@ -1,7 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { getInvoice } from '@/services/api';
+import { getAddonCatalogueQuiet, getInvoice, listCompanyAddonsQuiet } from '@/services/api';
+import { readCatalogue } from '@/lib/addons';
+import { heldAddonsNote } from '@/lib/addon-purchase';
+import {
+  NEXT_BILL_CANCELLING_SHORT,
+  NEXT_BILL_CANCELLING_TEXT,
+  nextBillBreakdown,
+  nextBillLines,
+  readNextBill,
+} from '@/lib/next-bill';
 import { fetchAllPages } from '@/lib/fetch-all-pages';
 import { useGetMyPlanDetails, useGetPlans, useGetSavedCards } from '@/hooks/common';
 import { useUser } from '@/hooks/use-user';
@@ -117,6 +126,10 @@ const BillingSummary = () => {
   const planDetail = (planData as any)?.current_plan_details || {};
   const licenceDetail = (planData as any)?.license_detail || {};
   const nextBilling = (planData as any)?.next_billing_details || {};
+  /* The next bill as the server will charge it - plan, each held add-on and
+     the total, before tax - where the plan detail carries it. Null on a server
+     that does not send it: the screen then shows what it showed before. */
+  const nextBill = useMemo(() => readNextBill(planData), [planData]);
   const ownPlanUuid = planDetail?.plan_uuid || (user as any)?.company_info?.plan_uuid;
   const rows = useMemo(() => (Array.isArray(planRows) ? (planRows as any[]) : []), [planRows]);
   const planRecord = useMemo(() => rows.find((row) => row?.uuid === ownPlanUuid), [rows, ownPlanUuid]);
@@ -136,11 +149,64 @@ const BillingSummary = () => {
   }, [showExample, isPlanPending, isTxnPending, IS_ADMIN, nothingCharged]);
   const exampleOn = IS_ADMIN && showExample === true;
 
-  const statement = useMemo<Statement>(() => (exampleOn ? exampleStatement(rows) : real), [exampleOn, rows, real]);
+  /* The example's add-on lines are priced from the server's add-on catalogue,
+     asked for only when the example is showing. Without it the example has no
+     add-on figures and says so (lib/statement.ts). */
+  const { data: addonCatalogue } = useQuery({
+    queryKey: ['addonCatalogue'],
+    queryFn: getAddonCatalogueQuiet,
+    select: readCatalogue,
+    enabled: exampleOn,
+    retry: false,
+    staleTime: 60_000,
+  });
+
+  /* What the company holds, from the add-on rows themselves - the same request,
+     and the same cache entry, as the Add-ons and Licences pages. The ledger
+     below shows what was CHARGED this period; an add-on bought earlier, or one
+     that costs nothing, is held without a row there. Not asked for on the
+     example, which is nobody's account. */
+  const { data: heldAddonRows } = useQuery({
+    queryKey: ['companyAddons'],
+    queryFn: () => listCompanyAddonsQuiet({}),
+    select: (d) => (d?.data?.data?.result?.addons ?? []) as any[],
+    enabled: !exampleOn,
+    retry: false,
+  });
+  /* Said only where the estimate is the seats alone. With the server's own
+     next bill the add-ons are in it, line by line, and the sentence would be
+     untrue. */
+  const heldNote = useMemo(
+    () => (exampleOn || nextBill ? null : heldAddonsNote(heldAddonRows)),
+    [exampleOn, nextBill, heldAddonRows],
+  );
+
+  const statement = useMemo<Statement>(
+    () => (exampleOn ? exampleStatement(rows, new Date(), addonCatalogue) : real),
+    [exampleOn, rows, real, addonCatalogue],
+  );
 
   /* The summary ignores `nextBilling` and `licenceDetail` when the statement is
      the example — see lib/billing-summary — so real figures cannot leak in. */
-  const summary = useMemo(() => summaryOf(statement, { nextBilling, licenceDetail }), [statement, nextBilling, licenceDetail]);
+  const summary = useMemo(
+    () => summaryOf(statement, { nextBilling, licenceDetail, nextBill }),
+    [statement, nextBilling, licenceDetail, nextBill],
+  );
+  /* Which plan the next bill is for: the one a pending request moves the
+     company to, when there is one, and the current one otherwise. A requested
+     plan the list does not name is left unnamed. */
+  const planRequest = (user as any)?.plan_info?.plan_requests;
+  /* A cancellation is pending: the server's next bill is then all zeros,
+     because nothing will be charged. Said as that, rather than as "$0.00". */
+  const cancelling = Boolean(summary.nextBill) && planRequest?.action_type === 'CANCEL';
+  const nextPlanName =
+    planRequest && planRequest?.action_type !== 'CANCEL'
+      ? rows.find((row) => row?.uuid === planRequest?.plan_uuid)?.plan_name ?? null
+      : statement.plan.name;
+  const nextBillRows = useMemo(
+    () => (summary.nextBill ? nextBillLines(summary.nextBill, { planName: nextPlanName, seats: summary.licences.billed }) : []),
+    [summary, nextPlanName],
+  );
   const history = useMemo<InvoiceRow[]>(
     () => (statement.example ? invoiceRowsFromStatement(statement) : invoiceRowsOf(transactions as any[])),
     [statement, transactions],
@@ -275,15 +341,26 @@ const BillingSummary = () => {
                 <div className="mcm-soa-figures">
                   <div className={`mcm-soa-fig${(summary.totalDue ?? 0) > 0 ? ' warn' : ''}`}>
                     <span className="mcm-soa-fig-l">Next bill estimate</span>
-                    <span className="mcm-soa-fig-v">{expired ? UNAVAILABLE : moneyOrUnavailable(summary.nextBillEstimate)}</span>
+                    <span className="mcm-soa-fig-v" data-testid="next-bill-estimate">
+                      {expired ? UNAVAILABLE : cancelling ? NEXT_BILL_CANCELLING_SHORT : moneyOrUnavailable(summary.nextBillEstimate)}
+                    </span>
                     <span className="mcm-soa-fig-s">
                       {expired
                         ? 'Nothing is scheduled while the plan is expired'
+                        : cancelling
+                          ? NEXT_BILL_CANCELLING_TEXT
+                        : summary.nextBill
+                          ? /* The server's own parts: nothing is multiplied here. */
+                            nextBillBreakdown(summary.nextBill)
                         : summary.nextBillPerSeat !== null && summary.licences?.billed
                           ? `${summary.licences.billed} seats × ${moneyOrUnavailable(summary.nextBillPerSeat)} a seat`
                           : summary.nextBillPerSeat !== null
                             ? `${moneyOrUnavailable(summary.nextBillPerSeat)} a seat`
-                            : 'Licences and add-ons; usage beyond the plan comes off your credit'}
+                            : statement.example
+                              ? 'Licences and add-ons; usage beyond the plan comes off your credit'
+                              : /* The real figure is the server's, and it is the
+                                   seats: add-ons renew as a charge of their own. */
+                                'The seats on the plan; usage beyond the plan comes off your credit'}
                     </span>
                   </div>
                   <div className="mcm-soa-fig">
@@ -321,6 +398,33 @@ const BillingSummary = () => {
                     </span>
                   </div>
                 </div>
+                {/* The next bill, part by part, as the server will charge it:
+                    the plan, each add-on the account holds, and the total. An
+                    add-on the plan includes says so and shows no charge; a
+                    part the server could not work out says so in words. */}
+                {nextBillRows.length && !expired && !cancelling ? (
+                  <div className="tbl-wrap" style={{ padding: '0 18px 10px' }} data-testid="next-bill">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Next bill</th>
+                          <th className="num">Amount, before tax</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {nextBillRows.map((line) => (
+                          <tr key={line.key} className={line.kind === 'total' ? 'mcm-soa-subtotal' : undefined} data-testid={`next-bill-${line.kind}`}>
+                            <td>
+                              <span className={line.kind === 'addon' ? undefined : 'font-medium'}>{line.label}</span>
+                              {line.detail ? <span className="block text-xs text-gray-600">{line.detail}</span> : null}
+                            </td>
+                            <td className="num">{line.value}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : null}
                 {/* The wallet and anything still owing sit under the figures
                     rather than among them: a prepaid balance is context for the
                     bill, not a line of it. */}
@@ -369,6 +473,15 @@ const BillingSummary = () => {
                     </tbody>
                   </table>
                 </div>
+                {heldNote ? (
+                  <p className="mcm-soa-note" style={{ padding: '0 18px 14px' }} data-testid="summary-held-addons">
+                    {heldNote}{' '}
+                    <Link to={ABSOLUTE('resources')} className="font-medium text-primary hover:underline">
+                      Licences &amp; resources
+                    </Link>{' '}
+                    lists what each one costs.
+                  </p>
+                ) : null}
               </section>
 
               {/* Read-only: brand, last four and expiry, nothing more. Changing

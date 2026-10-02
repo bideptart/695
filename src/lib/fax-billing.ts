@@ -271,24 +271,34 @@ export interface ComposerAllowance {
  * no document or its pages could not be counted. `maxPagesPerFax` is null when
  * the server set no limit; then none is applied here - the server has the last
  * word either way.
+ *
+ * `pages` is every page of the fax. With a cover page (`withCover`) that is
+ * the document's pages and one more, and the cover is a page like any other:
+ * it comes out of the allowance, and it counts towards the most one fax may
+ * carry. Only the refusal changes its words, because the PDF alone may be
+ * within the limit and it is the cover that takes it over.
  */
 export const composerAllowance = ({
   usage,
   didNumber,
   pages,
   maxPagesPerFax,
+  withCover = false,
 }: {
   usage: FaxUsage | null | undefined;
   didNumber: unknown;
   pages: number | null | undefined;
   maxPagesPerFax: number | null | undefined;
+  withCover?: boolean;
 }): ComposerAllowance => {
   const sending = typeof pages === 'number' && pages > 0 ? Math.floor(pages) : null;
   const limit = typeof maxPagesPerFax === 'number' && maxPagesPerFax > 0 ? Math.floor(maxPagesPerFax) : null;
 
   const refusal =
     sending !== null && limit !== null && sending > limit
-      ? `This PDF has ${pagesWord(sending)}. One fax can carry at most ${pagesWord(limit)}, so this one cannot be sent. Split it and send it in parts.`
+      ? withCover
+        ? `With its cover page this fax has ${pagesWord(sending)}. One fax can carry at most ${pagesWord(limit)}, so this one cannot be sent. Send it without the cover page, or split it and send it in parts.`
+        : `This PDF has ${pagesWord(sending)}. One fax can carry at most ${pagesWord(limit)}, so this one cannot be sent. Split it and send it in parts.`
       : null;
 
   const line = usageLineFor(usage, didNumber);

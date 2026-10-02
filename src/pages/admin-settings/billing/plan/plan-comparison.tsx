@@ -31,14 +31,38 @@
  * worst possible moment. AI minutes and replies are the ones not counted back
  * to this screen; the AI allowances card above says the same thing.
  *
+ * WHAT EACH PLAN SELLS AS AN ADD-ON is under the allowances, one row per add-on
+ * and one cell per plan: included, a price, or a dash with the reason. Those
+ * cells are the server's - the `addons` list each plan row carries, which is
+ * what the provider set for that plan in the back office (lib/plan-addons.ts).
+ * A plan that includes fax, one that sells it at its own price and one that
+ * does not sell it read differently here, as they are sold differently. Where
+ * the plan rows carry no such list the table has no add-on rows and a sentence
+ * says where they are; nothing is listed from the portal's own memory.
+ *
  * Unlimited is a word in this table, never a number. The record holds it as a
  * very large figure because the column takes whole numbers, and
  * `describeStoredAllowance` is what turns that back into the word.
  */
 
+import { useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { SettingCard } from '@/components/mcm/setting-card';
 import { useGetPlans } from '@/hooks/common';
-import { knownNumber, moneyOrUnavailable, UNAVAILABLE } from '@/lib/billing-money';
+import { formatMoney, knownNumber, moneyOrUnavailable } from '@/lib/billing-money';
+import {
+  PLAN_ADDONS_ELSEWHERE_IN_APP_TEXT,
+  PLAN_ADDON_INCLUDED_TEXT,
+  PLAN_ADDON_PRICE_NOT_SET_TEXT,
+  PLAN_ADDON_SOLD_SEPARATELY_TEXT,
+  planAddonCellHint,
+  planAddonTable,
+  readPlanAddons,
+  type PlanAddonCell,
+} from '@/lib/plan-addons';
+import { readCatalogue } from '@/lib/addons';
+import { addOnOffer } from '@/lib/addon-offer';
+import { getAddonCatalogueQuiet } from '@/services/api';
 import { describeStoredAllowance } from '@/lib/plan-catalogue';
 import {
   PRODUCT_BLURB,
@@ -52,7 +76,6 @@ import {
   shownOnPricing,
   type PricingPlan,
 } from '@/lib/pricing-cards';
-import { CATALOGUE_ADD_ONS } from '@/lib/product-plans';
 
 /* `useGetPlans()` hands back whatever the API returned, untyped. Anything
    without a uuid is not a plan and is dropped rather than crashing a billing
@@ -166,6 +189,51 @@ const includedText = (value: unknown, unit: string): string =>
 const rowWorthShowing = (row: AllowanceRow, plans: PricingPlan[]): boolean =>
   plans.some((p) => knownNumber(row.value(p)) !== 0);
 
+/* An amount on this screen: "$10.00". An add-on price reaching here is always
+   a real, positive figure (lib/plan-addons.ts says the rest in words). */
+const addOnMoney = (amount: number): string => formatMoney(amount) ?? '';
+
+/* One plan's cell for one add-on. A dash, and a price with a note, carry
+   their sentence in the markup: shown on hover and on keyboard focus, and read
+   out by a screen reader without either. */
+const AddOnCell = ({ cell }: { cell: PlanAddonCell }) => {
+  /* Billing is only ever read signed in, so the server's own sentence stands
+     behind a dash where it sent one. */
+  const hint = planAddonCellHint(cell, true);
+  const body =
+    cell.kind === 'included' ? (
+      <span className="font-medium text-green-700">{PLAN_ADDON_INCLUDED_TEXT}</span>
+    ) : cell.kind === 'price' ? (
+      <>
+        <span>{cell.text}</span>
+        {cell.fee ? <span className="block text-[11px] text-gray-500">{cell.fee}</span> : null}
+      </>
+    ) : cell.kind === 'not-set' ? (
+      <span className="text-gray-600">{PLAN_ADDON_PRICE_NOT_SET_TEXT}</span>
+    ) : cell.kind === 'sold-separately' ? (
+      <span className="text-gray-600">{PLAN_ADDON_SOLD_SEPARATELY_TEXT}</span>
+    ) : (
+      <span aria-hidden="true">—</span>
+    );
+  if (!hint) return body;
+  return (
+    <span
+      tabIndex={0}
+      title={hint}
+      className="group relative inline-block cursor-help rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      data-testid="plan-addon-hint"
+    >
+      {body}
+      <span
+        role="tooltip"
+        className="invisible absolute bottom-full left-0 z-10 mb-1 w-max max-w-[15rem] rounded-md bg-gray-900 px-2 py-1 text-left text-[11px] font-normal text-white group-hover:visible group-focus:visible"
+      >
+        {hint}
+      </span>
+    </span>
+  );
+};
+
 const HEAD_CLASS =
   'border-b border-gray-200 pb-2 pr-4 text-left text-[11px] font-semibold uppercase tracking-wide text-gray-500';
 
@@ -179,6 +247,8 @@ const PlanTable = ({
   currentUuid: string | null;
 }) => {
   const rows = ALLOWANCE_ROWS.filter((row) => rowWorthShowing(row, plans));
+  /* What each of these plans sells as an add-on, from the plan rows. */
+  const addOns = planAddonTable(plans, addOnMoney);
   /* Tailwind cannot build a width from a count, so the floor is set inline:
      room for the label column plus each plan column, and the wrapper scrolls. */
   const minWidth = `${14 + 13 * plans.length}rem`;
@@ -258,6 +328,34 @@ const PlanTable = ({
               ))}
             </tr>
           ))}
+          {addOns.kind === 'rows' ? (
+            <>
+              <tr>
+                <td
+                  colSpan={plans.length + 1}
+                  className="border-b border-gray-200 pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wide text-gray-500"
+                >
+                  Add-ons on each plan
+                </td>
+              </tr>
+              {addOns.rows.map((row) => (
+                <tr key={row.id} data-testid="plan-addon-row">
+                  <td className="border-b border-gray-100 py-2.5 pr-4 align-top font-medium text-gray-900">
+                    {row.name}
+                  </td>
+                  {row.cells.map((cell, i) => (
+                    <td
+                      key={plans[i]?.uuid || i}
+                      className={`border-b border-gray-100 px-2 py-2.5 align-top tabular-nums text-gray-800${cellTone(plans[i])}`}
+                      data-testid="plan-addon-cell"
+                    >
+                      <AddOnCell cell={cell} />
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </>
+          ) : null}
         </tbody>
       </table>
     </div>
@@ -277,6 +375,25 @@ const PlanComparison = ({ currentPlanUuid }: { currentPlanUuid?: string | null }
      tables filter it out, so it gets a table of its own first. */
   const currentIsHidden = !!currentPlan && !shownOnPricing(currentPlan);
   const products = PRODUCT_ORDER.filter((product) => plansForProduct(plans, product).length > 0);
+  /* No plan row carries an add-on list: the server does not send them (yet).
+     The tables then have no add-on rows, and one sentence says where they are. */
+  const noPlanAddOns = plans.length > 0 && plans.every((plan) => readPlanAddons(plan) === null);
+
+  /* What is sold alongside a plan, from the server's add-on catalogue - the
+     same rows, and the same cache entry, as the Add-ons page. No add-on price
+     is kept in the portal: where the list has not arrived the table is
+     replaced by a sentence, not by a list of its own (lib/addon-offer.ts). */
+  const { data: addonCatalogue, isPending: addonsPending } = useQuery({
+    queryKey: ['addonCatalogue'],
+    queryFn: getAddonCatalogueQuiet,
+    select: readCatalogue,
+    retry: false,
+    staleTime: 60_000,
+  });
+  const addOns = useMemo(
+    () => addOnOffer({ catalogue: addonCatalogue, pending: addonsPending }),
+    [addonCatalogue, addonsPending],
+  );
 
   return (
     <>
@@ -330,6 +447,12 @@ const PlanComparison = ({ currentPlanUuid }: { currentPlanUuid?: string | null }
               </section>
             ))}
 
+            {noPlanAddOns ? (
+              <p className="mcm-setrow-note is-info" data-testid="compare-plan-addons-words">
+                {PLAN_ADDONS_ELSEWHERE_IN_APP_TEXT}
+              </p>
+            ) : null}
+
             <p className="mcm-setrow-note is-info">
               An allowance is used first and costs nothing. Once it is gone the service carries on
               and each further minute or message is charged from your balance — it does not stop
@@ -342,58 +465,60 @@ const PlanComparison = ({ currentPlanUuid }: { currentPlanUuid?: string | null }
       <SettingCard
         title="Sold alongside a plan"
         description="These are licences on top of your plan rather than part of it."
-        status="coming-soon"
-        note="Add-ons cannot be bought from here yet. Speak to your account manager to add or remove one."
+        note="Add-ons are bought, and stopped, on the Add-ons page. The prices here are the ones this account is charged."
       >
-        <div className="scroller overflow-x-auto py-2">
-          <table className="w-full min-w-[28rem] border-collapse text-sm">
-            <thead>
-              <tr>
-                {['Add-on', 'Price', 'Charged'].map((h) => (
-                  <th key={h} className={`${HEAD_CLASS} last:pr-0`}>
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {/* The add-on list with its prices lives in product-plans.ts; the
-                  old PLAN_ADD_ONS this table read priced a different set of
-                  things. An add-on marked unavailable says so on its row and
-                  prints no price — a figure beside something that cannot be
-                  ordered is an offer nobody can take up. */}
-              {CATALOGUE_ADD_ONS.map((addOn) => (
-                <tr key={addOn.id}>
-                  <td className="border-b border-gray-100 py-2.5 pr-4 font-medium text-gray-900">
-                    <span className="flex flex-wrap items-center gap-1.5">
-                      {addOn.name}
-                      {!addOn.available ? (
-                        <span className="text-[11px] font-normal text-amber-700">
-                          {addOn.soldAs ?? 'Not available yet'}
-                        </span>
-                      ) : null}
-                    </span>
-                    <span className="mt-0.5 block text-xs font-normal text-gray-600">
-                      {addOn.summary}
-                    </span>
-                  </td>
-                  <td className="border-b border-gray-100 py-2.5 pr-4 tabular-nums text-gray-800">
-                    {/* An add-on that is on sale but priced by the server says
-                        where its price is, and prints no figure here. */}
-                    {addOn.available && addOn.price !== null
-                      ? moneyOrUnavailable(addOn.price)
-                      : addOn.soldAs
-                        ? 'On the Add-ons page'
-                        : UNAVAILABLE}
-                  </td>
-                  <td className="border-b border-gray-100 py-2.5 text-gray-600">
-                    {(addOn.available && addOn.price !== null) || addOn.soldAs ? `per ${addOn.per}` : '—'}
-                  </td>
+        {addOns.kind === 'words' ? (
+          <p className="py-3 text-xs text-gray-600" data-testid="compare-addons-words">
+            {addOns.text}
+          </p>
+        ) : (
+          <div className="scroller overflow-x-auto py-2">
+            <table className="w-full min-w-[28rem] border-collapse text-sm">
+              <thead>
+                <tr>
+                  {['Add-on', 'Price', 'Charged'].map((h) => (
+                    <th key={h} className={`${HEAD_CLASS} last:pr-0`}>
+                      {h}
+                    </th>
+                  ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {/* Every row is one the server's catalogue listed, with the
+                    server's name, price and unit. One it will not sell to this
+                    account says why on its row; one with no price set says so
+                    in words - a figure is never put in its place. */}
+                {addOns.rows.map((addOn) => (
+                  <tr key={addOn.id} data-testid="compare-addon">
+                    <td className="border-b border-gray-100 py-2.5 pr-4 font-medium text-gray-900">
+                      <span className="flex flex-wrap items-center gap-1.5">
+                        {addOn.name}
+                        {addOn.unavailable ? (
+                          <span className="text-[11px] font-normal text-amber-700">{addOn.unavailable}</span>
+                        ) : null}
+                      </span>
+                      {addOn.summary ? (
+                        <span className="mt-0.5 block text-xs font-normal text-gray-600">{addOn.summary}</span>
+                      ) : null}
+                    </td>
+                    <td
+                      className="border-b border-gray-100 py-2.5 pr-4 tabular-nums text-gray-800"
+                      data-testid="compare-addon-price"
+                    >
+                      {addOn.price ?? addOn.priceWords}
+                      {addOn.price && addOn.oneOff ? (
+                        <span className="block text-xs text-gray-600">{addOn.oneOff}</span>
+                      ) : null}
+                    </td>
+                    <td className="border-b border-gray-100 py-2.5 text-gray-600">
+                      {addOn.price ? addOn.priceWords : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </SettingCard>
     </>
   );

@@ -27,10 +27,13 @@ import {
   type PricingPlan,
 } from './pricing-cards';
 
+/* `hint` is a sentence that explains the cell to somebody who asks - why a
+   dash is a dash, where something with a price is bought - shown on hover and
+   on focus. `sub` is a second, smaller line under the text. */
 export type CompareCell =
   | { kind: 'check' }
-  | { kind: 'none' }
-  | { kind: 'text'; text: string };
+  | { kind: 'none'; hint?: string }
+  | { kind: 'text'; text: string; sub?: string; hint?: string };
 
 export interface CompareRow {
   key: string;

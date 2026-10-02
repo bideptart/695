@@ -129,11 +129,13 @@ test('releasing a fax line says what now happens, and then does it', async ({ pa
   await expect(dialog).toContainText(`Release ${FAX_NUMBER_ROW.did_number}?`);
   /* Who loses the line, and when. */
   await expect(dialog).toContainText('Grace Hopper loses this fax line at once and can no longer send or receive faxes on it');
-  /* What happens to the number: kept 30 days, restorable, then gone. */
-  await expect(dialog).toContainText('kept for 30 days');
-  await expect(dialog).toContainText('bring it back from the Released tab');
-  await expect(dialog).toContainText('it comes back unassigned');
-  await expect(dialog).toContainText('given back to the carrier and cannot be recovered');
+  /* What happens to the number: it can be brought back for as long as the
+     server says (30 days here), unassigned, and after that it cannot. */
+  await expect(dialog).toContainText('For 30 days it can be brought back from Numbers › Released — unassigned.');
+  await expect(dialog).toContainText('After 30 days it cannot be brought back.');
+  /* Nothing about the day the carrier gets it, and no promise that bringing
+     it back will work. */
+  await expect(dialog).not.toContainText(/carrier/i);
   /* What happens to the money: the licence is spare, and still billed. */
   await expect(dialog).toContainText('Its fax licence becomes spare, and is still billed until you remove it on the Add-ons page');
   /* It used to say the release could not be undone. For 30 days it can. */
@@ -192,12 +194,161 @@ test('a release the carrier refuses is reported as NOT released', async ({ page 
   await expect(said).toContainText('HTTP 404: Not Found');
 });
 
-test('a voice number that is still routed cannot be released, as before', async ({ page }) => {
-  await openNumbers(page);
+/* A call number used to have to be unrouted and unassigned before it could be
+   released. The server does both itself now (docs/FAX-ROUND-3.md, A2), so the
+   dialog says what the release does and can be confirmed. */
+test('a call number that is still routed is released as it stands, and the dialog says what that does', async ({ page }) => {
+  const api = await openNumbers(page);
   await action(rowOf(page, 'Main DID'), 'Release Number').click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('You must remove the assignment or forwarding before releasing this number.');
-  await expect(dialog.getByRole('button', { name: 'Confirm' })).toBeDisabled();
+  await expect(dialog).toContainText('Release number');
+  await expect(dialog).toContainText(
+    `Release ${VOICE_NUMBER_ROW.did_number}? It stops working straight away: it is taken off whoever has it, loses its call handling and is nobody’s caller ID. ` +
+      'For 30 days it can be brought back from Numbers › Released — unassigned and with no call handling. After 30 days it cannot be brought back.',
+  );
+  await expect(dialog).not.toContainText('You must remove the assignment');
+  await expect(dialog).not.toContainText(/carrier/i);
+  /* A call number has no licence to speak of. */
+  await expect(dialog).not.toContainText('licence');
+
+  await dialog.getByRole('button', { name: 'Release number' }).click();
+  const path = `/api/did/delete-did/${VOICE_NUMBER_ROW.did_number}`;
+  await expect.poll(() => api.count(path)).toBe(1);
+  await expect(
+    page.getByText('Number released. It is kept for 30 days in case you need it back. After that it cannot be brought back.'),
+  ).toBeVisible();
+  await expect(rowOf(page, 'Main DID')).toHaveCount(0);
+});
+
+test('with no figure from the server the dialog names no number of days', async ({ page }) => {
+  await openNumbers(page, { pendingRelease: { coolingOffDays: null } });
+  await action(rowOf(page, 'Spare DID'), 'Release Number').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('For a limited time it can be brought back from Numbers › Released');
+  await expect(dialog).toContainText('After that it cannot be brought back.');
+  await expect(dialog).not.toContainText(/\d+ days?/);
+});
+
+test('somebody who may not release a number is told so in the server\'s words', async ({ page }) => {
+  const path = `/api/did/delete-did/${UNROUTED_NUMBER_ROW.did_number}`;
+  const api = await openNumbers(page, {
+    refuse: { [path]: refusal('You do not have permission to release numbers.', 'virtual_numbers.action.release') },
+  });
+  await action(rowOf(page, 'Spare DID'), 'Release Number').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Release number' }).click();
+  await expect.poll(() => api.count(path)).toBe(1);
+  await expect(page.getByText('You do not have permission to release numbers. Nothing was released.')).toHaveCount(1);
+  /* The number is still in the table. */
+  await page.keyboard.press('Escape');
+  await expect(rowOf(page, 'Spare DID')).toBeVisible();
+});
+
+/* ------------------------------------------------------------ the Released tab */
+
+const RELEASED = '/admin-settings/numbers/released';
+const pending = (uuid: string, did_number: string, days_left: number | null, did_name = 'Old line') => ({
+  uuid, did_number, did_name, did_type: 'L', did_country: 'United States',
+  released_at: '2026-10-01T09:00:00.000Z', release_on: '2026-10-31T09:00:00.000Z', days_left,
+});
+const pendingRow = (page: Page, number: string) => page.getByTestId('pending-release-row').filter({ hasText: number });
+
+test.describe('the Released tab', () => {
+  test('says for how long a number can be brought back, in the server\'s figures', async ({ page }) => {
+    await openNumbers(page, {
+      pendingRelease: { coolingOffDays: 30, rows: [pending('r-1', '+12135550101', 12), pending('r-2', '+12135550102', 1), pending('r-3', '+12135550103', null)] },
+    }, RELEASED);
+    await expect(page.getByTestId('pending-release-intro')).toHaveText(
+      'A released number can be brought back for 30 days. It comes back unassigned, with no call handling. After 30 days it cannot be brought back.',
+    );
+    await expect(pendingRow(page, '+12135550101').getByTestId('pending-release-left')).toHaveText('12 days left');
+    await expect(pendingRow(page, '+12135550102').getByTestId('pending-release-left')).toHaveText('1 day left');
+    /* A row the server gave no figure for says so; it is not given one here. */
+    await expect(pendingRow(page, '+12135550103').getByTestId('pending-release-left')).toHaveText('Not said');
+    /* No date on which the carrier gets it. */
+    await expect(page.getByTestId('pending-release')).not.toContainText(/carrier|Goes back on/i);
+  });
+
+  test('with no figure from the server it names no number of days', async ({ page }) => {
+    await openNumbers(page, { pendingRelease: { coolingOffDays: null, rows: [pending('r-1', '+12135550101', 12)] } }, RELEASED);
+    const intro = page.getByTestId('pending-release-intro');
+    await expect(intro).toContainText('can be brought back for a limited time - each row says how long it has left');
+    expect(await intro.innerText()).not.toMatch(/\d/);
+    await expect(pendingRow(page, '+12135550101').getByTestId('pending-release-left')).toHaveText('12 days left');
+  });
+
+  test('a number that was just released is there, and bringing it back says what the server says', async ({ page }) => {
+    const api = await openNumbers(page);
+    await action(rowOf(page, 'Spare DID'), 'Release Number').click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Release number' }).click();
+    await expect(rowOf(page, 'Spare DID')).toHaveCount(0);
+
+    await page.goto(RELEASED);
+    const row = pendingRow(page, UNROUTED_NUMBER_ROW.did_number);
+    await expect(row.getByTestId('pending-release-left')).toHaveText('30 days left');
+    await row.getByRole('button', { name: 'Bring back' }).click();
+
+    await expect(
+      page.getByText(`${UNROUTED_NUMBER_ROW.did_number} is back on the account. It is unassigned and has no forwarding; set those up again from Numbers.`),
+    ).toBeVisible();
+    expect(api.count('/api/did/undo-release/')).toBe(1);
+    await expect(row).toHaveCount(0);
+  });
+
+  test('a number the carrier no longer has cannot be brought back: the server\'s words, and the row goes', async ({ page }) => {
+    const GONE = 'The carrier no longer has this number, so it cannot be brought back.';
+    const api = await openNumbers(page, {
+      pendingRelease: {
+        rows: [pending('r-1', '+12135550101', 12), pending('r-2', '+12135550102', 5)],
+        undo: { 'r-1': { status: 409, body: { success: false, message: GONE } } },
+      },
+    }, RELEASED);
+    const asked = api.count('/api/did/pending-release');
+    await pendingRow(page, '+12135550101').getByRole('button', { name: 'Bring back' }).click();
+
+    await expect(page.getByText(GONE)).toBeVisible();
+    /* The list was read again, and the row it could not bring back is gone. */
+    await expect.poll(() => api.count('/api/did/pending-release')).toBeGreaterThan(asked);
+    await expect(pendingRow(page, '+12135550101')).toHaveCount(0);
+    await expect(pendingRow(page, '+12135550102')).toBeVisible();
+  });
+
+  test('a number given out again since is said in the server\'s words too', async ({ page }) => {
+    const REUSED = 'This number has been given out again, or returned to stock, since it was released, so it cannot be brought back.';
+    await openNumbers(page, {
+      pendingRelease: { rows: [pending('r-1', '+12135550101', 12)], undo: { 'r-1': { status: 409, body: { success: false, message: REUSED } } } },
+    }, RELEASED);
+    await pendingRow(page, '+12135550101').getByRole('button', { name: 'Bring back' }).click();
+    await expect(page.getByText(REUSED)).toBeVisible();
+    await expect(pendingRow(page, '+12135550101')).toHaveCount(0);
+  });
+
+  test('when the carrier cannot be asked just now, the row stays so it can be tried again', async ({ page }) => {
+    const LATER = 'This number could not be checked with the carrier just now, so it was not brought back. Nothing was changed. Please try again in a moment.';
+    await openNumbers(page, {
+      pendingRelease: { rows: [pending('r-1', '+12135550101', 12)], undo: { 'r-1': { status: 503, body: { success: false, message: LATER } } } },
+    }, RELEASED);
+    await pendingRow(page, '+12135550101').getByRole('button', { name: 'Bring back' }).click();
+    await expect(page.getByText(LATER)).toBeVisible();
+    await expect(pendingRow(page, '+12135550101')).toBeVisible();
+    await expect(pendingRow(page, '+12135550101').getByRole('button', { name: 'Bring back' })).toBeEnabled();
+  });
+
+  test('somebody who may not release numbers is not offered Bring back', async ({ page }) => {
+    await openNumbers(page, {
+      numberActions: { ...NUMBER_ACTIONS, release: false },
+      pendingRelease: { rows: [pending('r-1', '+12135550101', 12)] },
+    }, RELEASED);
+    await expect(pendingRow(page, '+12135550101')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Bring back' })).toHaveCount(0);
+  });
+});
+
+test('a call number nobody uses is released the same way', async ({ page }) => {
+  await openNumbers(page);
+  await action(rowOf(page, 'Spare DID'), 'Release Number').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText(`Release ${UNROUTED_NUMBER_ROW.did_number}? It stops working straight away`);
+  await expect(dialog.getByRole('button', { name: 'Release number' })).toBeEnabled();
 });
 
 test('a fax line can be given a label, saved to its own column and nowhere else', async ({ page }) => {
@@ -350,7 +501,7 @@ test.describe('on a phone', () => {
     await release.scrollIntoViewIfNeeded();
     await release.click();
     const dialog = page.getByRole('dialog');
-    await expect(dialog).toContainText('cannot be recovered');
+    await expect(dialog).toContainText('it cannot be brought back');
     const box = await dialog.boundingBox();
     expect(box && box.x >= 0 && box.x + box.width <= 360 + 1).toBe(true);
   });

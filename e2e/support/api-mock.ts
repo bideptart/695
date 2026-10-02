@@ -93,7 +93,8 @@ const faxThreads = (count: number) =>
     };
   });
 
-const faxMessages = (faxMessageId: string, count: number, extras: { failedFax?: boolean; settledFax?: boolean } = {}) => {
+type FaxFailureOption = { reason?: string | null; detail?: string | null; settledCost?: number | null };
+const faxMessages = (faxMessageId: string, count: number, extras: { failedFax?: boolean; settledFax?: boolean; failure?: FaxFailureOption } = {}) => {
   const [ours, theirs] = faxMessageId.split('_').map((digits) => `+${digits}`);
   return Array.from({ length: count }, (_, i) => {
     /* `failedFax` makes the newest fax one we sent that failed - the fax
@@ -115,7 +116,10 @@ const faxMessages = (faxMessageId: string, count: number, extras: { failedFax?: 
       from: outbound ? ours : theirs,
       to: outbound ? theirs : ours,
       status: failed ? 'failed' : outbound ? 'delivered' : 'received',
-      failureReason: failed ? 'receiver_call_dropped' : null,
+      failureReason: failed ? (forcedFailure && extras.failure && 'reason' in extras.failure ? extras.failure.reason : 'receiver_call_dropped') : null,
+      /* The carrier's internal reason and the settled bill, when a journey says so. */
+      ...(forcedFailure && extras.failure?.detail ? { failureDetail: extras.failure.detail } : {}),
+      ...(forcedFailure && extras.failure && 'settledCost' in extras.failure ? { settledCost: extras.failure.settledCost } : {}),
       pageCount: (i % 9) + 1,
       /* One deliberately long name: file names are the customer's, not ours. */
       fileName: i === 1 ? 'Master services agreement - countersigned copy with all annexes (final) (2).pdf' : `document-${i}.pdf`,
@@ -132,20 +136,127 @@ const faxMessages = (faxMessageId: string, count: number, extras: { failedFax?: 
    conversation. One per page, so two tests never share it. The behaviour is
    docs/FAX-V2-CONTRACT.md sections 1, 3 and 4 - written from that page, since
    the server halves were being built at the same time as this mock. */
-type FaxState = { usedKeys: Set<string>; sends: number; unread: number[]; arrived: Set<number> };
+type FaxState = {
+  usedKeys: Set<string>;
+  sends: number;
+  unread: number[];
+  arrived: Set<number>;
+  /* The faxes that arrived while the page was open, by conversation: each is
+     in that conversation's list from then on, with an id of its own. */
+  arrivals: Map<number, { faxId: string; at: string }[]>;
+  arrivalCount: number;
+  /* The fax that is still on its way (`fax.inFlight`): how it stands now. */
+  inFlight: { status: string; extra: Json; at: string };
+};
 const faxStates = new WeakMap<Page, FaxState>();
-const newFaxState = (unread: number[] = []): FaxState => ({ usedKeys: new Set(), sends: 0, unread: [...unread], arrived: new Set() });
+const newFaxState = (unread: number[] = []): FaxState => ({
+  usedKeys: new Set(), sends: 0, unread: [...unread], arrived: new Set(), arrivals: new Map(), arrivalCount: 0,
+  inFlight: { status: 'sending', extra: {}, at: new Date(Date.UTC(2026, 9, 2, 6, 0)).toISOString() },
+});
 const faxState = (page: Page): FaxState => {
   const state = faxStates.get(page);
   if (!state) throw new Error('mockApi(page) has to be installed before the fax mock is used');
   return state;
 };
 
-/** A fax arrives in a conversation (by its position in the list) while the page is open. */
-export const faxArrives = (page: Page, conversation = 0, faxes = 1) => {
+/**
+ * A fax arrives in a conversation (by its position in the list) while the page
+ * is open. The conversation's unread count goes up, and the fax is in its list
+ * from then on. Returns the ids of the faxes that arrived - what the server's
+ * `fax_received` event carries as `fax_id`.
+ */
+export const faxArrives = (page: Page, conversation = 0, faxes = 1): string[] => {
   const state = faxState(page);
   state.unread[conversation] = (state.unread[conversation] ?? 0) + faxes;
   state.arrived.add(conversation);
+  const ids: string[] = [];
+  for (let i = 0; i < faxes; i += 1) {
+    state.arrivalCount += 1;
+    const faxId = `fax-arrived-${state.arrivalCount}`;
+    /* Later than every fax the conversation started with, and in order. */
+    const at = new Date(Date.UTC(2026, 9, 1, 12, 0) + state.arrivalCount * 60_000).toISOString();
+    state.arrivals.set(conversation, [...(state.arrivals.get(conversation) || []), { faxId, at }]);
+    ids.push(faxId);
+  }
+  return ids;
+};
+
+/* The socket, for the journeys that need the server to say something first.
+   Every other journey still has socket.io cut off (see mockApi). With
+   `socket` set the page gets a server it can connect to: engine.io's
+   long-polling transport, answered from here, which is all a socket.io client
+   needs - it is told there is nothing to upgrade to. What the real services
+   emit, and in what order, was read out of the running socket service: a
+   notification of type T reaches the person's tabs as an event named T
+   carrying the notification's `payload`, then `notification-unread`, after
+   which the app asks for `notification-list` and is answered in its ack. */
+type SocketState = { queue: string[]; waiting: ((packets: string) => void) | null; notifications: Json[]; connected: boolean };
+const socketStates = new WeakMap<Page, SocketState>();
+const socketState = (page: Page): SocketState => {
+  const state = socketStates.get(page);
+  if (!state) throw new Error('mockApi(page, { socket: {} }) has to be installed before the socket mock is used');
+  return state;
+};
+const flushSocket = (state: SocketState) => {
+  if (!state.waiting || !state.queue.length) return;
+  const deliver = state.waiting;
+  state.waiting = null;
+  deliver(state.queue.splice(0).join('\x1e'));
+};
+
+/** Has the page's socket finished connecting? Events sent before that are queued. */
+export const socketConnected = (page: Page) => socketState(page).connected;
+
+/** The server emits an event to this page's socket. */
+export const socketEmits = (page: Page, event: string, payload?: unknown) => {
+  const state = socketState(page);
+  state.queue.push(`42${JSON.stringify(payload === undefined ? [event] : [event, payload])}`);
+  flushSocket(state);
+};
+
+/**
+ * The server says a fax has been received, the way it says everything else to
+ * one person: the notification is stored for the bell, then `fax_received` and
+ * `notification-unread` are emitted.
+ *
+ * `payload` is what the `fax_received` event carries. The contract's is
+ * { type, did_number, from, fax_id, pages }; pass `null` for a server that
+ * emits the event with nothing in it, in which case the sender is only in the
+ * stored notification (`notice.from`).
+ */
+export const faxPushArrives = (
+  page: Page,
+  payload: Json | null,
+  notice: { from: string; id?: string; didNumber?: string } | null = null,
+) => {
+  const state = socketState(page);
+  if (notice) {
+    state.notifications = [
+      {
+        _id: notice.id || `notice-${state.notifications.length + 1}`,
+        type: 'fax_received',
+        from: notice.from,
+        didNumber: notice.didNumber ?? null,
+        description: `You have received a fax from ${notice.from}`,
+        unread: true,
+        time: new Date().toISOString(),
+      },
+      ...state.notifications,
+    ];
+  }
+  if (payload === null) socketEmits(page, 'fax_received');
+  else socketEmits(page, 'fax_received', payload);
+  socketEmits(page, 'notification-unread', { unread: state.notifications.filter((row) => row.unread).length, unreadSMS: 0 });
+};
+
+/**
+ * The carrier reports how the fax that was still on its way (`fax.inFlight`)
+ * ended: delivered, or failed with a reason. Nothing is pushed to the page -
+ * a sent fax has no notice of its own - so the page only finds out by asking.
+ */
+export const faxSettles = (page: Page, status: 'delivered' | 'failed', extra: Json = {}) => {
+  const state = faxState(page);
+  state.inFlight = { status, extra, at: new Date(Date.UTC(2026, 9, 2, 6, 2)).toISOString() };
 };
 
 const FAX_KEY_SHAPE = /^[A-Za-z0-9_-]{16,64}$/;
@@ -338,12 +449,23 @@ export type MockOptions = {
     noLines?: boolean;
     /** The plan and role do NOT carry "send fax". The line alone has to be enough. */
     planWithoutFax?: boolean;
+    /** The plan carries text messages too, so the Inbox has an SMS tab beside the Fax one. */
+    withSms?: boolean;
     /** Unread faxes per conversation, by position in the list: [0, 2] gives the second one two. */
     unread?: number[];
     /** The newest fax of every conversation is one we sent that failed. */
     failedFax?: boolean;
     /** The oldest fax of every conversation was cut short by the carrier and its bill settled. */
     settledFax?: boolean;
+    /** With `failedFax`: why that fax failed, as the server reports it (`failureReason`, `failureDetail`, `settledCost`). */
+    failure?: FaxFailureOption;
+    /**
+     * The first conversation holds one more fax: one we sent that is still on
+     * its way ("sending") until `faxSettles` says how it ended. `fileName` is
+     * the name the server kept for the document; `null` is a server that kept
+     * none, which leaves only the name it was stored under.
+     */
+    inFlight?: { fileName?: string | null };
     /**
      * How POST /api/fax/send behaves. Left out, every fax is sent - once per
      * `idempotency_key`: a key seen before is answered `duplicate: true`.
@@ -396,12 +518,105 @@ export type MockOptions = {
    * which case every fax line in `numbers` is listed with nothing used.
    */
   faxUsage?: Json;
+  /**
+   * The company's fax history: every row POST /api/fax/ledger could answer
+   * with, in the contract's own field names (docs/FAX-ROUND-3.md, section C).
+   * The endpoint narrows them by the request's days, line, direction and
+   * status, sorts newest first and pages them, and sends somebody who may not
+   * buy numbers only the rows of their own lines. Left out, the endpoint is
+   * not answered.
+   */
+  faxLedger?: Json[];
   /** What POST /api/fax/send adds to `fax_details` about the allowance. */
   faxSendAllowance?: { included_pages_used: number; charged_pages: number; allowance_remaining: number | null };
+  /**
+   * Give the page a socket it can connect to (see `socketEmits`). Left out,
+   * socket.io is cut off as before. `notifications` is what the bell's list
+   * holds when the page opens.
+   */
+  socket?: { notifications?: Json[] };
+  /**
+   * The numbers each person holds, by their uuid, as the `assigned_did` a
+   * person record carries on POST /api/user/list. Unset, the rows carry none,
+   * as before.
+   */
+  assignedDid?: Record<string, Json[]>;
+  /**
+   * What POST /api/did/user-assigned answers, by the `user_uuid` asked for
+   * ('' for the signed-in person). Unset, the endpoint answers an empty list
+   * as before.
+   */
+  userAssigned?: Record<string, Json[]>;
+  /**
+   * Buying a call number from our own stock (Numbers > Add number). Setting
+   * this answers the endpoints the wizard reads: the countries, the number
+   * types, the stock, the quote and the order.
+   *
+   * `quote` is what POST /api/did/billing-details says one number costs (the
+   * shape DidwwControllerOwn.billingDetails sends); 'unavailable' answers 500.
+   *
+   * `order` is how POST /api/didw/create-order treats the amount the browser
+   * sends (docs/FAX-ROUND-3.md, A3):
+   *   'ignores'  - the server works the charge out itself and takes the order
+   *                whatever amount came with it. The default.
+   *   'refuses'  - an amount more than a cent from `serverAmount` is answered
+   *                422 in the server's own sentence, which carries the right
+   *                amount; the right amount, or none at all, is taken.
+   * Either way the answer to an order that is taken says what was charged
+   * (`amount`), the monthly price (`monthly_price`) and how many (`numbers`),
+   * as the server half does.
+   * After a refusal the quote answers with `quoteAfterRefusal`, when given -
+   * the price changed between the quote and the order.
+   */
+  numberPurchase?: {
+    quote?: Json | 'unavailable';
+    order?: 'ignores' | 'refuses';
+    serverAmount?: number;
+    quoteAfterRefusal?: Json;
+    stock?: Json[];
+  };
+  /**
+   * Released numbers that can still be brought back (GET /api/did/pending-release,
+   * POST /api/did/undo-release/:uuid). The endpoint is answered whenever
+   * `numbers` is set; a number released during the journey joins the list.
+   *
+   * `coolingOffDays` is the server's figure for how long that is - 30 unless
+   * a journey says otherwise, and `null` for a server that sends none.
+   * `rows` are numbers already released when the page opens. `undo` is what
+   * bringing a row back answers instead of doing it, by the row's uuid.
+   */
+  pendingRelease?: {
+    coolingOffDays?: number | null;
+    rows?: Json[];
+    undo?: Record<string, Refusal>;
+  };
+  /** The plans on sale, as GET /api/plan/list returns them. Unset, the list is empty as before. */
+  plans?: Json[];
   /** The company's saved cards, as POST /api/card/list returns them. */
   savedCards?: Json[];
   /** Add-on rows the company already holds (POST /api/company-addon/list). */
   heldAddons?: Json[];
+  /**
+   * `plan_info` on GET /api/user/info: the company's plan as that answer
+   * carries it, with `plan_requests` for a plan change or a cancellation that
+   * is waiting for the period to end. Unset, the answer carries none.
+   */
+  planInfo?: Record<string, Json>;
+  /**
+   * More of what POST /api/user/current-plan-detail answers, laid over the
+   * mock's own: `current_plan_details` and `license_detail` are merged key by
+   * key, anything else (`next_billing_details`, `next_bill`, `last_billing`)
+   * is taken whole. Unset, the answer is as it was - and carries no
+   * `next_bill`, which is the server before it sent one.
+   */
+  planDetail?: Record<string, Json>;
+  /**
+   * More of the company's feature tree (`company_info.plan_features` on GET
+   * /api/user/info), laid over what the other options put there: the switches
+   * a plan carries, or one an add-on purchase turned on. Unset, the tree is
+   * as it was.
+   */
+  planFeatures?: Record<string, Json>;
   /** Paths (suffix match on the URL) that must be refused, and with what. */
   refuse?: Record<string, Refusal>;
   /** Make a company setting locked, so a personal control cannot be edited. */
@@ -500,6 +715,59 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
   // socket.io retries 99999 times (src/lib/utils.ts:572). Cut it off.
   await page.route(/socket\.io|\/ws(\?|$)/, (route) => route.abort());
 
+  if (options.socket) {
+    const state: SocketState = { queue: [], waiting: null, notifications: [...(options.socket.notifications || [])], connected: false };
+    socketStates.set(page, state);
+    /* Registered after the rule above, so for this page it is the one that runs. */
+    await page.route(/\/socket\.io\//, async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      const text = (body: string) =>
+        route.fulfill({ status: 200, contentType: 'text/plain; charset=UTF-8', body }).catch(() => undefined);
+      if (url.searchParams.get('transport') !== 'polling') return route.abort().catch(() => undefined);
+
+      /* The handshake: a session, nothing to upgrade to, and pings so far
+         apart that no journey has to answer one. */
+      if (request.method() === 'GET' && !url.searchParams.get('sid')) {
+        state.queue = [];
+        state.connected = false;
+        return text(`0${JSON.stringify({ sid: 'e2e-engine', upgrades: [], pingInterval: 600_000, pingTimeout: 600_000, maxPayload: 1_000_000 })}`);
+      }
+
+      if (request.method() === 'POST') {
+        for (const packet of String(request.postData() || '').split('\x1e')) {
+          /* 40: the client joins the default namespace. */
+          if (packet.startsWith('40')) {
+            state.queue.push(`40${JSON.stringify({ sid: 'e2e-socket' })}`);
+            state.connected = true;
+          }
+          /* 42<ack id>[event, ...]: something the app emits. Only the bell's
+             list is answered; everything else is heard and left. */
+          const emitted = /^42(\d+)(\[[\s\S]*)$/.exec(packet);
+          if (emitted) {
+            let event = '';
+            try {
+              event = String(JSON.parse(emitted[2])[0]);
+            } catch {
+              event = '';
+            }
+            if (event === 'notification-list') state.queue.push(`43${emitted[1]}${JSON.stringify([{ data: state.notifications }])}`);
+          }
+        }
+        flushSocket(state);
+        return text('ok');
+      }
+
+      /* The long poll: answered when there is something to say. */
+      if (state.waiting) state.waiting('6');
+      if (state.queue.length) return text(state.queue.splice(0).join('\x1e'));
+      const packets = await new Promise<string>((resolve) => {
+        state.waiting = resolve;
+      });
+      return text(packets);
+    });
+  }
+
   /* Fax: what its endpoints remember starts empty for every page, and the
      composer PUTs its PDF to the address /api/media/upload/url hands out
      below, which is not under /api/ - without this the send never starts. */
@@ -559,6 +827,12 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
     };
   };
   const refused = (message: string, status = 422) => ({ status, body: { success: false, message } });
+  /* The numbers that have been released and can still be brought back. */
+  const coolingOffDays = options.pendingRelease && 'coolingOffDays' in options.pendingRelease ? options.pendingRelease.coolingOffDays : 30;
+  let pendingRelease: any[] = [...((options.pendingRelease?.rows as any[]) || [])];
+  /* What the number order remembers: whether an amount has been refused, and
+     how many orders were taken. */
+  const numberOrder = { refused: false, placed: 0 };
   await page.route('https://upload.example.invalid/**', (route) => route.fulfill({ status: 200, body: '' }));
 
   await page.route('**/api/**', async (route: Route) => {
@@ -641,6 +915,10 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
         return json(ok({
           ...person(ME_UUID, 'Ada', 'Lovelace', 'ACCOUNT_OWNER', OWNER_ROLE_UUID),
           company_uuid: COMPANY_UUID,
+          /* The plan block of the same answer (`plan_requests` is a plan
+             change or a cancellation waiting for the period to end). Sent only
+             where a journey asks for it. */
+          ...(options.planInfo ? { plan_info: options.planInfo } : {}),
           /* The uuid of THIS signed-in session. The real endpoint always sends
              it (default-api UserController.info: device_token = the session
              row AuthMiddleware matched the token to), and POST /api/logout
@@ -649,6 +927,10 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
              nothing valid to send, so sign-out could never reach the server
              here whatever the product did. */
           device_token: SESSION_UUID,
+          /* The app opens its socket only for somebody with a SIP domain
+             (src/context/socket-events-context.tsx). Sent only where a journey
+             asked for a socket, so every other one is as it was. */
+          ...(options.socket ? { sip_credentials: { domain: 'e2e.sip.invalid' } } : {}),
           /* AuthProvider sends anyone whose company has no main number to
              /phone-lines-auth and nowhere else (src/auth/auth-provider.tsx:30),
              so without this the app never reaches any of these screens. */
@@ -657,20 +939,28 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
             name: 'Test company',
             free_did: true,
             is_trial: 'N',
-            plan_features: options.fax
-              ? {
-                  ...PLAN_FEATURES,
-                  ...FAX_FEATURES,
-                  ...(options.fax.planWithoutFax ? { messages: { IS_SHOW: false, action: {} } } : {}),
-                  ...(options.numberActions ? { virtual_numbers: { IS_SHOW: true, action: { ...FAX_FEATURES.virtual_numbers.action, ...options.numberActions } } } : {}),
-                }
-              : PLAN_FEATURES,
+            plan_features: {
+              ...(options.fax
+                ? {
+                    ...PLAN_FEATURES,
+                    ...FAX_FEATURES,
+                    ...(options.fax.planWithoutFax ? { messages: { IS_SHOW: false, action: {} } } : {}),
+                    ...(options.fax.withSms ? { messages: { IS_SHOW: true, action: { ...FAX_FEATURES.messages.action, send_message: true } } } : {}),
+                    ...(options.numberActions ? { virtual_numbers: { IS_SHOW: true, action: { ...FAX_FEATURES.virtual_numbers.action, ...options.numberActions } } } : {}),
+                  }
+                : PLAN_FEATURES),
+              ...(options.planFeatures || {}),
+            },
           },
           user_info: {
             extension: '1001',
             first_name: 'Ada',
             last_name: 'Lovelace',
             email: 'ada@example.invalid',
+            /* The number wizard fills its Site box from the person's own site
+               and loops for ever when they have none, which no real person is
+               without. Sent only where a journey buys a number. */
+            ...(options.numberPurchase ? { site_uuid: 'site-1', site_detail: { name: 'Head office' } } : {}),
             // useCompanyFeatures reads admin-ness off this one string.
             role: options.notAnAdmin ? 'AGENT' : 'ADMIN',
             role_data: { name: options.notAnAdmin ? 'AGENT' : 'ADMIN', permission: { plan_features: options.notAnAdmin ? {} : PLAN_FEATURES } },
@@ -714,6 +1004,7 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
           metaData: {
             ...thread.metaData,
             ...(state.arrived.has(i) ? { lastMessage: 'received', direction: 'inbound' } : {}),
+            ...(options.fax?.inFlight && i === 0 ? { lastMessage: state.inFlight.status, direction: 'outbound', timestamp: state.inFlight.at } : {}),
             unread: state.unread[i] ?? 0,
           },
         }));
@@ -738,7 +1029,44 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
         const conversation = faxThreads(options.fax.threads ?? 3).findIndex((thread) => thread.faxMessageId === id);
         if (conversation >= 0 && Number(body?.page ?? 1) === 1 && body?.peek !== true) state.unread[conversation] = 0;
         const final = ['delivered', 'received', 'failed'];
-        const list = faxMessages(id, options.fax.faxesPerThread ?? 4, options.fax)
+        const [ours, theirs] = id.split('_').map((digits) => `+${digits}`);
+        const arrivedHere = (conversation >= 0 ? state.arrivals.get(conversation) || [] : []).map((fax, i) => ({
+          _id: fax.faxId,
+          faxId: fax.faxId,
+          faxMessageId: id,
+          direction: 'inbound',
+          from: theirs,
+          to: ours,
+          status: 'received',
+          failureReason: null,
+          pageCount: 2,
+          fileName: `received-${i + 1}.pdf`,
+          storedMediaUrl: `https://api.example.invalid/api/media/direct/c/fax/received-${i + 1}.pdf`,
+          faxCost: null,
+          createdAt: fax.at,
+        }));
+        /* The fax still on its way, in the first conversation. Its document
+           is stored under a random name; `fileName` is the one it had when it
+           was attached, as the server kept it. */
+        const inFlightHere = options.fax.inFlight && conversation === 0
+          ? [{
+              _id: 'fax-in-flight',
+              faxId: 'fax-in-flight',
+              faxMessageId: id,
+              direction: 'outbound',
+              from: ours,
+              to: theirs,
+              status: state.inFlight.status,
+              failureReason: null,
+              pageCount: 1,
+              ...(options.fax.inFlight.fileName === null ? {} : { fileName: options.fax.inFlight.fileName ?? 'fax-test-page.pdf' }),
+              storedMediaUrl: 'https://api.example.invalid/api/media/direct/c/fax/21281509-6f1c-4c1e-9d3a-7b0c5a1e2f33.pdf',
+              faxCost: 0.007,
+              createdAt: new Date(Date.UTC(2026, 9, 2, 6, 0)).toISOString(),
+              ...state.inFlight.extra,
+            }]
+          : [];
+        const list = [...faxMessages(id, options.fax.faxesPerThread ?? 4, options.fax), ...arrivedHere, ...inFlightHere]
           .filter((fax) => !filters.direction || fax.direction === filters.direction)
           .filter((fax) => !filters.status || (filters.status === 'pending' ? !final.includes(fax.status) : fax.status === filters.status));
         return json(rows(list));
@@ -891,6 +1219,48 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
         }));
       }
 
+      /* The history. Days are whole UTC days, both ends included; absent
+         means the current month. `pending` is every status that is not final.
+         More than 200 a page is refused. */
+      case pathname.endsWith('/api/fax/ledger') && Array.isArray(options.faxLedger): {
+        const day = /^\d{4}-\d{2}-\d{2}$/;
+        const today = new Date();
+        const monthStart = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1)).toISOString().slice(0, 10);
+        const monthEnd = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
+        const from = body?.from === undefined ? monthStart : String(body.from);
+        const to = body?.to === undefined ? monthEnd : String(body.to);
+        if (!day.test(from) || !day.test(to)) return json(faxError('from and to must be dates, YYYY-MM-DD'), 422);
+        if (body?.direction !== undefined && !FAX_DIRECTIONS.includes(String(body.direction))) return json(faxError('That is not a fax direction'), 422);
+        if (body?.status !== undefined && !FAX_STATUSES.includes(String(body.status))) return json(faxError('That is not a fax status'), 422);
+        const limit = body?.limit === undefined ? 50 : Number(body.limit);
+        const pageNumber = body?.page === undefined ? 1 : Number(body.page);
+        if (!Number.isInteger(limit) || limit < 1 || limit > 200) return json(faxError('limit must be between 1 and 200'), 422);
+        if (!Number.isInteger(pageNumber) || pageNumber < 1) return json(faxError('page must be 1 or more'), 422);
+
+        const digits = (value: unknown) => String(value ?? '').replace(/\D/g, '');
+        const final = ['delivered', 'received', 'failed'];
+        /* Somebody who may buy numbers sees every line; anybody else their own. */
+        const seesAll = options.numberActions?.buy !== false;
+        const matching = (options.faxLedger as any[])
+          .filter((row) => seesAll || row?.user_uuid === ME_UUID)
+          .filter((row) => {
+            const created = String(row?.created_at || '').slice(0, 10);
+            return created >= from && created <= to;
+          })
+          .filter((row) => !body?.line || digits(row?.did_number) === digits(body.line))
+          .filter((row) => !body?.direction || row?.direction === body.direction)
+          .filter((row) => !body?.status || (body.status === 'pending' ? !final.includes(String(row?.status)) : row?.status === body.status))
+          .sort((first, second) => String(second?.created_at).localeCompare(String(first?.created_at)));
+        return json(ok({
+          from,
+          to,
+          total: matching.length,
+          page: pageNumber,
+          limit,
+          rows: matching.slice((pageNumber - 1) * limit, pageNumber * limit),
+        }));
+      }
+
       /* Retired. Nothing in the portal may call it; if something does, this is
          what the server now says, and a test counting the path will see it. */
       case pathname.endsWith('/api/fax/buy-did-numbers'):
@@ -906,7 +1276,100 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
         const row = account.numbers.find((candidate) => String(candidate?.did_number || '').replace(/\D/g, '') === wanted);
         if (!row) return json(refused('That number is not on this account.', 404).body, 404);
         account.numbers = account.numbers.filter((candidate) => candidate !== row);
-        return json({ success: true, data: { message: 'Number released. It is kept for 30 days in case you need it back, then given back to the carrier.' } });
+        pendingRelease = [
+          {
+            uuid: `released-${row.uuid}`,
+            did_number: row.did_number,
+            did_name: row.did_name,
+            did_type: row.did_type,
+            did_country: row.did_country,
+            released_at: '2026-10-02T09:00:00.000Z',
+            release_on: '2026-11-01T09:00:00.000Z',
+            days_left: coolingOffDays ?? 30,
+            /* Kept so that bringing it back can put the row on the account again. */
+            was: row,
+          },
+          ...pendingRelease,
+        ];
+        /* The server's two sentences: a fax number goes back to its carrier, a call number does not. */
+        return json({
+          success: true,
+          data: {
+            message: isFaxRow(row)
+              ? 'Number released. It is kept for 30 days in case you need it back, then given back to the carrier.'
+              : 'Number released. It is kept for 30 days in case you need it back. After that it cannot be brought back.',
+          },
+        });
+      }
+
+      /* The numbers that can still be brought back, and for how long. */
+      case pathname.endsWith('/api/did/pending-release') && Array.isArray(account.numbers):
+        return json(ok({
+          rows: pendingRelease.map(({ was: _was, ...row }) => row),
+          ...(coolingOffDays === null || coolingOffDays === undefined ? {} : { cooling_off_days: coolingOffDays }),
+        }));
+
+      /* Bringing one back: it returns unassigned, with no call handling. */
+      case pathname.includes('/api/did/undo-release/') && Array.isArray(account.numbers): {
+        const uuid = decodeURIComponent(pathname.split('/api/did/undo-release/')[1] || '');
+        const refusedUndo = options.pendingRelease?.undo?.[uuid];
+        if (refusedUndo) {
+          /* The carrier no longer has it, or it has been given out again: it
+             is no longer something that can be brought back. */
+          if (refusedUndo.status === 409) pendingRelease = pendingRelease.filter((candidate) => candidate.uuid !== uuid);
+          return json(refusedUndo.body, refusedUndo.status);
+        }
+        const row = pendingRelease.find((candidate) => candidate.uuid === uuid);
+        if (!row) return json(refused('That number is not waiting to be released.', 404).body, 404);
+        pendingRelease = pendingRelease.filter((candidate) => candidate !== row);
+        account.numbers = [
+          ...account.numbers,
+          { ...(row.was || {}), uuid: (row.was && row.was.uuid) || uuid, did_number: row.did_number, did_name: row.did_name, user_uuid: null, owner_uuid: null, owner_type: null, User: null, forward_call_actions: null },
+        ];
+        return json({ success: true, data: { message: `${row.did_number} is back on the account. It is unassigned and has no forwarding; set those up again from Numbers.` } });
+      }
+
+      /* --- buying a call number --------------------------------------------
+         Shapes from the wizard that reads them (add-number-new/step-one.tsx,
+         lib/did-inventory.ts) and from default-api's DidwwControllerOwn. */
+      case pathname.endsWith('/api/did/country-list-V2') && Boolean(options.numberPurchase):
+        return json(rows([{ uuid: 'country-us', country_name: 'United States', country_code_iso2: 'US', status: 1 }]));
+
+      case pathname.endsWith('/api/didw/group-types') && Boolean(options.numberPurchase):
+        return json(rows([{ id: 'group-type-local', name: 'Local' }, { id: 'group-type-tollfree', name: 'Toll-free' }]));
+
+      case pathname.endsWith('/api/did/inventory/available') && Boolean(options.numberPurchase):
+        return json(rows(options.numberPurchase?.stock || [
+          { did_number: '+12135550100', area_code: '213', area_name: 'Los Angeles', region_name: 'California', did_type: 'local' },
+          { did_number: '+16145550111', area_code: '614', area_name: 'Columbus', region_name: 'Ohio', did_type: 'local' },
+        ]));
+
+      case pathname.endsWith('/api/did/billing-details') && Boolean(options.numberPurchase): {
+        const purchase = options.numberPurchase!;
+        if (purchase.quote === 'unavailable') return json({ success: false, message: 'Unhandled error occurred while fetching billing details.' }, 500);
+        const quote = numberOrder.refused && purchase.quoteAfterRefusal ? purchase.quoteAfterRefusal : purchase.quote;
+        return json(ok({ rows: { plan_expiration_date: '2026-10-18', package_type: String(body?.packages_type || ''), package_uuid: 'package-us-local', ...(quote as Json) } }));
+      }
+
+      case pathname.endsWith('/api/didw/create-order') && Boolean(options.numberPurchase): {
+        const purchase = options.numberPurchase!;
+        const count = Array.isArray(body?.did_ids) ? (body?.did_ids as unknown[]).length : 1;
+        const quoted = (numberOrder.refused && purchase.quoteAfterRefusal ? purchase.quoteAfterRefusal : purchase.quote) as any;
+        /* What the server charges: its own sum, whatever the browser said. */
+        const charged = purchase.serverAmount ?? cents(Math.round(Number(quoted?.prorated_cost) * 100) * count / 100);
+        const said = body?.amount === undefined || body?.amount === null || body?.amount === '' ? null : Number(body.amount);
+        if (purchase.order === 'refuses' && said !== null && Math.abs(Math.round(said * 100) - Math.round(charged * 100)) > 1) {
+          numberOrder.refused = true;
+          return json({
+            success: false,
+            message: `The amount due for ${count === 1 ? 'this number' : `these ${count} numbers`} is $${charged.toFixed(2)}, not $${said.toFixed(2)}. Nothing was charged - please refresh the page and try again.`,
+          }, 422);
+        }
+        numberOrder.placed += 1;
+        return json({
+          success: true,
+          data: { message: 'Order Created Successfully', result: { requires_action: false, did_status: 'processing', amount: charged, monthly_price: Number(quoted?.original_price), numbers: count } },
+        });
       }
 
       case pathname.endsWith('/api/card/list') && Array.isArray(options.savedCards):
@@ -1017,12 +1480,18 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
       case pathname.endsWith('/api/company-addon/catalogue') && Array.isArray(options.addonCatalogue):
         return json(ok({ addons: options.addonCatalogue }));
 
+      case pathname.endsWith('/api/plan/list') && Array.isArray(options.plans):
+        return json(rows(options.plans));
+
       /* --- people -------------------------------------------------------- */
       case pathname.endsWith('/api/user/list'):
         return json(rows([
           person(ME_UUID, 'Ada', 'Lovelace', 'ACCOUNT_OWNER', OWNER_ROLE_UUID),
           person(OTHER_UUID, 'Grace', 'Hopper', 'AGENT', AGENT_ROLE_UUID),
-        ]));
+        ].map((row) => (options.assignedDid?.[row.uuid] ? { ...row, assigned_did: options.assignedDid[row.uuid] } : row))));
+
+      case pathname.endsWith('/api/did/user-assigned') && Boolean(options.userAssigned):
+        return json(rows(options.userAssigned?.[String(body?.user_uuid || '')] || []));
 
       case pathname.endsWith('/api/user/add-member'):
         return json(ok({ createdUsers: [{ uuid: 'new-person-uuid', email: String((body?.users as any)?.[0]?.email || '') }] }, 'People added'));
@@ -1046,17 +1515,21 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
       /* Spare seats, so the Add-people wizard does not route through Stripe.
          The maths is licence total minus used, and the smaller of that and the
          reported free count (add-user-info/index.tsx:192). */
-      case pathname.endsWith('/api/user/current-plan-detail'):
+      case pathname.endsWith('/api/user/current-plan-detail'): {
+        const extra = (options.planDetail || {}) as Record<string, any>;
         return json(ok({
+          ...extra,
           current_plan_details: {
             original_price: 0, discount_enabled: false, discount_price: 0,
             /* The fax quote prorates over what is left of the billing period
                (src/lib/fax-pricing.ts): a one-month plan with 15 days to run. */
             plan_duration: 1,
             plan_expiration_date: new Date(Date.now() + 15 * 86_400_000).toISOString().slice(0, 10),
+            ...(extra.current_plan_details || {}),
           },
-          license_detail: { total_licenses: 10, used_licenses: 2, free_licenses: 8, free_revoked_licenses: 0 },
+          license_detail: { total_licenses: 10, used_licenses: 2, free_licenses: 8, free_revoked_licenses: 0, ...(extra.license_detail || {}) },
         }));
+      }
 
       /* The platform's own check on an email or extension before the wizard
          will move on. 200 here means "nobody has this". */

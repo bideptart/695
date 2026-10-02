@@ -42,7 +42,7 @@ import {
   listCompanyAddonsQuiet,
   cancelAddon,
 } from '@/services/api';
-import { heldQty, type HeldAddon } from '@/lib/addon-purchase';
+import { heldNotOffered, heldQty, type HeldAddon } from '@/lib/addon-purchase';
 import {
   FAX_ADDON_KEY,
   faxLicenceFacts,
@@ -93,11 +93,19 @@ interface FaxCardExtras {
 /* "2 at $10 a number a month" - which purchase a Stop button, or the question
    that follows it, is about. The price is the one on the held row: what that
    purchase renews at, which need not be today's catalogue price. */
-const heldRowLabel = (row: HeldAddon): string => {
+const heldRowLabel = (row: HeldAddon, includedWithPlan = false): string => {
+  /* One the plan includes is not charged while the company is on that plan,
+     whatever price its row carries - so that price is not what it is "at". */
+  if (includedWithPlan) return `${row.qty}, included with your plan`;
   const unit = Number(row.unit_price);
   const price = Number.isFinite(unit) ? `$${unit}` : 'a price not shown';
   return `${row.qty} at ${price} a ${row.per} a month`;
 };
+
+/* Said beside what is held of an add-on that is not sold to this account any
+   more. No figure in it: the price is on the Stop button's question. */
+const HELD_STAYS_TEXT =
+  'What you already hold stays on your plan and renews with it until you stop it; once stopped it ends with the period.';
 
 const faxLineSentence = (step: FaxLineStep, loading: boolean): string => {
   switch (step.kind) {
@@ -158,6 +166,12 @@ const AddOnCard = ({
   const atFaxLimit = fax?.stillAllowed === 0;
   const purchasable = addOn.purchasable && addOn.source.kind === 'catalogue';
   const showPurchase = addOn.source.kind === 'catalogue' && held !== undefined;
+  /* Buying more and stopping what is held are two questions. "Not sold here"
+     - switched off in the back office, not sold on this plan, no price yet -
+     stops new purchases; what the company already holds goes on renewing with
+     the plan, so it can still be stopped. The Stop button used to be drawn
+     only where the add-on could also be bought. */
+  const mayAdd = purchasable && !((addOn.maxQty === 1 && holding > 0) || atFaxLimit);
 
   return (
     <SettingCard
@@ -203,7 +217,7 @@ const AddOnCard = ({
           label={holding > 0 ? `On your plan: ${holding}` : 'Add to your plan'}
           description={
             !purchasable
-              ? addOn.reason ?? 'Not sold from this screen.'
+              ? `${addOn.reason ?? 'Not sold from this screen.'}${activeRows.length ? ` ${HELD_STAYS_TEXT}` : ''}`
               : atFaxLimit
                 ? 'This account already holds as many fax licences as it may.'
                 : addOn.includedWithPlan
@@ -213,7 +227,7 @@ const AddOnCard = ({
                     : 'Charged today for the rest of this period, then on the plan bill each month.'
           }
           control={
-            purchasable ? (
+            activeRows.length || mayAdd ? (
               <div className="flex flex-wrap items-center justify-end gap-2">
                 {/* One button per purchase still running. A company can hold
                     the same add-on from several purchases, at different
@@ -221,14 +235,14 @@ const AddOnCard = ({
                     left nobody able to say which one was ending. */}
                 {activeRows.map((r) => (
                   <Button key={r.uuid} type="button" variant="outline" size="sm" onClick={() => onStop?.(r)}>
-                    {activeRows.length > 1 ? `Stop ${heldRowLabel(r)}` : 'Stop'}
+                    {activeRows.length > 1 ? `Stop ${heldRowLabel(r, addOn.includedWithPlan)}` : 'Stop'}
                   </Button>
                 ))}
-                {(addOn.maxQty === 1 && holding > 0) || atFaxLimit ? null : (
+                {mayAdd ? (
                   <Button type="button" size="sm" onClick={onAdd}>
                     {fax ? 'Buy licences' : 'Add'}
                   </Button>
-                )}
+                ) : null}
               </div>
             ) : undefined
           }
@@ -344,7 +358,7 @@ const AddOns = () => {
   });
 
   const [buying, setBuying] = useState<AddOn | null>(null);
-  const [stopping, setStopping] = useState<{ row: HeldAddon; name: string } | null>(null);
+  const [stopping, setStopping] = useState<{ row: HeldAddon; name: string; included?: boolean } | null>(null);
   const [addingFaxLine, setAddingFaxLine] = useState(false);
   const queryClient = useQueryClient();
   /* A refusal is said by the request itself, in the server's words - for a fax
@@ -375,6 +389,15 @@ const AddOns = () => {
     mayAddLine: mayAddFaxLine,
     onAddLine: () => setAddingFaxLine(true),
   };
+
+  /* What the company holds of add-ons the catalogue no longer lists - switched
+     off in the back office. They have no card above, and they go on renewing
+     with the plan, so they are shown here with a way to stop them. Only once
+     the catalogue has answered: while it has not, "not on offer" is not known. */
+  const notOffered = useMemo(
+    () => (Array.isArray(catalogue) && held ? heldNotOffered(held, catalogue.map((row) => row.id)) : []),
+    [catalogue, held],
+  );
 
   const buyingCeiling = buying
     ? buying.id === FAX_ADDON_KEY
@@ -462,12 +485,52 @@ const AddOns = () => {
                   held={held}
                   fax={addOn.id === FAX_ADDON_KEY ? faxExtras : undefined}
                   onAdd={() => setBuying(addOn)}
-                  onStop={(row) => setStopping({ row, name: addOn.name })}
+                  onStop={(row) => setStopping({ row, name: addOn.name, included: addOn.includedWithPlan })}
                 />
               ))}
             </section>
           );
         })}
+
+        {notOffered.length ? (
+          <section className="mt-2" data-testid="addons-not-offered">
+            <div className="px-1 pb-2 pt-3">
+              <h2 className="text-sm font-bold text-gray-900">On your plan, and no longer on offer</h2>
+              <p className="text-xs text-gray-600">
+                These are not sold any more, so they have no card above. {HELD_STAYS_TEXT}
+              </p>
+            </div>
+            {notOffered.map((group) => (
+              <SettingCard key={group.addon_id} title={group.name}>
+                {group.rows.map((row) => (
+                  <SettingRow
+                    key={row.uuid}
+                    label={heldRowLabel(row)}
+                    description={
+                      row.status === 'CANCELLED'
+                        ? row.ends_at
+                          ? `Stopping: ends ${getFullFormateDate(row.ends_at)}.`
+                          : 'Stopping: ends with the current plan period.'
+                        : 'Renews with your plan.'
+                    }
+                    control={
+                      row.status === 'ACTIVE' ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setStopping({ row, name: group.name })}
+                        >
+                          Stop
+                        </Button>
+                      ) : undefined
+                    }
+                  />
+                ))}
+              </SettingCard>
+            ))}
+          </section>
+        ) : null}
       </div>
       <AddonBuyDialog addOn={buying} maxQty={buyingCeiling} onClose={() => setBuying(null)} />
       {/* Stopping is asked about first. It cannot be taken back from this
@@ -476,7 +539,7 @@ const AddOns = () => {
         <DialogContent className="max-w-md" data-testid="stop-addon">
           <h2 className="text-base font-bold text-gray-900">Stop {stopping?.name}?</h2>
           <p className="mt-2 text-sm text-gray-700">
-            {stopping ? heldRowLabel(stopping.row) : ''} stays on your plan until the end of the
+            {stopping ? heldRowLabel(stopping.row, stopping.included) : ''} stays on your plan until the end of the
             current plan period and is not charged again after it. Nothing is refunded for the
             time left.
           </p>

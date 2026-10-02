@@ -5,10 +5,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-    allowanceKey, allowanceSplit, carrierPages, checkAllowanceRequest, checkMediaUrl, checkUsageRequest, claimVerdict,
-    clearsUnread, digitsOf, historyFilter, isAllowancePeriod, isFinalStatus, isIdempotencyKey, lineDigits, periodBounds,
-    periodOf, publicApiOrigins, refundFor, sendAllowance, settlementFor, shouldAdvance, statusFromEvent, threadIdFor,
-    toE164, unreadOf, usageAnswer, usagePipeline,
+    allowanceKey, allowanceSplit, carrierPages, checkAllowanceRequest, checkLedgerRequest, checkMediaUrl, checkUsageRequest,
+    claimVerdict, clearsUnread, digitsOf, faxPages, historyFilter, isAllowancePeriod, isFinalStatus, isIdempotencyKey,
+    asksForPreview, cleanFailureDetail, cleanFileName, keepsPreview, refundedInFull,
+    isLedgerDate, ledgerAnswer, ledgerPipeline, ledgerRow, lineDigits, periodBounds, periodOf, publicApiOrigins, refundFor,
+    sendAllowance, sendBodyWithCarrier, settlementFor, shouldAdvance, statusFromEvent, threadIdFor, toE164, unreadOf, usageAnswer,
+    usagePipeline, FAX_CARRIER_HEADER,
 } from "./fax.ts";
 
 const COMPANY = "11111111-2222-3333-4444-555555555555";
@@ -377,6 +379,202 @@ test("whatever the carrier counted, pages and money add up", () => {
     }
 });
 
+/* --- what the carrier said went wrong ------------------------------------------ */
+
+test("the carrier's own account of a failure is kept as plain text, 200 characters at most", () => {
+    assert.equal(cleanFailureDetail("fs_fax_diconnected_after_permitted_retries"), "fs_fax_diconnected_after_permitted_retries");
+    assert.equal(cleanFailureDetail("  Remote side hung up (cause 16).  "), "Remote side hung up (cause 16).");
+    /* Control characters, line breaks and anything outside ASCII are taken out, not swapped for something else. */
+    assert.equal(cleanFailureDetail("line one\r\nSet-Cookie: x=1\tend\u0000\u001b[31m"), "line oneSet-Cookie: x=1end[31m");
+    assert.equal(cleanFailureDetail("caf\u00e9 \u202egnp.exe \ud83d\ude00 \u2028ok\u007f"), "caf gnp.exe  ok");
+    const long = cleanFailureDetail("x".repeat(5000))!;
+    assert.deepEqual([long.length, long], [200, "x".repeat(200)]);
+    /* The cut does not leave a space hanging at the end. */
+    assert.equal(cleanFailureDetail(`${"y".repeat(199)} and more`), "y".repeat(199));
+    for (const out of ["a\r\nb", "x".repeat(5000), "\u00e9t\u00e9"]) assert.match(cleanFailureDetail(out)!, /^[\x20-\x7E]{1,200}$/);
+});
+
+test("anything that is not text, or has nothing left once cleaned, is no detail at all", () => {
+    for (const nothing of ["", "   ", "\r\n\t", "\u00e9\u00e8", "\ud83d\ude00", null, undefined, 0, 17, true, {}, { reason: "x" }, ["fs_error"], { toString: () => "fs_error" }]) {
+        assert.equal(cleanFailureDetail(nothing), null, JSON.stringify(nothing));
+    }
+});
+
+/* --- the document's own name ----------------------------------------------------- */
+
+test("the name of the attached file is kept as a label, and ends .pdf", () => {
+    assert.equal(cleanFileName("Quarterly report.pdf"), "Quarterly report.pdf");
+    assert.equal(cleanFileName("  Scan 12.PDF  "), "Scan 12.pdf");
+    assert.equal(cleanFileName("report"), "report.pdf");
+    assert.equal(cleanFileName("report.docx"), "report.docx.pdf");
+    assert.equal(cleanFileName("r\u00e9sum\u00e9 (final) \u2013 v2.pdf"), "r\u00e9sum\u00e9 (final) \u2013 v2.pdf");
+    assert.equal(cleanFileName("\u5408\u540c.pdf"), "\u5408\u540c.pdf");
+    /* Only the file's own name, wherever a browser or a person says it was. */
+    assert.equal(cleanFileName("C:\\fakepath\\Invoice (final).pdf"), "Invoice (final).pdf");
+    assert.equal(cleanFileName("/home/alice/faxes/contract.pdf"), "contract.pdf");
+    assert.equal(cleanFileName("..hidden.pdf"), "hidden.pdf");
+    assert.equal(cleanFileName(". . name.pdf"), "name.pdf");
+});
+
+test("a hostile name is made harmless to keep and to show: no path, nothing unseen, no leading dot, 120 characters", () => {
+    const cases: Array<[unknown, string | null]> = [
+        ["../../etc/passwd", "passwd.pdf"],
+        ["..\\..\\windows\\system32\\x.pdf", "x.pdf"],
+        ["..%2F..%2Fetc%2Fpasswd", "%2F..%2Fetc%2Fpasswd.pdf"],
+        ["a\r\nSet-Cookie: x=1.pdf", "aSet-Cookie: x=1.pdf"],
+        ["tab\there\u0000nul\u001b[0m.pdf", "tabherenul[0m.pdf"],
+        /* Not escaped: the portal draws it as text, and an escape would be shown as one. */
+        ["<img src=x onerror=alert(1)>.pdf", "<img src=x onerror=alert(1)>.pdf"],
+        ["\"quoted\" & 'single'.pdf", "\"quoted\" & 'single'.pdf"],
+        /* A right-to-left override that would make `fdp.exe` read as `exe.pdf`, and a zero-width space. */
+        ["invoice\u202efdp.exe", "invoicefdp.exe.pdf"],
+        ["a\u200bb\u2028c\u2029d.pdf", "abcd.pdf"],
+        ["x".repeat(5000), `${"x".repeat(116)}.pdf`],
+        [`${"y".repeat(5000)}.pdf`, `${"y".repeat(116)}.pdf`],
+        [`${"z".repeat(200)}.PDF`, `${"z".repeat(116)}.pdf`],
+        /* Nothing usable: the caller falls back to the name in the document's address. */
+        ["", null], [".pdf", null], ["....", null], ["   ", null], ["..pdf", null], [". . .", null], ["/", null], ["\\\\", null], ["../..", null],
+        ["\r\n", null], ["\u200b.pdf", null], [undefined, null], [null, null], [17, null], [true, null], [{}, null], [["a.pdf"], null],
+        [{ toString: () => "a.pdf" }, null],
+    ];
+    for (const [sent, expected] of cases) {
+        const out = cleanFileName(sent);
+        assert.equal(out, expected, JSON.stringify(sent)?.slice(0, 60));
+        if (out === null) continue;
+        assert.ok(out.length <= 120, `${out.length} characters`);
+        assert.equal(/[\/\\]/.test(out), false, "a path separator");
+        assert.equal(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e]/.test(out), false, "a control character");
+        assert.equal(/^[.\s]/.test(out), false, "a leading dot or space");
+        assert.equal(out.endsWith(".pdf"), true);
+        /* Cleaning what is already clean changes nothing. */
+        assert.equal(cleanFileName(out), out);
+    }
+});
+
+test("cutting a name to 120 characters keeps .pdf and never leaves half a character", () => {
+    const faces = cleanFileName("\ud83d\ude00".repeat(200))!;
+    assert.deepEqual([faces.length, faces], [120, `${"\ud83d\ude00".repeat(58)}.pdf`]);
+    /* The 116th and 117th code units are one character: it is left out whole. */
+    const split = cleanFileName(`${"x".repeat(115)}\ud83d\ude00tail.pdf`)!;
+    assert.deepEqual([split.length, split], [119, `${"x".repeat(115)}.pdf`]);
+    /* Half a character on its own is not a character. */
+    assert.equal(cleanFileName("\ud83d.pdf"), null);
+    assert.equal(cleanFileName("a\ude00b.pdf"), "ab.pdf");
+});
+
+/* --- the carrier's copy of what was sent ------------------------------------------- */
+
+test("only the boolean true asks the carrier for a preview", () => {
+    assert.equal(asksForPreview(true), true);
+    for (const no of [undefined, null, false, "true", "TRUE", "1", 1, "yes", {}, [], [true]]) assert.equal(asksForPreview(no), false, JSON.stringify(no));
+});
+
+test("a preview link is kept for a fax we sent only if the send asked for one", () => {
+    assert.equal(keepsPreview("outbound", { previewRequested: true }), true);
+    for (const record of [{ previewRequested: false }, {}, null, undefined, { previewRequested: "true" }, { previewRequested: 1 }]) {
+        assert.equal(keepsPreview("outbound", record as any), false, JSON.stringify(record));
+    }
+    /* A received fax is as it was. */
+    assert.equal(keepsPreview("inbound", null), true);
+    assert.equal(keepsPreview("inbound", { previewRequested: false }), true);
+});
+
+/* --- when the whole charge went back ------------------------------------------------ */
+
+test("the whole charge went back only for a fax that failed, was charged, and had money taken", () => {
+    /* Nothing but a failure is a refund in full: a fax delivered short is refunded in part. */
+    for (const status of ["delivered", "received", "sending", "queued", "", null, undefined]) assert.equal(refundedInFull(status), false, String(status));
+    const taken = (field: string) => ({ $max: [{ $ifNull: [field, 0] }, 0] });
+    assert.deepEqual(refundedInFull("failed"), {
+        $and: [
+            { $eq: ["$direction", "outbound"] },
+            { $eq: ["$usageChargeDeducted", true] },
+            { $gt: [{ $add: [taken("$usageCreditsDeducted"), taken("$usageWalletDeducted")] }, 0] },
+        ],
+    });
+    assert.deepEqual(refundedInFull("FAILED"), refundedInFull("failed"));
+    /* The same three conditions refundFor answers a refund on - the repository's tests hold the two together. */
+    assert.equal(refundFor({ ...charged, usageChargeDeducted: false }, "failed").action, "none");
+    assert.equal(refundFor({ ...charged, usageCreditsDeducted: 0, usageWalletDeducted: 0 }, "failed").action, "none");
+    assert.equal(refundFor({ ...charged, direction: "inbound" }, "failed").action, "none");
+    assert.equal(refundFor(charged, "failed").action, "refund");
+});
+
+/* --- the carrier's credentials ------------------------------------------------ */
+
+/* Made up for this file, in the shape of the carrier's key: KEY, 32 hex, "_", 22 letters. */
+const HEADER_KEY = ["KEY", "0193A4B5C6D7E8F9", "0A1B2C3D4E5F6071", "_", "qWertYuiopAsdfGhjklZxc"].join("");
+const carrierHeader = (details: unknown) => JSON.stringify(details);
+const NOT_CONFIGURED = { ok: false, reason: "Fax is not configured for this account." };
+
+test("the carrier's credentials come in the x-fax-carrier header, and are put with a copy of the body", () => {
+    assert.equal(FAX_CARRIER_HEADER, "x-fax-carrier");
+    const body = { from: "+12125550100", to: "+14155550199", pageCount: 7 };
+    const out: any = sendBodyWithCarrier(body, carrierHeader({ telnyx_api_key: HEADER_KEY, telnyx_fax_connection_id: "3061048511446386562" }));
+    assert.deepEqual(out, {
+        ok: true,
+        body: { from: "+12125550100", to: "+14155550199", pageCount: 7, telnyx_details: { telnyx_api_key: HEADER_KEY, telnyx_fax_connection_id: "3061048511446386562" } },
+    });
+    /* The request's own body - what the request log writes down - is not the one that was given the key. */
+    assert.notEqual(out.body, body);
+    assert.deepEqual(body, { from: "+12125550100", to: "+14155550199", pageCount: 7 });
+    assert.equal("telnyx_details" in body, false);
+    /* Only the two things asked for are taken from the header. */
+    const extra: any = sendBodyWithCarrier({}, carrierHeader({ telnyx_api_key: "k", telnyx_fax_connection_id: "c", from: "+19995550000", companyId: "other" }));
+    assert.deepEqual(extra.body, { telnyx_details: { telnyx_api_key: "k", telnyx_fax_connection_id: "c" } });
+});
+
+test("sent both ways, the header's credentials are the ones used - and the body's own are not written over", () => {
+    const inBody = { telnyx_api_key: "body-key", telnyx_fax_connection_id: "body-connection" };
+    const body = { to: "+14155550199", telnyx_details: inBody };
+    const out: any = sendBodyWithCarrier(body, carrierHeader({ telnyx_api_key: HEADER_KEY, telnyx_fax_connection_id: "header-connection" }));
+    assert.deepEqual(out.body.telnyx_details, { telnyx_api_key: HEADER_KEY, telnyx_fax_connection_id: "header-connection" });
+    assert.equal(body.telnyx_details, inBody);
+    assert.deepEqual(inBody, { telnyx_api_key: "body-key", telnyx_fax_connection_id: "body-connection" });
+});
+
+test("with no header the body is used as it arrived, for a default-api that still sends credentials there", () => {
+    const body = { to: "+14155550199", telnyx_details: { telnyx_api_key: "body-key", telnyx_fax_connection_id: "body-connection" } };
+    const out: any = sendBodyWithCarrier(body, undefined);
+    assert.equal(out.ok, true);
+    assert.equal(out.body, body, "the very same body: nothing was copied and nothing changed");
+    /* With credentials in neither place the body goes on as it is, and the repository refuses it. */
+    assert.deepEqual(sendBodyWithCarrier({ to: "+14155550199" }, undefined), { ok: true, body: { to: "+14155550199" } });
+    assert.deepEqual(sendBodyWithCarrier(undefined, undefined), { ok: true, body: undefined });
+});
+
+test("a header that cannot be read is refused in the words a send with no credentials gets, and never passed over for the body", () => {
+    const body = { to: "+14155550199", telnyx_details: { telnyx_api_key: "body-key", telnyx_fax_connection_id: "body-connection" } };
+    for (const header of [
+        "", " ", "not json", "{", `{"telnyx_api_key":"${HEADER_KEY}"`, HEADER_KEY, "null", "true", "17", '"text"', "[]", "{}",
+        carrierHeader({ telnyx_api_key: HEADER_KEY }),
+        carrierHeader({ telnyx_fax_connection_id: "306" }),
+        carrierHeader({ telnyx_api_key: "", telnyx_fax_connection_id: "306" }),
+        carrierHeader({ telnyx_api_key: HEADER_KEY, telnyx_fax_connection_id: "  " }),
+        carrierHeader({ telnyx_api_key: 12345, telnyx_fax_connection_id: "306" }),
+        carrierHeader({ telnyx_api_key: HEADER_KEY, telnyx_fax_connection_id: 306 }),
+        carrierHeader({ telnyx_api_key: { $ne: "" }, telnyx_fax_connection_id: { $ne: "" } }),
+        carrierHeader([{ telnyx_api_key: HEADER_KEY, telnyx_fax_connection_id: "306" }]),
+        carrierHeader({ telnyx_details: { telnyx_api_key: HEADER_KEY, telnyx_fax_connection_id: "306" } }),
+        /* Sent twice, the two values arrive joined by a comma: that is not one set of credentials. */
+        `${carrierHeader({ telnyx_api_key: HEADER_KEY, telnyx_fax_connection_id: "306" })}, ${carrierHeader({ telnyx_api_key: "k", telnyx_fax_connection_id: "c" })}`,
+        [carrierHeader({ telnyx_api_key: HEADER_KEY, telnyx_fax_connection_id: "306" })], null, 17, true, {},
+    ]) {
+        const out = sendBodyWithCarrier(body, header as any);
+        assert.deepEqual(out, NOT_CONFIGURED, JSON.stringify(header));
+        /* Nothing of the header is said back. */
+        assert.equal(JSON.stringify(out).includes("KEY"), false);
+    }
+    assert.deepEqual(body.telnyx_details, { telnyx_api_key: "body-key", telnyx_fax_connection_id: "body-connection" });
+});
+
+test("a body that is not an object is not spread into the one the repository reads", () => {
+    const header = carrierHeader({ telnyx_api_key: "k", telnyx_fax_connection_id: "c" });
+    for (const body of [undefined, null, "text", 7, ["a", "b"]]) {
+        assert.deepEqual((sendBodyWithCarrier(body, header) as any).body, { telnyx_details: { telnyx_api_key: "k", telnyx_fax_connection_id: "c" } }, JSON.stringify(body));
+    }
+});
+
 /* --- sending the same fax twice --------------------------------------------- */
 
 test("an idempotency key is 16 to 64 of letters, digits, hyphen and underscore", () => {
@@ -534,6 +732,17 @@ test("the carrier's page count is a positive whole number or nothing", () => {
     assert.equal(carrierPages(-1), null);
     assert.equal(carrierPages(1.5), null);
     assert.equal(carrierPages(undefined), null);
+});
+
+test("a fax's pages are the carrier's count when it gave one, else the record's, else nothing", () => {
+    assert.equal(faxPages({ carrierPageCount: 4, pageCount: 7 }), 4);
+    assert.equal(faxPages({ carrierPageCount: null, pageCount: 7 }), 7);
+    assert.equal(faxPages({ pageCount: 7 }), 7);
+    assert.equal(faxPages({ carrierPageCount: "3", pageCount: 0 }), 3);
+    /* A count of 0 is a fax nobody has counted, not a fax of no pages. */
+    for (const fax of [{ carrierPageCount: 0, pageCount: 0 }, { carrierPageCount: null, pageCount: null }, { pageCount: -2 }, { pageCount: 1.5 }, {}, null, undefined]) {
+        assert.equal(faxPages(fax as any), null, JSON.stringify(fax));
+    }
 });
 
 /* --- the page allowance ------------------------------------------------------- */
@@ -749,4 +958,297 @@ test("a usage answer has a row for every line asked about, in that order, with z
         { line: "12125550122", used: 0, faxes: 0, pages: 0, charged_pages: 0, cost: 0 },
     ]);
     assert.deepEqual(usageAnswer(COMPANY, "2026-10", [], rows), []);
+});
+
+/* --- a company's fax history ---------------------------------------------------- */
+
+const asked = (body: any, now: Date = AT): any => checkLedgerRequest(body, now);
+const refusedWith = (body: any, reason: string) => assert.deepEqual(asked(body), { ok: false, reason }, JSON.stringify(body));
+
+test("a day is a date that exists, written YYYY-MM-DD", () => {
+    for (const good of ["2026-10-02", "2026-01-01", "2026-12-31", "2024-02-29", "1999-09-09"]) assert.equal(isLedgerDate(good), true, good);
+    for (const bad of [
+        "2026-02-30", "2025-02-29", "2026-04-31", "2026-13-01", "2026-00-10", "2026-10-00", "2026-10-32",
+        "2026-1-1", "26-10-02", "2026/10/02", "02-10-2026", "2026-10-02T00:00:00Z", "2026-10", " 2026-10-02", "2026-10-02\n", "today", "",
+        null, undefined, 20261002, new Date("2026-10-02"), true, ["2026-10-02"], { $gt: "" },
+    ]) {
+        assert.equal(isLedgerDate(bad), false, JSON.stringify(bad));
+    }
+});
+
+test("a history question with no dates is for the current month, in UTC", () => {
+    assert.deepEqual(asked({}), {
+        ok: true, from: "2026-10-01", to: "2026-10-31",
+        start: new Date("2026-10-01T00:00:00.000Z"), end: new Date("2026-11-01T00:00:00.000Z"),
+        lines: null, where: {}, page: 1, limit: 50,
+    });
+    assert.deepEqual(asked(undefined), asked({}));
+    assert.deepEqual(asked({ from: null, to: null, page: null, limit: null }), asked({}));
+    /* Half past one on the 1st of November, five hours east of Greenwich, is still October. */
+    assert.deepEqual([asked({}, new Date("2026-11-01T01:30:00+05:00")).from, asked({}, new Date("2026-11-01T01:30:00+05:00")).to], ["2026-10-01", "2026-10-31"]);
+    /* The last day of a month is the last day it has. */
+    assert.equal(asked({}, new Date("2024-02-10T12:00:00Z")).to, "2024-02-29");
+    assert.equal(asked({}, new Date("2026-02-10T12:00:00Z")).to, "2026-02-28");
+    const december = asked({}, new Date("2026-12-31T23:59:59.999Z"));
+    assert.deepEqual([december.from, december.to, december.end], ["2026-12-01", "2026-12-31", new Date("2027-01-01T00:00:00.000Z")]);
+});
+
+test("from and to are whole days in UTC, and both are included", () => {
+    const three = asked({ from: "2026-03-10", to: "2026-03-12" });
+    assert.deepEqual([three.from, three.to], ["2026-03-10", "2026-03-12"]);
+    /* From 00:00:00.000 of the first day; `end` is the first moment NOT wanted,
+       one millisecond after 23:59:59.999 of the last. */
+    assert.deepEqual([three.start, three.end], [new Date("2026-03-10T00:00:00.000Z"), new Date("2026-03-13T00:00:00.000Z")]);
+    assert.equal(three.end.getTime() - 1, new Date("2026-03-12T23:59:59.999Z").getTime());
+
+    const oneDay = asked({ from: "2026-03-10", to: "2026-03-10" });
+    assert.deepEqual([oneDay.ok, oneDay.end.getTime() - oneDay.start.getTime()], [true, 24 * 3600 * 1000]);
+    /* Across a year, and a leap day. */
+    assert.deepEqual([asked({ from: "2023-12-31", to: "2024-02-29" }).start, asked({ from: "2023-12-31", to: "2024-02-29" }).end],
+        [new Date("2023-12-31T00:00:00.000Z"), new Date("2024-03-01T00:00:00.000Z")]);
+
+    /* One of the two alone: the other is still this month's. */
+    assert.deepEqual([asked({ from: "2026-09-15" }).from, asked({ from: "2026-09-15" }).to], ["2026-09-15", "2026-10-31"]);
+    assert.deepEqual([asked({ to: "2026-10-05" }).from, asked({ to: "2026-10-05" }).to], ["2026-10-01", "2026-10-05"]);
+});
+
+test("a date that is malformed or does not exist, or a range that runs backwards, is refused", () => {
+    for (const bad of ["2026-02-30", "2025-02-29", "2026-13-01", "2026-1-1", "2026/10/02", "2026-10-02T00:00:00Z", "", "yesterday", 20261002, true, ["2026-10-02"], { $gt: "" }]) {
+        refusedWith({ from: bad, to: "2026-10-31" }, "From must be a date, as YYYY-MM-DD");
+        refusedWith({ from: "2026-10-01", to: bad }, "To must be a date, as YYYY-MM-DD");
+    }
+    refusedWith({ from: "2026-10-03", to: "2026-10-02" }, "From must not be after to");
+    refusedWith({ from: "2027-01-01", to: "2026-12-31" }, "From must not be after to");
+    /* With one of them left out the other is measured against this month. */
+    refusedWith({ from: "2026-11-01" }, "From must not be after to");
+    refusedWith({ to: "2026-09-30" }, "From must not be after to");
+});
+
+test("lines left out is every line, a list is those lines, and an empty list is none", () => {
+    assert.equal(asked({}).lines, null);
+    assert.deepEqual(asked({ lines: [] }).lines, []);
+    assert.deepEqual(asked({ lines: ["+12125550100", 12125550111] }).lines, ["12125550100", "12125550111"]);
+    /* One line however it is written, and however often. */
+    assert.deepEqual(asked({ lines: ["+12125550100", "12125550100", 12125550100, " +12125550100 "] }).lines, ["12125550100"]);
+    assert.equal(asked({ lines: new Array(1000).fill("12125550100") }).ok, true);
+});
+
+test("a `lines` that is not a list of fax numbers is refused - never read as every line", () => {
+    const lines = "Lines must be a list of up to 1000 fax numbers";
+    for (const bad of [null, "12125550100", 12125550100, true, {}, { 0: "12125550100" }, { $exists: false }, ["12125550100", "nope"], [null], [undefined], [""], [["12125550100"]], [{ $ne: "" }]]) {
+        refusedWith({ lines: bad }, lines);
+    }
+    refusedWith({ lines: new Array(1001).fill("12125550100") }, lines);
+});
+
+test("direction and status are the conversation filter's, in its words", () => {
+    assert.deepEqual(asked({ direction: "outbound" }).where, { direction: "outbound" });
+    assert.deepEqual(asked({ direction: "inbound", status: "received" }).where, { direction: "inbound", status: "received" });
+    /* The very conditions historyFilter makes: "pending" is every status that is not final. */
+    assert.deepEqual(asked({ status: "pending" }).where, { status: { $nin: ["delivered", "received", "failed"] } });
+    assert.deepEqual(asked({ direction: "inbound", status: "pending" }).where, (historyFilter({ direction: "inbound", status: "pending" }) as any).where);
+    for (const direction of ["sideways", "", "OUTBOUND", null, 1, { $ne: "inbound" }, ["outbound"]]) refusedWith({ direction }, "Direction must be outbound or inbound");
+    for (const status of ["queued", "sending", "", "Failed", null, 0, { $ne: "failed" }, ["failed"]]) refusedWith({ status }, "Status must be delivered, received, failed or pending");
+});
+
+test("a page is 1 or more, and an answer carries 1 to 200 rows - 50 when it does not say", () => {
+    assert.deepEqual([asked({}).page, asked({}).limit], [1, 50]);
+    assert.deepEqual([asked({ page: 3, limit: 200 }).page, asked({ page: 3, limit: 200 }).limit], [3, 200]);
+    assert.deepEqual([asked({ page: "3", limit: "1" }).page, asked({ page: "3", limit: "1" }).limit], [3, 1]);
+    for (const page of [0, -1, 1.5, "two", "", "1e2", true, [1], { $gt: 0 }, Infinity, NaN]) refusedWith({ page }, "Page must be a whole number, 1 or more");
+    /* 201 is refused, not cut down to 200: the caller would take 200 rows for all there are. */
+    for (const limit of [201, 1000, 0, -1, 1.5, "many", "", true, [50], { $gt: 0 }, Infinity]) refusedWith({ limit }, "Limit must be a whole number from 1 to 200");
+});
+
+test("the history question to the database is one, about this company's faxes only", () => {
+    const pipeline: any[] = ledgerPipeline(COMPANY, asked({ from: "2026-03-10", to: "2026-03-12", page: 3, limit: 20 }));
+    assert.deepEqual(pipeline.map((stage) => Object.keys(stage)[0]), ["$match", "$project", "$facet"]);
+    /* Every line: the company and the days, and nothing else. */
+    assert.deepEqual(pipeline[0].$match, {
+        createdAt: { $gte: new Date("2026-03-10T00:00:00.000Z"), $lt: new Date("2026-03-13T00:00:00.000Z") },
+        companyId: COMPANY,
+    });
+    assert.deepEqual(pipeline[2].$facet, {
+        rows: [{ $sort: { createdAt: -1, _id: -1 } }, { $skip: 40 }, { $limit: 20 }, { $project: { _id: 0 } }],
+        total: [{ $count: "count" }],
+    });
+
+    const narrowed: any[] = ledgerPipeline(COMPANY, asked({ lines: ["12125550100", "+12125550111"], direction: "outbound", status: "pending" }));
+    assert.deepEqual(narrowed[0].$match, {
+        direction: "outbound", status: { $nin: ["delivered", "received", "failed"] },
+        localNumber: { $in: ["+12125550100", "+12125550111"] },
+        createdAt: { $gte: new Date("2026-10-01T00:00:00.000Z"), $lt: new Date("2026-11-01T00:00:00.000Z") },
+        companyId: COMPANY,
+    });
+    assert.deepEqual(narrowed[2].$facet.rows.slice(1, 3), [{ $skip: 0 }, { $limit: 50 }]);
+
+    /* Whatever the conditions before it were to say, the company and the days are the caller's own. */
+    const forged: any[] = ledgerPipeline(COMPANY, { ...asked({}), where: { companyId: "another-company", createdAt: { $exists: true } } });
+    assert.equal(forged[0].$match.companyId, COMPANY);
+    assert.deepEqual(forged[0].$match.createdAt, { $gte: new Date("2026-10-01T00:00:00.000Z"), $lt: new Date("2026-11-01T00:00:00.000Z") });
+});
+
+/* What a history row must never carry, under any name. */
+const DOCUMENT_FIELDS = [
+    "fileName", "mediaUrl", "storedMediaUrl", "originalMediaUrl", "previewUrl", "eventIds", "userUuid", "remoteUserUuid",
+    "remoteCompanyId", "remoteName", "companyId", "faxMessageId", "telnyx_details", "telnyx_api_key", "document",
+];
+const ROW_FIELDS = [
+    "fax_id", "created_at", "finished_at", "did_number", "direction", "remote_number", "status", "failure_reason", "failure_detail",
+    "pages", "settled_pages", "allowance_pages", "charged_pages", "rate", "cost", "refunded",
+];
+
+test("only named fields leave the database for a history row, and none of them is the document's", () => {
+    const fields = (ledgerPipeline(COMPANY, asked({})) as any[])[1].$project;
+    assert.deepEqual(Object.keys(fields).sort(), [
+        "allowancePages", "allowanceReturned", "carrierPageCount", "createdAt", "direction", "failureDetail", "failureReason", "faxId", "faxRate",
+        "finishedAt", "from", "localNumber", "pageCount", "remoteNumber", "settledPages", "status", "to",
+        "usageChargedPages", "usageCost", "usagePages", "usageRefunded",
+    ]);
+    for (const hidden of DOCUMENT_FIELDS) assert.equal(hidden in fields, false, hidden);
+    /* An inclusion: a field added to the record later is left behind unless it is named here. */
+    for (const [name, value] of Object.entries(fields)) {
+        if (!name.startsWith("usage") || name === "usageRefunded") assert.equal(value, 1, name);
+    }
+});
+
+test("a history row counts a fax by the very expressions usage adds up", () => {
+    const sums = (usagePipeline(COMPANY, ["12125550100"], "2026-10", "fax_allowances") as any[])[1].$group;
+    const fields = (ledgerPipeline(COMPANY, asked({})) as any[])[1].$project;
+    /* The same objects, not copies that could drift apart. */
+    assert.equal(fields.usagePages, sums.pages.$sum);
+    assert.equal(fields.usageChargedPages, sums.charged_pages.$sum);
+    assert.equal(fields.usageCost, sums.cost.$sum);
+});
+
+/* A fax as ledgerPipeline hands it over: seven pages, three of them from the
+   allowance and four paid for at 0.007. */
+const sentFax = {
+    faxId: "fax-1", createdAt: new Date("2026-10-02T09:15:00.000Z"), finishedAt: null, direction: "outbound", status: "sending",
+    failureReason: null, localNumber: "+12125550100", remoteNumber: "+14155550199", from: "+12125550100", to: "+14155550199",
+    pageCount: 7, carrierPageCount: null, settledPages: null, allowancePages: 3, allowanceReturned: 0, faxRate: 0.007, usageRefunded: false,
+    usagePages: 7, usageChargedPages: 4, usageCost: 0.028,
+};
+
+test("a history row says when, which line, who with, how it ended and what it cost", () => {
+    assert.deepEqual(ledgerRow(sentFax), {
+        fax_id: "fax-1", created_at: "2026-10-02T09:15:00.000Z", finished_at: null,
+        did_number: "+12125550100", direction: "outbound", remote_number: "+14155550199", status: "sending", failure_reason: null, failure_detail: null,
+        /* Not settled yet: what was asked for, and what is being held for it. */
+        pages: 7, settled_pages: null, allowance_pages: 3, charged_pages: 4, rate: 0.007, cost: 0.028, refunded: false,
+    });
+    assert.deepEqual(Object.keys(ledgerRow(sentFax)), ROW_FIELDS);
+
+    /* Delivered short: 5 pages went, 2 of the 4 paid ones were refunded. */
+    const delivered = ledgerRow({
+        ...sentFax, status: "delivered", finishedAt: new Date("2026-10-02T09:16:30.000Z"), carrierPageCount: 5, settledPages: 5,
+        usagePages: 5, usageChargedPages: 2, usageCost: 0.014,
+    });
+    assert.deepEqual([delivered.finished_at, delivered.pages, delivered.settled_pages, delivered.allowance_pages, delivered.charged_pages, delivered.cost, delivered.refunded],
+        ["2026-10-02T09:16:30.000Z", 5, 5, 3, 2, 0.014, false]);
+
+    /* Delivered with one page: the 4 paid ones refunded, and 2 of the 3 free ones given back. */
+    const short = ledgerRow({ ...sentFax, status: "delivered", carrierPageCount: 1, settledPages: 1, allowanceReturned: 2, usagePages: 1, usageChargedPages: 0, usageCost: 0 });
+    assert.deepEqual([short.pages, short.settled_pages, short.allowance_pages, short.charged_pages, short.cost], [1, 1, 1, 0, 0]);
+});
+
+test("a failed fax's row shows how big it was, that it cost nothing and that its charge went back", () => {
+    const failed = ledgerRow({
+        ...sentFax, status: "failed", failureReason: "user_busy", finishedAt: new Date("2026-10-02T09:16:00.000Z"),
+        settledPages: 0, allowanceReturned: 3, usageRefunded: true, usagePages: 0, usageChargedPages: 0, usageCost: 0,
+    });
+    assert.deepEqual(failed, {
+        fax_id: "fax-1", created_at: "2026-10-02T09:15:00.000Z", finished_at: "2026-10-02T09:16:00.000Z",
+        did_number: "+12125550100", direction: "outbound", remote_number: "+14155550199", status: "failed", failure_reason: "user_busy", failure_detail: null,
+        pages: 7, settled_pages: 0, allowance_pages: 0, charged_pages: 0, rate: 0.007, cost: 0, refunded: true,
+    });
+    /* The carrier's count, when it gave one for a fax that did not arrive. */
+    assert.equal(ledgerRow({ ...sentFax, status: "failed", carrierPageCount: 2, settledPages: 0, usagePages: 0 }).pages, 2);
+    /* The whole charge went back even if what it settled at was never written down. */
+    assert.equal(ledgerRow({ ...sentFax, status: "failed", usageRefunded: true, usagePages: 7, usageCost: 0.028 }).cost, 0);
+});
+
+test("a row carries the carrier's own account of a failure, cleaned, after the reason", () => {
+    const failed = { ...sentFax, status: "failed", failureReason: "fax_signaling_error", failureDetail: "fs_fax_diconnected_after_permitted_retries" };
+    const row = ledgerRow(failed);
+    assert.deepEqual([row.failure_reason, row.failure_detail], ["fax_signaling_error", "fs_fax_diconnected_after_permitted_retries"]);
+    assert.equal(Object.keys(row).indexOf("failure_detail"), Object.keys(row).indexOf("failure_reason") + 1);
+    /* Whatever the record holds, what goes out is plain text or nothing. */
+    assert.equal(ledgerRow({ ...failed, failureDetail: "a\r\nb\u00e9" }).failure_detail, "ab");
+    assert.equal(ledgerRow({ ...failed, failureDetail: "z".repeat(900) }).failure_detail, "z".repeat(200));
+    for (const none of [null, undefined, "", "  ", 7, { $ne: "" }]) assert.equal(ledgerRow({ ...failed, failureDetail: none }).failure_detail, null);
+});
+
+test("a received fax's row has the carrier's page count, and no allowance, charge or rate", () => {
+    assert.deepEqual(ledgerRow({
+        faxId: "in-1", createdAt: "2026-10-02T10:00:00.000Z", finishedAt: "2026-10-02T10:01:00.000Z", direction: "inbound", status: "received",
+        failureReason: null, localNumber: "+12125550100", remoteNumber: "+14155550199", from: "+14155550199", to: "+12125550100",
+        pageCount: 3, carrierPageCount: 3, settledPages: null, allowancePages: 0, allowanceReturned: 0, faxRate: null, usageRefunded: false,
+        usagePages: 3, usageChargedPages: 0, usageCost: 0,
+    }), {
+        fax_id: "in-1", created_at: "2026-10-02T10:00:00.000Z", finished_at: "2026-10-02T10:01:00.000Z",
+        did_number: "+12125550100", direction: "inbound", remote_number: "+14155550199", status: "received", failure_reason: null, failure_detail: null,
+        pages: 3, settled_pages: null, allowance_pages: 0, charged_pages: 0, rate: null, cost: 0, refunded: false,
+    });
+    /* Allowance pages on a received fax's record are not pages of the line's allowance. */
+    assert.equal(ledgerRow({ direction: "inbound", allowancePages: 5 }).allowance_pages, 0);
+});
+
+test("a history row is sound whatever the record holds: no negative figure, no string for money", () => {
+    const odd = ledgerRow({
+        ...sentFax, settledPages: -3, allowancePages: 2, allowanceReturned: 9, faxRate: -1, usagePages: -7, usageChargedPages: -4, usageCost: -0.5,
+    });
+    assert.deepEqual([odd.pages, odd.settled_pages, odd.allowance_pages, odd.charged_pages, odd.rate, odd.cost], [0, 0, 0, 0, null, 0]);
+    /* Binary fractions the database added up are rounded to the four places a settlement uses. */
+    assert.equal(ledgerRow({ ...sentFax, usageCost: 0.1 + 0.2 }).cost, 0.3);
+    assert.equal(ledgerRow({ ...sentFax, usageCost: "0.028", faxRate: "0.007" }).cost, 0.028);
+    assert.equal(typeof ledgerRow({ ...sentFax, usageCost: "0.028", faxRate: "0.007" }).rate, "number");
+    /* A send that named no rate is kept as 0: that is no rate, not a rate of nothing. */
+    assert.equal(ledgerRow({ ...sentFax, faxRate: 0 }).rate, null);
+
+    /* Nothing at all still makes a row of the right shape. */
+    assert.deepEqual(ledgerRow(undefined), {
+        fax_id: "", created_at: null, finished_at: null, did_number: "", direction: "outbound", remote_number: null, status: "", failure_reason: null, failure_detail: null,
+        pages: 0, settled_pages: null, allowance_pages: 0, charged_pages: 0, rate: null, cost: 0, refunded: false,
+    });
+    assert.equal(ledgerRow({ ...sentFax, createdAt: "not a time" }).created_at, null);
+});
+
+test("a row names the line and the other party from the direction when the record does not", () => {
+    const { localNumber, remoteNumber, ...bare } = sentFax;
+    assert.deepEqual([ledgerRow(bare).did_number, ledgerRow(bare).remote_number], ["+12125550100", "+14155550199"]);
+    const received = { ...bare, direction: "inbound", from: "+14155550199", to: "12125550100" };
+    assert.deepEqual([ledgerRow(received).did_number, ledgerRow(received).remote_number], ["+12125550100", "+14155550199"]);
+    /* A sender who withheld their number is nobody we can name. */
+    assert.equal(ledgerRow({ ...received, from: "", remoteNumber: "" }).remote_number, null);
+});
+
+test("a history row carries nothing of the document, whatever the record has", () => {
+    const everything = {
+        ...sentFax,
+        fileName: "SECRET-contract.pdf",
+        mediaUrl: "https://api.example.test/api/media/direct/c/fax/SECRET-media.pdf",
+        storedMediaUrl: "https://api.example.test/api/media/direct/c/fax/SECRET-stored.pdf",
+        originalMediaUrl: "https://carrier.example/SECRET-original.pdf",
+        previewUrl: "https://carrier.example/SECRET-preview.pdf",
+        eventIds: ["SECRET-event-1"], userUuid: "SECRET-user", remoteUserUuid: "SECRET-remote-user", remoteCompanyId: "SECRET-remote-company",
+        remoteName: "SECRET Name", companyId: "SECRET-company", faxMessageId: "12125550100_14155550199",
+        telnyx_details: { telnyx_api_key: "SECRET-KEY" }, telnyx_api_key: "SECRET-KEY", document: "SECRET %PDF-1.4",
+    };
+    const row = ledgerRow(everything);
+    assert.deepEqual(Object.keys(row), ROW_FIELDS);
+    const said = JSON.stringify(row);
+    assert.equal(said.includes("SECRET"), false, said);
+    for (const hidden of DOCUMENT_FIELDS) assert.equal(said.includes(`"${hidden}"`), false, hidden);
+    assert.deepEqual(row, ledgerRow(sentFax), "the row is the same row with or without them");
+});
+
+test("a history answer is the days used, the size of the whole filtered range and one page of it", () => {
+    const question = asked({ from: "2026-10-01", to: "2026-10-02", page: 2, limit: 1 });
+    assert.deepEqual(ledgerAnswer(question, { rows: [sentFax], total: [{ count: 9 }] }), {
+        from: "2026-10-01", to: "2026-10-02", total: 9, page: 2, limit: 1, rows: [ledgerRow(sentFax)],
+    });
+    /* The database says nothing of a count when there is nothing to count. */
+    const empty = { from: "2026-10-01", to: "2026-10-02", total: 0, page: 2, limit: 1, rows: [] };
+    for (const nothing of [{ rows: [], total: [] }, {}, null, undefined]) assert.deepEqual(ledgerAnswer(question, nothing as any), empty);
 });

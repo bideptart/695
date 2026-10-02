@@ -2,7 +2,7 @@ import CustomAvatar from '@/components/custom/custom-avatar';
 import NumberWithFlag from '@/components/custom/number-with-flag';
 import { useSearchParamManager } from '@/hooks/use-search-params';
 import { cn } from '@/lib/utils';
-import { faxUnreadOf } from '@/lib/fax-thread';
+import { faxStatusWord, faxUnreadOf } from '@/lib/fax-thread';
 import { smsListViaDID } from '@/services/api';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -279,8 +279,13 @@ const ListItem = ({
             ? faxUnreadOf(conversation)
             : getUnread(otherNumber || conversation?.phone);
           const isFailedFax = isFaxTab && String(lastStatus).toLowerCase() === 'failed';
+          /* A fax row's preview is how its last fax stands, as a word a person
+             reads - "Failed", "Delivered", "Sending…" - and not the stored
+             status as it came (lib/fax-thread.ts). */
           const previewText = isFaxTab
-            ? lastStatus || 'Fax'
+            ? lastStatus
+              ? faxStatusWord(lastStatus, conversation?.metaData?.direction)
+              : 'Fax'
             : (conversation?.metaData?.lastMessage ?? conversation?.phone?.replaceAll(' ', ''));
           const isMediaPreview =
             !isFaxTab &&

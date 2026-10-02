@@ -1,0 +1,35 @@
+# pm2's own log files: the out and the error log of every app pm2 runs.
+#
+# Written by server/services-104/install-log-rotation.sh. Do not edit it here:
+# change the settings in that script's environment and run it again with --apply.
+#
+# A log is RENAMED - never copied, never truncated - and pm2's daemon is then
+# sent SIGUSR2, on which it reopens every app's log files under their own names.
+# Until it has, it goes on writing into the renamed file through the descriptor
+# it holds. The renamed file is therefore not compressed until the rotation
+# after (delaycompress), and no empty file is put in its place (nocreate): if
+# pm2 never reopened, the log would simply not be there to rotate again, and
+# the file pm2 is still writing to would be left alone.
+#
+# The signal, not "pm2 reloadLogs": logrotate runs from a systemd unit with
+# MemoryDenyWriteExecute, under which node cannot start. Both do the same thing
+# inside the daemon.
+@@PM2_LOG_DIR@@/*.log {
+    su @@LOG_OWNER@@ @@LOG_GROUP@@
+    @@PM2_ROTATE_EVERY@@
+    maxsize @@PM2_ROTATE_MAXSIZE@@
+    rotate @@PM2_KEEP_ROTATIONS@@
+    dateext
+    missingok
+    notifempty
+    nocreate
+    compress
+    delaycompress
+    sharedscripts
+    postrotate
+        pid=$(cat @@PM2_PID_FILE@@ 2>/dev/null) || exit 0
+        [ -n "$pid" ] || exit 0
+        grep -a -q 'God Daemon' "/proc/$pid/cmdline" 2>/dev/null || exit 0
+        kill -USR2 "$pid" 2>/dev/null || true
+    endscript
+}

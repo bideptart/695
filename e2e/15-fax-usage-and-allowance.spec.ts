@@ -5,6 +5,7 @@ import {
   FAX_NUMBER_ROW,
   ME_UUID,
   OTHER_UUID,
+  VOICE_NUMBER_ROW,
   mockApi,
   refusal,
   signedIn,
@@ -189,6 +190,23 @@ test.describe('Billing: fax lines and their pages this month', () => {
   });
 });
 
+/* A fax line's own monthly cost is 0 on purpose - its licence carries the
+   charge - and the numbers list under Billing printed that as "0.00 Free". */
+test('Billing: a fax line in the numbers list is not called free', async ({ page }) => {
+  await mockApi(page, { fax: {}, numbers: [LINES[0], VOICE_NUMBER_ROW], faxLicence: LICENCE, faxUsage: USAGE });
+  await signedIn(page);
+  await page.goto('/admin-settings/billing/resources');
+  /* The tab, not the settings menu's section of the same name. */
+  await page.locator('.ptabstrip').getByRole('button', { name: 'Numbers', exact: true }).click();
+
+  const faxRow = page.locator('tbody tr', { hasText: '614' });
+  await expect(faxRow.getByTestId('did-cost-fax')).toContainText('Billed with its fax licence');
+  await expect(faxRow).not.toContainText('Free');
+  await expect(faxRow).not.toContainText('0.00');
+  /* A call number whose cost really is 0 is still shown as it was. */
+  await expect(page.locator('tbody tr', { hasText: '213' })).toContainText('Free');
+});
+
 /* ----------------------------------------------------------------- composer */
 
 /* Three pages, by its own page tree - the composer reads the count from here. */
@@ -325,6 +343,26 @@ test.describe('the composer', () => {
     await expect.poll(() => api.count('/api/fax/send')).toBe(2);
     const keys = api.calls.filter((call) => call.url.endsWith('/api/fax/send')).map((call) => call.body?.idempotency_key);
     expect(keys[0]).toBe(keys[1]);
+  });
+
+  /* A plan with no fax rates cannot send a fax; the server says so, and says
+     that receiving is not affected (docs/FAX-ROUND-3.md, A6). */
+  test('a plan with no fax rates: the server\'s sentence is shown, and the composer stays open', async ({ page }) => {
+    const said = 'Faxes cannot be sent on your plan yet: it has no fax rates. Faxes you receive are not affected.';
+    const api = await openComposer(page, {
+      refuse: { '/api/fax/send': { status: 422, body: { success: false, error: { message: said } } } },
+    });
+    await page.getByLabel('Recipient').fill('+14155559000');
+    await attach(page);
+    await sendButton(page).click();
+
+    await expect(page.getByText(said).first()).toBeVisible();
+    await expect.poll(() => api.count('/api/fax/send')).toBe(1);
+    /* Nothing is said to have been sent, and the fax is still there. */
+    await expect(page.getByText(/Fax sent/)).toHaveCount(0);
+    await expect(sendButton(page)).toBeEnabled();
+    await expect(page.getByLabel('Recipient')).toHaveValue('+14155559000');
+    await expect(page.locator('.mcm-doc')).toBeVisible();
   });
 
   test('"Send again" says what the allowance means for that fax, not that it will be charged', async ({ page }) => {
