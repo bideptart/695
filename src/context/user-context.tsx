@@ -147,15 +147,24 @@ export const UserProvider = ({ children }: { children: ReactNode }) => {
          still there for whoever signed in on it next. Local storage is not
          touched: it may already hold the next person's things. */
       forgetPersonInThisTab();
+      /* THEN THE SESSION IS ENDED FOR THIS TAB, WHATEVER BECOMES OF THE
+         RELOAD. A reload can be refused: a tab with a live call, joined to a
+         campaign or saving a recording asks "leave this page?", and Stay
+         kept the tab - showing the first person's screens, and after a
+         different token was stored elsewhere, sending the second person's.
+         So the reload is not what takes the screens away. The window is
+         marked, this tab is cut off from the API and the session-ended event
+         is raised: the guard takes the signed-in screens off the page and the
+         softphone takes nothing new. Storage is not touched - never
+         `endSessionHere` here, it would remove the new person's token. */
+      endSessionForThisTab();
+
       /* NOT UNDER A CALL OR A MEETING. A reload ends both, and the person on
-         the call did not cause this. So the session is ended for this tab
-         without the reload: it is cut off from the API (the token in storage
-         may be somebody else's now), the signed-in screens come off the page
-         and the softphone takes nothing new - and the reload waits until what
-         is in progress has ended. Where the Session Terminated notice is up by
-         then, it stays, and its Okay does the leaving. */
+         the call did not cause this. The call is kept, on the notice's own
+         strip, and the reload waits until what is in progress has ended.
+         Where the Session Terminated notice is up by then, it stays, and its
+         Okay does the leaving. */
       if (somethingIsLiveHere()) {
-        endSessionForThisTab();
         whenNothingIsLiveHere(() => {
           if (!sessionEndNoticeIsUp()) window.location.reload();
         });

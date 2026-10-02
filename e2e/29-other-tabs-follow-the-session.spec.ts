@@ -59,6 +59,44 @@ test('another session taking this one\'s place reloads the tab, so it never carr
   expect(await second.evaluate(() => window.localStorage.getItem('ucaas-public-token'))).toBe('another-persons-token');
 });
 
+/* The reload can be refused. A tab with a live call, joined to a campaign or
+   saving a recording asks "leave this page?", and pressing Stay keeps it. It
+   used to keep the first person's screens with it - and, once a different
+   token was in storage, to send the second person's. */
+test('a tab that refuses the reload still loses its screens, and sends nothing under the other token', async ({ context }) => {
+  const [first, second] = await twoTabs(context);
+  await expect(second.getByText('Grace Hopper').first()).toBeVisible();
+
+  /* The tab asks before it is left, and the answer is Stay. The click is what
+     lets a browser show that question at all. */
+  await second.getByRole('heading', { name: 'People' }).first().click();
+  await second.evaluate(() => {
+    window.addEventListener('beforeunload', (event) => {
+      event.preventDefault();
+      event.returnValue = 'There is an ongoing call.';
+    });
+  });
+  second.on('dialog', (dialog) => { void dialog.dismiss(); });
+  const sent: string[] = [];
+  second.on('request', (request) => {
+    if (request.url().includes('/api/')) sent.push(`${request.headers().authorization || 'no token'} ${new URL(request.url()).pathname}`);
+  });
+
+  await first.evaluate(() => window.localStorage.setItem('ucaas-public-token', 'another-persons-token'));
+
+  /* The screens are gone and the notice is in their place... */
+  await expect(second.getByTestId('session-ended')).toBeVisible({ timeout: 20_000 });
+  await expect(second.getByText('Grace Hopper')).toHaveCount(0);
+  await expect(second.getByRole('button', { name: 'Ada Lovelace', exact: true })).toHaveCount(0);
+  /* ...in the tab that stayed: it was not reloaded. */
+  await second.waitForTimeout(3_000);
+  expect(await second.evaluate(() => (window as any).__beforeTheChange)).toBe(true);
+  /* Nothing went out under the token that is now in storage, and the storage
+     that is now somebody else's is as they left it. */
+  expect(sent.filter((line) => line.includes('another-persons-token'))).toEqual([]);
+  expect(await second.evaluate(() => window.localStorage.getItem('ucaas-public-token'))).toBe('another-persons-token');
+});
+
 test('a change to anything else in storage, or the same token written again, reloads nothing', async ({ context }) => {
   const [first, second] = await twoTabs(context);
 

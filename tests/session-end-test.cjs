@@ -362,6 +362,18 @@ is('the notice says the call has not been ended', /has not been ended/.test(CALL
     [/data-testid="session-ended-call"/.test(notice), /muteCall\(call\.id\)/.test(notice), /endCall\(call\.id\)/.test(notice), /\b(makeCall|holdCall|unholdCall|answerCall|transferCall|switchActiveSession)\b/.test(notice)],
     [true, true, true, false]);
   is('and nothing is looked up for it', /apiClient|useQuery\(|fetch\(/.test(notice.replace(/useQueryClient/g, '')), false);
+  /* The other-tabs handler. The reload can be refused ("leave this page?" -
+     Stay), so it is not what takes the screens away: the session is ended for
+     the tab first, without touching storage, and only then is the reload
+     tried - and not at all while a call or a meeting is in progress. */
+  const provider = read('context', 'user-context.tsx');
+  const handler = provider.slice(provider.indexOf('const onStorage'), provider.indexOf("window.addEventListener('storage', onStorage)"));
+  const code = handler.replace(/\/\*[\s\S]*?\*\//g, '');
+  const at = (text) => code.indexOf(text);
+  is('the session is ended for the tab before any reload is tried', at('endSessionForThisTab();') > 0 && at('endSessionForThisTab();') < at('window.location.reload()'), true);
+  is('and not only when something is live', at('endSessionForThisTab();') < at('if (somethingIsLiveHere())'), true);
+  is('it never uses the ending that touches storage', /endSessionHere\(|signOutHere\(|dropSessionHere\(|localStorage\.(removeItem|clear|setItem)/.test(code), false);
+  is('under a call or a meeting the reload waits', /if \(somethingIsLiveHere\(\)\) \{\s*whenNothingIsLiveHere\(\(\) => \{\s*if \(!sessionEndNoticeIsUp\(\)\) window\.location\.reload\(\);\s*\}\);\s*return;\s*\}/.test(code), true);
   const menu = read('components', 'custom', 'header', 'AvatarContent', 'index.tsx');
   is('Sign out asks before it ends a call', [/signOutAsksFirst\(\{ calls: liveCalls\.length, meeting: Boolean\(isRoomJoined\) \}\)/.test(menu), /onClick=\{pressSignOut\}/.test(menu), /onClick=\{\(\) => \{\s*logoutDevice\(\);/.test(menu)], [true, true, false]);
 }
