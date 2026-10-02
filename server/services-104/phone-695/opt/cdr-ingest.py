@@ -67,6 +67,14 @@ import xml.etree.ElementTree as ET
 
 import pymysql
 
+# MCM_CDR_PARK (2 Oct 2026): Call Park in the call records, see cdr_park.py.
+# The loader must keep running if that file is ever missing.
+try:
+    import cdr_park
+except Exception as _park_import_error:
+    cdr_park = None
+    print(f"  cdr_park unavailable, park is not recorded: {_park_import_error}")
+
 CDR_DIR = "/opt/call-recordings/cdr"
 DONE_DIR = os.path.join(CDR_DIR, "processed")
 SKIP_DIR = os.path.join(CDR_DIR, "skipped")
@@ -865,6 +873,11 @@ def parse(path):
     if blocked:
         status = "SPAM" if blocked.startswith("spam") else "BLOCKED"
 
+    # MCM_CDR_PARK: this leg's parks (None for a call never parked), and
+    # whether it is the leg a colleague dialled (*71) to pick a call up.
+    park = cdr_park.park_facts(g) if cdr_park else None
+    park_pickup = bool(cdr_park and cdr_park.is_pickup_leg(g))
+
     bridge_uuid = cut(g("bridge_uuid"), 36)
     signal_bond = cut(g("signal_bond"), 36)
 
@@ -919,7 +932,15 @@ def parse(path):
         # the uuid to look for a partner by: bridge_uuid only exists once a
         # call actually connects, so a call that never bridged falls back to
         # signal_bond, which is set at call setup regardless of outcome.
-        "_correlation_uuid": bridge_uuid or signal_bond,
+        # MCM_CDR_PARK: a pickup leg is never merged into a call - it used to
+        # overwrite the call's row with "destination *71". A parked leg pairs
+        # with the call's other ORIGINAL leg, not with whoever picked it up
+        # (after a pickup its bridge_uuid names the pickup leg).
+        "_correlation_uuid": (None if park_pickup else
+                              ((park or {}).get("origin") if (park or {}).get("origin") != uuid else None)
+                              or bridge_uuid or signal_bond),
+        "_park": park,
+        "_park_pickup": park_pickup,
         # When FreeSWITCH forks a call to several registered endpoints (a ring
         # group), or bridges a transfer, each leg it originates points back at
         # the call that spawned it. Such a leg is a fragment of that call, not a
@@ -1581,6 +1602,7 @@ def main():
     stats = {"inserted": 0, "merged": 0, "internal": 0, "child_legs": 0, "already": 0, "no_tenant": 0, "bad": 0,
              "poison": 0, "failed": 0}
     conns = {}
+    park_pending = []  # MCM_CDR_PARK: (db, leg uuid, facts) to put on the call's row
 
     for path in files:
         try:
@@ -1613,6 +1635,20 @@ def main():
         conn = conns[db]
 
         widths = column_widths(conn, db)
+
+        # MCM_CDR_PARK: write the parks of a parked leg; name who picked a call
+        # up when the pickup leg arrives. Never fatal: the call itself must be
+        # recorded whether or not its park can be.
+        if cdr_park and apply_ and (row.get("_park") or row.get("_park_pickup")):
+            try:
+                if row.get("_park"):
+                    cdr_park.record(conn, db, row["xml_cdr_uuid"], row["_park"],
+                                    lambda leg: cdr_park.extension_of(cdr_park.find_cdr(leg, CDR_DIR, DONE_DIR)))
+                    park_pending.append((db, row["xml_cdr_uuid"], row["_park"]))
+                else:
+                    cdr_park.name_picker(conn, db, row["xml_cdr_uuid"], cdr_park.extension_of(path))
+            except Exception as exc:
+                print(f"  park not recorded for {os.path.basename(path)}: {type(exc).__name__}: {exc}")
         try:
             with conn.cursor() as cur:
                 cur.execute(
@@ -1728,7 +1764,7 @@ def main():
                 # Stored, never shown: keeping the row means nothing is lost and the
                 # decision is reversible, while every report already filters on
                 # is_deleted.
-                child = is_child_leg(row) or hide_receiving
+                child = is_child_leg(row) or hide_receiving or bool(row.get("_park_pickup"))
                 if child:
                     row = {**row, "is_deleted": "Y"}
                     stats["child_legs"] += 1
@@ -1769,6 +1805,15 @@ def main():
                 pass
             conns.pop(db, None)
             continue
+
+    # MCM_CDR_PARK: the call rows exist now; put each park summary on its row.
+    for park_db, park_leg, park_facts_ in park_pending:
+        try:
+            if park_db not in conns:
+                conns[park_db] = connect(env, park_db)
+            cdr_park.stamp_call_row(conns[park_db], park_db, park_leg, park_facts_)
+        except Exception as exc:
+            print(f"  [{park_db}] park summary not written for {park_leg}: {type(exc).__name__}: {exc}")
 
     verb = "inserted" if apply_ else "would insert"
     mverb = "merged" if apply_ else "would merge"
