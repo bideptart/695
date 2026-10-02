@@ -24,6 +24,8 @@ export interface ParkedCall {
   caller_name: string;
   seconds: number;
   pickup: string;
+  /** the extension that parked it; '' when the switch did not say */
+  parked_by: string;
 }
 
 export const PARK_POLL_MS = 5000;
@@ -67,6 +69,7 @@ export const parkedRowsFrom = (resp: any): ParkedCall[] => {
       caller_name: String(r.caller_name || ''),
       seconds: Number.isFinite(Number(r.seconds)) ? Math.max(0, Math.floor(Number(r.seconds))) : 0,
       pickup: String(r.pickup || `*${r.slot}`),
+      parked_by: String(r.parked_by || ''),
     }));
 };
 
@@ -186,6 +189,9 @@ const ParkedCallsStrip = ({
         <span key={row.uuid || row.slot} className="flex items-center gap-2 rounded-md bg-white/70 px-2 py-1">
           <span className="font-mono text-xs text-amber-800">{row.slot}</span>
           <span>{parkedCallLabel(row)}</span>
+          {row.parked_by ? (
+            <span className="text-xs text-amber-700">parked by {row.parked_by}</span>
+          ) : null}
           <span className="font-mono text-xs tabular-nums text-amber-700">{mmss(row.seconds + tick)}</span>
           <button
             type="button"
