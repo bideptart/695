@@ -18,6 +18,7 @@ import {
   stopMediaStream,
 } from '@/services/jitsi/media-cleanup';
 import { NoiseSuppressionEffect } from '@/services/jitsi/NoiseSuppressionEffect';
+import { cameraHeight, mediaPrefs } from '@/lib/meeting-media-prefs';
 import moment from 'moment';
 import { createContext, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -43,7 +44,8 @@ function canEnableNoiseSuppression(localAudio: any) {
 }
 
 async function enableNoiseSuppression(track: any = null) {
-  if (!canEnableNoiseSuppression(track)) return;
+  // Switched off in the join popup's Video Enhancements: leave the mic as is.
+  if (!mediaPrefs.noiseSuppression || !canEnableNoiseSuppression(track)) return;
   try {
     await track.setEffect(new NoiseSuppressionEffect());
     console.log('Noise suppression enabled.');
@@ -1009,6 +1011,7 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
           const mediaGeneration = mediaGenerationRef.current;
           const localVideoTrack = await window.JitsiMeetJS.createLocalTracks({
             devices: ['video'],
+            resolution: cameraHeight(),
           });
           if (await discardCreatedTracksIfStale(mediaGeneration, localVideoTrack)) return;
           const filteredTrack =
@@ -1139,38 +1142,51 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
     }
   }, [state.roomInstance, state.localVideoTrack]);
 
-  const updateMaxFrameHeight = (participants: number) => {
-    if (!state.jitsiConnection) {
-      return;
-    }
-    let newMaxFrameHeight;
-
+  /* Video quality. Sending: the camera always offers its full resolution and
+     simulcast lets the bridge pick a layer per viewer. Receiving: the speaker
+     or presenter on stage at full quality, other tiles by room size. This
+     replaced a ladder that ran only when your own camera was added, so it
+     never changed after joining and capped everyone (stage included) at
+     360p with 3-4 people and 180p with 5 or more. An explicit choice in
+     More options > Video quality still wins. */
+  const applyVideoQuality = () => {
+    const room = state.roomInstance;
+    if (!room || !room.isJoined?.()) return;
     const preference = state.videoQualityPreference;
-    if (preference && preference !== 'auto') {
-      // An explicit choice wins over the participant-count ladder below.
-      newMaxFrameHeight = VIDEO_QUALITY_HEIGHTS[preference];
-    } else if (participants === 1) {
-      newMaxFrameHeight = 2160;
-    } else {
-      if (participants <= 2) {
-        newMaxFrameHeight = 720;
-      } else if (participants <= 4) {
-        newMaxFrameHeight = 360;
+    const remoteCount = state?.participantsIds?.size ?? 0;
+    try {
+      if (preference && preference !== 'auto') {
+        const height = VIDEO_QUALITY_HEIGHTS[preference];
+        room.setSenderVideoConstraint(height);
+        room.setReceiverVideoConstraint(height);
+        return;
+      }
+      room.setSenderVideoConstraint(cameraHeight());
+      const tileHeight = remoteCount <= 3 ? 720 : remoteCount <= 8 ? 360 : 180;
+      const onStage = String(state.currentActiveScreenShareId || state.dominantSpeaker || '');
+      const onStageIsRemote = Boolean(onStage) && onStage !== String(room.myUserId?.() || '');
+      /* This lib-jitsi-meet signals by source name: on-stage video is named
+         by its track source ("<endpoint>-v0"), not by participant - passing
+         endpoints throws. A screen share wins over the camera. */
+      const stageTracks = onStageIsRemote ? state.remoteTracks?.[onStage] || {} : {};
+      const stageTrack =
+        stageTracks.desktop ||
+        stageTracks.camera ||
+        room.getParticipantById?.(onStage)?.getTracksByMediaType?.('video')?.[0];
+      const stageSource = onStageIsRemote ? stageTrack?.getSourceName?.() : undefined;
+      if (typeof room.setReceiverConstraints === 'function') {
+        room.setReceiverConstraints({
+          lastN: -1,
+          onStageSources: stageSource ? [stageSource] : [],
+          defaultConstraints: { maxHeight: tileHeight },
+          constraints: stageSource ? { [stageSource]: { maxHeight: 1080 } } : {},
+        });
       } else {
-        newMaxFrameHeight = 180;
+        room.setReceiverVideoConstraint(stageSource ? 720 : tileHeight);
       }
-    }
-
-    if (state.roomInstance && state.currentMaxFrameHeight !== newMaxFrameHeight) {
-      setState((prev) => ({
-        ...prev,
-        currentMaxFrameHeight: newMaxFrameHeight,
-      }));
-
-      if (state.roomInstance.getLocalTracks().some((t: any) => t.getType() === 'video')) {
-        state.roomInstance.setSenderVideoConstraint(newMaxFrameHeight);
-      }
-      state.roomInstance.setReceiverVideoConstraint(newMaxFrameHeight);
+      setState((prev) => ({ ...prev, currentMaxFrameHeight: tileHeight }));
+    } catch (err) {
+      console.warn('Could not apply video quality', err);
     }
   };
 
@@ -1232,6 +1248,7 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
           }
           const localVideoTrack = await window.JitsiMeetJS.createLocalTracks({
             devices: ['video'],
+            resolution: cameraHeight(),
             cameraDeviceId: state.cameraDeviceId || undefined,
           });
           if (await discardCreatedTracksIfStale(mediaGeneration, localVideoTrack)) {
@@ -1360,10 +1377,7 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
     if (!state.roomInstance) return;
 
     const handleTrackAdded = (track: any) => {
-      if (track.isLocal() && track.getType() === 'video') {
-        const participantCount = (state?.participantsIds?.size ?? 0) + 1;
-        updateMaxFrameHeight(participantCount);
-      }
+      if (track.isLocal() && track.getType() === 'video') applyVideoQuality();
     };
 
     state.roomInstance.on(window.JitsiMeetJS.events.conference.TRACK_ADDED, handleTrackAdded);
@@ -1372,6 +1386,19 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
       state.roomInstance.off(window.JitsiMeetJS.events.conference.TRACK_ADDED, handleTrackAdded);
     };
   }, [state.roomInstance, state?.participantsIds?.size]);
+
+  // Re-applied whenever who is in the room, on stage, or the chosen quality changes.
+  useEffect(() => {
+    applyVideoQuality();
+  }, [
+    state.roomInstance,
+    state.isRoomJoined,
+    state.participantsIds?.size,
+    state.dominantSpeaker,
+    state.currentActiveScreenShareId,
+    state.videoQualityPreference,
+    state.remoteTracks,
+  ]);
 
   const onTrackAdded = (track: any) => {
     console.log('Track Added ===>', track);
@@ -1781,6 +1808,11 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
     }
   }, [state.isTestingMic]);
 
+  /** The browser's "default" entry when it offers one, else the first device. */
+  function pickDefaultDevice(list: any[] = []) {
+    return (list.find((d: any) => d?.deviceId === 'default') || list[0])?.deviceId;
+  }
+
   async function groupDevicesByKind(devices: any) {
     return {
       micDevices: devices.filter((device: any) => device.kind === 'audioinput'),
@@ -1846,21 +1878,27 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
         const device = await getMediaDevices();
         if (isProviderMountedRef.current) {
           setState((prev) => ({ ...prev, devices: device }));
-          setCameraDeviceId(device?.cameraDevices?.[0]?.deviceId);
+          /* Plugging in a headset used to switch the camera back to the first
+             one listed; keep the chosen camera while it is still there. */
+          const current = latestStateRef.current?.cameraDeviceId;
+          if (!current || !device?.cameraDevices?.some((d: any) => d.deviceId === current)) {
+            setCameraDeviceId(pickDefaultDevice(device?.cameraDevices));
+          }
         }
       };
       navigator.mediaDevices.addEventListener('devicechange', handleDeviceChange);
 
       const device = await getMediaDevices();
       setState((prev) => ({ ...prev, devices: device }));
+      // The system "Default" mic and speaker, not whichever is listed first.
       if (!state.cameraDeviceId) {
-        setCameraDeviceId(device?.cameraDevices?.[0]?.deviceId);
+        setCameraDeviceId(pickDefaultDevice(device?.cameraDevices));
       }
       if (!state.micDeviceId) {
-        setMicDeviceId(device?.micDevices?.[0]?.deviceId);
+        setMicDeviceId(pickDefaultDevice(device?.micDevices));
       }
       if (!state.speakerDeviceId) {
-        setSpeakerDeviceId(device?.speakerDevices?.[0]?.deviceId);
+        setSpeakerDeviceId(pickDefaultDevice(device?.speakerDevices));
       }
 
       const removeListener = () => {
@@ -1881,6 +1919,7 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
         const mediaGeneration = mediaGenerationRef.current;
         const newVideoTracks = await window.JitsiMeetJS.createLocalTracks({
           devices: ['video'],
+          resolution: cameraHeight(),
           cameraDeviceId: deviceId,
         });
         if (await discardCreatedTracksIfStale(mediaGeneration, newVideoTracks)) return;
@@ -1941,6 +1980,7 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
         const avPreviewGeneration = ++avVideoPreviewGenerationRef.current;
         const newVideoTracks = await window.JitsiMeetJS.createLocalTracks({
           devices: ['video'],
+          resolution: cameraHeight(),
           cameraDeviceId: state.cameraDeviceId,
         });
         if (

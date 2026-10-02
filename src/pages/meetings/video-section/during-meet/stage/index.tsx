@@ -1,5 +1,5 @@
 import { useJitsi } from '@/hooks/use-jitsi';
-import { ChevronDown, ChevronUp, Eye, Maximize2, Minimize2, PenLine, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Eye, PenLine } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import LocalTrackContainer, { useLocalParticipantId } from '../local-track-container';
 import { CaptionsPill } from '../meet-footer/widgets/Subtitles';
@@ -7,7 +7,7 @@ import PersentationTrackContainer from '../presenting-track-container';
 import IndividualTrack from '../remote-track-container/individual-track';
 import { useRoom } from '../room-context';
 import { computeGallery, normalizeParticipantId } from '../room-utils';
-import Whiteboard from '../whiteboard';
+import WhiteboardView from '../whiteboard';
 
 const isLiveTrack = (track: any) => Boolean(track && !track?.muted && !track?.isMuted?.());
 
@@ -51,70 +51,6 @@ const FloatingReactions = () => {
           {item.emoji}
         </span>
       ))}
-    </div>
-  );
-};
-
-const WhiteboardView = ({ onHide }: { onHide: () => void }) => {
-  const { whiteBoardState, handleWhiteBoard, userID, userName } = useJitsi();
-  const panelRef = useRef<HTMLDivElement | null>(null);
-  const [isFull, setIsFull] = useState(false);
-  const isOwner =
-    normalizeParticipantId(whiteBoardState?.startedBy || '') ===
-    normalizeParticipantId(userID || '');
-
-  useEffect(() => {
-    const onChange = () => setIsFull(document.fullscreenElement === panelRef.current);
-    document.addEventListener('fullscreenchange', onChange);
-    return () => document.removeEventListener('fullscreenchange', onChange);
-  }, []);
-
-  const toggleFull = async () => {
-    try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else await panelRef.current?.requestFullscreen?.();
-    } catch (err) {
-      console.warn('Whiteboard fullscreen toggle failed', err);
-    }
-  };
-
-  return (
-    <div className="live-whiteboard" ref={panelRef} aria-label="Whiteboard">
-      <div className="live-wb-bar">
-        <PenLine className="h-4 w-4" />
-        <span className="live-wb-title">
-          Whiteboard
-          <span className="live-desc">
-            {isOwner
-              ? 'You started it'
-              : `Started by ${whiteBoardState?.startedByName || 'someone'}`}
-          </span>
-        </span>
-        <button type="button" className="live-pill" onClick={toggleFull}>
-          {isFull ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-          <span className="live-hide-sm">{isFull ? 'Exit full screen' : 'Full screen'}</span>
-        </button>
-        <button
-          type="button"
-          className="live-pill"
-          onClick={() => {
-            if (isOwner) {
-              handleWhiteBoard({
-                isWhiteBoardopen: false,
-                startedBy: userID,
-                startedByName: userName,
-              });
-            }
-            onHide();
-          }}
-        >
-          <X className="h-4 w-4" />
-          <span>{isOwner ? 'Close' : 'Back to video'}</span>
-        </button>
-      </div>
-      <div className="live-wb-body">
-        <Whiteboard />
-      </div>
     </div>
   );
 };

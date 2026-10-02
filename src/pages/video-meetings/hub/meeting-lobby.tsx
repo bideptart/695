@@ -12,18 +12,28 @@ import {
   Mic,
   MicOff,
   RefreshCw,
+  RotateCcw,
+  SlidersHorizontal,
+  Sparkles,
   Video,
   VideoOff,
   Volume2,
   X,
 } from 'lucide-react';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { createMeeting } from '@/services/api';
 import { useUser } from '@/hooks/use-user';
 import { handleAlert } from '@/lib/utils';
 import { playTestTone, useStreamLevel } from '@/lib/media-preview';
 import { meetingTabUrl, saveJoinPrefs } from '@/lib/meeting-join-prefs';
+import {
+  DEFAULT_ADJUSTMENTS,
+  adjustmentsActive,
+  mediaPrefs,
+  type VideoAdjustments,
+} from '@/lib/meeting-media-prefs';
 import { getVirtualBackgroundList } from '@/services/jitsi/virtual-background/constants';
-import { createVirtualBackgroundEffect } from '@/services/jitsi/virtual-background/toggleBackgroundsEffect';
+import { createCameraEffect } from '@/services/jitsi/virtual-background/toggleBackgroundsEffect';
 import {
   BLUR_BACKGROUND,
   NO_BACKGROUND,
@@ -36,10 +46,10 @@ import './meeting-lobby.css';
 
 /*
  * Start / join popup (prototype "Start Meeting" lobby, #startModalOverlay).
- * Devices, mic/camera and background are chosen here on the browser's own
- * media; the primary button then opens the meeting in a new tab, which joins
- * straight away with these choices (see lib/meeting-join-prefs and the
- * auto-join in video-section/pre-meet/av-modal).
+ * Devices, mic/camera, background and Video Enhancements are chosen here on
+ * the browser's own media; the primary button opens the meeting in a new tab
+ * that joins straight away with these choices (lib/meeting-join-prefs, and
+ * the auto-join in video-section/pre-meet/av-modal).
  */
 
 type Mode = 'start' | 'join';
@@ -47,10 +57,44 @@ type DeviceLists = { mics: MediaDeviceInfo[]; cams: MediaDeviceInfo[]; speakers:
 type Background = Record<string, any>;
 
 const METER_BARS = 10;
+const START_TIMEOUT_MS = 10000;
 const EMPTY_DEVICES: DeviceLists = { mics: [], cams: [], speakers: [] };
+const APPEARANCE = ['Off', 'Low', 'Medium', 'High'] as const;
+const SLIDERS: Array<{ key: keyof VideoAdjustments; label: string; min: number; max: number }> = [
+  { key: 'smoothness', label: 'Smoothness', min: 0, max: 100 },
+  { key: 'brightness', label: 'Brightness', min: -50, max: 50 },
+  { key: 'contrast', label: 'Contrast', min: -50, max: 50 },
+  { key: 'saturation', label: 'Saturation', min: -50, max: 50 },
+  { key: 'sharpness', label: 'Sharpness', min: -50, max: 50 },
+  { key: 'warmth', label: 'Warmth', min: -50, max: 50 },
+  { key: 'exposure', label: 'Exposure', min: -50, max: 50 },
+];
 
 const stopStream = (stream: MediaStream | null | undefined) =>
   stream?.getTracks().forEach((t) => t.stop());
+
+const withTimeout = <T,>(promise: Promise<T>, ms: number) =>
+  new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(
+      () => reject(Object.assign(new Error('timeout'), { name: 'TimeoutError' })),
+      ms,
+    );
+    promise.then(
+      (v) => {
+        window.clearTimeout(timer);
+        resolve(v);
+      },
+      (e) => {
+        window.clearTimeout(timer);
+        reject(e);
+      },
+    );
+  });
+
+const describeStartError = (err: any) =>
+  err?.name === 'TimeoutError'
+    ? "The camera didn't start. Close other apps or tabs using it, then press Retry."
+    : describeMediaError(err);
 
 const browserTimezone = () => {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -65,6 +109,41 @@ const makePassword = () => {
 };
 
 const deviceLabel = (d: MediaDeviceInfo, i: number, kind: string) => d.label || `${kind} ${i + 1}`;
+
+/** The browser's "default" entry if it offers one, else the first device. */
+const pickDefault = (list: MediaDeviceInfo[]) =>
+  (list.find((d) => d.deviceId === 'default') || list[0])?.deviceId || '';
+
+const videoConstraints = (camId: string, hd: boolean): MediaTrackConstraints => ({
+  ...(camId ? { deviceId: { exact: camId } } : {}),
+  width: { ideal: hd ? 1280 : 640 },
+  height: { ideal: hd ? 720 : 360 },
+  frameRate: { ideal: 30, max: 30 },
+});
+
+const Switch = ({
+  on,
+  onChange,
+  label,
+  disabled = false,
+}: {
+  on: boolean;
+  onChange: (v: boolean) => void;
+  label: string;
+  disabled?: boolean;
+}) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={on}
+    aria-label={label}
+    disabled={disabled}
+    className={`vmx-lobby-switch${on ? ' is-on' : ''}`}
+    onClick={() => onChange(!on)}
+  >
+    <span />
+  </button>
+);
 
 const MeetingLobby = ({
   mode,
@@ -88,27 +167,40 @@ const MeetingLobby = ({
   const [micId, setMicId] = useState('');
   const [camId, setCamId] = useState('');
   const [speakerId, setSpeakerId] = useState('');
+  const [startState, setStartState] = useState<'starting' | 'ready' | 'failed'>('starting');
   const [mediaError, setMediaError] = useState('');
+  const [attempt, setAttempt] = useState(0);
   const [rawVideo, setRawVideo] = useState<MediaStream | null>(null);
   const [shownVideo, setShownVideo] = useState<MediaStream | null>(null);
   const [audio, setAudio] = useState<MediaStream | null>(null);
   const [backgrounds, setBackgrounds] = useState<Array<{ uuid: string; background: string }>>([]);
   const [background, setBackground] = useState<Background>(NO_BACKGROUND);
-  const [bgBusy, setBgBusy] = useState(false);
+  const [fxBusy, setFxBusy] = useState(false);
+  const [noiseSuppression, setNoiseSuppression] = useState(true);
+  const [mirror, setMirror] = useState(true);
+  const [hd, setHd] = useState(true);
+  const [adjust, setAdjust] = useState<VideoAdjustments>({ ...DEFAULT_ADJUSTMENTS });
   const [needPassword, setNeedPassword] = useState(false);
   const [password, setPassword] = useState(makePassword);
   const [showPassword, setShowPassword] = useState(false);
   const [speakerTest, setSpeakerTest] = useState<'' | 'playing' | 'done' | 'failed'>('');
   const [busy, setBusy] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const streamsRef = useRef<{ raw: MediaStream | null; audio: MediaStream | null; effect: any }>({
-    raw: null,
+  const live = useRef<{ video: MediaStream | null; audio: MediaStream | null; effect: any }>({
+    video: null,
     audio: null,
     effect: null,
   });
 
+  /* The preview's effect reads the adjustments every frame from this module
+     state, so slider moves show without rebuilding the effect. */
+  useEffect(() => {
+    mediaPrefs.adjustments = adjust;
+  }, [adjust]);
+  const adjustOn = adjustmentsActive(adjust);
+
   /* ---------- devices ---------- */
-  const refreshDevices = useCallback(async () => {
+  const listDevices = useCallback(async () => {
     try {
       const all = await navigator.mediaDevices.enumerateDevices();
       const lists: DeviceLists = {
@@ -117,111 +209,150 @@ const MeetingLobby = ({
         speakers: all.filter((d) => d.kind === 'audiooutput' && d.deviceId),
       };
       setDevices(lists);
-      setMicId((id) => (lists.mics.some((d) => d.deviceId === id) ? id : lists.mics[0]?.deviceId || ''));
-      setCamId((id) => (lists.cams.some((d) => d.deviceId === id) ? id : lists.cams[0]?.deviceId || ''));
-      setSpeakerId((id) =>
-        lists.speakers.some((d) => d.deviceId === id) ? id : lists.speakers[0]?.deviceId || '',
-      );
+      return lists;
     } catch {
       setDevices(EMPTY_DEVICES);
+      return EMPTY_DEVICES;
     }
   }, []);
 
+  const setVideoStream = (stream: MediaStream | null) => {
+    if (live.current.video && live.current.video !== stream) stopStream(live.current.video);
+    live.current.video = stream;
+    setRawVideo(stream);
+  };
+  const setAudioStream = (stream: MediaStream | null) => {
+    if (live.current.audio && live.current.audio !== stream) stopStream(live.current.audio);
+    live.current.audio = stream;
+    setAudio(stream);
+  };
+
+  /* Start: one request for camera and microphone with no device pinned, the
+     form browsers handle most reliably; the "Default" entries are then
+     selected. A camera another app holds can leave the request hanging, so
+     it gives up after 10 s and offers Retry instead of spinning forever. */
   useEffect(() => {
     let cancelled = false;
-    // Ask once for both, so device labels are filled in, then list them.
-    navigator.mediaDevices
-      ?.getUserMedia({ audio: true, video: true })
-      .then((probe) => {
-        stopStream(probe);
-        if (!cancelled) setMediaError('');
-      })
-      .catch((err) => !cancelled && setMediaError(describeMediaError(err)))
-      .finally(() => !cancelled && void refreshDevices());
-    navigator.mediaDevices?.addEventListener?.('devicechange', refreshDevices);
+    setStartState('starting');
+    setMediaError('');
+    const start = async () => {
+      let stream: MediaStream | null = null;
+      try {
+        stream = await withTimeout(
+          navigator.mediaDevices.getUserMedia({ audio: true, video: videoConstraints('', true) }),
+          START_TIMEOUT_MS,
+        );
+      } catch (err) {
+        // Camera trouble should not cost the microphone, and vice versa.
+        if (cancelled) return;
+        setMediaError(describeStartError(err));
+        try {
+          stream = await withTimeout(navigator.mediaDevices.getUserMedia({ audio: true }), START_TIMEOUT_MS);
+        } catch {
+          stream = null;
+        }
+      }
+      if (cancelled) return stopStream(stream);
+      const lists = await listDevices();
+      if (cancelled) return stopStream(stream);
+      const videoTrack = stream?.getVideoTracks()[0];
+      const audioTrack = stream?.getAudioTracks()[0];
+      setVideoStream(videoTrack ? new MediaStream([videoTrack]) : null);
+      setAudioStream(audioTrack ? new MediaStream([audioTrack]) : null);
+      const openedCam = videoTrack?.getSettings().deviceId || '';
+      setCamId(lists.cams.some((d) => d.deviceId === openedCam) ? openedCam : pickDefault(lists.cams));
+      setMicId(pickDefault(lists.mics));
+      setSpeakerId(pickDefault(lists.speakers));
+      setStartState(videoTrack || audioTrack ? 'ready' : 'failed');
+      if (videoTrack) setMediaError('');
+    };
+    void start();
+    navigator.mediaDevices?.addEventListener?.('devicechange', listDevices);
     getVirtualBackgroundList().then((res: any) => {
       if (!cancelled && res?.status === 200) setBackgrounds(res.data || []);
     });
     return () => {
       cancelled = true;
-      navigator.mediaDevices?.removeEventListener?.('devicechange', refreshDevices);
+      navigator.mediaDevices?.removeEventListener?.('devicechange', listDevices);
     };
-  }, [refreshDevices]);
+  }, [attempt, listDevices]);
 
-  /* ---------- camera ---------- */
-  useEffect(() => {
-    if (!camOn || !camId) {
-      setRawVideo(null);
-      return;
+  /* A device picked in a list, the camera switch or HD: reopen just that one. */
+  const reopenCamera = useCallback(async (id: string, wantHd: boolean) => {
+    try {
+      const s = await withTimeout(
+        navigator.mediaDevices.getUserMedia({ video: videoConstraints(id, wantHd) }),
+        START_TIMEOUT_MS,
+      );
+      setVideoStream(s);
+      setMediaError('');
+    } catch (err) {
+      setVideoStream(null);
+      setMediaError(describeStartError(err));
     }
-    let cancelled = false;
-    let stream: MediaStream | null = null;
-    navigator.mediaDevices
-      .getUserMedia({ video: { deviceId: { exact: camId }, width: { ideal: 1280 }, height: { ideal: 720 } } })
-      .then((s) => {
-        if (cancelled) return stopStream(s);
-        stream = s;
-        streamsRef.current.raw = s;
-        setRawVideo(s);
-      })
-      .catch((err) => !cancelled && setMediaError(describeMediaError(err)));
-    return () => {
-      cancelled = true;
-      stopStream(stream);
-      if (streamsRef.current.raw === stream) streamsRef.current.raw = null;
-    };
-  }, [camOn, camId]);
+  }, []);
 
-  /* ---------- microphone (meter only; muting just disables the track) ---------- */
-  useEffect(() => {
-    if (!micId) return;
-    let cancelled = false;
-    let stream: MediaStream | null = null;
-    navigator.mediaDevices
-      .getUserMedia({ audio: { deviceId: { exact: micId } } })
-      .then((s) => {
-        if (cancelled) return stopStream(s);
-        stream = s;
-        streamsRef.current.audio = s;
-        setAudio(s);
-      })
-      .catch(() => !cancelled && setAudio(null));
-    return () => {
-      cancelled = true;
-      stopStream(stream);
-      if (streamsRef.current.audio === stream) streamsRef.current.audio = null;
-    };
-  }, [micId]);
+  const reopenMic = useCallback(async (id: string) => {
+    try {
+      const s = await withTimeout(
+        navigator.mediaDevices.getUserMedia({ audio: id ? { deviceId: { exact: id } } : true }),
+        START_TIMEOUT_MS,
+      );
+      setAudioStream(s);
+    } catch {
+      setAudioStream(null);
+    }
+  }, []);
+
+  const pickCamera = (id: string) => {
+    setCamId(id);
+    if (camOn) void reopenCamera(id, hd);
+  };
+  const toggleCamera = () => {
+    const next = !camOn;
+    setCamOn(next);
+    if (next) void reopenCamera(camId, hd);
+    else setVideoStream(null);
+  };
+  const toggleHd = (next: boolean) => {
+    setHd(next);
+    if (camOn) void reopenCamera(camId, next);
+  };
+  const pickMic = (id: string) => {
+    setMicId(id);
+    void reopenMic(id);
+  };
 
   useEffect(() => {
     audio?.getAudioTracks().forEach((t) => (t.enabled = micOn));
   }, [audio, micOn]);
 
-  /* ---------- background effect on the preview ---------- */
+  /* ---------- background + adjustments on the preview ---------- */
   useEffect(() => {
     if (!rawVideo) {
       setShownVideo(null);
       return;
     }
-    if (!background?.backgroundEffectEnabled) {
+    if (!background?.backgroundEffectEnabled && !adjustOn) {
       setShownVideo(rawVideo);
       return;
     }
     let cancelled = false;
     let effect: any = null;
-    setBgBusy(true);
-    createVirtualBackgroundEffect(background)
+    setFxBusy(true);
+    createCameraEffect(background)
       .then((fx: any) => {
-        if (cancelled || !fx) {
-          if (!fx && !cancelled) setShownVideo(rawVideo);
+        if (cancelled) return;
+        if (!fx) {
+          setShownVideo(rawVideo);
           return;
         }
         effect = fx;
-        streamsRef.current.effect = fx;
+        live.current.effect = fx;
         setShownVideo(fx.startEffect(rawVideo));
       })
       .catch(() => !cancelled && setShownVideo(rawVideo))
-      .finally(() => !cancelled && setBgBusy(false));
+      .finally(() => !cancelled && setFxBusy(false));
     return () => {
       cancelled = true;
       try {
@@ -229,9 +360,9 @@ const MeetingLobby = ({
       } catch {
         // already stopped
       }
-      if (streamsRef.current.effect === effect) streamsRef.current.effect = null;
+      if (live.current.effect === effect) live.current.effect = null;
     };
-  }, [rawVideo, background]);
+  }, [rawVideo, background, adjustOn]);
 
   useEffect(() => {
     const el = videoRef.current;
@@ -241,15 +372,14 @@ const MeetingLobby = ({
   }, [shownVideo]);
 
   const releaseMedia = useCallback(() => {
-    const { raw, audio: mic, effect } = streamsRef.current;
     try {
-      effect?.stopEffect?.();
+      live.current.effect?.stopEffect?.();
     } catch {
       // already stopped
     }
-    stopStream(raw);
-    stopStream(mic);
-    streamsRef.current = { raw: null, audio: null, effect: null };
+    stopStream(live.current.video);
+    stopStream(live.current.audio);
+    live.current = { video: null, audio: null, effect: null };
   }, []);
 
   useEffect(() => releaseMedia, [releaseMedia]);
@@ -259,6 +389,8 @@ const MeetingLobby = ({
   const litBars = Math.round(micLevel * METER_BARS);
   const passwordValid = !needPassword || /^[A-Za-z0-9@#$%&*!_-]{4,12}$/.test(password.trim());
   const meetingCode = String(meeting?.meetingId || '');
+  const setAdj = <K extends keyof VideoAdjustments>(key: K, value: VideoAdjustments[K]) =>
+    setAdjust((prev) => ({ ...prev, [key]: value }));
 
   const testSpeaker = async () => {
     setSpeakerTest('playing');
@@ -279,9 +411,11 @@ const MeetingLobby = ({
        it is pointed at the meeting once the room code is known. */
     const tab = window.open('', '_blank');
     try {
-      tab?.document.write('<title>Opening meeting…</title><p style="font-family:sans-serif">Opening meeting…</p>');
+      tab?.document.write(
+        '<title>Opening meeting…</title><body style="margin:0;background:#0a0f1e;color:#93a0bd;font:14px sans-serif;display:flex;align-items:center;justify-content:center;height:100vh">Opening meeting…</body>',
+      );
     } catch {
-      // cross-origin or blocked: harmless
+      // blocked: harmless
     }
     setBusy(true);
     try {
@@ -302,12 +436,13 @@ const MeetingLobby = ({
       }
       saveJoinPrefs({
         meetCode: code,
-        micOn,
-        camOn: camOn && !mediaError,
+        micOn: micOn && Boolean(audio),
+        camOn: camOn && Boolean(rawVideo),
         micId,
         camId,
         speakerId,
         background: background?.backgroundEffectEnabled ? background : null,
+        media: { noiseSuppression, mirror, hd, adjustments: adjust },
       });
       // Free the camera and mic before the meeting tab asks for them.
       releaseMedia();
@@ -344,6 +479,19 @@ const MeetingLobby = ({
       .join('')
       .slice(0, 2)
       .toUpperCase() || 'ME';
+  const stageCaption =
+    startState === 'starting'
+      ? 'Starting camera…'
+      : !camOn
+        ? 'Your camera is off'
+        : mediaError
+          ? 'Camera unavailable'
+          : 'Starting camera…';
+  const fxStatus = !audio
+    ? 'Microphone access is blocked, so noise suppression can’t run.'
+    : noiseSuppression
+      ? 'Noise suppression enabled.'
+      : 'Noise suppression is off.';
 
   return (
     <DialogPrimitive.Root open onOpenChange={(open) => !open && !busy && onClose()}>
@@ -401,7 +549,7 @@ const MeetingLobby = ({
               <div className="vmx-lobby-stage">
                 <video
                   ref={videoRef}
-                  className={cameraLive ? '' : 'is-hidden'}
+                  className={`${cameraLive ? '' : 'is-hidden'}${mirror ? ' is-mirrored' : ''}`}
                   autoPlay
                   playsInline
                   muted
@@ -409,13 +557,23 @@ const MeetingLobby = ({
                 {!cameraLive && (
                   <div className="vmx-lobby-face">
                     <span className="vmx-lobby-avatar">{initials}</span>
-                    <span>{mediaError ? 'Camera unavailable' : camOn ? 'Starting camera…' : 'Your camera is off'}</span>
+                    <span>{stageCaption}</span>
+                    {startState !== 'starting' && camOn && mediaError && (
+                      <button
+                        type="button"
+                        className="vmx-btn vmx-btn-outline vmx-btn-sm"
+                        onClick={() => setAttempt((n) => n + 1)}
+                      >
+                        <RotateCcw size={14} aria-hidden="true" />
+                        Retry
+                      </button>
+                    )}
                   </div>
                 )}
                 <span className="vmx-lobby-badge">
                   <span className={`vmx-lobby-dot${cameraLive ? ' is-on' : ''}`} aria-hidden="true" />
                   {cameraLive ? 'Camera is on' : 'Camera is off'}
-                  {bgBusy ? ' · applying background…' : ''}
+                  {fxBusy ? ' · applying effects…' : ''}
                 </span>
                 <span className="vmx-lobby-namebadge">{fullName}</span>
                 <div className="vmx-lobby-controls" role="group" aria-label="Microphone and camera">
@@ -432,7 +590,7 @@ const MeetingLobby = ({
                     type="button"
                     className={`vmx-lobby-ctl${camOn ? '' : ' is-off'}`}
                     aria-pressed={!camOn}
-                    onClick={() => setCamOn((v) => !v)}
+                    onClick={toggleCamera}
                   >
                     {camOn ? <Video size={18} /> : <VideoOff size={18} />}
                     <span>Camera</span>
@@ -496,7 +654,7 @@ const MeetingLobby = ({
                   id="vmxLobbyMic"
                   className="vmx-select"
                   value={micId}
-                  onChange={(e) => setMicId(e.target.value)}
+                  onChange={(e) => pickMic(e.target.value)}
                   disabled={!devices.mics.length}
                 >
                   {devices.mics.length ? (
@@ -506,7 +664,7 @@ const MeetingLobby = ({
                       </option>
                     ))
                   ) : (
-                    <option value="">No microphone found</option>
+                    <option value="">{startState === 'starting' ? 'Looking for microphones…' : 'No microphone found'}</option>
                   )}
                 </select>
                 <div className="vmx-lobby-meter" aria-hidden="true">
@@ -514,13 +672,15 @@ const MeetingLobby = ({
                     <span key={i} className={i < litBars ? 'is-lit' : ''} />
                   ))}
                   <em>
-                    {!audio
-                      ? 'No microphone'
-                      : !micOn
-                        ? 'Muted'
-                        : micLevel > 0.08
-                          ? 'Mic is working'
-                          : 'Say something to test'}
+                    {startState === 'starting'
+                      ? 'Starting microphone…'
+                      : !audio
+                        ? 'No microphone'
+                        : !micOn
+                          ? 'Muted'
+                          : micLevel > 0.08
+                            ? 'Mic is working'
+                            : 'Say something to test'}
                   </em>
                 </div>
 
@@ -531,7 +691,7 @@ const MeetingLobby = ({
                   id="vmxLobbyCam"
                   className="vmx-select"
                   value={camId}
-                  onChange={(e) => setCamId(e.target.value)}
+                  onChange={(e) => pickCamera(e.target.value)}
                   disabled={!devices.cams.length}
                 >
                   {devices.cams.length ? (
@@ -541,7 +701,7 @@ const MeetingLobby = ({
                       </option>
                     ))
                   ) : (
-                    <option value="">No camera found</option>
+                    <option value="">{startState === 'starting' ? 'Looking for cameras…' : 'No camera found'}</option>
                   )}
                 </select>
 
@@ -589,16 +749,7 @@ const MeetingLobby = ({
                       </h4>
                       <p className="vmx-lobby-hint">Require a password to join this meeting.</p>
                     </div>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={needPassword}
-                      aria-label="Require meeting password"
-                      className={`vmx-lobby-switch${needPassword ? ' is-on' : ''}`}
-                      onClick={() => setNeedPassword((v) => !v)}
-                    >
-                      <span />
-                    </button>
+                    <Switch on={needPassword} onChange={setNeedPassword} label="Require meeting password" />
                   </div>
                   {needPassword && (
                     <div className="vmx-lobby-row">
@@ -631,6 +782,110 @@ const MeetingLobby = ({
                   )}
                 </div>
               )}
+
+              <div className="vmx-lobby-card">
+                <div className="vmx-lobby-switchrow">
+                  <h4 className="vmx-lobby-card-title">
+                    <Sparkles size={15} aria-hidden="true" />
+                    Video Enhancements
+                  </h4>
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <button type="button" className="vmx-btn vmx-btn-outline vmx-btn-sm">
+                        <SlidersHorizontal size={14} aria-hidden="true" />
+                        Adjust
+                      </button>
+                    </PopoverTrigger>
+                    <PopoverContent align="end" side="top" className="vmx vmx-lobby-adjust">
+                      <p className="vmx-label">Appearance enhancement</p>
+                      <div className="vmx-lobby-seg" role="radiogroup" aria-label="Appearance enhancement">
+                        {APPEARANCE.map((label, i) => (
+                          <button
+                            key={label}
+                            type="button"
+                            role="radio"
+                            aria-checked={adjust.appearance === i}
+                            className={adjust.appearance === i ? 'is-active' : ''}
+                            onClick={() => setAdj('appearance', i as VideoAdjustments['appearance'])}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      {SLIDERS.map((s) => (
+                        <label key={s.key} className="vmx-lobby-slider">
+                          <span>{s.label}</span>
+                          <input
+                            type="range"
+                            min={s.min}
+                            max={s.max}
+                            value={adjust[s.key] as number}
+                            onChange={(e) => setAdj(s.key, Number(e.target.value) as never)}
+                          />
+                          <em>{adjust[s.key] as number}</em>
+                        </label>
+                      ))}
+                      <div className="vmx-lobby-fxrow">
+                        <span>Low-light enhancement</span>
+                        <Switch on={adjust.lowLight} onChange={(v) => setAdj('lowLight', v)} label="Low-light enhancement" />
+                      </div>
+                      <div className="vmx-lobby-fxrow">
+                        <span>HD camera</span>
+                        <Switch on={hd} onChange={toggleHd} label="HD camera" />
+                      </div>
+                      <button
+                        type="button"
+                        className="vmx-btn vmx-btn-ghost vmx-btn-sm"
+                        onClick={() => {
+                          setAdjust({ ...DEFAULT_ADJUSTMENTS });
+                          if (!hd) toggleHd(true);
+                        }}
+                      >
+                        <RotateCcw size={14} aria-hidden="true" />
+                        Reset
+                      </button>
+                    </PopoverContent>
+                  </Popover>
+                </div>
+                <div className="vmx-lobby-fxgrid">
+                  <div className="vmx-lobby-fxrow">
+                    <div>
+                      <strong>Noise suppression</strong>
+                      <span>Reduce background noise</span>
+                    </div>
+                    <Switch on={noiseSuppression} onChange={setNoiseSuppression} label="Noise suppression" />
+                  </div>
+                  <div className="vmx-lobby-fxrow">
+                    <div>
+                      <strong>Touch up my appearance</strong>
+                      <span>Slightly enhance appearance</span>
+                    </div>
+                    <Switch on={adjust.touchUp} onChange={(v) => setAdj('touchUp', v)} label="Touch up my appearance" />
+                  </div>
+                  <div className="vmx-lobby-fxrow">
+                    <div>
+                      <strong>Auto adjust lighting</strong>
+                      <span>Optimize for low light</span>
+                    </div>
+                    <Switch
+                      on={adjust.autoLighting}
+                      onChange={(v) => setAdj('autoLighting', v)}
+                      label="Auto adjust lighting"
+                    />
+                  </div>
+                  <div className="vmx-lobby-fxrow">
+                    <div>
+                      <strong>Mirror my video</strong>
+                      <span>Show a mirrored view</span>
+                    </div>
+                    <Switch on={mirror} onChange={setMirror} label="Mirror my video" />
+                  </div>
+                </div>
+                <p className="vmx-lobby-hint vmx-lobby-fxstatus">
+                  <span className={`vmx-lobby-dot${audio && noiseSuppression ? ' is-on' : ''}`} aria-hidden="true" />
+                  {fxStatus}
+                </p>
+              </div>
             </section>
           </div>
 

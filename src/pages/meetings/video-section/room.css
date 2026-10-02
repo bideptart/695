@@ -2646,3 +2646,160 @@ html:not(.dark) .vmx-room.live-dialog {
     padding-bottom: 0.25rem;
   }
 }
+
+/* ---- Browser speech captions + transcript (during-meet/captions) ----
+   Caption pill lines and notice, and the Transcript tab's toolbar
+   (line count + Download transcript) and status note. */
+.vmx-room .live-captions-line + .live-captions-line {
+  margin-top: 0.15rem;
+}
+.vmx-room .live-captions-note {
+  color: #d5dbea;
+  font-size: 0.85rem;
+}
+.vmx-room .live-transcript-tools {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.6rem 1rem 0.5rem;
+  border-bottom: 0.0625rem solid var(--live-border);
+}
+.vmx-room .live-transcript-count {
+  color: var(--live-muted);
+  font-size: 0.8rem;
+}
+.vmx-room .live-transcript-download {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.7rem;
+  border: 0.0625rem solid var(--live-border);
+  border-radius: 999px;
+  background: var(--live-surface-2);
+  color: var(--live-text);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.vmx-room .live-transcript-download:hover:not(:disabled) {
+  border-color: var(--live-acc);
+  color: var(--live-acc);
+}
+.vmx-room .live-transcript-download:focus-visible {
+  outline: 0.125rem solid var(--live-acc);
+  outline-offset: 0.125rem;
+}
+.vmx-room .live-transcript-download:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.vmx-room .live-transcript-note {
+  flex: 0 0 auto;
+  margin: 0.5rem 1rem 0;
+  padding: 0.45rem 0.7rem;
+  border-radius: 0.5rem;
+  background: var(--live-surface-2);
+  color: var(--live-muted);
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+/* ---- end browser speech captions ---- */
+
+/* ---------- whiteboard: synced canvas (whiteboard/index.tsx, board.tsx) ----------
+   Prototype #liveWhiteboard / .live-wb-*. The bar wraps on narrow stages;
+   these rules come after the older iframe-era whiteboard rules and override
+   them where they differ (the body is no longer a white iframe host). */
+.vmx-room {
+  --live-wb-dot: rgba(255, 255, 255, 0.07);
+}
+html:not(.dark) .vmx-room {
+  --live-wb-dot: rgba(15, 23, 42, 0.1);
+}
+.vmx-room .live-whiteboard .live-wb-bar {
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+@media (min-width: 768px) {
+  .vmx-room .live-whiteboard .live-wb-bar {
+    gap: 0.5rem;
+  }
+}
+.vmx-room .live-wb-bar .live-seg {
+  margin-top: 0;
+  flex-wrap: nowrap;
+}
+.vmx-room .live-wb-bar .live-seg button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.vmx-room .live-wb-colors {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0 0.125rem;
+}
+.vmx-room .live-wb-dot {
+  width: 1.375rem;
+  height: 1.375rem;
+  padding: 0;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 0.125rem solid transparent;
+  background: var(--c);
+  box-shadow: inset 0 0 0 0.0625rem var(--live-border);
+  transition:
+    transform 0.12s ease,
+    border-color 0.12s ease;
+}
+.vmx-room .live-wb-dot.active {
+  border-color: #3b82f6;
+  transform: scale(1.15);
+}
+.vmx-room .live-wb-dot:focus-visible {
+  outline: 0.125rem solid #3b82f6;
+  outline-offset: 0.125rem;
+}
+.vmx-room .live-wb-bar .live-pill:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.vmx-room .live-wb-bar .live-pill:disabled:active {
+  transform: none;
+}
+.vmx-room .live-wb-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--live-muted);
+  font-size: 0.75rem;
+}
+.vmx-room .live-wb-push {
+  margin-left: auto;
+}
+.vmx-room .live-whiteboard .live-wb-body {
+  background: transparent;
+}
+.vmx-room .live-wb-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: crosshair;
+  user-select: none;
+  -webkit-user-select: none;
+  background-image: radial-gradient(var(--live-wb-dot) 0.0625rem, transparent 0.0625rem);
+  background-size: 1.375rem 1.375rem;
+}
+.vmx-room .live-wb-canvas.is-eraser {
+  cursor: cell;
+}
+/* ---------- end whiteboard ---------- */

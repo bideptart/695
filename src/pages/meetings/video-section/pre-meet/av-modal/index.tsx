@@ -29,6 +29,7 @@ import { copyToClipboard, initialsOf, meetingLinkFor } from '../../during-meet/r
 import { joinPrefs } from '../../room-prefs';
 import { playTestTone, useStreamLevel } from '@/lib/media-preview';
 import { AUTOJOIN_PARAM, takeJoinPrefs, type MeetingJoinPrefs } from '@/lib/meeting-join-prefs';
+import { DEFAULT_ADJUSTMENTS, mediaPrefs } from '@/lib/meeting-media-prefs';
 
 let removeListener: any = () => null;
 
@@ -40,7 +41,17 @@ const readAutoJoinPrefs = (): MeetingJoinPrefs | null => {
   if (params.get(AUTOJOIN_PARAM) !== '1') return null;
   const code = params.get('meetCode') || '';
   if (!code) return null;
-  if (autoJoinCache?.code !== code) autoJoinCache = { code, prefs: takeJoinPrefs(code) };
+  if (autoJoinCache?.code !== code) {
+    autoJoinCache = { code, prefs: takeJoinPrefs(code) };
+    /* Video Enhancements from the popup, in place before the room creates its
+       tracks (noise suppression, HD, adjustments, mirror). */
+    const media = autoJoinCache.prefs?.media;
+    if (media) {
+      Object.assign(mediaPrefs, media, {
+        adjustments: { ...DEFAULT_ADJUSTMENTS, ...(media.adjustments || {}) },
+      });
+    }
+  }
   return autoJoinCache.prefs;
 };
 
