@@ -47,6 +47,11 @@ is one source for each and the earlier scripts stay repeatable:
     helpers/requestLogRedaction.js   the carrier's key and the log viewer's
         code are secrets too
 
+The plans-and-add-ons wiring that joined this round (W1-W6) is applied by the
+same run: its decisions are in ../plan-wiring/ (planWiring.js, planWiringStore.js,
+installed as helpers), and the edits below under "Plans and add-ons, wired
+through" are where they are called.
+
 Marker: MCM_NUMBERS_ROUND3_V1. docs/FAX-ROUND-3.md is the specification.
 """
 import os
@@ -1225,16 +1230,343 @@ def payment_controller(src):
 ''', 'a lost dispute: the row the payment bought')
 
 
+# =====================================================================================
+# Plans and add-ons, wired through (W1-W5 of the wiring audit that joined round 3).
+# The decisions are in ../plan-wiring/planWiring.js and planWiringStore.js; what
+# is patched here is where they are called.
+# =====================================================================================
+
+# --- controllers/PlanController.js ---------------------------------------------------
+# W1: POST /api/plan/change/request. W4: GET /api/plan/list.
+
+PLAN_CHANGE_WAS = '''            const companyDetail = yield Company_1.default.findOne({ where: { uuid: company_uuid }, attributes: ['plan_expiration_date', 'licenses'] });
+            if (type === 'IMMEDIATE') {
+                yield Company_1.default.update({
+                    plan_uuid: requested_plan_uuid,
+                    plan_duration: duration,
+                }, {
+                    where: { uuid: company_uuid }
+                });
+            }
+            else {
+'''
+
+PLAN_CHANGE = '''            /*MCM_NUMBERS_ROUND3_V1*/
+            /* A PLAN IS CHANGED BY PAYING FOR IT. `type: "IMMEDIATE"` wrote the
+               company's plan here, there and then: no payment, no check of who
+               was asking, no check of what plan. Nothing sends it - the
+               portal's "upgrade now" goes through a payment and the back
+               office has its own route - so it is refused and nothing is
+               written. What is left is a request for the next billing date,
+               and that is held to something the renewal can act on: an upgrade
+               or a downgrade to a plan this company could have seen in the
+               plan list, for a cycle that plan prices - or a cancellation
+               (helpers/planWiringStore: planChangeRule). */
+            const planChange = yield planWiringStore.planChangeRule(req.auth, req.body);
+            if (!planChange.ok) {
+                return this.sendError(res, planChange.message, null, planChange.status);
+            }
+            const companyDetail = yield Company_1.default.findOne({ where: { uuid: company_uuid }, attributes: ['plan_expiration_date', 'licenses'] });
+            if (type === 'IMMEDIATE') {
+                /* Not reached: refused above. The statement that wrote the plan is gone. */
+                return this.sendError(res, planWiring.PLAN_CHANGE_BY_PAYING, null, 422);
+            }
+            else {
+'''
+
+PLAN_LIST_WAS = '''            const sites = yield Plan_1.default.findAndCountAll(queryOptions);
+'''
+
+PLAN_LIST = '''            const sites = yield Plan_1.default.findAndCountAll(queryOptions);
+            /*MCM_NUMBERS_ROUND3_V1*/
+            /* Each plan says how IT sells each add-on - included, on sale at
+               the plan's own price or the catalogue's, or not sold - so the
+               pricing page and the plan comparison can show what the back
+               office set per plan. Made from the card the tenant catalogue
+               answers a company on that plan with, so the two cannot
+               disagree; the overrides of every plan in the page are read in
+               one query. No switch name and no grants: this list is answered
+               to people who are not signed in. */
+            sites.rows = yield planWiringStore.plansWithAddons(sites.rows);
+'''
+
+
+def plan_controller(src):
+    src = after(src, 'const jsonwebtoken_1 = __importDefault(require("jsonwebtoken")); // plan-list-visibility\n',
+                '/*MCM_NUMBERS_ROUND3_V1*/\nconst planWiring = require("../helpers/planWiring");\nconst planWiringStore = require("../helpers/planWiringStore");\n',
+                'plan controller imports')
+    src = edit(src, PLAN_CHANGE_WAS, PLAN_CHANGE, 'plan change request: IMMEDIATE, and what may be asked')
+    return edit(src, PLAN_LIST_WAS, PLAN_LIST, 'plan list: each plan\'s add-ons')
+
+
+# --- routers/planRoute.js ---------------------------------------------------------------
+
+def plan_route(src):
+    src = after(src, 'const PlanValidator_1 = require("../validators/PlanValidator");\n',
+                '''/*MCM_NUMBERS_ROUND3_V1*/
+/* ASKING for the company's plan to change, or to stop, at its next billing
+   date - and withdrawing that - asked only that somebody was signed in: any
+   member could schedule the whole company's cancellation with a hand-made
+   request. They ask now for the permission the role editor shows for it,
+   `billing.action.change_plan` (the key the Billing screen already hides its
+   Change plan button by), following PERMISSION_ENFORCE. The account owner
+   passes, as everywhere. If an administrator who should be able to is
+   refused, PLAN_CHANGE_PERMISSION_MODE=report in .env (and a restart) turns
+   these two - and only these - back into log lines until the role is put
+   right. */
+const PermissionGuard_1 = require("../middlewares/PermissionGuard");
+const planChangeGuardMode = String(process.env.PLAN_CHANGE_PERMISSION_MODE || "").trim().toLowerCase() === "report" ? { mode: "report" } : {};
+const canChangePlan = (0, PermissionGuard_1.RequirePermission)("billing.action.change_plan", planChangeGuardMode);
+''', 'plan routes: the guard')
+    src = edit(src, 'planRoute.post("/change/request", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.changePlanRequest));\n',
+               'planRoute.post("/change/request", AuthMiddleware_1.default, canChangePlan, (0, responseHelper_1.catchErrors)(Main.changePlanRequest));\n', 'plan routes: change request')
+    return edit(src, 'planRoute.get("/cancel/request/:uuid", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.cancelPlanRequest));\n',
+                'planRoute.get("/cancel/request/:uuid", AuthMiddleware_1.default, canChangePlan, (0, responseHelper_1.catchErrors)(Main.cancelPlanRequest));\n', 'plan routes: withdraw the request')
+
+
+# --- controllers/UserController.js: W2, the next bill ---------------------------------------
+
+NEXT_BILL_WAS = '''                const response = {
+                    current_plan_details: '''
+
+NEXT_BILL = '''                /*MCM_NUMBERS_ROUND3_V1*/
+                /* WHAT THE NEXT RENEWAL WILL CHARGE, worked out by the renewal
+                   job's own rule (helpers/planWiringStore: nextBill - the job
+                   calls the same function for the plan's price, and the
+                   add-ons are priced and summed by what the renewal charges
+                   them with). The figure below was the plan's price today
+                   times the seats: it ignored the price a company bought at,
+                   which is what the renewal charges while the company stays on
+                   that plan and cycle, the discount carried in that purchase,
+                   and every add-on the company holds. */
+                const renewalBill = yield require("../helpers/planWiringStore").nextBill(company_uuid, payable_licenses);
+                const response = {
+                    current_plan_details: '''
+
+NEXT_BILL_FIELDS_WAS = '''                        original_price: requestedPlan
+                            ? plan_cost
+                            : next_billing_details === null || next_billing_details === void 0 ? void 0 : next_billing_details.original_price,
+                        next_billing_amount: requestedPlan
+                            ? Number(plan_cost * payable_licenses)
+                            : Number((next_billing_details === null || next_billing_details === void 0 ? void 0 : next_billing_details.original_price) *
+                                payable_licenses),
+'''
+
+NEXT_BILL_FIELDS = '''                        /* the same two fields, by the renewal's rule: what a seat
+                           will be charged, and that times the seats - the plan's
+                           part of the bill, before tax. Null when it cannot be
+                           worked out; never a guess. */
+                        original_price: renewalBill.seat_price,
+                        next_billing_amount: renewalBill.next_bill.plan_amount,
+'''
+
+NEXT_BILL_ANSWER_WAS = '''                    last_billing: lastBilling,
+                };
+'''
+
+NEXT_BILL_ANSWER = '''                    last_billing: lastBilling,
+                    /* { plan_amount, addons: [{ addon_id, name, qty, unit_price,
+                         amount, included }], addons_amount, total } - dollars,
+                       before tax; a part that cannot be worked out is null. */
+                    next_bill: renewalBill.next_bill,
+                };
+'''
+
+
+def user_controller_next_bill(src):
+    src = edit(src, NEXT_BILL_WAS, NEXT_BILL, 'current plan detail: the next bill, worked out')
+    src = edit(src, NEXT_BILL_FIELDS_WAS, NEXT_BILL_FIELDS, 'current plan detail: the two existing figures')
+    return edit(src, NEXT_BILL_ANSWER_WAS, NEXT_BILL_ANSWER, 'current plan detail: next_bill in the answer')
+
+
+# --- controllers/CronController.js: W2 (one rule for the price), W3 (the plan renewed onto) ---
+
+RENEWAL_PRICE_WAS = '''                                let plan_cost_obj;
+                                if ((getLatestCompanyDetail === null || getLatestCompanyDetail === void 0 ? void 0 : getLatestCompanyDetail.is_trial) === 'Y') {
+                                    plan_cost_obj = typeof (getLatestCompanyDetail === null || getLatestCompanyDetail === void 0 ? void 0 : getLatestCompanyDetail.purchase_plan_detail) === 'string'
+                                        ? JSON.parse(getLatestCompanyDetail.purchase_plan_detail)
+                                        : getLatestCompanyDetail === null || getLatestCompanyDetail === void 0 ? void 0 : getLatestCompanyDetail.purchase_plan_detail;
+                                }
+                                else {
+                                    /* Charge what they bought, for as long as they are on it.
+                                       Editing a plan in super-admin used to reprice every company
+                                       already on it at their next renewal. A trial already honoured
+                                       the price stored at purchase; a paid renewal now does too,
+                                       unless the company has since changed plan or billing cycle. */
+                                    const DURATION_TYPE = { 1: "MONTHLY", 3: "QUARTERLY", 6: "SIX_MONTH", 12: "YEARLY" };
+                                    let bought = null;
+                                    try {
+                                        bought = typeof (getLatestCompanyDetail === null || getLatestCompanyDetail === void 0 ? void 0 : getLatestCompanyDetail.purchase_plan_detail) === "string"
+                                            ? JSON.parse(getLatestCompanyDetail.purchase_plan_detail)
+                                            : getLatestCompanyDetail === null || getLatestCompanyDetail === void 0 ? void 0 : getLatestCompanyDetail.purchase_plan_detail;
+                                    }
+                                    catch (e) {
+                                        bought = null;
+                                    }
+                                    const samePlan = bought && String(bought.plan_uuid || "") === String(plan_uuid || "");
+                                    const sameCycle = bought && String(bought.type || "") === DURATION_TYPE[Number(plan_duration)];
+                                    const priced = bought && Number(bought.original_price) >= 0;
+                                    if (samePlan && sameCycle && priced) {
+                                        plan_cost_obj = bought;
+                                        console.log(`CRON:- renewPlanCron company ${company === null || company === void 0 ? void 0 : company.uuid} charged its purchased price (${bought.type} ${bought.original_price}), not the plan's current price.`);
+                                    }
+                                    else {
+                                        plan_cost_obj = yield CommonHelper_1.default.planPricing(plan_uuid, licenses, plan_duration);
+                                    }
+                                }
+'''
+
+RENEWAL_PRICE = '''                                /*MCM_NUMBERS_ROUND3_V1*/
+                                /* WHICH PRICE THE PLAN RENEWS AT. The rule that was written out
+                                   here - a trial at the price it was bought at; a paid company
+                                   at the price it bought at while it is on that plan and cycle,
+                                   otherwise at the plan's price today - is now in
+                                   helpers/planWiring (renewalCostChoice), moved word for word,
+                                   and this job calls it. So does the next bill a company is
+                                   shown (UserController.userCurrentPlanDetail): what is shown
+                                   and what is charged come from one piece of code. */
+                                let plan_cost_obj = yield require("../helpers/planWiringStore").renewalPlanCost(getLatestCompanyDetail, plan_uuid, licenses, plan_duration, (bought) => console.log(`CRON:- renewPlanCron company ${company === null || company === void 0 ? void 0 : company.uuid} charged its purchased price (${bought.type} ${bought.original_price}), not the plan's current price.`));
+'''
+
+RENEWAL_ADDONS_WAS = '''                                        yield (0, AddonRenewal_1.chargeHeldAddons)({ company: getLatestCompanyDetail !== null && getLatestCompanyDetail !== void 0 ? getLatestCompanyDetail : company, paymentMethod, customerId: customerId, today, plan_duration: Number(plan_duration), userUuid: card === null || card === void 0 ? void 0 : card.user_uuid });
+'''
+
+RENEWAL_ADDONS = '''                                        /*MCM_NUMBERS_ROUND3_V1*/
+                                        /* `plan_uuid` is the plan that has just been charged for - the
+                                           one the company is on from now. The company's row read above
+                                           still names the plan it was on (the payment webhook moves it),
+                                           so an add-on the NEW plan includes was charged for, on the word
+                                           of the old plan, at the first renewal after a change. */
+                                        yield (0, AddonRenewal_1.chargeHeldAddons)({ company: getLatestCompanyDetail !== null && getLatestCompanyDetail !== void 0 ? getLatestCompanyDetail : company, paymentMethod, customerId: customerId, today, plan_duration: Number(plan_duration), userUuid: card === null || card === void 0 ? void 0 : card.user_uuid, plan_uuid: plan_uuid });
+'''
+
+
+def cron_controller_wiring(src):
+    src = edit(src, RENEWAL_PRICE_WAS, RENEWAL_PRICE, 'renewal: which price the plan renews at')
+    return edit(src, RENEWAL_ADDONS_WAS, RENEWAL_ADDONS, 'renewal: the plan the add-ons are priced on')
+
+
+# --- helpers/AddonRenewal.js: W3, the plan the add-ons are priced on ---------------------------
+
+def addon_renewal(src):
+    return edit(src, '''        const pricedForPlan = yield faxLicenceStore.rowsForRenewal(plain, company.plan_uuid);
+''', '''        /*MCM_NUMBERS_ROUND3_V1*/
+        /* The plan being renewed ONTO, when the caller says which (the
+           renewal job does): "included" is asked of the plan the company is
+           on from now, not the one it is leaving. A caller that says nothing
+           is as before. */
+        const pricedForPlan = yield faxLicenceStore.rowsForRenewal(plain, args.plan_uuid || company.plan_uuid);
+''', 'add-on renewal: the plan the rows are priced on')
+
+
+# --- controllers/Stripe/PaymentController.js: W3, the three whole-tree writes --------------------
+
+KEEP_SWITCHES = '''                                    /*MCM_NUMBERS_ROUND3_V1*/
+                                    /* The company's feature tree has just been replaced with the
+                                       plan's own. What the company holds on top of it - its add-ons
+                                       - is put back: the switch stored on each held row
+                                       (helpers/planWiringStore: keepHeldSwitches). It never throws;
+                                       a failure is one line in the log, and the payment goes on. */
+                                    yield require("../../helpers/planWiringStore").keepHeldSwitches(%s, "%s");
+'''
+
+KEEP_RENEW_WAS = '''                                    yield RequestPlan_1.default.destroy({ where: { company_uuid: (_212 = paymentIntent.metadata) === null || _212 === void 0 ? void 0 : _212.company_uuid } });
+'''
+
+KEEP_UPGRADE_WAS = '''                                        where: {
+                                            company_uuid: (_232 = paymentIntent.metadata) === null || _232 === void 0 ? void 0 : _232.company_uuid
+                                        }
+                                    });
+'''
+
+KEEP_TRIAL_WAS = '''                                        where: {
+                                            uuid: user_uuid
+                                        }
+                                    });
+'''
+
+
+# W6: the webhook records a paid add-on from its row, not from the minute-old copy.
+ADDON_RECORD_WAS = '''                                            const addonDef = (0, AddonCatalogue_1.findAddon)(addonMeta.addon_id);
+                                            const addonRow = (0, AddonCatalogue_1.recordShape)(addonMeta, company.uuid, user === null || user === void 0 ? void 0 : user.uuid, paymentIntent.id, today);
+'''
+
+ADDON_RECORD = '''                                            /*MCM_NUMBERS_ROUND3_V1*/
+                                            /* The add-on's own row, READ NOW, as the quote and the purchase
+                                               read it. This looked it up in the copy of the catalogue that
+                                               helpers/AddonCatalogue refreshes once a minute: an add-on the
+                                               back office had created, or switched back on, inside that
+                                               minute was quoted and charged from its row and then not found
+                                               here - the ledger row was written and the add-on was not. For
+                                               a payment that needed authentication this webhook is the only
+                                               thing that records it. What is written is field for field
+                                               what it was (faxLicence.recordFor is recordShape with the
+                                               add-on handed in). */
+                                            const addonDef = yield require("../../helpers/faxLicenceStore").addonDefNow(addonMeta.addon_id);
+                                            const addonRow = require("../../helpers/faxLicence").recordFor(addonMeta, addonDef, company.uuid, user === null || user === void 0 ? void 0 : user.uuid, paymentIntent.id, today);
+'''
+
+
+def payment_controller_wiring(src):
+    src = edit(src, ADDON_RECORD_WAS, ADDON_RECORD, 'payment webhook: a paid add-on, from its row')
+    meta = 'paymentIntent.metadata && paymentIntent.metadata.company_uuid'
+    src = after(src, KEEP_RENEW_WAS, KEEP_SWITCHES % (meta, 'a plan renewal'), 'payment webhook: held add-ons after a renewal')
+    src = after(src, KEEP_UPGRADE_WAS, KEEP_SWITCHES % (meta, 'a plan upgrade'), 'payment webhook: held add-ons after an upgrade')
+    return after(src, KEEP_TRIAL_WAS, KEEP_SWITCHES % ('company && company.uuid', "a trial's upgrade"), 'payment webhook: held add-ons after a trial upgrade')
+
+
+# --- controllers/Admin/CompanyOpsController.js: W3, the back office moving a plan -----------------
+
+def company_ops_controller(src):
+    return after(src, '''        await Company.update({ plan_uuid: value.plan_uuid, licenses: seats, plan_features: plan.features, purchase_plan_detail: costSnapshot }, { where: { uuid: value.uuid } });
+''', '''        /*MCM_NUMBERS_ROUND3_V1*/
+        /* The tree is the new plan's now; the add-ons the company holds are put
+           back on it (helpers/planWiringStore: keepHeldSwitches - it never
+           throws, and says in the log what it could not put back). */
+        await require("../../helpers/planWiringStore").keepHeldSwitches(value.uuid, "the back office's plan move");
+''', 'back office plan move: held add-ons')
+
+
+# --- helpers/PlanEntitlementGuard.js: W5 -----------------------------------------------------------
+
+def plan_guard(src):
+    return edit(src, '''    ["/api/fax", "messages.access.FAX"],
+''', '''    /*MCM_NUMBERS_ROUND3_V1*/
+    /* /api/fax is NOT tied to a plan switch. It was tied to
+       `messages.access.FAX`, a switch in the plan's own tree - but fax is
+       sold as a licence on every plan that has a fax rate card, and buying
+       one turns on a different switch. The day PLAN_ENFORCE is set, every
+       fax route - the licence's own included - would have answered 403 to a
+       company that had bought fax on a plan whose tree says FAX false. Who
+       may use fax is decided where the licence is counted (helpers/
+       faxLicence). */
+''', 'plan guard: fax is a licence, not a plan switch')
+
+
+def chain(*edits):
+    """One file, several edits, in order."""
+    def run(src):
+        for one in edits:
+            src = one(src)
+        return src
+    return run
+
+
 # (file, the edit)
 FILES = [
     ("controllers/DID/DidController.js", did_controller),
     ("controllers/DID/DidwwController.js", release_handler),
     ("controllers/DID/DidwwControllerOwn.js", cooling_off_handler),
     ("helpers/CommonHelper.js", common_helper),
-    ("controllers/Stripe/PaymentController.js", payment_controller),
-    ("controllers/CronController.js", cron_controller),
+    ("controllers/Stripe/PaymentController.js", chain(payment_controller, payment_controller_wiring)),
+    ("controllers/CronController.js", chain(cron_controller, cron_controller_wiring)),
     ("controllers/FaxController.js", fax_controller),
-    ("controllers/UserController.js", user_controller),
+    ("controllers/UserController.js", chain(user_controller, user_controller_next_bill)),
+    ("controllers/PlanController.js", plan_controller),
+    ("routers/planRoute.js", plan_route),
+    ("helpers/AddonRenewal.js", addon_renewal),
+    ("controllers/Admin/CompanyOpsController.js", company_ops_controller),
+    ("helpers/PlanEntitlementGuard.js", plan_guard),
     ("routers/faxRoute.js", fax_route),
     ("routers/smsV1Route.js", sms_v1_route),
     ("routers/didRoute.js", did_route),
@@ -1253,6 +1585,8 @@ HELPERS = [
     ("numbersRound3.js", "helpers/numbersRound3.js"),
     ("numbersRound3Store.js", "helpers/numbersRound3Store.js"),
     ("voiceCarrier.js", "helpers/voiceCarrier.js"),
+    ("../plan-wiring/planWiring.js", "helpers/planWiring.js"),
+    ("../plan-wiring/planWiringStore.js", "helpers/planWiringStore.js"),
     # Owned by the earlier patches, brought up to the form this round needs.
     ("../fax-licence/faxLicence.js", "helpers/faxLicence.js"),
     ("../fax-licence/faxLicenceStore.js", "helpers/faxLicenceStore.js"),

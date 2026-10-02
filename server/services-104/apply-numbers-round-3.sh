@@ -115,6 +115,46 @@
 #   helpers/numbersRound3.js, helpers/numbersRound3Store.js   new: the decisions,
 #                                         and the reads and calls they need
 #
+# PLANS AND ADD-ONS, WIRED THROUGH (the wiring audit that joined this round; the
+# decisions are in plan-wiring/planWiring.js and planWiringStore.js):
+#
+#   W1  A PLAN IS CHANGED BY PAYING FOR IT. POST /api/plan/change/request with
+#       `type: "IMMEDIATE"` wrote the company's plan there and then - no
+#       payment, no check of who asked or of what plan. Nothing sends it; it
+#       answers 422 "A plan is changed by paying for it." and writes nothing.
+#       A request for the next billing date is still taken, and is held to what
+#       the renewal can act on: an upgrade or downgrade to a plan the company
+#       could see in the plan list, for a cycle that plan prices and the
+#       renewal can run - or a cancellation. That route, and the one that
+#       withdraws a request, now ask for `billing.action.change_plan`.
+#         controllers/PlanController.js, routers/planRoute.js
+#   W2  THE NEXT BILL A COMPANY IS SHOWN IS WHAT THE RENEWAL WILL CHARGE. It was
+#       the plan's price today times the seats. The renewal job's own rule for
+#       which price a plan renews at is moved into helpers/planWiring, the job
+#       calls it, and so does POST /api/user/current-plan-detail - which also
+#       gains `next_bill` (the plan's part, each add-on the renewal would
+#       charge for, and the total, before tax).
+#         controllers/UserController.js, controllers/CronController.js
+#   W3  WHAT A COMPANY HOLDS SURVIVES A CHANGE OF PLAN. Every write that
+#       replaces a company's feature tree with a plan's own - a renewal, an
+#       upgrade, a trial's upgrade, the back office's plan move - is followed
+#       by putting back the switches of the add-ons the company holds (the key
+#       stored on each held row). And at a renewal that also changes the plan,
+#       "included" is asked of the plan being renewed ONTO.
+#         controllers/Stripe/PaymentController.js, helpers/AddonRenewal.js,
+#         controllers/Admin/CompanyOpsController.js, controllers/CronController.js
+#   W4  THE PLAN LIST SAYS HOW EACH PLAN SELLS EACH ADD-ON. Every row of
+#       GET /api/plan/list (what the signed-out pricing page and Billing both
+#       read) gains `addons`, made from the tenant catalogue's own card.
+#         controllers/PlanController.js
+#   W5  FAX IS A LICENCE, NOT A PLAN SWITCH. The plan-entitlement guard no
+#       longer ties /api/fax to `messages.access.FAX`.
+#         helpers/PlanEntitlementGuard.js
+#   W6  A PAID ADD-ON IS RECORDED FROM ITS OWN ROW, not from the copy of the
+#       catalogue that is up to a minute old - by the request that paid
+#       (helpers/faxLicenceStore.js) and by the payment webhook
+#       (controllers/Stripe/PaymentController.js).
+#
 #   bash server/services-104/apply-numbers-round-3.sh            # patch a COPY, test it, change nothing
 #   bash server/services-104/apply-numbers-round-3.sh --apply    # also patch the live files and restart default-api
 #
@@ -134,6 +174,9 @@
 #     who should be able to is refused: NUMBER_RELEASE_PERMISSION_MODE=report
 #     or ADDON_PERMISSION_MODE=report in default-api's .env, and a restart,
 #     turns that one check back into a log line while the role is put right.
+#     The same permission is now asked for scheduling a plan change or a
+#     cancellation (POST /api/plan/change/request) and for withdrawing one;
+#     its own way out is PLAN_CHANGE_PERMISSION_MODE=report.
 #   * THE NIGHTLY JOB (02:30 UTC) DOES NOT TELL THE VOICE CARRIER ANYTHING until
 #     VOICE_NUMBER_RELEASE_MODE=release is set in default-api's .env (and it is
 #     restarted). Until then, for a call number whose 30 days are up and which
@@ -211,6 +254,7 @@ esac
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RULES="$HERE/numbers-round-3"
+WIRING="$HERE/plan-wiring"
 LICENCE="$HERE/fax-licence"
 SETTLEMENT="$HERE/fax-settlement"
 PURCHASE="$HERE/fax-purchase-rules"
@@ -222,7 +266,7 @@ trap 'rm -rf "$WORK"' EXIT
 
 say() { echo; echo "== $*"; }
 die() { echo; echo "STOPPING: $*" >&2; exit 1; }
-[ -f "$RULES/patch_dist.py" ] && [ -f "$RULES/patch-tree.sh" ] && [ -f "$LICENCE/faxLicence.js" ] && [ -f "$SETTLEMENT/requestLogRedaction.js" ] && [ -d "$LIVE/dist" ] && [ -d "$LIVE/node_modules" ] || die "missing $RULES, $LICENCE, $SETTLEMENT or $LIVE"
+[ -f "$RULES/patch_dist.py" ] && [ -f "$RULES/patch-tree.sh" ] && [ -f "$WIRING/planWiring.js" ] && [ -f "$WIRING/planWiringStore.js" ] && [ -f "$LICENCE/faxLicence.js" ] && [ -f "$SETTLEMENT/requestLogRedaction.js" ] && [ -d "$LIVE/dist" ] && [ -d "$LIVE/node_modules" ] || die "missing $RULES, $LICENCE, $SETTLEMENT or $LIVE"
 
 # restore_tree and patch_tree: how a tree is patched, and put back if the
 # patcher does not finish. The same two functions step 2 tests on a copy.
@@ -293,6 +337,12 @@ run "fax: arrival, history, events kept, no rates:" fax env NUMBERS_ROUND3_DIST=
 run "who may call what:" routes env NUMBERS_ROUND3_DIST="$D" node --test "$RULES/test/patched-routes.test.cjs"
 run "a plan-renewal session signing out:" session env NUMBERS_ROUND3_DIST="$D" node --test "$RULES/test/patched-session.test.cjs"
 run "the other logs, and the carrier's key:" logs env NUMBERS_ROUND3_DIST="$D" node --test "$RULES/test/patched-logs.test.cjs"
+# Plans and add-ons: the rules, the same file as installed, and the patched
+# files - with the renewal job itself run, so that the next bill a company is
+# shown is compared with what the job charges and not with a copy of its rule.
+run "plans and add-ons: the rules:" w-rules node --test "$WIRING/test/rules.test.cjs"
+run "plans and add-ons: the rules, as installed:" w-installed env PLAN_WIRING_HELPER="$D/helpers/planWiring.js" FAX_LICENCE_HELPER="$D/helpers/faxLicence.js" node --test "$WIRING/test/rules.test.cjs"
+run "plans and add-ons, with the real renewal:" w-dist env PLAN_WIRING_DIST="$D" node --test "$WIRING/test/patched-plans.test.cjs"
 # What the patcher leaves when it does not finish, and a tree carrying another
 # cut - on its own scratch copy of the live tree, as it is before this patch.
 # (On a tree that already carries the patch there is nothing left to interrupt.)
@@ -375,7 +425,8 @@ echo "   POST /api/fax/list with no session: ${code:-no answer}   process: ${STA
 ROUTES_OK=1
 for route in "POST /api/fax/ledger" "POST /api/fax/send" "POST /api/fax/licence" "POST /api/company-addon/buy" "POST /api/company-addon/cancel" "POST /api/company-addon/quote" \
              "DELETE /api/did/delete-did/0" "DELETE /api/didw/delete-did/0" "POST /api/did/undo-release/0" "GET /api/did/release-forwarding/0" "POST /api/did/assign-did/0" \
-             "POST /api/did/call-forwarding" "POST /api/did/remove-forward-call-actions" "POST /api/didw/create-order" "POST /api/did/user-assigned" "POST /api/logout"; do
+             "POST /api/did/call-forwarding" "POST /api/did/remove-forward-call-actions" "POST /api/didw/create-order" "POST /api/did/user-assigned" "POST /api/logout" \
+             "POST /api/plan/change/request" "GET /api/plan/cancel/request/0" "POST /api/user/current-plan-detail"; do
   set -- $route
   answer=$(probe "$2" "$1")
   echo "   $route with no session: $answer"
@@ -392,13 +443,22 @@ case "$HOOK" in
   *' 401')                HOOK_OK=1; echo "   POST /api/fax/webhook/inbound with an empty event: 401 (the signature is enforced)" ;;
   *)                      HOOK_OK=0; echo "   POST /api/fax/webhook/inbound with an empty event: NOT the bare answer it should give (status ${HOOK##* })" ;;
 esac
+# The plan list, as the pricing page asks for it: no session. It must answer,
+# every plan must say how it sells each add-on, and nothing internal may be in
+# what it says about them.
+PLANS=$(curl -s -m 10 -w ' %{http_code}' "http://127.0.0.1:$PORT/api/plan/list")
+PLANS_OK=0
+case "$PLANS" in
+  *' 200') if printf '%s' "$PLANS" | grep -q '"addons":' && ! printf '%s' "$PLANS" | grep -q 'entitlement_key'; then PLANS_OK=1; fi ;;
+esac
+echo "   GET /api/plan/list with no session: status ${PLANS##* }, each plan's add-ons $([ $PLANS_OK = 1 ] && echo 'are in it, with nothing internal' || echo 'are NOT in it as they should be')"
 LOGGED=0; LEAKED=0
 grep -a -F -q "probe=$PROBE_ID" "$LIVE/logs/api.log" 2>/dev/null && LOGGED=1
 grep -a -F -q "$PROBE_SECRET" "$LIVE/logs/api.log" 2>/dev/null && LEAKED=1
 echo "   the probe request is in the access log: $([ $LOGGED = 1 ] && echo yes || echo NO)   its secret value is in the access log: $([ $LEAKED = 1 ] && echo YES || echo no)"
 
 case "$STATE" in online\ *) ALIVE=1 ;; *) ALIVE=0 ;; esac
-if [ $UP = 1 ] && [ $ALIVE = 1 ] && [ $ROUTES_OK = 1 ] && [ $HOOK_OK = 1 ] && [ $LOGGED = 1 ] && [ $LEAKED = 0 ]; then
+if [ $UP = 1 ] && [ $ALIVE = 1 ] && [ $ROUTES_OK = 1 ] && [ $HOOK_OK = 1 ] && [ $PLANS_OK = 1 ] && [ $LOGGED = 1 ] && [ $LEAKED = 0 ]; then
   say "DONE - the third round is live in default-api"
   echo
   echo "The nightly job (02:30 UTC) does NOT yet tell the voice carrier to let any number go: for each call"
@@ -408,6 +468,8 @@ if [ $UP = 1 ] && [ $ALIVE = 1 ] && [ $ROUTES_OK = 1 ] && [ $HOOK_OK = 1 ] && [ 
   echo "$LIVE/.env, then restart default-api."
   echo "If an administrator is refused a release or an add-on purchase they should be able to make:"
   echo "NUMBER_RELEASE_PERMISSION_MODE=report or ADDON_PERMISSION_MODE=report there, and a restart."
+  echo "If an administrator is refused when asking for the plan to change at its next billing date, or"
+  echo "when withdrawing that: PLAN_CHANGE_PERMISSION_MODE=report there, and a restart."
   echo
   echo "Until then the nightly run ends with VOICE_NUMBER_RELEASE_PENDING count=<n> in the error log: how many"
   echo "such numbers are waiting. Read it:  pm2 logs default-api --err --lines 200 | grep VOICE_NUMBER_RELEASE_PENDING"
