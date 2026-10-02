@@ -48,10 +48,21 @@ async function addonForPlan(addonKey, planUuid, options = {}) {
     return { entry, override };
 }
 
+/** What is known of a plan that fax depends on: whether it has a fax rate
+    card (MCM_FAX_LICENCE_V2). Read now, like everything else here. */
+async function planFactsFor(planUuid, options = {}) {
+    const plan = text(planUuid);
+    const row = plan
+        ? await model("Plan").findOne({ where: { uuid: plan }, attributes: ["uuid", "fax_rate_card_uuid"], transaction: options.transaction })
+        : null;
+    return faxLicence.planFacts(row);
+}
+exports.planFactsFor = planFactsFor;
+
 /** The fax licence's settings for a plan - `faxLicence.licenceConfig`. */
 async function configForPlan(planUuid) {
-    const found = await addonForPlan(faxLicence.ADDON_KEY, planUuid);
-    return found ? faxLicence.licenceConfig(found.entry, found.override) : faxLicence.licenceConfig(null, null);
+    const [found, plan] = await Promise.all([addonForPlan(faxLicence.ADDON_KEY, planUuid), planFactsFor(planUuid)]);
+    return found ? faxLicence.licenceConfig(found.entry, found.override, plan) : faxLicence.licenceConfig(null, null, plan);
 }
 exports.configForPlan = configForPlan;
 
@@ -115,6 +126,11 @@ async function quoteForCompany(company, addonId, qty, period, options = {}) {
     });
     if (!quote.ok) return { ok: false, error: quote.error };
     if (addon.id === faxLicence.ADDON_KEY) {
+        /* A plan with no fax rate card cannot send, so it is not sold a
+           licence: the same answer the licence itself gives. */
+        if (faxLicence.planLacksFaxRates(await planFactsFor(company && company.plan_uuid, options))) {
+            return { ok: false, error: faxLicence.NO_RATE_CARD };
+        }
         const capacity = await capacityFor(company.uuid, options);
         const limit = faxLicence.checkLicenceLimit(capacity.held, quote.qty, addon.max_qty);
         if (!limit.ok) return { ok: false, error: limit.message };
@@ -146,7 +162,8 @@ async function catalogueForCompany(companyUuid) {
         : [];
     const byAddon = {};
     for (const override of overrides) byAddon[override.addon_uuid] = override;
-    return entries.map((entry) => faxLicence.catalogueCard(entry, byAddon[entry.uuid] || null)).filter(Boolean);
+    const planFacts = await planFactsFor(plan);
+    return entries.map((entry) => faxLicence.catalogueCard(entry, byAddon[entry.uuid] || null, planFacts)).filter(Boolean);
 }
 exports.catalogueForCompany = catalogueForCompany;
 
@@ -296,6 +313,7 @@ async function grantIncluded({ company, userUuid, addon, quote, request }) {
             if (already > 0) throw appError("This add-on is already on your account.", 422);
         }
         if (addon.id === faxLicence.ADDON_KEY) {
+            if (faxLicence.planLacksFaxRates(await planFactsFor(locked.plan_uuid, { transaction }))) throw appError(faxLicence.NO_RATE_CARD, 422);
             const capacity = await capacityFor(company.uuid, { transaction });
             const limit = faxLicence.checkLicenceLimit(capacity.held, quote.qty, addon.max_qty);
             if (!limit.ok) throw appError(limit.message, 422);

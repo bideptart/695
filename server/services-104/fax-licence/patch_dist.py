@@ -19,6 +19,14 @@ tree without it - or with an earlier form of it - is refused before anything
 is worked out: exit 4, nothing written.
 
 Marker: MCM_FAX_LICENCE_V1. docs/FAX-LICENCE-MODEL.md is the specification.
+
+MCM_FAX_LICENCE_V2 (third round, docs/FAX-ROUND-3.md) is in the two helpers
+only - no patched file changed for it: a spare licence is one that is staying
+(`spare = continuing - consumed`), and a plan with no fax rate card is not sold
+a licence. The helpers are installed whenever what is on the tree differs from
+what is in this folder, so running this again on a tree that carries the V1
+helpers brings them up to V2 and touches nothing else; a tree that has them
+already is left alone. apply-numbers-round-3.sh installs the same two files.
 """
 import os
 import shutil

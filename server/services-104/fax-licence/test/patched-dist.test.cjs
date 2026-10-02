@@ -46,6 +46,17 @@ test("licence: the answer has exactly the document's fields, from the catalogue 
     });
 });
 
+test("licence: a stopped licence still running out its period is held, and is not spare", async () => {
+    reset();
+    fromGrants({ fax_included_pages: 500, fax_max_pages_per_fax: 100 }, { price: "10.0000", setup_fee: "2.00", max_qty: 10 });
+    world.held = [heldRow({ qty: 1 }), heldRow({ qty: 2, status: "CANCELLED", ends_at: "2099-01-01" })];
+    world.numbers = [lineRowOf()];
+    const out = await call(fax.faxLicence);
+    assert.equal(out.statusCode, 200, JSON.stringify(out.body));
+    /* three held; the one that stays is in use; the two stopped ones are not somewhere to put a line */
+    assert.deepEqual([out.body.data.result.held, out.body.data.result.consumed, out.body.data.result.spare], [3, 1, 0]);
+});
+
 test("licence: with no fax row it is not on sale and every figure is null - held and consumed are still the company's", async () => {
     reset();
     world.catalogue = [];
@@ -207,10 +218,19 @@ test("assign-line: with no licence spare it answers 409 and the carrier is not a
     await refused(() => { world.held = [heldRow({ company_uuid: OTHER_COMPANY, qty: 9 })]; });   // another company's
 });
 
-test("assign-line: a licence cancelled but not yet ended is still held, so it can still carry a line", async () => {
+test("assign-line: a licence that has been stopped is not spare, though its period has not ended - a line must not outlive its licence", async () => {
     reset();
     world.held = [heldRow({ status: "CANCELLED", ends_at: "2099-01-01" })];
+    const out = await assign();
+    assert.deepEqual([out.statusCode, out.body], [409, { success: false, message: "No fax licence is spare." }]);
+    assert.deepEqual([world.telnyx.orders, world.did.created], [[], []], "no number was ordered and no row written");
+    /* beside one that is staying, the line goes on that one */
+    reset();
+    world.held = [heldRow({ qty: 1 }), heldRow({ status: "CANCELLED", ends_at: "2099-01-01" })];
     assert.equal((await assign()).statusCode, 200);
+    /* and that was the only one that stays: a second line is refused, although two licences are still held */
+    const second = await assign({ did_number: "+16145550177" });
+    assert.deepEqual([second.statusCode, second.body.message], [409, "No fax licence is spare."]);
 });
 
 test("assign-line: a released number frees its licence; a line somebody else's company has uses none of ours", async () => {
@@ -943,7 +963,12 @@ test("routes: the licence and usage need a session; adding a line and giving one
     assert.deepEqual(routes["POST /send"], ["auth", "handler:sendFax"]);
     assert.deepEqual(routes["POST /reserve-did-number"], ["auth", BUY, ASSIGN, "validate", "handler:reserveFaxDidNumber"]);
     assert.deepEqual(routes["POST /webhook/inbound"], ["signature", "handler:handleInboundFaxWebhook"]);
-    assert.equal(Object.keys(routes).length, 14, "a route was added without deciding who may call it");
+    /* The third round (apply-numbers-round-3.sh) adds one route, the fax
+       history: a session, and the controller decides whose lines are shown -
+       decided, and tested, in ../../numbers-round-3/test/. */
+    const ROUND3 = require("node:fs").existsSync(at("helpers/numbersRound3.js"));
+    if (ROUND3) assert.deepEqual(routes["POST /ledger"], ["auth", "handler:faxLedger"]);
+    assert.equal(Object.keys(routes).length, ROUND3 ? 15 : 14, "a route was added without deciding who may call it");
     assert.equal(Object.values(routes).some((chain) => chain.includes("handler:buyFaxDidNumber")), false, "no route reaches the old purchase");
 });
 
