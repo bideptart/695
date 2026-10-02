@@ -41,11 +41,11 @@
 # the number go only when VOICE_NUMBER_RELEASE_MODE=release is set, and
 # otherwise writes one report line for it each night and keeps the row.)
 #
-# IT IS A ONE-OFF. A row the nightly job has put back on sale is, again, a
-# `free` row for a number a company has had - which is what this script looks
-# for. Run with --apply after that, it would take the row off sale a second
-# time, and the job would put it back the next night. The bare run changes
-# nothing and shows every row it would change: read it first.
+# IT IS A ONE-OFF, AND IT LEAVES WHAT THE NIGHTLY JOB RE-LISTED ALONE. A row
+# the nightly job has put back on sale is, again, a `free` row for a number a
+# company has had. It is known by its note, which the job begins with "back on
+# sale", and is NOT taken off sale a second time; the report counts such rows
+# apart. The bare run changes nothing and shows every row it would change.
 #
 # WHAT IT ONLY REPORTS - a stock row that says `sold` for a number that has no
 # number row at all. It is not on sale, so the rule is not broken; what it
@@ -122,6 +122,7 @@ const shown = (v) => (v === null || v === undefined || v === '' ? '-' : v);
   const made = R.plan(Object.assign(await read(false), { today }));
   console.log(`   rows that say free or sold: ${made.counts.stock}   free: ${made.counts.free}   sold: ${made.counts.sold}`);
   console.log(`   free, for a number no company has had: ${made.counts.freeAndNeverHeld} - on sale, and left as they are`);
+  if (made.counts.relisted) console.log(`   free, put back on sale by the nightly job once the number had aged: ${made.counts.relisted} - on sale by the rule, and left as they are`);
 
   say(`on sale, for a number a company has had - ${APPLY ? 'being taken' : 'would be taken'} off sale: ${made.retire.length}`);
   if (!made.retire.length) console.log('   none.');

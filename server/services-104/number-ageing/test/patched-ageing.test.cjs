@@ -178,12 +178,18 @@ test("a released call number that has a stock row is NEVER terminated at the car
     }
 });
 
-test("NEGATIVE CONTROL: a stock number the carrier no longer has is archived as before, its stock row says why - and it is never offered", async () => {
-    for (const [carrierHas, note, terminated] of [
-        [null, /^no longer on the carrier's account 2026-10-19, after its 30 days released$/, false],
-        [{ id: "didww-abc", terminated: true }, /^already terminated at the carrier 2026-10-19, after its 30 days released$/, true],
+/* Another stock number, on an account and held at the carrier: what tells a
+   number that is gone from a carrier that answers "not there" about everything. */
+const OTHER = "12125559001";
+const KNOWN = () => ({ [OTHER]: { status: "sold", company_uuid: OTHER_COMPANY, didww_did_id: "didww-other" } });
+const KNOWN_AT_CARRIER = () => ({ [OTHER]: { id: "didww-other", terminated: false } });
+
+test("NEGATIVE CONTROL: a stock number the carrier no longer has is archived as before, its stock row says why - and it is not offered: absent the first night, gone the second", async () => {
+    for (const [carrierHas, note, why] of [
+        [null, /^no longer on the carrier's account 2026-10-19, after its 30 days released$/, "it is no longer on the carrier's account"],
+        [{ id: "didww-abc", terminated: true }, /^already terminated at the carrier 2026-10-19, after its 30 days released$/, "it is down as terminated there"],
     ]) {
-        start({ numbers: [releasedRow()], inventory: { [DIGITS]: OWN_SALE() }, voice: carrierHas ? { [DIGITS]: carrierHas } : {} });
+        start({ numbers: [releasedRow()], inventory: Object.assign({ [DIGITS]: OWN_SALE() }, KNOWN()), voice: Object.assign(carrierHas ? { [DIGITS]: carrierHas } : {}, KNOWN_AT_CARRIER()) });
         let lines = await night(after(31));
         assert.deepEqual([world.voice.terminations, world.archived.map((row) => row.uuid)], [[], ["d-stock"]]);
         assert.equal(world.inventory[DIGITS].status, "released");
@@ -196,25 +202,98 @@ test("NEGATIVE CONTROL: a stock number the carrier no longer has is archived as 
             assert.equal(onSale(), false, `day ${day}`);
         }
         assert.deepEqual(world.voice.lookups, [], "it is not asked about before it has aged");
-        /* the night it has aged: the carrier is asked, says it is gone, and the row is marked - not offered */
+        /* the night it has aged: the carrier is asked and says it is not there. ONE night is not final: noted, and no more */
         lines = await night(after(45));
-        assert.deepEqual(world.voice.lookups, [DIGITS]);
+        assert.ok(world.voice.lookups.includes(DIGITS));
         assert.equal(world.inventory[DIGITS].status, "released");
-        assert.equal(world.inventory[DIGITS].status_note, `gone at the carrier ${after(45).slice(0, 10)}: ${terminated ? "it is down as terminated there" : "it is no longer on the carrier's account"}, so it is not put back on sale`);
-        assert.equal(about(lines.errors, "NUMBER_RELIST_GONE number=1627").length, 1);
-        assert.match(about(lines, "NUMBER_RELIST_GONE")[0], /Its stock row says so now, and it is not asked about again\.$/);
-        assert.equal(about(lines, "NUMBER_RELISTED").length, 0);
+        assert.equal(world.inventory[DIGITS].status_note, `absent at the carrier since ${after(45).slice(0, 10)}: ${why}; one night is not taken as final - asked again each night`);
+        assert.equal(about(lines.errors, "NUMBER_RELIST_ABSENT number=1627").length, 1);
+        assert.equal(about(lines, "NUMBER_RELIST_GONE").length + about(lines, "NUMBER_RELISTED").length, 0);
+        assert.deepEqual([summary(lines).absent, summary(lines).gone, summary(lines).relisted], [1, 0, 0]);
+        /* a second run the same night is the same night: nothing more is written */
+        world.stockWrites = [];
+        lines = await night(after(45, 3600));
+        assert.deepEqual([world.stockWrites, about(lines, "NUMBER_RELIST_GONE").length, summary(lines).absent], [[], 0, 1]);
+        /* the NEXT night, not there again: gone - and the note keeps the first night */
+        lines = await night(after(46));
+        assert.equal(world.inventory[DIGITS].status, "released");
+        assert.equal(world.inventory[DIGITS].status_note, `gone at the carrier since ${after(45).slice(0, 10)}, and still on ${after(46).slice(0, 10)}: ${why}, so it is not put back on sale; asked again each night`);
+        assert.equal(about(lines.errors, `CRON:- relistAgedNumbersCron NUMBER_RELIST_GONE number=1627 since=${after(45).slice(0, 10)} - it has aged, and ${why} - on an earlier night and again tonight`).length, 1);
         assert.deepEqual([summary(lines).gone, summary(lines).relisted], [1, 0]);
-        /* and from then on it is known by its note: never asked about again, never on sale */
-        world.voice.lookups = [];
-        world.voice.numbers[DIGITS] = HELD();   /* (even if the carrier's list were to show it again) */
-        for (let day = 46; day <= 50; day += 1) {
+        /* and from then on: not on sale, nothing more written, and STILL ASKED ABOUT each night */
+        world.voice.lookups = []; world.stockWrites = [];
+        for (let day = 47; day <= 50; day += 1) {
             lines = await night(after(day));
             assert.equal(onSale(), false, `day ${day}`);
-            assert.deepEqual([summary(lines).gone_before, summary(lines).relisted], [1, 0]);
+            assert.deepEqual([summary(lines).gone_before, summary(lines).gone, summary(lines).relisted], [1, 0, 0]);
+            assert.equal(about(lines, "NUMBER_RELIST_GONE").length + about(lines, "NUMBER_RELIST_ABSENT").length, 0, "it was said; it is not said again every night");
         }
-        assert.deepEqual(world.voice.lookups, []);
+        assert.deepEqual([world.voice.lookups.filter((asked) => asked === DIGITS).length, world.stockWrites], [4, []]);
     }
+});
+
+test("NEGATIVE CONTROL: \"gone\" is not for ever - a row said to be gone is asked about each night and goes back on sale the night the carrier holds it under its row's id", async () => {
+    const said = "gone at the carrier since 2026-11-02, and still on 2026-11-03: it is no longer on the carrier's account, so it is not put back on sale; asked again each night";
+    for (const note of [said, "absent at the carrier since 2026-11-02: it is no longer on the carrier's account; one night is not taken as final - asked again each night"]) {
+        /* the carrier answered for another account for two nights; tonight it answers for the right one */
+        startAgeing({ inventory: { [DIGITS]: AGEING({ status_note: note }) } });
+        const lines = await night(after(50));
+        assert.deepEqual(world.voice.lookups, [DIGITS], "asked again");
+        assert.deepEqual(world.inventory[DIGITS], { status: "free", company_uuid: null, didww_did_id: "didww-abc", status_note: `back on sale ${after(50).slice(0, 10)}: released 2026-09-18, aged 50 days` });
+        assert.equal(about(lines, "NUMBER_RELISTED number=1627 released=2026-09-18 aged=50").length, 1);
+        assert.deepEqual([summary(lines).relisted, summary(lines).gone_before], [1, 0]);
+        /* in report mode it is said, and nothing is written */
+        startAgeing({ inventory: { [DIGITS]: AGEING({ status_note: note }) } });
+        const report = await night(after(50), { NUMBER_RELIST_MODE: undefined });
+        assert.deepEqual([world.inventory[DIGITS].status_note, world.stockWrites, about(report, "NUMBER_RELIST_REPORT number=1627").length], [note, [], 1]);
+    }
+    /* NEGATIVE CONTROL: held again, but under ANOTHER id - somebody else's - it stays gone */
+    startAgeing({ inventory: { [DIGITS]: AGEING({ status_note: said }) }, voice: { [DIGITS]: { id: "didww-somebody-else", terminated: false } } });
+    const lines = await night(after(50));
+    assert.deepEqual([onSale(), world.inventory[DIGITS].status_note, summary(lines).gone_before], [false, said, 1]);
+});
+
+test("NEGATIVE CONTROL: on a night when EVERY number asked about came back as not there, nothing is written about any of them - the carrier is answering for another account", async () => {
+    const numbers = ["12125551627", "12125551628", "12125551629"];
+    const three = (extra = {}) => start(Object.assign({
+        archived: numbers.map((digits, index) => archivedRow({ uuid: `d-${index}`, did_number: `+${digits}` })),
+        inventory: Object.assign(Object.fromEntries(numbers.map((digits, index) => [digits, AGEING({ didww_did_id: `didww-${index}` })])), KNOWN()),
+        voice: {},
+    }, extra));
+    /* a wrong key: 200, and an empty list for every number - the three that have aged, and the one the stock knows is on an account */
+    three();
+    const before = JSON.stringify(world.inventory);
+    let lines = await night(after(46));
+    assert.equal(JSON.stringify(world.inventory), before, "no row is noted absent, none is marked gone");
+    assert.deepEqual(world.stockWrites, []);
+    assert.deepEqual(about(lines.errors, "NUMBER_RELIST_CARRIER_SUSPECT"), ["CRON:- relistAgedNumbersCron NUMBER_RELIST_CARRIER_SUSPECT asked=3 - every number the carrier was asked about tonight came back as not on its account."
+        + " That is what a wrong key or another account answers, so nothing was written about any of them: no row was noted absent or gone, and all are asked about again tomorrow."]);
+    assert.equal(about(lines, "NUMBER_RELIST_ABSENT").length + about(lines, "NUMBER_RELIST_GONE").length, 0);
+    assert.deepEqual([summary(lines).absent, summary(lines).gone, summary(lines).carrier_suspect, summary(lines).relisted], [3, 0, "yes", 0]);
+    assert.equal(about(lines.errors, "NUMBER_RELIST_SUMMARY").length, 1, "said where errors are read");
+    assert.ok(world.voice.lookups.includes(OTHER), "a number the stock knows to be held was asked about too, to tell");
+    /* night after night of it: still nothing written - not one of them is ever said to be gone on such answers */
+    for (const day of [47, 48, 49]) await night(after(day));
+    assert.equal(JSON.stringify(world.inventory), before);
+    /* the carrier answers for the right account again: all three go back on sale, as if nothing had been */
+    numbers.forEach((digits, index) => { world.voice.numbers[digits] = { id: `didww-${index}`, terminated: false }; });
+    lines = await night(after(50));
+    assert.deepEqual([numbers.map((digits) => onSale(digits)), summary(lines).relisted, summary(lines).carrier_suspect], [[true, true, true], 3, undefined]);
+
+    /* NEGATIVE CONTROL: the same three answers, but the number the stock knows to be held IS there: the carrier is believed, and each is noted */
+    three({ voice: KNOWN_AT_CARRIER() });
+    lines = await night(after(46));
+    assert.deepEqual([summary(lines).absent, summary(lines).carrier_suspect, about(lines, "NUMBER_RELIST_ABSENT").length, about(lines, "NUMBER_RELIST_CARRIER_SUSPECT").length], [3, undefined, 3, 0]);
+    for (const digits of numbers) assert.match(world.inventory[digits].status_note, /^absent at the carrier since /);
+    /* NEGATIVE CONTROL: one of the three IS there: the other two are believed without asking about anything else */
+    three({ voice: { [numbers[0]]: { id: "didww-0", terminated: false } } });
+    lines = await night(after(46));
+    assert.deepEqual([onSale(numbers[0]), summary(lines).relisted, summary(lines).absent, about(lines, "NUMBER_RELIST_CARRIER_SUSPECT").length], [true, 1, 2, 0]);
+    assert.equal(world.voice.lookups.includes(OTHER), false);
+    /* a lone number that is not there, and nothing else in the stock to tell by: not believed either - it is not on sale, and is asked again tomorrow */
+    startAgeing({ voice: {} });
+    lines = await night(after(46));
+    assert.deepEqual([world.inventory[DIGITS], world.stockWrites, summary(lines).carrier_suspect], [AGEING(), [], "yes"]);
 });
 
 test("NEGATIVE CONTROL: if the stock cannot be read, the carrier is told nothing and the row is kept - a number is not given up on missing information", async () => {
@@ -366,16 +445,19 @@ test("NEGATIVE CONTROL: a number the carrier holds under ANOTHER id than the sto
     let lines = await night(after(46));
     assert.equal(onSale(), false);
     assert.equal(world.inventory[DIGITS].status, "released");
-    assert.equal(world.inventory[DIGITS].status_note, `gone at the carrier ${after(46).slice(0, 10)}: the carrier holds the number under another id than this row's - it is somebody else's now, so it is not put back on sale`);
-    assert.equal(about(lines.errors, "NUMBER_RELIST_GONE number=1627").length, 1);
-    assert.deepEqual([summary(lines).gone, summary(lines).relisted], [1, 0]);
-    world.voice.lookups = [];
+    assert.equal(world.inventory[DIGITS].status_note, `absent at the carrier since ${after(46).slice(0, 10)}: the carrier holds the number under another id than this row's - it is somebody else's now; one night is not taken as final - asked again each night`);
+    assert.equal(about(lines.errors, "NUMBER_RELIST_ABSENT number=1627").length, 1);
+    assert.deepEqual([summary(lines).absent, summary(lines).relisted, summary(lines).carrier_suspect], [1, 0, undefined], "the carrier said something particular about the number: that is not the answer of a wrong key");
     lines = await night(after(47));
-    assert.deepEqual([onSale(), world.voice.lookups, summary(lines).gone_before], [false, [], 1], "marked: not asked about again");
-    /* report mode: said, and nothing written */
+    assert.match(world.inventory[DIGITS].status_note, new RegExp(`^gone at the carrier since ${after(46).slice(0, 10)}, and still on ${after(47).slice(0, 10)}: the carrier holds the number under another id`));
+    assert.deepEqual([onSale(), summary(lines).gone, about(lines.errors, "NUMBER_RELIST_GONE number=1627").length], [false, 1, 1]);
+    /* report mode: said each night, and nothing written */
     startAgeing({ voice: { [DIGITS]: { id: "didww-somebody-else", terminated: false } } });
-    lines = await night(after(46), { NUMBER_RELIST_MODE: undefined });
-    assert.deepEqual([world.inventory[DIGITS], world.stockWrites, summary(lines).gone, summary(lines).would_relist], [AGEING(), [], 1, 0]);
+    for (const day of [46, 47]) {
+        lines = await night(after(day), { NUMBER_RELIST_MODE: undefined });
+        assert.deepEqual([world.inventory[DIGITS], world.stockWrites, summary(lines).absent, summary(lines).gone, summary(lines).would_relist], [AGEING(), [], 1, 0, 0]);
+        assert.match(about(lines, "NUMBER_RELIST_ABSENT number=1627")[0], /its stock row was left as it is\.$/);
+    }
     /* no id on the stock row: the carrier's answer cannot be held against anything. Not on sale; reported every night, where errors are read */
     for (const none of [null, undefined, "", "  "]) {
         startAgeing({ inventory: { [DIGITS]: AGEING({ didww_did_id: none }) } });
@@ -384,7 +466,7 @@ test("NEGATIVE CONTROL: a number the carrier holds under ANOTHER id than the sto
             assert.deepEqual([onSale(), world.stockWrites], [false, []], JSON.stringify(none));
             assert.equal(about(lines.errors, "NUMBER_RELIST_UNCONFIRMED number=1627").length, 1);
             assert.equal(about(lines.errors, "NUMBER_RELIST_SUMMARY").length, 1);
-            assert.deepEqual([summary(lines).unconfirmed, summary(lines).relisted, summary(lines).gone], [1, 0, 0]);
+            assert.deepEqual([summary(lines).unconfirmed, summary(lines).relisted, summary(lines).gone, summary(lines).absent], [1, 0, 0, 0]);
         }
     }
 });
@@ -415,16 +497,16 @@ test("NEGATIVE CONTROL report mode: unless NUMBER_RELIST_MODE is 'relist' nothin
         assert.deepEqual(world.stockWrites, [], `${mode}: no statement that writes the stock is sent at all`);
         assert.deepEqual(world.voice.lookups.sort(), [DIGITS, GONE], "the carrier is asked - a read");
         assert.deepEqual(about(lines, "NUMBER_RELIST_REPORT"), ["CRON:- relistAgedNumbersCron NUMBER_RELIST_REPORT number=1627 released=2026-09-18 aged=46 - it has aged and the carrier still holds it: it would have been put back on sale. NUMBER_RELIST_MODE is not `relist`, so nothing was changed."]);
-        assert.equal(about(lines, "NUMBER_RELIST_GONE number=1629").length, 1);
-        assert.match(about(lines, "NUMBER_RELIST_GONE")[0], /its stock row was left as it is\.$/);
-        assert.equal(about(lines, "NUMBER_RELISTED").length, 0);
+        assert.equal(about(lines, "NUMBER_RELIST_ABSENT number=1629").length, 1);
+        assert.match(about(lines, "NUMBER_RELIST_ABSENT")[0], /its stock row was left as it is\.$/);
+        assert.equal(about(lines, "NUMBER_RELISTED").length + about(lines, "NUMBER_RELIST_GONE").length, 0);
         const run = summary(lines);
-        assert.deepEqual([run.mode, run.would_relist, run.relisted, run.gone], ["report", 1, 0, 1]);
+        assert.deepEqual([run.mode, run.would_relist, run.relisted, run.absent, run.gone], ["report", 1, 0, 1, 0]);
         assert.match(about(lines, "NUMBER_RELIST_SUMMARY")[0], /NUMBER_RELIST_MODE is not `relist`: nothing was put back on sale and no stock row was changed\.$/);
         /* the next night says the same again: nothing was changed */
         const again = await night(after(47), { NUMBER_RELIST_MODE: mode });
         assert.equal(JSON.stringify(world.inventory), before);
-        assert.deepEqual([summary(again).would_relist, summary(again).gone], [1, 1]);
+        assert.deepEqual([summary(again).would_relist, summary(again).absent, summary(again).gone], [1, 1, 0]);
     }
     /* (the ageing itself does not wait for the switch: a stock number is not given back to the carrier in either mode - see the first test) */
 });
@@ -465,7 +547,7 @@ test("NEGATIVE CONTROL: the statement itself refuses a number that changed after
     /* and what the statement is: the conditions are in it, not only in the code before it */
     assert.ok(store, "helpers/numberAgeingStore is installed");
     assert.equal(store.RELIST, SQL.RELIST);
-    assert.match(store.RELIST, /^UPDATE did_inventory SET status = 'free', company_uuid = NULL, sold_at = NULL, held_until = NULL, held_by = NULL, status_note = :note, updated_at = NOW\(\) WHERE did_number = :number AND status = 'released' AND NOT EXISTS \(SELECT 1 FROM did_numbers WHERE did_number IN \(:number, :plus\) AND \(deleted_at IS NULL OR deleted_at > :undo OR deleted_at > :aged\)\) AND NOT EXISTS \(SELECT 1 FROM deleted_did_numbers /);
+    assert.match(store.RELIST, /^UPDATE did_inventory SET status = 'free', company_uuid = NULL, sold_at = NULL, held_until = NULL, held_by = NULL, status_note = :note, updated_at = NOW\(\) WHERE did_number IN \(:number, :plus\) AND status = 'released' AND NOT EXISTS \(SELECT 1 FROM did_numbers WHERE did_number IN \(:number, :plus\) AND \(deleted_at IS NULL OR deleted_at > :undo OR deleted_at > :aged\)\) AND NOT EXISTS \(SELECT 1 FROM deleted_did_numbers /);
     for (const [name, sql] of Object.entries(SQL)) {
         if (name === "CLAIM" || name === "CLAIMED_ROW") continue;
         assert.equal(store[name], sql, `${name}: what the stand-in answers is what the helper sends`);
@@ -619,11 +701,19 @@ test("call numbers ordered straight from the carrier that have aged and are stil
     world.voice.numbers[DIGITS] = HELD();
     lines = await night(after(100));
     assert.deepEqual([summary(lines).carrier_origin_past_ageing, summary(lines).released_rows], [2, 1]);
+    /* ONCE: what the release work was told about a number a moment ago is used - the carrier is not asked a second time the same night */
+    begin();
+    lines = await night(after(100));
+    assert.deepEqual(world.voice.lookups.slice().sort(), ["12125550201", "12125550202", "12125550203"], "three numbers past their 30 days, three questions - not five");
+    assert.equal(summary(lines).carrier_origin_past_ageing, 2);
+    /* (the next night asks afresh: what was heard is not kept beyond the night) */
+    world.voice.lookups = [];
+    await night(after(101));
+    assert.equal(world.voice.lookups.length, 3);
     /* the carrier cannot be asked about one of them: it is counted apart, not as held and not as gone */
     begin();
     const real = require(at("helpers/voiceCarrier.js")).findNumber;
-    let asked = 0;
-    require(at("helpers/voiceCarrier.js")).findNumber = async (number) => { asked += 1; if (asked > 4) throw new Error("timeout"); return real(number); };
+    require(at("helpers/voiceCarrier.js")).findNumber = async (number) => { if (String(number).endsWith("0201")) throw new Error("timeout"); return real(number); };
     try { lines = await night(after(100)); } finally { require(at("helpers/voiceCarrier.js")).findNumber = real; }
     assert.deepEqual([summary(lines).carrier_origin_past_ageing, summary(lines).carrier_origin_not_asked], [1, 1]);
     /* it cannot be counted at all: unknown, never 0 */
@@ -749,7 +839,7 @@ test("a number that has been released is not back on sale before it has aged, an
         "controllers/DID/DidInventoryController.js: to free where held_by = :token AND status = 'held'",
         "controllers/DID/DidInventoryController.js: to free where status = 'held' AND held_until IS NOT NULL AND held_until < NOW()",
         "controllers/DID/DidInventoryController.js: to held where did_number = :number AND status = 'free'",
-        "helpers/numberAgeingStore.js: to free where did_number = :number AND status = 'released' AND NOT EXISTS (SELECT 1 FROM did_numbers WHERE did_number IN (:number, :plus) AND (deleted_at IS NULL OR deleted_at > :undo OR deleted_at > :aged)) AND NOT EXISTS (SELECT 1 FROM deleted_did_numbers WHERE did_number IN (:number, :plus) AND (deleted_at IS NULL OR deleted_at > :aged)) AND (EXISTS (SELECT 1 FROM did_numbers WHERE did_number IN (:number, :plus) AND deleted_at <= :aged) OR EXISTS (SELECT 1 FROM deleted_did_numbers WHERE did_number IN (:number, :plus) AND deleted_at <= :aged))",
+        "helpers/numberAgeingStore.js: to free where did_number IN (:number, :plus) AND status = 'released' AND NOT EXISTS (SELECT 1 FROM did_numbers WHERE did_number IN (:number, :plus) AND (deleted_at IS NULL OR deleted_at > :undo OR deleted_at > :aged)) AND NOT EXISTS (SELECT 1 FROM deleted_did_numbers WHERE did_number IN (:number, :plus) AND (deleted_at IS NULL OR deleted_at > :aged)) AND (EXISTS (SELECT 1 FROM did_numbers WHERE did_number IN (:number, :plus) AND deleted_at <= :aged) OR EXISTS (SELECT 1 FROM deleted_did_numbers WHERE did_number IN (:number, :plus) AND deleted_at <= :aged))",
         "helpers/numbersRound3Store.js: to free where did_number = :number AND status = 'sold' AND company_uuid <=> :company AND NOT EXISTS (SELECT 1 FROM did_numbers WHERE did_number IN (:number, :plus))",
     ]);
     /* (a statement that writes the status from a value it is handed would not be seen by the walk above: there is none) */
@@ -780,7 +870,7 @@ test("a number that has been released is not back on sale before it has aged, an
         look(W.DIST);
         return hits.sort();
     };
-    assert.deepEqual(naming("exports.RELIST"), ["helpers/numberAgeingStore.js"]);
+    assert.deepEqual(naming("exports.RELIST = "), ["helpers/numberAgeingStore.js"]);
     assert.deepEqual(naming("relistAged("), ["controllers/CronController.js", "helpers/numberAgeingStore.js"]);
     assert.deepEqual(naming("relistAgedNumbersCron("), ["app.js", "controllers/CronController.js"]);
     assert.deepEqual(naming("require(\"../helpers/numberAgeingStore\")").concat(naming("require(\"./numberAgeingStore\")")), ["controllers/CronController.js"], "one file loads the helper that writes");
@@ -812,6 +902,221 @@ test("the nightly job runs the release work first, then puts aged numbers back o
     const done = both.findIndex((line) => line.includes("cleanupDeletedDIDNumbersCron completed."));
     assert.ok(done > 0 && done < both.findIndex((line) => line.includes("relistAgedNumbersCron")), "the release work is finished before the step begins");
     assert.deepEqual([onSale(), world.inventory["12125550300"].status, summary(both).relisted, summary(both).still_ageing], [true, "released", 1, 1]);
+});
+
+/* =============================================================================
+ * A row that could not be archived
+ * ========================================================================== */
+
+test("NEGATIVE CONTROL: a number row with no country is archived with one - it is not started on every night and rolled back; the number row is not changed", async () => {
+    /* a stock number, +1, no country: its ageing begins, and the archive holds what +1 rows carry */
+    for (const none of [null, "", "  "]) {
+        const row = releasedRow({ did_country: none, user_uuid: ADMIN });
+        start({ numbers: [row], inventory: { [DIGITS]: OWN_SALE() }, voice: { [DIGITS]: HELD() } });
+        const lines = await night(after(31), { VOICE_NUMBER_RELEASE_MODE: "release" });
+        assert.deepEqual([world.archived.map((kept) => [kept.uuid, kept.did_country]), world.numbers.length, world.inventory[DIGITS].status, world.voice.terminations], [[["d-stock", "US"]], 0, "released", []], JSON.stringify(none));
+        assert.deepEqual(about(lines, "NUMBER_ARCHIVE_COUNTRY_DEFAULTED"), ["CRON:- cleanupDeletedDIDNumbersCron NUMBER_ARCHIVE_COUNTRY_DEFAULTED number=1627 country=US - the number row had no country, which the archive requires: it was archived with this one. The number row was not changed."]);
+        assert.equal(row.did_country, none, "the number row itself was not written to");
+        assert.equal(about(lines, "Processed=1, Failed=0").length, 1);
+    }
+    /* a number ordered straight from the carrier, the release switched on: given back and archived - once, not every night */
+    start({ numbers: [releasedRow({ did_country: null })], voice: { [DIGITS]: HELD() } });
+    let lines = await night(after(31), { VOICE_NUMBER_RELEASE_MODE: "release" });
+    assert.deepEqual([world.voice.terminations, world.archived.map((kept) => kept.did_country), world.numbers.length], [["didww-abc"], ["US"], 0]);
+    assert.equal(about(lines, "NUMBER_ARCHIVE_COUNTRY_DEFAULTED number=1627 country=US").length, 1);
+    lines = await night(after(32), { VOICE_NUMBER_RELEASE_MODE: "release" });
+    assert.deepEqual([world.voice.terminations, about(lines, "found 0 soft-deleted").length], [["didww-abc"], 1], "the next night has nothing left to do with it");
+    /* the release switched off: it is kept and reported as before - and nothing is said about a country that was not written anywhere */
+    start({ numbers: [releasedRow({ did_country: null })], voice: { [DIGITS]: HELD() } });
+    lines = await night(after(31));
+    assert.deepEqual([world.archived, about(lines, "VOICE_NUMBER_RELEASE_REPORT number=").length, about(lines, "NUMBER_ARCHIVE_COUNTRY_DEFAULTED").length], [[], 1, 0]);
+    /* outside +1 there is no value to borrow: archived with none, which the stock list reads as "unknown" */
+    const UK = "+442079460000";
+    start({ numbers: [releasedRow({ did_number: UK, did_country: null })], voice: {} });
+    lines = await night(after(31));
+    assert.deepEqual(world.archived.map((kept) => [kept.did_number, kept.did_country]), [[UK, ""]]);
+    assert.equal(about(lines, "NUMBER_ARCHIVE_COUNTRY_DEFAULTED number=0000 country=(none)").length, 1);
+    /* a row that has a country keeps it, and nothing is said */
+    start({ numbers: [releasedRow({ did_country: "United States" })], inventory: { [DIGITS]: OWN_SALE() }, voice: { [DIGITS]: HELD() } });
+    lines = await night(after(31));
+    assert.deepEqual([world.archived.map((kept) => kept.did_country), about(lines, "NUMBER_ARCHIVE_COUNTRY_DEFAULTED").length], [["United States"], 0]);
+});
+
+test("NEGATIVE CONTROL: a row the archive still cannot take is not started on - no carrier is asked, no routing is cleared, nothing is terminated - and the line says what it lacks", async () => {
+    for (const [lacking, named] of [[{ created_by: null }, "created_by"], [{ monthly_cost: null }, "monthly_cost"], [{ created_by: null, monthly_cost: null }, "created_by, monthly_cost"]]) {
+        for (const shelf of [OWN_SALE(), undefined]) {
+            const row = releasedRow(Object.assign({ user_uuid: ADMIN, forward_call_actions: JSON.stringify({ call_handling: { business_hours: { type: "IVR", value: "5000" } } }) }, lacking));
+            start({ numbers: [row], inventory: shelf ? { [DIGITS]: shelf } : {}, voice: { [DIGITS]: HELD() } });
+            const lines = await night(after(31), { VOICE_NUMBER_RELEASE_MODE: "release" });
+            assert.deepEqual([world.voice.lookups, world.voice.terminations], [[], []], `${named}: the carrier is not asked, and is told nothing`);
+            assert.deepEqual([world.did.saved, world.menuUpdates, world.userUpdates], [[], [], []], `${named}: its routing is as it was`);
+            assert.equal(row.user_uuid, ADMIN);
+            assert.deepEqual([world.archived, world.numbers.map((kept) => kept.uuid), world.stockWrites], [[], ["d-stock"], []]);
+            assert.equal(about(lines, `failed to archive/purge DID +12125551627 (uuid=d-stock): NUMBER_NOT_ARCHIVABLE reason=the archive of released numbers requires ${named}, which this row does not have`).length, 1);
+            assert.equal(about(lines, "Processed=0, Failed=1, HeldNotReleased=0").length, 1);
+        }
+    }
+    /* and it does not hold up the rows beside it */
+    start({
+        numbers: [releasedRow({ uuid: "d-bad", did_number: "+12125550301", created_by: null }), releasedRow()],
+        inventory: { [DIGITS]: OWN_SALE() }, voice: { [DIGITS]: HELD(), 12125550301: { id: "c-301", terminated: false } },
+    });
+    const lines = await night(after(31));
+    assert.deepEqual([world.archived.map((kept) => kept.uuid), world.numbers.map((kept) => kept.uuid)], [["d-stock"], ["d-bad"]]);
+    assert.equal(about(lines, "Processed=1, Failed=1").length, 1);
+});
+
+test("what the archive requires of a row is what its model requires and the number table does not", () => {
+    assert.ok(rules, "helpers/numberAgeing is installed");
+    const model = fs.readFileSync(at("models/DeletedDIDNumber.js"), "utf8");
+    const required = [...model.matchAll(/\n {4}([a-z_]+): \{\n(?:(?! {4}\},)[\s\S])*?allowNull: false,/g)].map((found) => found[1]);
+    /* (the columns the number table itself never leaves empty, or the database fills, are not this patch's to check) */
+    const filled = ["setup_cost", "type", "did_type", "created_at", "updated_at"];
+    assert.deepEqual(required.filter((name) => !filled.includes(name)).sort(), [...rules.ARCHIVE_REQUIRES].sort());
+});
+
+/* =============================================================================
+ * NUMBER_AGEING_DAYS that cannot be read
+ * ========================================================================== */
+
+test("NEGATIVE CONTROL: a NUMBER_AGEING_DAYS that is set and cannot be read does not become 45 - nothing is put back on sale that night, and the error log says so", async () => {
+    for (const odd of ["90d", "90 days", "60.0", "123456"]) {
+        startAgeing();
+        const lines = await night(after(200), { NUMBER_AGEING_DAYS: odd });
+        assert.deepEqual([world.inventory[DIGITS], world.stockWrites, world.voice.lookups], [AGEING(), [], []], `${odd}: nothing is written, and the carrier is not even asked`);
+        assert.deepEqual(about(lines.errors, "NUMBER_AGEING_DAYS_UNREADABLE"), [`CRON:- relistAgedNumbersCron NUMBER_AGEING_DAYS_UNREADABLE setting=${odd} - NUMBER_AGEING_DAYS is set in .env and is not a whole number of days (write it as digits only, such as 60).`
+            + " No figure was guessed: NOTHING was put back on sale tonight, and nothing will be until it is corrected and default-api restarted."]);
+        assert.equal(about(lines, "NUMBER_RELISTED").length + about(lines, "NUMBER_RELIST_REPORT").length, 0);
+        const said = about(lines.errors, "NUMBER_RELIST_SUMMARY");
+        assert.equal(said.length, 1);
+        assert.match(said[0], /ageing_days=unreadable released_rows=1 relisted=0 would_relist=0 .* carrier_origin_past_ageing=unknown - NUMBER_AGEING_DAYS could not be read: nothing was put back on sale/);
+        /* the same in report mode: it does not say it WOULD re-list anything either */
+        startAgeing();
+        const report = await night(after(200), { NUMBER_AGEING_DAYS: odd, NUMBER_RELIST_MODE: undefined });
+        assert.equal(about(report, "NUMBER_RELIST_REPORT").length, 0);
+        assert.equal(about(report.errors, "NUMBER_AGEING_DAYS_UNREADABLE").length, 1);
+    }
+    /* corrected, the number goes back on sale the next night */
+    startAgeing();
+    await night(after(200), { NUMBER_AGEING_DAYS: "90d" });
+    assert.equal(onSale(), false);
+    await night(after(201), { NUMBER_AGEING_DAYS: "90" });
+    assert.equal(onSale(), true);
+    /* the release work does not wait for the setting: a stock number is still not given back, and its note names no figure nobody set */
+    start({ numbers: [releasedRow()], inventory: { [DIGITS]: OWN_SALE() }, voice: { [DIGITS]: HELD() } });
+    const lines = await night(after(31), { NUMBER_AGEING_DAYS: "90d", VOICE_NUMBER_RELEASE_MODE: "release" });
+    assert.deepEqual([world.voice.terminations, world.inventory[DIGITS].status], [[], "released"]);
+    assert.equal(world.inventory[DIGITS].status_note, "ageing since 2026-10-19: released 2026-09-18, not given back to the carrier; the nightly job puts it back on sale once it has aged (NUMBER_AGEING_DAYS)");
+    assert.equal(about(lines, "NUMBER_AGEING_STARTED number=1627").length, 1);
+});
+
+test("a setting above 365 is brought down to 365 for a +1 number, and said once a run", async () => {
+    startAgeing();
+    let lines = await night(after(364), { NUMBER_AGEING_DAYS: "4500" });
+    assert.equal(onSale(), false);
+    assert.deepEqual(about(lines.errors, "NUMBER_AGEING_DAYS_CAPPED"), ["CRON:- relistAgedNumbersCron NUMBER_AGEING_DAYS_CAPPED setting=4500 used=365 - NUMBER_AGEING_DAYS is not used as it is written: a +1 number ages 365 days at most."]);
+    assert.equal(summary(lines).ageing_days, 365);
+    lines = await night(after(365), { NUMBER_AGEING_DAYS: "4500" });
+    assert.equal(onSale(), true);
+    assert.match(world.inventory[DIGITS].status_note, /aged 365 days$/);
+});
+
+/* =============================================================================
+ * A stock row stored with a "+"
+ * ========================================================================== */
+
+test("NEGATIVE CONTROL: a stock row entered by hand with a + before its number is still a stock row - its number is not taken for one ordered from the carrier, and is never given back", async () => {
+    for (const mode of ["release", undefined]) {
+        start({ numbers: [releasedRow()], inventory: { [STOCK]: OWN_SALE() }, voice: { [DIGITS]: HELD() } });
+        let lines = await night(after(31), { VOICE_NUMBER_RELEASE_MODE: mode });
+        assert.deepEqual(world.shelfReads, [DIGITS, STOCK], "looked for under the bare digits, and then with the +");
+        assert.deepEqual([world.voice.terminations, world.archived.map((kept) => kept.uuid), world.inventory[STOCK].status], [[], ["d-stock"], "released"], String(mode));
+        assert.equal(about(lines, "NUMBER_AGEING_STARTED number=1627").length, 1);
+        assert.equal(about(lines, "VOICE_NUMBER_RELEASED").length + about(lines, "VOICE_NUMBER_RELEASE_REPORT").length, 0);
+        /* and it goes back on sale, under the name it is stored by */
+        lines = await night(after(45), { VOICE_NUMBER_RELEASE_MODE: mode });
+        assert.deepEqual([world.inventory[STOCK].status, world.inventory[DIGITS], summary(lines).relisted, summary(lines).carrier_origin_past_ageing], ["free", undefined, 1, 0]);
+    }
+});
+
+/* =============================================================================
+ * The release work throws
+ * ========================================================================== */
+
+test("NEGATIVE CONTROL: if the release work throws, aged numbers are still put back on sale that night - and the error is thrown on exactly as it was", async () => {
+    const Company = require(at("models/Company.js")).default;
+    const real = Company.findOne;
+    /* the number that has aged, and beside it a row whose 30 days are up: looking its company up is outside the release work's own per-row catch */
+    startAgeing({ numbers: [releasedRow({ uuid: "d-other", did_number: "+12125550300", deleted_at: new Date(after(15)) })] });
+    Company.findOne = async () => { throw new Error("connect ETIMEDOUT 10.0.0.5:3306"); };
+    let lines = [];
+    let thrown = null;
+    try {
+        test.mock.timers.enable({ apis: ["Date"], now: new Date(after(46)) });
+        await W.withEnv({ VOICE_NUMBER_RELEASE_MODE: undefined, FAX_NUMBER_RELEASE_MODE: undefined, NUMBER_RELIST_MODE: "relist", NUMBER_AGEING_DAYS: undefined }, async () => {
+            lines = await written(async () => { try { await job.run(); } catch (error) { thrown = error; } });
+        });
+    }
+    finally { test.mock.timers.reset(); Company.findOne = real; }
+    assert.ok(thrown && /ETIMEDOUT/.test(thrown.message), "the job ends with the release work's error, as it did before this patch");
+    assert.equal(world.purged, 0, "and what followed the release work in the job is not run, as before");
+    assert.equal(onSale(), true, "the number that had aged is on sale all the same");
+    assert.equal(about(lines, "NUMBER_RELISTED number=1627").length, 1);
+    assert.equal(about(lines.errors, "CRON:- cleanupDeletedDIDNumbersCron NUMBER_RELEASE_WORK_THREW reason=connect ETIMEDOUT 10.0.0.5:3306 - the release work did not finish tonight.").length, 1);
+    assert.ok(lines.findIndex((line) => line.includes("NUMBER_RELEASE_WORK_THREW")) < lines.findIndex((line) => line.includes("NUMBER_RELISTED")));
+    assert.deepEqual(world.numbers.map((row) => row.uuid), ["d-other"], "the release work itself did what it does on a throw: nothing more");
+    /* the 02:30 schedule: the release work in a try of its own, the step after it, the error thrown on */
+    assert.match(job.text, /let releaseWorkError = null;\s+try \{\s+yield cronHandle\.cleanupDeletedDIDNumbersCron\(\);\s+\}\s+catch \(error\) \{\s+releaseWorkError = error;[\s\S]+?\}\s+yield cronHandle\.relistAgedNumbersCron\(\);\s+if \(releaseWorkError\) \{\s+throw releaseWorkError;\s+\}/);
+});
+
+/* =============================================================================
+ * The first nights on this host, with every switch as it is: not set
+ * ========================================================================== */
+
+test("the first nights with no switch set: what is written on 3, 8, 13, 19 and 23 October and on 2 and 3 November 2026", async () => {
+    /* The shape of what is on the host on 2 October 2026 (every number made up):
+         one call number ordered from the carrier, released 28 August
+         ten more, released 7 September - three of them with no country
+         ten stock numbers released 18 September and taken off sale by hand - one of them with no country
+       and the carrier holds all twenty-one. No switch is set: the release is off, re-listing is off, the ageing time is the default. */
+    const carrier = [numberRow({ uuid: "c-aug", did_number: "+12125557001", deleted_at: new Date("2026-08-28T22:08:01Z") })]
+        .concat(Array.from({ length: 10 }, (_, i) => numberRow({ uuid: `c-sep-${i}`, did_number: `+121255571${String(i).padStart(2, "0")}`, deleted_at: new Date("2026-09-07T08:52:33Z"), did_country: i < 3 ? null : "US" })));
+    const stocked = Array.from({ length: 10 }, (_, i) => numberRow({ uuid: `s-${i}`, did_number: `+121255572${String(i).padStart(2, "0")}`, deleted_at: new Date("2026-09-18T11:10:26Z"), did_country: i === 0 ? null : "US" }));
+    start({
+        numbers: carrier.concat(stocked),
+        inventory: Object.fromEntries(stocked.map((row, i) => [row.did_number.slice(1), { status: "released", company_uuid: null, didww_did_id: `stock-${i}`, status_note: "not for sale since 2026-10-02: the number was on an account and has been released (was free)" }])),
+        voice: Object.fromEntries(carrier.map((row, i) => [row.did_number.slice(1), { id: `carrier-${i}`, terminated: false }]).concat(stocked.map((row, i) => [row.did_number.slice(1), { id: `stock-${i}`, terminated: false }]))),
+    });
+    const NONE = { VOICE_NUMBER_RELEASE_MODE: undefined, NUMBER_RELIST_MODE: undefined, NUMBER_AGEING_DAYS: undefined };
+    const tally = (lines) => Object.fromEntries(["VOICE_NUMBER_RELEASE_REPORT number=", "NUMBER_AGEING_STARTED", "NUMBER_ARCHIVE_COUNTRY_DEFAULTED", "NUMBER_RELIST_REPORT", "NUMBER_RELISTED", "NUMBER_NOT_ARCHIVABLE", "failed to archive"]
+        .map((word) => [word, about(lines, word).length]).filter(([, n]) => n > 0));
+    const pending = (lines) => (about(lines, "VOICE_NUMBER_RELEASE_PENDING count=")[0] || "").replace(/^.*count=(\d+).*$/, "$1");
+    const nights = {};
+    for (const day of ["2026-10-03", "2026-10-08", "2026-10-12", "2026-10-13", "2026-10-19", "2026-10-22", "2026-10-23", "2026-11-02", "2026-11-03"]) {
+        const lines = await night(`${day}T02:30:00Z`, NONE);
+        const run = summary(lines);
+        nights[day] = { lines: tally(lines), pending: pending(lines), released_rows: run.released_rows, still_ageing: run.still_ageing, would_relist: run.would_relist, relisted: run.relisted, carrier_origin_past_ageing: run.carrier_origin_past_ageing, numberRows: world.numbers.length, archived: world.archived.length, terminated: world.voice.terminations.length, onSale: Object.values(world.inventory).filter((row) => row.status === "free").length };
+    }
+    assert.deepEqual(nights, {
+        /* 3 Oct: one carrier number past its 30 days - reported, kept. The ten stock numbers are inside their 30 days. */
+        "2026-10-03": { lines: { "VOICE_NUMBER_RELEASE_REPORT number=": 1 }, pending: "1", released_rows: 10, still_ageing: 10, would_relist: 0, relisted: 0, carrier_origin_past_ageing: 0, numberRows: 21, archived: 0, terminated: 0, onSale: 0 },
+        /* 8 Oct: the ten of 7 September are past their 30 days too - the three with no country among them, reported like the rest. */
+        "2026-10-08": { lines: { "VOICE_NUMBER_RELEASE_REPORT number=": 11 }, pending: "11", released_rows: 10, still_ageing: 10, would_relist: 0, relisted: 0, carrier_origin_past_ageing: 0, numberRows: 21, archived: 0, terminated: 0, onSale: 0 },
+        /* 12 Oct, 02:30: the number released on 28 August at 22:08 is 44 days and 4 hours old. */
+        "2026-10-12": { lines: { "VOICE_NUMBER_RELEASE_REPORT number=": 11 }, pending: "11", released_rows: 10, still_ageing: 10, would_relist: 0, relisted: 0, carrier_origin_past_ageing: 0, numberRows: 21, archived: 0, terminated: 0, onSale: 0 },
+        /* 13 Oct: it has aged 45 days and is still held and paid for: counted. */
+        "2026-10-13": { lines: { "VOICE_NUMBER_RELEASE_REPORT number=": 11 }, pending: "11", released_rows: 10, still_ageing: 10, would_relist: 0, relisted: 0, carrier_origin_past_ageing: 1, numberRows: 21, archived: 0, terminated: 0, onSale: 0 },
+        /* 19 Oct: the ten stock numbers' 30 days are up. Not given back: archived - the one with no country too - and ageing. */
+        "2026-10-19": { lines: { "VOICE_NUMBER_RELEASE_REPORT number=": 11, NUMBER_AGEING_STARTED: 10, NUMBER_ARCHIVE_COUNTRY_DEFAULTED: 1 }, pending: "11", released_rows: 10, still_ageing: 10, would_relist: 0, relisted: 0, carrier_origin_past_ageing: 1, numberRows: 11, archived: 10, terminated: 0, onSale: 0 },
+        /* 22 Oct, 02:30: the ten released on 7 September at 08:52 are six hours short of 45 days. */
+        "2026-10-22": { lines: { "VOICE_NUMBER_RELEASE_REPORT number=": 11 }, pending: "11", released_rows: 10, still_ageing: 10, would_relist: 0, relisted: 0, carrier_origin_past_ageing: 1, numberRows: 11, archived: 10, terminated: 0, onSale: 0 },
+        /* 23 Oct: they have aged as well. */
+        "2026-10-23": { lines: { "VOICE_NUMBER_RELEASE_REPORT number=": 11 }, pending: "11", released_rows: 10, still_ageing: 10, would_relist: 0, relisted: 0, carrier_origin_past_ageing: 11, numberRows: 11, archived: 10, terminated: 0, onSale: 0 },
+        /* 2 Nov, 02:30: the stock numbers are 44 days and 15 hours old. */
+        "2026-11-02": { lines: { "VOICE_NUMBER_RELEASE_REPORT number=": 11 }, pending: "11", released_rows: 10, still_ageing: 10, would_relist: 0, relisted: 0, carrier_origin_past_ageing: 11, numberRows: 11, archived: 10, terminated: 0, onSale: 0 },
+        /* 3 Nov: they have aged. With re-listing not switched on: ten lines saying what would be put back on sale, and nothing changed. */
+        "2026-11-03": { lines: { "VOICE_NUMBER_RELEASE_REPORT number=": 11, NUMBER_RELIST_REPORT: 10 }, pending: "11", released_rows: 10, still_ageing: 0, would_relist: 10, relisted: 0, carrier_origin_past_ageing: 11, numberRows: 11, archived: 10, terminated: 0, onSale: 0 },
+    });
 });
 
 /* =============================================================================

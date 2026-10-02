@@ -14,9 +14,10 @@
 # the same modes and owners. The only thing an apply may leave behind is the
 # originals it kept (*.bak-ageing-<stamp>).
 #
-# It also proves that this patch and the two others that go on the third round
-# - the back office's API (back-office-api/) and the plan-id fix (plan-id-fix/)
-# - can be applied in either order and come off without disturbing each other.
+# It also proves that this patch and the others that go on the third round -
+# the back office's API in its two rounds (back-office-api/,
+# back-office-api-2/) and the plan-id fix (plan-id-fix/) - can be applied in
+# any order and come off without disturbing each other.
 set -uo pipefail
 
 SOURCE="${1:-}"
@@ -57,15 +58,17 @@ forget_kept() { find "$WORK/tree" -type f -name "*.bak-ageing-$1" -delete; }
 leftovers() { find "$WORK/tree" \( -name '*-ageing-*' -o -name '*.tmp-ageing' -o -name '.number-ageing-*' \) ! -name "*.bak-ageing-*" | sort; }
 # What a tree IS, whatever was kept beside its files while it was made: every
 # file that is not an original some patcher kept or a note some patcher left.
-what_it_is() { (cd "$1" && find . -type f ! -name '*.bak-*' ! -name '*.new-*' ! -name '*.sum-*' ! -name '.number-ageing-*' ! -name '.back-office-api-*' -exec sha256sum {} + | sort -k2); }
+what_it_is() { (cd "$1" && find . -type f ! -name '*.bak-*' ! -name '*.new-*' ! -name '*.sum-*' ! -name '.number-ageing-*' ! -name '.back-office-api-*' ! -name '.back-office-api-2-*' -exec sha256sum {} + | sort -k2); }
 
 FILES="$(python3 "$PATCHER" "$WORK/tree" --list | sed -n 's/^[a-z]* //p' | tr '\n' ' ')"
 [ -n "$FILES" ] || { echo "the patcher could not say which files it touches" >&2; exit 1; }
 # How much there is to write on this tree: the two edited files, the two new
-# helpers, and the third round's helper if the tree's copy is not up to date.
+# helpers, and every helper of the third round whose copy on the tree is not
+# up to date (KEPT: the ones that are there already, and so are kept first).
 python3 "$PATCHER" "$WORK/tree" --check > "$WORK/first.check" 2>&1
 WRITES=$(grep -c 'would' "$WORK/first.check")
-if grep -q 'would install: helpers/exposure.js' "$WORK/first.check"; then HELPER_KEPT=1; else HELPER_KEPT=0; fi
+KEPT="$(sed -n 's/^ *would install: //p' "$WORK/first.check" | grep -v -x -e 'helpers/numberAgeing.js' -e 'helpers/numberAgeingStore.js' | tr '\n' ' ')"
+HELPER_KEPT=$(echo $KEPT | wc -w)
 if [ "$(grep -c 'would patch' "$WORK/first.check")" != 2 ] || [ "$WRITES" != $((4 + HELPER_KEPT)) ]; then
   echo "the tree given already carries this patch, or part of it: there is nothing to interrupt" >&2; cat "$WORK/first.check" >&2; exit 1
 fi
@@ -170,7 +173,7 @@ sed -i 's|yield cronHandle.cleanupDeletedDIDNumbersCron();|yield cronHandle.clea
 cp -a "$WORK/tree" "$WORK/changed.before"
 # shellcheck disable=SC2086
 patch_tree "$WORK/tree" refuse $FILES > "$WORK/out" 2>&1; rc=$?
-if [ "$rc" = 1 ] && diff -r "$WORK/changed.before" "$WORK/tree" > /dev/null && grep -q "anchor 'app: the nightly job puts aged numbers back on sale after the release work' found 0 times" "$WORK/out" && grep -q 'Nothing was written' "$WORK/out"; then
+if [ "$rc" = 1 ] && diff -r "$WORK/changed.before" "$WORK/tree" > /dev/null && grep -q "anchor 'app: the nightly job puts aged numbers back on sale after the release work, whatever became of it' found 0 times" "$WORK/out" && grep -q 'Nothing was written' "$WORK/out"; then
   ok "a tree the patch was not cut for is refused before anything is written: it names the anchor, keeps no originals and changes nothing"
 else
   bad "a refused tree: rc=$rc" "$(diff -r "$WORK/changed.before" "$WORK/tree" | head -5; tail -3 "$WORK/out")"
@@ -223,11 +226,11 @@ rm -rf "$WORK/patched"
 #     What is this patch's alone - its two helpers - is removed.
 # shellcheck disable=SC2086
 patch_tree "$WORK/tree" under $FILES > /dev/null 2>&1
-for shared in controllers/CronController.js app.js helpers/exposure.js; do
+for shared in controllers/CronController.js app.js $KEPT; do
   { cat "$WORK/pristine/$shared"; echo "/* the third round, cut again */"; } > "$WORK/tree/$shared"
 done
 cp -a "$WORK/pristine" "$WORK/expected"
-for shared in controllers/CronController.js app.js helpers/exposure.js; do cp -a "$WORK/tree/$shared" "$WORK/expected/$shared"; done
+for shared in controllers/CronController.js app.js $KEPT; do cp -a "$WORK/tree/$shared" "$WORK/expected/$shared"; done
 restore_tree "$WORK/tree" under > "$WORK/out" 2>&1; rc=$?
 if [ "$rc" = 0 ] && [ -z "$(same_as "$WORK/expected" under)" ] && [ -z "$(leftovers)" ] && [ "$(grep -c 'left alone:' "$WORK/out")" = $((2 + HELPER_KEPT)) ] && grep -q '0 files put back, 2 new files removed' "$WORK/out"; then
   ok "NEGATIVE CONTROL: a file the third round has rewritten since is LEFT ALONE by --restore - this patch's kept copy of the old one is not put over it - and this patch's own two helpers are removed"
@@ -254,7 +257,8 @@ rm -rf "$WORK/tree" "$WORK/touched.before"; cp -a "$WORK/pristine" "$WORK/tree"
 #     newest first. The older one, asked first, is refused.
 # shellcheck disable=SC2086
 patch_tree "$WORK/tree" first $FILES > /dev/null 2>&1
-mkdir "$WORK/newer" && cp -a "$RULES" "$WORK/newer/number-ageing" && cp -a "$RULES/../numbers-round-3" "$WORK/newer/numbers-round-3" && echo "/* a later helper */" >> "$WORK/newer/number-ageing/numberAgeingStore.js"
+mkdir "$WORK/newer" && cp -a "$RULES" "$WORK/newer/number-ageing" && for beside in numbers-round-3 plan-wiring fax-licence fax-settlement; do cp -a "$RULES/../$beside" "$WORK/newer/$beside"; done \
+  && echo "/* a later helper */" >> "$WORK/newer/number-ageing/numberAgeingStore.js"
 PATCH_STAMP=second python3 "$WORK/newer/number-ageing/patch_dist.py" "$WORK/tree" > "$WORK/out" 2>&1; rc=$?
 if [ "$rc" = 0 ] && [ "$(grep -c 'installed\|patched' "$WORK/out")" = 3 ] && grep -q 'installed: helpers/numberAgeingStore.js' "$WORK/out" && [ -f "$WORK/tree/helpers/numberAgeingStore.js.bak-ageing-second" ]; then
   ok "a helper that has changed is installed again by the same cut, its earlier form kept - and the edited files are left as they are"
@@ -296,61 +300,102 @@ for mode in --check ""; do
 done
 rm -rf "$WORK/older" "$WORK/older.before"
 
-# --- the back office's API: before this patch, and after it -------------------------------------
-# The REAL patcher of that patch (back-office-api/patch_dist.py). It edits five
-# files and installs five; none is a file of this patch. Whichever goes on
-# first, the tree that results must be the same, each patcher must find
-# nothing left to do on it, and each must come off without disturbing the
-# other. A tree that already carries the back office's API is first taken back
-# to what it was before it (that patch's own --restore, on a scratch copy).
+# --- the back office's API, both rounds of it: before this patch, and after it --------------------
+# The REAL patchers of those patches: the first round (back-office-api/, marker
+# MCM_BACK_OFFICE_API_V1) and the second (back-office-api-2/,
+# MCM_BACK_OFFICE_API_V2), which goes on top of the first. Neither touches a
+# file of this patch. In whichever order the three go on - the second round
+# always after the first - the tree that results must be the same, each
+# patcher must find nothing left to do on it, and each must come off without
+# disturbing the others. A tree that already carries them is first taken back
+# to what it was before them, on a scratch copy, by their own --restore: the
+# second round off first, then the first. (Each keeps a note of what it wrote
+# in the tree: .back-office-api-<stamp>.json for the first round and
+# .back-office-api-2-<stamp>.json for the second - told apart here by what
+# follows "api-".)
+BACK_OFFICE_2="$RULES/../back-office-api-2/patch_dist.py"
+newest_note() { (cd "$1" && ls -1 $2 2> /dev/null | sort | tail -1); }
 if [ ! -f "$BACK_OFFICE" ]; then
-  bad "the back office's patcher is not in this checkout ($BACK_OFFICE): the two orders cannot be proved"
+  bad "the back office's patcher is not in this checkout ($BACK_OFFICE): the orders cannot be proved"
 else
-  rm -rf "$WORK/base"; cp -a "$WORK/pristine" "$WORK/base"; BASE_OK=1
-  if grep -q 'MCM_BACK_OFFICE_API_V1' "$WORK/base/routers/Admin/index.js"; then
-    note="$(cd "$WORK/base" && ls -1 .back-office-api-*.json 2> /dev/null | sort | tail -1)"
+  [ -f "$BACK_OFFICE_2" ] && HAVE_V2=1 || HAVE_V2=0
+  rm -rf "$WORK/base"; cp -a "$WORK/pristine" "$WORK/base"; BASE_OK=1; : > "$WORK/out"
+  if grep -rqs 'MCM_BACK_OFFICE_API_V2' "$WORK/base/controllers/Admin/Admin.js" "$WORK/base/controllers/Admin/CompanyController.js" "$WORK/base/middlewares/AdminMiddleware.js"; then
+    note="$(newest_note "$WORK/base" '.back-office-api-2-*.json')"
+    stamp="${note#.back-office-api-2-}"; stamp="${stamp%.json}"
+    if [ $HAVE_V2 = 0 ] || [ -z "$note" ] || ! python3 "$BACK_OFFICE_2" "$WORK/base" --restore "$stamp" > "$WORK/out" 2>&1 \
+       || grep -rqs 'MCM_BACK_OFFICE_API_V2' "$WORK/base/controllers/Admin/Admin.js" "$WORK/base/controllers/Admin/CompanyController.js" "$WORK/base/middlewares/AdminMiddleware.js"; then BASE_OK=0; fi
+  fi
+  if [ $BASE_OK = 1 ] && grep -q 'MCM_BACK_OFFICE_API_V1' "$WORK/base/routers/Admin/index.js"; then
+    note="$(newest_note "$WORK/base" '.back-office-api-[0-9]*.json')"
     stamp="${note#.back-office-api-}"; stamp="${stamp%.json}"
     if [ -z "$note" ] || ! python3 "$BACK_OFFICE" "$WORK/base" --restore "$stamp" > "$WORK/out" 2>&1 || grep -q 'MCM_BACK_OFFICE_API_V1' "$WORK/base/routers/Admin/index.js"; then BASE_OK=0; fi
   fi
   if [ $BASE_OK = 0 ]; then
-    bad "the tree carries the back office's API and it could not be taken off a scratch copy, so the two orders cannot be proved" "$(tail -3 "$WORK/out")"
+    bad "the tree carries the back office's API and it could not be taken off a scratch copy, so the orders cannot be proved" "$(tail -3 "$WORK/out")"
   else
-    cp -a "$WORK/base" "$WORK/a" && cp -a "$WORK/base" "$WORK/b"
-    PATCH_STAMP=bo python3 "$BACK_OFFICE" "$WORK/a" > "$WORK/out" 2>&1 && cp -a "$WORK/a" "$WORK/a.backoffice" && PATCH_STAMP=age python3 "$PATCHER" "$WORK/a" >> "$WORK/out" 2>&1; rc_a=$?
-    PATCH_STAMP=age python3 "$PATCHER" "$WORK/b" > "$WORK/out2" 2>&1 && cp -a "$WORK/b" "$WORK/b.ageing" && PATCH_STAMP=bo python3 "$BACK_OFFICE" "$WORK/b" >> "$WORK/out2" 2>&1; rc_b=$?
-    what_it_is "$WORK/a" > "$WORK/a.is"; what_it_is "$WORK/b" > "$WORK/b.is"
+    on() { # <tree> <patch: v1 | v2 | age>...   - each put on in turn, with a stamp of its own
+      local tree="$1" what; shift
+      for what in "$@"; do
+        case "$what" in
+          v1)  PATCH_STAMP=bo python3 "$BACK_OFFICE" "$tree" ;;
+          v2)  [ $HAVE_V2 = 0 ] || PATCH_STAMP=bo2 python3 "$BACK_OFFICE_2" "$tree" ;;
+          age) PATCH_STAMP=age python3 "$PATCHER" "$tree" ;;
+        esac > "$WORK/on.out" 2>&1 || { cat "$WORK/on.out" >> "$WORK/out"; return 1; }
+      done
+    }
+    for tree in a b c; do cp -a "$WORK/base" "$WORK/$tree"; done
+    : > "$WORK/out"
+    on "$WORK/a" v1 v2 && cp -a "$WORK/a" "$WORK/a.backoffice" && on "$WORK/a" age; rc_a=$?   # both rounds first, this patch last
+    on "$WORK/b" age && cp -a "$WORK/b" "$WORK/b.ageing" && on "$WORK/b" v1 v2; rc_b=$?        # this patch first
+    on "$WORK/c" v1 age v2; rc_c=$?                                                           # this patch between the two rounds
+    for tree in a b c; do what_it_is "$WORK/$tree" > "$WORK/$tree.is"; done
     QUIET=1
-    for tree in a b; do for patcher in "$PATCHER" "$BACK_OFFICE" "$ROUND3"; do python3 "$patcher" "$WORK/$tree" --check 2>&1 | grep -qE 'would|STOPPING' && QUIET=0; done; done
-    PARSES=1; for f in $FILES $(python3 "$BACK_OFFICE" "$WORK/a" --list | sed -n 's/^[a-z]* //p'); do node --check "$WORK/a/$f" 2> /dev/null || PARSES=0; done
-    if [ "$rc_a" = 0 ] && [ "$rc_b" = 0 ] && [ -s "$WORK/a.is" ] && diff "$WORK/a.is" "$WORK/b.is" > /dev/null && [ $QUIET = 1 ] && [ $PARSES = 1 ]; then
-      ok "the back office's API first and this patch second, or the other way round: the same tree, file for file, every file parses, and neither patcher - nor the third round's - finds anything left to do"
+    for tree in a b c; do
+      for patcher in "$PATCHER" "$BACK_OFFICE" "$ROUND3" $([ $HAVE_V2 = 1 ] && echo "$BACK_OFFICE_2"); do python3 "$patcher" "$WORK/$tree" --check 2>&1 | grep -qE 'would|STOPPING' && QUIET=0; done
+    done
+    PARSES=1
+    for f in $FILES $(python3 "$BACK_OFFICE" "$WORK/a" --list | sed -n 's/^[a-z]* //p') $([ $HAVE_V2 = 1 ] && python3 "$BACK_OFFICE_2" "$WORK/a" --list | sed -n 's/^[a-z]* //p'); do node --check "$WORK/a/$f" 2> /dev/null || PARSES=0; done
+    ROUNDS="$([ $HAVE_V2 = 1 ] && echo 'both rounds of the back office'"'"'s API' || echo 'the back office'"'"'s API (its second round is not in this checkout)')"
+    if [ "$rc_a" = 0 ] && [ "$rc_b" = 0 ] && [ "$rc_c" = 0 ] && [ -s "$WORK/a.is" ] && diff "$WORK/a.is" "$WORK/b.is" > /dev/null && diff "$WORK/a.is" "$WORK/c.is" > /dev/null && [ $QUIET = 1 ] && [ $PARSES = 1 ]; then
+      ok "$ROUNDS before this patch, after it, or one round on either side of it: the same tree, file for file, every file parses, and no patcher - nor the third round's - finds anything left to do"
     else
-      bad "this patch and the back office's API in the two orders: rc=$rc_a, $rc_b" "$(diff "$WORK/a.is" "$WORK/b.is" | head -6; tail -3 "$WORK/out" "$WORK/out2")"
+      bad "this patch and $ROUNDS in three orders: rc=$rc_a, $rc_b, $rc_c" "$(diff "$WORK/a.is" "$WORK/b.is" | head -4; diff "$WORK/a.is" "$WORK/c.is" | head -4; tail -4 "$WORK/out")"
     fi
-    # each comes off alone, and leaves the other exactly as it was
+    # each comes off alone, and leaves the others exactly as they were
     python3 "$PATCHER" "$WORK/a" --restore age > "$WORK/out" 2>&1; rc=$?
     find "$WORK/a" -type f -name '*.bak-ageing-age' -delete
     if [ "$rc" = 0 ] && diff -r "$WORK/a.backoffice" "$WORK/a" > /dev/null; then
-      ok "this patch, put on after the back office's API, comes off by itself and leaves that patch exactly as it was"
+      ok "this patch, put on after the back office's API, comes off by itself and leaves that exactly as it was"
     else
-      bad "--restore of this patch from under nothing, over the back office's API: rc=$rc" "$(diff -r "$WORK/a.backoffice" "$WORK/a" | head -5; cat "$WORK/out")"
+      bad "--restore of this patch over the back office's API: rc=$rc" "$(diff -r "$WORK/a.backoffice" "$WORK/a" | head -5; cat "$WORK/out")"
     fi
-    python3 "$BACK_OFFICE" "$WORK/b" --restore bo > "$WORK/out" 2>&1; rc=$?
+    rc=0
+    if [ $HAVE_V2 = 1 ]; then python3 "$BACK_OFFICE_2" "$WORK/b" --restore bo2 > "$WORK/out" 2>&1 || rc=1; find "$WORK/b" -type f -name '*.bak-backoffice2-bo2' -delete; fi
+    python3 "$BACK_OFFICE" "$WORK/b" --restore bo >> "$WORK/out" 2>&1 || rc=1
     find "$WORK/b" -type f -name '*.bak-backoffice-bo' -delete
     if [ "$rc" = 0 ] && diff -r "$WORK/b.ageing" "$WORK/b" > /dev/null; then
-      ok "the back office's API, put on after this patch, comes off by itself and leaves this patch exactly as it was"
+      ok "the back office's API, put on after this patch, comes off by itself - its second round first, then its first - and leaves this patch exactly as it was"
     else
       bad "--restore of the back office's API over this patch: rc=$rc" "$(diff -r "$WORK/b.ageing" "$WORK/b" | head -5; cat "$WORK/out")"
     fi
     python3 "$PATCHER" "$WORK/b" --restore age > "$WORK/out" 2>&1; rc=$?
     find "$WORK/b" -type f -name '*.bak-ageing-age' -delete
     if [ "$rc" = 0 ] && diff -r "$WORK/base" "$WORK/b" > /dev/null; then
-      ok "and with both taken off, in either order, the tree is what it was before either"
+      ok "and with all of them taken off, the tree is what it was before any"
     else
-      bad "both taken off: rc=$rc" "$(diff -r "$WORK/base" "$WORK/b" | head -5; cat "$WORK/out")"
+      bad "all taken off: rc=$rc" "$(diff -r "$WORK/base" "$WORK/b" | head -5; cat "$WORK/out")"
+    fi
+    # from between the two rounds: this patch comes off and leaves both rounds as the first tree had them
+    python3 "$PATCHER" "$WORK/c" --restore age > "$WORK/out" 2>&1; rc=$?
+    what_it_is "$WORK/c" > "$WORK/c.is"; what_it_is "$WORK/a.backoffice" > "$WORK/a.backoffice.is"
+    if [ "$rc" = 0 ] && diff "$WORK/a.backoffice.is" "$WORK/c.is" > /dev/null; then
+      ok "put on BETWEEN the two rounds of the back office's API, this patch still comes off by itself and leaves both rounds as they are"
+    else
+      bad "--restore of this patch from between the two rounds: rc=$rc" "$(diff "$WORK/a.backoffice.is" "$WORK/c.is" | head -5; cat "$WORK/out")"
     fi
   fi
-  rm -rf "$WORK/a" "$WORK/b" "$WORK/a.backoffice" "$WORK/b.ageing" "$WORK/base"
+  rm -rf "$WORK/a" "$WORK/b" "$WORK/c" "$WORK/a.backoffice" "$WORK/b.ageing" "$WORK/base"
 fi
 
 # --- the plan-id fix: before this patch, and after it -------------------------------------------

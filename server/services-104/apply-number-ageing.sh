@@ -24,6 +24,17 @@
 #      with a note of when it was released (NUMBER_AGEING_STARTED). Before
 #      this patch such a number was terminated at the carrier when that
 #      switch was `release`, and kept and reported each night when it was not.
+#      A stock row is found by its number in either stored form - bare digits,
+#      or with a "+" before them, as a row entered by hand may be.
+#      AND NO ROW IS STARTED ON THAT COULD NOT BE ARCHIVED. The archive of
+#      released numbers requires a country, which a number row may not have
+#      (4 released rows on 2 October 2026, one of them a stock number): such a
+#      row had its routing cleared and its archive refused, every night. The
+#      country is supplied on what is archived - "US" for a +1 number, the
+#      value +1 rows carry; none ("") for any other - and said once
+#      (NUMBER_ARCHIVE_COUNTRY_DEFAULTED); the number row is not changed. A
+#      row that still lacks something the archive requires is kept untouched:
+#      no carrier is asked, no routing is cleared (NUMBER_NOT_ARCHIVABLE).
 #        controllers/CronController.js   cleanupDeletedDIDNumbersCron
 #   2  THE NIGHT IT HAS AGED. A new step, after the release work: every stock
 #      row that says `released` is looked at. A number is put back on sale -
@@ -39,16 +50,28 @@
 #          asked - a read - as the release work asks. A number it no longer
 #          lists, has down as terminated, or holds under ANOTHER id (it was
 #          let go and taken again: somebody else's holding now - the carrier
-#          account is shared with another deployment) is never offered: its
-#          row stays `released` and its note says "gone at the carrier"
-#          (NUMBER_RELIST_GONE). A row that recorded no id cannot be
-#          confirmed, and is not put back either (NUMBER_RELIST_UNCONFIRMED,
-#          in the error log). If the carrier cannot be asked the number is
-#          left for the next night
+#          account is shared with another deployment) is not offered. BUT ONE
+#          ANSWER IS NOT FINAL: the first night its note says "absent at the
+#          carrier since <date>" (NUMBER_RELIST_ABSENT); only if it is not
+#          there again on a LATER night does it say "gone at the carrier since
+#          <first date>" (NUMBER_RELIST_GONE); whatever its note says it is
+#          asked about again every night, and goes back on sale the night the
+#          carrier holds it under its row's id; and on a night when EVERY
+#          number asked about comes back as not there - up to three numbers
+#          the stock knows to be held are asked about then, to tell - nothing
+#          is written about any of them (NUMBER_RELIST_CARRIER_SUSPECT): that
+#          is what a wrong key, or another account, answers. A row that
+#          recorded no id cannot be confirmed, and is not put back either
+#          (NUMBER_RELIST_UNCONFIRMED, in the error log). If the carrier
+#          cannot be asked the number is left for the next night
 #      in ONE statement that carries those conditions itself, so that a number
 #      row written, or a release made, between the look and the write is seen.
 #      One line for each number (NUMBER_RELISTED number=<last four digits>
 #      released=<date> aged=<days>) and one for the run (NUMBER_RELIST_SUMMARY).
+#      THE STEP RUNS EVEN ON A NIGHT THE RELEASE WORK THROWS (a database that
+#      cannot be read while it looks a company up): the release work's error
+#      is written (NUMBER_RELEASE_WORK_THREW), the step runs, and the error is
+#      then thrown on exactly as it was before this patch.
 #        controllers/CronController.js   relistAgedNumbersCron (new)
 #        app.js                          the 02:30 job runs it after the release work
 #        helpers/numberAgeing.js         new: the decisions
@@ -56,16 +79,28 @@
 #   3  Call numbers ordered straight from the carrier (no stock row) are dealt
 #      with as before. The run's line counts how many of them have aged and
 #      are still held at the carrier (carrier_origin_past_ageing): they are
-#      not put on sale by this job, and each is still paid for.
+#      not put on sale by this job, and each is still paid for. (What the
+#      release work was told about a number a moment earlier is used: the
+#      carrier is not asked twice in one night.)
 #   4  The line written for an ignored number callback (NUMBER_CALLBACK_IGNORED)
 #      no longer lets the order id it was sent begin a second log line.
 #        helpers/exposure.js             the third round's helper, brought up to date
+#      That is how a change to one of the third round's helpers reaches the
+#      live tree: they are compared by content, and this patch installs every
+#      one of them whose copy on the tree is older than this checkout's -
+#      exactly what that round's own patcher would install. Today that is
+#      this one file. Afterwards that round's patcher finds nothing to do.
 #
 # Undo and the purchase paths are not touched, and keep working: while a
-# number ages its stock row says `released`, which no claim takes; once it is
-# on sale again the company that released it is told what it has always been
-# told ("given out again, or returned to stock"), and whoever buys it goes
-# through the number row's own check as for any stock number.
+# number ages its stock row says `released`, which no claim takes; whoever
+# buys it once it is on sale again goes through the number row's own check as
+# for any stock number. The company that released it cannot bring it back by
+# then: Undo looks among the numbers released in the last 30 days, a number
+# that has aged was released 45 or more days ago, and the answer is the one
+# Undo has always given for that - 404, "That number is not waiting to be
+# released, or its 30 days are over and it can no longer be brought back."
+# (Were its released row ever found all the same, the number's being in stock
+# again refuses it: "given out again, or returned to stock".)
 #
 # TWO SETTINGS, both in default-api's .env (a restart reads them):
 #   NUMBER_RELIST_MODE    `relist` lets the nightly job put aged numbers back
@@ -76,12 +111,20 @@
 #                         for this switch: a stock number is not given back
 #                         to the carrier from the moment this patch is in.
 #   NUMBER_AGEING_DAYS    how long a number ages; 45 when it is not set. For a
-#                         +1 number a smaller figure is raised to 45, and for
-#                         any number a figure under 30 (the Undo time) is
-#                         raised to 30 - said in the log, once a run
-#                         (NUMBER_AGEING_DAYS_RAISED). default-api has no
-#                         table of platform settings the back office edits, so
-#                         there is nowhere in the database to keep it yet.
+#                         +1 number a smaller figure is raised to 45 and one
+#                         over 365 is brought down to 365 (the regulator's
+#                         floor, and its ceiling for a number a business had),
+#                         and for any number a figure under 30 (the Undo time)
+#                         is raised to 30 - each said in the log, once a run
+#                         (NUMBER_AGEING_DAYS_RAISED, _CAPPED). A SETTING THAT
+#                         IS THERE AND IS NOT A WHOLE NUMBER OF DAYS - "90d",
+#                         "90 days", "60.0", six digits - is not replaced by
+#                         45: NOTHING is put back on sale until it is
+#                         corrected, and every night's error log says so
+#                         (NUMBER_AGEING_DAYS_UNREADABLE). Write digits only.
+#                         default-api has no table of platform settings the
+#                         back office edits, so there is nowhere in the
+#                         database to keep it yet.
 #   The Undo time itself (30 days) is not a setting: it is typed into
 #   default-api's own code (controllers/DID/DidController:
 #   RELEASE_COOLING_OFF_DAYS; controllers/CronController: the nightly cut-off).
@@ -92,8 +135,16 @@
 # IT GOES ON TOP OF THE THIRD ROUND (apply-numbers-round-3.sh) - this
 # checkout's cut of it, whole. On live files that do not carry it --apply
 # refuses and changes nothing. The bare run still tests everything: it puts
-# the third round on its COPY first, and says so. (The third round's own
-# helper that this patch brings up to date is not counted against it.)
+# the third round on its COPY first, and says so. (A helper of the third
+# round that this patch brings up to date is not counted against it.)
+#
+# RUN THIS BEFORE apply-back-office-api-2.sh ON A TREE WHOSE THIRD ROUND WAS
+# INSTALLED FROM AN EARLIER CHECKOUT. That script, and the first back-office
+# one, ask the third round's patcher whether the round is whole, and take a
+# helper that is still to be brought up to date for "not whole": they stop,
+# or refuse --apply, until it has been - by this script, or by running
+# apply-numbers-round-3.sh --apply again. Once this patch is in they find
+# nothing amiss, in any order.
 #
 # WHAT THE BARE RUN DOES, all of it on a copy:
 #   - patches a copy of the live dist/ and checks every file parses
@@ -101,17 +152,17 @@
 #     02:30 job as app.js schedules it, with stand-ins for the tables and the
 #     carrier and the clock set for each night - and what the patcher leaves
 #     when it is killed at each of its steps, what --restore will and will not
-#     put back, and the back office's API and the plan-id fix applied before
-#     this patch and after it
+#     put back, and the back office's API (both its rounds) and the plan-id fix
+#     applied before this patch and after it
 #   - proves which of the third round's tests state the EARLIER rule for a
 #     stock number: on the copy exactly the tests listed in
 #     number-ageing/test/superseded-round-3-tests.txt fail, no more and no
 #     fewer. This patch's tests state the new rule in their place
 #   - runs THE OTHER PATCHES' OWN CHECKS against the copy that carries this
 #     patch - apply-numbers-round-3.sh (which leaves those listed tests out on
-#     such a tree, and says so), apply-back-office-api.sh and
-#     apply-plan-id-fix.sh, each with no argument - so that this patch cannot
-#     quietly undo something of theirs
+#     such a tree, and says so), apply-back-office-api.sh,
+#     apply-back-office-api-2.sh and apply-plan-id-fix.sh, each with no
+#     argument - so that this patch cannot quietly undo something of theirs
 #   - asks this server's own database the statements the nightly step reads
 #     with, and the conditions of the statement it writes with as a count
 #     (number-ageing/test/live-statements.cjs: SELECT only, no row printed)
@@ -143,7 +194,11 @@
 #
 # A patched dist/ does not survive a rebuild or a host move. Re-run the
 # scripts then, in order: purchase rules, settlement, licence, the third
-# round, the back office's API, the plan-id fix, this.
+# round, the back office's API (apply-back-office-api.sh, then its second
+# round, apply-back-office-api-2.sh), the plan-id fix, this. (This patch and
+# the back office's two rounds and the plan-id fix touch none of each other's
+# files and go on in any order - the second round of the back office after its
+# first; number-ageing/test/patch-tree.test.sh proves it on a copy each run.)
 set -uo pipefail
 
 case "${1:-}" in
@@ -184,10 +239,17 @@ echo "   - A released call number that has a row in the provider's stock is NEVE
 echo "     the nightly job, whatever VOICE_NUMBER_RELEASE_MODE says - it ages and is put back on sale; only a"
 echo "     call number with no stock row follows that switch."
 echo "   - When its 30 days are up its number row is archived and its stock row says released (NUMBER_AGEING_STARTED)."
+echo "   - A number row with no country - which the archive requires - is archived with one (\"US\" for a +1 number),"
+echo "     instead of having its routing cleared and its archive refused every night; a row that still cannot be"
+echo "     archived is not started on at all (NUMBER_NOT_ARCHIVABLE)."
 echo "   - Once it has aged - NUMBER_AGEING_DAYS, 45 when not set and never less for a +1 number, counted from"
 echo "     the moment of its release - and the carrier still holds it (the provider's own holding) and nobody has it, a new step of the job"
 echo "     puts it back on sale (NUMBER_RELISTED). Only with NUMBER_RELIST_MODE=relist in .env: until that is"
 echo "     set the step writes what it would have put back (NUMBER_RELIST_REPORT) and changes no stock row."
+echo "   - A number the carrier does not hold is not offered - but one answer is not final: absent the first night,"
+echo "     gone only if absent again on a later night, asked about every night after, and back on sale the night"
+echo "     the carrier holds it again. On a night when every number asked about is 'not there', nothing is written."
+echo "   - The step runs even on a night the release work throws, whose error is then thrown on as before."
 echo "   - Call numbers ordered straight from the carrier, fax numbers, Undo and the purchase paths: as before."
 
 say "1. is the third round on the live files, and what would change"
@@ -242,7 +304,7 @@ cp -a "$D" "$WORK/before" || die "could not keep a copy of the tree before this 
 # What the other patchers say about the tree before this patch: they must say
 # the same about it afterwards.
 OTHER_PATCHERS=""
-for other in back-office-api plan-id-fix; do
+for other in back-office-api back-office-api-2 plan-id-fix; do
   [ -f "$HERE/$other/patch_dist.py" ] || continue
   OTHER_PATCHERS="$OTHER_PATCHERS $other"
   python3 "$HERE/$other/patch_dist.py" "$WORK/before" --check > "$WORK/$other.before" 2>&1
@@ -331,9 +393,13 @@ LEFT_OUT=$(sed -n 's/^ *(\([0-9]*\) tests of the earlier stock rule left out.*/\
 [ "${LEFT_OUT:-0}" = "$(wc -l < "$WORK/superseded.listed" | tr -d ' ')" ] || die "the third round's own checks did not leave out the tests of the earlier rule that this patch replaces (left out: ${LEFT_OUT:-0}). The live files were not touched."
 set -- $ROUND3_COUNTS
 printf '   %-46s%s\n' "the third round's own checks, on this copy:" "$1 suites: # tests $2 # pass $3 # fail 0 (the $LEFT_OUT tests of the earlier rule left out)"
-for other in apply-back-office-api.sh apply-plan-id-fix.sh; do
+for other in apply-back-office-api.sh apply-back-office-api-2.sh apply-plan-id-fix.sh; do
   [ -f "$HERE/$other" ] || continue
-  case "$other" in apply-back-office-api.sh) label="the back office API's own checks, on it:" ;; *) label="the plan-id fix's own checks, on it:" ;; esac
+  case "$other" in
+    apply-back-office-api.sh)   label="the back office API's own checks, on it:" ;;
+    apply-back-office-api-2.sh) label="...its second round's own checks, on it:" ;;
+    *)                          label="the plan-id fix's own checks, on it:" ;;
+  esac
   DEFAULT_API_DIR="$WORK/api" bash "$HERE/$other" > "$WORK/$other.out" 2>&1; OTHER_RC=$?
   OTHER_COUNTS=$(suites_of "$WORK/$other.out") || OTHER_COUNTS=""
   if [ $OTHER_RC != 0 ] || [ -z "$OTHER_COUNTS" ] || [ "${OTHER_COUNTS%% *}" -lt 2 ]; then
@@ -371,7 +437,11 @@ setting() { { grep -E "^$1=" "$LIVE/.env" 2> /dev/null || true; } | tail -1 | cu
 RELIST_NOW=$(setting NUMBER_RELIST_MODE); AGEING_NOW=$(setting NUMBER_AGEING_DAYS); VOICE_NOW=$(setting VOICE_NUMBER_RELEASE_MODE)
 say "the switches, as $LIVE/.env has them"
 echo "   NUMBER_RELIST_MODE=${RELIST_NOW:-(not set)}   -> $([ "$(printf '%s' "$RELIST_NOW" | tr 'A-Z' 'a-z')" = relist ] && echo 'aged stock numbers ARE put back on sale by the nightly job' || echo 'report mode: the nightly job writes what it would put back on sale, and changes no stock row')"
-echo "   NUMBER_AGEING_DAYS=${AGEING_NOW:-(not set)}   -> $([ -n "$AGEING_NOW" ] && echo 'as set (never under 45 for a +1 number, never under 30)' || echo '45 days')"
+# What the ageing setting comes to, worked out by the helper the job will run - never "as set" for a value it cannot read.
+AGEING_WILL=$(NUMBER_AGEING_DAYS_NOW="$AGEING_NOW" node -e 'process.stdout.write(require(process.argv[1]).ageingSettingInWords(process.env.NUMBER_AGEING_DAYS_NOW))' "$D/helpers/numberAgeing.js" 2> /dev/null) \
+  || die "what NUMBER_AGEING_DAYS comes to could not be worked out by the helper on the copy. The live files were not touched."
+echo "   NUMBER_AGEING_DAYS=$([ -n "$AGEING_NOW" ] && printf '%s' "$AGEING_NOW" | cut -c1-20 || echo '(not set)')   -> $AGEING_WILL"
+case "$AGEING_WILL" in UNREADABLE*) echo "   CORRECT IT before or after --apply (digits only, such as 60) and restart default-api: until then the nightly job puts nothing back on sale, and says so in the error log each night." ;; esac
 echo "   VOICE_NUMBER_RELEASE_MODE=${VOICE_NOW:-(not set)}   -> for call numbers with NO stock row only, once this patch is in"
 
 if [ $APPLY = 0 ]; then

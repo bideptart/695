@@ -24,22 +24,22 @@ const at = (iso) => new Date(iso);
  * How long a number ages
  * ========================================================================== */
 
+const days = (setting, number) => { const rule = rules.ageingDays(setting, number); return [rule.days, rule.raised, rule.unreadable]; };
+
 test("the ageing time is NUMBER_AGEING_DAYS, and 45 days when it is not set", () => {
     for (const unset of [undefined, null, "", "   "]) {
-        assert.deepEqual(rules.ageingDays(unset, US), { days: 45, raised: null });
-        assert.deepEqual(rules.ageingDays(unset, UK), { days: 45, raised: null });
+        assert.deepEqual(rules.ageingDays(unset, US), { days: 45, raised: null, unreadable: null });
+        assert.deepEqual(rules.ageingDays(unset, UK), { days: 45, raised: null, unreadable: null });
     }
-    assert.deepEqual(rules.ageingDays("60", US), { days: 60, raised: null });
-    assert.deepEqual(rules.ageingDays(" 90 ", UK), { days: 90, raised: null });
-    assert.deepEqual(rules.ageingDays("45", US), { days: 45, raised: null });
-    assert.deepEqual(rules.ageingDays("365", US), { days: 365, raised: null });
+    assert.deepEqual(days("60", US), [60, null, null]);
+    assert.deepEqual(days(" 90 ", UK), [90, null, null]);
+    assert.deepEqual(days("45", US), [45, null, null]);
+    assert.deepEqual(days("365", US), [365, null, null]);
 });
 
 test("NEGATIVE CONTROL: a +1 number never ages less than 45 days, whatever the setting says - and the raise is said", () => {
     for (const small of ["10", "0", "30", "44"]) {
-        const rule = rules.ageingDays(small, US);
-        assert.equal(rule.days, 45, small);
-        assert.deepEqual(rule.raised, { from: Number(small), to: 45, why: "nanp" }, small);
+        assert.deepEqual(days(small, US), [45, { from: Number(small), to: 45, why: "nanp" }, null], small);
     }
     /* every stored form of a +1 number is one */
     for (const form of ["12125551627", "+1 (212) 555-1627", "1-212-555-1627"]) assert.equal(rules.ageingDays("10", form).days, 45, form);
@@ -47,27 +47,49 @@ test("NEGATIVE CONTROL: a +1 number never ages less than 45 days, whatever the s
 });
 
 test("NEGATIVE CONTROL: no number ages less than the 30 days in which it can be brought back", () => {
-    assert.deepEqual(rules.ageingDays("10", UK), { days: 30, raised: { from: 10, to: 30, why: "undo" } });
-    assert.deepEqual(rules.ageingDays("29", UK), { days: 30, raised: { from: 29, to: 30, why: "undo" } });
+    assert.deepEqual(days("10", UK), [30, { from: 10, to: 30, why: "undo" }, null]);
+    assert.deepEqual(days("29", UK), [30, { from: 29, to: 30, why: "undo" }, null]);
     /* 30 and more is the setting's to say, outside +1 */
-    assert.deepEqual(rules.ageingDays("30", UK), { days: 30, raised: null });
-    assert.deepEqual(rules.ageingDays("35", UK), { days: 35, raised: null });
+    assert.deepEqual(days("30", UK), [30, null, null]);
+    assert.deepEqual(days("35", UK), [35, null, null]);
     assert.match(rules.daysRaisedLine(rules.ageingDays("10", UK).raised), /setting=10 used=30 .* a number does not age for less than the 30 days in which it can be brought back\.$/);
     assert.equal(rules.UNDO_WINDOW_DAYS, 30);
     assert.ok(rules.NANP_MINIMUM_DAYS >= rules.UNDO_WINDOW_DAYS && rules.DEFAULT_AGEING_DAYS >= rules.NANP_MINIMUM_DAYS, "the default is never under either floor");
 });
 
-test("a setting that is not a whole number of days is not guessed at: the default is used, and said", () => {
-    for (const odd of ["abc", "4.5", "-5", "45 days", "1e3", "0x2d"]) {
+test("a +1 number ages 365 days at most: a larger setting is brought down to it, and said - any other number's is the setting's to say", () => {
+    assert.deepEqual(days("365", US), [365, null, null]);
+    for (const large of ["366", "4500", "99999"]) assert.deepEqual(days(large, US), [365, { from: Number(large), to: 365, why: "cap" }, null], large);
+    assert.equal(rules.daysRaisedLine(rules.ageingDays("4500", US).raised), "NUMBER_AGEING_DAYS_CAPPED setting=4500 used=365 - NUMBER_AGEING_DAYS is not used as it is written: a +1 number ages 365 days at most.");
+    assert.deepEqual(days("4500", UK), [4500, null, null]);
+    assert.equal(rules.NANP_MAXIMUM_DAYS, 365);
+});
+
+test("NEGATIVE CONTROL: a setting that is there and cannot be read is NOT replaced by the default - no figure is guessed, and nothing may be put back on sale", () => {
+    for (const odd of ["90d", "90 days", "60.0", "123456", "abc", "4.5", "-5", "1e3", "0x2d", "45,0", "+60", "forty-five"]) {
         const rule = rules.ageingDays(odd, US);
-        assert.equal(rule.days, 45, odd);
-        assert.equal(rule.raised.why, "unread", odd);
-        assert.match(rules.daysRaisedLine(rule.raised), /used=45 .* it is not a whole number of days\.$/, odd);
+        assert.equal(rule.days, null, `${odd}: no figure - not 45, not anything`);
+        assert.equal(rule.raised, null, odd);
+        assert.equal(typeof rule.unreadable, "string", odd);
+        assert.equal(rules.ageingDays(odd, UK).days, null, odd);
     }
+    assert.equal(rules.daysUnreadableLine(rules.ageingDays("90d", US).unreadable),
+        "NUMBER_AGEING_DAYS_UNREADABLE setting=90d - NUMBER_AGEING_DAYS is set in .env and is not a whole number of days (write it as digits only, such as 60)."
+        + " No figure was guessed: NOTHING was put back on sale tonight, and nothing will be until it is corrected and default-api restarted.");
     /* the setting is written into a line: it is cut, and cannot begin a second one */
-    const line = rules.daysRaisedLine(rules.ageingDays("x\nFORGED LINE " + "y".repeat(300), US).raised);
+    const long = rules.ageingDays(`x\nFORGED LINE ${"y".repeat(300)}`, US);
+    assert.ok(long.unreadable.length <= 20 && !long.unreadable.includes("\n"));
+    const line = rules.daysUnreadableLine(long.unreadable);
     assert.equal(line.split("\n").length, 1);
-    assert.ok(line.length < 260);
+    assert.ok(line.length < 320);
+    /* what the installer prints of the setting: what WILL be used - never "as set" for a value that cannot be read */
+    assert.equal(rules.ageingSettingInWords(undefined), "45 days for a +1 number, and for any other - the default");
+    assert.equal(rules.ageingSettingInWords("60"), "60 days for a +1 number, and for any other");
+    assert.equal(rules.ageingSettingInWords("10"), "45 days for a +1 number (the setting, 10, is raised to it); 30 days for any other (the setting, 10, is raised to it)");
+    assert.equal(rules.ageingSettingInWords("4500"), "365 days for a +1 number (the setting, 4500, is brought down to it); 4500 days for any other");
+    for (const odd of ["90d", "90 days", "60.0", "123456"]) {
+        assert.equal(rules.ageingSettingInWords(odd), `UNREADABLE ("${odd}"): it is not a whole number of days. NOTHING will be put back on sale until it is corrected`);
+    }
 });
 
 test("NUMBER_RELIST_MODE: only the word `relist` lets the job put a number back on sale", () => {
@@ -166,6 +188,72 @@ test("the carrier's answer: only a number it holds under the id the stock row re
     assert.deepEqual([{ listed: true, id: "d-1", terminated: false }, { listed: true, id: "d-1", terminated: true }, { listed: false }, null].map(rules.carrierHolds), [true, false, false, false]);
 });
 
+test("NEGATIVE CONTROL: one answer from the carrier is not final - absent the first night, gone only when absent again on a LATER night, and the first date is kept", () => {
+    const first = at("2026-11-03T02:30:00Z");
+    const fresh = rules.notHeldStep("ageing since 2026-10-19: released 2026-09-18", "absent", first);
+    assert.deepEqual(fresh, { step: "note", note: "absent at the carrier since 2026-11-03: it is no longer on the carrier's account; one night is not taken as final - asked again each night" });
+    assert.deepEqual(rules.sighting(fresh.note), { state: "absent", since: "2026-11-03" });
+    /* a second run the same night: nothing more - a night is a night, not a run */
+    assert.deepEqual(rules.notHeldStep(fresh.note, "absent", at("2026-11-03T23:59:59Z")), { step: "wait" });
+    /* the next night, absent again: gone - and the note keeps the first night */
+    const second = rules.notHeldStep(fresh.note, "absent", at("2026-11-04T02:30:00Z"));
+    assert.deepEqual(second, { step: "gone", since: "2026-11-03", note: "gone at the carrier since 2026-11-03, and still on 2026-11-04: it is no longer on the carrier's account, so it is not put back on sale; asked again each night" });
+    assert.deepEqual(rules.sighting(second.note), { state: "gone", since: "2026-11-03" });
+    /* a later night still, or a week later: said already - nothing more is written */
+    assert.deepEqual(rules.notHeldStep(second.note, "absent", at("2026-11-05T02:30:00Z")), { step: "still" });
+    assert.deepEqual(rules.notHeldStep(fresh.note, "terminated", at("2026-11-10T02:30:00Z")).since, "2026-11-03", "nights the carrier could not be asked do not start the count again");
+    /* why it is not there is said as it was found: terminated, or held for somebody else */
+    assert.match(rules.notHeldStep(null, "terminated", first).note, /^absent at the carrier since 2026-11-03: it is down as terminated there; /);
+    assert.match(rules.notHeldStep(undefined, "other", first).note, /^absent at the carrier since 2026-11-03: the carrier holds the number under another id than this row's - it is somebody else's now; /);
+    /* every other note says nothing about the carrier */
+    for (const other of [rules.ageingNote({ releasedAt: at("2026-09-18T11:10:26Z"), days: 45, when: first }), rules.relistedNote({}), null, "", "given back to the carrier 2026-10-01, after its 30 days released", "no longer on the carrier's account 2026-10-19, after its 30 days released", "absent at the carrier since yesterday"]) {
+        assert.equal(rules.sighting(other), null, String(other));
+    }
+    for (const note of [fresh.note, second.note, rules.absentNote({ how: "other", when: first }), rules.goneNote({ how: "other", since: "2026-11-03", when: at("2026-11-04T02:30:00Z") })]) assert.ok(note.length <= 255, note);
+});
+
+test("NEGATIVE CONTROL: a night on which EVERY number asked about came back as not there is not believed", () => {
+    assert.equal(rules.carrierSuspect(["absent"]), true, "one number asked, and it is not there: that alone does not tell a gone number from a wrong key");
+    assert.equal(rules.carrierSuspect(["absent", "absent", "absent"]), true);
+    /* one number that IS there - or that the carrier says something particular about - and its answers are its own */
+    for (const believed of [["absent", "held"], ["held"], ["absent", "terminated"], ["absent", "other"], ["absent", "unconfirmed"], ["terminated"], ["other"]]) assert.equal(rules.carrierSuspect(believed), false, believed.join());
+    /* nothing asked: nothing to doubt */
+    for (const none of [[], null, undefined, [null, undefined]]) assert.equal(rules.carrierSuspect(none), false);
+    assert.equal(rules.carrierSuspectLine({ asked: 10 }), "NUMBER_RELIST_CARRIER_SUSPECT asked=10 - every number the carrier was asked about tonight came back as not on its account."
+        + " That is what a wrong key or another account answers, so nothing was written about any of them: no row was noted absent or gone, and all are asked about again tomorrow.");
+});
+
+/* =============================================================================
+ * A row that can be archived
+ * ========================================================================== */
+
+test("a number row with no country is archived with one: a +1 number's is what +1 rows carry, any other's is none", () => {
+    assert.deepEqual(rules.archiveCountry({ did_number: US, did_country: null }), { country: "US", defaulted: true });
+    assert.deepEqual(rules.archiveCountry({ did_number: "12125551627", did_country: "" }), { country: "US", defaulted: true });
+    assert.deepEqual(rules.archiveCountry({ did_number: US, did_country: "   " }), { country: "US", defaulted: true });
+    assert.deepEqual(rules.archiveCountry({ did_number: UK, did_country: null }), { country: "", defaulted: true });
+    /* a row that has its own keeps it, whatever it says */
+    for (const own of ["US", "United States", "CA", "GB"]) assert.deepEqual(rules.archiveCountry({ did_number: US, did_country: own }), { country: own, defaulted: false });
+    /* (something that is not a row of the table - the column is not there at all - is not supplied for) */
+    assert.deepEqual(rules.archiveCountry({ did_number: US }), { country: undefined, defaulted: false });
+    assert.equal(rules.countryDefaultedLine({ didNumber: US, country: "US" }), "NUMBER_ARCHIVE_COUNTRY_DEFAULTED number=1627 country=US - the number row had no country, which the archive requires: it was archived with this one. The number row was not changed.");
+    assert.match(rules.countryDefaultedLine({ didNumber: UK, country: "" }), /^NUMBER_ARCHIVE_COUNTRY_DEFAULTED number=0000 country=\(none\) - /);
+});
+
+test("NEGATIVE CONTROL: a row the archive cannot take says what it lacks - and an empty country is a country, nothing else may be empty", () => {
+    const whole = { company_uuid: "c-1", created_by: "u-1", did_number: US, did_country: "US", monthly_cost: 0 };
+    assert.deepEqual(rules.archiveMissing(whole), []);
+    assert.deepEqual(rules.archiveMissing(Object.assign({}, whole, { did_country: "" })), []);
+    assert.deepEqual(rules.archiveMissing(Object.assign({}, whole, { monthly_cost: "0.000" })), []);
+    assert.deepEqual(rules.archiveMissing(Object.assign({}, whole, { did_country: null })), ["did_country"]);
+    assert.deepEqual(rules.archiveMissing(Object.assign({}, whole, { created_by: null, monthly_cost: null })), ["created_by", "monthly_cost"]);
+    assert.deepEqual(rules.archiveMissing(Object.assign({}, whole, { created_by: " " })), ["created_by"]);
+    assert.deepEqual(rules.ARCHIVE_REQUIRES, ["company_uuid", "created_by", "did_number", "did_country", "monthly_cost"]);
+    const message = rules.notArchivableMessage(["created_by", "monthly_cost"]);
+    assert.equal(message, "NUMBER_NOT_ARCHIVABLE reason=the archive of released numbers requires created_by, monthly_cost, which this row does not have"
+        + " - nothing was asked of the carrier, its routing was not touched, and the row is kept as it is until a person completes it");
+});
+
 /* =============================================================================
  * What is written
  * ========================================================================== */
@@ -174,16 +262,13 @@ test("the notes say when the number was released, fit the column, and a row the 
     const when = at("2026-10-19T02:30:00Z");
     assert.equal(rules.ageingNote({ releasedAt: at(RELEASED), days: 45, when }),
         "ageing since 2026-10-19: released 2026-09-18, not given back to the carrier; the nightly job puts it back on sale once it has aged 45 days (not before 2026-11-02)");
+    /* (the setting could not be read the night its ageing began: no figure is written that nobody set) */
+    assert.equal(rules.ageingNote({ releasedAt: at(RELEASED), days: null, when }),
+        "ageing since 2026-10-19: released 2026-09-18, not given back to the carrier; the nightly job puts it back on sale once it has aged (NUMBER_AGEING_DAYS)");
     assert.equal(rules.relistedNote({ releasedAt: at(RELEASED), agedDays: 45, when: at("2026-11-03T02:30:00Z") }), "back on sale 2026-11-03: released 2026-09-18, aged 45 days");
-    assert.equal(rules.goneNote({ how: "absent", when }), "gone at the carrier 2026-10-19: it is no longer on the carrier's account, so it is not put back on sale");
-    assert.equal(rules.goneNote({ how: "terminated", when }), "gone at the carrier 2026-10-19: it is down as terminated there, so it is not put back on sale");
-    assert.equal(rules.goneNote({ how: "other", when }), "gone at the carrier 2026-10-19: the carrier holds the number under another id than this row's - it is somebody else's now, so it is not put back on sale");
-    for (const note of [rules.ageingNote({ releasedAt: at(RELEASED), days: 99999, when }), rules.relistedNote({ releasedAt: at(RELEASED), agedDays: 99999, when }), rules.goneNote({ how: "other", when }), rules.ageingNote()]) {
+    assert.ok(rules.relistedNote({}).startsWith(rules.RELISTED_NOTE_PREFIX) && rules.RELISTED_NOTE_PREFIX === "back on sale ", "the one-off stock script knows a re-listed row by this");
+    for (const note of [rules.ageingNote({ releasedAt: at(RELEASED), days: 99999, when }), rules.relistedNote({ releasedAt: at(RELEASED), agedDays: 99999, when }), rules.goneNote({ how: "other", since: "2026-10-18", when }), rules.absentNote({ how: "other", when }), rules.ageingNote()]) {
         assert.ok(note.length <= 255, note);
-    }
-    assert.equal(rules.isGoneNote(rules.goneNote({ when })), true);
-    for (const other of [rules.ageingNote({ releasedAt: at(RELEASED), days: 45, when }), rules.relistedNote({}), null, "", "given back to the carrier 2026-10-01, after its 30 days released", "not for sale since 2026-10-02: the number was on an account and has been released (was free)"]) {
-        assert.equal(rules.isGoneNote(other), false, String(other));
     }
 });
 
@@ -193,9 +278,9 @@ test("every line names the number by its last four digits, on one line", () => {
         rules.relistedLine({ didNumber: US, releasedAt: at(RELEASED), agedDays: 45 }),
         rules.relistReportLine({ didNumber: US, releasedAt: at(RELEASED), agedDays: 45 }),
         rules.relistUndatedLine({ didNumber: US }),
-        rules.relistGoneLine({ didNumber: US, how: "terminated", marked: true }),
-        rules.relistGoneLine({ didNumber: US, how: "absent", marked: false }),
-        rules.relistGoneLine({ didNumber: US, how: "other", marked: true }),
+        rules.relistGoneLine({ didNumber: US, how: "terminated", since: "2026-11-03" }),
+        rules.relistAbsentLine({ didNumber: US, how: "absent", noted: false }),
+        rules.relistAbsentLine({ didNumber: US, how: "other", noted: true }),
         rules.relistUnconfirmedLine({ didNumber: US }),
         rules.relistUnaskedLine({ didNumber: US, error: new Error("connect ECONNREFUSED\nsecond line") }),
         rules.relistLeftLine({ didNumber: US }),
@@ -209,9 +294,9 @@ test("every line names the number by its last four digits, on one line", () => {
     assert.match(made[1], /^NUMBER_RELISTED number=1627 released=2026-09-18 aged=45 - /);
     assert.match(made[2], /^NUMBER_RELIST_REPORT number=1627 released=2026-09-18 aged=45 - .* NUMBER_RELIST_MODE is not `relist`, so nothing was changed\.$/);
     assert.match(made[0], /^NUMBER_AGEING_STARTED number=1627 released=2026-09-18 ageing_days=45 - .* NOT given back to the carrier\. .* \(not before 2026-11-02\)\.$/);
-    assert.match(made[4], /it is down as terminated there: it is not put back on sale\. Its stock row says so now/);
-    assert.match(made[5], /it is no longer on the carrier's account: it is not put back on sale\..* its stock row was left as it is\.$/);
-    assert.match(made[6], /the carrier holds the number under another id than this row's - it is somebody else's now: it is not put back on sale\./);
+    assert.match(made[4], /^NUMBER_RELIST_GONE number=1627 since=2026-11-03 - it has aged, and it is down as terminated there - on an earlier night and again tonight: it is not put back on sale\. Its stock row says so\. It is still asked about each night/);
+    assert.match(made[5], /^NUMBER_RELIST_ABSENT number=1627 - it has aged, but it is no longer on the carrier's account tonight: it is not put back on sale\. One night is not taken as final.* its stock row was left as it is\.$/);
+    assert.match(made[6], /the carrier holds the number under another id than this row's - it is somebody else's now tonight: it is not put back on sale\..* Its stock row says since when\.$/);
     assert.match(made[7], /^NUMBER_RELIST_UNCONFIRMED number=1627 - .* It was NOT put back on sale; a person has to look at it\.$/);
     assert.match(rules.relistedLine({}), /^NUMBER_RELISTED number=none released=unknown aged=0 /);
     assert.match(rules.relistNotRunLine({ error: new Error("ER_NO_SUCH_TABLE") }), /^NUMBER_RELIST_NOT_RUN reason=ER_NO_SUCH_TABLE - /);
@@ -222,17 +307,26 @@ test("the run's one line: what was done, what waits, and what a person has to lo
     assert.equal(rules.needsAPerson(count), false);
     Object.assign(count, { released: 12, wouldRelist: 10, ageing: 1, goneBefore: 1, carrierOrigin: 3 });
     assert.equal(rules.relistSummaryLine(count, { days: 45, otherDays: 45 }),
-        "NUMBER_RELIST_SUMMARY mode=report ageing_days=45 released_rows=12 relisted=0 would_relist=10 still_ageing=1 on_an_account=0 undated=0 unconfirmed=0 gone=0 gone_before=1 carrier_not_asked=0 left=0 failed=0"
+        "NUMBER_RELIST_SUMMARY mode=report ageing_days=45 released_rows=12 relisted=0 would_relist=10 still_ageing=1 on_an_account=0 undated=0 unconfirmed=0 absent=0 gone=0 gone_before=1 carrier_not_asked=0 left=0 failed=0"
         + " carrier_origin_past_ageing=3 - NUMBER_RELIST_MODE is not `relist`: nothing was put back on sale and no stock row was changed.");
     const live = Object.assign(rules.newCount("relist"), { released: 2, relisted: 2, carrierOrigin: 0 });
     assert.equal(rules.relistSummaryLine(live, { days: 60, otherDays: 30 }),
-        "NUMBER_RELIST_SUMMARY mode=relist ageing_days=60 ageing_days_outside_plus1=30 released_rows=2 relisted=2 would_relist=0 still_ageing=0 on_an_account=0 undated=0 unconfirmed=0 gone=0 gone_before=0 carrier_not_asked=0 left=0 failed=0 carrier_origin_past_ageing=0");
+        "NUMBER_RELIST_SUMMARY mode=relist ageing_days=60 ageing_days_outside_plus1=30 released_rows=2 relisted=2 would_relist=0 still_ageing=0 on_an_account=0 undated=0 unconfirmed=0 absent=0 gone=0 gone_before=0 carrier_not_asked=0 left=0 failed=0 carrier_origin_past_ageing=0");
+    /* a night the carrier was not believed, and a night the setting could not be read: both are said in the line, and both want a person */
+    const doubted = Object.assign(rules.newCount("relist"), { released: 3, absent: 3, suspect: true, carrierOrigin: 0 });
+    assert.match(rules.relistSummaryLine(doubted, { days: 45, otherDays: 45 }), / absent=3 gone=0 gone_before=0 carrier_suspect=yes carrier_not_asked=0 /);
+    const unread = Object.assign(rules.newCount("relist"), { released: 10, unreadable: "90d" });
+    assert.equal(rules.relistSummaryLine(unread, { days: null, otherDays: null }),
+        "NUMBER_RELIST_SUMMARY mode=relist ageing_days=unreadable released_rows=10 relisted=0 would_relist=0 still_ageing=0 on_an_account=0 undated=0 unconfirmed=0 absent=0 gone=0 gone_before=0 carrier_not_asked=0 left=0 failed=0"
+        + " carrier_origin_past_ageing=unknown - NUMBER_AGEING_DAYS could not be read: nothing was put back on sale, and no number's age was worked out.");
+    assert.equal(rules.needsAPerson(doubted), true);
+    assert.equal(rules.needsAPerson(unread), true);
     /* a count that could not be made is said to be unknown, not zero */
     assert.match(rules.relistSummaryLine(rules.newCount("relist"), { days: 45, otherDays: 45 }), / carrier_origin_past_ageing=unknown$/);
     assert.match(rules.relistSummaryLine(Object.assign(rules.newCount("relist"), { carrierOrigin: 2, carrierOriginUnasked: 1 }), { days: 45 }), / carrier_origin_past_ageing=2 carrier_origin_not_asked=1$/);
     for (const key of ["undated", "unconfirmed", "unasked", "failed", "left"]) assert.equal(rules.needsAPerson(Object.assign(rules.newCount("relist"), { [key]: 1 })), true, key);
     assert.equal(rules.needsAPerson(Object.assign(rules.newCount("relist"), { notRun: true })), true);
-    for (const key of ["relisted", "wouldRelist", "ageing", "inUse", "gone", "goneBefore"]) assert.equal(rules.needsAPerson(Object.assign(rules.newCount("relist"), { [key]: 5 })), false, key);
+    for (const key of ["relisted", "wouldRelist", "ageing", "inUse", "absent", "gone", "goneBefore"]) assert.equal(rules.needsAPerson(Object.assign(rules.newCount("relist"), { [key]: 5 })), false, key);
 });
 
 /* =============================================================================
