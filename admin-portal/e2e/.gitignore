@@ -1,0 +1,9 @@
+# What a run leaves behind: the build under test, screenshots, traces.
+.build/
+.artifacts/
+test-results/
+playwright-report/
+
+# The one env file that IS kept: written for the tests, every host made up.
+# (admin-portal/.gitignore ignores .env* everywhere else, and should.)
+!env/.env.e2e
