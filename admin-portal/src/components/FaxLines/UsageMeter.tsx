@@ -14,14 +14,27 @@ const FILL: Record<UsageMeterState["tone"], string> = {
   unknown: "",
 };
 
-const UsageMeter = ({ usage }: { usage: UsageMeterState }) => {
-  const note = usage.warning ?? usage.detail;
+interface UsageMeterProps {
+  usage: UsageMeterState;
+  /**
+   * The line under the meter, in place of the usage's own note - for a cell
+   * that carries the licence as well. The note it replaces stays in the tooltip.
+   */
+  under?: string;
+  /** On a card: every sentence in full, on as many lines as it takes. In a table cell each is one line. */
+  wrap?: boolean;
+}
+
+const UsageMeter = ({ usage, under, wrap = false }: UsageMeterProps) => {
+  const note = under ?? usage.warning ?? usage.detail;
   /* Only a warning is coloured. What else the server counted is a plain note, whatever the bar's colour. */
-  const noteTone = !usage.warning ? "text-grey-700" : usage.tone === "full" ? "text-[#9c1f15]" : usage.tone === "warn" ? "text-[#8a5f0b]" : "text-grey-700";
-  const title = [usage.text, usage.warning, usage.detail].filter(Boolean).join(" — ");
+  const warned = under === undefined && Boolean(usage.warning);
+  const noteTone = !warned ? "text-grey-700" : usage.tone === "full" ? "text-[#9c1f15]" : usage.tone === "warn" ? "text-[#8a5f0b]" : "text-grey-700";
+  const title = [usage.text, usage.warning, usage.detail, under].filter(Boolean).join(" — ");
+  const line = wrap ? "whitespace-normal break-words" : "truncate";
   return (
-    <div className="min-w-0" title={title} data-usage-tone={usage.tone}>
-      <div className={`truncate text-[13px] leading-5 ${usage.percent === null ? "font-medium text-grey-800" : "text-secondary"}`}>{usage.text}</div>
+    <div className="min-w-0" title={wrap ? undefined : title} data-usage-tone={usage.tone}>
+      <div className={`${line} text-[13px] leading-5 ${usage.percent === null ? "font-medium text-grey-800" : "text-secondary"}`}>{usage.text}</div>
       {usage.percent !== null ? (
         <div
           role="meter"
@@ -34,7 +47,9 @@ const UsageMeter = ({ usage }: { usage: UsageMeterState }) => {
           <div className={`h-full rounded-full ${FILL[usage.tone]}`} style={{ width: `${usage.percent}%` }} />
         </div>
       ) : null}
-      {note ? <div className={`mt-0.5 truncate text-[12px] leading-4 ${noteTone}`}>{note}</div> : null}
+      {note ? <div className={`mt-0.5 ${line} text-[12px] leading-4 ${noteTone}`}>{note}</div> : null}
+      {/* On a card both are said: the warning, and what else the server counted. */}
+      {wrap && usage.warning && usage.detail ? <div className="whitespace-normal break-words text-[12px] leading-4 text-grey-700">{usage.detail}</div> : null}
     </div>
   );
 };
