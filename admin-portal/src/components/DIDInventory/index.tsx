@@ -69,7 +69,7 @@ const COLUMNS: Column<StockRow>[] = [
   {
     key: "number",
     header: "Number",
-    width: 160,
+    width: 150,
     cell: (row) => (
       <OneLine strong>
         <span className="tabular-nums">{row.number}</span>
@@ -79,7 +79,7 @@ const COLUMNS: Column<StockRow>[] = [
   {
     key: "what",
     header: "What it is",
-    width: 290,
+    width: 260,
     cell: (row) => (
       <span className="block min-w-0" title={[row.described.words, row.described.detail].filter(Boolean).join(" — ")}>
         <Pill tone={KIND_TONE[row.described.kind]}>{row.described.words}</Pill>
@@ -108,19 +108,19 @@ const COLUMNS: Column<StockRow>[] = [
         </span>
       ),
   },
-  { key: "type", header: "Type", width: 90, cell: (row) => <OneLine>{row.type}</OneLine> },
-  { key: "where", header: "Where", width: 180, cell: (row) => <OneLine>{row.where}</OneLine> },
+  { key: "type", header: "Type", width: 80, cell: (row) => <OneLine>{row.type}</OneLine> },
+  { key: "where", header: "Where", width: 170, cell: (row) => <OneLine>{row.where}</OneLine> },
   {
     key: "monthly",
     header: "Per month",
-    width: 100,
+    width: 90,
     align: "right",
     cell: (row) => <span className={`tabular-nums ${row.monthlyKnown ? "text-grey-800" : "text-grey-700"}`}>{row.monthly}</span>,
   },
   {
     key: "open",
     header: "",
-    width: 110,
+    width: 100,
     align: "right",
     cell: (row) =>
       row.actions.map((action) => (
@@ -138,6 +138,10 @@ const rowKey = (row: StockRow) => row.key;
 const LEVELS_KEY = ["didInventoryLevels"];
 const readLevels = async () => readStockLevels(await getInventoryLevels());
 
+/* One total: its name and its figure on one line, in a slot of a fixed
+   height - the same while the figure is on its way as when it is there, so
+   nothing under the totals moves when they land. What the figure counts is in
+   the tooltip. */
 const Tile = ({
   label,
   value,
@@ -151,48 +155,39 @@ const Tile = ({
   loading: boolean;
   className?: string;
 }) => (
-  <div className={`min-w-0 bg-white px-4 py-2.5 ${className}`}>
-    <div className="truncate text-[11px] font-semibold uppercase tracking-[0.06em] text-grey-700">{label}</div>
-    <div className="mt-0.5 h-7 text-[20px] font-semibold leading-7 tabular-nums text-secondary">
+  <div className={`flex h-9 min-w-0 items-center gap-2 ${className}`} title={`${label}: ${note}`} data-tile>
+    <span className="min-w-0 truncate text-[11px] font-semibold uppercase tracking-[0.06em] text-grey-700">{label}</span>
+    <span className="flex h-6 shrink-0 items-center text-[15px] font-semibold leading-6 tabular-nums text-secondary">
       {loading ? (
-        <span aria-hidden="true" className="mt-1.5 block h-4 w-16 animate-pulse rounded bg-[#eef1f5]" />
+        <span aria-hidden="true" className="block h-3.5 w-12 animate-pulse rounded bg-[#eef1f5]" />
       ) : value === null ? (
-        <span className="text-[14px] font-medium text-grey-700">Not sent</span>
+        <span className="text-[13px] font-medium text-grey-700">Not sent</span>
       ) : (
         value
       )}
-    </div>
-    <div className="truncate text-[12px] leading-4 text-grey-700" title={note}>
-      {note}
-    </div>
+    </span>
   </div>
 );
 
 const share = (part: number | null, total: number | null) => (part !== null && total ? `${(part / total) * 100}%` : "0%");
 
-/* Always drawn, closed, one line tall - before the totals land as well - so
-   the table under it does not move when they do. A region with nothing free
-   is said on that same line. */
+/* Stock by region: closed until asked for, from the button in the page's
+   heading. Closed it takes no room at all - the totals and the table are what
+   the page is for - and opening it is the reader's own doing, so the table
+   moves only then. */
 const ByRegion = memo(({ stock }: { stock: StockLevels | null }) => {
   const dry = stock?.runDry ?? [];
   return (
-    <details className="group shrink-0 rounded-xl border border-grey-300 bg-white" data-testid="stock-by-region">
-      <summary className="flex min-h-[40px] cursor-pointer list-none flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 text-[13px] font-medium text-secondary [&::-webkit-details-marker]:hidden">
-        <span className="shrink-0">
-          <span className="mr-1 inline-block transition-transform group-open:rotate-90" aria-hidden="true">
-            &#9656;
-          </span>
-          Stock by region{stock ? <span className="font-normal text-grey-700"> ({countWords(stock.levels.length)})</span> : null}
-        </span>
+    <div id="stock-by-region" className="shrink-0 rounded-xl border border-grey-300 bg-white" data-testid="stock-by-region">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-1.5 text-[12px] leading-4 text-grey-700">
         {dry.length > 0 ? (
-          <span className="min-w-0 flex-1 truncate font-normal text-[#9c1f15]" title={`Nothing free in: ${dry.join(", ")}`} data-testid="stock-run-dry">
-            Nothing free in {countWords(dry.length)}: {dry.slice(0, 4).join(", ")}
-            {dry.length > 4 ? ` and ${countWords(dry.length - 4)} more` : ""}
+          <span className="min-w-0 text-[#9c1f15]" data-testid="stock-run-dry">
+            Nothing free in {countWords(dry.length)}: {dry.join(", ")}
           </span>
         ) : (
-          <span className="flex-1" />
+          <span>{stock ? "Every region has a number free." : "Reading the regions…"}</span>
         )}
-        <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] font-normal text-grey-700">
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className="flex items-center gap-1.5">
             <i aria-hidden="true" className="h-2 w-2 rounded-full bg-[#12805c]" />
             not in use
@@ -206,8 +201,8 @@ const ByRegion = memo(({ stock }: { stock: StockLevels | null }) => {
             expired or released
           </span>
         </span>
-      </summary>
-      <div className="max-h-[260px] overflow-y-auto border-t border-grey-300">
+      </div>
+      <div className="max-h-[220px] overflow-y-auto border-t border-grey-300">
         {stock && stock.levels.length === 0 ? <div className="px-4 py-3 text-[13px] text-grey-800">No stock in any region.</div> : null}
         {(stock?.levels ?? []).map((level) => (
           <div key={level.key} className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-grey-300 px-4 py-2 text-[13px] last:border-b-0">
@@ -236,13 +231,25 @@ const ByRegion = memo(({ stock }: { stock: StockLevels | null }) => {
           </div>
         ))}
       </div>
-    </details>
+    </div>
   );
 });
 ByRegion.displayName = "ByRegion";
 
 const StockTotals = memo(
-  ({ stock, loading, failure, onRetry }: { stock: StockLevels | null; loading: boolean; failure: Failure | null; onRetry: () => void }) => {
+  ({
+    stock,
+    loading,
+    failure,
+    regionsOpen,
+    onRetry,
+  }: {
+    stock: StockLevels | null;
+    loading: boolean;
+    failure: Failure | null;
+    regionsOpen: boolean;
+    onRetry: () => void;
+  }) => {
     if (failure) {
       return (
         <div className="shrink-0 rounded-xl border border-grey-300 bg-white px-4">
@@ -253,21 +260,25 @@ const StockTotals = memo(
     const totals = stock?.totals ?? null;
     const figure = (value: number | null | undefined) => (value === null || value === undefined ? null : countWords(value));
     return (
-      <div className="flex shrink-0 flex-col gap-3">
-        <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-grey-300 bg-grey-300 sm:grid-cols-3 lg:grid-cols-5">
-          <Tile loading={loading} label="Sold, in use" value={figure(totals?.inUse)} note="routed to somebody" />
-          <Tile loading={loading} label="Not in use" value={figure(totals?.notInUse)} note="shelf, held or unrouted" />
+      <div className="flex shrink-0 flex-col gap-2">
+        {/* One compact row from 1024 px: the totals are a line to glance at, not a block that pushes the list down. */}
+        <div
+          className="grid shrink-0 grid-cols-2 gap-x-5 rounded-xl border border-grey-300 bg-white px-4 py-0.5 sm:grid-cols-3 lg:flex lg:flex-wrap lg:justify-between lg:gap-x-6"
+          data-testid="stock-totals"
+        >
+          <Tile loading={loading} label="Sold, in use" value={figure(totals?.inUse)} note="routed to a person or a call flow" />
+          <Tile loading={loading} label="Not in use" value={figure(totals?.notInUse)} note="on the shelf, held, or routed to nobody" />
           <Tile loading={loading} label="Expired" value={figure(totals?.expired)} note="not on sale" />
           <Tile loading={loading} label="Released" value={figure(totals?.released)} note="not on sale" />
           <Tile
             loading={loading}
             label="Carrier cost"
             value={totals ? moneyWords(totals.monthly) : null}
-            note="a month, numbers still held"
-            className="col-span-2 lg:col-span-1"
+            note="a month, for the numbers still held"
+            className="col-span-2 sm:col-span-1"
           />
         </div>
-        <ByRegion stock={stock} />
+        {regionsOpen ? <ByRegion stock={stock} /> : null}
       </div>
     );
   },
@@ -279,7 +290,7 @@ StockTotals.displayName = "StockTotals";
 const ANY = "__any__";
 
 const Tabs = memo(({ tabs, value, known, onChange }: { tabs: StockTab[]; value: string; known: boolean; onChange: (value: string) => void }) => (
-  <div role="tablist" aria-label="Stock state" aria-busy={!known} className="flex min-h-[34px] flex-wrap gap-1.5">
+  <div role="tablist" aria-label="Stock state" aria-busy={!known} className="flex min-h-8 min-w-0 flex-wrap gap-1.5">
     {tabs.map((tab) => {
       const active = tab.value === value;
       return (
@@ -290,13 +301,13 @@ const Tabs = memo(({ tabs, value, known, onChange }: { tabs: StockTab[]; value: 
           aria-selected={active}
           disabled={!known && tab.value !== ""}
           onClick={() => onChange(tab.value)}
-          className={`flex h-[34px] items-center gap-1.5 rounded-lg border px-3 text-[13px] font-medium ${
+          className={`flex h-8 items-center gap-1.5 rounded-lg border px-2 text-[12.5px] font-medium ${
             active ? "border-primary bg-primary/10 text-primary-900" : "border-grey-300 bg-white text-grey-800 hover:border-primary"
           }`}
         >
           {tab.label}
           {/* The count keeps its width while it is on its way, so the tabs after it do not move. */}
-          <span className="min-w-[2.2em] text-left text-[12px] font-normal tabular-nums text-grey-700">
+          <span className="min-w-[2.8em] text-left text-[12px] font-normal tabular-nums text-grey-700">
             {tab.count !== null ? countWords(tab.count) : known ? "" : "…"}
           </span>
         </button>
@@ -310,8 +321,11 @@ Tabs.displayName = "Tabs";
    are the four it counts today - disabled, so the row is already its full
    height and nothing below it moves when the answer lands. */
 const TABS_BEFORE_THE_ANSWER: StockTab[] = stockTabs({ assigned: null, free: null, expired: null, released: null });
+/* A fixed width each: a select is as wide as its longest choice, and the
+   choices arrive after the page - a filter that grew then would push the row
+   of filters onto a second line and the table down. */
 const selectClass =
-  "h-9 min-w-0 max-w-full rounded-lg border border-grey-400 bg-white px-2 text-[13px] text-secondary outline-none focus:border-primary";
+  "h-8 min-w-0 max-w-full rounded-lg border border-grey-400 bg-white px-2 text-[13px] text-secondary outline-none focus:border-primary";
 
 /* The filters' choices come from the totals answer, which is already in the
    cache; this only reads it, and redraws when the choices themselves change. */
@@ -338,7 +352,7 @@ const Choices = memo(
           value={region === null ? ANY : `r:${region}`}
           disabled={disabled}
           onChange={(event) => onRegion(event.target.value === ANY ? null : event.target.value.slice(2))}
-          className={selectClass}
+          className={`${selectClass} w-32`}
         >
           <option value={ANY}>All regions</option>
           {(stock?.regions ?? []).map((choice) => (
@@ -347,7 +361,14 @@ const Choices = memo(
             </option>
           ))}
         </select>
-        <select id="inv-type" aria-label="Number type" value={type} disabled={disabled} onChange={(event) => onType(event.target.value)} className={selectClass}>
+        <select
+          id="inv-type"
+          aria-label="Number type"
+          value={type}
+          disabled={disabled}
+          onChange={(event) => onType(event.target.value)}
+          className={`${selectClass} w-24`}
+        >
           <option value="">All types</option>
           {(stock?.types ?? []).map((choice) => (
             <option key={choice.value} value={choice.value}>
@@ -424,24 +445,24 @@ const StockNumbers = memo(() => {
   ) : undefined;
 
   return (
-    <div
-      className="flex min-h-[680px] min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-grey-300 bg-white sm:min-h-[540px] lg:min-h-[460px]"
-      data-testid="stock-numbers"
-    >
-      <div className="flex shrink-0 flex-col gap-3 border-b border-grey-300 px-4 py-3">
+    /* The card takes what the window has left under the totals. Its table box
+       is never shorter than six rows (DataTable), so on a short or narrow
+       window the page scrolls down to the card instead of squeezing the rows
+       out of it. Not clipped: the card's own least height has to be able to
+       count that floor. */
+    <div className="flex min-w-0 flex-1 flex-col rounded-xl border border-grey-300 bg-white" data-testid="stock-numbers">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-grey-300 px-4 py-2.5">
         <Tabs tabs={data?.tabs ?? TABS_BEFORE_THE_ANSWER} known={Boolean(data)} value={status} onChange={onTab} />
-        <div className="flex flex-wrap items-center gap-2">
-          <SearchBox id="inv-search" label="Search the number stock" placeholder="Number or company" onSearch={onSearch} className="w-full sm:w-64" />
+        {/* Beside the tabs when there is room for both, on a line of its own when there is not; the search takes what is left, up to a limit. */}
+        <div className="flex min-w-0 flex-1 basis-[400px] flex-wrap items-center justify-end gap-2">
+          <SearchBox
+            id="inv-search"
+            label="Search the number stock"
+            placeholder="Number or company"
+            onSearch={onSearch}
+            className="w-full sm:w-auto sm:min-w-40 sm:max-w-64 sm:flex-1"
+          />
           <Choices region={region} type={type} disabled={blocked} onRegion={onRegion} onType={onType} />
-        </div>
-        <div className="text-[12px] leading-4 text-grey-700">
-          Search finds a number by two or more of its digits, or a company by its name.
-          {data && data.saysFaxLines === false ? (
-            <span data-testid="stock-fax-needs-update">
-              {" "}
-              Which numbers are fax lines arrives with the server update; until then that column says &ldquo;Not said&rdquo;.
-            </span>
-          ) : null}
         </div>
       </div>
 
@@ -456,6 +477,16 @@ const StockNumbers = memo(() => {
         skeletonRows={12}
         showing={showing}
       />
+
+      {/* Under the table, where its arrival moves no row. */}
+      <div className="shrink-0 truncate border-t border-grey-300 px-4 py-1.5 text-[12px] leading-4 text-grey-700 lg:hidden">
+        Search finds a number by two or more of its digits, or a company by its name.
+      </div>
+      {data && data.saysFaxLines === false ? (
+        <div className="shrink-0 border-t border-grey-300 px-4 py-1.5 text-[12px] leading-4 text-grey-700" data-testid="stock-fax-needs-update">
+          Which numbers are fax lines arrives with the server update; until then that column says &ldquo;Not said&rdquo;.
+        </div>
+      ) : null}
 
       <Pager
         noun="numbers"
@@ -482,20 +513,39 @@ const DIDInventory = () => {
   const refetchLevels = levels.refetch;
   const retryLevels = useCallback(() => void refetchLevels(), [refetchLevels]);
   const failure = useMemo(() => (levels.error ? readFailure(levels.error) : null), [levels.error]);
+  const [regionsOpen, setRegionsOpen] = useState(false);
+  const regions = levels.data?.levels.length ?? null;
+  const dry = levels.data?.runDry ?? [];
 
   if (!allowed) return <AccessDenied permission={PERMISSION} />;
 
   return (
     <section
-      className="flex h-full min-h-0 w-full min-w-0 flex-col gap-3 overflow-y-auto overflow-x-hidden bg-white p-4 sm:p-5"
+      className="flex h-full min-h-0 w-full min-w-0 flex-col gap-2.5 overflow-y-auto overflow-x-hidden bg-white p-3 lg:p-4"
       data-testid="number-stock"
     >
-      <header className="shrink-0">
-        <h1 className="text-[20px]! font-semibold leading-7 tracking-tight text-secondary">Number stock</h1>
-        <div className="mt-0.5 text-[13px] leading-5 text-grey-800">
-          Every number the platform holds or has held, and what each one is. A number that was released or has expired never
-          goes back on sale.
+      <header className="flex shrink-0 flex-wrap items-baseline gap-x-4 gap-y-0.5">
+        <h1 className="text-[18px]! font-semibold leading-[26px] tracking-tight text-secondary">Number stock</h1>
+        <div className="min-w-0 text-[12.5px] leading-5 text-grey-800 lg:flex-1 lg:truncate">
+          Every number the platform holds or has held, and what each one is. A released or expired number is not on sale.
         </div>
+        {/* A fixed slot at the end of the heading: its words change when the totals land, its place and the lines under it do not. */}
+        <button
+          type="button"
+          aria-expanded={regionsOpen}
+          aria-controls="stock-by-region"
+          disabled={failure !== null}
+          onClick={() => setRegionsOpen((open) => !open)}
+          title={dry.length > 0 ? `Nothing free in: ${dry.join(", ")}` : "How the stock is spread over the regions"}
+          className="flex h-[26px] shrink-0 items-center gap-1.5 text-[12.5px] font-medium text-primary-900 hover:underline"
+          data-testid="stock-by-region-toggle"
+        >
+          <span aria-hidden="true" className={`inline-block transition-transform ${regionsOpen ? "rotate-90" : ""}`}>
+            &#9656;
+          </span>
+          Stock by region{regions !== null ? ` (${countWords(regions)})` : ""}
+          {dry.length > 0 ? <span className="font-normal text-[#9c1f15]">&middot; nothing free in {countWords(dry.length)}</span> : null}
+        </button>
       </header>
       {failure?.kind === "refused" ? (
         /* The server refused the screen's own key: said once, and the table is not asked for under it. */
@@ -504,7 +554,7 @@ const DIDInventory = () => {
         </div>
       ) : (
         <>
-          <StockTotals stock={levels.data ?? null} loading={levels.isPending} failure={failure} onRetry={retryLevels} />
+          <StockTotals stock={levels.data ?? null} loading={levels.isPending} failure={failure} regionsOpen={regionsOpen} onRetry={retryLevels} />
           <StockNumbers />
         </>
       )}

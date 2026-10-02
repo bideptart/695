@@ -9,6 +9,44 @@
  * No React and no I/O (tests/backoffice-kit-test.cjs).
  */
 
+/* ONE VOCABULARY for what a plan is called to a customer.
+ *
+ * These are the tenant portal's own words, so that the back office names a
+ * product line and a billing cycle as the customer's screens do:
+ *
+ *   product lines   src/lib/pricing-cards.ts, PRODUCT_NAME (the in-app names:
+ *                   CX is the Support ladder, SUPPORT the older Contact
+ *                   centre one - two lines, never folded into each other)
+ *   1 and 12 months "Monthly", "Annual" - the checkout's and the pricing
+ *                   page's words, and the ones lib/planState.ts uses for the
+ *                   Plans list and the plan change (Billing's own toggle says
+ *                   "Yearly"; one word is used across the back office)
+ *   3 and 6 months  the checkout's words (src/lib/get-started-flow.ts,
+ *                   CYCLE_LABELS); the tenant has no others for them
+ *
+ * This constant is the only place the three screens take them from. It is to
+ * be pointed at the back office's shared module (lib/planState) when that is
+ * on this branch; nothing else then changes.
+ */
+export const PLAN_WORDS: {
+  productLines: Readonly<Record<string, string>>;
+  cycles: Readonly<Record<number, string>>;
+} = {
+  productLines: {
+    BUSINESS: "Business phone",
+    SELL: "Sell",
+    CX: "Support",
+    SUPPORT: "Contact centre",
+    AI: "AI agents",
+  },
+  cycles: {
+    1: "Monthly",
+    3: "Every 3 months",
+    6: "Every 6 months",
+    12: "Annual",
+  },
+};
+
 export const NOT_SET = "Not set";
 export const NOT_SENT = "Not sent by the server";
 export const COULD_NOT_BE_ASKED = "Could not be asked";

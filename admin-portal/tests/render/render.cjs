@@ -32,11 +32,18 @@ const server = http.createServer((req, res) => {
   fs.createReadStream(file).pipe(res);
 });
 
+/* A phone, a tablet, and the laptop widths in between - where the navigation
+   is on screen beside the page and a drawer has the least room. */
 const VIEWPORTS = [
   { name: "380", width: 380, height: 800 },
   { name: "768", width: 768, height: 900 },
+  { name: "1024", width: 1024, height: 768 },
+  { name: "1100", width: 1100, height: 800 },
+  { name: "1280", width: 1280, height: 800 },
+  { name: "1366", width: 1366, height: 768 },
   { name: "1440", width: 1440, height: 900 },
-];
+  { name: "1920", width: 1920, height: 1080 },
+].filter((viewport) => !process.env.WIDTHS || process.env.WIDTHS.split(",").includes(viewport.name));
 
 const results = [];
 const note = (scenario, viewport, ok, what) => {
@@ -168,10 +175,13 @@ const layout = async (page, scenario, viewport, { drawer = false } = {}) => {
   note(scenario, viewport.name, facts.pageTall <= 1, `the page itself does not scroll down (overflow ${facts.pageTall}px)`);
   note(scenario, viewport.name, facts.squeezed.length === 0, facts.squeezed.length ? `a table cell is too narrow for its words: ${facts.squeezed.join(" | ")}` : "no table cell is too narrow for its words");
   note(scenario, viewport.name, facts.covered.length === 0, facts.covered.length ? `a button has something on top of it: ${facts.covered.join(" | ")}` : "no button has something on top of it");
+  if (drawer) await reachable(page, scenario, viewport);
+  else await rowActionsOnScreen(page, scenario, viewport);
   if (drawer) {
     note(scenario, viewport.name, !!facts.drawer, "the drawer is open");
     if (facts.drawer) {
       note(scenario, viewport.name, facts.drawer.left >= 0 && facts.drawer.right <= facts.drawer.window + 1, `the drawer fits the window (left ${facts.drawer.left}, right ${facts.drawer.right} of ${facts.drawer.window})`);
+      note(scenario, viewport.name, facts.drawer.width >= Math.min(facts.drawer.window - 17, 340), `the drawer is wide enough to use (${facts.drawer.width}px of ${facts.drawer.window})`);
       note(scenario, viewport.name, facts.clipped.length === 0, facts.clipped.length ? `sticks out of the drawer: ${facts.clipped.join(" | ")}` : "nothing sticks out of the drawer");
     }
   }
@@ -181,6 +191,82 @@ const layout = async (page, scenario, viewport, { drawer = false } = {}) => {
    that is drawn as cards at this width does not also count as a table), and
    without regard to case, since small labels are set in capitals by CSS. */
 const wordsOn = (page) => page.evaluate(() => document.body.innerText.replace(/\s+/g, " ").toLowerCase());
+/* EVERY CONTROL IN AN OPEN DRAWER CAN BE CLICKED. Each input, select,
+   textarea and button of the drawer on top is brought into view in turn, and
+   what is at its centre has to be that control (or its label, or something
+   inside it) - not the navigation, and not anything else lying over it. The
+   drawer's own left edge is probed the same way. This is the check for the
+   drawer that slid under the navigation at laptop widths. */
+const reachable = async (page, scenario, viewport) => {
+  const found = await page.evaluate(() => {
+    const drawers = [...document.querySelectorAll('[id="drawer-example"]')].filter((el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.left < window.innerWidth - 1;
+    });
+    const drawer = drawers[drawers.length - 1];
+    if (!drawer) return { controls: 0, blocked: ["no drawer is open"], underNav: 0, edge: [] };
+    const blocked = [];
+    let underNav = 0;
+    let controls = 0;
+    const nameOf = (el) => (el.getAttribute("aria-label") || el.name || el.id || el.innerText || el.placeholder || el.type || el.tagName).toString().slice(0, 40);
+    for (const el of drawer.querySelectorAll("input, select, textarea, button")) {
+      const style = getComputedStyle(el);
+      if (style.display === "none" || style.visibility === "hidden") continue;
+      el.scrollIntoView({ block: "center", inline: "center" });
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) continue;
+      controls += 1;
+      const x = r.left + r.width / 2;
+      const y = r.top + r.height / 2;
+      if (x < 0 || y < 0 || x > window.innerWidth || y > window.innerHeight) {
+        if (blocked.length < 6) blocked.push(`"${nameOf(el)}" cannot be brought into the window (centre ${Math.round(x)},${Math.round(y)})`);
+        continue;
+      }
+      const top = document.elementFromPoint(x, y);
+      if (top && (top === el || el.contains(top) || top.contains(el) || (top.closest("label") && top.closest("label").contains(el)))) continue;
+      if (top && top.closest("aside, nav")) underNav += 1;
+      if (blocked.length < 6) blocked.push(`"${nameOf(el)}" is under ${top ? `${top.tagName.toLowerCase()}${top.closest("aside, nav") ? " (the navigation)" : ""} "${(top.innerText || "").slice(0, 24)}"` : "nothing"}`);
+    }
+    const rect = drawer.getBoundingClientRect();
+    const edge = [];
+    for (const fraction of [0.15, 0.35, 0.55, 0.75, 0.9]) {
+      const x = Math.max(rect.left, 0) + 12;
+      const y = rect.top + rect.height * fraction;
+      if (y < 0 || y > window.innerHeight - 1) continue;
+      const top = document.elementFromPoint(x, y);
+      if (!top || !drawer.contains(top)) edge.push(`at ${Math.round(x)},${Math.round(y)}: ${top ? top.tagName.toLowerCase() : "nothing"}${top && top.closest("aside, nav") ? " (the navigation)" : ""}`);
+    }
+    return { controls, blocked, underNav, edge };
+  });
+  note(scenario, viewport.name, found.controls > 0 && found.blocked.length === 0, found.blocked.length ? `a control in the drawer cannot be clicked: ${found.blocked.join(" | ")}` : `every control in the drawer can be clicked (${found.controls} inputs, selects and buttons, each probed at its centre)`);
+  note(scenario, viewport.name, found.underNav === 0 && found.edge.length === 0, found.edge.length || found.underNav ? `part of the drawer is under something else: ${found.edge.join(" | ")}${found.underNav ? ` (${found.underNav} controls under the navigation)` : ""}` : "no part of the drawer is under the navigation");
+};
+
+/* ON A LIST, EVERY ROW'S ACTIONS BUTTON IS ON SCREEN WITHOUT SCROLLING THE
+   LIST SIDEWAYS: it lies inside its scrolling box, and that box has nothing
+   wider than itself in it. */
+const rowActionsOnScreen = async (page, scenario, viewport) => {
+  const found = await page.evaluate(() => {
+    const out = { buttons: 0, outside: [], overflow: [] };
+    const boxes = new Set();
+    for (const button of document.querySelectorAll('main button[aria-label^="Actions for "]')) {
+      const r = button.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) continue;
+      out.buttons += 1;
+      let box = button.parentElement;
+      while (box && !["auto", "scroll"].includes(getComputedStyle(box).overflowX)) box = box.parentElement;
+      if (!box) continue;
+      boxes.add(box);
+      const b = box.getBoundingClientRect();
+      if ((r.right > b.right + 1 || r.left < b.left - 1) && out.outside.length < 4) out.outside.push(`"${button.getAttribute("aria-label")}" is ${Math.round(r.right - b.right)}px past the right edge of its list`);
+    }
+    for (const box of boxes) if (box.scrollWidth > box.clientWidth + 1) out.overflow.push(`${box.scrollWidth}px of list in a ${box.clientWidth}px box`);
+    return out;
+  });
+  if (!found.buttons) return;
+  note(scenario, viewport.name, found.outside.length === 0 && found.overflow.length === 0, found.outside.length || found.overflow.length ? `a row's Actions button needs the list scrolled sideways: ${[...found.outside, ...found.overflow].join(" | ")}` : `every row's Actions button is on screen without scrolling the list sideways (${found.buttons} rows)`);
+};
+
 const says = async (page, scenario, viewport, texts) => {
   const body = await wordsOn(page);
   for (const text of texts) note(scenario, viewport.name, body.includes(text.toLowerCase()), `says "${text}"`);
@@ -292,6 +378,43 @@ const SCENARIOS = [
       await says(page, "07-delete-refused-with-companies", viewport, ["cannot be deleted", "41 companies are on this plan", "Deactivate it instead"]);
       note("07-delete-refused-with-companies", viewport.name, (await page.getByRole("button", { name: "Delete plan" }).count()) === 0, "no Delete button is offered for a plan with companies on it");
       await layout(page, "07-delete-refused-with-companies", viewport);
+    },
+  },
+  {
+    name: "07a-last-row-menu",
+    run: async (page, viewport) => {
+      const name = "07a-last-row-menu";
+      await openPlans(page);
+      /* The last plan in the list is out of view until the list is scrolled. */
+      const last = page.getByRole("button", { name: "Actions for AI agent pool", exact: true }).filter({ visible: true }).first();
+      const before = await last.evaluate((el) => {
+        let box = el.parentElement;
+        while (box && !["auto", "scroll"].includes(getComputedStyle(box).overflowY)) box = box.parentElement;
+        const r = el.getBoundingClientRect();
+        const b = box.getBoundingClientRect();
+        return { below: r.top > b.bottom - 1, scrollable: box.scrollHeight > box.clientHeight + 1 };
+      });
+      note(name, viewport.name, before.below && before.scrollable, "the last row starts out of view, below the fold of its list");
+      await last.click();
+      const item = page.getByRole("menuitem", { name: "View prices", exact: true });
+      await item.waitFor();
+      await page.waitForTimeout(400);
+      note(name, viewport.name, await item.isVisible(), "its menu is still open after the scroll that brought the row into view has settled");
+      const where = await item.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return r.top >= 0 && r.bottom <= window.innerHeight && r.left >= 0 && r.right <= window.innerWidth;
+      });
+      note(name, viewport.name, where, "and the menu is inside the window");
+      await item.click();
+      await seen(page, "Prices of AI agent pool").waitFor();
+      await says(page, name, viewport, ["Prices of AI agent pool", "Every 3 months", "Annual"]);
+      await page.getByRole("button", { name: "Close", exact: true }).click();
+      /* The same on the Add-ons list. */
+      await page.goto("http://127.0.0.1:4173/add-ons");
+      await seen(page, "Fax line").waitFor();
+      await rowAction(page, "Room and desk devices", "Edit");
+      await seen(page, "On each plan").waitFor();
+      note(name, viewport.name, await page.getByLabel("Name").first().inputValue() === "Room and desk devices", "the last add-on's menu opens its form");
     },
   },
   {

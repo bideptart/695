@@ -79,14 +79,14 @@ const monthlyCostSchema = yup.object({
 });
 
 const yearlyCostSchema = yup.object({
-  discount_price: twoDecimalAmount("Discounted yearly cost")
+  discount_price: twoDecimalAmount("Discounted annual cost")
     .notRequired()
     .when("discount_enabled", {
       is: true,
       then: (schema) =>
         schema
-          .test("discount-required", "Enter the discounted yearly cost, or switch the discount off", (value) => !isBlank(value) && asNumber(value) > 0)
-          .test("discount-below-price", "The discounted yearly cost must be lower than 12 × the monthly cost", function (value) {
+          .test("discount-required", "Enter the discounted annual cost, or switch the discount off", (value) => !isBlank(value) && asNumber(value) > 0)
+          .test("discount-below-price", "The discounted annual cost must be lower than 12 × the monthly cost", function (value) {
             /* `original_price` on the yearly row is 12 × monthly, kept in
                step by the drawer whenever the monthly price changes. A
                free plan (12 × 0) cannot be discounted at all: the API

@@ -41,13 +41,12 @@ import { useDispatch } from "react-redux";
 import conf from "@/conf";
 import Dialog from "@/Widgets/Dialog";
 import DashboardLoginDialog from "./DashboardLoginDialog";
+import { CYCLES } from "@/lib/planState";
 import AssignDIDNumber from "./assign-did-number";
 
-const PlanDurationMap = {
-  1: "Monthly",
-  3: "Quarterly",
-  12: "Yearly",
-};
+/* A billing cycle in the back office's one vocabulary (lib/planState):
+   Monthly, Every 3 months, Every 6 months, Annual. */
+const PlanDurationMap = Object.fromEntries(CYCLES.map((cycle) => [cycle.months, cycle.label]));
 
 const PlanStatusMap = {
   ACTIVE: "text-green",

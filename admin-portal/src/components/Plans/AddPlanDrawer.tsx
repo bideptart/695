@@ -48,7 +48,7 @@ import FormTextarea from "../FormTextArea";
 import { INITIAL_FEATURES } from "@/constants";
 import { showSuccessToast } from "@/Widgets/Toaster";
 import conf from "@/conf";
-import { planState } from "@/lib/planState";
+import { cycleWords, planState } from "@/lib/planState";
 import { mayLeave } from "@/lib/leaveGuard";
 import PlanAddonsEditor from "./PlanAddonsEditor";
 import { allowanceForPayload, allowanceText, PLAN_ALLOWANCES, productLineForPayload, productLineOption, SALES_LED_LABEL, SALES_LED_OFF, SALES_LED_ON, salesLedFromRow } from "@/lib/planForm";
@@ -685,13 +685,12 @@ const AddPlanDrawer = ({ initialData = null }) => {
   return (
     <>
       {(PendingOutboundCallRate || PendingDIDRateList || PendingDIDRateListSms || PendingDIDRateListMms || PendingDIDRateListFax) && <FullPageLoader />}
-      {/* Height is set against the viewport, not the drawer: this drawer opens
-          with header:false, and SideDrawer then stacks a 3-4rem top margin, a
-          3.5rem title bar and a content box of 100vh-3.5rem - about 3rem more
-          than the screen. h-full inherited that overflow and pushed the
-          Save/Cancel footer below the fold at 633px. 8rem clears the largest
-          margin (xxl, 4rem) plus the title bar with room to spare. */}
-      <form className="flex h-[calc(100vh-8rem)] flex-col" onSubmit={handleSubmit(onSubmit, onInvalid)} noValidate>
+      {/* The drawer opens above the navigation, full height (`header: true`):
+          a 3.5rem title bar and a content box of exactly 100vh - 3.5rem, which
+          this form fills. (It used to open under the navigation with a top
+          margin, where the box was taller than the screen and the form had to
+          be sized against the viewport instead.) */}
+      <form className="flex h-full flex-col" onSubmit={handleSubmit(onSubmit, onInvalid)} noValidate>
         {/* Sub-header: what this is, and how required fields are marked. */}
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-grey-300 bg-white px-5 py-3">
           <div className="flex min-w-0 items-center gap-3">
@@ -882,7 +881,7 @@ const AddPlanDrawer = ({ initialData = null }) => {
           <Section
             id="plan-cost"
             title="Plan cost"
-            hint={isQuotePlan ? "Nothing is priced here: this plan is quoted." : isPoolPlan ? "One price a month for the whole pool. It is not multiplied by the number of users." : "Per licence. Quarterly, 6-month and yearly prices follow the monthly price; discounts are optional."}
+            hint={isQuotePlan ? "Nothing is priced here: this plan is quoted." : isPoolPlan ? "One price a month for the whole pool. It is not multiplied by the number of users." : "Per licence. The 3-month, 6-month and annual prices follow the monthly price; discounts are optional."}
             errorCount={errorCountFor("plan-cost")}
           >
             {/* A quote-only plan is not priced on this screen at all. The
@@ -967,7 +966,7 @@ const AddPlanDrawer = ({ initialData = null }) => {
                     <Switch
                       checked={watchYearlyDiscount}
                       onChange={(e) => setValue("yearly_cost.discount_enabled", e.target.checked, { shouldValidate: true })}
-                      label="Discount the yearly price"
+                      label="Discount the annual price"
                       description={watchYearlyDiscount && yearlySave ? `Customers save ${yearlySave}% against ${money(yearlyFull)}` : `Full year is ${money(yearlyFull)}`}
                     />
                     {watchYearlyDiscount ? (
@@ -1011,9 +1010,9 @@ const AddPlanDrawer = ({ initialData = null }) => {
                     ...(isPoolPlan
                       ? []
                       : [
-                          { label: "Quarterly", full: monthlyPrice * 3, pays: monthlyPrice * 3, months: 3 },
-                          { label: "6 months", full: monthlyPrice * 6, pays: monthlyPrice * 6, months: 6 },
-                          { label: "Yearly", full: yearlyFull, pays: yearlySave ? Number(yearlyCost?.discount_price) : yearlyFull, months: 12 },
+                          { label: cycleWords(3), full: monthlyPrice * 3, pays: monthlyPrice * 3, months: 3 },
+                          { label: cycleWords(6), full: monthlyPrice * 6, pays: monthlyPrice * 6, months: 6 },
+                          { label: cycleWords(12), full: yearlyFull, pays: yearlySave ? Number(yearlyCost?.discount_price) : yearlyFull, months: 12 },
                         ]),
                   ].map((term) => (
                     <div key={term.label} className="bg-white px-3 py-2.5">
@@ -1326,7 +1325,7 @@ const AddPlanDrawer = ({ initialData = null }) => {
           </div>
         </div>
       </form>
-      {showFeatures && <SideDrawer isOpenProp={showFeatures} isHeaderProp={true} contentProp={<FeatureWithTrialTab payloadProp={payloadprop} setPayloadProp={setPayloadProp} initialData={initialData} setFeaturesDrawer={setShowFeatures} />} drawerConfigProp={{ title: "Features", width: "60%" }} onClose={() => setShowFeatures(false)} />}
+      {showFeatures && <SideDrawer isOpenProp={showFeatures} isHeaderProp={true} contentProp={<FeatureWithTrialTab payloadProp={payloadprop} setPayloadProp={setPayloadProp} initialData={initialData} setFeaturesDrawer={setShowFeatures} />} drawerConfigProp={{ title: "Features", width: "min(calc(100vw - 1rem), 52rem)" }} onClose={() => setShowFeatures(false)} />}
     </>
   );
 };

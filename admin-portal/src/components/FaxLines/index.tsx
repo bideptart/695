@@ -18,14 +18,16 @@ const FaxLines = () => {
 
   return (
     <section
-      className="flex h-full min-h-0 w-full min-w-0 flex-col gap-4 overflow-y-auto overflow-x-hidden bg-white p-4 sm:p-5"
+      className="flex h-full min-h-0 w-full min-w-0 flex-col gap-2.5 overflow-y-auto overflow-x-hidden bg-white p-3 lg:p-4"
       data-testid="fax-lines"
     >
-      <header className="shrink-0">
-        <h1 className="text-[20px]! font-semibold leading-7 tracking-tight text-secondary">Fax lines</h1>
-        <div className="mt-0.5 max-w-[84ch] text-[13px] leading-5 text-grey-800">
-          Every fax line on the platform. This is a view: assigning and releasing a line stay in the company&rsquo;s own portal.
-          No fax document, file name or content is shown here &mdash; only what the company&rsquo;s own Billing shows.
+      <header className="flex shrink-0 flex-wrap items-baseline gap-x-4 gap-y-0.5">
+        <h1 className="text-[18px]! font-semibold leading-[26px] tracking-tight text-secondary">Fax lines</h1>
+        <div
+          className="min-w-0 text-[12.5px] leading-5 text-grey-800 lg:flex-1 lg:truncate"
+          title="Every fax line on the platform. A view: assigning and releasing a line stay in the company’s own portal. No fax document, file name or content is shown here — only what the company’s own Billing shows."
+        >
+          Every fax line on the platform, to look at only. No fax document, file name or content is shown.
         </div>
       </header>
       <FaxLinesPanel />

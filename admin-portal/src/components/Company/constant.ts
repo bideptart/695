@@ -12,7 +12,8 @@ export const STATUS_OPTIONS = Object.entries(STATUS).map(([key, value]) => ({
 
 export const DURATION_OPTIONS = [
   { label: "Monthly", value: "1" },
-  { label: "Yearly", value: "12" },
+  /* "Annual", as the tenant portal says it (lib/planState.cycleWords). */
+  { label: "Annual", value: "12" },
 ];
 
 export const DURATION_COST_FIELD_MAP = {

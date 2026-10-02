@@ -44,8 +44,11 @@ import {
 
 export const FAX_PERMISSION = "fax.view";
 
-/* Taller than the usual row: the meter's warning and the carrier's answer are sentences. */
-const FAX_ROW_HEIGHT = 76;
+/* A little taller than the usual row, for the meter's bar between its two
+   lines - and no more, so that a window 800 px tall shows eight lines. A
+   sentence that does not fit its cell is cut with an ellipsis and is whole in
+   the tooltip. */
+const FAX_ROW_HEIGHT = 50;
 
 type CarrierState =
   | { phase: "asking" }
@@ -64,14 +67,14 @@ const CarrierCell = memo(({ row, state, onAsk }: { row: FaxLineRow; state: Carri
        so a line with no carrier id on record can be asked about - and is the
        line most worth asking about. The note says what is missing; it hides nothing. */
     return (
-      <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-        <button type="button" className={askButton} onClick={() => onAsk(row.uuid)}>
+      <span className="flex min-w-0 items-center gap-x-2">
+        <button type="button" className={`${askButton} shrink-0`} onClick={() => onAsk(row.uuid)}>
           Ask the carrier
         </button>
         {row.carrierIdKnown === false ? (
           <span
-            className="text-[12px] leading-4 text-grey-700"
-            title="The platform holds no carrier id for this line. The carrier is asked about it by its number."
+            className="min-w-0 truncate text-[12px] leading-4 text-grey-700"
+            title="No carrier id on record. The platform holds no carrier id for this line; the carrier is asked about it by its number."
             data-testid="carrier-id-note"
           >
             {CARRIER_ID_NOT_KNOWN}
@@ -109,7 +112,7 @@ const CarrierCell = memo(({ row, state, onAsk }: { row: FaxLineRow; state: Carri
 
   return (
     <span className="flex min-w-0 items-center gap-2" data-testid="carrier-answer">
-      <TwoLines wrap main={main} sub={sub} title={[main, sub].filter(Boolean).join(" — ")} />
+      <TwoLines main={main} sub={sub} title={[main, sub].filter(Boolean).join(" — ")} />
       <button
         type="button"
         aria-label="Ask the carrier again"
@@ -126,7 +129,7 @@ CarrierCell.displayName = "CarrierCell";
 
 const rowKey = (row: FaxLineRow) => row.key;
 const selectClass =
-  "h-9 min-w-0 max-w-full rounded-lg border border-grey-400 bg-white px-2 text-[13px] text-secondary outline-none focus:border-primary";
+  "h-8 min-w-0 max-w-full rounded-lg border border-grey-400 bg-white px-2 text-[13px] text-secondary outline-none focus:border-primary";
 
 interface FaxLinesPanelProps {
   /** Only this company's lines; the company filter and column are left out. */
@@ -238,19 +241,19 @@ const FaxLinesPanel = ({ companyUuid, embedded = false, onServerLacksIt }: FaxLi
         header: "Licence",
         width: 262,
         cell: (row) => (
-          <TwoLines wrap main={row.licence.words} sub={row.licence.detail} title={[row.licence.words, row.licence.detail].filter(Boolean).join(" — ")} />
+          <TwoLines main={row.licence.words} sub={row.licence.detail} title={[row.licence.words, row.licence.detail].filter(Boolean).join(" — ")} />
         ),
       },
-      { key: "usage", header: "Pages this month", width: 280, cell: (row) => <UsageMeter usage={row.usage} /> },
+      { key: "usage", header: "Pages this month", width: 300, cell: (row) => <UsageMeter usage={row.usage} /> },
       {
         key: "state",
         header: "State",
-        width: 260,
+        width: 300,
         cell: (row) => (
           <span className="block min-w-0" title={[row.state.words, row.state.detail].filter(Boolean).join(" — ")}>
             <Pill tone={row.state.dueTonight ? "red" : STATE_TONE[row.state.kind]}>{row.state.words}</Pill>
             {row.state.detail ? (
-              <span className="mt-0.5 line-clamp-2 block whitespace-normal break-words text-[12px] leading-4 text-grey-700">{row.state.detail}</span>
+              <span className="mt-0.5 block truncate text-[12px] leading-4 text-grey-700">{row.state.detail}</span>
             ) : null}
           </span>
         ),
@@ -258,7 +261,7 @@ const FaxLinesPanel = ({ companyUuid, embedded = false, onServerLacksIt }: FaxLi
       {
         key: "carrier",
         header: "The carrier says",
-        width: 280,
+        width: 320,
         cell: (row, extra) => <CarrierCell row={row} state={extra} onAsk={onAsk} />,
       },
     ];
@@ -289,13 +292,15 @@ const FaxLinesPanel = ({ companyUuid, embedded = false, onServerLacksIt }: FaxLi
   ) : undefined;
 
   return (
+    /* On the Fax lines screen the card takes what the window has left and its
+       table box is never shorter than six rows (DataTable); it is not clipped,
+       so that its own least height can count that floor. Inside a company's
+       page it is as tall as its rows, up to a limit. */
     <div
-      className={`flex min-w-0 flex-col overflow-hidden rounded-xl border border-grey-300 bg-white ${
-        embedded ? "max-h-[560px]" : "min-h-[600px] flex-1 sm:min-h-[520px] lg:min-h-[460px]"
-      }`}
+      className={`flex min-w-0 flex-col rounded-xl border border-grey-300 bg-white ${embedded ? "max-h-[520px] overflow-hidden" : "flex-1"}`}
       data-testid="fax-lines-panel"
     >
-      <div className="shrink-0 border-b border-grey-300 px-4 py-3">
+      <div className="shrink-0 border-b border-grey-300 px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <SearchBox
             id="fax-search"
@@ -323,7 +328,7 @@ const FaxLinesPanel = ({ companyUuid, embedded = false, onServerLacksIt }: FaxLi
           </select>
           {company && !companyUuid ? (
             <span
-              className="flex h-9 min-w-0 max-w-full items-center gap-1 rounded-lg border border-primary bg-primary/10 pl-3 pr-1 text-[13px] text-primary-900"
+              className="flex h-8 min-w-0 max-w-full items-center gap-1 rounded-lg border border-primary bg-primary/10 pl-3 pr-1 text-[13px] text-primary-900"
               data-testid="fax-company-pin"
             >
               <span className="min-w-0 truncate">Only {company.name}</span>
@@ -332,7 +337,7 @@ const FaxLinesPanel = ({ companyUuid, embedded = false, onServerLacksIt }: FaxLi
                 aria-label={`Show every company’s fax lines again`}
                 title="Show every company’s fax lines again"
                 onClick={() => onCompany(null)}
-                className="grid h-7 w-7 shrink-0 place-items-center rounded-md hover:bg-white"
+                className="grid h-6 w-6 shrink-0 place-items-center rounded-md hover:bg-white"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -340,7 +345,8 @@ const FaxLinesPanel = ({ companyUuid, embedded = false, onServerLacksIt }: FaxLi
           ) : null}
         </div>
         {companyUuid ? null : (
-          <div className="mt-2 text-[12px] leading-4 text-grey-700">
+          /* Below 1024 px only: on a wide window the same words are the tooltips of the search and the funnel. */
+          <div className="mt-2 text-[12px] leading-4 text-grey-700 lg:hidden">
             Search finds a line by its number, its company&rsquo;s name or its person. The funnel beside a company&rsquo;s name shows only that company&rsquo;s lines.
           </div>
         )}
@@ -358,11 +364,16 @@ const FaxLinesPanel = ({ companyUuid, embedded = false, onServerLacksIt }: FaxLi
         skeletonRows={embedded ? 3 : 10}
         rowHeight={FAX_ROW_HEIGHT}
         showing={showing}
+        fill={!embedded}
       />
 
       {/* Under the table, not over it: it arrives with the rows, and here its arrival moves none of them. */}
       {data && !notice ? (
-        <div className="shrink-0 border-t border-grey-300 px-4 py-2 text-[12px] leading-4 text-grey-700" data-testid="fax-included-pages">
+        <div
+          className="shrink-0 border-t border-grey-300 px-4 py-1.5 text-[12px] leading-4 text-grey-700 lg:truncate"
+          title={includedPagesWords(data)}
+          data-testid="fax-included-pages"
+        >
           {includedPagesWords(data)}
         </div>
       ) : null}

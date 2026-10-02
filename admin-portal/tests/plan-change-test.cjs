@@ -53,9 +53,9 @@ console.log('  --- what held add-ons switched on: only "kept" when the server is
 console.log('  --- the price for the company\'s own cycle ---');
 {
   const yearly = C.planChangeEffects(input({ cycleMonths: 12 }));
-  t('a yearly company is shown the yearly price', /\$300\.00 a seat for a year, for 5 seats/.test(line(yearly, 'Price')) && /stays yearly/.test(line(yearly, 'Price')));
+  t('a yearly company is shown the yearly price', /\$300\.00 a seat for a year, for 5 seats/.test(line(yearly, 'Price')) && /stays annual/.test(line(yearly, 'Price')));
   const quarterly = C.planChangeEffects(input({ cycleMonths: 3, seats: 1 }));
-  t('a quarterly one the quarterly price, and one seat is singular', /\$75\.00 a seat for a quarter, for 1 seat\./.test(line(quarterly, 'Price')));
+  t('a company billed every 3 months is shown that price, and one seat is singular', /\$75\.00 a seat for 3 months, for 1 seat\./.test(line(quarterly, 'Price')) && /stays every 3 months/.test(line(quarterly, 'Price')));
   const noRow = C.planChangeEffects(input({ cycleMonths: 12, chosen: plan({ uuid: 'p-m', plan_name: 'Monthly only', cost: [{ type: 'MONTHLY', original_price: 10 }] }) }));
   const price = noRow.lines.find((l) => l.about === 'Price');
   t('a plan with no price for that cycle says "not set" - as a warning, and never as $0', price.tone === 'warning' && /is not set/.test(price.text) && !/\$0/.test(price.text));

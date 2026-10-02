@@ -41,6 +41,16 @@ t('a row with no line is on the column\'s default, Business phone', S.lineOf({})
 t('a line nobody knows is shown as it came, not renamed', S.lineOf({ product_line: 'RETAIL' }).label === 'Unknown line (RETAIL)' && S.lineOf({ product_line: 'RETAIL' }).known === false);
 t('lower case is read', S.lineOf({ product_line: 'cx' }).key === 'CX');
 
+console.log('  --- one vocabulary for the whole back office: the tenant portal\'s ---');
+t('a line in words, for one field of a record', S.productLineWords('SELL') === 'Sell' && S.productLineWords('AI') === 'AI agents' && S.productLineWords('cx') === 'Support' && S.productLineWords('SUPPORT') === 'Contact centre' && S.productLineWords('BUSINESS') === 'Business phone');
+t('it is not "Sales dialer" and not "AI agent"', !S.PRODUCT_LINES.some((l) => l.label === 'Sales dialer' || l.label === 'AI agent'));
+t('a line nobody has a name for is printed as it was sent, and no value is no words', S.productLineWords('RETAIL') === 'RETAIL' && S.productLineWords(null) === null && S.productLineWords('') === null);
+t('twelve months is Annual, not Yearly', S.cycleWords(12) === 'Annual' && S.cycleOf(12).label === 'Annual');
+t('one month is Monthly', S.cycleWords(1) === 'Monthly' && S.cycleWords('1') === 'Monthly');
+t('three and six months as the portal says them', S.cycleWords(3) === 'Every 3 months' && S.cycleWords(6) === 'Every 6 months');
+t('another length is said as it is', S.cycleWords(24) === 'Every 24 months');
+t('no length, zero, or a part of a month is no cycle', S.cycleWords(null) === null && S.cycleWords(0) === null && S.cycleWords(1.5) === null && S.cycleWords('') === null);
+
 console.log('  --- what the public portal does with a line, in words ---');
 t('Contact centre: the public portal never shows the line', /never shows a plan on this line/.test(S.lineOf({ product_line: 'SUPPORT' }).publicNote));
 t('AI agents: the public portal never prints a price', /never prints a price/.test(S.lineOf({ product_line: 'AI' }).publicNote));
@@ -113,7 +123,7 @@ console.log('  --- prices: the figure charged, or words ---');
 console.log('  --- every cycle\'s prices, for the prices dialog ---');
 {
   const cycles = S.cyclePricesOf(plan({ cost: cost(20, 240, { YEARLY: { discount_enabled: true, discount_price: 162 } }) }));
-  t('four cycles, in order', cycles.map((c) => c.label).join(',') === 'Monthly,Quarterly,Six-monthly,Yearly');
+  t('four cycles, in order, in the tenant portal\'s words', cycles.map((c) => c.label).join(',') === 'Monthly,Every 3 months,Every 6 months,Annual');
   t('the list price of each', cycles.map((c) => c.list).join(',') === '20,60,120,240');
   t('a discount only where one is switched on', cycles[0].discounted === null && cycles[3].discounted === 162 && cycles[3].charged.amount === 162);
   const bare = S.cyclePricesOf(plan({ cost: [{ type: 'MONTHLY', original_price: 20 }] }));

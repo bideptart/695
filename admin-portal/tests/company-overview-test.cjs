@@ -115,7 +115,13 @@ t('renews on', term('renews').label === 'Renews on' && term('renews').value === 
 t('active', term('status').value === 'Active' && term('status').tone === 'good');
 t('not a trial', term('trial').value === 'Not a trial');
 t('seats', term('seats').value === '14');
-t('annual', O.cycleWords(12) === 'Annual' && O.cycleWords(3) === 'Every 3 months');
+t('twelve months is Annual, as the Plans list, the plan change and the pricing page say', O.cycleWords(12) === 'Annual' && O.cycleWords(12) !== 'Yearly');
+t('three and six months in the checkout\'s words', O.cycleWords(3) === 'Every 3 months' && O.cycleWords(6) === 'Every 6 months');
+t('a length nobody named is still said', O.cycleWords(24) === 'Every 24 months');
+t('Sell is Sell, not Sales dialer', O.productLineWords('SELL') === 'Sell');
+t('AI is AI agents', O.productLineWords('AI') === 'AI agents');
+t('Business phone', O.productLineWords('BUSINESS') === 'Business phone' && O.productLineWords('business') === 'Business phone');
+t('a word that is on every object is not a product line', O.productLineWords('constructor') === 'constructor' && O.productLineWords('toString') === 'toString');
 t('a cycle that is not set is not "Monthly"', O.cycleWords(null) === null && O.cycleWords(0) === null);
 t('Support is Support, not Business phone', O.productLineWords('CX') === 'Support');
 t('Contact centre', O.productLineWords('SUPPORT') === 'Contact centre');

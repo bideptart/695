@@ -140,6 +140,43 @@ console.log('  --- Add-ons by plan ---');
   t('a refusal is kept as the server\'s sentence and the run goes on', /catch \(error\) \{[\s\S]{0,200}?upsertRefusal\(error, step\.payload\)/.test(saver) && !/catch \(error\) \{[\s\S]{0,400}?break;/.test(saver));
 }
 
+console.log('  --- a form opens above the navigation ---');
+{
+  /* A drawer opened without `header: true` sits at z-31, under the navigation
+     (z-35), which then covers the form's left edge wherever the navigation is
+     on screen (1024px and wider). Every form of these screens opens above it,
+     over a backdrop, and is never wider than the window. */
+  const opens = (rel) => code(rel).split('setOpenDrawer(').slice(1).map((rest) => rest.slice(0, rest.search(/\n {4}\);|\n {6}\}\)\n/) + 1 || 900));
+  for (const rel of ['components/Plans/index.tsx', 'components/AddOns/index.tsx', 'components/Company/index.tsx']) {
+    const calls = opens(rel);
+    t(`${rel}: every drawer it opens has the backdrop (${calls.length})`, calls.length > 0 && calls.every((call) => /header:\s*true/.test(call)));
+  }
+  t('the plan form and the add-on form are never wider than the window', /PLAN_DRAWER_WIDTH = "min\(calc\(100vw - 1rem\)/.test(code('components/Plans/index.tsx')) && /ADDON_DRAWER_WIDTH = "min\(calc\(100vw - 1rem\)/.test(code('components/AddOns/index.tsx')));
+  t('nor are the two company drawers', (code('components/Company/index.tsx').match(/width: "min\(calc\(100vw - 1rem\)/g) || []).length === 2);
+  t('the forms fill the drawer rather than measuring the window', !/100vh/.test(code('components/AddOns/UpsertAddOn.tsx')) && /className="flex h-full flex-col"/.test(code('components/Plans/AddPlanDrawer.tsx')));
+  t('control: a drawer opened under the navigation would be caught', !/header:\s*true/.test('content: <Form />,\n      })'));
+}
+
+console.log('  --- the lists at laptop widths ---');
+{
+  for (const rel of ['components/Plans/index.tsx', 'components/AddOns/index.tsx']) {
+    const list = code(rel);
+    t(`${rel}: the name column and the Actions column stay in place when the table is scrolled sideways`, /sticky left-0 z-\[1\]/.test(list) && /sticky right-0 z-\[1\]/.test(list));
+  }
+  const menu = code('components/PlanPicker/RowMenu.tsx');
+  t('a row menu follows its button on scroll and closes only when the button leaves the window', /addEventListener\("scroll"/.test(menu) && /preventScroll/.test(menu));
+}
+
+console.log('  --- one vocabulary ---');
+{
+  const state = code('lib/planState.ts');
+  t('the words for a product line and a billing cycle are exported from one module', ['productLineWords', 'cycleWords', 'CYCLES', 'PRODUCT_LINES', 'lineLabel', 'cycleOf'].every((name) => new RegExp(`export const ${name}\\b`).test(state)));
+  const mine = ['components/Plans/index.tsx', 'components/Plans/AddPlanDrawer.tsx', 'components/Plans/PricingPageView.tsx', 'components/Plans/PlanPricesTable.tsx', 'components/Plans/schema.ts', 'components/AddOns/index.tsx', 'components/AddOns/UpsertAddOn.tsx', 'components/AddOns/AddonsByPlan.tsx', 'components/Company/index.tsx', 'components/Company/constant.ts', 'components/Company/assign-did-number.tsx', 'components/Company/ManageCompanyDrawer.tsx', 'components/Company/BulkManageDrawer.tsx', 'lib/planChange.ts', 'lib/planForm.ts'];
+  const other = mine.filter((rel) => /["'`>](Yearly|Quarterly|Half Yearly|Half-yearly|Sales dialer|AI agent)["'`<]/.test(code(rel)));
+  t(`none of these ${mine.length} files prints a cycle or a line in other words (${other.join(', ') || 'none'})`, other.length === 0);
+  t('control: "Yearly" as a label would be caught', /["'`>](Yearly|Quarterly)["'`<]/.test('label: "Yearly"'));
+}
+
 console.log('  --- the picker ---');
 {
   const picker = code('components/PlanPicker/index.tsx');

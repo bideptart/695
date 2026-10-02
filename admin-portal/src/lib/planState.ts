@@ -129,6 +129,17 @@ export const lineOf = (row: unknown): PlanLine => {
 
 export const lineLabel = (value: unknown): string => lineOf({ product_line: value }).label;
 
+/** A product line in words, for a screen that shows one field of a record:
+    the tenant portal's name for it; the value as it was sent when this file
+    has no name for it; null when there is no value at all. (`lineOf` is the
+    same vocabulary for a whole plan row, where a row with no line is on the
+    column's default.) */
+export const productLineWords = (value: unknown): string | null => {
+  const raw = words(value);
+  if (!raw) return null;
+  return LINE_BY_KEY[raw.toUpperCase()]?.label ?? raw;
+};
+
 /* ---- how it is charged ------------------------------------------------------- */
 
 export type BillingModel = "PER_SEAT" | "POOL" | "QUOTE";
@@ -207,13 +218,30 @@ export const priceOf = (row: unknown, cycle: "MONTHLY" | "YEARLY"): PriceFigure 
 };
 
 /* The billing cycles a company can be on, by their length in months - the
-   server's own table (getPlanLabel, and the renewal job's DURATION_TYPE). */
+   server's own table (getPlanLabel, and the renewal job's DURATION_TYPE).
+
+   ONE VOCABULARY, AND IT IS THE TENANT PORTAL'S. These labels are the ones
+   the portal shows a customer (its CYCLE_LABELS in src/lib/get-started-flow,
+   and the Monthly / Annual switch on the pricing page): Monthly, Every 3
+   months, Every 6 months, Annual - not "Yearly", "Quarterly" or
+   "Six-monthly", which this back office used to say in different places.
+   Every screen of the back office words a cycle through `cycleWords` (or
+   `cycleOf`), as it words a product line through `PRODUCT_LINES`. */
 export const CYCLES: readonly { months: number; type: string; label: string; per: string }[] = [
   { months: 1, type: "MONTHLY", label: "Monthly", per: "a month" },
-  { months: 3, type: "QUARTERLY", label: "Quarterly", per: "a quarter" },
-  { months: 6, type: "SIX_MONTH", label: "Six-monthly", per: "six months" },
-  { months: 12, type: "YEARLY", label: "Yearly", per: "a year" },
+  { months: 3, type: "QUARTERLY", label: "Every 3 months", per: "3 months" },
+  { months: 6, type: "SIX_MONTH", label: "Every 6 months", per: "6 months" },
+  { months: 12, type: "YEARLY", label: "Annual", per: "a year" },
 ];
+
+/** A billing cycle in words, from its length in months: "Monthly", "Every 3
+    months", "Every 6 months", "Annual"; another whole number of months as
+    "Every N months"; null when there is no length to word. */
+export const cycleWords = (months: unknown): string | null => {
+  const length = givenNumber(months);
+  if (length === null || length <= 0 || !Number.isInteger(length)) return null;
+  return CYCLES.find((cycle) => cycle.months === length)?.label ?? `Every ${length} months`;
+};
 
 export const cycleOf = (months: unknown): { months: number; type: string; label: string; per: string } | null =>
   CYCLES.find((cycle) => cycle.months === givenNumber(months)) ?? null;
