@@ -1,7 +1,8 @@
 import FullPageLoader from '@/components/custom/full-page-loader';
 import { useUser } from '@/hooks/use-user';
 import { PAYMENT_REQUIRED_FLAG_KEY, PLAN_PENDING_FLAG_KEY } from '@/lib/utils';
-import React from 'react';
+import React, { useEffect } from 'react';
+import { paymentGate } from '@/lib/payment-gate';
 import { Navigate, useLocation } from 'react-router-dom';
 import SessionEndedNotice, { SignedInScreens, signedInScreensWereShown, useSessionEnded } from './session-ended-notice';
 
@@ -12,13 +13,21 @@ function AuthProvider({ children }: Readonly<{ children: React.ReactNode }>) {
   const isPhoneLinesAuthRoute = location.pathname === '/phone-lines-auth';
   const isPlanPendingFromStorage =
     typeof window !== 'undefined' ? localStorage.getItem(PLAN_PENDING_FLAG_KEY) === 'true' : false;
-  const isPaymentRequired =
+  const paymentFlag =
     typeof window !== 'undefined' ? localStorage.getItem(PAYMENT_REQUIRED_FLAG_KEY) === 'true' : false;
-  const paymentUnverified =
-    user?.company_info?.payment_verified === false ||
-    user?.company_info?.payment_verified === 0 ||
-    user?.payment_verified === false ||
-    user?.payment_verified === 0;
+  /* The stored flag is a note from an earlier sign-in on this browser - maybe
+     somebody else's, abandoned at the payment step. The server's own word
+     that this company is paid outranks it; nothing else does
+     (lib/payment-gate.ts). */
+  const gate = paymentGate({ flag: paymentFlag, user });
+  useEffect(() => {
+    if (!gate.staleFlag) return;
+    try {
+      localStorage.removeItem(PAYMENT_REQUIRED_FLAG_KEY);
+    } catch {
+      /* A flag that cannot be removed is still outranked on the next look. */
+    }
+  }, [gate.staleFlag]);
 
   /* The session has ended (a 401, the idle timeout, a sign-out from another
      device). Every signed-in screen is under this guard, and from this turn
@@ -47,11 +56,7 @@ function AuthProvider({ children }: Readonly<{ children: React.ReactNode }>) {
   }
 
   /* Incomplete signup: block the app until payment succeeds. */
-  if (
-    isPaymentRequired ||
-    (paymentUnverified &&
-      (user?.company_info?.payment_status === 0 || user?.company_info?.payment_status === '0'))
-  ) {
+  if (gate.finishPayment) {
     return <Navigate to="/get-started?step=payment" replace={true} />;
   }
 
