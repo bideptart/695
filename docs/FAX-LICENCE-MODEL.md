@@ -1,6 +1,7 @@
 # Fax licences: how fax is sold, and where every figure lives
 
-Written 1 Oct 2026. The reference is Dialpad's model, read from its own help
+Written 1 Oct 2026; amended 2 Oct 2026 for round 3 (what changed is marked
+"Round 3" below). The reference is Dialpad's model, read from its own help
 centre that day (sources at the end). Where Dialpad publishes no figure - it
 publishes neither its licence price nor its per-page rate - the figure is a
 setting the provider chooses, never a number in code.
@@ -10,7 +11,9 @@ setting the provider chooses, never a number in code.
 Fax is never part of a seat plan. It is sold as a **fax-line licence**, a
 recurring add-on available on every plan the provider allows it on. A company
 admin buys licences; a licence is **used** when a dedicated, fax-only number is
-given to one person, and is **spare** again when that number is released.
+given to one person, and is **spare** again when that number is released. Only a
+licence that **continues** can be spare: one that has been stopped and is only
+running out its period cannot carry a new line (round 3).
 Licences are billed whether or not they are in use, renew with the plan, and are
 removed at the end of the period. Adding a line when no licence is spare sells
 one in the same step. Each line includes a number of pages a month; pages beyond
@@ -49,9 +52,22 @@ All of it is edited in the provider's back office, Add-ons screen, row `fax`
 | per plan: own price | `state = ADD_ON`, `override_price` | that price instead of the catalogue's; null means the catalogue's |
 | per plan: free | `state = INCLUDED` | licences cost nothing on that plan; `max_qty` still applies |
 | price per page beyond the allowance | the plan's FAX rate card (`plans.fax_rate_card_uuid` -> `sms_rates`) | by destination prefix, as today |
+| per plan: no fax rate card | `plans.fax_rate_card_uuid` is empty | round 3: the plan is not sold fax (see below) |
 
 If the `fax` row is missing, a server answers "fax licences are not on sale" -
 it does not fall back to a figure of its own.
+
+**A plan with no fax rate card is not sold fax (round 3).** With no rate card
+there is nothing to price a page by, so a send from that plan is refused before
+a page is priced; selling it a licence would sell something that cannot be used.
+So the licence answer treats it exactly like a plan the licence is
+`NOT_AVAILABLE` on: `on_sale` is false, `reason` is "Fax is not available on your
+plan yet.", the Add-ons card shows the same sentence and offers neither **Buy
+licences** nor **Add a fax line**, and a send is refused 422 with "Faxes cannot
+be sent on your plan yet: it has no fax rates. Faxes you receive are not
+affected." Lines that exist keep receiving. Only an explicit "this plan has no
+rate card" does this: a caller that says nothing about the plan is answered as
+before.
 
 The number package's `local.cost` / `setupFee` (table
 `did_countries_package_cost`) stops being the price of a fax number. It has no
@@ -59,16 +75,23 @@ screen, and two prices for one thing drift.
 
 ## The rules
 
-**A line needs a licence.** `held` is the quantity on the company's `fax`
-add-on rows that are ACTIVE or CANCELLED-but-not-yet-ended. `consumed` is its
-fax numbers that are not released. `spare = held - consumed`, never below 0.
+**A line needs a licence that is staying.** `held` is the quantity on the
+company's `fax` add-on rows that are ACTIVE or CANCELLED-but-not-yet-ended.
+`continuing` is the ACTIVE part of `held`: what is left once the stopped
+licences have run out. `consumed` is its fax numbers that are not released.
+`spare = continuing - consumed`, never below 0 (round 3; it was `held -
+consumed`, so a licence that had been stopped and was only running out its period
+still counted as spare, a line was added on it, and that line outlived its
+licence). `held` is unchanged: a stopped licence is still held, and still counts
+towards the most a company may hold (`max_qty`), until its period ends.
 
 **One charge, not two.** The licence carries its number. A fax number's own
 `monthly_cost` is 0 and the number-renewal job charges nothing for it; the
 licence renews with the plan like every other add-on.
 
 **Adding a line** always uses a spare licence, and is never itself a payment.
-* a licence is spare -> the number is ordered at the carrier and recorded
+* a licence is spare (one that continues) -> the number is ordered at the
+  carrier and recorded
 * none is spare -> the same dialog sells one first, through the add-on's own
   purchase (prorated to the end of the period, one-off fee, tax - one way of
   buying a licence, not two), and adds the line once the licence has arrived
@@ -130,6 +153,8 @@ A fax wholly inside it is charged nothing and needs no balance.
       -> { on_sale, reason, price, setup_fee, included_pages, max_pages_per_fax,
            max_lines, held, consumed, spare, can_buy,
            plan_days, remaining_days, due_today_for_one }
+      (`spare = continuing - consumed`, see "The rules"; `on_sale` is false with
+      "Fax is not available on your plan yet." for a plan with no fax rate card)
 
     POST /api/fax/assign-line  { did_number, reservation_id?, assign_to_user_uuid? }
       (buy + assign permissions; uses a spare licence; no payment)
@@ -152,7 +177,9 @@ A fax wholly inside it is charged nothing and needs no balance.
       refuses more than max_pages_per_fax; claims the allowance, charges only
       the pages beyond it, and gives the claim back if the charge or the send
       fails. fax_details gains included_pages_used, charged_pages,
-      allowance_remaining.
+      allowance_remaining. Round 3: a plan with no fax rate card is refused 422
+      "Faxes cannot be sent on your plan yet: it has no fax rates. Faxes you
+      receive are not affected."
 
     POST /api/company-addon/quote | buy | cancel   (existing, all add-ons)
       honour addon_plan_overrides; `fax` may not pass max_lines; cancelling a

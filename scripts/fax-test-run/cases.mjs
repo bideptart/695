@@ -7,13 +7,18 @@
  * from the code and the tester is asked to observe and note it.
  * Flags: pay (real payment), fax (needs an outside fax), op (operator),
  * set (changes a setting for everyone). smoke: in the short run. opt: optional.
+ *
+ * A case's number is its name, not its place in the run: cases and groups added
+ * for the third round take the next free number and stand where they have to run.
+ * MON-02 to MON-07 and MON-10 are named in page.js (the warning that the allowance
+ * may still be lowered), and SET-01 in the browser test of this page: do not renumber them.
  */
 
 export const groups = [
   {
     key: 'SET',
     title: 'Setup',
-    intro: `Two sign-ins that stay open for the whole run: Admin A in one browser, User B in another (or in a private window).`,
+    intro: `Two sign-ins that stay open for the whole run: Admin A in one browser, User B in another (or in a private window). The third round of the fax work is in this build; groups and cases marked "Round 3 only" work once its server part is live too, and SET-03 checks that it is.`,
   },
   {
     key: 'PS',
@@ -37,6 +42,12 @@ export const groups = [
     intro: `Signed in as Admin A, on **Admin settings → Numbers → All numbers**. The buttons at the end of a row are round icons; hover over one to read its name.`,
   },
   {
+    key: 'PRM',
+    title: 'Who may spend and release',
+    intro: `Round 3 only (the server part). Buying or stopping an add-on now needs Billing → Change Plan, and releasing a number, or bringing one back, needs Virtual Number → Release. The account owner always passes. These cases need **Admin C**: an admin of the same company whose role holds Virtual Number → Buy and Assign Number and neither Virtual Number → Release nor Billing → Change Plan, and who is not the account owner. Run them here, while no licence is spare, so that nothing in them can succeed by accident.`,
+    warn: `PRM-02 presses Pay with the card. The server should refuse before any money moves; if it does not, a real payment is taken and the case is a Fail.`,
+  },
+  {
     key: 'SND',
     title: 'Sending',
     intro: `User B sends from L2. Follow the page counts exactly: the Money group assumes L2 has used 3 pages when this group ends.`,
@@ -50,7 +61,17 @@ export const groups = [
   {
     key: 'RCV',
     title: 'Receiving',
-    intro: `There is no push for fax in this release. The list of conversations is asked for again every 30 seconds while the Fax tab is showing, and whenever you come back to the window. Somebody outside the company has to send the faxes in.`,
+    intro: `Since round 3 the server tells the person a fax line belongs to the moment a fax arrives (a notice in the browser and an e-mail), and the page asks for the conversations at once. The list of conversations is also asked for again every 30 seconds while the Fax tab is showing, and whenever you come back to the window: that is the fallback, and what finds a fax if the notice never comes. Somebody outside the company has to send the faxes in. Round 3 only: on a site without the server part a new fax is noticed within 30 seconds and there is no e-mail.`,
+  },
+  {
+    key: 'HIS',
+    title: 'Fax history',
+    intro: `Round 3 only. Billing → Licences & resources → Fax now ends with a card headed [[History]]: every fax in a range of days, one row each, newest first, as the server sent it. It is a record of what happened and nothing more: no document, no file name and no preview. Run it after the Receiving group, so there are faxes of every kind to find.`,
+  },
+  {
+    key: 'COV',
+    title: 'Cover page',
+    intro: `Round 3 only. **Add a cover page** in the composer puts a page in front of the attached PDF: who the fax is to and from, the date, a subject, a short note and the number of pages. It is made in the browser and becomes page 1 of the same PDF, so the carrier sees one document. It is a page like any other: it is counted in the pages sent, in the sentence about the line's allowance, and in the most pages one fax may carry (MON-07 checks the last). It is off unless somebody turns it on. Run this group after MON-10, so the allowance is back to its real figure; the first case sends a fax to the outside number.`,
   },
   {
     key: 'TWO',
@@ -73,15 +94,21 @@ export const groups = [
     intro: `The parts of the product the fax work sat next to.`,
   },
   {
+    key: 'CAL',
+    title: 'Call numbers: price, release and Bring back',
+    intro: `Round 3 only (the server part). What a call number costs is the server's figure, and releasing one now ends in one state: it is out of service at once and kept for a time (the server says how long, 30 days today), during which **Bring back** works. These cases use Call number X, the number REG-02 bought: write it in the notes.`,
+    warn: `Release only X. The nightly job that hands a released call number back to the carrier is switched off until the owner has checked it (see the known-gaps list), so releasing X is not final yet, and Bring back works.`,
+  },
+  {
     key: 'OPS',
     title: 'Operator checks',
     intro: `For somebody with a shell on the server and the carrier and Stripe dashboards. Each case says whether it only reads. The hand-made requests are sent with a signed-in person's token; none of them should create a payment in Stripe.`,
   },
   {
     key: 'SIG',
-    title: 'Switching the signature check to enforce',
-    intro: `The check on the carrier's signature is in observe mode until one real event has been seen to verify. Until it is switched to enforce, a forged carrier event could refund or charge a fax. Run this group last, after a fax has been received in the Receiving group.`,
-    warn: `SIG-03 changes how the server treats every carrier event for every company. Do it only after SIG-01 is a Pass. If genuine events are refused afterwards, set the mode back to observe and restart.`,
+    title: 'Confirming the signature check is enforcing',
+    intro: `The check on the carrier's signature is enforcing: it was switched on on 2 October 2026, after eight genuine events had verified. A forged carrier event is refused, so it cannot refund or charge a fax. This group confirms that it is still on and that the real carrier is not locked out by it. Run it last, after a fax has been received in the Receiving group.`,
+    warn: `If genuine events are being refused (a received fax never appears, a sent fax stays on Sending… for ever), tell the operator at once: the carrier's key may have changed. Only the owner puts the mode back to observe.`,
   },
 ];
 
@@ -93,9 +120,10 @@ export const cases = [
       `Open https://695.mycountrymobile.com and sign in as Admin A.`,
       [`Open **Dashboard**, **Inbox**, **Numbers** and **Billing** in turn.`, `Each page draws. No blank page and no red error.`],
       [`Stay on **Inbox** for 30 seconds.`, `Your numbers and conversations load, and you are not sent back to the sign-in page.`],
+      [`Open **Billing → Licences & resources**, then the tab **Fax**, and scroll below the fax lines.`, `A card headed [[History]]. If it is not there the round-3 portal is not on this site: stop and tell the developer.`],
       [`In a new tab open https://695.mycountrymobile.com/version.json`, `A few lines of text that name the build (a commit id). Copy the id into "Build tested" in the notebook above.`, 'o'],
     ],
-    expect: `Every page opens, you stay signed in, and the build id is in the notebook.`,
+    expect: `Every page opens, you stay signed in, round 3's History card is there, and the build id is in the notebook.`,
     why: `Every result below is about one build; a result without it cannot be acted on.`,
   },
   {
@@ -106,6 +134,16 @@ export const cases = [
     ],
     expect: `User B has no way to reach fax before a line is added for them.`,
     why: `The Fax tab comes from having a line, so somebody without one must not see it.`,
+  },
+  {
+    id: 'SET-03', g: 'SET', title: 'Round 3 is on the server', as: 'Operator (shell)', min: 2, flags: ['op'],
+    steps: [
+      [`Read-only: {{grep -c MCM_NUMBERS_ROUND3_V1 /var/www/prod/default-api/dist/routers/faxRoute.js}}`, `A number above 0: default-api carries the third-round patch.`],
+      [`Read-only: {{grep -c x-fax-carrier /var/www/prod/sms-api/dist/src/index.js}} and {{grep -c 'fax/ledger' /var/www/prod/sms-api/dist/src/index.js}}`, `Each prints a number above 0: the SMS service carries the third-round module.`],
+      [`Read-only: {{curl -s -o /dev/null -w '%{http_code}' -X POST localhost:3004/api/v1/fax/ledger}}`, `{{401}}, not {{404}}.`],
+    ],
+    expect: `Both services carry round 3, so everything marked "Round 3 only" can be run.`,
+    why: `The page is deployed with the portal; if the server part is missing, the History, the notice and the release rules would fail for a reason that is not a bug in them.`,
   },
 
   /* ------------------------------------------------ Provider settings */
@@ -129,10 +167,11 @@ export const cases = [
       [`Admin A: reload the Add-ons page.`, `The fax card shows [[$11.00]].`],
       [`Admin A: **Admin settings → People**, open any person's **More** menu and choose **Add a fax line**.`, `A dialog headed [[Add a fax line]]. [[Fax licence, a month]] shows [[$11.00]].`],
       `Press **Cancel**.`,
+      [`Admin A: open **Billing → Plans & pricing** and find the fax row under [[Add-ons]].`, `[[$11.00]] with [[a number a month]] and a one-off fee ([[plus $0.79 once]]): the same price as the Add-ons card. Since round 3 nothing on this page, or on the Plan page's list of add-ons, is typed into the portal; they print the server's list.`],
       [`Back office: put **Price** back to the figure in the notebook and press **Update**.`, `The row shows the old price.`],
       [`Admin A: reload the Add-ons page.`, `The fax card shows the old price.`],
     ],
-    expect: `The price on the card and in the dialog follows the back office both ways, and ends where it started.`,
+    expect: `The price on the card, in the dialog and on the two pricing pages follows the back office both ways, and ends where it started.`,
     why: `A customer must be quoted today's price, and the price is the provider's to change without a new release.`,
   },
   {
@@ -262,6 +301,19 @@ export const cases = [
     expect: `Billing shows each purchase at the price it was bought at, and the same three counts as the Add-ons card.`,
     why: `The bill and the catalogue have to tell one story about what is held.`,
     needs: `LIC-04 passed.`,
+  },
+  {
+    id: 'LIC-06', g: 'LIC', title: 'A plan with no fax rates', as: 'An admin of a company on a plan with no fax rate card', min: 2, opt: true, flags: ['fax'],
+    steps: [
+      [`**Billing → Add-ons**: read the fax card.`, `In place of the buttons the card says [[Fax is not available on your plan yet.]] The [[Fax lines]] row says the same. No **Buy licences** and no **Add a fax line**.`],
+      [`**People** → a **More** menu → **Add a fax line**.`, `The same sentence in a yellow box. Nothing to choose; only **Close**.`],
+      [`If the company has a fax line: **Inbox → Fax → New → Send New Fax**, attach the 1-page PDF, put the outside fax number in [[To:]] and press **Send Fax**.`, `A message: [[Faxes cannot be sent on your plan yet: it has no fax rates. Faxes you receive are not affected.]] The panel stays open with the file still attached. Nothing is charged and no fax appears in the conversation.`],
+      `From the outside fax, send a fax to that line.`,
+      [`Look at the line's conversations.`, `The fax arrived: faxes you receive are not affected.`],
+    ],
+    expect: `A plan with no fax rates is not sold fax, and a send from it is refused in words that say what is missing and what still works.`,
+    why: `With no rate card there is nothing to price a page by; selling the plan a licence would sell something that cannot be used.`,
+    needs: `Round 3 only. Needs a company on a plan with no fax rate card. The back office will not save a plan without one, so only an older plan has none: ask the operator whether one exists, and leave as Not run if not.`,
   },
 
   /* ---------------------------------------------------- Adding a line */
@@ -407,7 +459,7 @@ export const cases = [
   {
     id: 'NUM-05', g: 'NUM', title: 'Release a line', as: 'Admin A', min: 3,
     steps: [
-      [`L3 → **Release Number**.`, `A dialog [[Release fax number]]: [[Release L3? Admin A loses this fax line at once and can no longer send or receive faxes on it. The number is kept for 30 days, during which you can bring it back from the Released tab; it comes back unassigned. After that it is given back to the carrier and cannot be recovered. Its fax licence becomes spare, and is still billed until you remove it on the Add-ons page.]]`],
+      [`L3 → **Release Number**.`, `A dialog [[Release fax number]]: [[Release L3? Admin A loses this fax line at once and can no longer send or receive faxes on it. For 30 days it can be brought back from Numbers › Released — unassigned. After 30 days it cannot be brought back. Its fax licence becomes spare, and is still billed until you remove it on the Add-ons page.]] The 30 is the server's figure: with none from the server it says [[For a limited time]] and [[After that]]. It names no date on which the carrier gets the number.`],
       [`Press **Cancel**.`, `The dialog closes and L3 is still in the table.`],
       [`L3 → **Release Number** → **Release fax number**.`, `[[Number released. It is kept for 30 days in case you need it back, then given back to the carrier.]] L3 leaves the table.`],
       [`Open **Billing → Add-ons** and read the fax card.`, `[[3 held · 2 in use · 1 spare]].`],
@@ -420,21 +472,21 @@ export const cases = [
   {
     id: 'NUM-06', g: 'NUM', title: 'Bring a released line back', as: 'Admin A', min: 3,
     steps: [
-      [`**Numbers → Released**.`, `A panel [[Leaving the account soon]]: [[Released numbers are kept for 30 days before they go back to the carrier.]] L3 is listed with a [[Goes back on]] date about 30 days away and a **Bring back** button.`],
-      [`Press **Bring back** on L3.`, `A green message saying the number is back on the account. L3 leaves the panel. Write the message's words in the note.`, 'o'],
+      [`**Numbers → Released**.`, `Above the table a panel [[Can still be brought back]]: [[A released number can be brought back for 30 days. It comes back unassigned, with no call handling. After 30 days it cannot be brought back.]] Its columns are [[Number]], [[Label]] and [[Time left to bring it back]]. L3's row reads [[30 days left]] (or 29: the server's count) and has a **Bring back** button. There is no "Goes back on" date.`],
+      [`Press **Bring back** on L3.`, `The button reads [[Bringing back…]] for a moment. Then a green message in the server's own words: [[… is back on the account. It is unassigned and has no forwarding; set those up again from Numbers.]] L3 leaves the panel.`],
       [`Open **Numbers → All numbers**.`, `L3 is back with its [[FAX]] badge, assigned to [[Nobody]], with [[Not assigned to anyone, so its faxes reach no Inbox]].`],
       [`Open **Billing → Add-ons** and read the fax card.`, `[[3 held · 3 in use · 0 spare]] again.`],
     ],
-    expect: `Inside the 30 days a released line comes back, unassigned, and uses a licence again.`,
+    expect: `Inside the time the server allows a released line comes back, unassigned, and uses a licence again.`,
     why: `Release is the one fax action that is easy to press by mistake.`,
-    needs: `NUM-05 passed.`,
+    needs: `NUM-05 passed. Only somebody who may release numbers is offered Bring back (the PRM group).`,
   },
   {
     id: 'NUM-07', g: 'NUM', title: 'A fax line is never offered as a call number', as: 'Admin A', min: 4,
     steps: [
       [`**Admin settings → People** → any **More** menu → **Assign a number**.`, `Voice numbers are offered. The fax lines are not, although L3 is unassigned.`, 'o'],
       `Close it without choosing.`,
-      [`**Directory → People** → a person's row menu → **Assign caller ID** (or **Change caller ID**).`, `No fax line is offered as a caller ID.`, 'o'],
+      [`**Directory → People** → User B's row menu → **Assign caller ID** (or **Change caller ID**). User B holds L2.`, `No fax line is offered as a caller ID, not even User B's own L2. Since round 3 the server marks each of a person's numbers that is a fax line, so the list is right when an admin edits somebody else.`, 'o'],
       `Close it without choosing.`,
       [`**Inbox → SMS / MMS**, open [[Your number]].`, `No fax line is listed as a number to text from.`],
       [`Open a call queue and its list of numbers to add.`, `No fax line is offered as a queue number.`, 'o'],
@@ -448,14 +500,49 @@ export const cases = [
     steps: [
       [`**Numbers** → L3 → **Release Number** → **Release fax number**.`, `Released as in NUM-05. The fax card on Add-ons reads [[3 held · 2 in use · 1 spare]].`],
       [`Open **Billing → Add-ons**.`, `With licences from more than one purchase the fax card has one **Stop** for each, named by what it is, for example [[Stop 1 at $10 a number a month]].`],
-      [`Press the **Stop** for a licence you bought in this run (not the one at $0), then **Stop at the end of the period**.`, `A green message saying it ends with the current plan period. Under the card: [[Stopping: 1 ends]] and a date. The card still reads [[3 held · 2 in use · 1 spare]] until that date.`, 'o'],
+      [`Press the **Stop** for a licence you bought in this run (not the one at $0), then **Stop at the end of the period**.`, `A green message saying it ends with the current plan period. Under the card: [[Stopping: 1 ends]] and a date. The card reads [[3 held · 2 in use · 0 spare]] until that date: the stopped licence is still held, and still counts towards the most you may hold, but it is no longer spare because it is not staying.`, 'o'],
       [`Open **Billing → Licences & resources → Licences**.`, `The line for that licence now says [[ends]] and the date.`],
       [`Back on Add-ons, press a **Stop** that is still there and confirm.`, `A red message [[Release a fax line first.]] Two licences carry on and two lines use them.`],
+      [`**People** → a **More** menu → **Add a fax line**.`, `The dialog does not say a licence is spare: a stopped licence cannot carry a new line. It says [[All your fax licences are in use. Adding this line buys another.]] with the price and [[Due today, before tax]]. Press **Cancel**.`],
     ],
-    expect: `A spare licence can be stopped, it is clear which purchase is ending, and a licence still in use cannot be stopped.`,
-    why: `Stopping the wrong purchase, at the wrong price, is a billing dispute.`,
+    expect: `A spare licence can be stopped, it is clear which purchase is ending, a stopped licence is no longer offered to a new line, and a licence still in use cannot be stopped.`,
+    why: `Stopping the wrong purchase, at the wrong price, is a billing dispute; and a line added on a licence that is already leaving would outlive it.`,
     caution: `Stopping cannot be taken back from this screen. From here on the company has +16146359495 and L2 in use, and L3 waiting out its 30 days.`,
     needs: `NUM-07 done.`,
+  },
+
+  /* ----------------------------------------------- Who may spend and release */
+  {
+    id: 'PRM-01', g: 'PRM', title: 'Somebody who may not change what the company pays cannot stop an add-on', as: 'Admin C', min: 1, opt: true,
+    steps: [
+      [`**Billing → Add-ons**, the fax card: **Stop**, then **Stop at the end of the period**.`, `A red message in the server's own words saying that the person's role does not allow it. Write the sentence in the note. The card does not say [[Stopping:]]. If the message is [[Release a fax line first.]] instead, the permission check did not refuse: record Fail.`, 'o'],
+    ],
+    expect: `The server refuses before it looks at the licence, and nothing is stopped.`,
+    why: `Stopping an add-on commits the company's money, and until round 3 any signed-in member could do it with a hand-made request.`,
+    needs: `Round 3 only. Needs Admin C. Run now, while every licence is in use, so that a refusal that does not come cannot stop anything.`,
+  },
+  {
+    id: 'PRM-02', g: 'PRM', title: 'May add a fax line, may not buy the licence for it', as: 'Admin C', min: 2, opt: true, flags: ['pay'],
+    steps: [
+      [`**People** → a **More** menu → **Add a fax line**, click one number and press **Continue to payment**.`, `The price table with [[Total today]]. The dialog cannot know that this person may not buy: adding a line and buying a licence are different permissions.`],
+      [`Choose the card and press **Pay $…**.`, `A yellow box: the server's own sentence, then [[Nothing was charged and no fax line was added. A fax licence has to be bought by somebody who may change what the company pays for, on Billing › Add-ons. Once a licence is spare you can add this line with it.]] The card form is gone. Nothing was charged: look in the Stripe dashboard if you can.`, 'o'],
+      [`Press **Back**.`, `The list of numbers again, and the dialog still works. Close it.`],
+    ],
+    expect: `The purchase is refused before any money moves, and the dialog says what was and was not done and who can do it.`,
+    why: `A person who may add lines but not spend must not be able to spend by pressing the button the dialog offers.`,
+    caution: `This presses Pay with a real card. If a payment is taken instead (a licence appears, or Stripe shows a charge), record Fail at once and tell the operator: the permission check is not enforcing.`,
+    needs: `Round 3 only. Needs Admin C, and the account reading 0 spare (after NUM-08).`,
+  },
+  {
+    id: 'PRM-03', g: 'PRM', title: 'Release and Bring back are for people who may release', as: 'Admin C, then Admin A', min: 2, opt: true,
+    steps: [
+      [`Admin C: **Numbers → All numbers**. Look at the round buttons at the end of a voice row and of a fax row.`, `No **Release Number** on any row.`],
+      [`Admin C: **Numbers → Released**.`, `The panel [[Can still be brought back]] lists L3 with its time left, and has no **Bring back** button.`],
+      [`Admin A, the account owner: the same two pages.`, `**Release Number** and **Bring back** are there: nothing was taken from the people who may.`],
+    ],
+    expect: `Only somebody whose role holds Virtual Number → Release is offered either action.`,
+    why: `The release routes asked for a permission no role has, and only logged, so any member could give the company's numbers away.`,
+    needs: `Round 3 only. Needs Admin C and a number in the Released panel (L3 from NUM-08).`,
   },
 
   /* ---------------------------------------------------------- Sending */
@@ -472,7 +559,7 @@ export const cases = [
   {
     id: 'SND-02', g: 'SND', title: 'The new-fax panel and the files it refuses', as: 'User B', min: 3,
     steps: [
-      [`**New** → **Send New Fax**.`, `A panel [[New fax]]. [[From:]] is L2. [[To:]] is empty. [[Upload a PDF]]. Above the buttons: [[1,000 of 1,000 included pages left this month on this line.]] and [[A fax is one PDF. Attach it above, then send.]]`],
+      [`**New** → **Send New Fax**.`, `A panel [[New fax]]. [[From:]] is L2. [[To:]] is empty. [[Upload a PDF]]. A box **Add a cover page**, not ticked (the COV group). Above the buttons: [[1,000 of 1,000 included pages left this month on this line.]] and [[A fax is one PDF. Attach it above, then send.]]`],
       [`Attach the .docx (drag it onto the box if the file chooser hides it).`, `[[Only PDF files are allowed]]`],
       [`Attach the PDF over 10 MB.`, `[[PDF file size must be 10MB or less]]`],
       [`Attach the 3-page PDF.`, `The file's name, its size, [[PDF]] and [[3 pages]]. [[This fax is inside the allowance — nothing extra to pay.]]`],
@@ -494,14 +581,14 @@ export const cases = [
     steps: [
       `If the panel is not open: **New** → **Send New Fax**, and attach the 3-page PDF.`,
       [`Type the outside fax number in [[To:]] and press **Send Fax**.`, `[[Fax sent. 3 pages came from the allowance — nothing was charged. 997 pages left on this line this month.]] The panel closes. A conversation with the outside number appears, tagged [[Sent]].`],
-      [`Open the conversation.`, `The file's name, [[3 pages]], and a status in amber that is not final yet (such as Queued or Sending). Before the fax is final a figure may or may not be shown beside the status: write down what you see.`, 'o'],
-      [`Press the refresh button in the header every minute or so.`, `The status becomes [[Delivered]] (green). Beside it: [[Not charged]].`],
+      [`Open the conversation.`, `The file's own name exactly as you attached it (for example [[Three Pages Test.pdf]]), not a string of letters and digits; [[3 pages]]; and the status [[Sending…]] in amber. Before the fax is final a figure may or may not be shown beside the status: write down what you see.`, 'o'],
+      [`Leave the conversation open and do not press anything, not even the refresh button.`, `Within a minute or a few the status becomes [[Delivered]] (green) by itself: since round 3 the open conversation asks again every 5 seconds while a fax in it is on its way. Beside it: [[Not charged]]. The conversation's row in the list says [[Delivered]] too.`],
       [`At the outside fax machine, look at what arrived.`, `All 3 pages, legible.`],
       [`Press the open control on the fax (**Open PDF**).`, `The PDF that was sent, in a new tab.`],
     ],
-    expect: `The fax arrives complete, reads Delivered and Not charged, and the line has 997 pages left.`,
-    why: `This is the product: a page that leaves here must arrive there, and be counted once.`,
-    needs: `ADD-02 passed (L2 is User B's).`,
+    expect: `The fax arrives complete, is called by the name it was attached under, turns to Delivered and Not charged without a reload, and the line has 997 pages left.`,
+    why: `This is the product: a page that leaves here must arrive there, and be counted once. Until round 3 a fax went on saying Sending long after the carrier had answered.`,
+    needs: `ADD-02 passed (L2 is User B's). Name the 3-page PDF as the checklist says (a capital and a space), so its name can be read back.`,
   },
   {
     id: 'SND-05', g: 'SND', title: 'All, Sent, Received, Failed', as: 'User B', min: 1,
@@ -519,12 +606,13 @@ export const cases = [
     id: 'SND-06', g: 'SND', title: 'A fax that fails gives its page back', as: 'User B', min: 6,
     steps: [
       [`**New** → **Send New Fax**: attach the 1-page PDF, put the number that is not a fax machine in [[To:]], press **Send Fax**.`, `[[Fax sent. 1 page came from the allowance — nothing was charged. 996 pages left on this line this month.]]`],
-      [`Open that conversation and refresh until the status is final. It can take several minutes.`, `[[Failed]] (red), a line beginning [[Reason:]], [[Not charged]], and under it **Send again**. Write the reason in the note.`, 'o'],
+      [`Open that conversation and leave it open, pressing nothing, until the status is final. It can take several minutes.`, `[[Failed]] (red); then a plain sentence about what happened and what to do; the carrier's own code in small print beginning [[Carrier code:]]; [[Not charged]]; and under it **Send again**. There is no line beginning "Reason:" any more. Write the sentence and the code in the note. For a number that answers but is not a fax machine the sentence is likely to read [[The number answered, but it is not a fax machine. Nothing was charged - check the number: Send again will not help unless a fax machine answers it.]] Another sentence is right too if it says what happened and what to do, and says nothing was charged.`, 'o'],
+      [`Look at the list of conversations.`, `This conversation's row ends with the word [[Failed]], with a capital, not the stored word "failed".`],
       [`**New** → **Send New Fax**, and read the line above the buttons.`, `[[997 of 1,000 included pages left this month on this line.]] The failed fax gave its page back.`],
       `Close the panel.`,
     ],
-    expect: `A failed fax says why, costs nothing, and its page returns to the allowance.`,
-    why: `Nobody should pay, in money or in pages, for a fax that did not arrive.`,
+    expect: `A failed fax says why in a sentence, keeps the carrier's code in small print, costs nothing, and its page returns to the allowance.`,
+    why: `Nobody should pay, in money or in pages, for a fax that did not arrive, and "Fax Signaling Error" says nothing about what to do. The first real fax on this site failed this way.`,
     needs: `SND-04 passed.`,
   },
   {
@@ -546,6 +634,27 @@ export const cases = [
     expect: `An uncountable document is said to be uncountable, not shown as one page.`,
     why: `"1 page" on a document nobody could read would be a wrong price stated as a fact.`,
   },
+  {
+    id: 'SND-09', g: 'SND', title: 'The fax carries the attached file\'s own name', as: 'User B', min: 1,
+    steps: [
+      [`Open the conversation of the 3-page fax from SND-04 and read the title of its bubble.`, `The name the PDF had when you attached it (for example [[Three Pages Test.pdf]]): your capital letters and your spaces. Not the long string of letters and digits the file is stored under.`],
+    ],
+    expect: `A fax is called by the name its sender knows it by. (That its document still opens an hour later is checked in RCV-05.)`,
+    why: `The first real fax showed the random name the file was stored under, which nobody could recognise.`,
+    needs: `SND-04 passed. Round 3 only: the name is kept by the SMS service's third-round module.`,
+  },
+  {
+    id: 'SND-10', g: 'SND', title: 'A fax in the Failed view appears by itself', as: 'User B', min: 4,
+    steps: [
+      [`**New** → **Send New Fax**: attach the 1-page PDF, put the number that is not a fax machine in [[To:]], press **Send Fax**.`, `[[Fax sent. 1 page came from the allowance — nothing was charged. … pages left on this line this month.]]`],
+      [`Open that conversation and press **Failed**. Then press nothing more.`, `The failed fax of SND-06 is listed. The new fax, still on its way, is not: the whole conversation is watched meanwhile, every 5 seconds, without marking anything read.`],
+      [`Wait, without pressing anything or reloading. It can take several minutes.`, `The new fax appears in the Failed view by itself: [[Failed]] (red), its sentence, its small print [[Carrier code:]] and **Send again**. You did not press refresh.`],
+      [`Press **All**.`, `Both failed faxes are there, and none of them says [[Sending…]] any more.`],
+    ],
+    expect: `Somebody waiting on the Failed view sees the fax when it fails, without a reload, and the page stops asking once every fax in the conversation is finished.`,
+    why: `Before round 3 the Failed view said there were no failed faxes while one was about to fail, and nothing refreshed it.`,
+    needs: `SND-06 passed. The fax fails, so its page goes back to the allowance: wait until it reads Failed before the Money group.`,
+  },
 
   /* ------------------------------------------------ Money and the meter */
   {
@@ -555,7 +664,7 @@ export const cases = [
     ],
     expect: `The meter counts the three delivered pages and not the page of the fax that failed.`,
     why: `This meter is what a customer checks a bill against.`,
-    needs: `SND-04 passed. If SND-06 was run, wait until its fax reads Failed.`,
+    needs: `SND-04 passed. If SND-06 or SND-10 was run, wait until its fax reads Failed.`,
   },
   {
     id: 'MON-02', g: 'MON', title: 'Lower the allowance for the test', as: 'Back office, then Admin A and User B', min: 4, flags: ['set'],
@@ -626,9 +735,10 @@ export const cases = [
     id: 'MON-07', g: 'MON', title: 'More pages than one fax may carry', as: 'User B', min: 1, flags: ['set'],
     steps: [
       [`**New → Send New Fax**, and attach the PDF of 7 pages or more.`, `In red: [[This PDF has 7 pages. One fax can carry at most 3 pages, so this one cannot be sent. Split it and send it in parts.]] (with your page count). **Send Fax** cannot be pressed.`],
-      `Close the panel.`,
+      [`Replace it with the 3-page PDF and tick **Add a cover page**.`, `In red: [[With its cover page this fax has 4 pages. One fax can carry at most 3 pages, so this one cannot be sent. Send it without the cover page, or split it and send it in parts.]] **Send Fax** cannot be pressed. Untick the box and it can.`],
+      `Close the panel without sending.`,
     ],
-    expect: `A document over the limit is refused before anything is uploaded, and the message gives the limit.`,
+    expect: `A document over the limit, cover page included, is refused before anything is uploaded, and the message gives the limit.`,
     why: `The page limit is a provider setting, and a refusal after upload would look like a failed send.`,
     needs: `MON-02 passed (the limit is 3).`,
   },
@@ -666,16 +776,16 @@ export const cases = [
 
   /* -------------------------------------------------------- Receiving */
   {
-    id: 'RCV-01', g: 'RCV', title: 'A new fax is noticed within 30 seconds', as: 'User B, with somebody at the outside fax', min: 3, smoke: true, flags: ['fax'],
+    id: 'RCV-01', g: 'RCV', title: 'A new fax is noticed as it arrives', as: 'User B, with somebody at the outside fax', min: 3, smoke: true, flags: ['fax'],
     steps: [
       `User B: open **Inbox → Fax** and leave it on the list of conversations.`,
       `From the outside fax, send a 2-page fax to L2.`,
-      [`Wait without reloading (or click away to another window and back).`, `Once the fax has arrived, within about 30 seconds: one notice beginning [[New fax from]] with the sender's number; [[1 new]] on that conversation's row; [[1]] on the **Fax** tab.`],
-      [`Open the conversation.`, `The fax on the left-hand side, [[2 pages]], [[Received]] (green). No charge beside it; if any figure shows, write it in the note. The [[1 new]] and the number on the tab go.`, 'o'],
+      [`Wait without reloading (or click away to another window and back).`, `Once the fax has arrived, within a few seconds (up to 30 if the server's notice did not come): one notice beginning [[New fax from]] with the sender's number, which is the number and never a contact's name; [[1 new]] on that conversation's row; [[1]] on the **Fax** tab. Not two notices for the one fax.`],
+      [`Open the conversation.`, `The fax on the left-hand side, [[2 pages]], [[Received]] (green). No charge beside it; if any figure shows, write it in the note. Write down the name the document is titled with: a received fax has no file name of its own to keep. The [[1 new]] and the number on the tab go.`, 'o'],
       [`Press the open control on the fax.`, `The document the outside party sent.`],
     ],
     expect: `The fax appears by itself, is announced once, is counted as unread until opened, and opens.`,
-    why: `There is no push yet, so the 30-second check is the only way somebody learns a fax has come.`,
+    why: `Somebody has to learn a fax has come without looking for it. The server now says so at once; the 30-second check is the fallback, and the only way on a site without round 3.`,
     needs: `ADD-02 passed (L2 is User B's).`,
   },
   {
@@ -718,6 +828,7 @@ export const cases = [
     id: 'RCV-05', g: 'RCV', title: 'A received fax still opens later', as: 'User B', min: 1,
     steps: [
       [`An hour or more after RCV-01, open the received fax's PDF again.`, `It still opens.`],
+      [`Do the same with the 3-page fax you sent in SND-04 (**Open PDF**).`, `It still opens too.`],
     ],
     expect: `The document opens long after the carrier's own link would have run out.`,
     why: `The copy is kept on this site, not at the carrier.`,
@@ -727,9 +838,107 @@ export const cases = [
     id: 'RCV-06', g: 'RCV', title: 'The carrier got an answer for every event', as: 'Operator', min: 2, flags: ['op'],
     steps: [
       [`In the carrier's portal open Debugging → webhooks. This only reads.`, `Each event for the faxes above was answered 200, with no retries.`],
+      [`Where the portal shows the answer's body, read one.`, `Since round 3 it is just [[{"success":true}]]: nothing about the event, the line or the person it belongs to.`, 'o'],
     ],
     expect: `No event was refused or retried.`,
     why: `A retried event is how a fax is charged, refunded or announced twice.`,
+  },
+  {
+    id: 'RCV-07', g: 'RCV', title: 'The notice reaches the person on any page, and the bell shows it', as: 'User B, with somebody at the outside fax', min: 3, flags: ['fax'],
+    steps: [
+      `User B: open the **Dashboard** (not the Inbox) and leave it. From the outside fax, send a 2-page fax to L2.`,
+      [`Watch the Dashboard without touching it.`, `Within a few seconds a notice [[New fax from]] and the sender's number, once. Not a second one half a minute later: the 30-second refresh finds the fax too and says nothing more.`],
+      [`Open the bell in the header.`, `A panel [[Notifications]] with an entry whose source reads [[Fax]], whose text is [[New fax from]] and the number, and which has **Open Inbox**. The bell's filters include **Fax**.`],
+      [`Press **Open Inbox** on that entry.`, `The Inbox opens on its **Fax** tab, not on SMS, with [[1 new]] on the conversation.`],
+    ],
+    expect: `The person is told at once wherever they are in the portal, the bell keeps the notice, and it leads to the fax.`,
+    why: `Before round 3 a new fax was found only by the Fax tab asking again, and nothing was shown on other pages.`,
+    needs: `RCV-01 passed. Round 3 only: the notice comes from the server's third-round patch.`,
+  },
+  {
+    id: 'RCV-08', g: 'RCV', title: 'The e-mail says a fax arrived and carries no document', as: 'User B, in their mailbox', min: 2,
+    steps: [
+      [`Open User B's mailbox and find the message that came with RCV-07's fax (or RCV-01's).`, `One message, with the subject [[New fax from]] the sender's number [[on]] L2.`],
+      [`Read it.`, `[[Hello]] and your first name; [[A fax from]] the sender's number [[has arrived on your fax line]] L2 and [[It has 2 pages.]]; a link [[Open the Fax tab of your Inbox]] followed by [[to read it.]]; and last: [[The fax itself is not attached to this message and is not linked from it: a fax can carry private information, so it is only shown once you have signed in.]] No attachment, and the one link goes to the portal's Inbox: none goes to a PDF, a document or the carrier.`],
+      [`Press the link while signed in; then, in a private window where you are not signed in, press it again.`, `Signed in: the Inbox on its **Fax** tab. Signed out: the sign-in page, and after you sign in you land on the portal's usual first page, because it does not remember where you were going. Sign in first, then press the link again.`],
+    ],
+    expect: `The e-mail says who, which line and how many pages, leads to the Fax tab, and carries nothing a stranger could read.`,
+    why: `A fax can hold medical or legal content, and e-mail is not where it belongs.`,
+    needs: `RCV-07 or RCV-01 passed, and User B's mailbox. If no message came, first check that User B's e-mail address is right and that e-mails for messages are not switched off in their own notification settings, then record Fail. Round 3 only.`,
+  },
+
+  /* ------------------------------------------------------ Fax history */
+  {
+    id: 'HIS-01', g: 'HIS', title: 'The history table and what it shows', as: 'Admin A', min: 3,
+    steps: [
+      [`**Admin settings → Billing → Licences & resources**, tab **Fax**; scroll down below the fax lines.`, `A card headed [[History]]: [[Every fax in the days chosen, newest first. Days and times are in UTC, the clock a line's monthly pages are counted by.]] Beside it [[Showing]] and the first and last day of this month. Under it [[Every fax line on this account.]]`],
+      [`Read the controls and the table headings.`, `[[First day]], [[Last day]], [[Fax line]], [[Direction]], [[Status]] and **Download CSV**. Headings [[Date (UTC)]], [[Line]], [[Direction]], [[To / from]], [[Status]], [[Pages]], [[Settled pages]], [[Included]], [[Charged]], [[Rate a page]], [[Cost]], [[Refunded]] and [[Finished (UTC)]]. At the foot [[Faxes 1 to]] and the total, **Previous**, [[Page 1 of 1]] and **Next**.`],
+      [`Find the 3-page fax from SND-04.`, `Its date and time in UTC, not in your own time zone; L2 with its owner's name under it; Direction [[Sent]]; Status [[Delivered]]; Pages 3, Included 3, Charged 0 and Cost [[$0.00]].`],
+      [`Find the fax from MON-04 (1 page from the allowance, 2 charged).`, `Pages 3, Included 1, Charged 2, Rate a page [[$0.007]] and Cost [[$0.014]]: a price under a cent is shown in full, never as $0.01 or $0.00. It agrees with the Fax tab's [[2 pages beyond the allowance · $0.014]].`],
+      [`Find the fax from MON-06 (charged, then failed).`, `Status [[Failed]] in red, with the carrier's own code under it (the code as the carrier gave it, not the sentence the conversation shows); Refunded [[Yes]]. Write down the code and what Refunded and Cost say.`, 'o'],
+      [`Find a fax received in the Receiving group.`, `Direction [[Received]], and [[From]] (not "To") over the sender's number. Whatever the server did not send for it is said in words, such as [[Not set]], [[Not settled]] or [[Not recorded]], never as 0. Write down what each column says.`, 'o'],
+    ],
+    expect: `Every fax of the run is there once, with its pages and money as the server sent them, and nothing the server left out is shown as zero.`,
+    why: `This is the table a company reads to check its fax bill, so a figure must be the server's and a missing one must be said.`,
+    needs: `Round 3 only. Run after the Receiving group, and after MON-10 so that the MON faxes are settled.`,
+  },
+  {
+    id: 'HIS-02', g: 'HIS', title: 'Narrowing the history and choosing the days', as: 'Admin A', min: 2,
+    steps: [
+      [`Open **Fax line** and choose L2, then put it back to [[Every line]].`, `Each line is listed as its number and its owner. Only L2's faxes are shown while it is chosen.`],
+      [`Choose Direction **Sent**, then Status **Failed**.`, `Only the sent faxes, then only those that failed. A choice with nothing in it says [[No faxes in these days with these filters.]] Put both back to [[Sent and received]] and [[Any status]].`],
+      [`Put **Last day** before **First day**.`, `In red: [[The first day is after the last day.]] No table, and **Download CSV** cannot be pressed. Put the days back.`],
+    ],
+    expect: `Each choice narrows the list as it says, and an impossible range is refused in words.`,
+    why: `A company reading a month's fax bill needs to find one line's failed faxes without scrolling through everything.`,
+    needs: `HIS-01 passed. Round 3 only.`,
+  },
+  {
+    id: 'HIS-03', g: 'HIS', title: 'Download the history as a CSV file', as: 'Admin A', min: 2,
+    steps: [
+      [`Press **Download CSV**.`, `A file named [[fax-history_<first day>_<last day>.csv]] (for this month, the first and last day of the month in the form 2026-10-01). Beside the button: [[faxes written to the file.]] with the total in front.`],
+      [`Open the file in a spreadsheet.`, `The first row is the column names: [[fax_id]], [[created_at]], [[finished_at]], [[did_number]], [[user_name]], [[user_uuid]], [[direction]], [[remote_number]], [[status]], [[failure_reason]], [[pages]], [[settled_pages]], [[allowance_pages]], [[charged_pages]], [[rate]], [[cost]] and [[refunded]]. One row for each fax of the whole range, not just the page on screen. A telephone number begins with an apostrophe so that the spreadsheet shows it as text; no cell is a formula. No file name and no web address of any document. (Choose Status **Failed** and download again: the file then holds only the failed faxes, as many as the table says.)`],
+    ],
+    expect: `The file is the whole chosen range, narrowed as the table is, with nothing in it a spreadsheet can run.`,
+    why: `A fax number begins with a plus sign, which a spreadsheet takes for a formula.`,
+    needs: `HIS-01 passed. Round 3 only.`,
+  },
+  {
+    id: 'HIS-04', g: 'HIS', title: 'Somebody who may not buy numbers sees only their own lines', as: 'An admin whose role may not buy numbers', min: 1, opt: true,
+    steps: [
+      [`**Billing → Licences & resources → Fax**, the card **History**.`, `[[Your own fax lines only. Somebody who may buy numbers for the company sees every line.]] Only the faxes of their own lines are listed.`],
+    ],
+    expect: `The history is the person's own, and the page says so.`,
+    why: `A fax history names who sent what; it must not reach people who may not see another person's line.`,
+    needs: `Round 3 only. Needs an admin whose role holds no Virtual Number → Buy (not Admin C).`,
+  },
+
+  /* ------------------------------------------------------- Cover page */
+  {
+    id: 'COV-01', g: 'COV', title: 'A fax with a cover page', as: 'User B, and the outside fax', min: 5, flags: ['fax'],
+    steps: [
+      [`**Inbox → Fax → New → Send New Fax**.`, `A box **Add a cover page** under the file box, not ticked.`],
+      [`Attach the 1-page PDF, put the outside fax number in [[To:]] and tick **Add a cover page**.`, `Three fields: [[To (name)]], [[Subject]] and [[Note]], and: [[Goes in front of your PDF as the first page, with who the fax is to and from, the date and the number of pages. It counts as a page.]] Under the file's name: [[1 page + cover page = 2]].`],
+      [`Type a name in To (name), Signed contract in Subject and Please countersign and fax back. in Note.`, `Above the buttons the sentence counts two pages: [[This fax is inside the allowance — nothing extra to pay.]]`],
+      [`Press **Send Fax**.`, `[[Fax sent. 2 pages came from the allowance — nothing was charged. … pages left on this line this month.]] The cover came out of the allowance: it is a page.`],
+      [`Open the conversation. Once it reads [[Delivered]], press the open control (**Open PDF**).`, `A PDF of 2 pages: the cover first, then the page you attached. The fax is titled with the attached file's own name, not the name of a cover, and reads [[2 pages]].`],
+      [`At the outside fax machine, look at what arrived.`, `Page 1 is the cover: [[FAX]] in large letters, then [[To:]] (the name you typed and the outside number), [[From:]] (User B's name and L2), [[Date:]] (today, with the month as a word), [[Subject:]] Signed contract, [[Pages:]] [[2 pages, including this cover page]], and under a line [[Note:]] with your note. Page 2 is the page you attached. Both legible.`],
+    ],
+    expect: `The cover is page 1 of one document, is counted as a page everywhere, and says who, to whom, when and how many pages.`,
+    why: `A cover page that is not counted would be a page the customer is not told about, and not billed for.`,
+    needs: `Round 3 (the portal). MON-10 passed. Name the PDF as the checklist says.`,
+  },
+  {
+    id: 'COV-02', g: 'COV', title: 'The cover page choice, characters it cannot print, a protected PDF', as: 'User B', min: 3,
+    steps: [
+      [`Open **New → Send New Fax** again, then reload the portal and open it once more.`, `**Add a cover page** is still ticked each time: the choice is remembered for this person in this browser. The three fields are empty: what was typed is kept nowhere.`],
+      [`In To (name) type two Chinese or Cyrillic letters.`, `Under the fields: [[A cover page is printed in Western European letters only. These characters will be printed as "?":]] and the two letters. A fax can still be sent: it prints "?" in their place.`],
+      [`Untick **Add a cover page**, reload, and open **Send New Fax**.`, `Not ticked: the choice is off again. Close the panel.`],
+      [`If you have a password-protected PDF: attach it, tick the cover and press **Send Fax**.`, `Nothing is sent, the panel stays open with the file still attached, and a sentence says a cover page cannot be added: [[This PDF is password-protected, so a cover page cannot be added to it and nothing was sent. Send it without a cover page, or remove the protection first.]] or [[A cover page could not be added to this PDF, so nothing was sent. Send it without a cover page, or choose another PDF.]] Untick the box and the same file can be sent as it is. Skip this step, and say so, if you have no such file.`, 'o'],
+    ],
+    expect: `The choice is remembered and the text is not, characters that cannot be printed are said before sending, and a PDF a cover cannot go on is not sent.`,
+    why: `What is typed on a cover page can name a patient or a client, so only the on/off choice may be kept.`,
+    needs: `COV-01 passed. Round 3 (the portal).`,
   },
 
   /* ------------------------------------------------ Doing things twice */
@@ -781,6 +990,29 @@ export const cases = [
     ],
     expect: `A finished fax stays finished.`,
     why: `Events can arrive out of order, and a delivered fax must not go back to pending or be refunded.`,
+  },
+  {
+    id: 'TWO-06', g: 'TWO', title: 'The carrier repeats a "received" event', as: 'Operator', min: 3, flags: ['op'],
+    steps: [
+      [`From the carrier's portal, re-deliver the "received" event of the fax from RCV-01. This is not read-only: it sends the event again.`, `No second notice in User B's browser, no second e-mail, no second copy of the fax, and [[1 new]] does not come back on a conversation that was already read.`],
+    ],
+    expect: `A repeated arrival tells nobody a second time.`,
+    why: `Carriers retry, and an e-mail sent twice for one fax would be noise people learn to ignore.`,
+    needs: `RCV-01 passed. Round 3 only.`,
+  },
+  {
+    id: 'TWO-07', g: 'TWO', title: 'Send again delivers a fax that failed', as: 'User B, with somebody at the outside fax', min: 5, opt: true, flags: ['fax'],
+    steps: [
+      `Ask whoever is at the outside fax to switch the machine off, or take its line out.`,
+      [`**New → Send New Fax**: attach the 1-page PDF, put the outside fax number in [[To:]] and press **Send Fax**.`, `[[Fax sent. …]]`],
+      [`Open the conversation and wait until it reads [[Failed]].`, `[[Failed]] (red) with a sentence about what happened (write it down; for a machine that is switched off it is likely to say nobody answered), the carrier's small print and **Send again**.`, 'o'],
+      `Ask for the machine to be switched on again.`,
+      [`Press **Send again**, then **Send fax**.`, `A new fax appears under the failed one at once and reads [[Sending…]]. The failed one stays [[Failed]].`],
+      [`Wait, pressing nothing.`, `The new fax becomes [[Delivered]] by itself. Its title is the same file name as the failed one's. At the machine: the page arrives.`],
+    ],
+    expect: `A fax that failed for a reason that passes can be sent again, from the same screen, and arrives.`,
+    why: `This is exactly what happened to the first real fax on this site: it failed at the carrier's handshake and Send again delivered it.`,
+    needs: `Needs a machine you can switch off. It delivers a page, so run it after MON-10. Leave as Not run if you cannot.`,
   },
 
   /* ------------------------------------------------ Phone and tablet */
@@ -850,6 +1082,17 @@ export const cases = [
     expect: `The same screens hold together in landscape and at tablet width.`,
     why: `Layouts break at the widths nobody designed for.`,
   },
+  {
+    id: 'MOB-07', g: 'MOB', title: 'The history, the cover page and the Released panel on a phone', as: 'Admin A, then User B', min: 2,
+    steps: [
+      [`Admin A: open **Billing → Licences & resources → Fax** at phone width and scroll to **History**.`, `The filters wrap inside the window and every one can be reached, **Download CSV** included. The table scrolls sideways inside its own box; the page does not.`],
+      [`User B: **New → Send New Fax** at phone width, with **Add a cover page** ticked.`, `The box, [[To (name)]], [[Subject]], [[Note]] and the line about letters that cannot be printed all fit; **Send Fax** stays in the window. Close the panel.`],
+      [`Admin A: **Numbers → Released** at phone width.`, `The panel [[Can still be brought back]] fits, and its rows and **Bring back** can be reached.`],
+    ],
+    expect: `The three round-3 screens fit a phone, with every button in reach.`,
+    why: `A thirteen-column table and a long dialog are what break first on a phone.`,
+    needs: `Round 3 only. Needs a released number for the last step (L3 from NUM-08, or Call number X).`,
+  },
 
   /* ------------------------------------------- Sign-out and notices */
   {
@@ -900,20 +1143,21 @@ export const cases = [
     why: `The fax work touched the same number tables the phone uses.`,
   },
   {
-    id: 'REG-02', g: 'REG', title: 'Buy a voice number', as: 'Admin A', min: 3, flags: ['pay'],
+    id: 'REG-02', g: 'REG', title: 'Buy a voice number: the amount is the server\'s', as: 'Admin A', min: 3, flags: ['pay'],
     steps: [
-      `**Numbers → All numbers** → **Add number**, and choose one local number.`,
-      [`Pay with the card.`, `The purchase completes as it did before this release, and the number appears in the table without a [[FAX]] badge.`, 'o'],
+      [`**Numbers → All numbers** → **Add number**. Give it a name ([[Enter DID Name]]), choose a location, number type and area, click one local number under [[Choose your number]] and press **Next**. Write the number in this case's note as Call number X.`, `[[Bill Details]], with a table headed [[Billing Period]], [[Number]], [[Type]] and [[Amount]].`],
+      [`Read the [[Order Summary]].`, `[[Prorated Charge for 1 DID:]], [[Total due today:]] and [[Then $…/month, starting …]]. Check the first by hand as in LIC-03: the monthly price ÷ the days in the period × the days left, to the cent. Write [[Total due today:]] and the monthly price in the note. The server quoted both; nothing in the portal holds a price.`],
+      [`Press **Pay**; in the checkout ([[Select and add your payment information]]) choose the card; the button reads [[Pay $… due today]] with exactly the Total due today; press it once.`, `A green message that ends [[was charged today. From the next period it is]] and the monthly price [[a month.]] The first figure is the Total due today, the second the monthly price. The number appears in the table without a [[FAX]] badge; it may be set up for a minute first. Write down the whole message.`, 'o'],
     ],
-    expect: `A voice number can still be bought, and it is not a fax line.`,
-    why: `The fax purchase was taken out of this path; the voice purchase must be untouched.`,
-    caution: `This is the third real payment of the run, and it leaves a number on the account that is billed each month until it is released.`,
+    expect: `The purchase completes, what is charged is the amount the screen said, and the number is not a fax line.`,
+    why: `Until round 3 the server charged whatever amount the browser sent, and kept it as the number's monthly cost, so a number bought late in a period renewed for a fraction of its price.`,
+    caution: `This is the third real payment of the run, and it leaves a number on the account that is billed each month until it is released. The CAL group releases it.`,
   },
   {
     id: 'REG-03', g: 'REG', title: 'Assign and unassign a voice number', as: 'Admin A', min: 3,
     steps: [
       [`Assign an unassigned voice number to a person, then take it off them again.`, `Both work as before.`, 'o'],
-      [`If you have an admin of a different company: signed in as them, try to unassign a number of the test company.`, `Refused. (Skip this step, and say so, if you have no such login.)`, 'o'],
+      [`If you have an admin of a different company: signed in as them, try to unassign a number of the test company, and to give it to one of their own people.`, `Both are refused, exactly as for a number that does not exist: since round 3 every number route looks inside the caller's own company. If one works, give the number back at once and record Fail. (Skip this step, and say so, if you have no such login.)`, 'o'],
     ],
     expect: `Voice numbers are assigned and unassigned as before, and never across companies.`,
     why: `The rule that keeps one company's numbers away from another's was rewritten for fax.`,
@@ -939,7 +1183,7 @@ export const cases = [
     id: 'REG-06', g: 'REG', title: 'The look of the main pages', as: 'Admin A', min: 4,
     steps: [
       [`Open Dashboard, Inbox, People, Numbers, Billing and Campaigns.`, `All look as they did before: no unstyled text, no missing spacing or colours.`],
-      [`Start a video meeting, alone or with as many people as you can gather.`, `It is laid out as before.`],
+      [`Start a video meeting, alone or with as many people as you can gather.`, `It starts and everybody can see and hear. The video start window, whiteboard and captions were changed in the same build, not by the fax work, so they will not look "as before": report anything cut off or broken.`, 'o'],
       [`Open the Pricing page and its AI agents tab.`, `The AI agent band is laid out and styled.`],
       [`Look at the sign-in page (in the browser you signed out of).`, `It looks as before.`],
     ],
@@ -967,6 +1211,51 @@ export const cases = [
     why: `Until 1 October opening the Inbox could sign a person out.`,
   },
 
+  /* ------------------------------------------ Call numbers: price and release */
+  {
+    id: 'CAL-01', g: 'CAL', title: 'The number keeps the monthly price', as: 'Admin A', min: 1,
+    steps: [
+      [`**Billing → Licences & resources**, tab **Numbers**: find the row of Call number X (the number REG-02 bought).`, `[[DID Cost ($)]] shows the monthly price, the second figure in REG-02's message, with [[Paid]]: not the smaller amount charged on the day. This is what every renewal will charge. A fax line's row in the same table says [[Billed with its fax licence]] instead of a price.`],
+    ],
+    expect: `What the number renews at is its package's monthly price, not the prorated first charge.`,
+    why: `The prorated first charge used to be stored as the monthly cost, so a number bought on the last days of a period renewed for almost nothing.`,
+    needs: `REG-02 passed (the number is on the account). Round 3 only: the server part stores the right figure.`,
+  },
+  {
+    id: 'CAL-02', g: 'CAL', title: 'Release a call number that is assigned', as: 'Admin A', min: 2,
+    steps: [
+      [`**Admin settings → People** → User B's **More** menu → **Assign a number**: give X to User B.`, `X is User B's number.`],
+      [`**Numbers → All numbers** → X's round buttons → **Release Number**.`, `A dialog [[Release number]]: [[Release X? It stops working straight away: it is taken off whoever has it, loses its call handling and is nobody’s caller ID. For 30 days it can be brought back from Numbers › Released — unassigned and with no call handling. After 30 days it cannot be brought back.]] Nothing asks you to unassign it first. The 30 is the server's figure.`],
+      [`Press **Release number**.`, `A green message in the server's own words. Write it in the note: for a call number it may say it is given back to the carrier after the 30 days, which is not switched on yet. X leaves **All numbers**.`, 'o'],
+      [`**Directory → People**: look at User B.`, `X is no longer their number, and is not their caller ID.`],
+    ],
+    expect: `A call number is taken out of service at once, off whoever held it, whether or not it was assigned or routed.`,
+    why: `Until round 3 a release terminated the number at the carrier and then marked the wrong row, so the number was gone at the carrier and still on the account, assigned and renewed.`,
+    needs: `CAL-01 done. Round 3 only.`,
+  },
+  {
+    id: 'CAL-03', g: 'CAL', title: 'The Released panel and Bring back', as: 'Admin A', min: 2,
+    steps: [
+      [`**Numbers → Released**. Open the same page in a second browser tab as well, and leave that tab alone.`, `Above the table a panel [[Can still be brought back]]: [[A released number can be brought back for 30 days. It comes back unassigned, with no call handling. After 30 days it cannot be brought back.]] The row of X: [[Number]], [[Label]], [[Time left to bring it back]] reading [[30 days left]] (or 29: the server's count) and a **Bring back** button. No date on which the carrier gets the number.`],
+      [`In the first tab press **Bring back** on X.`, `The button reads [[Bringing back…]] for a moment. Then a green message in the server's own words: [[… is back on the account. It is unassigned and has no forwarding; set those up again from Numbers.]] X leaves the panel.`],
+      [`**Numbers → All numbers**.`, `X is back, assigned to nobody and carrying [[Not routed]]. User B does not have it again.`],
+    ],
+    expect: `Inside the time the server allows, a released call number comes back, unassigned and with no call handling.`,
+    why: `Release is easy to press by mistake, and the dialog now promises a way back.`,
+    needs: `CAL-02 passed. Round 3 only.`,
+  },
+  {
+    id: 'CAL-04', g: 'CAL', title: 'A stale list is refused, and X is released again', as: 'Admin A', min: 2,
+    steps: [
+      [`In the second tab, whose list is out of date, press **Bring back** on X.`, `A red message in the server's own words; it says the number is not waiting to be released. The row goes when the list is read again. X is still on the account. Write the sentence in the note.`, 'o'],
+      [`Release X again, as in CAL-02 (there is nothing to assign this time), and leave it released.`, `X is in the panel [[Can still be brought back]] and not in **All numbers**.`],
+    ],
+    expect: `A bring-back that cannot work is refused in the server's words and never claims the number is back.`,
+    why: `The server now asks the carrier first, so that a number the carrier has let go is not shown, and billed, as if it were live.`,
+    caution: `Three other refusals cannot be made by hand: the carrier no longer has the number, it has been given out again or returned to stock, or the carrier could not be asked just now. Each is the server's own sentence, and if one ever shows, write it in the note. After the first two the row goes; after the third it stays so it can be tried again, and nothing was changed.`,
+    needs: `CAL-03 passed, with the second tab still open. Round 3 only.`,
+  },
+
   /* --------------------------------------------------- Operator checks */
   {
     id: 'OPS-01', g: 'OPS', title: 'Stripe shows exactly the payments that were made', as: 'Operator (Stripe dashboard)', min: 3, flags: ['op'],
@@ -974,7 +1263,8 @@ export const cases = [
       [`Read-only. In the Stripe dashboard find the payment made in LIC-04.`, `One payment, equal to that case's [[Total today]] to the cent.`],
       [`Look for a payment at the time of ADD-02.`, `None: a line added on a spare licence is not a payment.`],
       [`Find the payment made in ADD-04.`, `One payment, equal to that case's [[Total today]].`],
-      [`If REG-02 was run, find its payment.`, `One payment for the voice number.`],
+      [`If REG-02 was run, find its payment.`, `One payment for the voice number, equal to the [[Total due today:]] you wrote down in REG-02 and to the first figure of its message: since round 3 it is the server's own amount, not the monthly price and not whatever the browser sent.`],
+      [`If PRM-02 was run, look for a payment at its time.`, `None: the purchase was refused before any money moved.`],
     ],
     expect: `Two fax payments (and the voice number's, if bought), each matching what the screen said, and no others.`,
     why: `The live Stripe account is real money; an extra or a missing payment is a refund or a loss.`,
@@ -1072,55 +1362,96 @@ export const cases = [
     why: `This fault used to sign every user out.`,
     caution: `This stops SMS and fax for every company for as long as the service is down. Do it at a quiet time, and start the service again immediately.`,
   },
-
-  /* --------------------------------------------- Signature check: enforce */
   {
-    id: 'SIG-01', g: 'SIG', title: 'A genuine carrier event verifies', as: 'Operator (shell)', min: 2, flags: ['op'],
+    id: 'OPS-12', g: 'OPS', title: 'The nightly release of call numbers is still off', as: 'Operator (shell)', min: 2, flags: ['op'],
     steps: [
-      [`Read-only. After a fax has been received (RCV-01) run: {{grep 'telnyx-webhook' ~/.pm2/logs/default-api-out.log | tail}}`, `Lines containing {{verified mode=observe}}.`],
+      [`Read-only: {{grep -c '^VOICE_NUMBER_RELEASE_MODE=release' /var/www/prod/default-api/.env}}`, `{{0}}, until the owner has done the pre-checks in the runbook.`],
+      [`Read-only, the morning after 02:30 UTC: {{grep -h VOICE_NUMBER_RELEASE_REPORT ~/.pm2/logs/default-api-out.log ~/.pm2/logs/default-api-error.log | tail -3}}`, `Lines saying what the job WOULD have told the carrier to let go, and that the row is kept; none beginning {{VOICE_NUMBER_RELEASED}}. Do not copy the numbers into the note.`, 'o'],
     ],
-    expect: `At least one real event from the carrier is logged as verified.`,
-    why: `Enforce refuses everything that does not verify, so it must be seen to verify first.`,
-    needs: `RCV-01 passed.`,
+    expect: `Until it is switched on, the nightly job reports and keeps the rows, and tells the voice carrier nothing.`,
+    why: `The termination has never been tried against the real carrier, the carrier account is shared with another deployment, and a termination cannot be taken back once the number's period ends.`,
+    needs: `Round 3 only. Not a failure if the owner has already done the pre-checks and switched it on: write that in the note.`,
   },
   {
-    id: 'SIG-02', g: 'SIG', title: 'A forged event is seen', as: 'Operator (shell)', min: 2, flags: ['op'],
+    id: 'OPS-13', g: 'OPS', title: 'The carrier\'s key is not in the logs, and the logs are rotated', as: 'Operator (shell)', min: 3, flags: ['op'],
+    steps: [
+      [`Read-only. Count the readable keys in today's SMS request log, send any fax, and count again: {{grep -c -E 'KEY[0-9A-F]{16,}_' /var/www/prod/sms-api/logs/requests-$(date -u +%F).log}}`, `The count does not rise: since round 3 the key travels in a header the log does not write. (Today's file may still hold the copies written on 2 October, until the second scrub after 00:00 UTC.) Never paste a line.`],
+      [`Read-only: {{grep -c -E 'KEY[0-9A-F]{16,}_' /var/www/prod/sms-api/logs/requests-*.log}} and, for the compressed ones, {{zgrep -c -E 'KEY[0-9A-F]{16,}_' /var/www/prod/sms-api/logs/requests-*.gz}}`, `0 for every file, after both scrubs.`],
+      [`Read-only: {{ls -l /etc/logrotate.d/mcm-pm2-logs /etc/cron.daily/mcm-service-logs}} and {{stat -c '%a' /var/www/prod/default-api/logs /var/www/prod/sms-api/logs}}`, `Both files are there, and {{700}} twice.`],
+    ],
+    expect: `No key is written to the log any more, the old copies are masked, and the logs are rotated and closed to other users.`,
+    why: `The first real faxes put the carrier's key in clear in a file that is kept, and nothing rotated the logs, which had grown to gigabytes.`,
+    needs: `Round 3 only, and after the scrub runbook step. Rotating the key at the carrier afterwards is recommended: it is not a case, because only the owner can do it.`,
+  },
+  {
+    id: 'OPS-14', g: 'OPS', title: 'Nobody without the permission can spend or release by hand', as: 'Operator, with the token of a person whose role has neither Change Plan nor Release', min: 3, flags: ['op'],
+    steps: [
+      [`Not read-only (should be refused). {{POST /api/company-addon/buy}} with the body {{{}}}, and {{POST /api/company-addon/cancel}} with an id that does not exist.`, `403 for both, with the server's sentence, before anything is checked. No payment, and nothing stopped.`, 'o'],
+      [`Not read-only (should be refused). {{DELETE /api/did/delete-did/<a number that is not on the account>}} and {{POST /api/did/undo-release/<any id>}}.`, `403 for both. Without the check they would say the number is not found, and change nothing either.`, 'o'],
+    ],
+    expect: `The server enforces the permissions the screens hide the buttons for.`,
+    why: `Until round 3 the add-on routes asked only for a sign-in, and the release routes asked for a permission no role has, so any member could spend the company's money or give its numbers away.`,
+    caution: `Use only ids and numbers that do not exist, so that a request that is NOT refused still changes nothing, and tell the developer at once if one is not.`,
+    needs: `Round 3 only. Admin C's token, or User B's if you know its role has neither permission.`,
+  },
+  {
+    id: 'OPS-15', g: 'OPS', title: 'The history cannot be read wider than it should', as: 'Operator, with User B\'s token, then Admin A\'s', min: 3, flags: ['op'],
+    steps: [
+      [`Not read-only, but it only asks. User B: {{POST /api/fax/ledger}} with the body {{{}}}, then with {{line}} set to +16146359495.`, `The first: only L2's faxes. The second: no rows and a total of 0, as for a line with no faxes: another person's line is not shown to User B, and is not said to exist.`],
+      [`Admin A: {{POST /api/fax/ledger}} with {{limit}} 201, and again with {{from}} after {{to}}.`, `422 [[Limit must be a whole number from 1 to 200.]] and 422 [[From must not be after To.]]`],
+      [`Read a row of any answer.`, `No file name, no document address and no preview in any row.`],
+    ],
+    expect: `A person is shown their own lines' faxes, bad requests are refused in words, and no row carries a document.`,
+    why: `A fax history names who sent what to whom; it is metadata for the company and nothing more.`,
+    needs: `Round 3 only.`,
+  },
+
+  /* ---------------------------------------- Signature check: confirm enforce */
+  {
+    id: 'SIG-01', g: 'SIG', title: 'The setting is enforce', as: 'Operator (shell)', min: 1, flags: ['op'],
+    steps: [
+      [`Read-only: {{grep '^TELNYX_WEBHOOK_MODE=' /var/www/prod/default-api/.env}}`, `{{TELNYX_WEBHOOK_MODE=enforce}}`],
+    ],
+    expect: `The check is set to refuse what does not verify.`,
+    why: `Observe lets everything through; only enforce stops a forged event from refunding or charging a fax.`,
+  },
+  {
+    id: 'SIG-02', g: 'SIG', title: 'An unsigned event is refused', as: 'Operator (shell)', min: 2, flags: ['op'],
     steps: [
       `Not read-only (sends one empty, unsigned event): {{curl -s -X POST https://695api.mycountrymobile.com/api/fax/webhook/inbound -H 'Content-Type: application/json' -d '{}'}}`,
-      [`Run the grep from SIG-01 again.`, `A line containing {{unverified (missing_signature)}} and {{mode=observe}}. In observe mode the event is still let through.`],
+      [`Look at the answer.`, `{{401}} with [[Invalid webhook signature.]]`],
+      [`Read-only: {{grep 'telnyx-webhook' ~/.pm2/logs/default-api-out.log | tail}}`, `A line containing {{unverified (missing_signature)}} and {{mode=enforce}}.`],
     ],
-    expect: `An unsigned event is recognised and logged as unverified.`,
-    why: `The check has to tell a forgery from the real thing before it is trusted to refuse one.`,
+    expect: `An unsigned event is refused, and logged as unverified.`,
+    why: `This is what enforcing means; it has to be seen to refuse, not only to be set.`,
   },
   {
-    id: 'SIG-03', g: 'SIG', title: 'Switch to enforce', as: 'Operator (shell)', min: 4, flags: ['op', 'set'],
+    id: 'SIG-03', g: 'SIG', title: 'A genuine carrier event verifies while it enforces', as: 'Operator (shell)', min: 2, flags: ['op'],
     steps: [
-      `NOT read-only, and only after SIG-01 is a Pass: set {{TELNYX_WEBHOOK_MODE=enforce}} in {{/var/www/prod/default-api/.env}} and restart default-api.`,
-      [`Send the request from SIG-02 again.`, `{{401}} [[Invalid webhook signature.]]`],
+      [`Read-only. After a fax has been received (RCV-01) run: {{grep 'telnyx-webhook' ~/.pm2/logs/default-api-out.log | tail}}`, `Lines containing {{verified mode=enforce}}.`],
     ],
-    expect: `An unsigned event is now refused.`,
-    why: `Until this is on, a forged carrier event could refund or charge a fax.`,
-    caution: `This changes how every carrier event is treated, for every company. To go back, set the mode to observe and restart default-api.`,
-    needs: `SIG-01 passed.`,
+    expect: `Real events from the carrier are logged as verified in enforce mode.`,
+    why: `Enforce refuses everything that does not verify, so real events must be seen to verify under it.`,
+    needs: `RCV-01 passed.`,
   },
   {
     id: 'SIG-04', g: 'SIG', title: 'Enforce does not block the carrier', as: 'User B, with somebody at the outside fax', min: 6, flags: ['fax'],
     steps: [
       [`Receive a fax again, as in RCV-01.`, `It arrives, is announced and opens.`],
-      [`Send a fax to the outside number, as in SND-04, and refresh until it is final.`, `It reads [[Delivered]].`],
-      [`Operator: run the grep from SIG-01.`, `New lines containing {{verified mode=enforce}}.`],
+      [`Send a fax to the outside number, as in SND-04, and leave the conversation open until it is final.`, `It reads [[Delivered]].`],
+      [`Operator: run the grep from SIG-03.`, `New lines containing {{verified mode=enforce}}.`],
     ],
     expect: `Real faxes still flow both ways with enforce on.`,
     why: `If genuine events were refused, every fax would stay pending and no failed fax would be refunded.`,
-    needs: `SIG-03 passed.`,
+    needs: `SIG-01 passed.`,
   },
   {
     id: 'SIG-05', g: 'SIG', title: 'The old addresses are closed', as: 'Operator (shell)', min: 2, flags: ['op'],
     steps: [
-      [`Not read-only (should be refused). With enforce on, send any body to the old fax address: {{POST …/api/v1/webhook/fax}}`, `{{401}}. Write the answer in the note.`, 'o'],
+      [`Not read-only (should be refused). Send any body to the old fax address: {{POST …/api/v1/webhook/fax}}`, `{{401}}. Write the answer in the note.`, 'o'],
     ],
     expect: `No older address accepts an unsigned carrier event.`,
     why: `A check on the new address is worth little if the old one still listens.`,
-    needs: `SIG-03 passed.`,
+    needs: `SIG-01 passed.`,
   },
 ];

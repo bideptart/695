@@ -18,6 +18,16 @@ what it knows (rate, charge, receiver) and forwards to the SMS service at
 `/api/v1/fax/*`. default-api owns the money. The SMS service owns the carrier
 call, the history, and the decision that money is owed back or still owed.
 
+**Round 3 - the carrier's credentials travel in a header, not the body.**
+default-api hands the SMS service the carrier's credentials with every send
+(`telnyx_details`: the API key and the fax application). They used to be in the
+body of `fax/send`, and the SMS service's request log writes every body. They now
+go in a header, `x-fax-carrier` (a one-line JSON object with the same two
+fields), which that log does not write, and are taken out of the body. The SMS
+service reads the header and, while the two services differ, still accepts the
+old body form. (`docs/FAX-ROUND-3.md` F7; section 7 below is the same rule for
+default-api's own log.)
+
 `/api/fax/send`, `/api/fax/list` and `/api/fax/to-number-list` have no validator
 in default-api: the body is forwarded as it arrives, so a new field needs no
 change there to reach the SMS service.
@@ -92,12 +102,34 @@ up paying for), both returned to the portal with the other public fields.
 `pageCount` stays what was asked for; `carrierPageCount` stays what the carrier
 said.
 
+**Round 3 - a fax also carries `failureDetail` and the attached file's name.**
+`failureDetail` is the carrier's own reason for a failure, kept beside
+`failureReason` (plain printable text, at most 200 characters, or null); the
+portal prints it only in small print under a plain sentence built from
+`failureReason`. `fileName` is the name the document had when it was attached
+(the composer sends it in `fax/send`, and "Send again" sends the fax's own): it is
+stored cleaned (last part of a path, ending `.pdf`, at most 120 characters,
+nothing unprintable) and returned with the other public fields, and the portal
+titles the fax with it. It is a label and is never used to find a file. A fax
+received has the name the stored copy was given. The history rows of
+`docs/FAX-ROUND-3.md` C carry `failure_detail` too and never a file name.
+
 **default-api's webhook handler** already acts on `action: "refund"` with the
 two amounts, so a part refund needs nothing new. It learns `action: "charge"`:
 take `amount` from the company the same way a send does
 (`reserveFaxUsage(company, amount, allowCredits)`). If that fails - no balance -
 it must not fail the webhook: log one line starting `FAX_SETTLEMENT_SHORTFALL`
 with the company, fax id and amount, and answer 200.
+
+**Round 3 - the carrier is answered a bare success.** Every carrier webhook path
+(`/api/fax/webhook/inbound`, `/failover`, and the two older addresses under
+`/api/v1/webhook/`) answers `{ "success": true }` and nothing else: not the event
+back, not whose line it was, and the same for a number that is ours as for one
+that is not. An event that could not be settled (the SMS service did not answer, a
+refund could not be given back) is answered a bare 503 `{ "success": false }`, so
+that the carrier sends it again. An event is kept only once it names one of our
+lines, or - with `TELNYX_WEBHOOK_MODE=enforce`, as live since 2 Oct 2026 - once
+its signature passed (`docs/FAX-ROUND-3.md` H1 and F5).
 
 ## 3. Unread faxes
 
@@ -116,7 +148,8 @@ is showing and when the window regains focus; when `unreadTotal` goes up while
 the page is open, one toast: "New fax from <number>". Opening a conversation
 clears its count (the list call does it; refetch the conversation list after).
 
-There is no push in this round.
+There is no push in this round. (Round 3 adds one: `docs/FAX-ROUND-3.md` B. The
+30-second refresh stays as the fallback.)
 
 ## 4. Filtering a conversation
 
