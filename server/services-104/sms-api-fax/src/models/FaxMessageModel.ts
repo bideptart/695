@@ -86,5 +86,7 @@ faxMessageSchema.index({ faxId: 1 }, { unique: true });
 faxMessageSchema.index({ companyId: 1, faxMessageId: 1, createdAt: -1 });
 /* For a line's usage in a month. Only speed depends on it. */
 faxMessageSchema.index({ companyId: 1, localNumber: 1, createdAt: -1 });
+/* For a company's history across all its lines. Only speed depends on it. */
+faxMessageSchema.index({ companyId: 1, createdAt: -1 });
 
 export const FaxMessageModel = model("fax_message", faxMessageSchema);

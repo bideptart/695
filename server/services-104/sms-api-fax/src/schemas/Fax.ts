@@ -1,5 +1,5 @@
 import Joi from "joi";
-import { ALLOWANCE_MESSAGES, MAX_FAX_PAGES, MAX_USAGE_LINES } from "@/helpers/fax";
+import { ALLOWANCE_MESSAGES, isLedgerDate, LEDGER_MESSAGES, MAX_FAX_PAGES, MAX_LEDGER_LIMIT, MAX_USAGE_LINES } from "@/helpers/fax";
 
 /* default-api adds its own fields to the body it forwards (the rate, what it
    charged, who the receiver is), so unknown keys are allowed throughout. */
@@ -25,10 +25,15 @@ export const faxSendValidation = Joi.object().unknown(true).keys({
         "number.min": "Page count must be at least 1",
         "number.max": "A fax cannot be more than 1000 pages",
     }),
+    /* The carrier's credentials. default-api sends them in the `x-fax-carrier`
+       header now, so that they are not in the body this service's request log
+       writes down; one that has not changed yet still sends them here. So they
+       may be left out of the body - and a send that has them in neither place
+       is refused by the repository, with the sentence it always was. */
     telnyx_details: Joi.object().unknown(true).keys({
         telnyx_api_key: Joi.string().required(),
         telnyx_fax_connection_id: Joi.string().required(),
-    }).required().messages({ "any.required": "Fax is not configured for this account." }),
+    }).optional(),
     /* One per composed fax, made by the portal. Leaving it out is allowed and
        means "send, as before"; anything else that is not a key is refused -
        quietly sending without the protection the caller asked for would be
@@ -71,6 +76,31 @@ export const faxUsageValidation = Joi.object().unknown(true).keys({
     lines: Joi.array().items(lineItem.messages(sameMessage(ALLOWANCE_MESSAGES.lines))).max(MAX_USAGE_LINES).required()
         .messages(sameMessage(ALLOWANCE_MESSAGES.lines)),
     period: Joi.string().pattern(PERIOD).optional().allow(null).messages(sameMessage(ALLOWANCE_MESSAGES.period)),
+});
+
+/* A company's fax history. The sentences are checkLedgerRequest's, which
+   checks again - and is the one that knows `from` may not come after `to`. */
+const ledgerDay = (message: string) =>
+    Joi.string().custom((value, helpers) => (isLedgerDate(value) ? value : helpers.error("any.invalid")))
+        .optional().allow(null).messages(sameMessage(message));
+
+export const faxLedgerValidation = Joi.object().unknown(true).keys({
+    from: ledgerDay(LEDGER_MESSAGES.from),
+    to: ledgerDay(LEDGER_MESSAGES.to),
+    /* Left out, it asks for every fax of the company; an empty list asks for
+       none. null is neither, and is refused: the wide answer is never given
+       to a question that did not plainly ask for it. */
+    lines: Joi.array().items(lineItem.messages(sameMessage(ALLOWANCE_MESSAGES.lines))).max(MAX_USAGE_LINES).optional()
+        .messages(sameMessage(ALLOWANCE_MESSAGES.lines)),
+    /* The same two choices, in the same words, as a conversation's filter. */
+    direction: Joi.valid("outbound", "inbound").optional().messages({
+        "any.only": "Direction must be outbound or inbound",
+    }),
+    status: Joi.valid("delivered", "received", "failed", "pending").optional().messages({
+        "any.only": "Status must be delivered, received, failed or pending",
+    }),
+    page: Joi.number().integer().min(1).optional().allow(null).messages(sameMessage(LEDGER_MESSAGES.page)),
+    limit: Joi.number().integer().min(1).max(MAX_LEDGER_LIMIT).optional().allow(null).messages(sameMessage(LEDGER_MESSAGES.limit)),
 });
 
 export const faxToNumberListValidation = Joi.object().unknown(true).keys({

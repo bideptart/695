@@ -5,7 +5,9 @@
  * Everything here answers a question about one fax - which thread is it in,
  * what state is it in now, may this document be sent, has it been sent
  * already, is money owed back or still owed - or about one fax line's month:
- * how many of its included pages are left, and what it used.
+ * how many of its included pages are left, and what it used - or about a
+ * company's history: which faxes are being asked for, and what may be said
+ * about each of them.
  * Keep it free of imports from the rest of the service.
  */
 
@@ -344,6 +346,70 @@ export const carrierPages = (value: unknown): number | null => {
     return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
 };
 
+/**
+ * How many pages a fax is, as far as anybody knows: the carrier's count when
+ * it has given one, else the count on the record - what the sender asked for -
+ * else null. Never 0: a fax of no pages is a fax nobody has counted yet.
+ */
+export const faxPages = (fax: { carrierPageCount?: unknown; pageCount?: unknown } | null | undefined): number | null =>
+    carrierPages(fax?.carrierPageCount) ?? carrierPages(fax?.pageCount);
+
+/* --- the carrier's credentials --------------------------------------------- */
+
+/* default-api knows which carrier account a company's faxes go out on and says
+   so with every send. It used to say so in the body, as `telnyx_details` - and
+   this service writes every request's body to a log file that is kept. A
+   header is not written there. So the credentials now come in a header, and
+   the body is still read for as long as a default-api that has not changed yet
+   is sending them the old way. */
+export const FAX_CARRIER_HEADER = "x-fax-carrier";
+export const FAX_NOT_CONFIGURED = "Fax is not configured for this account.";
+
+export type SendBody =
+    | { ok: true; body: any }
+    | { ok: false; reason: string };
+
+/**
+ * The body of a send as the repository should see it: with the carrier's
+ * credentials the header carried, when it carried any.
+ *
+ * The header's value is the JSON text of
+ * `{ "telnyx_api_key": "...", "telnyx_fax_connection_id": "..." }`.
+ *
+ *   no header            the body as it arrived, `telnyx_details` and all -
+ *                        the old way, untouched
+ *   a header that reads  a NEW body, the old one's fields plus the header's
+ *                        credentials. The header wins over credentials in the
+ *                        body. The request's own body is never written to: it
+ *                        is what the request log shows, and whatever else
+ *                        reads it must not find a key there that was kept out
+ *   a header that is     refused, with the sentence a send with no credentials
+ *   not that             gets, and nothing of the header in it. It is not
+ *                        passed over in favour of the body: a default-api that
+ *                        sends a header it cannot be read by has a fault, and
+ *                        a fax quietly sent on other credentials would hide it
+ *
+ * Whether there are credentials at all is not decided here: the repository
+ * refuses a send that has none, wherever they did not come from.
+ */
+export const sendBodyWithCarrier = (body: unknown, header: unknown): SendBody => {
+    if (header === undefined) return { ok: true, body };
+    if (typeof header !== "string") return { ok: false, reason: FAX_NOT_CONFIGURED };
+    let said: any;
+    try {
+        said = JSON.parse(header);
+    } catch {
+        return { ok: false, reason: FAX_NOT_CONFIGURED };
+    }
+    const apiKey = said?.telnyx_api_key;
+    const connectionId = said?.telnyx_fax_connection_id;
+    if (typeof apiKey !== "string" || !apiKey.trim() || typeof connectionId !== "string" || !connectionId.trim()) {
+        return { ok: false, reason: FAX_NOT_CONFIGURED };
+    }
+    const rest = body !== null && typeof body === "object" && !Array.isArray(body) ? body : {};
+    return { ok: true, body: { ...rest, telnyx_details: { telnyx_api_key: apiKey, telnyx_fax_connection_id: connectionId } } };
+};
+
 /* --- sending the same fax twice ------------------------------------------- */
 
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9_-]{16,64}$/;
@@ -622,6 +688,47 @@ export const checkUsageRequest = (
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/* What one fax counts for, as the database works it out from the fax's own
+   record. A line's usage is these three added up over its month, and a row of
+   the company's history is these three for one fax: the same expressions, so
+   that the history of a line and its usage cannot tell two stories.
+
+     pages          what it settled at when it has been settled, else what was
+                    asked for
+     charged pages  the pages money was taken for: what the settlement left
+                    standing; before that, the pages beyond the fax's allowance
+                    pages if it was charged at all. (A fax settled before
+                    allowances existed was charged for every page.)
+     cost           what it settled at; before that, what was taken */
+const SETTLED = { $ne: [{ $ifNull: ["$settledPages", null] }, null] };
+const WAS_CHARGED = { $eq: ["$usageChargeDeducted", true] };
+const USAGE_PAGES = { $ifNull: ["$settledPages", { $ifNull: ["$pageCount", 0] }] };
+const USAGE_CHARGED_PAGES = {
+    $cond: [
+        SETTLED,
+        { $ifNull: ["$settledChargedPages", "$settledPages"] },
+        {
+            $cond: [
+                WAS_CHARGED,
+                { $max: [{ $subtract: [{ $ifNull: ["$pageCount", 0] }, { $ifNull: ["$allowancePages", 0] }] }, 0] },
+                0,
+            ],
+        },
+    ],
+};
+const USAGE_COST = {
+    $ifNull: [
+        "$settledCost",
+        {
+            $cond: [
+                WAS_CHARGED,
+                { $add: [{ $ifNull: ["$usageCreditsDeducted", 0] }, { $ifNull: ["$usageWalletDeducted", 0] }] },
+                0,
+            ],
+        },
+    ],
+};
+
 /**
  * One question to the database for every line asked about: the faxes sent
  * from each line in the period, added up, and with them each line's allowance
@@ -637,21 +744,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * month `used` counted it in. The day either side is there so that an index on
  * the creation time can still narrow the search.
  *
- * What is added up, per outbound fax that did not fail:
- *   pages          what it settled at when it has been settled, else what was
- *                  asked for
- *   charged_pages  the pages money was taken for: what the settlement left
- *                  standing; before that, the pages beyond the fax's allowance
- *                  pages if it was charged at all. (A fax settled before
- *                  allowances existed was charged for every page.)
- *   cost           what it settled at; before that, what was taken
+ * What is added up, per outbound fax that did not fail, is what that fax
+ * counts for: USAGE_PAGES, USAGE_CHARGED_PAGES and USAGE_COST, above.
  */
 export const usagePipeline = (
     companyId: string, lines: string[], period: string, countsCollection: string,
 ): Array<Record<string, unknown>> => {
     const { start, end } = periodBounds(period);
-    const settled = { $ne: [{ $ifNull: ["$settledPages", null] }, null] };
-    const wasCharged = { $eq: ["$usageChargeDeducted", true] };
     return [
         {
             $match: {
@@ -670,36 +769,9 @@ export const usagePipeline = (
             $group: {
                 _id: "$localNumber",
                 faxes: { $sum: 1 },
-                pages: { $sum: { $ifNull: ["$settledPages", { $ifNull: ["$pageCount", 0] }] } },
-                charged_pages: {
-                    $sum: {
-                        $cond: [
-                            settled,
-                            { $ifNull: ["$settledChargedPages", "$settledPages"] },
-                            {
-                                $cond: [
-                                    wasCharged,
-                                    { $max: [{ $subtract: [{ $ifNull: ["$pageCount", 0] }, { $ifNull: ["$allowancePages", 0] }] }, 0] },
-                                    0,
-                                ],
-                            },
-                        ],
-                    },
-                },
-                cost: {
-                    $sum: {
-                        $ifNull: [
-                            "$settledCost",
-                            {
-                                $cond: [
-                                    wasCharged,
-                                    { $add: [{ $ifNull: ["$usageCreditsDeducted", 0] }, { $ifNull: ["$usageWalletDeducted", 0] }] },
-                                    0,
-                                ],
-                            },
-                        ],
-                    },
-                },
+                pages: { $sum: USAGE_PAGES },
+                charged_pages: { $sum: USAGE_CHARGED_PAGES },
+                cost: { $sum: USAGE_COST },
             },
         },
         {
@@ -752,3 +824,284 @@ export const usageAnswer = (
         };
     });
 };
+
+/* --- a company's fax history -------------------------------------------------- */
+
+/* One row per fax, sent or received: when, on which line, who with, how it
+   ended and what it cost. Nothing of the document - not its name, not where it
+   is kept. Which lines a person may ask about is default-api's to decide; this
+   service answers for the caller's company and for nothing wider. */
+
+/* How many rows an answer carries when the caller does not say, and the most
+   it may ask for. They bound one request; they are not figures of the
+   business. */
+export const DEFAULT_LEDGER_LIMIT = 50;
+export const MAX_LEDGER_LIMIT = 200;
+
+export const LEDGER_MESSAGES = {
+    from: "From must be a date, as YYYY-MM-DD",
+    to: "To must be a date, as YYYY-MM-DD",
+    order: "From must not be after to",
+    page: "Page must be a whole number, 1 or more",
+    limit: "Limit must be a whole number from 1 to 200",
+};
+
+const LEDGER_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The first moment, in UTC, of a day named as `2026-10-02` - or null when that is not a day. */
+const dayStart = (value: unknown): Date | null => {
+    if (typeof value !== "string" || !LEDGER_DAY.test(value)) return null;
+    const start = new Date(`${value}T00:00:00.000Z`);
+    /* The 30th of February is read as the 2nd of March, or not read at all.
+       A day that does not come back as itself is not one. */
+    if (!Number.isFinite(start.getTime()) || start.toISOString().slice(0, 10) !== value) return null;
+    return start;
+};
+
+export const isLedgerDate = (value: unknown): boolean => dayStart(value) !== null;
+
+export type LedgerRequest =
+    | {
+        ok: true;
+        /* The two days used, as they are said back to the caller, and the
+           moments the search runs between: from `start`, up to but not
+           including `end` - the first moment of the day after `to`. */
+        from: string; to: string; start: Date; end: Date;
+        /* null: every fax of the company. A list - an empty one too - is the
+           faxes of those lines and of no others. */
+        lines: string[] | null;
+        /* The direction and status conditions, as historyFilter makes them. */
+        where: Record<string, unknown>;
+        page: number; limit: number;
+    }
+    | { ok: false; reason: string };
+
+/**
+ * What a question about the history asks for, or the one sentence that says
+ * what is wrong with it.
+ *
+ * `from` and `to` are days in UTC and both are included: the 1st to the 3rd is
+ * three whole days. Without them the answer is for the current month, like a
+ * usage question with no period. A fax belongs to the day it was created.
+ *
+ * `lines` left out asks for every fax of the company. That is the wide answer,
+ * so it has to be asked for by leaving the field out: a `lines` that is
+ * present and is not a list - null included - is refused, never read as "all
+ * of them".
+ */
+export const checkLedgerRequest = (
+    body: {
+        from?: unknown; to?: unknown; lines?: unknown; direction?: unknown; status?: unknown; page?: unknown; limit?: unknown;
+    } | null | undefined,
+    now: Date | number,
+): LedgerRequest => {
+    const month = periodBounds(periodOf(now));
+    let start = month.start;
+    if (body?.from !== undefined && body?.from !== null) {
+        const day = dayStart(body.from);
+        if (day === null) return { ok: false, reason: LEDGER_MESSAGES.from };
+        start = day;
+    }
+    let end = month.end;
+    if (body?.to !== undefined && body?.to !== null) {
+        const day = dayStart(body.to);
+        if (day === null) return { ok: false, reason: LEDGER_MESSAGES.to };
+        end = new Date(day.getTime() + DAY_MS);
+    }
+    if (start.getTime() >= end.getTime()) return { ok: false, reason: LEDGER_MESSAGES.order };
+
+    let lines: string[] | null = null;
+    if (body?.lines !== undefined) {
+        const asked = body.lines;
+        if (!Array.isArray(asked) || asked.length > MAX_USAGE_LINES) return { ok: false, reason: ALLOWANCE_MESSAGES.lines };
+        const found: string[] = [];
+        for (const one of asked) {
+            const digits = lineDigits(one);
+            if (!digits) return { ok: false, reason: ALLOWANCE_MESSAGES.lines };
+            if (!found.includes(digits)) found.push(digits);
+        }
+        lines = found;
+    }
+
+    const filter = historyFilter({ direction: body?.direction, status: body?.status });
+    if (filter.ok === false) return { ok: false, reason: filter.reason };
+
+    let page = 1;
+    if (body?.page !== undefined && body?.page !== null) {
+        const parsed = wholeNumber(body.page);
+        if (parsed === null || parsed < 1) return { ok: false, reason: LEDGER_MESSAGES.page };
+        page = parsed;
+    }
+    /* More than the ceiling is refused, not quietly cut down: a caller who
+       asked for 500 rows and was given 200 would take them for all there are. */
+    let limit = DEFAULT_LEDGER_LIMIT;
+    if (body?.limit !== undefined && body?.limit !== null) {
+        const parsed = wholeNumber(body.limit);
+        if (parsed === null || parsed < 1 || parsed > MAX_LEDGER_LIMIT) return { ok: false, reason: LEDGER_MESSAGES.limit };
+        limit = parsed;
+    }
+
+    return {
+        ok: true,
+        from: start.toISOString().slice(0, 10),
+        to: new Date(end.getTime() - DAY_MS).toISOString().slice(0, 10),
+        start, end, lines, where: filter.where, page, limit,
+    };
+};
+
+/* Everything a row is made from, by name. A field that is not named here does
+   not leave the database, so a row cannot carry one by accident - whatever is
+   added to a fax's record later. There is no file name here, no address of
+   the document or its preview, no event id, and nobody's id. */
+const LEDGER_FIELDS = {
+    faxId: 1, createdAt: 1, finishedAt: 1, direction: 1, status: 1, failureReason: 1,
+    localNumber: 1, remoteNumber: 1, from: 1, to: 1,
+    pageCount: 1, carrierPageCount: 1, settledPages: 1, allowancePages: 1, allowanceReturned: 1,
+    faxRate: 1, usageRefunded: 1,
+    /* What usage counts this fax for: worked out by the same expressions. */
+    usagePages: USAGE_PAGES, usageChargedPages: USAGE_CHARGED_PAGES, usageCost: USAGE_COST,
+};
+
+/**
+ * One question to the database for a page of the history and the size of the
+ * whole of it: the company's faxes created in the range - of the lines named,
+ * when lines are named - cut down to the fields a row is made from, then both
+ * counted and put in order, newest first.
+ *
+ * Faxes created in the same millisecond are ordered by their `_id` as well, so
+ * that turning a page never shows one twice or leaves one out.
+ *
+ * A line is matched as usage matches it: on its digits, with the "+" the
+ * record keeps it with.
+ */
+export const ledgerPipeline = (
+    companyId: string,
+    asked: { start: Date; end: Date; lines: string[] | null; where: Record<string, unknown>; page: number; limit: number },
+): Array<Record<string, unknown>> => [
+    {
+        $match: {
+            ...asked.where,
+            ...(asked.lines === null ? {} : { localNumber: { $in: asked.lines.map((line) => `+${line}`) } }),
+            createdAt: { $gte: asked.start, $lt: asked.end },
+            /* Last, so that nothing above could ever stand in its place. */
+            companyId,
+        },
+    },
+    { $project: LEDGER_FIELDS },
+    {
+        $facet: {
+            rows: [
+                { $sort: { createdAt: -1, _id: -1 } },
+                { $skip: (asked.page - 1) * asked.limit },
+                { $limit: asked.limit },
+                { $project: { _id: 0 } },
+            ],
+            total: [{ $count: "count" }],
+        },
+    },
+];
+
+export interface LedgerRow {
+    fax_id: string;
+    created_at: string | null;
+    finished_at: string | null;
+    did_number: string;
+    direction: FaxDirection;
+    remote_number: string | null;
+    status: string;
+    failure_reason: string | null;
+    pages: number;
+    settled_pages: number | null;
+    allowance_pages: number;
+    charged_pages: number;
+    rate: number | null;
+    cost: number;
+    refunded: boolean;
+}
+
+const isoOf = (value: unknown): string | null => {
+    if (value === null || value === undefined) return null;
+    const at = new Date(value as any);
+    return Number.isFinite(at.getTime()) ? at.toISOString() : null;
+};
+
+/**
+ * One fax as ledgerPipeline hands it over, as the row the caller is given.
+ * Every field of the row is written out here: nothing is copied across
+ * wholesale, so what the database sent and what the caller receives are two
+ * lists, and a field has to be on both to get out.
+ *
+ *   pages            how many pages the fax is. For a fax usage counts, what
+ *                    usage counts it for: what it settled at - the carrier's
+ *                    count when the carrier gave one - and until then the
+ *                    count asked for. A received fax's count is the carrier's.
+ *                    A fax that FAILED settles at no pages and is in nobody's
+ *                    usage; it shows the carrier's count when there is one,
+ *                    else what was asked for - how big the fax was that did
+ *                    not go. 0 when nobody has counted
+ *   settled_pages    what it settled at; null until it has been settled
+ *   allowance_pages  pages still standing against the line's allowance for
+ *                    this fax: claimed, less given back. A received fax has
+ *                    none
+ *   charged_pages    the pages money was taken for, as usage counts them
+ *   rate             per page, as recorded when it was sent; null when no
+ *                    rate was recorded - a send that names none is kept as 0
+ *   cost             what was paid for it in the end, as usage counts it:
+ *                    what it settled at; nothing when the whole charge went
+ *                    back; before it is settled, what is being held for it
+ *   refunded         the whole charge went back, because the fax failed
+ *
+ * Money is a number of dollars, to the four places a settlement uses, and no
+ * figure here is ever below zero.
+ */
+export const ledgerRow = (fax: Record<string, any> | null | undefined): LedgerRow => {
+    const inbound = fax?.direction === "inbound";
+    const refunded = fax?.usageRefunded === true;
+    const settled = fax?.settledPages !== null && fax?.settledPages !== undefined;
+    return {
+        fax_id: String(fax?.faxId ?? ""),
+        created_at: isoOf(fax?.createdAt),
+        finished_at: isoOf(fax?.finishedAt),
+        /* A record always says which number is ours. One written by hand may
+           not, and then the direction says which end we are. */
+        did_number: toE164(fax?.localNumber || (inbound ? fax?.to : fax?.from)),
+        direction: inbound ? "inbound" : "outbound",
+        remote_number: toE164(fax?.remoteNumber || (inbound ? fax?.from : fax?.to)) || null,
+        status: String(fax?.status ?? ""),
+        failure_reason: fax?.failureReason ? String(fax.failureReason) : null,
+        pages: fax?.status === "failed" ? faxPages(fax) ?? 0 : count(fax?.usagePages),
+        settled_pages: settled ? count(fax?.settledPages) : null,
+        allowance_pages: inbound ? 0 : Math.max(count(fax?.allowancePages) - count(fax?.allowanceReturned), 0),
+        charged_pages: count(fax?.usageChargedPages),
+        rate: money(fax?.faxRate) || null,
+        cost: refunded ? 0 : round4(money(fax?.usageCost)),
+        refunded,
+    };
+};
+
+export interface LedgerAnswer {
+    from: string;
+    to: string;
+    total: number;
+    page: number;
+    limit: number;
+    rows: LedgerRow[];
+}
+
+/**
+ * The answer to a question about the history: the two days used, how many
+ * faxes the whole filtered range holds, and this page of them. Given nothing -
+ * the question that names no line is never put to the database - it is the
+ * empty answer.
+ */
+export const ledgerAnswer = (
+    asked: { from: string; to: string; page: number; limit: number },
+    found: { rows?: Array<Record<string, any>>; total?: Array<{ count?: unknown }> } | null | undefined,
+): LedgerAnswer => ({
+    from: asked.from,
+    to: asked.to,
+    total: count(found?.total?.[0]?.count),
+    page: asked.page,
+    limit: asked.limit,
+    rows: (Array.isArray(found?.rows) ? found.rows : []).map((fax) => ledgerRow(fax)),
+});

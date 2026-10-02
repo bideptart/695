@@ -18,8 +18,9 @@
 # by the carrier's page count, unread counts, filters) added no route. The third
 # (docs/FAX-LICENCE-MODEL.md: a page allowance per line and a usage summary)
 # adds three - fax/allowance/claim, fax/allowance/release and fax/usage - and
-# they are added to a source that has the first four as well as to one that has
-# none.
+# the fourth (docs/FAX-ROUND-3.md: a company's fax history, and a webhook answer
+# that says when a fax has just arrived) adds one, fax/ledger. Each set is added
+# to a source that has the ones before it as well as to one that has none.
 #
 #   bash server/services-104/install-sms-api-fax.sh            # build + test, change nothing
 #   bash server/services-104/install-sms-api-fax.sh --apply    # also install and restart sms-api
@@ -70,15 +71,18 @@ die() { echo; echo "STOPPING: $*" >&2; exit 1; }
 [ -f "$BUNDLE" ] || die "$BUNDLE not found"
 
 patch_routes() { # $1 = path to routes/api.ts. Idempotent.
-  # Two sets of routes: the four of the first install, then the three of the
-  # allowance. A source that already has the four is given only the three, and
-  # ends up the same, line for line, as one that had none.
+  # Three sets of routes: the four of the first install, then the three of the
+  # allowance, then the history's one. A source that already has some of them
+  # is given only the rest, and ends up the same, line for line, as one that
+  # had none.
   python3 - "$1" <<'PY'
 import sys
 path = sys.argv[1]
 src = open(path).read()
 FIRST_IMPORT = 'import { faxListValidation, faxSendValidation, faxToNumberListValidation } from "@/schemas/Fax";\n'
 WEBHOOK_ROUTE = '        this.router.post(`${this.path}/fax/webhook/inbound`, SmsAuth, this.fax.webhook);\n'
+ALLOWANCE_IMPORT = 'import { faxAllowanceClaimValidation, faxAllowanceReleaseValidation, faxUsageValidation } from "@/schemas/Fax";\n'
+USAGE_ROUTE = "        this.router.post(`${this.path}/fax/usage`, SmsAuth, Validator(faxUsageValidation, 'body'), this.fax.usage);\n"
 first = [
     ('import { TendDlcBrandController } from "@/controllers/TenDlcBrandController";\n',
      'import { FaxController } from "@/controllers/FaxController";\n' + FIRST_IMPORT, 'after'),
@@ -94,19 +98,26 @@ first = [
      + WEBHOOK_ROUTE + '\n', 'before'),
 ]
 allowance = [
-    (FIRST_IMPORT,
-     'import { faxAllowanceClaimValidation, faxAllowanceReleaseValidation, faxUsageValidation } from "@/schemas/Fax";\n', 'after'),
+    (FIRST_IMPORT, ALLOWANCE_IMPORT, 'after'),
     (WEBHOOK_ROUTE,
      '        // The page allowance of a fax line, and what each line used in a month.\n'
      "        this.router.post(`${this.path}/fax/allowance/claim`, SmsAuth, Validator(faxAllowanceClaimValidation, 'body'), this.fax.allowanceClaim);\n"
      "        this.router.post(`${this.path}/fax/allowance/release`, SmsAuth, Validator(faxAllowanceReleaseValidation, 'body'), this.fax.allowanceRelease);\n"
-     "        this.router.post(`${this.path}/fax/usage`, SmsAuth, Validator(faxUsageValidation, 'body'), this.fax.usage);\n", 'after'),
+     + USAGE_ROUTE, 'after'),
+]
+ledger = [
+    (ALLOWANCE_IMPORT, 'import { faxLedgerValidation } from "@/schemas/Fax";\n', 'after'),
+    (USAGE_ROUTE,
+     "        // A company's fax history: a row per fax, and nothing of the documents.\n"
+     "        this.router.post(`${this.path}/fax/ledger`, SmsAuth, Validator(faxLedgerValidation, 'body'), this.fax.ledger);\n", 'after'),
 ]
 steps = []
 if 'FaxController' not in src:
     steps += first
 if 'fax/allowance/claim' not in src:
     steps += allowance
+if 'fax/ledger' not in src:
+    steps += ledger
 for anchor, addition, where in steps:
     if src.count(anchor) != 1:
         sys.stderr.write('anchor not found exactly once: %r\n' % anchor.strip())
@@ -195,8 +206,8 @@ fi
 
 say "4. installing"
 # Kept whenever the routes file is about to change: on a first install, and
-# when the allowance routes are added to an earlier one.
-if [ $SOURCE_HAS_FAX = 0 ] || ! grep -q 'fax/allowance/claim' "$SRC/src/routes/api.ts"; then
+# when the allowance routes or the history's are added to an earlier one.
+if [ $SOURCE_HAS_FAX = 0 ] || ! grep -q 'fax/allowance/claim' "$SRC/src/routes/api.ts" || ! grep -q 'fax/ledger' "$SRC/src/routes/api.ts"; then
   cp -a "$SRC/src/routes/api.ts" "$SRC/src/routes/api.ts.bak-fax-$STAMP"
 fi
 add_module "$SRC" || die "could not write the module into $SRC. The running service was not touched."
@@ -247,6 +258,13 @@ F=$(probe fax/usage '{"lines":["10000000000"],"period":"2000-01"}' "${TENANT[@]}
 G=$(probe fax/allowance/claim '{"pages":1,"included":1}' "${TENANT[@]}")
 H=$(probe fax/allowance/release '{"line":"10000000000","pages":1}' "${TENANT[@]}")
 I=$(probe fax/allowance/claim '{"line":"10000000000","pages":1,"included":1}')
+# The history, which only this module has - the one before it answers 404.
+# Asked for no line at all, it is answered without the database being read;
+# asked for more rows than one answer may carry, it is refused; and without
+# the internal secret it says nothing, like the rest.
+J=$(probe fax/ledger '{"lines":[]}' "${TENANT[@]}")
+K=$(probe fax/ledger '{"limit":201}' "${TENANT[@]}")
+L=$(probe fax/ledger '{}')
 echo "   fax/list, as default-api calls it:        $A"
 echo "   fax/list, without the internal secret:    $B"
 echo "   fax/list, with a status that is not one:  $E"
@@ -255,6 +273,9 @@ echo "   fax/usage, for a line nobody has:         $F"
 echo "   fax/allowance/claim with no line:         $G"
 echo "   fax/allowance/release with no month:      $H"
 echo "   fax/allowance/claim, without the secret:  $I"
+echo "   fax/ledger, for no line at all:           $J"
+echo "   fax/ledger, for 201 rows at once:         $K"
+echo "   fax/ledger, without the internal secret:  $L"
 echo "   sms/did-list, as before:                  $C"
 OK=1
 [ "$A" = "200 rows=0" ] || OK=0
@@ -265,6 +286,9 @@ case "$D" in "422 "*) ;; *) OK=0 ;; esac
 [ "$G" = "422 Line must be a fax number" ] || OK=0
 [ "$H" = "422 Period must be a month, as YYYY-MM" ] || OK=0
 case "$I" in "401 Unauthorized internal request") ;; *) OK=0 ;; esac
+[ "$J" = "200 rows=0" ] || OK=0
+[ "$K" = "422 Limit must be a whole number from 1 to 200" ] || OK=0
+case "$L" in "401 Unauthorized internal request") ;; *) OK=0 ;; esac
 case "$C" in "200 "*) ;; *) OK=0 ;; esac
 
 if [ $OK = 1 ]; then

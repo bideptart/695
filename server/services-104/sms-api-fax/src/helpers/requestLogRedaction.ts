@@ -1,0 +1,266 @@
+/**
+ * What must not be readable in this service's logs/requests-<date>.log.
+ *
+ * NOT IN USE YET. These are the rules only. The request logger
+ * (middleware/Logger.ts) is the service's own file, not the fax module's, and
+ * nothing here changes it: until it is made to call requestBodyForLog,
+ * responseBodyForLog and redactLogText, the log is written as it always was -
+ * the carrier's key included.
+ *
+ * The request logger writes every request and response body to that file, and
+ * hides one thing: a top-level field called `password`. default-api sends the
+ * carrier's credentials with every fax - `telnyx_details`, holding the API key -
+ * so the first real fax puts the key in the file, and the file is kept.
+ *
+ * The rules are default-api's, which has the same kind of log and had the same
+ * kind of leak: its helpers/requestLogRedaction (in this repository,
+ * server/services-104/fax-settlement/requestLogRedaction.js) written again
+ * here, rule for rule, so that the two services hide the same things. They
+ * work on names AND on what a value looks like, and are applied to the
+ * finished log text - the address, both bodies, whatever shape they are in.
+ * requestLogRedaction.test.ts puts one table of inputs through both files and
+ * compares what comes out, character for character: change one and not the
+ * other, and that test fails.
+ *
+ * Only the text written to the file changes. The request the handlers see and
+ * the response the caller gets are never touched: nothing here changes what it
+ * is given - it answers with strings and with copies.
+ *
+ * Pure: no file, no network, and no import from the rest of the service.
+ *   node --experimental-strip-types src/helpers/requestLogRedaction.test.ts
+ */
+
+export const MASK = "*****";
+
+/* Anywhere in the name, as default-api's logger has always matched them. */
+const SECRET_NAME_PARTS = [
+    "password", "passwd", "passcode", "secret", "token", "authorization",
+    "api_key", "apikey", "private_key", "privatekey",
+    "card_number", "cardnumber", "cvv", "cvc",
+    /* The code an internal call is let in by can travel in the address or the
+       body (`securityCode`), which is exactly where a request log keeps it. */
+    "security_code", "securitycode", "secure_code", "securecode",
+    /* The carrier's credentials as default-api hands them to this service with
+       every fax (`telnyx_details`: the API key and the fax application). The
+       whole object is hidden where it is logged as an object, and
+       `telnyx_api_key` is caught by "api_key" above wherever it is text. */
+    "telnyx_details",
+];
+/* Short enough to turn up inside other words, so these must be a word of the
+   name on their own: `otp`, `email_otp`, `verifyOtp` - not `hotplug`. */
+const SECRET_NAME_WORDS = new Set(["otp", "totp"]);
+
+const wordsOf = (name: string): string[] => name
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+
+/** Is a field of this name secret whatever it holds? Never throws. */
+export function isSecretKey(name: unknown): boolean {
+    try {
+        const key = String(name === null || name === undefined ? "" : name);
+        if (!key) return false;
+        const lower = key.toLowerCase();
+        if (SECRET_NAME_PARTS.some((part) => lower.includes(part))) return true;
+        /* camelCase forms of the two-word parts above: cardNumber, apiKey. */
+        const words = wordsOf(key);
+        const joined = words.join("_");
+        if (SECRET_NAME_PARTS.some((part) => joined.includes(part))) return true;
+        return words.some((word) => SECRET_NAME_WORDS.has(word));
+    } catch (error) {
+        return true;
+    }
+}
+
+/* --- values that are secret whatever they are called ---------------------- */
+
+/* Stripe: <object>_<id>_secret_<secret>. The id stays. */
+const STRIPE_CLIENT_SECRET = /\b((?:pi|seti|src|cuss|vs|cs_live|cs_test)_[A-Za-z0-9]+_secret_)[A-Za-z0-9_]+/g;
+/* Stripe API, restricted, ephemeral and webhook-signing keys. */
+const STRIPE_KEY = /\b((?:sk|rk|ek)_(?:live|test)_|whsec_)[A-Za-z0-9]{8,}/g;
+const BEARER = /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{16,}/g;
+/* A Telnyx API key, whatever field it is in and however the text around it is
+   quoted or escaped: "KEY", a run of hex, "_", and the secret part. The first
+   characters stay, as they do for a Stripe key: they say which key it was. */
+const TELNYX_KEY = /\b(KEY[0-9A-Fa-f]{6})[0-9A-Fa-f]{10,}_[A-Za-z0-9]{8,}/g;
+
+const luhn = (digits: string): boolean => {
+    let sum = 0;
+    for (let i = 0; i < digits.length; i += 1) {
+        let digit = digits.charCodeAt(digits.length - 1 - i) - 48;
+        if (i % 2 === 1) {
+            digit *= 2;
+            if (digit > 9) digit -= 9;
+        }
+        sum += digit;
+    }
+    return sum % 10 === 0;
+};
+
+/* A card number, not merely a long number: the length and leading digits of a
+   card scheme AND a valid check digit. Phone numbers (15 digits at most, and
+   not starting like a card), timestamps and ids are left readable. */
+export function looksLikeCardNumber(digits: string): boolean {
+    if (!/^\d+$/.test(digits)) return false;
+    if (digits.length === 15) return /^3[47]/.test(digits) && luhn(digits);
+    if (digits.length !== 16) return false;
+    const four = Number(digits.slice(0, 4));
+    const scheme = digits[0] === "4"
+        || /^5[1-5]/.test(digits)
+        || (four >= 2221 && four <= 2720)
+        || /^(6011|65|64[4-9])/.test(digits)
+        || (four >= 3528 && four <= 3589);
+    return scheme && luhn(digits);
+}
+
+/* 15 or 16 digits, optionally in groups, standing on their own. Built from
+   text: this service is compiled for a version of the language that has no
+   "not preceded by" in a pattern written out, though the one it runs on does. */
+const CARD_CANDIDATE = new RegExp("(?<![A-Za-z0-9_.+-])(?:\\d[ -]?){14,15}\\d(?![A-Za-z0-9_-])", "g");
+const maskCard = (found: string): string => {
+    const digits = found.replace(/[ -]/g, "");
+    return looksLikeCardNumber(digits) ? `${"*".repeat(digits.length - 4)}${digits.slice(-4)}` : found;
+};
+
+/* --- names, in text that was never parsed --------------------------------- */
+
+/* This runs on every log entry, and an entry can be megabytes of JSON, so the
+   search itself picks out the few names worth a second look - any name with one
+   of the fragments above in it - and isSecretKey then decides. A value already
+   hidden is skipped. */
+const NAME_HINT = `(?:${[...SECRET_NAME_PARTS, ...SECRET_NAME_WORDS]
+    .map((part) => part.replace(/_/g, '[^a-z0-9"\\\\]?'))
+    .join("|")})`;
+const NAME_CHAR = '(?:[^"\\\\]|\\\\.)';
+/* "name": "value" and "name": 123 in JSON text. The logger masks parsed JSON
+   by name itself; this is for a body it could not parse, or logged as text. */
+const JSON_PAIR = new RegExp(
+    `"(${NAME_CHAR}{0,80}?${NAME_HINT}${NAME_CHAR}{0,80}?)"(\\s*:\\s*)(?!"\\*{5}")("(?:[^"\\\\]|\\\\.)*"|[^\\s,}\\]"[{][^,}\\]]*)`, "gi");
+/* ?name=value and &name=value, in the address or a form body. */
+const QUERY_NAME_CHAR = "[A-Za-z0-9_.%[\\]-]";
+const QUERY_PAIR = new RegExp(
+    `([?&])(${QUERY_NAME_CHAR}{0,80}?${NAME_HINT}${QUERY_NAME_CHAR}{0,80}?)=(?!\\*{5}(?:[&\\s"'#]|$))([^&\\s"'#]+)`, "gi");
+
+function redact(text: string): string {
+    return text
+        .replace(STRIPE_CLIENT_SECRET, `$1${MASK}`)
+        .replace(STRIPE_KEY, `$1${MASK}`)
+        .replace(BEARER, `$1${MASK}`)
+        .replace(TELNYX_KEY, `$1${MASK}`)
+        .replace(JSON_PAIR, (pair, name, colon) => (isSecretKey(name) ? `"${name}"${colon}"${MASK}"` : pair))
+        .replace(QUERY_PAIR, (pair, lead, name) => (isSecretKey(name) ? `${lead}${name}=${MASK}` : pair))
+        .replace(CARD_CANDIDATE, maskCard);
+}
+
+export const WITHHELD = "\n[request log entry withheld: it could not be checked for secrets]\n";
+
+/** The log entry as it may be written to the file. Never throws: an entry that
+    cannot be checked is withheld, not written as it is. */
+export function redactLogText(text: unknown): string {
+    try {
+        return redact(typeof text === "string" ? text : String(text));
+    } catch (error) {
+        return WITHHELD;
+    }
+}
+
+const RAW_BODY_LIMIT = 1024 * 1024;
+
+/** What the logger should describe for a request body. Only a raw (unparsed)
+    body is changed: parsed, it can be masked by name like any other body;
+    unparseable or large, only its size is logged. Returns a new value - the
+    request's own body is not touched. Never throws. */
+export function bodyForLog(body: unknown): unknown {
+    try {
+        if (!(body instanceof Uint8Array)) return body;
+        if (body.byteLength > RAW_BODY_LIMIT) return `[raw body, ${body.byteLength} bytes]`;
+        try {
+            return JSON.parse(Buffer.from(body).toString("utf8"));
+        } catch (error) {
+            return `[raw body, ${body.byteLength} bytes]`;
+        }
+    } catch (error) {
+        return "[request body withheld: it could not be read for the log]";
+    }
+}
+
+/* --- what this service's logger asks ---------------------------------------- */
+
+/* Everything above is default-api's module. Its logger already had a way of
+   hiding fields by name at any depth and only needed the rules; this service's
+   logger hides `password` at the top of the body and nothing else, so the walk
+   is here too. */
+
+const BODY_WITHHELD = "[body withheld: it could not be read for the log]";
+/* A body is JSON somebody sent; it is never this deep. Past it, nothing is
+   written rather than something unchecked. */
+const MAX_DEPTH = 64;
+
+const copyMasking = (value: unknown, depth: number, found: { masked: number }): unknown => {
+    if (value === null || typeof value !== "object") return value;
+    if (depth > MAX_DEPTH) throw new Error("too deep");
+    if (Array.isArray(value)) return value.map((item) => copyMasking(item, depth + 1, found));
+    /* A date, a buffer, anything that is not plain data: JSON has its own way
+       of writing those, and they hold no named fields of ours. */
+    const kind = Object.getPrototypeOf(value);
+    if (kind !== Object.prototype && kind !== null) return value;
+    const copy: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+        if (isSecretKey(key)) {
+            copy[key] = MASK;
+            found.masked += 1;
+        } else {
+            copy[key] = copyMasking(item, depth + 1, found);
+        }
+    }
+    return copy;
+};
+
+/**
+ * A copy of a body with the value of every secret-named field replaced by the
+ * mask, however deep the field is - a whole object, when the object is what is
+ * secret (`telnyx_details`). The body it is given is not changed: the handler
+ * that runs next must find the carrier's key where default-api put it.
+ */
+export function maskedCopy(value: unknown): unknown {
+    try {
+        return copyMasking(value, 0, { masked: 0 });
+    } catch (error) {
+        return BODY_WITHHELD;
+    }
+}
+
+/** A request's body as the log may show it. No body at all is written `{}`, as it always was. */
+export function requestBodyForLog(body: unknown): unknown {
+    const readable = bodyForLog(body);
+    return maskedCopy(readable === undefined || readable === null ? {} : readable);
+}
+
+/**
+ * A response's body as the log may show it. It reaches the logger as the text
+ * that is about to be sent. When that text is JSON holding a secret-named
+ * field, it is written with the field hidden; when it holds none, or is not
+ * JSON, it is written exactly as it was - the log of an ordinary answer does
+ * not change by a character. (The rules for the finished text are applied
+ * afterwards either way.) Never throws.
+ */
+export function responseBodyForLog(body: unknown): unknown {
+    try {
+        const text = body instanceof Uint8Array ? Buffer.from(body).toString("utf8") : body;
+        if (typeof text !== "string" || text.length > RAW_BODY_LIMIT) return text;
+        if (!/^\s*[{[]/.test(text)) return text;
+        let parsed: unknown;
+        try {
+            parsed = JSON.parse(text);
+        } catch (error) {
+            return text;
+        }
+        const found = { masked: 0 };
+        const copy = copyMasking(parsed, 0, found);
+        return found.masked > 0 ? JSON.stringify(copy) : text;
+    } catch (error) {
+        return BODY_WITHHELD;
+    }
+}

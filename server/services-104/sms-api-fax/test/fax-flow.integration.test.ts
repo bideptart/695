@@ -8,6 +8,7 @@
 import test, { after, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import mongoose from "mongoose";
+import { FaxController } from "@/controllers/FaxController";
 import { FaxRepository } from "@/repositories/FaxRepository";
 import { FaxAllowanceModel } from "@/models/FaxAllowanceModel";
 import { FaxMessageModel } from "@/models/FaxMessageModel";
@@ -1418,5 +1419,636 @@ test("when a line is reassigned its history goes with it", async () => {
         await rejects(FaxRepository.faxList({ filters: { faxMessageId: sent.faxMessageId } }, ALICE), 403, /not assigned to you/);
     } finally {
         numbers[ALICE_FAX.slice(1)] = { companyUuid: ACME, userUuid: "alice" };
+    }
+});
+
+/* --- telling the owner a fax has arrived ------------------------------------- */
+
+test("the answer says a fax has arrived once: to the event that first received it", async () => {
+    const started = await FaxRepository.handleWebhook(inbound("fax.receiving.started", "in-n1"), ALICE);
+    assert.equal(started.first_received, false, "a fax still arriving has not arrived");
+
+    const first = await FaxRepository.handleWebhook(inbound("fax.received", "in-n1", { page_count: 3 }, { eventId: "evt-n1" }), ALICE);
+    assert.deepEqual(first, {
+        fax: { faxId: "in-n1", faxMessageId: THREAD, status: "received", direction: "inbound", pages: 3 },
+        billing: { action: "none" },
+        first_received: true,
+    });
+
+    /* Re-delivered, sent again under a new id, a straggler, and a late failure. */
+    const replay = await FaxRepository.handleWebhook(inbound("fax.received", "in-n1", { page_count: 3 }, { eventId: "evt-n1" }), ALICE);
+    assert.deepEqual(replay, { fax: null, billing: { action: "none" }, duplicate: true, first_received: false });
+    const again = await FaxRepository.handleWebhook(inbound("fax.received", "in-n1", { page_count: 3 }, { eventId: "evt-n1-again" }), ALICE);
+    assert.deepEqual([again.first_received, (again.fax as any).status], [false, "received"]);
+    const straggler = await FaxRepository.handleWebhook(inbound("fax.receiving.started", "in-n1"), ALICE);
+    const late = await FaxRepository.handleWebhook(inbound("fax.failed", "in-n1", { failure_reason: "sender_call_dropped" }), ALICE);
+    assert.deepEqual([straggler.first_received, late.first_received], [false, false]);
+
+    const said = [started, first, replay, again, straggler, late].filter((out) => out.first_received === true);
+    assert.equal(said.length, 1, "once in the fax's life");
+
+    /* The next fax is a new one. */
+    const next = await FaxRepository.handleWebhook(inbound("fax.received", "in-n2", { page_count: 1 }), ALICE);
+    assert.equal(next.first_received, true);
+});
+
+test("received events arriving together say a fax has arrived once between them", async () => {
+    for (let round = 0; round < 15; round += 1) {
+        const outcomes = await Promise.all(["a", "b", "c"].map((tag) =>
+            FaxRepository.handleWebhook(inbound("fax.received", `in-said-${round}`, { page_count: 1 }, { eventId: `${tag}-said-${round}` }), ALICE)));
+        assert.deepEqual(outcomes.map((out) => out.first_received).sort(), [false, false, true], `round ${round}`);
+    }
+});
+
+test("a fax we sent, and an event that is not a fax arriving, never say one has arrived", async () => {
+    const { faxId }: any = await FaxRepository.sendFax(sendBody(), ALICE);
+    const outs = [
+        await FaxRepository.handleWebhook(event("fax.queued", faxId), ALICE),
+        await FaxRepository.handleWebhook(event("fax.sending.started", faxId), ALICE),
+        await FaxRepository.handleWebhook(event("fax.delivered", faxId, { page_count: 7 }), ALICE),
+        await FaxRepository.handleWebhook(event("fax.failed", faxId), ALICE),
+        /* The carrier has been known to call an event about our own fax "received". */
+        await FaxRepository.handleWebhook(event("fax.received", faxId, { page_count: 7 }), ALICE),
+        /* A fax of ours that fails; an inbound one that is only starting, and one that fails to arrive. */
+        await FaxRepository.handleWebhook(event("fax.failed", ((await FaxRepository.sendFax(sendBody(), ALICE)) as any).faxId), ALICE),
+        await FaxRepository.handleWebhook(inbound("fax.receiving.started", "in-n3"), ALICE),
+        await FaxRepository.handleWebhook(inbound("fax.failed", "in-n3", { failure_reason: "sender_call_dropped" }), ALICE),
+        /* An event that says nothing about progress, about a fax that is arriving. */
+        await FaxRepository.handleWebhook(inbound("fax.email.delivered", "in-n4"), ALICE),
+    ];
+    assert.deepEqual(outs.map((out) => out.first_received), outs.map(() => false));
+    for (const out of outs) assert.deepEqual(Object.keys(out), ["fax", "billing", "first_received"]);
+
+    /* Events we cannot use: acknowledged, and nobody is told anything. */
+    const noId = await FaxRepository.handleWebhook({ data: { id: "x", event_type: "fax.received", payload: {} }, fromNumber: ALICE_FAX }, ALICE);
+    assert.deepEqual(noId, { fax: null, billing: { action: "none" }, ignored: "no fax id", first_received: false });
+    await FaxRepository.handleWebhook(inbound("fax.receiving.started", "in-n5"), ALICE);
+    const stray = await FaxRepository.handleWebhook(inbound("fax.received", "in-n5", { page_count: 2 }, { ours: MALLORY_FAX, userUuid: "mallory" }), MALLORY);
+    assert.deepEqual(stray, { fax: null, billing: { action: "none" }, ignored: "fax belongs to another account", first_received: false });
+    /* ...and it is still there to be said, once, by the event that is the fax's own. */
+    assert.equal((await FaxRepository.handleWebhook(inbound("fax.received", "in-n5", { page_count: 2 }), ALICE)).first_received, true);
+});
+
+test("a fax is said to have arrived even when its thread cannot be updated, and still only once", async () => {
+    const real = FaxThreadModel.updateOne;
+    (FaxThreadModel as any).updateOne = () => { throw new Error("mongo blinked"); };
+    let out: any;
+    try {
+        out = await FaxRepository.handleWebhook(inbound("fax.received", "in-n6", { page_count: 2 }, { eventId: "evt-n6" }), ALICE);
+    } finally {
+        (FaxThreadModel as any).updateOne = real;
+    }
+    assert.equal(out.first_received, true, "the fax is here, whatever became of the thread");
+    assert.equal((out.fax as any).status, "received");
+    assert.equal(await FaxThreadModel.countDocuments({}), 0, "the thread really was not written");
+    assert.equal((await faxRow("in-n6")).unreadCounted, true);
+
+    const again = await FaxRepository.handleWebhook(inbound("fax.received", "in-n6", { page_count: 2 }, { eventId: "evt-n6-again" }), ALICE);
+    assert.equal(again.first_received, false);
+});
+
+test("the answer carries the fax's page count: the carrier's when it gave one, else the record's, else nothing", async () => {
+    const { faxId }: any = await FaxRepository.sendFax(sendBody(), ALICE);
+    const sending = await FaxRepository.handleWebhook(event("fax.sending.started", faxId), ALICE);
+    assert.deepEqual(sending.fax, { faxId, faxMessageId: THREAD, status: "sending", direction: "outbound", pages: 7 }, "what was asked for");
+    const delivered = await FaxRepository.handleWebhook(event("fax.delivered", faxId, { page_count: 5 }), ALICE);
+    assert.equal((delivered.fax as any).pages, 5, "what the carrier counted");
+
+    const arriving = await FaxRepository.handleWebhook(inbound("fax.receiving.started", "in-n7"), ALICE);
+    assert.equal((arriving.fax as any).pages, null, "nobody has counted yet");
+    const arrived = await FaxRepository.handleWebhook(inbound("fax.received", "in-n7", { page_count: 4 }), ALICE);
+    assert.deepEqual([(arrived.fax as any).pages, arrived.first_received], [4, true]);
+    /* A carrier that gave no count at all. */
+    const uncounted = await FaxRepository.handleWebhook(inbound("fax.received", "in-n8"), ALICE);
+    assert.deepEqual([(uncounted.fax as any).pages, uncounted.first_received], [null, true]);
+});
+
+/* --- a company's fax history -------------------------------------------------- */
+
+const MARCH = "2026-03";
+const BOB_FAR_END = "+14155550123";
+const marchOf = (extra: Record<string, any> = {}, user = ALICE): Promise<any> =>
+    FaxRepository.ledger({ from: "2026-03-01", to: "2026-03-31", ...extra }, user);
+/* When a fax was created is the one thing a test cannot ask for, so it is moved afterwards. */
+const moveTo = (faxId: string, at: string) => FaxMessageModel.collection.updateOne({ faxId }, { $set: { createdAt: new Date(at) } });
+const idsOf = (answer: any): string[] => answer.rows.map((row: any) => row.fax_id);
+
+/* A month of one company's faxes, of every kind there is, each on its own day
+   of March 2026. The line includes 10 pages; a page beyond them is 0.007. */
+const aMonthOfFaxes = async () => {
+    const sent = (overrides: Record<string, any> = {}, user = ALICE, included = 10) =>
+        viaAllowance(included, { allowance_period: MARCH, ...overrides }, user);
+    const lost = await sent({ pageCount: 4 });                    /* 4 free; it fails, and they go back */
+    const all = await sent();                                     /* 7 pages: 6 free, 1 paid for = 0.007 */
+    await FaxRepository.handleWebhook(event("fax.failed", lost.faxId, { failure_reason: "user_busy" }), ALICE);
+    const part = await sent();                                    /* 7 pages: 4 free, 3 paid for = 0.021; on its way */
+    const paid = await sent({ pageCount: 2 });                    /* 2 paid for = 0.014; 1 page goes: 0.007 */
+    const more = await sent({ pageCount: 3 });                    /* 3 paid for = 0.021; 5 pages go: 0.035 */
+    assert.deepEqual([lost.free, all.free, part.free, paid.free, more.free], [4, 6, 4, 0, 0]);
+    await FaxRepository.handleWebhook(event("fax.delivered", all.faxId, { page_count: 7 }), ALICE);
+    /* The carrier changes its mind about a fax that is settled, and counts one that is not finished. */
+    await FaxRepository.handleWebhook(event("fax.delivered", all.faxId, { page_count: 30 }), ALICE);
+    await FaxRepository.handleWebhook(event("fax.sending.started", part.faxId, { page_count: 6 }), ALICE);
+    await FaxRepository.handleWebhook(event("fax.delivered", paid.faxId, { page_count: 1 }), ALICE);
+    await FaxRepository.handleWebhook(event("fax.delivered", more.faxId, { page_count: 5 }), ALICE);
+    /* As the second round left a settled fax: no allowance fields at all. */
+    await FaxMessageModel.collection.insertOne({
+        faxId: "march-legacy", faxMessageId: THREAD, companyId: ACME, userUuid: "alice", direction: "outbound",
+        from: ALICE_FAX, to: FAR_END, localNumber: ALICE_FAX, remoteNumber: FAR_END, status: "delivered", pageCount: 7, carrierPageCount: 5,
+        faxRate: 0.007, faxCost: 0.049, usageChargeDeducted: true, usageWebhookFulfilled: true, usageCreditsDeducted: 0.02, usageWalletDeducted: 0.029,
+        settledPages: 5, settledCost: 0.035, eventIds: [], createdAt: new Date(), updatedAt: new Date(),
+    });
+    /* Nobody was charged for this one and no allowance covered it, so it is never settled - whatever the carrier counted. */
+    const uncharged: any = await FaxRepository.sendFax(
+        sendBody({ pageCount: 2, usage_charge_deducted: false, usage_credits_deducted: 0, usage_wallet_deducted: 0, usage_deducted_amount: 0 }), ALICE);
+    await FaxRepository.handleWebhook(event("fax.delivered", uncharged.faxId, { page_count: 6 }), ALICE);
+    await FaxRepository.handleWebhook(inbound("fax.received", "march-in", { page_count: 3, media_url: "https://carrier.example/tmp/march-in.pdf" }), ALICE);
+    await FaxRepository.handleWebhook(inbound("fax.receiving.started", "march-in-failed"), ALICE);
+    await FaxRepository.handleWebhook(inbound("fax.failed", "march-in-failed", { failure_reason: "sender_call_dropped" }), ALICE);
+    /* A colleague's line: 9 pages, 5 of them free and 4 paid for = 0.028. */
+    const bobs = await sent({ from: BOB_FAX, to: BOB_FAR_END, pageCount: 9 }, BOB, 5);
+
+    const order = [lost.faxId, all.faxId, part.faxId, paid.faxId, more.faxId, "march-legacy", uncharged.faxId, "march-in", "march-in-failed", bobs.faxId];
+    for (let i = 0; i < order.length; i += 1) await moveTo(order[i], `2026-03-${String(i + 2).padStart(2, "0")}T09:00:00.000Z`);
+    return { lost: lost.faxId, all: all.faxId, part: part.faxId, paid: paid.faxId, more: more.faxId, legacy: "march-legacy",
+        uncharged: uncharged.faxId as string, received: "march-in", notReceived: "march-in-failed", bobs: bobs.faxId, newestFirst: [...order].reverse() };
+};
+/* Another company's faxes in the same days: one on its own line, and one on a
+   number that is Acme's now - a number can change hands. */
+const anotherCompanysFaxes = async () => {
+    const theirs: any = await FaxRepository.sendFax(sendBody({ from: MALLORY_FAX, mediaUrl: docUrl(OTHER_CO, "theirs.pdf") }), MALLORY);
+    await moveTo(theirs.faxId, "2026-03-05T12:00:00.000Z");
+    await FaxMessageModel.collection.insertOne({
+        faxId: "theirs-on-alices-number", faxMessageId: THREAD, companyId: OTHER_CO, userUuid: "mallory", direction: "outbound",
+        from: ALICE_FAX, to: FAR_END, localNumber: ALICE_FAX, remoteNumber: FAR_END, status: "delivered", pageCount: 3,
+        eventIds: [], createdAt: new Date("2026-03-06T12:00:00.000Z"), updatedAt: new Date(),
+    });
+    return [theirs.faxId as string, "theirs-on-alices-number"];
+};
+
+test("the history has a row for every fax of the company, newest first, with what each cost", async () => {
+    const fax = await aMonthOfFaxes();
+    const out = await marchOf();
+    assert.deepEqual([out.from, out.to, out.total, out.page, out.limit], ["2026-03-01", "2026-03-31", 10, 1, 50]);
+    assert.deepEqual(Object.keys(out), ["from", "to", "total", "page", "limit", "rows"]);
+    assert.deepEqual(idsOf(out), fax.newestFirst);
+
+    const rows = Object.fromEntries(out.rows.map((row: any) => [row.fax_id, row]));
+    const finishedAt = async (faxId: string) => (await faxRow(faxId)).finishedAt.toISOString();
+    const ours = { did_number: ALICE_FAX, direction: "outbound", remote_number: FAR_END, failure_reason: null, rate: 0.007, refunded: false };
+    assert.deepEqual(rows[fax.all], {
+        fax_id: fax.all, created_at: "2026-03-03T09:00:00.000Z", finished_at: await finishedAt(fax.all), ...ours, status: "delivered",
+        /* Settled at 7: the carrier's later change of mind is not what the money is about. */
+        pages: 7, settled_pages: 7, allowance_pages: 6, charged_pages: 1, cost: 0.007,
+    });
+    assert.deepEqual(rows[fax.part], {
+        fax_id: fax.part, created_at: "2026-03-04T09:00:00.000Z", finished_at: null, ...ours, status: "sending",
+        /* Not settled yet: what was asked and charged for, and what is being held. */
+        pages: 7, settled_pages: null, allowance_pages: 4, charged_pages: 3, cost: 0.021,
+    });
+    assert.deepEqual(rows[fax.paid], {
+        fax_id: fax.paid, created_at: "2026-03-05T09:00:00.000Z", finished_at: await finishedAt(fax.paid), ...ours, status: "delivered",
+        pages: 1, settled_pages: 1, allowance_pages: 0, charged_pages: 1, cost: 0.007,
+    });
+    assert.deepEqual(rows[fax.more], {
+        fax_id: fax.more, created_at: "2026-03-06T09:00:00.000Z", finished_at: await finishedAt(fax.more), ...ours, status: "delivered",
+        pages: 5, settled_pages: 5, allowance_pages: 0, charged_pages: 5, cost: 0.035,
+    });
+    assert.deepEqual(rows[fax.lost], {
+        fax_id: fax.lost, created_at: "2026-03-02T09:00:00.000Z", finished_at: await finishedAt(fax.lost), ...ours, status: "failed",
+        failure_reason: "user_busy",
+        /* Four pages did not go; its four allowance pages went back, and there was no money to. */
+        pages: 4, settled_pages: 0, allowance_pages: 0, charged_pages: 0, cost: 0, refunded: true,
+    });
+    assert.deepEqual(rows[fax.legacy], {
+        fax_id: fax.legacy, created_at: "2026-03-07T09:00:00.000Z", finished_at: null, ...ours, status: "delivered",
+        pages: 5, settled_pages: 5, allowance_pages: 0, charged_pages: 5, cost: 0.035,
+    });
+    assert.deepEqual(rows[fax.uncharged], {
+        fax_id: fax.uncharged, created_at: "2026-03-08T09:00:00.000Z", finished_at: await finishedAt(fax.uncharged), ...ours, status: "delivered",
+        pages: 2, settled_pages: null, allowance_pages: 0, charged_pages: 0, cost: 0,
+    });
+    const received = { did_number: ALICE_FAX, direction: "inbound", remote_number: FAR_END, settled_pages: null, allowance_pages: 0, charged_pages: 0, rate: null, cost: 0, refunded: false };
+    assert.deepEqual(rows[fax.received], {
+        fax_id: fax.received, created_at: "2026-03-09T09:00:00.000Z", finished_at: await finishedAt(fax.received), ...received,
+        status: "received", failure_reason: null, pages: 3,
+    });
+    assert.deepEqual(rows[fax.notReceived], {
+        fax_id: fax.notReceived, created_at: "2026-03-10T09:00:00.000Z", finished_at: await finishedAt(fax.notReceived), ...received,
+        status: "failed", failure_reason: "sender_call_dropped", pages: 0,
+    });
+    assert.deepEqual(rows[fax.bobs], {
+        fax_id: fax.bobs, created_at: "2026-03-11T09:00:00.000Z", finished_at: null, ...ours, did_number: BOB_FAX, remote_number: BOB_FAR_END,
+        status: "queued", pages: 9, settled_pages: null, allowance_pages: 5, charged_pages: 4, cost: 0.028,
+    });
+
+    /* Money is a number of dollars, and nothing is below zero. */
+    for (const row of out.rows) {
+        for (const figure of ["pages", "allowance_pages", "charged_pages", "cost"]) {
+            assert.equal(typeof row[figure], "number", `${row.fax_id} ${figure}`);
+            assert.ok(row[figure] >= 0, `${row.fax_id} ${figure}`);
+        }
+        assert.ok(row.rate === null || (typeof row.rate === "number" && row.rate > 0), row.fax_id);
+        assert.ok(row.settled_pages === null || row.settled_pages >= 0, row.fax_id);
+        assert.equal(typeof row.refunded, "boolean", row.fax_id);
+    }
+});
+
+test("a line's history adds up to its usage: the same faxes, pages, charged pages, cost and allowance", async () => {
+    await aMonthOfFaxes();
+    const usage: any = await FaxRepository.usage({ lines: [ALICE_FAX, BOB_FAX], period: MARCH }, ALICE);
+    /* What the fixture is known to come to - so that "they agree" is not two zeros agreeing. */
+    assert.deepEqual(usage.lines, [
+        { line: ALICE_FAX, used: 10, faxes: 6, pages: 27, charged_pages: 15, cost: 0.105 },
+        { line: BOB_FAX, used: 5, faxes: 1, pages: 9, charged_pages: 4, cost: 0.028 },
+    ]);
+    for (const line of usage.lines) {
+        const { rows, total }: any = await marchOf({ lines: [line.line], limit: 200 });
+        assert.equal(rows.length, total);
+        /* Usage is of faxes sent that did not fail; the history has the others as well. */
+        const counted = rows.filter((row: any) => row.direction === "outbound" && row.status !== "failed");
+        const sum = (of: any[], figure: string) => Math.round(of.reduce((so, row) => so + row[figure], 0) * 10000) / 10000;
+        assert.deepEqual(
+            { line: line.line, used: sum(rows, "allowance_pages"), faxes: counted.length, pages: sum(counted, "pages"),
+                charged_pages: sum(counted, "charged_pages"), cost: sum(counted, "cost") },
+            line,
+        );
+    }
+});
+
+test("the history files a fax under the day it was created, even one whose allowance pages are another month's", async () => {
+    /* Claimed in the last second of February, recorded in the first of March:
+       February's usage counts it, and the history has it on the 1st of March. */
+    const turn = await viaAllowance(10, { allowance_period: "2026-02", pageCount: 2 });
+    await moveTo(turn.faxId, "2026-03-01T00:00:00.500Z");
+    assert.deepEqual(idsOf(await marchOf()), [turn.faxId]);
+    assert.equal((await FaxRepository.ledger({ from: "2026-02-01", to: "2026-02-28" }, ALICE) as any).total, 0);
+    assert.equal(((await FaxRepository.usage({ lines: [ALICE_FAX], period: "2026-02" }, ALICE)) as any).lines[0].faxes, 1);
+});
+
+test("from and to are whole days in UTC and both are included", async () => {
+    const at = ["2026-03-09T23:59:59.999Z", "2026-03-10T00:00:00.000Z", "2026-03-11T12:00:00.000Z", "2026-03-12T23:59:59.999Z", "2026-03-13T00:00:00.000Z"];
+    const ids: string[] = [];
+    for (const moment of at) {
+        const { faxId }: any = await FaxRepository.sendFax(sendBody(), ALICE);
+        await moveTo(faxId, moment);
+        ids.push(faxId);
+    }
+    const range = (from: string, to: string) => FaxRepository.ledger({ from, to }, ALICE) as Promise<any>;
+    assert.deepEqual(idsOf(await range("2026-03-10", "2026-03-12")), [ids[3], ids[2], ids[1]]);
+    assert.deepEqual(idsOf(await range("2026-03-10", "2026-03-10")), [ids[1]], "one day is the whole of that day");
+    assert.deepEqual(idsOf(await range("2026-03-09", "2026-03-09")), [ids[0]]);
+    assert.deepEqual(idsOf(await range("2026-03-13", "2026-03-13")), [ids[4]]);
+    const wide = await range("2026-01-01", "2026-12-31");
+    assert.deepEqual([wide.from, wide.to, wide.total], ["2026-01-01", "2026-12-31", 5]);
+});
+
+test("with no dates the history is of the current month, in UTC", async () => {
+    const now = new Date();
+    const first = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+    const thisMonth: any = await FaxRepository.sendFax(sendBody(), ALICE);
+    const justBefore: any = await FaxRepository.sendFax(sendBody(), ALICE);
+    const justAfter: any = await FaxRepository.sendFax(sendBody(), ALICE);
+    const firstMoment: any = await FaxRepository.sendFax(sendBody(), ALICE);
+    const lastMoment: any = await FaxRepository.sendFax(sendBody(), ALICE);
+    await FaxMessageModel.collection.updateOne({ faxId: justBefore.faxId }, { $set: { createdAt: new Date(first.getTime() - 1) } });
+    await FaxMessageModel.collection.updateOne({ faxId: justAfter.faxId }, { $set: { createdAt: next } });
+    await FaxMessageModel.collection.updateOne({ faxId: firstMoment.faxId }, { $set: { createdAt: first } });
+    await FaxMessageModel.collection.updateOne({ faxId: lastMoment.faxId }, { $set: { createdAt: new Date(next.getTime() - 1) } });
+
+    const out: any = await FaxRepository.ledger({}, ALICE);
+    assert.deepEqual([out.from, out.to], [first.toISOString().slice(0, 10), new Date(next.getTime() - 1).toISOString().slice(0, 10)]);
+    assert.deepEqual([out.page, out.limit, out.total], [1, 50, 3]);
+    assert.deepEqual(idsOf(out).sort(), [thisMonth.faxId, firstMoment.faxId, lastMoment.faxId].sort());
+    assert.equal(idsOf(out)[0], lastMoment.faxId, "newest first");
+    /* The repository is also called with no body at all. */
+    assert.equal((await FaxRepository.ledger(undefined, ALICE) as any).total, 3);
+});
+
+test("the history is paged, newest first, and a page never repeats or drops a fax made in the same moment", async () => {
+    const made: string[] = [];
+    for (let i = 0; i < 7; i += 1) made.push(((await FaxRepository.sendFax(sendBody(), ALICE)) as any).faxId);
+    /* Five of them in one millisecond; one earlier, one later. */
+    await FaxMessageModel.collection.updateMany({ faxId: { $in: made.slice(1, 6) } }, { $set: { createdAt: new Date("2026-03-10T10:00:00.000Z") } });
+    await moveTo(made[0], "2026-03-10T09:59:59.999Z");
+    await moveTo(made[6], "2026-03-10T10:00:00.001Z");
+    const expected = (await FaxMessageModel.find({}).sort({ createdAt: -1, _id: -1 }).lean()).map((row: any) => row.faxId);
+    assert.deepEqual([expected[0], expected[6]], [made[6], made[0]]);
+
+    const seen: string[] = [];
+    for (let page = 1; page <= 4; page += 1) {
+        const out = await marchOf({ page, limit: 2 });
+        assert.deepEqual([out.total, out.page, out.limit, out.rows.length], [7, page, 2, page === 4 ? 1 : 2], `page ${page}`);
+        seen.push(...idsOf(out));
+    }
+    assert.deepEqual(seen, expected);
+    /* The same page asked for twice is the same page. */
+    assert.deepEqual(idsOf(await marchOf({ page: 2, limit: 2 })), expected.slice(2, 4));
+
+    /* Past the end there are no rows, and the total is still the total. */
+    const past = await marchOf({ page: 5, limit: 2 });
+    assert.deepEqual([past.total, past.rows], [7, []]);
+    const far = await marchOf({ page: 999999999999999, limit: 200 });
+    assert.deepEqual([far.total, far.rows, far.page], [7, [], 999999999999999]);
+    /* Figures in quotes are still figures; 200 is the most one answer carries. */
+    assert.deepEqual(idsOf(await marchOf({ page: "2", limit: "3" })), expected.slice(3, 6));
+    assert.equal((await marchOf({ limit: 200 })).rows.length, 7);
+});
+
+test("the history can be narrowed to lines, a direction and a status, and is counted as narrowed", async () => {
+    const fax = await aMonthOfFaxes();
+    const alices = fax.newestFirst.filter((id) => id !== fax.bobs);
+    assert.deepEqual(idsOf(await marchOf({ lines: [ALICE_FAX] })), alices);
+    /* A line is its digits, however it is written and however often. */
+    assert.deepEqual(idsOf(await marchOf({ lines: ["12125550100", 12125550100, ALICE_FAX] })), alices);
+    assert.deepEqual(idsOf(await marchOf({ lines: [BOB_FAX] })), [fax.bobs]);
+    assert.equal((await marchOf({ lines: [BOB_FAX, ALICE_FAX] })).total, 10);
+    assert.deepEqual([(await marchOf({ lines: ["+12125550177"] })).total, (await marchOf({ lines: ["+12125550177"] })).rows], [0, []]);
+
+    assert.deepEqual(idsOf(await marchOf({ direction: "inbound" })), [fax.notReceived, fax.received]);
+    assert.equal((await marchOf({ direction: "outbound" })).total, 8);
+    assert.deepEqual(idsOf(await marchOf({ status: "failed" })), [fax.notReceived, fax.lost]);
+    assert.deepEqual(idsOf(await marchOf({ status: "received" })), [fax.received]);
+    assert.deepEqual(idsOf(await marchOf({ status: "delivered" })), [fax.uncharged, fax.legacy, fax.more, fax.paid, fax.all]);
+    /* Pending is every status that is not final: one queued, one sending. */
+    assert.deepEqual(idsOf(await marchOf({ status: "pending" })), [fax.bobs, fax.part]);
+    assert.deepEqual(idsOf(await marchOf({ status: "pending", lines: [ALICE_FAX] })), [fax.part]);
+    assert.deepEqual(idsOf(await marchOf({ direction: "outbound", status: "failed" })), [fax.lost]);
+    assert.deepEqual(idsOf(await marchOf({ direction: "inbound", status: "delivered" })), []);
+
+    /* The total, and the pages, are of what was let through. */
+    const paged = await marchOf({ lines: [ALICE_FAX], direction: "outbound", status: "delivered", page: 2, limit: 2 });
+    assert.deepEqual([paged.total, idsOf(paged)], [5, [fax.more, fax.paid]]);
+});
+
+test("the history is one question to the database however much is asked, and none at all for no line", async () => {
+    await aMonthOfFaxes();
+    const commands: string[] = [];
+    mongoose.set("debug", (collection: string, method: string) => { commands.push(`${collection}.${method}`); });
+    try {
+        const out = await marchOf({ lines: [ALICE_FAX, BOB_FAX, "+12125550177"], direction: "outbound", limit: 200 });
+        assert.equal(out.rows.length, 8);
+        assert.deepEqual(commands, ["fax_messages.aggregate"]);
+
+        commands.length = 0;
+        const none = await marchOf({ lines: [], page: 3, limit: 7 });
+        assert.deepEqual(none, { from: "2026-03-01", to: "2026-03-31", total: 0, page: 3, limit: 7, rows: [] });
+        assert.deepEqual(commands, [], "nobody's faxes are found without looking");
+    } finally {
+        mongoose.set("debug", false);
+    }
+});
+
+test("an empty list of lines is nobody's faxes - it is not every line", async () => {
+    const fax = await aMonthOfFaxes();
+    assert.equal((await marchOf()).total, 10, "the faxes are there to be had");
+    assert.deepEqual(await marchOf({ lines: [] }), { from: "2026-03-01", to: "2026-03-31", total: 0, page: 1, limit: 50, rows: [] });
+    assert.deepEqual(await marchOf({ lines: [], direction: "outbound", status: "delivered" }),
+        { from: "2026-03-01", to: "2026-03-31", total: 0, page: 1, limit: 50, rows: [] });
+    assert.equal(fax.newestFirst.length, 10);
+});
+
+test("another company's faxes are never in the history, even when its line is named", async () => {
+    const fax = await aMonthOfFaxes();
+    const theirs = await anotherCompanysFaxes();
+
+    /* Acme, asking for everything, for the other company's line, and for its own line that the other company once had. */
+    const everything = await marchOf({ limit: 200 });
+    assert.equal(everything.total, 10);
+    for (const id of theirs) assert.equal(idsOf(everything).includes(id), false, id);
+    assert.deepEqual([(await marchOf({ lines: [MALLORY_FAX] })).total, (await marchOf({ lines: [MALLORY_FAX] })).rows], [0, []]);
+    assert.deepEqual(idsOf(await marchOf({ lines: [MALLORY_FAX, BOB_FAX] })), [fax.bobs]);
+    assert.equal(idsOf(await marchOf({ lines: [ALICE_FAX], limit: 200 })).includes("theirs-on-alices-number"), false);
+
+    /* The other company, the same ways round: its own two, and none of Acme's ten. */
+    assert.deepEqual(idsOf(await marchOf({}, MALLORY)).sort(), [...theirs].sort());
+    assert.deepEqual(idsOf(await marchOf({ lines: [ALICE_FAX, BOB_FAX] }, MALLORY)), ["theirs-on-alices-number"]);
+    assert.equal((await marchOf({ lines: [BOB_FAX] }, MALLORY)).total, 0);
+});
+
+test("nothing in the body can widen the history beyond the caller's company", async () => {
+    await aMonthOfFaxes();
+    const theirs = await anotherCompanysFaxes();
+    const own = await marchOf({}, MALLORY);
+    const forged = {
+        companyId: ACME, companyUuid: ACME, company_uuid: ACME, company: ACME, "x-tenant-company_uuid": ACME,
+        user: ALICE, userUuid: "alice", user_uuid: "alice",
+        filters: { companyId: ACME }, where: { companyId: ACME }, match: { companyId: ACME }, $match: { companyId: ACME },
+        $or: [{ companyId: ACME }], $where: "true",
+    };
+    assert.deepEqual(await marchOf(forged, MALLORY), own);
+    assert.deepEqual(idsOf(own).sort(), [...theirs].sort());
+    assert.deepEqual((await marchOf({ ...forged, lines: [ALICE_FAX, BOB_FAX] }, MALLORY)).rows.map((row: any) => row.fax_id), ["theirs-on-alices-number"]);
+    /* A caller with no company at all has no faxes - not everybody's. */
+    assert.equal((await marchOf(forged, { ...MALLORY, companyUuid: "" })).total, 0);
+    assert.equal((await marchOf(forged, { ...MALLORY, companyUuid: undefined as any })).total, 0);
+});
+
+test("the history is the company's, whoever in it asks, and waits on neither the numbers table nor a person", async () => {
+    const fax = await aMonthOfFaxes();
+    /* default-api decides which lines a person may ask about; somebody who
+       looks after the account asks about a colleague's, or about them all. */
+    lookupDown = true;
+    assert.deepEqual(idsOf(await marchOf({ lines: [ALICE_FAX] }, BOB)), fax.newestFirst.filter((id) => id !== fax.bobs));
+    assert.equal((await marchOf({}, { ...BOB, userUuid: "nobody-in-particular" })).total, 10);
+});
+
+/* What a row of the history must never carry, under any name. */
+const DOCUMENT_FIELDS = [
+    "fileName", "mediaUrl", "storedMediaUrl", "originalMediaUrl", "previewUrl", "eventIds", "userUuid", "remoteUserUuid",
+    "remoteCompanyId", "remoteName", "companyId", "faxMessageId", "faxCost", "telnyx_details", "telnyx_api_key",
+    "telnyx_fax_connection_id", "document", "usageCreditsDeducted", "usageWalletDeducted",
+];
+const ROW_FIELDS = [
+    "fax_id", "created_at", "finished_at", "did_number", "direction", "remote_number", "status", "failure_reason",
+    "pages", "settled_pages", "allowance_pages", "charged_pages", "rate", "cost", "refunded",
+];
+
+test("the history is of the fax and never of the document: no name, no address, no preview, nobody's id", async () => {
+    /* A record with every one of them filled in - more than the service itself ever stores. */
+    await FaxMessageModel.collection.insertOne({
+        faxId: "fax-with-everything", faxMessageId: THREAD, companyId: ACME, userUuid: "LEAK-owner-uuid", direction: "outbound",
+        from: ALICE_FAX, to: FAR_END, localNumber: ALICE_FAX, remoteNumber: FAR_END, status: "delivered", failureReason: null,
+        pageCount: 7, carrierPageCount: 7, settledPages: 7, settledCost: 0.049, settledChargedPages: 7,
+        fileName: "LEAK-diagnosis.pdf",
+        mediaUrl: `https://api.example.test/api/media/direct/${ACME}/fax/LEAK-media.pdf`,
+        storedMediaUrl: `https://api.example.test/api/media/direct/${ACME}/fax/LEAK-stored.pdf`,
+        originalMediaUrl: "https://carrier.example/LEAK-original.pdf",
+        previewUrl: "https://carrier.example/LEAK-preview.pdf",
+        faxRate: 0.007, faxCost: 0.049, usageChargeDeducted: true, usageWebhookFulfilled: true, usageCreditsDeducted: 0.02, usageWalletDeducted: 0.029,
+        remoteUserUuid: "LEAK-remote-user-uuid", remoteCompanyId: "LEAK-remote-company", remoteName: "LEAK Remote Name",
+        eventIds: ["LEAK-event-1", "LEAK-event-2"],
+        telnyx_details: { telnyx_api_key: `LEAK-${API_KEY}`, telnyx_fax_connection_id: "LEAK-connection" },
+        telnyx_api_key: `LEAK-${API_KEY}`, telnyx_fax_connection_id: "LEAK-connection", document: "LEAK %PDF-1.4 the raw document",
+        createdAt: new Date("2026-03-20T09:00:00.000Z"), updatedAt: new Date(), finishedAt: new Date("2026-03-20T09:02:00.000Z"),
+    });
+    /* And faxes as the service makes them: one sent to somebody on the platform, one received and stored. */
+    const sent: any = await FaxRepository.sendFax(
+        sendBody({ mediaUrl: docUrl(ACME, "LEAK-sent.pdf"), receiver_uuid: "LEAK-receiver-uuid", receiver_companyId: "LEAK-receiver-company", receiver_full_name: "LEAK Receiver" }), ALICE);
+    await FaxRepository.handleWebhook(event("fax.delivered", sent.faxId, {
+        page_count: 7, original_media_url: "https://carrier.example/LEAK-original-2.pdf", preview_url: "https://carrier.example/LEAK-preview-2.pdf",
+    }, { eventId: "LEAK-event-3" }), ALICE);
+    await FaxRepository.handleWebhook(inbound("fax.received", "LEAKY-in", { page_count: 2, media_url: "https://carrier.example/tmp/LEAK-in.pdf" }, { eventId: "LEAK-event-4" }), ALICE);
+    await moveTo(sent.faxId, "2026-03-21T09:00:00.000Z");
+    await moveTo("LEAKY-in", "2026-03-22T09:00:00.000Z");
+    const kept: any = await faxRow("LEAKY-in");
+    assert.ok(kept.storedMediaUrl && kept.fileName && kept.mediaUrl, "the record itself has the document's name and addresses");
+
+    const out = await marchOf();
+    assert.equal(out.total, 3);
+    for (const row of out.rows) assert.deepEqual(Object.keys(row), ROW_FIELDS, row.fax_id);
+    assert.deepEqual(out.rows[2], {
+        fax_id: "fax-with-everything", created_at: "2026-03-20T09:00:00.000Z", finished_at: "2026-03-20T09:02:00.000Z",
+        did_number: ALICE_FAX, direction: "outbound", remote_number: FAR_END, status: "delivered", failure_reason: null,
+        pages: 7, settled_pages: 7, allowance_pages: 0, charged_pages: 7, rate: 0.007, cost: 0.049, refunded: false,
+    });
+
+    const said = JSON.stringify(out);
+    /* The one value above that is allowed out is a fax id; nothing else marked LEAK is. */
+    assert.equal(said.replace(/"fax_id":"LEAKY-in"/g, "").includes("LEAK"), false, said);
+    for (const value of [".pdf", "/api/media/", "carrier.example", "https://", "http://", API_KEY, ACME, "alice", "Received fax", "inbound-", "contract"]) {
+        assert.equal(said.includes(value), false, value);
+    }
+    for (const hidden of DOCUMENT_FIELDS) assert.equal(said.includes(`"${hidden}"`), false, hidden);
+});
+
+test("a history question that is not well formed is refused, with one sentence, and nothing is looked up", async () => {
+    await aMonthOfFaxes();
+    const commands: string[] = [];
+    mongoose.set("debug", (collection: string, method: string) => { commands.push(`${collection}.${method}`); });
+    try {
+        const refused = (body: Record<string, any>, sentence: RegExp) => rejects(FaxRepository.ledger(body, ALICE), 422, sentence);
+        await refused({ limit: 201 }, /^Limit must be a whole number from 1 to 200$/);
+        await refused({ limit: 0 }, /^Limit must be a whole number from 1 to 200$/);
+        await refused({ limit: "lots" }, /^Limit must be a whole number from 1 to 200$/);
+        await refused({ page: 0 }, /^Page must be a whole number, 1 or more$/);
+        await refused({ page: -1 }, /^Page must be a whole number, 1 or more$/);
+        await refused({ page: 1.5 }, /^Page must be a whole number, 1 or more$/);
+        await refused({ from: "2026-02-30" }, /^From must be a date, as YYYY-MM-DD$/);
+        await refused({ from: "March" }, /^From must be a date, as YYYY-MM-DD$/);
+        await refused({ from: "2026-3-1", to: "2026-03-31" }, /^From must be a date, as YYYY-MM-DD$/);
+        await refused({ from: { $gt: "" } }, /^From must be a date, as YYYY-MM-DD$/);
+        await refused({ from: "2026-03-01", to: "2026-03-32" }, /^To must be a date, as YYYY-MM-DD$/);
+        await refused({ from: "2026-03-01", to: "2026-04-31" }, /^To must be a date, as YYYY-MM-DD$/);
+        await refused({ from: "2026-03-02", to: "2026-03-01" }, /^From must not be after to$/);
+        await refused({ direction: "sideways" }, /^Direction must be outbound or inbound$/);
+        await refused({ direction: { $ne: "inbound" } }, /^Direction must be outbound or inbound$/);
+        await refused({ status: "queued" }, /^Status must be delivered, received, failed or pending$/);
+        await refused({ status: { $ne: "failed" } }, /^Status must be delivered, received, failed or pending$/);
+        await refused({ lines: ALICE_FAX }, /^Lines must be a list of up to 1000 fax numbers$/);
+        await refused({ lines: null }, /^Lines must be a list of up to 1000 fax numbers$/);
+        await refused({ lines: [ALICE_FAX, "nope"] }, /^Lines must be a list of up to 1000 fax numbers$/);
+        await refused({ lines: [{ $ne: "" }] }, /^Lines must be a list of up to 1000 fax numbers$/);
+        await refused({ lines: { $exists: false } }, /^Lines must be a list of up to 1000 fax numbers$/);
+        await refused({ lines: new Array(1001).fill(ALICE_FAX) }, /^Lines must be a list of up to 1000 fax numbers$/);
+        /* ...even for no line at all: the shape of the question is checked first. */
+        await refused({ lines: [], limit: 201 }, /^Limit must be a whole number/);
+        assert.deepEqual(commands, []);
+    } finally {
+        mongoose.set("debug", false);
+    }
+});
+
+/* --- the carrier's credentials, in a header ------------------------------------ */
+
+/* The controller itself, as the router calls it, with something standing in
+   for the request and the response. default-api sends the credentials in the
+   `x-fax-carrier` header; the request's body is what the service's request log
+   writes down. */
+const HEADER_KEY = "KEY-in-the-header-that-must-never-be-stored";
+const carrierHeader = (details: unknown = { telnyx_api_key: HEADER_KEY, telnyx_fax_connection_id: "header-connection" }) =>
+    ({ "x-fax-carrier": JSON.stringify(details) });
+const { telnyx_details: bodyCredentials, ...sendBodyWithoutCredentials } = sendBody();
+const throughController = async (body: any, headers: Record<string, any> = {}, user = ALICE) => {
+    const request: any = { body, headers, user };
+    const answer: any = { status: 0, sent: null };
+    const response: any = {
+        status(code: number) { answer.status = code; return response; },
+        send(payload: any) { answer.sent = JSON.parse(JSON.stringify(payload)); return response; },
+    };
+    const quiet = console.error;
+    console.error = () => {};
+    try {
+        await new FaxController().sendFax(request, response);
+    } finally {
+        console.error = quiet;
+    }
+    return { status: answer.status as number, sent: answer.sent as any, request };
+};
+
+test("credentials in the x-fax-carrier header: the fax goes out on them, and the request's body never holds them", async () => {
+    const body = { ...sendBodyWithoutCredentials, idempotency_key: "header-transport-key-1" };
+    const before = JSON.stringify(body);
+    const out = await throughController(body, carrierHeader());
+
+    assert.equal(out.status, 200);
+    assert.deepEqual([out.sent.success, out.sent.data.message, out.sent.data.result.status], [true, "Fax queued", "queued"]);
+    assert.equal(carrierCalls.length, 1);
+    assert.deepEqual([carrierCalls[0].apiKey, carrierCalls[0].connectionId, carrierCalls[0].from, carrierCalls[0].to],
+        [HEADER_KEY, "header-connection", ALICE_FAX, FAR_END]);
+
+    /* What the request log would write: the body as it arrived, with no credentials in it. */
+    assert.equal(out.request.body, body);
+    assert.equal(JSON.stringify(out.request.body), before);
+    assert.equal("telnyx_details" in out.request.body, false);
+    assert.equal(JSON.stringify(out.request.body).includes(HEADER_KEY), false);
+
+    /* The same answers, the same idempotency: the key sent the fax once. */
+    const again = await throughController(body, carrierHeader());
+    assert.deepEqual([again.status, again.sent.data.result.duplicate, again.sent.data.result.faxId], [200, true, out.sent.data.result.faxId]);
+    assert.equal(carrierCalls.length, 1);
+});
+
+test("credentials in the body still send a fax, for a default-api that has not changed yet", async () => {
+    const out = await throughController(sendBody());
+    assert.equal(out.status, 200);
+    assert.deepEqual([carrierCalls[0].apiKey, carrierCalls[0].connectionId], [API_KEY, "3061048511446386562"]);
+});
+
+test("sent both ways, the header's credentials are the ones the carrier is called with", async () => {
+    const body = sendBody();
+    const out = await throughController(body, carrierHeader());
+    assert.equal(out.status, 200);
+    assert.deepEqual([carrierCalls[0].apiKey, carrierCalls[0].connectionId], [HEADER_KEY, "header-connection"]);
+    assert.deepEqual(out.request.body.telnyx_details, bodyCredentials, "and the body's own are left as they arrived");
+});
+
+test("with credentials in neither place, or a header that cannot be read, nothing is claimed and nothing is sent", async () => {
+    const refusedBody = { ...sendBodyWithoutCredentials, idempotency_key: "header-transport-key-2" };
+    const cases: Array<[string, any, Record<string, any>]> = [
+        ["neither", refusedBody, {}],
+        ["an empty header", refusedBody, { "x-fax-carrier": "" }],
+        ["a header that is not JSON", refusedBody, { "x-fax-carrier": `telnyx_api_key=${HEADER_KEY}` }],
+        ["a header with no connection", refusedBody, carrierHeader({ telnyx_api_key: HEADER_KEY })],
+        ["a header with no key", refusedBody, carrierHeader({ telnyx_fax_connection_id: "header-connection" })],
+        ["a header with empty strings", refusedBody, carrierHeader({ telnyx_api_key: " ", telnyx_fax_connection_id: "" })],
+        ["a header sent twice", refusedBody, { "x-fax-carrier": [JSON.stringify({ telnyx_api_key: HEADER_KEY, telnyx_fax_connection_id: "c" })] }],
+        /* Not passed over in favour of the body: a header that cannot be read is a fault to be seen. */
+        ["a broken header beside good credentials in the body", { ...sendBody(), idempotency_key: "header-transport-key-2" }, { "x-fax-carrier": `{"telnyx_api_key":"${HEADER_KEY}"` }],
+        ["empty credentials in the body", { ...refusedBody, telnyx_details: {} }, {}],
+    ];
+    for (const [what, body, headers] of cases) {
+        const out = await throughController(body, headers);
+        assert.equal(out.status, 422, what);
+        assert.deepEqual([out.sent.success, out.sent.error.message], [false, "Fax is not configured for this account."], what);
+        assert.equal(JSON.stringify(out.sent).includes(HEADER_KEY), false, `${what}: the header is not said back`);
+    }
+    assert.equal(carrierCalls.length, 0);
+    assert.equal(await FaxSendClaimModel.countDocuments({}), 0);
+    assert.equal(await FaxMessageModel.countDocuments({}), 0);
+});
+
+test("credentials that came in the header are never stored or returned either", async () => {
+    const out = await throughController({ ...sendBodyWithoutCredentials, idempotency_key: "header-transport-key-3" }, carrierHeader());
+    assert.equal(out.status, 200);
+    await FaxRepository.handleWebhook(event("fax.delivered", out.sent.data.result.faxId, { page_count: 7 }), ALICE);
+    const everything = JSON.stringify([
+        out.sent, await FaxMessageModel.find({}).lean(), await FaxThreadModel.find({}).lean(), await FaxSendClaimModel.find({}).lean(),
+        await FaxAllowanceModel.find({}).lean(), await FaxRepository.ledger({}, ALICE),
+    ]);
+    assert.equal(await FaxSendClaimModel.countDocuments({}), 1);
+    for (const secret of [HEADER_KEY, "header-connection", "telnyx_api_key", "telnyx_details", "x-fax-carrier"]) {
+        assert.equal(everything.includes(secret), false, secret);
     }
 });
