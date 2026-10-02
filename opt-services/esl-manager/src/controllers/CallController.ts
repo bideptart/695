@@ -12,6 +12,7 @@ import {
   transcriptionDbPath,
 } from "../store";
 import { ESLController, fsServer } from "./ESLController";
+import { parseValetInfo } from "./ParkController";
 const dispatch = store.dispatch;
 import { NatsController } from "./NatsController";
 import { TranscriptController } from "./TranscriptController";
@@ -374,9 +375,54 @@ export class CallController {
       return;
     }
     const lot = `park-${domain}`;
-    const slot = await __nextParkSlot(lot);
-    console.log(`Park: valet_park on ${leg} lot=${lot} slot=${slot || "auto"} owner=${owner}`);
-    ESLController.execute("valet_park", slot ? `${lot} ${slot}` : `${lot} auto in 71 79`, leg);
+    /* MCM_PARK_PANEL: the slots in use, read from the switch right before
+       parking. null means the switch did not answer. */
+    let taken: Set<string> | null = null;
+    try {
+      const xml = await ESLController.api("valet_info", lot);
+      if (String(xml || "").includes("<lots")) {
+        taken = new Set(parseValetInfo(xml, lot).map((row) => row.slot));
+      }
+    } catch (err) {
+      console.warn("Park: valet_info failed", err);
+    }
+    const wanted = String(data?.slot ?? "").replace(/\D/g, "");
+    let slot = "";
+    if (wanted) {
+      if (!/^7[1-9]$/.test(wanted)) {
+        console.warn(`Park: refused, slot ${wanted} is not 71-79 lot=${lot} owner=${owner}`);
+        return;
+      }
+      /* valet_park on an occupied slot picks the parked call UP: sending a
+         second caller there would join two customers to each other. */
+      if (!taken || taken.has(wanted)) {
+        console.warn(`Park: refused, slot ${wanted} is ${taken ? "occupied" : "unverified"} lot=${lot} owner=${owner}`);
+        return;
+      }
+      slot = wanted;
+    } else if (taken) {
+      for (let candidate = 71; candidate <= 79; candidate++) {
+        if (!taken.has(String(candidate))) {
+          slot = String(candidate);
+          break;
+        }
+      }
+      if (!slot) {
+        console.warn(`Park: refused, every slot is in use lot=${lot} owner=${owner}`);
+        return;
+      }
+    }
+    const destination = slot ? `${lot} ${slot}` : `${lot} auto in 71 79`;
+    /* -bleg moves the party the agent is talking to, in either call direction. */
+    const reply = String(
+      await ESLController.api("uuid_transfer", `${leg} -bleg 'valet_park:${destination}' inline`),
+    ).trim();
+    console.log(`Park: partner of ${leg} -> lot=${lot} slot=${slot || "auto"} owner=${owner} reply=${reply || "none"}`);
+    if (!reply.startsWith("+OK")) return;
+    /* The customer is in the lot; the agent's own leg has nobody on it now. */
+    setTimeout(() => {
+      ESLController.api("uuid_kill", `${leg} NORMAL_CLEARING`).catch(() => undefined);
+    }, 800);
   }
 
   public static async hangupUuid(data) {

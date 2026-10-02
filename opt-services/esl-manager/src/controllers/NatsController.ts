@@ -1,6 +1,7 @@
 "use strict";
 import { connect, JSONCodec } from "nats";
 import { CallController } from "./CallController";
+import { ParkController } from "./ParkController";
 import { CampaignController } from "./CampaignController";
 import { CallCenterController } from "./CallCenterController";
 import { TranscriptController } from "./TranscriptController";
@@ -171,6 +172,25 @@ export class NatsController {
               break;
           }
           // CallController.eslEvent(jc.decode(m.data));
+        }
+      })();
+
+      // callcenter.park.lots  {domain}  -> every call parked in that tenant's lot (read-only)
+      const parkSub = nc.subscribe("callcenter.park.lots");
+      (async () => {
+        for await (const m of parkSub) {
+          let response: any;
+          try {
+            const req: any = jc.decode(m.data);
+            response = await ParkController.parkLots({ domain: req?.domain, fsServer: req?.fsServer });
+          } catch (err) {
+            response = { ok: false, lot: "", rows: [], error: err?.message || "park lots failed" };
+          }
+          try {
+            m.respond(jc.encode({ response }));
+          } catch (err) {
+            console.warn("callcenter.park.lots respond failed:", err?.message || err);
+          }
         }
       })();
 
