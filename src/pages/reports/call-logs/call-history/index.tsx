@@ -952,9 +952,9 @@ const CallHistory = ({
           setDropdownVal,
         }}
       />
-      {/* Quiet outline buttons, each named on hover; they used to be three
-          blue-bordered squares louder than the report itself. Filter stays
-          lit while its row is open. */}
+      {/* Icon buttons, each named on hover. Their size and colour come from
+          the Directory toolbar (.contacts-toolbar, set by ReportsPageLayout),
+          like Upload / Export on Contacts. Filter stays lit while open. */}
       <Button
         type="button"
         variant="outline"

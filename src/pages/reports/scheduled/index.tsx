@@ -294,7 +294,9 @@ const ScheduledReports = () => {
                 setDrawerOpen(true);
               }}
             >
-              <Icon name="Plus" className="h-3 w-3" /> New schedule
+              {/* Text in a span: the Directory toolbar squares off any button
+                  that holds an icon and no span (its upload/export buttons). */}
+              <Icon name="Plus" className="h-3 w-3" /> <span>New schedule</span>
             </Button>
           </div>
         ) : undefined
