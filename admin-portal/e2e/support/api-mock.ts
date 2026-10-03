@@ -1,4 +1,5 @@
 import type { Page, Route } from "@playwright/test";
+import { companyLogs, dashboardAnswer, type DashboardScenario } from "./dashboard-mock";
 
 /*
  * The mocked admin API - the one place every request of the back office is
@@ -1064,6 +1065,14 @@ export type MockOptions = {
    *   "stock.fax"           is_fax_line null on every stock number
    */
   couldNotRead?: ("plan.companies" | "plan.addons" | "fax.included_pages" | "stock.fax")[];
+  /**
+   * What POST admin/dashboard answers (e2e/support/dashboard-mock.ts):
+   * "full" (the default) - every series, calls as the server's stand-in of
+   * noughts; "calls" - calls read for real too; "nothing" - empty lists.
+   */
+  dashboard?: DashboardScenario;
+  /** "real": the company list's `logs` keyed as the server keys them (total, active_plan, ...). */
+  companyLogs?: "real";
   /** Decide a refusal request by request: answer one to refuse it. */
   refuseIf?: (call: { path: string; method: string; body: Json | null }) => Refusal | null | undefined;
 };
@@ -1340,10 +1349,13 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
           listOf(paged(rows, pageNo, limit), {
             total: rows.length,
             totalItems: rows.length,
-            logs: [
-              { key: "total_companies", count: rows.length, date: null },
-              { key: "active_companies", count: rows.filter((row) => row.plan_status === "ACTIVE").length, date: null },
-            ],
+            logs:
+              options.companyLogs === "real"
+                ? companyLogs()
+                : [
+                    { key: "total_companies", count: rows.length, date: null },
+                    { key: "active_companies", count: rows.filter((row) => row.plan_status === "ACTIVE").length, date: null },
+                  ],
             planBreakdown: [],
           }),
         );
@@ -1368,7 +1380,7 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
         if (row && body?.action) row.plan_status = body.action;
         return json({ success: true, message: "Status updated successfully" });
       }
-      if (is("POST", "admin/dashboard")) return json(resultOf({ userGraph: [], billingGraph: [], meetingGraph: [], callGraph: [] }));
+      if (is("POST", "admin/dashboard")) return json(dashboardAnswer(options.dashboard ?? "full"));
 
       /* The Manage drawer. */
       if (under("GET", "admin/company-ops/history")) {
