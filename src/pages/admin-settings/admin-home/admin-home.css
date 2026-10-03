@@ -147,7 +147,10 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
   gap: 16px;
-  align-items: stretch;
+  /* Each card is as tall as its own screens: a two-screen card stays short
+     rather than stretching to the tallest card in its row. Cards are sorted
+     largest first, so a row holds cards of similar size. */
+  align-items: start;
 }
 .mcm-ah-card {
   display: flex;
