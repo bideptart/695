@@ -57,8 +57,13 @@ const CampaignLogs = () => {
     <div className="mcm-cadm mcm-cadm--stats flex flex-col w-full">
       <div className="mcm-cadm-head flex items-center justify-between p-3 border-b border-gray-200 min-h-[65px] bg-white">
         <p className="mcm-cadm-title text-gray-900 font-semibold text-lg flex items-center gap-1">Campaign Logs</p>
-        <div className="flex items-center gap-2 filters">
+        {/* Each filter has its own width. With none, the row squeezed them to
+            whatever was left and "Select campaign type" (146px of text) got a
+            130px box - the end of it ran under the arrow. 210px holds the
+            longest placeholder with room to spare; wraps on narrow screens. */}
+        <div className="flex flex-wrap items-center justify-end gap-2 filters">
           <CustomSelect
+            className="w-[210px] shrink-0"
             isClearable
             placeholder="Select campaign type"
             options={campaignTypeOptions || []}
@@ -72,6 +77,7 @@ const CampaignLogs = () => {
             inputClass="team_chat"
           />
           <CustomSelect
+            className="w-[210px] shrink-0"
             isClearable
             placeholder="Select campaign name"
             isLoading={isPendingDepartmentList}
@@ -94,7 +100,7 @@ const CampaignLogs = () => {
           />
           {!campaign?.value ? (
             <CustomTooltip text="Please select campaign name first" side="top">
-              <div className="w-full cursor-not-allowed">
+              <div className="w-[180px] shrink-0 cursor-not-allowed">
                 <CustomSelect
                   isDisabled
                   isClearable
@@ -108,6 +114,7 @@ const CampaignLogs = () => {
             </CustomTooltip>
           ) : (
             <CustomSelect
+              className="w-[180px] shrink-0"
               isClearable
               placeholder="Disposition"
               isLoading={isPendingDepartmentList}

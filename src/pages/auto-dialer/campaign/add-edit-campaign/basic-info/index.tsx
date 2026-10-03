@@ -10,6 +10,7 @@ import { ISELECTVALUE } from '@/interfaces/api-interfaces';
 import { useFormContext } from 'react-hook-form';
 import { getBelongsToIcons } from '@/pages/integration/constant';
 import { useOrganization } from '@/hooks/use-organisation';
+import RequiredMark from '@/components/custom/required-mark';
 const LeadGroupOptionView = ({ option, context }: any) => {
   const isMenu = context === 'menu';
   if (!isMenu) {
@@ -124,7 +125,11 @@ const BasicInformation: FC<any> = ({
       <div className="mcm-cw-card mcm-cw-row flex w-full flex-col gap-6 md:flex-row">
         <div className="flex flex-col gap-1.5 w-full">
           <Input
-            label="Name"
+            label={
+              <>
+                Name <RequiredMark />
+              </>
+            }
             placeholder="Enter campaign name"
             {...register('name')}
             error={(errors as any)?.name?.message}
@@ -133,7 +138,11 @@ const BasicInformation: FC<any> = ({
         </div>
         <div className="flex flex-col gap-1.5 w-full">
           <CustomSelect
-            label={'Site'}
+            label={
+              <>
+                Site <RequiredMark />
+              </>
+            }
             placeholder="Select Option"
             isDisabled={isCampaignLocked(campaignStatus, watch('dialMethod'))}
             options={dataSiteList?.map((site: { name: string; uuid: string }) => ({
@@ -160,7 +169,16 @@ const BasicInformation: FC<any> = ({
               assigned and would otherwise see an empty list. */}
           <CustomSelect
             placeholder="Select Option"
-            label={isInbound ? 'Number customers call' : rotateCallerId ? 'Outgoing numbers (local presence pool)' : 'Outgoing number'}
+            label={
+              <>
+                {isInbound
+                  ? 'Number customers call'
+                  : rotateCallerId
+                    ? 'Outgoing numbers (local presence pool)'
+                    : 'Outgoing number'}{' '}
+                <RequiredMark />
+              </>
+            }
             isDisabled={leadLock.locked}
             options={callerIdOptions}
             handleChange={(e: any) => {
@@ -213,7 +231,11 @@ const BasicInformation: FC<any> = ({
         <div className="flex flex-col gap-1.5 w-full">
           <CustomSelect
             placeholder="Select Option"
-            label={'Leads'}
+            label={
+              <>
+                Leads <RequiredMark />
+              </>
+            }
             isDisabled={leadLock.locked}
             options={leadGroupOptions}
             handleChange={(e: ISELECTVALUE | null) => {

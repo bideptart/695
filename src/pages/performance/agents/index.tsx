@@ -12,6 +12,7 @@ import AnalyticsHeader, { Zone, rangeWordOf } from '../queues/qp-header';
 import { clock, plural } from '../queues/qp-utils';
 import '../queues/qp.css';
 import './agents.css';
+import InfoTip from '@/pages/performance/info-tip';
 
 /**
  * Analytics > Agents, in the same design as Queue performance: live tiles that
@@ -71,13 +72,15 @@ const Tile = ({
     type="button"
     className={`qp-tile${selected ? ' is-selected' : ''}`}
     onClick={onClick}
-    title={`${hint} Click to ${selected ? 'show everyone' : 'show only these people'} in the table.`}
     aria-pressed={selected}
   >
     <span className="qp-tile-top">
-      <span className={`qp-chip ${tone}`} aria-hidden="true">
-        <Ic n={icon} size={15} />
-      </span>
+      {/* On the icon, not the whole tile - see the note in queues/index.tsx. */}
+      <InfoTip tip={`${hint} Click to ${selected ? 'show everyone' : 'show only these people'} in the table.`}>
+        <span className={`qp-chip ${tone} has-tip`}>
+          <Ic n={icon} size={15} />
+        </span>
+      </InfoTip>
       <span className="qp-dot is-on" aria-hidden="true" />
     </span>
     <span className="qp-micro">{label}</span>
@@ -232,7 +235,7 @@ const AgentsPage = ({
             icon="user"
             tone="online"
             label="Online now"
-            hint="People with the console open right now. Closing the tab turns someone offline within seconds, even though they stay signed in."
+            hint="People with the console open right now. Closing the tab turns someone offline."
             selected={filter === 'online'}
             onClick={() => toggle('online')}
             sub={`console open · of ${plural(rows.length, 'person', 'people')}`}
@@ -285,53 +288,61 @@ const AgentsPage = ({
             </div>
           </div>
           <dl className="qp-kpis qa-kpis">
-            <div title="Calls these people answered in the selected range.">
-              <dt className="qp-micro">Handled</dt>
-              <dd>
-                <span className="v qp-mono">
-                  <Eased value={isLoading ? null : handled} />
+            <InfoTip tip="Calls these people answered in this range. Calls they placed are counted separately.">
+              <div>
+                <dt className="qp-micro">Handled</dt>
+                <dd>
+                  <span className="v qp-mono">
+                    <Eased value={isLoading ? null : handled} />
+                  </span>
+                  <small>calls</small>
+                </dd>
+                <p className="qp-explain">
+                  {top && top.handledToday > 0 ? `most by ${top.name} (${top.handledToday})` : `no calls handled ${rangeWord}`}
+                </p>
+              </div>
+            </InfoTip>
+            <InfoTip tip="Time on an answered call, hello to hang-up. Wrap-up is not counted.">
+              <div>
+                <dt className="qp-micro">Avg handle time</dt>
+                <dd>
+                  <span className="v qp-mono">
+                    <Eased value={isLoading ? null : avgHandleSec} format={(n) => clock(n)} />
+                  </span>
+                </dd>
+                <p className="qp-explain">talk time per answered call</p>
+              </div>
+            </InfoTip>
+            <InfoTip tip="Every agent's talk time in this range, added together.">
+              <div>
+                <dt className="qp-micro">Talk time</dt>
+                <dd>
+                  <span className="v qp-mono">
+                    <Eased value={isLoading ? null : talkMinutes} format={(n) => minutesText(n)} />
+                  </span>
+                </dd>
+                <p className="qp-explain">combined, all agents</p>
+              </div>
+            </InfoTip>
+            <InfoTip tip="Calls these people took, and calls they placed, in this range.">
+              <div>
+                <dt className="qp-micro">Incoming / outgoing</dt>
+                <dd>
+                  <span className="v qp-mono">
+                    <Eased value={isLoading ? null : incoming} />
+                    <span className="qa-slash">/</span>
+                    <Eased value={isLoading ? null : outgoing} />
+                  </span>
+                </dd>
+                <span className="qa-inout" aria-hidden="true">
+                  <i className="in" style={{ width: inTotal ? `${(incoming / inTotal) * 100}%` : '0%' }} />
+                  <i className="out" style={{ width: inTotal ? `${(outgoing / inTotal) * 100}%` : '0%' }} />
                 </span>
-                <small>calls</small>
-              </dd>
-              <p className="qp-explain">
-                {top && top.handledToday > 0 ? `most by ${top.name} (${top.handledToday})` : `no calls handled ${rangeWord}`}
-              </p>
-            </div>
-            <div title="Average time on an answered call.">
-              <dt className="qp-micro">Avg handle time</dt>
-              <dd>
-                <span className="v qp-mono">
-                  <Eased value={isLoading ? null : avgHandleSec} format={(n) => clock(n)} />
-                </span>
-              </dd>
-              <p className="qp-explain">talk time per answered call</p>
-            </div>
-            <div title="Time spent on calls, everyone combined.">
-              <dt className="qp-micro">Talk time</dt>
-              <dd>
-                <span className="v qp-mono">
-                  <Eased value={isLoading ? null : talkMinutes} format={(n) => minutesText(n)} />
-                </span>
-              </dd>
-              <p className="qp-explain">combined, all agents</p>
-            </div>
-            <div title="Calls these people received and made in the selected range.">
-              <dt className="qp-micro">Incoming / outgoing</dt>
-              <dd>
-                <span className="v qp-mono">
-                  <Eased value={isLoading ? null : incoming} />
-                  <span className="qa-slash">/</span>
-                  <Eased value={isLoading ? null : outgoing} />
-                </span>
-              </dd>
-              <span className="qa-inout" aria-hidden="true">
-                <i className="in" style={{ width: inTotal ? `${(incoming / inTotal) * 100}%` : '0%' }} />
-                <i className="out" style={{ width: inTotal ? `${(outgoing / inTotal) * 100}%` : '0%' }} />
-              </span>
-              <p className="qp-explain">
-                {inTotal ? `${Math.round((incoming / inTotal) * 100)}% incoming · ${Math.round((outgoing / inTotal) * 100)}% outgoing` : '—'}
-              </p>
-            </div>
+                <p className="qp-explain">
+                  {inTotal ? `${Math.round((incoming / inTotal) * 100)}% incoming · ${Math.round((outgoing / inTotal) * 100)}% outgoing` : '—'}
+                </p>
+              </div>
+            </InfoTip>
           </dl>
         </section>
 
@@ -345,7 +356,8 @@ const AgentsPage = ({
               </div>
             </div>
             <div className="qp-mix-body">
-              <div className="qp-donut" title={rows.length ? `${online} of ${rows.length} online` : 'Nobody on the roster yet'}>
+              <InfoTip tip={rows.length ? `${online} of ${rows.length} people on the roster are on duty this second.` : 'Nobody on the roster yet.'}>
+              <div className="qp-donut">
                 <svg viewBox="0 0 132 132" width="132" height="132" aria-hidden="true">
                   <g transform="rotate(-90 66 66)">
                     <circle cx="66" cy="66" r="52" className="track" />
@@ -367,14 +379,17 @@ const AgentsPage = ({
                   <span>Online</span>
                 </div>
               </div>
+              </InfoTip>
               <ul className="qp-mix-legend">
                 {donutParts.map((p) => (
-                  <li key={p.key} title={p.hint}>
+                  <InfoTip key={p.key} tip={p.hint}>
+                  <li>
                     <i className={`qa-${p.key}`} aria-hidden="true" />
                     <span className="l">{p.label}</span>
                     <b className="qp-mono">{p.value}</b>
                     <span className="qp-mono p">{rows.length ? `${Math.round((p.value / rows.length) * 100)}%` : '—'}</span>
                   </li>
+                  </InfoTip>
                 ))}
               </ul>
             </div>
@@ -397,7 +412,7 @@ const AgentsPage = ({
                   const total = r.incomingCalls + r.outgoingCalls;
                   return (
                     <li key={r.uuid || r.extension}>
-                      <button type="button" onClick={() => setSearch(r.name)} title={`Show ${r.name} in the table`}>
+                      <button type="button" onClick={() => setSearch(r.name)} aria-label={`Show ${r.name} in the table`}>
                         <span className="top">
                           <span className="n">{r.name}</span>
                           <b className="qp-mono">{total}</b>
@@ -434,25 +449,28 @@ const AgentsPage = ({
             <div className="qp-card-head">
               <h3>Standouts</h3>
               {idle.length ? (
-                <span className="qp-badge warn" title="Online right now with nothing handled in the range">
-                  {plural(idle.length, 'person', 'people')} idle
-                </span>
+                <InfoTip tip="On duty now, with nothing handled in this range.">
+                  <span className="qp-badge warn">{plural(idle.length, 'person', 'people')} idle</span>
+                </InfoTip>
               ) : hasActivity ? (
                 <span className="qp-badge ok">Everyone online is active</span>
               ) : null}
             </div>
             <ul className="qp-standouts">
               <li>
-                <button type="button" onClick={() => top && top.handledToday > 0 && setSearch(top.name)} aria-disabled={!(top && top.handledToday > 0)} title="Who handled the most calls in the selected range">
+                <InfoTip tip="Whoever answered the most calls in this range. Click to filter the table.">
+                <button type="button" onClick={() => top && top.handledToday > 0 && setSearch(top.name)} aria-disabled={!(top && top.handledToday > 0)}>
                   <span className="main">
                     <span className="k">Top performer</span>
                     <span className="v">{top && top.handledToday > 0 ? top.name : 'No calls handled yet'}</span>
                   </span>
                   <span className="qp-mono m ok">{top && top.handledToday > 0 ? `${top.handledToday} handled` : '—'}</span>
                 </button>
+              </InfoTip>
               </li>
               <li>
-                <button type="button" onClick={() => longestInState && setSearch(longestInState.name)} aria-disabled={!longestInState} title="The live call that has been going the longest">
+                <InfoTip tip="The call running longest right now. Click to filter the table to that person.">
+                <button type="button" onClick={() => longestInState && setSearch(longestInState.name)} aria-disabled={!longestInState}>
                   <span className="main">
                     <span className="k">Longest on a call</span>
                     <span className="v">{longestInState ? longestInState.name : 'Nobody on a call'}</span>
@@ -461,24 +479,29 @@ const AgentsPage = ({
                     {longestInState?.callStart ? <Timer startTime={longestInState.callStart} /> : '—'}
                   </span>
                 </button>
+              </InfoTip>
               </li>
               <li>
-                <button type="button" onClick={() => toggle('online')} title="Online right now with nothing handled in the selected range">
+                <InfoTip tip="On duty now, nothing handled in this range. Click to filter the table.">
+                <button type="button" onClick={() => toggle('online')}>
                   <span className="main">
                     <span className="k">Online, nothing handled</span>
                     <span className="v">{idle.length ? idle.slice(0, 2).map((r) => r.name).join(', ') + (idle.length > 2 ? ` +${idle.length - 2}` : '') : 'Nobody'}</span>
                   </span>
                   <span className={`qp-mono m ${idle.length ? 'warn' : ''}`}>{idle.length}</span>
                 </button>
+              </InfoTip>
               </li>
               <li>
-                <button type="button" onClick={() => onView('queues-activity')} title="People who are not a member of any call queue">
+                <InfoTip tip="On no queue at all, so no queue call can reach them. Click to open Queues.">
+                <button type="button" onClick={() => onView('queues-activity')}>
                   <span className="main">
                     <span className="k">Not on any queue</span>
                     <span className="v">{noQueue.length ? 'Add them to a queue to route calls' : 'Everyone is on a queue'}</span>
                   </span>
                   <span className={`qp-mono m ${noQueue.length ? 'warn' : 'ok'}`}>{noQueue.length}</span>
                 </button>
+              </InfoTip>
               </li>
             </ul>
           </section>
@@ -545,27 +568,27 @@ const AgentsPage = ({
               <div className="qp-table qa-table" role="table" aria-label="Agents">
                 <div className="qp-tr is-head" role="row">
                   <span role="columnheader">Agent</span>
-                  <span role="columnheader" title="What they are doing this second">
+                  <InfoTip tip="What this person is doing now: idle, ringing, on a call or on hold."><span role="columnheader">
                     Status
-                  </span>
-                  <span role="columnheader" className="num" title="How long the current call has been going">
+                  </span></InfoTip>
+                  <InfoTip tip="How long the call in progress has been running."><span role="columnheader" className="num">
                     On call
-                  </span>
-                  <span role="columnheader" title="On duty, on a break or off duty. Click a chip to change it where you are allowed.">
+                  </span></InfoTip>
+                  <InfoTip tip="On duty, on a break or off duty. Click a chip to change it."><span role="columnheader">
                     Duty
-                  </span>
-                  <span role="columnheader" title={`Time on duty, on calls and on breaks today (${today.timeZone})`}>
+                  </span></InfoTip>
+                  <InfoTip tip={`Time on duty, on calls and on breaks so far today, counted in ${today.timeZone}.`}><span role="columnheader">
                     Today so far
-                  </span>
-                  <span role="columnheader" className="num" title="Calls answered in the selected range">
+                  </span></InfoTip>
+                  <InfoTip tip="Calls this person answered in this range."><span role="columnheader" className="num">
                     Handled
-                  </span>
-                  <span role="columnheader" className="num" title="Average talk time per answered call">
+                  </span></InfoTip>
+                  <InfoTip tip="Time on an answered call. Wrap-up is not counted."><span role="columnheader" className="num">
                     AHT
-                  </span>
-                  <span role="columnheader" className="num" title="Call queues they belong to">
+                  </span></InfoTip>
+                  <InfoTip tip="The queues this person belongs to, so the calls that can reach them."><span role="columnheader" className="num">
                     Queues
-                  </span>
+                  </span></InfoTip>
                 </div>
                 {visible.map((r) => {
                   const s = stateOf(r);

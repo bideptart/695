@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { focusManager } from '@tanstack/react-query';
 import type { Granularity, Sample } from './qp-utils';
 import { clampZoom, spanText } from './qp-utils';
+import InfoTip from '@/pages/performance/info-tip';
 
 /**
  * "Service level & volume" (sheet 2). Plain SVG: offered and answered on a
@@ -194,9 +195,9 @@ const QueueChart = ({ samples, granularity, isLive, goalText, mode, onMode, empt
               >
                 −
               </button>
-              <span className="qp-mono" title={`${windowSize} samples of ${granularity.label}`}>
-                {spanText(windowSize, granularity)}
-              </span>
+              <InfoTip tip={`The chart is plotting ${windowSize} points, one per ${granularity.label}.`}>
+                <span className="qp-mono">{spanText(windowSize, granularity)}</span>
+              </InfoTip>
               <button
                 type="button"
                 aria-label="Show more samples"
@@ -223,7 +224,6 @@ const QueueChart = ({ samples, granularity, isLive, goalText, mode, onMode, empt
               role="radio"
               aria-checked={mode === m}
               aria-label={`${m[0].toUpperCase()}${m.slice(1)} chart`}
-              title={`${m[0].toUpperCase()}${m.slice(1)} chart`}
               className={mode === m ? 'is-on' : ''}
               onClick={() => onMode(m)}
             >

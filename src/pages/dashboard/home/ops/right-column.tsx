@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Ic } from '@/components/mcm/icons';
+import { darkenColor, lightenColorWithAlpha, stringToColour } from '@/lib/utils';
 import { useOpsAccess } from './range';
 
 /**
@@ -18,6 +19,18 @@ type TeamMember = {
 };
 
 type FeedEvent = { id: string; at: number; tone: string; title: string; detail: string };
+
+/* The tint each person's initials sit on. `stringToColour` is the same
+   name-to-colour the rest of the product uses for avatars, so somebody is the
+   same colour here as in the messenger and the directory rather than a second
+   scheme that happens to look similar. */
+export const avatarTint = (name: string): React.CSSProperties => {
+  const base = stringToColour(name) || '#8aa0c8';
+  return {
+    '--av-bg': lightenColorWithAlpha(base, 26, 0.22),
+    '--av-ink': darkenColor(base, 34),
+  } as React.CSSProperties;
+};
 
 const initials = (name: string) =>
   name
@@ -165,7 +178,7 @@ export const Team = ({
             const canCall = Boolean(member.extension) && isRegistered && !isMe;
             return (
               <li key={`${member.extension}-${member.name}`}>
-                <span className="ops-avatar" aria-hidden="true">
+                <span className="ops-avatar" style={avatarTint(member.name)} aria-hidden="true">
                   {initials(member.name)}
                   <i className={state} />
                 </span>

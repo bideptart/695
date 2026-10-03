@@ -8,7 +8,8 @@ import { useLiveContactCentre } from '@/hooks/use-live-contact-centre';
 import { describeTargets, serviceLevelBand, slaTone } from '@/lib/queue-series';
 import { Ic, McmIconSprite } from '@/components/mcm/icons';
 import type { McmIconName } from '@/components/mcm/icons';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import InfoTip from './info-tip';
 import QueuesActivityTab from './queues-activity-tab';
 import QueuesPage from './queues';
 import AgentsPage from './agents';
@@ -21,7 +22,7 @@ import CallbacksTab from './callbacks-tab';
 import SpeechTextTab from './speech-text-tab';
 import ReportsTab from './reports-tab';
 import { formatSecsToClock } from './format';
-import { useAnimatedNumber } from './use-animated-number';
+import AnimatedNumber from './animated-number';
 import '@/components/mcm/mcm-page.css';
 import '@/components/mcm/analytics-report-shell.css';
 import './perf-kpis.css';
@@ -126,13 +127,6 @@ const Performance = () => {
      switch), so the shared toolbar is not drawn above them. */
   const hasOwnHeader = isQueuesOverview || activeTab === 'agents';
 
-  const waitingAnimated = useAnimatedNumber(waitingCalls.length);
-  const answeredAnimated = useAnimatedNumber(totals.answered);
-  const onlineAgentsAnimated = useAnimatedNumber(onlineAgentsCount);
-  const slAnimated = useAnimatedNumber(serviceLevel.percent);
-  const abandonAnimated = useAnimatedNumber(abandonRate);
-  const ahtAnimated = useAnimatedNumber(avgHandleTime);
-  const onCallAnimated = useAnimatedNumber(agentsOnCallPct);
 
   /* The figures follow the date picker, so their captions say which range. */
   const rangeType = String(dropdownVal.date_type || '');
@@ -173,7 +167,7 @@ const Performance = () => {
       label: 'Waiting',
       icon: 'users',
       live: true,
-      value: String(Math.round(waitingAnimated)),
+      value: <AnimatedNumber value={waitingCalls.length} />,
       sub: `across ${plural(queues.length, 'queue', 'queues')}`,
       tone: waitingCalls.length > 0 ? 'warning' : 'default',
       hint: 'Callers on hold in a queue right now, waiting for someone to answer.',
@@ -203,7 +197,12 @@ const Performance = () => {
       label: 'Service level',
       icon: 'target',
       live: false,
-      value: serviceLevel.percent === null ? '—' : `${Math.round(slAnimated)}%`,
+      value:
+        serviceLevel.percent === null ? (
+          '—'
+        ) : (
+          <AnimatedNumber value={serviceLevel.percent} format={(n) => `${Math.round(n)}%`} />
+        ),
       /* The real goal: one line when every queue asks for the same thing,
          "per-queue targets" when they do not. Never a fixed number. The words
          "below goal" carry the state too, so it is not colour alone. */
@@ -223,7 +222,7 @@ const Performance = () => {
       label: 'Answered',
       icon: 'check',
       live: false,
-      value: String(Math.round(answeredAnimated)),
+      value: <AnimatedNumber value={totals.answered} />,
       sub: `of ${plural(callStats.totalCalls, 'call', 'calls')} ${rangeWord}`,
       hint: 'Calls somebody picked up, out of every call in the selected range.',
       view: 'interactions',
@@ -234,7 +233,12 @@ const Performance = () => {
       label: 'Abandon rate',
       icon: 'miss',
       live: false,
-      value: abandonRate === null ? '—' : `${Math.round(abandonAnimated)}%`,
+      value:
+        abandonRate === null ? (
+          '—'
+        ) : (
+          <AnimatedNumber value={abandonRate} format={(n) => `${Math.round(n)}%`} />
+        ),
       sub:
         abandonRate === null
           ? `no calls ${rangeWord}`
@@ -249,7 +253,12 @@ const Performance = () => {
       label: 'Avg handle time',
       icon: 'headset',
       live: false,
-      value: avgHandleTime === null ? '—' : formatSecsToClock(ahtAnimated),
+      value:
+        avgHandleTime === null ? (
+          '—'
+        ) : (
+          <AnimatedNumber value={avgHandleTime} format={formatSecsToClock} />
+        ),
       sub: avgHandleTime === null ? `no answered calls ${rangeWord}` : 'per answered call',
       hint: 'How long an answered call lasted, on average.',
       view: 'agents',
@@ -260,7 +269,7 @@ const Performance = () => {
       label: 'Online now',
       icon: 'user',
       live: true,
-      value: String(Math.round(onlineAgentsAnimated)),
+      value: <AnimatedNumber value={onlineAgentsCount} />,
       sub: `of ${plural(agentRows.length, 'person', 'people')}`,
       hint: 'People signed in to the app right now.',
       view: 'agents',
@@ -271,14 +280,19 @@ const Performance = () => {
       label: 'On a call now',
       icon: 'phone',
       live: true,
-      value: agentsOnCallPct === null ? '—' : `${Math.round(onCallAnimated)}%`,
+      value:
+        agentsOnCallPct === null ? (
+          '—'
+        ) : (
+          <AnimatedNumber value={agentsOnCallPct} format={(n) => `${Math.round(n)}%`} />
+        ),
       /* Divided by everyone online, not only queue members - the caption used
          to say "of agents on queue", which is not what the figure measures. */
       sub:
         agentsOnCallPct === null
           ? 'nobody online'
           : `${onCallCount} of ${plural(onlineAgentsCount, 'person', 'people')} online`,
-      hint: 'Share of the people online who are on a queue call this second. A snapshot, not a daily average.',
+      hint: 'The share of people online who are on a queue call right now.',
       view: 'live-interactions',
       viewName: 'Live',
     },
@@ -286,6 +300,12 @@ const Performance = () => {
 
 
   return (
+    // One provider for every hover explanation on every tab (see `info-tip.tsx`).
+    // The shared `Tooltip` wrapper carries a provider of its own, which is fine
+    // for the odd one-off but would mean one more context per tip in tables
+    // that redraw on live socket traffic. The tips below use the Radix root
+    // directly and share this one.
+    //
     // `mcm-page` scopes the shared console design system (stat tiles, panels,
     // buttons). PerfStatCard renders `.stat`, which is defined only inside
     // this scope, so without the wrapper every card on every tab loses its
@@ -294,6 +314,7 @@ const Performance = () => {
     // Its base rule also swaps in its own typeface, which would leave this
     // page reading differently from the rest of the app — so the font is
     // handed back to the app's own while everything else is kept.
+    <TooltipProvider delayDuration={120} skipDelayDuration={300}>
     <section
       className="mcm-page analytics-standard"
       style={
@@ -354,7 +375,7 @@ const Performance = () => {
             <span className="analytics-standard__dot" aria-hidden="true" />
             Live status · report totals follow the selected range
           </p>
-          <p className="analytics-standard__hint">Hover any figure for what it means</p>
+          <p className="analytics-standard__hint">Hover a tile’s icon for what its figure means</p>
         </div>
         <div className="tbar perf-tbar">
           <div className="perf-tbar-group">
@@ -367,18 +388,15 @@ const Performance = () => {
           <div className="perf-tbar-group perf-tbar-end">
             {/* Not every figure refreshes every 2 s (the call-log totals run
                 every 15 s), so the chip says "Live" and the tip says how. */}
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span className="fchip live" tabIndex={0}>
-                  <span className="dot green pulsing" />
-                  Live
-                </span>
-              </TooltipTrigger>
-              <TooltipContent side="bottom" className="mcm-infotip">
-                Waiting, longest wait and who is online update within seconds. Answered, abandon
-                rate and handle time refresh every 15 seconds.
-              </TooltipContent>
-            </Tooltip>
+            <InfoTip
+              side="bottom"
+              tip="Live figures update within seconds. Call-log totals refresh every 15 seconds."
+            >
+              <span className="fchip live" tabIndex={0}>
+                <span className="dot green pulsing" />
+                Live
+              </span>
+            </InfoTip>
             {/* The page header that used to carry these was removed; keeping
                 the actions here so the wallboard stays reachable. */}
             <button
@@ -412,13 +430,12 @@ const Performance = () => {
                 <Ic n="cal" size={12} />
                 {rangeLabel}
               </span>
-              <span className="pk-key-note">Hover a figure for what it means · click to open it</span>
+              <span className="pk-key-note">Hover the icon for what a figure means · click to open it</span>
             </div>
             <div className="pk-grid">
               {kpis.map((kpi) => (
-                <Tooltip key={kpi.key}>
-                  <TooltipTrigger asChild>
                     <button
+                      key={kpi.key}
                       type="button"
                       className={`pk tone-${kpi.tone || 'default'}`}
                       onClick={() => {
@@ -426,9 +443,12 @@ const Performance = () => {
                       }}
                     >
                       <span className="pk-head">
-                        <span className="pk-icon" aria-hidden="true">
-                          <Ic n={kpi.icon} size={15} />
-                        </span>
+                        {/* On the icon, not the whole card - see queues/index.tsx. */}
+                        <InfoTip tip={`${kpi.hint}${kpi.viewName ? ` Click to open ${kpi.viewName}.` : ''}`}>
+                          <span className="pk-icon has-tip">
+                            <Ic n={kpi.icon} size={15} />
+                          </span>
+                        </InfoTip>
                         <span className="pk-k">{kpi.label}</span>
                         <span
                           className={`pk-when ${kpi.live ? 'is-live' : 'is-range'}`}
@@ -443,12 +463,6 @@ const Performance = () => {
                       {kpi.sub ? <span className="pk-d">{kpi.sub}</span> : null}
                       {kpi.viewName ? <span className="sr-only">. Opens {kpi.viewName}</span> : null}
                     </button>
-                  </TooltipTrigger>
-                  <TooltipContent side="top" className="mcm-infotip">
-                    {kpi.hint}
-                    {kpi.viewName ? ` Click to open ${kpi.viewName}.` : ''}
-                  </TooltipContent>
-                </Tooltip>
               ))}
             </div>
           </div>
@@ -528,6 +542,7 @@ const Performance = () => {
       </div>
 
     </section>
+    </TooltipProvider>
   );
 };
 

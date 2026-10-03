@@ -8,6 +8,7 @@ import { useCallStats } from '@/hooks/use-call-stats';
 import { useQueueSeries } from '@/hooks/use-queue-series';
 import { describeTargets } from '@/lib/queue-series';
 import { useAnimatedNumber } from '@/pages/performance/use-animated-number';
+import InfoTip from '@/pages/performance/info-tip';
 import { getAgentLiveState } from '@/pages/performance/agent-rows';
 import buildQueueRows from '@/pages/performance/queue-rows';
 import { getMonitoringMemberValue } from '@/pages/monitoring/live-call-helpers';
@@ -84,11 +85,16 @@ const LiveTile = ({
   children: ReactNode;
   sub: ReactNode;
 }) => (
-  <button type="button" className={`qp-tile${alert ? ' is-alert' : ''}`} onClick={onClick} title={hint}>
+  <button type="button" className={`qp-tile${alert ? ' is-alert' : ''}`} onClick={onClick}>
     <span className="qp-tile-top">
-      <span className={`qp-chip ${tone}`} aria-hidden="true">
-        <Ic n={icon} size={15} />
-      </span>
+      {/* The explanation hangs off the icon, not the whole tile. On the tile it
+          fired from anywhere in the card, so moving the pointer across the row
+          on the way to something else threw a panel up over the next tile. */}
+      <InfoTip tip={hint}>
+        <span className={`qp-chip ${tone} has-tip`}>
+          <Ic n={icon} size={15} />
+        </span>
+      </InfoTip>
       <span className="qp-dot is-on" aria-hidden="true" />
     </span>
     <span className="qp-micro">{label}</span>
@@ -413,7 +419,7 @@ const QueuesPage = ({ live, dropdownVal, setDropdownVal, onOpenQueue, onView }: 
             icon="users"
             tone="waiting"
             label="Waiting"
-            hint="Callers on hold in a queue right now, waiting for someone to answer."
+            hint="Callers on hold this second, across every queue."
             onClick={() => onView('live-interactions')}
             alert={waitingCalls.length > 0}
             sub={`across ${plural(queues.length, 'queue', 'queues')}`}
@@ -425,7 +431,7 @@ const QueuesPage = ({ live, dropdownVal, setDropdownVal, onOpenQueue, onView }: 
             icon="clock"
             tone="longest"
             label="Longest wait"
-            hint="How long the caller who has been holding the longest has waited so far, and the queue they are in."
+            hint="How long the caller at the front of the line has been holding."
             onClick={() => (longestRow ? onOpenQueue(longestRow.uuid) : onView('live-interactions'))}
             alert={Boolean(longestRow) && longestSecs > (longestRow?.goalSec ?? goalSec)}
             sub={longestRow ? `in ${longestRow.name}` : 'nobody waiting'}
@@ -436,7 +442,7 @@ const QueuesPage = ({ live, dropdownVal, setDropdownVal, onOpenQueue, onView }: 
             icon="user"
             tone="online"
             label="Online now"
-            hint="Queue members signed in right now, counted once even if they are on several queues."
+            hint="Queue members on duty this second. Someone in several queues counts once."
             onClick={() => onView('agents')}
             sub={`${counts.onCall} on a call · ${counts.available} free`}
           >
@@ -447,7 +453,7 @@ const QueuesPage = ({ live, dropdownVal, setDropdownVal, onOpenQueue, onView }: 
             icon="phone"
             tone="call"
             label="On a call now"
-            hint="Share of online queue members who are on a call this second - a snapshot, not a daily average."
+            hint="How many of the members on duty are on a call this second."
             onClick={() => onView('agents')}
             sub={online ? `${counts.onCall} of ${online} online` : 'nobody online'}
           >
@@ -484,76 +490,84 @@ const QueuesPage = ({ live, dropdownVal, setDropdownVal, onOpenQueue, onView }: 
             }
           />
           <dl className="qp-kpis">
-            <div title="Mean service level of the queues that have one - the same figures as the table below.">
-              <dt className="qp-micro">Service level</dt>
-              <dd>
-                <span className="v qp-mono">
-                  <Eased value={hasTraffic ? kpiSla : null} format={(n) => `${Math.round(n)}%`} />
-                </span>
-                {hasTraffic && kpiSla !== null ? (
-                  <span className={`qp-delta ${kpiSla >= goalPct ? 'up' : 'down'}`}>
-                    {kpiSla >= goalPct ? 'on goal' : 'below goal'}
+            <InfoTip tip="The share of calls answered inside the target wait, averaged across queues.">
+              <div>
+                <dt className="qp-micro">Service level</dt>
+                <dd>
+                  <span className="v qp-mono">
+                    <Eased value={hasTraffic ? kpiSla : null} format={(n) => `${Math.round(n)}%`} />
                   </span>
-                ) : null}
-              </dd>
-              <span className="qp-bar">
-                <i className={`b-${bandOf(hasTraffic ? kpiSla : null)}`} style={{ width: `${hasTraffic ? kpiSla ?? 0 : 0}%` }} />
-              </span>
-              <p className="qp-explain">
-                goal {goalPct}% in {goalSec}s
-                {previous?.sla !== null && previous?.sla !== undefined && hasTraffic && kpiSla !== null ? (
-                  <>
-                    {' · '}
-                    <Delta value={kpiSla - previous.sla} unit="pt" />
-                  </>
-                ) : null}
-              </p>
-            </div>
-            <div title="Queue calls an agent came on the line for, out of every call offered to a queue.">
-              <dt className="qp-micro">Answered</dt>
-              <dd>
-                <span className="v qp-mono">
-                  <Eased value={hasTraffic && triple ? triple.answered : null} />
+                  {hasTraffic && kpiSla !== null ? (
+                    <span className={`qp-delta ${kpiSla >= goalPct ? 'up' : 'down'}`}>
+                      {kpiSla >= goalPct ? 'on goal' : 'below goal'}
+                    </span>
+                  ) : null}
+                </dd>
+                <span className="qp-bar">
+                  <i className={`b-${bandOf(hasTraffic ? kpiSla : null)}`} style={{ width: `${hasTraffic ? kpiSla ?? 0 : 0}%` }} />
                 </span>
-                <small>calls</small>
-                {hasTraffic && triple && previous ? <Delta value={triple.answered - previous.answered} unit="" /> : null}
-              </dd>
-              <span className="qp-bar">
-                <i className={`b-${bandOf(answeredShare)}`} style={{ width: `${answeredShare ?? 0}%` }} />
-              </span>
-              <p className="qp-explain">{hasTraffic && triple ? `of ${triple.offered.toLocaleString()} offered` : '—'}</p>
-            </div>
-            <div title="Callers who hung up before anyone answered, as a share of calls offered to a queue.">
-              <dt className="qp-micro">Abandon rate</dt>
-              <dd>
-                <span className="v qp-mono">
-                  <Eased value={abandonRate} format={(n) => `${Math.round(n)}%`} />
+                <p className="qp-explain">
+                  goal {goalPct}% in {goalSec}s
+                  {previous?.sla !== null && previous?.sla !== undefined && hasTraffic && kpiSla !== null ? (
+                    <>
+                      {' · '}
+                      <Delta value={kpiSla - previous.sla} unit="pt" />
+                    </>
+                  ) : null}
+                </p>
+              </div>
+            </InfoTip>
+            <InfoTip tip="The share of queue calls a member came on the line for.">
+              <div>
+                <dt className="qp-micro">Answered</dt>
+                <dd>
+                  <span className="v qp-mono">
+                    <Eased value={hasTraffic && triple ? triple.answered : null} />
+                  </span>
+                  <small>calls</small>
+                  {hasTraffic && triple && previous ? <Delta value={triple.answered - previous.answered} unit="" /> : null}
+                </dd>
+                <span className="qp-bar">
+                  <i className={`b-${bandOf(answeredShare)}`} style={{ width: `${answeredShare ?? 0}%` }} />
                 </span>
-                {abandonRate !== null && abandonRate > 15 ? (
-                  <span className="qp-delta down">high</span>
-                ) : abandonRate !== null && previous?.abandonRate !== null && previous?.abandonRate !== undefined ? (
-                  <Delta value={abandonRate - previous.abandonRate} unit="pt" better="lower" />
-                ) : null}
-              </dd>
-              <span className="qp-bar">
-                <i className="b-bad" style={{ width: `${abandonRate ?? 0}%` }} />
-              </span>
-              <p className="qp-explain">
-                {hasTraffic && triple ? `${plural(triple.abandoned, 'caller', 'callers')} hung up` : '—'}
-              </p>
-            </div>
-            <div title="Average talk time of answered queue calls. Wrap-up time is not included.">
-              <dt className="qp-micro">Avg handle time</dt>
-              <dd>
-                <span className="v qp-mono">
-                  <Eased value={hasTraffic ? aht : null} format={(n) => clock(n)} />
+                <p className="qp-explain">{hasTraffic && triple ? `of ${triple.offered.toLocaleString()} offered` : '—'}</p>
+              </div>
+            </InfoTip>
+            <InfoTip tip="The share of callers who gave up before anyone answered.">
+              <div>
+                <dt className="qp-micro">Abandon rate</dt>
+                <dd>
+                  <span className="v qp-mono">
+                    <Eased value={abandonRate} format={(n) => `${Math.round(n)}%`} />
+                  </span>
+                  {abandonRate !== null && abandonRate > 15 ? (
+                    <span className="qp-delta down">high</span>
+                  ) : abandonRate !== null && previous?.abandonRate !== null && previous?.abandonRate !== undefined ? (
+                    <Delta value={abandonRate - previous.abandonRate} unit="pt" better="lower" />
+                  ) : null}
+                </dd>
+                <span className="qp-bar">
+                  <i className="b-bad" style={{ width: `${abandonRate ?? 0}%` }} />
                 </span>
-                {hasTraffic && aht !== null && previous?.aht !== null && previous?.aht !== undefined ? (
-                  <Delta value={aht - previous.aht} unit="s" better="lower" />
-                ) : null}
-              </dd>
-              <p className="qp-explain">talk time per answered call</p>
-            </div>
+                <p className="qp-explain">
+                  {hasTraffic && triple ? `${plural(triple.abandoned, 'caller', 'callers')} hung up` : '—'}
+                </p>
+              </div>
+            </InfoTip>
+            <InfoTip tip="Time on an answered queue call, hello to hang-up. Wrap-up is not counted.">
+              <div>
+                <dt className="qp-micro">Avg handle time</dt>
+                <dd>
+                  <span className="v qp-mono">
+                    <Eased value={hasTraffic ? aht : null} format={(n) => clock(n)} />
+                  </span>
+                  {hasTraffic && aht !== null && previous?.aht !== null && previous?.aht !== undefined ? (
+                    <Delta value={aht - previous.aht} unit="s" better="lower" />
+                  ) : null}
+                </dd>
+                <p className="qp-explain">talk time per answered call</p>
+              </div>
+            </InfoTip>
           </dl>
         </section>
 

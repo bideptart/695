@@ -5,10 +5,7 @@ import { GREETING_SLOTS, useCompanyPolicy, type GreetingSlot } from '@/lib/compa
 import { describeRestored, guardLockedFields } from '@/lib/locked-field-guard';
 import { handleAlert } from '@/lib/utils';
 import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
-import {
-  FORWARDING_TAB_CONSTANT,
-  greetingsInitialState,
-} from '@/pages/admin-settings/constants';
+import { FORWARDING_TAB_CONSTANT, greetingsInitialState } from '@/pages/admin-settings/constants';
 import PersonalGreetings from './personal-greetings';
 import { buildPersonalGreetingsPayload } from '@/lib/personal-greetings-payload';
 import { upsertUserSettingsSchema } from '@/pages/admin-settings/people/update-forwarding/schema';
@@ -24,6 +21,7 @@ import { yupResolver } from '@hookform/resolvers/yup';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 type GreetingKey = 'welcome_greeting' | 'voicemail' | 'ring_tone' | 'on_hold_music';
 
@@ -204,7 +202,13 @@ const Greetings = () => {
               aria-hidden="true"
               className="flex size-9 flex-none items-center justify-center rounded-xl bg-blue-50 text-blue-600"
             >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="size-5">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                className="size-5"
+              >
                 <path d="M9 18V5l12-2v13" strokeLinecap="round" strokeLinejoin="round" />
                 <circle cx="6" cy="18" r="3" />
                 <circle cx="18" cy="16" r="3" />
@@ -227,14 +231,20 @@ const Greetings = () => {
                     aria-label="About this page"
                     className="flex cursor-pointer items-center text-gray-400 transition-colors hover:text-gray-600"
                   >
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-4">
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      className="size-4"
+                    >
                       <circle cx="12" cy="12" r="9" />
                       <path d="M12 16v-4M12 8h.01" strokeLinecap="round" />
                     </svg>
                   </TooltipTrigger>
                   <TooltipContent side="bottom" align="start" className="mcm-infotip">
-                    On calls straight to you, callers hear your own welcome message, ring tone,
-                    hold music and voicemail greeting. A slot you leave unset plays your company's
+                    On calls straight to you, callers hear your own welcome message, ring tone, hold
+                    music and voicemail greeting. A slot you leave unset plays your company's
                     recording, and one your company has locked always plays the company's. Queue and
                     menu calls use the queue's or menu's own audio.
                   </TooltipContent>
@@ -253,9 +263,9 @@ const Greetings = () => {
         </div>
         <div className="flex min-w-0 flex-col gap-4 p-4">
           <FormProvider {...methods}>
-            <form
-              onSubmit={handleSubmit(onSubmit)}
-              className="flex w-full min-w-0 flex-col gap-4"
+            <form onSubmit={handleSubmit(onSubmit)} className="flex w-full min-w-0 flex-col gap-4">
+              <RequiredFieldsProvider
+                schema={upsertUserSettingsSchema[FORWARDING_TAB_CONSTANT.GREETING_NOTIFICATION]}
             >
               {/* Flows as plain content instead of scrolling inside its own
                   13rem-short box. */}
@@ -280,6 +290,7 @@ const Greetings = () => {
                   {PendingGreetingSetting ? 'Please wait...' : 'Save greetings'}
                 </Button>
               </div>
+              </RequiredFieldsProvider>
             </form>
           </FormProvider>
         </div>

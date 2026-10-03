@@ -16,6 +16,7 @@ import { getDispositions, upsertDispositions } from '@/services/api';
 import { useQuery } from '@tanstack/react-query';
 /* Also opened from the call-queue form, so the dialog brings its own styles. */
 import '../../campaign-admin-polish.css';
+import { RequiredFieldsProvider, requiredFieldsOf } from '@/components/ui/required-fields';
 
 const DispositionSchema = yup.object().shape({
   name: requiredString('Name', 2, 50),
@@ -55,9 +56,21 @@ const DispositionModal: FC<DispositionProps> = ({ modalState, setModalState, edi
   const { data: existingDispositions = [] } = useQuery({
     queryKey: ['getDispositionsList', 'for-parent-choice'],
     queryFn: () =>
-      getDispositions({ page: 1, limit: 200, filters: [], search: '', sort: { key: 'createdAt', desc: true } }),
+      getDispositions({
+        page: 1,
+        limit: 200,
+        filters: [],
+        search: '',
+        sort: { key: 'createdAt', desc: true },
+      }),
     select: (res: any) => res?.data?.data?.result?.rows || [],
   });
+  /* Raw textarea, not the shared Input, so it can't read this off a
+     RequiredFieldsProvider the way Input does - a component can only consume
+     a context value from a provider that is its own ancestor, and this
+     component is the one that renders that provider. Asking the schema
+     directly, the same way the provider itself does, sidesteps that. */
+  const descriptionRequired = requiredFieldsOf(DispositionSchema).has('description');
   const parentOptions = (existingDispositions as any[]).filter(
     (row) => !row?.disposition?.parent && String(row?._id) !== String(editdata?._id || ''),
   );
@@ -121,6 +134,7 @@ const DispositionModal: FC<DispositionProps> = ({ modalState, setModalState, edi
           onSubmit={handleSubmit(onSubmit)}
           className="w-full flex flex-col gap-3 justify-between h-full"
         >
+          <RequiredFieldsProvider schema={DispositionSchema}>
           <div className="flex flex-col gap-1.5  text-900/80">
             <div className="mcm-cadm-dialog-title font-semibold truncate text-md flex items-center justify-between">
               {editdata ? 'Update Disposition' : 'Add Disposition'}
@@ -149,7 +163,7 @@ const DispositionModal: FC<DispositionProps> = ({ modalState, setModalState, edi
             <div className="flex flex-col gap-1.5 w-full">
               <Label>Belongs to (optional)</Label>
               <select
-                className="border border-gray-300 rounded-xl text-sm p-3 focus-visible:outline-none hover:border-primary focus:border-primary bg-white"
+                  className="border border-gray-300 rounded-xl text-sm p-3 focus:[outline:none!important] hover:border-primary focus:border-primary bg-white"
                 {...register('parent')}
               >
                 <option value="">— top-level outcome —</option>
@@ -163,7 +177,7 @@ const DispositionModal: FC<DispositionProps> = ({ modalState, setModalState, edi
             <div className="flex flex-col gap-4 w-full">
               <div className="flex flex-col gap-1.5 w-full">
                 <div className="flex items-center justify-between">
-                  <Label>Description</Label>
+                    <Label required={descriptionRequired}>Description</Label>
                   <div className="flex items-start ">
                     {(errors?.description as any)?.message && (
                       <ErrorTooltip text={(errors?.description as any)?.message} />
@@ -178,7 +192,7 @@ const DispositionModal: FC<DispositionProps> = ({ modalState, setModalState, edi
       ? 'border-red-300 hover:border-red-300 focus:border-red-300 focus-visible:border-red-300'
       : 'border-gray-300 hover:border-primary focus:border-primary focus-visible:border-primary'
   } 
-  focus-visible:outline-none`}
+  focus:[outline:none!important]`}
                   placeholder="Enter description"
                   {...register('description')}
                   maxLength={501}
@@ -239,6 +253,7 @@ const DispositionModal: FC<DispositionProps> = ({ modalState, setModalState, edi
               {isPendingAddDisposition ? 'Submitting...' : 'Submit'}
             </Button>
           </div>
+          </RequiredFieldsProvider>
         </form>
         {/* <DialogFooter>
             <div className="justify-end flex gap-2">
