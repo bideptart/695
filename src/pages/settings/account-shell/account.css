@@ -1230,4 +1230,89 @@
   .mcm-page .mcm-account .acct-sec-dev > :last-child {
     margin-left: 44px;
   }
+
+/* ---------- My Phone ----------
+ * The page body, the Desk phones card, and the account layout of the shared
+ * Call Rules editor (`<CallRules variant="account">`). The admin People drawer
+ * renders that editor without the variant, outside `.mcm-account`, so none of
+ * this reaches it. */
+.mcm-page .mcm-account .acct-phone-governed {
+  margin-top: 8px;
+}
+.mcm-page .mcm-account .acct-deskphones-t {
+  display: flex;
+  flex: 1 1 320px;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+.mcm-page .mcm-account .acct-deskphones-t .acct-dev-i {
+  margin-top: 1px;
+}
+.mcm-page .mcm-account .acct-deskphones .acct-actions {
+  justify-content: flex-end;
+}
+.mcm-page .mcm-account .acct-deskphones-b {
+  margin-top: 14px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.mcm-page .mcm-account .acct-rules {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.mcm-page .mcm-account .acct-rules-h {
+  margin-top: 6px;
+}
+.mcm-page .mcm-account .acct-rules-h h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mcm-page .mcm-account .acct-rules-h p {
+  max-width: 760px;
+  margin-bottom: 0;
+}
+.mcm-page .mcm-account .acct-mch h4.is-error {
+  color: var(--crit);
+}
+.mcm-page .mcm-account .acct-mch.click {
+  transition: background 0.12s;
+}
+.mcm-page .mcm-account .acct-mch.click:hover {
+  background: var(--surface-2);
+}
+.mcm-page .mcm-account .acct-mch.click:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.mcm-page .mcm-account .acct-rule-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.mcm-page .mcm-account .acct-rule-ring {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+}
+.mcm-page .mcm-account .acct-rule-ring p {
+  flex: 1 1 280px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+.mcm-page .mcm-account .acct-rule-ringsel {
+  width: 100%;
+  max-width: 240px;
+}
+.mcm-page .mcm-account .acct-rule-inset {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
 }

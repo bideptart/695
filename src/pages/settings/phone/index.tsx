@@ -18,10 +18,10 @@ import { handleAlert } from '@/lib/utils';
 import { RING_TYPE_LABELS, RINGING_OPTIONS } from '@/constants/forwarding-consts';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
 import { dndIsOn, mergeCallForwarding } from '@/lib/call-forwarding-record';
 import '@/components/mcm/mcm-page.css';
+import { AccountPage } from '@/pages/settings/account-shell/account-page';
 import MyDeskPhones from './my-desk-phones';
 import { useUser } from '@/hooks/use-user';
 import { useQuery } from '@tanstack/react-query';
@@ -46,6 +46,10 @@ import { GovernedField } from '@/components/mcm/setting-source';
  * are used — see src/lib/settings-features.ts. */
 const PHONE_GOVERNED = ['business_hours', 'display_number'] as const;
 import { RequiredFieldsProvider } from '@/components/ui/required-fields';
+
+/* The Save button sits in the page head, outside the form, and is tied to it
+   by this id. */
+const MY_PHONE_FORM_ID = 'my-phone-call-handling';
 
 const IncomingCalls = () => {
   const { user: me } = useUser();
@@ -501,113 +505,58 @@ const IncomingCalls = () => {
   }, [userDetails, phonesSettled]);
 
   return (
-    <section
-      /* The page scrolls here. It used to be `overflow-y-hidden`, which clipped
-        everything below the fold with no way to reach it. The sticky footer is
-        `position: sticky; bottom: 0`, so it pins to this container rather than
-        scrolling away with the content. */
-      /* `min-w-0` matters as much as `min-h-0` above it. This section is a flex
-         child, and a flex child's default `min-width: auto` refuses to shrink
-         below its content. Call Rules below holds blocks pinned to
-         `min-w-[720px]`, so on a narrower window this section was being pushed
-         out to that width and the cards ran off the right-hand edge of the
-         page. With `min-w-0` the section shrinks to the space it is given and
-         those blocks scroll inside their own boxes, which is what their
-         `overflow-x-auto` wrappers were always there to do. */
-      className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-x-auto overflow-y-auto bg-gray-200/15"
+    /* My Account redesign (3 Oct 2026): the shared account frame. It scrolls
+       (one scroll for the whole page, as before) and is `min-width: 0`, so Call
+       Rules' `min-w-[720px]` device tables scroll inside their own
+       `overflow-x-auto` boxes instead of pushing the page wider than the
+       window. The Save button moved into the frame's sticky head; it is the
+       same button, tied to the form below by `form=`. */
+    <AccountPage
+      title="My Phone"
+      description="How calls reach you: your devices, forwarding rules and what happens when you do not answer."
+      actions={
+        /* As on Preferences and Greetings: saving before the company rule
+           has arrived could write a value the company does not allow, so
+           the button waits for it. One request long either way. */
+        <Button
+          variant={'primary'}
+          type="submit"
+          form={MY_PHONE_FORM_ID}
+          disabled={gate.disabled || isSavingDnd || companyPolicy.isLoading}
+          title={gate.reason || undefined}
+        >
+          {isPendingUpdateMember ? 'Please wait...' : 'Save call handling'}
+        </Button>
+      }
     >
-      <div className="flex min-h-[65px] items-center justify-between gap-3 border-b border-gray-200 bg-white px-4 py-3.5">
-        <div className="flex min-w-0 items-center gap-3">
-          <span
-            aria-hidden="true"
-            className="flex size-9 flex-none items-center justify-center rounded-xl bg-blue-50 text-blue-600"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              className="size-5"
-            >
-              <path
-                d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.24c1.1.37 2.3.57 3.5.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.2.2 2.4.57 3.5a1 1 0 0 1-.25 1l-2.22 2.3Z"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </span>
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <h1 className="text-lg font-semibold leading-tight text-gray-900">My Phone</h1>
-              {/* The one-line explanation and the "what works today" note both
-                  moved in here. Between them they filled the top of the screen
-                  with text a person reads once and then scrolls past every day
-                  after. Under the mark, they are one hover away. */}
-              <Tooltip>
-                <TooltipTrigger
-                  type="button"
-                  aria-label="About this page"
-                  className="flex cursor-pointer items-center text-gray-400 transition-colors hover:text-gray-600"
-                >
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    className="size-4"
-                  >
-                    <circle cx="12" cy="12" r="9" />
-                    <path d="M12 16v-4M12 8h.01" strokeLinecap="round" />
-                  </svg>
-                </TooltipTrigger>
-                {/* One line. A tooltip that covers the page it explains is worse
-                    than the paragraph it replaced. */}
-                <TooltipContent side="bottom" align="start" className="mcm-infotip">
-                  Your devices, forwarding rules, and missed calls.
-                </TooltipContent>
-              </Tooltip>
-            </div>
-          </div>
-        </div>
-      </div>
       <FormProvider {...methods}>
-        <form onSubmit={handleSubmit(onSubmit)} className="flex min-w-0 flex-col gap-4 p-4">
+        <form
+          id={MY_PHONE_FORM_ID}
+          onSubmit={handleSubmit(onSubmit)}
+          className="acct-body narrow acct-phone"
+        >
           <SaveBlockedNote reason={gate.reason} show={loadFailed} />
           <RequiredFieldsProvider schema={phoneSettingsSchema} context={{ schemaContext }}>
-          {/* `justify-between min-h-full` used to sit here so the Save button
-              would land at the bottom of the viewport even when the page's
-              own content was short - the same trick that, combined with
-              CallRules' own fixed-height inner scroll box below, was making
-              the button read as pinned to that box rather than to the actual
-              end of the page. Plain flow now: the button is simply the last
-              thing on the page, wherever that ends up being. */}
           {/* What the switch reads from this page, as of the patch of 3 Sep
               2026 (proven by offline tests and by reading the running switch,
               not yet by a real call), for a call dialled straight to the
               person's extension:
                 - Forward All Calls (`call_forwarding.forward_calls`).
                 - Do not disturb (`call_forwarding.dnd`), the switch below,
-                  added 15 Sep 2026. Before that no screen had a control for
-                  it: the admin drawer under People carried the value through
-                  but never offered a switch, and this comment wrongly said it
-                  did. Stored as a plain boolean; the router sends a direct
-                  call to the person's own voicemail when it is true
-                  (person_call_plan rule 2), after Forward All Calls has had
-                  its turn (rule 1). Queue and menu calls are not judged by
+                  added 15 Sep 2026. Stored as a plain boolean; the router
+                  sends a direct call to the person's own voicemail when it is
+                  true (person_call_plan rule 2), after Forward All Calls has
+                  had its turn (rule 1). Queue and menu calls are not judged by
                   that function, so they still reach the person.
                 - Presence, set from the avatar menu, which writes `status` on
                   this same record. Live since 7 Sep 2026: Do not disturb sends
                   every caller to voicemail, Busy sends colleagues to voicemail
-                  and still lets outside callers ring. Until then the switch
-                  read `dnd` and ignored `status`, and this notice said so -
-                  it was correct when written and is not any more.
+                  and still lets outside callers ring.
                 - Ring time: the person's own device timeout, and the shorter
                   of theirs and the company's wins.
                 - What happens after ringing (`incoming_calls.failure_action`):
                   voicemail, an extension, an outside number, a queue, a menu
-                  or hang up. Until 10 Sep 2026 only the first two and hang-up
-                  were followed and this notice said so; the router now allows
-                  all six (dialplan_service.py PERSON_AFTER_RING_TYPES), with
+                  or hang up (dialplan_service.py PERSON_AFTER_RING_TYPES), with
                   the outside-number branch behind the toll-fraud guard.
                 - Default Caller ID, under Outgoing Calls: it becomes
                   `users.caller_id`, which the dialplan puts on every outbound
@@ -617,8 +566,8 @@ const IncomingCalls = () => {
               the row order; "sequential" rings them one after another). The
               shared editor below carries no badge of its own, so what is live
               is stated here, first. */}
-          <div className="mcm-callsummary" role="status">
-            <span className="mcm-callsummary-l">What works today</span>
+          <div className="acct-note" role="status">
+            <span className="acct-note-l">What works today</span>
             <p>
               Live for direct calls: Do Not Disturb (set here or from your avatar menu), Forward
               All, presence, ring time, device order, Caller ID, and after-ring to voicemail, an
@@ -628,26 +577,17 @@ const IncomingCalls = () => {
           {/* WHICH LEVEL DECIDED THIS, for the two rules that reach a person
               through this page. Shown whether or not they are locked: "your
               opening hours come from your company" is worth knowing even when
-              you may change them, and it is the question §3.3 says no platform
-              in this market answers.
-
-              Locked rows stay VISIBLE and say who locked it and when. The
-              editable control for Default Caller ID lives inside the shared
-              Call Rules editor below; since the audit it is handed the same
-              resolved lock and greys its own select, so the lock is drawn where
-              the control is as well as being stated here and enforced in the
-              payload. It used to be stated here and nowhere else, which made
-              the screen say a value was locked while the select that changed it
-              stayed live. */}
+              you may change them. Locked rows stay VISIBLE and say who locked
+              it and when. The editable control for Default Caller ID lives
+              inside the shared Call Rules editor below, which is handed the
+              same resolved lock and greys its own select. */}
           {companyPolicy.isActive ? (
-            <section className="mcm-fsec">
-              <div className="mcm-fsec-h">
-                <div className="mcm-fsec-t">Set by your company</div>
-                <div className="mcm-fsec-d">
-                  Where these two rules come from, and whether you may change them here.
-                </div>
-              </div>
-              <div className="px-4 pb-3">
+            <section className="acct-card">
+              <h3 className="acct-card-title">Set by your company</h3>
+              <p className="acct-card-sub">
+                Where these two rules come from, and whether you may change them here.
+              </p>
+              <div className="acct-phone-governed">
                 {PHONE_GOVERNED.map((key) => {
                   const resolved = companyPolicy.resolve(key);
                   return (
@@ -675,18 +615,18 @@ const IncomingCalls = () => {
               which this switch drives), so the control lives here, above it,
               styled as one more rule. What it says is what the router does
               with a plain `true`: own voicemail, no ring, direct calls only. */}
-          <div className="mcm-rule">
-            <div className="mcm-rule-h">
-              <div className="mcm-rule-t">
-                <span className={`mcm-dot ${dndOn ? 'bad' : ''}`} />
-                <label htmlFor="doNotDisturb" className="cursor-pointer truncate">
+          <div className="acct-mcard">
+            <div className="acct-mch">
+              <span className={`acct-dot${dndOn ? ' crit' : ''}`} aria-hidden="true" />
+              <h4>
+                <label htmlFor="doNotDisturb" className="cursor-pointer">
                   Do Not Disturb
                 </label>
-                <span className={`mcm-rule-rank ${dndOn ? 'off' : ''}`}>
-                  {isSavingDnd ? 'Saving…' : dndOn ? 'Saved · On' : 'Off'}
-                </span>
-              </div>
-              <div className="flex items-center gap-3">
+              </h4>
+              <span className={`acct-chip${dndOn ? ' warn' : ''}`}>
+                {isSavingDnd ? 'Saving…' : dndOn ? 'Saved · On' : 'Off'}
+              </span>
+              <div className="acct-push">
                 <Switch
                   id="doNotDisturb"
                   className="cursor-pointer"
@@ -696,52 +636,31 @@ const IncomingCalls = () => {
                 />
               </div>
             </div>
-            <div className="mcm-rule-b">
-              <p className="text-xs leading-relaxed text-gray-600">
-                  Saves immediately. When on, every call dialled straight to you goes to your
-                  voicemail without ringing any of your devices. Calls from a queue or a menu still
-                  reach you. If Forward All Calls is also on, that rule is checked first and wins.
-                  Setting Do not disturb from your avatar menu does the same thing and also shows
-                  colleagues you are unavailable.
+            <div className="acct-mcb">
+              <p>
+                Saves immediately. When on, every call dialled straight to you goes to your
+                voicemail without ringing any of your devices. Calls from a queue or a menu still
+                reach you. If Forward All Calls is also on, that rule is checked first and wins.
+                Setting Do not disturb from your avatar menu does the same thing and also shows
+                colleagues you are unavailable.
               </p>
             </div>
           </div>
-          {/* CallRules normally scrolls inside its own fixed-height box
-              (`customClass` default `h-[calc(100vh_-_17rem)]`) - its own
-              little panel, independent of this page's scroll. Overridden to
-              flow as plain content here, so it is part of the one scroll the
-              rest of the page and the Save button are already in, not a
-              second scrollbar of its own. */}
           {/* C5 D-4: the Default Caller ID lives inside this shared editor, so
               the lock is handed down to it rather than restated here. The admin
-              drawer renders the same editor with no lock and is unchanged. */}
+              drawer renders the same editor with no lock and no variant, and is
+              unchanged. `variant="account"` lays the same controls out as this
+              screen's cards and flows as plain page content (no inner scroll
+              box of its own). */}
           <CallRules
-            customClass="!h-auto !overflow-visible"
+            variant="account"
             displayNumberLock={companyPolicy.resolve('display_number')}
             officeName={companyPolicy.officeName}
           />
-          {/* Plain flow, not `mcm-stickyfoot` - the button sits at the true
-              bottom of the form instead of floating over it while scrolling,
-              same fix as Preferences and Profile. The border/spacing
-              `mcm-stickyfoot` used to supply is kept here directly so the
-              button does not lose its separation from the content above. */}
-          <div className="flex justify-end border-t border-gray-200 mt-3 pt-4">
-            {/* As on Preferences and Greetings: saving before the company rule
-                has arrived could write a value the company does not allow, so
-                the button waits for it. One request long either way. */}
-            <Button
-              variant={'primary'}
-              type="submit"
-              disabled={gate.disabled || isSavingDnd || companyPolicy.isLoading}
-              title={gate.reason || undefined}
-            >
-              {isPendingUpdateMember ? 'Please wait...' : 'Save call handling'}
-            </Button>
-          </div>
           </RequiredFieldsProvider>
         </form>
       </FormProvider>
-    </section>
+    </AccountPage>
   );
 };
 
