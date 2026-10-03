@@ -7,7 +7,7 @@ import { ReportsPageLayout } from '../../reports-content-layout';
 import { convertDateFormateApis, formatSecondsToMMSS, handleAlert, MEDIA_URL } from '@/lib/utils';
 import { downloadCSV } from '@/pages/admin-settings/billing/invoice/constants';
 import { useUser } from '@/hooks/use-user';
-import { FilterIcon, SearchLine } from '@/assets/icons';
+import { SearchLine } from '@/assets/icons';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { callList, callListById, forwardActionType, getSessionList } from '@/services/api';
@@ -23,12 +23,16 @@ import DateDropdown from '@/components/custom/date-dropdown';
 import { dropdownCallInitialVal, handleDate } from '@/components/custom/date-dropdown/constant';
 import {
   Ban,
+  Download,
+  History,
+  ListFilter,
   Loader2,
   Merge,
   PhoneCall,
   PhoneIncoming,
   PhoneMissed,
   PhoneOutgoing,
+  RefreshCw,
   Sparkles,
   Voicemail,
   type LucideIcon,
@@ -102,6 +106,9 @@ const CALL_TAB_LOOK: Record<string, { icon: LucideIcon; chip: string; short: str
     chip: 'bg-slate-100 text-slate-600 dark:bg-slate-500/20 dark:text-slate-300',
   },
 };
+
+const REPORT_TOOL_BUTTON =
+  'flex h-9 w-9 min-h-9 min-w-9 cursor-pointer items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-600 shadow-none transition-colors hover:border-primary hover:bg-primary/5 hover:text-primary dark:border-gray-700 dark:bg-transparent dark:text-gray-300';
 
 const EMPTY_CALL_HISTORY_FILTERS: { key: string; value: string }[] = [];
 
@@ -945,7 +952,7 @@ const CallHistory = ({
     <div className="flex gap-2 filters ">
       <div className="w-full sm:w-52 lg:w-60">
         <Input
-          placeholder="Search"
+          placeholder="Search calls"
           className="pl-10 h-9 min-h-9 rounded-lg"
           value={search}
           onChange={(e) => {
@@ -955,7 +962,7 @@ const CallHistory = ({
           }}
           IconPosition="left-0 pl-2 inset-y-0"
           // maxLength={50}
-          Icon={<SearchLine className=" text-gray-700" />}
+          Icon={<SearchLine className="text-gray-500" />}
         />
       </div>
       <DateDropdown
@@ -964,33 +971,43 @@ const CallHistory = ({
           setDropdownVal,
         }}
       />
+      {/* Quiet outline buttons, each named on hover; they used to be three
+          blue-bordered squares louder than the report itself. Filter stays
+          lit while its row is open. */}
       <Button
         type="button"
         variant="outline"
+        title="Refresh"
+        aria-label="Refresh"
         onClick={() => handleRefetchTableData()}
-        className="cursor-pointer flex items-center justify-center min-h-9 min-w-9 max-w-9 max-h-9 rounded-lg w-9 h-9 bg-white border border-primary text-primary hover:bg-primary hover:text-white"
+        className={REPORT_TOOL_BUTTON}
       >
         {isLoading ? (
-          <Loader2 className="animate-spin" />
+          <Loader2 className="h-[18px] w-[18px] animate-spin" />
         ) : (
-          <Icon name="Refresh" className="w-5 h-5" />
+          <RefreshCw className="h-[18px] w-[18px]" strokeWidth={2} />
         )}
       </Button>
       <Button
         type="button"
-        variant={'ghost'}
+        variant="outline"
+        title="Download CSV"
+        aria-label="Download CSV"
         onClick={handleDownloadCSV}
-        className="cursor-pointer flex items-center justify-center min-h-9 min-w-9 max-w-9 max-h-9 rounded-lg w-9 h-9 bg-white border border-primary text-primary hover:bg-primary hover:text-white"
+        className={REPORT_TOOL_BUTTON}
       >
-        <Icon name="DownloadIcon" className="w-5 h-5" />
+        <Download className="h-[18px] w-[18px]" strokeWidth={2} />
       </Button>
       <Button
         type="button"
         variant="outline"
+        title={isFilter ? 'Hide filters' : 'Filters'}
+        aria-label="Filters"
+        aria-pressed={isFilter}
         onClick={handleFilter}
-        className="cursor-pointer flex items-center justify-center min-h-9 min-w-9 max-w-9 max-h-9 rounded-lg w-9 h-9 bg-white border border-primary text-primary hover:bg-primary hover:text-white"
+        className={`${REPORT_TOOL_BUTTON} ${isFilter ? '!border-primary !bg-primary/10 !text-primary' : ''}`}
       >
-        <FilterIcon className="w-5 h-5" />
+        <ListFilter className="h-[18px] w-[18px]" strokeWidth={2} />
       </Button>
     </div>
   );
@@ -1166,7 +1183,7 @@ const CallHistory = ({
   }
 
   return (
-    <ReportsPageLayout filters={Filters} compact>
+    <ReportsPageLayout filters={Filters} compact icon={History}>
       {callHistoryContent}
     </ReportsPageLayout>
   );
