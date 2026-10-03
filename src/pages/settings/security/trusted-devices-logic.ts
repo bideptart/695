@@ -81,6 +81,16 @@ export const daysLeft = (untilIso: string | null | undefined, now: Date = new Da
   return Math.max(0, Math.ceil((t - now.getTime()) / 86_400_000));
 };
 
+/* The amber "Expires in nD" tag (My Account redesign, 3 Oct 2026): the days of
+   trust left on a trusted row when that is a week or less, otherwise null. A
+   row with no end date, or one that is not trusted, never wears it. */
+export const EXPIRY_WARNING_DAYS = 7;
+export const trustExpiresSoon = (row: TrustedDeviceRow, now: Date = new Date()): number | null => {
+  if (!row.trusted) return null;
+  const d = daysLeft(row.trusted_until, now);
+  return d !== null && d <= EXPIRY_WARNING_DAYS ? d : null;
+};
+
 /* One short line per row: what happens at the next sign-in from it.
 
    Since 13 Sep 2026 the emailed code is opt-in per company, and while a

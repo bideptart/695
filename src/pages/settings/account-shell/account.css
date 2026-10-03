@@ -1196,3 +1196,38 @@
 .mcm-page .mcm-account .acct-ready-vm p {
   margin-top: 6px;
 }
+
+/* ---------- Security & Privacy page ---------- */
+/* The checkup's "not known yet" state: grey, never the green of a pass. */
+.mcm-page .mcm-account .acct-cki.neutral {
+  color: var(--ink-3);
+  background: var(--surface-3);
+}
+/* Sessions: the intro and the search share one row, and wrap on a narrow screen. */
+.mcm-page .mcm-account .acct-sec-sessions-h {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  margin-top: 6px;
+}
+.mcm-page .mcm-account .acct-sec-sessions-h .acct-lead {
+  flex: 1 1 360px;
+  font-size: 12.5px;
+}
+.mcm-page .mcm-account .acct-sec-dev .acct-dev-m b.truncate {
+  display: block;
+  max-width: 100%;
+}
+@media (max-width: 560px) {
+  .mcm-page .mcm-account .acct-sec-dev {
+    flex-wrap: wrap;
+  }
+  .mcm-page .mcm-account .acct-sec-dev .acct-dev-m {
+    flex-basis: calc(100% - 44px);
+  }
+  .mcm-page .mcm-account .acct-sec-dev > :last-child {
+    margin-left: 44px;
+  }
+}

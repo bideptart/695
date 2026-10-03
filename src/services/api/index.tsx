@@ -3217,12 +3217,17 @@ export const videoDashboardStats = (data: any) => {
 };
 
 // Device Security
-export const deviceSecurityList = (data: object) => {
+/* `hideToastOnError` is for the one caller that answers a failure itself: a
+   session search with no matches comes back as 422 "Device securities not
+   found", and Security & Privacy shows "No sessions match your search." rather
+   than a red toast. Called without it, the request is exactly as before. */
+export const deviceSecurityList = (data: object, options?: { hideToastOnError?: boolean }) => {
   return apiClient({
     method: routes.DEVICE_SECURITY.METHOD,
     url: routes.DEVICE_SECURITY.URL,
     data,
-  });
+    ...(options?.hideToastOnError ? { hideToastOnError: true } : {}),
+  } as CustomAxiosRequestConfig);
 };
 
 export const logout = (data: any) => {
