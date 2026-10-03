@@ -48,7 +48,7 @@ test('signing in with a paid account removes the flag an earlier sign-up left', 
   expect(api.count('/api/verify-otp')).toBe(1);
   /* Signed in, on a signed-in screen (behind the first-visit welcome), and
      not at the payment step. */
-  await expect(page.getByText('Signed in as Ada')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('Welcome, Ada')).toBeVisible({ timeout: 20_000 });
   await expect(page).toHaveURL(/\/dashboard/);
   await expect(page).not.toHaveURL(/get-started/);
   expect(await flagOf(page)).toBeNull();
