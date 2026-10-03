@@ -1083,24 +1083,11 @@
   color: var(--ink-3);
 }
 .mcm-page .mcm-account .acct-remove {
-
-/* ---------- Notifications page (src/pages/settings/notification) ---------- */
-.mcm-page .mcm-account .acct-mx-chh {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-}
-.mcm-page .mcm-account .acct-mx-all {
-  margin-top: 8px;
   padding: 0;
   font: inherit;
   font-size: 12px;
   font-weight: 600;
   color: var(--crit);
-
-  color: var(--accent);
   background: none;
   border: none;
   cursor: pointer;
@@ -1243,6 +1230,7 @@
   .mcm-page .mcm-account .acct-sec-dev > :last-child {
     margin-left: 44px;
   }
+}
 
 /* ---------- My Phone ----------
  * The page body, the Desk phones card, and the account layout of the shared
@@ -1280,28 +1268,6 @@
   margin-top: 6px;
 }
 .mcm-page .mcm-account .acct-rules-h h3 {
-
-.mcm-page .mcm-account .acct-mx-all:hover {
-  text-decoration: underline;
-}
-.mcm-page .mcm-account .acct-mx-all:focus-visible,
-.mcm-page .mcm-account .acct-mx-info:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-  border-radius: 4px;
-}
-.mcm-page .mcm-account .acct-mx-r .acct-mx-ev {
-  align-items: center;
-  font-weight: 600;
-}
-.mcm-page .mcm-account .acct-mx-evt {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-  min-width: 0;
-}
-.mcm-page .mcm-account .acct-mx-evn {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1350,7 +1316,52 @@
   min-width: 0;
   border: 1px solid var(--line);
   border-radius: 12px;
+}
 
+/* ---------- Notifications page (src/pages/settings/notification) ---------- */
+.mcm-page .mcm-account .acct-mx-chh {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.mcm-page .mcm-account .acct-mx-all {
+  margin-top: 8px;
+  padding: 0;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+.mcm-page .mcm-account .acct-mx-all:hover {
+  text-decoration: underline;
+}
+.mcm-page .mcm-account .acct-mx-all:focus-visible,
+.mcm-page .mcm-account .acct-mx-info:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.mcm-page .mcm-account .acct-mx-r .acct-mx-ev {
+  align-items: center;
+  font-weight: 600;
+}
+.mcm-page .mcm-account .acct-mx-evt {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+.mcm-page .mcm-account .acct-mx-evn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
 .mcm-page .mcm-account .acct-mx-info {
   display: flex;
   flex: none;
