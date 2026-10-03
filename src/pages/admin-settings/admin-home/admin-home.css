@@ -1,20 +1,22 @@
-/* Admin hub (/admin-settings), from the approved reference (3 Oct):
-   warm cream ground, white cards with a soft peach edge, orange accent.
-   Scoped to the mcm-ah- prefix; colours are tokens on .mcm-ah-scroll so the
-   dark theme only swaps the tokens. */
+/* Admin hub (/admin-settings), 3 Oct: the reference layout in the app's own
+   colours. Scoped to the mcm-ah- prefix; every colour goes through the --ah-
+   tokens below, which point at the app palette. */
 
 .mcm-ah-scroll {
-  --ah-ground: #fdf8f3;
-  --ah-card: #ffffff;
-  --ah-edge: #f1e1cf;
-  --ah-rule: #f5ebe0;
-  --ah-ink: #1f2430;
-  --ah-ink-2: #3d4352;
-  --ah-muted: #8a8f9c;
-  --ah-accent: #f08c3a;
-  --ah-accent-ink: #c2621a;
-  --ah-accent-wash: #fdeedf;
-  --ah-hover: #fff7ef;
+  /* The app's own palette (mcm-page.css): grey-blue ground, white cards,
+     blue accent. Those tokens carry their own dark values, so this page needs
+     no dark block of its own. */
+  --ah-ground: var(--ground);
+  --ah-card: var(--surface);
+  --ah-edge: var(--line);
+  --ah-rule: var(--line-2);
+  --ah-ink: var(--ink);
+  --ah-ink-2: var(--ink-2);
+  --ah-muted: var(--ink-3);
+  --ah-accent: var(--accent);
+  --ah-accent-ink: var(--accent-ink);
+  --ah-accent-wash: var(--accent-wash);
+  --ah-hover: var(--surface-2);
 
   flex: 1;
   min-height: 0;
@@ -24,19 +26,6 @@
   flex-direction: column;
   gap: 16px;
   background: var(--ah-ground);
-}
-.dark .mcm-ah-scroll {
-  --ah-ground: #14120f;
-  --ah-card: #1c1915;
-  --ah-edge: #3a2f24;
-  --ah-rule: #2d261f;
-  --ah-ink: #f1ece6;
-  --ah-ink-2: #d4ccc2;
-  --ah-muted: #9c9388;
-  --ah-accent: #f59e4c;
-  --ah-accent-ink: #f8b778;
-  --ah-accent-wash: #3a2716;
-  --ah-hover: #241f19;
 }
 /* A flex column shrinks its children by default; these keep their height
    and the column scrolls instead. */
@@ -101,7 +90,7 @@
 }
 .mcm-ah-search:focus-within {
   border-color: var(--ah-accent);
-  box-shadow: 0 0 0 3px rgba(240, 140, 58, 0.18);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
 }
 .mcm-ah-search input {
   flex: 1;
@@ -150,7 +139,7 @@
   background: var(--ah-accent);
   color: #ffffff;
   font-weight: 600;
-  box-shadow: 0 4px 10px -6px rgba(240, 140, 58, 0.9);
+  box-shadow: 0 4px 10px -6px rgba(37, 99, 235, 0.7);
 }
 
 /* ---- area cards ---- */
@@ -173,8 +162,8 @@
     box-shadow 0.15s ease;
 }
 .mcm-ah-card:hover {
-  border-color: #ebc9a6;
-  box-shadow: 0 10px 24px -20px rgba(194, 98, 26, 0.55);
+  border-color: var(--accent-edge);
+  box-shadow: 0 10px 24px -20px rgba(37, 99, 235, 0.55);
 }
 .mcm-ah-card--recent {
   grid-column: span 2;

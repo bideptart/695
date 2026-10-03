@@ -160,8 +160,8 @@ const AdminHome = () => {
       {/* Layout (3 Oct, from the approved reference): a header card with the
           title, an info tip and the search; an All / Recently used switch;
           then a grid of area cards - icon, name, one-line description and a
-          count, the first five screens, and "View all" for the rest. Warm
-          cream theme with an orange accent (admin-home.css). */}
+          count, the first five screens, and "View all" for the rest. In the
+          app's own colours (admin-home.css). */}
       <div className="mcm-ah-scroll">
         <header className="mcm-ah-head">
           <h1>
