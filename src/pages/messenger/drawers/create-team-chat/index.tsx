@@ -19,6 +19,7 @@ import { chatEvents } from '@/context/socket-events';
 import { v4 as uuidV4 } from 'uuid';
 import useDebounce from '@/hooks/use-debounce';
 import { useMessengerUsers } from '../../hooks/use-messenger-users';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 // ─── PERMISSION FIELDS (mirrored from connect-web) ────────────────────────────
 const PERMISSION_FIELDS = [
@@ -380,6 +381,7 @@ const CreateTeamChat = ({
 
       <div className="w-full flex flex-col gap-2 justify-between h-full">
         <form className="flex flex-col gap-3 w-full h-full" onSubmit={handleSubmit(onSubmit)}>
+          <RequiredFieldsProvider schema={validationSchema} context={{ isEdit: !!currentChat }}>
           <div className="w-full flex flex-col gap-1 overflow-auto max-h-[calc(100vh-140px)] min-h-[calc(100vh-140px)] ">
             {/* ── Avatar ─────────────────────────────────────── */}
             <Controller
@@ -464,11 +466,18 @@ const CreateTeamChat = ({
                     <Input
                       {...field}
                       maxLength={50}
+                        aria-invalid={teamNameErrorMessage ? true : undefined}
                       className={`text-sm ${teamNameErrorMessage ? 'border-red-500 focus-visible:ring-red-500' : ''}`}
                       placeholder="Team name"
                     />
                   )}
                 />
+                  {/* The reason in words, under the field. The tooltip beside
+                      the label needs a mouse to read; leaving Create Team with
+                      an empty name simply did nothing visible without it. */}
+                  {teamNameErrorMessage ? (
+                    <p className="text-xs leading-snug text-red-600">{teamNameErrorMessage}</p>
+                  ) : null}
               </div>
 
               {/* ── Members ─────────────────────────────────────── */}
@@ -728,6 +737,7 @@ const CreateTeamChat = ({
               )}
             </Button>
           </div>
+          </RequiredFieldsProvider>
         </form>
       </div>
     </>
