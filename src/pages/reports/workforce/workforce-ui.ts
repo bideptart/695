@@ -21,6 +21,4 @@ export const WF = {
   notice: 'rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900',
   error: 'rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-900',
   card: 'rounded-xl border border-gray-200 bg-white p-4',
-  field:
-    'h-9 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 outline-none hover:border-primary focus:border-primary',
 };
