@@ -190,6 +190,9 @@ const AdminHome = () => {
                     <Icon name={group.icon as IconType} className="h-3.5 w-3.5" />
                   </span>
                   <span className="mcm-admincard-title">{group.title}</span>
+                  {/* How many screens the card holds, so a card that scrolls
+                      says there is more than what shows. */}
+                  <span className="mcm-admincard-count">{group.entries.length}</span>
                 </div>
                 <ul>
                   {group.entries.map((entry) => (

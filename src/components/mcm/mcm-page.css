@@ -4331,41 +4331,31 @@
   padding: 22px 24px 36px;
 }
 
-/* Columns, not grid rows. In a grid every card in a row stretches to the
-   tallest one, so a one-item section left a tall empty box beside a seven-item
-   one — which is what made the page look scattered. Columns let each card take
-   only the height it needs and pack up the page. More, narrower columns on
-   wide screens keep every column short enough that the whole hub fits without
-   scrolling. */
+/* One even grid: every card the same width and the same height, rows and
+   columns lined up, 20px apart. A card with more screens than fit scrolls
+   inside its own list (header stays put, its count says how many there are)
+   instead of growing past its neighbours. The old masonry columns let each
+   card take its own height, which left the page ragged. */
 .mcm-admingrid {
-  column-gap: 20px;
-  column-count: 1;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  grid-auto-rows: 372px;
+  gap: 20px;
+  align-items: stretch;
 }
 .mcm-admingrid > * {
-  break-inside: avoid;
-  margin-bottom: 20px;
-}
-@media (min-width: 700px) {
-  .mcm-admingrid {
-    column-count: 2;
-  }
-}
-@media (min-width: 1120px) {
-  .mcm-admingrid {
-    column-count: 3;
-  }
-}
-@media (min-width: 1560px) {
-  .mcm-admingrid {
-    column-count: 4;
-  }
+  min-width: 0;
+  min-height: 0;
 }
 
 .mcm-admincard {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
-  padding: 18px 10px 14px;
+  padding: 18px 10px 10px;
   box-shadow: var(--shadow-sm);
   transition:
     border-color 0.15s ease,
@@ -4376,6 +4366,7 @@
   box-shadow: var(--shadow);
 }
 .mcm-admincard-h {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -4413,11 +4404,27 @@
   color: var(--ink-3);
 }
 .mcm-admincard ul {
+  flex: 1;
+  min-height: 0;
   margin: 0;
-  padding: 0;
+  padding: 0 2px 0 0;
   list-style: none;
   display: flex;
   flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+.mcm-admincard ul::-webkit-scrollbar {
+  width: 6px;
+}
+.mcm-admincard ul::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--line);
+}
+.mcm-admincard li {
+  flex: none;
 }
 .mcm-admincard li {
   display: flex;

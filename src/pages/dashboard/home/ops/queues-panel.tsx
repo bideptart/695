@@ -86,33 +86,54 @@ const QueuesPanel = ({
     ? withSla.reduce((sum: number, row: any) => sum + row.sla, 0) / withSla.length
     : null;
   const goal = serviceGoalPercent ?? 80;
+  /* Totals across every queue for the summary row: callers waiting now, and
+     people free out of everyone staffed. */
+  const totalWaiting = rows.reduce((sum: number, row: any) => sum + (Number(row.waiting) || 0), 0);
+  const totalFree = rows.reduce((sum: number, row: any) => sum + row.available, 0);
+  const totalStaff = rows.reduce((sum: number, row: any) => sum + row.staffing, 0);
 
   return (
     <section className="ops-card ops-queues-panel h3-rise" aria-label="Queues">
       <div className="ops-card-head">
         <div>
-          <h3 className="ops-qhead">
+          <h3 className="ops-qhead ops-with-icon">
+            <span className="ops-card-icon" aria-hidden="true">
+              <Ic n="list" size={15} />
+            </span>
             Queues
             {rows.length ? <span className="ops-qcount">{rows.length}</span> : null}
             <span className="ops-qscope">{RANGE_LABEL[range]}</span>
           </h3>
           <p>
-            Waiting, longest and available are live · service level and abandoned cover{' '}
+            Waiting and staff are live · service level covers{' '}
             {range === 'today' ? 'today' : `the last ${RANGE_WORD[range]}`}
           </p>
         </div>
       </div>
 
-      <div className="ops-qmeta">
-        <span>
-          Service level{' '}
-          <b className={`ops-mono ${headerSla === null ? '' : headerSla >= goal ? 'is-ok' : 'is-warn'}`}>
+      {/* Summary across all queues, then the goal and a way to the detail. */}
+      <div className="ops-qsum">
+        <div className={`ops-qsum-item${totalWaiting ? ' is-warn' : ''}`}>
+          <span className="v ops-mono">{totalWaiting}</span>
+          <span className="l">waiting</span>
+        </div>
+        <div
+          className={`ops-qsum-item ${headerSla === null ? '' : headerSla >= goal ? 'is-ok' : 'is-warn'}`}
+        >
+          <span className="v ops-mono">
             {headerSla === null ? '—' : `${Math.round(headerSla)}%`}
-          </b>
-        </span>
-        <span className="ops-dotsep" aria-hidden="true">
-          ·
-        </span>
+          </span>
+          <span className="l">service level</span>
+        </div>
+        <div className="ops-qsum-item">
+          <span className="v ops-mono">
+            {totalFree}
+            <small>/{totalStaff}</small>
+          </span>
+          <span className="l">free on queue</span>
+        </div>
+      </div>
+      <div className="ops-qmeta">
         <span>Goal {serviceGoalText}</span>
         <button type="button" className="ops-link" onClick={() => navigate('/performance')}>
           Performance
@@ -140,15 +161,28 @@ const QueuesPanel = ({
                     <span className={`fill sl-${tone}`} style={{ width: `${row.sla ?? 0}%` }} />
                   </span>
                   <div className="ops-qcard-foot">
-                    <span>
-                      <b className="ops-mono">{row.waiting}</b> waiting
+                    <span className={Number(row.waiting) ? 'is-warn' : ''}>
+                      <Ic n="users" size={12} />
+                      <b className="ops-mono">{row.waiting}</b>
+                      <em>waiting</em>
                     </span>
-                    <span className="ops-mono">
-                      {row.longestWaitTimestamp ? <Timer startTime={row.longestWaitTimestamp} /> : '—'}{' '}
+                    <span>
+                      <Ic n="clock" size={12} />
+                      <b className="ops-mono">
+                        {row.longestWaitTimestamp ? (
+                          <Timer startTime={row.longestWaitTimestamp} />
+                        ) : (
+                          '—'
+                        )}
+                      </b>
                       <em>longest</em>
                     </span>
-                    <span className="ops-mono">
-                      {row.available} / {row.staffing} <em>on queue</em>
+                    <span>
+                      <Ic n="headset" size={12} />
+                      <b className="ops-mono">
+                        {row.available}/{row.staffing}
+                      </b>
+                      <em>on queue</em>
                     </span>
                   </div>
                 </li>
@@ -156,7 +190,11 @@ const QueuesPanel = ({
             })}
           </ul>
           {rows.length > VISIBLE ? (
-            <button type="button" className="ops-link ops-qfoot" onClick={() => navigate('/performance')}>
+            <button
+              type="button"
+              className="ops-link ops-qfoot"
+              onClick={() => navigate('/performance')}
+            >
               {rows.length - VISIBLE} more {rows.length - VISIBLE === 1 ? 'queue' : 'queues'} on
               Performance
             </button>
