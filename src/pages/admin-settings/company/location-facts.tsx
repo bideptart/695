@@ -56,8 +56,10 @@ const LocationFacts = ({ site }: { site: any }) => {
         /* A count on its own ("1 thing needed") makes an admin open the record to
            find out what. With one issue there is room to just say it. */
         <span
-          className={`inline-flex items-center gap-1.5 text-xs font-medium ${
-            readiness.requiredMissing > 0 ? 'text-amber-700' : 'text-gray-600'
+          className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium ${
+            readiness.requiredMissing > 0
+              ? 'bg-amber-50 text-amber-700'
+              : 'bg-gray-100 text-gray-600'
           }`}
           title={readiness.issues.map((issue) => issue.label).join(' · ')}
         >

@@ -93,10 +93,7 @@ const CompanyRecord = ({ companyInfo, defaultSite }: CompanyRecordProps) => {
      server has no such endpoint and the settings-row copy is used instead.
      No retries: a 404 is an answer, and a real failure should be shown at
      once rather than after three quiet attempts. */
-  const {
-    data: selfOutcome,
-    isLoading: isProbing,
-  } = useQuery<CompanySelfOutcome>({
+  const { data: selfOutcome, isLoading: isProbing } = useQuery<CompanySelfOutcome>({
     queryKey: COMPANY_SELF_QUERY_KEY,
     queryFn: fetchCompanySelfRecord,
     staleTime: 5 * 60 * 1000,
@@ -248,7 +245,9 @@ const CompanyRecord = ({ companyInfo, defaultSite }: CompanyRecordProps) => {
      reported differently: claiming "saved" when only half of it landed is how
      someone finds out months later that their invoices carry the old name. */
   const { mutate: save, isPending } = useMutation({
-    mutationFn: async (values: any): Promise<{ path: 'self' | 'fallback'; billingUpdated: boolean }> => {
+    mutationFn: async (
+      values: any,
+    ): Promise<{ path: 'self' | 'fallback'; billingUpdated: boolean }> => {
       const changed: CompanySelfChanges = values.changed;
 
       if (!usesFallback) {
@@ -464,7 +463,9 @@ const CompanyRecord = ({ companyInfo, defaultSite }: CompanyRecordProps) => {
               options={cityOptions}
               value={watch('city')}
               isDisabled={!stateValue}
-              handleChange={(option: any) => setValue('city', option || null, { shouldDirty: true })}
+              handleChange={(option: any) =>
+                setValue('city', option || null, { shouldDirty: true })
+              }
             />
 
             <Input
@@ -488,11 +489,10 @@ const CompanyRecord = ({ companyInfo, defaultSite }: CompanyRecordProps) => {
           </div>
         </form>
       ) : (
-        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <Field label="Company name" value={name} />
-          <div className="lg:col-span-2">
-            <Field label="Registered address" value={addressLine} />
-          </div>
+        /* The name is already the card's title; repeating it as a field read
+           as a second record. The address is what this card adds. */
+        <div className="mt-4">
+          <Field label="Registered address" value={addressLine} />
         </div>
       )}
     </div>
