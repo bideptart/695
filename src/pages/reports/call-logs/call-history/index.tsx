@@ -1052,7 +1052,11 @@ const CallHistory = ({
           extraParams: tableExtraParams,
           emptyTablePlaceholder: 'No call records found',
           descriptionEmptyTable: 'Start making or receiving calls to generate call logs.',
-          tableMaxHeight,
+          /* On its own page the table is nearly a window tall and scrolls
+             inside; the page scrolls to bring it up. Embedded callers keep
+             the height they pass. */
+          tableMaxHeight:
+            tableMaxHeight ?? (embedded ? undefined : 'max(400px, calc(100vh - 230px))'),
           customClass: tableCustomClass,
 
           //for extra row
