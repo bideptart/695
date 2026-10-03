@@ -190,6 +190,12 @@ const ConferenceParticipants = ({ session }: { session: DialpadSession | null })
         <span>{callers.length} {callers.length === 1 ? 'caller' : 'callers'}</span>
       </div>
 
+      {/* Only the host may mute, hold or hang up another caller, so nobody else
+         is shown buttons they cannot use - just this one line saying why. */}
+      {callers.length > 0 && !canManageOthers ? (
+        <p className="console-participants-note">Only the host can mute, hold or hang up callers.</p>
+      ) : null}
+
       {!callers.length ? (
         <p className="console-participants-note" role="status">Connecting callers…</p>
       ) : callers.map((member, index) => {
@@ -219,42 +225,44 @@ const ConferenceParticipants = ({ session }: { session: DialpadSession | null })
                 {held === true ? 'On hold' : muted === true ? 'Muted' : 'In conference'}
               </span>
             </div>
-            <div className="console-live-leg-actions">
-              <button
-                type="button"
-                className={muted ? 'muted' : ''}
-                /* A held caller is muted by the hold itself; unmuting them would let
-                   the room hear them while they listen to the hold music. */
-                disabled={!controlsAvailable || muted === null || held === true || Boolean(activeAction)}
-                aria-label={`${muted ? 'Unmute' : 'Mute'} ${name}`}
-                aria-pressed={muted === true}
-                title={!canManageOthers ? 'Only the conference host can control another caller' : muted === null ? 'Waiting for mute status from the call service' : held ? `Resume ${name} first` : `${muted ? 'Unmute' : 'Mute'} ${name}`}
-                onClick={() => controlMember(member, muted ? 'unmute' : 'mute')}
-              >
-                {activeAction === 'mute' ? 'Muting…' : activeAction === 'unmute' ? 'Unmuting…' : muted ? 'Unmute' : 'Mute'}
-              </button>
-              <button
-                type="button"
-                className={held ? 'muted' : ''}
-                disabled={!controlsAvailable || held === null || Boolean(activeAction)}
-                aria-label={`${held ? 'Resume' : 'Hold'} ${name}`}
-                aria-pressed={held === true}
-                title={!canManageOthers ? 'Only the conference host can control another caller' : held === null ? 'Waiting for hold status from the call service' : `${held ? 'Resume' : 'Hold'} ${name}`}
-                onClick={() => controlMember(member, held ? 'unhold' : 'hold')}
-              >
-                {activeAction === 'hold' ? 'Holding…' : activeAction === 'unhold' ? 'Resuming…' : held ? 'Resume' : 'Hold'}
-              </button>
-              <button
-                type="button"
-                className="danger"
-                disabled={!controlsAvailable || Boolean(activeAction)}
-                aria-label={`Hang up ${name}`}
-                title={!canManageOthers ? 'Only the conference host can hang up another caller' : `Hang up ${name} from this conference`}
-                onClick={() => controlMember(member, 'drop')}
-              >
-                {activeAction === 'drop' ? 'Hanging up…' : 'Hang up this call'}
-              </button>
-            </div>
+            {canManageOthers ? (
+              <div className="console-live-leg-actions">
+                <button
+                  type="button"
+                  className={muted ? 'muted' : ''}
+                  /* A held caller is muted by the hold itself; unmuting them would let
+                     the room hear them while they listen to the hold music. */
+                  disabled={!controlsAvailable || muted === null || held === true || Boolean(activeAction)}
+                  aria-label={`${muted ? 'Unmute' : 'Mute'} ${name}`}
+                  aria-pressed={muted === true}
+                  title={muted === null ? 'Waiting for mute status from the call service' : held ? `Resume ${name} first` : `${muted ? 'Unmute' : 'Mute'} ${name}`}
+                  onClick={() => controlMember(member, muted ? 'unmute' : 'mute')}
+                >
+                  {activeAction === 'mute' ? 'Muting…' : activeAction === 'unmute' ? 'Unmuting…' : muted ? 'Unmute' : 'Mute'}
+                </button>
+                <button
+                  type="button"
+                  className={held ? 'muted' : ''}
+                  disabled={!controlsAvailable || held === null || Boolean(activeAction)}
+                  aria-label={`${held ? 'Resume' : 'Hold'} ${name}`}
+                  aria-pressed={held === true}
+                  title={held === null ? 'Waiting for hold status from the call service' : `${held ? 'Resume' : 'Hold'} ${name}`}
+                  onClick={() => controlMember(member, held ? 'unhold' : 'hold')}
+                >
+                  {activeAction === 'hold' ? 'Holding…' : activeAction === 'unhold' ? 'Resuming…' : held ? 'Resume' : 'Hold'}
+                </button>
+                <button
+                  type="button"
+                  className="danger"
+                  disabled={!controlsAvailable || Boolean(activeAction)}
+                  aria-label={`Hang up ${name}`}
+                  title={`Hang up ${name} from this conference`}
+                  onClick={() => controlMember(member, 'drop')}
+                >
+                  {activeAction === 'drop' ? 'Hanging up…' : 'Hang up this call'}
+                </button>
+              </div>
+            ) : null}
           </article>
         );
       })}
