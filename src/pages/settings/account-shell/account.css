@@ -987,3 +987,76 @@
   line-height: 1.55;
   color: var(--ink-2);
 }
+
+/* ---------- Greetings page (page 5) ---------- */
+/* A link drawn as a quiet head button: "Your recordings in the media
+   library" sits beside Save without competing with it. */
+.mcm-page .mcm-account .acct-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 14px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--ink-2);
+  text-decoration: none;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  transition:
+    background 0.12s,
+    color 0.12s;
+}
+.mcm-page .mcm-account .acct-ghost:hover {
+  color: var(--ink);
+  background: var(--surface-2);
+}
+.mcm-page .mcm-account .acct-ghost:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.mcm-page .mcm-account .acct-ghost svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: var(--accent);
+}
+.mcm-page .mcm-account .acct-slot-info {
+  display: inline-flex;
+  align-items: center;
+  color: var(--ink-4);
+  cursor: pointer;
+}
+.mcm-page .mcm-account .acct-slot-info:hover {
+  color: var(--ink-2);
+}
+.mcm-page .mcm-account .acct-slot-info svg {
+  width: 15px;
+  height: 15px;
+}
+.mcm-page .mcm-account .acct-slot-ctl {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 10px;
+  margin-left: auto;
+}
+.mcm-page .mcm-account .acct-slot-lock {
+  cursor: default;
+}
+.mcm-page .mcm-account .acct-slot-l {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.mcm-page .mcm-account .acct-slot-pick {
+  width: 400px;
+  max-width: 100%;
+  min-width: 0;
+}

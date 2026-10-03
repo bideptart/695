@@ -26,7 +26,12 @@ import { useGetGreetings } from '@/hooks/common';
 import { type GreetingSlot } from '@/lib/company-policy';
 import { describeLock, sourceTag, type ResolvedSetting } from '@/lib/settings-resolver';
 import { greetingOptionsForSlots } from '@/lib/greeting-slots';
-import { LiveFlag } from '../not-applied-note';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+
+const SOURCE_TONE: Record<string, string> = {
+  person: 'accent',
+  default: 'warn',
+};
 
 const PersonalGreetings = ({
   customClass,
@@ -49,6 +54,10 @@ const PersonalGreetings = ({
     'voicemail',
   ]);
 
+  /* `title`, `blurb` and `tone` are for the My Account slot list (3 Oct 2026
+     redesign): the slot's plain name, one sentence on when it plays, and the
+     colour of its icon tile. `name` and `label` are unchanged - the name is the
+     form field, and the label is what a validation message says. */
   const mediaOptionsGreetingNotifications = [
     {
       name: 'welcome_greeting',
@@ -56,6 +65,9 @@ const PersonalGreetings = ({
       label: 'welcome',
       icon: 'MessageStrokIcon',
       iconClass: 'h-5 w-5 text-primary',
+      title: 'Welcome message',
+      blurb: 'Plays when you answer.',
+      tone: 'blue',
     },
     {
       name: 'on_hold_music',
@@ -63,6 +75,9 @@ const PersonalGreetings = ({
       label: 'on hold music',
       icon: 'HoldMusicIcon',
       iconClass: 'h-5 w-5 text-orange-500',
+      title: 'On hold music',
+      blurb: 'Plays while callers wait for you.',
+      tone: 'amber',
     },
     {
       name: 'voicemail',
@@ -70,6 +85,9 @@ const PersonalGreetings = ({
       label: 'voicemail',
       icon: 'VoicemailborderIcon',
       iconClass: 'h-5 w-5 text-green-500',
+      title: 'Voicemail message',
+      blurb: 'Plays before a caller leaves you a voicemail.',
+      tone: 'teal',
     },
     {
       name: 'ring_tone',
@@ -77,6 +95,9 @@ const PersonalGreetings = ({
       label: 'ring tone',
       icon: 'RingtoneIcon',
       iconClass: 'h-4 w-4 text-purple-500',
+      title: 'Ring tone',
+      blurb: 'Plays at your desk when a call comes in. Callers never hear it.',
+      tone: 'purple',
     },
   ].map((option) => {
     const resolved = slotPolicy?.(option.name as GreetingSlot);
@@ -91,25 +112,53 @@ const PersonalGreetings = ({
       /* Shown whether or not it is locked: "which level decided this?" is
          worth answering for a slot the person simply never set. */
       sourceNote: sourceTag(resolved, officeName),
+      /* The chip's colour for the same answer: your own recording in the
+         accent colour, an inherited one in grey, nothing at all in amber. */
+      sourceTone: SOURCE_TONE[resolved.source] ?? '',
     };
   });
 
   return (
-    <section className="mcm-fsec">
-      <div className="mcm-fsec-h">
-        <div className="mcm-fsec-t flex flex-wrap items-center gap-2">
-          Your recordings
-          <LiveFlag>Active on direct calls</LiveFlag>
-        </div>
-        <div className="mcm-fsec-d">
-          Pick the welcome message, hold music, voicemail greeting and ring tone you want. All four
-          play on calls straight to you; a slot you leave unset plays your company's recording.
-          Queue and menu calls use their own audio.
+    <section className="acct-card" aria-labelledby="greetings-recordings-title">
+      <div className="acct-card-h">
+        <div className="min-w-0">
+          <h3 className="acct-card-title" id="greetings-recordings-title">
+            Your recordings
+            <span className="acct-chip on">Active on direct calls</span>
+            {/* Was behind the mark beside the page title. Since the switch
+                patch of 9 Sep 2026 all four slots are read for a call that
+                rings the person directly; queue and menu calls keep their own
+                audio. Worth having, not worth the top of the page. */}
+            <Tooltip>
+              <TooltipTrigger
+                type="button"
+                aria-label="About your recordings"
+                className="acct-slot-info"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M12 16v-4M12 8h.01" strokeLinecap="round" />
+                </svg>
+              </TooltipTrigger>
+              <TooltipContent side="bottom" align="start" className="mcm-infotip">
+                On calls straight to you, callers hear your own welcome message, ring tone, hold
+                music and voicemail greeting. A slot you leave unset plays your company&apos;s
+                recording, and one your company has locked always plays the company&apos;s. Queue
+                and menu calls use the queue&apos;s or menu&apos;s own audio.
+              </TooltipContent>
+            </Tooltip>
+          </h3>
+          <p className="acct-card-sub">
+            Pick the welcome message, hold music, voicemail greeting and ring tone you want. All
+            four play on calls straight to you; a slot you leave unset plays your company&apos;s
+            recording. Queue and menu calls use their own audio.
+          </p>
         </div>
       </div>
       <CommonGreetingNotification
         {...{ mediaOptionsGreetingNotifications, optionsData }}
         customClass={customClass}
+        variant="account"
       />
     </section>
   );
