@@ -1,0 +1,372 @@
+/* Admin hub (/admin-settings), 3 Oct redesign.
+   Built on the page tokens from mcm-page.css (--surface, --line, --accent…),
+   so dark mode follows them. Scoped to the mcm-ah- prefix. */
+
+.mcm-ah-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 22px 26px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+/* The hero and the panel keep their full height; the column scrolls instead
+   of squeezing them (a flex column shrinks its children by default). */
+.mcm-ah-scroll > * {
+  flex: none;
+}
+
+/* ---- hero ---- */
+.mcm-ah-hero {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px 28px;
+  padding: 24px 28px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background:
+    radial-gradient(90% 140% at 100% 0%, rgba(37, 99, 235, 0.12) 0%, rgba(37, 99, 235, 0) 60%),
+    radial-gradient(60% 120% at 0% 100%, rgba(99, 102, 241, 0.08) 0%, rgba(99, 102, 241, 0) 60%),
+    var(--surface);
+}
+.mcm-ah-hero-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: min(100%, 320px);
+}
+.mcm-ah-eyebrow {
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.mcm-ah-hero h1 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+.mcm-ah-hero p {
+  margin: 2px 0 0;
+  color: var(--ink-3);
+  font-size: 13.5px;
+}
+.mcm-ah-hero-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  flex: 1 1 340px;
+  max-width: 460px;
+}
+.mcm-ah-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink-4);
+  box-shadow: 0 6px 18px -14px rgba(13, 21, 38, 0.35);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.mcm-ah-search:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
+}
+.mcm-ah-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: 14px;
+}
+.mcm-ah-search button {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--ink-3);
+}
+.mcm-ah-stats {
+  display: flex;
+  gap: 8px;
+}
+.mcm-ah-stats span {
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.mcm-ah-stats b {
+  color: var(--ink);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- jump back in ---- */
+.mcm-ah-recent {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.mcm-ah-recent-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.mcm-ah-recent-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 700;
+}
+.mcm-ah-recent-title svg {
+  color: var(--accent);
+}
+.mcm-ah-clear {
+  padding: 3px 10px;
+  border-radius: 8px;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 600;
+}
+.mcm-ah-clear:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.mcm-ah-recent-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mcm-ah-recent-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 11px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  text-decoration: none;
+  transition:
+    border-color 0.15s ease,
+    transform 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.mcm-ah-recent-chip .t {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mcm-ah-recent-chip .g {
+  color: var(--ink-4);
+  font-size: 11.5px;
+}
+.mcm-ah-recent-chip:hover {
+  border-color: var(--accent-edge);
+  box-shadow: 0 8px 20px -16px rgba(37, 99, 235, 0.6);
+  transform: translateY(-1px);
+}
+.mcm-ah-recent-chip:hover .t {
+  color: var(--accent-ink);
+}
+
+/* ---- all areas ---- */
+.mcm-ah-areas {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+}
+.mcm-ah-areas-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 22px 12px;
+  border-bottom: 1px solid var(--line-2);
+}
+.mcm-ah-areas-head h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 700;
+}
+.mcm-ah-areas-head span {
+  color: var(--ink-4);
+  font-size: 12px;
+}
+.mcm-ah-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mcm-ah-row {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px 20px;
+  padding: 14px 22px;
+  border-bottom: 1px solid var(--line-2);
+  transition: background-color 0.15s ease;
+}
+.mcm-ah-row:last-child {
+  border-bottom: 0;
+}
+.mcm-ah-row:hover {
+  background: var(--surface-2);
+}
+.mcm-ah-area {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+.mcm-ah-area-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+}
+.mcm-ah-row:hover .mcm-ah-area-icon {
+  background: var(--accent);
+  color: #ffffff;
+}
+.mcm-ah-area-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mcm-ah-area-count {
+  flex: none;
+  min-width: 24px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.mcm-ah-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.mcm-ah-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+.mcm-ah-link-go {
+  width: 0;
+  opacity: 0;
+  color: var(--accent);
+  transition:
+    width 0.15s ease,
+    opacity 0.15s ease;
+}
+.mcm-ah-link:hover,
+.mcm-ah-link:focus-visible {
+  border-color: var(--accent-edge);
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+  outline: none;
+}
+.mcm-ah-link:hover .mcm-ah-link-go,
+.mcm-ah-link:focus-visible .mcm-ah-link-go {
+  width: 11px;
+  opacity: 1;
+}
+
+.mcm-ah-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin: 48px 0 0;
+  color: var(--ink-4);
+  text-align: center;
+}
+
+@media (max-width: 760px) {
+  .mcm-ah-scroll {
+    padding: 14px 14px 32px;
+  }
+  .mcm-ah-hero {
+    padding: 18px;
+  }
+  .mcm-ah-hero-side {
+    align-items: stretch;
+    max-width: none;
+  }
+  .mcm-ah-row {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 14px 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mcm-ah-recent-chip,
+  .mcm-ah-link,
+  .mcm-ah-link-go {
+    transition: none;
+  }
+  .mcm-ah-recent-chip:hover {
+    transform: none;
+  }
+}
