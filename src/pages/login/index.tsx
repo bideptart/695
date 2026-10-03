@@ -39,6 +39,7 @@ import * as yup from 'yup';
 import { useOrganization } from '@/hooks/use-organisation';
 import { Turnstile, type TurnstileHandle } from '@/hooks/use-turnstile';
 import { ArrowLeft } from 'lucide-react';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 const isLocalhost = ['localhost', '127.0.0.1', '0.0.0.0', '::1', '[::1]'].includes(
   window.location.hostname,
@@ -180,7 +181,11 @@ const Login = () => {
       try {
         sessionStorage.setItem(
           'sso_signup',
-          JSON.stringify({ email: sp.get('email') || '', name: sp.get('name') || '', token: signupTok }),
+          JSON.stringify({
+            email: sp.get('email') || '',
+            name: sp.get('name') || '',
+            token: signupTok,
+          }),
         );
       } catch {
         handleAlert({ text: 'SSO sign-up could not be started. Please try again.', type: 'error' });
@@ -571,7 +576,10 @@ const Login = () => {
       );
       const data = await resp.json();
       if (!data?.found) {
-        handleAlert({ text: 'No account found for that email. Contact your administrator.', type: 'error' });
+        handleAlert({
+          text: 'No account found for that email. Contact your administrator.',
+          type: 'error',
+        });
         setIsResolvingSso(false);
         return;
       }
@@ -669,6 +677,7 @@ const Login = () => {
                       className="flex flex-col gap-1 xl:gap-5"
                       onSubmit={handleSubmit(onSubmit)}
                     >
+                            <RequiredFieldsProvider schema={schema}>
                       <div className="flex flex-col gap-5">
                         <div className="flex flex-col gap-1.5">
                           <Label>Email</Label>
@@ -727,7 +736,10 @@ const Login = () => {
                                      revoke it outright. */
                                   if (!next) clearDeviceSecret();
                                   try {
-                                    localStorage.setItem(REMEMBER_DEVICE_KEY, next ? '1' : '0');
+                                            localStorage.setItem(
+                                              REMEMBER_DEVICE_KEY,
+                                              next ? '1' : '0',
+                                            );
                                   } catch {
                                     /* private mode — the choice just won't persist */
                                   }
@@ -771,6 +783,7 @@ const Login = () => {
                           )}
                         </Button>
                       )}
+                            </RequiredFieldsProvider>
                     </form>
                     <div className="flex items-center gap-3 my-3">
                       <span className="h-px flex-1 bg-gray-200" />
@@ -780,7 +793,9 @@ const Login = () => {
                     <div className="w-full flex justify-center">
                       <GoogleLogin
                         onSuccess={(cred) => handleGoogleCredential(cred?.credential)}
-                        onError={() => handleAlert({ text: 'Google sign-in failed', type: 'error' })}
+                              onError={() =>
+                                handleAlert({ text: 'Google sign-in failed', type: 'error' })
+                              }
                         text="signin_with"
                         shape="rectangular"
                       />
@@ -790,7 +805,19 @@ const Login = () => {
                       onClick={() => setShowSsoEmail(true)}
                       className="w-full mt-3 flex items-center justify-center gap-3 rounded-lg border border-[#dadce0] bg-white h-[42px] text-sm font-medium text-[#3c4043] shadow-sm hover:bg-gray-50 transition-colors"
                     >
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
+                            <svg
+                              width="18"
+                              height="18"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth={2}
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            >
+                              <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                            </svg>
                       Login via SSO
                     </button>
                   </div>
@@ -801,7 +828,10 @@ const Login = () => {
                       <button
                         type="button"
                         data-testid="ssoStepBackArrow"
-                        onClick={() => { setShowSsoEmail(false); setSsoWorkEmail(''); }}
+                          onClick={() => {
+                            setShowSsoEmail(false);
+                            setSsoWorkEmail('');
+                          }}
                         className="flex items-center gap-2 text-sm text-gray-500 hover:text-gray-700 w-fit"
                       >
                         <ArrowLeft size={18} />
@@ -823,7 +853,12 @@ const Login = () => {
                           placeholder="you@yourcompany.com"
                           value={ssoWorkEmail}
                           onChange={(e) => setSsoWorkEmail(e.target.value)}
-                          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleSsoContinue(); } }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleSsoContinue();
+                              }
+                            }}
                         />
                         <Button
                           variant={'primary'}
@@ -896,7 +931,9 @@ const Login = () => {
                     <span className="bg-green-500 text-white w-5 h-5 rounded-full p-1 flex items-center justify-center">
                       <Check />
                     </span>
-                    <p className="text-gray-900 text-xs xxl:text-sm font-semibold">Global Reach</p>
+                      <p className="text-gray-900 text-xs xxl:text-sm font-semibold">
+                        Global Reach
+                      </p>
                   </div>
                   <div className="flex gap-2 items-center">
                     <span className="bg-green-500 text-white w-5 h-5 rounded-full p-1 flex items-center justify-center">
@@ -910,7 +947,9 @@ const Login = () => {
                     <span className="bg-green-500 text-white w-5 h-5 rounded-full p-1 flex items-center justify-center">
                       <Check />
                     </span>
-                    <p className="text-gray-900 text-xs xxl:text-sm font-semibold">24/7 Support</p>
+                      <p className="text-gray-900 text-xs xxl:text-sm font-semibold">
+                        24/7 Support
+                      </p>
                   </div>
                 </div>
               </div>

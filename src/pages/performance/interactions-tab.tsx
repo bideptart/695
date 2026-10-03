@@ -7,7 +7,7 @@ const InteractionsTab = ({ selectedRange }: { selectedRange: { from: string; to:
   const callStats = useCallStats(selectedRange);
 
   return (
-    <div className="flex w-full flex-col gap-3 px-[22px] py-4">
+    <div className="flex w-full flex-col gap-3">
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         <PerfStatCard
           label="Avg wait time"

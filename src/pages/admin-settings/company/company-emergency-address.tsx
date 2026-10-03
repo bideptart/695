@@ -1,3 +1,4 @@
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 import { useEffect, useMemo, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { yupResolver } from '@hookform/resolvers/yup';
@@ -411,6 +412,7 @@ const CompanyEmergencyAddress = () => {
           onSubmit={handleSubmit(onSubmit as any)}
           className="flex flex-col gap-5 rounded-xl bg-white p-4 shadow-sm"
         >
+          <RequiredFieldsProvider schema={EMERGENCY_ADDRESS_SCHEMA}>
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 pb-3">
             <p className="text-sm font-semibold text-gray-900">Emergency address</p>
             <p className="text-xs text-gray-500">
@@ -583,6 +585,7 @@ const CompanyEmergencyAddress = () => {
               </Button>
             </div>
           )}
+          </RequiredFieldsProvider>
         </form>
       )}
     </section>

@@ -83,9 +83,26 @@ export const Ic = ({
   fill?: boolean;
   className?: string;
 }) => (
+  /* The stroke, the width and the rest are also written as attributes here,
+     not left to the `.mcm-page .ic` rule alone.
+     Every symbol in the sprite is an outline - paths with no fill - so an icon
+     that does not get `stroke: currentColor` draws nothing at all. That rule
+     is scoped to `.mcm-page`, and a dialog is portalled to <body>, outside it:
+     the close button on the Create a group dialog was a real 34px button in
+     the right corner with an invisible X on it, which read as no close button.
+     Attributes lose to CSS, so every page that already styles `.ic` keeps
+     exactly the look it has; this only decides what happens where that rule
+     cannot reach. */
   <svg
     className={`ic${fill ? ' fill' : ''}${className ? ` ${className}` : ''}`}
     viewBox="0 0 24 24"
+    width="1em"
+    height="1em"
+    fill={fill ? 'currentColor' : 'none'}
+    stroke={fill ? 'none' : 'currentColor'}
+    strokeWidth={1.8}
+    strokeLinecap="round"
+    strokeLinejoin="round"
     style={size ? { width: size, height: size } : undefined}
     aria-hidden="true"
   >

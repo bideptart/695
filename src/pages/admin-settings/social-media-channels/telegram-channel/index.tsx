@@ -27,6 +27,7 @@ import AlertConfirm from '@/components/custom/alert-confirm';
 import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 import { Switch } from '@/components/ui/switch';
 import { useUser } from '@/hooks/use-user';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 const TelegramChannel = () => {
   const { user } = useUser();
@@ -154,16 +155,18 @@ const TelegramChannel = () => {
     syncTelegramForm();
   }, [telegramData, reset]);
 
-  const { attemptClose: attemptCloseTelegramModal, discardConfirmProps: telegramDiscardConfirmProps } =
-    useDiscardConfirm({
-      isDirty,
-      onClose: () => {
-        setIsTelegramModalOpen(false);
-        syncTelegramForm();
-      },
-      headerText: 'Discard this bot connection?',
-      message: "The bot username and token you entered won't be saved.",
-    });
+  const {
+    attemptClose: attemptCloseTelegramModal,
+    discardConfirmProps: telegramDiscardConfirmProps,
+  } = useDiscardConfirm({
+    isDirty,
+    onClose: () => {
+      setIsTelegramModalOpen(false);
+      syncTelegramForm();
+    },
+    headerText: 'Discard this bot connection?',
+    message: "The bot username and token you entered won't be saved.",
+  });
 
   return (
     <div>
@@ -295,53 +298,59 @@ const TelegramChannel = () => {
               onSubmit={handleSubmit(onSubmit)}
               className="flex flex-col gap-3 p-4 rounded-lg bg-gray-50 border border-gray-200"
             >
-              <p className="text-base  font-semibold mb-3">Create a Telegram Bot</p>
-              <div className="flex flex-col gap-4">
-                <div className="flex items-center gap-1">
-                  <Label className="mb-0">1.</Label>
-                  <p className="text-sm">
-                    Open Telegram → Search <span className="font-medium">@BotFather</span>
-                  </p>
+              <RequiredFieldsProvider schema={telegramChannelSchema}>
+                <p className="text-base  font-semibold mb-3">Create a Telegram Bot</p>
+                <div className="flex flex-col gap-4">
+                  <div className="flex items-center gap-1">
+                    <Label className="mb-0">1.</Label>
+                    <p className="text-sm">
+                      Open Telegram → Search <span className="font-medium">@BotFather</span>
+                    </p>
+                  </div>
+                  <div className="flex items-end gap-2">
+                    <Controller
+                      name="username"
+                      control={control}
+                      render={({ field }) => (
+                        <Input
+                          {...field}
+                          label="2. Enter Bot Username"
+                          placeholder="Enter"
+                          className="text-sm"
+                          error={errors?.username?.message}
+                        />
+                      )}
+                    />
+                  </div>
+                  <div className="flex items-end gap-2">
+                    <Controller
+                      name="token"
+                      control={control}
+                      render={({ field }) => (
+                        <Input
+                          {...field}
+                          type="password"
+                          showEye
+                          label="3. Enter Bot token"
+                          placeholder="Enter"
+                          className="text-sm"
+                          error={errors?.token?.message}
+                        />
+                      )}
+                    />
+                  </div>
                 </div>
-                <div className="flex items-end gap-2">
-                  <Controller
-                    name="username"
-                    control={control}
-                    render={({ field }) => (
-                      <Input
-                        {...field}
-                        label="2. Enter Bot Username"
-                        placeholder="Enter"
-                        className="text-sm"
-                        error={errors?.username?.message}
-                      />
-                    )}
-                  />
+                <div className="flex justify-end">
+                  <Button
+                    type="submit"
+                    variant="outline"
+                    disabled={isPending || isLodingChannelList}
+                  >
+                    {isPending && <Loader variant="blue" />}
+                    {isTelegramConnected ? 'Update' : 'Save'}
+                  </Button>
                 </div>
-                <div className="flex items-end gap-2">
-                  <Controller
-                    name="token"
-                    control={control}
-                    render={({ field }) => (
-                      <Input
-                        {...field}
-                        type="password"
-                        showEye
-                        label="3. Enter Bot token"
-                        placeholder="Enter"
-                        className="text-sm"
-                        error={errors?.token?.message}
-                      />
-                    )}
-                  />
-                </div>
-              </div>
-              <div className="flex justify-end">
-                <Button type="submit" variant="outline" disabled={isPending || isLodingChannelList}>
-                  {isPending && <Loader variant="blue" />}
-                  {isTelegramConnected ? 'Update' : 'Save'}
-                </Button>
-              </div>
+              </RequiredFieldsProvider>
             </form>
           </div>
         </DialogContent>

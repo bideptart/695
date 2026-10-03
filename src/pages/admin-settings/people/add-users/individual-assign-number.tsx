@@ -30,6 +30,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import * as yup from 'yup';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 const formDefaultValues = {
   choose_inventory: true,
@@ -354,142 +355,143 @@ const IndividualAssignNumber = ({ rowData, handleClose }: any) => {
       onSubmit={handleSubmit(onSubmit)}
       className="flex h-full min-h-0 w-full flex-col justify-between gap-3"
     >
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden pt-2 pr-1">
-        {refusal ? (
-          <div role="alert" data-testid="assign-number-refusal" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-            {/* "Not given" is said only when the server refused. When nobody
-                answered, it is not known - and that is what is said. */}
-            {refusal.unknown ? null : <p className="font-semibold">{personName(rowData)} was not given a number.</p>}
-            <p>{refusal.message}</p>
-            {refusal.noIncludedNumber ? (
-              <p className="mt-1 text-gray-700">
-                Nothing else about them has changed. Give them a number the company already owns with{' '}
-                <span className="font-medium">Choose From Inventory</span>, or{' '}
-                <button
-                  type="button"
-                  className="font-medium text-primary underline"
-                  onClick={() => {
-                    handleClose();
-                    navigate(NUMBERS_PATH);
-                  }}
-                >
-                  buy one in Numbers
-                </button>
-                .
-              </p>
-            ) : null}
-          </div>
-        ) : null}
-        {numbersCount?.free < totalPaybleLicences && seatMayOrder ? (
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <Label>Choose From Inventory</Label>
-            <Switch
-              onCheckedChange={(_) => {
-                const { city, country, did_number, inventory, state } = formDefaultValues;
-                reset({ choose_inventory: _, city, country, did_number, inventory, state });
-              }}
-              checked={watchChooseInventory}
-            />
-          </div>
-        ) : null}
+      <RequiredFieldsProvider schema={validationSchema}>
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden pt-2 pr-1">
+          {refusal ? (
+            <div role="alert" data-testid="assign-number-refusal" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+              {/* "Not given" is said only when the server refused. When nobody
+                  answered, it is not known - and that is what is said. */}
+              {refusal.unknown ? null : <p className="font-semibold">{personName(rowData)} was not given a number.</p>}
+              <p>{refusal.message}</p>
+              {refusal.noIncludedNumber ? (
+                <p className="mt-1 text-gray-700">
+                  Nothing else about them has changed. Give them a number the company already owns with{' '}
+                  <span className="font-medium">Choose From Inventory</span>, or{' '}
+                  <button
+                    type="button"
+                    className="font-medium text-primary underline"
+                    onClick={() => {
+                      handleClose();
+                      navigate(NUMBERS_PATH);
+                    }}
+                  >
+                    buy one in Numbers
+                  </button>
+                  .
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+          {numbersCount?.free < totalPaybleLicences && seatMayOrder ? (
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <Label>Choose From Inventory</Label>
+              <Switch
+                onCheckedChange={(_) => {
+                  const { city, country, did_number, inventory, state } = formDefaultValues;
+                  reset({ choose_inventory: _, city, country, did_number, inventory, state });
+                }}
+                checked={watchChooseInventory}
+              />
+            </div>
+          ) : null}
 
-        {watchChooseInventory ? (
-          <CustomSelect
-            label={'DID Number'}
-            options={dataGetAllNumbers?.map((item: any) => ({
-              label: `${item?.did_number} (${item?.type === 'F' ? 'FREE' : item?.type === 'P' ? 'PAID' : ''})`,
-              value: item?.did_number,
-            }))}
-            handleChange={(val) => {
-              // const obj = dataGetAllNumbers?.find((item: any) => item?.did_number === val?.value);
-              setValue('inventory', val, { shouldValidate: true });
-              // setValue('city', {
-              //   name: obj?.did_city,
-              //   value: obj?.did_city,
-              // });
-            }}
-            value={watch('inventory')}
-            error={errors?.inventory?.value?.message}
-            isLoading={isLoadingGetAllNumbers}
-          />
-        ) : (
-          <>
+          {watchChooseInventory ? (
             <CustomSelect
-              label="Country"
-              options={countryOptions}
-              handleChange={(data) => {
-                setValue(
-                  'country',
-                  {
-                    label: data?.label,
-                    value: data?.value,
-                  },
-                  { shouldValidate: true },
-                );
-                setValue('state', { label: 'Select State', value: '' });
-                setValue('city', { label: 'Select Area Code', value: '' });
-                setValue('groupId', { label: '', value: '', sku_id: '' });
-                setValue('did_number', { label: 'Select DID Number', value: '' });
-              }}
-              value={watchCountry}
-              placeholder="Select Country"
-              error={errors?.country?.value?.message}
-            />
-
-            <CustomSelect
-              label={'State'}
-              options={dataStateList?.map((item: any) => ({
-                label: item?.name,
-                value: item?.id,
+              label={'DID Number'}
+              options={dataGetAllNumbers?.map((item: any) => ({
+                label: `${item?.did_number} (${item?.type === 'F' ? 'FREE' : item?.type === 'P' ? 'PAID' : ''})`,
+                value: item?.did_number,
               }))}
-              handleChange={(data) => {
-                setValue(
-                  `state`,
-                  {
-                    label: data?.label,
-                    value: data?.value,
-                  },
-                  { shouldValidate: true },
-                );
-                setValue(`city`, { label: 'Select City', value: '' });
-                setValue('groupId', { label: '', value: '', sku_id: '' });
-
-                setValue(`did_number`, { label: 'Select Did Number', value: '' });
+              handleChange={(val) => {
+                // const obj = dataGetAllNumbers?.find((item: any) => item?.did_number === val?.value);
+                setValue('inventory', val, { shouldValidate: true });
+                // setValue('city', {
+                //   name: obj?.did_city,
+                //   value: obj?.did_city,
+                // });
               }}
-              value={watchState}
-              placeholder={'Select State'}
-              error={errors?.state?.value?.message}
-              isLoading={isLoadingStateList}
-              isDisabled={!countryIso}
+              value={watch('inventory')}
+              error={errors?.inventory?.value?.message}
+              isLoading={isLoadingGetAllNumbers}
             />
+          ) : (
+            <>
+              <CustomSelect
+                label="Country"
+                options={countryOptions}
+                handleChange={(data) => {
+                  setValue(
+                    'country',
+                    {
+                      label: data?.label,
+                      value: data?.value,
+                    },
+                    { shouldValidate: true },
+                  );
+                  setValue('state', { label: 'Select State', value: '' });
+                  setValue('city', { label: 'Select Area Code', value: '' });
+                  setValue('groupId', { label: '', value: '', sku_id: '' });
+                  setValue('did_number', { label: 'Select DID Number', value: '' });
+                }}
+                value={watchCountry}
+                placeholder="Select Country"
+                error={errors?.country?.value?.message}
+              />
 
-            <CustomSelect
-              label={'Area Code'}
-              options={areaCodeData?.map((v: any) => ({
-                label: v?.npanxx,
-                value: v?.id,
-              }))}
-              handleChange={(data) => {
-                setValue(
-                  `city`,
-                  {
-                    label: data?.label,
-                    value: data?.value,
-                  },
-                  { shouldValidate: true },
-                );
-                setValue('groupId', { label: '', value: '', sku_id: '' });
+              <CustomSelect
+                label={'State'}
+                options={dataStateList?.map((item: any) => ({
+                  label: item?.name,
+                  value: item?.id,
+                }))}
+                handleChange={(data) => {
+                  setValue(
+                    `state`,
+                    {
+                      label: data?.label,
+                      value: data?.value,
+                    },
+                    { shouldValidate: true },
+                  );
+                  setValue(`city`, { label: 'Select City', value: '' });
+                  setValue('groupId', { label: '', value: '', sku_id: '' });
 
-                setValue(`did_number`, '');
-              }}
-              value={watchCity}
-              placeholder="Select Area Code"
-              isLoading={areaCodeLoading}
-              error={errors?.city?.value?.message}
-              isDisabled={!watchState?.value}
-            />
+                  setValue(`did_number`, { label: 'Select Did Number', value: '' });
+                }}
+                value={watchState}
+                placeholder={'Select State'}
+                error={errors?.state?.value?.message}
+                isLoading={isLoadingStateList}
+                isDisabled={!countryIso}
+              />
 
-            {/* <CustomSelect
+              <CustomSelect
+                label={'Area Code'}
+                options={areaCodeData?.map((v: any) => ({
+                  label: v?.npanxx,
+                  value: v?.id,
+                }))}
+                handleChange={(data) => {
+                  setValue(
+                    `city`,
+                    {
+                      label: data?.label,
+                      value: data?.value,
+                    },
+                    { shouldValidate: true },
+                  );
+                  setValue('groupId', { label: '', value: '', sku_id: '' });
+
+                  setValue(`did_number`, '');
+                }}
+                value={watchCity}
+                placeholder="Select Area Code"
+                isLoading={areaCodeLoading}
+                error={errors?.city?.value?.message}
+                isDisabled={!watchState?.value}
+              />
+
+              {/* <CustomSelect
               label={'DID Number'}
               options={didAvailableData?.map((v: any) => ({
                 label: v?.attributes?.number,
@@ -511,105 +513,105 @@ const IndividualAssignNumber = ({ rowData, handleClose }: any) => {
               error={errors?.did_number?.value?.message}
             /> */}
 
-            <section className="flex min-h-0 w-full overflow-x-auto overflow-y-visible">
-              <div className="flex w-full min-w-0 flex-col gap-4">
-                <div className="flex w-full min-w-0 gap-3">
-                  <div className="flex w-full min-w-0 flex-col gap-4">
-                    {isShowTable ? (
-                      <div className="relative w-full overflow-x-auto rounded-xl bg-white p-2 sm:p-3">
-                        {errors?.groupId?.value?.message && (
-                          <div className="text-red-500 font-medium text-xs pb-1 absolute top-2">
-                            {errors?.groupId?.value?.message}
+              <section className="flex min-h-0 w-full overflow-x-auto overflow-y-visible">
+                <div className="flex w-full min-w-0 flex-col gap-4">
+                  <div className="flex w-full min-w-0 gap-3">
+                    <div className="flex w-full min-w-0 flex-col gap-4">
+                      {isShowTable ? (
+                        <div className="relative w-full overflow-x-auto rounded-xl bg-white p-2 sm:p-3">
+                          {errors?.groupId?.value?.message && (
+                            <div className="text-red-500 font-medium text-xs pb-1 absolute top-2">
+                              {errors?.groupId?.value?.message}
+                            </div>
+                          )}
+                          <div className="min-w-[620px]">
+                            <TableManager
+                              {...{
+                                fetcherKey: [
+                                  'getDidGroup',
+                                  countryIso,
+                                  watchState?.value,
+                                  watchCity?.value,
+                                ],
+                                fetcherFn: () =>
+                                  getDidGroup({
+                                    country_iso: countryIso,
+                                    group_type_id: ['Mobile'],
+                                    region_id: watchState?.value,
+                                    nanpa_prefix_id: watchCity?.value,
+                                  }),
+                                enabled: Boolean(isShowTable),
+                                columns,
+                                showPagination: false,
+                              }}
+                            />
                           </div>
-                        )}
-                        <div className="min-w-[620px]">
-                          <TableManager
-                            {...{
-                              fetcherKey: [
-                                'getDidGroup',
-                                countryIso,
-                                watchState?.value,
-                                watchCity?.value,
-                              ],
-                              fetcherFn: () =>
-                                getDidGroup({
-                                  country_iso: countryIso,
-                                  group_type_id: ['Mobile'],
-                                  region_id: watchState?.value,
-                                  nanpa_prefix_id: watchCity?.value,
-                                }),
-                              enabled: Boolean(isShowTable),
-                              columns,
-                              showPagination: false,
-                            }}
-                          />
                         </div>
-                      </div>
-                    ) : null}
+                      ) : null}
 
-                    <div className="w-full">
-                      {watchGroupId?.value && (
-                        <>
-                          <div className="flex w-full flex-wrap gap-4">
-                            {watchCity?.value && watchState?.value ? (
-                              didAvailableLoading ? (
-                                <div className="w-full flex justify-center">
-                                  <Loader variant="blue" />
-                                </div>
-                              ) : didAvailableData?.length > 0 ? (
-                                <div className="flex w-full flex-col gap-3 rounded-xl border border-gray-200 bg-white p-3 sm:items-center">
-                                  <div className="flex flex-col gap-0.5 pb-1 sm:px-3">
-                                    <h6 className="flex gap-2 text-sm font-semibold">
-                                      Available DID Number
-                                    </h6>
+                      <div className="w-full">
+                        {watchGroupId?.value && (
+                          <>
+                            <div className="flex w-full flex-wrap gap-4">
+                              {watchCity?.value && watchState?.value ? (
+                                didAvailableLoading ? (
+                                  <div className="w-full flex justify-center">
+                                    <Loader variant="blue" />
                                   </div>
-                                  <RadioGroup
-                                    value={watchDidNumber?.value}
-                                    onValueChange={(value) => {
-                                      const selected = didAvailableData.find(
-                                        (d: any) => d.id === value,
-                                      );
-                                      if (selected) {
-                                        setValue('did_number', {
-                                          label: selected.attributes?.number,
-                                          value: selected.id,
-                                        });
-                                      }
-                                    }}
-                                    className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2"
-                                  >
-                                    {didAvailableData?.slice(0, 10)?.map((item: any) => {
-                                      const didNumber = item?.number;
-                                      const didId = item?.id;
-
-                                      return (
-                                        <div
-                                          className="flex min-w-0 items-start gap-2 rounded-lg border border-gray-200 px-3 py-2 sm:items-center"
-                                          key={`${didId}-${didNumber}`}
-                                        >
-                                          <RadioGroupItem value={didId} id={`did-${didId}`} />
-                                          <Label
-                                            htmlFor={`did-${didId}`}
-                                            className="break-all text-sm"
-                                          >
-                                            {didNumber}
-                                          </Label>
-                                        </div>
-                                      );
-                                    })}
-                                  </RadioGroup>
-                                </div>
-                              ) : (
-                                <div className="w-full">
-                                  <div className="flex w-full flex-col items-center gap-3 rounded-xl border border-gray-200 bg-white p-3 text-center">
-                                    <div className="pb-1 flex flex-col gap-0.5 px-3">
+                                ) : didAvailableData?.length > 0 ? (
+                                  <div className="flex w-full flex-col gap-3 rounded-xl border border-gray-200 bg-white p-3 sm:items-center">
+                                    <div className="flex flex-col gap-0.5 pb-1 sm:px-3">
                                       <h6 className="flex gap-2 text-sm font-semibold">
-                                        No DID found
+                                        Available DID Number
                                       </h6>
                                     </div>
-                                  </div>
+                                    <RadioGroup
+                                      value={watchDidNumber?.value}
+                                      onValueChange={(value) => {
+                                        const selected = didAvailableData.find(
+                                          (d: any) => d.id === value,
+                                        );
+                                        if (selected) {
+                                          setValue('did_number', {
+                                            label: selected.attributes?.number,
+                                            value: selected.id,
+                                          });
+                                        }
+                                      }}
+                                      className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2"
+                                    >
+                                      {didAvailableData?.slice(0, 10)?.map((item: any) => {
+                                        const didNumber = item?.number;
+                                        const didId = item?.id;
 
-                                  {/* <div className="flex gap-2">
+                                        return (
+                                          <div
+                                            className="flex min-w-0 items-start gap-2 rounded-lg border border-gray-200 px-3 py-2 sm:items-center"
+                                            key={`${didId}-${didNumber}`}
+                                          >
+                                            <RadioGroupItem value={didId} id={`did-${didId}`} />
+                                            <Label
+                                              htmlFor={`did-${didId}`}
+                                              className="break-all text-sm"
+                                            >
+                                              {didNumber}
+                                            </Label>
+                                          </div>
+                                        );
+                                      })}
+                                    </RadioGroup>
+                                  </div>
+                                ) : (
+                                  <div className="w-full">
+                                    <div className="flex w-full flex-col items-center gap-3 rounded-xl border border-gray-200 bg-white p-3 text-center">
+                                      <div className="pb-1 flex flex-col gap-0.5 px-3">
+                                        <h6 className="flex gap-2 text-sm font-semibold">
+                                          No DID found
+                                        </h6>
+                                      </div>
+                                    </div>
+
+                                    {/* <div className="flex gap-2">
                               <CustomSelect
                                 label={'Select quantity'}
                                 options={[1]?.map((v: any) => ({
@@ -631,42 +633,43 @@ const IndividualAssignNumber = ({ rowData, handleClose }: any) => {
                                 error={errors?.quantity?.value?.message}
                               />
                             </div> */}
-                                </div>
-                              )
-                            ) : (
-                              <h5 className="flex w-full justify-center py-2 text-center text-base font-normal text-gray-800">
-                                Choose a number for your account
-                              </h5>
-                            )}
-                          </div>
-                        </>
-                      )}
+                                  </div>
+                                )
+                              ) : (
+                                <h5 className="flex w-full justify-center py-2 text-center text-base font-normal text-gray-800">
+                                  Choose a number for your account
+                                </h5>
+                              )}
+                            </div>
+                          </>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
-            </section>
-          </>
-        )}
-      </div>
-      <div className="flex shrink-0 flex-row gap-2 border-t border-gray-200 bg-white pt-3">
-        <Button
-          variant={'transparent'}
-          type="button"
-          onClick={handleClose}
-          className="flex-1 sm:w-auto sm:flex-none"
-        >
-          Cancel
-        </Button>
-        <Button
-          type="submit"
-          variant={'primary'}
-          disabled={isPending || reserveLoading}
-          className="flex-1 sm:w-auto sm:flex-none"
-        >
-          {isPending || reserveLoading ? <Loader variant="blue" /> : 'Assign Number'}
-        </Button>
-      </div>
+              </section>
+            </>
+          )}
+        </div>
+        <div className="flex shrink-0 flex-row gap-2 border-t border-gray-200 bg-white pt-3">
+          <Button
+            variant={'transparent'}
+            type="button"
+            onClick={handleClose}
+            className="flex-1 sm:w-auto sm:flex-none"
+          >
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            variant={'primary'}
+            disabled={isPending || reserveLoading}
+            className="flex-1 sm:w-auto sm:flex-none"
+          >
+            {isPending || reserveLoading ? <Loader variant="blue" /> : 'Assign Number'}
+          </Button>
+        </div>
+      </RequiredFieldsProvider>
     </form>
   );
 };

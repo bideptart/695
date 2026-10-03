@@ -34,6 +34,15 @@ import { SESSION_ENDED_EVENT, endSessionHere } from '@/lib/session-end';
 import { formatMoney } from '@/lib/billing-money';
 import { toast } from 'react-toastify';
 import { getRoutePrefetchHandlers, prefetchRoute } from '@/router/route-prefetch';
+import McmBrandMark from '@/assets/images/McmBrandMark.svg';
+
+/* This build (695.mycountrymobile.com) shows My Country Mobile's own new mark
+   in the brand bar regardless of what the backend's site-info record has on
+   file for the domain, without touching that record - which stays whatever a
+   white-labeled tenant on a different domain, built from the same source,
+   has uploaded for themselves. */
+const SHOWS_MCM_BRAND_MARK =
+  typeof window !== 'undefined' && window.location.hostname === '695.mycountrymobile.com';
 
 const Header = () => {
   const { user } = useUser();
@@ -342,7 +351,9 @@ const Header = () => {
                   className="mcm-brand-mark"
                   title={siteBrand.site_name || siteBrand.company_name || undefined}
                 >
-                  {mainSiteInfo?.small_logo ? (
+                  {SHOWS_MCM_BRAND_MARK ? (
+                    <img src={McmBrandMark} alt="" />
+                  ) : mainSiteInfo?.small_logo ? (
                     <img src={`${getEnv().VITE_API_BASE_URL}/${mainSiteInfo?.small_logo}`} alt="" />
                   ) : (
                     <span className="mcm-brand-initial">

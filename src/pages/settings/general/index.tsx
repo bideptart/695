@@ -1,3 +1,4 @@
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 // import Breadcrumb from '@/components/custom/breadcrumb';
 import CommonSettingPermission from '@/components/common-settings';
 import { Button } from '@/components/ui/button';
@@ -294,6 +295,9 @@ export const General: FC<GeneralProps> = ({ heading = 'Preferences' }) => {
               onSubmit={handleSubmit(onSubmit)}
               className="flex h-full min-h-0 w-full flex-col gap-3"
             >
+              <RequiredFieldsProvider
+                schema={upsertUserSettingsSchema[FORWARDING_TAB_CONSTANT.SETTING_PERMISSIONS]}
+              >
               <div className="min-h-0 flex-1 overflow-y-auto pr-1">
                 {/* The cards below are a shared editor with no badge of its own
                     on a personal page, so the honest notes sit above them.
@@ -321,8 +325,8 @@ export const General: FC<GeneralProps> = ({ heading = 'Preferences' }) => {
                   />
                   <LiveNote title="Business Hours and Display Number: Active">
                     Your hours are followed for direct calls. {DIRECT_CALLS_ONLY_WORDING} The
-                    display number you pick here is shown on calls you make, unless your company has
-                    locked it — then the field is greyed out and the company's number is shown
+                      display number you pick here is shown on calls you make, unless your company
+                      has locked it — then the field is greyed out and the company's number is shown
                     instead.
                   </LiveNote>
                   {/* Rewritten 20 Sep 2026 against the running switch on 181.
@@ -414,6 +418,7 @@ export const General: FC<GeneralProps> = ({ heading = 'Preferences' }) => {
                   </Button>
                 </div>
               </div>
+              </RequiredFieldsProvider>
             </form>
           </FormProvider>
         </div>

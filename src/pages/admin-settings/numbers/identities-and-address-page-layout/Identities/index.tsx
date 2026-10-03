@@ -22,6 +22,7 @@ import Loader from '@/components/custom/loader';
 import { handleAlert } from '@/lib/utils';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 const Identities = ({ search }: { search: string }) => {
   const [drawerState, setDrawerState] = useState({
@@ -73,7 +74,8 @@ const Identities = ({ search }: { search: string }) => {
   const { attemptClose: handleDrawerClose, discardConfirmProps: identityDiscardConfirmProps } =
     useDiscardConfirm({
       isDirty:
-        openedIdentityRef.current !== null && JSON.stringify(formValues) !== openedIdentityRef.current,
+        openedIdentityRef.current !== null &&
+        JSON.stringify(formValues) !== openedIdentityRef.current,
       onClose: () => {
         setDrawerState((prev) => ({ ...prev, editIdentity: false, addIdentity: false }));
         setRowData(null);
@@ -182,7 +184,10 @@ const Identities = ({ search }: { search: string }) => {
         const formData = new FormData();
         supportingDocFiles.forEach((item: any) => {
           formData.append('identity_supporting_document', item.file);
-          formData.append('supporting_document_template_id[]', item.supporting_document_template_id?.value);
+          formData.append(
+            'supporting_document_template_id[]',
+            item.supporting_document_template_id?.value,
+          );
         });
         formData.append('identity_id', identityId);
         formData.append('type', 'supporting_document');
@@ -197,7 +202,10 @@ const Identities = ({ search }: { search: string }) => {
         setRowData(null);
       } catch (err) {
         console.error('Identity document upload failed', err);
-        handleAlert({ text: 'The identity was added, but one or more documents could not be uploaded.', type: 'warning' });
+        handleAlert({
+          text: 'The identity was added, but one or more documents could not be uploaded.',
+          type: 'warning',
+        });
       }
     },
   });
@@ -358,7 +366,9 @@ const Identities = ({ search }: { search: string }) => {
     <div>
       <div className="w-ful p-3 flex flex-col gap-2">
         <div className="flex justify-end">
-          <Button type="button" onClick={handleAddIdentity}>Add identity</Button>
+          <Button type="button" onClick={handleAddIdentity}>
+            Add identity
+          </Button>
         </div>
         <TableManager
           {...{
@@ -381,20 +391,28 @@ const Identities = ({ search }: { search: string }) => {
           handleClose={handleDrawerClose}
           content={
             <form onSubmit={handleSubmit(onSubmit)}>
-              <CreateIdentity
-                rowData={rowData}
-                className="h-[calc(100vh-11rem)]"
-                handleClose={handleDrawerClose}
-                formInstance={formInstance}
-              />
-              <div className="flex justify-end gap-2">
-                <Button type="button" onClick={handleDrawerClose} variant={'transparent'}>
-                  Cancel
-                </Button>
-                <Button disabled={isLoading} variant={'primary'} type="submit" className="min-w-32">
-                  {isLoading && <Loader variant="blue" />}{drawerState.editIdentity ? 'Update' : 'Add identity'}
-                </Button>
-              </div>
+              <RequiredFieldsProvider schema={identitiesUpdateSchema}>
+                <CreateIdentity
+                  rowData={rowData}
+                  className="h-[calc(100vh-11rem)]"
+                  handleClose={handleDrawerClose}
+                  formInstance={formInstance}
+                />
+                <div className="flex justify-end gap-2">
+                  <Button type="button" onClick={handleDrawerClose} variant={'transparent'}>
+                    Cancel
+                  </Button>
+                  <Button
+                    disabled={isLoading}
+                    variant={'primary'}
+                    type="submit"
+                    className="min-w-32"
+                  >
+                    {isLoading && <Loader variant="blue" />}
+                    {drawerState.editIdentity ? 'Update' : 'Add identity'}
+                  </Button>
+                </div>
+              </RequiredFieldsProvider>
             </form>
           }
         />

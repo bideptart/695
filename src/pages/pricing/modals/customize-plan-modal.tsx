@@ -21,6 +21,7 @@ import { handleAlert } from '@/lib/utils';
 import { useOrganization } from '@/hooks/use-organisation';
 import { useState } from 'react';
 import { VerifiedCheck } from '@/assets/icons';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 const validationSchema = yup.object().shape({
   name: requiredString('Name'),
@@ -85,79 +86,81 @@ const CustomizePlanModal = ({
 
   const form = (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-      <Controller
-        name="name"
-        control={control}
-        render={({ field }) => (
-          <Input
-            {...field}
-            value={field?.value}
-            label="Full Name"
-            error={errors?.name?.message}
-            placeholder={'Enter full name'}
-          />
-        )}
-      />
-
-      <Controller
-        name="email"
-        control={control}
-        render={({ field }) => (
-          <Input
-            {...field}
-            label="Email"
-            placeholder="Enter email"
-            type="email"
-            error={errors?.email?.message}
-          />
-        )}
-      />
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between">
-          <Label>Contact</Label>
-          <div className="flex items-start ">
-            {errors?.contact?.message && <ErrorTooltip text={errors?.contact?.message} />}
-          </div>
-        </div>
+      <RequiredFieldsProvider schema={validationSchema}>
         <Controller
-          name="contact"
-          control={control}
-          render={({ field }) => <PhoneInput {...field} country={'us'} />}
-        />
-      </div>
-      <div className="flex flex-col gap-1.5 w-full">
-        <div className="flex items-center justify-between">
-          <Label className="text-sm leading-none font-medium">Message</Label>
-          <div className="flex items-start ">
-            {errors?.message?.message && <ErrorTooltip text={errors?.message?.message} />}
-          </div>
-        </div>
-        <Controller
-          name="message"
+          name="name"
           control={control}
           render={({ field }) => (
-            <textarea
+            <Input
               {...field}
-              className={`w-full h-full leading-7 p-2 rounded-xl text-sm overflow-y-auto placeholder:text-gray-700
+              value={field?.value}
+              label="Full Name"
+              error={errors?.name?.message}
+              placeholder={'Enter full name'}
+            />
+          )}
+        />
+
+        <Controller
+          name="email"
+          control={control}
+          render={({ field }) => (
+            <Input
+              {...field}
+              label="Email"
+              placeholder="Enter email"
+              type="email"
+              error={errors?.email?.message}
+            />
+          )}
+        />
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <Label>Contact</Label>
+            <div className="flex items-start ">
+              {errors?.contact?.message && <ErrorTooltip text={errors?.contact?.message} />}
+            </div>
+          </div>
+          <Controller
+            name="contact"
+            control={control}
+            render={({ field }) => <PhoneInput {...field} country={'us'} />}
+          />
+        </div>
+        <div className="flex flex-col gap-1.5 w-full">
+          <div className="flex items-center justify-between">
+            <Label className="text-sm leading-none font-medium">Message</Label>
+            <div className="flex items-start ">
+              {errors?.message?.message && <ErrorTooltip text={errors?.message?.message} />}
+            </div>
+          </div>
+          <Controller
+            name="message"
+            control={control}
+            render={({ field }) => (
+              <textarea
+                {...field}
+                className={`w-full h-full leading-7 p-2 rounded-xl text-sm overflow-y-auto placeholder:text-gray-700
     focus:ring-0 focus-visible:shadow-none focus-visible:outline-0 text-gray-900 shadow-none resize-none
     border border-gray-200 ${
       errors?.message?.message ? 'border-red-500 focus:border-red-500' : ''
     }`}
-              rows={4}
-              placeholder="Write message here..."
-            />
-          )}
-        />
-      </div>
+                rows={4}
+                placeholder="Write message here..."
+              />
+            )}
+          />
+        </div>
 
-      <div className="flex justify-end gap-2 pt-2">
-        <Button type="button" variant="transparent" onClick={handleClose}>
-          Cancel
-        </Button>
-        <Button type="submit" variant={'primary'} disabled={isPending}>
-          {isPending && <Loader variant="blue" />} Send Message
-        </Button>
-      </div>
+        <div className="flex justify-end gap-2 pt-2">
+          <Button type="button" variant="transparent" onClick={handleClose}>
+            Cancel
+          </Button>
+          <Button type="submit" variant={'primary'} disabled={isPending}>
+            {isPending && <Loader variant="blue" />} Send Message
+          </Button>
+        </div>
+      </RequiredFieldsProvider>
     </form>
   );
 

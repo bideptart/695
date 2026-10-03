@@ -40,6 +40,7 @@ import {
   TAB_CONSTANT,
 } from '@/pages/admin-settings/templates/user-settings/add-edit-user-settings/constants';
 import { UPSERT_TEMPLATE_SCHEMA } from '@/pages/admin-settings/templates/user-settings/add-edit-user-settings/schema';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 /* The column every company settings section uses — see .cs-section in
    mcm-page.css. These two screens come from the shared user-settings templates,
@@ -326,6 +327,7 @@ const CompanyRulesForm = ({ tab }: { tab: string }) => {
           onSubmit={handleSubmit(onSubmit)}
           className="mcm-page mcm-userform user-settings-template-form cs-section-form flex w-full flex-col"
         >
+          <RequiredFieldsProvider schema={UPSERT_TEMPLATE_SCHEMA[tab]}>
           {isRules ? (
             <SettingPermission
               data={companyDefaults}
@@ -343,6 +345,7 @@ const CompanyRulesForm = ({ tab }: { tab: string }) => {
               containerClass={`user-settings-template-greetings ${SECTION_COLUMN}`}
             />
           )}
+          </RequiredFieldsProvider>
         </form>
       </FormProvider>
 

@@ -14,6 +14,7 @@ import Loader from '@/components/custom/loader';
 import { useEffect, useRef, useState } from 'react';
 import { useOrganization } from '@/hooks/use-organisation';
 import { Turnstile, type TurnstileHandle } from '@/hooks/use-turnstile';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 const isLocalhost = ['localhost', '127.0.0.1', '0.0.0.0', '::1', '[::1]'].includes(
   window.location.hostname,
@@ -91,37 +92,42 @@ const ForgotPassword = () => {
                 </h6>
               </div>
               <form onSubmit={handleSubmit(handleFormSubmit)}>
-                <div className="flex flex-col gap-6">
-                  <div className="flex flex-col gap-5">
-                    <Input
-                      placeholder="Enter email"
-                      label="Email*"
-                      type="email"
-                      {...register('email')}
-                      error={errors?.email?.message}
-                    />
-                  </div>
-                  {!isEmailSent && (
-                    <>
-                      {!isLocalhost && (
-                        <Turnstile
-                          ref={turnstileRef}
-                          action="forgot_password"
-                          className="w-full"
-                          onVerify={setCaptchaToken}
-                          onExpire={() => setCaptchaToken(null)}
-                          onError={() => setCaptchaToken(null)}
-                        />
-                      )}
+                <RequiredFieldsProvider schema={ForgetPasswordSchema}>
+                  <div className="flex flex-col gap-6">
+                    <div className="flex flex-col gap-5">
+                      <Input
+                        placeholder="Enter email"
+                        /* No "*" in the text: the star comes from the schema
+                           (RequiredFieldsProvider above); typed here as well,
+                           the label read "Email* *". */
+                        label="Email"
+                        type="email"
+                        {...register('email')}
+                        error={errors?.email?.message}
+                      />
+                    </div>
+                    {!isEmailSent && (
+                      <>
+                        {!isLocalhost && (
+                          <Turnstile
+                            ref={turnstileRef}
+                            action="forgot_password"
+                            className="w-full"
+                            onVerify={setCaptchaToken}
+                            onExpire={() => setCaptchaToken(null)}
+                            onError={() => setCaptchaToken(null)}
+                          />
+                        )}
 
-                      {canSubmit && (
-                        <Button type="submit" disabled={isPending}>
-                          {isPending ? <Loader variant="blue" /> : 'Send Email'}
-                        </Button>
-                      )}
-                    </>
-                  )}
-                </div>
+                        {canSubmit && (
+                          <Button type="submit" disabled={isPending}>
+                            {isPending ? <Loader variant="blue" /> : 'Send Email'}
+                          </Button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </RequiredFieldsProvider>
               </form>
               <p className="text-sm text-grey-800 font-normal text-center">
                 Remembered your password?

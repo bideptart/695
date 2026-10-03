@@ -476,6 +476,59 @@ export const dashboardStats = (data: any) => {
   });
 };
 
+/**
+ * The three reports Home's overview panels read.
+ *
+ * `allowUnauthorized` matters here. A 401 anywhere else means the session has
+ * ended, so the interceptor clears it and signs the person out — which is
+ * right for a page they opened, and wrong for a panel that merely offers a
+ * channel they may have no permission for. Home asks for calls, messages and
+ * meetings whether or not the account has all three; without this, one
+ * unauthorised background poll signed people out of the product.
+ *
+ * They are quiet as well: a panel that cannot load says so on itself rather
+ * than raising a toast on every poll.
+ */
+export const dashboardStatsQuiet = (data: any) => {
+  return apiClient({
+    method: routes.DASHBOARD_STATS.METHOD,
+    url: routes.DASHBOARD_STATS.URL,
+    data,
+    hideToastOnError: true,
+    allowUnauthorized: true,
+  } as any);
+};
+
+export const smsLogGraphQuiet = (data: any) => {
+  return apiClient({
+    method: routes.SMS_LOG_GRAPH.METHOD,
+    url: routes.SMS_LOG_GRAPH.URL,
+    data,
+    hideToastOnError: true,
+    allowUnauthorized: true,
+  } as any);
+};
+
+export const meetingListQuiet = (data: any) => {
+  return apiClient({
+    method: routes.MEETING_LIST.METHOD,
+    url: routes.MEETING_LIST.URL,
+    data,
+    hideToastOnError: true,
+    allowUnauthorized: true,
+  } as any);
+};
+
+export const getAIReceptionistListQuiet = (data?: any) => {
+  return apiClient({
+    method: routes.GET_AI_RECEPTIONIST_LIST.METHOD,
+    url: routes.GET_AI_RECEPTIONIST_LIST.URL,
+    data,
+    hideToastOnError: true,
+    allowUnauthorized: true,
+  } as any);
+};
+
 export const forwardActionType = (data: any) => {
   return apiClient({
     method: routes.FORWARDING_ACTION_TYPE.METHOD,

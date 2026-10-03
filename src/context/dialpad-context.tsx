@@ -4210,17 +4210,31 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
       }}
     >
       {children}
-      {permissionPopup ? (
-        <Dialog
-          open={Boolean(permissionPopup)}
-          onOpenChange={(open) => {
-            if (!open) {
-              resolvePermissionPopup(false);
-            }
-          }}
-        >
+      {/* The Dialog itself stays mounted and `open` alone decides whether it
+          shows. It used to be wrapped in `{permissionPopup ? ... : null}` as
+          well, so the moment the prompt was answered the whole Dialog was torn
+          out of the tree while still open - and a Radix modal that unmounts
+          open never runs the close half of its lifecycle, which is what
+          removes `pointer-events: none` and the scroll lock it puts on
+          <body>. When that happened the page kept its picture and stopped
+          taking clicks or scrolling at all. */}
+      <Dialog
+        open={Boolean(permissionPopup)}
+        onOpenChange={(open) => {
+          if (!open) {
+            resolvePermissionPopup(false);
+          }
+        }}
+      >
+        {permissionPopup ? (
           <DialogContent
             className="w-[min(92vw,32rem)] overflow-hidden border border-primary/20 p-0 shadow-2xl"
+            /* This prompt can be up before there's anything behind it worth
+               hiding, and it also sits over a page that's often still
+               loading - a full-strength black scrim on top of a loading
+               list read as the whole page going dark, not as a dialog
+               opening. Lighter, so whatever's behind it stays legible. */
+            overlayClassName="bg-black/20"
             showCloseButton={false}
             onEscapeKeyDown={(event) => event.preventDefault()}
             onInteractOutside={(event) => event.preventDefault()}
@@ -4266,8 +4280,8 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
               </div>
             </div>
           </DialogContent>
-        </Dialog>
-      ) : null}
+        ) : null}
+      </Dialog>
     </DialpadContext.Provider>
   );
 };

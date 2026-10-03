@@ -10,9 +10,10 @@
  * It is a view of the lot, not a control over it: every slot is always shown,
  * so "nothing parked" is a board of empty tiles rather than an absent widget.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
+import { SquareParking } from 'lucide-react';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { mmss } from '@/pages/phone/console/use-console-call';
@@ -43,9 +44,16 @@ export const parkedCallerInitials = (row: ParkedCall): string => {
 
 interface Props {
   className?: string;
+  /* 'board' (default): a tile per slot, as on the Call Park page.
+     'strip': one compact bar for the dashboard - a chip per slot, a parked
+     call's chip showing who and how long, and a link to the full page. */
+  variant?: 'board' | 'strip';
+  /* Pop a notice when a call lands in a slot while this is on screen (not for
+     calls already parked when it first loads). */
+  notify?: boolean;
 }
 
-const CallParkBoard = ({ className = '' }: Props) => {
+const CallParkBoard = ({ className = '', variant = 'board', notify = false }: Props) => {
   const { socketEventsManager } = useSocketEvents();
   const dialpad = useDialpad();
   const navigate = useNavigate();
@@ -53,6 +61,10 @@ const CallParkBoard = ({ className = '' }: Props) => {
   /** null until the lot has answered once; false when it could not be read */
   const [ready, setReady] = useState<boolean | null>(null);
   const [tick, setTick] = useState(0);
+  /* Slots seen in the last answer, to tell a newly parked call from one that
+     was already there; null until the first good answer. */
+  const seenSlots = useRef<Set<string> | null>(null);
+  const [fresh, setFresh] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     if (!socketEventsManager || typeof socketEventsManager.emit !== 'function') return;
@@ -103,6 +115,27 @@ const CallParkBoard = ({ className = '' }: Props) => {
     }
   };
 
+  /* A call that lands in a slot while the page is open: a notice with who and
+     where (tap it to pick up), and the slot's chip pulses for a few seconds. */
+  useEffect(() => {
+    if (ready !== true) return;
+    const now = new Set(rows.map((row) => String(row.slot)));
+    const before = seenSlots.current;
+    seenSlots.current = now;
+    if (!before || !notify) return;
+    const landed = rows.filter((row) => !before.has(String(row.slot)));
+    if (!landed.length) return;
+    landed.forEach((row) => {
+      toast.info(`Call parked on *${row.slot}: ${parkedCallerTitle(row)}. Tap to pick up.`, {
+        toastId: `park-${row.slot}-${row.pickup}`,
+        onClick: () => retrieve(row),
+      });
+    });
+    setFresh(new Set(landed.map((row) => String(row.slot))));
+    const timer = window.setTimeout(() => setFresh(new Set()), 6000);
+    return () => window.clearTimeout(timer);
+  }, [rows, ready, notify]);
+
   const inUse = PARK_SLOTS.filter((slot) => bySlot.has(slot)).length;
   const status =
     ready === null
@@ -110,6 +143,61 @@ const CallParkBoard = ({ className = '' }: Props) => {
       : ready === false
         ? 'The park lot could not be read. Retrying.'
         : `${inUse} of ${PARK_SLOTS.length} slots in use`;
+
+  if (variant === 'strip') {
+    return (
+      <section className={`park-board park-strip ${className}`.trim()} aria-label="Call park">
+        <div className="park-strip-title">
+          <span className="park-strip-icon" aria-hidden="true">
+            <SquareParking />
+          </span>
+          <span className="park-strip-words">
+            <strong>Call Park</strong>
+            <span role="status" className={inUse ? 'is-busy' : ''}>
+              {ready === null
+                ? 'Checking…'
+                : ready === false
+                  ? 'Retrying…'
+                  : `${inUse} of ${PARK_SLOTS.length} in use`}
+            </span>
+          </span>
+        </div>
+        <ul className="park-strip-slots">
+          {PARK_SLOTS.map((slot) => {
+            const row = bySlot.get(slot);
+            if (!row) {
+              return (
+                <li key={slot} className="park-chip is-empty" title={`*${slot} is free`}>
+                  *{slot}
+                </li>
+              );
+            }
+            const title = parkedCallerTitle(row);
+            return (
+              <li key={slot}>
+                <button
+                  type="button"
+                  className={`park-chip is-held${fresh.has(slot) ? ' is-fresh' : ''}`}
+                  onClick={() => retrieve(row)}
+                  title={`Pick up ${title} from ${row.pickup}`}
+                >
+                  <span className="park-chip-code">*{slot}</span>
+                  <span className="park-chip-avatar" aria-hidden="true">
+                    {parkedCallerInitials(row)}
+                  </span>
+                  <span className="park-chip-name">{title}</span>
+                  <span className="park-chip-timer">{mmss(row.seconds + tick)}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        <button type="button" className="park-strip-link" onClick={() => navigate('/call-park')}>
+          Open Call Park
+        </button>
+      </section>
+    );
+  }
 
   return (
     <section className={`park-board ${className}`.trim()} aria-label="Call park">
@@ -138,13 +226,17 @@ const CallParkBoard = ({ className = '' }: Props) => {
                 title={`Pick up ${title} from ${row.pickup}`}
               >
                 <span className="park-tile-code">*{slot}</span>
-                <span className="park-tile-avatar" aria-hidden="true">{parkedCallerInitials(row)}</span>
+                <span className="park-tile-avatar" aria-hidden="true">
+                  {parkedCallerInitials(row)}
+                </span>
                 <strong className="park-tile-name">{title}</strong>
                 {row.caller_number && row.caller_number !== title ? (
                   <span className="park-tile-number">{row.caller_number}</span>
                 ) : null}
                 <span className="park-tile-timer">{mmss(row.seconds + tick)}</span>
-                {row.parked_by ? <span className="park-tile-by">parked by {row.parked_by}</span> : null}
+                {row.parked_by ? (
+                  <span className="park-tile-by">parked by {row.parked_by}</span>
+                ) : null}
                 <span className="park-tile-action">Tap to retrieve</span>
               </button>
             </li>

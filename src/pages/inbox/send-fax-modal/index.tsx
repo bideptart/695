@@ -44,6 +44,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import * as yup from 'yup';
 import RecipientField from '../recipient-field';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 const MAX_FAX_FILE_SIZE = 10 * 1024 * 1024;
 
@@ -400,6 +401,7 @@ const SendFaxModal = ({
       className="mcm-col mcm-col-stage flex h-full w-full min-h-0 flex-col"
       onSubmit={handleSubmit(handleSendFax)}
     >
+      <RequiredFieldsProvider schema={validationSchema}>
       {/* Same header a thread has — closing is the X. */}
       <div className="mcm-thread-head">
         <div className="min-w-0 flex-1">
@@ -506,7 +508,9 @@ const SendFaxModal = ({
             }}
           >
             <Upload className="h-5 w-5" />
-            <span className="mcm-drop-title">{isDragging ? 'Drop PDF here' : 'Upload a PDF'}</span>
+              <span className="mcm-drop-title">
+                {isDragging ? 'Drop PDF here' : 'Upload a PDF'}
+              </span>
             <span className="mcm-drop-sub">Drag one in, or click to choose · max 10MB</span>
           </label>
         )}
@@ -640,6 +644,7 @@ const SendFaxModal = ({
           </span>
         </div>
       </div>
+      </RequiredFieldsProvider>
     </form>
   );
 };

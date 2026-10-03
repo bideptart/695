@@ -25,6 +25,7 @@ import {
 } from '@/lib/included-number';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 const assignNumberSchemaValidation = yup.object().shape({
   users: yup
@@ -280,45 +281,47 @@ const MultipleAssignNumber = ({ users, handleClose }: { users: any; handleClose:
       ) : null}
 
       <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4 ">
-        {fields?.map((field: any, index: number) => {
-          return (
-            <AssignItem
-              key={field?.id || field?.uuid || index}
-              {...{
-                field,
-                index,
-                countryOptions,
-                formInstance,
-              }}
-            />
-          );
-        })}
+        <RequiredFieldsProvider schema={assignNumberSchemaValidation}>
+          {fields?.map((field: any, index: number) => {
+            return (
+              <AssignItem
+                key={field?.id || field?.uuid || index}
+                {...{
+                  field,
+                  index,
+                  countryOptions,
+                  formInstance,
+                }}
+              />
+            );
+          })}
 
-        <div className="mt-3 flex justify-end gap-2">
-          {/* Not while requests are going out. Closing would not stop the one
-              in flight, and its answer - the only word on whether a number
-              was ordered - would have nowhere to be shown. */}
-          <Button type="button" variant={'transparent'} onClick={handleClose} disabled={busy}>
-            {report || !fields?.length ? 'Close' : 'Cancel'}
-          </Button>
-          {offerBuy ? (
-            <Button
-              type="button"
-              variant={fields?.length ? 'outline' : 'primary'}
-              onClick={() => {
-                handleClose();
-                navigate(NUMBERS_PATH);
-              }}
-            >
-              Go to Numbers
+          <div className="mt-3 flex justify-end gap-2">
+            {/* Not while requests are going out. Closing would not stop the one
+                in flight, and its answer - the only word on whether a number
+                was ordered - would have nowhere to be shown. */}
+            <Button type="button" variant={'transparent'} onClick={handleClose} disabled={busy}>
+              {report || !fields?.length ? 'Close' : 'Cancel'}
             </Button>
-          ) : null}
-          {fields?.length ? (
-            <Button className="min-w-[138px]" variant={'primary'} type="submit" disabled={busy}>
-              {busy ? <Loader variant="blue" /> : 'Assign Number'}
-            </Button>
-          ) : null}
-        </div>
+            {offerBuy ? (
+              <Button
+                type="button"
+                variant={fields?.length ? 'outline' : 'primary'}
+                onClick={() => {
+                  handleClose();
+                  navigate(NUMBERS_PATH);
+                }}
+              >
+                Go to Numbers
+              </Button>
+            ) : null}
+            {fields?.length ? (
+              <Button className="min-w-[138px]" variant={'primary'} type="submit" disabled={busy}>
+                {busy ? <Loader variant="blue" /> : 'Assign Number'}
+              </Button>
+            ) : null}
+          </div>
+        </RequiredFieldsProvider>
       </form>
     </div>
   );

@@ -11,6 +11,7 @@ import { yupResolver } from '@hookform/resolvers/yup';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { resellerCreate } from '@/services/api';
 import { handleAlert } from '@/lib/utils';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 const validationSchema = yup.object().shape({
   companyName: yup.string().required('Company name is required'),
@@ -71,66 +72,68 @@ const CreateReseller = ({
         showCloseButton={false}
       >
         <form onSubmit={handleSubmit(onSubmit)}>
-          <div className="flex flex-col gap-1.5  text-900/80">
-            <div className="font-semibold truncate text-md flex items-center justify-between">
-              Reseller Details
-              <div
-                onClick={handleClose}
-                className="cursor-pointer ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none"
-              >
-                <CloseIcon className="w-3 h-3" />
+          <RequiredFieldsProvider schema={validationSchema}>
+            <div className="flex flex-col gap-1.5  text-900/80">
+              <div className="font-semibold truncate text-md flex items-center justify-between">
+                Reseller Details
+                <div
+                  onClick={handleClose}
+                  className="cursor-pointer ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none"
+                >
+                  <CloseIcon className="w-3 h-3" />
+                </div>
               </div>
-            </div>
 
-            <div className="grid grid-cols-2 w-full gap-4 mt-3">
-              <Input
-                label="Legal Company Name"
-                {...register('companyName')}
-                error={errors?.companyName?.message}
-              />
+              <div className="grid grid-cols-2 w-full gap-4 mt-3">
+                <Input
+                  label="Legal Company Name"
+                  {...register('companyName')}
+                  error={errors?.companyName?.message}
+                />
 
-              <Input label="Email" {...register('email')} error={errors?.email?.message} />
+                <Input label="Email" {...register('email')} error={errors?.email?.message} />
 
-              {/* PHONE INPUT FIELD */}
-              <div className="flex flex-col gap-1.5 w-full">
-                <div className="flex items-center justify-between">
-                  <Label>Mobile Phone</Label>
+                {/* PHONE INPUT FIELD */}
+                <div className="flex flex-col gap-1.5 w-full">
+                  <div className="flex items-center justify-between">
+                    <Label>Mobile Phone</Label>
 
-                  <div className="flex items-start">
-                    {errors?.phone?.message && <ErrorTooltip text={errors?.phone?.message} />}
+                    <div className="flex items-start">
+                      {errors?.phone?.message && <ErrorTooltip text={errors?.phone?.message} />}
+                    </div>
+                  </div>
+
+                  <div className="flex gap-1">
+                    <Controller
+                      name="phone"
+                      control={control}
+                      render={({ field }) => (
+                        <PhoneInput
+                          {...field}
+                          country={'us'}
+                          countryCodeEditable={false}
+                          containerClass={errors?.phone?.message ? 'phone-error' : ''}
+                          onChange={(value) => field.onChange(value)}
+                        />
+                      )}
+                    />
                   </div>
                 </div>
-
-                <div className="flex gap-1">
-                  <Controller
-                    name="phone"
-                    control={control}
-                    render={({ field }) => (
-                      <PhoneInput
-                        {...field}
-                        country={'us'}
-                        countryCodeEditable={false}
-                        containerClass={errors?.phone?.message ? 'phone-error' : ''}
-                        onChange={(value) => field.onChange(value)}
-                      />
-                    )}
-                  />
-                </div>
               </div>
             </div>
-          </div>
 
-          <DialogFooter>
-            <div className="justify-end flex gap-2">
-              <Button variant={'transparent'} type="button" onClick={handleClose}>
-                Cancel
-              </Button>
+            <DialogFooter>
+              <div className="justify-end flex gap-2">
+                <Button variant={'transparent'} type="button" onClick={handleClose}>
+                  Cancel
+                </Button>
 
-              <Button variant={'primary'} type="submit" disabled={isPending}>
-                Submit
-              </Button>
-            </div>
-          </DialogFooter>
+                <Button variant={'primary'} type="submit" disabled={isPending}>
+                  Submit
+                </Button>
+              </div>
+            </DialogFooter>
+          </RequiredFieldsProvider>
         </form>
       </DialogContent>
     </Dialog>

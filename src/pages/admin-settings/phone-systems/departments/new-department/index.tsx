@@ -46,6 +46,7 @@ import {
   departmentMailboxPayload,
   readDepartmentMailbox,
 } from '@/lib/department-mailbox';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 const baseValueSchema = yup.object({
   label: yup.string(),
@@ -247,8 +248,7 @@ const NewDepartment = ({
      catches that without needing to diff every field. */
   const openedWithMemberCount =
     dedupeMembers(
-      (typeof rowData?.members === 'string' ? parseJSON(rowData?.members) : rowData?.members) ||
-        [],
+      (typeof rowData?.members === 'string' ? parseJSON(rowData?.members) : rowData?.members) || [],
     )?.length || 0;
   const watchedMemberCount = (watch('members') || []).length;
   const hasUnsavedChanges = isDirty || watchedMemberCount !== openedWithMemberCount;
@@ -684,10 +684,15 @@ const NewDepartment = ({
             onSubmit={handleSubmit(onSubmit)}
             className="flex h-full min-h-0 w-full flex-col justify-between gap-4"
           >
+            <RequiredFieldsProvider schema={validationSchema[currentStep]}>
             <div className="min-h-0 flex-1 overflow-y-auto pr-1">{stepLookUp?.[currentStep]}</div>
             <div className="border-t border-gray-200 pt-2 sm:pt-3">
               <div className="hidden items-center justify-between gap-2 lg:flex">
-                <Button variant={'transparent'} type="button" onClick={() => (onCancel ? onCancel() : setDrawerState(false))}>
+                  <Button
+                    variant={'transparent'}
+                    type="button"
+                    onClick={() => (onCancel ? onCancel() : setDrawerState(false))}
+                  >
                   Cancel
                 </Button>
                 <div className="flex items-center gap-2">
@@ -753,6 +758,7 @@ const NewDepartment = ({
                 </div>
               </div>
             </div>
+            </RequiredFieldsProvider>
           </form>
         </FormProvider>
       </div>
