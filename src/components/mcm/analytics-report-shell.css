@@ -150,15 +150,26 @@
   min-width: 0;
 }
 
+/* Sizes come from the Directory toolbar (.contacts-toolbar, mcm-page.css):
+   30px controls, 8px corners. The 38px square forced on every button here
+   squeezed text buttons such as "New schedule" into a 38px box. */
 .analytics-report-page__filters .filters > button {
   flex: none;
-  width: 38px;
-  height: 38px;
 }
 
-.analytics-report-page__filters :is(input, select, button, [role='combobox']) {
-  min-height: 38px;
-  border-radius: 12px;
+/* Plain selects and date fields get the same 30px chip as the search box. */
+.analytics-report-page__filters.contacts-toolbar select,
+.analytics-report-page__filters.contacts-toolbar .mcm-date-input {
+  height: 30px;
+  min-height: 30px;
+  border: 1px solid var(--line, #dfe5f0);
+  border-radius: 8px;
+  background-color: var(--surface, #fff);
+  font-size: 12px;
+}
+.analytics-report-page__filters.contacts-toolbar label {
+  font-size: 12px;
+  color: var(--ink-2, #3d4a63);
 }
 
 .analytics-report-page__body {
@@ -281,7 +292,7 @@
     var(--ground, #0a0f1a);
 }
 
-/* Compact frame (Call history). The full header, the 30px gaps and the 34px
+/* Compact frame (every Reports page since 3 Oct; ReportsPageLayout's default). The full header, the 30px gaps and the 34px
    gutters took about 250px before the table started, so on a laptop window
    the call list showed a single row. Same look, less height: title and
    filters on one line, the hint dropped, tighter spacing. */
@@ -357,4 +368,44 @@
   .analytics-report-page--compact .analytics-report-page__canvas {
     padding: 14px 16px;
   }
+}
+
+/* Scrollbars you can see. index.css draws every scrollbar 4px wide and 3px
+   high, so the report page's own scroll (right edge) and each report
+   table's side scroll were all but invisible. */
+.analytics-report-page--compact::-webkit-scrollbar,
+.analytics-report-page .table-scroll::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.analytics-report-page--compact::-webkit-scrollbar-track,
+.analytics-report-page .table-scroll::-webkit-scrollbar-track {
+  border-radius: 999px;
+  background: #eef1f6;
+}
+
+.analytics-report-page--compact::-webkit-scrollbar-thumb,
+.analytics-report-page .table-scroll::-webkit-scrollbar-thumb {
+  border: 2px solid #eef1f6;
+  border-radius: 999px;
+  background: #a3adbf;
+}
+
+.analytics-report-page--compact::-webkit-scrollbar-thumb:hover,
+.analytics-report-page .table-scroll::-webkit-scrollbar-thumb:hover {
+  background: #7c879b;
+}
+
+.analytics-report-page .table-scroll::-webkit-scrollbar-corner {
+  background: #eef1f6;
+}
+
+/* Report tables on the scrolling page: as tall as their rows, up to nearly a
+   window, then they scroll inside. TableManager sizes its table from where it
+   first appears (window height minus its top), which on a page that scrolls
+   left most tables 260px tall with the page's own scroll hidden behind. */
+.analytics-report-page--compact .analytics-report-page__body .table-scroll {
+  height: auto !important;
+  max-height: max(400px, calc(100vh - 230px));
 }
