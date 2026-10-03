@@ -30,6 +30,7 @@ import { useGetMyPlanDetails } from '@/hooks/common';
 import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
 import { ADMIN_BY_DEFAULT_WARNING, willBecomeAdminByDefault } from '@/lib/invite-role';
 import { handleAlert } from '@/lib/utils';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 interface AddUsersProps {
   setDrawerState: (state: boolean) => void;
@@ -200,8 +201,8 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
      name/contact fields only ever hold a value once somebody put it there. */
   const hasUnsavedInput =
     Boolean(watchSite?.value) ||
-    (watchUsers || []).some(
-      (u: any) => Boolean(u?.first_name || u?.last_name || u?.email || u?.phone),
+    (watchUsers || []).some((u: any) =>
+      Boolean(u?.first_name || u?.last_name || u?.email || u?.phone),
     );
 
   useEffect(() => {
@@ -239,7 +240,6 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
       }
     : null;
 
-
   /* The last thing checked before anybody is created. The platform writes
      "ADMIN" into a person's role column when it is sent no role name, so a row
      that reaches here without one becomes an administrator with the whole
@@ -271,19 +271,21 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
       } else {
         if (blockedByMissingRole(users)) return;
         mutateAddMember({
-          // eslint-disable-next-line @typescript-eslint/no-unused-vars
-          users: applyStarterTemplates(users)?.map(({ confirm_password, password, role, ...item }: any) => ({
-            ...item,
-            /* The name, not the id. `value` is always a uuid (role_uuid, or the
+          users: applyStarterTemplates(users)?.map(
+            // eslint-disable-next-line @typescript-eslint/no-unused-vars
+            ({ confirm_password, password, role, ...item }: any) => ({
+              ...item,
+              /* The name, not the id. `value` is always a uuid (role_uuid, or the
                    custom role's uuid), and sending it here wrote a uuid into
                    users.role — the display-name column. Every guard that compares
                    that column to "ADMIN", "MANAGER" or "AGENT" then silently
                    stopped working, including the one that prevents an
                    administrator being deleted. The role ids still travel
                    separately as role_uuid / custom_role_uuid. */
-            role: role?.label,
-            password: password_type === 'common' ? data?.password : password,
-          })),
+              role: role?.label,
+              password: password_type === 'common' ? data?.password : password,
+            }),
+          ),
           site_uuid: site?.value,
         });
       }
@@ -323,19 +325,21 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
         payment_method_id: paymentMethod?.id || paymentMethod?.payment_method_id,
         save: paymentMethod?.isSavedCard,
       },
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      users: applyStarterTemplates(watchUsers)?.map(({ confirm_password, role, password, ...item }: any) => ({
-        ...item,
-        /* The name, not the id. `value` is always a uuid (role_uuid, or the
+      users: applyStarterTemplates(watchUsers)?.map(
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        ({ confirm_password, role, password, ...item }: any) => ({
+          ...item,
+          /* The name, not the id. `value` is always a uuid (role_uuid, or the
                    custom role's uuid), and sending it here wrote a uuid into
                    users.role — the display-name column. Every guard that compares
                    that column to "ADMIN", "MANAGER" or "AGENT" then silently
                    stopped working, including the one that prevents an
                    administrator being deleted. The role ids still travel
                    separately as role_uuid / custom_role_uuid. */
-        role: role?.label,
-        password: watchPasswordType === 'common' ? watchPassword : password,
-      })),
+          role: role?.label,
+          password: watchPasswordType === 'common' ? watchPassword : password,
+        }),
+      ),
       site_uuid: watchSite?.value,
     };
 
@@ -500,7 +504,10 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
                      across the whole window. */
                   className="mcm-infotip"
                 >
-                  <Info className="h-3.5 w-3.5 shrink-0 text-gray-400" aria-label="What free, adding and to buy mean" />
+                  <Info
+                    className="h-3.5 w-3.5 shrink-0 text-gray-400"
+                    aria-label="What free, adding and to buy mean"
+                  />
                 </CustomTooltip>
               </div>
             ) : null}
@@ -510,129 +517,136 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
               <AssignUsNumbers users={newUsers} onDone={() => setDrawerState(false)} />
             </div>
           ) : (
-          <form
-            id="mcm-invite-form"
-            onSubmit={handleSubmit(onSubmit)}
-            className="h-full min-h-0 w-full flex flex-1 flex-col overflow-hidden"
-          >
-            {/* The fields scroll; the footer stays put under them. In the
+            <form
+              id="mcm-invite-form"
+              onSubmit={handleSubmit(onSubmit)}
+              className="h-full min-h-0 w-full flex flex-1 flex-col overflow-hidden"
+            >
+              <RequiredFieldsProvider schema={schemaValidationForAddUser}>
+                {/* The fields scroll; the footer stays put under them. In the
                 centred window a long list pushed Back / Continue a whole
                 scroll away, and the cost line with them. The scroll area ends
                 above the footer, so nothing sits underneath it. */}
-            <div className="mcm-invite-scroll min-h-0 flex-1 overflow-y-auto pr-1">
-              {stepLookUp?.[currentStep]}
-            </div>
-              <div className="mcm-invite-foot">
-                {/* What is about to happen, next to the button that does it. */}
-              <div className="flex min-w-0 flex-col gap-0.5">
-              <p className="mcm-invite-foot-summary">
-                <strong>
-                  {watchUsers?.length || 0} {watchUsers?.length === 1 ? 'person' : 'people'}
-                </strong>
-                {orderSummary?.totalPayableUnit > 0 ? (
-                  <span className="is-buy">
-                    {orderSummary.totalPayableUnit} seat
-                    {orderSummary.totalPayableUnit === 1 ? '' : 's'} to buy
-                    {/* The amount, now that step 2 works it out before payment. */}
-                    {paymentCalculation?.total_amount
-                      ? ` — $${Number(paymentCalculation.total_amount).toFixed(2)} USD due today`
-                      : ''}
-                  </span>
-                ) : (
-                  <span>no extra charge</span>
-                )}
-              </p>
-              {/* What happens after the last click, said before it. The lede
+                <div className="mcm-invite-scroll min-h-0 flex-1 overflow-y-auto pr-1">
+                  {stepLookUp?.[currentStep]}
+                </div>
+                <div className="mcm-invite-foot">
+                  {/* What is about to happen, next to the button that does it. */}
+                  <div className="flex min-w-0 flex-col gap-0.5">
+                    <p className="mcm-invite-foot-summary">
+                      <strong>
+                        {watchUsers?.length || 0} {watchUsers?.length === 1 ? 'person' : 'people'}
+                      </strong>
+                      {orderSummary?.totalPayableUnit > 0 ? (
+                        <span className="is-buy">
+                          {orderSummary.totalPayableUnit} seat
+                          {orderSummary.totalPayableUnit === 1 ? '' : 's'} to buy
+                          {/* The amount, now that step 2 works it out before payment. */}
+                          {paymentCalculation?.total_amount
+                            ? ` — $${Number(paymentCalculation.total_amount).toFixed(2)} USD due today`
+                            : ''}
+                        </span>
+                      ) : (
+                        <span>no extra charge</span>
+                      )}
+                    </p>
+                    {/* What happens after the last click, said before it. The lede
                   above covers signing in; nothing said the account exists
                   straight away or that it has no phone number until one is
                   assigned - that only surfaced in the success dialog, after
                   the fact. */}
-              {currentStep === 2 && status !== 'show_payment' ? (
-                <p className="text-xs text-gray-500">
-                  They can sign in straight away. Phone numbers are assigned separately, after this.
-                </p>
-              ) : null}
-              </div>
-              <div className="flex min-w-max flex-nowrap justify-start gap-2 overflow-x-auto overflow-y-hidden sm:justify-end lg:min-w-0 lg:justify-end lg:overflow-visible">
-                {/* On every other view the forward button is here, bottom right.
+                    {currentStep === 2 && status !== 'show_payment' ? (
+                      <p className="text-xs text-gray-500">
+                        They can sign in straight away. Phone numbers are assigned separately, after
+                        this.
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="flex min-w-max flex-nowrap justify-start gap-2 overflow-x-auto overflow-y-hidden sm:justify-end lg:min-w-0 lg:justify-end lg:overflow-visible">
+                    {/* On every other view the forward button is here, bottom right.
                     On the payment view it sits inside the card form instead,
                     so the only button in this corner was Back - exactly where
                     somebody who had clicked forward twice would click again. */}
 
-                <button
-                  onClick={() => {
-                    if (currentStep === 1) {
-                      /* Nothing typed yet: close outright, same as before.
+                    <button
+                      onClick={() => {
+                        if (currentStep === 1) {
+                          /* Nothing typed yet: close outright, same as before.
                          Something typed: check first, so a stray click on
                          Cancel can't silently throw away a filled-in form. */
-                      if (hasUnsavedInput) {
-                        setShowDiscardConfirm(true);
-                        return;
-                      }
-                      setDrawerState(false);
-                    } else if (status === 'show_payment') {
-                      /* Back from the payment form goes to the sign-in options
+                          if (hasUnsavedInput) {
+                            setShowDiscardConfirm(true);
+                            return;
+                          }
+                          setDrawerState(false);
+                        } else if (status === 'show_payment') {
+                          /* Back from the payment form goes to the sign-in options
                          it came from. The payment view is still step 2, so the
                          plain "step - 1" below sent people all the way to step 1,
                          past the choice they had just made, and closed the card
                          form without a word. */
-                      paymentRef.current?.resetPaymentState?.();
-                    } else {
-                      setCurrentStep((prev) => prev - 1);
-                    }
-                    setStatus('');
-                  }}
-                  type="button"
-                  className="btn ghost shrink-0"
-                >
-                  {currentStep === 1 ? 'Cancel' : 'Back'}
-                </button>
-                {status === 'show_payment' ? (
-                  <button
-                    type="button"
-                    className="btn primary shrink-0"
-                    disabled={payState.disabled}
-                    title={payState.disabled && !payState.loading ? 'Enter the card details above first' : undefined}
-                    onClick={() => paymentRef.current?.pay?.()}
-                  >
-                    {payState.loading ? <Loader variant="white" /> : payState.label}
-                  </button>
-                ) : null}
-                {status !== 'show_payment' && (
-                  <button
-                    type="submit"
-                    disabled={isPendingAddMember || isUserValidatorError}
-                    className="btn primary shrink-0"
-                  >
-                    {isPendingAddMember ? (
-                      /* white, not `blue`: this button is filled with the
+                          paymentRef.current?.resetPaymentState?.();
+                        } else {
+                          setCurrentStep((prev) => prev - 1);
+                        }
+                        setStatus('');
+                      }}
+                      type="button"
+                      className="btn ghost shrink-0"
+                    >
+                      {currentStep === 1 ? 'Cancel' : 'Back'}
+                    </button>
+                    {status === 'show_payment' ? (
+                      <button
+                        type="button"
+                        className="btn primary shrink-0"
+                        disabled={payState.disabled}
+                        title={
+                          payState.disabled && !payState.loading
+                            ? 'Enter the card details above first'
+                            : undefined
+                        }
+                        onClick={() => paymentRef.current?.pay?.()}
+                      >
+                        {payState.loading ? <Loader variant="white" /> : payState.label}
+                      </button>
+                    ) : null}
+                    {status !== 'show_payment' && (
+                      <button
+                        type="submit"
+                        disabled={isPendingAddMember || isUserValidatorError}
+                        className="btn primary shrink-0"
+                      >
+                        {isPendingAddMember ? (
+                          /* white, not `blue`: this button is filled with the
                          accent now, and a --primary spinner can vanish into it
                          on tenants whose brand colour is close to it. */
-                      <Loader variant="white" />
-                    ) : currentStep === 2 ? (
-                      /* "Submit" read as the final click, but when a seat has to
+                          <Loader variant="white" />
+                        ) : currentStep === 2 ? (
+                          /* "Submit" read as the final click, but when a seat has to
                          be bought it creates nobody - it swaps this panel for
                          the payment form. Say which of the two it does. */
-                      isPaymentRequired ? (
-                        'Continue to payment'
-                      ) : (watchUsers?.length || 0) === 1 ? (
-                        'Add 1 person'
-                      ) : (
-                        `Add ${watchUsers?.length || 0} people`
-                      )
-                    ) : paymentCalculation?.total_amount ? (
-                      /* The amount due today, on the button that charges it —
+                          isPaymentRequired ? (
+                            'Continue to payment'
+                          ) : (watchUsers?.length || 0) === 1 ? (
+                            'Add 1 person'
+                          ) : (
+                            `Add ${watchUsers?.length || 0} people`
+                          )
+                        ) : paymentCalculation?.total_amount ? (
+                          /* The amount due today, on the button that charges it —
                          the order summary above already computed it, so this
                          is the same number, not a second guess at it. */
-                      `Save & Continue — $${Number(paymentCalculation.total_amount).toFixed(2)} USD due today`
-                    ) : (
-                      'Save & Continue'
+                          `Save & Continue — $${Number(paymentCalculation.total_amount).toFixed(2)} USD due today`
+                        ) : (
+                          'Save & Continue'
+                        )}
+                      </button>
                     )}
-                  </button>
-                )}
+                  </div>
                 </div>
-              </div>
-          </form>
+              </RequiredFieldsProvider>
+            </form>
           )}
 
           {/* Two real choices, not one button that goes nowhere.

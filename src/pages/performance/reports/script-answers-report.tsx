@@ -50,7 +50,7 @@ const Bars = ({ question }: { question: ReportQuestion }) => {
               textOverflow: 'ellipsis',
               whiteSpace: 'nowrap',
             }}
-            title={option.in_script ? option.value : `${option.value} - no longer offered by the script`}
+            aria-label={option.in_script ? option.value : `${option.value} - no longer offered by the script`}
           >
             {option.value}
             {!option.in_script && (

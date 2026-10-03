@@ -18,6 +18,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import MeetingShell from '../meeting-shell';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 const initialValues = {
   name: '',
   email: '',
@@ -242,37 +243,39 @@ const GuestScreen = ({
     >
       <div className="grid gap-5 overflow-hidden rounded-xl border border-gray-200 bg-white p-5 shadow-sm md:grid-cols-2 md:items-center">
         <form onSubmit={handleSubmit(handleSubmitForm)} className="flex w-full flex-col gap-4">
-          <div className="flex flex-col gap-1">
-            <h2 className="text-lg font-semibold leading-snug text-gray-900">
-              Just one step away from your meeting
-            </h2>
-            <p className="text-xs text-gray-500">
-              Tell the host who is joining. Your camera and microphone are checked on the next
-              screen.
-            </p>
-          </div>
-          <Input
-            {...register('name')}
-            label="Name"
-            type="text"
-            placeholder="Enter name"
-            value={name}
-            error={errors?.name?.message}
-            disabled={isNameDisabled || user?.uuid || disabledField?.name}
-            maxLength={50}
-          />
-          <Input
-            {...register('email')}
-            label="Email"
-            type="email"
-            placeholder="Enter email"
-            value={email}
-            error={errors?.email?.message}
-            disabled={isEmailDisabled || user?.uuid || disabledField?.email}
-          />
-          <Button variant={'primary'} type="submit">
-            {isPending || isGuestLoginPending ? 'Please Wait..' : 'Join'}
-          </Button>
+          <RequiredFieldsProvider schema={GuestValidationSchema}>
+            <div className="flex flex-col gap-1">
+              <h2 className="text-lg font-semibold leading-snug text-gray-900">
+                Just one step away from your meeting
+              </h2>
+              <p className="text-xs text-gray-500">
+                Tell the host who is joining. Your camera and microphone are checked on the next
+                screen.
+              </p>
+            </div>
+            <Input
+              {...register('name')}
+              label="Name"
+              type="text"
+              placeholder="Enter name"
+              value={name}
+              error={errors?.name?.message}
+              disabled={isNameDisabled || user?.uuid || disabledField?.name}
+              maxLength={50}
+            />
+            <Input
+              {...register('email')}
+              label="Email"
+              type="email"
+              placeholder="Enter email"
+              value={email}
+              error={errors?.email?.message}
+              disabled={isEmailDisabled || user?.uuid || disabledField?.email}
+            />
+            <Button variant={'primary'} type="submit">
+              {isPending || isGuestLoginPending ? 'Please Wait..' : 'Join'}
+            </Button>
+          </RequiredFieldsProvider>
         </form>
         <div className="hidden justify-end md:flex">
           <img src={MeetingImg} className="w-full max-w-sm" alt="" />

@@ -2,7 +2,13 @@ import { Icon, IconName } from '@/assets/icons/icon';
 import CustomTooltip from '@/components/custom/custom-tooltip';
 import SideDrawer from '@/components/custom/side-drawer';
 import TableManager from '@/components/custom/table-manager';
-import { createAddress, deleteAddress, getAddressesList, updateAddress, uploadAddressProof } from '@/services/api';
+import {
+  createAddress,
+  deleteAddress,
+  getAddressesList,
+  updateAddress,
+  uploadAddressProof,
+} from '@/services/api';
 import { useState } from 'react';
 import CreateNewAddress from './create-new-address';
 import AlertConfirm from '@/components/custom/alert-confirm';
@@ -12,6 +18,7 @@ import { useForm } from 'react-hook-form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { addressUpdateSchema, initialState } from '../../all-numbers/constants';
 import { yupResolver } from '@hookform/resolvers/yup';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 const Addresses = ({ search }: { search: string }) => {
   const [rowData, setRowData] = useState<any>(null);
@@ -83,7 +90,8 @@ const Addresses = ({ search }: { search: string }) => {
     mutationKey: ['createAddress'],
     mutationFn: createAddress,
     onSuccess: ({ data }: any) => {
-      const { identity_id: identityId = '', address_id: addressId = '' } = data?.data?.result?.rows || {};
+      const { identity_id: identityId = '', address_id: addressId = '' } =
+        data?.data?.result?.rows || {};
       const files = getValues('addressProofs') || [];
       const proofFiles = files.filter((item: any) => item?.file instanceof File);
       if (proofFiles.length) {
@@ -102,7 +110,9 @@ const Addresses = ({ search }: { search: string }) => {
     },
   });
 
-  const isLoading = [isUpdateAddressPending, isCreateAddressPending, isUploadProofPending].some((v) => v);
+  const isLoading = [isUpdateAddressPending, isCreateAddressPending, isUploadProofPending].some(
+    (v) => v,
+  );
   const { mutateAsync: mutateDeleteAddress, isPending: isDeleteAddressPending } = useMutation({
     mutationKey: ['deleteAddress'],
     mutationFn: deleteAddress,
@@ -218,14 +228,20 @@ const Addresses = ({ search }: { search: string }) => {
     // console.log(requirements_country, requirements_type, number_type);
     const payload = {
       ...rest,
-      identity_id: rowData?.isEdit ? rowData?.formData?.identity_id : (rest as any)?.identity_id?.value,
+      identity_id: rowData?.isEdit
+        ? rowData?.formData?.identity_id
+        : (rest as any)?.identity_id?.value,
       country: country?.value,
       state: address_state,
       description: addressDescription,
       proofs: addressProofs,
     };
     if (rowData?.isEdit) {
-      mutateUpdateAddress({ ...payload, address_id: rowData?.formData?.address_id, uuid: rowData?.id });
+      mutateUpdateAddress({
+        ...payload,
+        address_id: rowData?.formData?.address_id,
+        uuid: rowData?.id,
+      });
     } else {
       mutateCreateAddress(payload);
     }
@@ -234,7 +250,9 @@ const Addresses = ({ search }: { search: string }) => {
     <div>
       <div className="w-ful p-3 flex flex-col gap-2">
         <div className="flex justify-end">
-          <Button type="button" onClick={handleAddAddress}>Add address</Button>
+          <Button type="button" onClick={handleAddAddress}>
+            Add address
+          </Button>
         </div>
         <TableManager
           {...{
@@ -257,15 +275,18 @@ const Addresses = ({ search }: { search: string }) => {
           handleClose={handleDrawerClose}
           content={
             <form onSubmit={handleSubmit(onSubmit)}>
-              <CreateNewAddress rowData={rowData} formInstance={formInstance} />
-              <div className="flex justify-end gap-2">
-                <Button type="button" onClick={handleDrawerClose} variant="transparent">
-                  Cancel
-                </Button>
-                <Button disabled={isLoading} variant="outline" type="submit" className="min-w-32">
-                  {isLoading && <Loader variant="blue" />}{drawerState.editAddress ? 'Update' : 'Add address'}
-                </Button>
-              </div>
+              <RequiredFieldsProvider schema={addressUpdateSchema}>
+                <CreateNewAddress rowData={rowData} formInstance={formInstance} />
+                <div className="flex justify-end gap-2">
+                  <Button type="button" onClick={handleDrawerClose} variant="transparent">
+                    Cancel
+                  </Button>
+                  <Button disabled={isLoading} variant="outline" type="submit" className="min-w-32">
+                    {isLoading && <Loader variant="blue" />}
+                    {drawerState.editAddress ? 'Update' : 'Add address'}
+                  </Button>
+                </div>
+              </RequiredFieldsProvider>
             </form>
           }
         />

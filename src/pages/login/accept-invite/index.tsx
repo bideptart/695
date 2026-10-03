@@ -25,6 +25,7 @@ import { getEnv, handleAlert } from '@/lib/utils';
 import Loader from '@/components/custom/loader';
 import { useOrganization } from '@/hooks/use-organisation';
 import CheckIcon from '@/assets/images/Check.svg';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 export const INVITE_MIN_PASSWORD_LENGTH = 12;
 
@@ -155,57 +156,59 @@ const AcceptInvite = () => {
           onSubmit={handleSubmit(onSubmit)}
           data-testid="accept-invite-form"
         >
-          <div className="flex flex-col gap-3">
-            <h1 className="text-4xl text-black font-semibold">Welcome, {info.name || 'there'}</h1>
-            <h6 className="text-base text-grey-800 font-normal">
-              Choose a password for <span className="font-semibold text-black">{email}</span>.
-              You will use it to log in.
-            </h6>
-          </div>
-          <div className="flex flex-col gap-5">
-            <div className="flex flex-col gap-1.5">
-              <Input
-                onIconClick={() => setShowPassword((p) => ({ ...p, password: !p.password }))}
-                Icon={showPassword.password ? <EyeLineOff /> : <EyeLine />}
-                placeholder="Choose a password"
-                label="Password"
-                type={showPassword.password ? 'text' : 'password'}
-                autoComplete="new-password"
-                {...register('password')}
-                error={errors?.password?.message}
-              />
-              <ul className="list-inside text-sm font-medium flex flex-col gap-2 pb-1.5">
-                <RuleLine
-                  met={(password || '').length >= INVITE_MIN_PASSWORD_LENGTH}
-                  text={`At least ${INVITE_MIN_PASSWORD_LENGTH} characters`}
-                />
-                <RuleLine
-                  met={Boolean(password) && password.toLowerCase() !== email.toLowerCase()}
-                  text="Not your e-mail address"
-                />
-                <RuleLine
-                  met={Boolean(password) && password === confirm}
-                  text="Both passwords are the same"
-                />
-              </ul>
+          <RequiredFieldsProvider schema={buildSchema(email)}>
+            <div className="flex flex-col gap-3">
+              <h1 className="text-4xl text-black font-semibold">Welcome, {info.name || 'there'}</h1>
+              <h6 className="text-base text-grey-800 font-normal">
+                Choose a password for <span className="font-semibold text-black">{email}</span>. You
+                will use it to log in.
+              </h6>
             </div>
-            <Input
-              onIconClick={() => setShowPassword((p) => ({ ...p, confirm: !p.confirm }))}
-              Icon={showPassword.confirm ? <EyeLineOff /> : <EyeLine />}
-              placeholder="Type it again"
-              label="Confirm password"
-              type={showPassword.confirm ? 'text' : 'password'}
-              autoComplete="new-password"
-              {...register('confirm_password')}
-              error={errors?.confirm_password?.message}
-            />
-          </div>
-          <Button type="submit" disabled={isPending}>
-            {isPending ? <Loader variant="blue" /> : 'Set my password'}
-          </Button>
-          <p className="text-xs text-grey-800 text-center">
-            This link works for {days} day{days === 1 ? '' : 's'} from when it was sent.
-          </p>
+            <div className="flex flex-col gap-5">
+              <div className="flex flex-col gap-1.5">
+                <Input
+                  onIconClick={() => setShowPassword((p) => ({ ...p, password: !p.password }))}
+                  Icon={showPassword.password ? <EyeLineOff /> : <EyeLine />}
+                  placeholder="Choose a password"
+                  label="Password"
+                  type={showPassword.password ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  {...register('password')}
+                  error={errors?.password?.message}
+                />
+                <ul className="list-inside text-sm font-medium flex flex-col gap-2 pb-1.5">
+                  <RuleLine
+                    met={(password || '').length >= INVITE_MIN_PASSWORD_LENGTH}
+                    text={`At least ${INVITE_MIN_PASSWORD_LENGTH} characters`}
+                  />
+                  <RuleLine
+                    met={Boolean(password) && password.toLowerCase() !== email.toLowerCase()}
+                    text="Not your e-mail address"
+                  />
+                  <RuleLine
+                    met={Boolean(password) && password === confirm}
+                    text="Both passwords are the same"
+                  />
+                </ul>
+              </div>
+              <Input
+                onIconClick={() => setShowPassword((p) => ({ ...p, confirm: !p.confirm }))}
+                Icon={showPassword.confirm ? <EyeLineOff /> : <EyeLine />}
+                placeholder="Type it again"
+                label="Confirm password"
+                type={showPassword.confirm ? 'text' : 'password'}
+                autoComplete="new-password"
+                {...register('confirm_password')}
+                error={errors?.confirm_password?.message}
+              />
+            </div>
+            <Button type="submit" disabled={isPending}>
+              {isPending ? <Loader variant="blue" /> : 'Set my password'}
+            </Button>
+            <p className="text-xs text-grey-800 text-center">
+              This link works for {days} day{days === 1 ? '' : 's'} from when it was sent.
+            </p>
+          </RequiredFieldsProvider>
         </form>
       );
     }

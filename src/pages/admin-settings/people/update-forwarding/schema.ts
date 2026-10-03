@@ -1,7 +1,7 @@
 import * as yup from 'yup';
 import { FORWARD_TYPES } from '@/constants/forwarding-consts';
 import { FORWARDING_TAB_CONSTANT, holidaySchema, UPDATE_FORWARDING_INITIAL } from '../../constants';
-import { requiredString } from '@/lib/schema';
+import { personName } from '@/lib/schema';
 
 /* A setting the company has locked is greyed out on the person's own settings page,
    so requiring a value in it would be asking for something they have no way to give:
@@ -40,8 +40,8 @@ const greetingSelectionSchema = (requiredMessage: string) =>
 export const upsertUserSettingsSchema: Record<string, yup.ObjectSchema<any>> = {
   [FORWARDING_TAB_CONSTANT.BASIC_INFORMATION]: yup.object().shape({
     basic: yup.object().shape({
-      first_name: requiredString('First name', 2, 50),
-      last_name: requiredString('Last name', 2, 50),
+      first_name: personName('First name', 2, 50),
+      last_name: personName('Last name', 2, 50),
     }),
   }),
 

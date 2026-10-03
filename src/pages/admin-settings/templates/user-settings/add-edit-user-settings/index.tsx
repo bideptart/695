@@ -15,6 +15,7 @@ import { buildTemplatePayload, hydrateTemplateForm } from '@/lib/user-settings-t
 import SettingPermission from './settings';
 import GreetingNotification from './greetings';
 import '@/components/mcm/mcm-page.css';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 interface UpdateForwardingProps {
   drawerState: boolean;
@@ -124,76 +125,78 @@ const UpsertUserSettingsTemplate: FC<UpdateForwardingProps> = ({ setDrawerState,
         onSubmit={formInstance.handleSubmit(onSubmit)}
         className="mcm-page mcm-userform user-settings-template-form"
       >
-        <Tabs
-          value={activeTab}
-          onValueChange={handleTabChange}
-          className="flex w-full user-settings-template-tabs"
-        >
-          <div className="border-b border-gray-200 w-full user-settings-template-tabs-header">
-            <TabsList className="bg-white p-0 rounded-tl-sm rounded-tr-sm rounded-bl-none rounded-br-none min-h-10 justify-start user-settings-template-tabs-list">
-              {Object.entries(TAB_CONSTANT).map(([key, value]) => (
-                <TabsTrigger
-                  key={key}
-                  value={value}
-                  className="max-w-fit font-semibold cursor-pointer data-[state=active]:bg-transparent data-[state=active]:border-b-2 data-[state=active]:border-b-primary px-4 data-[state=active]:text-primary data-[state=active]:shadow-none  data-[state=active]:rounded-none h-full data-[state=inactive]:text-gray-700 user-settings-template-tab-trigger"
-                >
-                  {value}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </div>
-          <TabsContent
-            value={TAB_CONSTANT.SETTING_PERMISSIONS}
-            className="user-settings-template-tabs-content"
+        <RequiredFieldsProvider schema={UPSERT_TEMPLATE_SCHEMA[activeTab]}>
+          <Tabs
+            value={activeTab}
+            onValueChange={handleTabChange}
+            className="flex w-full user-settings-template-tabs"
           >
-            <SettingPermission {...{ data, company_info }} />
-          </TabsContent>
-          <TabsContent
-            value={TAB_CONSTANT.GREETING_NOTIFICATION}
-            className="user-settings-template-tabs-content"
-          >
-            <GreetingNotification {...{ company_info }} />
-          </TabsContent>
-        </Tabs>
-        <div className="justify-end flex gap-2 user-settings-template-footer">
-          <Button
-            type="button"
-            variant={'transparent'}
-            onClick={() => setDrawerState(false)}
-            className="user-settings-template-footer-btn"
-          >
-            Cancel
-          </Button>
-          <Button
-            variant={'outline'}
-            type="button"
-            onClick={handlePrev}
-            disabled={activeTab === TABS_ORDER[0]}
-            className="user-settings-template-footer-btn"
-          >
-            Prev
-          </Button>
-          {activeTab !== TAB_CONSTANT.GREETING_NOTIFICATION && (
+            <div className="border-b border-gray-200 w-full user-settings-template-tabs-header">
+              <TabsList className="bg-white p-0 rounded-tl-sm rounded-tr-sm rounded-bl-none rounded-br-none min-h-10 justify-start user-settings-template-tabs-list">
+                {Object.entries(TAB_CONSTANT).map(([key, value]) => (
+                  <TabsTrigger
+                    key={key}
+                    value={value}
+                    className="max-w-fit font-semibold cursor-pointer data-[state=active]:bg-transparent data-[state=active]:border-b-2 data-[state=active]:border-b-primary px-4 data-[state=active]:text-primary data-[state=active]:shadow-none  data-[state=active]:rounded-none h-full data-[state=inactive]:text-gray-700 user-settings-template-tab-trigger"
+                  >
+                    {value}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </div>
+            <TabsContent
+              value={TAB_CONSTANT.SETTING_PERMISSIONS}
+              className="user-settings-template-tabs-content"
+            >
+              <SettingPermission {...{ data, company_info }} />
+            </TabsContent>
+            <TabsContent
+              value={TAB_CONSTANT.GREETING_NOTIFICATION}
+              className="user-settings-template-tabs-content"
+            >
+              <GreetingNotification {...{ company_info }} />
+            </TabsContent>
+          </Tabs>
+          <div className="justify-end flex gap-2 user-settings-template-footer">
+            <Button
+              type="button"
+              variant={'transparent'}
+              onClick={() => setDrawerState(false)}
+              className="user-settings-template-footer-btn"
+            >
+              Cancel
+            </Button>
             <Button
               variant={'outline'}
               type="button"
-              onClick={handleNext}
+              onClick={handlePrev}
+              disabled={activeTab === TABS_ORDER[0]}
               className="user-settings-template-footer-btn"
             >
-              Next
+              Prev
             </Button>
-          )}
-          {activeTab === TAB_CONSTANT.GREETING_NOTIFICATION && (
-            <Button
-              variant={'primary'}
-              type="submit"
-              disabled={isPendingUpdateMember}
-              className="user-settings-template-footer-btn"
-            >
-              {isPendingUpdateMember ? 'Submiting...' : 'Submit'}
-            </Button>
-          )}
-        </div>
+            {activeTab !== TAB_CONSTANT.GREETING_NOTIFICATION && (
+              <Button
+                variant={'outline'}
+                type="button"
+                onClick={handleNext}
+                className="user-settings-template-footer-btn"
+              >
+                Next
+              </Button>
+            )}
+            {activeTab === TAB_CONSTANT.GREETING_NOTIFICATION && (
+              <Button
+                variant={'primary'}
+                type="submit"
+                disabled={isPendingUpdateMember}
+                className="user-settings-template-footer-btn"
+              >
+                {isPendingUpdateMember ? 'Submiting...' : 'Submit'}
+              </Button>
+            )}
+          </div>
+        </RequiredFieldsProvider>
       </form>
     </FormProvider>
   );

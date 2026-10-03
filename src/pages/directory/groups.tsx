@@ -13,7 +13,7 @@ import {
 import { useCompanyFeatures } from '@/hooks/rbac';
 import NewDepartment from '@/pages/admin-settings/phone-systems/departments/new-department';
 import { DirectoryPage, EmptyRow, SearchChip } from './page-shell';
-import { DirectoryPager, pageSlice } from './pager';
+import { DEFAULT_PAGE_SIZE, DirectoryPager, pageSlice } from './pager';
 
 /**
  * Directory ▸ Groups — the departments people belong to.
@@ -55,7 +55,7 @@ const Groups = () => {
 
   /* One page of groups at a time, like the contacts table beside it. */
   const [page, setPage] = useState(0);
-  const [pageSize, setPageSize] = useState(25);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const { data: rows = [], isPending, refetch, isFetching } = useQuery({
     /* The platform's department writes invalidate ['getDepartmentList']; keying
        this list anything else meant a newly created group never appeared. */

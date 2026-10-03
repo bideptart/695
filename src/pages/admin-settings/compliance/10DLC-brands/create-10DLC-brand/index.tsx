@@ -17,6 +17,7 @@ import { brandCreate } from '@/services/api';
 import { handleAlert } from '@/lib/utils';
 import { AnyObjectSchema } from 'yup';
 import { yupResolver } from '@hookform/resolvers/yup';
+import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 const schemaLookUp = {
   [DLC_BRAND_TABS_CONST.BRAND_DETAILS]: brandDetailsSchema,
@@ -141,48 +142,50 @@ const Create10DLCBrand = ({ setDrawerState }: any) => {
         onSubmit={formMethods.handleSubmit(onSubmit)}
         className="h-full flex flex-col justify-between ten-dlc-brand-form"
       >
-        <div className="ten-dlc-brand-step-content">{stepLookUp[currentStep]}</div>
+        <RequiredFieldsProvider schema={activeSchema}>
+          <div className="ten-dlc-brand-step-content">{stepLookUp[currentStep]}</div>
 
-        <div className="flex justify-end gap-2 mt-4 ten-dlc-brand-footer">
-          <Button
-            variant="transparent"
-            type="button"
-            onClick={() => setDrawerState(false)}
-            className="ten-dlc-brand-footer-btn"
-          >
-            Cancel
-          </Button>
-
-          <Button
-            variant="outline"
-            type="button"
-            onClick={goPrev}
-            disabled={currentIndex === 0}
-            className="ten-dlc-brand-footer-btn"
-          >
-            Prev
-          </Button>
-
-          {currentIndex === steps.length - 1 ? (
+          <div className="flex justify-end gap-2 mt-4 ten-dlc-brand-footer">
             <Button
-              type="submit"
-              variant="default"
-              disabled={isPending}
+              variant="transparent"
+              type="button"
+              onClick={() => setDrawerState(false)}
               className="ten-dlc-brand-footer-btn"
             >
-              Submit
+              Cancel
             </Button>
-          ) : (
+
             <Button
               variant="outline"
               type="button"
-              onClick={goNext}
+              onClick={goPrev}
+              disabled={currentIndex === 0}
               className="ten-dlc-brand-footer-btn"
             >
-              Next
+              Prev
             </Button>
-          )}
-        </div>
+
+            {currentIndex === steps.length - 1 ? (
+              <Button
+                type="submit"
+                variant="default"
+                disabled={isPending}
+                className="ten-dlc-brand-footer-btn"
+              >
+                Submit
+              </Button>
+            ) : (
+              <Button
+                variant="outline"
+                type="button"
+                onClick={goNext}
+                className="ten-dlc-brand-footer-btn"
+              >
+                Next
+              </Button>
+            )}
+          </div>
+        </RequiredFieldsProvider>
       </form>
     </div>
   );
