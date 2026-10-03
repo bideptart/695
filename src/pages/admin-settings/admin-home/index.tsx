@@ -279,7 +279,7 @@ const AdminHome = () => {
                     </span>
                     <span className="mcm-ah-count">{group.entries.length}</span>
                   </div>
-                  <ul className="mcm-ah-list">
+                  <ul className={`mcm-ah-list${open && !search.trim() ? ' is-open' : ''}`}>
                     {shown.map((entry) => (
                       <li key={entry.path}>
                         <Link to={entry.path}>
