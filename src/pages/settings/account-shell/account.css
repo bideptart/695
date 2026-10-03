@@ -1393,3 +1393,48 @@
 .mcm-page .mcm-account .acct-nt-phones + .acct-card-sub {
   margin-top: 12px;
 }
+
+/* ---------- Preferences (general/index.tsx + common-settings variant="account") ---------- */
+.mcm-page .mcm-account .acct-prefs-form,
+.mcm-page .mcm-account .acct-prefs {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.mcm-page .mcm-account .acct-prefs .acct-group-h h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.mcm-page .mcm-account .acct-prefs .acct-row h4.is-error {
+  color: var(--crit);
+}
+.mcm-page .mcm-account .acct-prefs .acct-row-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+}
+.mcm-page .mcm-account .acct-prefs .acct-row-notes:empty {
+  display: none;
+}
+.mcm-page .mcm-account .acct-prefs .acct-row-desc {
+  overflow-wrap: anywhere;
+}
+.mcm-page .mcm-account .acct-prefs .acct-note p strong {
+  font-weight: 700;
+}
+.mcm-page .mcm-account .acct-prefs-days .acct-prefs-table {
+  margin-top: 12px;
+  overflow-x: auto;
+}
+@media (max-width: 560px) {
+  .mcm-page .mcm-account .acct-prefs .acct-row {
+    flex-wrap: wrap;
+  }
+  .mcm-page .mcm-account .acct-prefs .acct-row-ctl {
+    margin-left: auto;
+  }
+}
