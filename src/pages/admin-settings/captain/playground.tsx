@@ -7,6 +7,7 @@ import { usePlanBannerVisible } from '@/hooks/use-plan-banner';
 import { cn } from '@/lib/utils';
 import { CAPTAIN_API_BASE, captainFetch } from '@/lib/captain-api';
 import PlaygroundTemplate, { type PendingTemplate } from './widget/PlaygroundTemplate';
+import PlaygroundOverview from './playground-overview';
 
 
 type Source = { id: string; question: string; score?: number };
@@ -122,11 +123,14 @@ const CaptainPlayground = () => {
         ref={scrollRef}
         className="flex-1 space-y-4 overflow-x-hidden overflow-y-auto rounded-2xl border border-gray-200 bg-white/70 p-5 shadow-inner dark:border-gray-700/80 dark:bg-gray-800/50"
       >
+        {/* Before the first message: who the assistant is, what it knows and
+            questions to try (playground-overview.tsx), instead of a blank box. */}
         {messages.length === 0 && (
-          <div className="flex h-full flex-col items-center justify-center gap-2 text-sm text-gray-400 dark:text-gray-500">
-            <Bot className="size-8 text-gray-300 dark:text-gray-600" />
-            Send a message to start testing this assistant.
-          </div>
+          <PlaygroundOverview
+            assistant={assistants.find((a) => a.id === assistantId)}
+            assistantId={assistantId}
+            onAsk={(text) => handleSend(text)}
+          />
         )}
         {messages.map((m, i) => (
           <div key={i} className={`flex items-end gap-2 ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
