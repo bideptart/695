@@ -21,7 +21,7 @@
  */
 
 import { Input } from '@/components/ui/input';
-import { useFormContext } from 'react-hook-form';
+import { useFormContext, useWatch } from 'react-hook-form';
 import {
   PRONOUNS_MAX,
   PRONOUNS_PLACEHOLDER,
@@ -60,9 +60,15 @@ const ReadOnlyRow = ({ label, value, note }: { label: string; value?: string; no
 const ProfileForm = ({ selfProfile = null }: { selfProfile?: boolean | null }) => {
   const {
     register,
+    control,
     formState: { errors },
-    watch,
   } = useFormContext();
+  /* useWatch, not watch(): read through the form context, watch() only reads
+     at render time, so the counters and the read-only rows kept their first,
+     empty values after the record arrived (Extension read "Not set" while the
+     readiness card showed it). useWatch re-renders this form when they change. */
+  const basic = (useWatch({ control, name: 'basic' }) || {}) as Record<string, any>;
+  const watch = (path: string) => basic[path.replace(/^basic\./, '')];
 
   const jobTitle = String(watch('basic.job_title') || '');
   const pronouns = String(watch('basic.pronouns') || '');

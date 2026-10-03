@@ -11,7 +11,7 @@
  */
 
 import { Camera, Pencil } from 'lucide-react';
-import { useFormContext } from 'react-hook-form';
+import { useFormContext, useWatch } from 'react-hook-form';
 import { roleDisplayName } from '@/pages/admin-settings/roles/role-names';
 import { siteLabel } from './profile-form';
 
@@ -44,17 +44,21 @@ const ProfileSummary = ({
   onPickPhoto: () => void;
   onRemovePhoto: () => void;
 }) => {
-  const { watch } = useFormContext();
+  const { control } = useFormContext();
+  /* useWatch, not watch(): this card is a child of the form, and watch() here
+     only reads the values at render time - the card kept showing "No name set"
+     after the form hydrated or the person typed. useWatch subscribes. */
+  const basic = (useWatch({ control, name: 'basic' }) || {}) as Record<string, any>;
 
-  const first = String(watch('basic.first_name') || '');
-  const last = String(watch('basic.last_name') || '');
+  const first = String(basic.first_name || '');
+  const last = String(basic.last_name || '');
   const name = `${first} ${last}`.trim();
-  const pronouns = String(watch('basic.pronouns') || '').trim();
-  const jobTitle = String(watch('basic.job_title') || '').trim();
-  const extension = watch('basic.extension') ? String(watch('basic.extension')) : '';
-  const location = siteLabel(watch('basic.site'));
-  const email = String(watch('basic.email') || '').trim();
-  const phone = String(watch('basic.phone') || '').trim();
+  const pronouns = String(basic.pronouns || '').trim();
+  const jobTitle = String(basic.job_title || '').trim();
+  const extension = basic.extension ? String(basic.extension) : '';
+  const location = siteLabel(basic.site);
+  const email = String(basic.email || '').trim();
+  const phone = String(basic.phone || '').trim();
   const role = roleNameOf(userInfo);
 
   const glance: Array<{ key: string; node: React.ReactNode }> = [];

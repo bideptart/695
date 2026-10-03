@@ -1438,3 +1438,9 @@
     margin-left: auto;
   }
 }
+
+/* A warning chip inside an amber checkup row would vanish into it; give it a
+   surface background so the pill still reads. */
+.mcm-page .mcm-account .acct-check.warn .acct-chip.warn {
+  background: var(--surface);
+}
