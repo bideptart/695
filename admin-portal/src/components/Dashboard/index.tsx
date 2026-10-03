@@ -20,8 +20,6 @@ import { AttentionCard, PlanMixCard, QuickLinks, StockCard } from "./sections/Si
 import { COMPANY_PERMISSION, FAX_PERMISSION, STOCK_PERMISSION, useDashboardData } from "./useDashboardData";
 import { MONTH_NAMES, attentionItems, countText, fieldOf, moneyText, thisMonthOf, yearSoFarOf, NOT_AVAILABLE } from "./dashboard";
 
-const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-
 const timeWords = (stamp: number): string => {
   const at = new Date(stamp);
   return `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
@@ -90,9 +88,6 @@ const Dashboard = () => {
         {/* The heading: what this is, today, and when the figures were read. */}
         <header className="flex min-w-0 flex-wrap items-end justify-between gap-x-6 gap-y-3">
           <div className="min-w-0">
-            <div className="text-[12.5px] font-medium leading-5 text-primary-500">
-              {WEEKDAYS[now.getDay()]}, {now.getDate()} {month} {now.getFullYear()}
-            </div>
             <h1 className="text-[24px]! font-semibold leading-8 tracking-[-0.02em] text-secondary">Platform overview</h1>
             <div className="mt-0.5 max-w-[640px] text-[13px] leading-5 text-grey-700">
               Companies, billing, numbers and activity across every company, as the server reports them.
@@ -150,12 +145,13 @@ const Dashboard = () => {
             }
             split={
               counts
-                ? [
-                    { label: "Active", value: counts.active ?? 0, colour: "#009fc9" },
-                    { label: "Trial", value: counts.trial ?? 0, colour: "#9ad8ea" },
-                    { label: "Expired", value: counts.expired ?? 0, colour: "#ff9500" },
-                    { label: "Inactive", value: counts.inactive ?? 0, colour: "#d0d5dd" },
-                  ]
+                ? /* Only the parts the server sent: a count it did not send is left out, not drawn as 0. */
+                  [
+                    { label: "Active", value: counts.active, colour: "#009fc9" },
+                    { label: "Trial", value: counts.trial, colour: "#9ad8ea" },
+                    { label: "Expired", value: counts.expired, colour: "#ff9500" },
+                    { label: "Inactive", value: counts.inactive, colour: "#d0d5dd" },
+                  ].filter((part): part is { label: string; value: number; colour: string } => part.value !== null)
                 : null
             }
             to="/companies"
@@ -170,7 +166,7 @@ const Dashboard = () => {
             value={billingMonth === null ? null : moneyText(billingMonth, true)}
             exact={billingMonth === null ? null : moneyText(billingMonth)}
             missing={why(series, "the billing figures")}
-            note={billingYear === null ? null : `${moneyText(billingYear, true)} in ${now.getFullYear()} so far`}
+            note={billingYear === null ? "All records, any status" : `All records · ${moneyText(billingYear, true)} in ${now.getFullYear()}`}
             spark={ready && ready.billing.state === "ready" ? fieldOf(ready.billing, "total") : null}
             to="/billing"
             linkLabel="Open Payments"

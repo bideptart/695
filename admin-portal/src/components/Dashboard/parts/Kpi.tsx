@@ -98,7 +98,7 @@ export const Kpi = ({ id, icon: Icon, label, value, exact, missing, note, spark,
           <>
             <div
               className={`truncate leading-8 tabular-nums ${value === null ? "text-[15px] font-semibold text-grey-700" : "text-[26px] font-semibold tracking-[-0.02em] text-secondary"}`}
-              title={value === null ? missing : exact ?? value}
+              title={value === null ? missing : `${exact ?? value}${typeof note === "string" && note ? ` - ${note}` : ""}`}
               data-testid={`kpi-${id}-value`}
             >
               {value ?? NOT_AVAILABLE}

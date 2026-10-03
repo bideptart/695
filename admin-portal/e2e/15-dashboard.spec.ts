@@ -76,6 +76,8 @@ test.describe("Dashboard - the figures and where they come from", () => {
     const inUse = stockRows(64).filter((row) => row.state === "assigned").length;
     await expect(kpi(page, "numbers")).toHaveText(String(inUse));
     await expect(kpi(page, "billing")).toHaveText(/^\$[\d,.]+k?$/);
+    /* Billing counts every record, whatever its status - and the tile says so. */
+    await expect(page.getByTestId("kpi-billing-note")).toContainText("All records");
     await expect(kpi(page, "users")).toHaveText(/^\d[\d,]*$/);
 
     for (const path of ["admin/dashboard", "admin/company/list", "admin/plan/list", "admin/did/inventory/levels"]) {
@@ -175,6 +177,12 @@ test.describe("Dashboard - when the server sends less", () => {
     await expect(kpi(page, "companies")).not.toHaveText("Not available");
     await expect(page.getByTestId("plan-mix")).toBeVisible();
     await expect(page.getByTestId("attention-unchecked")).toContainText("payments");
+    /* Not everything was checked: no clean-bill tick. */
+    await expect(page.getByTestId("attention-clear")).toHaveCount(0);
+    await expect(page.getByTestId("attention-partial")).toContainText("Nothing found in what could be checked");
+    /* The server sent no trial count here: the split names only what was sent. */
+    await expect(page.getByTestId("kpi-companies")).not.toContainText("Trial");
+    await expect(page.locator("[data-testid='kpi-companies'] [title]").last()).not.toHaveAttribute("title", /Trial/);
     await expect(page.getByTestId("dashboard")).not.toContainText(/\$0\.00/);
   });
 

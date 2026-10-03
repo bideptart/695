@@ -17,6 +17,7 @@ import {
   Printer,
   Video,
   ChevronRight,
+  SearchCheck,
   type LucideIcon,
 } from "lucide-react";
 import { Link } from "react-router";
@@ -136,13 +137,15 @@ export const StockCard = ({ section, className = "" }: { section: Section<StockL
   const waiting = sectionState(section, { what: "number stock", permission: STOCK_PERMISSION, skeleton: <ListSkeleton rows={4} /> });
   const totals = section.data?.totals ?? null;
   const known = totals ? STOCK_PARTS.reduce((sum, part) => sum + (totals[part.key] ?? 0), 0) : 0;
+  /* A whole only when every part was sent: shares of a part-total would mislead. */
+  const whole = totals !== null && STOCK_PARTS.every((part) => totals[part.key] !== null);
   const dry = section.data?.runDry ?? [];
   return (
     <DashCard
       id="stock"
       icon={Boxes}
       title="Number stock"
-      subtitle={totals && known > 0 ? `${countText(known)} numbers held` : "Every number the platform holds"}
+      subtitle={whole && known > 0 ? `${countText(known)} numbers held` : "Every number the platform holds"}
       action={<CardLink to="/did-inventory">Stock</CardLink>}
       className={className}
     >
@@ -172,7 +175,7 @@ export const StockCard = ({ section, className = "" }: { section: Section<StockL
                       </dt>
                       <dd className="mt-0.5 flex items-baseline gap-1.5">
                         <span className="text-[17px] font-semibold leading-6 tabular-nums text-secondary">{value === null ? "—" : countText(value)}</span>
-                        {value !== null ? <span className="text-[11.5px] tabular-nums text-grey-700">{Math.round((value / known) * 100)}%</span> : <span className="text-[11.5px] text-grey-700">not sent</span>}
+                        {value === null ? <span className="text-[11.5px] text-grey-700">not sent</span> : whole ? <span className="text-[11.5px] tabular-nums text-grey-700">{Math.round((value / known) * 100)}%</span> : null}
                       </dd>
                     </div>
                   );
@@ -226,7 +229,7 @@ const StockByPlace = ({ levels }: { levels: StockLevels["levels"] }) => {
                   {level.region} <span className="text-grey-700">· {level.type}</span>
                 </span>
                 <span className="shrink-0 tabular-nums text-grey-800">
-                  {level.inUse === null ? "—" : countText(level.inUse)} <span className="text-grey-700">of {countText(level.total ?? 0)} in use</span>
+                  {level.inUse === null ? "—" : countText(level.inUse)} <span className="text-grey-700">of {countText(level.total as number)} in use</span>
                 </span>
               </div>
               <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-[#eef3f8]" aria-hidden="true">
@@ -300,13 +303,20 @@ export const AttentionCard = ({
             })}
           </ul>
         ) : (
-          <div className="flex flex-1 flex-col items-center justify-center gap-2 py-6 text-center" data-testid="attention-clear">
-            <span className="grid h-10 w-10 place-items-center rounded-full bg-[#e7f4ef] text-[#0b6b4c]">
-              <CheckCircle2 className="h-5 w-5" strokeWidth={2} aria-hidden="true" />
-            </span>
-            <div className="text-[14px] font-semibold text-secondary">{unchecked.length ? "Nothing found" : "Nothing needs attention"}</div>
+          <div className="flex flex-1 flex-col items-center justify-center gap-2 py-6 text-center" data-testid={unchecked.length ? "attention-partial" : "attention-clear"}>
+            {/* The tick only when everything was looked at: a part that could not be checked is not a clean bill. */}
+            {unchecked.length ? (
+              <span className="grid h-10 w-10 place-items-center rounded-full bg-[#eef1f5] text-[#475467]">
+                <SearchCheck className="h-5 w-5" strokeWidth={2} aria-hidden="true" />
+              </span>
+            ) : (
+              <span className="grid h-10 w-10 place-items-center rounded-full bg-[#e7f4ef] text-[#0b6b4c]">
+                <CheckCircle2 className="h-5 w-5" strokeWidth={2} aria-hidden="true" />
+              </span>
+            )}
+            <div className="text-[14px] font-semibold text-secondary">{unchecked.length ? "Nothing found in what could be checked" : "Nothing needs attention"}</div>
             <div className="max-w-[260px] text-[12.5px] leading-[18px] text-grey-700">
-              {unchecked.length ? "Nothing to look at in what could be checked." : "No expired plans, failed payments, stalled sign-ups or empty stock in what the server sent."}
+              {unchecked.length ? "Some parts could not be checked, so this is not a clean bill." : "No expired plans, failed payments, stalled sign-ups or empty stock in what the server sent."}
             </div>
           </div>
         )}
