@@ -130,7 +130,9 @@ const CompanyLogo = () => {
     <SettingCard
       title="Company logo"
       description="Shown in the app corner for everyone."
-      status="active"
+      /* "Active" beside "No logo yet" contradicted itself; the badge shows
+         once there is a logo to be active. */
+      status={src ? 'active' : undefined}
     >
       <div className="flex flex-wrap items-center gap-4 py-2">
         <div className="flex h-16 w-40 shrink-0 items-center justify-center rounded-lg border border-dashed border-gray-300 bg-gray-50 px-3">
