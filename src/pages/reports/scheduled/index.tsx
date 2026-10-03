@@ -13,11 +13,13 @@
 
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Icon, IconName } from '@/assets/icons/icon';
+import { Icon } from '@/assets/icons/icon';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import CustomTooltip from '@/components/custom/custom-tooltip';
 import SideDrawer from '@/components/custom/side-drawer';
 import TableManager from '@/components/custom/table-manager';
+import { Pencil, Send, Trash2 } from 'lucide-react';
+import RowActionsMenu from '@/components/custom/row-actions-menu';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { useUser } from '@/hooks/use-user';
@@ -32,7 +34,16 @@ import {
 import ReportsPageLayout from '../reports-content-layout';
 import ScheduleForm from './schedule-form';
 
-const WEEKDAY_NAMES = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const WEEKDAY_NAMES = [
+  '',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday',
+];
 
 const ordinal = (day: number): string => {
   const remainderTen = day % 10;
@@ -60,7 +71,9 @@ const describe = (schedule: any): string => {
 /* The server stores UTC; the reader wants their own clock. */
 const localTime = (value: any): string => {
   if (!value) return '--';
-  const parsed = new Date(String(value).includes('T') ? value : `${String(value).replace(' ', 'T')}Z`);
+  const parsed = new Date(
+    String(value).includes('T') ? value : `${String(value).replace(' ', 'T')}Z`,
+  );
   if (Number.isNaN(parsed.getTime())) return '--';
   return parsed.toLocaleString(undefined, {
     day: '2-digit',
@@ -137,9 +150,7 @@ const ScheduledReports = () => {
     {
       header: 'When',
       accessorKey: 'frequency',
-      cell: ({ row }: any) => (
-        <p className="text-gray-800">{describe(row?.original || {})}</p>
-      ),
+      cell: ({ row }: any) => <p className="text-gray-800">{describe(row?.original || {})}</p>,
     },
     {
       header: 'Send to',
@@ -175,7 +186,9 @@ const ScheduledReports = () => {
         const failed = String(data.last_status || '') === 'failed';
         return (
           <div className="min-w-0">
-            <p className={failed ? 'text-red-600' : 'text-gray-800'}>{localTime(data.last_run_at)}</p>
+            <p className={failed ? 'text-red-600' : 'text-gray-800'}>
+              {localTime(data.last_run_at)}
+            </p>
             {failed && (
               <CustomTooltip text={data.last_error || 'It did not send'} side="top">
                 <p className="max-w-56 truncate text-xs text-red-500">
@@ -202,7 +215,10 @@ const ScheduledReports = () => {
         }
         return (
           <div className="flex justify-center">
-            <CustomTooltip text={isEnabled ? 'Pause this schedule' : 'Start sending again'} side="top">
+            <CustomTooltip
+              text={isEnabled ? 'Pause this schedule' : 'Start sending again'}
+              side="top"
+            >
               <span className="inline-flex">
                 <Switch
                   checked={isEnabled}
@@ -222,46 +238,41 @@ const ScheduledReports = () => {
       accessorKey: 'action',
       cell: ({ row }: any) => {
         const data = row?.original || {};
-        const actions = [
-          {
-            icon: 'MailIcon',
-            className: 'bg-gray-100 text-gray-900/80 hover:bg-primary hover:text-white',
-            tooltipText: 'Send it now',
-            cb: () => mutateRunNow({ uuid: data.uuid }),
-          },
-          {
-            icon: 'EditStrokIcon',
-            className: 'bg-gray-100 text-gray-900/80 hover:bg-primary hover:text-white',
-            tooltipText: 'Edit',
-            cb: () => {
-              setEditing(data);
-              setDrawerOpen(true);
-            },
-          },
-          {
-            icon: 'TrashBin',
-            className: 'bg-red-100 text-red-400 hover:bg-red-500 hover:text-white',
-            tooltipText: 'Delete',
-            cb: () => setPendingDelete(data),
-          },
-        ];
-
         if (!isAdmin) {
           return <p className="text-center text-gray-400">--</p>;
         }
 
+        /* The row's actions behind one ⋯ button, the same button and menu as
+           the Contacts list. */
         return (
-          <div className="flex items-center justify-center gap-2">
-            {actions.map((action, index) => (
-              <CustomTooltip key={index} text={action.tooltipText} side="top">
-                <div
-                  className={`flex h-8 w-8 cursor-pointer items-center justify-center rounded-full ${action.className}`}
-                  onClick={action.cb}
-                >
-                  <Icon name={action.icon as IconName} className="h-5 w-5" />
-                </div>
-              </CustomTooltip>
-            ))}
+          <div className="flex items-center justify-center">
+            <RowActionsMenu
+              actions={[
+                {
+                  key: 'run',
+                  label: 'Send it now',
+                  icon: Send,
+                  onSelect: () => mutateRunNow({ uuid: data.uuid }),
+                },
+                {
+                  key: 'edit',
+                  label: 'Edit',
+                  icon: Pencil,
+                  onSelect: () => {
+                    setEditing(data);
+                    setDrawerOpen(true);
+                  },
+                },
+                {
+                  key: 'delete',
+                  separated: true,
+                  label: 'Delete',
+                  icon: Trash2,
+                  destructive: true,
+                  onSelect: () => setPendingDelete(data),
+                },
+              ]}
+            />
           </div>
         );
       },

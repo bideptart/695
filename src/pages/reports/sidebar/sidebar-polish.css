@@ -190,3 +190,31 @@
     transition: none;
   }
 }
+
+/* Reports has fourteen entries (Campaign has eight), so the Campaign
+   spacing read as a crowded column. Taller rows, more air between them and
+   a little room at the top and bottom of the list; the list scrolls when
+   the window is short. */
+.mcm-reports-area .mcm-cmpnav .mcm-cmpnav-list {
+  gap: 6px;
+  padding: 4px 0 12px;
+}
+.mcm-reports-area .mcm-cmpnav .mcm-cmpnav-item {
+  height: 48px;
+  min-height: 48px;
+  flex: none;
+}
+.mcm-reports-area .mcm-cmpnav .mcm-cmpnav-item > svg {
+  width: 32px;
+  height: 32px;
+}
+@media (max-width: 1023.98px) {
+  .mcm-reports-area .mcm-cmpnav .mcm-cmpnav-list {
+    gap: 4px;
+    padding: 0;
+  }
+  .mcm-reports-area .mcm-cmpnav .mcm-cmpnav-item {
+    height: 42px;
+    min-height: 42px;
+  }
+}

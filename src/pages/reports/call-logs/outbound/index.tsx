@@ -15,7 +15,7 @@ import AudioModal from '@/pages/phone/audio-dialog';
 import { transFilterObject } from '@/components/custom/custom-filter';
 import DateDropdown from '@/components/custom/date-dropdown';
 import { dropdownCallInitialVal } from '@/components/custom/date-dropdown/constant';
-import { Loader2 } from 'lucide-react';
+import { Loader2, MessageSquare, Phone, Play } from 'lucide-react';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { useQueries } from '@tanstack/react-query';
 import { ACTIVITYLIST } from '@/components/activity-list/constants';
@@ -28,6 +28,7 @@ import IVRDetailsView from '@/components/activity-list/side-drawers/ivr-details-
 import DepartmentDetailsView from '@/components/activity-list/side-drawers/department-details-view';
 import QueueDetailsView from '@/components/activity-list/side-drawers/queue-details-view';
 import TableManager from '@/components/custom/table-manager';
+import RowActionsMenu, { type RowAction } from '@/components/custom/row-actions-menu';
 import { useRecordingAccess } from '@/hooks/use-recording-access';
 import { formatCallWaitTime } from '@/hooks/use-call-stats';
 
@@ -52,7 +53,6 @@ const timeStringToSeconds = (value: string | null | undefined) => {
 
   return Math.max(0, Math.floor(seconds));
 };
-
 
 const Outbound = () => {
   const tableRef = useRef<any>(null);
@@ -412,50 +412,42 @@ const Outbound = () => {
           ? `${MEDIA_URL}/${user?.company_info?.uuid}/recording/${data.recording_file}`
           : '';
 
-        return (
-          <span className="flex text-center gap-2 items-center">
-            {callLogActionAccess?.call_recording_listen && canPlayRecording(data).allowed && (
-              <CustomTooltip text={hasRecording ? 'Play' : 'No recording available'} side="top">
-                <div
-                  className={`${
-                    hasRecording
-                      ? 'bg-ucass-active-bg text-ucass-active hover:bg-ucass-active hover:text-white cursor-pointer'
-                      : 'cursor-not-allowed bg-gray-200 border-transparent'
-                  } flex items-center justify-center rounded-full w-8 h-8`}
-                  onClick={() => {
-                    if (!hasRecording) return;
-                    handleOpenAudio(recordingSrcUrl);
-                  }}
-                >
-                  <Icon name="PlayLine" className="w-4.5 h-4.5" />
-                </div>
-              </CustomTooltip>
-            )}
-            {callLogActionAccess?.call && (
-              <CustomTooltip text={'Call'} side="top">
-                <span
-                  className={`${isMeOnCall || isOnCallWithUser(data) ? 'bg-gray-200 text-gray-400 cursor-not-allowed' : 'bg-green-100 text-green-500 hover:bg-green-400 hover:text-white cursor-pointer'}  flex items-center justify-center rounded-full w-8 h-8`}
-                  onClick={() => handleMakeCall(data)}
-                >
-                  <Icon name="PhoneIcon" className="w-4 h-4" />
-                </span>
-              </CustomTooltip>
-            )}
-            {callLogActionAccess?.sms && (
-              <CustomTooltip text="SMS" side="top">
-                <Button
-                  size="sm"
-                  onClick={() => {
-                    navigate(`/inbox?formState=contact&number=${number}`);
-                  }}
-                  className="rounded-full w-8 h-8 bg-primary/20 border-none text-primary hover:bg-primary hover:text-white"
-                >
-                  <Icon name="MessageStrokIcon" className="w-4.5 h-4.5" />
-                </Button>
-              </CustomTooltip>
-            )}
-          </span>
-        );
+        const actions: RowAction[] = [];
+        if (callLogActionAccess?.call) {
+          actions.push({
+            key: 'call',
+            group: 'Reach them',
+            label: 'Call',
+            icon: Phone,
+            disabled: Boolean(isMeOnCall || isOnCallWithUser(data)),
+            hint: 'You are already on a call',
+            onSelect: () => handleMakeCall(data),
+          });
+        }
+        if (callLogActionAccess?.sms) {
+          actions.push({
+            key: 'sms',
+            group: 'Reach them',
+            label: 'Message',
+            icon: MessageSquare,
+            onSelect: () => navigate(`/inbox?formState=contact&number=${number}`),
+          });
+        }
+        if (callLogActionAccess?.call_recording_listen && canPlayRecording(data).allowed) {
+          actions.push({
+            key: 'play',
+            group: 'The call',
+            label: 'Play recording',
+            icon: Play,
+            disabled: !hasRecording,
+            hint: 'No recording available',
+            onSelect: () => handleOpenAudio(recordingSrcUrl),
+          });
+        }
+
+        /* The row's actions behind one ⋯ button, the same button and menu as
+           the Contacts list. */
+        return <RowActionsMenu actions={actions} />;
       },
     },
   ];

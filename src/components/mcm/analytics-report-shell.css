@@ -358,3 +358,34 @@
     padding: 14px 16px;
   }
 }
+
+/* Scrollbars you can see. index.css draws every scrollbar 4px wide and 3px
+   high, so the report page's own scroll (right edge) and each report
+   table's side scroll were all but invisible. */
+.analytics-report-page--compact::-webkit-scrollbar,
+.analytics-report-page .table-scroll::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.analytics-report-page--compact::-webkit-scrollbar-track,
+.analytics-report-page .table-scroll::-webkit-scrollbar-track {
+  border-radius: 999px;
+  background: #eef1f6;
+}
+
+.analytics-report-page--compact::-webkit-scrollbar-thumb,
+.analytics-report-page .table-scroll::-webkit-scrollbar-thumb {
+  border: 2px solid #eef1f6;
+  border-radius: 999px;
+  background: #a3adbf;
+}
+
+.analytics-report-page--compact::-webkit-scrollbar-thumb:hover,
+.analytics-report-page .table-scroll::-webkit-scrollbar-thumb:hover {
+  background: #7c879b;
+}
+
+.analytics-report-page .table-scroll::-webkit-scrollbar-corner {
+  background: #eef1f6;
+}
