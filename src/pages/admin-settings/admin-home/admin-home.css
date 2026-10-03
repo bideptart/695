@@ -147,10 +147,11 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
   gap: 16px;
-  /* Each card is as tall as its own screens: a two-screen card stays short
-     rather than stretching to the tallest card in its row. Cards are sorted
-     largest first, so a row holds cards of similar size. */
-  align-items: start;
+  /* Cards in a row share one height (cards are sorted largest first, so a
+     row holds cards of similar size), with "View all" pinned to the bottom.
+     An opened card does not grow: its full list scrolls inside the same
+     five-row space, so the row stays even. */
+  align-items: stretch;
 }
 .mcm-ah-card {
   display: flex;
@@ -248,6 +249,20 @@
   margin: 0;
   padding: 0;
   list-style: none;
+}
+.mcm-ah-list.is-open {
+  max-height: calc(5 * 34px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+.mcm-ah-list > li {
+  flex: none;
+}
+.mcm-ah-list a {
+  min-height: 34px;
+  box-sizing: border-box;
 }
 .mcm-ah-list a {
   display: flex;
