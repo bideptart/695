@@ -328,11 +328,10 @@ const SettingsAndPermission = ({
           <div className="flex flex-col gap-1.5 w-full">
             <Input
               disabled={campaignStatus === 'PROCESSING'}
-              label={
-                <>
-                  Start Date <RequiredMark />
-                </>
-              }
+              /* The star comes from the form's schema (RequiredFieldsProvider), as
+                 this Input is registered by name; an explicit RequiredMark here
+                 as well drew two. */
+              label="Start Date"
               placeholder="Enter start date"
               type="date"
               /* A one-day campaign is a real thing - a single Saturday push -
@@ -354,11 +353,10 @@ const SettingsAndPermission = ({
 
           <div className="flex items-end gap-1.5 w-full">
             <Input
-              label={
-                <>
-                  End Date <RequiredMark />
-                </>
-              }
+              /* The star comes from the form's schema (RequiredFieldsProvider), as
+                 this Input is registered by name; an explicit RequiredMark here
+                 as well drew two. */
+              label="End Date"
               disabled={campaignStatus === 'PROCESSING'}
               placeholder="Enter end date"
               type="date"
