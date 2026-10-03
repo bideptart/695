@@ -186,8 +186,18 @@ const Home = () => {
   ).length;
   const setupSteps = [
     { key: 'phone', label: 'Softphone registered', done: isRegistered, to: '/phone' },
-    { key: 'team', label: 'Team invited', done: agentRows.length > 1, to: '/directory?view=people' },
-    { key: 'queues', label: 'Queues configured', done: hasQueues, to: '/admin-settings/phone/queues' },
+    {
+      key: 'team',
+      label: 'Team invited',
+      done: agentRows.length > 1,
+      to: '/directory?view=people',
+    },
+    {
+      key: 'queues',
+      label: 'Queues configured',
+      done: hasQueues,
+      to: '/admin-settings/phone/queues',
+    },
     {
       key: 'ai',
       label: 'Turn on AI receptionist',
@@ -209,7 +219,9 @@ const Home = () => {
            the People and Roles screens use turns it into the words a person
            reads, so a performer's role matches what Directory calls it. */
         roleDisplayName(
-          String(agent?.role?.name || (typeof agent?.role === 'string' ? agent.role : '') || '').trim(),
+          String(
+            agent?.role?.name || (typeof agent?.role === 'string' ? agent.role : '') || '',
+          ).trim(),
         ),
       ]),
     );
@@ -322,7 +334,10 @@ const Home = () => {
               still outstanding. It still waits for its sources, so a step
               never flashes as not done while its data is loading. */}
           {setupReady ? (
-            <section className="ops-setup h4-span-12 h3-rise" aria-label="Setup">
+            <section
+              className={`ops-setup h4-span-12 h3-rise${nextSetup ? '' : ' is-complete'}`}
+              aria-label="Setup"
+            >
               {/* The count as a ring: four steps, and how far round you are. */}
               <div className="ops-setup-title">
                 <span className="ops-setup-ring" aria-hidden="true">
@@ -345,6 +360,7 @@ const Home = () => {
                   <span className="ops-setup-word">Setup</span>
                   <span className="ops-setup-count">
                     {setupDone} / {setupSteps.length}
+                    {nextSetup ? '' : ' · All set'}
                   </span>
                 </span>
               </div>
@@ -426,7 +442,9 @@ const Home = () => {
               Tapping a parked call opens Phone and picks it up there.
               (Added on develop after the redesign; placed where develop has
               it - straight after the live floor.) */}
-          <CallParkBoard className="h4-span-12 h3-rise" />
+          {/* Compact on the dashboard (one bar, a chip per slot); the full
+              board is the Call Park page. A newly parked call raises a notice. */}
+          <CallParkBoard className="h4-span-12 h3-rise" variant="strip" notify />
 
           {/* ── queues, top performers and the team ───────────────────────── */}
           <div className="ops-trio h4-span-12">

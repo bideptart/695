@@ -3413,3 +3413,38 @@
     min-height: 0;
   }
 }
+
+/* Setup strip colour, from the approved reference: a warm cream card with a
+   soft peach edge, so the one row about the account itself stands apart from
+   the white cards under it. The ring stays blue; a done step is a green
+   outlined tick, a step left is a grey empty circle. Same look at 4 / 4,
+   where the count adds "All set". */
+.home-v3 .ops-setup,
+.home-v3 .ops-setup.is-complete {
+  border-color: #f0dcc4;
+  background: #fdf6ee;
+}
+.home-v3 .ops-setup .ops-check {
+  border-color: #b8c0cf;
+  background: transparent;
+}
+.home-v3 .ops-setup .ops-step.is-done .ops-check {
+  border-color: #16a34a;
+  background: transparent;
+  color: #16a34a;
+}
+.home-v3 .ops-setup .ops-step.is-done .ops-check svg {
+  stroke-width: 3;
+}
+.dark .home-v3 .ops-setup,
+.dark .home-v3 .ops-setup.is-complete {
+  border-color: rgba(240, 180, 110, 0.28);
+  background: rgba(240, 160, 80, 0.08);
+}
+.dark .home-v3 .ops-setup .ops-step.is-done .ops-check {
+  border-color: #4ade80;
+  color: #4ade80;
+}
+.home-v3 .ops-setup .ops-link {
+  border: 1px solid #c9d7fb;
+}
