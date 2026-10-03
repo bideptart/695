@@ -23,15 +23,20 @@ import DateDropdown from '@/components/custom/date-dropdown';
 import { dropdownCallInitialVal, handleDate } from '@/components/custom/date-dropdown/constant';
 import {
   Ban,
+  Bot,
   Download,
+  FileText,
   History,
   ListFilter,
   Loader2,
   Merge,
+  MessageSquareText,
+  Phone,
   PhoneCall,
   PhoneIncoming,
   PhoneMissed,
   PhoneOutgoing,
+  Play,
   RefreshCw,
   Sparkles,
   Voicemail,
@@ -54,6 +59,7 @@ import TranscriptInfo from '@/pages/phone/transcript-info';
 import AiSessionDetailDrawer from '@/components/custom/ai-session-detail-drawer';
 import { useRecordingAccess } from '@/hooks/use-recording-access';
 import { formatCallWaitTime } from '@/hooks/use-call-stats';
+import './call-history.css';
 
 type CallHistoryDateFilter = {
   from?: string;
@@ -106,6 +112,23 @@ const CALL_TAB_LOOK: Record<string, { icon: LucideIcon; chip: string; short: str
     chip: 'bg-slate-100 text-slate-600 dark:bg-slate-500/20 dark:text-slate-300',
   },
 };
+
+/* Row action button: grey until hovered, then its own colour; faded when the
+   action is not available for this call. */
+const CALL_ACTION_TONES: Record<string, string> = {
+  green: 'hover:bg-emerald-50 hover:text-emerald-600',
+  blue: 'hover:bg-blue-50 hover:text-blue-600',
+  sky: 'hover:bg-sky-50 hover:text-sky-600',
+  purple: 'hover:bg-purple-50 hover:text-purple-600',
+  amber: 'hover:bg-amber-50 hover:text-amber-600',
+  indigo: 'hover:bg-indigo-50 hover:text-indigo-600',
+};
+const callActionClass = (tone: string, unavailable = false) =>
+  `flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+    unavailable
+      ? 'cursor-not-allowed text-gray-300 dark:text-gray-600'
+      : `cursor-pointer text-gray-500 dark:text-gray-400 ${CALL_ACTION_TONES[tone] || ''}`
+  }`;
 
 const REPORT_TOOL_BUTTON =
   'flex h-9 w-9 min-h-9 min-w-9 cursor-pointer items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-600 shadow-none transition-colors hover:border-primary hover:bg-primary/5 hover:text-primary dark:border-gray-700 dark:bg-transparent dark:text-gray-300';
@@ -746,7 +769,7 @@ const CallHistory = ({
         },
       },
       {
-        header: 'Action',
+        header: 'Actions',
         accessorKey: 'action',
         cell: ({ row }: any) => {
           const data = row?.original;
@@ -783,32 +806,55 @@ const CallHistory = ({
             : '';
 
           return (
-            <span className="flex text-center gap-2 items-center">
-              {data?.ai_session_id && (
-                <CustomTooltip text={'AI Conversation'} side="top">
-                  <div
-                    className="bg-ucass-active-bg text-ucass-active hover:bg-ucass-active hover:text-white cursor-pointer flex items-center justify-center rounded-full w-8 h-8"
-                    onClick={() => setSelectedAiCallUuid(String(data.ai_session_id || '').trim())}
+            /* One quiet toolbar per row. The actions used to be up to seven
+               differently coloured circles, with unavailable ones as grey
+               blobs, so every row shouted. Now: grey icons on a light pill,
+               each turns its own colour on hover, unavailable ones are faded
+               (the tooltip says why), the most used (call, message) come
+               first and Block sits last behind a divider. They are real
+               buttons, so Tab and Enter reach them. */
+            <span className="mcm-call-actions">
+              {callLogActionAccess?.call && (
+                <CustomTooltip text={'Call'} side="top">
+                  <button
+                    type="button"
+                    aria-label="Call"
+                    aria-disabled={iamOnCall || isOnCallWithUser(data)}
+                    className={callActionClass('green', iamOnCall || isOnCallWithUser(data))}
+                    onClick={() => handleMakeCall(data)}
                   >
-                    <Icon name="AIChatIcon" className="w-4.5 h-4.5" />
-                  </div>
+                    <Phone className="h-4 w-4" strokeWidth={2} />
+                  </button>
+                </CustomTooltip>
+              )}
+              {callLogActionAccess?.sms && (
+                <CustomTooltip text="SMS" side="top">
+                  <button
+                    type="button"
+                    aria-label="SMS"
+                    className={callActionClass('blue')}
+                    onClick={() => {
+                      navigate(`/inbox?formState=contact&number=${number}`);
+                    }}
+                  >
+                    <MessageSquareText className="h-4 w-4" strokeWidth={2} />
+                  </button>
                 </CustomTooltip>
               )}
               {callLogActionAccess?.call_recording_listen && canPlayRecording(data).allowed && (
                 <CustomTooltip text={hasRecording ? 'Play' : 'No recording available'} side="top">
-                  <div
-                    className={`${
-                      hasRecording
-                        ? 'bg-ucass-active-bg text-ucass-active hover:bg-ucass-active hover:text-white cursor-pointer'
-                        : 'cursor-not-allowed bg-gray-200 border-transparent'
-                    } flex items-center justify-center rounded-full w-8 h-8`}
+                  <button
+                    type="button"
+                    aria-label="Play recording"
+                    aria-disabled={!hasRecording}
+                    className={callActionClass('sky', !hasRecording)}
                     onClick={() => {
                       if (!hasRecording) return;
                       handleOpenAudio(recordingSrcUrl);
                     }}
                   >
-                    <Icon name="PlayLine" className="w-4.5 h-4.5" />
-                  </div>
+                    <Play className="h-4 w-4" strokeWidth={2} />
+                  </button>
                 </CustomTooltip>
               )}
               {canShowTranscriptionAction && (
@@ -820,7 +866,10 @@ const CallHistory = ({
                   }
                   side="top"
                 >
-                  <div
+                  <button
+                    type="button"
+                    aria-label="Call Intelligence"
+                    aria-disabled={!hasTranscription}
                     onClick={() => {
                       if (!hasTranscription) return;
                       const url = `${MEDIA_URL}/${user?.company_info?.uuid}/recording/${data?.transcript_file}`;
@@ -834,10 +883,10 @@ const CallHistory = ({
                       });
                       setDrawerState((prev) => ({ ...prev, transcription: true }));
                     }}
-                    className={`flex items-center justify-center rounded-full w-8 h-8 ${hasTranscription ? 'bg-purple-100 text-purple-500 hover:bg-purple-400 hover:text-white cursor-pointer' : 'cursor-not-allowed bg-gray-200 border-transparent'}`}
+                    className={callActionClass('purple', !hasTranscription)}
                   >
-                    <Icon name="TranscriptLineIcon" className="w-4 h-4" />
-                  </div>
+                    <FileText className="h-4 w-4" strokeWidth={2} />
+                  </button>
                 </CustomTooltip>
               )}
               {canShowTranscriptionAction && (
@@ -845,7 +894,10 @@ const CallHistory = ({
                   text={canTryRecap ? 'AI Recap' : 'Call was not answered, so no recap'}
                   side="top"
                 >
-                  <div
+                  <button
+                    type="button"
+                    aria-label="AI Recap"
+                    aria-disabled={!canTryRecap}
                     onClick={() => {
                       if (!canTryRecap) return;
                       setRecapState({
@@ -854,42 +906,32 @@ const CallHistory = ({
                       });
                       setDrawerState((prev) => ({ ...prev, recap: true }));
                     }}
-                    className={`flex items-center justify-center rounded-full w-8 h-8 ${
-                      canTryRecap
-                        ? 'bg-amber-100 text-amber-600 hover:bg-amber-400 hover:text-white cursor-pointer'
-                        : 'cursor-not-allowed bg-gray-200 border-transparent'
-                    }`}
+                    className={callActionClass('amber', !canTryRecap)}
                   >
-                    <Sparkles className="w-4 h-4" />
-                  </div>
+                    <Sparkles className="h-4 w-4" strokeWidth={2} />
+                  </button>
                 </CustomTooltip>
               )}
-              {callLogActionAccess?.call && (
-                <CustomTooltip text={'Call'} side="top">
-                  <span
-                    className={`${iamOnCall || isOnCallWithUser(data) ? 'bg-gray-200 text-gray-400 cursor-not-allowed' : 'bg-green-100 text-green-500 hover:bg-green-400 hover:text-white cursor-pointer'}  flex items-center justify-center rounded-full w-8 h-8`}
-                    onClick={() => handleMakeCall(data)}
+              {data?.ai_session_id && (
+                <CustomTooltip text={'AI Conversation'} side="top">
+                  <button
+                    type="button"
+                    aria-label="AI Conversation"
+                    className={callActionClass('indigo')}
+                    onClick={() => setSelectedAiCallUuid(String(data.ai_session_id || '').trim())}
                   >
-                    <Icon name="PhoneIcon" className="w-4 h-4" />
-                  </span>
+                    <Bot className="h-4 w-4" strokeWidth={2} />
+                  </button>
                 </CustomTooltip>
               )}
+              <span className="mcm-call-actions__divider" aria-hidden="true" />
               {/* Block the outside party of this call, the way the reference
                   products block from the conversation in front of you. */}
-              <BlockNumberButton number={number} source="call-history" />
-              {callLogActionAccess?.sms && (
-                <CustomTooltip text="SMS" side="top">
-                  <Button
-                    size="sm"
-                    onClick={() => {
-                      navigate(`/inbox?formState=contact&number=${number}`);
-                    }}
-                    className="rounded-full w-8 h-8 bg-primary/20 border-none text-primary hover:bg-primary hover:text-white"
-                  >
-                    <Icon name="MessageStrokIcon" className="w-4.5 h-4.5" />
-                  </Button>
-                </CustomTooltip>
-              )}
+              <BlockNumberButton
+                number={number}
+                source="call-history"
+                className="!h-8 !w-8 !rounded-md !bg-transparent !text-gray-500 hover:!bg-red-50 hover:!text-red-600"
+              />
             </span>
           );
         },
@@ -1074,7 +1116,7 @@ const CallHistory = ({
              the height they pass. */
           tableMaxHeight:
             tableMaxHeight ?? (embedded ? undefined : 'max(400px, calc(100vh - 230px))'),
-          customClass: tableCustomClass,
+          customClass: `mcm-call-history-table ${tableCustomClass}`,
 
           //for extra row
           hasSubRows: true,
