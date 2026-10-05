@@ -248,13 +248,6 @@ const ConferenceParticipants = ({
         <Ic n="chev" size={14} className="pc-conf-chev" />
       </summary>
 
-      {isPlaceholder && callers.length ? (
-        <p className="console-participants-note pc-conf-wait">
-          The call service has not sent this conference’s details to this page, so one person cannot be
-          muted, held or hung up on their own, and nobody new can be added. Mute, Hold and End call above
-          still work for the whole call.
-        </p>
-      ) : null}
 
       {/* Only the host may mute, hold or hang up another caller, so nobody else
          is shown buttons they cannot use - just this one line saying why. */}
