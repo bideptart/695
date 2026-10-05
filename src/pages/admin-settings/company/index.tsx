@@ -20,6 +20,7 @@ import { Icon } from '@/assets/icons/icon';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { Building2, Clock3, MapPin, MapPinIcon, PhoneOutgoing } from 'lucide-react';
 import LocationCard from './location-card';
+import LocationFacts from './location-facts';
 import useDebounce from '@/hooks/use-debounce';
 import Loader from '@/components/custom/loader';
 import { useUser } from '@/hooks/use-user';
@@ -255,18 +256,16 @@ const CompanyInfo = () => {
                 first, and it disappears once everything is done. */}
             <SetupGuide companyInfo={user?.company_info} />
 
-            <SectionTitle
-              icon={<Building2 className="h-4 w-4" />}
-              title="Company"
-              text="Your registered details, logo and the rules every location follows."
-            />
-            <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-              <div id="setup-company-record" className="min-w-0 rounded-xl">
-                <CompanyRecord companyInfo={user?.company_info} defaultSite={defaultSite} />
-              </div>
-              <div className="min-w-0">
-                <CompanyLogo />
-              </div>
+            {/* The logo sits inside the company card, beside the address: as a
+                card of its own beside it, it left an empty gap under the
+                shorter company card. No "Company" heading - the page header
+                already says it and the card carries the company's name. */}
+            <div id="setup-company-record" className="rounded-xl">
+              <CompanyRecord
+                companyInfo={user?.company_info}
+                defaultSite={defaultSite}
+                aside={<CompanyLogo inline />}
+              />
             </div>
 
             {/* Company-wide rules belong on the company screen, which is where
@@ -356,17 +355,116 @@ const CompanyInfo = () => {
               ))}
             </ul>
 
+            {/* The main location keeps its original card (blue top edge, its
+                own layout) - the user preferred it to the shared card. */}
             {defaultSite ? (
-              <LocationCard
-                site={defaultSite}
-                isMain
-                canEdit={canEditSites}
-                canDelete={false}
-                isTrial={isTrial}
-                onView={handleViewSite}
-                onOfficeRules={handleOfficeRules}
-                onEdit={handleEditSite}
-              />
+              <div className="rounded-xl border-t-3 border-primary bg-white shadow-sm">
+                <div className="flex gap-3 p-4">
+                  <div className="relative flex h-12 w-12 items-center justify-center rounded-xl bg-ucass-primary-200 text-primary">
+                    <Icon name="CompayIcon" className="h-6 w-6" />
+                    <span className="absolute bottom-0 -right-1 h-3 w-3 rounded-full border border-white bg-green-500" />
+                  </div>
+                  <div className="flex flex-1 flex-col">
+                    <div className="flex flex-wrap items-start gap-3 border-b border-gray-200 pb-4">
+                      <div className="flex min-w-[220px] flex-1 flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          className="cursor-pointer text-left text-sm font-semibold text-primary"
+                          onClick={() => handleViewSite(defaultSite)}
+                        >
+                          {defaultSite?.name || '---'}
+                        </button>
+                        <span className="rounded-sm bg-ucass-primary-200 px-2 py-1 text-xs font-semibold capitalize text-primary">
+                          Main location
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <p className="text-xs text-gray-500">
+                          Location ID:{' '}
+                          {defaultSite?.site_id || defaultSite?.id || defaultSite?.uuid || '---'}
+                        </p>
+                        {!isTrial && canEditSites && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className="h-8 rounded-full px-3 text-xs"
+                            onClick={() => handleOfficeRules(defaultSite)}
+                          >
+                            Office rules
+                          </Button>
+                        )}
+                        {!isTrial && canEditSites && (
+                          <button
+                            type="button"
+                            aria-label="Edit the default location"
+                            title="Edit the default location"
+                            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-gray-200 bg-gray-100 text-gray-500 hover:bg-primary hover:text-white"
+                            onClick={() => handleEditSite(defaultSite)}
+                          >
+                            <Icon name="EditStrokIcon" className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="mt-4 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3">
+                      <div className="flex items-start gap-2">
+                        <MapPinIcon className="h-4 w-4 text-primary" />
+                        <div>
+                          <p className="text-[11px] font-semibold capitalize tracking-wide text-gray-500">
+                            Primary Address
+                          </p>
+                          <p className="text-sm font-medium text-gray-700">
+                            {defaultSite?.address || '---'}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+                      <div className="space-y-1">
+                        <p className="text-[11px] font-semibold capitalize tracking-wide text-gray-500">
+                          Country
+                        </p>
+                        <p className="text-sm font-semibold text-gray-700">
+                          {defaultSite?.country || '---'}
+                        </p>
+                      </div>
+                      <div className="space-y-1">
+                        <p className="text-[11px] font-semibold capitalize tracking-wide text-gray-500">
+                          State
+                        </p>
+                        <p className="text-sm font-semibold text-gray-700">
+                          {defaultSite?.state || '---'}
+                        </p>
+                      </div>
+                      <div className="space-y-1">
+                        <p className="text-[11px] font-semibold capitalize tracking-wide text-gray-500">
+                          City
+                        </p>
+                        <p className="text-sm font-semibold text-gray-700">
+                          {defaultSite?.city || '---'}
+                        </p>
+                      </div>
+                      <div className="space-y-1">
+                        <p className="text-[11px] font-semibold capitalize tracking-wide text-gray-500">
+                          Postal Code
+                        </p>
+                        <p className="text-sm font-semibold text-gray-700">
+                          {defaultSite?.postal_code || '---'}
+                        </p>
+                      </div>
+                      <div className="space-y-1">
+                        <p className="text-[11px] font-semibold capitalize tracking-wide text-gray-500">
+                          Timezone
+                        </p>
+                        <p className="text-sm font-semibold text-gray-700">
+                          {defaultSite?.timezone || '---'}
+                        </p>
+                      </div>
+                    </div>
+                    <LocationFacts site={defaultSite} />
+                  </div>
+                </div>
+              </div>
             ) : (
               <div className="rounded-xl border border-dashed border-gray-300 bg-white px-4 py-8 text-center">
                 <p className="text-sm font-semibold text-gray-900">No main location yet</p>

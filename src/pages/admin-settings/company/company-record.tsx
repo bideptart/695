@@ -65,6 +65,8 @@ const COUNTRY_OPTIONS: Option[] = (countryList || []).map((country: any) => ({
 }));
 
 interface CompanyRecordProps {
+  /* Shown beside the address (the company logo on Company & Locations). */
+  aside?: React.ReactNode;
   companyInfo?: any;
   /* The default location. Used only on older servers, as a fallback source
      for the company name - see `name` below. */
@@ -80,7 +82,7 @@ const Field = ({ label, value }: { label: string; value?: string }) => (
 
 const text = (value: unknown): string => `${value ?? ''}`.trim();
 
-const CompanyRecord = ({ companyInfo, defaultSite }: CompanyRecordProps) => {
+const CompanyRecord = ({ companyInfo, defaultSite, aside }: CompanyRecordProps) => {
   const [copied, setCopied] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   /* Older servers only. Set once the admin route has actually refused a save,
@@ -491,8 +493,11 @@ const CompanyRecord = ({ companyInfo, defaultSite }: CompanyRecordProps) => {
       ) : (
         /* The name is already the card's title; repeating it as a field read
            as a second record. The address is what this card adds. */
-        <div className="mt-4">
-          <Field label="Registered address" value={addressLine} />
+        <div className="mt-4 flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
+          <div className="min-w-0 flex-1">
+            <Field label="Registered address" value={addressLine} />
+          </div>
+          {aside ? <div className="shrink-0">{aside}</div> : null}
         </div>
       )}
     </div>
