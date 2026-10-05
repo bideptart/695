@@ -1779,3 +1779,113 @@
   border-color: var(--accent);
   color: var(--accent-ink);
 }
+
+/* ---- conference: one card per caller (conference-participants.tsx) -------- */
+.mcm-console.pc-redesign .console-participants {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px !important;
+  border: 1px solid var(--pc-edge) !important;
+  border-radius: 16px !important;
+  background: var(--surface) !important;
+  box-shadow: var(--pc-shadow) !important;
+}
+.mcm-console.pc-redesign .console-participants .console-live-calls-head {
+  align-items: center;
+  margin: 0 0 2px;
+}
+.mcm-console.pc-redesign .console-participants .console-live-calls-head strong {
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.mcm-console.pc-redesign .console-participants .console-live-calls-head span {
+  min-width: 22px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+.mcm-console.pc-redesign .console-participants-note {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.mcm-console.pc-redesign .stage-inner > .console-participants .console-live-leg {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--pc-edge);
+  border-radius: 12px;
+  background: var(--pc-wash);
+  box-shadow: none;
+}
+.mcm-console.pc-redesign .console-participants .console-live-leg-avatar {
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--pc-edge-2);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--accent-ink);
+  font-size: 12px;
+}
+.mcm-console.pc-redesign .console-participants .console-live-leg-name strong {
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.mcm-console.pc-redesign .console-participants .console-live-leg-name small {
+  color: var(--ink-3);
+  white-space: normal;
+}
+.mcm-console.pc-redesign .console-participants .console-live-leg-status {
+  background: var(--pc-green-wash);
+  color: var(--pc-green-ink);
+}
+.mcm-console.pc-redesign .console-participants .console-live-leg-status.held {
+  background: var(--warn-wash);
+  color: var(--warn);
+}
+.mcm-console.pc-redesign .console-participants .console-live-leg-actions {
+  flex-wrap: nowrap;
+  gap: 6px;
+  margin: 0;
+}
+.mcm-console.pc-redesign .console-participants .console-live-leg-actions button {
+  padding: 6px 10px;
+  border: 1px solid var(--pc-edge-2);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.mcm-console.pc-redesign .console-participants .console-live-leg-actions button.muted {
+  border-color: var(--accent-edge);
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+}
+.mcm-console.pc-redesign .console-participants .console-live-leg-actions button.danger {
+  border-color: #fecdd3;
+  color: var(--pc-red);
+}
+.mcm-console.pc-redesign .console-participants .console-live-leg-actions button.danger:hover:not(:disabled) {
+  background: var(--pc-red-wash);
+}
+/* a narrow column puts each caller's buttons under the caller */
+@container (max-width: 470px) {
+  .mcm-console.pc-redesign .stage-inner > .console-participants .console-live-leg {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mcm-console.pc-redesign .console-participants .console-live-leg-actions {
+    margin-left: 48px;
+  }
+}

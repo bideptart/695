@@ -902,6 +902,9 @@ const StageColumn = ({
         toast.error('The call service disconnected before Merge started. Try again when it reconnects.');
         return;
       }
+      /* Lets the page tie the conference back to these two calls when the
+         switch's update carries no id it can match (dialpad-context). */
+      dialpad.expectConference?.([latestCurrent!.id, latestTarget!.id]);
       currentSocket.emit('add-call-conf', { data: latest.payload });
     }, 2000);
   };
@@ -1644,7 +1647,15 @@ const StageColumn = ({
             )}
             <button type="button" data-k="park" disabled={!isCallConnected || !socketEventsManager?.connected || !parkRowsReady || liveSessions.length !== 1 || Boolean(session?.conferenceData) || Boolean(parkPending)}
               className={parkPanelOpen ? 'on' : ''}
-              title={!parkRowsReady ? 'Loading the company park lot' : 'Park this one call for a colleague to pick up'}
+              title={
+                session?.conferenceData
+                  ? 'A conference cannot be parked. Park a caller before merging, or hang up the others first.'
+                  : liveSessions.length > 1
+                    ? 'Park works on one call at a time. End or merge the other call first.'
+                    : !parkRowsReady
+                      ? 'Loading the company park lot'
+                      : 'Park this one call for a colleague to pick up'
+              }
               onClick={() => (parkPanelOpen ? setParkPanelOpen(false) : openParkPanel())}>
               <Ic n="park" size={18} />{parkPending ? 'Parking…' : 'Park'}
             </button>

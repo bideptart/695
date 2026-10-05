@@ -3733,6 +3733,9 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
   );
 
   const pendingConferenceRef = useRef<{ sessionIds: string[]; at: number } | null>(null);
+  /* How long after this phone asks for a merge a conference update may be
+     claimed for those calls when the switch's ids cannot be matched. */
+  const PENDING_CONFERENCE_MS = 60_000;
   const expectConference = useCallback((sessionIds: string[]) => {
     pendingConferenceRef.current = { sessionIds: sessionIds.filter(Boolean), at: Date.now() };
   }, []);
@@ -3766,6 +3769,42 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
           },
         };
       });
+
+      /* A plain browser call usually has no switch record (liveCallData), and
+         the switch sends conference members without their SIP Call-IDs, so on
+         the merge that matters most - two calls this phone placed - nothing
+         above matches and the page never learns it is now in a conference:
+         the roster with each caller's Mute / Hold / Hang up never appears
+         (seen 5 Oct 2026, conference 4e69d680…_e1aca408…). This phone asked
+         for that merge a moment ago (expectConference), so the conference
+         belongs to those calls: attach it to whichever of them is still up.
+         A call already in a conference is never claimed again, so later
+         updates match on the conference id itself. */
+      const pending = pendingConferenceRef.current;
+      const incomingConferenceId = String(
+        conferenceData?.conference_id ?? conferenceData?.conferenceId ?? conferenceData?.confId ?? '',
+      ).trim();
+      const memberCount = Array.isArray(conferenceData?.conference_members)
+        ? conferenceData.conference_members.filter((member: any) => member && !member.left).length
+        : 0;
+      if (
+        !hasChanges &&
+        pending &&
+        Date.now() - pending.at < PENDING_CONFERENCE_MS &&
+        incomingConferenceId &&
+        memberCount >= 3
+      ) {
+        pending.sessionIds.forEach((sessionId) => {
+          const currentSession = prev[sessionId];
+          if (!currentSession || !isLiveSessionStatus(currentSession.status)) return;
+          if (currentSession.conferenceData?.conference_id) return;
+          hasChanges = true;
+          nextSessions[sessionId] = {
+            ...currentSession,
+            conferenceData: { ...conferenceData },
+          };
+        });
+      }
 
       return hasChanges ? nextSessions : prev;
     });
