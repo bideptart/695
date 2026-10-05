@@ -46,7 +46,29 @@ import { CANNOT_SEND_FAX, CANNOT_SEND_FAX_WHY, givenNumber, groupByLine, matches
 import { useAllPlans } from "../PlanPicker/usePlans";
 import OverrideControl from "../PlanPicker/OverrideControl";
 import { Badge, PricingBadge, StatusBadge } from "../PlanPicker/PlanBadges";
-import { CellOutcome, CellWords } from "../Plans/PlanAddonsEditor";
+import { CellOutcome } from "../Plans/PlanAddonsEditor";
+import type { CellView } from "@/lib/addonGrid";
+
+/* A cell's state, readable without hovering: the words as a coloured chip
+   (Included green, a price blue, Not sold red, the add-on's own price grey)
+   and under it whether that is a stored setting or none at all. */
+const CHIP: Record<string, string> = {
+  included: "bg-[#e7f4ef] text-[#0b6b4c]",
+  "not-sold": "bg-[#fbeaea] text-[#9c1f15]",
+};
+const GridCellWords = ({ view }: { view: CellView }) => (
+  <span className="flex min-w-0 flex-col items-start gap-0.5">
+    <span
+      className={`max-w-full truncate rounded-md px-1.5 py-0.5 text-[12.5px] leading-4 ${
+        CHIP[view.kind] ?? (view.light ? "bg-[#f2f5f9] font-normal text-grey-700" : "bg-[#eaf2ff] font-semibold text-[#1f4f9c]")
+      } ${CHIP[view.kind] ? "font-semibold" : ""}`}
+      title={view.text}
+    >
+      {view.text}
+    </span>
+    <span className="text-[11px] text-grey-700">{view.setting}</span>
+  </span>
+);
 import { failureKind, ListEmpty, ListFailed, ListLoading, ListRefused } from "../ListState";
 import { useAllAddons } from "./useAddons";
 import { useCellSaver } from "./useCellSaver";
@@ -126,26 +148,32 @@ const AddonsByPlan = () => {
   const companiesWords = (plan: PlanState): string => (plan.companies.sent ? plan.companies.text : "");
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <ul className="shrink-0 rounded-lg border border-grey-300 bg-grey-100 px-3 py-2 text-[12px] text-grey-900">
-        {WHEN_IT_TAKES_EFFECT.map((sentence) => (
-          <li key={sentence}>{sentence}</li>
-        ))}
-      </ul>
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      {/* When a change takes effect: one line, opened when wanted - the grid keeps the room. */}
+      <details className="group shrink-0 rounded-lg border border-[#e4e9f1] bg-[#f8fafc] px-3 py-1.5 text-[12px] text-grey-900">
+        <summary className="cursor-pointer select-none font-semibold text-grey-800 marker:text-grey-600">When a change takes effect</summary>
+        <ul className="mt-1 flex list-disc flex-col gap-0.5 pl-4">
+          {WHEN_IT_TAKES_EFFECT.map((sentence) => (
+            <li key={sentence}>{sentence}</li>
+          ))}
+        </ul>
+      </details>
 
-      <div className="flex shrink-0 flex-wrap items-end gap-x-3 gap-y-2">
-        <label className="flex min-w-[10rem] flex-[2] flex-col gap-1">
-          <span className="text-[11px] font-semibold uppercase tracking-wide text-grey-700">Find a plan</span>
+      {/* The filters, what is changed and Save: one row where it fits, so the
+          grid below keeps the room on a laptop's short window. */}
+      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2">
+        <label className="flex min-w-[10rem] flex-[2] flex-col">
+          <span className="sr-only">Find a plan</span>
           <input
             type="search"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Plan name, rung or product line"
+            placeholder="Find a plan: name, rung or product line"
             className="w-full rounded-lg border border-grey-400 bg-white px-3 py-1.5 text-sm text-grey-900 placeholder:text-grey-600 placeholder:normal-case! focus:border-primary focus:outline-none"
           />
         </label>
-        <label className="flex min-w-[9rem] flex-1 flex-col gap-1 sm:flex-none">
-          <span className="text-[11px] font-semibold uppercase tracking-wide text-grey-700">Product line</span>
+        <label className="flex min-w-[9rem] flex-1 flex-col sm:flex-none">
+          <span className="sr-only">Product line</span>
           <select value={line} onChange={(event) => setLine(event.target.value)} className="w-full rounded-lg border border-grey-400 bg-white px-2 py-1.5 text-sm text-grey-900 focus:border-primary focus:outline-none">
             <option value="all">Every line</option>
             {PRODUCT_LINES.map((option) => (
@@ -155,11 +183,11 @@ const AddonsByPlan = () => {
             ))}
           </select>
         </label>
-        <label className="flex cursor-pointer items-center gap-2 pb-1.5 text-[13px] text-grey-900">
+        <label className="flex cursor-pointer items-center gap-2 text-[13px] text-grey-900">
           <input type="checkbox" className="h-4 w-4 shrink-0 rounded border-grey-400 accent-primary" checked={activeOnly} onChange={(event) => setActiveOnly(event.target.checked)} />
           Active plans only
         </label>
-        <label className={`flex items-center gap-2 pb-1.5 text-[13px] ${companiesKnown ? "cursor-pointer text-grey-900" : "text-grey-600"}`} title={companiesKnown ? undefined : "This server does not say how many companies are on each plan."}>
+        <label className={`flex items-center gap-2 text-[13px] ${companiesKnown ? "cursor-pointer text-grey-900" : "text-grey-600"}`} title={companiesKnown ? undefined : "This server does not say how many companies are on each plan."}>
           <input
             type="checkbox"
             className="h-4 w-4 shrink-0 rounded border-grey-400 accent-primary"
@@ -169,10 +197,8 @@ const AddonsByPlan = () => {
           />
           {companiesKnown ? "Plans with companies only" : "Plans with companies only (not known on this server)"}
         </label>
-      </div>
-
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-grey-300 px-3 py-2">
-        <p aria-live="polite" className={`min-w-[14rem] flex-1 text-[13px] ${count ? "font-semibold text-primary-900" : "text-grey-800"}`}>
+        <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-2">
+        <p aria-live="polite" className={`min-w-[12rem] max-w-[34rem] text-[13px] ${count ? "font-semibold text-primary-900" : "text-grey-800"}`}>
           {count
             ? `${count} cell${count === 1 ? "" : "s"} changed and not saved${changedOutOfView ? ` (${changedOutOfView} on plans the filters are hiding)` : ""}.`
             : summary || `${listed.length} of ${plans.plans.length} plans by ${addons.length} add-on${addons.length === 1 ? "" : "s"}. Nothing is changed.`}
@@ -202,12 +228,13 @@ const AddonsByPlan = () => {
             {saver.isSaving ? "Saving…" : count ? `Save ${count} change${count === 1 ? "" : "s"}` : "Save changes"}
           </button>
         </div>
+        </div>
       </div>
 
       {/* The grid scrolls here, both ways, and nowhere else. The header row
           and the first column stay put. (The stylesheet sets every table cell
           not to wrap; these are told to.) */}
-      <div className="relative min-h-[24rem] flex-1 overflow-auto rounded-lg border border-grey-300">
+      <div className="relative min-h-[16rem] flex-1 overflow-auto rounded-xl border border-[#e4e9f1]">
         <table className="border-separate border-spacing-0 text-sm [&_td]:whitespace-normal! [&_th]:whitespace-normal!">
           <caption className="sr-only">How each plan sells each add-on</caption>
           <thead>
@@ -216,7 +243,7 @@ const AddonsByPlan = () => {
                 Plan
               </th>
               {addons.map((addon) => (
-                <th key={addon.uuid} scope="col" className="sticky top-0 z-20 w-[16rem] min-w-[16rem] border-b border-r border-grey-300 bg-grey-100 px-3 py-2 text-left align-top font-normal last:border-r-0">
+                <th key={addon.uuid} scope="col" className="sticky top-0 z-20 w-[15rem] min-w-[15rem] border-b border-r border-grey-300 bg-grey-100 px-3 py-2 text-left align-top font-normal last:border-r-0">
                   <span className="block break-words text-[13px] font-semibold text-grey-900">{addon.name}</span>
                   <span className="mt-1 flex flex-wrap items-center gap-1">
                     <Badge tone={addon.sale.onSale ? "green" : addon.sale.label === "Deactivated" ? "red" : "amber"} title={addon.sale.why ?? undefined}>
@@ -275,9 +302,9 @@ const AddonsByPlan = () => {
                     const own = givenNumber(addon.row.price);
                     const stored = storedView(addon, plan.uuid);
                     return (
-                      <td key={addon.uuid} className={`w-[16rem] min-w-[16rem] border-b border-r border-grey-300 px-3 py-2 align-top last:border-r-0 ${isChanged ? "bg-primary/10" : plan.active ? "" : "bg-red/5"}`}>
+                      <td key={addon.uuid} className={`w-[15rem] min-w-[15rem] border-b border-r border-grey-300 px-3 py-2 align-top last:border-r-0 ${isChanged ? "bg-primary/10" : plan.active ? "" : "bg-red/5"}`}>
                         <span className="flex min-w-0 flex-col gap-1.5">
-                          <CellWords view={cellView(addon, plan.uuid, edits)} />
+                          <GridCellWords view={cellView(addon, plan.uuid, edits)} />
                           <OverrideControl
                             name={`grid-${column}-${plan.uuid}`}
                             label={`How ${plan.name} sells ${addon.name}`}

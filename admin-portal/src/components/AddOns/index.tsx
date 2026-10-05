@@ -36,6 +36,8 @@ import RowMenu from "../PlanPicker/RowMenu";
 import { Badge } from "../PlanPicker/PlanBadges";
 import { changeAddonStatus, Dialog, messageOf } from "../PlanPicker/typed";
 import { listStateFor } from "../ListState";
+import { Pencil } from "lucide-react";
+import { grantsLineOf, reachOf, type ReachTone } from "./addonWords";
 
 /* Never wider than the window, and opened above the navigation over a
    backdrop (`header: true`): under it, the navigation covered the form's
@@ -58,6 +60,86 @@ const EffectBadge = ({ effect }: { effect: AddonEffect }) =>
       Nothing reads it
     </Badge>
   ) : null;
+
+/* On sale or not, and why not under it: the reason in words, the long one on hover. */
+const SaleCell = ({ sale, active }: { sale: ReturnType<typeof saleOf>; active: boolean }) => (
+  <span className="flex min-w-0 flex-col items-start gap-1" data-testid="addon-sale">
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[12px] font-semibold leading-4 ${
+        sale.onSale ? "bg-[#e7f4ef] text-[#0b6b4c]" : active ? "bg-[#fbf3e2] text-[#8a5f0b]" : "bg-[#fbeaea] text-[#9c1f15]"
+      }`}
+      title={sale.why ?? undefined}
+    >
+      <i aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${sale.onSale ? "bg-[#12805c]" : active ? "bg-[#b07d18]" : "bg-[#b42318]"}`} />
+      {sale.label}
+    </span>
+    {sale.why ? (
+      <span className="line-clamp-2 text-[12px] leading-4 text-grey-700" title={sale.why}>
+        {sale.why}
+      </span>
+    ) : null}
+  </span>
+);
+
+const REACH_TONE: Record<ReachTone, string> = {
+  included: "bg-[#e7f4ef] text-[#0b6b4c]",
+  own: "bg-[#eaf2ff] text-[#1f4f9c]",
+  addon: "bg-[#f2f5f9] text-grey-800",
+  off: "bg-[#fbeaea] text-[#9c1f15]",
+  none: "bg-[#f2f5f9] text-grey-700",
+};
+
+/* Its reach over the plans: planCountsOf's words, a part each, in its colour. */
+const ReachCell = ({ row, planUuids, countingNote, faxNote }: { row: Record<string, unknown>; planUuids: string[] | null; countingNote: string; faxNote: string }) => {
+  const reach = reachOf(row, planUuids);
+  return (
+    <span className="flex min-w-0 flex-col gap-1" title={reach.text} data-testid="addon-reach">
+      <span className="flex flex-wrap gap-1">
+        {reach.parts.map((part) => (
+          <span key={part.text} className={`whitespace-nowrap rounded px-1.5 py-px text-[11.5px] font-medium leading-4 ${REACH_TONE[part.tone]}`}>
+            {part.text}
+          </span>
+        ))}
+      </span>
+      {countingNote ? <span className="text-[12px] italic leading-4 text-grey-600">{countingNote}</span> : null}
+      {faxNote ? (
+        <span className="text-[12px] leading-4 text-[#b42318]" title={CANNOT_SEND_FAX_WHY}>
+          {faxNote}
+        </span>
+      ) : null}
+    </span>
+  );
+};
+
+/* The figures it grants ("1,000 pages / line · 100 per fax"), "not set" in words. */
+const GrantsText = ({ row }: { row: Record<string, unknown> }) => {
+  const line = grantsLineOf(row);
+  if (!line.text) return <span className="text-[12px] text-grey-600">—</span>;
+  return (
+    <span className={`text-[12.5px] leading-5 ${line.missing ? "text-[#8a5f0b]" : "text-secondary"}`} title={line.title ?? undefined} data-testid="addon-grants">
+      {line.text}
+    </span>
+  );
+};
+
+const PriceBlock = ({ price }: { price: ReturnType<typeof priceOfAddon> }) => (
+  <span className="flex flex-col leading-5">
+    {price.set ? <span className="text-[13px] font-semibold text-secondary tabular-nums">{price.text}</span> : <span className="text-[13px] italic text-grey-600">{`Price ${price.text}`}</span>}
+    {price.fee ? <span className="text-[12px] leading-4 text-grey-700">{price.fee}</span> : null}
+  </span>
+);
+
+const EditButton = ({ name, onEdit }: { name: string; onEdit: () => void }) => (
+  <button
+    type="button"
+    onClick={onEdit}
+    aria-label={`Edit ${name}`}
+    title="Edit"
+    className="grid h-8 w-8 place-items-center rounded-lg border border-[#dfe7f0] bg-white text-grey-800 transition-colors hover:border-primary hover:text-primary-500 focus-visible:border-primary focus-visible:outline-none motion-reduce:transition-none"
+  >
+    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+  </button>
+);
 
 const AddOns = () => {
   const dispatch = useDispatch();
@@ -143,7 +225,11 @@ const AddOns = () => {
 
   return (
     <>
-      <section className="flex h-full w-full min-w-0 flex-col overflow-y-auto bg-white">
+      {/* ONE SCROLLER. The list: from 1024 px its own box (header row in
+          place), below it cards and the page scrolls. The grid: its own box
+          at every width, both ways, with its header row and first column in
+          place - the page around it does not scroll. */}
+      <section className={`flex h-full w-full min-w-0 flex-col overflow-y-auto bg-white ${view === "list" ? "lg:overflow-hidden" : ""}`} data-testid="addons">
         {/* ONE LINE above the list: the two views, what the screen is, and the
             two buttons - so that the list has the room. */}
         <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 px-3 pt-3 sm:px-4">
@@ -169,7 +255,7 @@ const AddOns = () => {
               </button>
             ))}
           </div>
-          <p className="hidden min-w-[18rem] flex-1 text-[12px]! leading-4 text-grey-700 xl:block">
+          <p className="hidden min-w-[18rem] flex-1 text-[12px]! leading-4 text-grey-700 xl:block [@media(max-height:760px)]:hidden!">
             What a company can buy on top of its plan. The prices and per-plan settings here are what every company's Add-ons page and the pricing page show.
           </p>
           <div className="ml-auto flex shrink-0 items-center gap-2">
@@ -188,7 +274,7 @@ const AddOns = () => {
         </header>
 
         {view === "by-plan" ? (
-          <div className="mx-3 mt-2 mb-3 flex min-h-0 flex-1 flex-col sm:mx-4">
+          <div className="mx-3 mt-2 mb-3 flex min-h-[22rem] flex-1 flex-col sm:mx-4">
             <AddonsByPlan />
           </div>
         ) : (
@@ -231,55 +317,66 @@ const AddOns = () => {
               ) : null}
             </div>
 
-            {/* The list scrolls inside this box, never the page, with its
-                header row in place. A row is two lines: a table from a tablet
-                up, a card per add-on only on a phone. What takes a sentence to
-                say - why an add-on that does nothing matters, why one is not
-                on sale - is on the badge that says it (hover, or the add-on's
-                form), so that a laptop shows the list and not three rows. */}
-            <div className="@container relative mx-3 mt-2 mb-3 min-h-[14rem] flex-1 overflow-auto rounded-lg border border-grey-300 sm:mx-4">
+            {/* The list. From 1024 px a table in its own box, with its header
+                row in place and the add-on's name and its actions held at the
+                two edges should it be wider than the box; below, a card per
+                add-on, and the page scrolls. What takes a sentence to say -
+                why it does nothing, why it is not on sale - is on hover. */}
+            <div className="relative mx-3 mt-2 mb-3 sm:mx-4 lg:min-h-0 lg:flex-1 lg:overflow-auto lg:rounded-xl lg:border lg:border-[#e4e9f1]">
               {state ?? (
                 <>
-                  <ul className="flex flex-col divide-y divide-grey-300 @2xl:hidden" aria-label="Add-ons, in the order companies see them">
-                    {described.length === 0 ? <li className="px-3 py-10 text-center text-sm text-grey-700">No add-on matches.</li> : null}
+                  <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:hidden" aria-label="Add-ons, in the order companies see them" data-testid="addon-cards">
+                    {described.length === 0 ? <li className="rounded-xl border border-dashed border-grey-400 px-3 py-10 text-center text-sm text-grey-700 sm:col-span-2">No add-on matches.</li> : null}
                     {described.map((addon) => (
-                      <li key={addon.key} data-addon-row className={`flex flex-col gap-1 px-3 py-2 ${addon.active ? "" : "bg-red/5"}`}>
-                        <div className="flex items-start justify-between gap-2">
+                      <li
+                        key={addon.key}
+                        data-addon-row
+                        className={`flex min-w-0 flex-col gap-3 rounded-2xl border p-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ${addon.active ? "border-[#e4e9f1] bg-white" : "border-[#f3d9d6] bg-[#fffafa]"}`}
+                      >
+                        <div className="flex min-w-0 items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <span className="block break-words text-sm font-semibold text-grey-900">{addon.name}</span>
+                            <span className="block break-words text-[15px] font-semibold leading-5 text-secondary">{addon.name}</span>
                             <code className="text-[12px] text-grey-700">{text(addon.row.addon_key)}</code>
                           </div>
-                          <RowMenu label={`Actions for ${addon.name}`} actions={addon.actions} />
+                          <span className="flex shrink-0 items-center gap-1.5">
+                            <EditButton name={addon.name} onEdit={() => openForm(addon.row)} />
+                            <RowMenu variant="icon" label={`Actions for ${addon.name}`} actions={addon.actions} />
+                          </span>
                         </div>
-                        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                          <Badge tone={addon.onSale.onSale ? "green" : addon.active ? "amber" : "red"} title={addon.onSale.why ?? undefined}>
-                            {addon.onSale.label}
-                          </Badge>
+                        <span className="flex flex-wrap items-start gap-2">
+                          <SaleCell sale={addon.onSale} active={addon.active} />
                           <EffectBadge effect={addon.effect} />
-                          {addon.price.set ? <span className="text-[13px] text-grey-900">{addon.price.text}</span> : <span className="text-[13px] italic text-grey-600">{`Price ${addon.price.text}`}</span>}
-                          {addon.price.fee ? <span className="text-[12px] text-grey-700">{addon.price.fee}</span> : null}
                         </span>
-                        <span className="text-[12px] text-grey-900">
-                          <span className="text-[11px] text-grey-700">On the plans: </span>
-                          {addon.counts.text}
-                          {countingNote ? <span className="italic text-grey-600">{` ${countingNote}`}</span> : null}
-                        </span>
-                        {addon.faxNote ? <span className="text-[12px] text-red">{addon.faxNote}</span> : null}
+                        <div className="grid min-w-0 grid-cols-2 gap-x-3 gap-y-2.5">
+                          <div className="min-w-0">
+                            <span className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-grey-700">Price</span>
+                            <PriceBlock price={addon.price} />
+                          </div>
+                          <div className="min-w-0">
+                            <span className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-grey-700">Grants</span>
+                            <GrantsText row={addon.row} />
+                          </div>
+                          <div className="col-span-2 min-w-0">
+                            <span className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-grey-700">On the plans</span>
+                            <ReachCell row={addon.row} planUuids={planUuids} countingNote={countingNote} faxNote={addon.faxNote} />
+                          </div>
+                        </div>
                       </li>
                     ))}
                   </ul>
-                  <table className="hidden w-full min-w-[42rem] border-collapse text-sm @2xl:table [&_td]:whitespace-normal! [&_th]:whitespace-normal!">
+                  <table className="hidden w-full min-w-[60rem] border-separate border-spacing-0 text-sm lg:table [&_td]:whitespace-normal! [&_th]:whitespace-normal!">
                     <caption className="sr-only">Add-ons, in the order companies see them</caption>
-                    <thead className="sticky top-0 z-10 bg-grey-100 text-left text-[12px] text-grey-800">
+                    <thead className="sticky top-0 z-10 bg-[#f8fafc] text-left text-[11.5px] uppercase tracking-[0.05em] text-grey-700">
                       <tr>
-                        <th scope="col" className="sticky left-0 z-[1] bg-grey-100 px-2 py-1.5 font-semibold">
-                          Add-on <span className="font-normal text-grey-700">· in the order companies see them</span>
+                        <th scope="col" className="sticky left-0 z-[1] border-b border-[#e4e9f1] bg-[#f8fafc] px-3 py-2 font-semibold">
+                          Add-on <span className="font-normal normal-case tracking-normal text-grey-700">· in the order companies see them</span>
                         </th>
-                        <th scope="col" className="px-2 py-1.5 font-semibold">Price</th>
-                        <th scope="col" className="px-2 py-1.5 font-semibold">On sale</th>
-                        <th scope="col" className="px-2 py-1.5 font-semibold">On the plans</th>
-                        <th scope="col" className="px-2 py-1.5 font-semibold">Position</th>
-                        <th scope="col" className="sticky right-0 z-[1] bg-grey-100 px-2 py-1.5 text-right font-semibold">
+                        <th scope="col" className="w-[12rem] border-b border-[#e4e9f1] px-2 py-2 font-semibold">On sale</th>
+                        <th scope="col" className="w-[11rem] border-b border-[#e4e9f1] px-2 py-2 font-semibold">Price</th>
+                        <th scope="col" className="w-[11rem] border-b border-[#e4e9f1] px-2 py-2 font-semibold">Grants</th>
+                        <th scope="col" className="w-[15rem] border-b border-[#e4e9f1] px-2 py-2 font-semibold">On the plans</th>
+                        <th scope="col" className="w-[5rem] border-b border-[#e4e9f1] px-2 py-2 font-semibold">Order</th>
+                        <th scope="col" className="sticky right-0 z-[1] w-[5.5rem] border-b border-[#e4e9f1] bg-[#f8fafc] px-3 py-2 text-right font-semibold">
                           <span className="sr-only">Actions</span>
                         </th>
                       </tr>
@@ -287,44 +384,47 @@ const AddOns = () => {
                     <tbody>
                       {described.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="px-3 py-10 text-center text-sm text-grey-700">
+                          <td colSpan={7} className="px-3 py-10 text-center text-sm text-grey-700">
                             No add-on matches.
                           </td>
                         </tr>
                       ) : null}
-                      {described.map((addon) => (
-                        <tr key={addon.key} data-addon-row className={`border-t border-grey-300 align-top ${addon.active ? "" : "bg-red/5"}`}>
-                          <th scope="row" className={`sticky left-0 z-[1] min-w-[10rem] px-2 py-1 text-left font-normal @5xl:w-[30%] ${addon.active ? "bg-white" : "bg-[#fdf3f2]"}`}>
-                            <span className="block break-words font-semibold leading-5 text-grey-900">{addon.name}</span>
-                            <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                              <code className="text-[12px] leading-4 text-grey-700">{text(addon.row.addon_key)}</code>
-                              <EffectBadge effect={addon.effect} />
-                            </span>
-                          </th>
-                          <td className="min-w-[8.5rem] px-2 py-1 leading-5">
-                            {addon.price.set ? <span className="text-grey-900">{addon.price.text}</span> : <span className="italic text-grey-600">{addon.price.text}</span>}
-                            {addon.price.fee ? <span className="block text-[12px] leading-4 text-grey-700">{addon.price.fee}</span> : null}
-                          </td>
-                          <td className="px-2 py-1">
-                            <Badge tone={addon.onSale.onSale ? "green" : addon.active ? "amber" : "red"} title={addon.onSale.why ?? undefined}>
-                              {addon.onSale.label}
-                            </Badge>
-                          </td>
-                          <td className="px-2 py-1 text-[12px] leading-5">
-                            <span className="text-grey-900">{addon.counts.text}</span>
-                            {countingNote ? <span className="block italic text-grey-600">{countingNote}</span> : null}
-                            {addon.faxNote ? (
-                              <span className="block leading-4 text-red" title={CANNOT_SEND_FAX_WHY}>
-                                {addon.faxNote}
+                      {described.map((addon) => {
+                        const surface = addon.active ? "bg-white group-hover:bg-[#f8fbfd]" : "bg-[#fffafa] group-hover:bg-[#fdf3f2]";
+                        const cell = `border-b border-[#eef1f5] px-2 py-2.5 align-top ${surface}`;
+                        return (
+                          <tr key={addon.key} data-addon-row className="group">
+                            <th scope="row" className={`sticky left-0 z-[1] min-w-[13rem] max-w-[20rem] border-b border-[#eef1f5] px-3 py-2.5 text-left align-top font-normal ${surface}`}>
+                              <span className="block break-words text-[14px] font-semibold leading-5 text-secondary">{addon.name}</span>
+                              <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+                                <code className="text-[12px] leading-4 text-grey-700">{text(addon.row.addon_key)}</code>
+                                <EffectBadge effect={addon.effect} />
                               </span>
-                            ) : null}
-                          </td>
-                          <td className="px-2 py-1 tabular-nums leading-5 text-grey-900">{text(addon.row.sort_order) === "" ? <span className="italic text-grey-600">not set</span> : text(addon.row.sort_order)}</td>
-                          <td className={`sticky right-0 z-[1] px-2 py-1 text-right ${addon.active ? "bg-white" : "bg-[#fdf3f2]"}`}>
-                            <RowMenu label={`Actions for ${addon.name}`} actions={addon.actions} />
-                          </td>
-                        </tr>
-                      ))}
+                            </th>
+                            <td className={cell}>
+                              <SaleCell sale={addon.onSale} active={addon.active} />
+                            </td>
+                            <td className={cell}>
+                              <PriceBlock price={addon.price} />
+                            </td>
+                            <td className={cell}>
+                              <GrantsText row={addon.row} />
+                            </td>
+                            <td className={cell}>
+                              <ReachCell row={addon.row} planUuids={planUuids} countingNote={countingNote} faxNote={addon.faxNote} />
+                            </td>
+                            <td className={`${cell} tabular-nums leading-5 text-grey-900`}>
+                              {text(addon.row.sort_order) === "" ? <span className="italic text-grey-600">not set</span> : text(addon.row.sort_order)}
+                            </td>
+                            <td className={`sticky right-0 z-[1] border-b border-[#eef1f5] px-3 py-2.5 text-right align-top ${surface}`}>
+                              <span className="inline-flex items-center gap-1.5">
+                                <EditButton name={addon.name} onEdit={() => openForm(addon.row)} />
+                                <RowMenu variant="icon" label={`Actions for ${addon.name}`} actions={addon.actions} />
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </>

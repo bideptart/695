@@ -196,14 +196,14 @@ console.log('  --- the lists leave the room to the rows ---');
   const addons = code('components/AddOns/index.tsx');
   t('the views, what the screen is, the totals and the buttons are one header line', /<header className="flex shrink-0 flex-wrap items-center[^"]*">\s*<div role="tablist"/.test(plans) && /<header className="flex shrink-0 flex-wrap items-center[^"]*">\s*<div role="tablist"/.test(addons));
   t('a filter\'s label is read out, not drawn above it', /<span className="sr-only">\{label\}<\/span>/.test(plans) && /<span className="sr-only">On sale<\/span>/.test(addons));
-  /* Plans since 19-plans: a table from 1024 px, cards under their product line below it (as Companies). */
-  t('a table from a tablet up, cards only on a phone', /<ul className="[^"]* @2xl:hidden"/.test(addons) && /<table className="hidden [^"]*@2xl:table/.test(addons) && /<div className="flex flex-col gap-4 lg:hidden" data-testid="plan-cards">/.test(plans) && /<table className="hidden [^"]*lg:table/.test(plans));
+  /* Since 19-plans and 20-add-ons: a table from 1024 px, cards below it (as Companies). */
+  t('a table from a tablet up, cards only on a phone', /<ul className="[^"]* lg:hidden" aria-label="Add-ons, in the order companies see them"/.test(addons) && /<table className="hidden [^"]*lg:table/.test(addons) && /<div className="flex flex-col gap-4 lg:hidden" data-testid="plan-cards">/.test(plans) && /<table className="hidden [^"]*lg:table/.test(plans));
   t('the plans are listed a product line at a time, the line said once', /groups\.map\(\(group\) => \(\s*<tbody key=\{group\.line\.key\}>/.test(plans) && /scope="colgroup"/.test(plans));
   /* Since 19-plans: one state cell (on sale, then the pricing page) and quiet tags under the name, in place of a row of badges; the add-ons line is PlanListParts' own. */
   const planParts = code('components/Plans/PlanListParts.tsx');
   t('a plan\'s badges are side by side, and its add-ons are one short line with the long one on hover', /<StateCell plan=\{plan\} \/>/.test(plans) && /<QuietTags plan=\{plan\} \/>/.test(plans) && /<AddonsCell plan=\{plan\} \/>/.test(plans) && /title=\{`Add-ons: \$\{plan\.addons\.text\}`\}/.test(planParts) && /plan\.addons\.short/.test(planParts));
   t('an add-on that does nothing says so in a badge, the sentence on hover', /<Badge tone="red" title=\{effect\.note \?\? undefined\}>\s*\{effect\.warning\}/.test(addons));
-  t('the header row stays while the list scrolls in its own box', /<thead className="sticky top-0 z-10/.test(plans) && /<thead className="sticky top-0 z-10/.test(addons) && /lg:flex-1 lg:overflow-auto/.test(plans) && /flex-1 overflow-auto/.test(addons));
+  t('the header row stays while the list scrolls in its own box', /<thead className="sticky top-0 z-10/.test(plans) && /<thead className="sticky top-0 z-10/.test(addons) && /lg:flex-1 lg:overflow-auto/.test(plans) && /lg:flex-1 lg:overflow-auto/.test(addons));
   const companies = code('components/Company/index.tsx');
   t('the companies list keeps the company\'s name, with Manage, in place when scrolled sideways', /mainClass: COMPANY_COLUMN_STAYS/.test(companies) && /md:\[&_td:nth-child\(3\)\]:sticky md:\[&_td:nth-child\(3\)\]:left-0/.test(companies) && /md:\[&_td:nth-child\(3\)\]:bg-white/.test(companies));
   const columns = companies.slice(companies.indexOf('const callColumns = ['));
