@@ -103,6 +103,13 @@ const OnCallBar = ({ enabled }: Props) => {
   );
   const visible = enabled && Boolean(session);
 
+  /* Keep the bottom of every page reachable: the bar floats over it. */
+  useEffect(() => {
+    if (!visible) return;
+    document.body.classList.add('has-on-call-bar');
+    return () => document.body.classList.remove('has-on-call-bar');
+  }, [visible]);
+
   useEffect(() => {
     if (!visible) return;
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
@@ -324,7 +331,7 @@ const OnCallBar = ({ enabled }: Props) => {
                   inputMode="tel"
                   autoComplete="off"
                 />
-                <button type="submit" className="ocb-panel-go" disabled={!target.trim()}>
+                <button type="submit" className="ocb-panel-go" aria-disabled={!target.trim() || undefined}>
                   {panel === 'transfer' ? 'Transfer now' : 'Call'}
                 </button>
                 {panel === 'transfer' ? (
@@ -363,8 +370,11 @@ const OnCallBar = ({ enabled }: Props) => {
               key={button.key}
               type="button"
               className={`ocb-btn${button.on ? ' is-on' : ''}${button.tone ? ` is-${button.tone}` : ''}`}
-              onClick={button.onClick}
-              disabled={button.disabled}
+              /* aria-disabled, not disabled: the app styles every disabled
+                 button grey-on-white with !important, which turned a dark
+                 bar's Record button into a white tile. */
+              onClick={button.disabled ? undefined : button.onClick}
+              aria-disabled={button.disabled || undefined}
               aria-pressed={button.on}
               aria-label={button.hint}
               title={button.hint}
