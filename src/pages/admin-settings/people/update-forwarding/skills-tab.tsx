@@ -63,8 +63,8 @@ const SkillsTab = ({ userUuid, personName, onDirtyChange }: SkillsTabProps) => {
     onSuccess: () => {
       handleAlert({ text: 'Skills saved', type: 'success' });
       setSaved(ratings);
-      queryClient.invalidateQueries(['getUserSkills', userUuid]);
-      queryClient.invalidateQueries(['getSkillsList']);
+      queryClient.invalidateQueries({ queryKey: ['getUserSkills', userUuid] });
+      queryClient.invalidateQueries({ queryKey: ['getSkillsList'] });
     },
   });
 
