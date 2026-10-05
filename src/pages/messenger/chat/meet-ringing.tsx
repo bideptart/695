@@ -10,6 +10,7 @@ import { getEnv } from '@/lib/utils';
 import { MicIcon, PhoneIcon, VideoIcon } from 'lucide-react';
 import { useCallback, useEffect, useRef, useMemo } from 'react';
 import { useDraggable } from '@/hooks/userDraggable';
+import { notificationSoundVolume } from '@/lib/notification-prefs';
 
 const MeetRinging = () => {
   const { user } = useUser();
@@ -217,6 +218,9 @@ const MeetRinging = () => {
     // Create and configure audio element
     const audio = new Audio('/tones/incoming-call.ogg');
     audio.loop = true;
+    /* "Phone ringer" on My Account › Notifications, per browser: 100% is the
+       full volume this always rang at; muted is silent. */
+    audio.volume = notificationSoundVolume('ringer', 1);
     audioRef.current = audio;
     // Play audio
     audio.play().catch((error) => {

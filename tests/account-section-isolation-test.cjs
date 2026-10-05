@@ -369,6 +369,36 @@ const clone = (value) => JSON.parse(JSON.stringify(value));
     deepEqual(value.incoming_calls.device_options, REAL_CALL_FORWARDING.incoming_calls.device_options));
 }
 
+{
+  /* Round 2 (5 Oct 2026): the Do Not Disturb schedule and priority callers
+     are this page's keys too; presence still is not. */
+  ok('P3.7 phone: owns dnd_schedule and priority_callers',
+    ['dnd_schedule', 'priority_callers'].every((key) => ACCOUNT_PAGES.phone.owns.includes(key)));
+  ok('P3.8 phone: still does not own the presence', !ACCOUNT_PAGES.phone.owns.includes('status'));
+
+  const stored = {
+    ...clone(REAL_CALL_FORWARDING),
+    dnd_schedule: { enabled: true, days: ['mon'], start: '18:00', end: '08:00' },
+    priority_callers: { enabled: true, list: [{ name: 'Mum', number: '+12125550123' }] },
+  };
+  const written = {
+    forward_calls: { enabled: false },
+    dnd: false,
+    dnd_schedule: { enabled: false, days: ['mon', 'tue'], start: '19:00', end: '07:00' },
+    priority_callers: { enabled: true, list: [] },
+  };
+  const value = mergeCallForwarding(clone(stored), written);
+  const report = checkSectionIsolation({ stored, next: value, owns: ACCOUNT_PAGES.phone.owns });
+  is('P3.9 phone: a round-2 save erases nothing', report.erased, []);
+  is('P3.10 phone: and alters nothing it does not own', report.altered, []);
+  ok('P3.11 phone: the presence survives a round-2 save', value.status === 'online');
+  /* A writer that does not list the new keys (the admin drawer, the presence
+     menu, the immediate DND switch) carries them through the merge. */
+  const other = mergeCallForwarding(clone(stored), { dnd: true });
+  ok('P3.12 phone: a dnd-only write keeps the schedule', deepEqual(other.dnd_schedule, stored.dnd_schedule));
+  ok('P3.13 phone: and the priority list', deepEqual(other.priority_callers, stored.priority_callers));
+}
+
 /* ---- /account/notifications ---------------------------------------------- */
 
 {
@@ -434,6 +464,43 @@ const clone = (value) => JSON.parse(JSON.stringify(value));
   ok('P4.11 notifications: and the channel really is off', value.missed.sms === false);
 }
 
+/* ---- /account/notifications, second save: settings.voicemail_notify ------ */
+
+{
+  /* The voicemail-email card writes one key of `settings`, rebased onto the
+     record as it is now. Every one of the fourteen measured keys must come
+     back exactly as it was. */
+  const contract = ACCOUNT_PAGES.notificationsVoicemailEmail;
+  is('P4v.1 voicemail email: writes the settings column', contract.column, 'settings');
+  is('P4v.2 voicemail email: owns voicemail_notify and nothing else', contract.owns, ['voicemail_notify']);
+  ok('P4v.3 voicemail email: Preferences does not own it',
+    !ACCOUNT_PAGES.preferences.owns.includes('voicemail_notify'));
+  ok('P4v.4 voicemail email: and it owns none of Preferences\' keys',
+    ACCOUNT_PAGES.preferences.owns.every((key) => !contract.owns.includes(key)));
+
+  const notify = { enabled: true, send_to: 'address', address: 'desk@example.com', content: 'text', attach_audio: false };
+  const value = rebaseOwnedKeys(REAL_SETTINGS, { voicemail_notify: notify }, contract.owns);
+  const report = checkSectionIsolation({ stored: REAL_SETTINGS, next: value, owns: contract.owns });
+  is('P4v.5 voicemail email: erases nothing it does not own', report.erased, []);
+  is('P4v.6 voicemail email: alters nothing it does not own', report.altered, []);
+  ok('P4v.7 voicemail email: all fourteen keys survive',
+    Object.keys(REAL_SETTINGS).every((key) => deepEqual(value[key], REAL_SETTINGS[key])));
+  ok('P4v.8 voicemail email: the owned value landed', deepEqual(value.voicemail_notify, notify));
+
+  /* And the other way round: a Preferences save made after this one carries
+     the key through, because Preferences does not own it. */
+  const withNotify = { ...clone(REAL_SETTINGS), voicemail_notify: notify };
+  const prefsValue = rebaseOwnedKeys(withNotify, { recording: { automatic: { enabled: false } } },
+    ACCOUNT_PAGES.preferences.owns);
+  ok('P4v.9 voicemail email: a later Preferences save keeps it', deepEqual(prefsValue.voicemail_notify, notify));
+  /* CONTROL: a body carrying only the card's key, checked against an owner
+     list that does NOT include it, is refused - so P4v.5 is a fact about the
+     contract and not about the checker passing everything. */
+  is('P4v.10 CONTROL sending only the card key under Preferences\' list erases its keys',
+    checkSectionIsolation({ stored: REAL_SETTINGS, next: { voicemail_notify: notify },
+      owns: ACCOUNT_PAGES.preferences.owns }).erased, NOT_PREFERENCES);
+}
+
 /* ---- /account/greetings -------------------------------------------------- */
 
 {
@@ -474,10 +541,12 @@ const clone = (value) => JSON.parse(JSON.stringify(value));
   is('P6.1 security: writes nothing', ACCOUNT_PAGES.security.writes, null);
   is('P6.2 security: owns no column', ACCOUNT_PAGES.security.column, null);
   is('P6.3 security: owns no keys', ACCOUNT_PAGES.security.owns, []);
-  /* CONTROL of the same shape: the other five DO declare a write, so "null"
-     here is a fact about this page and not about the contract being empty. */
+  /* CONTROL of the same shape: the others DO declare a write, so "null"
+     here is a fact about this page and not about the contract being empty.
+     Seven of eight since 5 Oct 2026: Notifications has a second save, for the
+     voicemail-email card, on `settings.voicemail_notify`. */
   const writers = Object.values(ACCOUNT_PAGES).filter((page) => page.writes !== null);
-  is('P6.4 CONTROL six of the seven pages do declare a write', writers.length, 6);
+  is('P6.4 CONTROL seven of the eight save contracts do declare a write', writers.length, 7);
 }
 
 /* ---- /admin-settings/authentication -------------------------------------- */
@@ -631,7 +700,10 @@ const clone = (value) => JSON.parse(JSON.stringify(value));
 
 {
   is('5.4 the record check covers six columns', ERASABLE_RECORD_COLUMNS.length, 6);
-  is('5.5 the contract covers seven pages', Object.keys(ACCOUNT_PAGES).length, 7);
+  /* Seven pages, eight contracts: Notifications saves two columns. */
+  is('5.5 the contract covers seven pages in eight contracts', Object.keys(ACCOUNT_PAGES).length, 8);
+  is('5.5a and seven distinct page URLs',
+    new Set(Object.values(ACCOUNT_PAGES).map((page) => page.url)).size, 7);
   ok('5.6 every page declares a URL',
     Object.values(ACCOUNT_PAGES).every((page) => typeof page.url === 'string' && page.url.startsWith('/')));
 }

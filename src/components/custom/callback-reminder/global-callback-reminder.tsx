@@ -5,6 +5,7 @@ import { calendarMeetingList, updateEventTaskStatus } from '@/services/api/index
 import { useDialpad } from '@/hooks/use-dialpad';
 import { handleAlert } from '@/lib/utils.ts';
 import callbackReminderSound from '@/assets/audio/new-notification.mp3';
+import { notificationSoundVolume } from '@/lib/notification-prefs';
 import { CallbackReminderItem } from './callback-reminder-item';
 
 export const GlobalCallbackReminder = () => {
@@ -76,7 +77,9 @@ export const GlobalCallbackReminder = () => {
     if (newReminders.length > 0) {
       newReminders.forEach((n: any) => notifiedIdsRef.current.add(n._id));
       const audio = new Audio(callbackReminderSound);
-      audio.volume = 0.8;
+      /* 0.8 is the level this chime always played at. "Message notification"
+         on My Account › Notifications scales it (100% = 0.8); muted is 0. */
+      audio.volume = notificationSoundVolume('message', 0.8);
       audio.play().catch(() => {});
     }
   }, [dueNotifications]);

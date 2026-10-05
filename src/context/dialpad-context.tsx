@@ -46,6 +46,7 @@ import {
   setAudioOutputDevice,
   WEBRTC_AUDIO_DEVICE_EVENT,
 } from '@/lib/webrtc-audio-devices';
+import { notificationSoundVolume } from '@/lib/notification-prefs';
 
 /* A skip in progress: everything the side panel needs to ask the agent why,
    plus the way back to the card that started it. onConfirm is the card's own
@@ -1772,6 +1773,21 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
 
       if (audioElement.paused) {
         audioElement.currentTime = 0;
+      }
+
+      /* My Account › Notifications › Sounds, per browser: "Phone ringer", or
+         "Alert while on a call" when another call is already connected. Both
+         default to 100%, the full volume this element always played at; muted
+         is silent. The output device is untouched - that stays with
+         applyPreferredAudioSink above. */
+      const onAnotherCall = Object.entries(sessionsStateRef.current).some(
+        ([otherId, other]) =>
+          otherId !== sessionId && (other?.status === 'accepted' || other?.status === 'confirmed'),
+      );
+      try {
+        audioElement.volume = notificationSoundVolume(onAnotherCall ? 'onCall' : 'ringer', 1);
+      } catch {
+        /* Some browsers (iOS) do not let a page set volume; it rings as before. */
       }
 
       void audioElement.play().catch(() => undefined);

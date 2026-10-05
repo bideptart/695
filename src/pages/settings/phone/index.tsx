@@ -31,6 +31,15 @@ import { useCompanyPolicy } from '@/lib/company-policy';
 import { describeRestored, guardLockedFields } from '@/lib/locked-field-guard';
 import { FIELD_NOUN } from '@/lib/policy-instruction';
 import { GovernedField } from '@/components/mcm/setting-source';
+import {
+  buildDndExtrasPayload,
+  defaultDndSchedule,
+  defaultPriorityCallers,
+  normaliseDndSchedule,
+  normalisePriorityCallers,
+  validateDndSchedule,
+} from '@/lib/phone-dnd-extras';
+import { DndScheduleSection, PriorityCallersCard } from './dnd-extras';
 
 /* C5 / §10.4: the two rules that reach a person through THIS screen's column.
  *
@@ -69,7 +78,14 @@ const IncomingCalls = () => {
   const { loadFailed } = accountLoadState(userDetailsQuery);
   const methods = useForm<any>({
     mode: 'all',
-    defaultValues: { callRules: { doNotDisturb: false } },
+    /* `dndSchedule` and `priorityCallers` (round 2, 5 Oct 2026) sit beside
+       `callRules`, not inside it, so the shared Call Rules editor never sees
+       them. */
+    defaultValues: {
+      callRules: { doNotDisturb: false },
+      dndSchedule: defaultDndSchedule(),
+      priorityCallers: defaultPriorityCallers(),
+    },
     resolver: yupResolver(phoneSettingsSchema),
     context: { schemaContext },
   });
@@ -119,6 +135,13 @@ const IncomingCalls = () => {
 
   const onSubmit = () => {
     const callRules = watch('callRules');
+    /* Round 2: the DND schedule must name a day and two different times
+       before it may be stored. The same sentence is already shown inline. */
+    const scheduleError = validateDndSchedule(watch('dndSchedule'));
+    if (scheduleError) {
+      handleAlert({ text: `Do Not Disturb schedule: ${scheduleError}`, type: 'error' });
+      return;
+    }
     const settings =
       typeof userDetails?.settings === 'string'
         ? JSON.parse(userDetails?.settings || '{}')
@@ -204,6 +227,15 @@ const IncomingCalls = () => {
       /* When already on a call: call waiting (off) or send it somewhere (on).
          Same shape as failure_action; the router reads it as rule 3.5. */
       busy_action: buildBusyActionPayload(callRules?.busyAction, selectedUser),
+      /* Round 2 (5 Oct 2026): `dnd_schedule` and `priority_callers`. Stored
+         as sent; nothing on the server reads either yet, and the screen says
+         so. Left out while untouched and never stored, so a save does not add
+         two empty blocks to somebody's record. */
+      ...buildDndExtrasPayload(
+        userDetails?.call_forwarding,
+        watch('dndSchedule'),
+        watch('priorityCallers'),
+      ),
       outgoing_calls: {
         enabled: callRules?.outgoingCall?.enabled,
         default_caller_id: callRules?.outgoingCall?.defaultCallerId?.value || '',
@@ -373,6 +405,9 @@ const IncomingCalls = () => {
       /* Same test as the router, so what the switch shows is what the switch
          does. A never-set record reads as off. */
       setValue('callRules.doNotDisturb', dndIsOn(callHandlingData?.dnd));
+      /* Round 2: safe defaults for an absent or malformed stored value. */
+      setValue('dndSchedule', normaliseDndSchedule(callHandlingData?.dnd_schedule));
+      setValue('priorityCallers', normalisePriorityCallers(callHandlingData?.priority_callers));
 
       setValue('callRules.forwardCall', {
         enabled: forward_calls?.enabled || false,
@@ -467,6 +502,8 @@ const IncomingCalls = () => {
       const fallbackValue = userDetails?.user_info?.extension;
 
       setValue('callRules.doNotDisturb', false);
+      setValue('dndSchedule', defaultDndSchedule());
+      setValue('priorityCallers', defaultPriorityCallers());
       setValue('callRules.incomingCall', {
         enabled: true,
         deviceOptions: {
@@ -642,8 +679,10 @@ const IncomingCalls = () => {
                 Setting Do not disturb from your avatar menu does the same thing and also shows
                 colleagues you are unavailable.
               </p>
+              <DndScheduleSection />
             </div>
           </div>
+          <PriorityCallersCard />
           {/* C5 D-4: the Default Caller ID lives inside this shared editor, so
               the lock is handed down to it rather than restated here. The admin
               drawer renders the same editor with no lock and no variant, and is
