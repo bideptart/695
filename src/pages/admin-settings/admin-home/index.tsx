@@ -1,5 +1,4 @@
 import { useCallback, useMemo, useState } from 'react';
-import CustomTooltip from '@/components/custom/custom-tooltip';
 import { Link } from 'react-router-dom';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { useUser } from '@/hooks/use-user';
@@ -25,43 +24,10 @@ import './admin-home.css';
 type Entry = { title: string; path: string };
 type Group = { title: string; icon: string; entries: Entry[] };
 
-/* One line under each area's name on its card. Areas not listed show how
-   many screens they hold instead. */
-const AREA_BLURB: Record<string, string> = {
-  Captain: 'AI assistants and knowledge',
-  Channels: 'Inboxes that bring messages in',
-  Teams: 'Groups that share conversations',
-  Company: 'Locations, rules and desk phones',
-  'My Account': 'Your own profile, phone and alerts',
-  People: 'Users, roles and permissions',
-  Numbers: 'Phone numbers and caller IDs',
-  'Phone System': 'Queues, skills, IVR and media',
-  Integration: 'CRM and connected apps',
-  'Social Media Channels': 'Social accounts in the inbox',
-  'Canned Messages': 'Saved replies for the team',
-  Templates: 'Message and call handling templates',
-  Broadcasting: 'Bulk SMS, WhatsApp, RCS and email',
-  'SMS/Calling Rates': 'What calls and messages cost',
-  Billing: 'Plan, usage, invoices and payment',
-  '10DLC Compliance': 'Brands and campaigns for US SMS',
-};
-
-/* Cards show this many screens; "View all" opens the rest in place. */
-const CARD_ROWS = 5;
-
 const AdminHome = () => {
   const { features, companyFeatures, user_info } = useCompanyFeatures();
   const { loader } = useUser();
   const [search, setSearch] = useState('');
-  const [tab, setTab] = useState<'all' | 'recent'>('all');
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const toggleCard = (title: string) =>
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(title)) next.delete(title);
-      else next.add(title);
-      return next;
-    });
 
   const { recent, clearRecent } = useAdminShortcuts();
 
@@ -139,6 +105,10 @@ const AdminHome = () => {
     return resolved.slice(0, 8);
   }, [recent, resolveEntry]);
 
+  /* Recents stand aside while a search is running: typing a name is asking
+     for a screen, not returning to one. */
+  const showRecent = recentEntries.length > 0 && !search.trim();
+
   if (loader || !user_info) {
     return (
       <div className="flex h-full w-full items-center justify-center p-5">
@@ -157,142 +127,98 @@ const AdminHome = () => {
           The area cards were unaffected because they use the other icon set,
           which inlines its SVG. */}
       <McmIconSprite />
-      {/* Layout (3 Oct, from the approved reference): a header card with the
-          title, an info tip and the search; an All / Recently used switch;
-          then a grid of area cards - icon, name, one-line description and a
-          count, the first five screens, and "View all" for the rest. Warm
-          cream theme with an orange accent (admin-home.css). */}
+      {/* Layout (3 Oct): a hero with the search, "Jump back in" as one row of
+          chips, then one panel with a row per area - name, icon and count on
+          the left, its screens as pills that wrap on the right. The old grid of
+          equal cards left two-link areas as tall empty boxes beside twelve-link
+          ones; rows take exactly the room their screens need and still line up. */}
       <div className="mcm-ah-scroll">
-        <header className="mcm-ah-head">
-          <h1>
-            Everything you administer
-            <CustomTooltip
-              text="Only what your role can reach is listed. Search to go straight to a screen."
-              side="bottom"
-            >
-              <span className="mcm-ah-info" tabIndex={0} aria-label="About this page">
-                i
+        <header className="mcm-ah-hero">
+          <div className="mcm-ah-hero-text">
+            <span className="mcm-ah-eyebrow">Admin hub</span>
+            <h1>Everything you administer</h1>
+            <p>Only what your role can reach is listed. Search to go straight to a screen.</p>
+          </div>
+          <div className="mcm-ah-hero-side">
+            <label className="mcm-ah-search">
+              <Ic n="search" size={16} />
+              <input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search admin screens"
+                aria-label="Search admin screens"
+              />
+              {search ? (
+                <button type="button" onClick={() => setSearch('')} aria-label="Clear search">
+                  <Ic n="x" size={13} />
+                </button>
+              ) : null}
+            </label>
+            <div className="mcm-ah-stats">
+              <span>
+                <b>{groups.length}</b> areas
               </span>
-            </CustomTooltip>
-          </h1>
-          <label className="mcm-ah-search">
-            <Ic n="search" size={14} />
-            <input
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search admin"
-              aria-label="Search admin screens"
-            />
-            {search ? (
-              <button type="button" onClick={() => setSearch('')} aria-label="Clear search">
-                <Ic n="x" size={12} />
-              </button>
-            ) : null}
-          </label>
+              <span>
+                <b>{allEntries.length}</b> screens
+              </span>
+            </div>
+          </div>
         </header>
 
-        {!search.trim() ? (
-          <div className="mcm-ah-tabs" role="tablist" aria-label="Show">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'all'}
-              className={tab === 'all' ? 'is-on' : ''}
-              onClick={() => setTab('all')}
-            >
-              All
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'recent'}
-              className={tab === 'recent' ? 'is-on' : ''}
-              onClick={() => setTab('recent')}
-            >
-              Recently used ({recentEntries.length})
-            </button>
-          </div>
+        {showRecent ? (
+          <section className="mcm-ah-recent" aria-label="Recently used">
+            <div className="mcm-ah-recent-head">
+              <span className="mcm-ah-recent-title">
+                <Ic n="clock" size={14} />
+                Jump back in
+              </span>
+              <button type="button" className="mcm-ah-clear" onClick={clearRecent}>
+                Clear
+              </button>
+            </div>
+            <ul className="mcm-ah-recent-list">
+              {recentEntries.map((entry) => (
+                <li key={entry.path}>
+                  <Link to={entry.path} className="mcm-ah-recent-chip">
+                    <span className="t">{entry.title}</span>
+                    <span className="g">{entry.group}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
         ) : null}
 
-        {tab === 'recent' && !search.trim() ? (
-          recentEntries.length ? (
-            <div className="mcm-ah-grid">
-              <section className="mcm-ah-card mcm-ah-card--recent">
-                <div className="mcm-ah-card-head">
-                  <span className="mcm-ah-card-icon" aria-hidden="true">
-                    <Ic n="clock" size={15} />
-                  </span>
-                  <span className="mcm-ah-card-name">
-                    <b>Recently used</b>
-                    <small>Screens you opened lately</small>
-                  </span>
-                  <button type="button" className="mcm-ah-clear" onClick={clearRecent}>
-                    Clear
-                  </button>
-                </div>
-                <ul className="mcm-ah-list">
-                  {recentEntries.map((entry) => (
-                    <li key={entry.path}>
-                      <Link to={entry.path}>
-                        <span className="t">{entry.title}</span>
-                        <span className="g">{entry.group}</span>
-                        <Ic n="chev" size={12} className="mcm-ah-go" />
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </section>
+        {visibleGroups.length ? (
+          <section className="mcm-ah-areas" aria-label="All areas">
+            <div className="mcm-ah-areas-head">
+              <h2>{search.trim() ? `Results for “${search.trim()}”` : 'All areas'}</h2>
+              <span>
+                {visibleGroups.reduce((sum, group) => sum + group.entries.length, 0)} screens
+              </span>
             </div>
-          ) : (
-            <p className="mcm-ah-empty">
-              <Ic n="clock" size={20} />
-              Screens you open will show up here.
-            </p>
-          )
-        ) : visibleGroups.length ? (
-          <div className="mcm-ah-grid">
-            {visibleGroups.map((group) => {
-              const open = expanded.has(group.title) || Boolean(search.trim());
-              const shown = open ? group.entries : group.entries.slice(0, CARD_ROWS);
-              const hidden = group.entries.length - CARD_ROWS;
-              return (
-                <section key={group.title} className="mcm-ah-card">
-                  <div className="mcm-ah-card-head">
-                    <span className="mcm-ah-card-icon" aria-hidden="true">
+            <ul className="mcm-ah-rows">
+              {visibleGroups.map((group) => (
+                <li key={group.title} className="mcm-ah-row">
+                  <div className="mcm-ah-area">
+                    <span className="mcm-ah-area-icon" aria-hidden="true">
                       <Icon name={group.icon as IconType} className="h-4 w-4" />
                     </span>
-                    <span className="mcm-ah-card-name">
-                      <b>{group.title}</b>
-                      <small>
-                        {AREA_BLURB[group.title] ||
-                          `${group.entries.length} ${group.entries.length === 1 ? 'screen' : 'screens'}`}
-                      </small>
-                    </span>
-                    <span className="mcm-ah-count">{group.entries.length}</span>
+                    <span className="mcm-ah-area-name">{group.title}</span>
+                    <span className="mcm-ah-area-count">{group.entries.length}</span>
                   </div>
-                  <ul className="mcm-ah-list">
-                    {shown.map((entry) => (
-                      <li key={entry.path}>
-                        <Link to={entry.path}>
-                          <span className="t">{entry.title}</span>
-                          <Ic n="chev" size={12} className="mcm-ah-go" />
-                        </Link>
-                      </li>
+                  <div className="mcm-ah-links">
+                    {group.entries.map((entry) => (
+                      <Link key={entry.path} to={entry.path} className="mcm-ah-link">
+                        {entry.title}
+                        <Ic n="chev" size={11} className="mcm-ah-link-go" />
+                      </Link>
                     ))}
-                  </ul>
-                  {hidden > 0 && !search.trim() ? (
-                    <button
-                      type="button"
-                      className="mcm-ah-more"
-                      onClick={() => toggleCard(group.title)}
-                    >
-                      {open ? 'Show fewer' : `View all ${group.entries.length} items →`}
-                    </button>
-                  ) : null}
-                </section>
-              );
-            })}
-          </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
         ) : (
           <p className="mcm-ah-empty">
             <Ic n="search" size={20} />
