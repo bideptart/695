@@ -370,14 +370,6 @@
     overflow: hidden !important;
   }
 
-  /* `team_chat` is the multi-member picker's style (chips wrap, so it pads
-     the top). Filter-bar selects that borrowed it are single-choice at a
-     fixed 36px, where that padding only pushed the text down. */
-  .filters .selectBox .team_chat.custom-react-select__control {
-    padding-top: 0 !important;
-    padding-bottom: 0 !important;
-  }
-
   /* The Phone console's date range sits in a column heading next to "Phone",
      not on a filter bar, so the full-size field read as the loudest thing on
      the screen. It has to live in this layer: the base rule above pins the
@@ -2308,29 +2300,6 @@ a:has(> div > .mcm-rail-label)::after {
 .mcm-infotip > svg {
   fill: #1f2937;
 }
-/* The Analytics variant. Those tabs explain a figure in a sentence or two, not
-   a few words, so the box is allowed to run a little wider before it wraps and
-   the text is set a touch larger; below that width a two-line tip was breaking
-   after three or four words and reading as a column. The arrow is drawn in the
-   same slate as the panel so the two read as one shape. */
-/* The icon that carries an explanation says so on approach: the pointer turns
-   to a question mark and the chip lifts slightly. Without it the one hoverable
-   spot on the card looks the same as the rest of it. */
-.has-tip {
-  cursor: help;
-}
-
-.mcm-infotip--perf {
-  max-width: min(22rem, calc(100vw - 2rem));
-  padding: 9px 12px;
-  font-size: 12.5px;
-  line-height: 1.55;
-  letter-spacing: 0.005em;
-  box-shadow:
-    0 1px 2px rgba(15, 23, 42, 0.18),
-    0 12px 28px -12px rgba(15, 23, 42, 0.5);
-}
-
 .mcm-infotip-sub {
   display: block;
   margin-top: 5px;
@@ -2357,6 +2326,20 @@ a:has(> div > .mcm-rail-label)::after {
   }
 }
 
+@keyframes dialpadIncomingAlertHalo {
+  0%,
+  100% {
+    box-shadow:
+      0 18px 50px rgba(16, 32, 58, 0.32),
+      0 0 0 0 rgba(37, 99, 235, 0.45);
+  }
+  50% {
+    box-shadow:
+      0 18px 50px rgba(16, 32, 58, 0.32),
+      0 0 0 12px rgba(37, 99, 235, 0);
+  }
+}
+
 @keyframes dialpadIncomingAlertShake {
   0%,
   60%,
@@ -2374,14 +2357,20 @@ a:has(> div > .mcm-rail-label)::after {
   }
 }
 
-/* Motion on the ringing card is transform and opacity only, which the GPU
-   composites without repainting. The card used to pulse a 50px-blurred
-   box-shadow and the edge an inset one, forever: both repaint the whole card
-   on every frame for as long as the call rings. The edge now holds a fixed
-   ring and fades it in and out; the shaking icon and the fading edge carry
-   the "ringing" signal the halo did. */
+@keyframes dialpadIncomingAlertEdge {
+  0%,
+  100% {
+    box-shadow: inset 0 0 0 0 rgba(37, 99, 235, 0);
+  }
+  50% {
+    box-shadow: inset 0 0 0 5px rgba(37, 99, 235, 0.5);
+  }
+}
+
 .dialpad-incoming-alert__card {
-  animation: dialpadIncomingAlertDrop 220ms ease-out;
+  animation:
+    dialpadIncomingAlertDrop 220ms ease-out,
+    dialpadIncomingAlertHalo 1.6s ease-out 220ms infinite;
 }
 
 .dialpad-incoming-alert__icon {
@@ -2389,18 +2378,7 @@ a:has(> div > .mcm-rail-label)::after {
 }
 
 .dialpad-incoming-alert__glow {
-  box-shadow: inset 0 0 0 5px rgba(37, 99, 235, 0.5);
-  animation: dialpadIncomingAlertFade 1.6s ease-in-out infinite;
-}
-
-@keyframes dialpadIncomingAlertFade {
-  0%,
-  100% {
-    opacity: 0;
-  }
-  50% {
-    opacity: 1;
-  }
+  animation: dialpadIncomingAlertEdge 1.6s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2442,17 +2420,3 @@ a:has(> div > .mcm-rail-label)::after {
    deploy gate's class extractor stops at the backslash, so it reads this
    selector as a bare ".aria-disabled" and reports it missing. Copied verbatim. */
 .aria-disabled\:cursor-default[aria-disabled=true]{cursor:default}
-
-/* One switch for the whole product: a viewer who has asked their system for
-   reduced motion gets none of it - no pulses, sweeps or fades - wherever a
-   page forgot to say so itself. Changes nothing for anyone else. */
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
-}

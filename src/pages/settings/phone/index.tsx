@@ -45,7 +45,6 @@ import { GovernedField } from '@/components/mcm/setting-source';
  * Both are read off the feature table rather than listed by hand where they
  * are used — see src/lib/settings-features.ts. */
 const PHONE_GOVERNED = ['business_hours', 'display_number'] as const;
-import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 const IncomingCalls = () => {
   const { user: me } = useUser();
@@ -90,10 +89,7 @@ const IncomingCalls = () => {
       // Do not refetch this form while it has unsaved device/routing edits.
       queryClient.invalidateQueries({ queryKey: ['getUsersDetails'] });
       queryClient.invalidateQueries({ queryKey: ['userInfo'], refetchType: 'none' });
-      handleAlert({
-        text: enabled ? 'Do Not Disturb saved.' : 'Do Not Disturb turned off.',
-        type: 'success',
-      });
+      handleAlert({ text: enabled ? 'Do Not Disturb saved.' : 'Do Not Disturb turned off.', type: 'success' });
     },
     onError: () => {
       handleAlert({ text: 'Do Not Disturb was not saved. Please try again.', type: 'error' });
@@ -242,35 +238,25 @@ const IncomingCalls = () => {
   };
 
   function transformPayloadNew(res: any) {
-    return res.map((item: any) =>
-      isDeskRowKey(item?.key)
-        ? deskRowPayload(item.key, item, userDetails?.user_info?.extension || '')
-        : {
+    return res.map((item: any) => isDeskRowKey(item?.key) ? deskRowPayload(item.key, item, userDetails?.user_info?.extension || '') : ({
       type: item?.type || 'web',
       ...(item?.type === 'pstn' ? { number: outsideNumberDigits(item?.number) } : {}),
       status: item.status ?? false,
       label: item.value.label || '',
       value:
-              item?.key === 'web'
-                ? userDetails?.user_info?.extension || ''
-                : item.option?.value || '',
+        item?.key === 'web' ? userDetails?.user_info?.extension || '' : item.option?.value || '',
       name:
         item?.key === 'web'
           ? `${userDetails?.user_info?.first_name}${userDetails?.user_info?.last_name ? ` ${userDetails?.user_info?.last_name}` : ''}` ||
             ''
           : item.option?.label || '',
       timeout: item.value.value,
-          },
-    );
+    }));
   }
 
   /* The person's real desk phones, one row each. Waited for before the form is
      seeded so a late answer cannot wipe an edit in progress. */
-  const myPhones = useQuery({
-    queryKey: MY_DESK_PHONES_QUERY_KEY,
-    queryFn: listMyDeskPhones,
-    retry: false,
-  });
+  const myPhones = useQuery({ queryKey: MY_DESK_PHONES_QUERY_KEY, queryFn: listMyDeskPhones, retry: false });
   const phonesSettled = myPhones.isFetched || myPhones.isError;
   const phoneRows = myPhones.data?.kind === 'ok' ? myPhones.data.phones : [];
 
@@ -522,13 +508,7 @@ const IncomingCalls = () => {
             aria-hidden="true"
             className="flex size-9 flex-none items-center justify-center rounded-xl bg-blue-50 text-blue-600"
           >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              className="size-5"
-            >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="size-5">
               <path
                 d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.24c1.1.37 2.3.57 3.5.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.2.2 2.4.57 3.5a1 1 0 0 1-.25 1l-2.22 2.3Z"
                 strokeLinecap="round"
@@ -549,13 +529,7 @@ const IncomingCalls = () => {
                   aria-label="About this page"
                   className="flex cursor-pointer items-center text-gray-400 transition-colors hover:text-gray-600"
                 >
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    className="size-4"
-                  >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-4">
                     <circle cx="12" cy="12" r="9" />
                     <path d="M12 16v-4M12 8h.01" strokeLinecap="round" />
                   </svg>
@@ -573,7 +547,6 @@ const IncomingCalls = () => {
       <FormProvider {...methods}>
         <form onSubmit={handleSubmit(onSubmit)} className="flex min-w-0 flex-col gap-4 p-4">
           <SaveBlockedNote reason={gate.reason} show={loadFailed} />
-          <RequiredFieldsProvider schema={phoneSettingsSchema} context={{ schemaContext }}>
           {/* `justify-between min-h-full` used to sit here so the Save button
               would land at the bottom of the viewport even when the page's
               own content was short - the same trick that, combined with
@@ -698,11 +671,10 @@ const IncomingCalls = () => {
             </div>
             <div className="mcm-rule-b">
               <p className="text-xs leading-relaxed text-gray-600">
-                  Saves immediately. When on, every call dialled straight to you goes to your
-                  voicemail without ringing any of your devices. Calls from a queue or a menu still
-                  reach you. If Forward All Calls is also on, that rule is checked first and wins.
-                  Setting Do not disturb from your avatar menu does the same thing and also shows
-                  colleagues you are unavailable.
+                Saves immediately. When on, every call dialled straight to you goes to your voicemail without ringing
+                any of your devices. Calls from a queue or a menu still reach you. If Forward All Calls
+                is also on, that rule is checked first and wins. Setting Do not disturb from your
+                avatar menu does the same thing and also shows colleagues you are unavailable.
               </p>
             </div>
           </div>
@@ -738,7 +710,6 @@ const IncomingCalls = () => {
               {isPendingUpdateMember ? 'Please wait...' : 'Save call handling'}
             </Button>
           </div>
-          </RequiredFieldsProvider>
         </form>
       </FormProvider>
     </section>

@@ -43,14 +43,7 @@ import {
 } from '@/lib/role-templates';
 import { templateList } from '@/services/api';
 import { listDeskPhones } from '@/pages/admin-settings/people/desk-phones/desk-phones-api';
-import {
-  deskRowPayload,
-  isDeskRowKey,
-  mergeDeskPhoneRows,
-  outsideNumberDigits,
-  storedRowKey,
-} from '@/lib/desk-phone-device-rows';
-import { RequiredFieldsProvider } from '@/components/ui/required-fields';
+import { deskRowPayload, isDeskRowKey, mergeDeskPhoneRows, outsideNumberDigits, storedRowKey } from '@/lib/desk-phone-device-rows';
 
 // ========== Types =========
 interface DeviceOption {
@@ -565,10 +558,7 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
   });
 
   function transformPayloadNew(res: any[]) {
-    return res.map((item) =>
-      isDeskRowKey(item?.key)
-        ? deskRowPayload(item.key, item, selectedUser?.extension || '')
-        : {
+    return res.map((item) => isDeskRowKey(item?.key) ? deskRowPayload(item.key, item, selectedUser?.extension || '') : ({
       type: item?.type || 'web',
       ...(item?.type === 'pstn' ? { number: outsideNumberDigits(item?.number) } : {}),
       status: item.status ?? false,
@@ -577,8 +567,7 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
       name: item?.key === 'web' ? selectedUser?.name || '' : item.option?.label || '',
       timeout: item.value.value,
       isDefault: item.isDefault ?? false,
-          },
-    );
+    }));
   }
 
   /* Company rule flags describe what the company does to a person; they are not
@@ -605,8 +594,7 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
      and owner). Waited for before the form is seeded. */
   const personPhones = useQuery({
     queryKey: ['admin', 'desk-phones', 'for-person', data?.uuid, data?.extension],
-    queryFn: () =>
-      listDeskPhones({ search: String(data?.extension || ''), limit: 200, kind: 'user' }),
+    queryFn: () => listDeskPhones({ search: String(data?.extension || ''), limit: 200, kind: 'user' }),
     enabled: Boolean(data?.uuid && data?.extension),
     retry: false,
   });
@@ -614,9 +602,7 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
   const phoneRows =
     personPhones.data?.kind === 'ok'
       ? personPhones.data.list.result.filter(
-          (p) =>
-            p.owner?.uuid === data?.uuid ||
-            String(p.extension ?? p.sip_username ?? '') === String(data?.extension || ''),
+          (p) => p.owner?.uuid === data?.uuid || String(p.extension ?? p.sip_username ?? '') === String(data?.extension || ''),
         )
       : [];
 
@@ -810,10 +796,7 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
 
         setValue(
           'callRules.busyAction',
-          readBusyActionForm(
-            callHandlingData?.busy_action,
-            data?.extension || user_info?.extension || '',
-          ),
+          readBusyActionForm(callHandlingData?.busy_action, data?.extension || user_info?.extension || ''),
         );
 
         setValue('templateName', data?.name || '');
@@ -1103,7 +1086,6 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
   return (
     <FormProvider {...formInstance}>
       <form onSubmit={formInstance.handleSubmit(onSubmit)} className="mcm-page mcm-userform h-full">
-        <RequiredFieldsProvider schema={upsertUserSettingsSchema[activeTab]}>
         {isFetched ? (
           <>
             <Tabs
@@ -1124,9 +1106,7 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
                     {`${data?.first_name || ''} ${data?.last_name || ''}`.trim() || 'Person'}
                   </div>
                   <div className="mcm-personhead-meta">
-                      {data?.extension ? (
-                        <span className="tag neu">Ext {data.extension}</span>
-                      ) : null}
+                    {data?.extension ? <span className="tag neu">Ext {data.extension}</span> : null}
                     {data?.custom_role_data?.name || data?.role_data?.name || data?.role ? (
                       <span className="tag acc">
                         {roleDisplayName(
@@ -1152,9 +1132,7 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
                           isDone ? ' done' : ''
                         }${hasError ? ' err' : ''}`}
                       >
-                          <span className="mcm-step-n">
-                            {isDone && !hasError ? '✓' : index + 1}
-                          </span>
+                        <span className="mcm-step-n">{isDone && !hasError ? '✓' : index + 1}</span>
                         <span className="mcm-step-label">{value}</span>
                         {hasError && <ErrorTooltip text={ERROR_TYPES_MESSAGES[value]} />}
                       </TabsTrigger>
@@ -1254,10 +1232,7 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
                   personName={[data?.first_name, data?.last_name].filter(Boolean).join(' ')}
                 />
               </TabsContent>
-                <TabsContent
-                  value={FORWARDING_TAB_CONSTANT.CALL_RULES}
-                  className="mcm-userform-body"
-                >
+              <TabsContent value={FORWARDING_TAB_CONSTANT.CALL_RULES} className="mcm-userform-body">
                 <CallRules {...{ UUID: data?.uuid, userData: data }} customClass="h-full" />
               </TabsContent>
             </Tabs>
@@ -1301,7 +1276,6 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
             <Loader variant="blue" />
           </div>
         )}
-        </RequiredFieldsProvider>
       </form>
     </FormProvider>
   );

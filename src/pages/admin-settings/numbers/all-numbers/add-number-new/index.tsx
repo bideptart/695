@@ -24,7 +24,6 @@ import { GETSCHEMA, initialState, packageName } from '../constants';
 import CreateNewAddress from '../../identities-and-address-page-layout/addresses/create-new-address';
 import Loader from '@/components/custom/loader';
 import { toast } from 'react-toastify';
-import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 const AddNumber = ({ handleClose, onCancel, onDirtyChange }: any) => {
   const [currentStep, setCurrentStep] = useState(1);
@@ -567,7 +566,6 @@ const AddNumber = ({ handleClose, onCancel, onDirtyChange }: any) => {
           onSubmit={handleSubmit(onSubmit, onInvalid)}
           className="flex h-full min-h-0 w-full flex-col justify-between gap-3"
         >
-          <RequiredFieldsProvider schema={GETSCHEMA[currentStepRef.current as 1 | 2 | 3]}>
           <div className="min-h-0 flex-1 overflow-y-auto pr-0.5 sm:pr-1">
             {stepLookUp?.[currentStep]}
           </div>
@@ -612,7 +610,6 @@ const AddNumber = ({ handleClose, onCancel, onDirtyChange }: any) => {
               )}
             </div>
           </div>
-          </RequiredFieldsProvider>
         </form>
       </div>
       {modalState && (
