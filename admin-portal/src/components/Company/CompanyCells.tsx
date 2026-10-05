@@ -32,7 +32,7 @@ export const PlanCell = ({ row }: { row: Row }) => {
   if (!plan.name) return <span className="text-[13px] text-grey-700">No plan</span>;
   return (
     <span className="flex min-w-0 flex-col gap-0.5">
-      <span className="max-w-[7.5rem] truncate text-[13px] font-medium leading-5 text-secondary min-[1366px]:max-[1439px]:max-w-[9rem] min-[1536px]:max-w-[11rem]" title={plan.name}>
+      <span className="max-w-[7.5rem] truncate text-[13px] font-medium leading-5 text-secondary min-[1366px]:max-w-[9rem] min-[1440px]:max-w-[7.5rem] min-[1536px]:max-w-[9rem] min-[1920px]:max-w-[11rem]" title={plan.name}>
         {plan.name}
       </span>
       <span className="flex min-w-0 items-center gap-1.5 text-[12px] leading-4">

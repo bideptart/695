@@ -75,7 +75,7 @@ const COMPANIES_TABLE = "min-w-0 max-lg:[&_table]:hidden max-lg:[&_.table-scroll
    to a screen reader only, above its menu button. The first column is picked
    out by its position, as the sticky company column is. */
 const TABLE_FITS =
-  "[&_th]:px-1! [&_td]:px-1! min-[1536px]:[&_th]:px-2! min-[1536px]:[&_td]:px-2! max-[1439px]:[&_th:nth-child(1)]:hidden max-[1439px]:[&_td:nth-child(1)]:hidden";
+  "[&_th]:px-1! [&_td]:px-1! min-[1536px]:[&_th]:px-1.5! min-[1536px]:[&_td]:px-1.5! min-[1920px]:[&_th]:px-2! min-[1920px]:[&_td]:px-2! max-[1439px]:[&_th:nth-child(1)]:hidden max-[1439px]:[&_td:nth-child(1)]:hidden";
 
 /* The pager on one line where it fits, and wrapping cleanly where it does not:
    "Total: 5" never splits, and the page buttons keep their size. */
@@ -365,7 +365,7 @@ const Company: FC = () => {
           <span
             role="link"
             tabIndex={0}
-            className="max-w-[150px] cursor-pointer truncate text-[13px] font-semibold text-secondary hover:text-primary-500 hover:underline lg:max-w-[112px] min-[1366px]:max-[1439px]:max-w-[160px] min-[1536px]:max-w-[240px]"
+            className="max-w-[150px] cursor-pointer truncate text-[13px] font-semibold text-secondary hover:text-primary-500 hover:underline min-[1024px]:max-w-[112px] min-[1366px]:max-w-[160px] min-[1440px]:max-w-[112px] min-[1536px]:max-w-[160px] min-[1920px]:max-w-[240px]"
             title={createdOf(data) ? `${value} - customer since ${createdOf(data)}` : value}
             onClick={() => navigate(`/company-info/${data?.uuid}/dashboard`)}
             onKeyDown={(event) => event.key === "Enter" && navigate(`/company-info/${data?.uuid}/dashboard`)}
