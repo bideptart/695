@@ -312,37 +312,6 @@
   font-size: 22px;
 }
 
-/* Report picture beside the title (only pages that pass one), grouped with
-   the heading so the header row stays title-left, filters-right. */
-.analytics-report-page__icon {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  background: linear-gradient(135deg, rgba(43, 89, 245, 0.14), rgba(123, 147, 255, 0.1));
-  color: #2b59f5;
-}
-
-.analytics-report-page__icon svg {
-  width: 22px;
-  height: 22px;
-}
-
-.analytics-report-page__title-group {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  min-width: 0;
-}
-
-.dark .analytics-report-page__icon {
-  background: rgba(43, 89, 245, 0.2);
-  color: #9db1ff;
-}
-
 .analytics-report-page--compact .analytics-report-page__hint {
   display: none;
 }
