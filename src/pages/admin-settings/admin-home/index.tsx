@@ -92,28 +92,19 @@ const AdminHome = () => {
     [groups],
   );
 
-  /* Biggest areas first: cards are ordered by how many screens they hold,
-     most to fewest (ties keep the menu's order), so the full cards fill the
-     top rows and the short ones gather at the end instead of leaving gaps
-     between tall neighbours. Search results are ordered the same way. */
   const visibleGroups = useMemo(() => {
     const needle = search.trim().toLowerCase();
-    const matched = !needle
-      ? groups
-      : groups
-          .map((group) => ({
-            ...group,
-            entries: group.entries.filter(
-              (entry) =>
-                entry.title.toLowerCase().includes(needle) ||
-                group.title.toLowerCase().includes(needle),
-            ),
-          }))
-          .filter((group) => group.entries.length > 0);
-    return matched
-      .map((group, order) => ({ group, order }))
-      .sort((a, b) => b.group.entries.length - a.group.entries.length || a.order - b.order)
-      .map(({ group }) => group);
+    if (!needle) return groups;
+    return groups
+      .map((group) => ({
+        ...group,
+        entries: group.entries.filter(
+          (entry) =>
+            entry.title.toLowerCase().includes(needle) ||
+            group.title.toLowerCase().includes(needle),
+        ),
+      }))
+      .filter((group) => group.entries.length > 0);
   }, [groups, search]);
 
   /* Recent is a list of paths; resolving each through `allEntries` means a
