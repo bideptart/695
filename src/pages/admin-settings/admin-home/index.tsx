@@ -9,7 +9,6 @@ import type { IconType } from '@/assets/icons/type';
 import { adminSettingArr, canShowItem } from '../sidebar';
 import { useAdminShortcuts } from '../use-admin-shortcuts';
 import '@/components/mcm/mcm-page.css';
-import './admin-home.css';
 
 /**
  * Admin — the landing page.
@@ -127,100 +126,89 @@ const AdminHome = () => {
           The area cards were unaffected because they use the other icon set,
           which inlines its SVG. */}
       <McmIconSprite />
-      {/* Layout (3 Oct): a hero with the search, "Jump back in" as one row of
-          chips, then one panel with a row per area - name, icon and count on
-          the left, its screens as pills that wrap on the right. The old grid of
-          equal cards left two-link areas as tall empty boxes beside twelve-link
-          ones; rows take exactly the room their screens need and still line up. */}
-      <div className="mcm-ah-scroll">
-        <header className="mcm-ah-hero">
-          <div className="mcm-ah-hero-text">
-            <span className="mcm-ah-eyebrow">Admin hub</span>
+      <div className="mcm-adminhome-head">
+        <div className="mcm-adminhome-title">
+          <div>
             <h1>Everything you administer</h1>
+            {/* The count that used to open this line - "63 screens across 12
+                areas" - measured the software, not the job, and read as a
+                warning about how much there is to wade through. What actually
+                helps is knowing the list is already cut to your role, and that
+                you need not hunt through it. */}
             <p>Only what your role can reach is listed. Search to go straight to a screen.</p>
           </div>
-          <div className="mcm-ah-hero-side">
-            <label className="mcm-ah-search">
-              <Ic n="search" size={16} />
-              <input
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search admin screens"
-                aria-label="Search admin screens"
-              />
-              {search ? (
-                <button type="button" onClick={() => setSearch('')} aria-label="Clear search">
-                  <Ic n="x" size={13} />
-                </button>
-              ) : null}
-            </label>
-            <div className="mcm-ah-stats">
-              <span>
-                <b>{groups.length}</b> areas
-              </span>
-              <span>
-                <b>{allEntries.length}</b> screens
-              </span>
-            </div>
-          </div>
-        </header>
+        </div>
+        <div className="mcm-adminhome-search">
+          <Ic n="search" size={15} />
+          <input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search admin"
+            aria-label="Search admin screens"
+          />
+        </div>
+      </div>
 
-        {showRecent ? (
-          <section className="mcm-ah-recent" aria-label="Recently used">
-            <div className="mcm-ah-recent-head">
-              <span className="mcm-ah-recent-title">
-                <Ic n="clock" size={14} />
-                Jump back in
-              </span>
-              <button type="button" className="mcm-ah-clear" onClick={clearRecent}>
-                Clear
-              </button>
-            </div>
-            <ul className="mcm-ah-recent-list">
-              {recentEntries.map((entry) => (
-                <li key={entry.path}>
-                  <Link to={entry.path} className="mcm-ah-recent-chip">
-                    <span className="t">{entry.title}</span>
-                    <span className="g">{entry.group}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
-
-        {visibleGroups.length ? (
-          <section className="mcm-ah-areas" aria-label="All areas">
-            <div className="mcm-ah-areas-head">
-              <h2>{search.trim() ? `Results for “${search.trim()}”` : 'All areas'}</h2>
-              <span>
-                {visibleGroups.reduce((sum, group) => sum + group.entries.length, 0)} screens
-              </span>
-            </div>
-            <ul className="mcm-ah-rows">
-              {visibleGroups.map((group) => (
-                <li key={group.title} className="mcm-ah-row">
-                  <div className="mcm-ah-area">
-                    <span className="mcm-ah-area-icon" aria-hidden="true">
-                      <Icon name={group.icon as IconType} className="h-4 w-4" />
-                    </span>
-                    <span className="mcm-ah-area-name">{group.title}</span>
-                    <span className="mcm-ah-area-count">{group.entries.length}</span>
-                  </div>
-                  <div className="mcm-ah-links">
-                    {group.entries.map((entry) => (
-                      <Link key={entry.path} to={entry.path} className="mcm-ah-link">
-                        {entry.title}
-                        <Ic n="chev" size={11} className="mcm-ah-link-go" />
+      <div className="mcm-adminhome-body">
+        {visibleGroups.length || showRecent ? (
+          <div className="mcm-admingrid">
+            {/* Recently used led a tab of its own, so the one thing that saves
+                an admin the area-then-screen hunt was the one thing you had to
+                leave the index to see. It sits first in the list instead, and
+                only when there is something in it. A search is a different
+                question - you are naming a screen, not returning to one - so
+                it stands aside while you type. */}
+            {showRecent ? (
+              <div className="mcm-admincard mcm-admincard--recent">
+                <div className="mcm-admincard-h">
+                  <span className="mcm-admincard-icon">
+                    <Ic n="clock" size={14} />
+                  </span>
+                  <span className="mcm-admincard-title">Recently used</span>
+                  <button type="button" className="mcm-adminhome-clear" onClick={clearRecent}>
+                    Clear
+                  </button>
+                </div>
+                <ul>
+                  {recentEntries.map((entry) => (
+                    <li key={entry.path}>
+                      <Link to={entry.path}>
+                        <span>{entry.title}</span>
+                        <span className="mcm-admincard-group">{entry.group}</span>
+                        <Ic n="chev" size={13} className="mcm-admincard-go" />
                       </Link>
-                    ))}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </section>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+
+            {visibleGroups.map((group) => (
+              <div className="mcm-admincard" key={group.title}>
+                <div className="mcm-admincard-h">
+                  <span className="mcm-admincard-icon">
+                    <Icon name={group.icon as IconType} className="h-3.5 w-3.5" />
+                  </span>
+                  <span className="mcm-admincard-title">{group.title}</span>
+                  {/* How many screens the card holds, so a card that scrolls
+                      says there is more than what shows. */}
+                  <span className="mcm-admincard-count">{group.entries.length}</span>
+                </div>
+                <ul>
+                  {group.entries.map((entry) => (
+                    <li key={entry.path}>
+                      <Link to={entry.path}>
+                        <span>{entry.title}</span>
+                        <Ic n="chev" size={13} className="mcm-admincard-go" />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
         ) : (
-          <p className="mcm-ah-empty">
+          <p className="mcm-adminhome-empty">
             <Ic n="search" size={20} />
             Nothing matches “{search}”.
           </p>
