@@ -135,14 +135,24 @@ this branch, `/var/www/admin-695/dist.installed-from` and the portal's
 | Tenant portal fax screens | `/version.json` | **Live** as of develop `e55f629a` (the live staging build `ec106115`, built 5 Oct 05:08 UTC, contains it). **Not live:** what the two portal merges add - the tips `ee3f184d` and `f7afc176` are not in the live build. For fax that is the round-3 test-run page update (`scripts/fax-test-run/`, `src/pages/admin-settings/fax-test-run/`), the History CSV rule in `src/lib/fax-ledger.ts`, and the portal security changes |
 | Back office (admin portal) | `/var/www/admin-695/dist.installed-from`: commit `a5092ea5`, installed 5 Oct 2026 06:28 UTC | **Live**: the tip of `feature/back-office` merged here. Its Fax Lines "licence included" wording (TESTING-695 BO-10) needs back-office API round 2, which is not installed |
 
-### 2.3 What this branch does NOT contain, and fax stands on
+### 2.3 The foundations fax stands on
 
 This matters most for porting. The fax work was built on a default-api and
 sms-api that already had the pieces below. In this lineage they came from the
 original code and from earlier patches kept on `origin/main` under
-`backend-patches/` - **not in this branch**. Check your project has each
-(section 7, step 0); if it does not, that is where to look (not verified
-against this branch's code beyond what is said here).
+`backend-patches/`. Check your project has each (section 7, step 0).
+
+**Two of those earlier patch folders are now copied into this branch,
+unchanged from `origin/main` (last changed there 24-28 Sep 2026):**
+`backend-patches/fax-hardening/` (sender ownership, the Telnyx webhook
+signature check, raw-body capture, the unique active number, the purchase
+failure e-mail) and `backend-patches/addon-catalogue/` (the add-on tables,
+models, admin routes and the `fax` row). They are reference copies of what
+695's API already carries: on 695 they are live, so do not re-apply them
+there. In another project, read each folder's `README.md` before applying.
+The other pieces below are in the original code, not in any patch folder;
+where the table says `origin/main:backend-patches/...` for one of the two
+copied folders, the same files are now at that path in this branch.
 
 | Piece | What fax needs from it | Where it was in this lineage |
 |---|---|---|
