@@ -2,7 +2,8 @@
  *
  * Save (/api/user/update) ignores site_uuid, so a move goes through
  * POST /api/user/office-transfer/:uuid: a dry run on pick, the write on
- * confirm. Same country only; desk phones stay behind.
+ * confirm. Same country only; desk phones stay behind. That route is not
+ * built yet, so the button stays off (OFFICE_TRANSFER_AVAILABLE).
  *
  * `mcm-fitem`, not `mcm-field`: the latter is input chrome and stretches into
  * a tall card beside Extension. The dialog portals outside `.mcm-page`, so it
@@ -62,6 +63,10 @@ type PreviewState =
   | { status: 'blocked'; message: string };
 
 const SEARCH_THRESHOLD = 6;
+
+/* POST /api/user/office-transfer/:uuid is not on the server yet (404 on every
+   live service, 2 Oct 2026). Turn this on in the change that installs it. */
+export const OFFICE_TRANSFER_AVAILABLE = false;
 
 const describeTransferError = (error: any, fallback: string): string => {
   const data = error?.response?.data;
@@ -236,7 +241,7 @@ const LocationField: FC<Props> = ({
   const destination = sites.find((s) => s.uuid === destinationUuid);
   const toName = destination?.name || '';
   const who = personName || 'this person';
-  const canChange = !!personUuid && !isLoading;
+  const canChange = OFFICE_TRANSFER_AVAILABLE && !!personUuid && !isLoading;
 
   const previewRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -383,12 +388,17 @@ const LocationField: FC<Props> = ({
             type="button"
             className="btn ghost sm shrink-0"
             disabled={!canChange}
+            aria-describedby="person-location-note"
             onClick={openDialog}
           >
             {currentSiteLabel ? 'Change' : 'Set office'}
           </button>
         </div>
-        <p className="mcm-field-note !mt-0">Their number goes with them if they change office.</p>
+        <p className="mcm-field-note !mt-0" id="person-location-note">
+          {OFFICE_TRANSFER_AVAILABLE
+            ? 'Their number goes with them if they change office.'
+            : 'Moving people between locations is coming soon.'}
+        </p>
       </div>
 
       <Dialog open={open} onOpenChange={(next) => !move.isPending && setOpen(next)}>

@@ -38,6 +38,8 @@ interface IBussinessModalProps extends ModalProps {
      closed-hours destination. Off everywhere else, so every other screen keeps
      the one control it has always had. */
   closedHoursOwnedElsewhere?: boolean;
+  /* Destination types offered as "not yet" for the closed-hours action. */
+  closedHourUnsupportedTypes?: string[] | null;
 }
 
 /* A line accepts at most this many holiday rows. Worth knowing when importing:
@@ -58,6 +60,7 @@ const BussinessHoursModal: FC<IBussinessModalProps> = ({
   selectedUserExt = null,
   aiMode = false,
   closedHoursOwnedElsewhere = false,
+  closedHourUnsupportedTypes = null,
 }) => {
   const { settings = {} } = data || {};
   const { operational_hours = OPERATIONAL_HOURS } = settings;
@@ -322,7 +325,9 @@ const BussinessHoursModal: FC<IBussinessModalProps> = ({
 
   const handleRadioChange = (value: string) => {
     const type = value === '24_hours' ? '' : 'VOICEMAIL';
-    const typeValue = value === '24_hours' ? '' : user_info?.extension;
+    /* The person being edited, when there is one: not the signed-in admin. */
+    const typeValue =
+      value === '24_hours' ? '' : watch('basic.extension') || selectedUserExt || user_info?.extension;
     setValue('settings.operational_hours.type', value);
     setValue(
       'settings.operational_hours.value',
@@ -625,6 +630,7 @@ const BussinessHoursModal: FC<IBussinessModalProps> = ({
                         valueLabel="Closed Hour Value"
                         selectedUserExt={watch('basic.extension') || selectedUserExt}
                         isShowUpload={false}
+                        unsupportedTypes={closedHourUnsupportedTypes}
                         // label="Action during holiday"
                       />
                     </div>

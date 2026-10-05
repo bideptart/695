@@ -10,7 +10,6 @@ import { FC, useEffect, useState, type KeyboardEvent } from 'react';
 import { useFormContext } from 'react-hook-form';
 import DeviceOptionsList from './device-options';
 import { deskPhoneStateLabel, outsideNumberDigits, ringsToday, rowRings } from '@/lib/desk-phone-device-rows';
-import AddCoworkerModal from './add-coworker';
 import { useLocation } from 'react-router-dom';
 import ErrorTooltip from '@/components/custom/error-tooltip';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -19,6 +18,12 @@ import { describeBusyAction, readBusyActionForm } from '@/lib/busy-action';
 import { LockedFieldNote, SettingSource } from '@/components/mcm/setting-source';
 import type { ResolvedSetting } from '@/lib/settings-resolver';
 
+/* The order person_call_plan (dialplan_service.py) checks them in. */
+const RULE_ORDER_HELP =
+  'Do Not Disturb set from the status menu is checked first, then Forward All Calls, then the ' +
+  'Do Not Disturb switch, then opening hours and When Already On A Call. Only if none applies ' +
+  'do the devices ring. Whatever is still unanswered falls to the last rule.';
+
 const collapseInitialState = {
   forwardCall: false,
   incomingCall: false,
@@ -26,23 +31,6 @@ const collapseInitialState = {
   failureAction: false,
   busyAction: false,
 };
-
-const returnTrimValue = (val: string) => val?.trim();
-
-interface DeviceOption {
-  status: boolean;
-  value: { label: string; value: string };
-  option: { label: string; value: string };
-  order?: number; // keep if you sort later
-}
-
-interface IncomingCall {
-  type?: 'number' | 'extension';
-  name?: string;
-  number?: string;
-  extension?: { label: string; value: string };
-  deviceOptions?: Record<string, DeviceOption>;
-}
 
 interface CallRulesProps {
   UUID?: string;
@@ -71,8 +59,6 @@ const CallRules: FC<CallRulesProps> = ({
   variant = 'default',
 }) => {
   const [collapse, setCollapse] = useState(collapseInitialState);
-  const [isOpenModal, setIsOpenModal] = useState(false);
-  const [selectedObjKey, setSelectedObjKey] = useState<string | null>(null);
   const { data: assignedDIDList = [] } = useGetAssignedDIDNumbers(UUID);
   const { user } = useUser();
   const { user_info } = user;
@@ -86,23 +72,6 @@ const CallRules: FC<CallRulesProps> = ({
 
   const { incomingCall = {} } = watch('callRules') || {};
 
-  const handleEditDevice = (objKey: any) => {
-    setIsOpenModal(true);
-    setSelectedObjKey(objKey);
-    const selectedObj = incomingCall?.deviceOptions?.[objKey];
-    const deviceOptionType = selectedObj?.option?.value?.length > 4 ? 'number' : 'coworker';
-    setValue('callRules.incomingCall.type', deviceOptionType);
-    if (deviceOptionType === 'number') {
-      setValue('callRules.incomingCall.name', selectedObj?.option?.label || '');
-      setValue('callRules.incomingCall.number', selectedObj?.option?.value || '');
-    } else {
-      setValue('callRules.incomingCall.extension', {
-        label: selectedObj?.option?.label,
-        value: selectedObj?.option?.value,
-      });
-    }
-  };
-
   useEffect(() => {
     const { callRules = {} } = watch();
     if (callRules?.forwardCall?.enabled) {
@@ -114,87 +83,6 @@ const CallRules: FC<CallRulesProps> = ({
       }
     }
   }, []);
-
-  const handleAddDeviceOptions = () => {
-    const { extension = [], deviceOptions = {} }: any = incomingCall as IncomingCall;
-
-    const updatedOptionsMap: Record<string, DeviceOption> = {};
-
-    const userExtensionStillPresent = extension.some((ext: any) => ext.value === user_extension);
-
-    let expectedIndex = -1;
-
-    const extensionValues = extension.map((ext: any) => ext.value);
-    const oldExtensionList = Object.values(deviceOptions).map((opt: any) => opt?.option?.value);
-
-    const filteredOldList = oldExtensionList.filter(
-      (val) => val === user_extension || extensionValues.includes(val),
-    );
-    expectedIndex = filteredOldList.findIndex((val) => val === user_extension);
-
-    // Step 1: Create updated map from extension
-    extension.forEach((ext: any) => {
-      const key = returnTrimValue(ext.label);
-      updatedOptionsMap[key] = {
-        ...(deviceOptions[key] ?? {}),
-        status: true,
-        value: { label: '6 times / 30 secs', value: '30' },
-        option: {
-          label: key,
-          value: ext.value,
-        },
-      };
-    });
-
-    // Step 2: Preserve the person's own device rows (web, mobile, pstn and
-    // every desk phone) if they existed earlier; only colleague rows are rebuilt.
-    Object.keys(deviceOptions).forEach((key) => {
-      const own = (deviceOptions[key] as any)?.option?.value === user_extension;
-      if (own && !updatedOptionsMap[key]) {
-        updatedOptionsMap[key] = deviceOptions[key];
-      }
-    });
-
-    // Step 3: Reconstruct newDeviceOptions in original order
-    const newDeviceOptions: Record<string, DeviceOption> = {};
-    Object.keys(deviceOptions).forEach((key) => {
-      if (updatedOptionsMap[key]) {
-        newDeviceOptions[key] = updatedOptionsMap[key];
-        delete updatedOptionsMap[key]; // So we don't re-add
-      }
-    });
-
-    // Step 4: Add any remaining (new) entries
-    Object.entries(updatedOptionsMap).forEach(([key, value]) => {
-      newDeviceOptions[key] = value;
-    });
-
-    // Step 5: Reinsert removed user_extension at previous index if needed
-    if (!userExtensionStillPresent) {
-      const originalKey = Object.keys(deviceOptions).find(
-        (key) => deviceOptions[key]?.option?.value === user_extension,
-      );
-
-      if (originalKey) {
-        const originalDeviceOption = deviceOptions[originalKey];
-        const entries = Object.entries(newDeviceOptions);
-        const insertIndex = expectedIndex >= 0 ? expectedIndex : entries.length;
-
-        entries.splice(insertIndex, 0, [originalKey, originalDeviceOption]);
-
-        const reorderedDeviceOptions = Object.fromEntries(entries);
-        setSelectedObjKey(null);
-        setValue('callRules.incomingCall.deviceOptions', reorderedDeviceOptions);
-        setValue('callRules.incomingCall.type', 'number');
-        return;
-      }
-    }
-
-    // Step 6: Final update
-    setSelectedObjKey(null);
-    setValue('callRules.incomingCall.deviceOptions', newDeviceOptions);
-    setValue('callRules.incomingCall.type', 'number');
-  };
 
   /* These three sections read as independent settings but are actually a
      precedence chain: Do Not Disturb wins, then Forward All Calls, and only if
@@ -271,7 +159,7 @@ const CallRules: FC<CallRulesProps> = ({
       <TooltipContent side="bottom" align="start" className="mcm-infotip">
         The first rule that applies wins. The rest are skipped.
         <span className="mcm-infotip-sub">
-          Queues, menus and outside numbers save, but are not followed yet.
+          Announcements and groups save, but are not followed yet.
         </span>
       </TooltipContent>
     </Tooltip>
@@ -295,7 +183,7 @@ const CallRules: FC<CallRulesProps> = ({
           {
             enabled: checked,
             type: { label: 'Send to Voicemail', value: 'VOICEMAIL' },
-            value: { label: 'Select', value: user_info?.extension },
+            value: { label: 'Select', value: user_extension },
             personal: true,
           },
           { shouldValidate: true },
@@ -312,6 +200,7 @@ const CallRules: FC<CallRulesProps> = ({
       errors={errors}
       forwardState="callRules.forwardCall"
       description="Every call goes here immediately — your devices are not rung at all. Use it when you are away; switch it off to go back to normal ringing."
+      unsupportedTypes={['DEPARTMENT', 'MESSAGE']}
       isUser={true}
       SITE_UUID={watch('basic.site.value')}
       selectedUserExt={watch('basic.extension')}
@@ -614,7 +503,6 @@ const CallRules: FC<CallRulesProps> = ({
               incomingCall,
               setValue,
               RINGING_OPTIONS,
-              handleEditDevice,
               user_extension,
               watch,
             }}
@@ -635,14 +523,10 @@ const CallRules: FC<CallRulesProps> = ({
          happens when this is left unset - the caller hears
          silence - so that is what it now says. */
       description="The last stop for a call: rejected, unanswered, or every device offline. Keep it on voicemail — left unset, the call simply ends and the caller hears silence."
-      /* Verified in the call switch: only voicemail, an extension
-         and hang-up can run once the ring has already failed. A
-         queue or a menu needs an answer-and-script sequence of its
-         own and an outside number needs a carrier lookup, neither
-         of which can start from inside the extension that has just
-         finished ringing. The other three saved perfectly and did
-         nothing, with nothing on this screen saying so. */
-      unsupportedTypes={['PHONE', 'QUEUE', 'IVR', 'DEPARTMENT', 'MESSAGE']}
+      /* The switch follows voicemail, an extension, an outside number, a
+         queue, a menu and hang-up after the ring (PERSON_AFTER_RING_TYPES in
+         dialplan_service.py); an announcement or a group is saved and ignored. */
+      unsupportedTypes={['DEPARTMENT', 'MESSAGE']}
       isUser={true}
       SITE_UUID={watch('basic.site.value')}
       selectedUserExt={watch('basic.extension')}
@@ -714,19 +598,6 @@ const CallRules: FC<CallRulesProps> = ({
     </label>
   );
 
-  const addCoworkerModal = (
-    <AddCoworkerModal
-      modalState={isOpenModal}
-      setModalState={() => setIsOpenModal(false)}
-      selectedObjKey={selectedObjKey}
-      onSubmit={() => {
-        handleAddDeviceOptions();
-        setIsOpenModal(false);
-      }}
-      user_extension={user_extension}
-    />
-  );
-
   /* My Phone's layout of this editor (variant="account"). Every control in it
      is one of the elements above, the same ones the default layout below
      places, so the account screen and the admin drawer cannot drift apart in
@@ -759,8 +630,7 @@ const CallRules: FC<CallRulesProps> = ({
             {rulesTooltip}
           </h3>
           <p>
-            Forward All Calls is checked before Do Not Disturb. Only if both are off do your
-            devices ring. Whatever is still unanswered falls to the last rule.
+            {RULE_ORDER_HELP}
           </p>
         </div>
 
@@ -853,7 +723,6 @@ const CallRules: FC<CallRulesProps> = ({
             </div>
           ) : null}
         </div>
-        {isOpenModal && addCoworkerModal}
       </div>
     );
   }
@@ -871,8 +740,7 @@ const CallRules: FC<CallRulesProps> = ({
             {rulesTooltip}
           </div>
           <div className="mcm-fsec-d">
-            Forward All Calls is checked before Do Not Disturb. Only if
-            both are off do your devices ring. Whatever is still unanswered falls to the last rule.
+            {RULE_ORDER_HELP}
           </div>
         </div>
 
@@ -913,6 +781,39 @@ const CallRules: FC<CallRulesProps> = ({
               {forwardActions}
             </div>
           )}
+        </div>
+
+        {/* Do Not Disturb (`call_forwarding.dnd`). The switch sends direct
+            calls to the person's own voicemail; Forward All Calls, when on,
+            is checked before it. */}
+        <div className="mcm-rule">
+          <span className="block">
+            <div className="mcm-rule-h">
+              <div className="mcm-rule-t">
+                <span className={`mcm-dot${dndOn ? ' bad' : ''}`} />
+                <label htmlFor="doNotDisturb" className="cursor-pointer truncate">
+                  Do Not Disturb
+                </label>
+                <span className="mcm-rule-rank">{dndOn ? 'On · straight to voicemail' : 'Off'}</span>
+              </div>
+              <div className="flex items-center gap-3">
+                <Switch
+                  id="doNotDisturb"
+                  className="cursor-pointer"
+                  checked={dndOn}
+                  onCheckedChange={(checked) => setValue('callRules.doNotDisturb', checked === true)}
+                />
+              </div>
+            </div>
+          </span>
+          {dndOn ? (
+            <div className="mcm-rule-b">
+              <p className="text-sm leading-relaxed text-gray-700">
+                Direct calls go to voicemail without ringing any device. Forward All Calls, when
+                it is on, still takes the call first.
+              </p>
+            </div>
+          ) : null}
         </div>
 
         {/* <div className="border border-gray-200 bg-white rounded-xl p-3">
@@ -1031,21 +932,6 @@ const CallRules: FC<CallRulesProps> = ({
                 {incomingCall?.deviceOptionValue?.value === 'simultaneously' && simultaneousTable}
                 {incomingCall?.deviceOptionValue?.value === 'sequential' && sequentialTable}
 
-                {/* {!isDisabledAddNumberCoworker && (
-                      <div className="px-3">
-                        <p
-                          className="text-primary hover:text-primary/90 flex items-center gap-1 cursor-pointer text-sm"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setIsOpenModal(true);
-                          }}
-                        >
-                          <Plus className="w-3 h-3" />
-                          Add Coworker
-                        </p>
-                      </div>
-                    )} */}
-
                 <div>
                   <div className="p-3">
                     {failureActions}
@@ -1092,7 +978,6 @@ const CallRules: FC<CallRulesProps> = ({
           </span>
         </div>
       </div>
-      {isOpenModal && addCoworkerModal}
     </div>
   );
 };
