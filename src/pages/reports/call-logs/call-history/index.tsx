@@ -1060,50 +1060,45 @@ const CallHistory = ({
         /* The six counts sit on one row on a laptop (they used to wrap, leaving
            Blocked alone on a second line and pushing the table down to a
            single visible row). Each has its own picture and colour so the
-           row can be read at a glance; the chosen one is outlined. Columns
-           follow the card's own width (container query), not the window:
-           this app's xl breakpoint is 1500px, so a 1280px laptop got two
-           rows of three. */
-        <div className="@container mb-1">
-          <div className="grid grid-cols-2 gap-2.5 @lg:grid-cols-3 @3xl:grid-cols-6">
-            {tabs.map((tab) => {
-              const look = CALL_TAB_LOOK[tab.label] || CALL_TAB_LOOK['Total Calls'];
-              const Glyph = look.icon;
-              const isActive = activeTab === tab.label;
-              return (
-                <button
-                  type="button"
-                  key={tab.label}
-                  aria-pressed={isActive}
-                  onClick={() => handleTabClick(tab.label)}
-                  title={tab.label}
-                  className={`group flex min-w-0 cursor-pointer flex-col gap-1.5 rounded-xl border px-3 py-2.5 text-left transition-all duration-200 ${
-                    isActive
-                      ? 'border-primary bg-primary/5 ring-2 ring-primary/15 dark:bg-primary/10'
-                      : 'border-gray-200 bg-white hover:border-gray-300 hover:shadow-sm dark:border-gray-700 dark:bg-transparent dark:hover:border-gray-600'
-                  }`}
-                >
-                  <span className="flex min-w-0 items-center justify-between gap-2">
-                    <span
-                      className={`truncate text-xs font-semibold ${
-                        isActive ? 'text-primary' : 'text-gray-600 dark:text-muted-foreground'
-                      }`}
-                    >
-                      {look.short}
-                    </span>
-                    <span
-                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${look.chip}`}
-                    >
-                      <Glyph className="h-4 w-4" strokeWidth={2} aria-hidden />
-                    </span>
+           row can be read at a glance; the chosen one is outlined. */
+        <div className="mb-1 grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-6">
+          {tabs.map((tab) => {
+            const look = CALL_TAB_LOOK[tab.label] || CALL_TAB_LOOK['Total Calls'];
+            const Glyph = look.icon;
+            const isActive = activeTab === tab.label;
+            return (
+              <button
+                type="button"
+                key={tab.label}
+                aria-pressed={isActive}
+                onClick={() => handleTabClick(tab.label)}
+                title={tab.label}
+                className={`group flex min-w-0 cursor-pointer flex-col gap-1.5 rounded-xl border px-3 py-2.5 text-left transition-all duration-200 ${
+                  isActive
+                    ? 'border-primary bg-primary/5 ring-2 ring-primary/15 dark:bg-primary/10'
+                    : 'border-gray-200 bg-white hover:border-gray-300 hover:shadow-sm dark:border-gray-700 dark:bg-transparent dark:hover:border-gray-600'
+                }`}
+              >
+                <span className="flex min-w-0 items-center justify-between gap-2">
+                  <span
+                    className={`truncate text-xs font-semibold ${
+                      isActive ? 'text-primary' : 'text-gray-600 dark:text-muted-foreground'
+                    }`}
+                  >
+                    {look.short}
                   </span>
-                  <span className="text-[22px] font-bold leading-tight tabular-nums text-gray-900 dark:text-foreground">
-                    {tab.count}
+                  <span
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${look.chip}`}
+                  >
+                    <Glyph className="h-4 w-4" strokeWidth={2} aria-hidden />
                   </span>
-                </button>
-              );
-            })}
-          </div>
+                </span>
+                <span className="text-[22px] font-bold leading-tight tabular-nums text-gray-900 dark:text-foreground">
+                  {tab.count}
+                </span>
+              </button>
+            );
+          })}
         </div>
       )}
       <TableManager
