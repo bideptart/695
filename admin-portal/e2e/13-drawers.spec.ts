@@ -37,6 +37,8 @@ const SIZES = [
 ] as const;
 
 const OPEN = "#drawer-example.translate-x-0";
+/* The companies on the Companies list: table rows from 1024 px, a card each below. */
+const companyEntries = (page: Page) => page.getByRole("main").locator("tbody tr:visible, ul[aria-label='Companies'] > li:visible");
 
 const entry = (page: Page, name: string) =>
   page
@@ -78,7 +80,8 @@ const DRAWERS: Drawer[] = [
     name: "Manage company",
     open: async (page, office) => {
       await office.open("/companies");
-      const row = page.getByRole("main").locator("tbody tr").filter({ hasText: "Acme Dental Group" });
+      /* From 1024 px a table row; below, the company's card (17-companies). */
+      const row = companyEntries(page).filter({ hasText: "Acme Dental Group" });
       await row.getByRole("button", { name: "Manage" }).click();
       await expect(drawer(page).getByRole("heading", { name: "Acme Dental Group" })).toBeVisible();
       return ["Status", "Plan", "Validity", "Funds", "History"];
@@ -88,7 +91,7 @@ const DRAWERS: Drawer[] = [
     name: "Manage selected companies",
     open: async (page, office) => {
       await office.open("/companies");
-      await expect(page.getByRole("main").locator("tbody tr")).toHaveCount(5);
+      await expect(companyEntries(page)).toHaveCount(5);
       await page.getByRole("checkbox", { name: "Select Bolt Logistics" }).check();
       await page.getByRole("checkbox", { name: "Select Dune Outbound" }).check();
       await page.getByRole("button", { name: "Manage selected" }).click();

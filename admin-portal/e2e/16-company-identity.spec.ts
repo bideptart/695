@@ -103,7 +103,7 @@ test.describe("Manage a company - who it is", () => {
     await openManage(page, "Acme Dental Group");
     await identityReady(page);
     /* The drawer's own close button. */
-    await page.locator("#drawer-example > button").click();
+    await drawer(page).getByRole("button", { name: "Close", exact: true }).click();
     await expect(page.locator("#drawer-example.translate-x-0")).toHaveCount(0);
     await openManage(page, "Acme Dental Group");
     await identityReady(page);
