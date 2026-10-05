@@ -1889,3 +1889,72 @@
     margin-left: 48px;
   }
 }
+
+/* conference header, in the same language as the single-call card */
+.mcm-console.pc-redesign .pc-conf-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.mcm-console.pc-redesign .pc-conf-av {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  flex: none;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 0 0 2px var(--pc-edge);
+}
+.mcm-console.pc-redesign .pc-conf-title {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+}
+.mcm-console.pc-redesign .pc-conf-title strong {
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 700;
+}
+.mcm-console.pc-redesign .pc-conf-title small {
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.mcm-console.pc-redesign .pc-conf-rec {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--pc-red-wash);
+  color: #b91c1c;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.mcm-console.pc-redesign .pc-conf-rec i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--pc-red);
+  animation: pc-pulse 1.4s ease-in-out infinite;
+}
+.dark .mcm-console.pc-redesign .pc-conf-rec {
+  color: #fca5a5;
+}
+.mcm-console.pc-redesign .console-participants .pc-conf-label {
+  margin: 6px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--pc-edge);
+}
+.mcm-console.pc-redesign .console-participants .pc-conf-label strong {
+  color: var(--ink-3);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}

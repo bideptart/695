@@ -8,6 +8,8 @@ import { normalizeDialTargetUserPart } from '@/lib/extension-utility';
 import { conferenceMemberIdentity } from '@/lib/conference-member-identity';
 import { initialsOf, realNameOrEmpty } from './copilot-adapter';
 import { useCallerName } from './use-caller-name';
+import { Ic } from './icons';
+import { mmss, sessionSeconds } from './use-console-call';
 
 type ConferenceMember = {
   name?: string;
@@ -68,7 +70,14 @@ const elapsed = (fromMs: number | null, nowMs: number): string => {
   return `${mm}:${ss}`;
 };
 
-const ConferenceParticipants = ({ session }: { session: DialpadSession | null }) => {
+const ConferenceParticipants = ({
+  session,
+  recording = false,
+}: {
+  session: DialpadSession | null;
+  /** effective recording state of the call (company rule included) */
+  recording?: boolean;
+}) => {
   const { socketEventsManager } = useSocketEvents();
   const { user } = useUser();
   const dialpad = useDialpad();
@@ -178,16 +187,49 @@ const ConferenceParticipants = ({ session }: { session: DialpadSession | null })
     });
   };
 
+  const host = present.find((m) => m.is_owner === true);
+  const hostLine = canManageOthers
+    ? 'You are the host'
+    : host
+      ? `${identityOf(host).name} is the host`
+      : 'Conference';
+  const held = Boolean(session?.isOnHold);
+
   return (
     <section
       className="card card-pad console-live-calls console-participants"
       aria-label="Conference callers"
     >
-      <div className="console-live-calls-head">
-        <strong>
-          {callers.length === 2 ? 'Both callers · conference' : `${callers.length} caller${callers.length === 1 ? '' : 's'} · conference`}
-        </strong>
-        <span>{callers.length} {callers.length === 1 ? 'caller' : 'callers'}</span>
+      {/* The conference itself, like the single-call card: what it is, how
+          long, and whether it is being recorded. */}
+      <div className="pc-conf-head">
+        <span className="pc-conf-av" aria-hidden="true">
+          <Ic n="users" size={20} />
+          <span className={`pc-av-dot ${held ? 'is-held' : 'is-live'}`} />
+        </span>
+        <span className="pc-conf-title">
+          <strong>Conference call</strong>
+          <small>
+            {present.length} {present.length === 1 ? 'person' : 'people'} · {hostLine}
+          </small>
+        </span>
+        <span className="pc-solo-time">
+          <b className="num">{mmss(sessionSeconds(session))}</b>
+          <span className={`pc-pill ${held ? 'held' : 'live'}`}>
+            <i />
+            {held ? 'On hold' : 'Connected'}
+          </span>
+        </span>
+      </div>
+      {recording ? (
+        <span className="pc-conf-rec">
+          <i aria-hidden="true" />
+          This conference is being recorded
+        </span>
+      ) : null}
+
+      <div className="console-live-calls-head pc-conf-label">
+        <strong>People in this call ({callers.length})</strong>
       </div>
 
       {/* Only the host may mute, hold or hang up another caller, so nobody else

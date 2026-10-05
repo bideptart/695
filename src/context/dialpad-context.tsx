@@ -3772,14 +3772,17 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
 
       /* A plain browser call usually has no switch record (liveCallData), and
          the switch sends conference members without their SIP Call-IDs, so on
-         the merge that matters most - two calls this phone placed - nothing
-         above matches and the page never learns it is now in a conference:
-         the roster with each caller's Mute / Hold / Hang up never appears
-         (seen 5 Oct 2026, conference 4e69d680…_e1aca408…). This phone asked
-         for that merge a moment ago (expectConference), so the conference
-         belongs to those calls: attach it to whichever of them is still up.
-         A call already in a conference is never claimed again, so later
-         updates match on the conference id itself. */
+         the merge that matters most - two calls this phone placed - the call
+         that stays up matches nothing above and the page never learns it is
+         now in a conference: the roster with each caller's Mute / Hold /
+         Hang up never appears (5 Oct 2026, conferences 4e69d680…_e1aca408…
+         and b5490293…_a77d2a90…). Worse, the switch's first updates (one or
+         two members) can match the OTHER leg - the one the switch is about to
+         end - and that hid the gap.
+         This phone asked for the merge a moment ago (expectConference), so
+         the conference belongs to those calls: once it has three people, or
+         as soon as one of those calls matched it, it is attached to every one
+         of them still up. Later updates then match on the conference id. */
       const pending = pendingConferenceRef.current;
       const incomingConferenceId = String(
         conferenceData?.conference_id ?? conferenceData?.conferenceId ?? conferenceData?.confId ?? '',
@@ -3787,23 +3790,27 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
       const memberCount = Array.isArray(conferenceData?.conference_members)
         ? conferenceData.conference_members.filter((member: any) => member && !member.left).length
         : 0;
-      if (
-        !hasChanges &&
-        pending &&
-        Date.now() - pending.at < PENDING_CONFERENCE_MS &&
-        incomingConferenceId &&
-        memberCount >= 3
-      ) {
-        pending.sessionIds.forEach((sessionId) => {
-          const currentSession = prev[sessionId];
-          if (!currentSession || !isLiveSessionStatus(currentSession.status)) return;
-          if (currentSession.conferenceData?.conference_id) return;
-          hasChanges = true;
-          nextSessions[sessionId] = {
-            ...currentSession,
-            conferenceData: { ...conferenceData },
-          };
-        });
+      if (pending && Date.now() - pending.at < PENDING_CONFERENCE_MS && incomingConferenceId) {
+        const pendingMatched = pending.sessionIds.some(
+          (sessionId) =>
+            String(nextSessions[sessionId]?.conferenceData?.conference_id ?? '').trim() ===
+            incomingConferenceId,
+        );
+        if (pendingMatched || memberCount >= 3) {
+          pending.sessionIds.forEach((sessionId) => {
+            const currentSession = nextSessions[sessionId];
+            if (!currentSession || !isLiveSessionStatus(currentSession.status)) return;
+            const currentId = String(currentSession.conferenceData?.conference_id ?? '').trim();
+            if (currentId === incomingConferenceId) return;
+            /* Never take a call away from a different conference it is in. */
+            if (currentId) return;
+            hasChanges = true;
+            nextSessions[sessionId] = {
+              ...currentSession,
+              conferenceData: { ...conferenceData },
+            };
+          });
+        }
       }
 
       return hasChanges ? nextSessions : prev;

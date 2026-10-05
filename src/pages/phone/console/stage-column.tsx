@@ -1673,7 +1673,11 @@ const StageColumn = ({
         {hasConference ? (
           <>
             {conferenceSessions.map((conferenceSession) => (
-              <ConferenceParticipants key={conferenceSession.id} session={conferenceSession} />
+              <ConferenceParticipants
+                key={conferenceSession.id}
+                session={conferenceSession}
+                recording={recordingControl.recording}
+              />
             ))}
             <LiveCallCards
               sessions={independentSessions}
