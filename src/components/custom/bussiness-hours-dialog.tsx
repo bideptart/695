@@ -325,7 +325,9 @@ const BussinessHoursModal: FC<IBussinessModalProps> = ({
 
   const handleRadioChange = (value: string) => {
     const type = value === '24_hours' ? '' : 'VOICEMAIL';
-    const typeValue = value === '24_hours' ? '' : user_info?.extension;
+    /* The person being edited, when there is one: not the signed-in admin. */
+    const typeValue =
+      value === '24_hours' ? '' : watch('basic.extension') || selectedUserExt || user_info?.extension;
     setValue('settings.operational_hours.type', value);
     setValue(
       'settings.operational_hours.value',

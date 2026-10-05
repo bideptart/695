@@ -301,7 +301,7 @@ const CallRules: FC<CallRulesProps> = ({
           {
             enabled: checked,
             type: { label: 'Send to Voicemail', value: 'VOICEMAIL' },
-            value: { label: 'Select', value: user_info?.extension },
+            value: { label: 'Select', value: user_extension },
             personal: true,
           },
           { shouldValidate: true },

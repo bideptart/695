@@ -818,7 +818,7 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ drawerState, setDrawerSta
           },
           value: {
             label: callHandlingData?.forward_calls?.value_label || 'Select',
-            value: callHandlingData?.forward_calls?.value || user_info?.extension,
+            value: callHandlingData?.forward_calls?.value || data?.extension || '',
           },
           personal: !!callHandlingData?.forward_calls?.personal,
         });
@@ -878,7 +878,7 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ drawerState, setDrawerSta
             },
             value: {
               label: action?.value_label || 'Select',
-              value: action?.value || user_info?.extension,
+              value: action?.value || data?.extension || '',
             },
             /* `|| true` forced this to true even when the stored value was an
                explicit false; `?? true` keeps the default for a missing value. */
@@ -888,7 +888,7 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ drawerState, setDrawerSta
 
         setValue(
           'callRules.busyAction',
-          readBusyActionForm(callHandlingData?.busy_action, data?.extension || user_info?.extension || ''),
+          readBusyActionForm(callHandlingData?.busy_action, data?.extension || ''),
         );
 
         setValue('templateName', data?.name || '');
