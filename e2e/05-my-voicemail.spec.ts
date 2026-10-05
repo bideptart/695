@@ -9,7 +9,10 @@ const VOICEMAIL_SWITCH = '#switch-voicemail';
 
 const openMyGreetings = async (page: import('@playwright/test').Page) => {
   await page.goto('/admin-settings/account/greetings');
-  await expect(page.getByText('Do you want to add "Voicemail message" ?')).toBeVisible();
+  /* The personal Greetings screen (My Account redesign, 3 Oct 2026) titles
+     each slot instead of asking "Do you want to add …?"; the switch keeps its id. */
+  await expect(page.getByText('Voicemail message', { exact: true })).toBeVisible();
+  await expect(page.locator('#switch-voicemail')).toBeVisible();
 };
 
 test('saves my own voicemail greeting', async ({ page }) => {

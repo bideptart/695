@@ -2,7 +2,6 @@ import FileCropper from '@/components/custom/file-cropper';
 import Loader from '@/components/custom/loader';
 import { Button } from '@/components/ui/button';
 import { requiredString } from '@/lib/schema';
-import { Icon } from '@/assets/icons/icon';
 import { handleAlert, MAX_FILE_SIZE, validateFileSize } from '@/lib/utils';
 import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
 import { basicInitialState } from '@/pages/admin-settings/constants';
@@ -15,12 +14,12 @@ import { SaveBlockedNote } from '@/components/mcm/save-blocked-note';
 import { useUserDetails, invalidateUserDetails } from '@/hooks/use-user-details';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import * as yup from 'yup';
-import CustomAvatar from '@/components/custom/custom-avatar';
-import HowCallsReachYou from './how-calls-reach-you';
+import { AccountPage } from '@/pages/settings/account-shell/account-page';
 import CallSetupGuide from './call-setup-guide';
+import ProfileSummary from './profile-summary';
 import { buildProfileUpdatePayload } from './profile-update-payload';
 import {
   SELF_PROFILE_QUERY_KEY,
@@ -56,6 +55,9 @@ export const BasicInfoSettingSchema = yup.object().shape({
   }),
 });
 
+/* The Save button lives in the page head, outside the form, and reaches it by id. */
+const PROFILE_FORM_ID = 'profile-form';
+
 const BasicInfoSettings = () => {
   const [image, setImage] = useState<any>(null);
   const [fileName, setFileName] = useState<any>(null);
@@ -64,6 +66,7 @@ const BasicInfoSettings = () => {
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [isImageRemoved, setIsImageRemoved] = useState(false);
   const cropperUploadRef = useRef<any>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const queryClient: any = useQueryClient();
 
   const methods = useForm<any>({
@@ -318,196 +321,106 @@ const BasicInfoSettings = () => {
     }
   }, [userInfoData, selfProfile]);
 
+  /* The picture the summary card shows: a photo uploaded in this session,
+     else the one on the record, unless the person removed it. The same
+     sources, in the same order, the old avatar block read. */
+  const shownPhoto: string | null = isImageRemoved
+    ? null
+    : imagePreview || watch('profile') || userInfoData?.user_info?.profile || null;
+
+  /* What the old red × did: forget the preview and the uploaded file name, and
+     mark the photo removed so the next save clears it. */
+  const removePhoto = () => {
+    setImagePreview(null);
+    setValue('profile', '');
+    setIsImageRemoved(true);
+  };
+
   return (
-    <>
-      <section className="flex h-full w-full flex-col overflow-hidden bg-gray-200/15">
-        {/* <Breadcrumb breadcrumbs={breadcrumbData} /> */}
-        <div className="flex items-center justify-between p-3 border-b border-gray-200 min-h-[65px] bg-white">
-          <div>
-            <p className="text-gray-900 font-semibold text-lg">Basic Info</p>
-            <p className="text-gray-500 text-xs">
-              Your name, job title and location as colleagues see them in the directory — and below,
-              how calls actually reach you.
-            </p>
+    <AccountPage
+      title="Profile"
+      description="Your name, job title and location as colleagues see them in the directory, alongside the numbers that reach you."
+      actions={
+        /* Always shown. This is the person's own name, title and photo, and
+           saving those is theirs to do. The button used to hide behind the
+           People-admin permission (account_setting.USER.action.edit), which is
+           the key that gates editing OTHER people - so anyone without it saw a
+           form with no way to save it.
+
+           It sits in the page head now (3 Oct 2026 redesign) and submits the
+           form below through `form=`; while the record loads, `gate.disabled`
+           holds it off exactly as before. */
+        <Button
+          variant={'primary'}
+          type="submit"
+          form={PROFILE_FORM_ID}
+          disabled={gate.disabled || PendingProfileUpdate || PendingSelfUpdate}
+          title={gate.reason || undefined}
+        >
+          {PendingProfileUpdate || PendingSelfUpdate ? 'Saving...' : 'Save profile'}
+        </Button>
+      }
+    >
+      {PendingUserData ? (
+        <div className="flex items-center justify-center p-5">
+          <Loader variant="blue" size="sm" />
+        </div>
+      ) : (
+        <div className="acct-body">
+          {loadFailed ? <SaveBlockedNote reason={gate.reason} show={loadFailed} /> : null}
+          {/* Two columns: who you are on the left, and on the right what
+              happens when someone calls you - the part people arrive on this
+              page looking for. Below 1100px the side card drops under the
+              form. */}
+          <div className="acct-cols">
+            <div className="acct-main">
+              <FormProvider {...methods}>
+                <form
+                  id={PROFILE_FORM_ID}
+                  onSubmit={handleSubmit(onSubmit)}
+                  className="acct-main"
+                >
+                    <ProfileSummary
+                      userInfo={userInfoData?.user_info}
+                      photo={shownPhoto}
+                      onPickPhoto={() => fileInputRef.current?.click()}
+                      onRemovePhoto={removePhoto}
+                    />
+                    <input
+                      ref={fileInputRef}
+                      id="file-upload"
+                      type="file"
+                      className="hidden"
+                      accept="image/*"
+                      onChange={handleChangeFile}
+                      tabIndex={-1}
+                      aria-hidden
+                    />
+                    <ProfileForm selfProfile={selfProfileAvailable} />
+                </form>
+              </FormProvider>
+            </div>
+            <aside className="acct-side">
+              <CallSetupGuide userInfo={userInfoData} />
+            </aside>
           </div>
         </div>
-        {PendingUserData ? (
-          <div className="flex items-center justify-center p-5">
-            <Loader variant="blue" size="sm" />
-          </div>
-        ) : (
-          <div className="w-full flex-1 overflow-y-auto p-4">
-            {loadFailed ? (
-              <div className="mb-4 w-full">
-                <SaveBlockedNote reason={gate.reason} show={loadFailed} />
-              </div>
-            ) : null}
-            <div className="mb-4 w-full">
-              {/* Reads the extension and location off `user_info` and fetches
-                  the person's own assigned numbers itself. */}
-              <HowCallsReachYou userInfo={userInfoData?.user_info} />
-            </div>
-            {/* The form and the setup checklist used to stack, the checklist
-                last - on any screen taller than a phone that left it a long
-                way below the fold. Side by side, the form takes only the
-                width a name/title/photo actually needs and the checklist
-                gets its own card in the room that frees up. */}
-            <div className="flex w-full flex-col gap-4 lg:flex-row lg:items-start">
-              <div className="flex w-full flex-col gap-4 rounded-xl bg-white p-6 shadow-xs lg:w-[620px] lg:shrink-0">
-                <label htmlFor="file-upload" className="w-16 h-16 cursor-pointer mb-6">
-                  {imagePreview || watch('profile') ? (
-                    <div className="relative w-20 h-20 rounded-full group">
-                      <img
-                        src={imagePreview || watch('profile')}
-                        alt="Preview"
-                        className="w-full h-full rounded-full border"
-                        loading="lazy"
-                      />
-                      <span
-                        title="Edit image"
-                        className="absolute bottom-0 right-0 w-4 h-4 bg-primary rounded-full p-1"
-                      >
-                        <Icon name="EditIcon" className="text-white w-full h-full" />
-                      </span>
-
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-
-                          setImagePreview('');
-                          setValue('profile', '');
-                          setIsImageRemoved(true);
-                        }}
-                        className="absolute cursor-pointer top-0 right-1 w-4 h-4 bg-red-500 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity p-0"
-                        title="Remove image"
-                      >
-                        ×
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="relative w-20 h-20 rounded-full group">
-                      <CustomAvatar
-                        size="80"
-                        name={`${userInfoData?.user_info?.first_name} ${userInfoData?.user_info?.last_name || ''}`}
-                        showPresence={false}
-                        extension={userInfoData?.user_info?.extension}
-                        image={
-                          isImageRemoved
-                            ? null
-                            : imagePreview || watch('profile') || userInfoData?.user_info?.profile
-                        }
-                        isActivityInfo={false}
-                      />
-
-                      <span
-                        title="Edit image"
-                        className="absolute bottom-0 right-0 w-4 h-4 bg-primary rounded-full p-1"
-                      >
-                        <Icon name="EditIcon" className="text-white w-full h-full" />
-                      </span>
-
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-
-                          setImagePreview(null);
-                          setValue('profile', '');
-                          setIsImageRemoved(true);
-                        }}
-                        className="absolute cursor-pointer top-0 right-1 w-4 h-4 bg-red-500 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity p-0"
-                        title="Remove image"
-                      >
-                        ×
-                      </button>
-                    </div>
-                  )}
-
-                  <input
-                    id="file-upload"
-                    type="file"
-                    className="hidden"
-                    accept="image/*"
-                    onChange={handleChangeFile}
-                  />
-                </label>
-                <div
-                  className="mcm-page"
-                  style={
-                    {
-                      display: 'block',
-                      height: 'auto',
-                      minHeight: 0,
-                      overflow: 'visible',
-                      background: 'transparent',
-                      fontFamily: 'inherit',
-                      fontSize: 'inherit',
-                      lineHeight: 'inherit',
-                      '--sans': 'inherit',
-                      '--mono': 'inherit',
-                    } as CSSProperties
-                  }
-                >
-                  <FormProvider {...methods}>
-                    <form onSubmit={handleSubmit(onSubmit)} className="flex w-full flex-col gap-5">
-                      <ProfileForm selfProfile={selfProfileAvailable} />
-                      {/* Always shown. This is the person's own name, title and
-                        photo, and saving those is theirs to do. The button used
-                        to hide behind the People-admin permission
-                        (account_setting.USER.action.edit), which is the key that
-                        gates editing OTHER people - so anyone without it saw a
-                        form with no way to save it.
-
-                        Plain flow, not `mcm-stickyfoot` - this page's own
-                        scroll container is short enough that a sticky footer
-                        just floated over the last field instead of sitting
-                        below it. The button now sits at the true bottom of
-                        the form, reached the same way the rest of it is. */}
-                      <div className="flex justify-end border-t border-gray-200 pt-4">
-                        <Button
-                          variant={'primary'}
-                          type="submit"
-                          disabled={gate.disabled || PendingProfileUpdate || PendingSelfUpdate}
-                          title={gate.reason || undefined}
-                        >
-                          {PendingProfileUpdate || PendingSelfUpdate ? 'Saving...' : 'Save profile'}
-                        </Button>
-                      </div>
-                    </form>
-                  </FormProvider>
-                </div>
-              </div>
-
-              {/* The profile beside this says who you are; this says what
-                  happens when someone calls you, which is the part people
-                  arrive on this page looking for and could not previously
-                  see. Its own card now, next to the form rather than
-                  stacked underneath it. */}
-              <div className="w-full rounded-xl bg-white p-6 shadow-xs lg:min-w-0 lg:max-w-[380px] lg:flex-1">
-                <CallSetupGuide userInfo={userInfoData} />
-              </div>
-            </div>
-          </div>
-        )}
-        {modalState && (
-          <FileCropper
-            {...{
-              image,
-              handleUpload,
-              modalState,
-              setModalState,
-              uploadMediaLoad: loader,
-              setLoader,
-              loader,
-            }}
-            ref={cropperUploadRef}
-          />
-        )}
-      </section>
-    </>
+      )}
+      {modalState && (
+        <FileCropper
+          {...{
+            image,
+            handleUpload,
+            modalState,
+            setModalState,
+            uploadMediaLoad: loader,
+            setLoader,
+            loader,
+          }}
+          ref={cropperUploadRef}
+        />
+      )}
+    </AccountPage>
   );
 };
 

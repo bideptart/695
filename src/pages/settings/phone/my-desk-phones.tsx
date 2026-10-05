@@ -226,7 +226,7 @@ const MyDeskPhones = ({ isAdmin, role }: { isAdmin: boolean; role?: string }) =>
 
   function renderError() {
     return (
-      <section className="min-w-0 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+      <section className="acct-card">
         <p
           className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700"
           role="alert"
@@ -238,28 +238,22 @@ const MyDeskPhones = ({ isAdmin, role }: { isAdmin: boolean; role?: string }) =>
   }
 
   return (
-    <section className="min-w-0 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-      {/* The dividing line only when something sits below it. */}
-      <div
-        className={`flex flex-wrap items-start justify-between gap-3 px-4 py-3.5 ${
-          phones.length || adding ? 'border-b border-gray-100' : ''
-        }`}
-      >
-        <div className="flex min-w-0 items-start gap-3">
-          <span
-            aria-hidden="true"
-            className="mt-0.5 flex size-8 flex-none items-center justify-center rounded-lg bg-blue-50 text-blue-600"
-          >
+    /* My Account redesign (3 Oct 2026): an account card. Same header text,
+       same buttons, same rules for when each shows; only the frame changed. */
+    <section className="acct-card acct-deskphones">
+      <div className="acct-card-h">
+        <div className="acct-deskphones-t">
+          <span aria-hidden="true" className="acct-dev-i">
             <PhoneIcon className="size-4" />
           </span>
           <div className="min-w-0">
-            <p className="text-sm font-semibold text-gray-900">Desk phones</p>
-            <p className="mt-0.5 text-xs leading-relaxed text-gray-500">
+            <h3 className="acct-card-title">Desk phones</h3>
+            <p className="acct-card-sub">
               Physical handsets assigned to you. They ring at the same time as the app.
             </p>
           </div>
         </div>
-        <div className="flex flex-wrap justify-end gap-2">
+        <div className="acct-actions">
           {canAdd && !adding ? (
             <button type="button" className="btn" onClick={() => setAdding(true)}>
               Add a desk phone
@@ -281,7 +275,7 @@ const MyDeskPhones = ({ isAdmin, role }: { isAdmin: boolean; role?: string }) =>
           it - a handset, or the add form.
           Loading and failure are settled before the card is drawn at all, so
           neither needs a state in here either. */}
-      <div className={phones.length || adding ? 'px-4 py-3 text-sm' : 'hidden'}>
+      <div className={phones.length || adding ? 'acct-deskphones-b text-sm' : 'hidden'}>
         {adding ? <AddMyPhone onDone={() => setAdding(false)} /> : null}
         {phones.length ? (
           <ul className="flex flex-col divide-y divide-gray-100">

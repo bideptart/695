@@ -32,7 +32,10 @@ test('a person cannot edit a greeting their company has locked, and is told why'
   await signedIn(page);
   await page.goto('/admin-settings/account/greetings');
 
-  await expect(page.getByText('Do you want to add "Voicemail message" ?')).toBeVisible();
+  /* The personal Greetings screen (My Account redesign, 3 Oct 2026) titles
+     each slot instead of asking "Do you want to add …?"; the switch keeps its id. */
+  await expect(page.getByText('Voicemail message', { exact: true })).toBeVisible();
+  await expect(page.locator('#switch-voicemail')).toBeVisible();
   await expect(page.locator('#switch-voicemail')).toBeDisabled();
 
   const chip = page.getByRole('button', { name: 'Set by your company' });
@@ -48,7 +51,10 @@ test('CONTROL: the same screen with no company lock is editable', async ({ page 
   await signedIn(page);
   await page.goto('/admin-settings/account/greetings');
 
-  await expect(page.getByText('Do you want to add "Voicemail message" ?')).toBeVisible();
+  /* The personal Greetings screen (My Account redesign, 3 Oct 2026) titles
+     each slot instead of asking "Do you want to add …?"; the switch keeps its id. */
+  await expect(page.getByText('Voicemail message', { exact: true })).toBeVisible();
+  await expect(page.locator('#switch-voicemail')).toBeVisible();
   await expect(page.locator('#switch-voicemail')).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Set by your company' })).toHaveCount(0);
 });

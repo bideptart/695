@@ -1,4 +1,4 @@
-import { FC, useState } from 'react';
+import { FC, ReactNode, useState } from 'react';
 import { useFormContext } from 'react-hook-form';
 import { ISELECTVALUE } from '@/interfaces/api-interfaces';
 import { Button } from '@/components/ui/button';
@@ -33,6 +33,7 @@ import {
   type PersonInternationalRule,
 } from '@/lib/international-calling';
 import { describePersonClock, personClock } from '@/lib/location-clock';
+import { AccountGroup, AccountSettingRow } from './account-rows';
 
 /* Whether one person may phone other countries.
  *
@@ -142,13 +143,27 @@ const CommonSettingPermission: FC<any> = ({
      are untouched. 'panel': one bordered group with a divider between rows,
      the same `.mcm-setcard`/`.mcm-setrow` pattern `SettingCard` already
      renders further down this file - opted into for now only by the
-     Preferences page, which asked for it. */
+     Preferences page, which asked for it.
+     'account': the My Account redesign of 3 Oct 2026 - the same settings as
+     grouped Calls / AI / Regional lists with a status dot, a value chip and a
+     chevron that opens the same dialog. Drawn only for the person's own
+     Preferences page (origin 'general_settings'); it shows the rows that page
+     shows and leaves out the admin-only ones (role, voicemail users, calling
+     abroad, campaign hours). Every other variant renders exactly as before. */
   variant = 'cards',
+  /* 'account' only: the Voicemail PIN row, which the page owns because it has
+     its own immediate save. Drawn as the last row of the Calls group. */
+  accountCallsExtra = null,
+  /* 'account' only: a pill beside the AI heading, e.g. "not applied yet". */
+  accountAiTag = null,
 }: {
-  variant?: 'cards' | 'panel';
+  variant?: 'cards' | 'panel' | 'account';
+  accountCallsExtra?: ReactNode;
+  accountAiTag?: ReactNode;
   [key: string]: any;
 }) => {
   const isPanelVariant = variant === 'panel';
+  const isAccountVariant = variant === 'account';
   const rowClass = isPanelVariant
     ? 'mcm-setrow'
     : 'flex bg-white justify-between gap-3.5 w-full border border-gray-100 shadow-[1px_1px_2px_rgba(0,0,0,0.05)] p-4 rounded-xl';
@@ -328,6 +343,412 @@ const CommonSettingPermission: FC<any> = ({
     return checkDay(startDate.clone());
   };
 
+  /* Each governed row's two lock notes, built once and drawn by whichever
+     layout is on screen - the classic rows or the 'account' rows - so both say
+     exactly the same thing. A fragment adds nothing to the page: the classic
+     rows render the same markup they did when these sat inline. */
+  const regionalLockNotes = (
+    <>
+      <CompanyLockNote show={isCompanyLocked('regional')} wording={companyPolicy.lockWording('regional')} />
+      <FrozenOwnValueNote
+        show={isCompanyLocked('regional') && companyPolicy.freezesOwnValue('regional')}
+        note={companyPolicy.lockNote('regional')}
+      />
+    </>
+  );
+  const businessHoursLockNotes = (
+    <>
+      <CompanyLockNote show={isCompanyLocked('business_hours')} wording={companyPolicy.lockWording('business_hours')} />
+      <FrozenOwnValueNote
+        show={isCompanyLocked('business_hours') && companyPolicy.freezesOwnValue('business_hours')}
+        note={companyPolicy.lockNote('business_hours')}
+      />
+    </>
+  );
+  const recordingLockNotes = (
+    <>
+      <CompanyLockNote show={isCompanyLocked('recording')} wording={companyPolicy.lockWording('recording')} />
+      <FrozenOwnValueNote
+        show={isCompanyLocked('recording') && companyPolicy.freezesOwnValue('recording')}
+        note={companyPolicy.lockNote('recording')}
+      />
+    </>
+  );
+  const transcriptionLockNotes = (
+    <>
+      <CompanyLockNote show={isCompanyLocked('transcription')} wording={companyPolicy.lockWording('transcription')} />
+      <FrozenOwnValueNote
+        show={isCompanyLocked('transcription') && companyPolicy.freezesOwnValue('transcription')}
+        note={companyPolicy.lockNote('transcription')}
+      />
+    </>
+  );
+  const aiMonitoringLockNotes = (
+    <>
+      <CompanyLockNote show={isCompanyLocked('ai_call_monitoring')} wording={companyPolicy.lockWording('ai_call_monitoring')} />
+      <FrozenOwnValueNote
+        show={isCompanyLocked('ai_call_monitoring') && companyPolicy.freezesOwnValue('ai_call_monitoring')}
+        note={companyPolicy.lockNote('ai_call_monitoring')}
+      />
+    </>
+  );
+  const displayNumberLockNotes = (
+    <>
+      <CompanyLockNote show={isCompanyLocked('display_number')} wording={companyPolicy.lockWording('display_number')} />
+      <FrozenOwnValueNote
+        show={isCompanyLocked('display_number') && companyPolicy.freezesOwnValue('display_number')}
+        note={companyPolicy.lockNote('display_number')}
+      />
+    </>
+  );
+
+  /* What the lock banner says - which tier locked something here and under
+     which menu it is changed. One sentence for both layouts. */
+  const lockBannerText = (
+    <>
+      {/* A lock can come from the company OR from this person's office, and the
+          two are changed by different administrators under different menus.
+          The banner names whichever is actually in force here; each greyed-out
+          control repeats it beside itself. */}
+      {lockedTiers.includes('office') && !lockedTiers.includes('company') ? (
+        <>
+          Some settings below are greyed out because they are set for everyone in your office.
+          An administrator can change them under{' '}
+          <strong>Company → Locations → Policies</strong>.
+        </>
+      ) : lockedTiers.includes('office') ? (
+        <>
+          Some settings below are greyed out because they are set for everyone by your company
+          or your office. An administrator can change them under{' '}
+          <strong>Company → Company Rules</strong> or{' '}
+          <strong>Company → Locations → Policies</strong>.
+        </>
+      ) : (
+        <>
+          Some settings below are greyed out because they are set for everyone by your company.
+          An administrator can change them under <strong>Company → Company Rules</strong>.
+        </>
+      )}
+    </>
+  );
+
+  /* The setting dialogs. Shared by every layout: the 'account' rows open the
+     very same dialogs the classic rows do, and nothing saves until the page's
+     own Save. */
+  const dialogs = (
+    <>
+      {modalState?.roleModal && (
+        <RoleModal
+          modalState={modalState?.roleModal}
+          setModalState={() => closeModal('roleModal')}
+          data={data}
+        />
+      )}
+      <RegionalModal
+        modalState={modalState?.regionalModal}
+        setModalState={(val) => {
+          if (val) {
+            openModal('regionalModal');
+          } else {
+            closeModal('regionalModal');
+          }
+        }}
+        initialRegionalSettings={initialRegionalSettings}
+        data={data}
+      />
+      {modalState?.voicemailModal && (
+        <VoiceMailConfigureModal
+          modalState={modalState?.voicemailModal}
+          setModalState={() => closeModal('voicemailModal')}
+          data={data}
+        />
+      )}
+      {modalState?.bussinessHoursModal && !isCampaignHours && (
+        <BussinessHoursModal
+          modalState={modalState?.bussinessHoursModal}
+          setModalState={() => closeModal('bussinessHoursModal')}
+          setError={(value) => setBussinessHourEror(value)}
+          data={data}
+          selectedUserExt={selectedUserExt}
+          closedHoursOwnedElsewhere={closedHoursOwnedElsewhere}
+        />
+      )}
+      {modalState?.bussinessHoursModal && isCampaignHours && (
+        <CampaignBussinessHoursModal
+          modalState={modalState?.bussinessHoursModal}
+          setModalState={() => closeModal('bussinessHoursModal')}
+          setError={(value) => setBussinessHourEror(value)}
+          data={data}
+        />
+      )}
+      {modalState?.automaticRecordingModal && (
+        <AutomaticCallRecordingModal
+          modalState={modalState?.automaticRecordingModal}
+          setModalState={() => closeModal('automaticRecordingModal')}
+          data={data}
+          origin={origin}
+        />
+      )}
+      {modalState?.displayNumberModal && (
+        <DisplayNumberModal
+          modalState={modalState?.displayNumberModal}
+          setModalState={() => closeModal('displayNumberModal')}
+          data={data}
+        />
+      )}
+    </>
+  );
+
+  /* ---------------- 'account' layout (My Account → Preferences) ----------------
+     The same settings, the same handlers, the same locks and the same dialogs as
+     the classic rows below; only the presentation differs. Each row opens its
+     dialog exactly the way its classic "Select" button does, and does nothing
+     when the setting is locked. */
+  if (isAccountVariant) {
+    const openIfEditable = (field: PolicyField, modal: keyof typeof modalState) => {
+      if (!canEditField(field)) return;
+      openModal(modal);
+    };
+    const openRegionalDialog = () => {
+      if (!canEditField('regional')) return;
+      const currentValues = JSON.parse(JSON.stringify(watch('settings.operational_hours.regional')));
+      setInitialRegionalSettings(currentValues);
+      openModal('regionalModal');
+    };
+
+    const regional = operational_hours?.regional;
+    const regionalSet = !!(regional?.country?.value && regional?.timezone?.value);
+    const phoneCode = /\(([^)]+)\)\s*$/.exec(String(regional?.country_code?.label ?? ''))?.[1];
+    const regionalChip = regionalSet
+      ? phoneCode || String(regional?.country_code?.value ?? '') || 'Set'
+      : 'Not set';
+
+    const allDayHours = operational_hours?.type == '24_hours';
+    const openDays = WEEKLY_ORDER.filter((day) => operational_hours?.value?.[day]?.open).length;
+    const hoursSet = allDayHours || openDays > 0;
+    const hoursChip = allDayHours
+      ? '24 / 7'
+      : openDays > 0
+        ? `${openDays} ${openDays === 1 ? 'day' : 'days'}`
+        : 'Not set';
+    const hoursSummary = bussinessHourError
+      ? bussinessHourError
+      : allDayHours
+        ? '24 Hours, all times'
+        : getWeeklyScheduleName(operational_hours?.value);
+
+    const recordsAutomatically = !!recording?.automatic?.enabled;
+    const recordsOnDemand = !!recording?.on_demand?.enabled;
+    const recordingChip =
+      recordsAutomatically && recordsOnDemand
+        ? 'Automatic + on demand'
+        : recordsAutomatically
+          ? 'Automatic'
+          : recordsOnDemand
+            ? 'On demand'
+            : 'Off';
+
+    const displaySummary = maskingSummary(display_number?.masking);
+    const displaySet = displaySummary !== 'Display number is not configured';
+    const displayChip = displaySet ? String(display_number?.masking?.type?.label ?? '').trim() : 'Not set';
+
+    const transcriptionOn = readToggle('settings.transcription');
+    const aiMonitoringOn = readToggle('settings.ai_call_monitoring');
+
+    const showRecording =
+      features?.plan_features?.advance_call_management?.access?.RECORDING && !isCampaignHours;
+    const showAi =
+      features?.plan_features?.advance_call_management?.access?.TRANSCRIPTION && !hideOnQueue;
+
+    return (
+      <>
+        <div className="acct-prefs">
+          {isOwnSettingsPage && companyPolicy.isActive && hasCompanyLockedFields && (
+            <div className="acct-note warn" role="note">
+              <p>{lockBannerText}</p>
+            </div>
+          )}
+
+          <AccountGroup
+            title="Calls"
+            description="How your calls are scheduled, recorded and shown to callers."
+          >
+            {isBussinessHours ? (
+              <AccountSettingRow
+                title="Business Hours"
+                titleError={
+                  (errors?.settings as any)?.operational_hours?.closed_hour_action?.value?.value ? (
+                    <ErrorTooltip
+                      text={
+                        (errors?.settings as any)?.operational_hours?.closed_hour_action?.value?.value
+                          ?.message
+                      }
+                    />
+                  ) : null
+                }
+                hint="When you are available for direct calls."
+                description={hoursSummary}
+                notes={businessHoursLockNotes}
+                dotOn={hoursSet}
+                chip={hoursChip}
+                chipTone={hoursSet ? 'on' : 'plain'}
+                canOpen={canEditField('business_hours')}
+                onOpen={() => openIfEditable('business_hours', 'bussinessHoursModal')}
+              />
+            ) : null}
+            {showRecording ? (
+              <AccountSettingRow
+                title="Automatic & On Demand Call Recording"
+                hint="Record calls automatically or on demand."
+                description={
+                  recordsAutomatically || recordsOnDemand
+                    ? `${recordsAutomatically ? 'Automatic' : ''} ${recordsAutomatically && recordsOnDemand ? '&' : ''} ${recordsOnDemand ? 'On Demand' : ''} call recording is enabled.`
+                    : 'Automatic & on demand call recording is disabled.'
+                }
+                notes={recordingLockNotes}
+                dotOn={recordsAutomatically || recordsOnDemand}
+                chip={recordingChip}
+                chipTone={recordsAutomatically || recordsOnDemand ? 'on' : 'plain'}
+                canOpen={canEditField('recording')}
+                onOpen={() => openIfEditable('recording', 'automaticRecordingModal')}
+              />
+            ) : null}
+            {!isCampaignHours && !hideOnQueue ? (
+              <AccountSettingRow
+                title="Display Number"
+                titleError={
+                  (errors?.settings as any)?.display_number?.masking?.value?.message ? (
+                    <ErrorTooltip
+                      text={(errors?.settings as any)?.display_number?.masking?.value?.message}
+                    />
+                  ) : null
+                }
+                hint="The number callers see when you call."
+                description={displaySummary}
+                notes={displayNumberLockNotes}
+                dotOn={displaySet}
+                chip={displayChip || 'Set'}
+                chipTone={displaySet ? 'on' : 'plain'}
+                canOpen={canEditField('display_number')}
+                onOpen={() => openIfEditable('display_number', 'displayNumberModal')}
+              />
+            ) : null}
+            {accountCallsExtra}
+          </AccountGroup>
+
+          {operational_hours?.holidays?.length && !isCampaignHours ? (
+            <div className="acct-card acct-prefs-days">
+              <div className="acct-card-h">
+                <h3 className="acct-card-title">Custom Days</h3>
+                {(errors?.settings as any)?.operational_hours?.holidays?.length && (
+                  <ErrorTooltip text={'Please fill all fields'} />
+                )}
+              </div>
+              <p className="acct-card-sub">
+                Dates with their own hours. Add or change them in Business Hours.
+              </p>
+              <div className="acct-prefs-table">
+                <HolidaysTable holidays={operational_hours?.holidays} />
+              </div>
+            </div>
+          ) : null}
+
+          {showAi ? (
+            <AccountGroup
+              title="AI"
+              description="Smart features that work on your call audio."
+              tag={accountAiTag}
+            >
+              <AccountSettingRow
+                title="Automatic Transcription"
+                hint="Turn recorded calls into text."
+                description={`Automatic transcription is ${transcriptionOn ? 'enabled' : 'disabled'}.`}
+                notes={transcriptionLockNotes}
+                dotOn={transcriptionOn}
+                chip={transcriptionOn ? 'On' : 'Off'}
+                chipTone={transcriptionOn ? 'on' : 'plain'}
+                control={
+                  <Switch
+                    aria-label="Automatic Transcription"
+                    checked={readToggle('settings.transcription')}
+                    disabled={!canEditField('transcription')}
+                    onCheckedChange={(checked) => {
+                      if (!canEditField('transcription')) return;
+                      writeToggle('settings.transcription', checked);
+                      /* AI monitoring reads the transcript, so it cannot stay on
+                         once transcription is off. */
+                      if (!checked) {
+                        writeToggle('settings.ai_call_monitoring', false);
+                      }
+                    }}
+                  />
+                }
+              />
+              <AccountSettingRow
+                title="AI Call Monitoring"
+                hint="Review calls with AI."
+                description="When enabled transcripts will be automatically triggered."
+                notes={aiMonitoringLockNotes}
+                dotOn={aiMonitoringOn}
+                chip={aiMonitoringOn ? 'On' : 'Off'}
+                chipTone={aiMonitoringOn ? 'on' : 'plain'}
+                control={
+                  <Switch
+                    aria-label="AI Call Monitoring"
+                    checked={readToggle('settings.ai_call_monitoring')}
+                    disabled={!canEditField('ai_call_monitoring')}
+                    onCheckedChange={(checked) => {
+                      if (!canEditField('ai_call_monitoring')) return;
+                      writeToggle('settings.ai_call_monitoring', checked);
+                      /* Monitoring has nothing to read without a transcript, so
+                         switching it on switches transcription on with it. */
+                      if (checked) {
+                        writeToggle('settings.transcription', true);
+                      }
+                    }}
+                  />
+                }
+              />
+            </AccountGroup>
+          ) : null}
+
+          <AccountGroup title="Regional" description="Where you work and how time is shown.">
+            <AccountSettingRow
+              title="Regional Settings"
+              titleError={
+                (errors.settings as any)?.operational_hours?.regional ? (
+                  <ErrorTooltip text="Regional settings are required" />
+                ) : null
+              }
+              hint="Country code and timezone."
+              description={
+                regionalSet ? `${regional?.timezone?.value}, ${regional?.country?.value}` : ''
+              }
+              notes={
+                <>
+                  {regionalLockNotes}
+                  {/* Which clock your hours are judged on, when it is not the one
+                      you would assume - see the classic row below. */}
+                  {isOwnSettingsPage && personalClock.fallsBackToUtc && (
+                    <p className="text-xs text-amber-700">
+                      {describePersonClock(personalClock, 'first')}
+                    </p>
+                  )}
+                </>
+              }
+              dotOn={regionalSet}
+              chip={regionalChip}
+              chipTone={regionalSet ? 'on' : 'plain'}
+              canOpen={canEditField('regional')}
+              onOpen={openRegionalDialog}
+            />
+          </AccountGroup>
+        </div>
+        {dialogs}
+      </>
+    );
+  }
+
   return (
     <>
       {/* `shrink-0`: this block is a flex item on screens whose step is a
@@ -342,29 +763,7 @@ const CommonSettingPermission: FC<any> = ({
             than in a support ticket. Shown only when something is actually locked. */}
         {isOwnSettingsPage && companyPolicy.isActive && hasCompanyLockedFields && (
           <div className="rounded-md border border-gray-200 bg-gray-50 p-3 text-xs text-gray-700">
-            {/* A lock can come from the company OR from this person's office, and the
-                two are changed by different administrators under different menus.
-                The banner names whichever is actually in force here; each greyed-out
-                control repeats it beside itself. */}
-            {lockedTiers.includes('office') && !lockedTiers.includes('company') ? (
-              <>
-                Some settings below are greyed out because they are set for everyone in your office.
-                An administrator can change them under{' '}
-                <strong>Company → Locations → Policies</strong>.
-              </>
-            ) : lockedTiers.includes('office') ? (
-              <>
-                Some settings below are greyed out because they are set for everyone by your company
-                or your office. An administrator can change them under{' '}
-                <strong>Company → Company Rules</strong> or{' '}
-                <strong>Company → Locations → Policies</strong>.
-              </>
-            ) : (
-              <>
-                Some settings below are greyed out because they are set for everyone by your company.
-                An administrator can change them under <strong>Company → Company Rules</strong>.
-              </>
-            )}
+            {lockBannerText}
           </div>
         )}
         {/* 'panel': one bordered `.mcm-setcard` group instead of a grid of
@@ -426,11 +825,7 @@ const CommonSettingPermission: FC<any> = ({
                     : ''}
                   {/* : 'Regional settings are not configured.'} */}
                 </p>
-                <CompanyLockNote show={isCompanyLocked('regional')} wording={companyPolicy.lockWording('regional')} />
-                <FrozenOwnValueNote
-                  show={isCompanyLocked('regional') && companyPolicy.freezesOwnValue('regional')}
-                  note={companyPolicy.lockNote('regional')}
-                />
+                {regionalLockNotes}
                 {/* WHICH CLOCK YOUR HOURS ARE ACTUALLY JUDGED ON.
                   *
                   * The product says opening hours follow your location's
@@ -538,11 +933,7 @@ const CommonSettingPermission: FC<any> = ({
                           : getWeeklyScheduleName(operational_hours?.value)}
                     </p>
                   )}
-                  <CompanyLockNote show={isCompanyLocked('business_hours')} wording={companyPolicy.lockWording('business_hours')} />
-                <FrozenOwnValueNote
-                  show={isCompanyLocked('business_hours') && companyPolicy.freezesOwnValue('business_hours')}
-                  note={companyPolicy.lockNote('business_hours')}
-                />
+                  {businessHoursLockNotes}
                 </div>
                 <Button
                   type="button"
@@ -571,11 +962,7 @@ const CommonSettingPermission: FC<any> = ({
                         ? `${recording?.automatic?.enabled ? 'Automatic' : ''} ${recording?.automatic?.enabled && recording?.on_demand?.enabled ? '&' : ''} ${recording?.on_demand?.enabled ? 'On Demand' : ''} call recording is enabled.`
                         : 'Automatic & on demand call recording is disabled.'}
                     </p>
-                    <CompanyLockNote show={isCompanyLocked('recording')} wording={companyPolicy.lockWording('recording')} />
-                <FrozenOwnValueNote
-                  show={isCompanyLocked('recording') && companyPolicy.freezesOwnValue('recording')}
-                  note={companyPolicy.lockNote('recording')}
-                />
+                    {recordingLockNotes}
                   </div>
                   <Button
                     type="button"
@@ -603,11 +990,7 @@ const CommonSettingPermission: FC<any> = ({
                         Automatic transcription is{' '}
                         {readToggle('settings.transcription') ? 'enabled' : 'disabled'}.
                       </p>
-                      <CompanyLockNote show={isCompanyLocked('transcription')} wording={companyPolicy.lockWording('transcription')} />
-                <FrozenOwnValueNote
-                  show={isCompanyLocked('transcription') && companyPolicy.freezesOwnValue('transcription')}
-                  note={companyPolicy.lockNote('transcription')}
-                />
+                      {transcriptionLockNotes}
                     </div>
                     <Switch
                       checked={readToggle('settings.transcription')}
@@ -633,11 +1016,7 @@ const CommonSettingPermission: FC<any> = ({
                         {/* AI Call Monitoring is{' '}
                     {watch('settings.ai_call_monitoring') ? 'enabled' : 'disabled'}. */}
                       </p>
-                      <CompanyLockNote show={isCompanyLocked('ai_call_monitoring')} wording={companyPolicy.lockWording('ai_call_monitoring')} />
-                <FrozenOwnValueNote
-                  show={isCompanyLocked('ai_call_monitoring') && companyPolicy.freezesOwnValue('ai_call_monitoring')}
-                  note={companyPolicy.lockNote('ai_call_monitoring')}
-                />
+                      {aiMonitoringLockNotes}
                     </div>
                     <Switch
                       checked={readToggle('settings.ai_call_monitoring')}
@@ -674,11 +1053,7 @@ const CommonSettingPermission: FC<any> = ({
                   <p className="text-gray-800 truncate text-sm">
                     {maskingSummary(display_number?.masking)}
                   </p>
-                  <CompanyLockNote show={isCompanyLocked('display_number')} wording={companyPolicy.lockWording('display_number')} />
-                <FrozenOwnValueNote
-                  show={isCompanyLocked('display_number') && companyPolicy.freezesOwnValue('display_number')}
-                  note={companyPolicy.lockNote('display_number')}
-                />
+                  {displayNumberLockNotes}
                 </div>
                 <Button
                   type="button"
@@ -755,65 +1130,7 @@ const CommonSettingPermission: FC<any> = ({
         ) : null}
       </div>
 
-      {modalState?.roleModal && (
-        <RoleModal
-          modalState={modalState?.roleModal}
-          setModalState={() => closeModal('roleModal')}
-          data={data}
-        />
-      )}
-      <RegionalModal
-        modalState={modalState?.regionalModal}
-        setModalState={(val) => {
-          if (val) {
-            openModal('regionalModal');
-          } else {
-            closeModal('regionalModal');
-          }
-        }}
-        initialRegionalSettings={initialRegionalSettings}
-        data={data}
-      />
-      {modalState?.voicemailModal && (
-        <VoiceMailConfigureModal
-          modalState={modalState?.voicemailModal}
-          setModalState={() => closeModal('voicemailModal')}
-          data={data}
-        />
-      )}
-      {modalState?.bussinessHoursModal && !isCampaignHours && (
-        <BussinessHoursModal
-          modalState={modalState?.bussinessHoursModal}
-          setModalState={() => closeModal('bussinessHoursModal')}
-          setError={(value) => setBussinessHourEror(value)}
-          data={data}
-          selectedUserExt={selectedUserExt}
-          closedHoursOwnedElsewhere={closedHoursOwnedElsewhere}
-        />
-      )}
-      {modalState?.bussinessHoursModal && isCampaignHours && (
-        <CampaignBussinessHoursModal
-          modalState={modalState?.bussinessHoursModal}
-          setModalState={() => closeModal('bussinessHoursModal')}
-          setError={(value) => setBussinessHourEror(value)}
-          data={data}
-        />
-      )}
-      {modalState?.automaticRecordingModal && (
-        <AutomaticCallRecordingModal
-          modalState={modalState?.automaticRecordingModal}
-          setModalState={() => closeModal('automaticRecordingModal')}
-          data={data}
-          origin={origin}
-        />
-      )}
-      {modalState?.displayNumberModal && (
-        <DisplayNumberModal
-          modalState={modalState?.displayNumberModal}
-          setModalState={() => closeModal('displayNumberModal')}
-          data={data}
-        />
-      )}
+      {dialogs}
     </>
   );
 };
