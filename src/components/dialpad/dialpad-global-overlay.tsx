@@ -11,6 +11,7 @@ import {
 import { useLocation } from 'react-router-dom';
 import Dialpad from '.';
 import ScreenCaptureController from './screen-capture-controller';
+import OnCallBar from '@/components/on-call-bar';
 import type { DialpadMaxiTab } from './components/dialpad-maxi-side-panel';
 
 type DragPosition = {
@@ -396,17 +397,25 @@ const DialpadGlobalOverlay = () => {
 
   if (isDialpadRoute) return null;
 
+  /* Away from Phone, a live call that the dialpad would show in its micro
+     size is shown as the on-call bar instead: the same call, every control,
+     across the bottom of the page. A campaign keeps its own full screen, and a
+     dialpad somebody opened at full size stays as it is. */
+  const showOnCallBar = !isCampaignDialer && hasLiveCall && (!isDialpadOpen || modalSize === 'micro');
+  const showDialpadFrame = isDialpadOpen && !showOnCallBar;
+
   return (
     <>
       {/* Agent screen capture lives beside the dialpad, not inside it: its
           pill must stay visible while the dialpad is closed. */}
       <ScreenCaptureController />
+      <OnCallBar enabled={showOnCallBar} />
     <div
       ref={overlayRef}
-      aria-hidden={!isDialpadOpen}
+      aria-hidden={!showDialpadFrame}
       className={`pointer-events-none fixed inset-0 z-[1300] overflow-hidden ${
         isFullPage ? 'p-0' : 'p-4'
-      } ${isDialpadOpen ? 'visible' : 'invisible'}`}
+      } ${showDialpadFrame ? 'visible' : 'invisible'}`}
     >
       <div
         ref={draggableNodeRef}
