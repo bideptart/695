@@ -369,6 +369,36 @@ const clone = (value) => JSON.parse(JSON.stringify(value));
     deepEqual(value.incoming_calls.device_options, REAL_CALL_FORWARDING.incoming_calls.device_options));
 }
 
+{
+  /* Round 2 (5 Oct 2026): the Do Not Disturb schedule and priority callers
+     are this page's keys too; presence still is not. */
+  ok('P3.7 phone: owns dnd_schedule and priority_callers',
+    ['dnd_schedule', 'priority_callers'].every((key) => ACCOUNT_PAGES.phone.owns.includes(key)));
+  ok('P3.8 phone: still does not own the presence', !ACCOUNT_PAGES.phone.owns.includes('status'));
+
+  const stored = {
+    ...clone(REAL_CALL_FORWARDING),
+    dnd_schedule: { enabled: true, days: ['mon'], start: '18:00', end: '08:00' },
+    priority_callers: { enabled: true, list: [{ name: 'Mum', number: '+12125550123' }] },
+  };
+  const written = {
+    forward_calls: { enabled: false },
+    dnd: false,
+    dnd_schedule: { enabled: false, days: ['mon', 'tue'], start: '19:00', end: '07:00' },
+    priority_callers: { enabled: true, list: [] },
+  };
+  const value = mergeCallForwarding(clone(stored), written);
+  const report = checkSectionIsolation({ stored, next: value, owns: ACCOUNT_PAGES.phone.owns });
+  is('P3.9 phone: a round-2 save erases nothing', report.erased, []);
+  is('P3.10 phone: and alters nothing it does not own', report.altered, []);
+  ok('P3.11 phone: the presence survives a round-2 save', value.status === 'online');
+  /* A writer that does not list the new keys (the admin drawer, the presence
+     menu, the immediate DND switch) carries them through the merge. */
+  const other = mergeCallForwarding(clone(stored), { dnd: true });
+  ok('P3.12 phone: a dnd-only write keeps the schedule', deepEqual(other.dnd_schedule, stored.dnd_schedule));
+  ok('P3.13 phone: and the priority list', deepEqual(other.priority_callers, stored.priority_callers));
+}
+
 /* ---- /account/notifications ---------------------------------------------- */
 
 {

@@ -420,8 +420,20 @@ export const ACCOUNT_PAGES: Record<AccountPageId, AccountPageContract> = {
        32 rows — is NOT, and is the key this screen must carry through untouched.
        Posting it was a real bug once: it moved the person's queue rows to On
        Break whenever the stored status was not "online", so saving a ring time
-       could log an agent out of their queues. */
-    owns: ['forward_calls', 'incoming_calls', 'outgoing_calls', 'busy_action', 'dnd'],
+       could log an agent out of their queues.
+       `dnd_schedule` and `priority_callers` (round 2, 5 Oct 2026) are owned
+       too: the Do Not Disturb schedule and the priority-callers card, built in
+       its request object by `buildDndExtrasPayload` (lib/phone-dnd-extras.ts).
+       Stored, not yet read by the switch. */
+    owns: [
+      'forward_calls',
+      'incoming_calls',
+      'outgoing_calls',
+      'busy_action',
+      'dnd',
+      'dnd_schedule',
+      'priority_callers',
+    ],
   },
   notifications: {
     url: '/account/notifications',

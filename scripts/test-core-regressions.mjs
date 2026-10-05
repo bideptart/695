@@ -64,6 +64,17 @@ try {
   copyFileSync(join(root, 'tests', 'conference-member-identity-test.cjs'), join(tests, 'conference-member-identity-test.cjs'));
   run(process.execPath, [join(tests, 'conference-member-identity-test.cjs')]);
 
+  /* My Phone, round 2: the Do Not Disturb schedule and priority callers -
+     masking, validation, safe reading of a stored value, what the save adds,
+     and that the immediate DND switch keeps both keys. A block of its own so
+     it merges cleanly; it reuses the save-confirmed-dnd bundle made above. */
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/lib/phone-dnd-extras.ts', '--bundle', '--platform=node', '--format=cjs',
+    `--outfile=${join(tests, 'phone-dnd-extras.build.cjs')}`,
+  ]);
+  copyFileSync(join(root, 'tests', 'phone-dnd-extras-test.cjs'), join(tests, 'phone-dnd-extras-test.cjs'));
+  run(process.execPath, [join(tests, 'phone-dnd-extras-test.cjs')]);
+
   /* The pricing page rendered, not just the libraries under it. Its own runner
      compiles the component tree fresh, so it is spawned from the repo rather
      than copied into the scratch fixture. Added 19 Sep, after a merge left the

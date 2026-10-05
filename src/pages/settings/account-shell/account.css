@@ -1444,3 +1444,217 @@
 .mcm-page .mcm-account .acct-check.warn .acct-chip.warn {
   background: var(--surface);
 }
+
+/* ---------- My Phone — round 2 (5 Oct 2026) ----------
+ * The Do Not Disturb schedule (inside the DND card) and the Priority callers
+ * card. Both are saved with "Save call handling" and flagged as not yet
+ * followed by the phone system. Day chips and time inputs wrap at 375px. */
+.mcm-page .mcm-account .acct-dnds {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.mcm-page .mcm-account .acct-dnds-h {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.mcm-page .mcm-account .acct-dnds-t {
+  min-width: 0;
+}
+.mcm-page .mcm-account .acct-dnds-t h5 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.mcm-page .mcm-account .acct-dnds-t p,
+.mcm-page .mcm-account .acct-dnds-note,
+.mcm-page .mcm-account .acct-prio-note {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-3);
+}
+.mcm-page .mcm-account .acct-dnds-note {
+  margin-top: 10px;
+}
+.mcm-page .mcm-account .acct-dnds-b {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+.mcm-page .mcm-account .acct-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.mcm-page .mcm-account .acct-day {
+  min-width: 40px;
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-2);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+.mcm-page .mcm-account .acct-day:hover {
+  border-color: var(--accent);
+}
+.mcm-page .mcm-account .acct-day.on {
+  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.mcm-page .mcm-account .acct-day:focus-visible,
+.mcm-page .mcm-account .acct-time input:focus-visible,
+.mcm-page .mcm-account .acct-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.mcm-page .mcm-account .acct-times {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+.mcm-page .mcm-account .acct-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+.mcm-page .mcm-account .acct-time input,
+.mcm-page .mcm-account .acct-input {
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  font-size: 13px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.mcm-page .mcm-account .acct-time input[aria-invalid='true'],
+.mcm-page .mcm-account .acct-input[aria-invalid='true'] {
+  border-color: var(--crit);
+}
+.mcm-page .mcm-account .acct-times-arrow {
+  color: var(--ink-4);
+}
+.mcm-page .mcm-account .acct-times-hint {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.mcm-page .mcm-account .acct-field-err {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--crit);
+}
+/* The flag is long; let it wrap rather than push the page wider at 375px. */
+.mcm-page .mcm-account .acct-prio .acct-mch .mcm-setrow-flag,
+.mcm-page .mcm-account .acct-dnds-t .mcm-setrow-flag {
+  white-space: normal;
+}
+.mcm-page .mcm-account .acct-prio-area {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+  transition: opacity 0.15s;
+}
+.mcm-page .mcm-account .acct-prio-area.off {
+  opacity: 0.45;
+}
+.mcm-page .mcm-account .acct-prio-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.mcm-page .mcm-account .acct-prio-name {
+  flex: 1 1 140px;
+}
+.mcm-page .mcm-account .acct-prio-num {
+  flex: 1 1 170px;
+}
+.mcm-page .mcm-account .acct-prio-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.mcm-page .mcm-account .acct-prio-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 12px;
+}
+.mcm-page .mcm-account .acct-prio-row + .acct-prio-row {
+  border-top: 1px solid var(--line);
+}
+.mcm-page .mcm-account .acct-prio-av {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent-ink);
+  background: var(--accent-wash);
+  border-radius: 50%;
+}
+.mcm-page .mcm-account .acct-prio-m {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+.mcm-page .mcm-account .acct-prio-m b {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+}
+.mcm-page .mcm-account .acct-prio-n {
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  color: var(--ink-3);
+}
+.mcm-page .mcm-account .acct-prio-empty {
+  padding: 14px;
+}
+@media (max-width: 420px) {
+  .mcm-page .mcm-account .acct-day {
+    min-width: 0;
+    flex: 1 1 calc(25% - 6px);
+    padding: 0 6px;
+  }
+  .mcm-page .mcm-account .acct-time input {
+    width: 112px;
+  }
+  .mcm-page .mcm-account .acct-prio-add .acct-input {
+    flex-basis: 100%;
+  }
+}
