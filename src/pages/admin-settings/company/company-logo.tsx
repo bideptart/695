@@ -30,9 +30,7 @@ import {
   readStoredLogo,
 } from '@/lib/company-logo';
 
-/* `inline`: just the logo box and its buttons, for sitting inside the
-   company card (Company & Locations). Default: its own setting card. */
-const CompanyLogo = ({ inline = false }: { inline?: boolean }) => {
+const CompanyLogo = () => {
   const queryClient = useQueryClient();
   const { user } = useUser();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -128,63 +126,6 @@ const CompanyLogo = ({ inline = false }: { inline?: boolean }) => {
     }
   };
 
-  const controls = (
-    <div className={`flex flex-wrap items-center gap-4 ${inline ? '' : 'py-2'}`}>
-      <div className="flex h-16 w-40 shrink-0 items-center justify-center rounded-lg border border-dashed border-gray-300 bg-gray-50 px-3">
-        {src ? (
-          <AuthenticatedImage
-            src={src}
-            alt="Your company logo"
-            className="max-h-12 max-w-full object-contain"
-          />
-        ) : (
-          <span className="text-xs text-gray-500">No logo yet</span>
-        )}
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={busy}
-            onClick={() => fileInput.current?.click()}
-          >
-            {busy ? 'Uploading…' : fileName ? 'Replace' : 'Upload'}
-          </Button>
-          {fileName ? (
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={busy || removing}
-              onClick={() => removeLogo()}
-            >
-              Remove
-            </Button>
-          ) : null}
-        </div>
-        <p className="text-xs text-gray-600">PNG with transparent background.</p>
-      </div>
-
-      <input
-        ref={fileInput}
-        type="file"
-        accept={ACCEPTED_LOGO_TYPES.join(',')}
-        className="hidden"
-        onChange={onChoose}
-      />
-    </div>
-  );
-
-  if (inline) {
-    return (
-      <div className="flex flex-col gap-1.5">
-        <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Logo</p>
-        {controls}
-      </div>
-    );
-  }
-
   return (
     <SettingCard
       title="Company logo"
@@ -193,7 +134,51 @@ const CompanyLogo = ({ inline = false }: { inline?: boolean }) => {
          once there is a logo to be active. */
       status={src ? 'active' : undefined}
     >
-      {controls}
+      <div className="flex flex-wrap items-center gap-4 py-2">
+        <div className="flex h-16 w-40 shrink-0 items-center justify-center rounded-lg border border-dashed border-gray-300 bg-gray-50 px-3">
+          {src ? (
+            <AuthenticatedImage
+              src={src}
+              alt="Your company logo"
+              className="max-h-12 max-w-full object-contain"
+            />
+          ) : (
+            <span className="text-xs text-gray-500">No logo yet</span>
+          )}
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => fileInput.current?.click()}
+            >
+              {busy ? 'Uploading…' : fileName ? 'Replace' : 'Upload'}
+            </Button>
+            {fileName ? (
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={busy || removing}
+                onClick={() => removeLogo()}
+              >
+                Remove
+              </Button>
+            ) : null}
+          </div>
+          <p className="text-xs text-gray-600">PNG with transparent background.</p>
+        </div>
+
+        <input
+          ref={fileInput}
+          type="file"
+          accept={ACCEPTED_LOGO_TYPES.join(',')}
+          className="hidden"
+          onChange={onChoose}
+        />
+      </div>
     </SettingCard>
   );
 };
