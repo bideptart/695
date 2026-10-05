@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dndIsOn, mergeCallForwarding } from './call-forwarding-record';
+import { callerIdFromChoice, dndIsOn, mergeCallForwarding } from './call-forwarding-record';
 
 const stored = {
   forward_calls: { enabled: false, type: 'VOICEMAIL', value: '1000' },
@@ -78,4 +78,14 @@ test('dndIsOn matches the router: true or an enabled block is on, anything else 
   assert.equal(dndIsOn({ enabled: false }), false);
   assert.equal(dndIsOn({ enabled: 'yes' }), false);
   assert.equal(dndIsOn([]), false);
+});
+
+test('callerIdFromChoice writes the shape the server writes for My Phone: + and 10-14 digits', () => {
+  assert.equal(callerIdFromChoice('14155550100'), '+14155550100');
+  assert.equal(callerIdFromChoice('+1 (415) 555-0100'), '+14155550100');
+  assert.equal(callerIdFromChoice('0044 7700 900123'), '+447700900123');
+  assert.equal(callerIdFromChoice(''), null);
+  assert.equal(callerIdFromChoice(undefined), null);
+  assert.equal(callerIdFromChoice('1234'), null);
+  assert.equal(callerIdFromChoice('123456789012345'), null);
 });

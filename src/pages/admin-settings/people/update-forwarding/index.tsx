@@ -35,7 +35,7 @@ import Loader from '@/components/custom/loader';
 import CustomAvatar from '@/components/custom/custom-avatar';
 import CommonSettingPermission from '@/components/common-settings';
 import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
-import { mergeCallForwarding } from '@/lib/call-forwarding-record';
+import { callerIdFromChoice, dndIsOn, mergeCallForwarding } from '@/lib/call-forwarding-record';
 import {
   ROLE_TEMPLATES_KEY,
   describeStarterOffer,
@@ -532,7 +532,7 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ drawerState, setDrawerSta
         type_label: callRules?.forwardCall?.type?.label,
         personal: callRules?.forwardCall?.personal,
       },
-      dnd: callRules?.doNotDisturb,
+      dnd: callRules?.doNotDisturb === true,
       incoming_calls: {
         enabled: callRules?.incomingCall?.enabled,
         device_options: transformPayloadNew(deviceOptionsSorted),
@@ -579,7 +579,11 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ drawerState, setDrawerSta
       first_name: basic?.first_name,
       last_name: basic?.last_name,
       job_title: basic?.job_title,
-      caller_id: basic?.caller_id,
+      /* The switch dials out with users.caller_id, and this endpoint only
+         writes it when sent. So the chosen Default Caller ID goes here too,
+         as My Phone's own save does; no choice keeps the stored value. */
+      caller_id:
+        callerIdFromChoice(callRules?.outgoingCall?.defaultCallerId?.value) || basic?.caller_id,
       /* The photo, passed through exactly as stored. The server writes
          `profile = profile ?? null` on every update, so leaving it out of this
          payload wiped the person's photo on every save from this drawer. This
@@ -847,7 +851,7 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ drawerState, setDrawerSta
             })),
         });
 
-        setValue(`callRules.doNotDisturb`, callHandlingData?.dnd || false);
+        setValue(`callRules.doNotDisturb`, dndIsOn(callHandlingData?.dnd));
 
         setValue('callRules.outgoingCall', {
           enabled: callHandlingData?.outgoing_calls?.enabled || false,

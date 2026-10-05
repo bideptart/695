@@ -19,6 +19,12 @@ import { describeBusyAction, readBusyActionForm } from '@/lib/busy-action';
 import { LockedFieldNote, SettingSource } from '@/components/mcm/setting-source';
 import type { ResolvedSetting } from '@/lib/settings-resolver';
 
+/* The order person_call_plan (dialplan_service.py) checks them in. */
+const RULE_ORDER_HELP =
+  'Do Not Disturb set from the status menu is checked first, then Forward All Calls, then the ' +
+  'Do Not Disturb switch, then opening hours and When Already On A Call. Only if none applies ' +
+  'do the devices ring. Whatever is still unanswered falls to the last rule.';
+
 const collapseInitialState = {
   forwardCall: false,
   incomingCall: false,
@@ -759,8 +765,7 @@ const CallRules: FC<CallRulesProps> = ({
             {rulesTooltip}
           </h3>
           <p>
-            Forward All Calls is checked before Do Not Disturb. Only if both are off do your
-            devices ring. Whatever is still unanswered falls to the last rule.
+            {RULE_ORDER_HELP}
           </p>
         </div>
 
@@ -871,8 +876,7 @@ const CallRules: FC<CallRulesProps> = ({
             {rulesTooltip}
           </div>
           <div className="mcm-fsec-d">
-            Forward All Calls is checked before Do Not Disturb. Only if
-            both are off do your devices ring. Whatever is still unanswered falls to the last rule.
+            {RULE_ORDER_HELP}
           </div>
         </div>
 
@@ -913,6 +917,39 @@ const CallRules: FC<CallRulesProps> = ({
               {forwardActions}
             </div>
           )}
+        </div>
+
+        {/* Do Not Disturb (`call_forwarding.dnd`). The switch sends direct
+            calls to the person's own voicemail; Forward All Calls, when on,
+            is checked before it. */}
+        <div className="mcm-rule">
+          <span className="block">
+            <div className="mcm-rule-h">
+              <div className="mcm-rule-t">
+                <span className={`mcm-dot${dndOn ? ' bad' : ''}`} />
+                <label htmlFor="doNotDisturb" className="cursor-pointer truncate">
+                  Do Not Disturb
+                </label>
+                <span className="mcm-rule-rank">{dndOn ? 'On · straight to voicemail' : 'Off'}</span>
+              </div>
+              <div className="flex items-center gap-3">
+                <Switch
+                  id="doNotDisturb"
+                  className="cursor-pointer"
+                  checked={dndOn}
+                  onCheckedChange={(checked) => setValue('callRules.doNotDisturb', checked === true)}
+                />
+              </div>
+            </div>
+          </span>
+          {dndOn ? (
+            <div className="mcm-rule-b">
+              <p className="text-sm leading-relaxed text-gray-700">
+                Direct calls go to voicemail without ringing any device. Forward All Calls, when
+                it is on, still takes the call first.
+              </p>
+            </div>
+          ) : null}
         </div>
 
         {/* <div className="border border-gray-200 bg-white rounded-xl p-3">
