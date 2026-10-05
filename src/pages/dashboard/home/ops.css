@@ -3413,37 +3413,3 @@
     min-height: 0;
   }
 }
-
-/* Setup strip colour. It was the same white as every card below it, so the
-   one row about the account itself did not stand out. While steps are left it
-   sits on a soft blue wash; with all four done it turns a quiet green, the
-   ring and ticks follow, and the count reads "4 / 4 · All set". */
-.home-v3 .ops-setup {
-  border-color: #d6e2ff;
-  background: linear-gradient(90deg, #eef3ff 0%, #f7f9ff 100%);
-}
-.home-v3 .ops-setup.is-complete {
-  border-color: #bfe8d4;
-  background: linear-gradient(90deg, #e8f8f0 0%, #f5fcf8 100%);
-}
-.home-v3 .ops-setup.is-complete .ops-ring-fill {
-  stroke: #0f9d63;
-}
-.home-v3 .ops-setup.is-complete .ops-setup-count {
-  color: #0b7a4c;
-}
-.home-v3 .ops-setup.is-complete .ops-step.is-done .ops-check {
-  border-color: #0f9d63;
-  background: #0f9d63;
-}
-.dark .home-v3 .ops-setup {
-  border-color: rgba(91, 141, 255, 0.28);
-  background: linear-gradient(90deg, rgba(37, 99, 235, 0.16) 0%, rgba(37, 99, 235, 0.06) 100%);
-}
-.dark .home-v3 .ops-setup.is-complete {
-  border-color: rgba(45, 212, 150, 0.3);
-  background: linear-gradient(90deg, rgba(16, 185, 129, 0.16) 0%, rgba(16, 185, 129, 0.05) 100%);
-}
-.dark .home-v3 .ops-setup.is-complete .ops-setup-count {
-  color: #5fd3a2;
-}
