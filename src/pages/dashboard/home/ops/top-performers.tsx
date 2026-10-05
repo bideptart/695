@@ -36,6 +36,26 @@ const initials = (name: string) =>
     .map((part) => part[0]?.toUpperCase() || '')
     .join('') || '—';
 
+const Ring = ({ percent }: { percent: number }) => {
+  const r = 15;
+  const c = 2 * Math.PI * r;
+  const share = Math.min(1, Math.max(0, percent / 100));
+  return (
+    <svg className="ops-perf-ring" viewBox="0 0 38 38" aria-hidden="true">
+      <circle cx="19" cy="19" r={r} className="track" />
+      <circle
+        cx="19"
+        cy="19"
+        r={r}
+        className="fill"
+        strokeDasharray={c.toFixed(1)}
+        strokeDashoffset={(c * (1 - share)).toFixed(1)}
+        transform="rotate(-90 19 19)"
+      />
+    </svg>
+  );
+};
+
 /** extension → calls that person answered, from the call log. */
 const answeredByExtension = (rows: any[]) => {
   const counts = new Map<string, number>();
@@ -48,13 +68,7 @@ const answeredByExtension = (rows: any[]) => {
   return counts;
 };
 
-const TopPerformers = ({
-  members,
-  myExtension,
-}: {
-  members: Performer[];
-  myExtension?: string;
-}) => {
+const TopPerformers = ({ members, myExtension }: { members: Performer[]; myExtension?: string }) => {
   const navigate = useNavigate();
 
   const week = useMemo(() => rangeOf('7d'), []);
@@ -87,12 +101,7 @@ const TopPerformers = ({
     <section className="ops-card ops-perf h3-rise" aria-label="Top performers">
       <div className="ops-card-head">
         <div>
-          <h3 className="ops-with-icon">
-            <span className="ops-card-icon" aria-hidden="true">
-              <Ic n="star" size={15} />
-            </span>
-            Top Performers
-          </h3>
+          <h3>Top Performers</h3>
           <p>Ranked by calls answered</p>
         </div>
         <span className="ops-badge">This week</span>
@@ -106,13 +115,9 @@ const TopPerformers = ({
             const share = top ? Math.round((member.calls / top) * 100) : 0;
             const isMe = Boolean(myExtension && member.extension === myExtension);
             return (
-              <li
-                key={`${member.extension}-${member.name}`}
-                className={`${index === 0 ? 'is-first' : ''} rank-${index + 1}`}
-              >
-                {/* Gold, silver and bronze badges for the first three. */}
+              <li key={`${member.extension}-${member.name}`} className={index === 0 ? 'is-first' : ''}>
                 <span className="ops-perf-rank" aria-hidden="true">
-                  {index + 1}
+                  {index === 0 ? <Ic n="star" size={12} /> : index + 1}
                 </span>
                 <span className="ops-avatar" style={avatarTint(member.name)} aria-hidden="true">
                   {initials(member.name)}
@@ -135,8 +140,6 @@ const TopPerformers = ({
                     <b className="ops-mono">{member.calls}</b>
                     <span>calls</span>
                   </span>
-                  {/* The ring that sat here repeated the bar's share as a bare
-                      100 / 24 / 2, which read as a score; the bar says it. */}
                   {member.trend === null ? (
                     <span className="tr is-none">new</span>
                   ) : (
@@ -144,6 +147,13 @@ const TopPerformers = ({
                       {member.trend < 0 ? '↓' : '↑'} {Math.abs(member.trend)}%
                     </span>
                   )}
+                </span>
+                <span
+                  className="ops-perf-share"
+                  title={`${share}% of the most calls answered this week`}
+                >
+                  <Ring percent={share} />
+                  <span className="ops-mono v">{share}</span>
                 </span>
               </li>
             );
@@ -153,11 +163,7 @@ const TopPerformers = ({
         <p className="ops-empty">Nobody has answered a call in the last 7 days.</p>
       )}
 
-      <button
-        type="button"
-        className="ops-link ops-perf-foot"
-        onClick={() => navigate('/performance')}
-      >
+      <button type="button" className="ops-link ops-perf-foot" onClick={() => navigate('/performance')}>
         Full leaderboard
         <Ic n="chev" size={12} />
       </button>
