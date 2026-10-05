@@ -3,14 +3,13 @@ import CustomSelect from '@/components/custom/custom-select';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { useUser } from '@/hooks/use-user';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { userInitialState } from '../../../constants';
-import { useMutation, useQuery } from '@tanstack/react-query';
-import { getRoleList, getUserList, validateUser } from '@/services/api';
+import { useQuery } from '@tanstack/react-query';
+import { getRoleList, getUserList, listDeletedMembers, validateUser } from '@/services/api';
 import PhoneInput from 'react-phone-input-2';
 import 'react-phone-input-2/lib/style.css';
 import type { ISELECTVALUE } from '@/interfaces/api-interfaces';
-import { useGetSite } from '@/hooks/common';
 import OrderSummary from '../order-summary';
 import { Label } from '@/components/ui/label';
 import ErrorTooltip from '@/components/custom/error-tooltip';
@@ -33,6 +32,15 @@ import {
   summariseClashes,
 } from '@/lib/invite-duplicates';
 import { fetchAllPages, PEOPLE_MAX_PAGES } from '@/lib/fetch-all-pages';
+import { EMAIL_MAX, NAME_MAX } from '../schema';
+import { useInviteSites } from '../invite-sites';
+import {
+  MAX_PEOPLE_PER_INVITE,
+  inviteBlockedReason,
+  maxPeopleInInvite,
+  overLimitReason,
+  purchasableSeats as seatsForSale,
+} from '../invite-limits';
 
 type User = typeof userInitialState;
 type ValidationErrorMap = {
@@ -57,13 +65,9 @@ const TriangleRight = ({ className = '' }: { className?: string }) => (
   </svg>
 );
 
-const debounce = (fn: any, delay: any) => {
-  let timer: any;
-  return (...args: any) => {
-    clearTimeout(timer);
-    timer = setTimeout(() => fn(...args), delay);
-  };
-};
+/* Exported for the parent form, which holds the server's answers so they
+   survive going to step 2 and Back. */
+export type { ValidationErrorMap };
 
 const AddUserInfo = ({
   setIspaymentRequired,
@@ -71,6 +75,8 @@ const AddUserInfo = ({
   setIsUserValidatorError,
   dataGetMyPlanDetails,
   setPaymentCalculation,
+  validationErrors,
+  setValidationErrors,
 }: any) => {
   const {
     register,
@@ -87,13 +93,12 @@ const AddUserInfo = ({
      card header says whose it is. */
   const [page, setPage] = useState(0);
 
-  const [validationErrors, setValidationErrors] = useState<ValidationErrorMap>({});
   const formFieldArrayInstance = useFieldArray({
     control: control,
     name: 'users',
   });
 
-  const { data: companySiteList, isLoading } = useGetSite();
+  const { data: companySiteList, isLoading } = useInviteSites();
 
   const { data: roleList = [], isPending } = useQuery({
     queryKey: ['useRolesList', false],
@@ -181,13 +186,34 @@ const AddUserInfo = ({
     );
   };
 
+  /* People removed in the last 72 hours keep their address until the window
+     ends; the server then refuses a new person with it. Same key and call as
+     the Removed tab, so this costs nothing extra there. */
+  const { data: removedPeople = [] } = useQuery({
+    queryKey: ['directoryRemovedPeople'],
+    queryFn: listDeletedMembers,
+    select: (res: any) => {
+      const rows = res?.data?.data?.result?.rows;
+      return Array.isArray(rows) ? rows : [];
+    },
+    retry: false,
+    staleTime: 60 * 1000,
+  });
+
   /* The same person typed twice, or somebody who is already here. The platform
      cannot find either — two unsaved rows are not "taken" yet, and its check
      spans every company it hosts rather than just this one. */
-  const clashes = useMemo(() => findInviteClashes({ rows: users, roster }), [users, roster]);
-  const { plan_info, user_info = {}, company_info } = user || {};
-  const isPlanExpired = company_info?.plan_status === 'EXPIRED';
-  const isTrial = company_info?.is_trial === 'Y';
+  const clashes = useMemo(
+    () => findInviteClashes({ rows: users, roster, removed: removedPeople }),
+    [users, roster, removedPeople],
+  );
+  const { user_info = {} } = user || {};
+  /* The phone box starts on the chosen location's country, not always the US. */
+  const siteCountry = String(
+    (companySiteList || []).find((site: any) => site?.uuid === watch('site')?.value)?.country || '',
+  ).trim();
+  const phoneCountry = /^[A-Za-z]{2}$/.test(siteCountry) ? siteCountry.toLowerCase() : 'us';
+  const blockedReason = inviteBlockedReason(user, dataGetMyPlanDetails);
 
   const planCost = dataGetMyPlanDetails?.current_plan_details?.discount_enabled
     ? dataGetMyPlanDetails?.current_plan_details?.discount_price || 0
@@ -234,35 +260,26 @@ const AddUserInfo = ({
       cost,
     };
   }, [users, dataGetMyPlanDetails, planCost]);
-  const { mutate: mutateValidateUser } = useMutation({
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    mutationFn: ({ index, ...payload }: any) => validateUser(payload),
+  const setFieldError = (index: number, type: string, message?: string) =>
+    setValidationErrors((prev: ValidationErrorMap) => ({
+      ...prev,
+      [index]: { ...prev?.[index], [type]: message },
+    }));
 
-    onSuccess: (_, variables) => {
-      const { index, type } = variables;
-
-      setValidationErrors((prev) => ({
-        ...prev,
-        [index]: {
-          ...prev[index],
-          [type]: undefined,
-        },
-      }));
-    },
-
-    onError: (err: any, variables) => {
-      const { index, type } = variables;
-      const errMsg = err?.response?.data?.message;
-
-      setValidationErrors((prev) => ({
-        ...prev,
-        [index]: {
-          ...prev[index],
-          [type]: errMsg,
-        },
-      }));
-    },
-  });
+  /* Rows are numbered by position, so the server's answers move with them. */
+  const dropRowErrors = (removedIndexes: number[]) => {
+    const gone = new Set(removedIndexes);
+    setValidationErrors((prev: ValidationErrorMap) => {
+      const next: ValidationErrorMap = {};
+      Object.keys(prev || {})
+        .map(Number)
+        .forEach((from) => {
+          if (gone.has(from)) return;
+          next[from - [...gone].filter((g) => g < from).length] = prev[from];
+        });
+      return next;
+    });
+  };
 
   /* Whether the platform has rejected anything still on the form.
      It used to be set straight from each reply, which meant a successful check
@@ -272,17 +289,12 @@ const AddUserInfo = ({
      while a rejection is showing. */
   const apiRejected = useMemo(
     () =>
-      Object.values(validationErrors).some(
+      Object.values(validationErrors || {}).some(
         (row: any) => row && Object.values(row).some((message) => Boolean(message)),
       ),
     [validationErrors],
   );
 
-  /* Continue is off while anything on this form would be refused — by the
-     platform, or by the duplicate checks it cannot make. */
-  useEffect(() => {
-    setIsUserValidatorError(apiRejected || blocksInvite(clashes));
-  }, [apiRejected, clashes, setIsUserValidatorError]);
 
   /* What to show under a field, worst first: a clash we can explain properly
      beats the platform's wording, and the platform's wording beats nothing.
@@ -295,7 +307,7 @@ const AddUserInfo = ({
     const fromApi = validationErrors?.[index]?.email;
     if (fromApi) {
       return /already exists/i.test(String(fromApi))
-        ? explainTakenEmail((users as any[])?.[index]?.email, roster) || fromApi
+        ? explainTakenEmail((users as any[])?.[index]?.email, roster, removedPeople) || fromApi
         : fromApi;
     }
     return errors?.users?.[index]?.email?.message;
@@ -324,26 +336,51 @@ const AddUserInfo = ({
         errors?.users?.[index]?.role?.value?.message,
     );
 
-  const useDebouncedValidateUser = (mutateFn: any, delay = 500) => {
-    return useCallback(
-      debounce((value: any, index: number) => {
-        mutateFn({ ...value, index });
-      }, delay),
-      [mutateFn, delay],
-    );
+  /* One timer per row and field. A single shared timer let the check of one
+     field cancel the check of another, so only the last one typed was asked.
+     An answer for a value that has since changed is ignored. */
+  const validateTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const latestChecked = useRef<Record<string, string>>({});
+  useEffect(
+    () => () => Object.values(validateTimers.current).forEach((timer) => clearTimeout(timer)),
+    [],
+  );
+  const handleValidateUser = (
+    { value, type }: { value: any; type: 'email' | 'phone' | 'extension' },
+    index: number,
+  ) => {
+    const key = `${index}:${type}`;
+    const sent = String(value ?? '');
+    latestChecked.current[key] = sent;
+    clearTimeout(validateTimers.current[key]);
+    if (!sent.trim()) {
+      setFieldError(index, type, undefined);
+      return;
+    }
+    validateTimers.current[key] = setTimeout(async () => {
+      try {
+        await validateUser({ value, type });
+        if (latestChecked.current[key] === sent) setFieldError(index, type, undefined);
+      } catch (err: any) {
+        if (latestChecked.current[key] === sent) setFieldError(index, type, err?.response?.data?.message);
+      }
+    }, 500);
   };
 
-  const handleValidateUser = useDebouncedValidateUser(mutateValidateUser);
-
-  const MAX_USERS = 10;
+  const MAX_USERS = MAX_PEOPLE_PER_INVITE;
 
   /* How many more seats the plan itself will sell, as opposed to how many are
      already paid for and idle. "Unlimited" is a real answer here. */
-  const purchasableSeats =
-    plan_info?.dataValues?.licenses !== 0
-      ? (plan_info?.dataValues?.licenses || 0) -
-        (dataGetMyPlanDetails?.license_detail?.total_licenses || 0)
-      : 'Unlimited';
+  const purchasableSeats = seatsForSale(user, dataGetMyPlanDetails);
+  /* Free seats count too: a capped plan with idle seats can still fill them. */
+  const maxPeople = maxPeopleInInvite(licenseInfo.available, purchasableSeats);
+  const limitReason = blockedReason || overLimitReason(users?.length || 0, maxPeople);
+
+  /* Continue is off while anything on this form would be refused — by the
+     platform, by the duplicate checks it cannot make, or by the plan. */
+  useEffect(() => {
+    setIsUserValidatorError(apiRejected || blocksInvite(clashes) || Boolean(limitReason));
+  }, [apiRejected, clashes, limitReason, setIsUserValidatorError]);
 
   /* The person as they are being typed, for the card header. Falls back to the
      position so a card is never nameless. */
@@ -377,6 +414,11 @@ const AddUserInfo = ({
 
   const importCsvFile = async (file: File | undefined) => {
     if (!file) return;
+    /* The same rules as the + button: an import used to skip them. */
+    if (blockedReason) {
+      handleAlert({ text: blockedReason, type: 'error' });
+      return;
+    }
     const current = (users as any[]) || [];
     const isBlank = (u: any) => !u?.first_name && !u?.last_name && !u?.email && !u?.phone;
     const kept = current.filter((u) => !isBlank(u));
@@ -388,12 +430,15 @@ const AddUserInfo = ({
       handleAlert({ text: 'That file could not be read.', type: 'error' });
       return;
     }
-    const room = Math.max(0, MAX_USERS - kept.length);
+    const room = Math.max(0, maxPeople - kept.length);
     const added = report.people.slice(0, room);
     if (report.people.length > room) {
       report.warnings.push({
         line: 0,
-        message: `The form holds ${MAX_USERS} people. ${report.people.length - room} more were not added.`,
+        message:
+          maxPeople < MAX_USERS
+            ? `Your plan lets you add ${maxPeople} ${maxPeople === 1 ? 'person' : 'people'}. ${report.people.length - room} more were not added.`
+            : `The form holds ${MAX_USERS} people. ${report.people.length - room} more were not added.`,
       });
     }
     setImportReport(report);
@@ -431,6 +476,7 @@ const AddUserInfo = ({
      an empty list behind. */
   const removeLastRow = () => {
     if (fields.length <= 1) return;
+    dropRowErrors([fields.length - 1]);
     remove(fields.length - 1);
   };
 
@@ -451,12 +497,16 @@ const AddUserInfo = ({
     }
     const keep = Math.max(1, next);
     const drop = Array.from({ length: fields.length - keep }, (_, i) => keep + i);
-    if (drop.length) remove(drop);
+    if (drop.length) {
+      dropRowErrors(drop);
+      remove(drop);
+    }
   };
 
   /* Remove whoever is on screen, then stay in range. */
   const removeRow = (index: number) => {
     if (fields.length <= 1) return;
+    dropRowErrors([index]);
     remove(index);
   };
 
@@ -464,19 +514,8 @@ const AddUserInfo = ({
      disagree about what the plan allows. `requested` is how many rows the
      admin is asking for. */
   const handleAddUser = (requested: number) => {
-    if (isPlanExpired) {
-      handleAlert({
-        text: 'You cannot add users until your subscription is renewed.',
-        type: 'error',
-      });
-      return;
-    }
-
-    if (isTrial) {
-      handleAlert({
-        text: 'This feature is not available in your current plan. Please upgrade',
-        type: 'error',
-      });
+    if (blockedReason) {
+      handleAlert({ text: blockedReason, type: 'error' });
       return;
     }
 
@@ -488,63 +527,23 @@ const AddUserInfo = ({
       return;
     }
 
-    const currentCount = users?.length;
-
-    const availableLicensesToPurchase =
-      plan_info?.dataValues?.licenses !== 0
-        ? (plan_info?.dataValues?.licenses || 0) -
-          (dataGetMyPlanDetails?.license_detail?.total_licenses || 0)
-        : 'Unlimited';
-
-    const maxAllowed =
-      availableLicensesToPurchase !== 'Unlimited'
-        ? Math.min(MAX_USERS, availableLicensesToPurchase)
-        : MAX_USERS;
-
-    if (currentCount >= maxAllowed) {
+    const room = maxPeople - (users?.length || 0);
+    if (requested > room) {
       handleAlert({
         text:
-          availableLicensesToPurchase !== 'Unlimited' && currentCount >= availableLicensesToPurchase
-            ? `You have reached the maximum limit of available licenses.`
-            : `Maximum of 10 users can be added at once.`,
+          room <= 0
+            ? maxPeople < MAX_USERS
+              ? 'You have reached the most people your plan can hold.'
+              : `Maximum of ${MAX_USERS} people can be added at once.`
+            : `You can only add ${room} more ${room === 1 ? 'person' : 'people'}${
+                maxPeople < MAX_USERS ? ' on your plan' : ''
+              }.`,
         type: 'warning',
       });
       return;
     }
 
-    if (requested > maxAllowed) {
-      handleAlert({
-        text:
-          availableLicensesToPurchase !== 'Unlimited' && requested > availableLicensesToPurchase
-            ? `You can only add up to ${availableLicensesToPurchase} users based on available licenses.`
-            : `Maximum of 10 users can be added at once.`,
-        type: 'warning',
-      });
-      return;
-    }
-
-    const remainingSlots = maxAllowed - currentCount;
-
-    if (requested > remainingSlots) {
-      if (currentCount === 1 && requested === maxAllowed) {
-        // Silently allow it if there's only the default row and they entered the max allowed,
-        // it will append (maxAllowed - 1) rows, bringing the total exactly to maxAllowed.
-      } else {
-        handleAlert({
-          text:
-            availableLicensesToPurchase !== 'Unlimited' && remainingSlots < MAX_USERS - currentCount
-              ? `You can only add ${remainingSlots} more user${remainingSlots === 1 ? '' : 's'} based on available licenses.`
-              : `You can only add ${remainingSlots} more user${remainingSlots === 1 ? '' : 's'}.`,
-          type: 'warning',
-        });
-        return;
-      }
-    }
-
-    const count = Math.min(requested, remainingSlots);
-    if (count <= 0) return;
-
-    addRows(count);
+    addRows(requested);
   };
 
   const generateNewExtension = (index: number) => {
@@ -654,7 +653,7 @@ const AddUserInfo = ({
               role="spinbutton"
               aria-label="Number of people"
               aria-valuemin={1}
-              aria-valuemax={MAX_USERS}
+              aria-valuemax={Math.max(1, maxPeople)}
               aria-valuenow={fields.length}
               className="mcm-count-value"
               value={countDraft ?? String(fields.length)}
@@ -668,7 +667,7 @@ const AddUserInfo = ({
                 if (e.key === 'ArrowUp') {
                   e.preventDefault();
                   setCountDraft(null);
-                  if (fields.length < MAX_USERS) handleAddUser(1);
+                  if (fields.length < maxPeople) handleAddUser(1);
                 } else if (e.key === 'ArrowDown') {
                   e.preventDefault();
                   setCountDraft(null);
@@ -686,7 +685,7 @@ const AddUserInfo = ({
               className="mcm-count-btn"
               aria-label="Add another person"
               title="Add another person"
-              disabled={fields.length >= MAX_USERS}
+              disabled={fields.length >= maxPeople || Boolean(blockedReason)}
               onClick={() => handleAddUser(1)}
             >
               <Plus className="h-4 w-4" />
@@ -741,6 +740,12 @@ const AddUserInfo = ({
           ) : null}
       </section>
 
+      {limitReason ? (
+        <p role="alert" className="mcm-note is-warn is-block" data-testid="invite-limit">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>{limitReason}</span>
+        </p>
+      ) : null}
       {roleDecision.reason ? (
         <p className="mcm-invite-rolenote">{roleDecision.reason}</p>
       ) : null}
@@ -900,7 +905,7 @@ const AddUserInfo = ({
                   placeholder="First name"
                   {...register(`users.${index}.first_name`)}
                   error={errors?.users?.[index]?.first_name?.message}
-                  maxLength={50}
+                  maxLength={NAME_MAX}
                 />
 
                 <Input
@@ -911,7 +916,7 @@ const AddUserInfo = ({
                   placeholder="Last name"
                   {...register(`users.${index}.last_name`)}
                   error={errors?.users?.[index]?.last_name?.message}
-                  maxLength={50}
+                  maxLength={NAME_MAX}
                 />
 
                 <Input
@@ -920,6 +925,7 @@ const AddUserInfo = ({
                   label="Email"
                   type="email"
                   placeholder="name@company.com"
+                  maxLength={EMAIL_MAX}
                   {...register(`users.${index}.email`)}
                   error={emailProblem(index)}
                   onChange={(e) => {
@@ -941,7 +947,7 @@ const AddUserInfo = ({
                     </div>
                   </div>
                   <PhoneInput
-                    country={'us'}
+                    country={phoneCountry}
                     value={watch(`users.${index}.phone`)}
                     onChange={(value) => {
                       setValue(`users.[${index}].phone`, value, {
@@ -1032,6 +1038,7 @@ const AddUserInfo = ({
                     label="Extension"
                     type="text"
                     placeholder="Extension"
+                    inputMode="numeric"
                     value={extension}
                     error={extensionProblem(index)}
                     onChange={(e) => {
@@ -1041,7 +1048,7 @@ const AddUserInfo = ({
                       });
                       handleValidateUser({ value, type: 'extension' }, index);
                     }}
-                    maxLength={5}
+                    maxLength={4}
                   />
                   <button
                     type="button"
