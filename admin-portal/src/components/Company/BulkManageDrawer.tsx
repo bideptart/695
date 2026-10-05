@@ -21,7 +21,6 @@ import {
   previewExpiry,
   todayUtc,
   ymd,
-  FIELD_PAD,
 } from "./ManageCompanyDrawer";
 
 /* The same four actions as ManageCompanyDrawer, for every selected company.
@@ -265,7 +264,7 @@ const BulkManageDrawer = ({ companies: initialCompanies = [] }) => {
                   </Chip>
                   {seatsMode === "set" ? (
                     <div className="w-24">
-                      <TextInput padding={FIELD_PAD} type="number" value={seats} onChange={(e) => setSeats(e.target.value)} />
+                      <TextInput type="number" value={seats} onChange={(e) => setSeats(e.target.value)} />
                     </div>
                   ) : null}
                 </div>
@@ -294,7 +293,6 @@ const BulkManageDrawer = ({ companies: initialCompanies = [] }) => {
               </Field>
               <Field label="Or set end date">
                 <TextInput
-                  padding={FIELD_PAD}
                   type="date"
                   value={date}
                   onChange={(e) => {
@@ -319,10 +317,10 @@ const BulkManageDrawer = ({ companies: initialCompanies = [] }) => {
                 </div>
               </Field>
               <Field label="Amount per company ($)" hint={amountError}>
-                <TextInput padding={FIELD_PAD} type="number" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" />
+                <TextInput type="number" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" />
               </Field>
               <Field label="Reference (optional)">
-                <TextInput padding={FIELD_PAD} value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Invoice or transfer ID" inputClasses="mcm-sentence" maxLength={120} />
+                <TextInput value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Invoice or transfer ID" inputClasses="mcm-sentence" maxLength={120} />
               </Field>
             </>
           )}

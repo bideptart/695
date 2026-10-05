@@ -39,14 +39,6 @@ import {
    change, its own sentence is shown beside the plan and the form stays as it
    was - it used to be a toast that was gone in two seconds. */
 
-/* The shared input and button size themselves with `xs:` and `xxl:`
-   screens that this build does not have (tailwind.config.ts is not read by
-   the stylesheet), so below 640 px they lost their padding: a reason box 20 px
-   high and a small Apply. In this drawer - and Manage selected, which shares
-   its footer - they are given their size outright, the same at every width. */
-export const FIELD_PAD = "py-2";
-export const BUTTON_PAD = "px-4 py-2";
-
 export const DAY = 24 * 60 * 60 * 1000;
 const TABS = ["Status", "Plan", "Validity", "Funds", "History"];
 export const VALIDITY_STEPS = [7, 30, 90, 365, -7, -30];
@@ -144,7 +136,6 @@ export const ActionFooter = ({ reason, setReason, reasonRequired = true, canSubm
     <div className="flex flex-col gap-3 border-t border-grey-300 pt-4">
       <Field label={reasonRequired ? "Reason" : "Reason (optional)"} hint="Saved to the company's history.">
         <TextInput
-          padding={FIELD_PAD}
           value={reason}
           onChange={(e) => {
             setReason(e.target.value);
@@ -160,7 +151,6 @@ export const ActionFooter = ({ reason, setReason, reasonRequired = true, canSubm
           <p className="text-sm text-grey-900">{summary}</p>
           <div className="flex gap-2">
             <CommonButton
-              padding={BUTTON_PAD}
               submitText={confirmText}
               isPending={isPending}
               bgColor={danger ? "bg-red" : "bg-primary"}
@@ -172,7 +162,6 @@ export const ActionFooter = ({ reason, setReason, reasonRequired = true, canSubm
               }}
             />
             <CommonButton
-              padding={BUTTON_PAD}
               submitText="Cancel"
               bgColor="bg-white"
               textColor="text-grey-900"
@@ -185,7 +174,6 @@ export const ActionFooter = ({ reason, setReason, reasonRequired = true, canSubm
       ) : (
         <div>
           <CommonButton
-            padding={BUTTON_PAD}
             submitText={confirmText}
             disabled={!ready}
             extraClasses={ready ? "" : "opacity-50 cursor-not-allowed"}
@@ -468,7 +456,6 @@ const ManageCompanyDrawer = ({ initialData }) => {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field label="Seats" hint={chosenPlan?.seats?.cap ? `This plan holds up to ${chosenPlan.seats.cap}.` : ""}>
                 <TextInput
-                  padding={FIELD_PAD}
                   type="number"
                   min={1}
                   step={1}
@@ -539,7 +526,6 @@ const ManageCompanyDrawer = ({ initialData }) => {
             </Field>
             <Field label="Or set end date">
               <TextInput
-                padding={FIELD_PAD}
                 type="date"
                 value={date}
                 min={ymd(start) || undefined}
@@ -587,10 +573,10 @@ const ManageCompanyDrawer = ({ initialData }) => {
               </div>
             </Field>
             <Field label="Amount ($)" hint={fundsError || (amountNum > 0 ? `New balance ${money(newBalance)}` : `Balance ${money(balance)}`)}>
-              <TextInput padding={FIELD_PAD} type="number" min={0.01} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" />
+              <TextInput type="number" min={0.01} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" />
             </Field>
             <Field label="Reference (optional)">
-              <TextInput padding={FIELD_PAD} value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Invoice or transfer ID" inputClasses="mcm-sentence" maxLength={120} />
+              <TextInput value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Invoice or transfer ID" inputClasses="mcm-sentence" maxLength={120} />
             </Field>
             <ActionFooter
               key={`funds-${direction}-${amount}`}

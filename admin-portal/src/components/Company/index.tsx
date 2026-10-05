@@ -71,7 +71,7 @@ const COMPANIES_TABLE = "min-w-0 max-lg:[&_table]:hidden max-lg:[&_.table-scroll
 /* The pager on one line where it fits, and wrapping cleanly where it does not:
    "Total: 5" never splits, and the page buttons keep their size. */
 const PAGER_FITS =
-  "flex-wrap gap-x-4 gap-y-2 rounded-xl py-2! [&>small]:whitespace-nowrap [&>small]:text-[12.5px] [&>div]:flex-wrap [&>div]:gap-x-4 [&>div]:gap-y-2";
+  "flex-wrap gap-x-4 gap-y-2 rounded-xl py-1! [&>small]:whitespace-nowrap [&>small]:text-[12.5px] [&>div]:flex-wrap [&>div]:gap-x-4 [&>div]:gap-y-2";
 
 
 
@@ -533,15 +533,17 @@ const Company: FC = () => {
       {/* The page scrolls as one below 1024 px, where the companies are cards;
           from 1024 px the table scrolls in its own box, as it always has. */}
       <section className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-y-auto overflow-x-hidden bg-white" data-testid="companies">
-        <div className="flex w-full min-w-0 flex-col gap-3 p-3 lg:p-4">
+        {/* From 1024 px the table's box takes the height that is left (the
+            shared table works it out from the window, keeping 85 px for the
+            pager): the bottom padding stays small so the page itself never
+            has to scroll as well - one scroller, the table's. */}
+        <div className="flex w-full min-w-0 flex-col gap-3 px-3 pb-2 pt-3 lg:px-4 lg:pt-4">
           {/* What this is, and the figures the list sends. */}
-          <header className="flex min-w-0 flex-col gap-2.5">
-            <div className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-0.5">
-              <h1 className="text-[20px]! font-semibold leading-7 tracking-[-0.01em] text-secondary">Companies</h1>
-              <div className="min-w-0 text-[12.5px] leading-5 text-grey-800 lg:flex-1 lg:truncate">
-                Every company on the platform: its plan, status, seats and wallet. Manage one, or select several to manage together.
-              </div>
-            </div>
+          {/* One row where it fits - the title, then the figures - and the
+              sentence under it only where there is height to spare: on a
+              laptop with the browser's bars the list keeps the room. */}
+          <header className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+            <h1 className="text-[20px]! font-semibold leading-8 tracking-[-0.01em] text-secondary">Companies</h1>
             {chips.length ? (
               <div className="flex min-w-0 flex-wrap gap-1.5" role="group" aria-label="Companies by state" data-testid="companies-chips">
                 {chips.map((chip) => {
@@ -575,6 +577,9 @@ const Company: FC = () => {
                 })}
               </div>
             ) : null}
+            <div className="w-full min-w-0 text-[12.5px] leading-5 text-grey-800 lg:truncate [@media(max-height:760px)]:hidden">
+              Every company on the platform: its plan, status, seats and wallet. Manage one, or select several to manage together.
+            </div>
           </header>
 
           {/* Find, narrow, add, refresh. Each says what it is wherever it fits. */}

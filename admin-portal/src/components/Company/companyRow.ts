@@ -25,22 +25,39 @@ const todayUtc = (now: Date): number => Date.UTC(now.getUTCFullYear(), now.getUT
 export interface RowStatus {
   word: string;
   tone: PillTone;
+  /** Said on hover: what the word stands for, and the raw value when it is not one of the four. */
+  title: string;
+  kind: "active" | "expired" | "suspended" | "deactivated" | "registration-pending" | "none";
 }
 
-/* The list row carries `plan_status` only: whether an INACTIVE company was
-   suspended or deactivated is in its history, which the list does not read -
-   so it is "Inactive" here (the Manage drawer, which reads the history, says
-   which). */
-export const statusOf = (row: Record<string, unknown>): RowStatus => {
-  const status = (knownText(row.plan_status) ?? "").toUpperCase();
-  const trial = knownFlag(row.is_trial) === true;
-  if (status === "ACTIVE") return trial ? { word: "Trial", tone: "blue" } : { word: "Active", tone: "green" };
-  if (status === "EXPIRED") return { word: "Expired", tone: "red" };
-  if (status === "SUSPENDED") return { word: "Suspended", tone: "amber" };
-  if (status === "INACTIVE") return { word: "Inactive", tone: "slate" };
-  if (!status) return { word: "Not set", tone: "slate" };
-  return { word: status.charAt(0) + status.slice(1).toLowerCase(), tone: "slate" };
+/** The admin API's own `registration_pending` (SummaryLogsService.companySummaryLogs):
+    { payment_verified: false, free_did: false, email_verified: false }. */
+export const isRegistrationPending = (row: Record<string, unknown>): boolean =>
+  knownFlag(row.payment_verified) === false && knownFlag(row.free_did) === false && knownFlag(row.email_verified) === false;
+
+/**
+ * A company's status in words - the ONE rule, shared with the Manage drawer:
+ *   ACTIVE -> Active, EXPIRED -> Expired, SUSPENDED -> Suspended,
+ *   INACTIVE -> Deactivated (STATUS_WORD); any other value, or none ->
+ *   "Registration pending" when the server's registration_pending rule matches
+ *   the row, else "No status" - never a bare dash - with the raw value said.
+ */
+export const statusWords = (row: Record<string, unknown>): RowStatus => {
+  const raw = knownText(row.plan_status);
+  const status = (raw ?? "").toUpperCase();
+  if (status === "ACTIVE") return { word: "Active", tone: "green", title: "Active: users can sign in", kind: "active" };
+  if (status === "EXPIRED") return { word: "Expired", tone: "red", title: "Expired: the plan ended and was not renewed", kind: "expired" };
+  if (status === "SUSPENDED") return { word: "Suspended", tone: "amber", title: "Suspended: users are signed out", kind: "suspended" };
+  if (status === "INACTIVE") return { word: "Deactivated", tone: "slate", title: "Deactivated: switched off by an administrator or by the billing rules", kind: "deactivated" };
+  const sent = raw === null ? "the server sent no status" : `the server sent the status "${raw}"`;
+  if (isRegistrationPending(row)) {
+    return { word: "Registration pending", tone: "amber", title: `Registration pending: no e-mail check, payment or number yet (${sent})`, kind: "registration-pending" };
+  }
+  return { word: "No status", tone: "slate", title: `No status: ${sent}`, kind: "none" };
 };
+
+/** Kept for the list's cells: the same as statusWords. */
+export const statusOf = statusWords;
 
 /* ---- the plan period -------------------------------------------------------------- */
 

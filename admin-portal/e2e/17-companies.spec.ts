@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { test, expect, expectNothingEscaped, drawer, rowWith } from "./support/session";
+import { COMPANIES, dayFromNow } from "./support/api-mock";
 import { COMPANY_LOGS } from "./support/dashboard-mock";
 import { outOfReach, settle, SHOTS_DIR } from "./support/layout";
 
@@ -17,8 +18,11 @@ import { outOfReach, settle, SHOTS_DIR } from "./support/layout";
  *     actions, the checkbox that selects it for Manage selected - and nothing
  *     scrolls sideways;
  *   - the pager fits a phone, "Total: n" on one line;
- *   - the drawer's close button is inside the panel, in reach, at every width.
- * And a full-length picture of the list per width, and of two drawers
+ *   - at short heights (a laptop with the browser's bars) the toolbar and the
+ *     pager are in reach and one thing scrolls - the table's box from 1024 px,
+ *     the page below.
+ * (The drawers are another branch's: feature/super-admin-ui-drawers.)
+ * And a full-length picture of the list per width
  * (E2E_SHOT_TAG names the set: "before" on the old build, "after" on this).
  */
 
@@ -34,6 +38,71 @@ const WIDTHS = [
   { width: 1920, height: 1080 },
 ];
 const NARROW = WIDTHS.filter((size) => size.width < 1024);
+/* Short windows: what is left of a laptop's screen under the browser's bars. */
+const SHORT = [
+  { width: 1366, height: 625 },
+  { width: 1280, height: 600 },
+  { width: 1440, height: 720 },
+  { width: 1536, height: 730 },
+  { width: 1920, height: 940 },
+  { width: 768, height: 900 },
+  { width: 390, height: 664 },
+];
+
+/* Two companies shaped like real ones the list has met: no plan status at all. */
+const ODD = [
+  {
+    uuid: "company-smart-education",
+    name: "Smart Education System International Academy of Applied Sciences",
+    created_at: "2026-09-30T08:10:00.000Z",
+    plan_status: null,
+    plan_uuid: null,
+    plan: null,
+    plan_duration: null,
+    is_trial: "N",
+    plan_start_date: null,
+    plan_expiration_date: null,
+    licenses: 1,
+    revoked_license_count: 0,
+    amount: 0,
+    did_count: 0,
+    site_count: 1,
+    email_verified: true,
+    payment_verified: false,
+    free_did: false,
+  },
+  {
+    uuid: "company-fresh-signup",
+    name: "Fresh Signup Ltd",
+    created_at: `${dayFromNow(-1)}T08:10:00.000Z`,
+    plan_status: "PENDING",
+    plan_uuid: null,
+    plan: null,
+    plan_duration: null,
+    is_trial: "N",
+    plan_start_date: null,
+    plan_expiration_date: null,
+    licenses: null,
+    revoked_license_count: null,
+    amount: null,
+    did_count: 0,
+    site_count: 0,
+    email_verified: false,
+    payment_verified: false,
+    free_did: false,
+  },
+];
+
+/** How many things inside the main area scroll up and down. */
+const verticalScrollers = (page: Page) =>
+  page.evaluate(() =>
+    Array.from(document.querySelectorAll("main, main *"))
+      .filter((el) => {
+        const style = getComputedStyle(el);
+        return /(auto|scroll)/.test(style.overflowY) && el.scrollHeight > el.clientHeight + 1 && (el as HTMLElement).offsetParent !== null;
+      })
+      .map((el) => (el.getAttribute("data-testid") || el.className.toString()).slice(0, 60)),
+  );
 
 const SHOT_TAG = process.env.E2E_SHOT_TAG || "after";
 const SHOTS = path.join(SHOTS_DIR, "17-companies");
@@ -101,9 +170,11 @@ test.describe("Companies - what the list says", () => {
     await office.open("/companies");
     await expect(table(page).locator("tbody tr")).toHaveCount(5);
     await expect(rowWith(table(page), "Acme Dental Group").getByTestId("company-status")).toHaveText("Active");
-    await expect(rowWith(table(page), "Cedar Support Co").getByTestId("company-status")).toHaveText("Trial");
+    /* A trial is Active; its plan says Trial (the cycle tag). */
+    await expect(rowWith(table(page), "Cedar Support Co").getByTestId("company-status")).toHaveText("Active");
+    await expect(rowWith(table(page), "Cedar Support Co")).toContainText("Trial");
     await expect(rowWith(table(page), "Dune Outbound").getByTestId("company-status")).toHaveText("Expired");
-    await expect(rowWith(table(page), "Ember Clinic").getByTestId("company-status")).toHaveText("Inactive");
+    await expect(rowWith(table(page), "Ember Clinic").getByTestId("company-status")).toHaveText("Deactivated");
 
     await expect(rowWith(table(page), "Acme Dental Group").getByTestId("company-period-left")).toHaveText("18 days left");
     await expect(rowWith(table(page), "Dune Outbound").getByTestId("company-period-left")).toHaveText("Overdue 4 days");
@@ -114,6 +185,22 @@ test.describe("Companies - what the list says", () => {
     await expect(seats).toContainText("1 revoked");
     await expect(rowWith(table(page), "Dune Outbound").getByTestId("company-seats")).not.toContainText("revoked");
     expectNothingEscaped(office);
+  });
+
+  test("no status is never a dash: Registration pending by the server's own rule, else No status with the raw value", async ({ page, office }) => {
+    await office.open("/companies", { companies: [...(COMPANIES as Record<string, unknown>[]), ...ODD] });
+    await expect(table(page).locator("tbody tr")).toHaveCount(7);
+    const smart = rowWith(table(page), "Smart Education System").getByTestId("company-status");
+    await expect(smart).toHaveText("No status");
+    await expect(smart.locator("[title]")).toHaveAttribute("title", /sent no status/);
+    const fresh = rowWith(table(page), "Fresh Signup Ltd").getByTestId("company-status");
+    await expect(fresh).toHaveText("Registration pending");
+    await expect(fresh.locator("[title]")).toHaveAttribute("title", /"PENDING"/);
+    await expect(table(page)).not.toContainText("---");
+    /* What the row does not carry is said, not made up. */
+    await expect(rowWith(table(page), "Fresh Signup Ltd")).toContainText("No plan");
+    await expect(rowWith(table(page), "Fresh Signup Ltd")).toContainText("Not sent");
+    await expect(table(page).getByText("Smart Education System International Academy of Applied Sciences")).toHaveAttribute("title", "Smart Education System International Academy of Applied Sciences");
   });
 
   test("the company's name and Manage stay in sight when the table is scrolled sideways", async ({ page, office }) => {
@@ -196,35 +283,38 @@ test.describe("Companies - below 1024 px, a card each", () => {
   });
 });
 
-test.describe("Drawers - the close button is inside the panel", () => {
+test.describe("Companies - at short heights", () => {
   test.beforeEach(async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
   });
 
-  for (const size of WIDTHS) {
-    test(`at ${size.width}px: Close is inside the panel, in reach, and closes it`, async ({ page, office }) => {
+  for (const size of SHORT) {
+    test(`at ${size.width}x${size.height}: the toolbar and the pager in reach, one scroller, nothing sideways`, async ({ page, office }) => {
       await page.setViewportSize(size);
-      await office.open("/companies");
+      await office.open("/companies", { companyLogs: "real", companies: [...(COMPANIES as Record<string, unknown>[]), ...ODD] });
       const entries = page.getByRole("main").locator("tbody tr:visible, ul[aria-label='Companies'] > li:visible");
-      await entries.filter({ hasText: "Acme Dental Group" }).getByRole("button", { name: "Manage" }).click();
-      const panel = drawer(page);
-      await expect(panel.getByRole("heading", { name: "Acme Dental Group" })).toBeVisible();
-      await settle(page, 350);
-      const close = panel.getByRole("button", { name: "Close", exact: true });
-      const at = await close.evaluate((el) => {
-        const r = el.getBoundingClientRect();
-        const p = (el.closest("#drawer-example") as HTMLElement).getBoundingClientRect();
-        const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-        return {
-          inside: r.left >= p.left && r.right <= p.right && r.top >= p.top,
-          inWindow: r.left >= 0 && r.right <= window.innerWidth && r.top >= 0,
-          onTop: top === el || el.contains(top),
-          size: Math.round(r.width),
-        };
-      });
-      expect(at).toEqual({ inside: true, inWindow: true, onTop: true, size: 36 });
-      await close.click();
-      await expect(page.locator("#drawer-example.translate-x-0")).toHaveCount(0);
+      await expect(entries).toHaveCount(7);
+      await settle(page, 300);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), "the page scrolls sideways").toBeLessThanOrEqual(0);
+      /* The toolbar, whole, without scrolling. */
+      for (const control of [page.getByPlaceholder("Company name or user email"), page.getByRole("button", { name: "Add company" }), page.getByRole("button", { name: "Refresh list" })]) {
+        await expect(control).toBeInViewport({ ratio: 1 });
+      }
+      const scrollers = await verticalScrollers(page);
+      /* At most one: on a tall enough window nothing needs to. */
+      expect(scrollers.length, `one thing at most scrolls up and down: ${scrollers.join(" | ")}`).toBeLessThanOrEqual(1);
+      /* The pager: in sight from 1024 px; below, at the end of the one page scroll. */
+      const total = page.getByRole("main").getByText(/^Total: \d+$/);
+      if (size.width >= 1024) {
+        await expect(total).toBeInViewport({ ratio: 1 });
+        await expect(entries.first()).toBeInViewport();
+      } else {
+        await total.scrollIntoViewIfNeeded();
+        await expect(total).toBeInViewport({ ratio: 1 });
+      }
+      fs.mkdirSync(SHOTS, { recursive: true });
+      await page.screenshot({ path: path.join(SHOTS, `${SHOT_TAG}-short-${size.width}x${size.height}.png`) });
+      expectNothingEscaped(office);
     });
   }
 });
@@ -234,31 +324,19 @@ test.describe("Companies - at every width", () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
   });
 
-  test("the list, the Manage drawer and the Add company drawer: no sideways scroll, pictures", async ({ page, office }) => {
+  test("the list: no sideways scroll, nothing out of reach, a picture", async ({ page, office }) => {
     test.setTimeout(240_000);
-    await office.open("/companies", { companyLogs: "real" });
+    await office.open("/companies", { companyLogs: "real", companies: [...(COMPANIES as Record<string, unknown>[]), ...ODD] });
     for (const size of WIDTHS) {
       await page.setViewportSize(size);
       await page.reload();
       const entries = page.getByRole("main").locator("tbody tr:visible, ul[aria-label='Companies'] > li:visible");
-      await expect(entries).toHaveCount(5);
+      await expect(entries).toHaveCount(7);
       await settle(page, 250);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${size.width}px: the page scrolls sideways`).toBeLessThanOrEqual(0);
       expect(await outOfReach(page, "main"), `${size.width}px: out of reach`).toEqual([]);
       await pictureOf(page, `${SHOT_TAG}-list-${size.width}`);
 
-      await entries.filter({ hasText: "Acme Dental Group" }).getByRole("button", { name: "Manage" }).click();
-      await expect(drawer(page).getByRole("heading", { name: "Acme Dental Group" })).toBeVisible();
-      await settle(page, 400);
-      await page.screenshot({ path: path.join(SHOTS, `${SHOT_TAG}-manage-${size.width}.png`) });
-      await drawer(page).getByRole("button", { name: "Close", exact: true }).click();
-      await expect(page.locator("#drawer-example.translate-x-0")).toHaveCount(0);
-
-      await page.getByRole("button", { name: "Add company" }).click();
-      await expect(page.locator("#drawer-example.translate-x-0")).toBeVisible();
-      await settle(page, 400);
-      await page.screenshot({ path: path.join(SHOTS, `${SHOT_TAG}-add-company-${size.width}.png`) });
-      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${size.width}px: Add company scrolls sideways`).toBeLessThanOrEqual(0);
     }
     expectNothingEscaped(office);
   });
@@ -270,27 +348,19 @@ test.describe("Companies - pictures only", () => {
     test.skip(SHOT_TAG !== "before", "Set E2E_SHOT_TAG=before to take the pictures of an old build.");
     test.setTimeout(240_000);
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await office.open("/companies", { companyLogs: "real" });
+    await office.open("/companies", { companyLogs: "real", companies: [...(COMPANIES as Record<string, unknown>[]), ...ODD] });
+    for (const size of SHORT) {
+      await page.setViewportSize(size);
+      await page.reload();
+      await page.waitForTimeout(1200);
+      fs.mkdirSync(SHOTS, { recursive: true });
+      await page.screenshot({ path: path.join(SHOTS, `${SHOT_TAG}-short-${size.width}x${size.height}.png`) });
+    }
     for (const size of WIDTHS) {
       await page.setViewportSize(size);
       await page.reload();
       await page.waitForTimeout(1200);
       await pictureOf(page, `${SHOT_TAG}-list-${size.width}`);
-      const manage = page.getByRole("main").getByRole("button", { name: "Manage" }).first();
-      if (await manage.isVisible().catch(() => false)) {
-        await manage.click();
-        await page.waitForTimeout(600);
-        await page.screenshot({ path: path.join(SHOTS, `${SHOT_TAG}-manage-${size.width}.png`) });
-        await page.keyboard.press("Escape");
-        await page.reload();
-        await page.waitForTimeout(1000);
-      }
-      const add = page.getByRole("button", { name: "Add company" });
-      if (await add.isVisible().catch(() => false)) {
-        await add.click();
-        await page.waitForTimeout(600);
-        await page.screenshot({ path: path.join(SHOTS, `${SHOT_TAG}-add-company-${size.width}.png`) });
-      }
     }
   });
 });
