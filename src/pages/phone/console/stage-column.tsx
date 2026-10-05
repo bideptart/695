@@ -1202,7 +1202,7 @@ const StageColumn = ({
             <div className="console-call-keypad-actions">
               <button
                 type="button"
-                disabled={!canTone || (liveSessions.length > 1 && !session?.conferenceData)}
+                disabled={!canTone || (liveSessions.length > 1 && !session?.conferenceData) || Boolean(session?.conferenceData?.local)}
                 onClick={() => {
                   setDtmfOpen(false);
                   setPanel('add-user');
@@ -1706,8 +1706,8 @@ const StageColumn = ({
                 <Ic n="check" size={18} />Complete transfer
               </button>
             ) : (
-              <button type="button" data-k="add" disabled={!isCallConnected || (liveSessions.length > 1 && !session?.conferenceData)}
-                title={liveSessions.length > 1 && !session?.conferenceData ? 'Manage the two calls below' : 'Add someone to this call'}
+              <button type="button" data-k="add" disabled={!isCallConnected || (liveSessions.length > 1 && !session?.conferenceData) || Boolean(session?.conferenceData?.local)}
+                title={session?.conferenceData?.local ? 'Nobody can be added yet: the call service has not sent this conference’s details' : liveSessions.length > 1 && !session?.conferenceData ? 'Manage the two calls below' : 'Add someone to this call'}
                 onClick={() => { setConsultOrigin('add'); setPanel('add-user'); }}><Ic n="phone-plus" size={18} />Add call</button>
             )}
             <button type="button" data-k="park" disabled={!isCallConnected || !socketEventsManager?.connected || !parkRowsReady || liveSessions.length !== 1 || Boolean(session?.conferenceData) || Boolean(parkPending)}
@@ -1950,7 +1950,7 @@ const StageColumn = ({
                 <span>Send tones to this call’s phone menu</span>
               </div>
               <div className="console-call-keypad-actions">
-                <button type="button" disabled={liveSessions.length > 1 && !session?.conferenceData}
+                <button type="button" disabled={(liveSessions.length > 1 && !session?.conferenceData) || Boolean(session?.conferenceData?.local)}
                   onClick={() => { setDtmfOpen(false); setPanel('add-user'); }}>Add a call</button>
                 <button type="button" disabled={liveSessions.length > 1 || hasConference}
                   onClick={() => { setDtmfOpen(false); setTransfer({ conference: false }); }}>Transfer to a number</button>

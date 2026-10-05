@@ -84,8 +84,8 @@ const ConferenceParticipants = ({
   const { callerName, resolveName } = useCallerName();
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [pending, setPending] = useState<Record<string, PendingAction>>({});
-  /* "People in this call" folds away to one line; opened on demand. */
-  const [peopleOpen, setPeopleOpen] = useState(false);
+  /* "People in this call" starts open; the agent can fold it to one line. */
+  const [peopleOpen, setPeopleOpen] = useState(true);
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
@@ -148,7 +148,12 @@ const ConferenceParticipants = ({
     if (myIdentifiers.has(identifierOf(extension))) return 'Added by you';
     return `Added by ${realNameOrEmpty(resolveName(extension)) || `ext ${extension}`}`;
   };
-  const canManageOthers = present.some((m) => m.is_owner === true && isMe(m));
+  /* Only the page's own stand-in (stage-column: the switch's conference never
+     reached this page), so nobody here has the id the call service needs to
+     mute, hold or hang up one person. */
+  const isPlaceholder = Boolean(session?.conferenceData?.local);
+  const iAmHost = present.some((m) => m.is_owner === true && isMe(m));
+  const canManageOthers = !isPlaceholder && iAmHost;
   /* The agent owns the workspace controls above. This list is the people on
      the other end of the call, so a two-caller conference stays two equal
      caller cards after Merge instead of collapsing into one generic call. */
@@ -190,7 +195,7 @@ const ConferenceParticipants = ({
   };
 
   const host = present.find((m) => m.is_owner === true);
-  const hostLine = canManageOthers
+  const hostLine = iAmHost
     ? 'You are the host'
     : host
       ? `${identityOf(host).name} is the host`
@@ -243,15 +248,17 @@ const ConferenceParticipants = ({
         <Ic n="chev" size={14} className="pc-conf-chev" />
       </summary>
 
-      {session?.conferenceData?.local && callers.length ? (
-        <p className="console-participants-note">
-          Each person’s Mute, Hold and Hang up turn on once the call service confirms the conference.
+      {isPlaceholder && callers.length ? (
+        <p className="console-participants-note pc-conf-wait">
+          The call service has not sent this conference’s details to this page, so one person cannot be
+          muted, held or hung up on their own, and nobody new can be added. Mute, Hold and End call above
+          still work for the whole call.
         </p>
       ) : null}
 
       {/* Only the host may mute, hold or hang up another caller, so nobody else
          is shown buttons they cannot use - just this one line saying why. */}
-      {callers.length > 0 && !canManageOthers ? (
+      {callers.length > 0 && !canManageOthers && !isPlaceholder ? (
         <p className="console-participants-note">Only the host can mute, hold or hang up callers.</p>
       ) : null}
 

@@ -191,6 +191,12 @@ const AddParticipant = ({
         return;
       }
       const targetKey = participantKey(t);
+      /* The page's own stand-in for a conference the call service never
+         described to it: there is no conference id the switch would know. */
+      if (conferenceId.startsWith('local:')) {
+        setFailed('Nobody can be added yet: the call service has not sent this conference’s details to this page.');
+        return;
+      }
       if (!conferenceId || !conferenceOwner || !targetKey) {
         setFailed('This conference is missing the information needed to add someone.');
         return;
