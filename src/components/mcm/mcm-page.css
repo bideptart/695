@@ -2959,6 +2959,45 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* The person drawer's "why can't I go on" line, above the step it is about. */
+.mcm-userform .mcm-steperr {
+  flex: none;
+  padding: 9px 12px;
+  border: 1px solid color-mix(in srgb, var(--crit) 35%, transparent);
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--crit) 8%, transparent);
+  color: var(--crit);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* Phone width: the current step keeps its name, and the footer wraps with
+   Save first and full width so it can't be pushed off the edge. */
+@media (max-width: 719px) {
+  .mcm-userform .mcm-step.on .mcm-step-label {
+    display: inline;
+  }
+  .mcm-userform .mcm-formfoot {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .mcm-userform .mcm-formfoot .mcm-formfoot-hint {
+    order: 0;
+    flex-basis: 100%;
+    margin-right: 0;
+  }
+  .mcm-userform .mcm-formfoot .btn {
+    flex: 1 1 0;
+    justify-content: center;
+    min-width: 0;
+    order: 2;
+  }
+  .mcm-userform .mcm-formfoot .btn.primary {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
+
 /* Field rhythm: the steps mix Input, CustomSelect and PhoneInput, which
    each bring their own spacing. Only the label typography is normalised
    here — structure stays whatever the control ships with. */

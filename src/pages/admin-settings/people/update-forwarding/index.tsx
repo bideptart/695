@@ -1,4 +1,4 @@
-import { useEffect, useState, type FC } from 'react';
+import { useEffect, useRef, useState, type FC } from 'react';
 import { buildBusyActionPayload, readBusyActionForm } from '@/lib/busy-action';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import SkillsTab from './skills-tab';
@@ -13,7 +13,7 @@ import {
   UPDATE_FORWARDING_INITIAL,
 } from '../../constants';
 import { FormProvider, useForm } from 'react-hook-form';
-import { upsertUserSettingsSchema } from './schema';
+import { schemaForTab } from './schema';
 import BasicInformation from './basic-information';
 import GreetingNotification from './greetings';
 import { roleDisplayName } from '@/pages/admin-settings/roles/role-names';
@@ -22,6 +22,8 @@ import { RING_TYPE_LABELS } from '@/constants/forwarding-consts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRoleList, updateMemberForwading } from '@/services/api';
 import { useUser } from '@/hooks/use-user';
+import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
+import AlertConfirm from '@/components/custom/alert-confirm';
 import { getHolidaysFormVal, getHolidaysPayload, handleAlert } from '@/lib/utils';
 import { COMPANY_DEFAULTS_QUERY_KEY, fetchCompanyDefaults } from '@/lib/company-defaults';
 import { seedDeviceRingTime } from '@/lib/company-ring-time';
@@ -111,7 +113,7 @@ const TABS_ORDER = [
   FORWARDING_TAB_CONSTANT.CALL_RULES,
 ];
 
-const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, setTabData }) => {
+const UpdateForwarding: FC<UpdateForwardingProps> = ({ drawerState, setDrawerState, data, setTabData }) => {
   const [activeTab, setActiveTab] = useState<string>(FORWARDING_TAB_CONSTANT.BASIC_INFORMATION);
   const queryClient: any = useQueryClient();
   const [chooseTemplate, setChooseTemplate] = useState<{
@@ -124,9 +126,15 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
 
   const [schemaContext, setSchemaContext] = useState<any>(null);
 
+  /* The form's extension, not the record's: "Save extension" changes it in
+     place, and call rules saved afterwards must name the new number. */
+  const [currentExtension, setCurrentExtension] = useState<string>(data?.extension || '');
+  useEffect(() => {
+    setCurrentExtension(data?.extension || '');
+  }, [data?.uuid, data?.extension]);
   const selectedUser = {
     name: `${data?.first_name}${data?.last_name ? ` ${data?.last_name}` : ''}`,
-    extension: data?.extension || '',
+    extension: currentExtension,
   };
 
   const { data: roleList = [], isFetched } = useQuery({
@@ -161,17 +169,61 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
 
   const formInstance = useForm<FormValues>({
     defaultValues: UPDATE_FORWARDING_INITIAL,
-    resolver: yupResolver(upsertUserSettingsSchema[activeTab]),
+    resolver: yupResolver(schemaForTab(activeTab)),
     mode: 'onChange',
     context: { activeTab, schemaContext },
   });
 
+  /* What "unchanged" means: the form as it stood once it was filled in from
+     the record. Values the screen fills in by itself before the admin touches
+     anything move the baseline with them; only the admin's own edits count. */
+  const formRef = useRef<HTMLFormElement>(null);
+  const baselineRef = useRef<string | null>(null);
+  const userEditedRef = useRef(false);
+  const [formChanged, setFormChanged] = useState(false);
+  const [skillsDirty, setSkillsDirty] = useState(false);
+  const [profileFieldsDirty, setProfileFieldsDirty] = useState(false);
+  const snapshot = (value: unknown) => {
+    try {
+      return JSON.stringify(value) ?? '';
+    } catch {
+      return '';
+    }
+  };
+
   useEffect(() => {
     const subscription = formInstance.watch((value) => {
       setSchemaContext(value);
+      const now = snapshot(value);
+      if (!userEditedRef.current || baselineRef.current === null) baselineRef.current = now;
+      setFormChanged(now !== baselineRef.current);
     });
     return () => subscription.unsubscribe();
   }, [formInstance.watch]);
+
+  /* A part that saved on its own button is no longer an unsaved change. */
+  const acceptSaved = (path: string, value: unknown) => {
+    try {
+      const base = JSON.parse(baselineRef.current || '{}');
+      const keys = path.split('.');
+      let node = base;
+      keys.slice(0, -1).forEach((key) => {
+        node[key] = node[key] && typeof node[key] === 'object' ? node[key] : {};
+        node = node[key];
+      });
+      node[keys[keys.length - 1]] = value;
+      baselineRef.current = snapshot(base);
+    } catch {
+      /* leave the baseline as it was */
+    }
+    setValue(path as any, value as any);
+    if (path === 'basic.extension') setCurrentExtension(String(value || ''));
+  };
+
+  const markUserEdit = (event: { target: EventTarget | null }) => {
+    const el = event.target as HTMLElement | null;
+    if (el?.closest?.('.mcm-userform-body')) userEditedRef.current = true;
+  };
 
   const { user } = useUser();
   const { user_info, company_info, uuid } = user || {};
@@ -179,7 +231,6 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
   const isAdminAccount = IS_ADMIN && uuid === data?.uuid;
   const {
     setValue,
-    trigger,
     formState: { errors },
     watch,
   } = formInstance;
@@ -229,6 +280,67 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
   }, [chosenRoleId]);
   const isSelectedTemplate = !!chooseTemplate?.selectedTemplate?.uuid;
 
+  /* U9. Which step stopped you and why, said in words above the step rather
+     than only as a red mark on its tab. */
+  const [stepError, setStepError] = useState<{ tab: string; messages: string[] } | null>(null);
+
+  const templateMissing = () => {
+    if (chooseTemplate?.isChooseTemplate === 'Yes' && !chooseTemplate?.selectedTemplate?.uuid) {
+      formInstance.setError('basic.selectedTemplate' as any, {
+        type: 'manual',
+        message: 'Template is required',
+      });
+      setStepError({ tab: FORWARDING_TAB_CONSTANT.BASIC_INFORMATION, messages: ['Template is required'] });
+      return true;
+    }
+    return false;
+  };
+
+  /* Validates the given steps in order; on the first that fails, marks its
+     fields, lands on it, names the problem and moves to the first bad field. */
+  const validateSteps = async (tabs: string[]): Promise<boolean> => {
+    const values = formInstance.getValues();
+    for (const tabKey of tabs) {
+      try {
+        await schemaForTab(tabKey).validate(values, {
+          abortEarly: false,
+          context: { activeTab: tabKey, schemaContext },
+        });
+      } catch (err: any) {
+        const inner: any[] = Array.isArray(err?.inner) && err.inner.length ? err.inner : [err];
+        const messages: string[] = [];
+        inner.forEach((validationError: any) => {
+          if (validationError?.path) {
+            formInstance.setError(validationError.path as any, {
+              type: 'manual',
+              message: validationError.message,
+            });
+          }
+          const text = String(validationError?.message || '').trim();
+          if (text && !messages.includes(text)) messages.push(text);
+        });
+        setActiveTab(tabKey);
+        setStepError({ tab: tabKey, messages: messages.length ? messages : ['Check the highlighted fields'] });
+        const firstPath = inner.find((e: any) => e?.path)?.path;
+        window.setTimeout(() => {
+          try {
+            if (firstPath) formInstance.setFocus(firstPath as any);
+          } catch {
+            /* not every field is a registered input */
+          }
+          const root = formRef.current;
+          const target =
+            (firstPath && root?.querySelector(`[name="${CSS.escape(firstPath)}"]`)) ||
+            root?.querySelector('.mcm-steperr');
+          (target as HTMLElement | null)?.scrollIntoView?.({ block: 'center' });
+        }, 50);
+        return false;
+      }
+    }
+    setStepError(null);
+    return true;
+  };
+
   const handleTabChange = async (nextTab: string) => {
     const currentIndex = TABS_ORDER.indexOf(activeTab);
     const nextIndex = TABS_ORDER.indexOf(nextTab);
@@ -237,113 +349,72 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
       setActiveTab(nextTab);
       return;
     }
-
-    if (activeTab === FORWARDING_TAB_CONSTANT.BASIC_INFORMATION) {
-      if (chooseTemplate?.isChooseTemplate === 'Yes' && !chooseTemplate?.selectedTemplate?.uuid) {
-        formInstance.setError('basic.selectedTemplate' as any, {
-          type: 'manual',
-          message: 'Template is required',
-        });
-        return;
-      }
-    }
-
-    const values = formInstance.getValues();
-
-    for (let i = currentIndex; i < nextIndex; i++) {
-      const tabKey = TABS_ORDER[i];
-      const schema = upsertUserSettingsSchema[tabKey];
-
-      try {
-        await schema.validate(values, {
-          abortEarly: false,
-          context: { activeTab: tabKey, schemaContext },
-        });
-      } catch (err: any) {
-        if (err?.inner) {
-          err.inner.forEach((validationError: any) => {
-            if (validationError.path) {
-              formInstance.setError(validationError.path as any, {
-                type: 'manual',
-                message: validationError.message,
-              });
-            }
-          });
-        }
-
-        return;
-      }
-    }
-
-    setActiveTab(nextTab);
+    if (activeTab === FORWARDING_TAB_CONSTANT.BASIC_INFORMATION && templateMissing()) return;
+    if (await validateSteps(TABS_ORDER.slice(currentIndex, nextIndex))) setActiveTab(nextTab);
   };
 
-  const handleNext = async () => {
+  const handleNext = () => {
     const currentIndex = TABS_ORDER.indexOf(activeTab);
-    const isValid = await trigger();
-
-    let hasError = false;
-    if (activeTab === FORWARDING_TAB_CONSTANT.BASIC_INFORMATION) {
-      if (chooseTemplate?.isChooseTemplate === 'Yes' && !chooseTemplate?.selectedTemplate?.uuid) {
-        formInstance.setError('basic.selectedTemplate' as any, {
-          type: 'manual',
-          message: 'Template is required',
-        });
-        hasError = true;
-      }
-    }
-
-    if (isValid && !hasError && currentIndex < TABS_ORDER.length - 1) {
-      setActiveTab(TABS_ORDER[currentIndex + 1]);
-    }
+    if (currentIndex < TABS_ORDER.length - 1) void handleTabChange(TABS_ORDER[currentIndex + 1]);
   };
 
   /**
    * Commit from any step. Every step is validated first — not just the one on
    * screen — because the resolver only ever carries the active step's schema,
-   * so submitting straight from step 1 would otherwise send the other three
-   * unchecked. On failure it lands you on the first step that has a problem
-   * instead of reporting an error you cannot see.
+   * so submitting straight from step 1 would otherwise send the others
+   * unchecked. On failure it lands you on the first step that has a problem.
    */
   const handleSaveNow = async () => {
-    if (chooseTemplate?.isChooseTemplate === 'Yes' && !chooseTemplate?.selectedTemplate?.uuid) {
-      formInstance.setError('basic.selectedTemplate' as any, {
-        type: 'manual',
-        message: 'Template is required',
-      });
-      handleAlert({ text: 'Choose a template before saving.', type: 'error' });
+    if (templateMissing()) {
       setActiveTab(FORWARDING_TAB_CONSTANT.BASIC_INFORMATION);
       return;
     }
+    if (await validateSteps(TABS_ORDER)) onSubmit();
+  };
 
-    const values = formInstance.getValues();
+  /* E3. Closing with unsaved edits asks first, from Cancel and from the
+     drawer's own X. Discarding puts the form back to the stored record, since
+     the drawer stays mounted and would otherwise reopen with the edits. */
+  const hasChanges = formChanged || starterSettings !== null;
+  const closeDrawer = () => setDrawerState(false);
+  const { attemptClose, discardConfirmProps } = useDiscardConfirm({
+    isDirty: hasChanges || skillsDirty || profileFieldsDirty,
+    onClose: closeDrawer,
+    headerText: 'Discard your changes?',
+    message: `Your changes to ${selectedUser.name.trim() || 'this person'} haven't been saved.`,
+  });
+  const attemptCloseRef = useRef(attemptClose);
+  attemptCloseRef.current = attemptClose;
 
-    for (const tabKey of TABS_ORDER) {
+  useEffect(() => {
+    const drawer = formRef.current?.closest('#drawer-example');
+    if (!drawer) return;
+    const onClick = (event: Event) => {
+      const button = (event.target as HTMLElement | null)?.closest?.('button[aria-label="Close"]');
+      if (!button || button.parentElement !== drawer) return;
+      event.preventDefault();
+      event.stopPropagation();
+      attemptCloseRef.current();
+    };
+    drawer.addEventListener('click', onClick, true);
+    return () => drawer.removeEventListener('click', onClick, true);
+  }, [isFetched]);
+
+  useEffect(() => {
+    if (drawerState) return;
+    if (baselineRef.current && formChanged) {
       try {
-        await upsertUserSettingsSchema[tabKey].validate(values, {
-          abortEarly: false,
-          context: { activeTab: tabKey, schemaContext },
-        });
-      } catch (err: any) {
-        err?.inner?.forEach((validationError: any) => {
-          if (validationError.path) {
-            formInstance.setError(validationError.path as any, {
-              type: 'manual',
-              message: validationError.message,
-            });
-          }
-        });
-        handleAlert({
-          text: `Fix the highlighted field under ${tabKey} before saving.`,
-          type: 'error',
-        });
-        setActiveTab(tabKey);
-        return;
+        formInstance.reset(JSON.parse(baselineRef.current));
+      } catch {
+        /* keep what is there */
       }
     }
-
-    onSubmit();
-  };
+    userEditedRef.current = false;
+    setFormChanged(false);
+    setStarterSettings(null);
+    setStepError(null);
+    setActiveTab(FORWARDING_TAB_CONSTANT.BASIC_INFORMATION);
+  }, [drawerState]);
 
   const handlePrev = () => {
     const currentIndex = TABS_ORDER.indexOf(activeTab);
@@ -352,19 +423,16 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
     }
   };
 
-  useEffect(() => {
-    const subscription = watch((value) => {
-      setSchemaContext(value);
-    });
-    return () => subscription.unsubscribe();
-  }, [watch]);
-
   const { mutate: mutateUpdateMember, isPending: isPendingUpdateMember } = useMutation({
     mutationFn: updateMemberForwading,
     onSuccess: (data) => {
       handleAlert({ text: data?.data?.message || 'Person updated', type: 'success' });
       queryClient.invalidateQueries({ queryKey: ['fetchUsersList'] });
       invalidateGlobalUsersDirectory(queryClient);
+      baselineRef.current = snapshot(formInstance.getValues());
+      userEditedRef.current = false;
+      setFormChanged(false);
+      setStarterSettings(null);
       setDrawerState(false);
       /* Optional prop: the People list opens this drawer without it. Calling it
          unconditionally threw "setTabData is not a function" on every save. */
@@ -1085,7 +1153,15 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
 
   return (
     <FormProvider {...formInstance}>
-      <form onSubmit={formInstance.handleSubmit(onSubmit)} className="mcm-page mcm-userform h-full">
+      <form
+        ref={formRef}
+        onSubmit={formInstance.handleSubmit(onSubmit)}
+        onInputCapture={markUserEdit}
+        onChangeCapture={markUserEdit}
+        onPointerDownCapture={markUserEdit}
+        onKeyDownCapture={markUserEdit}
+        className="mcm-page mcm-userform h-full"
+      >
         {isFetched ? (
           <>
             <Tabs
@@ -1106,7 +1182,7 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
                     {`${data?.first_name || ''} ${data?.last_name || ''}`.trim() || 'Person'}
                   </div>
                   <div className="mcm-personhead-meta">
-                    {data?.extension ? <span className="tag neu">Ext {data.extension}</span> : null}
+                    {currentExtension ? <span className="tag neu">Ext {currentExtension}</span> : null}
                     {data?.custom_role_data?.name || data?.role_data?.name || data?.role ? (
                       <span className="tag acc">
                         {roleDisplayName(
@@ -1128,6 +1204,7 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
                       <TabsTrigger
                         key={value}
                         value={value}
+                        aria-label={`Step ${index + 1} of ${TABS_ORDER.length}: ${value}${hasError ? ' (needs attention)' : ''}`}
                         className={`mcm-step${value === activeTab ? ' on' : ''}${
                           isDone ? ' done' : ''
                         }${hasError ? ' err' : ''}`}
@@ -1141,6 +1218,12 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
                 </div>
               </TabsList>
 
+              {stepError && stepError.tab === activeTab ? (
+                <div className="mcm-steperr" role="alert">
+                  <strong>{stepError.tab}:</strong> {stepError.messages.join('. ')}.
+                </div>
+              ) : null}
+
               <TabsContent
                 value={FORWARDING_TAB_CONSTANT.BASIC_INFORMATION}
                 className="mcm-userform-body"
@@ -1149,6 +1232,7 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
                   {...{ chooseTemplate, setChooseTemplate }}
                   customClass="h-full"
                   person={data}
+                  onImmediateSave={acceptSaved}
                 />
               </TabsContent>
               <TabsContent
@@ -1221,6 +1305,7 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
                 <SkillsTab
                   userUuid={data?.uuid}
                   personName={[data?.first_name, data?.last_name].filter(Boolean).join(' ')}
+                  onDirtyChange={setSkillsDirty}
                 />
               </TabsContent>
               <TabsContent
@@ -1230,6 +1315,7 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
                 <ProfileFieldsTab
                   person={data}
                   personName={[data?.first_name, data?.last_name].filter(Boolean).join(' ')}
+                  onDirtyChange={setProfileFieldsDirty}
                 />
               </TabsContent>
               <TabsContent value={FORWARDING_TAB_CONSTANT.CALL_RULES} className="mcm-userform-body">
@@ -1239,8 +1325,9 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
             <div className="mcm-formfoot">
               <span className="mcm-formfoot-hint">
                 Step {TABS_ORDER.indexOf(activeTab) + 1} of {TABS_ORDER.length} · {activeTab}
+                {hasChanges ? ' · Unsaved changes' : ''}
               </span>
-              <button type="button" className="btn ghost" onClick={() => setDrawerState(false)}>
+              <button type="button" className="btn ghost" onClick={attemptClose}>
                 Cancel
               </button>
               <button
@@ -1265,11 +1352,13 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ setDrawerState, data, set
                 type="button"
                 className="btn primary"
                 onClick={handleSaveNow}
-                disabled={isPendingUpdateMember}
+                disabled={isPendingUpdateMember || !hasChanges}
+                title={hasChanges ? undefined : 'Nothing has changed yet'}
               >
                 {isPendingUpdateMember ? 'Saving…' : 'Save changes'}
               </button>
             </div>
+            <AlertConfirm {...discardConfirmProps} />
           </>
         ) : (
           <div className="flex flex-col justify-center items-center gap-2 h-[calc(100%_-_45px)] w-full mx-auto">

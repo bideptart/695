@@ -9,12 +9,14 @@ import { Link } from 'react-router-dom';
 interface SkillsTabProps {
   userUuid?: string;
   personName?: string;
+  /* Told whenever there are ratings not yet saved, so closing can ask first. */
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 /* Rate one person on every skill in the catalogue. Saved on its own, apart
    from the rest of the profile, because a rating is a routing change and
    should land the moment the admin confirms it. */
-const SkillsTab = ({ userUuid, personName }: SkillsTabProps) => {
+const SkillsTab = ({ userUuid, personName, onDirtyChange }: SkillsTabProps) => {
   const queryClient: any = useQueryClient();
   const [ratings, setRatings] = useState<Record<string, number>>({});
   const [saved, setSaved] = useState<Record<string, number>>({});
@@ -50,6 +52,11 @@ const SkillsTab = ({ userUuid, personName }: SkillsTabProps) => {
     const keys = new Set([...Object.keys(ratings), ...Object.keys(saved)]);
     return Array.from(keys).some((key) => (ratings[key] || 0) !== (saved[key] || 0));
   }, [ratings, saved]);
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty]);
+  useEffect(() => () => onDirtyChange?.(false), []);
 
   const { mutate: save, isPending } = useMutation({
     mutationFn: setUserSkills,

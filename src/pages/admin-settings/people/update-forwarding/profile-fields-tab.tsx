@@ -40,9 +40,11 @@ interface ProfileFieldsTabProps {
   /** The person record the panel was hydrated from. Echoed back on save. */
   person: any;
   personName?: string;
+  /* Told whenever there are values not yet saved, so closing can ask first. */
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
-const ProfileFieldsTab = ({ person, personName }: ProfileFieldsTabProps) => {
+const ProfileFieldsTab = ({ person, personName, onDirtyChange }: ProfileFieldsTabProps) => {
   const queryClient = useQueryClient();
   const [values, setValues] = useState<Record<string, string>>({});
   const [touched, setTouched] = useState(false);
@@ -67,6 +69,11 @@ const ProfileFieldsTab = ({ person, personName }: ProfileFieldsTabProps) => {
   }, [savedValues]);
 
   const stillMissing = missingRequired(definitions, values);
+
+  useEffect(() => {
+    onDirtyChange?.(touched);
+  }, [touched]);
+  useEffect(() => () => onDirtyChange?.(false), []);
 
   const { mutate: save, isPending } = useMutation({
     mutationFn: (payload: Record<string, any>) => updateMemberForwading(payload),
