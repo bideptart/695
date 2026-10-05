@@ -17,7 +17,6 @@ import CustomSelect from '@/components/custom/custom-select';
 import { SKILLS_QUERY_KEY, SkillCategory, useSkillCategories } from '@/hooks/use-queue-skills';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
-import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 const SkillSchema = yup.object().shape({
   name: requiredString('Name', 2, 50),
@@ -34,12 +33,7 @@ interface SkillModalProps {
   defaultCategory?: SkillCategory;
 }
 
-const SkillModal: FC<SkillModalProps> = ({
-  modalState,
-  setModalState,
-  editdata,
-  defaultCategory,
-}) => {
+const SkillModal: FC<SkillModalProps> = ({ modalState, setModalState, editdata, defaultCategory }) => {
   const queryClient: any = useQueryClient();
   const { rows: categories } = useSkillCategories();
   const {
@@ -106,102 +100,97 @@ const SkillModal: FC<SkillModalProps> = ({
 
   return (
     <>
-      <Dialog open={modalState} onOpenChange={(val) => !val && attemptClose()}>
-        <DialogContent
-          className="sm:w-1/2 md:w-1/4 w-full p-3 max-h-[99%] overflow-y-auto"
-          showCloseButton={false}
+    <Dialog open={modalState} onOpenChange={(val) => !val && attemptClose()}>
+      <DialogContent
+        className="sm:w-1/2 md:w-1/4 w-full p-3 max-h-[99%] overflow-y-auto"
+        showCloseButton={false}
+      >
+        <form
+          onSubmit={handleSubmit(onSubmit)}
+          className="w-full flex flex-col gap-3 justify-between h-full"
         >
-          <form
-            onSubmit={handleSubmit(onSubmit)}
-            className="w-full flex flex-col gap-3 justify-between h-full"
-          >
-            <RequiredFieldsProvider schema={SkillSchema}>
-              <div className="flex flex-col gap-1.5 text-900/80">
-                <div className="font-semibold truncate text-md flex items-center justify-between">
-                  {editdata ? 'Edit skill' : 'Add skill'}
-                  <div
-                    onClick={attemptClose}
-                    className="cursor-pointer text-gray-500 opacity-70 transition-opacity hover:opacity-100"
-                  >
-                    <CloseIcon className="w-3 h-3" />
-                  </div>
-                </div>
-                <p className="text-xs text-gray-500">
-                  Something a person can handle, like Billing or Spanish, under the category it
-                  belongs to. Rate each person on it from the skill's People or their profile.
-                </p>
+          <div className="flex flex-col gap-1.5 text-900/80">
+            <div className="font-semibold truncate text-md flex items-center justify-between">
+              {editdata ? 'Edit skill' : 'Add skill'}
+              <div
+                onClick={attemptClose}
+                className="cursor-pointer text-gray-500 opacity-70 transition-opacity hover:opacity-100"
+              >
+                <CloseIcon className="w-3 h-3" />
               </div>
-              <div className="flex flex-col gap-6">
-                <div className="flex flex-col gap-1.5 w-full">
-                  <CustomSelect
-                    label="Category"
-                    options={categoryOptions}
-                    value={categoryOptions.find((o) => o.value === categoryId) || null}
-                    handleChange={(picked: any) =>
-                      setValue('category_id', String(picked?.value || ''), {
-                        shouldValidate: true,
-                        shouldDirty: true,
-                      })
-                    }
-                    placeholder={categoryOptions.length ? 'Choose a category' : 'Loading…'}
-                    error={(errors?.category_id as any)?.message}
-                  />
-                </div>
-                <div className="flex flex-col gap-1.5 w-full">
-                  <Input
-                    type="text"
-                    placeholder={category?.kind === 'language' ? 'e.g. Spanish' : 'e.g. Billing'}
-                    label="Name"
-                    {...register('name')}
-                    error={(errors?.name as any)?.message}
-                    maxLength={50}
-                  />
-                </div>
-                {category?.kind === 'language' && (
-                  <div className="flex flex-col gap-1.5 w-full">
-                    <Input
-                      type="text"
-                      placeholder="e.g. es, fr-CA"
-                      label="Language code (optional)"
-                      {...register('code')}
-                      error={(errors?.code as any)?.message}
-                      maxLength={16}
-                    />
-                  </div>
+            </div>
+            <p className="text-xs text-gray-500">
+              Something a person can handle, like Billing or Spanish, under the category it belongs
+              to. Rate each person on it from the skill's People or their profile.
+            </p>
+          </div>
+          <div className="flex flex-col gap-6">
+            <div className="flex flex-col gap-1.5 w-full">
+              <CustomSelect
+                label="Category"
+                options={categoryOptions}
+                value={categoryOptions.find((o) => o.value === categoryId) || null}
+                handleChange={(picked: any) =>
+                  setValue('category_id', String(picked?.value || ''), { shouldValidate: true, shouldDirty: true })
+                }
+                placeholder={categoryOptions.length ? 'Choose a category' : 'Loading…'}
+                error={(errors?.category_id as any)?.message}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5 w-full">
+              <Input
+                type="text"
+                placeholder={category?.kind === 'language' ? 'e.g. Spanish' : 'e.g. Billing'}
+                label="Name"
+                {...register('name')}
+                error={(errors?.name as any)?.message}
+                maxLength={50}
+              />
+            </div>
+            {category?.kind === 'language' && (
+              <div className="flex flex-col gap-1.5 w-full">
+                <Input
+                  type="text"
+                  placeholder="e.g. es, fr-CA"
+                  label="Language code (optional)"
+                  {...register('code')}
+                  error={(errors?.code as any)?.message}
+                  maxLength={16}
+                />
+              </div>
+            )}
+            <div className="flex flex-col gap-1.5 w-full">
+              <div className="flex items-center justify-between">
+                <Label>Description (optional)</Label>
+                {(errors?.description as any)?.message && (
+                  <ErrorTooltip text={(errors?.description as any)?.message} />
                 )}
-                <div className="flex flex-col gap-1.5 w-full">
-                  <div className="flex items-center justify-between">
-                    <Label>Description (optional)</Label>
-                    {(errors?.description as any)?.message && (
-                      <ErrorTooltip text={(errors?.description as any)?.message} />
-                    )}
-                  </div>
-                  <textarea
-                    rows={3}
-                    className={`border rounded-xl text-sm resize-none p-3 ${
-                      errors?.description?.message
-                        ? 'border-red-300 focus:border-red-300'
-                        : 'border-gray-300 hover:border-primary focus:border-primary'
-                    } focus-visible:outline-none`}
-                    placeholder="What calls this skill covers"
-                    {...register('description')}
-                    maxLength={201}
-                  />
-                </div>
               </div>
-              <div className="justify-end flex gap-2">
-                <Button variant={'transparent'} type="button" onClick={attemptClose}>
-                  Cancel
-                </Button>
-                <Button variant={'primary'} type="submit" disabled={isPending}>
-                  {isPending ? 'Saving…' : 'Save'}
-                </Button>
-              </div>
-            </RequiredFieldsProvider>
-          </form>
-        </DialogContent>
-      </Dialog>
-      <AlertConfirm {...discardConfirmProps} />
+              <textarea
+                rows={3}
+                className={`border rounded-xl text-sm resize-none p-3 ${
+                  errors?.description?.message
+                    ? 'border-red-300 focus:border-red-300'
+                    : 'border-gray-300 hover:border-primary focus:border-primary'
+                } focus-visible:outline-none`}
+                placeholder="What calls this skill covers"
+                {...register('description')}
+                maxLength={201}
+              />
+            </div>
+          </div>
+          <div className="justify-end flex gap-2">
+            <Button variant={'transparent'} type="button" onClick={attemptClose}>
+              Cancel
+            </Button>
+            <Button variant={'primary'} type="submit" disabled={isPending}>
+              {isPending ? 'Saving…' : 'Save'}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+    <AlertConfirm {...discardConfirmProps} />
     </>
   );
 };

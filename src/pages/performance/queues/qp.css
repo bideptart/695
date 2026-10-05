@@ -67,28 +67,9 @@
   flex-direction: column;
   gap: 30px;
   width: 100%;
-  max-width: 1400px;
+  max-width: 1280px;
   margin: 0 auto;
   padding: 34px;
-}
-/* A flat 1280px cap left a wide empty gutter down each side of any window
-   wider than that - on a 15"/16" Mac or an external display the tiles and
-   the chart sat in the middle third of the page. Same tiers as the
-   Operations dashboard, so the two areas line up as the window grows. */
-@media (min-width: 1600px) {
-  .qp-page {
-    max-width: 1600px;
-  }
-}
-@media (min-width: 1800px) {
-  .qp-page {
-    max-width: 1760px;
-  }
-}
-@media (min-width: 2000px) {
-  .qp-page {
-    max-width: 1900px;
-  }
 }
 .qp-micro {
   color: var(--qp-ink-2);
@@ -307,11 +288,11 @@
   white-space: nowrap;
   transition: background 0.15s ease, color 0.15s ease;
 }
-.qp-switch button:hover:not(.is-on) {
+.qp-switch button:hover {
   color: var(--qp-ink);
 }
 .qp-switch button.is-on {
-  background: var(--qp-surface);
+  background: #fff;
   color: var(--qp-ink);
   font-weight: 700;
   box-shadow: 0 1px 2px rgba(16, 23, 40, 0.12);
@@ -501,35 +482,26 @@
   gap: 10px 18px;
   padding: 14px 28px 0;
 }
-/* The segmented control this page uses for a small set of exclusive choices.
-   The sort control on the Queues table below is the same shape, so the two
-   read as one idea rather than two unrelated widgets. */
 .qp-modes {
   display: inline-flex;
   gap: 2px;
-  padding: 4px;
-  border-radius: 12px;
+  padding: 3px;
+  border-radius: 10px;
   background: var(--qp-track);
 }
 .qp-modes button {
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 33px;
-  border-radius: 9px;
+  width: 30px;
+  height: 26px;
+  border-radius: 7px;
   color: var(--qp-ink-2);
-  transition:
-    background-color 0.15s ease,
-    color 0.15s ease,
-    box-shadow 0.15s ease;
 }
-.qp-modes button:hover:not(.is-on) {
+.qp-modes button:hover {
   color: var(--qp-ink);
 }
-/* The glyph keeps the accent - there is no label to read here, so the colour
-   is what says which chart is drawn. */
 .qp-modes button.is-on {
-  background: var(--qp-surface);
+  background: #fff;
   color: var(--qp-primary);
   box-shadow: 0 1px 2px rgba(16, 23, 40, 0.12);
 }
@@ -575,24 +547,19 @@
 .qp-sweep i {
   position: absolute;
   top: 0;
-  left: 0;
+  left: -24%;
   width: 24%;
   height: 100%;
   background: linear-gradient(90deg, transparent, var(--qp-primary), transparent);
-  transform: translateX(-100%);
   opacity: 0;
 }
 .qp-sweep.is-live i {
   opacity: 1;
   animation: qpSweep 2.2s linear infinite;
 }
-/* transform, not left: animating `left` re-runs layout on every frame; a
-   translate is composited on the GPU. Percentages in translateX are of the
-   bar's own width (24% of the track), so -100% is where left:-24% was and
-   416.67% (100 / 24) is where left:100% was. */
 @keyframes qpSweep {
-  from { transform: translateX(-100%); }
-  to { transform: translateX(416.67%); }
+  from { left: -24%; }
+  to { left: 100%; }
 }
 .qp-plot {
   position: relative;
@@ -838,14 +805,10 @@
 }
 
 /* ---- breakdown ------------------------------------------------------------- */
-/* Cards in a row end level with each other. `align-items: start` let each one
-   stop at its own content, so a short card beside a tall one left a ragged
-   step down the row and the section read as though something had failed to
-   load. Stretching costs nothing when the contents already match. */
 .qp-breakdown {
   display: grid;
   grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.25fr);
-  align-items: stretch;
+  align-items: start;
   gap: 24px;
 }
 .qp-mix,
@@ -1027,12 +990,10 @@
 }
 
 /* ---- panels ---------------------------------------------------------------- */
-/* Same as .qp-breakdown above: Standouts, Members and Queue events end level
-   with one another rather than each stopping at its own content. */
 .qp-panels {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  align-items: stretch;
+  align-items: start;
   gap: 24px;
 }
 .qp-badge {
@@ -1259,45 +1220,26 @@
   gap: 12px 20px;
   padding: 24px 28px 14px;
 }
-/* The same segmented control as .qp-modes on the chart above. These were
-   loose buttons on no track, with the chosen one filled blue - next to the
-   chart's grey track and white pill, two controls doing the same job on one
-   page looked like two different controls. */
-/* The Live / Boards switch above is the reference for a segmented control on
-   this page, so this is the same thing: same track, same pill, and the chosen
-   label in ink rather than blue. It read blue here and dark there, which made
-   two controls doing the same job look like two different kinds of control. */
 .qp-sorts {
-  display: inline-flex;
+  display: flex;
   flex-wrap: wrap;
-  gap: 2px;
-  padding: 4px;
-  border-radius: 12px;
-  background: var(--qp-track);
+  gap: 6px;
 }
 .qp-sorts button {
-  display: grid;
-  place-items: center;
-  height: 33px;
-  padding: 0 14px;
+  padding: 7px 12px;
   border-radius: 9px;
   color: var(--qp-ink-2);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 500;
   white-space: nowrap;
-  transition:
-    background-color 0.15s ease,
-    color 0.15s ease,
-    box-shadow 0.15s ease;
 }
-.qp-sorts button:hover:not(.is-on) {
-  color: var(--qp-ink);
+.qp-sorts button:hover {
+  background: var(--qp-control);
 }
 .qp-sorts button.is-on {
-  background: var(--qp-surface);
-  color: var(--qp-ink);
+  background: var(--qp-primary-tint);
+  color: var(--qp-primary);
   font-weight: 700;
-  box-shadow: 0 1px 2px rgba(16, 23, 40, 0.12);
 }
 .qp-table {
   display: flex;

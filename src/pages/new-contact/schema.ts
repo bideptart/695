@@ -1,4 +1,4 @@
-import { optionalPersonName, personName } from '@/lib/schema';
+import { requiredString } from '@/lib/schema';
 import {
   facebookValidation,
   instagramValidation,
@@ -16,9 +16,9 @@ export const newContactValidationSchema = yup.object().shape({
   /* One letter is a real first name: an initial, or a mononym like "X".
      The shared helper's floor of two characters rejected both, while the line
      below already accepts a contact with no last name at all. */
-  first_name: personName('First name', 1),
+  first_name: requiredString('First name', 1),
   /* One name is enough: "Plumber" is a real contact. */
-  last_name: optionalPersonName('Last name'),
+  last_name: yup.string().nullable().notRequired().max(50, 'Last name must not exceed 50 characters'),
   // email: requiredEmail(),
   email: yup
     .string()

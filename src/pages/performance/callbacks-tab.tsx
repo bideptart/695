@@ -159,7 +159,7 @@ const CallbacksTab = () => {
   ];
 
   return (
-    <div className="flex w-full flex-col gap-3">
+    <div className="flex w-full flex-col gap-3 px-[22px] py-4">
       <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
         <PerfStatCard label="Scheduled tasks" value={String(tasks.length)} />
         <PerfStatCard
@@ -183,18 +183,13 @@ const CallbacksTab = () => {
         />
       </div>
       <Tabs value={view} onValueChange={(value) => setView(value as 'tasks' | 'voicemail')}>
-        {/* Same track and pill as the Live/Boards and sort switches on the
-            Queues page, so one control looks like one control across tabs. */}
-        <TabsList className="h-auto gap-0.5 rounded-xl bg-[#e7ebf3] p-1">
-          {(['tasks', 'voicemail'] as const).map((key) => (
-            <TabsTrigger
-              key={key}
-              value={key}
-              className="h-[33px] flex-none cursor-pointer rounded-[9px] px-3.5 text-[13px] font-medium text-[#49536b] shadow-none data-[state=active]:bg-white data-[state=active]:font-bold data-[state=active]:text-[#101728] data-[state=active]:shadow-[0_1px_2px_rgba(16,23,40,0.12)]"
-            >
-              {key === 'tasks' ? 'Scheduled tasks' : 'Queue voicemail'}
-            </TabsTrigger>
-          ))}
+        <TabsList className="h-9">
+          <TabsTrigger value="tasks" className="cursor-pointer">
+            Scheduled tasks
+          </TabsTrigger>
+          <TabsTrigger value="voicemail" className="cursor-pointer">
+            Queue voicemail
+          </TabsTrigger>
         </TabsList>
       </Tabs>
 

@@ -1,16 +1,13 @@
 import * as React from 'react';
 import { cn } from '@/lib/utils';
 import { Label } from './label';
-import { useIsRequiredField } from './required-fields';
 import ErrorTooltip from '../custom/error-tooltip';
 import { EyeLine, EyeLineOff } from '@/assets/icons';
 
 interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   label?: React.ReactNode;
   /* Pass-through to the shared Label, so a form marks a field required in one
-     place rather than hand-writing an asterisk beside the input. Left unset,
-     the field asks the enclosing form's schema (RequiredFieldsProvider)
-     whether it is required, so the mark follows the validation. */
+     place rather than hand-writing an asterisk beside the input. */
   required?: boolean;
   error?: any;
   Icon?: React.ReactNode;
@@ -40,10 +37,6 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(function Input(
 ) {
   const [showPassword, setShowPassword] = React.useState(false);
 
-  /* An explicit `required` always wins; otherwise the form's schema decides. */
-  const schemaRequired = useIsRequiredField(props.name);
-  const isRequired = required ?? schemaRequired;
-
   /* The message needs an id so the field can name it through
      aria-describedby - a red border says "wrong" to people who can see it and
      nothing at all to anybody else. */
@@ -57,7 +50,7 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(function Input(
     <div className="flex flex-col gap-1.5 w-full">
       {(label || error) && (
         <div className="flex items-center justify-between">
-          <Label required={isRequired}>{label}</Label>
+          <Label required={required}>{label}</Label>
           <div className="flex items-start ">{error && <ErrorTooltip text={error} />}</div>
         </div>
       )}
@@ -85,16 +78,10 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(function Input(
             type={!showPassword ? type : 'text'}
             data-slot="input"
             aria-invalid={errorText ? true : undefined}
-            aria-required={isRequired || undefined}
+            aria-required={required || undefined}
             aria-describedby={errorText ? errorId : undefined}
             className={cn(
-              /* `focus:outline-none` alone leaves a native `type="date"`
-                 input showing Chrome's own focus ring anyway - text and email
-                 inputs drop it, date does not, and next to this field's own
-                 border-plus-ring focus style that native ring reads as a
-                 second, badly-aligned border around the box. The arbitrary
-                 property forces the outline off for every input type. */
-              'border normal-case focus:[outline:none!important] disabled:bg-gray-300 disabled:text-slate-500 disabled:border-gray-200 disabled:shadow-none text-gray-700 placeholder:text-gray-700 bg-white shadow-sm text-sm  rounded-xl w-full px-3 min-h-10',
+              'border normal-case focus:outline-none disabled:bg-gray-300 disabled:text-slate-500 disabled:border-gray-200 disabled:shadow-none text-gray-700 placeholder:text-gray-700 bg-white shadow-sm text-sm  rounded-xl w-full px-3 min-h-10',
               error
                 ? 'border-red-500 focus:border-red-500 focus:ring-0'
                 : 'border-gray-300 focus:shadow-secondary/5 focus:ring-white shadow-secondary/5 focus:border-primary hover:border-primary',

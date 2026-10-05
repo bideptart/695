@@ -180,16 +180,6 @@
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-/* A field that is already showing an error draws its own red border, and this
-   blue ring standing 2px outside it made two concentric outlines in two
-   different colours around one control - which is what "there are two border
-   lines" means on the role form. Focus still has to be visible, so it is the
-   same ring in the field's own colour, tight against the border rather than
-   floating outside it: one edge, emphasised. */
-.mcm-page [aria-invalid='true']:focus-visible {
-  outline-color: var(--crit);
-  outline-offset: 0;
-}
 .mcm-page ::-webkit-scrollbar {
   width: 9px;
   height: 9px;
@@ -2589,20 +2579,23 @@
   line-height: 1.5;
 }
 
-/* A flat placeholder that fades, not a gradient sliding across it: sliding
-   background-position repaints the whole block every frame, opacity does not. */
 .mcm-page .skel {
-  background: var(--surface-3);
-  animation: mcmp-shimmer 1.3s infinite ease-in-out;
+  background: linear-gradient(
+    90deg,
+    var(--surface-2) 25%,
+    var(--surface-3) 50%,
+    var(--surface-2) 75%
+  );
+  background-size: 200% 100%;
+  animation: mcmp-shimmer 1.3s infinite linear;
   border-radius: 6px;
 }
 @keyframes mcmp-shimmer {
-  0%,
-  100% {
-    opacity: 1;
+  from {
+    background-position: 200% 0;
   }
-  50% {
-    opacity: 0.55;
+  to {
+    background-position: -200% 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -4805,12 +4798,7 @@
 }
 
 /* Search and action clusters in those headers. */
-/* Plain inputs only. react-select draws an invisible search <input> inside
-   every dropdown; this rule stretched that one to 36px too, so the value row
-   inside a 36px select was itself 36px and the text sat in a row hanging off
-   the bottom - empty space above "All campaigns" on Compliance, and the same
-   on every Campaign Logs filter. */
-.mcm-admin .min-h-\[65px\] input:not([class*='__input']) {
+.mcm-admin .min-h-\[65px\] input {
   min-height: 36px;
   border-radius: var(--r-sm);
   border-color: var(--line);
@@ -6251,45 +6239,47 @@
   white-space: nowrap;
 }
 
-/* Actions: the same filled, circular icon button as the Contacts tables
-   (all-contacts-list's "more" trigger, lead-group-list's edit/delete) -
-   always visible, not just on hover, so this table's Actions column does
-   not read as a different, unfinished piece of the same product. */
+/* Actions: four plain icons and a "More" menu, borderless until pointed at. */
 .mcm-page .mcm-people-table .mcm-people-actions {
   width: 1%;
 }
 .mcm-page .mcm-rowacts {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
   white-space: nowrap;
 }
 .mcm-page .mcm-rowact-more[data-state='open'] {
-  background: #e5e7eb;
-  color: #111827;
+  border-color: var(--line);
+  background: var(--surface-2);
+  color: var(--ink);
 }
 .mcm-page .mcm-rowact {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
-  border: 0;
-  border-radius: 999px;
-  background: #f3f4f6;
-  color: rgb(17 24 39 / 0.8);
-  transition: background 0.15s, color 0.15s;
+  width: 28px;
+  height: 28px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-3);
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s;
 }
 .mcm-page .mcm-rowact:hover:not(:disabled) {
-  background: #e5e7eb;
-  color: #111827;
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--accent-ink);
 }
 .mcm-page .mcm-rowact.is-danger {
-  background: #fee2e2;
-  color: #ef4444;
+  color: var(--crit);
 }
 .mcm-page .mcm-rowact.is-danger:hover:not(:disabled) {
-  background: #ef4444;
-  color: #fff;
+  border-color: var(--crit);
+  background: var(--crit-wash, #fef2f2);
+  color: var(--crit);
 }
 .mcm-page .mcm-rowact:focus-visible {
   outline: 2px solid var(--accent);
@@ -6300,8 +6290,8 @@
   cursor: not-allowed;
 }
 .mcm-page .mcm-rowact .ic {
-  width: 20px;
-  height: 20px;
+  width: 14px;
+  height: 14px;
 }
 .mcm-page .mcm-rowact.mcm-fav-on {
   color: #f59e0b;

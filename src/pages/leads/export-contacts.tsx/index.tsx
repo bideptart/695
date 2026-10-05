@@ -14,20 +14,12 @@ import { LeadsTableRow } from '../lead-group-list';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { defaultKindForLocation, isLeadKind } from '@/lib/contact-kind';
 import '../leads-polish.css';
-import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 interface IExportContactsProps {
   drawerState: boolean;
   setDrawerState: (val: boolean) => void;
   selectedGroupId?: string;
 }
-
-/* Named rather than inline in the resolver, so the form's asterisks can read
-   the same rules the submit button enforces. */
-const exportContactsSchema = yup.object().shape({
-  groupId: yup.object().required('Group is required').nullable(),
-  format: yup.object().required('Format is required').nullable(),
-});
 
 const ExportContacts: FC<IExportContactsProps> = ({
   selectedGroupId,
@@ -52,7 +44,12 @@ const ExportContacts: FC<IExportContactsProps> = ({
     reset,
     formState: { errors },
   } = useForm<any>({
-    resolver: yupResolver(exportContactsSchema),
+    resolver: yupResolver(
+      yup.object().shape({
+        groupId: yup.object().required('Group is required').nullable(),
+        format: yup.object().required('Format is required').nullable(),
+      }),
+    ),
     defaultValues: {
       groupId: null,
       format: { label: 'CSV', value: 'csv' },
@@ -173,68 +170,66 @@ const ExportContacts: FC<IExportContactsProps> = ({
             onSubmit={handleSubmit(onSubmit)}
             className="w-full flex flex-col gap-4 justify-between h-full"
           >
-            <RequiredFieldsProvider schema={exportContactsSchema}>
-              <div className="mcm-ld-head flex flex-col gap-1.5 text-900/80">
-                <div className="mcm-ld-title font-semibold truncate text-md flex items-center justify-between">
-                  Export {isLead ? 'Leads' : 'Contacts'}
-                  <div
-                    onClick={() => {
-                      handleExportModalClose();
-                      reset();
-                    }}
-                    className="mcm-ld-close cursor-pointer text-gray-500 hover:text-gray-900 opacity-70 hover:opacity-100 transition-opacity"
-                  >
-                    <CloseIcon className="w-3 h-3" />
-                  </div>
-                </div>
-              </div>
-              <div className="w-full flex flex-col gap-4">
-                <div className="flex flex-col gap-3 text-900/80">
-                  <div className="w-full">
-                    <CustomSelect
-                      options={filteredGroupList?.map((group: LeadsTableRow) => ({
-                        label: group?.groupName || group?.slug || group?.name || '',
-                        value: group?._id,
-                      }))}
-                      handleChange={(e: ISELECTVALUE | null) => {
-                        setValue('groupId', e, { shouldValidate: true });
-                      }}
-                      label={'Select Group'}
-                      value={watch('groupId')}
-                      error={errors?.groupId?.message as string}
-                      placeholder="Select Group"
-                    />
-                  </div>
-                  <div className="w-full">
-                    <CustomSelect
-                      options={[
-                        { label: 'CSV', value: 'csv' },
-                        { label: 'Excel (XLSX)', value: 'xlsx' },
-                      ]}
-                      handleChange={(e: ISELECTVALUE | null) => {
-                        setValue('format', e, { shouldValidate: true });
-                      }}
-                      label={'Select Format'}
-                      value={watch('format')}
-                      error={errors?.format?.message as string}
-                      placeholder="Select Format"
-                    />
-                  </div>
-                </div>
-              </div>
-              <div className="mcm-ld-foot justify-end flex gap-2 pt-2">
-                <Button type="button" variant={'transparent'} onClick={handleExportModalClose}>
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  variant={'primary'}
-                  disabled={isPending || !watch('groupId')?.value || !watch('format')?.value}
+            <div className="mcm-ld-head flex flex-col gap-1.5 text-900/80">
+              <div className="mcm-ld-title font-semibold truncate text-md flex items-center justify-between">
+                Export {isLead ? 'Leads' : 'Contacts'}
+                <div
+                  onClick={() => {
+                    handleExportModalClose();
+                    reset();
+                  }}
+                  className="mcm-ld-close cursor-pointer text-gray-500 hover:text-gray-900 opacity-70 hover:opacity-100 transition-opacity"
                 >
-                  {isPending ? 'Exporting...' : 'Export'}
-                </Button>
+                  <CloseIcon className="w-3 h-3" />
+                </div>
               </div>
-            </RequiredFieldsProvider>
+            </div>
+            <div className="w-full flex flex-col gap-4">
+              <div className="flex flex-col gap-3 text-900/80">
+                <div className="w-full">
+                  <CustomSelect
+                    options={filteredGroupList?.map((group: LeadsTableRow) => ({
+                      label: group?.groupName || group?.slug || group?.name || '',
+                      value: group?._id,
+                    }))}
+                    handleChange={(e: ISELECTVALUE | null) => {
+                      setValue('groupId', e, { shouldValidate: true });
+                    }}
+                    label={'Select Group'}
+                    value={watch('groupId')}
+                    error={errors?.groupId?.message as string}
+                    placeholder="Select Group"
+                  />
+                </div>
+                <div className="w-full">
+                  <CustomSelect
+                    options={[
+                      { label: 'CSV', value: 'csv' },
+                      { label: 'Excel (XLSX)', value: 'xlsx' },
+                    ]}
+                    handleChange={(e: ISELECTVALUE | null) => {
+                      setValue('format', e, { shouldValidate: true });
+                    }}
+                    label={'Select Format'}
+                    value={watch('format')}
+                    error={errors?.format?.message as string}
+                    placeholder="Select Format"
+                  />
+                </div>
+              </div>
+            </div>
+            <div className="mcm-ld-foot justify-end flex gap-2 pt-2">
+              <Button type="button" variant={'transparent'} onClick={handleExportModalClose}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                variant={'primary'}
+                disabled={isPending || !watch('groupId')?.value || !watch('format')?.value}
+              >
+                {isPending ? 'Exporting...' : 'Export'}
+              </Button>
+            </div>
           </form>
         </DialogContent>
       </Dialog>
