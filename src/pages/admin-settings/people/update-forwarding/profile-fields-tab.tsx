@@ -83,7 +83,7 @@ const ProfileFieldsTab = ({ person, personName, onDirtyChange }: ProfileFieldsTa
       /* The whole person is invalidated, not just this tab: forwarding,
          greetings and holidays read the same record, and a stale copy is how a
          later save is built on data that has already moved. */
-      queryClient.invalidateQueries({ queryKey: ['getUserList'] });
+      queryClient.invalidateQueries({ queryKey: ['fetchUsersList'] });
       queryClient.invalidateQueries({ queryKey: ['userTemplateList'] });
     },
     onError: (error: any) => {
@@ -177,7 +177,7 @@ const ProfileFieldsTab = ({ person, personName, onDirtyChange }: ProfileFieldsTa
       })}
 
       <div className="flex items-center gap-3 pt-2">
-        <Button type="button" onClick={onSave} disabled={isPending || !touched}>
+        <Button type="button" onClick={onSave} disabled={isPending || !touched || !person?.uuid}>
           {isPending ? 'Saving…' : 'Save profile fields'}
         </Button>
         {touched ? (

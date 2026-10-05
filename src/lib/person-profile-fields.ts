@@ -171,5 +171,7 @@ export const buildPersonProfileFieldsPayload = ({
     ...(hasKeys(greetings) ? { greetings } : {}),
     settings: nextSettings,
     uuid: person?.uuid ?? stored?.uuid,
+    /* updateMemberForwading puts this in the address: /api/user/update/<uuid>. */
+    userID: person?.uuid ?? stored?.uuid,
   };
 };
