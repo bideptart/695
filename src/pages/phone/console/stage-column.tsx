@@ -76,6 +76,9 @@ export const dialTargetIssue = (raw: unknown): string | null => {
 };
 
 const KEYS = KEYPAD_KEYS;
+/* How soon after Merge one leg ending (and the other staying up) is read as
+   the merge having happened. */
+const LOCAL_MERGE_WINDOW_MS = 20_000;
 
 type StageProps = {
   state: ConsoleCallState;
@@ -839,6 +842,66 @@ const StageColumn = ({
       timers.forEach((id) => window.clearTimeout(id));
     };
   }, [socketEventsManager, myExtension]);
+  /* The two calls this page just asked the switch to merge, with who is on
+     each. The switch's own conference update does not always reach this
+     page or match these calls (5 Oct 2026, conference ac4a9550…_f8f588b8…),
+     and then the page kept a plain "Live call" with the last person only.
+     The merge itself leaves a clear trace here: one of the two calls is
+     ended by the switch and the other stays up. When that happens soon
+     after the request, the call that stays up is shown as the conference,
+     with both people, until the switch's own roster replaces it
+     (dialpad-context: a "local:" conference is always replaceable). */
+  const localMergeRef = useRef<{
+    ids: string[];
+    at: number;
+    people: { name: string; number: string; joined: number }[];
+  } | null>(null);
+  const rememberMerge = useCallback(
+    (legs: DialpadSession[]) => {
+      localMergeRef.current = {
+        ids: legs.map((leg) => leg.id),
+        at: Date.now(),
+        people: legs.map((leg) => ({
+          name: callerName(leg),
+          number: String(leg.remoteNumber || '').trim(),
+          joined: leg.connectedAt || leg.startedAt || Date.now(),
+        })),
+      };
+    },
+    [callerName],
+  );
+  useEffect(() => {
+    const pending = localMergeRef.current;
+    if (!pending) return;
+    if (Date.now() - pending.at > LOCAL_MERGE_WINDOW_MS) {
+      localMergeRef.current = null;
+      return;
+    }
+    const all = dialpad.sessions || {};
+    const stillUp = pending.ids.filter((id) => all[id] && !isTerminalSession(all[id]));
+    if (stillUp.length !== 1) return;
+    const keep = all[stillUp[0]];
+    localMergeRef.current = null;
+    if (keep.conferenceData) return;
+    const myName =
+      `${user?.user_info?.first_name || ''} ${user?.user_info?.last_name || ''}`.trim() || 'You';
+    dialpad.updateConferenceDataBySipCallIds({
+      conference_id: `local:${pending.ids.join('_')}`,
+      sip_call_id: keep.id,
+      local: true,
+      conference_members: [
+        { uniqueId: '', name: myName, number: myExtension, is_owner: true, joined: pending.at },
+        ...pending.people.map((person) => ({
+          uniqueId: '',
+          name: person.name,
+          number: person.number,
+          joined: person.joined,
+          added_by: myExtension,
+        })),
+      ],
+    });
+  }, [dialpad.sessions, dialpad, myExtension, user]);
+
   const mergeBlocked = mergePending || mergeUnconfirmed;
   const canMerge = !hasConference && liveSessions.length === 2 && liveSessions.every((leg) =>
     leg.hasAnswered && ['accepted', 'confirmed'].includes(String(leg.status || '').toLowerCase()),
@@ -905,6 +968,7 @@ const StageColumn = ({
       /* Lets the page tie the conference back to these two calls when the
          switch's update carries no id it can match (dialpad-context). */
       dialpad.expectConference?.([latestCurrent!.id, latestTarget!.id]);
+      rememberMerge([latestCurrent!, latestTarget!]);
       currentSocket.emit('add-call-conf', { data: latest.payload });
     }, 2000);
   };
@@ -916,6 +980,7 @@ const StageColumn = ({
     const others = liveSessions.filter((s) => s.id !== session?.id);
     if (others.length === 1) {
       setPanel(null);
+      if (session) rememberMerge([session, others[0]]);
       joinCalls.startMerge(others[0], others[0].remoteNumber || 'the other call');
       return;
     }

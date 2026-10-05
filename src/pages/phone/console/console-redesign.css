@@ -2130,3 +2130,61 @@
     gap: 4px 10px;
   }
 }
+
+/* "People in this call" as a dropdown */
+.mcm-console.pc-redesign .pc-conf-people {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mcm-console.pc-redesign .pc-conf-people > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 2px 2px;
+  list-style: none;
+  cursor: pointer;
+}
+.mcm-console.pc-redesign .pc-conf-people > summary::-webkit-details-marker {
+  display: none;
+}
+.mcm-console.pc-redesign .pc-conf-people > summary strong {
+  flex: none;
+}
+.mcm-console.pc-redesign .console-participants .pc-conf-names {
+  min-width: 0;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  font-weight: 500;
+}
+.mcm-console.pc-redesign .pc-conf-names {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mcm-console.pc-redesign .pc-conf-people[open] .pc-conf-names {
+  visibility: hidden;
+}
+.mcm-console.pc-redesign .pc-conf-chev {
+  flex: none;
+  color: var(--accent);
+  transform: rotate(90deg);
+  transition: transform 0.2s ease;
+}
+.mcm-console.pc-redesign .pc-conf-people[open] .pc-conf-chev {
+  transform: rotate(-90deg);
+}
+.mcm-console.pc-redesign .pc-conf-people > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+.mcm-console.pc-redesign .pc-conf-people[open] > * + * {
+  margin-top: 8px;
+}

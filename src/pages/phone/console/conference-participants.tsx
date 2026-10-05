@@ -84,6 +84,8 @@ const ConferenceParticipants = ({
   const { callerName, resolveName } = useCallerName();
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [pending, setPending] = useState<Record<string, PendingAction>>({});
+  /* "People in this call" folds away to one line; opened on demand. */
+  const [peopleOpen, setPeopleOpen] = useState(false);
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
@@ -228,9 +230,24 @@ const ConferenceParticipants = ({
         </span>
       ) : null}
 
-      <div className="console-live-calls-head pc-conf-label">
+      <details
+        className="pc-conf-people"
+        open={peopleOpen}
+        onToggle={(event) => setPeopleOpen((event.currentTarget as HTMLDetailsElement).open)}
+      >
+      <summary className="console-live-calls-head pc-conf-label">
         <strong>People in this call ({callers.length})</strong>
-      </div>
+        <span className="pc-conf-names">
+          {callers.map((member) => identityOf(member).name).join(', ')}
+        </span>
+        <Ic n="chev" size={14} className="pc-conf-chev" />
+      </summary>
+
+      {session?.conferenceData?.local && callers.length ? (
+        <p className="console-participants-note">
+          Each person’s Mute, Hold and Hang up turn on once the call service confirms the conference.
+        </p>
+      ) : null}
 
       {/* Only the host may mute, hold or hang up another caller, so nobody else
          is shown buttons they cannot use - just this one line saying why. */}
@@ -255,7 +272,7 @@ const ConferenceParticipants = ({
                 host's three controls as icons (their names stay for screen
                 readers and in the tooltip). */}
             <div className="console-live-leg-identity pc-conf-row">
-              <span className="console-live-leg-avatar">{initialsOf(name)}</span>
+              <span className="console-live-leg-avatar">{initialsOf(name) || <Ic n="user" size={14} />}</span>
               <span className="console-live-leg-name">
                 <strong>{name}</strong>
                 <small>
@@ -313,6 +330,7 @@ const ConferenceParticipants = ({
           </article>
         );
       })}
+      </details>
     </section>
   );
 };

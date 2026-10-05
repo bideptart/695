@@ -3761,11 +3761,13 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
         if (!matches) return;
 
         hasChanges = true;
+        const placeholder = String(currentSession.conferenceData?.conference_id ?? '').startsWith('local:');
         nextSessions[sessionId] = {
           ...currentSession,
           conferenceData: {
-            ...(currentSession.conferenceData || {}),
+            ...(placeholder ? {} : currentSession.conferenceData || {}),
             ...conferenceData,
+            local: Boolean(conferenceData?.local),
           },
         };
       });
@@ -3802,8 +3804,10 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
             if (!currentSession || !isLiveSessionStatus(currentSession.status)) return;
             const currentId = String(currentSession.conferenceData?.conference_id ?? '').trim();
             if (currentId === incomingConferenceId) return;
-            /* Never take a call away from a different conference it is in. */
-            if (currentId) return;
+            /* Never take a call away from a different conference it is in. A
+               page-side placeholder (stage-column: "local:") is not one - the
+               switch's own conference replaces it. */
+            if (currentId && !currentId.startsWith('local:')) return;
             hasChanges = true;
             nextSessions[sessionId] = {
               ...currentSession,
