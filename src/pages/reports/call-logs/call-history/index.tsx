@@ -21,18 +21,7 @@ import AudioModal from '@/pages/phone/audio-dialog';
 import { transFilterObject } from '@/components/custom/custom-filter';
 import DateDropdown from '@/components/custom/date-dropdown';
 import { dropdownCallInitialVal, handleDate } from '@/components/custom/date-dropdown/constant';
-import {
-  Ban,
-  Loader2,
-  Merge,
-  PhoneCall,
-  PhoneIncoming,
-  PhoneMissed,
-  PhoneOutgoing,
-  Sparkles,
-  Voicemail,
-  type LucideIcon,
-} from 'lucide-react';
+import { Loader2, Merge, Sparkles } from 'lucide-react';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { ACTIVITYLIST } from '@/components/activity-list/constants';
@@ -65,42 +54,6 @@ type CallHistoryProps = {
   fetcherKey?: string;
   tableMaxHeight?: string;
   tableCustomClass?: string;
-};
-
-/* Picture and colour of each count above the call table. */
-/* `short` is the wording on the card; the full name stays the tab's key and
-   its tooltip. The full names were cut off on a laptop ("ANSWER..."). */
-const CALL_TAB_LOOK: Record<string, { icon: LucideIcon; chip: string; short: string }> = {
-  'Total Calls': {
-    icon: PhoneCall,
-    short: 'All calls',
-    chip: 'bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-300',
-  },
-  'Answered Calls': {
-    icon: PhoneIncoming,
-    short: 'Answered',
-    chip: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300',
-  },
-  'Outgoing Calls': {
-    icon: PhoneOutgoing,
-    short: 'Outgoing',
-    chip: 'bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300',
-  },
-  'Missed Calls': {
-    icon: PhoneMissed,
-    short: 'Missed',
-    chip: 'bg-red-50 text-red-600 dark:bg-red-500/15 dark:text-red-300',
-  },
-  Voicemails: {
-    icon: Voicemail,
-    short: 'Voicemail',
-    chip: 'bg-amber-50 text-amber-600 dark:bg-amber-500/15 dark:text-amber-300',
-  },
-  Blocked: {
-    icon: Ban,
-    short: 'Blocked',
-    chip: 'bg-slate-100 text-slate-600 dark:bg-slate-500/20 dark:text-slate-300',
-  },
 };
 
 const EMPTY_CALL_HISTORY_FILTERS: { key: string; value: string }[] = [];
@@ -146,6 +99,7 @@ const timeStringToSeconds = (value: string | null | undefined) => {
 
   return Math.max(0, Math.floor(seconds));
 };
+
 
 const TERMINAL_DIALPAD_SESSION_STATUSES = new Set(['ended', 'failed']);
 
@@ -675,9 +629,7 @@ const CallHistory = ({
           /* Call monitoring's verdict on the call, written by the API once the
              transcript has been read through. Shown only when it exists, so
              a call that was never transcribed looks exactly as before. */
-          const sentiment = String(data?.sentiment || '')
-            .trim()
-            .toLowerCase();
+          const sentiment = String(data?.sentiment || '').trim().toLowerCase();
           const sentimentTone =
             sentiment === 'negative'
               ? 'bg-red-50 text-red-700 border-red-200'
@@ -806,11 +758,7 @@ const CallHistory = ({
               )}
               {canShowTranscriptionAction && (
                 <CustomTooltip
-                  text={
-                    hasTranscription
-                      ? 'Call Intelligence'
-                      : 'Call was not answered, so no transcript'
-                  }
+                  text={hasTranscription ? 'Call Intelligence' : 'Call was not answered, so no transcript'}
                   side="top"
                 >
                   <div
@@ -998,48 +946,37 @@ const CallHistory = ({
   const callHistoryContent = (
     <div className={`w-full flex flex-col gap-2 ${embedded ? '' : 'p-3'}`}>
       {!tableOnly && (
-        /* The six counts sit on one row on a laptop (they used to wrap, leaving
-           Blocked alone on a second line and pushing the table down to a
-           single visible row). Each has its own picture and colour so the
-           row can be read at a glance; the chosen one is outlined. */
-        <div className="mb-1 grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-6">
-          {tabs.map((tab) => {
-            const look = CALL_TAB_LOOK[tab.label] || CALL_TAB_LOOK['Total Calls'];
-            const Glyph = look.icon;
-            const isActive = activeTab === tab.label;
-            return (
-              <button
-                type="button"
-                key={tab.label}
-                aria-pressed={isActive}
-                onClick={() => handleTabClick(tab.label)}
-                title={tab.label}
-                className={`group flex min-w-0 cursor-pointer flex-col gap-1.5 rounded-xl border px-3 py-2.5 text-left transition-all duration-200 ${
-                  isActive
-                    ? 'border-primary bg-primary/5 ring-2 ring-primary/15 dark:bg-primary/10'
-                    : 'border-gray-200 bg-white hover:border-gray-300 hover:shadow-sm dark:border-gray-700 dark:bg-transparent dark:hover:border-gray-600'
+        <div className="flex gap-3 overflow-x-auto pb-1 sm:grid sm:grid-cols-3 sm:overflow-visible sm:pb-0 md:grid-cols-5">
+          {tabs.map((tab) => (
+            <div
+              key={tab.label}
+              onClick={() => handleTabClick(tab.label)}
+              className={`cursor-pointer flex min-h-10 min-w-[10.75rem] flex-col items-center justify-center gap-1 rounded-lg border p-3 py-2 text-center transition-all duration-200 sm:min-w-0  ${
+                activeTab === tab.label
+                  ? 'border-ucass-primary-200 bg-ucass-primary-200/40 '
+                  : 'border-gray-200 hover:bg-gray-50 bg-white'
+              }`}
+            >
+              <div
+                className={`min-w-8  px-1 rounded-full flex items-center justify-center  text-base font-semibold leading-none `}
+                //   ${
+                //     activeTab === tab.label
+                //       ? 'bg-primary text-white border-primary'
+                //       : 'bg-gray-50 text-gray-600 border-gray-200'
+                //   }
+                // `}
+              >
+                {tab.count}
+              </div>
+              <span
+                className={`mt-1 text-[10px] font-semibold uppercase tracking-wide text-gray-500 ${
+                  activeTab === tab.label ? 'text-primary' : 'text-gray-600'
                 }`}
               >
-                <span className="flex min-w-0 items-center justify-between gap-2">
-                  <span
-                    className={`truncate text-xs font-semibold ${
-                      isActive ? 'text-primary' : 'text-gray-600 dark:text-muted-foreground'
-                    }`}
-                  >
-                    {look.short}
-                  </span>
-                  <span
-                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${look.chip}`}
-                  >
-                    <Glyph className="h-4 w-4" strokeWidth={2} aria-hidden />
-                  </span>
-                </span>
-                <span className="text-[22px] font-bold leading-tight tabular-nums text-gray-900 dark:text-foreground">
-                  {tab.count}
-                </span>
-              </button>
-            );
-          })}
+                {tab.label}
+              </span>
+            </div>
+          ))}
         </div>
       )}
       <TableManager
@@ -1161,11 +1098,7 @@ const CallHistory = ({
     );
   }
 
-  return (
-    <ReportsPageLayout filters={Filters} compact>
-      {callHistoryContent}
-    </ReportsPageLayout>
-  );
+  return <ReportsPageLayout filters={Filters}>{callHistoryContent}</ReportsPageLayout>;
 };
 
 export default CallHistory;

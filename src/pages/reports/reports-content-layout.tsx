@@ -4,12 +4,9 @@ import '@/components/mcm/analytics-report-shell.css';
 export const ReportsPageLayout = ({
   children,
   filters,
-  compact = false,
 }: {
   children: React.ReactNode;
   filters?: React.ReactNode;
-  /* Tighter header and spacing, for a page whose table needs the height. */
-  compact?: boolean;
 }) => {
   const { pathname } = useLocation();
   const pathSegments = pathname.split('/').filter(Boolean);
@@ -21,7 +18,7 @@ export const ReportsPageLayout = ({
   };
 
   return (
-    <section className={`analytics-report-page${compact ? ' analytics-report-page--compact' : ''}`}>
+    <section className="analytics-report-page">
       <div className="analytics-report-page__canvas">
         <header className="analytics-report-page__header">
           <div className="analytics-report-page__heading">
@@ -31,11 +28,14 @@ export const ReportsPageLayout = ({
               Reporting workspace
             </p>
             <p className="analytics-report-page__hint">
-              Use the filters to focus the report. Figures and tables use the same scale across
-              Analytics.
+              Use the filters to focus the report. Figures and tables use the same scale across Analytics.
             </p>
           </div>
-          {filters && <div className="analytics-report-page__filters">{filters}</div>}
+          {filters && (
+            <div className="analytics-report-page__filters">
+              {filters}
+            </div>
+          )}
         </header>
         <div className="analytics-report-page__body">{children}</div>
       </div>

@@ -275,36 +275,3 @@
 .dark .mcm-page.analytics-standard {
   background: linear-gradient(180deg, #10182a 0, var(--ground, #0a0f1a) 420px) var(--ground, #0a0f1a);
 }
-
-/* Compact frame (Call history). The full header, the 30px gaps and the 34px
-   gutters took about 250px before the table started, so on a laptop window
-   the call list showed a single row. Same look, less height: title and
-   filters on one line, the hint dropped, tighter spacing. */
-.analytics-report-page--compact .analytics-report-page__canvas {
-  gap: 14px;
-  padding: 18px 26px;
-}
-
-.analytics-report-page--compact .analytics-report-page__header {
-  padding: 14px 20px;
-  border-radius: 16px;
-}
-
-.analytics-report-page--compact .analytics-report-page__heading h1 {
-  margin: 0 0 2px;
-  font-size: 22px;
-}
-
-.analytics-report-page--compact .analytics-report-page__hint {
-  display: none;
-}
-
-.analytics-report-page--compact .analytics-report-page__body {
-  padding: 12px;
-}
-
-@media (max-width: 900px) {
-  .analytics-report-page--compact .analytics-report-page__canvas {
-    padding: 14px 16px;
-  }
-}

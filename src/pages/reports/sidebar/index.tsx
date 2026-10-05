@@ -1,22 +1,5 @@
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import {
-  Activity,
-  CalendarClock,
-  CalendarDays,
-  ChartColumnIncreasing,
-  History,
-  MessageSquareText,
-  PhoneCall,
-  PhoneIncoming,
-  PhoneOutgoing,
-  Target,
-  TreePalm,
-  UserRoundCheck,
-  UsersRound,
-  Voicemail,
-  type LucideIcon,
-} from 'lucide-react';
 import { Icon } from '@/assets/icons/icon';
 import type { IconType } from '@/assets/icons/type';
 import { Accordion, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
@@ -28,10 +11,7 @@ interface GreetingSidebarItem {
   path: string;
   value: string;
   type: 'normal' | 'accordion';
-  /* Each report has its own picture. Several used to share one (Call History
-     and Local Call List both a phone, the five workforce reports the same bar
-     chart), so the list read as a column of identical marks. */
-  icon: string | LucideIcon;
+  icon: string;
   visible?: boolean;
   enabled?: boolean;
   access?: boolean;
@@ -44,35 +24,35 @@ const greetingSidebarArr = (features: any): GreetingSidebarItem[] => {
       path: '/reports/call-history',
       value: 'call-history',
       type: 'normal',
-      icon: History,
+      icon: 'PhoneCallingLine',
     },
     {
       title: 'Local Call List',
       path: '/reports/local-call-list',
       value: 'local-call-list',
       type: 'normal',
-      icon: PhoneCall,
+      icon: 'PhoneCallingLine',
     },
     {
       title: 'Outbound',
       path: '/reports/outbound',
       value: 'outbound',
       type: 'normal',
-      icon: PhoneOutgoing,
+      icon: 'OutgoingCallStrokeIcon',
     },
     {
       title: 'Inbound',
       path: '/reports/inbound',
       value: 'inbound',
       type: 'normal',
-      icon: PhoneIncoming,
+      icon: 'IncomingCallStrokeIcon',
     },
     {
       title: 'Voicemail',
       path: '/reports/voicemail',
       value: 'voicemail',
       type: 'normal',
-      icon: Voicemail,
+      icon: 'VoicemailborderIcon',
     },
     // {
     //   title: 'Call Recording',
@@ -89,63 +69,63 @@ const greetingSidebarArr = (features: any): GreetingSidebarItem[] => {
       path: '/reports/call-volume',
       value: 'call-volume',
       type: 'normal',
-      icon: ChartColumnIncreasing,
+      icon: 'CallOutgoing',
     },
     {
       title: 'Activity',
       path: '/reports/activity',
       value: 'activity',
       type: 'normal',
-      icon: Activity,
+      icon: 'ActivityIcon',
     },
     {
       title: 'Agent Reports',
       path: '/reports/agent-reports',
       value: 'agent-reports',
       type: 'normal',
-      icon: UserRoundCheck,
+      icon: 'ReportsLineIcon',
     },
     {
       title: 'Schedules',
       path: '/reports/workforce/schedules',
       value: 'workforce-schedules',
       type: 'normal',
-      icon: CalendarDays,
+      icon: 'ReportsLineIcon',
     },
     {
       title: 'Adherence',
       path: '/reports/workforce/adherence',
       value: 'workforce-adherence',
       type: 'normal',
-      icon: Target,
+      icon: 'ReportsLineIcon',
     },
     {
       title: 'Time off',
       path: '/reports/workforce/time-off',
       value: 'workforce-time-off',
       type: 'normal',
-      icon: TreePalm,
+      icon: 'ReportsLineIcon',
     },
     {
       title: 'Coverage',
       path: '/reports/workforce/coverage',
       value: 'workforce-coverage',
       type: 'normal',
-      icon: UsersRound,
+      icon: 'ReportsLineIcon',
     },
     {
       title: 'Scheduled',
       path: '/reports/scheduled',
       value: 'scheduled',
       type: 'normal',
-      icon: CalendarClock,
+      icon: 'CalendarIcon',
     },
     {
       title: 'SMS-Log',
       path: '/reports/sms-log',
       value: 'sms-log',
       type: 'normal',
-      icon: MessageSquareText,
+      icon: 'MessageStrokIcon', // Assuming mapping from earlier or similar
       enabled: Boolean(reportsAccess?.sms),
     },
   ];
@@ -205,7 +185,6 @@ const Tile = ({ title, path, icon, isAccordionTrigger = false, enabled }: any) =
   const { pathname } = useLocation();
   const isActive = pathname === path || (path === '/reports' && pathname.includes('/call-logs'));
   const isEnabled = enabled !== false;
-  const Glyph: LucideIcon | null = typeof icon === 'string' ? null : icon;
 
   const handleClick = () => {
     if (isAccordionTrigger || !isEnabled || !path) return;
@@ -218,11 +197,7 @@ const Tile = ({ title, path, icon, isAccordionTrigger = false, enabled }: any) =
       {...getRoutePrefetchHandlers(path)}
       onClick={handleClick}
     >
-      {Glyph ? (
-        <Glyph className="h-5 w-5 shrink-0" strokeWidth={1.75} aria-hidden />
-      ) : (
-        <Icon name={icon as IconType} className="h-5 w-5 shrink-0" />
-      )}
+      <Icon name={icon as IconType} className="h-5 w-5 shrink-0" />
       <p className="truncate text-sm font-medium">{title}</p>
       {!isEnabled && <span className="text-xs">🔒</span>}
     </div>
