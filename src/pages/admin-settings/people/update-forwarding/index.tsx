@@ -440,6 +440,17 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ drawerState, setDrawerSta
     },
   });
 
+  /* E10. Built-in or custom is a property of the role, not of its label. */
+  const isCustomRole = (role: { label?: string; value?: string } | undefined) => {
+    const value = String(role?.value || '');
+    const isCustom = (item: any) => String(item?.type || '').toLowerCase() === 'custom';
+    const match = roleList.find((item: any) =>
+      isCustom(item) ? item?.uuid === value : item?.role_uuid === value,
+    );
+    if (match) return isCustom(match);
+    return !['MANAGER', 'ADMIN', 'AGENT', 'SUB-ADMIN', 'SUPERVISOR'].includes(String(role?.label || ''));
+  };
+
   const onSubmit = () => {
     const { basic = basicInitialState, greetings = {}, settings, callRules = {} } = watch();
     /* Hydration is wrapped in try/catch and only logs on failure, so `settings`
@@ -580,9 +591,7 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ drawerState, setDrawerSta
          the record — the person's own presence among them — is carried through,
          so saving here does not delete what another screen owns. */
       call_forwarding: mergeCallForwarding(data?.call_forwarding, callRuleRequest),
-      [['MANAGER', 'ADMIN', 'AGENT', 'SUB-ADMIN'].includes(role?.label)
-        ? 'role_uuid'
-        : 'custom_role_uuid']: role?.value || null,
+      [isCustomRole(role) ? 'custom_role_uuid' : 'role_uuid']: role?.value || null,
       greetings: greetingsRequest,
       /* An accepted starter template adds only the keys this person had no
          answer for; the form's own values win over it for everything else,
@@ -905,7 +914,10 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ drawerState, setDrawerSta
         }
         setValue('settings.role', {
           label: selectedRole?.name || '',
-          value: selectedRole?.type === 'custom' ? selectedRole?.uuid : selectedRole?.role_uuid,
+          value:
+            String(selectedRole?.type || '').toLowerCase() === 'custom'
+              ? selectedRole?.uuid
+              : selectedRole?.role_uuid,
         });
         setValue('settings.display_number.masking.type', {
           label: settingsData?.display_number?.masking?.label || '',
