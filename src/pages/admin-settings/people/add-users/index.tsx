@@ -179,11 +179,10 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
 
     if (users?.length > 0) {
       setNewUsers(users);
-      /* A paid invite goes straight on to step 4 in this window. An invite
-         that needed no payment keeps the "assign now / later" prompt. */
+      /* A paid invite goes straight on to the assignment step. An invite that
+         needed no payment asks first; "now" opens the same step. */
       if (isPaymentRequired) setAssignStep(true);
       else setAlertAssignNumber(true);
-      /* Both paths now reach the same assignment step. */
     }
   };
 
