@@ -29,7 +29,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building2, Check, Copy } from 'lucide-react';
+import { Building2, Check, Copy, MapPin } from 'lucide-react';
 import { City, State } from 'country-state-city';
 
 import { Button } from '@/components/ui/button';
@@ -65,24 +65,18 @@ const COUNTRY_OPTIONS: Option[] = (countryList || []).map((country: any) => ({
 }));
 
 interface CompanyRecordProps {
-  /* Shown beside the address (the company logo on Company & Locations). */
-  aside?: React.ReactNode;
+  /* The card's picture: the company logo tile on Company & Locations;
+     the building icon when not given. */
+  logo?: React.ReactNode;
   companyInfo?: any;
   /* The default location. Used only on older servers, as a fallback source
      for the company name - see `name` below. */
   defaultSite?: any;
 }
 
-const Field = ({ label, value }: { label: string; value?: string }) => (
-  <div className="space-y-0.5">
-    <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">{label}</p>
-    <p className="text-sm font-medium text-gray-900 break-words">{value?.trim() ? value : '—'}</p>
-  </div>
-);
-
 const text = (value: unknown): string => `${value ?? ''}`.trim();
 
-const CompanyRecord = ({ companyInfo, defaultSite, aside }: CompanyRecordProps) => {
+const CompanyRecord = ({ companyInfo, defaultSite, logo }: CompanyRecordProps) => {
   const [copied, setCopied] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   /* Older servers only. Set once the admin route has actually refused a save,
@@ -375,45 +369,54 @@ const CompanyRecord = ({ companyInfo, defaultSite, aside }: CompanyRecordProps) 
 
   return (
     <div className="rounded-xl border border-gray-200 bg-white p-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-ucass-primary-200 text-primary">
-            <Building2 className="h-5 w-5" />
-          </div>
-          <div className="min-w-0">
-            <p className="text-base font-semibold text-gray-900">{name || 'Your company'}</p>
+      {/* One row: the logo as the card's picture (or the building icon until
+          there is one), then name, address and the Company ID chip on one left
+          edge, and Edit details on the right, centred on the row. */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex min-w-0 items-center gap-4">
+          {logo ?? (
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-ucass-primary-200 text-primary">
+              <Building2 className="h-7 w-7" />
+            </div>
+          )}
+          <div className="flex min-w-0 flex-col gap-1">
+            <p className="truncate text-lg font-semibold text-gray-900">{name || 'Your company'}</p>
+            {!isEditing ? (
+              <p className="flex items-start gap-1.5 text-sm text-gray-600">
+                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-gray-400" />
+                <span className="min-w-0">{addressLine || 'No registered address yet'}</span>
+              </p>
+            ) : null}
+            {uuid && (
+              <button
+                type="button"
+                onClick={handleCopyId}
+                title="Copy company ID"
+                className="mt-0.5 inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-md border border-gray-200 px-2 py-0.5 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-50"
+              >
+                {copied ? (
+                  <Check className="h-3.5 w-3.5 text-green-600" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" />
+                )}
+                {copied ? 'Copied' : 'Copy company ID'}
+              </button>
+            )}
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          {uuid && (
-            <button
-              type="button"
-              onClick={handleCopyId}
-              title="Copy company ID"
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-gray-200 px-2 py-1 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-50"
-            >
-              {copied ? (
-                <Check className="h-3.5 w-3.5 text-green-600" />
-              ) : (
-                <Copy className="h-3.5 w-3.5" />
-              )}
-              {copied ? 'Copied' : 'Company ID'}
-            </button>
-          )}
-          {/* Held back until the server has said which door is open, so the
-              form never seeds from the wrong record. */}
-          {!isEditing && (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={isProbing}
-              onClick={() => setIsEditing(true)}
-            >
-              Edit details
-            </Button>
-          )}
-        </div>
+        {/* Held back until the server has said which door is open, so the
+            form never seeds from the wrong record. */}
+        {!isEditing && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={isProbing}
+            onClick={() => setIsEditing(true)}
+          >
+            Edit details
+          </Button>
+        )}
       </div>
 
       {/* Older servers only, and only after the admin route has refused a
@@ -490,16 +493,7 @@ const CompanyRecord = ({ companyInfo, defaultSite, aside }: CompanyRecordProps) 
             </Button>
           </div>
         </form>
-      ) : (
-        /* The name is already the card's title; repeating it as a field read
-           as a second record. The address is what this card adds. */
-        <div className="mt-4 flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
-          <div className="min-w-0 flex-1">
-            <Field label="Registered address" value={addressLine} />
-          </div>
-          {aside ? <div className="shrink-0">{aside}</div> : null}
-        </div>
-      )}
+      ) : null}
     </div>
   );
 };

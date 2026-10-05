@@ -256,15 +256,14 @@ const CompanyInfo = () => {
                 first, and it disappears once everything is done. */}
             <SetupGuide companyInfo={user?.company_info} />
 
-            {/* The logo sits inside the company card, beside the address: as a
-                card of its own beside it, it left an empty gap under the
-                shorter company card. No "Company" heading - the page header
+            {/* The logo is the company card's picture: as a card of its own
+                beside it, it left an empty gap under the shorter company card. No "Company" heading - the page header
                 already says it and the card carries the company's name. */}
             <div id="setup-company-record" className="rounded-xl">
               <CompanyRecord
                 companyInfo={user?.company_info}
                 defaultSite={defaultSite}
-                aside={<CompanyLogo inline />}
+                logo={<CompanyLogo variant="tile" />}
               />
             </div>
 

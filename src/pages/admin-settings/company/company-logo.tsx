@@ -8,6 +8,7 @@
  */
 
 import { useRef, useState } from 'react';
+import { Building2, Pencil, Upload, X } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { SettingCard } from '@/components/mcm/setting-card';
@@ -30,9 +31,11 @@ import {
   readStoredLogo,
 } from '@/lib/company-logo';
 
-/* `inline`: just the logo box and its buttons, for sitting inside the
-   company card (Company & Locations). Default: its own setting card. */
-const CompanyLogo = ({ inline = false }: { inline?: boolean }) => {
+/* `tile`: the logo as the company card's picture (Company & Locations) -
+   a 64px square showing the logo, or the building icon until there is one.
+   Click it to upload or change; the small x removes it. Default: its own
+   setting card with the box and buttons. */
+const CompanyLogo = ({ variant = 'card' }: { variant?: 'card' | 'tile' }) => {
   const queryClient = useQueryClient();
   const { user } = useUser();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -129,7 +132,7 @@ const CompanyLogo = ({ inline = false }: { inline?: boolean }) => {
   };
 
   const controls = (
-    <div className={`flex flex-wrap items-center gap-4 ${inline ? '' : 'py-2'}`}>
+    <div className="flex flex-wrap items-center gap-4 py-2">
       <div className="flex h-16 w-40 shrink-0 items-center justify-center rounded-lg border border-dashed border-gray-300 bg-gray-50 px-3">
         {src ? (
           <AuthenticatedImage
@@ -176,11 +179,59 @@ const CompanyLogo = ({ inline = false }: { inline?: boolean }) => {
     </div>
   );
 
-  if (inline) {
+  if (variant === 'tile') {
     return (
-      <div className="flex flex-col gap-1.5">
-        <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Logo</p>
-        {controls}
+      <div className="relative shrink-0">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => fileInput.current?.click()}
+          title={src ? 'Change logo' : 'Upload logo (PNG with a transparent background)'}
+          aria-label={src ? 'Change logo' : 'Upload logo'}
+          className={`group relative flex h-16 w-16 cursor-pointer items-center justify-center overflow-hidden rounded-2xl transition-shadow hover:ring-2 hover:ring-primary/30 disabled:cursor-wait ${
+            src ? 'border border-gray-200 bg-white p-1.5' : 'bg-ucass-primary-200 text-primary'
+          }`}
+        >
+          {src ? (
+            <AuthenticatedImage
+              src={src}
+              alt="Your company logo"
+              className="max-h-full max-w-full object-contain"
+            />
+          ) : (
+            <Building2 className="h-7 w-7" />
+          )}
+          {busy ? (
+            <span className="absolute inset-0 flex items-center justify-center bg-white/70 text-[10px] font-semibold text-primary">
+              …
+            </span>
+          ) : null}
+        </button>
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-primary text-white shadow-sm"
+        >
+          {src ? <Pencil className="h-3 w-3" /> : <Upload className="h-3 w-3" />}
+        </span>
+        {src ? (
+          <button
+            type="button"
+            disabled={busy || removing}
+            onClick={() => removeLogo()}
+            title="Remove logo"
+            aria-label="Remove logo"
+            className="absolute -right-1.5 -top-1.5 flex h-5 w-5 cursor-pointer items-center justify-center rounded-full border border-gray-200 bg-white text-gray-500 shadow-sm hover:border-red-200 hover:text-red-600"
+          >
+            <X className="h-3 w-3" />
+          </button>
+        ) : null}
+        <input
+          ref={fileInput}
+          type="file"
+          accept={ACCEPTED_LOGO_TYPES.join(',')}
+          className="hidden"
+          onChange={onChoose}
+        />
       </div>
     );
   }
