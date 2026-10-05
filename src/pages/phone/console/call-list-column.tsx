@@ -418,6 +418,9 @@ type Props = {
   onSourceChange: (source: ConsoleLogSource) => void;
   liveNumber?: string;
   pendingCalls?: DialpadSession[];
+  /** 'tab': inside a tab of the phone card, which already names the source,
+      so the column's own title and source tabs are left out. */
+  variant?: 'column' | 'tab';
 };
 
 const CallListColumn = ({
@@ -429,6 +432,7 @@ const CallListColumn = ({
   onSourceChange,
   liveNumber,
   pendingCalls = [],
+  variant = 'column',
 }: Props) => {
   const { dial } = useConsoleDialer();
   const [direction, setDirection] = useState<'all' | 'in' | 'out' | 'miss'>('all');
@@ -700,9 +704,61 @@ const CallListColumn = ({
     { key: 'voicemail', label: 'Voicemails', show: true },
   ];
 
+  const sourceHead =
+    source === 'recording'
+      ? { icon: 'rec' as const, title: 'Recordings', sub: 'Review and listen to your recorded calls.' }
+      : source === 'voicemail'
+        ? { icon: 'vm' as const, title: 'Voicemails', sub: 'Listen to messages callers left for you.' }
+        : null;
+  const listCount = `${rows.length}${hasNextPage ? '+' : ''}`;
+  const dateFilter = (
+    <div className="console-datefilter">
+      <DateDropdown
+        dropdownVal={dropdownVal}
+        setDropdownVal={setDropdownVal}
+        customPickerPlacement="bottom"
+      />
+    </div>
+  );
+
   return (
-    <div className="col calls">
+    <div className={`col calls${variant === 'tab' ? ' pc-list' : ''}`}>
       <div className="col-head">
+        {variant === 'tab' ? (
+          <>
+            {sourceHead ? (
+              <div className="pc-list-head">
+                <span className="pc-list-ic" aria-hidden="true">
+                  <Ic n={sourceHead.icon} size={16} />
+                </span>
+                <span className="pc-list-title">
+                  <strong>{sourceHead.title}</strong>
+                  <small>{sourceHead.sub}</small>
+                </span>
+                <span className="pc-list-count num" title={`${listCount} in this date range`}>
+                  {isPending ? '' : listCount}
+                </span>
+              </div>
+            ) : null}
+            <div className="search-mini">
+              <Ic n="search" size={13} />
+              <input
+                placeholder={
+                  source === 'call'
+                    ? 'Search contacts & calls…'
+                    : source === 'recording'
+                      ? 'Search recordings, name or number…'
+                      : 'Search voicemails, name or number…'
+                }
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                aria-label={source === 'call' ? 'Search contacts and calls' : 'Search calls'}
+              />
+            </div>
+          </>
+        ) : null}
+        {variant === 'column' ? (
+          <>
         {/* The column heading said "Calls" directly above a "Calls" tab, which
             named the tab twice and the column not at all. The date range sits
             here now, in place of an icon button that was a Refresh action
@@ -710,13 +766,7 @@ const CallListColumn = ({
             and the list already refetches whenever the date or tab changes. */}
         <div className="col-title">
           <h2>Phone</h2>
-          <div className="console-datefilter">
-            <DateDropdown
-              dropdownVal={dropdownVal}
-              setDropdownVal={setDropdownVal}
-              customPickerPlacement="bottom"
-            />
-          </div>
+          {dateFilter}
         </div>
 
         {/* source tabs — same tabType values the old phone page sent */}
@@ -735,6 +785,10 @@ const CallListColumn = ({
             ))}
         </div>
 
+          </>
+        ) : null}
+
+        <div className="pc-filter-row">
         {source !== 'voicemail' ? (
           <div className="seg" role="tablist">
             {DIRECTION_FILTERS.map((f) => (
@@ -751,16 +805,20 @@ const CallListColumn = ({
             ))}
           </div>
         ) : null}
-
-        <div className="search-mini">
-          <Ic n="search" size={13} />
-          <input
-            placeholder={source === 'call' ? 'Search contacts & calls…' : 'Search calls…'}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            aria-label={source === 'call' ? 'Search contacts and calls' : 'Search calls'}
-          />
+        {variant === 'tab' ? dateFilter : null}
         </div>
+
+        {variant === 'column' ? (
+          <div className="search-mini">
+            <Ic n="search" size={13} />
+            <input
+              placeholder={source === 'call' ? 'Search contacts & calls…' : 'Search calls…'}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              aria-label={source === 'call' ? 'Search contacts and calls' : 'Search calls'}
+            />
+          </div>
+        ) : null}
       </div>
 
       <div className="list">

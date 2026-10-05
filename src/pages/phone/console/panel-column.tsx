@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getEnv } from '@/lib/utils';
 import type { DialpadSession } from '@/context/dialpad-context';
 import type { ConsoleCallRow } from './call-list-column';
@@ -25,6 +25,7 @@ import {
 } from './copilot-adapter';
 
 type PanelTab = 'copilot' | 'summary' | 'transcript' | 'notes' | 'history' | 'contact';
+type WorkspaceTab = PanelTab | 'record';
 
 const TABS: { id: PanelTab; label: string; ai?: boolean }[] = [
   { id: 'copilot', label: 'Copilot', ai: true },
@@ -34,6 +35,14 @@ const TABS: { id: PanelTab; label: string; ai?: boolean }[] = [
   { id: 'history', label: 'History' },
   { id: 'contact', label: 'Contact' },
 ];
+
+const TAB_ICON: Partial<Record<PanelTab, import('./icons').ConsoleIconName>> = {
+  summary: 'list',
+  transcript: 'transcript',
+  notes: 'note',
+  history: 'clock',
+  contact: 'user',
+};
 
 type Props = {
   state: ConsoleCallState;
@@ -47,6 +56,11 @@ type Props = {
   /** The one call inside the selected row that the panel should describe. */
   selectedLeg?: any;
   panelRequest?: { tab: 'transcript' | 'notes'; leg?: any; at: number } | null;
+  /** A row picked in History, Recordings or Voicemails: shown as the first
+      tab of the workspace, opened whenever a new row is picked. */
+  record?: { key: string; label: string; content: ReactNode } | null;
+  fullscreen?: boolean;
+  onToggleFullscreen?: () => void;
 };
 
 /* ---------------------------------------------------------------- meters ---- */
@@ -503,8 +517,23 @@ const CopilotPane = ({
 /* ----------------------------------------------------------------- panel ---- */
 
 const PanelColumn = (props: Props) => {
-  const [tab, setTab] = useState<PanelTab>('copilot');
-  const { state, session, turns } = props;
+  const [tab, setTab] = useState<WorkspaceTab>('copilot');
+  const { state, session, turns, record } = props;
+
+  /* A newly picked row opens on its own details; closing it goes back to
+     the tab that was open before. */
+  const recordKey = record?.key || '';
+  const beforeRecord = useRef<PanelTab>('copilot');
+  useEffect(() => {
+    if (recordKey) {
+      setTab((current) => {
+        if (current !== 'record') beforeRecord.current = current;
+        return 'record';
+      });
+    } else {
+      setTab((current) => (current === 'record' ? beforeRecord.current : current));
+    }
+  }, [recordKey]);
 
   // Follow the call the way the artifact does: copilot while live, recap after.
   const requestAt = props.panelRequest?.at;
@@ -549,20 +578,46 @@ const PanelColumn = (props: Props) => {
   return (
     <div className="col panel-col">
       <div className="panel">
-        <div className="panel-tabs">
+        <div className="panel-tabs" role="tablist" aria-label="Workspace">
+          {record ? (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'record'}
+              className={`ptab record-tab ${tab === 'record' ? 'on' : ''}`}
+              onClick={() => setTab('record')}
+            >
+              <Ic n="phone" size={12} />
+              {record.label}
+            </button>
+          ) : null}
           {TABS.map((t) => (
             <button
               type="button"
               key={t.id}
+              role="tab"
+              aria-selected={tab === t.id}
               className={`ptab ${t.ai ? 'ai-tab' : ''} ${tab === t.id ? 'on' : ''}`}
               disabled={isInternalCall}
               onClick={() => setTab(t.id)}
             >
-              {t.ai ? <Ic n="spark" size={12} fill /> : null}
+              {t.ai ? <Ic n="spark" size={12} fill /> : TAB_ICON[t.id] ? <Ic n={TAB_ICON[t.id]!} size={12} /> : null}
               {t.label}
               {counts[t.id] ? <span className="cnt">{counts[t.id]}</span> : null}
             </button>
           ))}
+          {props.onToggleFullscreen ? (
+            <button
+              type="button"
+              className="ws-full-btn"
+              aria-pressed={Boolean(props.fullscreen)}
+              aria-label={props.fullscreen ? 'Exit full screen' : 'Full screen workspace'}
+              title={props.fullscreen ? 'Exit full screen (Esc)' : 'Full screen workspace'}
+              onClick={props.onToggleFullscreen}
+            >
+              <Ic n={props.fullscreen ? 'shrink' : 'expand'} size={15} />
+            </button>
+          ) : null}
         </div>
         <div
           style={{
@@ -573,7 +628,13 @@ const PanelColumn = (props: Props) => {
             overflow: 'hidden',
           }}
         >
-          {isInternalCall ? (
+          {tab === 'record' && record ? (
+            /* A past call's own record is a fact about the call, not an AI
+               product, so it stays open for internal calls too. */
+            <div className="ppane on record-pane">
+              <div className="pscroll">{record.content}</div>
+            </div>
+          ) : isInternalCall ? (
             <div className="ppane on" style={{ position: 'relative' }}>
               <div
                 aria-hidden

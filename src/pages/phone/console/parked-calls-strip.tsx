@@ -14,8 +14,10 @@
  *
  * Nothing is shown when nothing is parked or held, or the feed is unavailable: an
  * empty bar would be noise on every call. Polling stops when the strip unmounts. */
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useUsersDirectory } from '@/hooks/use-users-directory';
 import { mmss } from './use-console-call';
+import { Ic } from './icons';
 
 export interface ParkedCall {
   slot: string;
@@ -112,6 +114,24 @@ const ParkedCallsStrip = ({
   const [held, setHeld] = useState<HeldCall[]>([]);
   const [taking, setTaking] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
+  /* "Parked by 1000" means little; the directory turns it into a name. */
+  const { users } = useUsersDirectory();
+  const nameByExtension = useMemo(() => {
+    const map = new Map<string, string>();
+    (users || []).forEach((u: any) => {
+      const ext = String(u?.extension || u?.user_info?.extension || '').trim();
+      const name = `${u?.first_name || ''} ${u?.last_name || ''}`.trim();
+      if (ext && name) map.set(ext, name);
+    });
+    return map;
+  }, [users]);
+  const who = (extension: string) => {
+    const ext = String(extension || '').trim();
+    if (!ext) return '';
+    if (ext === String(ownExtension || '').trim()) return 'You';
+    const name = nameByExtension.get(ext);
+    return name ? `${name} (${ext})` : `Ext ${ext}`;
+  };
 
   useEffect(() => {
     if (!socketEventsManager || typeof socketEventsManager.emit !== 'function') return;
@@ -166,59 +186,81 @@ const ParkedCallsStrip = ({
 
   if (rows.length === 0 && held.length === 0) return null;
 
+  const count = rows.length + held.length;
   return (
-    <div
-      className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"
-      role="status"
-      aria-label="Parked and held calls"
-    >
-      {held.map((row) => (
-        <span key={row.holder_uuid} className="flex items-center gap-2 rounded-md bg-white/70 px-2 py-1">
-          <span className="font-semibold">On hold</span>
-          <span>
-            {row.caller_name && row.caller_name !== row.caller_number
-              ? `${row.caller_name} (${row.caller_number || 'number withheld'})`
-              : row.caller_number || 'Number withheld'}
-          </span>
-          <span className="text-xs text-amber-700">held by {row.holder_extension}</span>
-          <span className="font-mono text-xs tabular-nums text-amber-700">{mmss(row.seconds + tick)}</span>
-          <button
-            type="button"
-            className="rounded bg-amber-600 px-2 py-0.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
-            title={`Move this caller to you; ${row.holder_extension}'s leg ends`}
-            disabled={taking !== null}
-            onClick={() => take(row)}
-          >
-            {taking === row.holder_uuid ? 'Taking…' : 'Take'}
-          </button>
-        </span>
-      ))}
-      {rows.length > 0 ? (
-        <span className="font-semibold">
-          Parked {rows.length === 1 ? 'call' : `calls (${rows.length})`}
-        </span>
-      ) : null}
-      {rows.map((row) => (
-        <span key={row.uuid || row.slot} className="flex items-center gap-2 rounded-md bg-white/70 px-2 py-1">
-          <span className="font-mono text-xs text-amber-800">{row.slot}</span>
-          <span>{parkedCallLabel(row)}</span>
-          {row.parked_by ? (
-            <span className="text-xs text-amber-700">parked by {row.parked_by}</span>
-          ) : null}
-          <span className="font-mono text-xs tabular-nums text-amber-700">{mmss(row.seconds + tick)}</span>
-          <button
-            type="button"
-            className="rounded bg-amber-600 px-2 py-0.5 text-xs font-semibold text-white hover:bg-amber-700"
-            title={`Dial ${row.pickup} to take this call`}
-            onClick={() => {
-              if (claimPickup(row.pickup)) onPickup(row.pickup);
-            }}
-          >
-            Pick up
-          </button>
-        </span>
-      ))}
-    </div>
+    <section className="pc-parked" role="status" aria-label="Parked and held calls">
+      <div className="pc-parked-head">
+        <Ic n="park" size={14} />
+        <span>{rows.length && held.length ? 'Parked and held calls' : rows.length ? 'Parked calls' : 'Calls on hold'}</span>
+        <span className="pc-parked-n">{count}</span>
+      </div>
+      <div className="pc-parked-list">
+        {rows.map((row) => (
+          <article key={row.uuid || row.slot} className="pc-pk">
+            <div className="pc-pk-top">
+              <div className="pc-pk-who">
+                <strong>{row.caller_name && row.caller_name !== row.caller_number ? row.caller_name : row.caller_number || 'Number withheld'}</strong>
+                {row.caller_name && row.caller_name !== row.caller_number ? (
+                  <span className="num">{row.caller_number || 'number withheld'}</span>
+                ) : null}
+              </div>
+              <span className="pc-pk-id num" title={`Dial ${row.pickup} to take this call`}>{row.pickup}</span>
+            </div>
+            <div className="pc-pk-meta">
+              <span>{row.parked_by ? `Parked by: ${who(row.parked_by)}` : 'Parked'}</span>
+              <span>
+                Waiting <b className="num">{mmss(row.seconds + tick)}</b>
+              </span>
+            </div>
+            <button
+              type="button"
+              className="pc-pk-take"
+              title={`Dial ${row.pickup} to take this call`}
+              aria-label={`Pick up ${parkedCallLabel(row)}`}
+              onClick={() => {
+                if (claimPickup(row.pickup)) onPickup(row.pickup);
+              }}
+            >
+              <Ic n="phone" size={14} />
+              Pick up
+            </button>
+          </article>
+        ))}
+        {held.map((row) => (
+          <article key={row.holder_uuid} className="pc-pk held">
+            <div className="pc-pk-top">
+              <div className="pc-pk-who">
+                <strong>
+                  {row.caller_name && row.caller_name !== row.caller_number
+                    ? row.caller_name
+                    : row.caller_number || 'Number withheld'}
+                </strong>
+                {row.caller_name && row.caller_name !== row.caller_number ? (
+                  <span className="num">{row.caller_number || 'number withheld'}</span>
+                ) : null}
+              </div>
+              <span className="pc-pk-id hold">On hold</span>
+            </div>
+            <div className="pc-pk-meta">
+              <span>Held by: {who(row.holder_extension)}</span>
+              <span>
+                Waiting <b className="num">{mmss(row.seconds + tick)}</b>
+              </span>
+            </div>
+            <button
+              type="button"
+              className="pc-pk-take hold"
+              title={`Move this caller to you; ${row.holder_extension}'s leg ends`}
+              disabled={taking !== null}
+              onClick={() => take(row)}
+            >
+              <Ic n="phone" size={14} />
+              {taking === row.holder_uuid ? 'Taking…' : 'Take'}
+            </button>
+          </article>
+        ))}
+      </div>
+    </section>
   );
 };
 

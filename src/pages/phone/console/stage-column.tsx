@@ -19,23 +19,23 @@ import { getDialpadSessionState } from '@/components/dialpad/session-status';
 import { buildConferenceMergePayload } from '@/components/dialpad/utils/merge-payload';
 import NumberWithFlag from '@/components/custom/number-with-flag';
 import type { DialpadSession } from '@/context/dialpad-context';
-import type { ConsoleCallRow } from './call-list-column';
 import { Ic } from './icons';
 import { KEYPAD_KEYS } from './keypad-keys';
 import type { ConsoleIconName } from './icons';
 import { useConsoleDialer } from './dial-number';
 import { useCallerName } from './use-caller-name';
-import CallRecord from './call-record';
 import ParkedCallsStrip, { type ParkedCall } from './parked-calls-strip';
 import CallParkPanel from './call-park-panel';
 import ConferenceParticipants from './conference-participants';
 import AddParticipant from './add-participant';
 import TransferPanel from './transfer-panel';
-import { isTerminalSession, mmss, type ConsoleCallState } from './use-console-call';
+import { isTerminalSession, mmss, sessionSeconds, type ConsoleCallState } from './use-console-call';
+import { usePhoneAccess } from '@/lib/phone-access';
 import {
   buildEnrichment,
   CHECKLIST,
   initialsOf,
+  isNumberLike,
   type ConsoleTurn,
 } from './copilot-adapter';
 
@@ -86,12 +86,12 @@ type StageProps = {
   checklist: boolean[];
   onEndWrapup: () => void;
   wrapupRemaining: number;
-  /** a past call picked in the left column — shown in the stage while idle */
-  selectedCall: ConsoleCallRow | null;
-  onBackToDialer: () => void;
-  onOpenTranscript: (leg: any) => void;
   onOpenNotes: () => void;
-  onSelectLeg?: (leg: any) => void;
+  /** Which tab of the dialer card is showing: the keypad or the call. A past
+      call picked from History/Recordings/Voicemails opens in the workspace. */
+  view: 'keypad' | 'active';
+  onShowKeypad: () => void;
+  onShowActive: () => void;
 };
 
 /* ---------------------------------------------------------------- caller ---- */
@@ -188,7 +188,9 @@ const CallerBlock = ({
   return (
     <div className="card">
       <div className="caller">
-        <div className="caller-av">{initialsOf(name)}</div>
+        <div className="caller-av">
+          {(isNumberLike(name) ? '' : initialsOf(name)) || <Ic n="user" size={22} />}
+        </div>
         <div style={{ minWidth: 0 }}>
           <div className="caller-name">{name}</div>
           <div className="caller-num num">
@@ -310,80 +312,189 @@ const SessionStrip = ({
   );
 };
 
-/** Each live leg stays visible while the agent consults or manages two calls. */
+/* A decorative voice wave under the call, as in the phone prototype. It moves
+   only while the call is connected and not on hold. */
+const WAVE = [0.4, 0.7, 1, 0.7, 0.5, 1, 0.7, 0.4, 0.7, 1, 0.7, 0.5, 1, 0.7, 0.4, 0.6, 0.9, 0.5, 0.8, 0.4];
+const CallWave = ({ on }: { on: boolean }) => (
+  <div className={`pc-wave${on ? ' on' : ''}`} aria-hidden="true">
+    {WAVE.map((h, i) => (
+      <i key={i} style={{ ['--h' as any]: h, ['--d' as any]: `${(i % 5) * 0.15}s` }} />
+    ))}
+  </div>
+);
+
+const copyText = (text: string) => {
+  const value = String(text || '').trim();
+  if (!value) return;
+  navigator.clipboard?.writeText(value).then(
+    () => toast.success('Number copied.'),
+    () => toast.error('Could not copy the number.'),
+  );
+};
+
+/** Each live leg stays visible while the agent consults or manages two calls.
+ *  One call: the prototype's call card. Several: the call you are on, then
+ *  the others under "calls on hold", each with its own controls. */
 const LiveCallCards = ({
   sessions,
   activeId,
   dialpad,
+  recording = false,
+  merge,
 }: {
   sessions: DialpadSession[];
   activeId: string | null;
   dialpad: StageProps['dialpad'];
+  /** effective recording state of the active call (company rule included) */
+  recording?: boolean;
+  /** the bar's own Merge action, offered again beside the held calls */
+  merge?: { label: string; disabled: boolean; title: string; onClick: () => void };
 }) => {
   const { callerName } = useCallerName();
   if (!sessions.length) return null;
   const ordered = [...sessions].sort((a, b) => a.startedAt - b.startedAt);
+  const solo = ordered.length === 1;
+  const items = ordered.map((leg, index) => {
+    const connected = Boolean(leg.hasAnswered);
+    const held = Boolean(leg.isOnHold);
+    const selected = leg.id === activeId;
+    const name = callerName(leg);
+    const status = !connected ? leg.direction === 'incoming' ? 'Ringing' : 'Calling' : held ? 'On hold' : selected ? 'You are speaking' : 'Connected';
+    const tone = !connected ? 'ring' : held ? 'held' : 'live';
+    const node = (
+      <article
+        className={`console-live-leg pc-leg ${solo ? 'solo' : selected ? 'lead' : 'other'} is-${tone}${selected ? ' selected' : ''}${connected ? ' connected' : ''}`}
+        key={leg.id}
+      >
+        {solo ? (
+          <div className="pc-leg-top">
+            <span className="pc-leg-live">
+              <span className={`dot ${tone === 'live' ? 'green' : tone === 'held' ? 'amber' : 'amber pulsing'}`} />
+              {connected ? 'Live call' : status}
+              <span className="pc-leg-sep" aria-hidden="true" />
+              <b className="num">{mmss(sessionSeconds(leg))}</b>
+            </span>
+            <span className="pc-leg-pills">
+              {recording ? <span className="pc-pill rec"><i />Recording</span> : null}
+              <span className={`pc-pill ${tone}`}>{connected ? (held ? 'On hold' : 'Connected') : status}</span>
+            </span>
+          </div>
+        ) : null}
+        <div className="console-live-leg-identity">
+          <span className="console-live-leg-avatar">
+            {held && !solo ? <Ic n="pause" size={14} /> : (isNumberLike(name) ? '' : initialsOf(name)) || <Ic n="user" size={solo ? 20 : 16} />}
+            {solo ? <span className={`pc-av-dot is-${tone}`} /> : null}
+          </span>
+          <span className="console-live-leg-name">
+            {/* An unsaved number is its own title; it is not printed twice. */}
+            <strong>{isNumberLike(name) ? <NumberWithFlag number={leg.remoteNumber || name} /> : name}</strong>
+            <small>
+              {isNumberLike(name) ? null : <NumberWithFlag number={leg.remoteNumber} />}
+              {leg.remoteNumber ? (
+                <button
+                  type="button"
+                  className="pc-copy"
+                  aria-label={`Copy ${leg.remoteNumber}`}
+                  title="Copy number"
+                  onClick={() => copyText(leg.remoteNumber)}
+                >
+                  <Ic n="copy" size={12} />
+                </button>
+              ) : null}
+              <span className="pc-leg-kind"> · {ordered.length === 1 ? 'Connected call' : index === 0 ? 'Original call' : 'Added call'}</span>
+            </small>
+            {!solo ? (
+              <span className="pc-leg-sub num">
+                {mmss(sessionSeconds(leg))} · {status}
+              </span>
+            ) : null}
+          </span>
+          <span className={`console-live-leg-status${held ? ' held' : ''}`}>
+            {status}
+          </span>
+        </div>
+        {solo ? (
+          <>
+            <div className="pc-thiscall">
+              <span>This call</span>
+              <b className="num">{mmss(sessionSeconds(leg))}</b>
+            </div>
+            <CallWave on={connected && !held} />
+          </>
+        ) : null}
+        <div className="console-live-leg-actions">
+          {!connected && leg.direction === 'incoming' ? (
+            <button type="button" className="pc-act-main answer" onClick={() => dialpad.answerCall(leg.id)}>
+              <Ic n="phone" size={13} />Answer this call
+            </button>
+          ) : <button
+            type="button"
+            className="pc-act-main"
+            disabled={!connected}
+            onClick={() =>
+              held || !selected
+                ? dialpad.switchActiveSession(leg.id)
+                : dialpad.holdCall(leg.id)
+            }
+          >
+            <Ic n={held || !selected ? 'swap' : 'pause'} size={13} />
+            {held ? 'Resume this call' : selected ? 'Put on hold' : 'Switch to this call'}
+          </button>}
+          <button
+            type="button"
+            className={`pc-act-icon${leg.isMuted ? ' muted' : ''}`}
+            disabled={!connected}
+            aria-label={`${leg.isMuted ? 'Unmute' : 'Mute'} ${name}`}
+            title={leg.isMuted ? 'Unmute' : 'Mute'}
+            aria-pressed={Boolean(leg.isMuted)}
+            onClick={() => leg.isMuted ? dialpad.unmuteCall(leg.id) : dialpad.muteCall(leg.id)}
+          >
+            <Ic n={leg.isMuted ? 'micoff' : 'mic'} size={14} />
+            <span className="pc-act-text">{leg.isMuted ? 'Unmute' : 'Mute'}</span>
+          </button>
+          <button
+            type="button"
+            className="danger pc-act-icon"
+            aria-label={`${connected ? 'Hang up' : leg.direction === 'incoming' ? 'Decline' : 'Cancel'} ${name}`}
+            title={connected ? 'Hang up this call' : leg.direction === 'incoming' ? 'Decline this call' : 'Cancel this call'}
+            onClick={() => dialpad.endCall(leg.id)}
+          >
+            <Ic n="hangup" size={15} fill />
+            <span className="pc-act-text">
+              {connected ? 'Hang up this call' : leg.direction === 'incoming' ? 'Decline this call' : 'Cancel this call'}
+            </span>
+          </button>
+        </div>
+      </article>
+    );
+    return { id: leg.id, selected, held, node };
+  });
+  const lead = items.find((item) => item.selected) || items[items.length - 1];
+  const rest = items.filter((item) => item !== lead);
+  const allHeld = rest.every((item) => item.held);
   return (
-    <section className="card card-pad console-live-calls" aria-label={ordered.length > 1 ? 'Manage both calls' : 'Current call'}>
-      <div className="console-live-calls-head">
-        <strong>{ordered.length > 1 ? 'Both calls · manage separately' : 'Current call'}</strong>
-        <span>{ordered.length} {ordered.length === 1 ? 'call' : 'calls'}</span>
-      </div>
-      {ordered.map((leg, index) => {
-        const connected = Boolean(leg.hasAnswered);
-        const held = Boolean(leg.isOnHold);
-        const selected = leg.id === activeId;
-        const name = callerName(leg);
-        return (
-          <article className={`console-live-leg${selected ? ' selected' : ''}`} key={leg.id}>
-            <div className="console-live-leg-identity">
-              <span className="console-live-leg-avatar">{initialsOf(name)}</span>
-              <span className="console-live-leg-name">
-                <strong>{name}</strong>
-                <small>
-                  <NumberWithFlag number={leg.remoteNumber} /> · {ordered.length === 1 ? 'Connected call' : index === 0 ? 'Original call' : 'Added call'}
-                </small>
-              </span>
-              <span className={`console-live-leg-status${held ? ' held' : ''}`}>
-                {!connected ? leg.direction === 'incoming' ? 'Ringing' : 'Calling' : held ? 'On hold' : selected ? 'You are speaking' : 'Connected'}
-              </span>
-            </div>
-            <div className="console-live-leg-actions">
-              {!connected && leg.direction === 'incoming' ? (
-                <button type="button" onClick={() => dialpad.answerCall(leg.id)}>Answer this call</button>
-              ) : <button
-                type="button"
-                disabled={!connected}
-                onClick={() =>
-                  held || !selected
-                    ? dialpad.switchActiveSession(leg.id)
-                    : dialpad.holdCall(leg.id)
-                }
-              >
-                {held ? 'Resume this call' : selected ? 'Put on hold' : 'Switch to this call'}
-              </button>}
-              <button
-                type="button"
-                className={leg.isMuted ? 'muted' : ''}
-                disabled={!connected}
-                aria-label={`${leg.isMuted ? 'Unmute' : 'Mute'} ${name}`}
-                aria-pressed={Boolean(leg.isMuted)}
-                onClick={() => leg.isMuted ? dialpad.unmuteCall(leg.id) : dialpad.muteCall(leg.id)}
-              >
-                {leg.isMuted ? 'Unmute' : 'Mute'}
+    <section className={`console-live-calls pc-calls${solo ? ' solo' : ''}`} aria-label={ordered.length > 1 ? 'Manage both calls' : 'Current call'}>
+      {lead.node}
+      {rest.length ? (
+        <div className="pc-held">
+          <div className="pc-held-head">
+            <span className="pc-held-ic" aria-hidden="true"><Ic n="pause" size={14} /></span>
+            <span className="pc-held-title">
+              <strong>
+                {rest.length} {rest.length === 1 ? 'call' : 'calls'} {allHeld ? 'on hold' : 'waiting'}
+              </strong>
+              <small>Switch or merge with the active call</small>
+            </span>
+            {merge ? (
+              <button type="button" className="pc-merge" disabled={merge.disabled} title={merge.title} onClick={merge.onClick}>
+                <Ic n="users" size={14} />
+                {merge.label}
               </button>
-              <button
-                type="button"
-                className="danger"
-                aria-label={`${connected ? 'Hang up' : leg.direction === 'incoming' ? 'Decline' : 'Cancel'} ${name}`}
-                onClick={() => dialpad.endCall(leg.id)}
-              >
-                {connected ? 'Hang up this call' : leg.direction === 'incoming' ? 'Decline this call' : 'Cancel this call'}
-              </button>
-            </div>
-          </article>
-        );
-      })}
+            ) : null}
+          </div>
+          {rest.map((item) => item.node)}
+        </div>
+      ) : null}
     </section>
   );
 };
@@ -483,11 +594,10 @@ const StageColumn = ({
   checklist,
   onEndWrapup,
   wrapupRemaining,
-  selectedCall,
-  onBackToDialer,
-  onOpenTranscript,
   onOpenNotes,
-  onSelectLeg,
+  view,
+  onShowKeypad,
+  onShowActive,
 }: StageProps) => {
   const [dial, setDial] = useState('');
   const [transfer, setTransfer] = useState<null | { conference: boolean }>(null);
@@ -520,10 +630,16 @@ const StageColumn = ({
   const mergeSendTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closeAddPanel = useCallback(() => setPanel(null), []);
   const [showDone, setShowDone] = useState(false);
+  /* Tones sent from the Keypad tab during a call, shown back to the agent. */
+  const [tones, setTones] = useState('');
+  const access = usePhoneAccess();
   const previousCallState = useRef(state);
   useEffect(() => {
     if (!dialpad.activeSpeakFirstTarget) setConsultOrigin(null);
   }, [dialpad.activeSpeakFirstTarget]);
+  useEffect(() => {
+    setTones('');
+  }, [session?.id]);
   useEffect(() => {
     if (previousCallState.current === 'wrapup' && state === 'idle') setShowDone(true);
     if (state !== 'idle') setShowDone(false);
@@ -917,7 +1033,7 @@ const StageColumn = ({
     />
   );
 
-  if (state === 'idle' && showDone) {
+  if (state === 'idle' && showDone && view === 'active') {
     return (
       <div className="col stage">
         <div className="stage-inner">
@@ -928,7 +1044,15 @@ const StageColumn = ({
             </span>
             <h2>Wrap-up complete</h2>
             <p>The call has been saved. You're ready for the next one.</p>
-            <button type="button" className="btn primary" autoFocus onClick={() => setShowDone(false)}>
+            <button
+              type="button"
+              className="btn primary"
+              autoFocus
+              onClick={() => {
+                setShowDone(false);
+                onShowKeypad();
+              }}
+            >
               <Ic n="phone" size={16} />
               New call
             </button>
@@ -938,22 +1062,96 @@ const StageColumn = ({
     );
   }
 
-  /* --------------------------------------------------- idle · call record ---- */
-  // A past call picked from the left column takes the stage while nothing is
-  // live. `LogContent` is the platform's own call-record view — every leg,
-  // authenticated recording playback, download, call-back and the call
-  // intelligence / transcript view, with its plan gating intact.
-  if (state === 'idle' && selectedCall) {
+  /* ------------------------------------------------- idle · active tab ---- */
+  // Nothing live and the Active Call tab is showing: say so, offer the keypad,
+  // and keep the company's parked calls in reach.
+  if (state === 'idle' && view === 'active') {
     return (
       <div className="col stage">
         <div className="stage-inner">
+          <section className="pc-idle-card">
+            <Ic n="hangup" size={30} />
+            <h2>No active call</h2>
+            <p>Use the keypad to place a call, or wait here for an incoming one.</p>
+            <button type="button" onClick={onShowKeypad}>
+              <Ic n="grid" size={14} />
+              Open keypad
+            </button>
+          </section>
           {parkedCallsStrip}
-          <CallRecord
-            row={selectedCall}
-            onBack={onBackToDialer}
-            onOpenTranscript={onOpenTranscript}
-            onSelectLeg={onSelectLeg}
-          />
+        </div>
+      </div>
+    );
+  }
+
+  /* ----------------------------------------------- keypad · during a call ---- */
+  // The Keypad tab while a call is up is the call's own keypad: tones go to
+  // the call (pressKey), exactly like the Keypad control on the call.
+  if (view === 'keypad' && state !== 'idle') {
+    const canTone = state === 'active' && Boolean(session);
+    return (
+      <div className="col stage">
+        <div className="stage-inner">
+          <section className="card card-pad console-call-keypad pc-tonepad">
+            <div className="console-call-keypad-head">
+              <strong>Keypad</strong>
+              <span>
+                {canTone
+                  ? 'Send tones to this call’s phone menu'
+                  : state === 'wrapup'
+                    ? 'Finish the wrap-up on the Active Call tab first'
+                    : 'Tones can be sent once the call connects'}
+              </span>
+            </div>
+            <div className="pc-tones num" aria-live="polite">
+              {tones || <span>Tones you press appear here</span>}
+            </div>
+            <div className="keypad">
+              {KEYS.map(([d, l]) => (
+                <button
+                  type="button"
+                  className="key"
+                  key={d}
+                  disabled={!canTone}
+                  onClick={() => {
+                    pressKey(d);
+                    setTones((t) => `${t}${d}`.slice(-24));
+                  }}
+                >
+                  <b>{d}</b>
+                  <i>{l}</i>
+                </button>
+              ))}
+            </div>
+            <div className="console-call-keypad-actions">
+              <button
+                type="button"
+                disabled={!canTone || (liveSessions.length > 1 && !session?.conferenceData)}
+                onClick={() => {
+                  setDtmfOpen(false);
+                  setPanel('add-user');
+                  onShowActive();
+                }}
+              >
+                Add a call
+              </button>
+              <button
+                type="button"
+                disabled={!canTone || liveSessions.length > 1 || hasConference}
+                onClick={() => {
+                  setDtmfOpen(false);
+                  setTransfer({ conference: false });
+                  onShowActive();
+                }}
+              >
+                Transfer to a number
+              </button>
+              <button type="button" onClick={onShowActive}>
+                Back to the call
+              </button>
+            </div>
+          </section>
+          {parkedCallsStrip}
         </div>
       </div>
     );
@@ -963,10 +1161,9 @@ const StageColumn = ({
   if (state === 'idle') {
     return (
       <div className="col stage">
-        <div className="stage-inner">
-          {parkedCallsStrip}
+        <div className="stage-inner pc-keypad-view">
           <div
-            className="card card-pad"
+            className="card card-pad pc-dialer"
             style={{ display: 'flex', flexDirection: 'column', gap: 13 }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -1229,8 +1426,10 @@ const StageColumn = ({
             </div>
           </div>
 
+          {parkedCallsStrip}
+
           <div
-            className="card card-pad"
+            className="card card-pad pc-ready"
             style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
           >
             <div className="sect-title">
@@ -1259,6 +1458,10 @@ const StageColumn = ({
                 )}
               </span>
             </div>
+            <div className="kv" title={access.scopeLabel}>
+              <span className="k">Role</span>
+              <span className="v">{access.tierLabel}</span>
+            </div>
             {dialpad.lastError ? (
               <div className="kv">
                 <span className="k">Last error</span>
@@ -1279,6 +1482,12 @@ const StageColumn = ({
       <div className="col stage">
         <div className="stage-inner">
           {sessionStrip}
+          <section className={`pc-ring ${state}`} aria-label={state === 'incoming' ? 'Incoming call' : 'Outgoing call'}>
+          <div className="pc-ring-head">
+            <Ic n={state === 'incoming' ? 'arrow-in' : 'arrow-out'} size={16} />
+            <span>{state === 'incoming' ? 'Incoming call' : 'Calling'}</span>
+            <i className="pc-ring-dots" aria-hidden="true" />
+          </div>
           <CallerBlock session={session} state={state} secs={secs} />
           {joiningLine ? (
             <div className="console-add-progress">
@@ -1286,18 +1495,12 @@ const StageColumn = ({
               <span>{joiningLine}</span>
             </div>
           ) : null}
-          <EnrichmentTicker
-            title={
-              state === 'incoming' ? 'Enriching before you answer' : 'Resolving who you are calling'
-            }
-            session={session}
-          />
           {state === 'incoming' ? (
             <div style={{ display: 'flex', gap: 10 }}>
               <button
                 type="button"
                 className="btn answer"
-                style={{ flex: 1, height: 46 }}
+                style={{ flex: 1, height: 46, order: 2 }}
                 onClick={() => session && dialpad.answerCall(session.id)}
               >
                 <Ic n="phone" />
@@ -1305,8 +1508,8 @@ const StageColumn = ({
               </button>
               <button
                 type="button"
-                className="btn ghost"
-                style={{ height: 46 }}
+                className="btn ghost pc-decline"
+                style={{ flex: 1, height: 46 }}
                 onClick={() => session && dialpad.endCall(session.id)}
               >
                 <Ic n="hangup" size={17} fill />
@@ -1338,6 +1541,13 @@ const StageColumn = ({
               </button>
             </div>
           )}
+          </section>
+          <EnrichmentTicker
+            title={
+              state === 'incoming' ? 'Enriching before you answer' : 'Resolving who you are calling'
+            }
+            session={session}
+          />
         </div>
       </div>
     );
@@ -1383,57 +1593,60 @@ const StageColumn = ({
             <small>{callerName(session)} · {mmss(secs)}</small>
           </div>
           <div className="console-live-bar-actions">
-            <button type="button" disabled={!isCallConnected} className={session?.isMuted ? 'on' : ''}
+            <button type="button" data-k="mute" disabled={!isCallConnected} className={session?.isMuted ? 'on' : ''}
               onClick={() => session && (session.isMuted ? dialpad.unmuteCall(session.id) : dialpad.muteCall(session.id))}>
-              {session?.isMuted ? 'Unmute' : 'Mute'}
+              <Ic n={session?.isMuted ? 'micoff' : 'mic'} size={18} />{session?.isMuted ? 'Unmute' : 'Mute'}
             </button>
-            <button type="button" disabled={!isCallConnected} className={session?.isOnHold ? 'on' : ''}
+            <button type="button" data-k="hold" disabled={!isCallConnected} className={session?.isOnHold ? 'on' : ''}
               onClick={() => session && (session.isOnHold ? dialpad.switchActiveSession(session.id) : dialpad.holdCall(session.id))}>
-              {session?.isOnHold ? 'Resume' : 'Hold'}
+              <Ic n={session?.isOnHold ? 'play' : 'pause'} size={18} />{session?.isOnHold ? 'Resume' : 'Hold'}
             </button>
-            <button type="button" disabled={!isCallConnected} className={dtmfOpen ? 'on' : ''}
-              onClick={() => setDtmfOpen((open) => !open)}>Keypad</button>
+            <button type="button" data-k="keypad" disabled={!isCallConnected} className={dtmfOpen ? 'on' : ''}
+              onClick={() => setDtmfOpen((open) => !open)}><Ic n="grid" size={18} />Keypad</button>
             <button
               type="button"
+              data-k="rec"
               disabled={!isCallConnected || Boolean(session?.recordingPending) || recordingControl.locked}
               className={recordingControl.recording ? 'recording' : ''}
               title={recordingControl.title}
               onClick={() => session && dialpad.toggleRecordingCall(session.id)}
             >
-              {recordingControl.buttonLabel}
+              <Ic n="rec" size={18} />{recordingControl.buttonLabel}
             </button>
-            <button type="button" disabled={!isCallConnected || hasConference}
-              title="Transfer this call" onClick={() => setTransfer({ conference: false })}>Transfer</button>
+            <button type="button" data-k="transfer" disabled={!isCallConnected || hasConference}
+              title="Transfer this call" onClick={() => setTransfer({ conference: false })}><Ic n="transfer" size={18} />Transfer</button>
             {!hasConference ? (
-              <button type="button" className="merge"
+              <button type="button" className="merge" data-k="merge"
                 disabled={mergeBlocked || !canMerge}
                 title={mergeBlocked ? 'Check the two call cards before taking another action' : canMerge ? 'Join both connected calls' : 'Available when two calls are connected'}
                 onClick={mergeCalls}>
-                {mergeUnconfirmed ? 'Merge unconfirmed' : mergePending ? 'Joining calls…' : 'Merge calls'}
+                <Ic n="users" size={18} />{mergeUnconfirmed ? 'Merge unconfirmed' : mergePending ? 'Joining calls…' : 'Merge calls'}
               </button>
             ) : null}
             {dialpad.activeSpeakFirstTarget && consultOrigin === 'transfer' && !hasConference && !mergeBlocked ? (
-              <button type="button" className="transfer-complete" disabled={!canMerge}
+              <button type="button" className="transfer-complete" data-k="add" disabled={!canMerge}
                 title={canMerge ? 'Send the original caller to this recipient' : 'Available when the recipient connects'}
                 onClick={() => dialpad.handleTransfer('transfer_now', dialpad.activeSpeakFirstTarget!)}>
-                Complete transfer
+                <Ic n="check" size={18} />Complete transfer
               </button>
             ) : (
-              <button type="button" disabled={!isCallConnected || (liveSessions.length > 1 && !session?.conferenceData)}
+              <button type="button" data-k="add" disabled={!isCallConnected || (liveSessions.length > 1 && !session?.conferenceData)}
                 title={liveSessions.length > 1 && !session?.conferenceData ? 'Manage the two calls below' : 'Add someone to this call'}
-                onClick={() => { setConsultOrigin('add'); setPanel('add-user'); }}>Add call</button>
+                onClick={() => { setConsultOrigin('add'); setPanel('add-user'); }}><Ic n="phone-plus" size={18} />Add call</button>
             )}
-            <button type="button" disabled={!isCallConnected || !socketEventsManager?.connected || !parkRowsReady || liveSessions.length !== 1 || Boolean(session?.conferenceData) || Boolean(parkPending)}
+            <button type="button" data-k="park" disabled={!isCallConnected || !socketEventsManager?.connected || !parkRowsReady || liveSessions.length !== 1 || Boolean(session?.conferenceData) || Boolean(parkPending)}
               className={parkPanelOpen ? 'on' : ''}
               title={!parkRowsReady ? 'Loading the company park lot' : 'Park this one call for a colleague to pick up'}
               onClick={() => (parkPanelOpen ? setParkPanelOpen(false) : openParkPanel())}>
-              {parkPending ? 'Parking…' : 'Park'}
+              <Ic n="park" size={18} />{parkPending ? 'Parking…' : 'Park'}
             </button>
-            <button type="button" disabled={mergePending} onClick={() => setPanel(panel === 'more' ? null : 'more')}
-              className={panel === 'more' ? 'on' : ''}>More</button>
-            <button type="button" className="danger" disabled={!session}
+            <button type="button" data-k="more" disabled={mergePending} onClick={() => setPanel(panel === 'more' ? null : 'more')}
+              className={panel === 'more' ? 'on' : ''}><Ic n="dots" size={18} />More</button>
+            <button type="button" className="danger" data-k="end" disabled={!session}
+              title={liveSessions.length > 1 ? `Hang up ${callerName(session)}` : 'Hang up call'}
+              aria-label={liveSessions.length > 1 ? `Hang up ${callerName(session)}` : 'Hang up call'}
               onClick={() => session && dialpad.endCall(session.id)}>
-              {liveSessions.length > 1 ? `Hang up ${callerName(session)}` : 'Hang up call'}
+              <Ic n="hangup" size={19} fill />End call
             </button>
           </div>
         </section>
@@ -1447,6 +1660,7 @@ const StageColumn = ({
               sessions={independentSessions}
               activeId={session?.id || dialpad.activeSessionId}
               dialpad={dialpad}
+              recording={recordingControl.recording}
             />
           </>
         ) : (
@@ -1454,19 +1668,44 @@ const StageColumn = ({
             sessions={liveSessions}
             activeId={session?.id || dialpad.activeSessionId}
             dialpad={dialpad}
+              recording={recordingControl.recording}
+              merge={
+                !hasConference
+                  ? {
+                      label: mergeUnconfirmed ? 'Merge unconfirmed' : mergePending ? 'Joining calls…' : 'Merge all',
+                      disabled: mergeBlocked || !canMerge,
+                      title: mergeBlocked
+                        ? 'Check the two call cards before taking another action'
+                        : canMerge
+                          ? 'Join both connected calls'
+                          : 'Available when two calls are connected',
+                      onClick: mergeCalls,
+                    }
+                  : undefined
+              }
           />
         )}
         {parkPanelOpen && session ? (
-          <CallParkPanel
-            callerLabel={callerName(session)}
-            callerNumber={String(session.remoteNumber || '')}
-            parkedRows={observedParkedRows}
-            rowsReady={parkRowsReady}
-            pending={Boolean(parkPending)}
-            error={parkError}
-            onCancel={() => setParkPanelOpen(false)}
-            onPark={parkCall}
-          />
+          <div
+            className="pc-park-layer"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget && !parkPending) setParkPanelOpen(false);
+            }}
+          >
+            <CallParkPanel
+              callerLabel={callerName(session)}
+              callerNumber={String(session.remoteNumber || '')}
+              callSeconds={secs}
+              extension={myExtension}
+              direction={session.direction === 'incoming' ? 'Inbound' : 'Outbound'}
+              parkedRows={observedParkedRows}
+              rowsReady={parkRowsReady}
+              pending={Boolean(parkPending)}
+              error={parkError}
+              onCancel={() => setParkPanelOpen(false)}
+              onPark={parkCall}
+            />
+          </div>
         ) : null}
 
         {mergeUnconfirmed ? (
@@ -1666,6 +1905,50 @@ const StageColumn = ({
 
         </div>
 
+        <details className="pc-details">
+          <summary>
+            <Ic n="dots" size={15} />
+            <span>Call details</span>
+            <Ic n="chev" size={14} className="pc-details-chev" />
+          </summary>
+          <div className="pc-details-body">
+        <dl className="pc-detail-list">
+          <div>
+            <dt><Ic n="phone" size={12} /> Phone number</dt>
+            <dd className="num">{session?.remoteNumber ? <NumberWithFlag number={session.remoteNumber} /> : 'Not known'}</dd>
+          </div>
+          <div>
+            <dt><Ic n={session?.direction === 'incoming' ? 'arrow-in' : 'arrow-out'} size={12} /> Call type</dt>
+            <dd>{session?.direction === 'incoming' ? 'Inbound' : 'Outbound'}</dd>
+          </div>
+          <div>
+            <dt><Ic n="users" size={12} /> Queue / Campaign</dt>
+            <dd>
+              {String(
+                session?.queueMetaData?.response?.name ||
+                  (session?.campaignMetaData as any)?.response?.name ||
+                  (session?.campaignMetaData as any)?.name ||
+                  '',
+              ).trim() || 'Not from a queue or campaign'}
+            </dd>
+          </div>
+          <div>
+            <dt><Ic n="user" size={12} /> Customer</dt>
+            <dd>{session?.contactInfo ? callerName(session) : 'Not in contacts'}</dd>
+          </div>
+          <div>
+            <dt><Ic n="clock" size={12} /> Started</dt>
+            <dd className="num">
+              {session?.connectedAt || session?.startedAt
+                ? new Date(session.connectedAt || session.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                : 'Not started'}
+            </dd>
+          </div>
+          <div>
+            <dt><Ic n="rec" size={12} /> Recording</dt>
+            <dd>{recordingControl.recording ? 'On' : 'Off'}</dd>
+          </div>
+        </dl>
         <div className="card card-pad" style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
           <div className="sect-title">
             <Ic n="check" size={13} /> Quality checklist
@@ -1751,6 +2034,8 @@ const StageColumn = ({
             delay, jitter and packet loss; it is labelled separately from switch-side call records.
           </div>
         </div>
+          </div>
+        </details>
       </div>
     </div>
   );

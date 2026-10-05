@@ -216,9 +216,14 @@ const CallRecord = ({
     <>
       {/* ---- one header ---- */}
       <div className="card record-head">
-        <button type="button" className="btn ghost sm" onClick={onBack}>
-          <Ic n="chev" size={13} className="flip" />
-          Dialer
+        <button
+          type="button"
+          className="btn ghost sm record-close"
+          onClick={onBack}
+          aria-label="Close details"
+          title="Close details"
+        >
+          <Ic n="x" size={14} />
         </button>
         <div className="caller-av record-av">
           {initialsOf(savedContact?.name || row.name) || <Ic n="user" size={18} />}
