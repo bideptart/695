@@ -6,6 +6,7 @@ import CallListColumn, { type ConsoleCallRow, type ConsoleLogSource } from './ca
 import StageColumn from './stage-column';
 import PanelColumn from './panel-column';
 import CallRecord from './call-record';
+import ConferenceRecord from './conference-record';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { useConsoleCall } from './use-console-call';
 import { useCallLogRefresh } from './use-call-log-refresh';
@@ -236,8 +237,18 @@ const PhoneConsole = () => {
             selectedCall
               ? {
                   key: selectedCall.id,
-                  label: RECORD_LABEL[logSource],
-                  content: (
+                  label: selectedCall.conference ? 'Conference details' : RECORD_LABEL[logSource],
+                  content: selectedCall.conference ? (
+                    <ConferenceRecord
+                      row={selectedCall}
+                      onBack={clearSelection}
+                      onOpenPerson={(row) => {
+                        setSelectedCall(row);
+                        setSelectedLeg(null);
+                        setPanelRequest(null);
+                      }}
+                    />
+                  ) : (
                     <CallRecord
                       row={selectedCall}
                       onBack={clearSelection}

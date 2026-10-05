@@ -50,6 +50,8 @@ export type ConsoleCallRow = {
   hasTranscript: boolean;
   /** whether the LATEST call ended in a message being left */
   hasVoicemail: boolean;
+  /** set on the one row that stands for a merged (conference) call */
+  conference?: ConferenceSummary;
   /** the shape `LogContent` consumes — matches call-list.tsx's buildLogData */
   logData: {
     main: any;
@@ -57,6 +59,37 @@ export type ConsoleCallRow = {
     acc_logs: any[];
     number: string;
   };
+};
+
+/** One person on a merged call, from their own leg of it. */
+export type ConferencePart = {
+  /** that person's own row in the list: every call to their number */
+  row: ConsoleCallRow;
+  leg: any;
+  name: string;
+  number: string;
+  direction: 'in' | 'out';
+  joinedAt: string;
+  leftAt: string;
+  joinedMs: number;
+  talkSeconds: number;
+  /** our side of the leg: the extension that dialled them, or answered */
+  byExtension: string;
+  byName: string;
+  outcomeLabel: string;
+  outcomeTone: 'pos' | 'neu' | 'neg';
+  hasRecording: boolean;
+  hasTranscript: boolean;
+};
+
+export type ConferenceSummary = {
+  key: string;
+  parts: ConferencePart[];
+  startedAt: string;
+  endedAt: string;
+  lengthSeconds: number;
+  hostExtension: string;
+  hostName: string;
 };
 
 const DIRECTION_FILTERS: { key: 'all' | 'in' | 'out' | 'miss'; label: string; filter: any[] }[] = [
@@ -317,6 +350,154 @@ const findContact = (contactsByNumber: Record<string, any>, rawNumber: string) =
     return longer.endsWith(shorter) && longer.length - shorter.length <= 3;
   });
   return match ? contactsByNumber[match] : null;
+};
+
+const stampMs = (value: unknown): number => {
+  if (!value) return 0;
+  const parsed = moment(value as any);
+  return parsed.isValid() ? parsed.valueOf() : 0;
+};
+
+/**
+ * One row per merged call.
+ *
+ * A three-way merge leaves one leg per person in the log, each filed under that
+ * person's number and tagged CONFERENCE with the conference's name
+ * (cdr-ingest: conference_fields). The list groups by number, so one merged
+ * call read as two unrelated calls - "Neel Sahani · Merged call" and "Umar
+ * Ansari · Merged call". Every leg carrying the same conference becomes one
+ * "Conference call" row that lists who was on it; a person's own row stays
+ * out of the list while that conference is their latest call (their history
+ * is one click away in the conference's details), and the agent's own leg
+ * logged against the conference name is folded in as well.
+ */
+export const groupConferenceRows = (
+  rows: ConsoleCallRow[],
+  resolveName: ((number: string) => string) | undefined,
+  timeZone: string,
+): ConsoleCallRow[] => {
+  type Group = { parts: ConferencePart[]; legs: any[]; hostRows: ConsoleCallRow[] };
+  const groups = new Map<string, Group>();
+  const groupOf = (key: string) => {
+    const found = groups.get(key);
+    if (found) return found;
+    const created: Group = { parts: [], legs: [], hostRows: [] };
+    groups.set(key, created);
+    return created;
+  };
+  const nameOf = (extension: string) => {
+    const resolved = realNameOrEmpty(resolveName?.(extension) || '');
+    return resolved && resolved !== extension ? resolved : extension ? `Ext ${extension}` : '';
+  };
+
+  rows.forEach((row) => {
+    getEntryLogs(row.raw).forEach((log: any) => {
+      const ownNumber = getEntryNumber(log);
+      const onConferenceName = CONFERENCE_NAME.test(ownNumber);
+      if (!onConferenceName && !isMergedLeg(log)) return;
+      const key = conferenceKey(log);
+      if (!key) return;
+      const group = groupOf(key);
+      group.legs.push(log);
+      if (onConferenceName || row.detail === 'Merged call') {
+        if (!group.hostRows.includes(row)) group.hostRows.push(row);
+        return;
+      }
+      if (group.parts.some((part) => part.leg === log)) return;
+      const outcome = callOutcome(log);
+      const direction: 'in' | 'out' =
+        String(log?.direction || '').toLowerCase() === 'inbound' ? 'in' : 'out';
+      const byExtension = String(
+        direction === 'out'
+          ? log?.caller_id_number || log?.extension || ''
+          : log?.extension || log?.destination_number || '',
+      ).trim();
+      const joined = log?.answer_stamp || log?.start_stamp;
+      const named = row.name && row.name !== 'Unknown Contact' ? row.name : '';
+      group.parts.push({
+        row,
+        leg: log,
+        name: named || row.number || 'Unknown Contact',
+        number: row.number,
+        direction,
+        joinedAt: joined ? callTimeText(joined, timeZone) : '',
+        leftAt: log?.end_stamp ? callTimeText(log.end_stamp, timeZone) : '',
+        joinedMs: stampMs(joined) || stampMs(log?.start_stamp),
+        talkSeconds: talkSeconds(log),
+        byExtension,
+        byName: nameOf(byExtension),
+        outcomeLabel: outcome.label,
+        outcomeTone: outcome.tone,
+        hasRecording: isRecorded(log),
+        hasTranscript: isTranscribed(log),
+      });
+    });
+  });
+
+  const hidden = new Set<ConsoleCallRow>();
+  const conferenceRows: ConsoleCallRow[] = [];
+  groups.forEach((group, key) => {
+    if (!group.parts.length) return;
+    const parts = [...group.parts].sort((a, b) => a.joinedMs - b.joinedMs);
+    const starts = group.legs.map((leg) => stampMs(leg?.start_stamp)).filter(Boolean);
+    const ends = group.legs.map((leg) => stampMs(leg?.end_stamp)).filter(Boolean);
+    const startMs = starts.length ? Math.min(...starts) : parts[0].joinedMs;
+    const endMs = ends.length ? Math.max(...ends) : 0;
+    const startLeg =
+      group.legs.find((leg) => stampMs(leg?.start_stamp) === startMs) || parts[0].leg;
+    const lengthSeconds = endMs && startMs ? Math.max(0, Math.round((endMs - startMs) / 1000)) : 0;
+    const first = parts[0];
+    const answered = parts.find((part) => part.talkSeconds > 0) || first;
+
+    parts.forEach((part) => {
+      const logs = getEntryLogs(part.row.raw);
+      if (newestLog(part.row.raw, logs) === part.leg || logs.length <= 1) hidden.add(part.row);
+    });
+    group.hostRows.forEach((row) => hidden.add(row));
+
+    conferenceRows.push({
+      id: `conf:${key}`,
+      raw: { ...startLeg, start_stamp: startLeg?.start_stamp, conference_key: key },
+      direction: first.direction,
+      outcome: callOutcome(answered.leg).key,
+      outcomeLabel: answered.outcomeLabel,
+      outcomeDetail: `${parts.length} ${parts.length === 1 ? 'person' : 'people'} on this call`,
+      outcomeTone: answered.outcomeTone,
+      name: 'Conference call',
+      number: '',
+      time: timeLabel(startLeg?.start_stamp, timeZone),
+      timeShort: shortStamp(startLeg?.start_stamp, timeZone),
+      duration: lengthSeconds > 0 ? formatDuration(lengthSeconds) : '—',
+      topic: '',
+      contactId: null,
+      callCount: parts.length,
+      isDirectoryMatch: true,
+      detail: parts.map((part) => part.name).join(', '),
+      hasRecording: parts.some((part) => part.hasRecording),
+      hasTranscript: parts.some((part) => part.hasTranscript),
+      hasVoicemail: false,
+      logData: {
+        main: startLeg,
+        count: group.legs.length,
+        acc_logs: group.legs,
+        number: '',
+      },
+      conference: {
+        key,
+        parts,
+        startedAt: startMs ? callTimeText(startLeg?.start_stamp, timeZone) : '',
+        endedAt: endMs ? callTimeText(new Date(endMs).toISOString(), timeZone) : '',
+        lengthSeconds,
+        hostExtension: first.byExtension,
+        hostName: first.byName,
+      },
+    });
+  });
+
+  if (!conferenceRows.length) return rows;
+  return [...rows.filter((row) => !hidden.has(row)), ...conferenceRows].sort(
+    (a, b) => sortStamp(b.raw) - sortStamp(a.raw),
+  );
 };
 
 export const toCallRow = (
@@ -641,13 +822,18 @@ const CallListColumn = ({
       })
       .sort((a, b) => sortStamp(b.raw) - sortStamp(a.raw));
 
+    /* A merged call is one row, not one per person on it (voicemails are
+       never merged calls, so they keep their own list). */
+    const grouped = source === 'voicemail' ? mapped : groupConferenceRows(mapped, resolveName, timeZone);
     const visible = filterMissedLocally
-      ? mapped.filter((row) => row.direction === 'miss' || row.outcome === 'abandoned')
-      : mapped;
+      ? grouped.filter((row) => row.direction === 'miss' || row.outcome === 'abandoned')
+      : grouped;
     const q = search.trim().toLowerCase();
     if (!q) return visible;
     return visible.filter((r) =>
-      `${r.name} ${r.number} ${r.topic}`.toLowerCase().includes(q.replace(/^\+/, '')),
+      `${r.name} ${r.number} ${r.topic} ${r.detail || ''} ${(r.conference?.parts || []).map((part) => part.number).join(' ')}`
+        .toLowerCase()
+        .includes(q.replace(/^\+/, '')),
     );
   }, [
     data,
@@ -876,14 +1062,18 @@ const CallListColumn = ({
                     }
                   }}
                 >
-                  <div className={`cr-av ${row.direction === 'miss' ? 'miss' : row.direction}`}>
+                  <div
+                    className={`cr-av ${row.conference ? 'conf' : row.direction === 'miss' ? 'miss' : row.direction}`}
+                  >
                     <Ic
                       n={
-                        row.direction === 'out'
-                          ? 'arrow-out'
-                          : row.direction === 'miss'
-                            ? 'miss'
-                            : 'arrow-in'
+                        row.conference
+                          ? 'users'
+                          : row.direction === 'out'
+                            ? 'arrow-out'
+                            : row.direction === 'miss'
+                              ? 'miss'
+                              : 'arrow-in'
                       }
                       size={15}
                     />
@@ -910,7 +1100,7 @@ const CallListColumn = ({
                           ellipsis, and a badge inside it was truncated too — "92"
                           arrived on screen as "9". One row stands for every call to
                           this number; opening it lists them all. */}
-                      {displayedCallCount > 1 ? (
+                      {displayedCallCount > 1 && !row.conference ? (
                         <span className="cr-count" title={`${displayedCallCount} calls`}>
                           {displayedCallCount}
                         </span>
@@ -923,7 +1113,11 @@ const CallListColumn = ({
                         - which is never shortened - ran straight over it. */}
                     <div className="cr-num">
                       <span className="cr-who">
-                        {row.detail ? (
+                        {row.conference ? (
+                          <span className="cr-conf-people" title={row.detail}>
+                            {row.detail}
+                          </span>
+                        ) : row.detail ? (
                           <span className="num">{row.detail}</span>
                         ) : row.contactId || row.isDirectoryMatch ? (
                           <NumberWithFlag number={row.number} className="num" />
@@ -953,6 +1147,12 @@ const CallListColumn = ({
                         <span className="tag pos">Live now</span>
                       ) : (
                         <>
+                          {row.conference ? (
+                            <span className="tag acc" title={row.outcomeDetail}>
+                              <Ic n="users" size={9} /> Conference · {row.conference.parts.length}{' '}
+                              {row.conference.parts.length === 1 ? 'person' : 'people'}
+                            </span>
+                          ) : null}
                           <span
                             className={`tag ${row.outcomeTone}`}
                             title={row.outcomeDetail}

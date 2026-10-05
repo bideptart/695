@@ -1816,12 +1816,8 @@
   font-size: 12px;
 }
 .mcm-console.pc-redesign .stage-inner > .console-participants .console-live-leg {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
   margin: 0;
-  padding: 10px 12px;
+  padding: 8px 10px;
   border: 1px solid var(--pc-edge);
   border-radius: 12px;
   background: var(--pc-wash);
@@ -1879,15 +1875,6 @@
 }
 .mcm-console.pc-redesign .console-participants .console-live-leg-actions button.danger:hover:not(:disabled) {
   background: var(--pc-red-wash);
-}
-/* a narrow column puts each caller's buttons under the caller */
-@container (max-width: 470px) {
-  .mcm-console.pc-redesign .stage-inner > .console-participants .console-live-leg {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .mcm-console.pc-redesign .console-participants .console-live-leg-actions {
-    margin-left: 48px;
-  }
 }
 
 /* conference header, in the same language as the single-call card */
@@ -1957,4 +1944,189 @@
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+
+/* one line per conference person */
+.mcm-console.pc-redesign .pc-conf-row {
+  gap: 10px;
+}
+.mcm-console.pc-redesign .pc-conf-row .console-live-leg-avatar {
+  width: 34px;
+  height: 34px;
+  font-size: 11.5px;
+}
+.mcm-console.pc-redesign .pc-conf-row .console-live-leg-name small {
+  overflow: hidden;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mcm-console.pc-redesign .console-participants .console-live-leg-status {
+  padding: 2px 8px;
+  font-size: 10.5px;
+}
+.mcm-console.pc-redesign .console-participants .console-live-leg-status.muted {
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+}
+.mcm-console.pc-redesign .pc-conf-acts {
+  display: inline-flex;
+  flex: none;
+}
+.mcm-console.pc-redesign .console-participants .pc-conf-acts button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+}
+.mcm-console.pc-redesign .console-participants .pc-conf-acts button.busy {
+  opacity: 0.55;
+}
+.mcm-console.pc-redesign .pc-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+/* a phone: the status word gives way to the controls */
+@container (max-width: 400px) {
+  .mcm-console.pc-redesign .console-participants .console-live-leg-status {
+    display: none;
+  }
+}
+
+/* ---- History: a merged call as one Conference call row ------------------- */
+.mcm-console .cr-av.conf {
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+}
+.mcm-console .cr-conf-people {
+  display: block;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: 11.5px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- Conference details (conference-record.tsx) --------------------------- */
+.mcm-console .conf-record-av {
+  background: var(--accent);
+  color: #fff;
+}
+.mcm-console .conf-record-head .record-sub {
+  font-family: var(--sans);
+}
+.mcm-console .conf-record-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.mcm-console .conf-record-facts > div {
+  min-width: 0;
+  padding: 10px 14px;
+}
+.mcm-console .conf-record-facts > div + div {
+  border-left: 1px solid var(--line);
+}
+.mcm-console .conf-record-facts dt,
+.mcm-console .conf-person-facts dt {
+  color: var(--ink-4);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.mcm-console .conf-record-facts dd {
+  margin: 3px 0 0;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.mcm-console .conf-record-people {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+}
+.mcm-console .conf-record-label {
+  color: var(--ink-3);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.mcm-console .conf-person {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.mcm-console .conf-person-av {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border: 1px solid var(--accent-edge);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+.mcm-console .conf-person-main {
+  flex: 1;
+  min-width: 0;
+}
+.mcm-console .conf-person-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.mcm-console .conf-person-top strong {
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.mcm-console .conf-person-sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 2px;
+  color: var(--ink-3);
+  font-size: 11.5px;
+}
+.mcm-console .conf-person-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, max-content));
+  gap: 4px 18px;
+  margin: 8px 0 0;
+}
+.mcm-console .conf-person-facts dd {
+  margin: 1px 0 0;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.mcm-console .conf-person-acts {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+@media (max-width: 520px) {
+  .mcm-console .conf-person-facts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px 10px;
+  }
 }
