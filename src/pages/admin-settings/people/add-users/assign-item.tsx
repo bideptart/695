@@ -3,22 +3,33 @@ import Loader from '@/components/custom/loader';
 import TableManager from '@/components/custom/table-manager';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import { capitalizeFirstLetter } from '@/lib/utils';
 import { featuresLookUp, featuresObj } from '@/pages/admin-settings/numbers/all-numbers/constants';
 import { didRegionList, getAvailableDid, getDidGroup, getDidPrefixes } from '@/services/api';
 import { useQuery } from '@tanstack/react-query';
 import NotFound from '@/assets/images/not-found-img.svg';
 import CustomTooltip from '@/components/custom/custom-tooltip';
+import { useEffect, useState } from 'react';
+import { formatDid, isNanpa, type Entitlement } from './number-helpers';
+
+/* Numbers shown at a time; "Show more" pages through what the carrier sent. */
+const NUMBERS_PAGE = 10;
+
 const AssignItem = ({
   field,
   index,
   countryOptions,
   formInstance,
+  groupTypes = [],
+  entitlement,
+  assigned = false,
 }: {
   field: any;
   index: number;
   countryOptions: Array<{ label: string; value: string }>;
   formInstance: any;
+  groupTypes?: Array<{ id: string; name: string }>;
+  entitlement?: Entitlement | null;
+  assigned?: boolean;
 }) => {
   const {
     setValue,
@@ -27,18 +38,32 @@ const AssignItem = ({
   } = formInstance;
 
   const { first_name, last_name, extension } = field;
-  const name = `${first_name} ${last_name || ''} (${extension})`;
+  /* As typed: names were run through capitalizeFirstLetter, which lowercased
+     everything after the first letter ("Katherine johnson", "Mcdonald"). */
+  const name = `${first_name || ''} ${last_name || ''}`.trim();
 
-  const [watchCountry, watchState, watchCity, watchGroupId, watchDidNumber] = watch([
+  const [watchCountry, watchState, watchCity, watchGroupId, watchDidNumber, watchGroupType] = watch([
     `users.[${index}].country`,
     `users.[${index}].state`,
     `users.[${index}].city`,
     `users.[${index}].groupId`,
     `users.[${index}].did_number`,
+    `users.[${index}].groupType`,
   ]);
   const countryIso = watchCountry?.value;
+  const nanpa = isNanpa(countryIso);
+  const typeOptions = groupTypes.map((type) => ({ label: type.name, value: String(type.id) }));
+
+  /* Local numbers unless somebody picks another type. */
+  useEffect(() => {
+    if (watchGroupType?.value || !typeOptions.length) return;
+    const local = typeOptions.find((type) => /^local$/i.test(type.label));
+    if (local) setValue(`users.[${index}].groupType`, local);
+  }, [typeOptions.length]);
+  const groupTypeIds = watchGroupType?.value ? [watchGroupType.value] : [];
 
   const selectedDidNumbers = watch('users')?.map((v: any) => v?.did_number?.value);
+  const [shown, setShown] = useState(NUMBERS_PAGE);
 
   const { data: dataStateList, isLoading: isLoadingStateList } = useQuery({
     queryKey: ['regionList', countryIso],
@@ -55,7 +80,7 @@ const AssignItem = ({
         region_id: watchState?.value,
       }),
     select: (data: any) => data?.data?.data?.result?.rows || [],
-    enabled: !!(countryIso && watchState?.value),
+    enabled: !!(countryIso && watchState?.value && nanpa),
   });
 
   const { data: didAvailableData, isFetching: didAvailableLoading } = useQuery({
@@ -64,12 +89,21 @@ const AssignItem = ({
       getAvailableDid({
         country_iso: countryIso,
         region_id: watchState?.value,
-        group_type_id: [],
+        group_type_id: groupTypeIds,
         group_id: watchGroupId?.value,
       }),
     select: (data: any) => data?.data?.data?.result?.rows || [],
     enabled: !!(countryIso && watchGroupId?.value),
   });
+
+  useEffect(() => setShown(NUMBERS_PAGE), [watchGroupId?.value]);
+
+  const clearFrom = (level: 'state' | 'city' | 'group') => {
+    if (level === 'state') setValue(`users.[${index}].state`, { label: 'Select State', value: '' });
+    if (level === 'state' || level === 'city') setValue(`users.[${index}].city`, { label: 'Select Area Code', value: '' });
+    setValue(`users.[${index}].groupId`, { label: '', value: '', sku_id: '' });
+    setValue(`users.[${index}].did_number`, { label: 'Select DID Number', value: '' });
+  };
 
   const columns = [
     {
@@ -78,6 +112,7 @@ const AssignItem = ({
       cell: ({ row: { original } = {} }: any) => {
         const radioValue = {
           name: original?.prefix,
+          area: original?.area_name,
           value: original?.id,
           sku_id: original?.sku_id,
         };
@@ -89,12 +124,12 @@ const AssignItem = ({
                 const parsed = JSON.parse(val);
                 setValue(`users.[${index}].groupId`, parsed, { shouldValidate: true });
                 setValue(`users.[${index}].did_number`, { label: 'Select Did Number', value: '' });
-                // setValue('groupId', parsed, { shouldValidate: true });
               }}
             >
               <div className="flex items-center justify-center">
                 <RadioGroupItem
                   value={JSON.stringify(radioValue)}
+                  aria-label={`${original?.area_name || ''} ${original?.prefix || ''}`.trim()}
                   className="peer cursor-pointer  "
                 />
               </div>
@@ -129,14 +164,8 @@ const AssignItem = ({
             {features?.map((v: any) => {
               if (!featuresLookUp[v]) return;
               return (
-                <CustomTooltip text={featuresObj[v]} side="top">
-                  <img
-                    key={v}
-                    src={featuresLookUp[v]}
-                    alt={`${featuresLookUp[v]}`}
-                    width={24}
-                    height={24}
-                  />
+                <CustomTooltip key={v} text={featuresObj[v]} side="top">
+                  <img src={featuresLookUp[v]} alt={`${featuresLookUp[v]}`} width={24} height={24} />
                 </CustomTooltip>
               );
             })}
@@ -156,19 +185,34 @@ const AssignItem = ({
     },
   ];
 
-  const isShowTable = countryIso && watchState?.value && watchCity?.value;
+  /* Area code only narrows North American numbers; elsewhere the state is enough. */
+  const isShowTable = countryIso && watchState?.value && (!nanpa || watchCity?.value);
+  const cityError = errors?.users?.[index]?.city?.message || errors?.users?.[index]?.city?.value?.message;
+  const available: any[] = didAvailableData || [];
 
   return (
-    // <div className="w-full min-h-[500px]">
     <div className="w-full ">
       <div
         key={`${extension}`}
         className="w-full flex flex-col gap-4 mt-3 bg-ucass-primary-200/40 p-3 rounded-xl"
+        data-testid="assign-item"
       >
-        <div className="w-full flex items-center gap-2">
+        <div className="w-full flex flex-wrap items-center gap-x-2 gap-y-1">
           <Label>{'Name'}:</Label>
-          <Label className="font-light">{capitalizeFirstLetter(name)}</Label>
+          <Label className="font-light" data-testid="assign-item-name">
+            {name}
+            {extension ? ` (${extension})` : ''}
+          </Label>
+          {assigned ? <span className="text-xs font-medium text-green-700">Number assigned</span> : null}
         </div>
+        {/* What buying here uses up: the seat's included number. */}
+        <p className="text-xs text-gray-600" data-testid="included-number-note">
+          {!entitlement
+            ? "Uses this seat's included number."
+            : entitlement.remaining > 0
+              ? `Uses this seat's included number (${entitlement.remaining} left).`
+              : 'This seat has no included number left, so the server will refuse a new one. Pick one of your own numbers instead.'}
+        </p>
         <div className="w-full flex flex-col gap-4">
           <CustomSelect
             label="Country"
@@ -182,18 +226,25 @@ const AssignItem = ({
                 },
                 { shouldValidate: true },
               );
-              setValue(`users.[${index}].state`, { label: 'Select State', value: '' });
-              setValue(`users.[${index}].city`, { label: 'Select Area Code', value: '' });
-              setValue(`users.[${index}].groupId`, { label: '', value: '', sku_id: '' });
-              setValue(`users.[${index}].did_number`, {
-                label: 'Select DID Number',
-                value: '',
-              });
+              clearFrom('state');
             }}
             value={watchCountry}
             placeholder="Select Country"
             error={errors?.users?.[index]?.country?.value?.message}
           />
+
+          {typeOptions.length ? (
+            <CustomSelect
+              label="Number type"
+              options={typeOptions}
+              handleChange={(data) => {
+                setValue(`users.[${index}].groupType`, data ? { label: data.label, value: data.value } : null);
+                clearFrom('group');
+              }}
+              value={watchGroupType}
+              placeholder="Any type"
+            />
+          ) : null}
 
           <CustomSelect
             label={'State'}
@@ -210,9 +261,7 @@ const AssignItem = ({
                 },
                 { shouldValidate: true },
               );
-              setValue(`users.[${index}].city`, { label: 'Select City', value: '' });
-              setValue(`users.[${index}].groupId`, { label: '', value: '', sku_id: '' });
-              setValue(`users.[${index}].did_number`, { label: 'Select Did Number', value: '' });
+              clearFrom('city');
             }}
             value={watchState}
             placeholder={'Select State'}
@@ -221,55 +270,31 @@ const AssignItem = ({
             isDisabled={!countryIso}
           />
 
-          <CustomSelect
-            label={'Area Code'}
-            // label={'Area Code'}
-            options={areaCodeData?.map((v: any) => ({
-              label: v?.npanxx,
-              value: v?.id,
-            }))}
-            handleChange={(data) => {
-              setValue(
-                `users.[${index}].city`,
-                {
-                  label: data?.label,
-                  value: data?.value,
-                },
-                { shouldValidate: true },
-              );
-              setValue(`users.[${index}].groupId`, { label: '', value: '', sku_id: '' });
-              setValue(`users.[${index}].did_number`, '');
-            }}
-            value={watchCity}
-            placeholder="Select Area Code"
-            error={errors?.users?.[index]?.city?.value?.message}
-            isLoading={areaCodeLoading}
-            isDisabled={!watchState?.value}
-          />
-
-          {/* <CustomSelect
-          label={'DID Number'}
-          options={didAvailableData?.map((v: any) => ({
-            isDisabled: selectedDidNumbers.includes(v?.id),
-            label: v?.attributes?.number,
-            value: v?.id,
-          }))}
-          handleChange={(data) => {
-            setValue(
-              `users.[${index}].did_number`,
-              {
-                label: data?.label,
-                value: data?.value,
-              },
-              { shouldValidate: true },
-            );
-          }}
-          value={watch(`users.[${index}].did_number`)}
-          placeholder="Select DID Number"
-          error={errors?.users?.[index]?.did_number?.value?.message}
-          isLoading={didAvailableLoading}
-          isDisabled={!watchCity}
-        /> */}
+          {nanpa ? (
+            <CustomSelect
+              label={'Area Code'}
+              options={areaCodeData?.map((v: any) => ({
+                label: v?.npanxx,
+                value: v?.id,
+              }))}
+              handleChange={(data) => {
+                setValue(
+                  `users.[${index}].city`,
+                  {
+                    label: data?.label,
+                    value: data?.value,
+                  },
+                  { shouldValidate: true },
+                );
+                clearFrom('group');
+              }}
+              value={watchCity}
+              placeholder="Select Area Code"
+              error={cityError}
+              isLoading={areaCodeLoading}
+              isDisabled={!watchState?.value}
+            />
+          ) : null}
 
           <section className="w-full relative">
             <div className="flex gap-3 w-full mb-2">
@@ -294,24 +319,26 @@ const AssignItem = ({
             </div>
             <div className="flex flex-col gap-3 w-full">
               {isShowTable ? (
-                // <div className="w-[calc(100%-13rem)] relative">
                 <div className="w-full relative">
                   <TableManager
                     {...{
-                      fetcherKey: ['getDidGroup', countryIso, watchState?.value, watchCity?.value],
+                      fetcherKey: [
+                        'getDidGroup',
+                        countryIso,
+                        watchState?.value,
+                        watchCity?.value,
+                        groupTypeIds.join(','),
+                      ],
                       fetcherFn: () =>
                         getDidGroup({
                           country_iso: countryIso,
-                          group_type_id: ['Mobile'],
+                          group_type_id: groupTypeIds,
                           region_id: watchState?.value,
-                          nanpa_prefix_id: watchCity?.value,
+                          ...(nanpa ? { nanpa_prefix_id: watchCity?.value } : {}),
                         }),
                       enabled: Boolean(isShowTable),
                       columns,
                       showPagination: false,
-                      // isHeightSet:true,
-                      // tableMaxHeight:"min-h-96",
-                      // customClass:"h-52"
                       customClass: 'max-h-52 min-h-32',
                       imageSize: 'w-28 min-w-28',
                       loaderTableClass: 'min-h-32',
@@ -320,88 +347,80 @@ const AssignItem = ({
                 </div>
               ) : null}
 
-              {/* <div className="w-full max-w-[13rem] flex "> */}
               <div className="w-full flex ">
                 {watchGroupId?.value && (
-                  <>
-                    <div className="flex flex-wrap  w-full gap-5">
-                      {watchCity?.value && watchState?.value ? (
-                        didAvailableLoading ? (
-                          // <div className="w-full flex justify-center min-h-32 p-2">
-                          <div className="bg-white border border-gray-200 rounded-xl p-3 gap-3 flex flex-col items-center">
-                            <Loader variant="blue" />
-                          </div>
-                        ) : didAvailableData?.length > 0 ? (
-                          // <div className="bg-white border border-gray-200 rounded-xl p-3 gap-3 flex flex-col items-center">
-                          <div className="bg-white border border-gray-200 rounded-xl p-3 gap-3 flex flex-col ">
-                            <div className="pb-1 flex flex-col gap-0.5 px-3">
-                              <h6 className="flex gap-2 text-sm font-semibold">
-                                Available DID Number
-                              </h6>
-                            </div>
-                            <div className="w-full h-full max-h-[14rem] overflow-y-auto">
-                              <RadioGroup
-                                value={watchDidNumber?.value}
-                                onValueChange={(value) => {
-                                  const selected = didAvailableData.find(
-                                    (d: any) => d.id === value,
-                                  );
-                                  if (selected) {
-                                    setValue(
-                                      `users.[${index}].did_number`,
-                                      {
-                                        label: selected?.number,
-                                        value: selected?.id,
-                                      },
-                                      { shouldValidate: true },
-                                    );
-                                  }
-                                }}
-                                // className="flex flex-wrap gap-4 items-center justify-center"
-                                className="flex flex-wrap gap-3 w-full"
-                              >
-                                {didAvailableData?.slice(0, 10)?.map((item: any) => {
-                                  const didNumber = item?.number;
-                                  const didId = item?.id;
+                  <div className="flex flex-wrap  w-full gap-5">
+                    {didAvailableLoading ? (
+                      <div className="bg-white border border-gray-200 rounded-xl p-3 gap-3 flex flex-col items-center">
+                        <Loader variant="blue" />
+                      </div>
+                    ) : available.length > 0 ? (
+                      <div className="bg-white border border-gray-200 rounded-xl p-3 gap-3 flex flex-col w-full">
+                        <div className="pb-1 flex items-center justify-between gap-2 px-3">
+                          <h6 className="flex gap-2 text-sm font-semibold">Available numbers</h6>
+                          <span className="text-xs text-gray-500">
+                            {Math.min(shown, available.length)} of {available.length}
+                          </span>
+                        </div>
+                        <RadioGroup
+                          value={watchDidNumber?.value}
+                          onValueChange={(value) => {
+                            const selected = available.find((d: any) => d.id === value);
+                            if (selected) {
+                              setValue(
+                                `users.[${index}].did_number`,
+                                {
+                                  label: selected?.number,
+                                  value: selected?.id,
+                                },
+                                { shouldValidate: true },
+                              );
+                            }
+                          }}
+                          className="flex flex-wrap gap-3 w-full"
+                        >
+                          {available.slice(0, shown).map((item: any) => {
+                            const didNumber = item?.number;
+                            const didId = item?.id;
 
-                                  return (
-                                    <div
-                                      className="flex items-center space-x-2 min-w-[150px]"
-                                      key={`${didId}-${didNumber}`}
-                                    >
-                                      <RadioGroupItem
-                                        value={didId}
-                                        id={`did-${didId}`}
-                                        disabled={selectedDidNumbers.includes(didId)}
-                                      />
-                                      <Label className="text-sm" htmlFor={`did-${didId}`}>
-                                        {didNumber}
-                                      </Label>
-                                    </div>
-                                  );
-                                })}
-                              </RadioGroup>
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="w-full">
-                            <div className="bg-white border border-gray-200 rounded-xl p-3 gap-3 flex flex-col items-center">
-                              <div className="pb-1 flex flex-col gap-1.5 px-3">
-                                <img src={NotFound} alt="BusyImage" className="w-20 min-w-20" />
-                                <p className="text-sm text-center font-medium text-gray-700">
-                                  No DID found
-                                </p>
+                            return (
+                              <div
+                                className="flex items-center space-x-2 min-w-[170px]"
+                                key={`${didId}-${didNumber}`}
+                              >
+                                <RadioGroupItem
+                                  value={didId}
+                                  id={`did-${index}-${didId}`}
+                                  disabled={selectedDidNumbers.includes(didId) && watchDidNumber?.value !== didId}
+                                />
+                                <Label className="text-sm tabular-nums" htmlFor={`did-${index}-${didId}`}>
+                                  {formatDid(didNumber)}
+                                </Label>
                               </div>
-                            </div>
+                            );
+                          })}
+                        </RadioGroup>
+                        {shown < available.length ? (
+                          <button
+                            type="button"
+                            className="btn ghost self-start text-sm"
+                            onClick={() => setShown((current) => current + NUMBERS_PAGE)}
+                          >
+                            Show more numbers
+                          </button>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <div className="w-full">
+                        <div className="bg-white border border-gray-200 rounded-xl p-3 gap-3 flex flex-col items-center">
+                          <div className="pb-1 flex flex-col gap-1.5 px-3">
+                            <img src={NotFound} alt="BusyImage" className="w-20 min-w-20" />
+                            <p className="text-sm text-center font-medium text-gray-700">No numbers found</p>
                           </div>
-                        )
-                      ) : (
-                        <h5 className="text-base text-gray-800 font-normal w-full text-center mt-[-1rem] flex justify-center">
-                          Choose a number for your account
-                        </h5>
-                      )}
-                    </div>
-                  </>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
             </div>
