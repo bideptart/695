@@ -4,7 +4,6 @@ import { ReportsPageLayout } from '../reports-content-layout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import CalendarDateInput from '@/components/custom/calendar-date-input';
-import CustomSelect from '@/components/custom/custom-select';
 import ClientPager, { usePagedRows } from '@/components/custom/client-pager';
 import { WF } from './workforce-ui';
 import { useAgentDuty, useBreakReasons } from '@/hooks/use-agent-duty';
@@ -54,16 +53,6 @@ const TimeOff = () => {
   const rows: any[] = list.data?.rows || [];
   const code = form.code || codes[0]?.id || '';
   const paged = usePagedRows(rows, status);
-  const personOptions = useMemo(
-    () => [
-      { label: 'Myself', value: '' },
-      ...users
-        .filter((u: any) => u?.uuid && u.uuid !== myUuid)
-        .map((u: any) => ({ label: directoryName(u) || u.uuid, value: u.uuid })),
-    ],
-    [users, myUuid],
-  );
-  const codeOptions = useMemo(() => codes.map((c) => ({ label: c.name, value: c.id })), [codes]);
 
   const submit = async () => {
     setError('');
@@ -133,22 +122,34 @@ const TimeOff = () => {
         <div className={WF.card}>
           <h3 className="text-sm font-semibold text-gray-900">Ask for time off</h3>
           <div className="mt-2 grid gap-2 sm:grid-cols-5">
-            {/* The app's own dropdown (CustomSelect), as on Directory and the
-                other report pages, instead of the browser's plain list. */}
             {canManageOthers && (
-              <CustomSelect
-                options={personOptions}
-                value={personOptions.find((o) => o.value === form.user_uuid) || personOptions[0]}
-                handleChange={(o: any) => setForm({ ...form, user_uuid: o?.value || '' })}
-              />
+              <select
+                className={WF.field}
+                value={form.user_uuid}
+                onChange={(e) => setForm({ ...form, user_uuid: e.target.value })}
+              >
+                <option value="">Myself</option>
+                {users
+                  .filter((u: any) => u?.uuid && u.uuid !== myUuid)
+                  .map((u: any) => (
+                    <option key={u.uuid} value={u.uuid}>
+                      {directoryName(u) || u.uuid}
+                    </option>
+                  ))}
+              </select>
             )}
-            <CustomSelect
-              options={codeOptions}
-              placeholder="No time-off codes yet"
-              isDisabled={codeOptions.length === 0}
-              value={codeOptions.find((o) => o.value === code) || null}
-              handleChange={(o: any) => setForm({ ...form, code: o?.value || '' })}
-            />
+            <select
+              className={WF.field}
+              value={code}
+              onChange={(e) => setForm({ ...form, code: e.target.value })}
+            >
+              {codes.length === 0 && <option value="">No time-off codes yet</option>}
+              {codes.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
             <CalendarDateInput
               ariaLabel="First day"
               value={form.date_from}
@@ -172,7 +173,7 @@ const TimeOff = () => {
           <div className="mt-2 flex items-center gap-3">
             <Button size="sm" onClick={submit} disabled={request.isPending}>
               {request.isPending ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null}
-              <span>Send request</span>
+              Send request
             </Button>
             {notice && <span className="text-sm text-emerald-800">{notice}</span>}
             {error && <span className="text-sm text-rose-700">{error}</span>}
