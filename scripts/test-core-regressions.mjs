@@ -256,6 +256,17 @@ try {
   ]);
   copyFileSync(join(root, 'tests', 'server-enforcement-amendments-test.cjs'), join(tests, 'server-enforcement-amendments-test.cjs'));
   run(process.execPath, [join(tests, 'server-enforcement-amendments-test.cjs')]);
+  /* My Account › Notifications, round 2: the per-browser pop-up and sound
+     choices (defaults are today's behaviour) and the shape of the personal
+     `settings.voicemail_notify`. A block of its own so it merges cleanly. */
+  for (const name of ['notification-prefs', 'personal-voicemail-notify']) {
+    run(join(root, 'node_modules/.bin/esbuild'), [
+      `src/lib/${name}.ts`, '--bundle', '--platform=node', '--format=cjs',
+      `--outfile=${join(tests, `${name}.build.cjs`)}`,
+    ]);
+  }
+  copyFileSync(join(root, 'tests', 'notification-prefs-test.cjs'), join(tests, 'notification-prefs-test.cjs'));
+  run(process.execPath, [join(tests, 'notification-prefs-test.cjs')]);
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);

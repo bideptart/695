@@ -1658,3 +1658,392 @@
     flex-basis: 100%;
   }
 }
+
+/* ---------- Notifications — round 2 (tabs, voicemail email, sounds and pop-ups, alerts) ---------- */
+.mcm-page .mcm-account .acct-nt-tabs {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.mcm-page .mcm-account .acct-nt-tabs::-webkit-scrollbar {
+  display: none;
+}
+.mcm-page .mcm-account .acct-nt-tabs button {
+  flex: none;
+  white-space: nowrap;
+}
+.mcm-page .mcm-account .acct-nt-tabs button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+.mcm-page .mcm-account .acct-nt-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  color: #fff;
+  background: var(--crit);
+  border-radius: 9px;
+}
+.mcm-page .mcm-account .acct-nt-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.mcm-page .mcm-account .acct-nt-panel[hidden] {
+  display: none;
+}
+.mcm-page .mcm-account .acct-nt-panel:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 8px;
+}
+.mcm-page .mcm-account .acct-nt-browser,
+.mcm-page .mcm-account .acct-nt-alerts {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.mcm-page .mcm-account .acct-nt-gap {
+  margin-top: 14px;
+}
+
+/* A switch row: words on the left, the control on the right. */
+.mcm-page .mcm-account .acct-nt-master {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 14px;
+  padding: 12px 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.mcm-page .mcm-account .acct-nt-master.acct-nt-master-top {
+  margin-top: 0;
+  padding: 0;
+  background: none;
+  border: none;
+}
+.mcm-page .mcm-account .acct-nt-master-text {
+  min-width: 0;
+  flex: 1;
+}
+.mcm-page .mcm-account .acct-nt-master > button[role='switch'] {
+  flex: none;
+  margin-top: 2px;
+}
+.mcm-page .mcm-account .acct-nt-label {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+}
+.mcm-page .mcm-account .acct-card-title label {
+  cursor: pointer;
+}
+.mcm-page .mcm-account .acct-nt-status {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink-3);
+}
+.mcm-page .mcm-account .acct-nt-status.warn {
+  color: var(--warn);
+}
+
+/* Voicemail email card */
+.mcm-page .mcm-account .acct-nt-vm-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.mcm-page .mcm-account .acct-nt-vm-field {
+  max-width: 420px;
+}
+.mcm-page .mcm-account .acct-nt-hint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-3);
+}
+.mcm-page .mcm-account .acct-nt-vm-content {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+.mcm-page .mcm-account .acct-nt-vm-content legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.mcm-page .mcm-account .acct-nt-radios {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+}
+.mcm-page .mcm-account .acct-nt-radio {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  cursor: pointer;
+  transition:
+    border-color 0.12s,
+    background 0.12s;
+}
+.mcm-page .mcm-account .acct-nt-radio:hover {
+  border-color: var(--ink-4);
+}
+.mcm-page .mcm-account .acct-nt-radio.is-on {
+  background: var(--accent-wash);
+  border-color: var(--accent);
+}
+.mcm-page .mcm-account .acct-nt-radio:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.mcm-page .mcm-account .acct-nt-radio input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+.mcm-page .mcm-account .acct-nt-radio-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.mcm-page .mcm-account .acct-nt-radio-text b {
+  font-size: 13px;
+  color: var(--ink);
+}
+.mcm-page .mcm-account .acct-nt-radio-text span {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-3);
+}
+.mcm-page .mcm-account .acct-nt-vm .mcm-notsaved {
+  margin-top: 14px;
+}
+
+/* Pop-up kinds and sound rows */
+.mcm-page .mcm-account .acct-slot-i.red {
+  color: var(--crit);
+  background: var(--crit-wash);
+}
+.mcm-page .mcm-account .acct-nt-types,
+.mcm-page .mcm-account .acct-nt-sounds,
+.mcm-page .mcm-account .acct-nt-rules,
+.mcm-page .mcm-account .acct-nt-history {
+  display: flex;
+  flex-direction: column;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.mcm-page .mcm-account .acct-nt-types.is-off .acct-nt-type,
+.mcm-page .mcm-account .acct-nt-sounds.is-off .acct-nt-sound {
+  opacity: 0.5;
+}
+.mcm-page .mcm-account .acct-nt-type,
+.mcm-page .mcm-account .acct-nt-sound,
+.mcm-page .mcm-account .acct-nt-rule,
+.mcm-page .mcm-account .acct-nt-event {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 2px;
+  transition: opacity 0.15s;
+}
+.mcm-page .mcm-account .acct-nt-type + .acct-nt-type,
+.mcm-page .mcm-account .acct-nt-sound + .acct-nt-sound,
+.mcm-page .mcm-account .acct-nt-rule + .acct-nt-rule,
+.mcm-page .mcm-account .acct-nt-event + .acct-nt-event {
+  border-top: 1px solid var(--line);
+}
+.mcm-page .mcm-account .acct-nt-type-text,
+.mcm-page .mcm-account .acct-nt-sound-text,
+.mcm-page .mcm-account .acct-nt-rule-main,
+.mcm-page .mcm-account .acct-nt-event-main {
+  min-width: 0;
+  flex: 1;
+}
+.mcm-page .mcm-account .acct-nt-type-text p,
+.mcm-page .mcm-account .acct-nt-sound-text p,
+.mcm-page .mcm-account .acct-nt-rule-main p,
+.mcm-page .mcm-account .acct-nt-event-main p {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+.mcm-page .mcm-account .acct-nt-type-ctl,
+.mcm-page .mcm-account .acct-nt-sound-ctl {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+}
+.mcm-page .mcm-account .acct-nt-test {
+  padding: 5px 10px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.mcm-page .mcm-account .acct-nt-test:hover:not(:disabled) {
+  background: var(--accent-wash);
+  border-color: var(--accent);
+}
+.mcm-page .mcm-account .acct-nt-test:disabled,
+.mcm-page .mcm-account .acct-nt-play:disabled {
+  cursor: not-allowed;
+}
+.mcm-page .mcm-account .acct-nt-test:focus-visible,
+.mcm-page .mcm-account .acct-nt-play:focus-visible,
+.mcm-page .mcm-account .acct-nt-range:focus-visible,
+.mcm-page .mcm-account .acct-nt-link:focus-visible,
+.mcm-page .mcm-account .acct-nt-textbtn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.mcm-page .mcm-account .acct-nt-range {
+  width: 160px;
+  height: 4px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.mcm-page .mcm-account .acct-nt-range:disabled {
+  cursor: not-allowed;
+}
+.mcm-page .mcm-account .acct-nt-pct {
+  width: 38px;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--ink-2);
+}
+.mcm-page .mcm-account .acct-nt-play {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--accent);
+  background: var(--accent-wash);
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.mcm-page .mcm-account .acct-nt-play svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Alerts */
+.mcm-page .mcm-account .acct-nt-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+  white-space: nowrap;
+  border-radius: 6px;
+}
+.mcm-page .mcm-account .acct-nt-link:hover {
+  text-decoration: underline;
+}
+.mcm-page .mcm-account .acct-nt-link svg {
+  width: 14px;
+  height: 14px;
+}
+.mcm-page .mcm-account .acct-nt-quiet {
+  margin: 14px 0 0;
+  font-size: 13px;
+  color: var(--ink-3);
+}
+.mcm-page .mcm-account .acct-nt-textbtn {
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--accent);
+  background: none;
+  border: none;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.mcm-page .mcm-account .acct-nt-rule-main b {
+  font-size: 13.5px;
+  color: var(--ink);
+}
+.mcm-page .mcm-account .acct-nt-rule-main p.acct-nt-meta,
+.mcm-page .mcm-account .acct-nt-event-main p.acct-nt-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.mcm-page .mcm-account .acct-nt-meta i {
+  font-style: normal;
+  color: var(--ink-4);
+}
+.mcm-page .mcm-account .acct-nt-event {
+  align-items: flex-start;
+}
+.mcm-page .mcm-account .acct-nt-event .acct-chip {
+  flex: none;
+  margin-top: 1px;
+}
+
+@media (max-width: 640px) {
+  .mcm-page .mcm-account .acct-nt-type,
+  .mcm-page .mcm-account .acct-nt-sound {
+    flex-wrap: wrap;
+  }
+  .mcm-page .mcm-account .acct-nt-type-ctl,
+  .mcm-page .mcm-account .acct-nt-sound-ctl {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .mcm-page .mcm-account .acct-nt-type-text {
+    flex-basis: calc(100% - 44px);
+  }
+  .mcm-page .mcm-account .acct-nt-sound-ctl .acct-nt-range {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+  }
+  .mcm-page .mcm-account .acct-nt-radios {
+    grid-template-columns: 1fr;
+  }
+}

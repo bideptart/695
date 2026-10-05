@@ -6,6 +6,7 @@ import { Phone, PhoneOff, ChevronDown, ChevronUp } from 'lucide-react';
 import type { DialpadSession } from '@/context/dialpad-context';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { getDialpadSessionDisplayInfo } from './session-display';
+import { isPopupAllowed } from '@/lib/notification-prefs';
 
 /**
  * The one place a ringing call can never hide.
@@ -223,7 +224,12 @@ const DialpadIncomingCallAlert = () => {
   useEffect(() => {
     if (typeof window === 'undefined' || !('Notification' in window)) return;
 
-    if (ringingSessions.length > 0 && Notification.permission === 'default') {
+    /* "Incoming calls" on My Account › Notifications, per browser. On by
+       default, which is what this always did. Off means no pop-up and no
+       permission prompt on its behalf; the banner and the ring are unchanged. */
+    const popupAllowed = isPopupAllowed('calls');
+
+    if (ringingSessions.length > 0 && popupAllowed && Notification.permission === 'default') {
       void Notification.requestPermission().catch(() => undefined);
     }
     if (Notification.permission !== 'granted') return;
@@ -234,6 +240,7 @@ const DialpadIncomingCallAlert = () => {
       /* Only when the page is not in front: an on-screen banner plus an OS
          notification for the same call is just noise. */
       if (!document.hidden) return;
+      if (!popupAllowed) return;
 
       try {
         const { contactName, contactNumber } = getDialpadSessionDisplayInfo(session);
