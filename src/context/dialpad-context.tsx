@@ -3833,6 +3833,17 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
         }
       }
 
+      /* One line per conference update, so a merge that does not show up as a
+         conference on the Phone page can be traced from the browser console. */
+      console.info('[phone-conference] update', {
+        conference: incomingConferenceId,
+        members: memberCount,
+        sipCallIds: conferenceData?.sip_call_ids || [],
+        attachedTo: Object.keys(nextSessions).filter(
+          (id) => nextSessions[id] !== prev[id] && nextSessions[id]?.conferenceData,
+        ),
+        mergeRequest: pending ? pending.sessionIds : null,
+      });
       return hasChanges ? nextSessions : prev;
     });
   }, []);

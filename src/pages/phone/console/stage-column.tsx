@@ -882,6 +882,11 @@ const StageColumn = ({
     if (stillUp.length !== 1) return;
     const keep = all[stillUp[0]];
     localMergeRef.current = null;
+    console.info('[phone-conference] merge settled', {
+      merged: pending.ids,
+      stillUp: keep.id,
+      conference: keep.conferenceData?.conference_id || null,
+    });
     if (keep.conferenceData) return;
     const myName =
       `${user?.user_info?.first_name || ''} ${user?.user_info?.last_name || ''}`.trim() || 'You';
@@ -969,6 +974,7 @@ const StageColumn = ({
          switch's update carries no id it can match (dialpad-context). */
       dialpad.expectConference?.([latestCurrent!.id, latestTarget!.id]);
       rememberMerge([latestCurrent!, latestTarget!]);
+      console.info('[phone-conference] merge sent', { calls: [latestCurrent!.id, latestTarget!.id] });
       currentSocket.emit('add-call-conf', { data: latest.payload });
     }, 2000);
   };
