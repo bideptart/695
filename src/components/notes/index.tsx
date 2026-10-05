@@ -153,12 +153,6 @@ const NotesWidget = ({
   initialNotes?: any[];
   drawerCallData?: any;
 }) => {
-  console.log(
-    drawerCallData?.caller_id_name,
-    drawerCallData,
-    'drawerCallData?.caller_id_namedrawerCallData?.caller_id_name',
-  );
-
   const { user } = useUser();
   const [note, setNote] = useState<string>('');
   const scrollNoteRef = useRef<HTMLDivElement>(null);
@@ -250,7 +244,6 @@ const NotesWidget = ({
       queueId ||
       (liveForwardType === 'QUEUE' && toNullableString(activeSession?.liveCallData?.forward_value)),
     );
-    console.log('🚀 ~ handleNoteSave ~ liveCallData:', activeSession);
     const isCampaignCallSession = Boolean(
       campaignId || liveForwardType === 'CAMPAIGN' || liveCampaignType,
     );

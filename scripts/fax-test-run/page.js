@@ -225,8 +225,8 @@
     });
 
     var book = [
-      ['Price', 'nb-price'], ['Set-up fee', 'nb-fee'], ['Maximum quantity', 'nb-max'],
-      ['Purchasable here', 'nb-purch'], ['Included on these plans', 'nb-plans'], ['Grants', 'nb-grants'],
+      ['Price, per month', 'nb-price'], ['One-off fee', 'nb-fee'], ['Most a company may hold', 'nb-max'],
+      ['Bought from the Add-ons page', 'nb-purch'], ['On each plan', 'nb-plans'], ['What it brings', 'nb-grants'],
       ['L2', 'nb-l2'], ['L3', 'nb-l3'], ['Balance at the start of MON-02', 'nb-balance'],
     ].filter(function (row) { return field(row[1]); });
     if (book.length) {

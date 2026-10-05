@@ -369,12 +369,17 @@ const AssignItem = ({
                                       className="flex items-center space-x-2 min-w-[150px]"
                                       key={`${didId}-${didNumber}`}
                                     >
+                                      {/* The id carries the person's place in
+                                          the list. Without it every card gave
+                                          the same number the same id, and a
+                                          press on a number's text in the second
+                                          person's card chose it for the first. */}
                                       <RadioGroupItem
                                         value={didId}
-                                        id={`did-${didId}`}
+                                        id={`did-${index}-${didId}`}
                                         disabled={selectedDidNumbers.includes(didId)}
                                       />
-                                      <Label className="text-sm" htmlFor={`did-${didId}`}>
+                                      <Label className="text-sm" htmlFor={`did-${index}-${didId}`}>
                                         {didNumber}
                                       </Label>
                                     </div>

@@ -21,6 +21,7 @@ import { createGreeting, mediaUploadUrl, textToSpeech } from '@/services/api';
 import { AddGreetingProps, GreetingForm } from '@/interfaces/audio-interface';
 import { Input } from '@/components/ui/input';
 import CustomSelect from '@/components/custom/custom-select';
+import { errorText } from '@/lib/request-error-redaction';
 
 interface IAddgreetings extends AddGreetingProps {
   refetch?: () => void;
@@ -264,7 +265,7 @@ const AddGreeting: FC<IAddgreetings> = ({
     } catch (error) {
       setShowLoader(false);
       handleAlert({ text: 'Could not save the greeting. Please try again.', type: 'error' });
-      console.error(error);
+      console.error(errorText(error));
     }
   };
 

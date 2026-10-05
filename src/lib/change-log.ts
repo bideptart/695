@@ -11,6 +11,8 @@
  * It deliberately knows nothing about React or the network; the page fetches,
  * this module explains. Tested in tests/change-log-test.cjs. */
 
+
+import { csvQuoted } from './csv-download';
 export interface HistoryRow {
   section?: string;
   settings?: any;
@@ -369,13 +371,9 @@ export const filterChangeLog = (
 /* CSV with the same columns as the table. Every cell is quoted so a value
    holding a comma or a line break cannot break the row. */
 export const changeLogToCsv = (entries: ChangeLogEntry[]): string => {
-  const q = (value: string) => {
-    const raw = String(value ?? '');
-    let start = 0;
-    while (start < raw.length && (raw.charCodeAt(start) <= 32 || /\s/.test(raw[start]))) start++;
-    const safe = /^[=+@-]/.test(raw.slice(start)) || /^[\t\r\n]/.test(raw) ? `'${raw}` : raw;
-    return `"${safe.replace(/"/g, '""')}"`;
-  };
+  /* The spreadsheet guard is the shared one (lib/csv-download.ts), which took
+     its rule from here. */
+  const q = (value: string) => csvQuoted(String(value ?? ''));
   const lines = [['When', 'Section', 'Setting', 'Outcome', 'Status', 'Before', 'After', 'Who', 'Source', 'Version', 'Correlation', 'Event', 'Subject', 'Evidence'].map(q).join(',')];
   entries.forEach((entry) => {
     lines.push(

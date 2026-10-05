@@ -65,7 +65,9 @@ const GoogleOAuthProviderWrapper = ({ children }: { children: React.ReactNode })
   return (
     <GoogleOAuthProvider
       clientId={googleClientId}
-      onScriptLoadSuccess={() => console.log('Scriptloaded')}
+      onScriptLoadSuccess={() => {
+        console.log('Scriptloaded');
+      }}
     >
       {children}
     </GoogleOAuthProvider>

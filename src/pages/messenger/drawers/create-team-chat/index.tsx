@@ -204,7 +204,6 @@ const CreateTeamChat = ({
         isCreatingTeamRef.current = false;
         return;
       }
-      console.log('CreateTeamChat onSubmit:', { values, currentChat });
 
       const chatId = currentChat?.chatId || uuidV4();
       const payload: any = {
@@ -238,7 +237,6 @@ const CreateTeamChat = ({
       };
 
       if (currentChat) {
-        console.log('Calling handleUpdateChannel with:', payload);
         handleUpdateChannel(payload);
 
         const previousAvatar = String(currentChat?.avatar || '').trim();

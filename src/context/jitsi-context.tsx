@@ -31,9 +31,11 @@ import moment from 'moment';
 import { createContext, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useUser } from '@/hooks/use-user';
+import { reportMeetingJoined } from '@/lib/session-end';
 import { useOrganization } from '@/hooks/use-organisation';
 import HandRaiseNotify from '../assets/audio/hand-raise-notify.mp3';
 import { chatEvents } from './socket-events';
+import { errorText } from '@/lib/request-error-redaction';
 
 function canEnableNoiseSuppression(localAudio: any) {
   if (!localAudio) {
@@ -1496,6 +1498,14 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
     }
   }, [state.isRoomJoined, state.isLobbyJoined, state.isLobbyEnabled]);
 
+  /* A meeting this person has joined is something a session ending in another
+     tab must not cut short: the tab is not reloaded under it
+     (lib/session-end.ts, context/user-context.tsx). */
+  useEffect(() => {
+    reportMeetingJoined(Boolean(state.isRoomJoined));
+    return () => reportMeetingJoined(false);
+  }, [state.isRoomJoined]);
+
   useEffect(() => {
     if (state.isRoomJoined && state.localVideoTrack && !state.isCreatingLocalTracks) {
       addVideoTrackToRoom();
@@ -2098,7 +2108,7 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
       }
       setLocalAudioTrack(refTrack);
     } catch (err) {
-      console.log(err, 'Unable to update local audio track');
+      console.log(errorText(err), 'Unable to update local audio track');
       handleAlert({ text: "Couldn't switch to that microphone.", type: 'error' });
     }
   }
@@ -2232,7 +2242,7 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
       try {
         await stopAndDisposeJitsiTrack(desktopTrack);
       } catch (disposeErr) {
-        console.error(disposeErr);
+        console.error(errorText(disposeErr));
       }
     }
 
@@ -2244,7 +2254,7 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
       try {
         await stopAndDisposeJitsiTrack(state.desktopAudioTrack);
       } catch (err) {
-        console.error(err);
+        console.error(errorText(err));
       }
     }
     setState((prev) => ({
@@ -2893,7 +2903,6 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
                 //   },
                 // });
                 transcriptionEmittedRef.current = true;
-                console.log('save-video-transcription emit is disabled', transcriptUrl);
               }
             }
           }
@@ -3416,7 +3425,6 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
         if (room?.setLocalParticipantProperty) {
           room.setLocalParticipantProperty('isHost', `${state.isHost}`);
 
-          console.log('userrrrrrrr', state, user);
           room.setLocalParticipantProperty('isMember', state?.isMember?.toString());
         }
         await initializingConferenceListeners(room);

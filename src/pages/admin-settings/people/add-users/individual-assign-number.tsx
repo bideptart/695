@@ -11,10 +11,12 @@ import { useGetMyPlanDetails } from '@/hooks/common';
 import { useUser } from '@/hooks/use-user';
 import { normalizeDidCountries } from '@/lib/did-countries';
 import { handleAlert } from '@/lib/utils';
+import { NUMBERS_PATH, assignAnswerOf, includedNumberOf, personName, type AssignAnswer } from '@/lib/included-number';
+import { useNavigate } from 'react-router-dom';
 import { featuresLookUp, featuresObj } from '@/pages/admin-settings/numbers/all-numbers/constants';
 import {
   allNumbersList,
-  assignNumber,
+  assignNumberQuiet,
   assignNumberUser,
   didRegionList,
   getAvailableDid,
@@ -93,6 +95,11 @@ const IndividualAssignNumber = ({ rowData, handleClose }: any) => {
   );
   const { data: dataGetMyPlanDetails } = useGetMyPlanDetails();
   const totalPaybleLicences = dataGetMyPlanDetails?.license_detail?.payable_licenses || 0;
+  const navigate = useNavigate();
+  /* A seat already known to have no included number is not offered a new one:
+     only the company's own numbers. The People list does not say, so there
+     the offer stands and the server's answer is what is shown. */
+  const seatMayOrder = includedNumberOf(rowData) !== 'none';
   const {
     handleSubmit,
     watch,
@@ -181,12 +188,31 @@ const IndividualAssignNumber = ({ rowData, handleClose }: any) => {
     enabled: watchChooseInventory,
   });
 
+  /* A NEW number is ordered with no payment, which the server allows only for
+     the number a seat includes (lib/included-number.ts). Its refusal is shown
+     here, in its own words, beside what to do instead - and the person is not
+     said to have been given anything. A number the company already owns is
+     assigned by the other call, which is not about the seat at all. */
+  const [refusal, setRefusal] = useState<AssignAnswer | null>(null);
   const { mutate, isPending } = useMutation({
-    mutationFn: watchChooseInventory ? assignNumberUser : assignNumber,
-    onSuccess: ({ data }: any) => {
+    mutationFn: (payload: any) => (watchChooseInventory ? assignNumberUser(payload) : assignNumberQuiet(payload)),
+    onMutate: () => setRefusal(null),
+    onSuccess: (response: any) => {
+      const answer = watchChooseInventory
+        ? { assigned: true, message: response?.data?.data?.message, noIncludedNumber: false }
+        : assignAnswerOf({ ok: true, response });
       queryClient.invalidateQueries({ queryKey: ['fetchUsersList'] });
-      handleAlert({ text: data?.data?.message, type: 'success' });
+      if (!answer.assigned) {
+        setRefusal(answer);
+        return;
+      }
+      handleAlert({ text: answer.message, type: 'success' });
       handleClose();
+    },
+    onError: (error: any) => {
+      /* The inventory call still speaks through the shared error message. */
+      if (watchChooseInventory) return;
+      setRefusal(assignAnswerOf({ ok: false, error }));
     },
   });
 
@@ -331,7 +357,32 @@ const IndividualAssignNumber = ({ rowData, handleClose }: any) => {
     >
       <RequiredFieldsProvider schema={validationSchema}>
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden pt-2 pr-1">
-          {numbersCount?.free < totalPaybleLicences ? (
+          {refusal ? (
+            <div role="alert" data-testid="assign-number-refusal" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+              {/* "Not given" is said only when the server refused. When nobody
+                  answered, it is not known - and that is what is said. */}
+              {refusal.unknown ? null : <p className="font-semibold">{personName(rowData)} was not given a number.</p>}
+              <p>{refusal.message}</p>
+              {refusal.noIncludedNumber ? (
+                <p className="mt-1 text-gray-700">
+                  Nothing else about them has changed. Give them a number the company already owns with{' '}
+                  <span className="font-medium">Choose From Inventory</span>, or{' '}
+                  <button
+                    type="button"
+                    className="font-medium text-primary underline"
+                    onClick={() => {
+                      handleClose();
+                      navigate(NUMBERS_PATH);
+                    }}
+                  >
+                    buy one in Numbers
+                  </button>
+                  .
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+          {numbersCount?.free < totalPaybleLicences && seatMayOrder ? (
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
               <Label>Choose From Inventory</Label>
               <Switch

@@ -6,8 +6,9 @@
  *   it drifts      somebody edits the cases and forgets to rebuild, so the
  *                  site shows last month's plan
  *   it says too    it is read by any administrator of any company on the
- *   much           staging site: no person's name, no key, no token, no phone
- *                  number but the platform's own test line
+ *   much           staging site: no person's name, no key, no token, and no
+ *                  full phone number (the platform's own test line is named
+ *                  by its last four digits)
  *   it shows where a plan that says "pay with a real card" must not appear on
  *   it should not  a production site
  *
@@ -68,7 +69,8 @@ check('it has a title', /<title>695 Fax Test Run<\/title>/.test(page));
 /* ---- it says no more than it may ------------------------------------------ */
 {
   const numbers = [...new Set(page.match(/\+1\d{10}\b/g) || [])];
-  check('the only full phone number is the platform test line', numbers.length === 1 && numbers[0] === '+16146359495', numbers.join(', '));
+  check('no full phone number, the platform test line included', numbers.length === 0, numbers.join(', '));
+  check('the test line is named by its last four digits', /test fax line \(its number ends 9495\)|test fax line \(ending 9495\)/.test(page));
   const secrets = page.match(/\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{8,}|\bwhsec_[A-Za-z0-9]{8,}|\bKEY[0-9A-F]{16,}_[A-Za-z0-9]{8,}|Bearer\s+[A-Za-z0-9._-]{20,}/g);
   check('no key or token', !secrets, secrets && `${secrets.length} found`);
   const ids = page.match(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi);
@@ -79,7 +81,7 @@ check('it has a title', /<title>695 Fax Test Run<\/title>/.test(page));
 
 /* ---- the plan is still the plan ------------------------------------------- */
 {
-  const cases = [...new Set(page.match(/\b(?:SET|PS|LIC|ADD|NUM|SND|MON|RCV|TWO|MOB|OUT|REG|OPS|SIG)-\d{2}\b/g) || [])];
+  const cases = [...new Set(page.match(/\b(?:SET|PS|LIC|ADD|NUM|PRM|SND|MON|RCV|HIS|COV|TWO|MOB|OUT|REG|CAL|BO|OPS|SIG)-\d{2}\b/g) || [])];
   check('it holds the cases', cases.length >= 80, `${cases.length} case ids found`);
   check('the case that lowers the allowance has the one that restores it', cases.includes('MON-02') && cases.includes('MON-10'));
   check('it warns that payments are real', /real money|Real payment/i.test(page));

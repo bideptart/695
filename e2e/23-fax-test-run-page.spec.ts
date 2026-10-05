@@ -36,10 +36,12 @@ test('an administrator opens the test run, and a recorded result is still there 
   await expect(again.locator('#r-SET-01-pass')).toBeChecked();
   await expect(again.locator('#n-SET-01')).toHaveValue('Build cd26f403 named on the page.');
 
-  /* It names nobody, and carries one phone number: the platform's test line. */
+  /* It names nobody, and carries no full phone number: the platform's test
+     line is named by its last four digits. */
   const text = await again.locator('body').innerText();
   expect(text).not.toMatch(/sushil|yadav/i);
-  expect([...new Set(text.match(/\+1\d{10}/g) || [])]).toEqual(['+16146359495']);
+  expect([...new Set(text.match(/\+1\d{10}/g) || [])]).toEqual([]);
+  expect(text).toContain('ending 9495');
 });
 
 test('somebody who is not an administrator is refused, and is shown none of it', async ({ page }) => {

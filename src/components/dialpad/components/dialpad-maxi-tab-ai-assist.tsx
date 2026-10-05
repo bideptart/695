@@ -113,10 +113,6 @@ const DialpadMaxiTabAiAssist = ({ activeSession }: DialpadMaxiTabAiAssistProps) 
   );
 
   useEffect(() => {
-    console.log('[DialpadAIAssist] activeSession', activeSession);
-  }, [activeSession]);
-
-  useEffect(() => {
     activeSessionRef.current = activeSession;
   }, [activeSession]);
 
@@ -314,7 +310,6 @@ const DialpadMaxiTabAiAssist = ({ activeSession }: DialpadMaxiTabAiAssistProps) 
     console.log('[DialpadAIAssist] patchSessionAiInfo', {
       sessionId,
       AiAgentId: selectedAgentId,
-      AiToken: normalizedAiToken,
       AiChatLength: nextAiChat.length,
       tokenSource: sessionAiTokenForSelectedAgent ? 'session' : 'api',
     });

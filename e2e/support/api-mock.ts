@@ -592,6 +592,43 @@ export type MockOptions = {
   };
   /** The plans on sale, as GET /api/plan/list returns them. Unset, the list is empty as before. */
   plans?: Json[];
+  /**
+   * More of what GET /api/user/info says about the COMPANY, laid over the
+   * mock's own: `payment_verified` and `payment_status`, for the journeys
+   * about the payment step. Unset, the company is as it was.
+   */
+  companyInfo?: Json;
+  /**
+   * The Messenger screen. It reads a second service (inbox-api: inboxes,
+   * labels, teams, conversations) whose lists come in a different envelope -
+   * `{ success, data, meta }` - and it does not open on the empty answer the
+   * rest of this mock gives. Set, those lists are answered empty in their own
+   * shape and the plan carries the chat feature, so a journey can open a
+   * direct conversation with a colleague and type in it. Unset, nothing here
+   * answers and every journey written before it is as it was.
+   */
+  messenger?: Record<string, never>;
+  /**
+   * Giving a person a NEW number from People (POST /api/did/assign-number),
+   * with the lists its picker reads. Unset, none of it answers and every
+   * journey written before it is as it was.
+   *
+   * The route orders a number with no payment, which the round-three server
+   * allows only for the number a seat includes: a seat with none left is
+   * refused 422 "This seat has no included number left. Buy a number for it
+   * instead." (default-api helpers/exposure, DidController.assignNumbers).
+   *
+   *   newSeats  the two counts on each person POST /api/user/add-member
+   *             creates, in order (`did_entitlement_total` and `_used`, which
+   *             the real answer carries because it sends the whole new row).
+   *             A `null` entry is a seat whose row carries neither count.
+   *   refused   uuids of people whose seat has no included number left,
+   *             whatever their row said.
+   */
+  includedNumbers?: {
+    newSeats?: ({ total: number; used: number } | null)[];
+    refused?: string[];
+  };
   /** The company's saved cards, as POST /api/card/list returns them. */
   savedCards?: Json[];
   /** Add-on rows the company already holds (POST /api/company-addon/list). */
@@ -729,6 +766,13 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
       /* The handshake: a session, nothing to upgrade to, and pings so far
          apart that no journey has to answer one. */
       if (request.method() === 'GET' && !url.searchParams.get('sid')) {
+        /* A page that was reloaded left a long poll waiting. Let it go, or it
+           is handed the new connection's first packet and the new page never
+           hears that it is connected. */
+        if (state.waiting) {
+          state.waiting('6');
+          state.waiting = null;
+        }
         state.queue = [];
         state.connected = false;
         return text(`0${JSON.stringify({ sid: 'e2e-engine', upgrades: [], pingInterval: 600_000, pingTimeout: 600_000, maxPayload: 1_000_000 })}`);
@@ -827,6 +871,8 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
     };
   };
   const refused = (message: string, status = 422) => ({ status, body: { success: false, message } });
+  /* What each seat includes and has used (`includedNumbers`), by person. */
+  const includedSeats = new Map<string, { total: number; used: number }>();
   /* The numbers that have been released and can still be brought back. */
   const coolingOffDays = options.pendingRelease && 'coolingOffDays' in options.pendingRelease ? options.pendingRelease.coolingOffDays : 30;
   let pendingRelease: any[] = [...((options.pendingRelease?.rows as any[]) || [])];
@@ -927,6 +973,10 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
              nothing valid to send, so sign-out could never reach the server
              here whatever the product did. */
           device_token: SESSION_UUID,
+          /* A plan with no ceiling on seats (`licenses: 0`), so the wizard
+             lets a journey add two people at once. Sent only where a journey
+             gives people new numbers. */
+          ...(options.includedNumbers ? { plan_info: { dataValues: { licenses: 0 } } } : {}),
           /* The app opens its socket only for somebody with a SIP domain
              (src/context/socket-events-context.tsx). Sent only where a journey
              asked for a socket, so every other one is as it was. */
@@ -939,6 +989,9 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
             name: 'Test company',
             free_did: true,
             is_trial: 'N',
+            /* The countries the number picker offers. Sent only where a
+               journey gives somebody a new number. */
+            ...(options.includedNumbers ? { allow_country: [{ country_name: 'United States', country_prefix: '1', country_code_iso2: 'US', country_code_iso3: 'USA' }] } : {}),
             plan_features: {
               ...(options.fax
                 ? {
@@ -949,8 +1002,13 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
                     ...(options.numberActions ? { virtual_numbers: { IS_SHOW: true, action: { ...FAX_FEATURES.virtual_numbers.action, ...options.numberActions } } } : {}),
                   }
                 : PLAN_FEATURES),
+              /* The chat feature, where a journey opens the Messenger. */
+              ...(options.messenger ? { chat: { IS_SHOW: true, action: { view: true }, access: { DIRECT_MESSAGE: true, TEAM_MESSAGE: true, UPLOAD_FILES: true } } } : {}),
               ...(options.planFeatures || {}),
             },
+            /* What a journey says about the company itself (own block: portal
+               security, the payment step). */
+            ...(options.companyInfo || {}),
           },
           user_info: {
             extension: '1001',
@@ -1492,6 +1550,82 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
 
       case pathname.endsWith('/api/did/user-assigned') && Boolean(options.userAssigned):
         return json(rows(options.userAssigned?.[String(body?.user_uuid || '')] || []));
+
+      /* --- the Messenger's second service (own block: portal security) ------
+         inbox-api's lists, in its own envelope, answered empty. Only for a
+         journey that sets `messenger`. */
+      case Boolean(options.messenger) && request.method() === 'GET' && /\/api\/(inboxes|labels|teams|conversations|contact_groups|canned_responses|macros|custom_filters|custom_attribute_definitions|translation)(\/|$)/.test(pathname):
+        return json({ success: true, data: [], meta: { total_count: 0, current_page: 1, total_pages: 1 } } as Json);
+
+      /* --- a new number for a person (own block: portal security, F7) -------
+         Answered only when a journey sets `includedNumbers`. The shapes are
+         the server's: createdUsers is the new rows themselves, so each carries
+         its seat's two counts; assign-number answers like
+         DidController.assignNumbers - one sentence per person it could not
+         serve, 422 when nobody was served, 200 "Partial success" when some
+         were, and the seat's own sentence as the headline when that is the
+         only reason. */
+      case pathname.endsWith('/api/user/add-member') && Boolean(options.includedNumbers): {
+        const created = ((body?.users as any[]) || []).map((person, index) => {
+          const seat = options.includedNumbers?.newSeats?.[index];
+          return {
+            uuid: `new-person-${index + 1}`,
+            first_name: String(person?.first_name || ''),
+            last_name: String(person?.last_name || ''),
+            email: String(person?.email || ''),
+            extension: String(person?.extension || ''),
+            ...(seat ? { did_entitlement_total: seat.total, did_entitlement_used: seat.used } : {}),
+          };
+        });
+        created.forEach((person, index) => {
+          const seat = options.includedNumbers?.newSeats?.[index];
+          /* A seat whose row does not say has the model's default: one, unused. */
+          includedSeats.set(person.uuid, seat ? { ...seat } : { total: 1, used: 0 });
+        });
+        return json(ok({ createdUsers: created }, 'People added'));
+      }
+
+      case pathname.endsWith('/api/didw/region-list') && Boolean(options.includedNumbers):
+        return json(rows([{ id: 'region-ca', name: 'California' }]));
+      case pathname.endsWith('/api/didw/nanpa/prefix') && Boolean(options.includedNumbers):
+        return json(rows([{ id: 'prefix-213', npanxx: '213' }]));
+      case pathname.endsWith('/api/didw/group') && Boolean(options.includedNumbers):
+        return json(rows([{ id: 'group-213', prefix: '213', sku_id: 'sku-213', area_name: 'Los Angeles', features: ['voice'], needs_registration: false }]));
+      case pathname.endsWith('/api/didw/available') && Boolean(options.includedNumbers):
+        return json(rows([
+          { id: '9001', number: '+12135550101' },
+          { id: '9002', number: '+12135550102' },
+          { id: '9003', number: '+12135550103' },
+        ]));
+      case pathname.endsWith('/api/didw/reservation/general') && Boolean(options.includedNumbers):
+        return json(ok({ reserved: body?.available_did_id || [] }, 'Reserved'));
+
+      case pathname.endsWith('/api/did/assign-number') && Boolean(options.includedNumbers): {
+        const NO_INCLUDED_NUMBER = 'This seat has no included number left. Buy a number for it instead.';
+        const asked = (body?.users as any[]) || [];
+        if (!asked.length) return json({ success: false, message: 'Please select at least one user to proceed.' } as Json, 422);
+        let successCount = 0;
+        const errors: string[] = [];
+        for (const one of asked) {
+          const uuid = String(one?.user_uuid || '');
+          const seat = includedSeats.get(uuid) || { total: 1, used: 0 };
+          if ((options.includedNumbers?.refused || []).includes(uuid) || seat.total - seat.used <= 0) {
+            errors.push(NO_INCLUDED_NUMBER);
+            continue;
+          }
+          includedSeats.set(uuid, { total: seat.total, used: seat.used + 1 });
+          successCount += 1;
+        }
+        const counts = { successCount, errorCount: errors.length, errors };
+        if (successCount > 0 && !errors.length) return json({ success: true, data: { message: 'Number assigned successfully' } } as Json);
+        if (successCount > 0) return json({ success: true, data: { message: 'Partial success while assigning numbers', result: counts } } as Json);
+        return json({
+          success: false,
+          message: errors.every((one) => one === NO_INCLUDED_NUMBER) ? NO_INCLUDED_NUMBER : 'Unable to assign number(s).',
+          data: counts,
+        } as Json, 422);
+      }
+      /* --- end of: a new number for a person ---------------------------------- */
 
       case pathname.endsWith('/api/user/add-member'):
         return json(ok({ createdUsers: [{ uuid: 'new-person-uuid', email: String((body?.users as any)?.[0]?.email || '') }] }, 'People added'));

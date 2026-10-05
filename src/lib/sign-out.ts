@@ -102,3 +102,53 @@ export const tellServerSignedOut = async (
     if (timer) clearTimeout(timer);
   }
 };
+
+/* ---- "your devices": ending your OWN sessions from the Security page -------- */
+
+export type OwnLogoutKind = 'single' | 'all' | 'except_himself';
+
+export interface OwnLogoutBody {
+  type: OwnLogoutKind;
+  user_uuid: string;
+  device_securities: string[];
+}
+
+/**
+ * The request the Security page may send to `POST /api/logout`: one that names
+ * the signed-in person and nobody else.
+ *
+ * The page lists devices, and an administrator's list can hold other people's
+ * (the endpoint behind it scopes an administrator to their company). The
+ * request used to take `user_uuid` from the ROW that was pressed, so a row
+ * that was not the caller's sent somebody else's id to a route that is about
+ * the caller's own sessions. The server ends only the caller's own sessions
+ * whatever it is sent - and the portal does not ask it for anything else:
+ *
+ *   - `user_uuid` is always the signed-in person's. With nobody known, nothing
+ *     is sent.
+ *   - "single" needs the session row, and a row that says it is somebody
+ *     else's is refused here rather than sent.
+ *
+ * Ending another person's sessions is an administrator's act and has its own
+ * route (People > Sign out everywhere).
+ */
+export const ownLogoutBody = (
+  kind: OwnLogoutKind,
+  user: unknown,
+  device?: unknown,
+): OwnLogoutBody | null => {
+  const source = (user ?? {}) as Record<string, any>;
+  const userUuid = clean(source.uuid) || clean(source.user_info?.uuid);
+  if (!userUuid) return null;
+
+  if (kind === 'single') {
+    const row = (device ?? {}) as Record<string, any>;
+    const sessionUuid = clean(row.uuid);
+    const holder = clean(row.user_uuid);
+    if (!sessionUuid) return null;
+    if (holder && holder !== userUuid) return null;
+    return { type: 'single', user_uuid: userUuid, device_securities: [sessionUuid] };
+  }
+  if (kind !== 'all' && kind !== 'except_himself') return null;
+  return { type: kind, user_uuid: userUuid, device_securities: [] };
+};

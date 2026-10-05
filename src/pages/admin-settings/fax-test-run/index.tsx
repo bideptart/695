@@ -5,8 +5,8 @@ import page from './page.generated.html?raw';
 
 /* The fax test run, kept on the site it tests.
  *
- * It is a hand-run plan of ninety-odd cases with somewhere to record each
- * result. It used to live only as a page somebody had a link to; a tester
+ * It is a hand-run plan - some hundred and fifty cases, and the number moves
+ * with what is being released - with somewhere to record each result. It used to live only as a page somebody had a link to; a tester
  * working through 695 should find it on 695, behind the same sign-in as the
  * screens it sends them to.
  *

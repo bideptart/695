@@ -5,6 +5,7 @@ import { Slide, toast, type TypeOptions } from 'react-toastify';
 import { twMerge } from 'tailwind-merge';
 import moment from 'moment';
 import { io } from 'socket.io-client';
+import { errorText } from '@/lib/request-error-redaction';
 import countryData from '@/lib/countries.json';
 import { v4 as uuidv4 } from 'uuid';
 import {
@@ -362,32 +363,15 @@ export const getDeviceId = (): string => {
   return id;
 };
 
-/**
- * Sign-out clean-up that keeps the browser's own identity.
- *
- * The Session Terminated dialog used to call `localStorage.clear()`, which also
- * wiped DEVICE_ID_KEY. The next sign-in then looked like a new device, the
- * server's three-session limit evicted the account's oldest session (often a
- * colleague's tab, or this person's other browser), that tab showed Session
- * Terminated in turn, and the cycle repeated: 147 "devices" on one account on
- * 28 Sep 2026. It also meant "trust this device" never stuck, so the MFA code
- * was asked for on every sign-in. Everything else still goes.
+/* What a browser keeps when a session ends is decided in one place,
+ * lib/sign-out-storage.ts: everything goes except what belongs to the device.
+ * The device id is on that list for the reason found on 28 Sep 2026 - the
+ * Session Terminated dialog used to call `localStorage.clear()`, the next
+ * sign-in then looked like a new device, the server's three-session limit
+ * evicted the account's oldest session (often a colleague's tab), that tab
+ * showed Session Terminated in turn, and the cycle repeated: 147 "devices" on
+ * one account.
  */
-export const clearSessionKeepingDevice = (): void => {
-  let deviceId: string | null = null;
-  try {
-    deviceId = localStorage.getItem(DEVICE_ID_KEY);
-    localStorage.clear();
-    if (deviceId) localStorage.setItem(DEVICE_ID_KEY, deviceId);
-  } catch {
-    /* Storage blocked or unavailable: nothing to clear or keep. */
-  }
-  try {
-    sessionStorage.clear();
-  } catch {
-    /* as above */
-  }
-};
 
 /** When API returns plan expired with isPlanPaymentPending + token, we store company uuid for renew-plan page */
 export const PLAN_PENDING_COMPANY_UUID_KEY = 'ucaas-plan-pending-company-uuid';
@@ -673,7 +657,10 @@ export const makeAISocketConnection = (token?: string): ReturnType<typeof io> | 
   });
 
   socket.on('connect_error', (error: unknown) => {
-    console.warn('[AI socket] connection failed', url, error);
+    /* The message and nothing else. The error object holds the request that
+       failed, and its address carries the session token in its query (the
+       `query: { token }` above) - printing it whole printed the session. */
+    console.warn('[AI socket] connection failed:', errorText(error));
   });
 
   return socket;

@@ -24,12 +24,14 @@ import {
 import { yupResolver } from '@hookform/resolvers/yup';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import MultipleAssignNumber from './multiple-assign-number';
+import { NUMBERS_PATH, addedPrompt, splitByIncludedNumber } from '@/lib/included-number';
 import AssignUsNumbers from './assign-us-numbers';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { useGetMyPlanDetails } from '@/hooks/common';
 import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
 import { ADMIN_BY_DEFAULT_WARNING, willBecomeAdminByDefault } from '@/lib/invite-role';
 import { handleAlert } from '@/lib/utils';
+import { useNavigate } from 'react-router-dom';
 import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 interface AddUsersProps {
@@ -63,6 +65,8 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
   const [alertAssignNumber, setAlertAssignNumber] = useState(false);
   const [showAssignNumber, setShowAssignNumber] = useState(false);
   const [newUsers, setNewUsers] = useState([]);
+  /* What is said once they are added, and whether the number step is offered. */
+  const addedNotice = addedPrompt(newUsers as any[]);
   /* Step 4, after a paid invite: give the new people US numbers the company
      already owns, in this window. */
   const [assignStep, setAssignStep] = useState(false);
@@ -70,6 +74,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
 
   const [status, setStatus] = useState('');
   const queryClient: any = useQueryClient();
+  const navigate = useNavigate();
   const paymentRef = useRef<any>(null);
   const paymentData = useRef<any>(null);
 
@@ -662,13 +667,25 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
               The wording drops "Extensions" (a screen name) and "DID" (carrier
               jargon) and says the one thing an admin needs to know: without a
               number, calls to these people do not connect. */}
+          {/* Adding the people and giving them numbers are two outcomes, and
+              only the first has happened. "Assign a number now" orders a new
+              number with no payment, which the server allows only for the
+              number a seat includes; the answer to adding a person says how
+              many the new seat has and has used, so a seat with none left is
+              not offered the step - it is told where a number is bought
+              instead (lib/included-number.ts). */}
           <AlertConfirm
             {...{
               apiLoading: false,
-              headerText: newUsers?.length === 1 ? 'Person added' : 'People added',
+              headerText: addedNotice.header,
               onConfirm: () => {
-                setShowAssignNumber(true);
                 setAlertAssignNumber(false);
+                if (addedNotice.offerAssign) {
+                  setShowAssignNumber(true);
+                  return;
+                }
+                setDrawerState(false);
+                navigate(NUMBERS_PATH);
               },
               onCancel: () => {
                 setDrawerState(false);
@@ -679,14 +696,13 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
               open: alertAssignNumber,
               setOpen: setAlertAssignNumber,
               descriptionTextComp: (
-                <div className="text-md">
-                  {newUsers?.length === 1
-                    ? 'They can sign in now, but they have no phone number yet. Calls to them will not connect until one is assigned.'
-                    : 'They can sign in now, but they have no phone numbers yet. Calls to them will not connect until each has one assigned.'}
+                <div className="text-md" data-testid="people-added-notice">
+                  <p>{addedNotice.text}</p>
+                  {addedNotice.buyText ? <p className="mt-2">{addedNotice.buyText}</p> : null}
                 </div>
               ),
               closeBtnText: 'Do it later',
-              confirmBtnText: newUsers?.length === 1 ? 'Assign a number now' : 'Assign numbers now',
+              confirmBtnText: addedNotice.offerAssign ? addedNotice.assignText : 'Go to Numbers',
             }}
           />
 
@@ -722,7 +738,8 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
           >
             <MultipleAssignNumber
               {...{
-                users: newUsers,
+                /* Only the people whose seat can be given a new number here. */
+                users: splitByIncludedNumber(newUsers as any[]).offer,
                 handleClose: () => {
                   setShowAssignNumber(false);
                   setDrawerState(false);

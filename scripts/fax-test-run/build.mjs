@@ -11,7 +11,9 @@
  *
  * What may go on the page: it is read by any administrator of any company on
  * the staging site, so no person's or customer's name, no key, no token, and
- * no phone number but the platform's own test line.
+ * no full phone number - the platform's own test line is "the test fax line
+ * (ending 9495)". No price, allowance or limit is printed as a fact either:
+ * they are the provider's settings, and the tester reads them in PS-01.
  */
 import { writeFileSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -108,9 +110,18 @@ ${RESULTS.map(
 };
 
 /* About 25 seconds a step, plus the waiting a case has. */
-const WAIT = { 'SND-04': 2, 'SND-06': 4, 'SND-10': 2, 'MON-04': 1, 'MON-06': 4, 'RCV-01': 1, 'RCV-03': 1, 'RCV-07': 1, 'COV-01': 1, 'REG-01': 1, 'REG-02': 1, 'REG-04': 1, 'REG-06': 2, 'SIG-04': 3, 'TWO-02': 1, 'TWO-03': 1, 'TWO-07': 3 };
+const WAIT = { 'SND-04': 2, 'SND-06': 4, 'SND-10': 2, 'MON-04': 1, 'MON-06': 4, 'RCV-01': 1, 'RCV-03': 1, 'RCV-07': 1, 'COV-01': 1, 'REG-01': 1, 'REG-02': 1, 'REG-04': 1, 'REG-06': 2, 'SIG-04': 3, 'TWO-02': 1, 'TWO-03': 1, 'TWO-07': 3, 'PS-07': 1, 'LIC-09': 1, 'NUM-11': 1, 'OUT-04': 2, 'OUT-05': 1, 'OUT-07': 1, 'OUT-09': 3, 'OUT-10': 2, 'CAL-06': 1, 'BO-03': 3, 'BO-04': 2 };
 for (const c of cases) { c.est = c.steps.length * 0.4 + (WAIT[c.id] || 0); c.min = Math.max(1, Math.round(c.est)); }
 const minutesOf = (list) => Math.round(list.reduce((n, c) => n + c.est, 0));
+/* "three and a half hours", to the nearest half hour. */
+const hoursOf = (list) => {
+  const halves = Math.max(1, Math.round(minutesOf(list) / 30));
+  const whole = Math.floor(halves / 2);
+  const words = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+  const count = words[whole] || String(whole);
+  if (halves % 2 === 0) return `${count} ${whole === 1 ? 'hour' : 'hours'}`;
+  return whole === 0 ? 'half an hour' : `${count} and a half hours`;
+};
 const handRun = cases.filter((c) => !c.opt && !(c.flags || []).includes('op'));
 const smoke = cases.filter((c) => c.smoke);
 
@@ -132,18 +143,18 @@ ${mine.map(caseHtml).join('\n')}
 };
 
 const checklist = [
-  `**Admin A**: an admin, who may buy and assign numbers, of the company that holds the fax line +16146359495. Use the login of the person that line belongs to if you can.`,
+  `**Admin A**: an admin, who may buy and assign numbers, of the test company: the one that holds the test fax line (its number ends 9495). Use the login of the person that line belongs to if you can.`,
   `**User B**: an ordinary user of the same company whose role has no "buy numbers", no "assign number" and no "send fax", and who has no fax line yet.`,
-  `**Back-office login** for https://admin-695.mycountrymobile.com that can edit **Add-ons**.`,
+  `**Back-office login** for https://admin-695.mycountrymobile.com that can edit **Add-ons**; for the Back office group, a super admin who can also open **Plans**, **Companies**, **Number Stock** and **Fax Lines**.`,
   `**A real card that does not ask for 3-D Secure.** It is charged up to three times: LIC-04, ADD-04 and REG-02 (and a fourth only if PRM-02 does not refuse as it should).`,
   `**An outside fax number** that can both send and receive: a real fax machine, or another provider's online fax number. Somebody has to be at it to send faxes in. Faxing between two numbers of the same company is refused by design.`,
   `**A number that is not a fax machine** (a mobile will do), to make a fax fail.`,
   `**Documents**: a PDF of 1 page, one of 3 pages, one of 7 pages or more, a .docx, and a PDF over 10 MB. Give the 3-page PDF a name you will recognise, with a capital letter and a space (for example Three Pages Test.pdf): SND-04 and SND-09 read it back. Optional: a password-protected PDF.`,
   `**Two browsers** (or one browser and a private window) so Admin A and User B stay signed in side by side, and a phone or a narrowed window for the phone group.`,
   `**User B's mailbox**, readable by you, for the e-mail in RCV-08.`,
-  `**The current settings** are as listed under "Settings today". PS-01 checks them and has you write them in the notebook.`,
+  `**The provider's settings** (the price of a line, the one-off fee, the pages a line includes, the limits, the rate for a page) are not printed on this page: they are set in the back office and can change. PS-01 has you read them there and write them in the notebook.`,
   `**For the Operator cases**: somebody with a shell on the server and the carrier and Stripe dashboards.`,
-  `**Optional**: a company on a trial (ADD-06), a second admin (TWO-03), an admin of a different company (REG-03), a company with no balance (MON-09), a company on a plan with no fax rate card (LIC-06), an outside fax machine you can switch off (TWO-07), an admin whose role may not buy numbers (HIS-04).`,
+  `**Optional**: a company on a trial (ADD-06), a second admin (TWO-03), an admin of a different company (REG-03), a company with no balance (MON-09), a company on a plan with no fax rate card (LIC-06), an outside fax machine you can switch off (TWO-07), an admin whose role may not buy numbers (HIS-04), a person whose seat has no included number left (CAL-05), a spreadsheet program (HIS-03, NUM-11), and a browser whose developer tools show its storage, its console and its network requests (the Sign-out group).`,
   `**Admin C** (optional, for the PRM group): an admin of the same company whose role holds Virtual Number → Buy and Assign Number, and neither Virtual Number → Release nor Billing → Change Plan. The account owner passes every check, so Admin C must not be the owner.`,
 ];
 
@@ -156,28 +167,35 @@ const known = [
   [`Stopping part of a multi-licence purchase.`, `Not possible. **Stop** ends a whole purchase: licences bought together (a quantity of 3) stop together. To keep some of them, buy them one at a time.`],
   [`Lines above licences at the end of a period.`, `Not reconciled. If a company ends a period with more lines than licences, nothing takes a line away and nothing bills for it.`],
   [`A released call number is not yet handed back to the carrier.`, `The nightly job only reports, and keeps the row, until the owner has checked it and switched it on. A release takes the number off the account at once and Bring back works, but the server's sentence "…then given back to the carrier" is true of a fax line and not yet of a call number.`],
+  [`A six-month plan renews at the plan's price as it stands.`, `The renewal job charges a company on a six-month cycle the plan's price of the day, not the price the company bought at; companies on the other cycles are charged what they bought at. The next bill on Billing (LIC-07) asks the same rule, so it shows what will be charged, not what was agreed. Kept as the job has always behaved.`],
+  [`Not live yet on 2 October 2026.`, `The portal security changes (most of the Sign-out group, NUM-11, CAL-05, CAL-06), the patch that ages a released stock number before it may be sold again (OPS-16), the second round of the back office's API (BO-10) and the evening's back-office install (BO-08, BO-09). Each such case says "Not live yet" in its "Before this" line, and SET-04 says how to tell. A case that cannot be run for that reason is Not run, not Fail.`],
   [`The carrier's key was readable in a log.`, `The first real faxes wrote it in clear to a request log. It is masked now and rotating it at the carrier is recommended; nothing here tests that.`],
   [`The backend runs as patches to compiled files.`, `A rebuild of the server from older source loses the fax changes until the operator applies them again. If fax stops working after a server rebuild, that is the first thing to check.`],
 ];
 
+/* Where each of the provider's settings is read. No figure: they are rows in
+   the back office, and whatever was typed here would be wrong the day one of
+   them is changed. */
 const settings = [
-  ['A line, a month', '$10.00'],
-  ['One-off fee', '$0.79'],
-  ['Pages included, each line each month', '1,000'],
-  ['Most pages in one fax', '100'],
-  ['Most lines a company may hold', '10'],
-  ['A page beyond the allowance', '$0.007'],
+  ['A line, a month', 'Price, per month'],
+  ['One-off fee', 'One-off fee'],
+  ['Pages included, each line each month', 'What it brings'],
+  ['Most pages in one fax', 'What it brings'],
+  ['Most licences a company may hold', 'Most a company may hold'],
+  ['A page beyond the allowance', 'Plans: rate card'],
 ];
 
+/* The ids are what the tester's saved notebook is keyed by: they stay as they
+   are. The labels are the back-office form's own, as installed on 2 Oct 2026. */
 const notebook = [
   ['nb-tester', 'Tester', 'text', ''],
   ['nb-date', 'Date (UTC)', 'text', ''],
   ['nb-build', 'Build tested (from SET-01)', 'text', ''],
-  ['nb-price', 'Price', 'text', '10.00'],
-  ['nb-fee', 'Set-up fee (one-off)', 'text', '0.79'],
-  ['nb-max', 'Maximum quantity', 'text', '10'],
-  ['nb-purch', 'Purchasable here', 'text', 'Yes - can be bought'],
-  ['nb-plans', 'Included on these plans', 'text', 'none'],
+  ['nb-price', 'Price, per month', 'text', ''],
+  ['nb-fee', 'One-off fee', 'text', ''],
+  ['nb-max', 'Most a company may hold', 'text', 'empty box = no limit'],
+  ['nb-purch', 'Bought from the Add-ons page', 'text', 'Yes or No'],
+  ['nb-plans', 'On each plan: plans with a choice of their own', 'text', 'none'],
   ['nb-l2', 'L2 (added in ADD-02)', 'text', ''],
   ['nb-l3', 'L3 (added in ADD-04)', 'text', ''],
   ['nb-balance', 'Balance at the start of MON-02', 'text', ''],
@@ -199,7 +217,7 @@ ${css}
 <header class="mast">
 <p class="txline" aria-hidden="true"><span>TX/RX REPORT</span><span>695.MYCOUNTRYMOBILE.COM</span><span>LIVE SINCE 02 OCT 2026</span><span>${cases.length} CASES</span></p>
 <h1>Fax test run</h1>
-<p class="lede">Manual test cases for fax, and for the call-number changes that came with it, on the live 695 site, to work through by hand. Record Pass, Fail or Blocked on each case as you go; <b class="ui">Copy results</b> turns what you recorded into a text report to paste back to the developer.</p>
+<p class="lede">Manual test cases for fax, and for what came with it (call numbers, plans and add-ons, the next bill, signing out, the back office), on the live 695 site, to work through by hand. Record Pass, Fail or Blocked on each case as you go; <b class="ui">Copy results</b> turns what you recorded into a text report to paste back to the developer.</p>
 </header>
 
 <section class="first" aria-labelledby="first-h">
@@ -215,19 +233,21 @@ ${css}
 </div>
 <div class="fact">
 <h3>The line that already exists</h3>
-<p><span class="mono">+16146359495</span>, belonging to one person in the test company (Numbers shows who). It has a licence priced at 0.00, so the account starts at 1 held, 1 in use, 0 spare.</p>
+<p>The <span class="mono">test fax line</span> (its number ends 9495), belonging to one person in the test company (Numbers shows the number and who). Its licence was given at no charge, so the account starts at 1 held, 1 in use, 0 spare.</p>
 </div>
 <div class="fact">
-<h3>Settings today</h3>
+<h3>The provider's settings</h3>
 <table class="settings"><tbody>
 ${settings.map(([k, v]) => `<tr><th scope="row">${k}</th><td>${v}</td></tr>`).join('')}
 </tbody></table>
+<p>No figure is printed here: each is a setting the provider can change. On the right is the field it is read from, in the back office under Add-ons, the fax row, Edit. PS-01 has you write today's figures in the notebook.</p>
 </div>
 <div class="fact">
 <h3>What you cannot do alone</h3>
 <p>Sending needs a fax number <em>outside</em> the company, and receiving needs somebody outside to send one in. Those cases are marked <span class="chip fax">Needs outside fax</span>.</p>
 <p>The carrier's signature check is enforcing, so a forged event is refused; the last group confirms it.</p>
-<p>Groups and cases marked <b>Round 3 only</b> work once the third round is live on the server as well as in the portal; SET-03 checks that it is. Faxes and numbers from rounds 1 and 2 are live: the first real fax was sent on 2 October, and no fax has been received yet.</p>
+<p>Round 3 is live: the server part since 2 October 2026, 14:31 UTC, and the portal since 15:34 UTC. The first real fax was sent on 2 October, and no fax has been received yet.</p>
+<p>A case that needs something that is <b>not live yet</b> says so in its "Before this" line. SET-04 says how to tell, and such a case stays Not run until then.</p>
 </div>
 </div>
 
@@ -238,9 +258,10 @@ ${settings.map(([k, v]) => `<tr><th scope="row">${k}</th><td>${v}</td></tr>`).jo
 <li>Text in <span class="q">“quotation marks”</span> is what the screen says, word for word. A <b class="ui">bold</b> word is a button, a tab or a menu entry.</li>
 <li><span class="k obs-k">Observe</span> marks a result whose exact wording is not fixed: do the step, check the behaviour described, and write what you actually saw in the note.</li>
 <li>Inside a quotation, L2, L3, Admin A and User B stand for the real number or name, and … for anything else that varies.</li>
+<li>No price, allowance or limit is printed here as a figure: they are the provider's settings and can change. A case says "the notebook's price" or "the allowance", and PS-01 has you write today's figures in the notebook.</li>
 <li><b>Pass</b> means every step showed what it should. <b>Fail</b> means something did not. <b>Blocked</b> means the case could not be run because something was missing; it is never a pass. A case marked <span class="chip opt">Optional</span> may stay Not run; say why.</li>
 <li>Run the cases in the order they appear: a case's number is its name, not its place in the run, so a number may stand out of sequence.</li>
-<li>Run the groups in order: each one sets up what the next needs. The cases you run by hand take about two and a half hours (${minutesOf(handRun)} minutes at a steady pace, waiting for faxes included); the Operator and Optional cases are extra. The ${smoke.length} cases marked <span class="chip smoke">Smoke run</span> are the short run, about ${minutesOf(smoke)} minutes, in the order they appear: choose Smoke run under Filters.</li>
+<li>Run the groups in order: each one sets up what the next needs. The cases you run by hand take about ${hoursOf(handRun)} (${minutesOf(handRun)} minutes at a steady pace, waiting for faxes included); the Operator and Optional cases are extra. The ${smoke.length} cases marked <span class="chip smoke">Smoke run</span> are the short run, about ${minutesOf(smoke)} minutes, in the order they appear: choose Smoke run under Filters.</li>
 </ul>
 </div>
 </section>
@@ -257,10 +278,10 @@ ${checklist.map((t, i) => `<li><input type="checkbox" id="ck-${i + 1}"><label fo
 <section class="prep" aria-labelledby="nb-h">
 <details open>
 <summary><div class="srow"><h2 id="nb-h">Notebook</h2><span class="gmeta"><span>settings to put back, and the numbers you add</span></span></div></summary>
-<p class="gintro">PS-01 has you copy the back office's fax settings here before anything is changed. The grey text in each box is what the setting is believed to be today; type what you actually find. Everything here stays in this browser and goes into the report.</p>
+<p class="gintro">PS-01 has you copy the back office's fax settings here before anything is changed. Nothing is filled in for you: these are the provider's settings, so type what you find. Everything here stays in this browser and goes into the report.</p>
 <div class="nb">
 ${notebook.map(([id, label, , ph]) => `<label for="${id}"><span>${label}</span><input type="text" id="${id}" autocomplete="off"${ph ? ` placeholder="${esc(ph)}"` : ''}></label>`).join('\n')}
-<label class="wide" for="nb-grants"><span>Grants (optional JSON), character for character</span><textarea id="nb-grants" rows="2" spellcheck="false" placeholder='{"fax_included_pages": 1000, "fax_max_pages_per_fax": 100}'></textarea></label>
+<label class="wide" for="nb-grants"><span>What it brings: the two fax figures</span><textarea id="nb-grants" rows="2" spellcheck="false" placeholder="Pages included per line, per month: …   Most pages in one fax: …   (or Not set)"></textarea></label>
 </div>
 </details>
 </section>
@@ -339,7 +360,7 @@ ${groups.map(groupHtml).join('\n')}
 </section>
 
 <footer class="foot">
-<p>Built from the written plan for the fax work, rounds 1 to 3, and checked against the screens' own wording in the code of the third round on 2 October 2026. Results and notes stay in this browser until you copy them.</p>
+<p>Built from the written plan for the fax work, rounds 1 to 3, and checked on 2 October 2026 against the screens' own wording: the portal's third round and its security branch, the server's own sentences, and the back office as installed that afternoon. Results and notes stay in this browser until you copy them.</p>
 </footer>
 
 </div>
