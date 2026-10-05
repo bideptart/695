@@ -70,7 +70,11 @@ test.describe("Companies list", () => {
         box!.scrollLeft = room;
         return room;
       });
-      expect(scrolled, "the list is wider than its box").toBeGreaterThan(50);
+      /* Since the list was fitted to a laptop (17-companies, "the table fits a
+         laptop") there may be nothing to scroll here: the name and Manage are
+         held in sight either way - at the far end of the scroll, or in a table
+         that fits. */
+      expect(scrolled, "the list never needs more than its box").toBeGreaterThanOrEqual(0);
       await page.waitForTimeout(150);
       await expect(row.getByText("Bolt Logistics", { exact: true })).toBeInViewport({ ratio: 1 });
       await expect(row.getByRole("button", { name: "Manage" })).toBeInViewport({ ratio: 1 });

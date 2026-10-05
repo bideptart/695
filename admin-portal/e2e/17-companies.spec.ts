@@ -200,7 +200,8 @@ test.describe("Companies - what the list says", () => {
     /* What the row does not carry is said, not made up. */
     await expect(rowWith(table(page), "Fresh Signup Ltd")).toContainText("No plan");
     await expect(rowWith(table(page), "Fresh Signup Ltd")).toContainText("Not sent");
-    await expect(table(page).getByText("Smart Education System International Academy of Applied Sciences")).toHaveAttribute("title", "Smart Education System International Academy of Applied Sciences");
+    /* The whole name in its tooltip - first, before the day it became a customer. */
+    await expect(table(page).getByText("Smart Education System International Academy of Applied Sciences")).toHaveAttribute("title", /^Smart Education System International Academy of Applied Sciences( - customer since .+)?$/);
   });
 
   test("the company's name and Manage stay in sight when the table is scrolled sideways", async ({ page, office }) => {
@@ -314,6 +315,49 @@ test.describe("Companies - at short heights", () => {
       }
       fs.mkdirSync(SHOTS, { recursive: true });
       await page.screenshot({ path: path.join(SHOTS, `${SHOT_TAG}-short-${size.width}x${size.height}.png`) });
+      expectNothingEscaped(office);
+    });
+  }
+});
+
+/* The user's own laptop is 1366x625 under the browser's bars: there the table
+   fits, with nothing to scroll sideways and the wallet in view - and at
+   1280x600 too. (Below 1440 px "Created on" is left out of the table: it is on
+   the card and in the company name's tooltip.) */
+test.describe("Companies - the table fits a laptop", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+  });
+
+  for (const size of [
+    { width: 1366, height: 625 },
+    { width: 1280, height: 600 },
+  ]) {
+    test(`at ${size.width}x${size.height}: nothing to scroll sideways, and Wallet wholly in view`, async ({ page, office }) => {
+      await page.setViewportSize(size);
+      await office.open("/companies", { companyLogs: "real", companies: [...(COMPANIES as Record<string, unknown>[]), ...ODD] });
+      await expect(table(page).locator("tbody tr")).toHaveCount(7);
+      await settle(page, 300);
+      const box = page.locator("main .table-scroll").first();
+      const fit = await box.evaluate((el) => ({ scrollWidth: el.scrollWidth, clientWidth: el.clientWidth }));
+      expect(fit.scrollWidth, `the table is ${fit.scrollWidth - fit.clientWidth}px wider than its box`).toBeLessThanOrEqual(fit.clientWidth);
+      /* Wallet: its heading and the first rows' amounts, whole, inside the table's box and the window. */
+      const walletColumn = await table(page).evaluate((el) => Array.from(el.querySelectorAll("thead th")).findIndex((th) => /wallet/i.test(th.textContent || "")) + 1);
+      expect(walletColumn, "the table has a Wallet column").toBeGreaterThan(0);
+      const cells = [table(page).locator(`thead th:nth-child(${walletColumn})`), table(page).locator(`tbody tr:nth-child(1) td:nth-child(${walletColumn})`), table(page).locator(`tbody tr:nth-child(2) td:nth-child(${walletColumn})`)];
+      for (const cell of cells) {
+        await expect(cell).toBeInViewport({ ratio: 1 });
+        const inside = await cell.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          const b = (el.closest(".table-scroll") as HTMLElement).getBoundingClientRect();
+          return r.left >= b.left - 1 && r.right <= b.right + 1;
+        });
+        expect(inside, "the wallet cell lies inside the table's box").toBe(true);
+      }
+      await expect(table(page).locator("tbody tr").first()).toContainText("$250.40");
+      /* And Created on is left out of the table here, but said in the name's tooltip. */
+      await expect(table(page).locator("thead th").first()).toBeHidden();
+      await expect(rowWith(table(page), "Acme Dental Group").locator("[title*='customer since']").first()).toBeAttached();
       expectNothingEscaped(office);
     });
   }

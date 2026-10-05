@@ -3,6 +3,7 @@
  *
  * The table puts every cell inside a <p>, so these are spans throughout.
  */
+import { Check, CreditCard, Mail, Phone, X } from "lucide-react";
 import { Pill } from "../BackOffice/Pill";
 import { moneyOf, periodOf, planOf, seatsOf, statusWords } from "./companyRow";
 
@@ -13,7 +14,12 @@ export const StatusCell = ({ row }: { row: Row }) => {
   const period = status.kind === "expired" ? periodOf(row) : null;
   const overdue = period && period.days !== null && period.days < 0 ? `, ${-period.days} ${period.days === -1 ? "day" : "days"} overdue` : "";
   return (
-    <span className="inline-flex max-w-full" data-testid="company-status" data-kind={status.kind}>
+    /* Below 1536 px a long word ("Registration pending") takes two lines in its pill, so the table fits a laptop. */
+    <span
+      className="inline-flex max-w-[6.75rem] min-[1536px]:max-w-full [&>span]:rounded-[10px] [&>span>span]:whitespace-normal [&>span>span]:leading-[14px] min-[1536px]:[&>span>span]:whitespace-nowrap"
+      data-testid="company-status"
+      data-kind={status.kind}
+    >
       <Pill tone={status.tone} title={`${status.title}${overdue}`}>
         {status.word}
       </Pill>
@@ -26,7 +32,7 @@ export const PlanCell = ({ row }: { row: Row }) => {
   if (!plan.name) return <span className="text-[13px] text-grey-700">No plan</span>;
   return (
     <span className="flex min-w-0 flex-col gap-0.5">
-      <span className="truncate text-[13px] font-medium leading-5 text-secondary" title={plan.name}>
+      <span className="max-w-[7.5rem] truncate text-[13px] font-medium leading-5 text-secondary min-[1366px]:max-[1439px]:max-w-[9rem] min-[1536px]:max-w-[11rem]" title={plan.name}>
         {plan.name}
       </span>
       <span className="flex min-w-0 items-center gap-1.5 text-[12px] leading-4">
@@ -60,7 +66,7 @@ export const SeatsCell = ({ row }: { row: Row }) => {
   const seats = seatsOf(row);
   if (seats.total === null) return <span className="text-[13px] text-grey-700">Not set</span>;
   return (
-    <span className="flex min-w-[96px] flex-col gap-1" data-testid="company-seats">
+    <span className="flex min-w-[80px] flex-col gap-1" data-testid="company-seats">
       <span className="whitespace-nowrap text-[13px] leading-5 text-secondary tabular-nums">
         {(seats.used ?? 0).toLocaleString("en-US")} <span className="text-grey-700">of</span> {seats.total.toLocaleString("en-US")} <span className="text-grey-700">used</span>
       </span>
@@ -77,31 +83,51 @@ export const WalletCell = ({ value }: { value: unknown }) => {
   return <span className={`block whitespace-nowrap text-right tabular-nums ${money ? "text-[13px] font-medium text-secondary" : "text-[12px] text-grey-700"}`}>{money ?? "Not sent"}</span>;
 };
 
-/** The three checks a sign-up passes, as marks with words. */
-export const VerifiedCell = ({ row }: { row: Row }) => {
-  const marks = [
-    { label: "E-mail", ok: Boolean(row.email_verified) },
-    { label: "Payment", ok: Boolean(row.payment_verified) },
-    { label: "Number", ok: Boolean(row.free_did) },
-  ];
-  return (
-    <span className="flex flex-nowrap gap-1" aria-label={marks.map((mark) => `${mark.label} ${mark.ok ? "verified" : "not verified"}`).join(", ")}>
-      {marks.map((mark) => (
+/** The three checks a sign-up passes, as three small marks: what was checked
+    (e-mail, payment, number) and a tick or a cross on it - the words in each
+    mark's name and tooltip, so neither the colour nor the shape has to be read. */
+const MARKS = [
+  { field: "email_verified", label: "E-mail", Icon: Mail },
+  { field: "payment_verified", label: "Payment", Icon: CreditCard },
+  { field: "free_did", label: "Number", Icon: Phone },
+] as const;
+
+export const VerifiedCell = ({ row }: { row: Row }) => (
+  <span className="flex flex-nowrap gap-1.5" data-testid="company-verified">
+    {MARKS.map(({ field, label, Icon }) => {
+      const ok = Boolean(row[field]);
+      const words = `${label} ${ok ? "verified" : "not verified"}`;
+      return (
         <span
-          key={mark.label}
-          aria-hidden="true"
-          className={`inline-flex items-center gap-1 rounded-full px-1.5 py-px text-[11.5px] font-medium leading-4 ${mark.ok ? "bg-[#e7f4ef] text-[#0b6b4c]" : "bg-[#f2f4f7] text-[#98a2b3] line-through decoration-[#98a2b3]/60"}`}
-          title={`${mark.label}: ${mark.ok ? "verified" : "not verified"}`}
+          key={field}
+          role="img"
+          aria-label={words}
+          title={words}
+          className={`relative grid h-5 w-5 shrink-0 place-items-center rounded-md ${ok ? "bg-[#e7f4ef] text-[#0b6b4c]" : "bg-[#f2f4f7] text-[#98a2b3]"}`}
         >
-          {mark.label}
+          <Icon className="h-3 w-3" aria-hidden="true" />
+          <span aria-hidden="true" className={`absolute -bottom-1 -right-1 grid h-3 w-3 place-items-center rounded-full text-white ring-1 ring-white ${ok ? "bg-[#12805c]" : "bg-[#98a2b3]"}`}>
+            {ok ? <Check className="h-2 w-2" strokeWidth={4} /> : <X className="h-2 w-2" strokeWidth={4} />}
+          </span>
         </span>
-      ))}
+      );
+    })}
+  </span>
+);
+
+/** Numbers and sites in one narrow column: "6 · 2", the words in its tooltip. */
+export const CountsCell = ({ row }: { row: Row }) => {
+  const count = (value: unknown) => (typeof value === "number" ? value : Number.isFinite(Number(value)) && value !== null && value !== "" ? Number(value) : null);
+  const numbers = count(row.did_count);
+  const sites = count(row.site_count);
+  const words = `${numbers === null ? "Numbers not sent" : `${numbers.toLocaleString("en-US")} ${numbers === 1 ? "number" : "numbers"}`}, ${sites === null ? "sites not sent" : `${sites.toLocaleString("en-US")} ${sites === 1 ? "site" : "sites"}`}`;
+  return (
+    <span className="block whitespace-nowrap text-center tabular-nums text-[13px] text-secondary" title={words} aria-label={words}>
+      {numbers === null ? "—" : numbers.toLocaleString("en-US")}
+      <span className="px-1 text-grey-600" aria-hidden="true">
+        ·
+      </span>
+      {sites === null ? "—" : sites.toLocaleString("en-US")}
     </span>
   );
-};
-
-/** A count, centred and plain. */
-export const CountCell = ({ value }: { value: unknown }) => {
-  const count = typeof value === "number" ? value : Number.isFinite(Number(value)) && value !== null && value !== "" ? Number(value) : null;
-  return <span className="block text-center tabular-nums text-[13px] text-secondary">{count === null ? "—" : count.toLocaleString("en-US")}</span>;
 };

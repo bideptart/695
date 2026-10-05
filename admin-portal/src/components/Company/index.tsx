@@ -42,7 +42,7 @@ import DashboardLoginDialog from "./DashboardLoginDialog";
 import { CYCLES } from "@/lib/planState";
 import AssignDIDNumber from "./assign-did-number";
 import CompanyCards from "./CompanyCards";
-import { CountCell, PeriodCell, PlanCell, SeatsCell, StatusCell, VerifiedCell, WalletCell } from "./CompanyCells";
+import { CountsCell, PeriodCell, PlanCell, SeatsCell, StatusCell, VerifiedCell, WalletCell } from "./CompanyCells";
 import { createdOf, headlineChips } from "./companyRow";
 
 /* A billing cycle in the back office's one vocabulary (lib/planState):
@@ -67,6 +67,15 @@ const TABLE_LOOK =
    its box - which still says "loading", "nothing found" or "could not load" -
    takes only the room that needs. */
 const COMPANIES_TABLE = "min-w-0 max-lg:[&_table]:hidden max-lg:[&_.table-scroll]:h-auto! max-lg:[&_.table-scroll]:border-0 max-lg:[&_.table-scroll]:overflow-visible";
+
+/* The table fits a 1366 px laptop - and 1280 - with nothing to scroll
+   sideways: cells a little tighter, "Created on" left out below 1440 px (it
+   stays on the card, and in the company name's tooltip), numbers and sites in
+   one column, the verified checks as three marks, and the Actions heading said
+   to a screen reader only, above its menu button. The first column is picked
+   out by its position, as the sticky company column is. */
+const TABLE_FITS =
+  "[&_th]:px-1! [&_td]:px-1! min-[1536px]:[&_th]:px-2! min-[1536px]:[&_td]:px-2! max-[1439px]:[&_th:nth-child(1)]:hidden max-[1439px]:[&_td:nth-child(1)]:hidden";
 
 /* The pager on one line where it fits, and wrapping cleanly where it does not:
    "Total: 5" never splits, and the page buttons keep their size. */
@@ -356,8 +365,8 @@ const Company: FC = () => {
           <span
             role="link"
             tabIndex={0}
-            className="max-w-[150px] cursor-pointer truncate text-[13px] font-semibold text-secondary hover:text-primary-500 hover:underline sm:max-w-[240px]"
-            title={value}
+            className="max-w-[150px] cursor-pointer truncate text-[13px] font-semibold text-secondary hover:text-primary-500 hover:underline lg:max-w-[112px] min-[1366px]:max-[1439px]:max-w-[160px] min-[1536px]:max-w-[240px]"
+            title={createdOf(data) ? `${value} - customer since ${createdOf(data)}` : value}
             onClick={() => navigate(`/company-info/${data?.uuid}/dashboard`)}
             onKeyDown={(event) => event.key === "Enter" && navigate(`/company-info/${data?.uuid}/dashboard`)}
           >
@@ -366,7 +375,7 @@ const Company: FC = () => {
           <button
             type="button"
             onClick={() => handleManageCompany(data)}
-            className="shrink-0 rounded-lg border border-primary/50 bg-white px-2.5 py-1 text-[12px] font-semibold text-primary-500 transition-colors hover:border-primary hover:bg-primary hover:text-white"
+            className="shrink-0 rounded-lg border border-primary/50 bg-white px-2 py-1 text-[12px] font-semibold text-primary-500 transition-colors hover:border-primary hover:bg-primary hover:text-white"
           >
             Manage
           </button>
@@ -399,14 +408,9 @@ const Company: FC = () => {
       cell: (value) => <WalletCell value={value} />,
     },
     {
-      header: <span className="block text-center">Numbers</span>,
+      header: <span className="block whitespace-normal text-center leading-tight">Numbers · Sites</span>,
       accessor: "did_count",
-      cell: (value) => <CountCell value={value} />,
-    },
-    {
-      header: <span className="block text-center">Sites</span>,
-      accessor: "site_count",
-      cell: (value) => <CountCell value={value} />,
+      cell: (_, data) => <CountsCell row={data} />,
     },
     {
       header: "Verified",
@@ -414,7 +418,7 @@ const Company: FC = () => {
       cell: (_, data) => <VerifiedCell row={data} />,
     },
     {
-      header: "Actions",
+      header: <span className="sr-only">Actions</span>,
       accessor: "action",
       cell: (_, props) => {
         return (
@@ -681,7 +685,7 @@ const Company: FC = () => {
             actions={optionsAssigned}
           />
 
-          <div className={`${COMPANIES_TABLE} ${TABLE_LOOK}`}>
+          <div className={`${COMPANIES_TABLE} ${TABLE_LOOK} ${TABLE_FITS}`}>
             <CommonTable
               {...{
                 queryKey: "getCompanyList",
