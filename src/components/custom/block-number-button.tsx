@@ -38,38 +38,11 @@ type Props = {
   /** Where the block came from, kept on the record. */
   source?: string;
   className?: string;
-  /* Opened from somewhere else (a row's ⋯ menu): pass `open`/`onOpenChange`
-     and `hideTrigger`, and only the sheet renders. Left out, the button
-     works on its own as before. */
-  open?: boolean;
-  onOpenChange?: (open: boolean) => void;
-  hideTrigger?: boolean;
 };
 
-/** Whether a number is something a caller can be blocked by (not an
-    extension, short code or emergency number). */
-export const isBlockableNumber = (number?: string | null) => {
-  const clean = String(number || '').trim();
-  return (
-    Boolean(clean) && !isExtensionNumber(clean) && !isShortCode(clean) && !isEmergencyNumber(clean)
-  );
-};
-
-const BlockNumberButton: FC<Props> = ({
-  number,
-  source = 'call-history',
-  className = '',
-  open: openProp,
-  onOpenChange,
-  hideTrigger = false,
-}) => {
+const BlockNumberButton: FC<Props> = ({ number, source = 'call-history', className = '' }) => {
   const queryClient = useQueryClient();
-  const [openState, setOpenState] = useState(false);
-  const open = openProp ?? openState;
-  const setOpen = (next: boolean) => {
-    if (openProp === undefined) setOpenState(next);
-    onOpenChange?.(next);
-  };
+  const [open, setOpen] = useState(false);
   const [treatment, setTreatment] = useState<BlockTreatment>(DEFAULT_BLOCK_CHOICE.treatment);
   const [line, setLine] = useState<BlockLine>('personal');
   const [dids, setDids] = useState<string[]>([]);
@@ -97,15 +70,11 @@ const BlockNumberButton: FC<Props> = ({
       setOpen(false);
     },
     onError: (error: any) =>
-      toast.error(
-        error?.response?.data?.error?.message ||
-          error?.response?.data?.message ||
-          'That did not save. Try again.',
-      ),
+      toast.error(error?.response?.data?.error?.message || error?.response?.data?.message || 'That did not save. Try again.'),
   });
 
   // After the hooks, not before: an early return above them changes hook order.
-  if (!isBlockableNumber(clean)) return null;
+  if (!clean || isExtensionNumber(clean) || isShortCode(clean) || isEmergencyNumber(clean)) return null;
 
   const sheet = open
     ? createPortal(
@@ -127,9 +96,7 @@ const BlockNumberButton: FC<Props> = ({
               under Directory › Blocked.
             </p>
 
-            <label className="mt-4 block text-xs font-semibold text-gray-600">
-              What the caller gets
-            </label>
+            <label className="mt-4 block text-xs font-semibold text-gray-600">What the caller gets</label>
             <select
               className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
               value={treatment}
@@ -164,11 +131,7 @@ const BlockNumberButton: FC<Props> = ({
                       type="checkbox"
                       checked={dids.includes(item.number)}
                       onChange={() =>
-                        setDids((prev) =>
-                          prev.includes(item.number)
-                            ? prev.filter((d) => d !== item.number)
-                            : [...prev, item.number],
-                        )
+                        setDids((prev) => (prev.includes(item.number) ? prev.filter((d) => d !== item.number) : [...prev, item.number]))
                       }
                     />
                     {prettyNumber(item.number)}
@@ -224,8 +187,6 @@ const BlockNumberButton: FC<Props> = ({
         document.body,
       )
     : null;
-
-  if (hideTrigger) return sheet;
 
   return (
     <>

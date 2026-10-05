@@ -16,7 +16,7 @@ import { CALL_DIRECTIONS, FORWARD_ICONS } from '@/pages/dashboard/constant';
 import CustomTooltip from '@/components/custom/custom-tooltip';
 import NumberWithFlag from '@/components/custom/number-with-flag';
 import ContactNumber from '@/components/custom/contact-number';
-import RowActionsMenu, { type RowAction } from '@/components/custom/row-actions-menu';
+import BlockNumberButton from '@/components/custom/block-number-button';
 import AudioModal from '@/pages/phone/audio-dialog';
 import { transFilterObject } from '@/components/custom/custom-filter';
 import DateDropdown from '@/components/custom/date-dropdown';
@@ -30,7 +30,7 @@ import {
   ListFilter,
   Loader2,
   Merge,
-  MessageSquare,
+  MessageSquareText,
   Phone,
   PhoneCall,
   PhoneIncoming,
@@ -112,6 +112,23 @@ const CALL_TAB_LOOK: Record<string, { icon: LucideIcon; chip: string; short: str
     chip: 'bg-slate-100 text-slate-600 dark:bg-slate-500/20 dark:text-slate-300',
   },
 };
+
+/* Row action button: grey until hovered, then its own colour; faded when the
+   action is not available for this call. */
+const CALL_ACTION_TONES: Record<string, string> = {
+  green: 'hover:bg-emerald-50 hover:text-emerald-600',
+  blue: 'hover:bg-blue-50 hover:text-blue-600',
+  sky: 'hover:bg-sky-50 hover:text-sky-600',
+  purple: 'hover:bg-purple-50 hover:text-purple-600',
+  amber: 'hover:bg-amber-50 hover:text-amber-600',
+  indigo: 'hover:bg-indigo-50 hover:text-indigo-600',
+};
+const callActionClass = (tone: string, unavailable = false) =>
+  `flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+    unavailable
+      ? 'cursor-not-allowed text-gray-300 dark:text-gray-600'
+      : `cursor-pointer text-gray-500 dark:text-gray-400 ${CALL_ACTION_TONES[tone] || ''}`
+  }`;
 
 const REPORT_TOOL_BUTTON =
   'flex h-9 w-9 min-h-9 min-w-9 cursor-pointer items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-600 shadow-none transition-colors hover:border-primary hover:bg-primary/5 hover:text-primary dark:border-gray-700 dark:bg-transparent dark:text-gray-300';
@@ -752,7 +769,7 @@ const CallHistory = ({
         },
       },
       {
-        header: 'Action',
+        header: 'Actions',
         accessorKey: 'action',
         cell: ({ row }: any) => {
           const data = row?.original;
@@ -788,90 +805,134 @@ const CallHistory = ({
             ? `${MEDIA_URL}/${user?.company_info?.uuid}/recording/${data.recording_file}`
             : '';
 
-          const onCall = iamOnCall || isOnCallWithUser(data);
-          const actions: RowAction[] = [];
-          if (callLogActionAccess?.call) {
-            actions.push({
-              key: 'call',
-              group: 'Reach them',
-              label: 'Call',
-              icon: Phone,
-              disabled: onCall,
-              hint: 'You are already on a call',
-              onSelect: () => handleMakeCall(data),
-            });
-          }
-          if (callLogActionAccess?.sms) {
-            actions.push({
-              key: 'sms',
-              group: 'Reach them',
-              label: 'Message',
-              icon: MessageSquare,
-              onSelect: () => navigate(`/inbox?formState=contact&number=${number}`),
-            });
-          }
-          if (callLogActionAccess?.call_recording_listen && canPlayRecording(data).allowed) {
-            actions.push({
-              key: 'play',
-              group: 'The call',
-              label: 'Play recording',
-              icon: Play,
-              disabled: !hasRecording,
-              hint: 'No recording available',
-              onSelect: () => handleOpenAudio(recordingSrcUrl),
-            });
-          }
-          if (canShowTranscriptionAction) {
-            actions.push({
-              key: 'intelligence',
-              group: 'The call',
-              label: 'Call Intelligence',
-              icon: FileText,
-              disabled: !hasTranscription,
-              hint: 'Not answered, so no transcript',
-              onSelect: () => {
-                const url = `${MEDIA_URL}/${user?.company_info?.uuid}/recording/${data?.transcript_file}`;
-                const src = data?.recording_file
-                  ? `${MEDIA_URL}/${user?.company_info?.uuid}/recording/${data.recording_file}`
-                  : '';
-                setTranscriptionState({
-                  url,
-                  src,
-                  callUuid: String(data?.xml_cdr_uuid || '').trim(),
-                });
-                setDrawerState((prev) => ({ ...prev, transcription: true }));
-              },
-            });
-            actions.push({
-              key: 'recap',
-              group: 'The call',
-              label: 'AI Recap',
-              icon: Sparkles,
-              disabled: !canTryRecap,
-              hint: 'Not answered, so no recap',
-              onSelect: () => {
-                setRecapState({
-                  callUuid: String(data?.xml_cdr_uuid || '').trim(),
-                  transcriptFile: String(data?.transcript_file || '').trim(),
-                });
-                setDrawerState((prev) => ({ ...prev, recap: true }));
-              },
-            });
-          }
-          if (data?.ai_session_id) {
-            actions.push({
-              key: 'ai',
-              group: 'The call',
-              label: 'AI Conversation',
-              icon: Bot,
-              onSelect: () => setSelectedAiCallUuid(String(data.ai_session_id || '').trim()),
-            });
-          }
-
-          /* The row's actions behind one ⋯ button, the same button and menu
-             as the Contacts list; Block number closes the menu. */
           return (
-            <RowActionsMenu actions={actions} blockNumber={number} blockSource="call-history" />
+            /* One quiet toolbar per row. The actions used to be up to seven
+               differently coloured circles, with unavailable ones as grey
+               blobs, so every row shouted. Now: grey icons on a light pill,
+               each turns its own colour on hover, unavailable ones are faded
+               (the tooltip says why), the most used (call, message) come
+               first and Block sits last behind a divider. They are real
+               buttons, so Tab and Enter reach them. */
+            <span className="mcm-call-actions">
+              {callLogActionAccess?.call && (
+                <CustomTooltip text={'Call'} side="top">
+                  <button
+                    type="button"
+                    aria-label="Call"
+                    aria-disabled={iamOnCall || isOnCallWithUser(data)}
+                    className={callActionClass('green', iamOnCall || isOnCallWithUser(data))}
+                    onClick={() => handleMakeCall(data)}
+                  >
+                    <Phone className="h-4 w-4" strokeWidth={2} />
+                  </button>
+                </CustomTooltip>
+              )}
+              {callLogActionAccess?.sms && (
+                <CustomTooltip text="SMS" side="top">
+                  <button
+                    type="button"
+                    aria-label="SMS"
+                    className={callActionClass('blue')}
+                    onClick={() => {
+                      navigate(`/inbox?formState=contact&number=${number}`);
+                    }}
+                  >
+                    <MessageSquareText className="h-4 w-4" strokeWidth={2} />
+                  </button>
+                </CustomTooltip>
+              )}
+              {callLogActionAccess?.call_recording_listen && canPlayRecording(data).allowed && (
+                <CustomTooltip text={hasRecording ? 'Play' : 'No recording available'} side="top">
+                  <button
+                    type="button"
+                    aria-label="Play recording"
+                    aria-disabled={!hasRecording}
+                    className={callActionClass('sky', !hasRecording)}
+                    onClick={() => {
+                      if (!hasRecording) return;
+                      handleOpenAudio(recordingSrcUrl);
+                    }}
+                  >
+                    <Play className="h-4 w-4" strokeWidth={2} />
+                  </button>
+                </CustomTooltip>
+              )}
+              {canShowTranscriptionAction && (
+                <CustomTooltip
+                  text={
+                    hasTranscription
+                      ? 'Call Intelligence'
+                      : 'Call was not answered, so no transcript'
+                  }
+                  side="top"
+                >
+                  <button
+                    type="button"
+                    aria-label="Call Intelligence"
+                    aria-disabled={!hasTranscription}
+                    onClick={() => {
+                      if (!hasTranscription) return;
+                      const url = `${MEDIA_URL}/${user?.company_info?.uuid}/recording/${data?.transcript_file}`;
+                      const src = data?.recording_file
+                        ? `${MEDIA_URL}/${user?.company_info?.uuid}/recording/${data.recording_file}`
+                        : '';
+                      setTranscriptionState({
+                        url,
+                        src,
+                        callUuid: String(data?.xml_cdr_uuid || '').trim(),
+                      });
+                      setDrawerState((prev) => ({ ...prev, transcription: true }));
+                    }}
+                    className={callActionClass('purple', !hasTranscription)}
+                  >
+                    <FileText className="h-4 w-4" strokeWidth={2} />
+                  </button>
+                </CustomTooltip>
+              )}
+              {canShowTranscriptionAction && (
+                <CustomTooltip
+                  text={canTryRecap ? 'AI Recap' : 'Call was not answered, so no recap'}
+                  side="top"
+                >
+                  <button
+                    type="button"
+                    aria-label="AI Recap"
+                    aria-disabled={!canTryRecap}
+                    onClick={() => {
+                      if (!canTryRecap) return;
+                      setRecapState({
+                        callUuid: String(data?.xml_cdr_uuid || '').trim(),
+                        transcriptFile: String(data?.transcript_file || '').trim(),
+                      });
+                      setDrawerState((prev) => ({ ...prev, recap: true }));
+                    }}
+                    className={callActionClass('amber', !canTryRecap)}
+                  >
+                    <Sparkles className="h-4 w-4" strokeWidth={2} />
+                  </button>
+                </CustomTooltip>
+              )}
+              {data?.ai_session_id && (
+                <CustomTooltip text={'AI Conversation'} side="top">
+                  <button
+                    type="button"
+                    aria-label="AI Conversation"
+                    className={callActionClass('indigo')}
+                    onClick={() => setSelectedAiCallUuid(String(data.ai_session_id || '').trim())}
+                  >
+                    <Bot className="h-4 w-4" strokeWidth={2} />
+                  </button>
+                </CustomTooltip>
+              )}
+              <span className="mcm-call-actions__divider" aria-hidden="true" />
+              {/* Block the outside party of this call, the way the reference
+                  products block from the conversation in front of you. */}
+              <BlockNumberButton
+                number={number}
+                source="call-history"
+                className="!h-8 !w-8 !rounded-md !bg-transparent !text-gray-500 hover:!bg-red-50 hover:!text-red-600"
+              />
+            </span>
           );
         },
       },
