@@ -125,10 +125,11 @@ const BasicInformation: FC<any> = ({
       <div className="mcm-cw-card mcm-cw-row flex w-full flex-col gap-6 md:flex-row">
         <div className="flex flex-col gap-1.5 w-full">
           <Input
-            /* The star comes from the form's schema (RequiredFieldsProvider), as
-               this Input is registered by name; an explicit RequiredMark here
-               as well drew two. */
-            label="Name"
+            label={
+              <>
+                Name <RequiredMark />
+              </>
+            }
             placeholder="Enter campaign name"
             {...register('name')}
             error={(errors as any)?.name?.message}

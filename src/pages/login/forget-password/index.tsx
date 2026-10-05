@@ -97,10 +97,7 @@ const ForgotPassword = () => {
                     <div className="flex flex-col gap-5">
                       <Input
                         placeholder="Enter email"
-                        /* No "*" in the text: the star comes from the schema
-                           (RequiredFieldsProvider above); typed here as well,
-                           the label read "Email* *". */
-                        label="Email"
+                        label="Email*"
                         type="email"
                         {...register('email')}
                         error={errors?.email?.message}

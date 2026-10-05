@@ -188,15 +188,10 @@ const ScriptForm = ({
 
   return (
     <div className="mcm-cadm-drawer flex h-full min-h-0 w-full flex-col overflow-auto xl:overflow-hidden">
-      {/* min-h-full, not h-full: these fill the drawer when there is room and
-          grow past it when there is not, so the drawer scrolls. Pinned to the
-          drawer's height, a short window (a 13" laptop, a browser not
-          maximised) squeezed the page card - title, toolbar and the writing
-          area - into a 25px strip with a scrollbar of its own. */}
-      <div className="min-h-full shrink-0">
-        <div className="flex min-h-full shrink-0 w-full flex-col gap-4 rounded-xl bg-white">
+      <div className="h-full min-h-0">
+        <div className="flex h-full min-h-0 w-full flex-col gap-4 rounded-xl bg-white">
           <form
-            className="flex min-h-full shrink-0 flex-col gap-3"
+            className="flex h-full min-h-0 flex-col gap-3"
             onSubmit={(event) => {
               event.preventDefault();
               submitAs('keep');
@@ -248,7 +243,7 @@ const ScriptForm = ({
 
               {/* Pages. A script is read one page at a time; the strip below
                 is every page in order, the card under it is the open one. */}
-              <div className="flex flex-1 shrink-0 flex-col gap-2">
+              <div className="flex min-h-0 flex-1 flex-col gap-2">
                 <div className="flex items-center justify-between">
                   <Label>Pages</Label>
                   {pagesError ? (
@@ -284,7 +279,7 @@ const ScriptForm = ({
 
                 {activePage ? (
                   <div
-                    className={`mcm-cadm-pagecard flex min-h-[320px] flex-1 flex-col gap-2 overflow-y-auto rounded-xl border p-2 ${
+                    className={`mcm-cadm-pagecard flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto rounded-xl border p-2 ${
                       pagesError ? 'border-red-500' : 'border-gray-200'
                     }`}
                   >
