@@ -34,7 +34,6 @@ import Settings from './condition';
 import { invalidateNumberLists } from '@/lib/number-list-cache';
 import { useUser } from '@/hooks/use-user';
 import { FORWARD_TYPES } from '@/constants/forwarding-consts';
-import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 const initialState = {
   regionalSettingsModal: {
@@ -620,121 +619,119 @@ const UpsertCallForwarding: FC<UpdateForwardingProps> = ({
           isUpsertTemplate ? 'call-handling-template-form' : ''
         }`}
       >
-        <RequiredFieldsProvider schema={callForwardingSchema[schemaIndex[activeTab]]}>
-          <Tabs
-            value={activeTab}
-            onValueChange={handleTabChange}
-            className={`flex  w-full ${isUpsertTemplate ? 'call-handling-template-tabs' : ''}`}
-          >
-            <div
-              className={`border-b border-gray-200 w-full ${
-                isUpsertTemplate ? 'call-handling-template-tabs-header' : ''
-              }`}
-            >
-              <TabsList
-                className={`flex text-sm font-semibold text-center  p-0 rounded-none min-h-10 ${
-                  isUpsertTemplate ? 'call-handling-template-tabs-list' : ''
-                }`}
-              >
-                {TABS_ORDER.map((value, index) => (
-                  <TabsTrigger
-                    key={index}
-                    value={value}
-                    className={`data-[state=active]:border-b-2 data-[state=active]:border-b-primary data-[state=active]:text-primary border-b-2 px-6   text-gray-700 cursor-pointer h-full rounded-none    m-auto relative flex gap-1 bg-transparent font-semibold data-[state=active]:shadow-2xs ${
-                      isUpsertTemplate ? 'call-handling-template-tab-trigger' : ''
-                    }`}
-                  >
-                    {value}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </div>
-
-            <TabsContent
-              value={CALL_FORWARDING_TAB_CONSTANT.DID_INFO}
-              className={isUpsertTemplate ? 'call-handling-template-tabs-content' : ''}
-            >
-              <DIDInfo {...{ initialData, initialType, selectedTemplate, setSelectedTemplate }} />
-            </TabsContent>
-            <TabsContent
-              value={CALL_FORWARDING_TAB_CONSTANT.CONDITION}
-              className={isUpsertTemplate ? 'call-handling-template-tabs-content' : ''}
-            >
-              <Settings
-                {...{
-                  initialType,
-                  state,
-                  setState,
-                  features,
-                  data: condition,
-                }}
-              />
-            </TabsContent>
-            <TabsContent
-              value={CALL_FORWARDING_TAB_CONSTANT.CALL_HANDLING}
-              className={isUpsertTemplate ? 'call-handling-template-tabs-content' : ''}
-            >
-              <CallHandling
-                {...{ features, isUser, callHandlingTabAction, handleCallHandlingTabChange }}
-              />
-            </TabsContent>
-            <TabsContent
-              value={CALL_FORWARDING_TAB_CONSTANT.MEDIA}
-              className={isUpsertTemplate ? 'call-handling-template-tabs-content' : ''}
-            >
-              <Media />
-            </TabsContent>
-            <TabsContent
-              value={CALL_FORWARDING_TAB_CONSTANT.SUMMARY}
-              className={isUpsertTemplate ? 'call-handling-template-tabs-content' : ''}
-            >
-              <Summary />
-            </TabsContent>
-          </Tabs>
+        <Tabs
+          value={activeTab}
+          onValueChange={handleTabChange}
+          className={`flex  w-full ${isUpsertTemplate ? 'call-handling-template-tabs' : ''}`}
+        >
           <div
-            className={`justify-end flex gap-2 ${
-              isUpsertTemplate ? 'call-handling-template-footer' : ''
+            className={`border-b border-gray-200 w-full ${
+              isUpsertTemplate ? 'call-handling-template-tabs-header' : ''
             }`}
           >
-            <Button
-              type="button"
-              variant={'transparent'}
-              onClick={() => setDrawerState(false)}
-              className={isUpsertTemplate ? 'call-handling-template-footer-btn' : ''}
+            <TabsList
+              className={`flex text-sm font-semibold text-center  p-0 rounded-none min-h-10 ${
+                isUpsertTemplate ? 'call-handling-template-tabs-list' : ''
+              }`}
             >
-              Cancel
-            </Button>
+              {TABS_ORDER.map((value, index) => (
+                <TabsTrigger
+                  key={index}
+                  value={value}
+                  className={`data-[state=active]:border-b-2 data-[state=active]:border-b-primary data-[state=active]:text-primary border-b-2 px-6   text-gray-700 cursor-pointer h-full rounded-none    m-auto relative flex gap-1 bg-transparent font-semibold data-[state=active]:shadow-2xs ${
+                    isUpsertTemplate ? 'call-handling-template-tab-trigger' : ''
+                  }`}
+                >
+                  {value}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </div>
+
+          <TabsContent
+            value={CALL_FORWARDING_TAB_CONSTANT.DID_INFO}
+            className={isUpsertTemplate ? 'call-handling-template-tabs-content' : ''}
+          >
+            <DIDInfo {...{ initialData, initialType, selectedTemplate, setSelectedTemplate }} />
+          </TabsContent>
+          <TabsContent
+            value={CALL_FORWARDING_TAB_CONSTANT.CONDITION}
+            className={isUpsertTemplate ? 'call-handling-template-tabs-content' : ''}
+          >
+            <Settings
+              {...{
+                initialType,
+                state,
+                setState,
+                features,
+                data: condition,
+              }}
+            />
+          </TabsContent>
+          <TabsContent
+            value={CALL_FORWARDING_TAB_CONSTANT.CALL_HANDLING}
+            className={isUpsertTemplate ? 'call-handling-template-tabs-content' : ''}
+          >
+            <CallHandling
+              {...{ features, isUser, callHandlingTabAction, handleCallHandlingTabChange }}
+            />
+          </TabsContent>
+          <TabsContent
+            value={CALL_FORWARDING_TAB_CONSTANT.MEDIA}
+            className={isUpsertTemplate ? 'call-handling-template-tabs-content' : ''}
+          >
+            <Media />
+          </TabsContent>
+          <TabsContent
+            value={CALL_FORWARDING_TAB_CONSTANT.SUMMARY}
+            className={isUpsertTemplate ? 'call-handling-template-tabs-content' : ''}
+          >
+            <Summary />
+          </TabsContent>
+        </Tabs>
+        <div
+          className={`justify-end flex gap-2 ${
+            isUpsertTemplate ? 'call-handling-template-footer' : ''
+          }`}
+        >
+          <Button
+            type="button"
+            variant={'transparent'}
+            onClick={() => setDrawerState(false)}
+            className={isUpsertTemplate ? 'call-handling-template-footer-btn' : ''}
+          >
+            Cancel
+          </Button>
+          <Button
+            variant={'outline'}
+            type="button"
+            onClick={handlePrev}
+            disabled={activeTab === TABS_ORDER[0]}
+            className={isUpsertTemplate ? 'call-handling-template-footer-btn' : ''}
+          >
+            Prev
+          </Button>
+          {activeTab !== CALL_FORWARDING_TAB_CONSTANT.MEDIA && (
             <Button
               variant={'outline'}
               type="button"
-              onClick={handlePrev}
-              disabled={activeTab === TABS_ORDER[0]}
+              onClick={handleNext}
               className={isUpsertTemplate ? 'call-handling-template-footer-btn' : ''}
             >
-              Prev
+              Next
             </Button>
-            {activeTab !== CALL_FORWARDING_TAB_CONSTANT.MEDIA && (
-              <Button
-                variant={'outline'}
-                type="button"
-                onClick={handleNext}
-                className={isUpsertTemplate ? 'call-handling-template-footer-btn' : ''}
-              >
-                Next
-              </Button>
-            )}
-            {activeTab === CALL_FORWARDING_TAB_CONSTANT.MEDIA && (
-              <Button
-                variant={'primary'}
-                type="submit"
-                disabled={isPending}
-                className={isUpsertTemplate ? 'call-handling-template-footer-btn' : ''}
-              >
-                {isPending ? 'Submiting...' : 'Submit'}
-              </Button>
-            )}
-          </div>
-        </RequiredFieldsProvider>
+          )}
+          {activeTab === CALL_FORWARDING_TAB_CONSTANT.MEDIA && (
+            <Button
+              variant={'primary'}
+              type="submit"
+              disabled={isPending}
+              className={isUpsertTemplate ? 'call-handling-template-footer-btn' : ''}
+            >
+              {isPending ? 'Submiting...' : 'Submit'}
+            </Button>
+          )}
+        </div>
       </form>
     </FormProvider>
   );

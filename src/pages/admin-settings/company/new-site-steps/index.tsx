@@ -62,7 +62,6 @@ import SiteInfo from './site-info';
 import BillingContact from './billing-contact';
 import EmergencyAddress from './emergency-address';
 import Summary from './summary';
-import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 const createSiteFormInitialState = {
   name: '',
@@ -471,7 +470,6 @@ const NewSiteSteps = ({ data = {}, handleClose, onDirtyChange, onCancel }: any) 
       onSubmit={handleSubmit(onSubmit, onInvalid)}
       className="flex h-full min-h-0 flex-col justify-between gap-4 pt-3 sm:pt-4"
     >
-      <RequiredFieldsProvider schema={upsertSiteSchema} context={{ currentStep }}>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-1">
         <div className="mx-auto flex w-full max-w-[940px] flex-col items-center rounded-xl border border-gray-200 bg-gray-50 p-4 sm:p-5">
           <h3 className="mb-2 text-center text-base font-semibold text-gray-900 sm:text-lg">
@@ -512,12 +510,7 @@ const NewSiteSteps = ({ data = {}, handleClose, onDirtyChange, onCancel }: any) 
           {currentStep === 1 ? 'Cancel' : 'Back'}
         </Button>
 
-          <Button
-            variant={'primary'}
-            disabled={isPending}
-            type="submit"
-            className="w-full sm:w-auto"
-          >
+        <Button variant={'primary'} disabled={isPending} type="submit" className="w-full sm:w-auto">
           {isPending ? (
             <Loader variant="blue" size="sm" />
           ) : currentStep === lastStep ? (
@@ -531,7 +524,6 @@ const NewSiteSteps = ({ data = {}, handleClose, onDirtyChange, onCancel }: any) 
           )}
         </Button>
       </div>
-      </RequiredFieldsProvider>
     </form>
   );
 };

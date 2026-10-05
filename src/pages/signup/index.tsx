@@ -32,7 +32,6 @@ import { useGetPlans } from '@/hooks/common';
 import { durationMap } from '../admin-settings/billing/constants';
 import CustomizePlanModal from '../pricing/modals/customize-plan-modal';
 import { Turnstile } from '@/hooks/use-turnstile';
-import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 const initialValues = {
   first_name: '',
   last_name: '',
@@ -114,24 +113,11 @@ const SignUp = () => {
   const [googleSignup] = useState<any>(() => {
     try {
       const g = sessionStorage.getItem('google_signup');
-      if (g) {
-        const o = JSON.parse(g);
-        return {
-          email: o.email,
-          name: o.name,
-          credential: o.credential,
-          header: 'x-google-credential',
-        };
-      }
+      if (g) { const o = JSON.parse(g); return { email: o.email, name: o.name, credential: o.credential, header: 'x-google-credential' }; }
       const so = sessionStorage.getItem('sso_signup');
-      if (so) {
-        const o = JSON.parse(so);
-        return { email: o.email, name: o.name, credential: o.token, header: 'x-sso-credential' };
-      }
+      if (so) { const o = JSON.parse(so); return { email: o.email, name: o.name, credential: o.token, header: 'x-sso-credential' }; }
       return null;
-    } catch {
-      return null;
-    }
+    } catch { return null; }
   });
   const location = useLocation();
   const { state } = location;
@@ -347,10 +333,7 @@ const SignUp = () => {
   useEffect(() => {
     if (googleSignup) {
       if (googleSignup.email) setValue('email', googleSignup.email);
-      const parts = String(googleSignup.name || '')
-        .trim()
-        .split(/\s+/)
-        .filter(Boolean);
+      const parts = String(googleSignup.name || '').trim().split(/\s+/).filter(Boolean);
       if (parts[0]) setValue('first_name', parts[0]);
       if (parts.length > 1) setValue('last_name', parts.slice(1).join(' '));
     }
@@ -530,209 +513,207 @@ const SignUp = () => {
               onSubmit={handleSubmit(handleSubmitForm)}
               className="flex flex-col justify-center items-center p-8 bg-white rounded-xl"
             >
-              <RequiredFieldsProvider schema={contactValidationSchema}>
-                <div className="flex flex-col w-full gap-8">
-                  <div className="flex flex-col gap-1">
-                    <h1 className="text-xl  font-bold">Contact Information</h1>
-                    <h6 className="text-base text-gray-500 font-normal">
-                      Please enter all your contact information in the fields provided below to
-                      complete your cloud phone system setup.
-                    </h6>
+              <div className="flex flex-col w-full gap-8">
+                <div className="flex flex-col gap-1">
+                  <h1 className="text-xl  font-bold">Contact Information</h1>
+                  <h6 className="text-base text-gray-500 font-normal">
+                    Please enter all your contact information in the fields provided below to
+                    complete your cloud phone system setup.
+                  </h6>
+                </div>
+                <div className="flex flex-col gap-6">
+                  <div className="flex flex-col gap-5">
+                    <div className="flex gap-4 flex-col sm:flex-row">
+                      <Input
+                        placeholder="Enter First Name"
+                        label="First Name"
+                        {...register('first_name')}
+                        error={errors?.first_name?.message}
+                      />
+                      <Input
+                        placeholder="Enter Last Name"
+                        label="Last Name"
+                        {...register('last_name')}
+                        error={errors?.last_name?.message}
+                      />
+                    </div>
+                    <div className="flex gap-4 flex-col sm:flex-row items-center">
+                      <div className="flex flex-col gap-1.5 w-full">
+                        <div className="flex items-center justify-between">
+                          <Label>Mobile Number</Label>
+                          <div className="flex items-start ">
+                            {' '}
+                            {errors?.phone?.message && (
+                              <ErrorTooltip text={errors?.phone?.message} />
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex gap-1">
+                          <PhoneInput
+                            country={'us'}
+                            value={watch(`phone`)}
+                            onChange={(value) => {
+                              setValue(`phone`, value, {
+                                shouldValidate: true,
+                              });
+                            }}
+                            containerClass={errors?.phone?.message ? 'phone-error' : ''}
+                          />
+                        </div>
+                      </div>
+
+                      <Input
+                        placeholder="Enter Email"
+                        label="Email Address"
+                        {...register('email')}
+                        readOnly={!!googleSignup}
+                        error={errors?.email?.message}
+                      />
+                    </div>
+                  </div>
+                </div>
+                <div className="flex flex-col gap-5 w-full">
+                  <div className="flex items-center gap-3 w-full">
+                    <h1 className="text-lg  font-semibold text-primary w-full max-w-fit">
+                      Company Information
+                    </h1>
+                    <div className='w-full bg-linear-to-r from-primary to-ucass-primary-200" h-0.5 hidden sm:block'></div>
                   </div>
                   <div className="flex flex-col gap-6">
                     <div className="flex flex-col gap-5">
-                      <div className="flex gap-4 flex-col sm:flex-row">
-                        <Input
-                          placeholder="Enter First Name"
-                          label="First Name"
-                          {...register('first_name')}
-                          error={errors?.first_name?.message}
-                        />
-                        <Input
-                          placeholder="Enter Last Name"
-                          label="Last Name"
-                          {...register('last_name')}
-                          error={errors?.last_name?.message}
-                        />
-                      </div>
-                      <div className="flex gap-4 flex-col sm:flex-row items-center">
-                        <div className="flex flex-col gap-1.5 w-full">
-                          <div className="flex items-center justify-between">
-                            <Label>Mobile Number</Label>
-                            <div className="flex items-start ">
-                              {' '}
-                              {errors?.phone?.message && (
-                                <ErrorTooltip text={errors?.phone?.message} />
-                              )}
-                            </div>
-                          </div>
-                          <div className="flex gap-1">
-                            <PhoneInput
-                              country={'us'}
-                              value={watch(`phone`)}
-                              onChange={(value) => {
-                                setValue(`phone`, value, {
-                                  shouldValidate: true,
-                                });
-                              }}
-                              containerClass={errors?.phone?.message ? 'phone-error' : ''}
-                            />
-                          </div>
-                        </div>
-
-                        <Input
-                          placeholder="Enter Email"
-                          label="Email Address"
-                          {...register('email')}
-                          readOnly={!!googleSignup}
-                          error={errors?.email?.message}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex flex-col gap-5 w-full">
-                    <div className="flex items-center gap-3 w-full">
-                      <h1 className="text-lg  font-semibold text-primary w-full max-w-fit">
-                        Company Information
-                      </h1>
-                      <div className='w-full bg-linear-to-r from-primary to-ucass-primary-200" h-0.5 hidden sm:block'></div>
-                    </div>
-                    <div className="flex flex-col gap-6">
-                      <div className="flex flex-col gap-5">
-                        <Input
-                          placeholder="Enter Company Name"
-                          label="Company Name"
-                          {...register('company_name')}
-                          error={errors?.company_name?.message}
-                        />
-                        {/* <Input
+                      <Input
+                        placeholder="Enter Company Name"
+                        label="Company Name"
+                        {...register('company_name')}
+                        error={errors?.company_name?.message}
+                      />
+                      {/* <Input
                         placeholder="Enter Company Address"
                         label="Company Address"
                         {...register('company_address')}
                         error={errors?.company_address?.message}
                       /> */}
-                        <div className="flex flex-col gap-1.5 w-full">
-                          <div className="flex items-center justify-between gap-1">
-                            <Label>Company Address</Label>
-                            {errors?.company_address?.message && (
-                              <ErrorTooltip text={errors?.company_address?.message} />
-                            )}
-                          </div>
-                          <textarea
-                            placeholder="Enter Company Address"
-                            {...register('company_address')}
-                            rows={3}
-                            className={`border w-full ${errors?.company_address?.message ? 'border-red-500' : 'border-gray-300'}  rounded-xl text-sm resize-none p-3 hover:border-primary focus:border-primary focus-visible:border-primary focus-visible:outline-none`}
-                          />
+                      <div className="flex flex-col gap-1.5 w-full">
+                        <div className="flex items-center justify-between gap-1">
+                          <Label>Company Address</Label>
+                          {errors?.company_address?.message && (
+                            <ErrorTooltip text={errors?.company_address?.message} />
+                          )}
                         </div>
-                        <div className="flex gap-4 flex-col sm:flex-row">
+                        <textarea
+                          placeholder="Enter Company Address"
+                          {...register('company_address')}
+                          rows={3}
+                          className={`border w-full ${errors?.company_address?.message ? 'border-red-500' : 'border-gray-300'}  rounded-xl text-sm resize-none p-3 hover:border-primary focus:border-primary focus-visible:border-primary focus-visible:outline-none`}
+                        />
+                      </div>
+                      <div className="flex gap-4 flex-col sm:flex-row">
+                        <Controller
+                          control={control}
+                          name={'company_country'}
+                          render={({ field }) => (
+                            <CustomSelect
+                              {...field}
+                              label="Country"
+                              placeholder="Select Country"
+                              options={countryOptions || []}
+                              handleChange={(value) => field.onChange(value)}
+                              error={errors?.company_country?.message}
+                            />
+                          )}
+                        />
+                        {watchedState?.label !== 'N/A' && (
                           <Controller
                             control={control}
-                            name={'company_country'}
+                            name={'company_state'}
                             render={({ field }) => (
                               <CustomSelect
                                 {...field}
-                                label="Country"
-                                placeholder="Select Country"
-                                options={countryOptions || []}
+                                label="State"
+                                placeholder="Select State"
+                                options={stateOptions || []}
                                 handleChange={(value) => field.onChange(value)}
-                                error={errors?.company_country?.message}
+                                error={errors?.company_state?.message}
                               />
                             )}
                           />
-                          {watchedState?.label !== 'N/A' && (
-                            <Controller
-                              control={control}
-                              name={'company_state'}
-                              render={({ field }) => (
-                                <CustomSelect
-                                  {...field}
-                                  label="State"
-                                  placeholder="Select State"
-                                  options={stateOptions || []}
-                                  handleChange={(value) => field.onChange(value)}
-                                  error={errors?.company_state?.message}
-                                />
-                              )}
-                            />
-                          )}
-                        </div>
-                        <div className="flex gap-4 flex-col sm:flex-row">
-                          {watchedCity?.label !== 'N/A' && (
-                            <Controller
-                              control={control}
-                              name={'company_city'}
-                              render={({ field }) => (
-                                <CustomSelect
-                                  {...field}
-                                  label="City"
-                                  placeholder="Select City"
-                                  options={cityOptions || []}
-                                  handleChange={(value) => field.onChange(value)}
-                                  error={errors?.company_city?.message}
-                                  menuPlacement="top"
-                                />
-                              )}
-                            />
-                          )}
-                          <Input
-                            placeholder="Enter Postal Code"
-                            label="Postal Code"
-                            {...register('company_postal_code')}
-                            error={errors?.company_postal_code?.message}
-                            maxLength={10}
-                          />
-                        </div>
-                        {/* w-[50%] */}
-                        <div className="flex gap-4 flex-col sm:flex-row ">
+                        )}
+                      </div>
+                      <div className="flex gap-4 flex-col sm:flex-row">
+                        {watchedCity?.label !== 'N/A' && (
                           <Controller
                             control={control}
-                            name={'timezone'}
+                            name={'company_city'}
                             render={({ field }) => (
                               <CustomSelect
                                 {...field}
-                                label="Timezone"
-                                placeholder="Select Timezone"
-                                options={timezonesList?.map((item: any) => ({
-                                  label: item?.zoneName,
-                                  value: item?.zoneName,
-                                }))}
+                                label="City"
+                                placeholder="Select City"
+                                options={cityOptions || []}
                                 handleChange={(value) => field.onChange(value)}
-                                error={errors?.timezone?.message}
+                                error={errors?.company_city?.message}
                                 menuPlacement="top"
                               />
                             )}
                           />
-                        </div>
+                        )}
+                        <Input
+                          placeholder="Enter Postal Code"
+                          label="Postal Code"
+                          {...register('company_postal_code')}
+                          error={errors?.company_postal_code?.message}
+                          maxLength={10}
+                        />
                       </div>
-                      <Turnstile
-                        action="signup"
-                        className="w-full"
-                        onVerify={setCaptchaToken}
-                        onExpire={() => setCaptchaToken('')}
-                        onError={() => setCaptchaToken('')}
-                      />
-                      <div className="flex justify-between gap-2 w-full">
-                        <Button
-                          variant={'secondary'}
-                          type="button"
-                          onClick={() => navigate('/pricing')}
-                        >
-                          Back
-                        </Button>
-                        <Button
-                          variant={'primary'}
-                          className="w-full max-w-[calc(100%-80px)]"
-                          type="submit"
-                          disabled={isPendingAccount || isPending || !captchaToken}
-                        >
-                          {isPendingAccount || isPending ? <Loader variant="blue" /> : 'Continue'}
-                        </Button>
+                      {/* w-[50%] */}
+                      <div className="flex gap-4 flex-col sm:flex-row ">
+                        <Controller
+                          control={control}
+                          name={'timezone'}
+                          render={({ field }) => (
+                            <CustomSelect
+                              {...field}
+                              label="Timezone"
+                              placeholder="Select Timezone"
+                              options={timezonesList?.map((item: any) => ({
+                                label: item?.zoneName,
+                                value: item?.zoneName,
+                              }))}
+                              handleChange={(value) => field.onChange(value)}
+                              error={errors?.timezone?.message}
+                              menuPlacement="top"
+                            />
+                          )}
+                        />
                       </div>
+                    </div>
+                    <Turnstile
+                      action="signup"
+                      className="w-full"
+                      onVerify={setCaptchaToken}
+                      onExpire={() => setCaptchaToken('')}
+                      onError={() => setCaptchaToken('')}
+                    />
+                    <div className="flex justify-between gap-2 w-full">
+                      <Button
+                        variant={'secondary'}
+                        type="button"
+                        onClick={() => navigate('/pricing')}
+                      >
+                        Back
+                      </Button>
+                      <Button
+                        variant={'primary'}
+                        className="w-full max-w-[calc(100%-80px)]"
+                        type="submit"
+                        disabled={isPendingAccount || isPending || !captchaToken}
+                      >
+                        {isPendingAccount || isPending ? <Loader variant="blue" /> : 'Continue'}
+                      </Button>
                     </div>
                   </div>
                 </div>
-              </RequiredFieldsProvider>
+              </div>
             </form>
           </div>
 

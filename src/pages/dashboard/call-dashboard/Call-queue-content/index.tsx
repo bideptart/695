@@ -52,12 +52,7 @@ const CallQueueContent = () => {
           <div className="w-full flex justify-center items-center py-10 text-gray-500">
             Failed to load call queue data.
           </div>
-        ) : isLoading ? (
-          /* Blank while loading read as a broken page. */
-          <div className="flex w-full items-center justify-center py-16">
-            <Loader variant="blue" />
-          </div>
-        ) : callQueueData?.length ? (
+        ) : isLoading ? null : callQueueData?.length ? (
           <div className="w-full grid gap-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3">
             {callQueueData?.map((queue: any, index: number) => (
               <CallQueueCard key={queue?.uuid || index} queue={queue} refetch={refetch} />

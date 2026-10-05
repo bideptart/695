@@ -1,16 +1,14 @@
 import CustomSelect from '@/components/custom/custom-select';
-import { DateField } from '@/components/custom/date-field';
 import { Button } from '@/components/ui/button';
 import { ISELECTVALUE } from '@/interfaces/api-interfaces';
 import { dropdownList, getCampaignComplianceReport } from '@/services/api';
-import { browserTimeZone } from '@/lib/utils';
 import { useQuery } from '@tanstack/react-query';
 import moment from 'moment';
 import { useEffect, useMemo, useState } from 'react';
 /* The same bar the Directory tables use. It pages rows that are already on the
    client - no call changes, no new fields - which is all this page needs: the
    report arrives whole and three tables of it ran to 8305px of scrolling. */
-import { DEFAULT_PAGE_SIZE, DirectoryPager, pageSlice } from '@/pages/directory/pager';
+import { DirectoryPager, pageSlice } from '@/pages/directory/pager';
 import '../campaign-admin-polish.css';
 
 /**
@@ -71,15 +69,12 @@ const Compliance = () => {
   const [to, setTo] = useState(moment().format('YYYY-MM-DD'));
   const [campaign, setCampaign] = useState<ISELECTVALUE | undefined>();
   const [campPage, setCampPage] = useState(0);
-  const [campSize, setCampSize] = useState(DEFAULT_PAGE_SIZE);
+  const [campSize, setCampSize] = useState(25);
   const [dayPage, setDayPage] = useState(0);
-  const [daySize, setDaySize] = useState(DEFAULT_PAGE_SIZE);
+  const [daySize, setDaySize] = useState(25);
   const [numPage, setNumPage] = useState(0);
-  const [numSize, setNumSize] = useState(DEFAULT_PAGE_SIZE);
-  /* Some browsers report the legacy `Asia/Calcutta` spelling; the report
-     endpoint validates against the current IANA names and rejected it
-     outright, which is why the report never loaded for anyone on that zone. */
-  const timezone = browserTimeZone() || 'UTC';
+  const [numSize, setNumSize] = useState(25);
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
   const { data: campaignOptions = [] } = useQuery({
     queryKey: ['dropdownList', 'compliance'],
@@ -175,28 +170,9 @@ const Compliance = () => {
             <option value="answered">Rate of answered calls</option>
             <option value="all">Rate of all calls placed</option>
           </select>
-          {/* The platform's own calendar, not the browser's. A native date
-              input draws Chrome's grey picker with its own fonts, its own
-              Clear/Today row and no relation to anything else on the page -
-              next to the styled campaign select beside it, the filter bar read
-              as two different products. */}
-          <DateField
-            className="w-[170px]"
-            value={from}
-            max={to}
-            onChange={setFrom}
-            placeholder="From"
-            clearable={false}
-          />
+          <input type="date" className="mcm-cadm-date h-9 rounded-md border border-gray-200 px-2 text-sm" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
           <span className="text-gray-400 text-sm">to</span>
-          <DateField
-            className="w-[170px]"
-            value={to}
-            min={from}
-            onChange={setTo}
-            placeholder="To"
-            clearable={false}
-          />
+          <input type="date" className="mcm-cadm-date h-9 rounded-md border border-gray-200 px-2 text-sm" value={to} min={from} onChange={(e) => setTo(e.target.value)} />
           <div className="min-w-[220px]">
             <CustomSelect isClearable placeholder="All campaigns" options={campaignOptions} handleChange={(e: ISELECTVALUE) => setCampaign(e || undefined)} value={campaign} inputClass="team_chat" />
           </div>

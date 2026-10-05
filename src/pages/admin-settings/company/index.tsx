@@ -2,6 +2,7 @@ import { Input } from '@/components/ui/input';
 import { siteDelete, siteList } from '@/services/api';
 import { useEffect, useMemo, useState } from 'react';
 import CompanyDetails from './company-details';
+import LocationFacts from './location-facts';
 import CompanyRecord from './company-record';
 import CompanySettingsCard from './company-settings-card';
 import CompanyLogo from './company-logo';
@@ -18,33 +19,10 @@ import SideDrawer from '@/components/custom/side-drawer';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Icon } from '@/assets/icons/icon';
 import { useCompanyFeatures } from '@/hooks/rbac';
-import { Building2, Clock3, MapPin, MapPinIcon, PhoneOutgoing } from 'lucide-react';
-import LocationCard from './location-card';
-import LocationFacts from './location-facts';
+import { Briefcase, MapPin, MapPinIcon } from 'lucide-react';
 import useDebounce from '@/hooks/use-debounce';
 import Loader from '@/components/custom/loader';
 import { useUser } from '@/hooks/use-user';
-
-/* A section heading inside the page: icon tile, title, one line. */
-const SectionTitle = ({
-  icon,
-  title,
-  text,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  text: string;
-}) => (
-  <div className="flex items-start gap-2.5">
-    <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-ucass-primary-200 text-primary">
-      {icon}
-    </span>
-    <div className="min-w-0">
-      <h2 className="text-base font-semibold text-gray-900">{title}</h2>
-      <p className="text-xs text-gray-600">{text}</p>
-    </div>
-  </div>
-);
 
 const CompanyInfo = () => {
   const queryClient = useQueryClient();
@@ -221,27 +199,18 @@ const CompanyInfo = () => {
     setOpen(true);
   };
 
-  /* Layout (3 Oct): a left-aligned header, then two sections - Company
-     (details and logo side by side, then phone rules) and Locations (what a
-     location decides as three short tiles, a compact toolbar, and one card
-     style for every location, main first). Same data, actions and rights. */
   return (
-    <section className="mcm-company flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-gray-200/15">
-      <div className="mcm-company-head flex flex-none items-center gap-3 border-b border-gray-200 bg-white px-5 py-3.5">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-ucass-primary-200 text-primary">
-          <Building2 className="h-5 w-5" />
-        </span>
-        <div className="min-w-0 text-left">
-          <h1 className="text-lg font-bold text-gray-900">Company &amp; Locations</h1>
-          <p className="text-xs text-gray-500">
-            Your company record and every place it operates from: address, timezone and the people
-            who work there.
-          </p>
-        </div>
+    <section className="flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-gray-200/15">
+      <div className="flex min-h-[65px] flex-col justify-center border-b border-gray-200 bg-white px-4 py-3">
+        <p className="text-gray-900 font-semibold text-lg">Company &amp; Locations</p>
+        <p className="text-gray-500 text-xs">
+          Your company record and every place it operates from — address, timezone and the people
+          who work there.
+        </p>
       </div>
       {!canViewSites ? (
-        <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 pt-3 sm:px-5">
-          <div className="mx-auto flex w-full max-w-[1100px] min-h-0 flex-col gap-4">
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 pt-3 sm:px-4">
+          <div className="mx-auto flex w-full max-w-[1040px] min-h-0 flex-col gap-4">
             <div className="rounded-xl border border-dashed border-gray-300 bg-white px-4 py-8 text-center">
               <p className="text-sm font-semibold text-gray-900">
                 You do not have permission to view sites
@@ -250,113 +219,55 @@ const CompanyInfo = () => {
           </div>
         </div>
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-6 pt-4 sm:px-5">
-          <div className="mx-auto flex w-full max-w-[1100px] min-h-0 flex-col gap-4">
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 pt-3 sm:px-4">
+          <div className="mx-auto flex w-full max-w-[1040px] min-h-0 flex-col gap-4">
+            {/* Organisation before locations — the order established systems
+                use, and the order the platform's own data follows: a location
+                belongs to a company. */}
             {/* Above the company record: it is the thing a new admin should read
                 first, and it disappears once everything is done. */}
             <SetupGuide companyInfo={user?.company_info} />
 
-            {/* The logo sits inside the company card, beside the address: as a
-                card of its own beside it, it left an empty gap under the
-                shorter company card. No "Company" heading - the page header
-                already says it and the card carries the company's name. */}
             <div id="setup-company-record" className="rounded-xl">
-              <CompanyRecord
-                companyInfo={user?.company_info}
-                defaultSite={defaultSite}
-                aside={<CompanyLogo inline />}
-              />
+              <CompanyRecord companyInfo={user?.company_info} defaultSite={defaultSite} />
             </div>
 
             {/* Company-wide rules belong on the company screen, which is where
                 established systems put them and where an admin looks. The editor
-                itself stays under Phone System - one editor, one record. */}
+                itself stays under Phone System — one editor, one record. */}
+            <CompanyLogo />
             <CompanySettingsCard />
 
-            <div
-              id="setup-locations"
-              className="mt-2 flex flex-col gap-3 md:flex-row md:items-end md:justify-between"
-            >
-              <SectionTitle
-                icon={<MapPin className="h-4 w-4" />}
-                title="Locations"
-                text="Each place your company works from, all under one billing account."
-              />
-              <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center md:w-auto">
-                <div className="w-full sm:w-56">
-                  <Input
-                    placeholder="Search locations"
-                    className="h-9 min-h-9 rounded-lg pl-10"
-                    IconPosition="left-0 pl-2 inset-y-0"
-                    value={search}
-                    onChange={(e) => {
-                      const value = e.target.value;
-                      if (value.startsWith(' ')) return;
-                      setSearch(e.target.value);
-                    }}
-                    Icon={<SearchLine className="text-gray-500" />}
-                  />
-                </div>
-                {/* Comparing locations is a different job from reading one, and
-                    it needs a table rather than a column of cards. */}
-                <Button
-                  className="h-9 min-h-9 rounded-lg"
-                  variant={'outline'}
-                  onClick={() => navigate('/admin-settings/company/location-management')}
-                >
-                  <MapPin className="mr-1 h-4 w-4" />
-                  Manage all
-                </Button>
-                {!isTrial && canViewSites && canAddSites && (
-                  <Button
-                    className="h-9 min-h-9 rounded-lg"
-                    variant={'primary'}
-                    onClick={() => handleNewSite()}
-                  >
-                    <Icon name="Plus" className="mr-1 h-4 w-4" />
-                    New location
-                  </Button>
-                )}
-              </div>
-            </div>
-
-            {/* A location is not a label: it decides how calls behave for
-                everyone assigned to it. Three short tiles say what. */}
-            <ul className="grid gap-2.5 sm:grid-cols-3">
-              {[
-                {
-                  icon: <Clock3 className="h-4 w-4" />,
-                  title: 'The clock',
-                  text: 'Opening hours run in its timezone.',
-                },
-                {
-                  icon: <PhoneOutgoing className="h-4 w-4" />,
-                  title: 'The number shown',
-                  text: 'What people here show when they call out.',
-                },
-                {
-                  icon: <MapPinIcon className="h-4 w-4" />,
-                  title: 'The address on record',
-                  text: 'Used for local numbers and regulatory checks.',
-                },
-              ].map((item) => (
-                <li
-                  key={item.title}
-                  className="flex items-start gap-2.5 rounded-xl border border-gray-200 bg-white px-3 py-2.5"
-                >
-                  <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-ucass-primary-200 text-primary">
-                    {item.icon}
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block text-xs font-semibold text-gray-900">{item.title}</span>
-                    <span className="block text-xs text-gray-600">{item.text}</span>
-                  </span>
+            {/* A location is not a label — it decides how calls behave for
+                everyone assigned to it. Saying so here saves an admin working it
+                out from the fields. */}
+            <div className="rounded-lg border border-gray-200 bg-white p-3">
+              <p className="text-sm font-semibold text-gray-900">What a location decides</p>
+              <p className="mt-1 text-xs text-gray-600">
+                Add a location for each place your company works from — London, Dubai, Singapore —
+                all under one billing account. For everyone assigned to it, the location sets:
+              </p>
+              <ul className="mt-2 grid gap-1.5 sm:grid-cols-3">
+                <li className="text-xs text-gray-700">
+                  <span className="font-semibold text-gray-900">The clock.</span> Opening and
+                  closing times are read in the location&rsquo;s timezone.
                 </li>
-              ))}
-            </ul>
-
-            {/* The main location keeps its original card (blue top edge, its
-                own layout) - the user preferred it to the shared card. */}
+                <li className="text-xs text-gray-700">
+                  <span className="font-semibold text-gray-900">The number shown.</span> What people
+                  here display when they call out.
+                </li>
+                <li className="text-xs text-gray-700">
+                  <span className="font-semibold text-gray-900">The address on record.</span> Used
+                  when buying local numbers and for regulatory checks.
+                </li>
+              </ul>
+            </div>
+            <div id="setup-locations" className="flex items-center gap-3 rounded-xl">
+              <p className="flex items-center gap-2 text-base font-semibold capitalize tracking-wide text-gray-900">
+                <Briefcase className="h-4.5 w-4.5 text-primary" />
+                Default location
+              </p>
+            </div>
             {defaultSite ? (
               <div className="rounded-xl border-t-3 border-primary bg-white shadow-sm">
                 <div className="flex gap-3 p-4">
@@ -467,11 +378,61 @@ const CompanyInfo = () => {
               </div>
             ) : (
               <div className="rounded-xl border border-dashed border-gray-300 bg-white px-4 py-8 text-center">
-                <p className="text-sm font-semibold text-gray-900">No main location yet</p>
+                <p className="text-sm font-semibold text-gray-900">No default location found</p>
               </div>
             )}
+            <div className="mt-3 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+              <div className="flex gap-2 ">
+                <MapPin className="h-4.5 w-4.5 text-primary mt-0.75" />
 
-            <div className="flex w-full flex-col gap-3">
+                <div className="flex flex-col gap-0.5">
+                  <p className="flex items-center gap-2 text-base font-semibold capitalize tracking-wide text-gray-900">
+                    Other locations
+                  </p>
+                  <p className="text-xs text-gray-700 font-medium">
+                    Manage the physical locations or virtual boundaries associated with your
+                    account.
+                  </p>
+                </div>
+              </div>
+              <div className="flex w-full flex-col gap-2 sm:flex-row md:w-auto">
+                <div className="w-full sm:min-w-[240px]">
+                  <Input
+                    placeholder="Search sites..."
+                    className="pl-10"
+                    IconPosition="left-0 pl-2 inset-y-0"
+                    value={search}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      if (value.startsWith(' ')) return;
+                      setSearch(e.target.value);
+                    }}
+                    Icon={<SearchLine className=" text-gray-700" />}
+                  />
+                </div>
+                {/* Comparing locations is a different job from reading one, and
+                    it needs a table rather than a column of cards. */}
+                <Button
+                  className="rounded-xl"
+                  variant={'outline'}
+                  onClick={() => navigate('/admin-settings/company/location-management')}
+                >
+                  <MapPin className="mr-1 h-4 w-4" />
+                  Manage all locations
+                </Button>
+                {!isTrial && canViewSites && canAddSites && (
+                  <Button
+                    className="rounded-xl"
+                    variant={'outline'}
+                    onClick={() => handleNewSite()}
+                  >
+                    <Icon name="Plus" className="mr-1 h-4 w-4" />
+                    New location
+                  </Button>
+                )}
+              </div>
+            </div>
+            <div className="w-full flex flex-col gap-3 pb-3">
               {isSitesLoading ? (
                 <div className="rounded-xl border border-gray-200 bg-white px-4 py-8">
                   <div className="flex items-center justify-center">
@@ -479,15 +440,10 @@ const CompanyInfo = () => {
                   </div>
                 </div>
               ) : !filteredSites.length ? (
-                <div className="flex flex-col items-center gap-1 rounded-xl border border-dashed border-gray-300 bg-white px-4 py-7 text-center">
-                  <MapPin className="h-5 w-5 text-gray-400" />
-                  <p className="text-sm font-semibold text-gray-900">
-                    {search ? 'No locations match your search' : 'No other locations yet'}
-                  </p>
+                <div className="rounded-xl border border-dashed border-gray-300 bg-white px-4 py-8 text-center">
+                  <p className="text-sm font-semibold text-gray-900">No additional sites found</p>
                   <p className="text-xs text-gray-600">
-                    {search
-                      ? 'Try a different name or city.'
-                      : 'Add one for each office or region your company works from.'}
+                    Try a different search, or create a location.
                   </p>
                 </div>
               ) : (
@@ -495,20 +451,142 @@ const CompanyInfo = () => {
                   const isDefault = site?.is_default === '1';
                   const siteId = site?.site_id || site?.id || site?.uuid || '---';
                   return (
-                    <LocationCard
-                      key={site?.uuid || siteId}
-                      site={site}
-                      isMain={isDefault}
-                      canEdit={canEditSites}
-                      canDelete={canDeleteSites}
-                      isTrial={isTrial}
-                      isSettingMain={isSettingMain}
-                      onView={handleViewSite}
-                      onOfficeRules={handleOfficeRules}
-                      onEdit={handleEditSite}
-                      onMakeMain={makeMainLocation}
-                      onDelete={handleDeleteSite}
-                    />
+                    <div key={site?.uuid || siteId} className="rounded-xl bg-white p-4 shadow-sm">
+                      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-gray-200 pb-4">
+                        <div className="flex items-start gap-3">
+                          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-ucass-primary-200 text-primary">
+                            <Icon name="CompayIcon" className="h-5 w-5" />
+                          </div>
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                className="cursor-pointer text-left text-sm font-semibold leading-7 text-primary"
+                                onClick={() => handleViewSite(site)}
+                              >
+                                {site?.name || '---'}
+                              </button>
+                              {isDefault && (
+                                <span className="rounded-sm bg-ucass-primary-200 px-2 py-1 text-xs font-semibold capitalize text-primary">
+                                  Main location
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-gray-500">Location ID: {siteId}</p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {!isTrial && canEditSites && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="h-8 rounded-full px-3 text-xs"
+                              onClick={() => handleOfficeRules(site)}
+                            >
+                              Office rules
+                            </Button>
+                          )}
+                          {!isTrial && canEditSites && !isDefault && (
+                            <button
+                              type="button"
+                              disabled={isSettingMain}
+                              title="Make this the main location"
+                              className="cursor-pointer rounded-full border border-gray-200 px-3 py-1.5 text-xs font-semibold text-gray-600 hover:border-primary hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
+                              onClick={() => makeMainLocation(site)}
+                            >
+                              Make main
+                            </button>
+                          )}
+                          {!isTrial && canEditSites && (
+                            <button
+                              type="button"
+                              aria-label={`Edit ${site?.name || 'site'}`}
+                              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-gray-200 bg-gray-100 text-gray-500 hover:bg-primary hover:text-white"
+                              onClick={() => {
+                                handleEditSite(site);
+                              }}
+                            >
+                              <Icon name="EditStrokIcon" className="h-4 w-4" />
+                            </button>
+                          )}
+                          {canDeleteSites && (
+                            <button
+                              type="button"
+                              disabled={isDefault}
+                              className={`flex h-8 w-8 items-center justify-center rounded-full border ${
+                                isDefault
+                                  ? 'cursor-not-allowed border-gray-200 bg-gray-100 text-gray-300'
+                                  : 'cursor-pointer border-red-100 bg-red-100 text-red-500 hover:bg-red-500 hover:text-white'
+                              }`}
+                              onClick={() => {
+                                handleDeleteSite(site, isDefault);
+                              }}
+                            >
+                              <Icon name="TrashBin" className="h-4 w-4" />
+                            </button>
+                          )}
+                          {!canEditSites && !canDeleteSites && (
+                            <span className="text-xs font-medium text-gray-400">---</span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="mt-4 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3">
+                        <div className="flex items-start gap-2">
+                          <MapPinIcon className="h-4 w-4 text-primary" />
+                          <div>
+                            <p className="text-[11px] font-semibold capitalize tracking-wide text-gray-500">
+                              Primary Address
+                            </p>
+                            <p className="text-sm font-medium text-gray-700">
+                              {site?.address || '---'}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+                        <div className="space-y-1">
+                          <p className="text-[11px] font-semibold capitalize tracking-wide text-gray-500">
+                            Country
+                          </p>
+                          <p className="text-sm font-semibold text-gray-700">
+                            {site?.country || '---'}
+                          </p>
+                        </div>
+                        <div className="space-y-1">
+                          <p className="text-[11px] font-semibold capitalize tracking-wide text-gray-500">
+                            State
+                          </p>
+                          <p className="text-sm font-semibold text-gray-700">
+                            {site?.state || '---'}
+                          </p>
+                        </div>
+                        <div className="space-y-1">
+                          <p className="text-[11px] font-semibold capitalize tracking-wide text-gray-500">
+                            City
+                          </p>
+                          <p className="text-sm font-semibold text-gray-700">
+                            {site?.city || '---'}
+                          </p>
+                        </div>
+                        <div className="space-y-1">
+                          <p className="text-[11px] font-semibold capitalize tracking-wide text-gray-500">
+                            Postal Code
+                          </p>
+                          <p className="text-sm font-semibold text-gray-700">
+                            {site?.postal_code || '---'}
+                          </p>
+                        </div>
+                        <div className="space-y-1">
+                          <p className="text-[11px] font-semibold capitalize tracking-wide text-gray-500">
+                            Timezone
+                          </p>
+                          <p className="text-sm font-semibold text-gray-700">
+                            {site?.timezone || '---'}
+                          </p>
+                        </div>
+                      </div>
+                      <LocationFacts site={site} />
+                    </div>
                   );
                 })
               )}

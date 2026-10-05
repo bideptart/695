@@ -30,7 +30,6 @@ import {
 } from '@/lib/contact-kind';
 import { readSavedContactGroupId } from '@/lib/contact-group-response';
 import '../leads-polish.css';
-import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 interface IUploadContactProps extends DrowerProps {
   selectedGroupId?: string;
@@ -47,13 +46,6 @@ const ALLOWED_FILE_TYPES = [
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   'application/vnd.ms-excel',
 ];
-
-/* Named rather than inline in the resolver, so the form's asterisks can read
-   the same rules the submit button enforces. */
-const uploadContactsSchema = yup.object().shape({
-  groupId: yup.mixed().nullable().optional(),
-  file: yup.mixed().required('File is required'),
-});
 
 const UploadContacts: FC<IUploadContactProps> = ({
   selectedGroupId,
@@ -90,7 +82,12 @@ const UploadContacts: FC<IUploadContactProps> = ({
     reset,
     formState: { errors },
   } = useForm<any>({
-    resolver: yupResolver(uploadContactsSchema),
+    resolver: yupResolver(
+      yup.object().shape({
+        groupId: yup.mixed().nullable().optional(),
+        file: yup.mixed().required('File is required'),
+      }),
+    ),
     mode: 'all',
   });
 
@@ -106,9 +103,7 @@ const UploadContacts: FC<IUploadContactProps> = ({
        One dialog, one step, no trip to the lists page. */
     mutationFn: async (payload: any) => {
       let belongsTo = payload.belongsTo;
-      let into = payload.belongsTo
-        ? { value: payload.belongsTo, label: payload.groupLabel || '' }
-        : null;
+      let into = payload.belongsTo ? { value: payload.belongsTo, label: payload.groupLabel || '' } : null;
       if (!belongsTo && newListName.trim()) {
         /* Say which kind of list this is. The server makes a CONTACT list
            unless told otherwise, and a contact list never shows up on the
@@ -154,8 +149,7 @@ const UploadContacts: FC<IUploadContactProps> = ({
     },
     onError: (error: any) => {
       const rowErrors = readUploadRowErrors(error);
-      const message =
-        readUploadMessage(error) || error?.message || 'The file could not be uploaded.';
+      const message = readUploadMessage(error) || error?.message || 'The file could not be uploaded.';
       setUploadErrors(rowErrors);
       setUploadMessage(message);
       if (!rowErrors.length) handleAlert({ text: message, type: 'error' });
@@ -177,10 +171,7 @@ const UploadContacts: FC<IUploadContactProps> = ({
       return;
     }
     const payload = {
-      ...(data?.groupId?.value && {
-        belongsTo: data.groupId.value,
-        groupLabel: data?.groupId?.label,
-      }),
+      ...(data?.groupId?.value && { belongsTo: data.groupId.value, groupLabel: data?.groupId?.label }),
       /* What the picker says, or what the caller fixed it to — never a guess
          from the URL, which disagreed with the picker on this very screen. */
       type: kind,
@@ -245,20 +236,13 @@ const UploadContacts: FC<IUploadContactProps> = ({
         }}
       >
         <DialogContent
-          /* Sized by its content, not by a floor. `min-h-[26rem]` held the box
-             open at 416px however little was in it, and together with the
-             176px drop zone the dialog outgrew a laptop window - so it scrolled
-             and put Save below the fold. The guard on very short windows stays,
-             because a dialog whose buttons cannot be reached is worse than one
-             that scrolls. */
-          className="mcm-leads-dialog mcm-leads-upload sm:w-1/2 lg:w-1/4 p-3 max-h-[92vh] overflow-y-auto"
+          className="mcm-leads-dialog mcm-leads-upload sm:w-1/2 lg:w-1/4 p-3 min-h-[26rem] max-h-[99%] overflow-y-auto"
           showCloseButton={false}
         >
           <form
             onSubmit={handleSubmit(onSubmit)}
-            className="w-full flex flex-col gap-2 justify-between h-full"
+            className="w-full flex flex-col gap-3 justify-between h-full"
           >
-            <RequiredFieldsProvider schema={uploadContactsSchema}>
             <div className="mcm-ld-head flex flex-col gap-1.5  text-900/80 ">
               <div className="mcm-ld-title font-semibold truncate text-md flex items-center justify-between">
                 Upload {isLead ? 'Lead' : 'Contact'}
@@ -273,7 +257,7 @@ const UploadContacts: FC<IUploadContactProps> = ({
                 </div>
               </div>
             </div>
-              <div className="w-full flex flex-col gap-2">
+            <div className="w-full flex flex-col gap-3">
               <div className="flex flex-col gap-2  text-900/80 ">
                 {selectedGroupId ? (
                   /* No list picker here — the list is the screen you opened.
@@ -315,10 +299,7 @@ const UploadContacts: FC<IUploadContactProps> = ({
                         {[CONTACT_KIND.LEAD, CONTACT_KIND.CONTACT].map((option) => (
                           <div key={option} className="flex items-center gap-2">
                             <RadioGroupItem value={option} id={`upload-kind-${option}`} />
-                                <Label
-                                  htmlFor={`upload-kind-${option}`}
-                                  className="text-sm font-normal"
-                                >
+                            <Label htmlFor={`upload-kind-${option}`} className="text-sm font-normal">
                               {kindLabel(option, { plural: true })}
                             </Label>
                           </div>
@@ -340,9 +321,7 @@ const UploadContacts: FC<IUploadContactProps> = ({
                         setValue('groupId', e);
                       }}
                       label={isLead ? 'Lead list' : 'List'}
-                        placeholder={
-                          isLead ? 'Choose an existing lead list' : 'Choose an existing list'
-                        }
+                      placeholder={isLead ? 'Choose an existing lead list' : 'Choose an existing list'}
                       isClearable
                       value={watch('groupId')}
                       error={errors?.groupId?.message}
@@ -360,11 +339,9 @@ const UploadContacts: FC<IUploadContactProps> = ({
                         />
                       </div>
                     ) : null}
-                      {/* Said in one line rather than three: the dialog has a
-                          list picker, a name field, a country select, a drop
-                          zone and a footer to fit above the fold. */}
-                      <p className="mt-1 text-[11px] leading-snug text-gray-500">
-                        A CSV or Excel file with a phone column. Other columns are optional.
+                    <p className="mt-2 text-xs text-gray-500">
+                      Any CSV or Excel file with a phone column works. Names, email and consent columns are optional;
+                      common headings such as "Mobile" or "Phone Number" are understood.
                     </p>
                     {isLead ? (
                       <p className="mt-1 text-xs text-gray-500">
@@ -428,19 +405,15 @@ const UploadContacts: FC<IUploadContactProps> = ({
               <div className="flex gap-4 flex-row">
                 <label
                   htmlFor="file-upload"
-                    className={`mcm-ld-drop ${watch('file') ? 'has-file' : ''} flex items-center justify-center gap-3 w-full border-2 border-dashed border-gray-200 rounded-xl cursor-pointer bg-white hover:border-gray-400`}
+                  className={`mcm-ld-drop ${watch('file') ? 'has-file' : ''} flex flex-col items-center justify-center w-full h-44 border-2 border-dashed border-gray-200 rounded-xl cursor-pointer bg-white hover:border-gray-400`}
                 >
-                    {/* Icon beside the words, not stacked above them. Stacked,
-                        this one box ran to 124px of mostly empty dashed area and
-                        was most of the reason the dialog needed a scrollbar. */}
+                  <div className="flex flex-col items-center">
                     <UploadIcon className="mcm-ld-drop-icon w-5 h-5" />
-                    <div className="mcm-ld-drop-copy text-left">
-                      <p className="mcm-ld-drop-title text-sm text-gray-900">Upload File</p>
-                      <p className="mcm-ld-drop-hint text-sm text-gray-700">
-                        Supported Format .csv, .xlsx, .xls
-                      </p>
+
+                    <p className="mcm-ld-drop-title pt-2 text-sm text-gray-900">Upload File</p>
+                    <p className="mcm-ld-drop-hint mt-2 text-sm text-gray-700">Supported Format .csv, .xlsx, .xls</p>
                     {watch('file') && (
-                        <p className="mcm-ld-file text-sm text-primary">{watch('file')?.name}</p>
+                      <p className="mcm-ld-file mt-2 text-sm text-primary">{watch('file')?.name}</p>
                     )}
                   </div>
 
@@ -469,9 +442,7 @@ const UploadContacts: FC<IUploadContactProps> = ({
                           {item.message}
                         </li>
                       ))}
-                        {uploadErrors.length > 50 ? (
-                          <li>and {uploadErrors.length - 50} more</li>
-                        ) : null}
+                      {uploadErrors.length > 50 ? <li>and {uploadErrors.length - 50} more</li> : null}
                     </ul>
                   ) : null}
                 </div>
@@ -496,7 +467,6 @@ const UploadContacts: FC<IUploadContactProps> = ({
                 {isPending ? 'Saving...' : 'Save'}
               </Button>
             </div>
-            </RequiredFieldsProvider>
           </form>
         </DialogContent>
       </Dialog>

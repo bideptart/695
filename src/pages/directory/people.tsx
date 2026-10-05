@@ -5,7 +5,7 @@ import { Ic } from '@/components/mcm/icons';
 import SideDrawer from '@/components/custom/side-drawer';
 import UpdateForwarding from '@/pages/admin-settings/people/update-forwarding';
 import { DirectoryDrawer, DirectoryPage, EmptyRow, FilterChip, SearchChip } from './page-shell';
-import { DEFAULT_PAGE_SIZE, DirectoryPager } from './pager';
+import { DirectoryPager } from './pager';
 import CustomAvatar from '@/components/custom/custom-avatar';
 import { useConsoleDialer } from '@/pages/phone/console/dial-number';
 import { useInstantMeeting } from '@/hooks/use-instant-meeting';
@@ -198,7 +198,7 @@ const PersonRowActions = ({
         aria-label={`More actions for ${name}`}
         title="More actions"
       >
-        <MoreHorizontal className="h-5 w-5" />
+        <MoreHorizontal className="h-4 w-4" />
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
@@ -266,8 +266,10 @@ const SortHeader = ({
   );
 };
 
-/* The starting page size comes from the shared pager, so People opens at
-   the same length as every other list; the bar under the table changes it. */
+/* The default page size. It is a starting value now rather than a constant:
+   the bar under the table lets you change it, the way every other Directory
+   list does. */
+const DEFAULT_PAGE_SIZE = 50;
 
 const People = () => {
   const navigate = useNavigate();

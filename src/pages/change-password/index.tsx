@@ -9,7 +9,6 @@ import { yupResolver } from '@hookform/resolvers/yup';
 import { Icon } from '@/assets/icons/icon';
 import { handleAlert } from '@/lib/utils';
 import { changePasswordSchema } from './schema';
-import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 import Loader from '@/components/custom/loader';
 
 const ChangePassword = ({ modalState, setModalState }: any) => {
@@ -56,45 +55,35 @@ const ChangePassword = ({ modalState, setModalState }: any) => {
       <DialogContent className="w-1/4 p-3" showCloseButton={false}>
         <DialogHeader>Change Password</DialogHeader>
         <form className="flex flex-col gap-4" onSubmit={handleSubmit(handleFormSubmit)}>
-          <RequiredFieldsProvider schema={changePasswordSchema}>
-            <Input
-              onIconClick={() => togglePasswordVisibility('old_password')}
-              Icon={
-                showPassword?.old_password ? <Icon name="EyeLineOff" /> : <Icon name="EyeLine" />
-              }
-              placeholder="Enter old password"
-              label="Old Password"
-              type={showPassword?.old_password ? 'text' : 'password'}
-              {...register('old_password')}
-              error={errors?.old_password?.message}
-            />
-            <Input
-              onIconClick={() => togglePasswordVisibility('new_password')}
-              Icon={
-                showPassword?.new_password ? <Icon name="EyeLineOff" /> : <Icon name="EyeLine" />
-              }
-              placeholder="Enter new password"
-              label="New Password"
-              type={showPassword?.new_password ? 'text' : 'password'}
-              {...register('new_password')}
-              error={errors?.new_password?.message}
-            />
-            <Input
-              onIconClick={() => togglePasswordVisibility('confirm_password')}
-              Icon={
-                showPassword?.confirm_password ? (
-                  <Icon name="EyeLineOff" />
-                ) : (
-                  <Icon name="EyeLine" />
-                )
-              }
-              placeholder="Enter confirm password"
-              label="Confirm Password"
-              type={showPassword?.confirm_password ? 'text' : 'password'}
-              {...register('confirm_password')}
-              error={errors?.confirm_password?.message}
-            />
-          </RequiredFieldsProvider>
+          <Input
+            onIconClick={() => togglePasswordVisibility('old_password')}
+            Icon={showPassword?.old_password ? <Icon name="EyeLineOff" /> : <Icon name="EyeLine" />}
+            placeholder="Enter old password"
+            label="Old Password"
+            type={showPassword?.old_password ? 'text' : 'password'}
+            {...register('old_password')}
+            error={errors?.old_password?.message}
+          />
+          <Input
+            onIconClick={() => togglePasswordVisibility('new_password')}
+            Icon={showPassword?.new_password ? <Icon name="EyeLineOff" /> : <Icon name="EyeLine" />}
+            placeholder="Enter new password"
+            label="New Password"
+            type={showPassword?.new_password ? 'text' : 'password'}
+            {...register('new_password')}
+            error={errors?.new_password?.message}
+          />
+          <Input
+            onIconClick={() => togglePasswordVisibility('confirm_password')}
+            Icon={
+              showPassword?.confirm_password ? <Icon name="EyeLineOff" /> : <Icon name="EyeLine" />
+            }
+            placeholder="Enter confirm password"
+            label="Confirm Password"
+            type={showPassword?.confirm_password ? 'text' : 'password'}
+            {...register('confirm_password')}
+            error={errors?.confirm_password?.message}
+          />
           <div className="flex justify-end gap-2 mt-2">
             <Button type="button" variant={'outline'} onClick={() => setModalState(false)}>
               Cancel

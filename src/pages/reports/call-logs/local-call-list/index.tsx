@@ -1,7 +1,6 @@
 import { timeStringToSeconds } from '@/pages/performance/format';
 import { describeCallRouting, parseCallRoutingRecord } from '@/lib/call-routing-record';
 import TableManager from '@/components/custom/table-manager';
-import RowActionsMenu, { type RowAction } from '@/components/custom/row-actions-menu';
 import { useRef, useState } from 'react';
 import { Icon } from '@/assets/icons/icon';
 import { ReportsPageLayout } from '../../reports-content-layout';
@@ -14,7 +13,7 @@ import { CALL_DIRECTIONS, FORWARD_ICONS } from '@/pages/dashboard/constant';
 import CustomTooltip from '@/components/custom/custom-tooltip';
 import NumberWithFlag from '@/components/custom/number-with-flag';
 import AudioModal from '@/pages/phone/audio-dialog';
-import { Loader2, MessageSquare, Phone } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { ACTIVITYLIST } from '@/components/activity-list/constants';
 
 import { handleStatus } from '../constant';
@@ -344,30 +343,34 @@ const LocalCallList = () => {
           chatDisabled = true;
         }
 
-        const actions: RowAction[] = [
-          {
-            key: 'call',
-            group: 'Reach them',
-            label: 'Call',
-            icon: Phone,
-            disabled: callDisabled,
-            hint: callTooltipText,
-            onSelect: () => handleMakeCall(data),
-          },
-          {
-            key: 'chat',
-            group: 'Reach them',
-            label: 'Chat',
-            icon: MessageSquare,
-            disabled: chatDisabled,
-            hint: chatTooltipText,
-            onSelect: () => handleChat(data),
-          },
-        ];
-
-        /* The row's actions behind one ⋯ button, the same button and menu as
-           the Contacts list. */
-        return <RowActionsMenu actions={actions} />;
+        return (
+          <span className="flex text-center gap-2 items-center">
+            <CustomTooltip text={callTooltipText} side="top">
+              <span
+                className={`${
+                  callDisabled
+                    ? 'bg-gray-200 text-gray-400 cursor-not-allowed'
+                    : 'bg-green-100 text-green-500 hover:bg-green-400 hover:text-white cursor-pointer'
+                } flex items-center justify-center rounded-full w-8 h-8`}
+                onClick={() => !callDisabled && handleMakeCall(data)}
+              >
+                <Icon name="PhoneIcon" className="w-4 h-4" />
+              </span>
+            </CustomTooltip>
+            <CustomTooltip text={chatTooltipText} side="top">
+              <span
+                className={`${
+                  chatDisabled
+                    ? 'bg-gray-200 text-gray-400 cursor-not-allowed'
+                    : 'bg-primary/20 text-primary hover:bg-primary hover:text-white cursor-pointer'
+                } flex items-center justify-center rounded-full w-8 h-8`}
+                onClick={() => !chatDisabled && handleChat(data)}
+              >
+                <Icon name="MessageIcon" className="w-4 h-4" />
+              </span>
+            </CustomTooltip>
+          </span>
+        );
       },
     },
   ];

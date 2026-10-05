@@ -94,11 +94,6 @@ type Props = {
   voicemailsToday: number;
   serviceGoalText: string;
   serviceGoalPercent: number | null;
-  /* Home's board is the live tiles only: the volume chart now lives in
-     Communication Overview, and the queues have a card of their own beside
-     Top performers. Left unset the board renders whole, as it does anywhere
-     else it is used. */
-  tilesOnly?: boolean;
 };
 
 const LiveFloor = ({
@@ -113,7 +108,6 @@ const LiveFloor = ({
   voicemailsToday,
   serviceGoalText,
   serviceGoalPercent,
-  tilesOnly = false,
 }: Props) => {
   const navigate = useNavigate();
   /* A fixed window: the chart does not zoom. */
@@ -311,7 +305,6 @@ const LiveFloor = ({
       </div>
 
       {/* ── chart ────────────────────────────────────────────────────────── */}
-      {tilesOnly ? null : (
       <FloorChart
         mode={range === 'today' ? 'live' : 'days'}
         points={range === 'today' ? liveSamples : dayPoints}
@@ -322,12 +315,10 @@ const LiveFloor = ({
         zoomable={false}
         hidden={hidden}
       />
-      )}
 
     </section>
 
-      {tilesOnly ? null : (
-      /* ── queues: its own card, not part of the live floor board ─────────── */
+      {/* ── queues: its own card, not part of the live floor board ─────────── */}
       <section className="ops-board ops-queues-card h4-span-12 h3-rise" aria-label="Queues">
       <div className="ops-queues">
         <div className="ops-queues-head">
@@ -437,7 +428,6 @@ const LiveFloor = ({
         )}
       </div>
     </section>
-      )}
     </>
   );
 };

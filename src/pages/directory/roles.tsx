@@ -1,7 +1,6 @@
-import { Fragment, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Copy, Eye, MoreHorizontal, Pencil, Shield, Trash2, Users, type LucideIcon } from 'lucide-react';
 import { deleteCustomRole, getUserList, userRolesList } from '@/services/api';
 import { handleAlert } from '@/lib/utils';
 import { useUser } from '@/hooks/use-user';
@@ -12,14 +11,6 @@ import {
   DialogDescription,
   DialogTitle,
 } from '@/components/ui/dialog';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import AddNewRole from '@/pages/admin-settings/roles/add-new-role';
@@ -34,7 +25,7 @@ import {
   roleDisplayName,
 } from '@/pages/admin-settings/roles/role-names';
 import { DirectoryPage, EmptyRow, SearchChip } from './page-shell';
-import { DEFAULT_PAGE_SIZE, DirectoryPager, pageSlice } from './pager';
+import { DirectoryPager, pageSlice } from './pager';
 
 /**
  * Directory ▸ Roles — what people are allowed to do.
@@ -81,75 +72,6 @@ const usersOn = (role: Role) =>
 /** A predefined role belongs to the platform and cannot be edited or removed. */
 const isSystemRole = (role: Role) => role?.company_uuid === 'PREDEFINED' || Boolean(role?.predefined_key);
 
-type RoleAction = {
-  key: string;
-  label: string;
-  icon: LucideIcon;
-  onSelect: () => void;
-  danger?: boolean;
-  separated?: boolean;
-};
-
-/* One "More" button per row instead of up to five separate icon buttons,
-   in the same shape as People's row menu - a row that can assign, view,
-   duplicate, edit AND delete a role was five circles wide before this,
-   which read as a different, busier product than the rest of Directory. */
-const RoleRowActions = ({
-  items,
-  name,
-}: {
-  items: Array<RoleAction | false | '' | null | undefined>;
-  name: string;
-}) => {
-  const list = items.filter((item): item is RoleAction => Boolean(item));
-  if (!list.length) return null;
-  return (
-    <DropdownMenu modal={false}>
-      <DropdownMenuTrigger
-        className="mcm-rowact mcm-rowact-more"
-        aria-label={`More actions for ${name}`}
-        title="More actions"
-      >
-        <MoreHorizontal className="h-5 w-5" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="end"
-        sideOffset={6}
-        collisionPadding={16}
-        className="w-52 overflow-y-auto rounded-xl border border-gray-200 bg-white p-1.5 shadow-[0_12px_32px_-8px_rgba(15,23,42,0.25)]"
-      >
-        <DropdownMenuLabel className="truncate px-2 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400">
-          {name}
-        </DropdownMenuLabel>
-        {list.map((item, index) => {
-          const ItemIcon = item.icon;
-          return (
-            <Fragment key={item.key}>
-              {item.separated && index > 0 && !list[index - 1]?.separated ? (
-                <DropdownMenuSeparator className="my-1 bg-gray-100" />
-              ) : null}
-              <DropdownMenuItem
-                onSelect={item.onSelect}
-                className={`flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-[13px] ${
-                  item.danger
-                    ? 'text-red-600 focus:bg-red-50 focus:text-red-700'
-                    : 'text-gray-700 focus:bg-gray-100 focus:text-gray-900'
-                }`}
-              >
-                <ItemIcon
-                  className={`h-4 w-4 shrink-0 ${item.danger ? 'text-red-500' : 'text-gray-400'}`}
-                  strokeWidth={1.75}
-                />
-                <span className="min-w-0 flex-1">{item.label}</span>
-              </DropdownMenuItem>
-            </Fragment>
-          );
-        })}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-};
-
 const Roles = () => {
   const queryClient = useQueryClient();
   const { user } = useUser();
@@ -171,7 +93,7 @@ const Roles = () => {
   const [deleting, setDeleting] = useState<Role | null>(null);
 
   const [page, setPage] = useState(0);
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const [pageSize, setPageSize] = useState(25);
   const { data: listed = [], isPending, refetch, isFetching } = useQuery({
     queryKey: ['rolesList', 'directoryRoles'],
     queryFn: () => userRolesList({ page: 1, limit: 200 }),
@@ -341,100 +263,135 @@ const Roles = () => {
                       {owner && role?.user_count === undefined ? '—' : usersOn(role)}
                     </td>
                     <td>
-                      {/* The owner role is read-only on purpose: the server
-                          decides what ADMIN can do, and assigning it from
-                          here is refused by the assign dialog anyway. */}
-                      {owner ? (
-                        <span className="list-row-sub">Cannot be changed</span>
-                      ) : (
-                        <RoleRowActions
-                          name={roleDisplayName(role?.name)}
-                          items={[
-                            /* `!owner` on assign, view and duplicate: the same
-                               rules as today's row buttons - none of them is
-                               offered on the Account Owner role. */
-                            isAdmin &&
-                              !owner && {
-                              key: 'assign',
-                              label: `Assign people to ${roleDisplayName(role?.name)}`,
-                              icon: Users,
-                              onSelect: () => setAssigning(role),
-                            },
-                            /* Looking at a built-in role: Manager, Agent and
-                               Sub-admin had only "assign people", so there was
-                               no way to see what they actually permit. The
-                               drawer already copes - it hides its Save button
-                               for a platform role, so opening one is read-only
-                               without any extra work. It simply had nothing to
-                               open it. */
-                            isAdmin &&
-                              system &&
-                              !owner && {
-                                key: 'view',
-                                label: `See what ${roleDisplayName(role?.name)} can do`,
-                                icon: Eye,
-                                onSelect: () => setEditing(role),
-                              },
-                            /* Copying any role into one you own. A built-in
-                               role cannot be edited - its owner is the literal
-                               string PREDEFINED, shared by every company on
-                               the platform - so this is the way forward:
-                               "Manager, but without billing" without
-                               rebuilding it from nothing. Passing the role
-                               WITHOUT its uuid is what makes this a copy
-                               rather than an edit. */
-                            isAdmin &&
-                              !owner && {
-                              key: 'duplicate',
-                              label: system
+                      <span className="flex items-center gap-1">
+                        {/* The owner role is read-only on purpose: the server
+                            decides what ADMIN can do, and assigning it from
+                            here is refused by the assign dialog anyway. */}
+                        {owner ? (
+                          <span className="list-row-sub">Cannot be changed</span>
+                        ) : null}
+                        {isAdmin && !owner ? (
+                          <button
+                            type="button"
+                            className="mini"
+                            title={`Assign people to ${roleDisplayName(role?.name)}`}
+                            aria-label={`Assign people to ${roleDisplayName(role?.name)}`}
+                            onClick={() => setAssigning(role)}
+                          >
+                            <Ic n="users" size={12} />
+                          </button>
+                        ) : null}
+                        {/* Looking at a built-in role.
+
+                            Manager, Agent and Sub-admin showed one button —
+                            assign people — and nothing else, so there was no way
+                            to see what they actually permit. The drawer already
+                            copes: it hides its Save button for a platform role,
+                            so opening one is read-only without any extra work.
+                            It simply had nothing to open it. */}
+                        {isAdmin && system && !owner ? (
+                          <button
+                            type="button"
+                            className="mini"
+                            title={`See what ${roleDisplayName(role?.name)} can do`}
+                            aria-label={`See what ${roleDisplayName(role?.name)} can do`}
+                            onClick={() => setEditing(role)}
+                          >
+                            <Ic n="eye" size={12} />
+                          </button>
+                        ) : null}
+
+                        {/* Copying any role into one you own.
+
+                            A built-in role cannot be edited, and that is right:
+                            its owner is the literal string PREDEFINED rather
+                            than any company, so it is shared by every company on
+                            the platform and changing it would change it for all
+                            of them. What was missing was the way forward —
+                            "Manager, but without billing" meant rebuilding it
+                            from nothing.
+
+                            Passing the role WITHOUT its uuid is what makes this
+                            a copy rather than an edit: the form sends a uuid
+                            only when it has one. Leaving the company off is what
+                            brings the Save button back. */}
+                        {isAdmin && !owner ? (
+                          <button
+                            type="button"
+                            className="mini"
+                            title={
+                              system
                                 ? `Make my own copy of ${roleDisplayName(role?.name)}`
-                                : `Duplicate ${roleDisplayName(role?.name)}`,
-                              icon: Copy,
-                              onSelect: () =>
-                                setEditing({
-                                  name: `${roleDisplayName(role?.name)} (copy)`,
-                                  description: roleDisplayDescription(
-                                    role?.name,
-                                    role?.description,
-                                  ),
-                                  permission: (role as any)?.permission,
-                                  role_uuid: role?.role_uuid,
-                                } as Role),
-                            },
-                            /* Predefined roles belong to the platform - the
-                               platform's own screen refuses these too. */
-                            isAdmin &&
-                              !system && {
-                                key: 'edit',
-                                label: `Edit ${role?.name}`,
-                                icon: Pencil,
-                                onSelect: () => setEditing(role),
-                              },
-                            /* C1's per-company tree, added after the menu was
-                               built: the same toggle the row button had, so the
-                               panel under the table opens and closes as before. */
-                            isAdmin &&
-                              !owner && {
-                                key: 'tune',
-                                label: 'Tune for this company',
-                                icon: Shield,
-                                onSelect: () =>
-                                  setTuningRole((open) =>
-                                    open === String(role?.name || '') ? '' : String(role?.name || ''),
-                                  ),
-                              },
-                            isAdmin &&
-                              !system && {
-                                key: 'delete',
-                                label: `Delete ${role?.name}`,
-                                icon: Trash2,
-                                danger: true,
-                                separated: true,
-                                onSelect: () => setDeleting(role),
-                              },
-                          ]}
-                        />
-                      )}
+                                : `Duplicate ${roleDisplayName(role?.name)}`
+                            }
+                            aria-label={`Duplicate ${roleDisplayName(role?.name)}`}
+                            onClick={() =>
+                              setEditing({
+                                /* The name people see, not the one stored. A copy
+                                   of Manager opened as "MANAGER (copy)" carrying
+                                   "Default features for MANAGER (Ultimate)" --
+                                   the platform's own wording for a role this
+                                   company never named that. The list shows the
+                                   friendly name; the copy has to agree with it
+                                   or the rename only went half way. */
+                                name: `${roleDisplayName(role?.name)} (copy)`,
+                                description: roleDisplayDescription(
+                                  role?.name,
+                                  role?.description,
+                                ),
+                                permission: (role as any)?.permission,
+                                role_uuid: role?.role_uuid,
+                              } as Role)
+                            }
+                          >
+                            <Ic n="copy" size={12} />
+                          </button>
+                        ) : null}
+
+                        {/* Predefined roles belong to the platform — the
+                            platform's own screen refuses these too. */}
+                        {isAdmin && !system ? (
+                          <button
+                            type="button"
+                            className="mini"
+                            title={`Edit ${role?.name}`}
+                            aria-label={`Edit ${role?.name}`}
+                            onClick={() => setEditing(role)}
+                          >
+                            <Ic n="sliders" size={12} />
+                          </button>
+                        ) : null}
+                        {/* C1's per-company tree. The panel feature-detects the
+                            server half and stays read-only, saying so, until it
+                            is there — see company-role-tree-panel.tsx. */}
+                        {isAdmin && !owner ? (
+                          <button
+                            type="button"
+                            className="mini"
+                            title={`Tune ${roleDisplayName(role?.name)} for this company`}
+                            aria-label={`Tune ${roleDisplayName(role?.name)} for this company`}
+                            aria-expanded={tuningRole === String(role?.name || '')}
+                            onClick={() =>
+                              setTuningRole((open) =>
+                                open === String(role?.name || '') ? '' : String(role?.name || ''),
+                              )
+                            }
+                          >
+                            <Ic n="shield" size={12} />
+                          </button>
+                        ) : null}
+                        {isAdmin && !system ? (
+                          <button
+                            type="button"
+                            className="mini"
+                            title={`Delete ${role?.name}`}
+                            aria-label={`Delete ${role?.name}`}
+                            onClick={() => setDeleting(role)}
+                          >
+                            <Ic n="trash" size={12} />
+                          </button>
+                        ) : null}
+                      </span>
                     </td>
                   </tr>
                 );

@@ -3,7 +3,6 @@ import Timer from '@/components/timer';
 import { getMonitoringCallTimestamp, isMonitoringCallForForwardValue } from '@/pages/monitoring/live-call-helpers';
 import type { QRow } from './qp-utils';
 import { agoText, belowGoal, clock, plural } from './qp-utils';
-import InfoTip from '@/pages/performance/info-tip';
 
 /**
  * PANELS (sheet 2): Standouts, Members and Queue events. The first two are
@@ -81,25 +80,24 @@ export const Standouts = ({
       <div className="qp-card-head">
         <h3>Standouts</h3>
         {withSla.length ? (
-          <InfoTip tip="Queues answering fewer calls inside their target wait than their goal asks for.">
-            <span className={`qp-badge ${breaches ? 'warn' : 'ok'}`}>
-              {breaches ? `${plural(breaches, 'queue', 'queues')} below goal` : 'All on goal'}
-            </span>
-          </InfoTip>
+          <span
+            className={`qp-badge ${breaches ? 'warn' : 'ok'}`}
+            title="Queues whose service level is under their own goal"
+          >
+            {breaches ? `${plural(breaches, 'queue', 'queues')} below goal` : 'All on goal'}
+          </span>
         ) : null}
       </div>
       <ul className="qp-standouts">
         {items.map((it) => (
           <li key={it.key}>
-            <InfoTip tip={it.hint}>
-              <button type="button" onClick={it.onClick} aria-disabled={!it.onClick}>
-                <span className="main">
-                  <span className="k">{it.label}</span>
-                  <span className="v">{it.value}</span>
-                </span>
-                <span className={`qp-mono m ${it.tone}`}>{it.metric}</span>
-              </button>
-            </InfoTip>
+            <button type="button" onClick={it.onClick} aria-disabled={!it.onClick} title={it.hint}>
+              <span className="main">
+                <span className="k">{it.label}</span>
+                <span className="v">{it.value}</span>
+              </span>
+              <span className={`qp-mono m ${it.tone}`}>{it.metric}</span>
+            </button>
           </li>
         ))}
       </ul>
@@ -128,12 +126,10 @@ export const Members = ({ counts, onAgents }: { counts: MemberCounts; onAgents: 
           Agents ›
         </button>
       </div>
-      <InfoTip tip="Queue members on duty now. Someone in several queues counts once.">
-        <div className="qp-members-head">
-          <b className="qp-mono">{online}</b>
-          <span>of {plural(counts.seats, 'member', 'members')} online</span>
-        </div>
-      </InfoTip>
+      <div className="qp-members-head" title="Queue members signed in right now, counted once each">
+        <b className="qp-mono">{online}</b>
+        <span>of {plural(counts.seats, 'member', 'members')} online</span>
+      </div>
       <div className="qp-split" role="img" aria-label={`${counts.onCall} on a call, ${counts.available} available, ${counts.away} busy, ${counts.offline} offline`}>
         <i className="call" style={{ width: w(counts.onCall) }} />
         <i className="available" style={{ width: w(counts.available) }} />
@@ -141,13 +137,11 @@ export const Members = ({ counts, onAgents }: { counts: MemberCounts; onAgents: 
       </div>
       <ul className="qp-members-legend">
         {rows.map((r) => (
-          <InfoTip key={r.key} tip={r.hint}>
-            <li>
-              <i className={r.key} aria-hidden="true" />
-              <span>{r.label}</span>
-              <b className="qp-mono">{r.value}</b>
-            </li>
-          </InfoTip>
+          <li key={r.key} title={r.hint}>
+            <i className={r.key} aria-hidden="true" />
+            <span>{r.label}</span>
+            <b className="qp-mono">{r.value}</b>
+          </li>
         ))}
       </ul>
     </section>

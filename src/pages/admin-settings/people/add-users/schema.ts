@@ -1,4 +1,8 @@
-import { personName, requiredEmail, requiredExtension, requiredString } from '@/schema/common';
+import {
+  requiredEmail,
+  requiredExtension,
+  requiredString,
+} from '@/schema/common';
 import * as yup from 'yup';
 
 export const schemaValidationForAddUser = yup.object().shape({
@@ -8,8 +12,8 @@ export const schemaValidationForAddUser = yup.object().shape({
       yup.object().shape({
         /* One letter is a name. "Li", "Ng", "Xu", "Bo" and "Oz" are people, and
            a three-character minimum turned them away at the door. */
-        first_name: personName('First name', 1, 50),
-        last_name: personName('Last name', 1, 50),
+        first_name: requiredString('First name', 1, 50),
+        last_name: requiredString('Last name', 1, 50),
         email: requiredEmail(),
         role: yup
           .object({
@@ -77,12 +81,14 @@ export const schemaValidationForAddIndividualPassword = yup.object().shape({
             'Password cannot start or end with a space',
             (value) => !value || value === value.trim(),
           )
-          .test('not-email', "Password cannot be the person's e-mail address", function (value) {
-            const email = String(this.parent?.email || '')
-              .trim()
-              .toLowerCase();
-            return !value || !email || value.toLowerCase() !== email;
-          }),
+          .test(
+            'not-email',
+            'Password cannot be the person\'s e-mail address',
+            function (value) {
+              const email = String(this.parent?.email || '').trim().toLowerCase();
+              return !value || !email || value.toLowerCase() !== email;
+            },
+          ),
         confirm_password: yup
           .string()
           .required('Confirm password is required')

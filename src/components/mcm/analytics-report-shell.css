@@ -4,36 +4,12 @@
 
 .analytics-report-page,
 .mcm-page.analytics-standard {
-  --analytics-canvas: 1400px;
+  --analytics-canvas: 1280px;
   --analytics-gutter: 34px;
   --analytics-radius: 20px;
   background: linear-gradient(180deg, #e9edf6 0, #f4f6fa 420px) #f4f6fa;
   color: var(--ink, #101728);
   font-family: var(--sans, 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif);
-}
-/* The canvas grows with the window. A flat 1280px cap left every Analytics
-   tab sitting in the middle third of a 15"/16" Mac or an external display,
-   with a wide empty gutter down each side. Every width rule below derives
-   from this one variable, so retiering it here widens all of them at once.
-   Same tiers as Queue performance and the Operations dashboard, so the
-   areas line up as the window grows. */
-@media (min-width: 1600px) {
-  .analytics-report-page,
-  .mcm-page.analytics-standard {
-    --analytics-canvas: 1600px;
-  }
-}
-@media (min-width: 1800px) {
-  .analytics-report-page,
-  .mcm-page.analytics-standard {
-    --analytics-canvas: 1760px;
-  }
-}
-@media (min-width: 2000px) {
-  .analytics-report-page,
-  .mcm-page.analytics-standard {
-    --analytics-canvas: 1900px;
-  }
 }
 
 .analytics-report-page {
@@ -74,9 +50,7 @@
   background:
     radial-gradient(120% 140% at 0% 0%, rgba(43, 89, 245, 0.07) 0%, rgba(43, 89, 245, 0) 55%),
     var(--surface, #fff);
-  box-shadow:
-    0 1px 2px rgba(16, 23, 40, 0.04),
-    0 12px 28px -16px rgba(16, 23, 40, 0.16);
+  box-shadow: 0 1px 2px rgba(16, 23, 40, 0.04), 0 12px 28px -16px rgba(16, 23, 40, 0.16);
 }
 
 .analytics-report-page__header::before,
@@ -150,26 +124,15 @@
   min-width: 0;
 }
 
-/* Sizes come from the Directory toolbar (.contacts-toolbar, mcm-page.css):
-   30px controls, 8px corners. The 38px square forced on every button here
-   squeezed text buttons such as "New schedule" into a 38px box. */
 .analytics-report-page__filters .filters > button {
   flex: none;
+  width: 38px;
+  height: 38px;
 }
 
-/* Plain selects and date fields get the same 30px chip as the search box. */
-.analytics-report-page__filters.contacts-toolbar select,
-.analytics-report-page__filters.contacts-toolbar .mcm-date-input {
-  height: 30px;
-  min-height: 30px;
-  border: 1px solid var(--line, #dfe5f0);
-  border-radius: 8px;
-  background-color: var(--surface, #fff);
-  font-size: 12px;
-}
-.analytics-report-page__filters.contacts-toolbar label {
-  font-size: 12px;
-  color: var(--ink-2, #3d4a63);
+.analytics-report-page__filters :is(input, select, button, [role='combobox']) {
+  min-height: 38px;
+  border-radius: 12px;
 }
 
 .analytics-report-page__body {
@@ -184,9 +147,7 @@
   border: 1px solid var(--line, #e3e7f0);
   border-radius: 18px;
   background: var(--surface, #fff);
-  box-shadow:
-    0 1px 2px rgba(16, 23, 40, 0.04),
-    0 12px 28px -18px rgba(16, 23, 40, 0.15);
+  box-shadow: 0 1px 2px rgba(16, 23, 40, 0.04), 0 12px 28px -18px rgba(16, 23, 40, 0.15);
 }
 
 .analytics-report-page__body > * {
@@ -214,15 +175,11 @@
   min-width: 0;
 }
 
-/* Every tab's body sits on the same left edge as the header above it and the
-   same distance below it. The tabs used to add their own 22px gutter on top
-   of this one, so content stepped in from the header; and the wallboards
-   (video, AI, call queue) sat flush under it with no gap at all. */
 .analytics-standard__content > :not(.qp) {
   width: calc(100% - (var(--analytics-gutter) * 2));
   max-width: calc(var(--analytics-canvas) - (var(--analytics-gutter) * 2));
-  margin: 20px auto 0;
-  padding-bottom: 28px;
+  margin-right: auto;
+  margin-left: auto;
 }
 
 .mcm-page.analytics-standard > .page-bar + .page-band {
@@ -288,124 +245,5 @@
 
 .dark .analytics-report-page,
 .dark .mcm-page.analytics-standard {
-  background: linear-gradient(180deg, #10182a 0, var(--ground, #0a0f1a) 420px)
-    var(--ground, #0a0f1a);
-}
-
-/* Compact frame (every Reports page since 3 Oct; ReportsPageLayout's default). The full header, the 30px gaps and the 34px
-   gutters took about 250px before the table started, so on a laptop window
-   the call list showed a single row. Same look, less height: title and
-   filters on one line, the hint dropped, tighter spacing. */
-/* One scrollbar for the page, one inside the table. The frame used to fit
-   the window and let the white card scroll on its own, so a short window had
-   three scrollbars (card, table, page). The page now scrolls; the card is as
-   tall as what it holds; the table keeps its own height and scroll. */
-.analytics-report-page--compact {
-  align-items: flex-start;
-  overflow-x: hidden;
-  overflow-y: auto;
-}
-
-.analytics-report-page--compact .analytics-report-page__canvas {
-  flex: 1 0 auto;
-  min-height: auto;
-  gap: 14px;
-  padding: 18px 26px;
-}
-
-.analytics-report-page--compact .analytics-report-page__header {
-  padding: 14px 20px;
-  border-radius: 16px;
-}
-
-.analytics-report-page--compact .analytics-report-page__heading h1 {
-  margin: 0 0 2px;
-  font-size: 22px;
-}
-
-/* Report picture beside the title (only pages that pass one), grouped with
-   the heading so the header row stays title-left, filters-right. */
-.analytics-report-page__icon {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  background: linear-gradient(135deg, rgba(43, 89, 245, 0.14), rgba(123, 147, 255, 0.1));
-  color: #2b59f5;
-}
-
-.analytics-report-page__icon svg {
-  width: 22px;
-  height: 22px;
-}
-
-.analytics-report-page__title-group {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  min-width: 0;
-}
-
-.dark .analytics-report-page__icon {
-  background: rgba(43, 89, 245, 0.2);
-  color: #9db1ff;
-}
-
-.analytics-report-page--compact .analytics-report-page__hint {
-  display: none;
-}
-
-.analytics-report-page--compact .analytics-report-page__body {
-  flex: none;
-  overflow: visible;
-  padding: 12px;
-}
-
-@media (max-width: 900px) {
-  .analytics-report-page--compact .analytics-report-page__canvas {
-    padding: 14px 16px;
-  }
-}
-
-/* Scrollbars you can see. index.css draws every scrollbar 4px wide and 3px
-   high, so the report page's own scroll (right edge) and each report
-   table's side scroll were all but invisible. */
-.analytics-report-page--compact::-webkit-scrollbar,
-.analytics-report-page .table-scroll::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-
-.analytics-report-page--compact::-webkit-scrollbar-track,
-.analytics-report-page .table-scroll::-webkit-scrollbar-track {
-  border-radius: 999px;
-  background: #eef1f6;
-}
-
-.analytics-report-page--compact::-webkit-scrollbar-thumb,
-.analytics-report-page .table-scroll::-webkit-scrollbar-thumb {
-  border: 2px solid #eef1f6;
-  border-radius: 999px;
-  background: #a3adbf;
-}
-
-.analytics-report-page--compact::-webkit-scrollbar-thumb:hover,
-.analytics-report-page .table-scroll::-webkit-scrollbar-thumb:hover {
-  background: #7c879b;
-}
-
-.analytics-report-page .table-scroll::-webkit-scrollbar-corner {
-  background: #eef1f6;
-}
-
-/* Report tables on the scrolling page: as tall as their rows, up to nearly a
-   window, then they scroll inside. TableManager sizes its table from where it
-   first appears (window height minus its top), which on a page that scrolls
-   left most tables 260px tall with the page's own scroll hidden behind. */
-.analytics-report-page--compact .analytics-report-page__body .table-scroll {
-  height: auto !important;
-  max-height: max(400px, calc(100vh - 230px));
+  background: linear-gradient(180deg, #10182a 0, var(--ground, #0a0f1a) 420px) var(--ground, #0a0f1a);
 }

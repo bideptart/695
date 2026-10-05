@@ -65,8 +65,6 @@ const COUNTRY_OPTIONS: Option[] = (countryList || []).map((country: any) => ({
 }));
 
 interface CompanyRecordProps {
-  /* Shown beside the address (the company logo on Company & Locations). */
-  aside?: React.ReactNode;
   companyInfo?: any;
   /* The default location. Used only on older servers, as a fallback source
      for the company name - see `name` below. */
@@ -82,7 +80,7 @@ const Field = ({ label, value }: { label: string; value?: string }) => (
 
 const text = (value: unknown): string => `${value ?? ''}`.trim();
 
-const CompanyRecord = ({ companyInfo, defaultSite, aside }: CompanyRecordProps) => {
+const CompanyRecord = ({ companyInfo, defaultSite }: CompanyRecordProps) => {
   const [copied, setCopied] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   /* Older servers only. Set once the admin route has actually refused a save,
@@ -95,7 +93,10 @@ const CompanyRecord = ({ companyInfo, defaultSite, aside }: CompanyRecordProps) 
      server has no such endpoint and the settings-row copy is used instead.
      No retries: a 404 is an answer, and a real failure should be shown at
      once rather than after three quiet attempts. */
-  const { data: selfOutcome, isLoading: isProbing } = useQuery<CompanySelfOutcome>({
+  const {
+    data: selfOutcome,
+    isLoading: isProbing,
+  } = useQuery<CompanySelfOutcome>({
     queryKey: COMPANY_SELF_QUERY_KEY,
     queryFn: fetchCompanySelfRecord,
     staleTime: 5 * 60 * 1000,
@@ -247,9 +248,7 @@ const CompanyRecord = ({ companyInfo, defaultSite, aside }: CompanyRecordProps) 
      reported differently: claiming "saved" when only half of it landed is how
      someone finds out months later that their invoices carry the old name. */
   const { mutate: save, isPending } = useMutation({
-    mutationFn: async (
-      values: any,
-    ): Promise<{ path: 'self' | 'fallback'; billingUpdated: boolean }> => {
+    mutationFn: async (values: any): Promise<{ path: 'self' | 'fallback'; billingUpdated: boolean }> => {
       const changed: CompanySelfChanges = values.changed;
 
       if (!usesFallback) {
@@ -465,9 +464,7 @@ const CompanyRecord = ({ companyInfo, defaultSite, aside }: CompanyRecordProps) 
               options={cityOptions}
               value={watch('city')}
               isDisabled={!stateValue}
-              handleChange={(option: any) =>
-                setValue('city', option || null, { shouldDirty: true })
-              }
+              handleChange={(option: any) => setValue('city', option || null, { shouldDirty: true })}
             />
 
             <Input
@@ -491,13 +488,11 @@ const CompanyRecord = ({ companyInfo, defaultSite, aside }: CompanyRecordProps) 
           </div>
         </form>
       ) : (
-        /* The name is already the card's title; repeating it as a field read
-           as a second record. The address is what this card adds. */
-        <div className="mt-4 flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
-          <div className="min-w-0 flex-1">
+        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <Field label="Company name" value={name} />
+          <div className="lg:col-span-2">
             <Field label="Registered address" value={addressLine} />
           </div>
-          {aside ? <div className="shrink-0">{aside}</div> : null}
         </div>
       )}
     </div>
