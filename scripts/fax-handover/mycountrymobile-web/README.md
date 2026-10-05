@@ -13,7 +13,7 @@ mycountrymobile-web's main taken on 1 Oct), which shares that history.
    - the docs.
    It leaves out `backend-patches/fax-hardening` and
    `backend-patches/addon-catalogue`, which mycountrymobile-web already has.
-   On the rehearsal this made 215 new files and replaced 9 older fax files.
+   On the rehearsal: 217 new files, 9 older fax files replaced, 6 already identical.
 2. `pdf-lib` 1.17.1 is added to `package.json`: the fax cover page needs it.
 3. `fax-wiring-paths.txt` - 6 shared files whose fax parts the module calls:
    - the fax API calls in `src/services/api/index.tsx`, and their routes in
