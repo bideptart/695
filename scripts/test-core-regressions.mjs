@@ -64,6 +64,17 @@ try {
   copyFileSync(join(root, 'tests', 'conference-member-identity-test.cjs'), join(tests, 'conference-member-identity-test.cjs'));
   run(process.execPath, [join(tests, 'conference-member-identity-test.cjs')]);
 
+  /* My Phone, round 2: the Do Not Disturb schedule and priority callers -
+     masking, validation, safe reading of a stored value, what the save adds,
+     and that the immediate DND switch keeps both keys. A block of its own so
+     it merges cleanly; it reuses the save-confirmed-dnd bundle made above. */
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/lib/phone-dnd-extras.ts', '--bundle', '--platform=node', '--format=cjs',
+    `--outfile=${join(tests, 'phone-dnd-extras.build.cjs')}`,
+  ]);
+  copyFileSync(join(root, 'tests', 'phone-dnd-extras-test.cjs'), join(tests, 'phone-dnd-extras-test.cjs'));
+  run(process.execPath, [join(tests, 'phone-dnd-extras-test.cjs')]);
+
   /* The pricing page rendered, not just the libraries under it. Its own runner
      compiles the component tree fresh, so it is spawned from the repo rather
      than copied into the scratch fixture. Added 19 Sep, after a merge left the
@@ -245,6 +256,17 @@ try {
   ]);
   copyFileSync(join(root, 'tests', 'server-enforcement-amendments-test.cjs'), join(tests, 'server-enforcement-amendments-test.cjs'));
   run(process.execPath, [join(tests, 'server-enforcement-amendments-test.cjs')]);
+  /* My Account › Notifications, round 2: the per-browser pop-up and sound
+     choices (defaults are today's behaviour) and the shape of the personal
+     `settings.voicemail_notify`. A block of its own so it merges cleanly. */
+  for (const name of ['notification-prefs', 'personal-voicemail-notify']) {
+    run(join(root, 'node_modules/.bin/esbuild'), [
+      `src/lib/${name}.ts`, '--bundle', '--platform=node', '--format=cjs',
+      `--outfile=${join(tests, `${name}.build.cjs`)}`,
+    ]);
+  }
+  copyFileSync(join(root, 'tests', 'notification-prefs-test.cjs'), join(tests, 'notification-prefs-test.cjs'));
+  run(process.execPath, [join(tests, 'notification-prefs-test.cjs')]);
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);

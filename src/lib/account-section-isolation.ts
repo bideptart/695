@@ -356,13 +356,14 @@ export const staleKeys = ({ loadedValue, freshValue, owns }: StaleCheckInput): S
   return { changedElsewhere, stale: changedElsewhere.length > 0 };
 };
 
-/* ---- The seven account pages --------------------------------------------- */
+/* ---- The seven account pages (eight save contracts) ----------------------- */
 
 export type AccountPageId =
   | 'profile'
   | 'preferences'
   | 'phone'
   | 'notifications'
+  | 'notificationsVoicemailEmail'
   | 'greetings'
   | 'security'
   | 'authentication';
@@ -420,14 +421,41 @@ export const ACCOUNT_PAGES: Record<AccountPageId, AccountPageContract> = {
        32 rows — is NOT, and is the key this screen must carry through untouched.
        Posting it was a real bug once: it moved the person's queue rows to On
        Break whenever the stored status was not "online", so saving a ring time
-       could log an agent out of their queues. */
-    owns: ['forward_calls', 'incoming_calls', 'outgoing_calls', 'busy_action', 'dnd'],
+       could log an agent out of their queues.
+       `dnd_schedule` and `priority_callers` (round 2, 5 Oct 2026) are owned
+       too: the Do Not Disturb schedule and the priority-callers card, built in
+       its request object by `buildDndExtrasPayload` (lib/phone-dnd-extras.ts).
+       Stored, not yet read by the switch. */
+    owns: [
+      'forward_calls',
+      'incoming_calls',
+      'outgoing_calls',
+      'busy_action',
+      'dnd',
+      'dnd_schedule',
+      'priority_callers',
+    ],
   },
   notifications: {
     url: '/account/notifications',
     writes: 'column',
     column: 'notification_settings',
     owns: ['voicemail', 'missed', 'sms', 'forgot_password'],
+  },
+  notificationsVoicemailEmail: {
+    url: '/account/notifications',
+    /* The Notifications screen's second save (round 2, 5 Oct 2026): the
+       "Email me my voicemails" card. It cannot go in `notification_settings`
+       - the server flattens that column and keeps only its four events x four
+       channels - so it is the person-level `voicemail_notify` key of
+       `settings`, the home settings-features.ts already names for it. It owns
+       that one key and nothing else: every other `settings` key belongs to
+       Preferences or to no screen, and the rebase carries them through
+       untouched. Preferences does NOT own it either, so a Preferences save
+       carries it through in turn. */
+    writes: 'column',
+    column: 'settings',
+    owns: ['voicemail_notify'],
   },
   greetings: {
     url: '/account/greetings',

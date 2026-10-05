@@ -27,6 +27,7 @@ import {
   type RecordingSources,
 } from '@/services/jitsi/browser-recorder';
 import { cameraHeight, mediaPrefs } from '@/lib/meeting-media-prefs';
+import { notificationSoundVolume } from '@/lib/notification-prefs';
 import moment from 'moment';
 import { createContext, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -450,6 +451,9 @@ const handleHandRaised = (state: any, user: any, val: string) => {
       handRaisedIds.push(user?._id);
 
       const audio = new Audio(HandRaiseNotify);
+      /* "Message notification" on My Account › Notifications: 100% is the
+         level it always played at; muted is silent. */
+      audio.volume = notificationSoundVolume('message', 1);
       audio.play().catch((err) => console.warn('Audio play error:', err));
     }
   } else {
@@ -2966,6 +2970,9 @@ export const JitsiContextProvider = ({ children }: { children: ReactNode }) => {
               // Show browser notification to host when user requests to join from lobby
               if (state.isHost && document.visibilityState !== 'visible') {
                 showPushNotification({
+                  /* A meeting pop-up, not governed by My Account ›
+                     Notifications: shows as it always has. */
+                  category: 'meetings',
                   title: 'New Lobby Request',
                   body: `${participant._displayName || 'A participant'} is requesting to join the meeting`,
                   icon: mainSiteInfo?.fav_icon || mainSiteInfo?.small_logo,
