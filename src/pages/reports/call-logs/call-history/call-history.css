@@ -92,9 +92,3 @@
 .dark .mcm-call-actions__divider {
   background: rgba(255, 255, 255, 0.1);
 }
-
-/* Internal calls have nothing to block, so Block renders nothing; the
-   divider in front of it would then be left dangling at the end. */
-.mcm-call-actions__divider:last-child {
-  display: none;
-}

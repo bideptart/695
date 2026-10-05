@@ -23,7 +23,6 @@ import { Accordion, AccordionItem, AccordionTrigger } from '@/components/ui/acco
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { useUser } from '@/hooks/use-user';
 import { getRoutePrefetchHandlers } from '@/router/route-prefetch';
-import './sidebar-polish.css';
 interface GreetingSidebarItem {
   title: string;
   path: string;
@@ -165,8 +164,8 @@ const Sidebar = () => {
     return item?.visible !== false;
   });
   return (
-    <div className="mcm-cmpnav flex w-full overflow-x-auto overflow-y-hidden md:h-[calc(100vh_-_8.5rem)] md:flex-col md:overflow-y-auto md:overflow-x-hidden">
-      <div className="mcm-cmpnav-list flex h-full min-w-max flex-row gap-1 p-2 md:min-w-0 md:flex-col md:gap-0 md:p-0">
+    <div className="flex w-full overflow-x-auto overflow-y-hidden md:h-[calc(100vh_-_8.5rem)] md:flex-col md:overflow-y-auto md:overflow-x-hidden">
+      <div className="flex h-full min-w-max flex-row gap-1 p-2 md:min-w-0 md:flex-col md:gap-0 md:p-0">
         {sideBarItems?.map(({ type, icon = '', path, title, value, enabled }, index: number) => {
           if (type === 'accordion') {
             return (
@@ -215,8 +214,7 @@ const Tile = ({ title, path, icon, isAccordionTrigger = false, enabled }: any) =
 
   return (
     <div
-      /* mcm-cmpnav-* : the Campaign sidebar's row look (sidebar-polish.css). */
-      className={`mcm-cmpnav-item${isActive ? ' is-active' : ''}${!isEnabled ? ' is-locked' : ''} flex h-10 min-w-max items-center gap-2 rounded-lg border border-transparent px-3 cursor-pointer md:h-14 md:w-full md:min-w-0 md:rounded-none md:border-0 ${isActive ? 'text-primary bg-ucass-primary-200/50 border-primary md:border-r-2 md:border-r-primary' : 'text-gray-900/80 hover:bg-gray-50'} ${!isEnabled ? 'text-gray-400 opacity-60' : ''}`}
+      className={`flex h-10 min-w-max items-center gap-2 rounded-lg border border-transparent px-3 cursor-pointer md:h-14 md:w-full md:min-w-0 md:rounded-none md:border-0 ${isActive ? 'text-primary bg-ucass-primary-200/50 border-primary md:border-r-2 md:border-r-primary' : 'text-gray-900/80 hover:bg-gray-50'} ${!isEnabled ? 'text-gray-400 opacity-60' : ''}`}
       {...getRoutePrefetchHandlers(path)}
       onClick={handleClick}
     >
