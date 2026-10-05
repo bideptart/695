@@ -20,7 +20,11 @@
  * Three honest states while loading: "Checking..." until the server answers,
  * then the list, "No trusted devices", or - on a server without the endpoint -
  * a Coming soon note. Zero rows are never shown as a fact before the answer
- * arrives. */
+ * arrives.
+ *
+ * My Account redesign (3 Oct 2026): the cards wear the account look (acct-card,
+ * acct-dev rows, TRUSTED / SIGNED OUT / EXPIRES IN nD tags), and "Sign out of
+ * all other devices" asks before it acts. Every call is the same as before. */
 
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useMemo, useState } from 'react';
@@ -29,17 +33,17 @@ import { LucideMonitor, LucideShieldCheck, LucideSmartphone, LogOut, ShieldCheck
 
 import { Button } from '@/components/ui/button';
 import Loader from '@/components/custom/loader';
+import AlertConfirm from '@/components/custom/alert-confirm';
 import { useUser } from '@/hooks/use-user';
 import { getDeviceId, handleAlert } from '@/lib/utils';
-import { NotAppliedFlag, LiveFlag } from '@/pages/settings/not-applied-note';
 import '@/components/mcm/mcm-page.css';
 
 import {
   TRUSTED_DEVICES_QUERY_KEY,
   describeListError,
-  listTrustedDevices,
   revokeAllTrustedDevices,
   revokeTrustedDevice,
+  trustedDevicesQuery,
 } from './trusted-devices-api';
 import {
   countOtherDevices,
@@ -49,11 +53,14 @@ import {
   formatWhen,
   isThisDevice,
   sortDevices,
+  trustExpiresSoon,
   twoStepLabel,
   type TrustedDeviceRow,
   type TwoStepStatus,
 } from './trusted-devices-logic';
 
+/* The account card: title with the shield, an optional status chip, the
+   one-line intro under it, and the card's own action on the right. */
 const Card = ({
   title,
   badge,
@@ -67,15 +74,15 @@ const Card = ({
   aside?: React.ReactNode;
   children?: React.ReactNode;
 }) => (
-  <div className="flex flex-col gap-3 bg-white p-4 rounded-lg border border-gray-200">
-    <div className="flex sm:flex-row flex-col sm:items-center justify-between gap-4">
-      <div className="flex flex-col gap-1 sm:w-2/3 w-full">
-        <p className="flex items-center gap-2 text-gray-900 font-semibold text-sm">
-          <ShieldCheck className="h-4 w-4 text-primary" />
+  <div className="acct-card">
+    <div className="acct-card-h">
+      <div className="min-w-0 flex-1">
+        <h3 className="acct-card-title">
+          <ShieldCheck aria-hidden="true" />
           {title}
           {badge}
-        </p>
-        <p className="text-gray-500 text-xs">{intro}</p>
+        </h3>
+        <p className="acct-card-sub">{intro}</p>
       </div>
       {aside}
     </div>
@@ -97,78 +104,80 @@ const DeviceRow = ({
   busy: boolean;
 }) => {
   const isPhone = row.device_type === 'A' || row.device_type === 'I';
+  const expiresIn = trustExpiresSoon(row);
   return (
-    <div className="border p-3 flex sm:flex-row flex-col gap-2 rounded-lg sm:justify-between bg-white">
-      <div className="flex items-start gap-3 w-full">
-        <span className="w-8 min-w-8 h-8 rounded-sm bg-ucass-primary-200 text-primary p-1.5 flex items-center justify-center">
-          {isPhone ? <LucideSmartphone className="w-4 h-4" /> : <LucideMonitor className="w-4 h-4" />}
-        </span>
-        <div className="flex flex-col gap-0.5 w-full">
-          <p className="text-gray-900 font-medium text-sm flex items-center gap-2 flex-wrap">
-            {row.label}
-            {thisDevice ? (
-              <span className="inline-flex items-center gap-1 text-green-700 text-xs font-medium">
-                <LucideShieldCheck className="w-3.5 h-3.5" /> This device
-              </span>
-            ) : null}
-            {row.trusted ? (
-              <span className="mcm-setcard-badge is-on">Trusted</span>
-            ) : (
-              <span className="mcm-setcard-badge is-off">Not trusted</span>
-            )}
-            {row.signed_in ? null : <span className="mcm-setcard-badge is-off">Signed out</span>}
-          </p>
-          <p className="text-gray-600 text-xs">{describeTrust(row, new Date(), twoStep)}</p>
-          {/* Four stacked lines became one. The worst of them printed the raw
-              user-agent - "Mozilla/5.0 (Windows NT 10.0; Win64; x64)
-              AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0
-              Safari/537.36" - wrapped across two lines, under a title that
-              already says "Chrome on Windows". Nobody reads that string; the
-              one person who ever needs it, needs it exactly once. It is behind
-              the mark at the end of the line, and everything else now sits on a
-              single row of facts. */}
-          <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-gray-500">
-            {row.ip_address ? <span>IP {row.ip_address}</span> : null}
-            {row.last_seen ? <span>Last seen {formatWhen(row.last_seen)}</span> : null}
-            {row.trusted && row.trusted_until ? (
-              <span>Trusted until {formatWhen(row.trusted_until)}</span>
-            ) : null}
-            {row.user_agent || row.first_seen ? (
-              <Tooltip>
-                <TooltipTrigger
-                  type="button"
-                  aria-label="Device details"
-                  className="flex cursor-pointer items-center text-gray-400 transition-colors hover:text-gray-600"
-                >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-3.5">
-                    <circle cx="12" cy="12" r="9" />
-                    <path d="M12 16v-4M12 8h.01" strokeLinecap="round" />
-                  </svg>
-                </TooltipTrigger>
-                <TooltipContent side="bottom" align="start" className="mcm-infotip">
-                  {row.first_seen ? <span className="block">First seen {formatWhen(row.first_seen)}</span> : null}
-                  {row.user_agent ? (
-                    <span className="mt-1 block break-all font-mono text-[11px] leading-snug">
-                      {row.user_agent}
-                    </span>
-                  ) : null}
-                </TooltipContent>
-              </Tooltip>
-            ) : null}
-          </p>
+    <div className="acct-dev acct-sec-dev">
+      <span className="acct-dev-i" aria-hidden="true">
+        {isPhone ? <LucideSmartphone /> : <LucideMonitor />}
+      </span>
+      <div className="acct-dev-m">
+        <div className="acct-dev-t">
+          <b>{row.label}</b>
+          {thisDevice ? (
+            <span className="acct-this">
+              <LucideShieldCheck aria-hidden="true" /> This device
+            </span>
+          ) : null}
+          {row.trusted ? (
+            <span className="acct-tag strong live">Trusted</span>
+          ) : (
+            <span className="acct-tag strong">Not trusted</span>
+          )}
+          {expiresIn !== null ? (
+            <span className="acct-tag strong warn">
+              {expiresIn <= 0 ? 'Trust ended' : `Expires in ${expiresIn}d`}
+            </span>
+          ) : null}
+          {row.signed_in ? null : <span className="acct-tag strong">Signed out</span>}
+        </div>
+        <p className="acct-dev-desc">{describeTrust(row, new Date(), twoStep)}</p>
+        {/* Four stacked lines became one. The worst of them printed the raw
+            user-agent - "Mozilla/5.0 (Windows NT 10.0; Win64; x64)
+            AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0
+            Safari/537.36" - wrapped across two lines, under a title that
+            already says "Chrome on Windows". Nobody reads that string; the
+            one person who ever needs it, needs it exactly once. It is behind
+            the mark at the end of the line, and everything else now sits on a
+            single row of facts. */}
+        <div className="acct-dev-meta">
+          {row.ip_address ? <span>IP {row.ip_address}</span> : null}
+          {row.last_seen ? <span>Last seen {formatWhen(row.last_seen)}</span> : null}
+          {row.trusted && row.trusted_until ? (
+            <span>Trusted until {formatWhen(row.trusted_until)}</span>
+          ) : null}
+          {row.user_agent || row.first_seen ? (
+            <Tooltip>
+              <TooltipTrigger
+                type="button"
+                aria-label="Device details"
+                className="flex cursor-pointer items-center text-gray-400 transition-colors hover:text-gray-600"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-3.5">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M12 16v-4M12 8h.01" strokeLinecap="round" />
+                </svg>
+              </TooltipTrigger>
+              <TooltipContent side="bottom" align="start" className="mcm-infotip">
+                {row.first_seen ? <span className="block">First seen {formatWhen(row.first_seen)}</span> : null}
+                {row.user_agent ? (
+                  <span className="mt-1 block break-all font-mono text-[11px] leading-snug">
+                    {row.user_agent}
+                  </span>
+                ) : null}
+              </TooltipContent>
+            </Tooltip>
+          ) : null}
         </div>
       </div>
-      <div className="flex items-center">
-        <Button
-          variant="outline"
-          disabled={busy}
-          onClick={() => onRevoke(row)}
-          className="flex items-center justify-center whitespace-nowrap"
-          title={describeRevoke(thisDevice, twoStep)}
-        >
-          Revoke
-        </Button>
-      </div>
+      <Button
+        variant="outline"
+        disabled={busy}
+        onClick={() => onRevoke(row)}
+        className="flex flex-none items-center justify-center whitespace-nowrap"
+        title={describeRevoke(thisDevice, twoStep)}
+      >
+        Revoke
+      </Button>
     </div>
   );
 };
@@ -177,6 +186,9 @@ const TrustedDevices = () => {
   const { user } = useUser();
   const queryClient = useQueryClient();
   const [pendingId, setPendingId] = useState<string | null>(null);
+  /* "Sign out of all other devices" used to fire on one click. It asks first
+     now; the call it makes is unchanged. */
+  const [confirmRevokeAll, setConfirmRevokeAll] = useState(false);
 
   const ctx = useMemo(
     () => ({
@@ -186,11 +198,9 @@ const TrustedDevices = () => {
     [user?.device_token],
   );
 
-  const { data, isLoading, isError, error, refetch } = useQuery({
-    queryKey: TRUSTED_DEVICES_QUERY_KEY,
-    queryFn: listTrustedDevices,
-    retry: false,
-  });
+  /* Same key, function and options as before. The page's Security checkup
+     observes this same cache entry, so it is still one request. */
+  const { data, isLoading, isError, error, refetch } = useQuery(trustedDevicesQuery);
 
   const rows = useMemo(
     () => (data?.kind === 'ok' ? sortDevices(data.list.devices, ctx) : []),
@@ -228,11 +238,11 @@ const TrustedDevices = () => {
   const absent = data?.kind === 'absent';
 
   const twoStepBadge = isLoading ? null : absent ? (
-    <NotAppliedFlag>Coming soon</NotAppliedFlag>
+    <span className="acct-chip warn">Coming soon</span>
   ) : twoStepLabel(twoStep) === 'Active' ? (
-    <LiveFlag>Active</LiveFlag>
+    <span className="acct-chip on">Active</span>
   ) : (
-    <span className="mcm-setcard-badge is-off">Off</span>
+    <span className="acct-chip">Off</span>
   );
 
   return (
@@ -268,7 +278,7 @@ const TrustedDevices = () => {
             variant="destructiveOutline"
             className="whitespace-nowrap"
             disabled={isLoading || absent || isError || revokingAll || others === 0}
-            onClick={() => revokeAll()}
+            onClick={() => setConfirmRevokeAll(true)}
             title={others === 0 ? 'No other devices to sign out.' : `Signs out ${others} other device(s).`}
           >
             <LogOut className="w-4 h-4" />
@@ -276,30 +286,30 @@ const TrustedDevices = () => {
           </Button>
         }
       >
-        {isLoading ? (
-          <div className="flex items-center gap-2 text-gray-500 text-xs py-2">
-            <Loader variant="blue" size="sm" /> Checking…
-          </div>
-        ) : absent ? (
-          <p className="mcm-notsaved" role="status">
-            <strong>Coming soon</strong>
-            <span>
-              This server cannot list trusted devices yet. Until it can, use the sessions list below to
-              sign a device out.
-            </span>
-          </p>
-        ) : isError ? (
-          <div className="flex items-center justify-between gap-3 text-xs text-red-700">
-            <span>{describeListError(error)}</span>
-            <Button variant="outline" size="sm" onClick={() => refetch()}>
-              Try again
-            </Button>
-          </div>
-        ) : rows.length === 0 ? (
-          <p className="text-gray-500 text-xs py-1">No trusted devices.</p>
-        ) : (
-          <div className="flex flex-col gap-2">
-            {rows.map((row) => (
+        <div className="acct-devlist">
+          {isLoading ? (
+            <div className="flex items-center gap-2 py-1 text-xs text-gray-500">
+              <Loader variant="blue" size="sm" /> Checking…
+            </div>
+          ) : absent ? (
+            <p className="mcm-notsaved" role="status">
+              <strong>Coming soon</strong>
+              <span>
+                This server cannot list trusted devices yet. Until it can, use the sessions list below to
+                sign a device out.
+              </span>
+            </p>
+          ) : isError ? (
+            <div className="flex items-center justify-between gap-3 text-xs text-red-700">
+              <span>{describeListError(error)}</span>
+              <Button variant="outline" size="sm" onClick={() => refetch()}>
+                Try again
+              </Button>
+            </div>
+          ) : rows.length === 0 ? (
+            <p className="acct-empty">No trusted devices.</p>
+          ) : (
+            rows.map((row) => (
               <DeviceRow
                 key={row.id}
                 row={row}
@@ -308,10 +318,26 @@ const TrustedDevices = () => {
                 onRevoke={revokeOne}
                 busy={revoking && pendingId === row.id}
               />
-            ))}
-          </div>
-        )}
+            ))
+          )}
+        </div>
       </Card>
+
+      <AlertConfirm
+        open={confirmRevokeAll}
+        setOpen={setConfirmRevokeAll}
+        headerText="Sign out of all other devices?"
+        descriptionTextComp={
+          <span className="block text-sm">
+            {`Signs out ${others} other device${others === 1 ? '' : 's'}. You stay signed in here.`}
+          </span>
+        }
+        confirmBtnText="Sign out"
+        onConfirm={() => {
+          setConfirmRevokeAll(false);
+          revokeAll();
+        }}
+      />
     </>
   );
 };
