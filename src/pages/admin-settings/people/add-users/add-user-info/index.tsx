@@ -203,9 +203,14 @@ const AddUserInfo = ({
   /* The same person typed twice, or somebody who is already here. The platform
      cannot find either — two unsaved rows are not "taken" yet, and its check
      spans every company it hosts rather than just this one. */
+  /* Keyed on the typed values: react-hook-form changes `users` in place, so
+     the array itself never looked different and the check never re-ran. */
+  const clashKey = JSON.stringify(
+    ((users as any[]) || []).map((u) => [u?.email, u?.extension, u?.phone]),
+  );
   const clashes = useMemo(
     () => findInviteClashes({ rows: users, roster, removed: removedPeople }),
-    [users, roster, removedPeople],
+    [clashKey, roster, removedPeople],
   );
   const { user_info = {} } = user || {};
   /* The phone box starts on the chosen location's country, not always the US. */
