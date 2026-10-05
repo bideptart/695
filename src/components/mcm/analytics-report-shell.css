@@ -281,7 +281,7 @@
     var(--ground, #0a0f1a);
 }
 
-/* Compact frame (every Reports page since 3 Oct; ReportsPageLayout's default). The full header, the 30px gaps and the 34px
+/* Compact frame (Call history). The full header, the 30px gaps and the 34px
    gutters took about 250px before the table started, so on a laptop window
    the call list showed a single row. Same look, less height: title and
    filters on one line, the hint dropped, tighter spacing. */
@@ -388,13 +388,4 @@
 
 .analytics-report-page .table-scroll::-webkit-scrollbar-corner {
   background: #eef1f6;
-}
-
-/* Report tables on the scrolling page: as tall as their rows, up to nearly a
-   window, then they scroll inside. TableManager sizes its table from where it
-   first appears (window height minus its top), which on a page that scrolls
-   left most tables 260px tall with the page's own scroll hidden behind. */
-.analytics-report-page--compact .analytics-report-page__body .table-scroll {
-  height: auto !important;
-  max-height: max(400px, calc(100vh - 230px));
 }

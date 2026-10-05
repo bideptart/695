@@ -5,15 +5,12 @@ import '@/components/mcm/analytics-report-shell.css';
 export const ReportsPageLayout = ({
   children,
   filters,
-  /* Every report page now scrolls as a page (one scrollbar on the right)
-     with the table keeping its own scroll; see analytics-report-shell.css. */
-  compact = true,
+  compact = false,
   icon: PageIcon,
 }: {
   children: React.ReactNode;
   filters?: React.ReactNode;
-  /* Page scrolls, card grows, tables scroll inside, tighter header. On by
-     default; pass compact={false} for the old fitted frame. */
+  /* Tighter header and spacing, for a page whose table needs the height. */
   compact?: boolean;
   /* Picture beside the title, the same one the report has in the sidebar. */
   icon?: LucideIcon;
