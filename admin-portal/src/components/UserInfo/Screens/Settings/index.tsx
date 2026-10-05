@@ -85,9 +85,13 @@ const Settings = () => {
   }, [planListData, companyInfo]);
 
   return (
-    <section className="bg-white border rounded-lg border-grey-300 h-full w-[calc(100%_-_13rem)] flex flex-col p-3 gap-4 overflow-y-auto">
-      <div className="flex flex-col rounded-lg border border-grey-300 px-3 py-5 w-full items-center">
-        <div className="xxl:w-2/5 xl:w-3/5 lg:w-2/3 md:w-2/3 sm:w-2/3 xs:w-2/3 mx-auto gap-5 flex flex-col">
+    <section className="bg-white border flex flex-col p-3 gap-4 overflow-y-auto sm:p-4" data-testid="company-settings">
+      <div className="min-w-0">
+        <h2 className="text-[16px]! font-semibold leading-5 text-secondary">Wallet</h2>
+        <div className="text-[12.5px] leading-[18px] text-grey-700">Add to or take from this company's wallet, in whole dollars.</div>
+      </div>
+      <div className="flex flex-col rounded-2xl border border-[#e4e9f1] px-3 py-5 w-full items-center sm:px-5">
+        <div className="w-full sm:w-5/6 lg:w-2/3 xxl:w-1/2 mx-auto gap-5 flex flex-col">
           {/* <div className="flex gap-3 w-full">
             <CustomSelect
               label="Change Plan Duration:"
@@ -162,18 +166,18 @@ const Settings = () => {
                             extraClasses="w-[20%]"
                         />
                     </div> */}
-          <div className="flex gap-3 w-full">
+          <div className="flex max-sm:flex-col gap-3 w-full sm:items-center">
             <TextInput
               label="Add Fund:"
-              direction="flex-row w-full"
-              labelExtraClasses="whitespace-nowrap w-[30%]"
-              mainClasses="gap-4"
+              direction="max-sm:flex-col sm:flex-row w-full"
+              labelExtraClasses="whitespace-nowrap sm:w-[30%]"
+              mainClasses="max-sm:gap-1.5 sm:gap-4"
               type="number"
               max={"6"}
               maxLengthToValidate={4}
               inputmode="numeric"
               pattern="^[1-9][0-9]*$"
-              containerWidth="w-[70%]"
+              containerWidth="w-full sm:w-[70%]"
               value={settingState.addFund ?? ""}
               onChange={(e: any) => {
                 setType("1");
@@ -188,7 +192,7 @@ const Settings = () => {
               disabled={!settingState.addFund}
               submitText="Save"
               isPending={isPending && type == "1"}
-              extraClasses="w-[20%]"
+              extraClasses="w-full sm:w-[20%] sm:min-w-24"
               onClick={() => {
                 mutate({
                   type: "add_fund",
@@ -198,13 +202,13 @@ const Settings = () => {
               }}
             />
           </div>
-          <div className="flex gap-3 w-full">
+          <div className="flex max-sm:flex-col gap-3 w-full sm:items-center">
             <TextInput
               label="Deduct Fund:"
-              direction="flex-row w-full"
-              labelExtraClasses="whitespace-nowrap w-[30%]"
-              mainClasses="gap-4"
-              containerWidth="w-[70%]"
+              direction="max-sm:flex-col sm:flex-row w-full"
+              labelExtraClasses="whitespace-nowrap sm:w-[30%]"
+              mainClasses="max-sm:gap-1.5 sm:gap-4"
+              containerWidth="w-full sm:w-[70%]"
               type="number"
               maxLengthToValidate={4}
               min="1"
@@ -222,7 +226,7 @@ const Settings = () => {
               btnType="button"
               submitText="Save"
               disabled={!settingState.deductFund}
-              extraClasses="w-[20%]"
+              extraClasses="w-full sm:w-[20%] sm:min-w-24"
               onClick={() => {
                 mutate({
                   type: "deduct_fund",

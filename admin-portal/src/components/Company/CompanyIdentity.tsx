@@ -35,7 +35,8 @@ import { idInPath } from "../BackOffice/words";
 import { leaveQuestions } from "@/lib/leaveGuard";
 import { setCloseDrawer } from "@/services/redux/drawerSlice";
 import { ROUTE as INFO_ROUTE } from "../UserInfo/route";
-import { companyFacts, detailsOpenAtFirst, earliestUserAsk, initialsOf, readDetailsChoice, readOwner, readPlace, readRecordCounts, writeDetailsChoice, type Owner } from "./companyIdentity";
+import { companyFacts, detailsOpenAtFirst, initialsOf, readDetailsChoice, readPlace, readRecordCounts, writeDetailsChoice, type Owner } from "./companyIdentity";
+import { useCompanyOwner } from "./useCompanyOwner";
 
 const KEPT = { staleTime: 60_000, gcTime: 5 * 60_000, refetchOnWindowFocus: false, refetchOnReconnect: false, retry: false } as const;
 const NOT_AVAILABLE = "Not available";
@@ -179,12 +180,7 @@ export const CompanyHeading = ({
 const FRAME = "flex min-w-0 items-start gap-2.5 rounded-xl border border-[#e4e9f1] bg-[#f8fbfd] px-3 py-2.5";
 
 const OwnerCard = ({ uuid, detailsOpen }: { uuid: string; detailsOpen: boolean }) => {
-  const owner = useQuery({
-    queryKey: ["companyIdentity", "owner", uuid],
-    queryFn: () => ask({ method: INFO_ROUTE.COMPANY_MEMBER_LIST.METHOD, url: INFO_ROUTE.COMPANY_MEMBER_LIST.URL, data: earliestUserAsk(uuid) }),
-    select: readOwner,
-    ...KEPT,
-  });
+  const owner = useCompanyOwner(uuid);
 
   if (owner.isPending) {
     return (

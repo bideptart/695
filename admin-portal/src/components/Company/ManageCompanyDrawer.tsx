@@ -289,6 +289,8 @@ const ManageCompanyDrawer = ({ initialData }) => {
     if (res?.data?.balance !== undefined) setCompany((prev) => ({ ...prev, amount: res.data.balance }));
     queryClient.invalidateQueries({ queryKey: ["getCompanyList"] });
     queryClient.invalidateQueries({ queryKey: ["companyOpsHistory", uuid] });
+    /* The company's own pages show its plan, status and wallet in their header. */
+    queryClient.invalidateQueries({ queryKey: ["getCompanyInfo", uuid] });
   };
   const run = (mutateAsync, reset) => async (payload) => {
     try {

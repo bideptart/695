@@ -4,7 +4,12 @@ import { useOutletContext } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Icon } from "@/assets";
 import { Search } from "@/Widgets";
-import { CommonButton, CommonTable } from "@/components";
+import { CommonButton } from "@/components";
+import { Filter, Hash, RefreshCw } from "lucide-react";
+import ResponsiveTable from "@/components/BackOffice/ResponsiveTable";
+import { numberWords } from "@/components/BackOffice/words";
+import { Pill } from "@/components/BackOffice/Pill";
+import { TabFrame, ToolButton, DayCell, TextCell, NotSent } from "../../TabFrame";
 import { DID_NUMBER_FILTER_FIELDS } from "@/constants";
 import { deleteVirtualNumber, getVirtualNumbers } from "../../action";
 import { FormSelect, ConfirmationAlert } from "@/Widgets";
@@ -65,94 +70,65 @@ const VirtualNumber = () => {
     },
   ];
 
+  /* What kind of number, said in words; nothing guessed where the answer is silent. */
+  const TYPE_WORDS = { L: "Local", M: "Mobile", T: "Toll free" };
+
   const callColumns = [
     {
       header: "Number",
       accessor: "did_number",
-    },
-    {
-      header: "Country",
-      accessor: "did_country",
-    },
-    {
-      header: "Plan Date",
-      isSubHeader: true,
-      subHeader: (
-        <div className="flex justify-center pt-1">
-          <small className="border-r border-white last:border-0 pr-2 leading-none font-normal w-1/2 text-center">
-            Start
-          </small>
-          <small className="border-r border-white last:border-0 px-2 leading-none font-normal w-1/2 text-center">
-            Renewal
-          </small>
-        </div>
+      cell: (val, data) => (
+        <span className="flex min-w-0 flex-col leading-5">
+          <span className="whitespace-nowrap tabular-nums text-[13px] font-semibold text-secondary">{numberWords(val) ?? <NotSent />}</span>
+          {data?.did_country ? <span className="truncate text-[12px] leading-4 text-grey-700">{data.did_country}</span> : null}
+        </span>
       ),
-      accessor: "buy_date",
-      // cell: (val, data) => `${val} - ${val}`,
-      cell: (val, data) => {
-        return (
-          <div className="flex items-center justify-center">
-            <small className="border-r border-white last:border-0 pr-2 leading-none font-normal w-1/3 flex justify-center">
-              {val || "--"}
-            </small>
-            <small className="border-r border-white last:border-0 px-2 leading-none font-normal w-2/5 text-center">
-              {data?.renewal_date || "--"}
-            </small>
-          </div>
-        );
-      },
     },
     {
       header: "Type",
       accessor: "did_type",
-      cell: (_, _val) => {
-        return _val?.did_type === "L" ? "Local" : _val?.did_type === "M" ? 'Mobile' : _val?.did_type === "T" ? "Toll Free" : "--";
-      },
+      cell: (val) => (TYPE_WORDS[val] ? <TextCell value={TYPE_WORDS[val]} /> : <NotSent />),
     },
     {
-      header: "Assign To",
-      accessor: "User",
+      header: "Assigned to",
+      accessor: "user_details",
       cell: (_, props) => {
-        const username = props?.user_details?.first_name ? (
-          `${props?.user_details?.first_name}${props?.user_details?.last_name ? ` ${props?.user_details?.last_name}` : ""
-          }`
-        ) : (
-          <p className="text-primary">{"None"}</p>
-        );
-        return username;
+        const name = [props?.user_details?.first_name, props?.user_details?.last_name].filter(Boolean).join(" ");
+        return name ? <TextCell value={name} strong /> : <NotSent>Nobody</NotSent>;
       },
     },
     {
       header: "Site",
-      accessor: "type",
-      cell: (_, _val) => {
-        return _val?.site_data?.name ?? "--";
-      },
+      accessor: "site_data",
+      cell: (_, _val) => <TextCell value={_val?.site_data?.name} />,
     },
     {
-      header: "Billable",
-      accessor: "type",
-      cell: (_, _val) => {
-        return _val?.type === "P" ? "Paid" : "Free";
-      },
+      header: "Bought",
+      accessor: "buy_date",
+      cell: (val) => <DayCell value={val} />,
     },
     {
-      header: "Forwarded Status",
+      header: "Renews",
       accessor: "renewal_date",
-      cell: (props, data) => {
-        return data?.forward_call_actions ? (
-          "Forwarded"
-        ) : (
-          <p className="text-primary">{"None"}</p>
-        );
-      },
+      cell: (val) => <DayCell value={val} />,
+    },
+    {
+      header: "Billing",
+      accessor: "type",
+      cell: (_, _val) =>
+        _val?.type === "P" ? <Pill tone="blue">Paid</Pill> : _val?.type ? <Pill tone="slate">Free</Pill> : <NotSent />,
+    },
+    {
+      header: "Forwarding",
+      accessor: "forward_call_actions",
+      cell: (_, data) => (data?.forward_call_actions ? <Pill tone="green">Forwarded</Pill> : <NotSent>Not forwarded</NotSent>),
     },
     {
       header: "Action",
       accessor: "action",
       cell: (_, props) => {
         return (
-          <span className="flex mt-2 text-center">
+          <span className="flex text-center">
             <span className="text-secondary-900 hover:text-secondary-900/80">
               <FormSelect
                 bgClasses="bg-none"
@@ -173,63 +149,47 @@ const VirtualNumber = () => {
     },
   ];
   return (
-    <section className="bg-white border rounded-lg border-grey-300 h-full w-[calc(100%_-_13rem)] flex flex-col p-3 gap-4 overflow-y-auto">
-      <div className="flex  justify-between">
-        {isFilter && (
-          <div className="flex gap-1 w-full">
-            <CommonFilter
-              fields={DID_NUMBER_FILTER_FIELDS}
-              ref={filterRef}
-              onFilterChange={handleFilterChange}
-            />
-            <CommonButton
-              submitText={"Reset"}
-              btnType="button"
-              bgColor="bg-white"
-              border="border-primary"
-              hoverBgColor="hover:bg-primary/90"
-              textColor="text-primary"
-              extraClasses="hover:text-white"
-              contentClasses="flex-row-reverse"
-              onClick={handleReset}
-            />
-          </div>
-        )}
-        <div className="flex w-full justify-end gap-2">
+    <TabFrame
+      icon={Hash}
+      title="Virtual numbers"
+      description="The numbers this company holds, who answers them and when they renew"
+      testId="company-numbers"
+      tools={
+        <>
           <Search
-            placeholder="Search"
+            placeholder="Search numbers"
             inputClasses="h-full"
-            extraClasses="h-full"
+            mainClasses="min-w-0 max-sm:basis-full"
+            extraClasses="h-9 w-56 max-sm:w-full"
             onChange={(e) => setSearch(e.target.value)}
             value={search}
           />
-          <CommonButton
-            btnType="button"
-            bgColor="bg-white"
-            border="border-[#009FC9]"
-            hoverBgColor="hover:bg-[#009FC9]/90"
-            textColor="text-[#009FC9]"
-            extraClasses="hover:text-white"
-            contentClasses="flex-row-reverse"
-            isIcon={true}
-            Icon={<Icon name="Refresh" className="w-5 h-5" />}
-            onClick={handleRefetchTableData}
+          <ToolButton icon={RefreshCw} label="Refresh" onClick={handleRefetchTableData} />
+          <ToolButton icon={Filter} label="Filters" pressed={isFilter} onClick={handleFilter} />
+        </>
+      }
+    >
+      {isFilter && (
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <CommonFilter
+            fields={DID_NUMBER_FILTER_FIELDS}
+            ref={filterRef}
+            onFilterChange={handleFilterChange}
           />
           <CommonButton
+            submitText={"Reset"}
             btnType="button"
             bgColor="bg-white"
-            border="border-[#009FC9]"
-            hoverBgColor="hover:bg-[#009FC9]/90"
-            textColor="text-[#009FC9]"
+            border="border-primary"
+            hoverBgColor="hover:bg-primary/90"
+            textColor="text-primary"
             extraClasses="hover:text-white"
             contentClasses="flex-row-reverse"
-            isIcon={true}
-            Icon={<Icon name="FilterLine" />}
-            onClick={handleFilter}
+            onClick={handleReset}
           />
         </div>
-      </div>
-      <CommonTable
+      )}
+      <ResponsiveTable
         {...{
           queryKey: "virtualNumber",
           queryFn: getVirtualNumbers,
@@ -238,6 +198,8 @@ const VirtualNumber = () => {
           company_uuid: companyUUID,
           search,
         }}
+        cardsLabel="Virtual numbers"
+        cardsTestId="number-cards"
         ref={tableRef}
       />
 
@@ -250,7 +212,7 @@ const VirtualNumber = () => {
         }}
         message={`Are you sure want to delete this virtual number?`}
       />
-    </section>
+    </TabFrame>
   );
 };
 

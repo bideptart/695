@@ -1,10 +1,17 @@
 //@ts-nocheck
+/* One company's pages: the company's header (who it is, its plan and wallet,
+ * Manage) and its tabs across the top, and the page under them taking the
+ * full width.
+ *
+ * The page under the tabs is a <section> each tab sizes for itself; it is
+ * given the full width here, once, and the height that is left - so a tab's
+ * list scrolls in its own box and the page does not scroll as well.
+ */
 import { Outlet, useLocation } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import Sidebar from "./Sidebar";
 import { SideDrawer } from "@/Widgets";
 import { getCompanyInfo } from "../action";
-import { FullPageLoader } from "@/components";
+import { CompanyHeader, CompanyTabs } from "./CompanyHeader";
 
 const UserInfoLayout = () => {
   const { pathname } = useLocation();
@@ -15,18 +22,15 @@ const UserInfoLayout = () => {
     enabled: !!companyUUID,
   });
 
-  
   const companyInfo = data?.data?.result;
- 
+
   return (
-    /* Below 768px the company's menu becomes a strip across the top and the
-       tab under it takes the full width: side by side, the menu left a phone
-       about 120px for the tab itself. Every tab's root is a <section> sized
-       for the side-by-side layout, so the narrow layout is set here, once. */
-    <div className="flex gap-4 w-full h-full p-3 max-md:flex-col max-md:gap-3 max-md:[&>section]:w-full max-md:[&>section:not(:first-of-type)]:h-auto max-md:[&>section:not(:first-of-type)]:min-h-0 max-md:[&>section:not(:first-of-type)]:flex-1">
-      {isLoading && <FullPageLoader />}
-      <Sidebar companyUUID={companyUUID} companyInfo={companyInfo} />
-      <Outlet context={{ companyInfo, companyUUID }} />
+    <div className="flex h-full w-full min-w-0 flex-col gap-3 overflow-hidden bg-[#f4f7fb] p-3 max-sm:overflow-y-auto" data-testid="company-pages">
+      <CompanyHeader uuid={companyUUID} info={companyInfo ?? null} loading={isLoading} />
+      <CompanyTabs uuid={companyUUID} />
+      <main className="flex min-h-0 min-w-0 flex-1 max-sm:min-h-[28rem] [&>section]:h-full! [&>section]:w-full! [&>section]:min-w-0 [&>section]:rounded-2xl! [&>section]:border-[#e4e9f1]!">
+        <Outlet context={{ companyInfo, companyUUID }} />
+      </main>
       <SideDrawer />
     </div>
   );

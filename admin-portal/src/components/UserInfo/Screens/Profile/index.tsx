@@ -15,6 +15,8 @@ import {
   FullPageLoader,
 } from "@/components";
 import { formatDate } from "@/utils";
+import { Building2 } from "lucide-react";
+import { dayWords, knownCount, moneyWords } from "@/components/BackOffice/words";
 import { companyUpsert, updateProfile } from "../../action";
 import { showSuccessToast } from "@/Widgets/Toaster";
 import { Country, State, City } from "country-state-city";
@@ -190,94 +192,41 @@ const Profile = () => {
 
   //console.log({ companyInfo });
 
+  /* A fact the record did not carry is said in words, never as 0 or "---". */
+  const fact = (value) =>
+    value === null || value === undefined || value === "" ? <span className="font-normal text-grey-600">Not available</span> : value;
+  const count = (value) => (knownCount(value) === null ? fact(null) : knownCount(value).toLocaleString("en-US"));
+  const FACTS = [
+    { label: "Name", value: fact(companyInfo?.name) },
+    /* When the company signed up - the record's own date, not the plan's. */
+    { label: "Registered", value: fact(dayWords(companyInfo?.created_at)) },
+    { label: "Country", value: fact(companyInfo?.country) },
+    { label: "Plan", value: fact(companyInfo?.plan?.plan_name) },
+    { label: "Plan started", value: fact(dayWords(companyInfo?.plan_start_date) ?? (companyInfo?.plan_start_date ? formatDate(companyInfo.plan_start_date) : null)) },
+    { label: "Plan renews", value: fact(dayWords(companyInfo?.plan_expiration_date) ?? (companyInfo?.plan_expiration_date ? formatDate(companyInfo.plan_expiration_date) : null)) },
+    { label: "Virtual numbers", value: count(companyInfo?.did_count) },
+    { label: "Users", value: count(companyInfo?.members_count ?? companyInfo?.users) },
+    { label: "Wallet balance", value: fact(moneyWords(companyInfo?.amount)) },
+  ];
+
   return (
-    <section className="bg-white border rounded-lg border-grey-300 h-full w-[calc(100%_-_13rem)] flex flex-col p-3 gap-4 overflow-y-auto">
+    <section className="bg-white border flex flex-col p-3 gap-4 overflow-y-auto sm:p-4" data-testid="company-profile">
       {isPending && <FullPageLoader />}
-      <div className="border border-grey-300 px-3 py-2 bg-grey-100 gap-6 flex">
-        <p className="font-semibold text-primary hover:text-primary/80">
-          Company Info
-        </p>
-      </div>
-      <div className="flex gap-5">
-        {/* <div className="flex rounded-lg bg-grey-100 border border-grey-300 p-3 w-60 h-60 items-center justify-center">
-          <div className="flex items-center justify-center rounded-full overflow-hidden bg-grey-800 w-28 h-28 p-5">
-            <User className="w-full h-full text-white" />
+      <h2 className="flex items-center gap-2.5 text-[16px]! font-semibold leading-5 text-secondary">
+        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-primary-600 text-primary ring-1 ring-inset ring-[#d7eef6]">
+          <Building2 className="h-4 w-4" aria-hidden="true" />
+        </span>
+        Company details
+      </h2>
+      <dl className="grid min-w-0 grid-cols-1 gap-x-6 gap-y-3 rounded-2xl border border-[#e4e9f1] p-4 xs:grid-cols-2 lg:grid-cols-3" data-testid="company-profile-facts">
+        {FACTS.map((item) => (
+          <div key={item.label} className="min-w-0">
+            <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-grey-700">{item.label}</dt>
+            <dd className="break-words text-[13.5px] font-medium leading-5 text-secondary">{item.value}</dd>
           </div>
-        </div> */}
-        <div className="flex gap-3 w-[calc(100%_-_15rem)]">
-          <div className="flex flex-col gap-4 w-2/6">
-            <div className="flex gap-1.5 w-full flex-col">
-              <p className="text-grey-900 font-medium">Registration Date</p>
-              <p>
-                {companyInfo?.plan_start_date
-                  ? formatDate(companyInfo?.plan_start_date)
-                  : "---"}
-              </p>
-            </div>
-            {/* <div className="flex gap-1.5 w-full flex-col">
-                            <p className="text-grey-900 font-medium">Phone</p>
-                            <p>{companyInfo?.phone || "---"}</p>
-                        </div> */}
-            <div className="flex gap-1.5 w-full flex-col">
-              <p className="text-grey-900 font-medium">Plan name</p>
-              <p>{companyInfo?.plan?.plan_name || "---"}</p>
-            </div>
-            <div className="flex gap-1.5 w-full flex-col">
-              <p className="text-grey-900 font-medium">No. of DID</p>
-              <p>{companyInfo?.did_count ?? 0}</p>
-            </div>
-          </div>
-          <div className="flex flex-col gap-4 w-2/6">
-            <div className="flex gap-1.5 w-full flex-col">
-              <p className="text-grey-900 font-medium">Name</p>
-              <p>{companyInfo?.name || "---"}</p>
-            </div>
-            {/* <div className="flex gap-1.5 w-full flex-col">
-                            <p className="text-grey-900 font-medium">Account Number</p>
-                            <p>{companyInfo?.account_number || "---"}</p>
-                        </div> */}
-            <div className="flex gap-1.5 w-full flex-col">
-              <p className="text-grey-900 font-medium">Plan Start date</p>
-              <p>
-                {companyInfo?.plan_start_date
-                  ? formatDate(companyInfo?.plan_start_date)
-                  : "---"}
-              </p>
-            </div>
-            <div className="flex gap-1.5 w-full flex-col">
-              <p className="text-grey-900 font-medium">No. of Members</p>
-              <p>{(companyInfo?.members_count || companyInfo?.users) ?? 0}</p>
-            </div>
-          </div>
-          <div className="flex flex-col gap-4 w-2/6">
-            {/* <div className="flex gap-1.5 w-full flex-col">
-                            <p className="text-grey-900 font-medium">Email</p>
-                            <p>{companyInfo?.email || "---"}</p>
-                        </div> */}
-            <div className="flex gap-1.5 w-full flex-col">
-              <p className="text-grey-900 font-medium">Country</p>
-              <p>{companyInfo?.country || "---"}</p>
-            </div>
-            <div className="flex gap-1.5 w-full flex-col">
-              <p className="text-grey-900 font-medium">Plan Renewal date</p>
-              <p>
-                {companyInfo?.plan_expiration_date
-                  ? formatDate(companyInfo?.plan_expiration_date)
-                  : "---"}
-              </p>
-            </div>
-            <div className="flex gap-1.5 w-full flex-col">
-              <p className="text-grey-900 font-medium">Balance</p>
-              <p>{`$${companyInfo?.amount ?? 0}`}</p>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div className="border border-grey-300 px-3 py-2 bg-grey-100 gap-6 flex">
-        <p className="font-semibold text-primary hover:text-primary/80">
-          Company Address
-        </p>
-      </div>
+        ))}
+      </dl>
+      <h2 className="text-[15px]! font-semibold leading-5 text-secondary">Company address</h2>
       <form onSubmit={handleSubmit(onSubmit)}>
         <div className="flex flex-col gap-5">
           <div className="flex sm:gap-4 xs:gap-5 sm:flex-row xs:flex-col">

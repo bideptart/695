@@ -3,7 +3,10 @@ import { useState, useRef, useEffect } from "react";
 import { useDispatch } from "react-redux";
 import { useOutletContext } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CommonTable, CommonButton } from "@/components";
+import { CommonButton } from "@/components";
+import { Filter, Plus, RefreshCw, UsersRound } from "lucide-react";
+import ResponsiveTable from "@/components/BackOffice/ResponsiveTable";
+import { TabFrame, ToolButton, PersonCell, StatusCell, TextCell } from "../../TabFrame";
 import { Icon } from "@/assets";
 import { dropdownDateInitialVal } from "@/constants";
 import { formatDate } from "@/utils";
@@ -21,13 +24,6 @@ import { CommonFilter, transFilterObject } from "@/utils/commonFilters";
 import { Search, DateDropdown, FormSelect, ConfirmationAlert } from "@/Widgets";
 
 // PENDING','EXPIRED','ACTIVE','INACTIVE'
-
-const PlanStatusMap = {
-  PENDING: "text-yellow",
-  EXPIRED: "text-red",
-  ACTIVE: "text-green",
-  INACTIVE: "text-orange",
-};
 
 const Members = () => {
   const { companyUUID } = useOutletContext();
@@ -154,57 +150,41 @@ const Members = () => {
     return options;
   };
 
+  /* Who each user is - their name over their e-mail - then how they are
+     reached, what they may do and whether they may sign in. The answer
+     carries no direct number for a user (see the report), only a phone. */
   const columns = [
-    // {
-    //   header: "Date",
-    //   accessor: "created_at",
-    //   cell: (date) => (date ? formatDate(date) : "--"),
-    // },F
-    // {
-    //   header: "Account No",
-    //   accessor: "user",
-    // },
     {
-      header: "Name",
+      header: "User",
       accessor: "first_name",
-      cell: (first_name, data) => `${first_name} ${data?.last_name}`,
-    },
-    {
-      header: "Email",
-      accessor: "email",
-    },
-    {
-      header: "Phone",
-      accessor: "phone",
-    },
-    // {
-    //   header: "Virtual No",
-    //   accessor: "did_number",
-    // },
-    {
-      header: "Extension",
-      accessor: "extension",
+      cell: (first_name, data) => <PersonCell first={first_name} last={data?.last_name} email={data?.email} />,
     },
     {
       header: "Role",
       accessor: "role",
+      cell: (role) => <TextCell value={typeof role === "string" ? role.charAt(0).toUpperCase() + role.slice(1).toLowerCase() : role} />,
     },
     {
       header: "Status",
       accessor: "status",
-      cell: (val) => (
-        <span className={`${PlanStatusMap[val]}`}>
-          {" "}
-          {val?.charAt(0).toUpperCase() + val?.slice(1).toLowerCase() || "---"}
-        </span>
-      ),
+      cell: (val) => <StatusCell value={val} />,
+    },
+    {
+      header: "Extension",
+      accessor: "extension",
+      cell: (val) => <TextCell value={val} />,
+    },
+    {
+      header: "Phone",
+      accessor: "phone",
+      cell: (val) => <TextCell value={val} />,
     },
     {
       header: "Action",
       accessor: "action",
       cell: (_, props) => {
         return (
-          <span className="flex mt-2 text-center">
+          <span className="flex text-center">
             <span className="text-secondary-900 hover:text-secondary-900/80">
               <FormSelect
                 bgClasses="bg-none"
@@ -232,7 +212,7 @@ const Members = () => {
           <AddMemberDrawer
             drawerConfig={{
               title: `${"Create User"}`,
-              width: "40%",
+              width: "min(calc(100vw - 1rem), max(40%, 34rem))",
               titleExtraClass: "text-lg!",
             }}
           />
@@ -272,94 +252,66 @@ const Members = () => {
   }, [dropdownVal?.value]);
 
   return (
-    <section className="bg-white border rounded-lg border-grey-300 h-full w-[calc(100%_-_13rem)] flex flex-col p-3 gap-4 overflow-y-auto">
-      <div className="flex  justify-between">
-        {isFilter && (
-          <div className="flex gap-1">
-            <CommonFilter
-              fields={filterFields}
-              ref={filterRef}
-              onFilterChange={handleFilterChange}
-            />
-            <DateDropdown
-              {...{
-                dropdownVal,
-                setDropdownVal,
-              }}
-            />
-            <CommonButton
-              submitText={"Reset"}
-              btnType="button"
-              bgColor="bg-white"
-              border="border-primary"
-              hoverBgColor="hover:bg-primary/90"
-              textColor="text-primary"
-              extraClasses="hover:text-white"
-              contentClasses="flex-row-reverse"
-              onClick={handleReset}
-            />
-          </div>
-        )}
-        <div className="flex w-full justify-end gap-2">
+    <TabFrame
+      icon={UsersRound}
+      title="Users"
+      description="Everyone who can sign in to this company"
+      testId="company-members"
+      tools={
+        <>
           <Search
-            placeholder="Search"
+            placeholder="Search users"
             inputClasses="h-full"
-            extraClasses="h-full"
+            mainClasses="min-w-0 max-sm:basis-full"
+            extraClasses="h-9 w-56 max-sm:w-full"
             onChange={(e) => setSearch(e.target.value)}
             value={search}
           />
-          <CommonButton
-            btnType="button"
-            bgColor="bg-white"
-            border="border-[#009FC9]"
-            hoverBgColor="hover:bg-[#009FC9]/90"
-            textColor="text-[#009FC9]"
-            extraClasses="hover:text-white"
-            contentClasses="flex-row-reverse"
-            isIcon={true}
-            Icon={<Icon name="Refresh" className="w-5 h-5" />}
-            onClick={handleRefetchTableData}
+          <ToolButton icon={RefreshCw} label="Refresh" onClick={handleRefetchTableData} />
+          <ToolButton icon={Filter} label="Filters" pressed={isFilter} onClick={handleFilter} />
+          <ToolButton icon={Plus} label="Add user" primary onClick={handleAddMember} />
+        </>
+      }
+    >
+      {isFilter && (
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <CommonFilter
+            fields={filterFields}
+            ref={filterRef}
+            onFilterChange={handleFilterChange}
+          />
+          <DateDropdown
+            {...{
+              dropdownVal,
+              setDropdownVal,
+            }}
           />
           <CommonButton
+            submitText={"Reset"}
             btnType="button"
             bgColor="bg-white"
-            border="border-[#009FC9]"
-            hoverBgColor="hover:bg-[#009FC9]/90"
-            textColor="text-[#009FC9]"
+            border="border-primary"
+            hoverBgColor="hover:bg-primary/90"
+            textColor="text-primary"
             extraClasses="hover:text-white"
             contentClasses="flex-row-reverse"
-            isIcon={true}
-            Icon={<Icon name="FilterLine" />}
-            onClick={handleFilter}
-          />
-          <CommonButton
-            submitText={"Add User"}
-            btnType="button"
-            bgColor="bg-white"
-            border="border-[#009FC9]"
-            hoverBgColor="hover:bg-[#009FC9]/90"
-            textColor="text-[#009FC9]"
-            extraClasses="hover:text-white"
-            contentClasses="flex-row-reverse"
-            isIcon={true}
-            Icon={<Icon name="AddIcon" />}
-            onClick={handleAddMember}
+            onClick={handleReset}
           />
         </div>
-      </div>
-      <div>
-        <CommonTable
-          {...{
-            queryKey: "companyMemberList",
-            queryFn: companyMemberList,
-            columns,
-            filters,
-            company_uuid: companyUUID,
-            search,
-          }}
-          ref={tableRef}
-        />
-      </div>
+      )}
+      <ResponsiveTable
+        {...{
+          queryKey: "companyMemberList",
+          queryFn: companyMemberList,
+          columns,
+          filters,
+          company_uuid: companyUUID,
+          search,
+        }}
+        cardsLabel="Users"
+        cardsTestId="member-cards"
+        ref={tableRef}
+      />
 
       {/* <ConfirmationAlert
         show={!!showDeleteConfirmation}
@@ -371,7 +323,7 @@ const Members = () => {
         }}
         message={`Are you sure want to delete this user?`}
       /> */}
-    </section>
+    </TabFrame>
   );
 };
 

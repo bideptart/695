@@ -2,16 +2,19 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useOutletContext } from "react-router";
-import { Icon } from "@/assets";
 import { Search, Dialog } from "@/Widgets";
-import { CommonButton, CommonTable } from "@/components";
+import { CommonButton } from "@/components";
+import { AlertTriangle, Filter, RefreshCw, WalletCards } from "lucide-react";
+import ResponsiveTable from "@/components/BackOffice/ResponsiveTable";
+import { dayWords } from "@/components/BackOffice/words";
+import { TabFrame, ToolButton, MoneyCell, NotSent, TextCell, PaymentStatusCell } from "../../TabFrame";
 import { getBillingInfo } from "@/components/UserInfo/action";
 import { formatDate } from "@/utils";
 import { CommonFilter, transFilterObject } from "@/utils/commonFilters";
 import { TOPUP_BILLING } from "@/constants";
 
 const DescriptionCell = ({ value }: { value?: string }) => {
-  const description = value || "--";
+  const description = value || "";
   const triggerRef = useRef<HTMLSpanElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const popoverId = useId();
@@ -98,6 +101,8 @@ const DescriptionCell = ({ value }: { value?: string }) => {
     };
   }, [description, isOpen]);
 
+  if (!description) return <NotSent />;
+
   return (
     <>
       <span
@@ -140,47 +145,6 @@ const DescriptionCell = ({ value }: { value?: string }) => {
   );
 };
 
-const StatusBadge = ({ value }: { value?: string }) => {
-  if (!value) return "--";
-
-  const normalizedStatus = String(value).trim().toLowerCase();
-  const label = normalizedStatus
-    .replace(/[_-]+/g, " ")
-    .replace(/\b\w/g, (character) => character.toUpperCase());
-
-  let statusClasses = "border-gray-600 bg-gray-600 text-white";
-
-  if (
-    ["completed", "complete", "success", "successful", "paid"].includes(
-      normalizedStatus,
-    )
-  ) {
-    statusClasses = "border-green-900 bg-green-900 text-white";
-  } else if (
-    ["failed", "failure", "declined", "cancelled", "canceled", "error"].includes(
-      normalizedStatus,
-    )
-  ) {
-    statusClasses = "border-red bg-red text-white";
-  } else if (["refunded", "refund", "reversed"].includes(normalizedStatus)) {
-    statusClasses = "border-blue bg-blue text-white";
-  } else if (
-    ["pending", "processing", "initiated", "in progress"].includes(
-      normalizedStatus,
-    )
-  ) {
-    statusClasses = "border-[#9a5b00] bg-[#9a5b00] text-white";
-  }
-
-  return (
-    <span
-      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold leading-5 ${statusClasses}`}
-    >
-      {label}
-    </span>
-  );
-};
-
 const TopUpBilling = () => {
   const { companyUUID } = useOutletContext();
   const [search, setSearch] = useState<string>("");
@@ -217,13 +181,14 @@ const TopUpBilling = () => {
   // });
   const callColumns = [
     {
-      header: "Date",
-      accessor: "created_at",
-      cell: (date) => (date ? formatDate(date) : "--"),
+      header: "Bill no.",
+      accessor: "bill_no",
+      cell: (value) => <TextCell value={value} strong />,
     },
     {
-      header: "Bill No",
-      accessor: "bill_no",
+      header: "Date",
+      accessor: "created_at",
+      cell: (date) => (date ? <span className="whitespace-nowrap tabular-nums">{dayWords(date) ?? formatDate(date)}</span> : <NotSent />),
     },
     {
       header: "Description",
@@ -234,19 +199,21 @@ const TopUpBilling = () => {
       header: "Amount",
       accessor: "total_amount",
       cell: (value: number, data: any) => (
-        <span className="flex justify-between items-center gap-1.5">
-          {parseFloat(value ?? 0).toFixed(2)}
+        <span className="flex items-center justify-between gap-1.5 lg:justify-end">
+          <MoneyCell value={value} />
           {data?.payment_dispute && (
-            <span
-              className="text-red-500 cursor-pointer hover:text-red-700"
-              title="Disputed Payment"
+            <button
+              type="button"
+              className="inline-flex items-center gap-1 rounded-md px-1 text-[12px] font-medium text-[#b42318] hover:underline"
+              title="Disputed payment - see the details"
               onClick={(e) => {
                 e.stopPropagation();
                 setDisputeData(data.payment_dispute);
               }}
             >
-              <Icon name="NoticeLine" className="w-4 h-4 text-red-600" />
-            </span>
+              <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+              Disputed
+            </button>
           )}
         </span>
       ),
@@ -254,55 +221,37 @@ const TopUpBilling = () => {
     {
       header: "Status",
       accessor: "status",
-      cell: (value: string) => <StatusBadge value={value} />,
+      cell: (value: string) => <PaymentStatusCell value={value} />,
     },
   ];
   return (
-    <section className="bg-white border rounded-lg border-grey-300 h-full w-[calc(100%_-_13rem)] flex flex-col p-3 gap-4 overflow-y-auto">
-      <div className="flex justify-between">
-        <div className="flex w-full justify-end gap-2">
+    <TabFrame
+      icon={WalletCards}
+      title="Billing"
+      description="Top-ups and payments on this company's wallet"
+      testId="company-billing"
+      tools={
+        <>
           <Search
-            placeholder="Search"
+            placeholder="Search bills"
             inputClasses="h-full"
-            extraClasses="h-full"
+            mainClasses="min-w-0 max-sm:basis-full"
+            extraClasses="h-9 w-56 max-sm:w-full"
             onChange={(e) => setSearch(e.target.value)}
             value={search}
           />
-          <CommonButton
-            btnType="button"
-            bgColor="bg-white"
-            border="border-[#009FC9]"
-            hoverBgColor="hover:bg-[#009FC9]/90"
-            textColor="text-[#009FC9]"
-            extraClasses="hover:text-white"
-            contentClasses="flex-row-reverse"
-            isIcon={true}
-            Icon={<Icon name="Refresh" className="w-5 h-5" />}
-            onClick={handleRefetchTableData}
-          />
-          <CommonButton
-            btnType="button"
-            bgColor="bg-white"
-            border="border-[#009FC9]"
-            hoverBgColor="hover:bg-[#009FC9]/90"
-            textColor="text-[#009FC9]"
-            extraClasses="hover:text-white"
-            contentClasses="flex-row-reverse"
-            isIcon={true}
-            Icon={<Icon name="FilterLine" />}
-            onClick={handleFilter}
-          />
-        </div>
-      </div>
+          <ToolButton icon={RefreshCw} label="Refresh" onClick={handleRefetchTableData} />
+          <ToolButton icon={Filter} label="Filters" pressed={isFilter} onClick={handleFilter} />
+        </>
+      }
+    >
       {isFilter && (
-        <div className="flex gap-1 w-full justify-end">
-          <div>
-            <CommonFilter
-              fields={TOPUP_BILLING}
-              ref={filterRef}
-              onFilterChange={handleFilterChange}
-            />
-          </div>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <CommonFilter
+            fields={TOPUP_BILLING}
+            ref={filterRef}
+            onFilterChange={handleFilterChange}
+          />
           <CommonButton
             submitText={"Reset"}
             btnType="button"
@@ -316,26 +265,26 @@ const TopUpBilling = () => {
           />
         </div>
       )}
-      <div>
-        <CommonTable
-          {...{
-            queryKey: "billingList",
-            columns: callColumns,
-            queryFn: getBillingInfo,
-            company_uuid: companyUUID,
-            filters,
-            search,
-          }}
-          ref={tableRef}
-        />
-      </div>
+      <ResponsiveTable
+        {...{
+          queryKey: "billingList",
+          columns: callColumns,
+          queryFn: getBillingInfo,
+          company_uuid: companyUUID,
+          filters,
+          search,
+        }}
+        cardsLabel="Bills"
+        cardsTestId="bill-cards"
+        ref={tableRef}
+      />
       <Dialog
         show={!!disputeData}
         title="Payment Dispute Details"
         showCloseIcon
         hideSubmit
         hideCancel
-        mainClass="max-w-[45%]"
+        mainClass="w-[min(calc(100vw_-_2rem),44rem)]"
         onClose={() => setDisputeData(null)}
       >
         <div className="flex flex-col gap-4 text-sm text-grey-900 pt-2 pb-4">
@@ -444,7 +393,7 @@ const TopUpBilling = () => {
           </div>
         </div>
       </Dialog>
-    </section>
+    </TabFrame>
   );
 };
 

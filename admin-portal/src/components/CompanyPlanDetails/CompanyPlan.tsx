@@ -165,9 +165,9 @@ const CompanyPlan = () => {
       data-testid="company-plan"
     >
       <header className="min-w-0 shrink-0">
-        <h1 className="text-[18px]! font-semibold leading-6 tracking-tight text-secondary">Plan details</h1>
+        <h2 className="text-[18px]! font-semibold leading-6 tracking-tight text-secondary">Plan details</h2>
         <div className="mt-0.5 break-words text-[13px] leading-5 text-grey-800">
-          What this company is on, what it holds and what it will be billed next. To change its plan, use Manage on the Companies list.
+          What this company is on, what it holds and what it will be billed next. To change its plan, use Manage at the top of this page.
         </div>
       </header>
 

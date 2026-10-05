@@ -5,10 +5,12 @@ import moment from "moment";
 import { Icon } from "@/assets";
 import { Search, Dialog, NumberWithFlag } from "@/Widgets";
 import { callHistoryList } from "../../action";
-import { Tooltip, CommonTable, CommonButton } from "@/components";
+import { Tooltip, CommonButton } from "@/components";
+import { Filter, PhoneCall, Play, RefreshCw } from "lucide-react";
+import ResponsiveTable from "@/components/BackOffice/ResponsiveTable";
+import { TabFrame, ToolButton, MoneyCell, NotSent, StatusCell, WHOLE_NUMBERS } from "../../TabFrame";
 import { convertDateFormateApis, MEDIA_URL, SecondsTohhmmss } from "@/utils";
 import { CellRenderer } from "@/Widgets/NumberWithFlag";
-import { FilterLine } from "@/assets/Icons";
 import { CommonFilter, transFilterObject } from "@/utils/commonFilters";
 import {
   CALL_DIRECTIONS,
@@ -61,12 +63,16 @@ const Calls = () => {
             ? "Missed"
             : row?.direction;
         return (
-          <Tooltip text={direction}>
-            <span className="flex items-center gap-2">
-              {CALL_DIRECTIONS[direction]}
-              {convertDateFormateApis(val, "MMM DD, hh:mm A")}
+          <span className="flex items-center gap-2 whitespace-nowrap" title={direction}>
+            {CALL_DIRECTIONS[direction]}
+            <span className="flex flex-col leading-5">
+              <span className="text-[13px] font-medium text-secondary">{val ? convertDateFormateApis(val, "MMM DD, hh:mm A") : <NotSent />}</span>
+              <span className="text-[12px] leading-4 text-grey-700">
+                {direction}
+                {row?.end_stamp ? `${direction ? " · " : ""}ended ${moment(row.end_stamp).format("hh:mm A")}` : ""}
+              </span>
             </span>
-          </Tooltip>
+          </span>
         );
       },
     },
@@ -153,31 +159,11 @@ const Calls = () => {
       },
     },
     {
-      header: "Start time - End time",
-      accessor: "start_stamp",
-      cell: (val, data) => {
-        const formattedStartTime = moment(data?.start_stamp).format("hh:mm A");
-        const formattedEndTime = moment(data?.end_stamp).format("hh:mm A");
-        return (
-          <span className="flex items-center gap-2">
-            {/* {CALL_DIRECTIONS[direction]} */}
-            {formattedStartTime} - {formattedEndTime}
-          </span>
-        );
-      },
-    },
-    {
       header: "Duration",
       accessor: "billsec",
       cell: (billSec) => {
-        return (
-          <p>
-            {SecondsTohhmmss(billSec)}
-            {/* {billSec && typeof billSec === "string"
-              ? billSec?.slice(3)
-              : parseInt(billSec || 0)} */}
-          </p>
-        );
+        if (billSec === null || billSec === undefined || billSec === "") return <NotSent />;
+        return <span className="whitespace-nowrap tabular-nums">{SecondsTohhmmss(billSec)}</span>;
       },
     },
 
@@ -331,27 +317,23 @@ const Calls = () => {
     {
       accessor: "status",
       header: "Status",
-      cell: (val) => {
-        const status = val?.toLowerCase()?.replaceAll("_", " ") || "---";
-        return (
-          <span style={{ textTransform: "capitalize" }} className={`text`}>
-            {status}
-          </span>
-        );
-      },
+      cell: (val) => <StatusCell value={typeof val === "string" ? val.replaceAll("_", " ") : val} />,
     },
 
     {
       header: "Cost",
       accessor: "cost",
+      cell: (val) => <MoneyCell value={val} />,
     },
     {
       header: "Charge",
       accessor: "charge",
+      cell: (val) => <MoneyCell value={val} />,
     },
     {
       header: "Profit",
       accessor: "profit",
+      cell: (val) => <MoneyCell value={val} />,
     },
     {
       header: "Action",
@@ -362,76 +344,50 @@ const Calls = () => {
           : "";
 
         return (
-          <span className="flex mt-2 text-center gap-2 items-center">
-            {/* {props?.recording_file ? ( */}
-            <Tooltip text={!props?.recording_file ? "No recording file available" : "Play Recording"}>
-              <span className="flex items-center gap-4 text-center">
-                <span
-                  onClick={() => {
-                    if (!props?.recording_file) {
-                      showErrorToast("No recording file available");
-                      return;
-                    }
-                    setSelectedAudioToPlay(recordingSrcUrl); setIsLoadAudioFile(true)
-                  }}
-                  className={`inline-flex gap-5 ${!props?.recording_file ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}
-                >
-                  <Icon
-                    name="Play"
-                    className="w-5 h-5 text-primary cursor-pointer"
-                  />
-                </span>
-              </span>
-            </Tooltip>
-            {/* ) : (
-              <small>---</small>
-            )} */}
-
-          </span>
+          <button
+            type="button"
+            title={!props?.recording_file ? "No recording file available" : "Play recording"}
+            aria-label={!props?.recording_file ? "No recording file available" : "Play recording"}
+            onClick={() => {
+              if (!props?.recording_file) {
+                showErrorToast("No recording file available");
+                return;
+              }
+              setSelectedAudioToPlay(recordingSrcUrl); setIsLoadAudioFile(true)
+            }}
+            className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12.5px] font-medium ${!props?.recording_file ? "cursor-not-allowed border-[#e4e9f1] text-grey-600" : "border-[#d5e3ec] text-primary-500 hover:border-primary"}`}
+          >
+            <Play className="h-3.5 w-3.5" aria-hidden="true" />
+            {props?.recording_file ? "Recording" : "No recording"}
+          </button>
         );
       },
     },
   ];
 
   return (
-    <section className="bg-white border rounded-lg border-grey-300 h-full w-[calc(100%_-_13rem)] flex flex-col p-3 gap-4 overflow-y-auto">
-      <div className="flex justify-between">
-        <div className="flex w-full justify-end gap-2">
+    <TabFrame
+      icon={PhoneCall}
+      title="Calls"
+      description="Every call this company made or took, with what it cost and what was charged"
+      testId="company-calls"
+      tools={
+        <>
           <Search
-            placeholder="Search"
+            placeholder="Search calls"
             inputClasses="h-full"
-            extraClasses="h-full"
+            mainClasses="min-w-0 max-sm:basis-full"
+            extraClasses="h-9 w-56 max-sm:w-full"
             onChange={(e) => setSearch(e.target.value)}
             value={search}
           />
-          <CommonButton
-            btnType="button"
-            bgColor="bg-white"
-            border="border-[#009FC9]"
-            hoverBgColor="hover:bg-[#009FC9]/90"
-            textColor="text-[#009FC9]"
-            extraClasses="hover:text-white"
-            contentClasses="flex-row-reverse"
-            isIcon={true}
-            Icon={<Icon name="Refresh" className="w-5 h-5" />}
-            onClick={handleRefetchTableData}
-          />
-          <CommonButton
-            btnType="button"
-            bgColor="bg-white"
-            border="border-[#009FC9]"
-            hoverBgColor="hover:bg-[#009FC9]/90"
-            textColor="text-[#009FC9]"
-            extraClasses="hover:text-white"
-            contentClasses="flex-row-reverse"
-            isIcon={true}
-            Icon={<FilterLine />}
-            onClick={() => handleFilter()}
-          />
-        </div>
-      </div>
+          <ToolButton icon={RefreshCw} label="Refresh" onClick={handleRefetchTableData} />
+          <ToolButton icon={Filter} label="Filters" pressed={isFilter} onClick={() => handleFilter()} />
+        </>
+      }
+    >
       {isFilter && (
-        <div className="flex gap-1 w-full">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <CommonFilter
             fields={filterFields}
             onFilterChange={handleFilterChange}
@@ -450,7 +406,8 @@ const Calls = () => {
           />
         </div>
       )}
-      <CommonTable
+      <div className={`min-w-0 ${WHOLE_NUMBERS}`}>
+      <ResponsiveTable
         {...{
           queryKey: "billingList",
           columns: callColumns,
@@ -459,15 +416,18 @@ const Calls = () => {
           filters,
           search,
         }}
+        cardsLabel="Calls"
+        cardsTestId="call-cards"
         ref={tableRef}
       />
+      </div>
       <Dialog
         show={!!selectedAudioToPlay}
         onSubmit={() => { }}
         hideCancel
         hideSubmit
         showCloseIcon
-        mainClass="w-[30%]"
+        mainClass="w-[min(calc(100vw_-_2rem),32rem)]"
         onClose={() => setSelectedAudioToPlay(null)}
         isLoading={isLoadAudioFile}
         title="Play Audio"
@@ -478,7 +438,7 @@ const Calls = () => {
           isLoadAudioFile={isLoadAudioFile}
         />
       </Dialog>
-    </section>
+    </TabFrame>
   );
 };
 

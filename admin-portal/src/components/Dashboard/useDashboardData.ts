@@ -38,7 +38,7 @@ export interface Section<T> {
   retry: () => void;
 }
 
-const sectionOf = <T,>(query: UseQueryResult<T | null>, allowed = true): Section<T> => {
+export const sectionOf = <T,>(query: UseQueryResult<T | null>, allowed = true): Section<T> => {
   const retry = () => void query.refetch();
   if (!allowed) return { phase: "refused-here", data: null, failure: null, updating: false, retry };
   if (query.isPending) return { phase: "loading", data: null, failure: null, updating: false, retry };

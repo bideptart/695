@@ -1,6 +1,7 @@
 import type { Page, Route } from "@playwright/test";
 import { companyLogs, dashboardAnswer, type DashboardScenario } from "./dashboard-mock";
 import { COMPANY_EXTRAS, MEMBERS, memberPage } from "./company-mock";
+import { companyPagesAnswer } from "./company-pages-mock";
 
 /*
  * The mocked admin API - the one place every request of the back office is
@@ -1499,6 +1500,10 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
         for (const row of world.stock) states[String(row.state)] = (states[String(row.state)] || 0) + 1;
         return json(resultOf({ rows: paged(rows, pageNo, limit).map(stockRow), count: rows.length, total: rows.length, states, page: pageNo, limit }));
       }
+
+      /* ------------------------- a company's own lists (company-pages-mock.ts) */
+      const companyPage = companyPagesAnswer(method, path, body, { empty: options.empty, failing });
+      if (companyPage) return json(companyPage.body, companyPage.status);
 
       /* -------------------------------------------------- nobody taught this */
       recorder.unmocked.push({ method, url: request.url() });

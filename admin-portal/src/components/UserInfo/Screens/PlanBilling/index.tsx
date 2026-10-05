@@ -3,7 +3,11 @@ import { useState, useRef } from "react";
 import { useOutletContext } from "react-router";
 import { Icon } from "@/assets";
 import { Search } from "@/Widgets";
-import { CommonButton, CommonTable } from "@/components";
+import { CommonButton } from "@/components";
+import { FileText, Filter, RefreshCw } from "lucide-react";
+import ResponsiveTable from "@/components/BackOffice/ResponsiveTable";
+import { dayWords } from "@/components/BackOffice/words";
+import { TabFrame, ToolButton, MoneyCell, NotSent, TextCell, PaymentStatusCell } from "../../TabFrame";
 import { getBillingInfo } from "../../action";
 import { formatDate } from "@/utils";
 import { CommonFilter, transFilterObject } from "@/utils/commonFilters";
@@ -42,84 +46,76 @@ const PlanBilling = () => {
 
   const callColumns = [
     {
+      header: "Bill no.",
+      accessor: "bill_no",
+      cell: (value) => <TextCell value={value} strong />,
+    },
+    {
       header: "Date",
       accessor: "created_at",
-      cell: (date) => (date ? formatDate(date) : "--"),
+      cell: (date) => (date ? <span className="whitespace-nowrap tabular-nums">{dayWords(date) ?? formatDate(date)}</span> : <NotSent />),
     },
     {
-      header: "Plan Start - Renewal",
-      accessor: "company",
-      cell: (start, data) =>
-        start?.plan_start_date  ? `${ moment(start?.plan_start_date ).format('YYYY/MM/DD')} - ${start?.plan_expiration_date ?moment(start?.plan_expiration_date ).format('YYYY/MM/DD') : ""}` : "---",
-    },
-    {
-      header: "Bill No",
-      accessor: "bill_no",
-    },
-    {
-      header: "Plan Name",
+      header: "Plan",
       accessor: "plan",
-      cell: (_, data) => data?.plan?.plan_name || "--",
+      cell: (_, data) => <TextCell value={data?.plan?.plan_name} />,
+    },
+    {
+      header: "Period",
+      accessor: "company",
+      cell: (start) =>
+        start?.plan_start_date ? (
+          <span className="whitespace-nowrap tabular-nums">
+            {`${dayWords(start.plan_start_date) ?? moment(start.plan_start_date).format("YYYY/MM/DD")} - ${start?.plan_expiration_date ? dayWords(start.plan_expiration_date) ?? moment(start.plan_expiration_date).format("YYYY/MM/DD") : "no end date"}`}
+          </span>
+        ) : (
+          <NotSent />
+        ),
     },
     {
       header: "Description",
       accessor: "desc",
+      cell: (value) => <TextCell value={value} />,
     },
     {
       header: "Amount",
       accessor: "total_amount",
+      cell: (value) => <MoneyCell value={value} />,
     },
     {
       header: "Status",
       accessor: "status",
+      cell: (value) => <PaymentStatusCell value={value} />,
     },
   ];
   return (
-    <section className="bg-white border rounded-lg border-grey-300 h-full w-[calc(100%_-_13rem)] flex flex-col p-3 gap-4 overflow-y-auto">
-      <div className="flex justify-between">
-        <div className="flex  w-full justify-end gap-2">
+    <TabFrame
+      icon={FileText}
+      title="Plan billing"
+      description="What this company was charged for its plan"
+      testId="company-plan-billing"
+      tools={
+        <>
           <Search
-            placeholder="Search"
+            placeholder="Search bills"
             inputClasses="h-full"
-            extraClasses="h-full"
+            mainClasses="min-w-0 max-sm:basis-full"
+            extraClasses="h-9 w-56 max-sm:w-full"
             onChange={(e) => setSearch(e.target.value)}
             value={search}
           />
-          <CommonButton
-            btnType="button"
-            bgColor="bg-white"
-            border="border-[#009FC9]"
-            hoverBgColor="hover:bg-[#009FC9]/90"
-            textColor="text-[#009FC9]"
-            extraClasses="hover:text-white"
-            contentClasses="flex-row-reverse"
-            isIcon={true}
-            Icon={<Icon name="Refresh" className="w-5 h-5" />}
-            onClick={handleRefetchTableData}
-          />
-          <CommonButton
-            btnType="button"
-            bgColor="bg-white"
-            border="border-[#009FC9]"
-            hoverBgColor="hover:bg-[#009FC9]/90"
-            textColor="text-[#009FC9]"
-            extraClasses="hover:text-white"
-            contentClasses="flex-row-reverse"
-            isIcon={true}
-            Icon={<Icon name="FilterLine" />}
-            onClick={handleFilter}
-          />
-        </div>
-      </div>
+          <ToolButton icon={RefreshCw} label="Refresh" onClick={handleRefetchTableData} />
+          <ToolButton icon={Filter} label="Filters" pressed={isFilter} onClick={handleFilter} />
+        </>
+      }
+    >
       {isFilter && (
-        <div className="flex gap-1 w-full justify-end">
-          <div>
-            <CommonFilter
-              fields={TOPUP_BILLING}
-              ref={filterRef}
-              onFilterChange={handleFilterChange}
-            />
-          </div>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <CommonFilter
+            fields={TOPUP_BILLING}
+            ref={filterRef}
+            onFilterChange={handleFilterChange}
+          />
           <CommonButton
             submitText={"Reset"}
             btnType="button"
@@ -133,21 +129,21 @@ const PlanBilling = () => {
           />
         </div>
       )}
-      <div>
-        <CommonTable
-          {...{
-            queryKey: "billingList",
-            columns: callColumns,
-            queryFn: getBillingInfo,
-            filters,
-            company_uuid: companyUUID,
-            type: "TRIAL_PLAN",
-            search,
-          }}
-          ref={tableRef}
-        />
-      </div>
-    </section>
+      <ResponsiveTable
+        {...{
+          queryKey: "billingList",
+          columns: callColumns,
+          queryFn: getBillingInfo,
+          filters,
+          company_uuid: companyUUID,
+          type: "TRIAL_PLAN",
+          search,
+        }}
+        cardsLabel="Bills"
+        cardsTestId="bill-cards"
+        ref={tableRef}
+      />
+    </TabFrame>
   );
 };
 

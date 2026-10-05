@@ -2,7 +2,7 @@
  * users, numbers) and activity (meetings, calls). Each is the same height in
  * every state, so a row of cards never jumps.
  */
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Activity, BadgeDollarSign, TrendingUp } from "lucide-react";
 import { StateNotice } from "../../BackOffice/Notice";
 import { Bone, CardLink, DashCard } from "../parts/Card";
@@ -140,7 +140,8 @@ const monthName = (now: Date) => MONTH_NAMES[now.getMonth()];
 
 /* ---- billing ------------------------------------------------------------------------ */
 
-export const BillingCard = ({ section, now, className = "" }: { section: Section<DashboardSeries>; now: Date; className?: string }) => {
+/* `action` replaces the link to Payments (a company's own dashboard links to its own bills). */
+export const BillingCard = ({ section, now, className = "", action }: { section: Section<DashboardSeries>; now: Date; className?: string; action?: ReactNode }) => {
   const year = section.data?.billing.year ?? now.getFullYear();
   return (
     <DashCard
@@ -148,7 +149,7 @@ export const BillingCard = ({ section, now, className = "" }: { section: Section
       icon={BadgeDollarSign}
       title="Billing"
       subtitle={`${year}, month by month · every billing record, whatever its status`}
-      action={<CardLink to="/billing">Payments</CardLink>}
+      action={action ?? <CardLink to="/billing">Payments</CardLink>}
       className={className}
     >
       <SeriesBody
@@ -186,7 +187,7 @@ export const BillingCard = ({ section, now, className = "" }: { section: Section
 
 /* ---- growth ------------------------------------------------------------------------- */
 
-type GrowthKey = "companies" | "users" | "numbers";
+export type GrowthKey = "companies" | "users" | "numbers";
 
 const GROWTH: Record<GrowthKey, { tab: string; figures: (series: Series, now: Date) => { label: string; value: string | null }[]; chart: (series: Series) => ChartSeries[]; label: string }> = {
   companies: {
@@ -241,8 +242,10 @@ const GROWTH: Record<GrowthKey, { tab: string; figures: (series: Series, now: Da
   },
 };
 
-export const GrowthCard = ({ section, now, className = "" }: { section: Section<DashboardSeries>; now: Date; className?: string }) => {
-  const [pick, setPick] = useState<GrowthKey>("companies");
+/* `only` limits the tabs (one company has no companies to grow); the first is shown first. */
+export const GrowthCard = ({ section, now, className = "", only }: { section: Section<DashboardSeries>; now: Date; className?: string; only?: GrowthKey[] }) => {
+  const keys = only && only.length ? only : (Object.keys(GROWTH) as GrowthKey[]);
+  const [pick, setPick] = useState<GrowthKey>(keys[0]);
   const panel = "dash-growth-panel";
   const shown = GROWTH[pick];
   return (
@@ -257,7 +260,7 @@ export const GrowthCard = ({ section, now, className = "" }: { section: Section<
           panelId={panel}
           value={pick}
           onChange={setPick}
-          options={(Object.keys(GROWTH) as GrowthKey[]).map((key) => ({ key, label: GROWTH[key].tab }))}
+          options={keys.map((key) => ({ key, label: GROWTH[key].tab }))}
         />
       }
       className={className}
