@@ -155,8 +155,33 @@ export const CompanyTabs = ({ uuid }: { uuid: string }) => {
   const extra = HIDDEN_TABS[current];
 
   useEffect(() => {
-    const active = strip.current?.querySelector<HTMLElement>("[aria-current='page']");
-    active?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const row = strip.current;
+    if (!row) return;
+    /* Only the row moves, never the page. Done again once the web font has
+       loaded and whenever the row is resized: both change where the tabs sit,
+       and the first measurement is taken before either. */
+    const reveal = () => {
+      const active = row.querySelector<HTMLElement>("[aria-current='page']");
+      if (!active) return;
+      const edge = 4; /* the row's own padding */
+      const rowBox = row.getBoundingClientRect();
+      const tabBox = active.getBoundingClientRect();
+      const left = tabBox.left - rowBox.left + row.scrollLeft - edge;
+      const right = tabBox.right - rowBox.left + row.scrollLeft + edge;
+      if (left < row.scrollLeft) row.scrollLeft = left;
+      else if (right > row.scrollLeft + row.clientWidth) row.scrollLeft = right - row.clientWidth;
+    };
+    reveal();
+    let mounted = true;
+    document.fonts?.ready.then(() => {
+      if (mounted) reveal();
+    });
+    const resized = typeof ResizeObserver === "function" ? new ResizeObserver(reveal) : null;
+    resized?.observe(row);
+    return () => {
+      mounted = false;
+      resized?.disconnect();
+    };
   }, [current]);
 
   return (
