@@ -74,12 +74,18 @@ export const acceptInvite = (data: { token: string; password: string }) => {
   });
 };
 
-export const resendInvite = (data: { user_uuid: string }) => {
+/* `hideToastOnError` for a screen that reports the failure itself. The index
+   signature lets these still be passed straight to useMutation, which hands
+   them a context object as the second argument. */
+type QuietOption = { hideToastOnError?: boolean; [key: string]: unknown };
+
+export const resendInvite = (data: { user_uuid: string }, options?: QuietOption) => {
   return apiClient({
     method: routes.INVITE_RESEND.METHOD,
     url: routes.INVITE_RESEND.URL,
     data,
-  });
+    ...(options?.hideToastOnError ? { hideToastOnError: true } : {}),
+  } as CustomAxiosRequestConfig);
 };
 
 export const pendingInvites = () => {
@@ -303,12 +309,13 @@ export const mediaUploadUrl = (data: any) => {
   });
 };
 
-export const getUserList = (data?: any) => {
+export const getUserList = (data?: any, options?: QuietOption) => {
   return apiClient({
     method: routes.USER_LIST.METHOD,
     url: routes.USER_LIST.URL,
     data,
-  });
+    ...(options?.hideToastOnError ? { hideToastOnError: true } : {}),
+  } as CustomAxiosRequestConfig);
 };
 export const getCampaignAgentActivity = (data?: any) => {
   return apiClient({
@@ -1724,26 +1731,29 @@ export const smsLogGraph = (data: any) => {
   });
 };
 
-export const deleteMember = (id: any) => {
+export const deleteMember = (id: any, options?: QuietOption) => {
   return apiClient({
     method: routes.DELETE_MEMBER.METHOD,
     url: `${routes.DELETE_MEMBER.URL}/${id}`,
-  });
+    ...(options?.hideToastOnError ? { hideToastOnError: true } : {}),
+  } as CustomAxiosRequestConfig);
 };
 
 /* Person states. See routes.tsx beside PERSON_SUSPEND for what each one is. */
-export const suspendMember = (id: string) => {
+export const suspendMember = (id: string, options?: QuietOption) => {
   return apiClient({
     method: routes.PERSON_SUSPEND.METHOD,
     url: `${routes.PERSON_SUSPEND.URL}/${id}`,
-  });
+    ...(options?.hideToastOnError ? { hideToastOnError: true } : {}),
+  } as CustomAxiosRequestConfig);
 };
 
-export const signOutEverywhere = (id: string) => {
+export const signOutEverywhere = (id: string, options?: QuietOption) => {
   return apiClient({
     method: routes.PERSON_SIGN_OUT.METHOD,
     url: `${routes.PERSON_SIGN_OUT.URL}/${id}`,
-  });
+    ...(options?.hideToastOnError ? { hideToastOnError: true } : {}),
+  } as CustomAxiosRequestConfig);
 };
 export const reactivateMember = (id: string) => {
   return apiClient({
@@ -2493,12 +2503,16 @@ export const upsertCustomRole = (data: any) => {
   });
 };
 
-export const assignRoleBulkUsers = (data: { role_uuid: string; users: string[] }) => {
+export const assignRoleBulkUsers = (
+  data: { role_uuid: string; users: string[] },
+  options?: QuietOption,
+) => {
   return apiClient({
     method: routes.ASSIGN_ROLE_BULK_USERS.METHOD,
     url: routes.ASSIGN_ROLE_BULK_USERS.URL,
     data,
-  });
+    ...(options?.hideToastOnError ? { hideToastOnError: true } : {}),
+  } as CustomAxiosRequestConfig);
 };
 
 export const deleteCustomRole = (uuid: string) => {
