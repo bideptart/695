@@ -688,7 +688,7 @@ const PeopleScreen: FC = () => {
 
       {drawerState.addUser && (
         <Dialog open={drawerState.addUser} onOpenChange={(val) => !val && attemptCloseAddUserDialog()}>
-          <DialogContent className="w-full sm:max-w-[765px] max-h-[85vh] p-0 gap-0 overflow-hidden flex flex-col">
+          <DialogContent className="w-full sm:max-w-[765px] max-h-[calc(100dvh-2rem)] p-0 gap-0 overflow-hidden flex flex-col">
             <div className="px-5 py-4 border-b">
               <DialogTitle className="text-base font-semibold">Add people</DialogTitle>
             </div>

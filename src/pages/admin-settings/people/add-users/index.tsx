@@ -24,9 +24,8 @@ import {
 } from './schema';
 import { yupResolver } from '@hookform/resolvers/yup';
 import AlertConfirm from '@/components/custom/alert-confirm';
-import MultipleAssignNumber from './multiple-assign-number';
-import AssignUsNumbers from './assign-us-numbers';
-import { Dialog, DialogContent } from '@/components/ui/dialog';
+import AssignOwnNumbers from './assign-us-numbers';
+import { notify } from './number-helpers';
 import { useGetMyPlanDetails } from '@/hooks/common';
 import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
 import { ADMIN_BY_DEFAULT_WARNING, willBecomeAdminByDefault } from '@/lib/invite-role';
@@ -76,10 +75,9 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
   /* Once people exist nothing on this form is unsaved any more. */
   const [created, setCreated] = useState(false);
   const [alertAssignNumber, setAlertAssignNumber] = useState(false);
-  const [showAssignNumber, setShowAssignNumber] = useState(false);
   const [newUsers, setNewUsers] = useState([]);
-  /* Step 4, after a paid invite: give the new people US numbers the company
-     already owns, in this window. */
+  /* The last step, after any invite: give the new people numbers, the
+     company's own first, in this window. */
   const [assignStep, setAssignStep] = useState(false);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
 
@@ -176,7 +174,8 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
     const users = data?.data?.result?.createdUsers || [];
     setCreated(true);
     onDirtyChange?.(false);
-    handleAlert({ text: addedMessage(users?.length || watchUsers?.length || 0, data?.data?.message), type: 'success' });
+    /* Bottom-right: top-centre sits over the dialog's close button. */
+    notify(addedMessage(users?.length || watchUsers?.length || 0, data?.data?.message));
 
     if (users?.length > 0) {
       setNewUsers(users);
@@ -184,6 +183,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
          that needed no payment keeps the "assign now / later" prompt. */
       if (isPaymentRequired) setAssignStep(true);
       else setAlertAssignNumber(true);
+      /* Both paths now reach the same assignment step. */
     }
   };
 
@@ -235,17 +235,15 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
   /* Payment is a step of its own when seats have to be bought: it used to
      replace the Setup options panel while the header still said step 2. */
   const needsPaymentStep = (orderSummary?.totalPayableUnit ?? 0) > 0;
+  const assignStepNumber = needsPaymentStep ? 4 : 3;
   const StepContent = [
     { number: 1, title: 'Add user info' },
     { number: 2, title: 'Setup options' },
-    ...(needsPaymentStep
-      ? [
-          { number: 3, title: 'Payment' },
-          { number: 4, title: 'Assign numbers' },
-        ]
-      : []),
+    ...(needsPaymentStep ? [{ number: 3, title: 'Payment' }] : []),
+    ...(needsPaymentStep || assignStep ? [{ number: assignStepNumber, title: 'Assign numbers' }] : []),
   ];
-  const shownStep = assignStep ? 4 : status === 'show_payment' ? 3 : currentStep;
+  const shownStep = assignStep ? assignStepNumber : status === 'show_payment' ? 3 : currentStep;
+  const shownTitle = StepContent.find((step) => step.number === shownStep)?.title || '';
   const [payState, setPayState] = useState<{ disabled: boolean; loading: boolean; label: string }>({
     disabled: true,
     loading: false,
@@ -440,6 +438,11 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
               screen saying "1 — 2"; a breadcrumb says the same thing in the
               corner and gives the finished step back as a way to return. */}
           <div className="mcm-invite-head">
+            {/* On a phone the step names do not fit in a row; say where you are instead. */}
+            <p className="text-xs font-semibold text-gray-700 sm:hidden" data-testid="step-of">
+              Step {shownStep} of {StepContent.length} · {shownTitle}
+            </p>
+            <div className="hidden sm:block">
             <nav className="mcm-crumbs" aria-label="Progress">
               {StepContent.map((step, index) => {
                 const done = shownStep > step.number;
@@ -492,7 +495,9 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
                         </span>
                         {step.title}
                       </span>
-                    ) : step.number === shownStep + 1 && !isPendingAddMember && step.number < 4 ? (
+                    ) : step.number === shownStep + 1 &&
+                      !isPendingAddMember &&
+                      step.number !== assignStepNumber ? (
                       <button type="submit" form="mcm-invite-form" className="mcm-crumb is-next">
                         <span className="mcm-crumb-num" aria-hidden="true">
                           {step.number}
@@ -511,6 +516,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
                 );
               })}
             </nav>
+            </div>
 
             {seatLine ? (
               <div className="mcm-seatline">
@@ -542,7 +548,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
           </div>
           {assignStep ? (
             <div className="mcm-invite-scroll min-h-0 flex-1 overflow-y-auto pr-1">
-              <AssignUsNumbers users={newUsers} onDone={() => setDrawerState(false)} />
+              <AssignOwnNumbers users={newUsers} onDone={() => setDrawerState(false)} />
             </div>
           ) : (
           <form
@@ -588,7 +594,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
                 </p>
               ) : null}
               </div>
-              <div className="flex min-w-max flex-nowrap justify-start gap-2 overflow-x-auto overflow-y-hidden sm:justify-end lg:min-w-0 lg:justify-end lg:overflow-visible">
+              <div className="ml-auto flex flex-wrap justify-end gap-2">
                 {/* On every other view the forward button is here, bottom right.
                     On the payment view it sits inside the card form instead,
                     so the only button in this corner was Back - exactly where
@@ -658,8 +664,14 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
                     ) : paymentCalculation?.total_amount ? (
                       /* The amount due today, on the button that charges it —
                          the order summary above already computed it, so this
-                         is the same number, not a second guess at it. */
-                      `Save & Continue — $${Number(paymentCalculation.total_amount).toFixed(2)} ${dueCurrency} due today`
+                         is the same number, not a second guess at it. On a
+                         phone it is only in the line beside the button. */
+                      <>
+                        Save &amp; Continue
+                        <span className="hidden sm:inline">
+                          {` — $${Number(paymentCalculation.total_amount).toFixed(2)} ${dueCurrency} due today`}
+                        </span>
+                      </>
                     ) : (
                       'Save & Continue'
                     )}
@@ -688,8 +700,8 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
               apiLoading: false,
               headerText: newUsers?.length === 1 ? 'Person added' : 'People added',
               onConfirm: () => {
-                setShowAssignNumber(true);
                 setAlertAssignNumber(false);
+                setAssignStep(true);
               },
               onCancel: () => {
                 setDrawerState(false);
@@ -733,49 +745,6 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
           />
         </div>
       </FormProvider>
-      {showAssignNumber && (
-        <Dialog open={showAssignNumber} onOpenChange={setShowAssignNumber}>
-          <DialogContent
-            className="md:w-3/6 p-3 max-h-[99%] overflow-y-auto w-full"
-            showCloseButton={false}
-            onEscapeKeyDown={(e) => e.preventDefault()}
-            onPointerDownOutside={(e) => e.preventDefault()}
-          >
-            <MultipleAssignNumber
-              {...{
-                users: newUsers,
-                handleClose: () => {
-                  setShowAssignNumber(false);
-                  setDrawerState(false);
-                },
-                showAssignNumber,
-                setShowAssignNumber,
-              }}
-            />
-          </DialogContent>
-        </Dialog>
-      )}
-      {/* {showAssignNumber && (
-        <SideDrawer
-          isOpen={showAssignNumber}
-          handleClose={() => setShowAssignNumber(false)}
-          isHeader={true}
-          width="45%"
-          content={
-            <MultipleAssignNumber
-              {...{
-                users: newUsers,
-                handleClose: () => {
-                  setShowAssignNumber(false);
-                  setDrawerState(false);
-                },
-                showAssignNumber,
-                setShowAssignNumber,
-              }}
-            />
-          }
-        />
-      )} */}
     </>
   );
 };
