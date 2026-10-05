@@ -163,7 +163,9 @@ export const CompanyHeading = ({
           className="ml-auto inline-flex h-7 shrink-0 items-center gap-1 rounded-lg px-2 text-[12.5px] font-medium text-primary-500 outline-none transition-colors hover:bg-primary-600 focus-visible:ring-2 focus-visible:ring-primary/40 motion-reduce:transition-none"
           data-testid="identity-details-toggle"
         >
-          {detailsOpen ? "Fewer details" : "More details"}
+          {/* On a phone one word, so the name, the status and the switch share a line. */}
+          <span className="sm:hidden">Details</span>
+          <span className="hidden sm:inline">{detailsOpen ? "Fewer details" : "More details"}</span>
           <ChevronDown className={`h-4 w-4 transition-transform motion-reduce:transition-none ${detailsOpen ? "rotate-180" : ""}`} aria-hidden="true" />
         </button>
       </div>
