@@ -26,7 +26,7 @@ import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import { getHolidaysFormVal, getHolidaysPayload, handleAlert } from '@/lib/utils';
 import { COMPANY_DEFAULTS_QUERY_KEY, fetchCompanyDefaults } from '@/lib/company-defaults';
-import { seedDeviceRingTime } from '@/lib/company-ring-time';
+import { ringSeconds, seedDeviceRingTime } from '@/lib/company-ring-time';
 import { getCompanyNewUserDefaults } from '@/lib/company-new-user-defaults';
 import { readRuleFlags, ruleNodePath } from '@/lib/company-rule-flags';
 import ErrorTooltip from '@/components/custom/error-tooltip';
@@ -634,16 +634,29 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ drawerState, setDrawerSta
   });
 
   function transformPayloadNew(res: any[]) {
-    return res.map((item) => isDeskRowKey(item?.key) ? deskRowPayload(item.key, item, selectedUser?.extension || '') : ({
-      type: item?.type || 'web',
-      ...(item?.type === 'pstn' ? { number: outsideNumberDigits(item?.number) } : {}),
-      status: item.status ?? false,
-      label: item.value.label || '',
-      value: item?.key === 'web' ? selectedUser?.extension || '' : item.option?.value || '',
-      name: item?.key === 'web' ? selectedUser?.name || '' : item.option?.label || '',
-      timeout: item.value.value,
-      isDefault: item.isDefault ?? false,
-    }));
+    const storedExtension = String(data?.extension || '');
+    /* Whole seconds, as text like the shipped choices: the switch reads
+       int(str(timeout)) and skips anything else. */
+    const timeoutOf = (item: any) => {
+      const seconds = ringSeconds(item?.value);
+      return seconds === null ? '' : String(seconds);
+    };
+    return res.map((item) => {
+      if (isDeskRowKey(item?.key)) {
+        return { ...deskRowPayload(item.key, item, selectedUser?.extension || ''), timeout: timeoutOf(item) };
+      }
+      const own = item?.key === 'web' || (storedExtension && item.option?.value === storedExtension);
+      return {
+        type: item?.type || 'web',
+        ...(item?.type === 'pstn' ? { number: outsideNumberDigits(item?.number) } : {}),
+        status: item.status ?? false,
+        label: item?.value?.label || '',
+        value: own ? selectedUser?.extension || '' : item.option?.value || '',
+        name: item?.key === 'web' ? selectedUser?.name || '' : item.option?.label || '',
+        timeout: timeoutOf(item),
+        isDefault: item.isDefault ?? false,
+      };
+    });
   }
 
   /* Company rule flags describe what the company does to a person; they are not
@@ -720,13 +733,12 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ drawerState, setDrawerSta
               device: (item as any)?.device,
               number: (item as any)?.number || '',
               suggested: item?.type === 'pstn' ? data?.phone || '' : undefined,
-              value: {
-                label: item?.label,
-                value: seedDeviceRingTime(
-                  { label: item?.label, value: item?.timeout },
-                  companyDefaults?.settings,
-                ),
-              },
+              /* One option object, never wrapped in another: the select shows
+                 it and the save sends its seconds as `timeout`. */
+              value: seedDeviceRingTime(
+                { label: item?.label, value: ringSeconds(item?.timeout) ?? undefined },
+                companyDefaults?.settings,
+              ),
               option: {
                 label: item?.name,
                 value: item?.value,
