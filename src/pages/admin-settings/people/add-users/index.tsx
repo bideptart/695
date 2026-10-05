@@ -291,6 +291,8 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
     }
 
     if (currentStep === 1) {
+      /* The step-2 crumb submits too; it must stop where the footer button does. */
+      if (isUserValidatorError) return;
       setCurrentStep((p) => p + 1);
     } else {
       if (isPaymentRequired) {
