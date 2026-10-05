@@ -12,6 +12,8 @@ import { heldSwitchesKept, NOTHING_TO_CHANGE, planChangeBody, planChangeEffects,
 import { cycleOf } from "@/lib/planState";
 import { manageTabs, unsavedTabsQuestion } from "@/lib/unsavedTabs";
 import { useLeaveGuard } from "@/lib/useLeaveGuard";
+import { knownFlag } from "../BackOffice/words";
+import CompanyIdentity from "./CompanyIdentity";
 import {
   companyOpsFunds,
   companyOpsHistory,
@@ -271,6 +273,9 @@ const ManageCompanyDrawer = ({ initialData }) => {
   const chosenPlan = useMemo(() => allPlans.plans.find((p) => p.uuid === (planChoice || currentPlanUuid)) || null, [allPlans.plans, planChoice, currentPlanUuid]);
   const seatsNum = Number(seats);
   const cycle = cycleOf(company?.plan_duration);
+  /* Beside the plan: on a trial or not, as the list row says - and said so when it does not. */
+  const trial = knownFlag(company?.is_trial);
+  const trialWords = trial === true ? "Trial" : trial === false ? "Not a trial" : "Trial not known";
   /* What the change does, and what stops it: the server's own rules, said
      before the request (a deactivated plan, seats outside the plan's ceiling,
      nothing to change). */
@@ -334,39 +339,47 @@ const ManageCompanyDrawer = ({ initialData }) => {
 
   return (
     <div className="flex h-full flex-col">
-      {/* Summary */}
-      <div className="border-b border-grey-300 px-5 pb-4">
-        <div className="flex items-center gap-2">
-          <h3 className="truncate text-[17px] font-semibold text-secondary">{company?.name || "Company"}</h3>
-          {statusPill(displayStatus)}
-        </div>
-        {displayStatus !== storedStatus || (storedStatus === "INACTIVE" && lastStatusAction) ? (
-          <p className="mt-1 text-[12px] text-grey-600">
-            {`${ACTION_WORD[lastStatusAction?.action] || "Changed"} ${formatDate(lastStatusAction?.created_at)}${lastStatusAction?.admin_email ? ` by ${lastStatusAction.admin_email}` : ""}${lastStatusAction?.reason ? `: ${lastStatusAction.reason}` : ""}`}
-          </p>
-        ) : null}
-        <dl className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-          <div>
+      {/* Who the company is - its owner, how to reach them, what tells it
+          apart (CompanyIdentity) - with the plan, seats, end date and wallet
+          as they always were. */}
+      <CompanyIdentity
+        company={company}
+        status={statusPill(displayStatus)}
+        statusNote={
+          displayStatus !== storedStatus || (storedStatus === "INACTIVE" && lastStatusAction) ? (
+            <p className="mt-1 text-[12px] text-grey-600">
+              {`${ACTION_WORD[lastStatusAction?.action] || "Changed"} ${formatDate(lastStatusAction?.created_at)}${lastStatusAction?.admin_email ? ` by ${lastStatusAction.admin_email}` : ""}${lastStatusAction?.reason ? `: ${lastStatusAction.reason}` : ""}`}
+            </p>
+          ) : null
+        }
+      >
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-xl border border-[#edf1f6] px-3 py-2.5 text-sm @min-[34rem]/identity:grid-cols-[minmax(0,1.7fr)_minmax(0,0.6fr)_minmax(0,1.3fr)_minmax(0,0.9fr)]">
+          <div className="min-w-0">
             <dt className="text-[12px] text-grey-600">Plan</dt>
-            <dd className="font-medium text-grey-900">{currentPlanName}</dd>
+            <dd className="truncate font-medium text-grey-900" title={currentPlanName}>
+              {currentPlanName}
+            </dd>
+            <dd className="truncate text-[12px] text-grey-600" data-testid="identity-cycle">
+              {[cycle ? cycle.label : "Cycle not known", trialWords].join(" · ")}
+            </dd>
           </div>
-          <div>
+          <div className="min-w-0">
             <dt className="text-[12px] text-grey-600">Seats</dt>
             <dd className="font-medium text-grey-900">{company?.licenses ?? "—"}</dd>
           </div>
-          <div>
+          <div className="min-w-0">
             <dt className="text-[12px] text-grey-600">Ends</dt>
             <dd className={`font-medium ${lapsed ? "text-red" : "text-grey-900"}`}>
               {expiry ? formatDate(ymd(expiry)) : "—"}
               {daysLeft !== null ? <span className="ml-1 text-[12px] font-normal text-grey-600">{lapsed ? `(${-daysLeft}d ago)` : `(${daysLeft}d left)`}</span> : null}
             </dd>
           </div>
-          <div>
+          <div className="min-w-0">
             <dt className="text-[12px] text-grey-600">Wallet</dt>
             <dd className="font-medium text-grey-900">{money(company?.amount)}</dd>
           </div>
         </dl>
-      </div>
+      </CompanyIdentity>
 
       {/* Tabs */}
       <div className="flex gap-1 overflow-x-auto border-b border-grey-300 px-5">

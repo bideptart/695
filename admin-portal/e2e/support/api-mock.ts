@@ -1,5 +1,6 @@
 import type { Page, Route } from "@playwright/test";
 import { companyLogs, dashboardAnswer, type DashboardScenario } from "./dashboard-mock";
+import { COMPANY_EXTRAS, MEMBERS, memberPage } from "./company-mock";
 
 /*
  * The mocked admin API - the one place every request of the back office is
@@ -1073,6 +1074,8 @@ export type MockOptions = {
   dashboard?: DashboardScenario;
   /** "real": the company list's `logs` keyed as the server keys them (total, active_plan, ...). */
   companyLogs?: "real";
+  /** Replace a company's users (POST admin/company/member/list), by company uuid. */
+  members?: Record<string, Json[]>;
   /** Decide a refusal request by request: answer one to refuse it. */
   refuseIf?: (call: { path: string; method: string; body: Json | null }) => Refusal | null | undefined;
 };
@@ -1132,7 +1135,8 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
   const world = {
     plans: clone(options.plans || PLAN_SEEDS),
     addons: clone(options.addons || ADDON_SEEDS),
-    companies: clone(options.companies || COMPANY_SEEDS),
+    /* With each company's user count and address (company-mock.ts), as the server sends them. */
+    companies: clone(options.companies || COMPANY_SEEDS).map((row) => ({ ...(COMPANY_EXTRAS[String(row.uuid)] || {}), ...row })),
     faxLines: clone(options.faxLines || FAX_LINE_SEEDS),
     stock: stockRows(options.stockRows ?? 64),
   };
@@ -1381,6 +1385,16 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
         return json({ success: true, message: "Status updated successfully" });
       }
       if (is("POST", "admin/dashboard")) return json(dashboardAnswer(options.dashboard ?? "full"));
+
+      /* A company's users: the Manage drawer asks for the earliest one. */
+      if (is("POST", "admin/company/member/list")) {
+        const uuid = String(body?.company_uuid || "");
+        if (!uuid) return json({ success: false, message: '"company_uuid" is required' }, 422);
+        const rows = options.members && uuid in options.members ? options.members[uuid] : options.empty ? [] : MEMBERS[uuid] || [];
+        const { rows: shown, total } = memberPage(clone(rows), body);
+        /* Ordered by id; the answer does not carry it (memberList's attributes). */
+        return json(listOf(shown.map((row) => without(row, ["id"])), { total }));
+      }
 
       /* The Manage drawer. */
       if (under("GET", "admin/company-ops/history")) {
