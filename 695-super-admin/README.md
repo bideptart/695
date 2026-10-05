@@ -6,9 +6,9 @@ bring the same screens and behaviour into your project.
 
 | | |
 |---|---|
-| Source | `bideptart/695`: `admin-portal/` at commit `a5092ea5`; backend from `fax/complete-build` at `766f9862` |
-| Live on 695 | yes: admin-695.mycountrymobile.com has served exactly this build since 5 Oct 2026 06:28 UTC (entry `index-w8m3LRHk.js`) |
-| Checked in this folder | `npm test` 19 suites, 1455 passed, 0 failed; type-check 0 errors; production build OK. In the 695 repo the browser suite of the same commit gives 351 passed, 0 failed, at 9 widths |
+| Source | `bideptart/695`, branch `feature/back-office`: `admin-portal/` at commit `803f8d5e` (its history from the first snapshot `c1fda8f1` is on that branch); backend from `fax/complete-build` at `766f9862` |
+| Live on 695 | not yet: verified and waiting for its install. admin-695 still serves `a5092ea5` (the dashboard and Manage-drawer owner details), which this version contains |
+| Checked | on commit `803f8d5e`: type-check 0 errors; `npm test` 23 suites, 1556 passed, 0 failed; browser suite 512 passed, 0 failed (8 picture-only tests skipped), at 9 widths and the short laptop heights (1366x625, 1280x600, 1440x720, 1536x730, 1920x940, 768x900, 390x664); `npm run lint` runs (about 1,088 problems, all in older code) |
 
 ## What it does (what was built)
 
@@ -47,6 +47,38 @@ bring the same screens and behaviour into your project.
   lookup per line, on demand.
 * Plan ids are treated as opaque keys, so the plans whose seeded ids are not
   real GUIDs can be chosen.
+
+**Round 2 and the foundations round (in this version):**
+* **Companies list** - count chips (Total, Active, Trial, Expired, Inactive,
+  Registration pending), status pills in words (never a bare dash), plan with
+  its cycle and price, "Ends ... · n days left / Overdue n days", "11 of 12
+  used" seats, and cards below 1024px. The table fits 1280 and 1366 with no
+  sideways scroll.
+* **Every drawer** (Manage, Manage selected, Add company, Assign number, and
+  the plan and add-on forms) has:
+  - a fixed heading and one scroll area;
+  - the close button inside the panel;
+  - the tab's action and its Reason box docked at the bottom and always in
+    view, saying why it is disabled when it is;
+  - a compact owner card first.
+  - On phones every drawer scrolls and has a sensible minimum width.
+* **Plans** - one state pill plus the pricing-page visibility in words,
+  readable monthly and annual prices with the saving, separate Companies and
+  Add-ons columns, an icon row menu, and cards on phones. The Pricing page
+  view has cards that never spill.
+* **Add-ons** - on sale or not and why, price and one-off fee, the named
+  grants (e.g. pages per line and per fax), per-plan reach in colour, the
+  "does nothing" warning, and a compact "Add-ons by plan" grid.
+* **Number stock** - one row of count chips (sold, not in use, held, failed,
+  expired, released "never back on sale", carrier cost), each number's state
+  in words with its company, fax-line tag.
+* **Fax lines** - led by the company and its holder, then the number, pages
+  used of included as a bar, the licence and its state.
+* **Foundations:**
+  - the `xs`/`xxl` breakpoints are defined, so inputs and buttons keep their
+    size on phones;
+  - the number input's pattern no longer logs a console error;
+  - `npm run lint` works again.
 
 ## What is in this folder
 
@@ -140,21 +172,13 @@ specification.
 
 ## Known issues and open items
 
-* In `frontend/admin-portal`, `tailwind.config.ts` is not loaded (no `@config`
-  in `src/index.css`). So the `xs:` and `xxl:` variants used by TextInput,
-  CommonButton and the side drawer do not exist, and inputs and buttons lose
-  their vertical padding below 640px. The fix is to define `--breakpoint-xs`
-  and `--breakpoint-xxl` in `@theme`. It changes every screen, so take it with
-  a full visual check.
-* `npm run lint` fails before reading any file: `eslint.config.js` spreads an
-  undefined `tsConfigs` (it should be `tseslint.configs.recommended`).
-* Still in review on 695, not in this folder yet. They will be added to this
-  branch as later commits:
-  - the Companies list redesign: count chips, status pills, cards on phones,
-    a table that fits 1366px;
-  - the drawers' short-screen fixes: one scroll area, actions always in view,
-    close button inside the panel;
-  - the Plans list and Pricing-page redesign.
+* `tailwind.config.ts` is still not loaded on purpose: it redefines sm/md/lg/xl
+  (768/1024/1280/1500) away from the Tailwind defaults every screen was built
+  and tested on. Only its `xs` and `xxl` breakpoints are taken, in `@theme`.
+* `npm run lint` reports about 1,088 problems, all in older code; the files
+  changed by this work are clean.
+* Not in this version yet: the redesign of a company's own pages (Companies →
+  a company → its tabs). It will be added to this branch when it passes review.
 * Backend requests found while building (not done; frontend only):
   1. the owner's name and e-mail on the companies list row, and a real owner
      flag;

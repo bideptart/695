@@ -168,3 +168,42 @@ export const initialsOf = (name: string | null): string | null => {
 
 /** The member list question for the earliest user. */
 export const earliestUserAsk = (companyUuid: string) => ({ company_uuid: companyUuid, page: 1, limit: 1, sort_col: "id", sort_dir: "ASC" as const });
+
+/* ---- how much of it is shown --------------------------------------------------- */
+
+/* The owner and the plan line are always shown. The rest - the id, customer
+ * since, the address, users and numbers, the verified marks, the links into
+ * the company's screens and why the owner is called that - is "the details":
+ * shown at first on a window tall and wide enough for them and the tab's
+ * action together, folded away on a short one or a phone. Whoever opens or
+ * folds them is remembered for the rest of the browser session (sessionStorage),
+ * whatever the window. Storage that is blocked or full is not an error: the
+ * choice then lasts as long as the drawer. */
+
+export const DETAILS_KEY = "backoffice:manage-company:details";
+
+/** Room for the details as well as a tab's inputs and its docked action. */
+export const DETAILS_MIN_HEIGHT = 760;
+export const DETAILS_MIN_WIDTH = 640;
+
+export const detailsOpenAtFirst = (width: number, height: number): boolean => height >= DETAILS_MIN_HEIGHT && width >= DETAILS_MIN_WIDTH;
+
+type ChoiceStore = { getItem(key: string): string | null; setItem(key: string, value: string): void } | null | undefined;
+
+/** The choice made earlier in this session: true open, false folded, null none (or storage unreadable). */
+export const readDetailsChoice = (storage: ChoiceStore): boolean | null => {
+  try {
+    const said = storage?.getItem(DETAILS_KEY);
+    return said === "open" ? true : said === "closed" ? false : null;
+  } catch {
+    return null;
+  }
+};
+
+export const writeDetailsChoice = (storage: ChoiceStore, open: boolean): void => {
+  try {
+    storage?.setItem(DETAILS_KEY, open ? "open" : "closed");
+  } catch {
+    /* Blocked or full: the choice lasts as long as the drawer. */
+  }
+};

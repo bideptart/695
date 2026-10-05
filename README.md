@@ -23,5 +23,6 @@ To take a folder into a branch, from a clone of mycountrymobile-web:
 
 Built on 5 Oct 2026 from `bideptart/695`: the fax folder from
 `fax/complete-build` 766f9862, and the super-admin folder from `admin-portal/`
-at a5092ea5 (live on admin-695 since 5 Oct 06:28 UTC) plus the admin-API
-patches from 766f9862.
+at 803f8d5e (branch `feature/back-office`: round 2 and the foundations round,
+verified; admin-695 still serves a5092ea5 until it is installed) plus the
+admin-API patches from 766f9862. Super-admin folder refreshed on 5 Oct 2026.

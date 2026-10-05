@@ -161,7 +161,7 @@ const CompanyName = ({ row, onCompany }: { row: FaxLineRow; onCompany: (pin: Com
       <Link
         to={`/company-info/${idInPath(pin.uuid)}/plan-details`}
         title={`${pin.name} — open its plan details`}
-        className="min-w-0 truncate leading-5 text-grey-800 hover:text-primary hover:underline"
+        className="min-w-0 truncate font-semibold leading-5 text-secondary hover:text-primary-500 hover:underline"
       >
         {pin.name}
       </Link>
@@ -209,11 +209,13 @@ type FaxColumn = Column<FaxLineRow, CarrierState | undefined>;
 const numberCell = (row: FaxLineRow) => <span className="tabular-nums">{row.number}</span>;
 const personCell = (row: FaxLineRow) => (row.assigned ? <OneLine>{row.person}</OneLine> : <span className="text-grey-700">Nobody</span>);
 
-/* Eight columns, one thing each: for a box wide enough to show all eight. */
+/* Eight columns, one thing each: for a box wide enough to show all eight.
+   WHO COMES FIRST - the company that bought the line and the person who holds
+   it - then the number and what it costs and uses. */
 const fullColumns = (onAsk: (uuid: string) => void, onCompany: (pin: CompanyPin) => void): FaxColumn[] => [
-  { key: "number", header: "Fax number", width: 150, cell: (row) => <OneLine strong>{numberCell(row)}</OneLine> },
   { key: "company", header: "Company", width: 200, cell: (row) => <CompanyName row={row} onCompany={onCompany} /> },
   { key: "person", header: "Belongs to", width: 150, cell: personCell },
+  { key: "number", header: "Fax number", width: 150, cell: (row) => <OneLine strong>{numberCell(row)}</OneLine> },
   { key: "added", header: "Added", width: 100, cell: (row) => <OneLine>{row.addedOn}</OneLine> },
   { key: "licence", header: "Licence", width: 250, cell: (row) => <LicenceCell row={row} /> },
   { key: "usage", header: "Pages this month", width: 260, cell: (row) => <UsageMeter usage={row.usage} /> },
@@ -221,18 +223,10 @@ const fullColumns = (onAsk: (uuid: string) => void, onCompany: (pin: CompanyPin)
   { key: "carrier", header: "The carrier says", width: 235, cell: (row, extra) => <CarrierCell row={row} state={extra} onAsk={onAsk} /> },
 ];
 
-/* Five columns, two things in a cell, so that the state and the carrier are
+/* Five columns, two things in a cell - who first - so that the state and the carrier are
    in sight on a laptop without scrolling sideways. Their widths add up to the
    least the box can be for this layout (faxLines.ts, FAX_FOLDED_FROM). */
 const foldedColumns = (onAsk: (uuid: string) => void, onCompany: (pin: CompanyPin) => void): FaxColumn[] => [
-  {
-    key: "number",
-    header: "Fax number · added",
-    width: 140,
-    cell: (row) => (
-      <TwoLines main={<span className="font-medium">{numberCell(row)}</span>} sub={`added ${row.addedOn}`} title={`${row.number} — added ${row.addedOn}`} />
-    ),
-  },
   {
     key: "company",
     header: "Company · belongs to",
@@ -244,6 +238,14 @@ const foldedColumns = (onAsk: (uuid: string) => void, onCompany: (pin: CompanyPi
           {row.person}
         </span>
       </span>
+    ),
+  },
+  {
+    key: "number",
+    header: "Fax number · added",
+    width: 140,
+    cell: (row) => (
+      <TwoLines main={<span className="font-medium">{numberCell(row)}</span>} sub={`added ${row.addedOn}`} title={`${row.number} — added ${row.addedOn}`} />
     ),
   },
   /* On a company's own page there is no company to name: the cell is whose line it is. */
@@ -273,20 +275,24 @@ const FaxLineCard = memo(
     onAsk: (uuid: string) => void;
     onCompany: (pin: CompanyPin) => void;
   }) => (
-    <article className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-grey-300 bg-white px-3 py-2.5 text-[13px] leading-5" data-fax-card data-fax-line>
+    <article className="flex min-w-0 flex-col gap-1.5 rounded-2xl border border-[#e4e9f1] bg-white px-3.5 py-3 text-[13px] leading-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)]" data-fax-card data-fax-line>
+      {/* Who first: the company and the person who holds the line; then the number. */}
       <div className="flex min-w-0 items-center justify-between gap-2">
-        <div className="min-w-0 truncate font-medium tabular-nums text-secondary">{row.number}</div>
+        <div className="min-w-0 flex-1">{showCompany ? <CompanyName row={row} onCompany={onCompany} /> : <span className="truncate font-medium tabular-nums text-secondary">{row.number}</span>}</div>
         <span className="min-w-0 shrink">
           <Pill tone={stateTone(row)} title={row.state.words}>
             {row.state.brief}
           </Pill>
         </span>
       </div>
-      {row.state.detail ? <div className="break-words text-[12px] leading-4 text-grey-700">{row.state.detail}</div> : null}
-      {showCompany ? <CompanyName row={row} onCompany={onCompany} /> : null}
       <div className="break-words text-[12px] leading-4 text-grey-700">
-        {row.assigned ? `Belongs to ${row.person}` : "Belongs to nobody"} &middot; added {row.addedOn}
+        {row.assigned ? <>Belongs to <span className="font-medium text-grey-900">{row.person}</span></> : "Belongs to nobody"}
       </div>
+      <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-[12px] leading-4 text-grey-700">
+        {showCompany ? <span className="text-[13px] font-medium tabular-nums text-secondary">{row.number}</span> : null}
+        <span>added {row.addedOn}</span>
+      </div>
+      {row.state.detail ? <div className="break-words text-[12px] leading-4 text-grey-700">{row.state.detail}</div> : null}
       <UsageMeter usage={row.usage} wrap />
       <div className="break-words text-[12px] leading-4 text-grey-800" data-licence-alert={row.licence.alert ? row.licence.tone : undefined}>
         <span className="text-grey-700">Licence: </span>
@@ -408,7 +414,11 @@ const FaxLinesPanel = ({ companyUuid, embedded = false, onServerLacksIt }: FaxLi
   const columns = useMemo<FaxColumn[]>(() => {
     const all = layout === "full" ? fullColumns(onAsk, onCompany) : foldedColumns(onAsk, onCompany);
     /* On a company's own page the company is not named; with every company's lines the folded "belongs to" is in the company's cell. */
-    if (companyUuid) return all.filter((column) => column.key !== "company");
+    /* On a company's own page the company is known: the number leads, as it always has. */
+    if (companyUuid) {
+      const rest = all.filter((column) => column.key !== "company");
+      return [...rest.filter((column) => column.key === "number"), ...rest.filter((column) => column.key !== "number")];
+    }
     return layout === "full" ? all : all.filter((column) => column.key !== "person");
   }, [layout, companyUuid, onAsk, onCompany]);
 

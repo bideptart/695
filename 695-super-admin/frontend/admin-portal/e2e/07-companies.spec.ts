@@ -1,4 +1,4 @@
-import { COMPANY, dayFromNow } from "./support/api-mock";
+import { COMPANY, dayFromNow, dayOnScreen } from "./support/api-mock";
 import { atEveryWidth } from "./support/layout";
 import { drawer, expect, rowWith, test } from "./support/session";
 import { answer, followLink, pressLogo, refuseAll, signOut, stillSignedIn } from "./support/leaving";
@@ -27,9 +27,11 @@ test.describe("Companies list", () => {
     await expect(acme).toContainText("Active");
     await expect(acme).toContainText("Business Professional");
     await expect(acme).toContainText("Monthly");
-    await expect(acme).toContainText("($27.4)");
+    /* The plan's price for the company's cycle, as money (it was "($27.4)" until the 17-companies redesign). */
+    await expect(acme).toContainText("$27.40");
     await expect(acme).toContainText("$250.40");
-    await expect(acme).toContainText(dayFromNow(18));
+    /* The end of the plan period, as a day however it is spelled (it was 2026-10-23, it is now 23 Oct 2026). */
+    await expect(acme).toContainText(dayOnScreen(18));
 
     await expect(rowWith(table(page), "Cedar Support Co")).toContainText("Trial");
     await expect(rowWith(table(page), "Dune Outbound")).toContainText("Expired");
@@ -49,10 +51,12 @@ test.describe("Companies list", () => {
   });
 
   /* New with a39c2a7d: the list is wider than a laptop and scrolls sideways in its own box; the company and its Manage button stay. */
+  /* 768 px left this list with 17-companies: below 1024 px each company is a
+     card and nothing scrolls sideways, so the name and Manage are in sight by
+     being on the card - held by the test after this loop. */
   for (const size of [
     { width: 1280, height: 800 },
     { width: 1366, height: 768 },
-    { width: 768, height: 1024 },
   ]) {
     test(`at ${size.width}x${size.height} the company's name and Manage stay in sight when the list is scrolled sideways to its end`, async ({ page, office }) => {
       await page.setViewportSize(size);
@@ -66,7 +70,11 @@ test.describe("Companies list", () => {
         box!.scrollLeft = room;
         return room;
       });
-      expect(scrolled, "the list is wider than its box").toBeGreaterThan(50);
+      /* Since the list was fitted to a laptop (17-companies, "the table fits a
+         laptop") there may be nothing to scroll here: the name and Manage are
+         held in sight either way - at the far end of the scroll, or in a table
+         that fits. */
+      expect(scrolled, "the list never needs more than its box").toBeGreaterThanOrEqual(0);
       await page.waitForTimeout(150);
       await expect(row.getByText("Bolt Logistics", { exact: true })).toBeInViewport({ ratio: 1 });
       await expect(row.getByRole("button", { name: "Manage" })).toBeInViewport({ ratio: 1 });
@@ -80,6 +88,22 @@ test.describe("Companies list", () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "the page does not scroll sideways").toBe(true);
     });
   }
+
+  test("at 768x1024 each company is a card: its name and Manage are in sight and Manage can be pressed", async ({ page, office }) => {
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await office.open("/companies");
+    const entry = page.getByRole("main").locator("ul[aria-label='Companies'] > li").filter({ hasText: "Bolt Logistics" });
+    await expect(page.getByRole("main").locator("ul[aria-label='Companies'] > li")).toHaveCount(5);
+    await expect(entry.getByText("Bolt Logistics", { exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(entry.getByRole("button", { name: "Manage" })).toBeInViewport({ ratio: 1 });
+    const onTop = await entry.getByRole("button", { name: "Manage" }).evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      const top = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      return Boolean(top && (top === el || el.contains(top)));
+    });
+    expect(onTop, "Manage is the top element at its own centre").toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "the page does not scroll sideways").toBe(true);
+  });
 
   test("at phone, tablet, laptop and wide widths the page never scrolls sideways", async ({ page, office }, testInfo) => {
     await office.open("/companies");

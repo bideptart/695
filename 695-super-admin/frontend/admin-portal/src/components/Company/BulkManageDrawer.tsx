@@ -1,5 +1,5 @@
 //@ts-nocheck
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import TextInput from "../TextInput";
 import { formatDate } from "@/utils";
@@ -10,11 +10,13 @@ import { bulkPlanChangeLines, DEACTIVATED_REFUSED, heldSwitchesKept, planChangeB
 import { bulkTabs, runningQuestion, signature, unsavedTabsQuestion } from "@/lib/unsavedTabs";
 import { useLeaveGuard } from "@/lib/useLeaveGuard";
 import { companyOpsFunds, companyOpsPlan, companyOpsStatus, companyOpsValidity } from "./action";
+import { statusWords } from "./companyRow";
 import {
   ActionFooter,
   Chip,
   Field,
-  STATUS_WORD,
+  FIELD_PAD,
+  TabStrip,
   VALIDITY_STEPS,
   money,
   parseDay,
@@ -29,7 +31,13 @@ import {
    Companies are then changed one at a time; each one is audited on its own.
 
    The plan is chosen in the shared plan picker, and what the change does to
-   each company is said before it is confirmed (lib/planChange). */
+   each company is said before it is confirmed (lib/planChange).
+
+   Laid out as the Manage drawer is, for a short screen first: how many are
+   selected stays in view; one scroll area holds the tabs (stuck to its top
+   once it is scrolled), the tab's inputs, what was done in the last run and
+   the selected companies; the reason and the tab's button are docked at the
+   bottom and say why while the button is off. */
 
 const TABS = ["Status", "Plan", "Validity", "Funds"];
 const STATUS_ACTIONS = [
@@ -38,8 +46,11 @@ const STATUS_ACTIONS = [
   { key: "INACTIVE", label: "Deactivate" },
 ];
 
-/* The list only knows the stored status; suspended and deactivated are both INACTIVE. */
-const ROW_STATUS = { ...STATUS_WORD, INACTIVE: "Inactive" };
+/* Each company's status as the Companies list says it (companyRow.statusWords,
+   the one rule): the rows carry the stored status only, so a suspended
+   company reads as the list reads it; a status that is none of the four is
+   "Registration pending" or "No status", never a dash. */
+const rowStatus = (c) => statusWords(c).word;
 const plural = (n, word) => `${n} ${n === 1 ? word : word === "company" ? "companies" : `${word}s`}`;
 
 const BulkManageDrawer = ({ companies: initialCompanies = [] }) => {
@@ -50,6 +61,7 @@ const BulkManageDrawer = ({ companies: initialCompanies = [] }) => {
   const [results, setResults] = useState(null); // { title, rows: [{ name, ok, message }] }
   const allPlans = useAllPlans();
   const today = todayUtc();
+  const effectsRef = useRef(null);
 
   /* ---------- status ---------- */
   const [statusTarget, setStatusTarget] = useState(null);
@@ -188,32 +200,37 @@ const BulkManageDrawer = ({ companies: initialCompanies = [] }) => {
   const n = chosen ? eligible.length : 0;
   const skipLine = skipped.length ? ` ${plural(skipped.length, "company")} skipped.` : "";
 
+  /* Why the tab's button is off, said beside it. */
+  const skipReasons = [...new Set(skipped.map((s) => s.skip))];
+  const noneWhy = skipReasons.length === 1 ? `None of them can be changed: ${skipReasons[0]}` : "None of them can be changed: each one's reason is in the list below.";
+  const chooseWhy = {
+    Status: "Choose Activate, Suspend or Deactivate above.",
+    Plan: allPlans.status === "loading" ? "The plans are still loading." : allPlans.status === "failed" ? "The plans could not be loaded: try again above." : "Choose a plan above.",
+    Validity: "Choose days, or set an end date.",
+    Funds: amountError || "Enter an amount.",
+  }[tab];
+  const whyNot = running ? "" : !chosen ? chooseWhy : n === 0 ? noneWhy : "";
+
   return (
-    <div className="flex h-full flex-col">
-      <div className="border-b border-grey-300 px-5 pb-4">
-        <h3 className="text-[17px] font-semibold text-secondary">{plural(companies.length, "company")} selected</h3>
-        <p className="mt-1 text-[12px] text-grey-600">Each company is checked and changed on its own.</p>
+    <div className="flex h-full min-h-0 flex-col" data-testid="manage-selected">
+      <div className="shrink-0 border-b border-grey-300 px-4 pb-2.5 sm:px-5">
+        <h3 className="text-[17px]! font-semibold leading-6 text-secondary">{plural(companies.length, "company")} selected</h3>
+        <p className="mt-0.5 text-[12px] text-grey-600">Each company is checked and changed on its own.</p>
       </div>
 
-      <div className="flex gap-1 overflow-x-auto border-b border-grey-300 px-5">
-        {TABS.map((t) => (
-          <button
-            key={t}
-            type="button"
-            disabled={!!running}
-            onClick={() => {
-              setTab(t);
-              setResults(null);
-            }}
-            className={`whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium ${tab === t ? "border-primary text-primary" : "border-transparent text-grey-700 hover:text-grey-900"}`}
-          >
-            {t}
-          </button>
-        ))}
-      </div>
+      {/* The drawer's one scroll area. */}
+      <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain" data-testid="drawer-scroll">
+        <TabStrip
+          tabs={TABS}
+          tab={tab}
+          disabled={!!running}
+          onPick={(t) => {
+            setTab(t);
+            setResults(null);
+          }}
+        />
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-4 px-4 pb-4 pt-3 sm:px-5" data-testid="drawer-tab-body">
           {tab === "Status" && (
             <Field label="Set status">
               <div className="flex flex-wrap gap-2">
@@ -228,7 +245,24 @@ const BulkManageDrawer = ({ companies: initialCompanies = [] }) => {
 
           {tab === "Plan" && (
             <>
-              <Field label="Plan" hint="Every plan, by product line. A deactivated plan is listed only when asked for, and the server does not move a company onto one.">
+              {/* The seats first: in sight without scrolling past the plans. */}
+              <Field label="Seats" hint={seatsError || (planChoice?.cap > 0 ? `Plan holds up to ${planChoice.cap}.` : "")}>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Chip active={seatsMode === "keep"} onClick={() => setSeatsMode("keep")}>
+                    Keep each company's seats
+                  </Chip>
+                  <Chip active={seatsMode === "set"} onClick={() => setSeatsMode("set")}>
+                    Set for all
+                  </Chip>
+                  {seatsMode === "set" ? (
+                    <div className="w-24">
+                      <TextInput type="number" value={seats} onChange={(e) => setSeats(e.target.value)} padding={FIELD_PAD} />
+                    </div>
+                  ) : null}
+                </div>
+              </Field>
+              {/* The plan list: the tab's name says what it is for, the picker names it for a screen reader. */}
+              <Field hint="Every plan, by product line. A deactivated plan is listed only when asked for, and the server does not move a company onto one.">
                 <PlanPicker
                   plans={allPlans.plans}
                   status={allPlans.status}
@@ -240,7 +274,6 @@ const BulkManageDrawer = ({ companies: initialCompanies = [] }) => {
                     setPlanChoiceUuid(chosenPlan.uuid);
                     setResults(null);
                   }}
-                  listClass="max-h-[20rem] overflow-y-auto"
                 />
                 {planRefusals.length ? (
                   <div role="alert" className="rounded-lg border border-red/30 bg-red/5 px-3 py-2 text-[13px] text-red">
@@ -254,22 +287,9 @@ const BulkManageDrawer = ({ companies: initialCompanies = [] }) => {
                   </div>
                 ) : null}
               </Field>
-              <Field label="Seats" hint={seatsError || (planChoice?.cap > 0 ? `Plan holds up to ${planChoice.cap}.` : "")}>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Chip active={seatsMode === "keep"} onClick={() => setSeatsMode("keep")}>
-                    Keep each company's seats
-                  </Chip>
-                  <Chip active={seatsMode === "set"} onClick={() => setSeatsMode("set")}>
-                    Set for all
-                  </Chip>
-                  {seatsMode === "set" ? (
-                    <div className="w-24">
-                      <TextInput type="number" value={seats} onChange={(e) => setSeats(e.target.value)} />
-                    </div>
-                  ) : null}
-                </div>
-              </Field>
-              {planChoice ? <ChangeEffects lines={bulkPlanChangeLines(planChoice.state, heldSwitchesKept(allPlans.rows))} blockers={planChoice.active ? [] : [DEACTIVATED_REFUSED]} /> : null}
+              <div ref={effectsRef} className="scroll-mt-14">
+                {planChoice ? <ChangeEffects lines={bulkPlanChangeLines(planChoice.state, heldSwitchesKept(allPlans.rows))} blockers={planChoice.active ? [] : [DEACTIVATED_REFUSED]} /> : null}
+              </div>
             </>
           )}
 
@@ -295,6 +315,8 @@ const BulkManageDrawer = ({ companies: initialCompanies = [] }) => {
                 <TextInput
                   type="date"
                   value={date}
+                  mainClasses="w-full max-w-[16rem]"
+                  padding={FIELD_PAD}
                   onChange={(e) => {
                     setDate(e.target.value);
                     setDays(null);
@@ -306,51 +328,31 @@ const BulkManageDrawer = ({ companies: initialCompanies = [] }) => {
 
           {tab === "Funds" && (
             <>
-              <Field label="Type">
-                <div className="flex gap-2">
-                  <Chip active={direction === "add"} onClick={() => setDirection("add")}>
-                    Add funds
-                  </Chip>
-                  <Chip active={direction === "deduct"} onClick={() => setDirection("deduct")}>
-                    Deduct funds
-                  </Chip>
+              {/* Side by side where there is room; one under the other on a phone. */}
+              <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
+                <Field label="Type">
+                  <div className="flex gap-2">
+                    <Chip active={direction === "add"} onClick={() => setDirection("add")}>
+                      Add funds
+                    </Chip>
+                    <Chip active={direction === "deduct"} onClick={() => setDirection("deduct")}>
+                      Deduct funds
+                    </Chip>
+                  </div>
+                </Field>
+                <div className="min-w-[10rem] flex-1">
+                  <Field label="Amount per company ($)" hint={amountError}>
+                    <TextInput type="number" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" padding={FIELD_PAD} />
+                  </Field>
                 </div>
-              </Field>
-              <Field label="Amount per company ($)" hint={amountError}>
-                <TextInput type="number" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" />
-              </Field>
+              </div>
               <Field label="Reference (optional)">
-                <TextInput value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Invoice or transfer ID" inputClasses="mcm-sentence" maxLength={120} />
+                <TextInput value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Invoice or transfer ID" inputClasses="mcm-sentence placeholder:normal-case!" maxLength={120} padding={FIELD_PAD} />
               </Field>
             </>
           )}
 
-          {/* What will happen, per company */}
-          <div className="rounded-lg border border-grey-300">
-            <div className="flex items-center justify-between border-b border-grey-300 px-3 py-2 text-[12px] font-semibold uppercase tracking-wide text-grey-800">
-              <span>Companies</span>
-              <span className="normal-case tracking-normal font-medium text-grey-600">
-                {chosen ? `${n} to change${skipped.length ? ` · ${skipped.length} skipped` : ""}` : "Choose an action"}
-              </span>
-            </div>
-            <ul className="max-h-64 overflow-y-auto">
-              {plan.map(({ company: c, skip }) => {
-                const end = parseDay(c?.plan_expiration_date);
-                return (
-                  <li key={c.uuid} className="flex items-start justify-between gap-3 border-b border-grey-300 px-3 py-2 last:border-0">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-grey-900">{c?.name}</p>
-                      <p className="text-[12px] text-grey-600">
-                        {`${ROW_STATUS[String(c?.plan_status || "").toUpperCase()] || c?.plan_status || "—"} · ${c?.licenses ?? "—"} seats · ends ${end ? formatDate(ymd(end)) : "—"} · ${money(c?.amount)}`}
-                      </p>
-                    </div>
-                    <span className={`shrink-0 text-right text-[12px] ${skip ? "text-grey-600" : "font-medium text-green"}`}>{!chosen ? "" : skip ? `Skip: ${skip}` : "Will change"}</span>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-
+          {/* A run under way, and what the last run did: in sight, above the list. */}
           {running ? <p className="text-sm text-grey-900">{`Working… ${running.done} of ${running.total}`}</p> : null}
 
           {results ? (
@@ -358,116 +360,160 @@ const BulkManageDrawer = ({ companies: initialCompanies = [] }) => {
               <div className="border-b border-grey-300 px-3 py-2 text-sm font-semibold text-grey-900">
                 {`${results.title}: ${results.rows.filter((r) => r.ok).length} changed · ${results.rows.filter((r) => r.ok === false).length} failed · ${results.rows.filter((r) => r.ok === null).length} skipped`}
               </div>
-              <ul className="max-h-64 overflow-y-auto">
+              <ul>
                 {results.rows.map((r, i) => (
                   <li key={i} className="flex justify-between gap-3 border-b border-grey-300 px-3 py-2 text-[13px] last:border-0">
-                    <span className="truncate text-grey-900">{r.name}</span>
-                    <span className={`shrink-0 text-right ${r.ok ? "text-green" : r.ok === false ? "text-red" : "text-grey-600"}`}>{r.message}</span>
+                    <span className="min-w-0 truncate text-grey-900">{r.name}</span>
+                    <span className={`max-w-[60%] text-right ${r.ok ? "text-green" : r.ok === false ? "text-red" : "text-grey-600"}`}>{r.message}</span>
                   </li>
                 ))}
               </ul>
             </div>
           ) : null}
 
-          {tab === "Status" && (
-            <ActionFooter
-              key={`bstatus-${statusTarget}`}
-              reason={statusReason}
-              setReason={setStatusReason}
-              reasonRequired={statusTarget !== "ACTIVE"}
-              canSubmit={n > 0 && !running}
-              confirmText={`${STATUS_ACTIONS.find((o) => o.key === statusTarget)?.label || "Apply"}${n ? ` ${plural(n, "company")}` : ""}`}
-              danger={statusTarget && statusTarget !== "ACTIVE"}
-              summary={`${STATUS_ACTIONS.find((o) => o.key === statusTarget)?.label} ${plural(n, "company")}?${statusTarget !== "ACTIVE" ? " Their users are signed out now." : ""}${skipLine}`}
-              isPending={!!running}
-              onConfirm={() =>
-                runAll(
-                  STATUS_ACTIONS.find((o) => o.key === statusTarget)?.label,
-                  (c) => companyOpsStatus({ uuid: c.uuid, status: statusTarget, reason: statusReason.trim() || undefined }, true),
-                  () => {
-                    setStatusReason("");
-                    markApplied("Status");
-                  },
-                )
-              }
-            />
-          )}
-          {tab === "Plan" && (
-            <ActionFooter
-              key={`bplan-${planChoice?.value}-${seatsMode}-${seats}`}
-              reason={planReason}
-              setReason={setPlanReason}
-              canSubmit={n > 0 && !running}
-              confirmText={`Change plan${n ? ` for ${plural(n, "company")}` : ""}`}
-              summary={`Move ${plural(n, "company")} to ${planChoice?.name}${seatsMode === "set" ? ` with ${plural(seatsNum, "seat")} each` : ", keeping their seats"}?${skipLine}`}
-              isPending={!!running}
-              onConfirm={() =>
-                runAll(
-                  "Plan change",
-                  (c) =>
-                    /* The plan's id goes exactly as the plan list gave it. */
-                    companyOpsPlan(
-                      planChangeBody({ companyUuid: c.uuid, plan: planChoice.state, seats: seatsMode === "set" ? seatsNum : null, reason: planReason }),
-                      true,
-                    ),
-                  () => {
-                    setPlanReason("");
-                    markApplied("Plan");
-                  },
-                )
-              }
-            />
-          )}
-          {tab === "Validity" && (
-            <ActionFooter
-              key={`bvalidity-${days}-${date}`}
-              reason={validityReason}
-              setReason={setValidityReason}
-              canSubmit={n > 0 && !running}
-              confirmText={`Save validity${n ? ` for ${plural(n, "company")}` : ""}`}
-              summary={`${date ? `Set the end date to ${formatDate(date)}` : `${days > 0 ? "Extend" : "Shorten"} by ${Math.abs(days || 0)} days`} for ${plural(n, "company")}?${skipLine}`}
-              isPending={!!running}
-              onConfirm={() =>
-                runAll(
-                  "Validity",
-                  (c) => companyOpsValidity({ uuid: c.uuid, ...(date ? { expiration_date: date } : { days }), reason: validityReason.trim() }, true),
-                  () => {
-                    setValidityReason("");
-                    markApplied("Validity");
-                  },
-                )
-              }
-            />
-          )}
-          {tab === "Funds" && (
-            <ActionFooter
-              key={`bfunds-${direction}-${amount}`}
-              reason={fundsReason}
-              setReason={setFundsReason}
-              canSubmit={n > 0 && !running}
-              confirmText={`${direction === "add" ? "Add" : "Deduct"} ${money(amountNum)}${n ? ` × ${n}` : ""}`}
-              danger={direction === "deduct"}
-              summary={`${direction === "add" ? "Add" : "Deduct"} ${money(amountNum)} ${direction === "add" ? "to" : "from"} each of ${plural(n, "company")} (${money(amountNum * n)} in total)?${skipLine}`}
-              isPending={!!running}
-              onConfirm={() =>
-                runAll(
-                  direction === "add" ? "Funds added" : "Funds deducted",
-                  (c) =>
-                    companyOpsFunds(
-                      { uuid: c.uuid, direction, amount: amountNum, reason: fundsReason.trim(), reference: reference.trim() || undefined },
-                      true,
-                    ),
-                  () => {
-                    setAmount("");
-                    setReference("");
-                    setFundsReason("");
-                  },
-                )
-              }
-            />
-          )}
+          {/* What will happen, per company - in the drawer's own scroll area, no box of its own. */}
+          <div className="rounded-lg border border-grey-300">
+            <div className="flex items-center justify-between gap-3 border-b border-grey-300 px-3 py-2 text-[12px] font-semibold uppercase tracking-wide text-grey-800">
+              <span>Companies</span>
+              <span className="normal-case tracking-normal font-medium text-grey-600">
+                {chosen ? `${n} to change${skipped.length ? ` · ${skipped.length} skipped` : ""}` : "Choose an action"}
+              </span>
+            </div>
+            <ul>
+              {plan.map(({ company: c, skip }) => {
+                const end = parseDay(c?.plan_expiration_date);
+                return (
+                  <li key={c.uuid} className="flex items-start justify-between gap-3 border-b border-grey-300 px-3 py-2 last:border-0">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-grey-900" title={c?.name}>
+                        {c?.name}
+                      </p>
+                      <p className="text-[12px] text-grey-600">
+                        {`${rowStatus(c)} · ${c?.licenses ?? "—"} seats · ends ${end ? formatDate(ymd(end)) : "—"} · ${money(c?.amount)}`}
+                      </p>
+                    </div>
+                    <span className={`max-w-[50%] text-right text-[12px] ${skip ? "text-grey-600" : "font-medium text-green"}`}>{!chosen ? "" : skip ? `Skip: ${skip}` : "Will change"}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         </div>
       </div>
+
+      {/* The tab's action, docked. */}
+      {tab === "Status" && (
+        <ActionFooter
+          key={`bstatus-${statusTarget}`}
+          whyNot={whyNot}
+          reasonHint="Saved to each company's history."
+          reason={statusReason}
+          setReason={setStatusReason}
+          reasonRequired={statusTarget !== "ACTIVE"}
+          canSubmit={n > 0 && !running}
+          confirmText={`${STATUS_ACTIONS.find((o) => o.key === statusTarget)?.label || "Apply"}${n ? ` ${plural(n, "company")}` : ""}`}
+          danger={statusTarget && statusTarget !== "ACTIVE"}
+          summary={`${STATUS_ACTIONS.find((o) => o.key === statusTarget)?.label} ${plural(n, "company")}?${statusTarget !== "ACTIVE" ? " Their users are signed out now." : ""}${skipLine}`}
+          isPending={!!running}
+          onConfirm={() =>
+            runAll(
+              STATUS_ACTIONS.find((o) => o.key === statusTarget)?.label,
+              (c) => companyOpsStatus({ uuid: c.uuid, status: statusTarget, reason: statusReason.trim() || undefined }, true),
+              () => {
+                setStatusReason("");
+                markApplied("Status");
+              },
+            )
+          }
+        />
+      )}
+      {tab === "Plan" && (
+        <ActionFooter
+          key={`bplan-${planChoice?.value}-${seatsMode}-${seats}`}
+          note={
+            planChoice && n > 0 ? (
+              <button type="button" className="font-medium text-primary-500 underline-offset-2 hover:underline" onClick={() => effectsRef.current?.scrollIntoView({ block: "start", behavior: "smooth" })}>
+                Read what this change does before you confirm it
+              </button>
+            ) : null
+          }
+          whyNot={whyNot}
+          reasonHint="Saved to each company's history."
+          reason={planReason}
+          setReason={setPlanReason}
+          canSubmit={n > 0 && !running}
+          confirmText={`Change plan${n ? ` for ${plural(n, "company")}` : ""}`}
+          summary={`Move ${plural(n, "company")} to ${planChoice?.name}${seatsMode === "set" ? ` with ${plural(seatsNum, "seat")} each` : ", keeping their seats"}?${skipLine}`}
+          isPending={!!running}
+          onConfirm={() =>
+            runAll(
+              "Plan change",
+              (c) =>
+                /* The plan's id goes exactly as the plan list gave it. */
+                companyOpsPlan(
+                  planChangeBody({ companyUuid: c.uuid, plan: planChoice.state, seats: seatsMode === "set" ? seatsNum : null, reason: planReason }),
+                  true,
+                ),
+              () => {
+                setPlanReason("");
+                markApplied("Plan");
+              },
+            )
+          }
+        />
+      )}
+      {tab === "Validity" && (
+        <ActionFooter
+          key={`bvalidity-${days}-${date}`}
+          whyNot={whyNot}
+          reasonHint="Saved to each company's history."
+          reason={validityReason}
+          setReason={setValidityReason}
+          canSubmit={n > 0 && !running}
+          confirmText={`Save validity${n ? ` for ${plural(n, "company")}` : ""}`}
+          summary={`${date ? `Set the end date to ${formatDate(date)}` : `${days > 0 ? "Extend" : "Shorten"} by ${Math.abs(days || 0)} days`} for ${plural(n, "company")}?${skipLine}`}
+          isPending={!!running}
+          onConfirm={() =>
+            runAll(
+              "Validity",
+              (c) => companyOpsValidity({ uuid: c.uuid, ...(date ? { expiration_date: date } : { days }), reason: validityReason.trim() }, true),
+              () => {
+                setValidityReason("");
+                markApplied("Validity");
+              },
+            )
+          }
+        />
+      )}
+      {tab === "Funds" && (
+        <ActionFooter
+          key={`bfunds-${direction}-${amount}`}
+          whyNot={whyNot}
+          reasonHint="Saved to each company's history."
+          reason={fundsReason}
+          setReason={setFundsReason}
+          canSubmit={n > 0 && !running}
+          confirmText={`${direction === "add" ? "Add" : "Deduct"} ${money(amountNum)}${n ? ` × ${n}` : ""}`}
+          danger={direction === "deduct"}
+          summary={`${direction === "add" ? "Add" : "Deduct"} ${money(amountNum)} ${direction === "add" ? "to" : "from"} each of ${plural(n, "company")} (${money(amountNum * n)} in total)?${skipLine}`}
+          isPending={!!running}
+          onConfirm={() =>
+            runAll(
+              direction === "add" ? "Funds added" : "Funds deducted",
+              (c) =>
+                companyOpsFunds(
+                  { uuid: c.uuid, direction, amount: amountNum, reason: fundsReason.trim(), reference: reference.trim() || undefined },
+                  true,
+                ),
+              () => {
+                setAmount("");
+                setReference("");
+                setFundsReason("");
+              },
+            )
+          }
+        />
+      )}
     </div>
   );
 };

@@ -5,13 +5,6 @@ src/components/AiStatistics/ReplyModal.tsx TS6133  # 'sendReplyFunc' is declared
 src/components/AiStatistics/ReplyModal.tsx TS6133  # 'showLoader' is declared but its value is never read.
 src/components/Alerts/AlertRecipients.tsx TS2322  # Type '"email"' is not assignable to type '"number" | "text" | undefined'.
 src/components/CommonTable/type.ts TS6133  # 'T' is declared but its value is never read.
-src/components/Company/assign-did-number.tsx TS2322  # Type 'Resolver<{ country: {}; state: string; city: string; did_name: string; did_number: string; did_cost: number; did_period: { value: string; label: string; }
-src/components/Company/assign-did-number.tsx TS2322  # Type 'string | undefined' is not assignable to type 'null | undefined'.
-src/components/Company/assign-did-number.tsx TS2322  # Type 'string' is not assignable to type 'null | undefined'.
-src/components/Company/assign-did-number.tsx TS2322  # Type '{ label: string; value: string; }[]' is not assignable to type 'never[]'.
-src/components/Company/assign-did-number.tsx TS6133  # 'showErrorToast' is declared but its value is never read.
-src/components/Company/assign-did-number.tsx TS6133  # 'useState' is declared but its value is never read.
-src/components/CompanyPlanDetails/action.ts TS6133  # 'apiClientDup' is declared but its value is never read.
 src/components/CustomPlanRequest/ReplyModal.tsx TS6133  # 'Action' is declared but its value is never read.
 src/components/CustomPlanRequest/ReplyModal.tsx TS6133  # 'showLoader' is declared but its value is never read.
 src/components/DIDNumber/AddDIDCountryDrawer/index.tsx TS2339  # Property 'result' does not exist on type 'AxiosResponse<any, any, {}, any>'.

@@ -188,7 +188,8 @@ t('before the box is measured it is the folded table', F.faxLayoutFor(null) === 
   const folded = widthsOf('foldedColumns');
   t('the full table has eight columns', Object.keys(full).length === 8);
   t('and fits the box it is chosen for', sum(full) <= F.FAX_FULL_FROM - 2);
-  t('the folded table shows five columns with every company\'s lines', Object.keys(folded).filter((k) => k !== 'person').join() === 'number,company,usage,state,carrier');
+  /* Who first since 22-stock-fax: the company (and whose line it is) leads, then the number. */
+  t('the folded table shows five columns with every company\'s lines', Object.keys(folded).filter((k) => k !== 'person').join() === 'company,number,usage,state,carrier');
   t('and fits the box it is chosen for', sum(folded, 'person') <= F.FAX_FOLDED_FROM - 2);
   t('on a company\'s own page whose line it is takes the company\'s place, and it fits too', sum(folded, 'company') <= F.FAX_FOLDED_FROM - 2);
   t('its last two columns are the state and the carrier', Object.keys(folded).slice(-2).join() === 'state,carrier');

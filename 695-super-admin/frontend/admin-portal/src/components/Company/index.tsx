@@ -18,7 +18,6 @@ import CommonTable from "../CommonTable";
 import { getList } from "./action";
 import FormSelect from "@/Widgets/FormSelect";
 import { Icon } from "@/assets";
-import moment from "moment";
 import { CommonFilter, transFilterObject } from "@/utils/commonFilters";
 import {
   COMPANY_FILTER_FIELDS,
@@ -28,7 +27,6 @@ import {
   summaryData,
 } from "@/constants";
 import { usePlanList } from "@/hooks/usePlanlist";
-import { DURATION_COST_FIELD_MAP } from "./constant";
 import Summary from "../Billing/summary";
 import { DateDropdown } from "@/Widgets";
 import AddCompanyDrawer from "./AddCompanyDrawer";
@@ -36,13 +34,16 @@ import { activateDeactivateUserCompany } from "../DIDNumber/action";
 import { showSuccessToast } from "@/Widgets/Toaster";
 import ManageCompanyDrawer from "./ManageCompanyDrawer";
 import BulkManageDrawer from "./BulkManageDrawer";
-import { setOpenDrawer } from "@/services/redux/drawerSlice";
+import { setCloseDrawer, setOpenDrawer } from "@/services/redux/drawerSlice";
 import { useDispatch } from "react-redux";
 import conf from "@/conf";
 import Dialog from "@/Widgets/Dialog";
 import DashboardLoginDialog from "./DashboardLoginDialog";
 import { CYCLES } from "@/lib/planState";
 import AssignDIDNumber from "./assign-did-number";
+import CompanyCards from "./CompanyCards";
+import { CountsCell, PeriodCell, PlanCell, SeatsCell, StatusCell, VerifiedCell, WalletCell } from "./CompanyCells";
+import { createdOf, headlineChips } from "./companyRow";
 
 /* A billing cycle in the back office's one vocabulary (lib/planState):
    Monthly, Every 3 months, Every 6 months, Annual. */
@@ -57,13 +58,31 @@ import AssignDIDNumber from "./assign-did-number";
 const COMPANY_COLUMN_STAYS =
   "md:[&_td:nth-child(3)]:sticky md:[&_td:nth-child(3)]:left-0 md:[&_td:nth-child(3)]:z-[2] md:[&_td:nth-child(3)]:bg-white md:[&_td:nth-child(3)]:shadow-[1px_0_0_#e5e7eb] md:[&_th:nth-child(3)]:left-0 md:[&_th:nth-child(3)]:z-[11]! md:[&_th:nth-child(3)]:shadow-[1px_0_0_#e5e7eb]";
 
-const PlanDurationMap = Object.fromEntries(CYCLES.map((cycle) => [cycle.months, cycle.label]));
+/* The table's look, laid over the shared table from here: a quieter header,
+   taller rows that hold two lines, and a row that answers the pointer. */
+const TABLE_LOOK =
+  "[&_th]:bg-[#f8fafc]! [&_th]:py-2! [&_th]:text-[11.5px] [&_th_p]:text-[11.5px]! [&_th_p]:whitespace-nowrap [&_th]:font-semibold [&_th]:uppercase [&_th]:tracking-[0.05em] [&_th]:text-grey-700! [&_th]:border-r-0! [&_td]:border-r-0! [&_td]:py-2.5! [&_td]:align-middle [&_td]:bg-white! [&_tbody_tr:hover_td]:bg-[#f8fbfd]!";
 
-const PlanStatusMap = {
-  ACTIVE: "text-green",
-  EXPIRED: "text-red",
-  INACTIVE: "text-orange",
-};
+/* Below 1024 px the cards stand in for the table: the table is not drawn, and
+   its box - which still says "loading", "nothing found" or "could not load" -
+   takes only the room that needs. */
+const COMPANIES_TABLE = "min-w-0 max-lg:[&_table]:hidden max-lg:[&_.table-scroll]:h-auto! max-lg:[&_.table-scroll]:border-0 max-lg:[&_.table-scroll]:overflow-visible";
+
+/* The table fits a 1366 px laptop - and 1280 - with nothing to scroll
+   sideways: cells a little tighter, "Created on" left out below 1440 px (it
+   stays on the card, and in the company name's tooltip), numbers and sites in
+   one column, the verified checks as three marks, and the Actions heading said
+   to a screen reader only, above its menu button. The first column is picked
+   out by its position, as the sticky company column is. */
+const TABLE_FITS =
+  "[&_th]:px-1! [&_td]:px-1! min-[1536px]:[&_th]:px-1.5! min-[1536px]:[&_td]:px-1.5! min-[1920px]:[&_th]:px-2! min-[1920px]:[&_td]:px-2! max-[1439px]:[&_th:nth-child(1)]:hidden max-[1439px]:[&_td:nth-child(1)]:hidden";
+
+/* The pager on one line where it fits, and wrapping cleanly where it does not:
+   "Total: 5" never splits, and the page buttons keep their size. */
+const PAGER_FITS =
+  "flex-wrap gap-x-4 gap-y-2 rounded-xl py-1! [&>small]:whitespace-nowrap [&>small]:text-[12.5px] [&>div]:flex-wrap [&>div]:gap-x-4 [&>div]:gap-y-2";
+
+
 
 const Company: FC = () => {
   const navigate = useNavigate();
@@ -309,9 +328,9 @@ const Company: FC = () => {
 
   const callColumns = [
     {
-      header: "Created On",
+      header: "Created on",
       accessor: "created_at",
-      cell: (value: string) => formatDate(value),
+      cell: (_, data) => <span className="whitespace-nowrap tabular-nums text-[13px] text-grey-800">{createdOf(data) ?? "—"}</span>,
     },
     {
       header: (
@@ -341,232 +360,65 @@ const Company: FC = () => {
     {
       header: "Company",
       accessor: "name",
-      cell: (value: string, data) => {
-        return (
-          <div className="flex items-center gap-2 whitespace-nowrap">
-            <span
-              className="max-w-[150px] cursor-pointer truncate text-primary sm:max-w-[240px]"
-              title={value}
-              onClick={() => navigate(`/company-info/${data?.uuid}/dashboard`)}
-            >
-              {value}
-            </span>
-            <button
-              type="button"
-              onClick={() => handleManageCompany(data)}
-              className="shrink-0 rounded-md border border-primary px-2.5 py-1 text-[12px] font-semibold text-primary hover:bg-primary hover:text-white"
-            >
-              Manage
-            </button>
-          </div>
-        );
-      },
+      cell: (value: string, data) => (
+        <span className="flex items-center gap-2 whitespace-nowrap">
+          <span
+            role="link"
+            tabIndex={0}
+            className="max-w-[150px] cursor-pointer truncate text-[13px] font-semibold text-secondary hover:text-primary-500 hover:underline min-[1024px]:max-w-[112px] min-[1366px]:max-w-[160px] min-[1440px]:max-w-[112px] min-[1536px]:max-w-[160px] min-[1920px]:max-w-[240px]"
+            title={createdOf(data) ? `${value} - customer since ${createdOf(data)}` : value}
+            onClick={() => navigate(`/company-info/${data?.uuid}/dashboard`)}
+            onKeyDown={(event) => event.key === "Enter" && navigate(`/company-info/${data?.uuid}/dashboard`)}
+          >
+            {value}
+          </span>
+          <button
+            type="button"
+            onClick={() => handleManageCompany(data)}
+            className="shrink-0 rounded-lg border border-primary/50 bg-white px-2 py-1 text-[12px] font-semibold text-primary-500 transition-colors hover:border-primary hover:bg-primary hover:text-white"
+          >
+            Manage
+          </button>
+        </span>
+      ),
     },
     {
       header: "Status",
       accessor: "plan_status",
-      cell: (val) => (
-        <span className={`${PlanStatusMap[val] || "text-primary"}`}>
-          {val?.charAt(0).toUpperCase() + val?.slice(1).toLowerCase() || "---"}
-        </span>
-      ),
+      cell: (_, data) => <StatusCell row={data} />,
     },
     {
       header: "Plan",
       accessor: "plan",
-      cell: (_, data) => {
-        const costField =
-          DURATION_COST_FIELD_MAP[data?.plan_duration] || "monthly_cost";
-
-        const cost = data?.plan?.[costField];
-        return data?.plan ? (
-          <div className="flex flex-col">
-            <span>{data?.plan?.plan_name} </span>
-            <span className="text-xs text-green">
-              {data?.is_trial === "Y"
-                ? "Trial"
-                : PlanDurationMap[data?.plan_duration]}
-              <span className="text-gray-600 ml-1">{`${data?.is_trial === "Y" ? "($0)" : cost ? `($${cost})` : "($0)"
-                }`}</span>
-            </span>
-          </div>
-        ) : (
-          "---"
-        );
-      },
+      cell: (_, data) => <PlanCell row={data} />,
     },
     {
       header: "Plan period",
       accessor: "plan_start_date",
-      isSubHeader: true,
-      cell: (val, data) => {
-        const start = moment(data?.plan_start_date).startOf("day");
-        const end = moment(data?.plan_expiration_date).startOf("day");
-        const today = moment().startOf("day");
-        const days = end.diff(start, "days");
-        const daysToExpiry = end.diff(today, "days");
-        let statusLabel = "";
-        let statusColor = "text-green";
-
-        if (daysToExpiry === 0) {
-          statusLabel = "Plan Renewal";
-        } else if (daysToExpiry === 1) {
-          statusLabel = "Upcoming Renew Plan";
-        } else if (daysToExpiry < 0) {
-          statusLabel = "Overdue";
-          statusColor = "text-red-600";
-        }
-        return (
-          <div className="flex flex-col ">
-            {data?.plan_start_date && data?.plan_expiration_date ? (
-              <div className="flex justify-between text-sm">
-                <div className="flex flex-col items-start">
-                  <span>{formatDate(data.plan_start_date)}</span>
-                  {data.is_trial === "Y" && (
-                    <span className="text-xs text-gray-500">{`Trial ${days} days`}</span>
-                  )}
-                </div>
-
-                <span className="mx-1">-</span>
-
-                <div className="flex flex-col min-w-32">
-                  <span>{formatDate(data.plan_expiration_date)}</span>
-                  {statusLabel && (
-                    <span className={`text-xs ${statusColor}`}>
-                      {statusLabel}
-                    </span>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <span>---</span>
-            )}
-          </div>
-        );
-      },
+      cell: (_, data) => <PeriodCell row={data} />,
     },
     {
       header: "Seats",
       accessor: "licenses",
-      isSubHeader: true,
-      subHeader: (
-        <div className="flex justify-center pt-1">
-          <small className="border-r border-gray-200 last:border-0 pr-2 leading-none font-normal w-1/4 text-center">
-            Total
-          </small>
-          <small className="border-r border-gray-200 last:border-0 px-2 leading-none font-normal w-2/5 text-center">
-            Used
-          </small>
-          <small className="border-r border-gray-200 last:border-0 pl-2 leading-none font-normal w-1/3 text-center">
-            Revoked
-          </small>
-        </div>
-      ),
-      cell: (val, data) => (
-        <>
-          <div className="flex items-center">
-            <small className="border-r border-gray-200 last:border-0 pr-2 leading-none font-normal w-1/4 flex justify-center">
-              {val ?? 0}
-            </small>
-            <small className="border-r border-gray-200 last:border-0 px-2 leading-none font-normal w-2/5 flex justify-center">
-              {val - (data?.revoked_license_count ?? 0)}
-            </small>
-            <small className="border-r border-gray-200 last:border-0 pl-2 leading-none font-normal w-1/3 flex justify-center">
-              {data?.revoked_license_count ?? 0}
-            </small>
-          </div>
-        </>
-      ),
+      cell: (_, data) => <SeatsCell row={data} />,
     },
     {
-      header: "Wallet",
+      header: <span className="block text-right">Wallet</span>,
       accessor: "amount",
-      isSubHeader: true,
-      cell: (value: string) => (
-        <span className="flex justify-center tabular-nums">
-          ${Number(value ?? 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-        </span>
-      ),
+      cell: (value) => <WalletCell value={value} />,
     },
     {
-      header: "Numbers",
+      header: <span className="block whitespace-normal text-center leading-tight">Numbers · Sites</span>,
       accessor: "did_count",
-      isSubHeader: true,
-      cell: (val) => (
-        <div className="flex justify-center items-center">
-          <span className="inline-flex items-center justify-center p-1 text-sm font-medium text-white bg-primary rounded-full w-5 h-5">
-            {val ?? 0}
-          </span>
-        </div>
-      ),
-    },
-    {
-      header: "Sites",
-      accessor: "site_count",
-      isSubHeader: true,
-      cell: (val) => (
-        <div className="flex justify-center items-center">
-          <span className="inline-flex items-center justify-center p-1 text-sm font-medium text-white bg-primary rounded-full w-5 h-5">
-            {val ?? 0}
-          </span>
-        </div>
-      ),
+      cell: (_, data) => <CountsCell row={data} />,
     },
     {
       header: "Verified",
       accessor: "kyc_status",
-      isSubHeader: true,
-      subHeader: (
-        <div className="flex justify-center pt-1">
-          <small className="border-r border-gray-200 last:border-0 pr-2 leading-none font-normal w-1/4 text-center">
-            Email
-          </small>
-          <small className="border-r border-gray-200 last:border-0 px-2 leading-none font-normal w-2/5 text-center">
-            Payment
-          </small>
-          <small className="border-r border-gray-200 last:border-0 pl-2 leading-none font-normal w-1/4 text-center">
-            Number
-          </small>
-        </div>
-      ),
-      cell: (val, data) => (
-        <>
-          <div className="flex items-center">
-            <small className="border-r border-white last:border-0 pr-2 leading-none font-normal w-1/3 flex justify-center">
-              {data?.email_verified ? (
-                <Check className="w-4 h-4 text-green" />
-              ) : (
-                <CloseIcon className="w-[17px] h-2.5 text-red" />
-              )}
-            </small>
-            <small className="border-r border-white last:border-0 px-2 leading-none font-normal w-1/3 flex justify-center">
-              {data?.payment_verified ? (
-                <Check className="w-4 h-4 text-green" />
-              ) : (
-                <CloseIcon className="w-[17px] h-2.5 text-red" />
-              )}
-              {/* <span className={`${val === "Y" ? "text-green" : "text-red"}`}>
-                {val === "Y" ? "Yes" : "No"}
-              </span> */}
-            </small>
-            <small className="border-r border-white last:border-0 pl-2 leading-none font-normal w-1/3 flex justify-center">
-              {data?.free_did ? (
-                <Check className="w-4 h-4 text-green" />
-              ) : (
-                <CloseIcon className="w-[17px] h-2.5 text-red" />
-              )}
-            </small>
-          </div>
-        </>
-      ),
+      cell: (_, data) => <VerifiedCell row={data} />,
     },
     {
-      header: "Created",
-      accessor: "created_at",
-      cell: (value: string) => formatDate(value),
-    },
-    {
-      header: "Actions",
+      header: <span className="sr-only">Actions</span>,
       accessor: "action",
       cell: (_, props) => {
         return (
@@ -665,182 +517,197 @@ const Company: FC = () => {
 
 
 
+  /* The figures the list sends with every page (its `logs`), as the header's chips. */
+  const chips = headlineChips(commonTableData?.data?.result?.logs);
+  const narrowedBy = tabSummary.summarySelected?.key || null;
+  const chooseChip = (chip) => {
+    /* The same narrowing the Summary panel applies: the chip's own summary key.
+       "Total", or the chip already chosen, clears it. */
+    const item = chip.key && chip.key !== narrowedBy ? logsData.find((entry) => entry.key === chip.key) || { key: chip.key } : {};
+    setIsFiltered(false);
+    setTabSummary((prev) => ({ ...prev, summarySelected: item }));
+    setPlanLogKey(false);
+  };
+
+  const toolButton =
+    "inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-[#d5e3ec] bg-white px-3 text-[13px] font-medium text-secondary shadow-[0_1px_2px_rgba(16,24,40,0.05)] outline-none transition-colors hover:border-primary hover:text-primary-500 focus-visible:ring-2 focus-visible:ring-primary/40 motion-reduce:transition-none";
+
   return (
     <>
-      {/* <section className="w-full bg-white flex overflow-y-auto"> */}
-      <section className="w-full bg-white flex">
-        <div className="container mx-auto py-3 max-w-full gap-4 flex flex-col">
-          <div className="px-3 flex flex-col">
-            <div className="pb-3 gap-6 flex flex-col">
-              <div className="flex flex-wrap items-center justify-between gap-2 w-full">
-                <Search
-                  placeholder="Company name or user email"
-                  aria-label="Search companies by name or user email"
-                  mainClasses="w-full sm:w-80"
-                  inputClasses="h-10 mcm-sentence"
-                  onChange={(e) => setSearch(e.target.value)}
-                  extraClasses="h-full"
-                  value={search}
-                />
-                {/* phones: icons only (each keeps its name for screen readers) */}
-                <div className="flex w-full justify-end gap-2 sm:w-auto">
-                  <CommonButton
-                    btnType="button"
-                    aria-label="Filters"
-                    padding="px-3 py-2 lg:py-1.5 xl:py-2"
-                    bgColor="bg-white"
-                    border="border-[#009FC9]"
-                    submitText={<span className="hidden sm:inline">Filters</span>}
-                    hoverBgColor="hover:bg-[#009FC9]/90"
-                    textColor="text-[#009FC9]"
-                    extraClasses="hover:text-white"
-                    // contentClasses="flex-row-reverse"
-                    isIcon={true}
-                    Icon={<FilterLine className="w-5 h-5" />}
-                    onClick={() => handleFilter()}
-                  />
-                  <CommonButton
-                    btnType="button"
-                    bgColor="bg-white"
-                    border="border-[#009FC9]"
-                    hoverBgColor="hover:bg-[#009FC9]/90"
-                    textColor="text-[#009FC9]"
-                    extraClasses="hover:text-white"
-                    aria-label="Summary"
-                    padding="px-3 py-2 lg:py-1.5 xl:py-2"
-                    submitText={<span className="hidden sm:inline">Summary</span>}
-                    isIcon={true}
-                    Icon={
-                      <Chevron
-                        className={tabSummary.collapse ? "rotate-180" : ""}
-                      />
-                    }
-                    onClick={() => handleSummary()}
-                  />
-                  <CommonButton
-                    btnType="button"
-                    bgColor="bg-white"
-                    border="border-[#009FC9]"
-                    aria-label="Add company"
-                    padding="px-3 py-2 lg:py-1.5 xl:py-2"
-                    submitText={<span className="hidden sm:inline">Add company</span>}
-                    hoverBgColor="hover:bg-[#009FC9]/90"
-                    textColor="text-[#009FC9]"
-                    extraClasses="hover:text-white"
-                    // contentClasses="flex-row-reverse"
-                    isIcon={true}
-                    Icon={<Icon name="AddIcon" />}
-                    onClick={handleAddCompany}
-                  />
-                  <CommonButton
-                    btnType="button"
-                    bgColor="bg-white"
-                    border="border-[#009FC9]"
-                    hoverBgColor="hover:bg-[#009FC9]/90"
-                    textColor="text-[#009FC9]"
-                    extraClasses="hover:text-white"
-                    contentClasses="flex-row-reverse"
-                    aria-label="Refresh list"
-                    padding="px-3 py-2 lg:py-1.5 xl:py-2"
-                    title="Refresh list"
-                    isIcon={true}
-                    Icon={<Refresh className="w-5 h-5" />}
-                    onClick={() => handleRefetchTableData()}
-                  />
-                </div>
+      {/* The page scrolls as one below 1024 px, where the companies are cards;
+          from 1024 px the table scrolls in its own box, as it always has. */}
+      <section className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-y-auto overflow-x-hidden bg-white" data-testid="companies">
+        {/* From 1024 px the table's box takes the height that is left (the
+            shared table works it out from the window, keeping 85 px for the
+            pager): the bottom padding stays small so the page itself never
+            has to scroll as well - one scroller, the table's. */}
+        <div className="flex w-full min-w-0 flex-col gap-3 px-3 pb-2 pt-3 lg:px-4 lg:pt-4">
+          {/* What this is, and the figures the list sends. */}
+          {/* One row where it fits - the title, then the figures - and the
+              sentence under it only where there is height to spare: on a
+              laptop with the browser's bars the list keeps the room. */}
+          <header className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+            <h1 className="text-[20px]! font-semibold leading-8 tracking-[-0.01em] text-secondary">Companies</h1>
+            {chips.length ? (
+              <div className="flex min-w-0 flex-wrap gap-1.5" role="group" aria-label="Companies by state" data-testid="companies-chips">
+                {chips.map((chip) => {
+                  const chosen = chip.key ? narrowedBy === chip.key : !narrowedBy;
+                  const narrows = chip.key !== null || chip.label === "Total";
+                  const tone = {
+                    green: "bg-[#12805c]",
+                    blue: "bg-[#2b6fd6]",
+                    red: "bg-[#b42318]",
+                    amber: "bg-[#b07d18]",
+                    slate: "bg-[#64748b]",
+                  }[chip.tone];
+                  return (
+                    <button
+                      key={chip.label}
+                      type="button"
+                      disabled={!narrows}
+                      aria-pressed={narrows ? chosen : undefined}
+                      onClick={() => narrows && chooseChip(chip)}
+                      title={narrows ? (chip.key ? `Show ${chip.label.toLowerCase()} companies only` : "Show every company") : undefined}
+                      className={`inline-flex h-8 items-center gap-2 rounded-full border px-3 text-[12.5px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-default motion-reduce:transition-none ${
+                        chosen && narrows ? "border-primary bg-primary-600 text-primary-900" : "border-[#dfe7f0] bg-white text-grey-900 enabled:hover:border-primary"
+                      }`}
+                      data-testid={`companies-chip-${chip.label.toLowerCase().replace(/\s+/g, "-")}`}
+                    >
+                      <i aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${tone}`} />
+                      {chip.label}
+                      <span className="font-semibold tabular-nums text-secondary">{chip.count.toLocaleString("en-US")}</span>
+                    </button>
+                  );
+                })}
               </div>
+            ) : null}
+            <div className="w-full min-w-0 text-[12.5px] leading-5 text-grey-800 lg:truncate [@media(max-height:760px)]:hidden">
+              Every company on the platform: its plan, status, seats and wallet. Manage one, or select several to manage together.
             </div>
-            {tabSummary.collapse && (
-              <Summary
-                summaryData={logsData}
-                summaryHeader="Companies"
-                setPlanLogKey={setPlanLogKey}
-                isSummaryForPlan={commonTableData?.data?.result?.planBreakdown?.length > 0}
-                setTabSummary={setTabSummary}
-                collapse={tabSummary.collapse}
-                tabSummary={tabSummary}
-                summaryTitle="Companies Summary"
-              />
-            )}
+          </header>
 
-            {!tabSummary.collapse && isFilter && (
-              <div className="flex gap-1 w-full mb-2 justify-end border  border-gray-200 bg-gray-50 p-2">
-                <div>
-                  <CommonFilter
-                    fields={companyfilterFields(planListData || [])}
-                    ref={filterRef}
-                    onFilterChange={handleFilterChange}
-                  />
-                </div>
-                <DateDropdown
-                  {...{
-                    dropdownVal,
-                    setDropdownVal,
-                  }}
-                />
-                <CommonButton
-                  submitText={"Reset"}
-                  btnType="button"
-                  bgColor="bg-white"
-                  border="border-primary"
-                  hoverBgColor="hover:bg-primary/90"
-                  textColor="text-primary"
-                  extraClasses="hover:text-white"
-                  contentClasses="flex-row-reverse"
-                  onClick={handleReset}
-                />
-              </div>
-            )}
-            {selectedList.length > 0 && (
-              <div className="mb-2 flex flex-wrap items-center gap-3 rounded-lg border border-primary/40 bg-primary/5 px-3 py-2">
-                <span className="text-sm font-semibold text-grey-900">
-                  {`${selectedList.length} selected`}
-                </span>
-                <CommonButton
-                  btnType="button"
-                  submitText="Manage selected"
-                  onClick={handleManageSelected}
-                />
-                <button
-                  type="button"
-                  className="rounded-md px-2 py-1.5 text-sm font-medium text-grey-700 hover:bg-white hover:text-grey-900"
-                  onClick={() => setSelected({})}
-                >
-                  Clear
-                </button>
-              </div>
-            )}
-            <div>
-              <CommonTable
-                {...{
-                  queryKey: "getCompanyList",
-                  queryFn: getList,
-                  columns: callColumns,
-                  mainClass: COMPANY_COLUMN_STAYS,
-                  search,
-                  filters: isFilter ? filters : [],
-                  log_key: tabSummary.summarySelected.plan_uuid
-                    ? "plan_uuid"
-                    : tabSummary.summarySelected?.key,
-                  setTableDataResult: setCommonTableData,
-                  setCommonTableData: setPageRows,
-                  ...(tabSummary.summarySelected?.plan_uuid && {
-                    value: tabSummary.summarySelected.plan_uuid,
-                  }),
-                }}
-                ref={tableRef}
-              />
+          {/* Find, narrow, add, refresh. Each says what it is wherever it fits. */}
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <Search
+              placeholder="Company name or user email"
+              aria-label="Search companies by name or user email"
+              mainClasses="w-full sm:w-80 sm:flex-none"
+              inputClasses="h-10 mcm-sentence"
+              onChange={(e) => setSearch(e.target.value)}
+              extraClasses="h-full"
+              value={search}
+            />
+            <div className="flex min-w-0 flex-1 flex-wrap items-center justify-start gap-2 sm:justify-end">
+              <button type="button" aria-label="Filters" aria-pressed={isFilter} onClick={() => handleFilter()} className={`${toolButton} ${isFilter ? "border-primary bg-primary-600 text-primary-900" : ""}`}>
+                <FilterLine className="h-4 w-4" aria-hidden="true" />
+                <span className="max-[359px]:sr-only">Filters</span>
+              </button>
+              <button type="button" aria-label="Summary" aria-expanded={tabSummary.collapse} onClick={() => handleSummary()} className={`${toolButton} ${tabSummary.collapse ? "border-primary bg-primary-600 text-primary-900" : ""}`}>
+                <Chevron className={`h-4 w-4 transition-transform motion-reduce:transition-none ${tabSummary.collapse ? "rotate-180" : ""}`} aria-hidden="true" />
+                <span className="max-[359px]:sr-only">Summary</span>
+              </button>
+              <button
+                type="button"
+                aria-label="Add company"
+                onClick={handleAddCompany}
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-primary bg-primary px-3 text-[13px] font-semibold text-white shadow-[0_1px_2px_rgba(16,24,40,0.08)] outline-none transition-colors hover:bg-primary-500 focus-visible:ring-2 focus-visible:ring-primary/40 motion-reduce:transition-none"
+              >
+                <Icon name="AddIcon" />
+                <span className="max-[359px]:sr-only">Add company</span>
+              </button>
+              <button type="button" aria-label="Refresh list" title="Refresh list" onClick={() => handleRefetchTableData()} className={`${toolButton} w-10 px-0`}>
+                <Refresh className="h-[18px] w-[18px]" aria-hidden="true" />
+              </button>
             </div>
           </div>
+
+          {tabSummary.collapse && (
+            <Summary
+              summaryData={logsData}
+              summaryHeader="Companies"
+              setPlanLogKey={setPlanLogKey}
+              isSummaryForPlan={commonTableData?.data?.result?.planBreakdown?.length > 0}
+              setTabSummary={setTabSummary}
+              collapse={tabSummary.collapse}
+              tabSummary={tabSummary}
+              summaryTitle="Companies Summary"
+            />
+          )}
+
+          {!tabSummary.collapse && isFilter && (
+            <div className="flex w-full min-w-0 flex-wrap justify-end gap-1 rounded-xl border border-gray-200 bg-gray-50 p-2">
+              <div>
+                <CommonFilter fields={companyfilterFields(planListData || [])} ref={filterRef} onFilterChange={handleFilterChange} />
+              </div>
+              <DateDropdown
+                {...{
+                  dropdownVal,
+                  setDropdownVal,
+                }}
+              />
+              <CommonButton
+                submitText={"Reset"}
+                btnType="button"
+                bgColor="bg-white"
+                border="border-primary"
+                hoverBgColor="hover:bg-primary/90"
+                textColor="text-primary"
+                extraClasses="hover:text-white"
+                contentClasses="flex-row-reverse"
+                onClick={handleReset}
+              />
+            </div>
+          )}
+          {selectedList.length > 0 && (
+            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-primary/40 bg-primary-600 px-3 py-2" data-testid="companies-selected">
+              <span className="text-sm font-semibold text-grey-900">{`${selectedList.length} selected`}</span>
+              <CommonButton btnType="button" submitText="Manage selected" onClick={handleManageSelected} />
+              <button
+                type="button"
+                className="rounded-md px-2 py-1.5 text-sm font-medium text-grey-700 hover:bg-white hover:text-grey-900"
+                onClick={() => setSelected({})}
+              >
+                Clear
+              </button>
+            </div>
+          )}
+
+          {/* Below 1024 px: a card a company - the same rows the table holds,
+              the same actions, and no sideways scroll. */}
+          <CompanyCards
+            rows={rowsOnPage}
+            selected={selected}
+            allOnPageSelected={allOnPageSelected}
+            onTogglePage={togglePage}
+            onToggle={toggleCompany}
+            onManage={handleManageCompany}
+            onOpen={(row) => navigate(`/company-info/${row?.uuid}/dashboard`)}
+            actions={optionsAssigned}
+          />
+
+          <div className={`${COMPANIES_TABLE} ${TABLE_LOOK} ${TABLE_FITS}`}>
+            <CommonTable
+              {...{
+                queryKey: "getCompanyList",
+                queryFn: getList,
+                columns: callColumns,
+                mainClass: COMPANY_COLUMN_STAYS,
+                paginationClass: PAGER_FITS,
+                search,
+                filters: isFilter ? filters : [],
+                log_key: tabSummary.summarySelected.plan_uuid ? "plan_uuid" : tabSummary.summarySelected?.key,
+                setTableDataResult: setCommonTableData,
+                setCommonTableData: setPageRows,
+                ...(tabSummary.summarySelected?.plan_uuid && {
+                  value: tabSummary.summarySelected.plan_uuid,
+                }),
+              }}
+              ref={tableRef}
+            />
+          </div>
         </div>
-        <DashboardLoginDialog
-          dahsboardDialogData={dialogData}
-          setDialogData={setDialogData}
-        />
-        <AssignDIDNumber
-          dahsboardDialogData={assignDIDNumberData}
-          setDialogData={setAssignDIDNumberData}
-        />
+        <DashboardLoginDialog dahsboardDialogData={dialogData} setDialogData={setDialogData} />
+        <AssignDIDNumber dahsboardDialogData={assignDIDNumberData} setDialogData={setAssignDIDNumberData} />
       </section>
     </>
   );

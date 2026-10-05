@@ -50,7 +50,8 @@ import PricingPageView from "./PricingPageView";
 import { PLAN_STATUS } from "./constant";
 import { useAllPlans } from "../PlanPicker/usePlans";
 import RowMenu from "../PlanPicker/RowMenu";
-import { DERIVED_FOOTNOTE, PlanBadges, PriceText } from "../PlanPicker/PlanBadges";
+import { DERIVED_FOOTNOTE } from "../PlanPicker/PlanBadges";
+import { AddonsCell, CompaniesCell, EditButton, PriceCell, QuietTags, SeatsCell, StateCell } from "./PlanListParts";
 import { AddPlanDrawer, deletePlan, Dialog, FeaturesForAccess, FeatureWithTrialTab, messageOf, SideDrawer, updatePlanStatus } from "../PlanPicker/typed";
 import { listStateFor } from "../ListState";
 
@@ -83,26 +84,6 @@ const FilterSelect = ({ label, value, onChange, options }: { label: string; valu
     </select>
   </label>
 );
-
-/* How many companies are on the plan, and how it sells the add-ons - one
-   short line each, the longer wording on hover. */
-const CompaniesText = ({ plan }: { plan: PlanState }) =>
-  plan.companies.sent ? (
-    <span className={plan.companies.total === null ? "italic text-grey-600" : "text-grey-900"}>{plan.companies.total === null ? `Companies ${plan.companies.text}` : plan.companies.text}</span>
-  ) : (
-    <span className="italic text-grey-600">Companies not sent</span>
-  );
-const AddonsText = ({ plan, labelled = false }: { plan: PlanState; labelled?: boolean }) =>
-  plan.addons.status === "sent" ? (
-    <span className="text-grey-800" title={`Add-ons: ${plan.addons.text}`}>
-      {labelled ? <span className="text-[11px] text-grey-700">Add-ons </span> : null}
-      {plan.addons.short}
-    </span>
-  ) : (
-    <span className="italic text-grey-600" title={plan.addons.status === "unread" ? plan.addons.text : undefined}>
-      {plan.addons.status === "unread" ? plan.addons.short : "Add-ons not sent"}
-    </span>
-  );
 
 const Plans = () => {
   const dispatch = useDispatch();
@@ -186,11 +167,16 @@ const Plans = () => {
     empty: { title: "There are no plans yet.", detail: "Add the first one with Add plan." },
   });
 
-  const columns = 5 + (showCompanies || showAddons ? 1 : 0);
+  const columns = 5 + (showCompanies ? 1 : 0) + (showAddons ? 1 : 0);
+  const canEdit = (plan: PlanState) => rowActionsFor(plan).some((action) => action.kind === "edit");
+  const openDetails = (plan: PlanState) => navigate(`/company-plan-details/${plan.uuid}`, { state: { planData: plan.row } });
 
   return (
     <>
-      <section className="flex h-full w-full min-w-0 flex-col overflow-y-auto bg-white">
+      {/* ONE SCROLLER. From 1024 px the list scrolls in its own box (its
+          header row and the plan's name in place) and the page does not;
+          below, the plans are cards and the page itself scrolls. */}
+      <section className="flex h-full w-full min-w-0 flex-col overflow-y-auto bg-white lg:overflow-hidden" data-testid="plans">
         {/* ONE LINE above the list: the two views, what the screen is, the
             totals and the two buttons. (They were three blocks one under the
             other, and on a laptop the list was left room for four plans.) */}
@@ -294,79 +280,84 @@ const Plans = () => {
               ) : null}
             </div>
 
-            {/* The list scrolls inside this box, never the page, with its
-                header row in place. A ROW IS TWO LINES: the plan and what it
-                is; its badges side by side; both prices; its seats; and how
-                many companies are on it over how it sells the add-ons. (It was
-                five lines - the badges stacked, a column each for the line,
-                the companies and a long add-ons sentence - and a laptop showed
-                four plans.) It is a table from a tablet up and a card per plan
-                only on a phone. (The stylesheet sets every table cell not to
-                wrap; these cells are told to.) Should the table ever be wider
-                than the box, the plan's name and the Actions button stay in
-                place at its two edges. */}
-            <div className="@container relative mx-3 mt-2 mb-3 min-h-[14rem] flex-1 overflow-auto rounded-lg border border-grey-300 sm:mx-4">
+            {/* The list. From 1024 px a table, a product line at a time (the
+                line said once, above its plans), that scrolls in its own box
+                with its header row in place - and the plan's name and its
+                actions held at the two edges should it be wider than the box.
+                Below, a card per plan under its line, and the page scrolls. */}
+            <div className="relative mx-3 mt-2 mb-3 sm:mx-4 lg:min-h-0 lg:flex-1 lg:overflow-auto lg:rounded-xl lg:border lg:border-[#e4e9f1]">
               {state ?? (
                 <>
-                  <ul className="flex flex-col divide-y divide-grey-300 @2xl:hidden" aria-label="Plans, in the pricing page's order">
-                    {listed.length === 0 ? <li className="px-3 py-10 text-center text-sm text-grey-700">No plan matches these filters.</li> : null}
-                    {listed.map((plan) => (
-                      <li key={plan.uuid} data-plan-row className={`flex flex-col gap-1 px-3 py-2 ${plan.active ? "" : "bg-red/5"}`}>
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <button
-                              type="button"
-                              onClick={() => navigate(`/company-plan-details/${plan.uuid}`, { state: { planData: plan.row } })}
-                              className="block max-w-full break-words text-left text-sm font-semibold text-primary hover:underline"
+                  <div className="flex flex-col gap-4 lg:hidden" data-testid="plan-cards">
+                    {listed.length === 0 ? <p className="rounded-xl border border-dashed border-grey-400 px-3 py-10 text-center text-sm text-grey-700">No plan matches these filters.</p> : null}
+                    {groups.map((group) => (
+                      <section key={group.line.key} aria-label={`${group.line.label} plans`} className="flex flex-col gap-2">
+                        <h2 className="text-[13px]! font-semibold uppercase tracking-[0.06em] text-grey-700">
+                          {group.line.label}
+                          <span className="font-normal normal-case tracking-normal">{` · ${group.plans.length} plan${group.plans.length === 1 ? "" : "s"}`}</span>
+                        </h2>
+                        <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2" aria-label={`${group.line.label}: plans, in the pricing page's order`}>
+                          {group.plans.map((plan) => (
+                            <li
+                              key={plan.uuid}
+                              data-plan-row
+                              className={`flex min-w-0 flex-col gap-3 rounded-2xl border p-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ${plan.active ? "border-[#e4e9f1] bg-white" : "border-[#f3d9d6] bg-[#fffafa]"}`}
                             >
-                              {plan.name}
-                            </button>
-                            <span className="block text-[12px] text-grey-700">{[plan.line.label, plan.tier, plan.modelLabel, plan.isDefault ? "Default plan" : ""].filter(Boolean).join(" · ")}</span>
-                          </div>
-                          <RowMenu label={`Actions for ${plan.name}`} actions={menuFor(plan)} />
-                        </div>
-                        <PlanBadges plan={plan} />
-                        <span className="flex flex-wrap items-baseline gap-x-3 text-[13px]">
-                          <span>
-                            <span className="text-[11px] text-grey-700">Monthly </span>
-                            <PriceText figure={plan.monthly} />
-                          </span>
-                          <span>
-                            <span className="text-[11px] text-grey-700">Annual </span>
-                            <PriceText figure={plan.annual} />
-                          </span>
-                          <span>
-                            <span className="text-[11px] text-grey-700">Seats </span>
-                            <span className={plan.seats.set ? "text-grey-900" : "italic text-grey-600"}>{plan.seats.text}</span>
-                          </span>
-                        </span>
-                        {showCompanies || showAddons ? (
-                          <span className="flex flex-wrap gap-x-3 text-[12px]">
-                            {showCompanies ? <CompaniesText plan={plan} /> : null}
-                            {showAddons ? <AddonsText plan={plan} labelled /> : null}
-                          </span>
-                        ) : null}
-                      </li>
+                              <div className="flex min-w-0 items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <button type="button" onClick={() => openDetails(plan)} className="block max-w-full break-words text-left text-[15px] font-semibold leading-5 text-secondary hover:text-primary-500 hover:underline">
+                                    {plan.name}
+                                  </button>
+                                  <span className="block text-[12px] leading-4 text-grey-700">{[plan.line.label, plan.tier, plan.modelLabel].filter(Boolean).join(" · ")}</span>
+                                </div>
+                                <span className="flex shrink-0 items-center gap-1.5">
+                                  {canEdit(plan) ? <EditButton plan={plan} onEdit={() => openForm(plan)} /> : null}
+                                  <RowMenu variant="icon" label={`Actions for ${plan.name}`} actions={menuFor(plan)} />
+                                </span>
+                              </div>
+                              <StateCell plan={plan} />
+                              <div className="grid min-w-0 grid-cols-2 gap-x-3 gap-y-2.5">
+                                <div className="col-span-2 min-w-0">
+                                  <PriceCell plan={plan} />
+                                </div>
+                                <div className="min-w-0">
+                                  <span className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-grey-700">Seats</span>
+                                  <SeatsCell plan={plan} />
+                                </div>
+                                {showCompanies ? (
+                                  <div className="min-w-0">
+                                    <span className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-grey-700">Companies</span>
+                                    <CompaniesCell plan={plan} />
+                                  </div>
+                                ) : null}
+                                {showAddons ? (
+                                  <div className="col-span-2 min-w-0">
+                                    <span className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-grey-700">Add-ons</span>
+                                    <AddonsCell plan={plan} />
+                                  </div>
+                                ) : null}
+                              </div>
+                              <QuietTags plan={plan} />
+                            </li>
+                          ))}
+                        </ul>
+                      </section>
                     ))}
-                  </ul>
-                  <table className="hidden w-full min-w-[41rem] border-collapse text-sm @2xl:table [&_td]:whitespace-normal! [&_th]:whitespace-normal!">
+                  </div>
+
+                  <table className="hidden w-full min-w-[56rem] border-separate border-spacing-0 text-sm lg:table [&_td]:whitespace-normal! [&_th]:whitespace-normal!">
                     <caption className="sr-only">Plans, in the pricing page's order</caption>
-                    <thead className="sticky top-0 z-10 bg-grey-100 text-left text-[12px] text-grey-800">
+                    <thead className="sticky top-0 z-10 bg-[#f8fafc] text-left text-[11.5px] uppercase tracking-[0.05em] text-grey-700">
                       <tr>
-                        <th scope="col" title="In the pricing page's order: a product line at a time, by rung" className="sticky left-0 z-[1] bg-grey-100 px-1.5 py-1.5 pl-2 font-semibold">
+                        <th scope="col" title="In the pricing page's order: a product line at a time, by rung" className="sticky left-0 z-[1] border-b border-[#e4e9f1] bg-[#f8fafc] px-3 py-2 font-semibold">
                           Plan
                         </th>
-                        <th scope="col" className="px-1.5 py-1.5 font-semibold">Status, pricing page, fax</th>
-                        <th scope="col" className="px-1.5 py-1.5 font-semibold">
-                          Price<span className="@4xl:hidden">, seats</span>
-                        </th>
-                        <th scope="col" className="hidden px-1.5 py-1.5 font-semibold @4xl:table-cell">Seats</th>
-                        {showCompanies || showAddons ? (
-                          <th scope="col" className="px-1.5 py-1.5 font-semibold">
-                            {[showCompanies ? "Companies on it" : "", showAddons ? "add-ons" : ""].filter(Boolean).join(", ")}
-                          </th>
-                        ) : null}
-                        <th scope="col" className="sticky right-0 z-[1] bg-grey-100 px-1.5 py-1.5 pr-2 text-right font-semibold">
+                        <th scope="col" className="w-[13rem] border-b border-[#e4e9f1] px-2 py-2 font-semibold">Status</th>
+                        <th scope="col" className="w-[13rem] border-b border-[#e4e9f1] px-2 py-2 font-semibold">Price</th>
+                        <th scope="col" className="w-[7.5rem] border-b border-[#e4e9f1] px-2 py-2 font-semibold">Seats</th>
+                        {showCompanies ? <th scope="col" className="w-[8rem] border-b border-[#e4e9f1] px-2 py-2 font-semibold">Companies</th> : null}
+                        {showAddons ? <th scope="col" className="w-[11rem] border-b border-[#e4e9f1] px-2 py-2 font-semibold">Add-ons</th> : null}
+                        <th scope="col" className="sticky right-0 z-[1] w-[5.5rem] border-b border-[#e4e9f1] bg-[#f8fafc] px-3 py-2 text-right font-semibold">
                           <span className="sr-only">Actions</span>
                         </th>
                       </tr>
@@ -380,68 +371,61 @@ const Plans = () => {
                         </tr>
                       </tbody>
                     ) : null}
-                    {/* A product line at a time, as the pricing page lays them
-                        out: the line is said once, above its plans, and not on
-                        every row. */}
                     {groups.map((group) => (
                       <tbody key={group.line.key}>
-                        <tr className="border-t border-grey-300 bg-grey-200/70">
-                          <th scope="colgroup" colSpan={columns} className="px-2 py-1 text-left text-[12px] font-semibold leading-4 text-grey-900">
-                            <span className="sticky left-2 inline-block">
+                        <tr>
+                          <th scope="colgroup" colSpan={columns} className="border-b border-[#e4e9f1] bg-[#f4f7fb] px-3 py-1.5 text-left text-[12px] font-semibold leading-4 text-secondary">
+                            <span className="sticky left-3 inline-block">
                               {group.line.label}
                               <span className="font-normal text-grey-700">{` · ${group.plans.length} plan${group.plans.length === 1 ? "" : "s"}`}</span>
                             </span>
                           </th>
                         </tr>
-                        {group.plans.map((plan) => (
-                          <tr key={plan.uuid} data-plan-row className={`border-t border-grey-300 align-top ${plan.active ? "" : "bg-red/5"}`}>
-                            <th scope="row" className={`sticky left-0 z-[1] min-w-[7rem] px-1.5 py-1 pl-2 text-left font-normal ${plan.active ? "bg-white" : "bg-[#fdf3f2]"}`}>
-                              <button
-                                type="button"
-                                onClick={() => navigate(`/company-plan-details/${plan.uuid}`, { state: { planData: plan.row } })}
-                                className="block max-w-full whitespace-normal break-words text-left font-semibold leading-5 text-primary hover:underline"
-                                title="Open this plan's details"
-                              >
-                                {plan.name}
-                              </button>
-                              <span className="block text-[12px] leading-4 text-grey-700">{[plan.tier, plan.modelLabel, plan.isDefault ? "Default plan" : ""].filter(Boolean).join(" · ")}</span>
-                            </th>
-                            <td className="px-1.5 py-1 @4xl:w-[18.5rem]">
-                              <PlanBadges plan={plan} />
-                            </td>
-                            <td className="px-1.5 py-1">
-                              <span className="flex flex-col leading-5">
-                                <span className="whitespace-nowrap">
-                                  <span className="text-[11px] text-grey-700">Monthly </span>
-                                  <PriceText figure={plan.monthly} />
-                                </span>
-                                <span className="whitespace-nowrap">
-                                  <span className="text-[11px] text-grey-700">Annual </span>
-                                  <PriceText figure={plan.annual} />
-                                </span>
-                                {/* Where the table is narrow the badges stack and a
-                                    row is three lines anyway: the seats take the
-                                    third line here, not a column of their own. */}
-                                <span className="@4xl:hidden">
-                                  <span className="text-[11px] text-grey-700">Seats </span>
-                                  <span className={plan.seats.set ? "text-grey-900" : "italic text-grey-600"}>{plan.seats.text}</span>
-                                </span>
-                              </span>
-                            </td>
-                            <td className="hidden px-1.5 py-1 leading-5 @4xl:table-cell">{plan.seats.set ? <span className="text-grey-900">{plan.seats.text}</span> : <span className="italic text-grey-600">{plan.seats.text}</span>}</td>
-                            {showCompanies || showAddons ? (
-                              <td className="px-1.5 py-1 text-[12px]">
-                                <span className="flex flex-col whitespace-nowrap leading-5">
-                                  {showCompanies ? <CompaniesText plan={plan} /> : null}
-                                  {showAddons ? <AddonsText plan={plan} /> : null}
+                        {group.plans.map((plan) => {
+                          const surface = plan.active ? "bg-white group-hover:bg-[#f8fbfd]" : "bg-[#fffafa] group-hover:bg-[#fdf3f2]";
+                          const cell = `border-b border-[#eef1f5] px-2 py-2.5 align-top ${surface}`;
+                          return (
+                            <tr key={plan.uuid} data-plan-row className="group">
+                              <th scope="row" className={`sticky left-0 z-[1] min-w-[13rem] max-w-[18rem] border-b border-[#eef1f5] px-3 py-2.5 text-left align-top font-normal ${surface}`}>
+                                <button
+                                  type="button"
+                                  onClick={() => openDetails(plan)}
+                                  className="block max-w-full whitespace-normal break-words text-left text-[14px] font-semibold leading-5 text-secondary hover:text-primary-500 hover:underline"
+                                  title="Open this plan's details"
+                                >
+                                  {plan.name}
+                                </button>
+                                <span className="mb-1.5 block text-[12px] leading-4 text-grey-700">{[plan.tier, plan.modelLabel].filter(Boolean).join(" · ")}</span>
+                                <QuietTags plan={plan} />
+                              </th>
+                              <td className={cell}>
+                                <StateCell plan={plan} />
+                              </td>
+                              <td className={cell}>
+                                <PriceCell plan={plan} />
+                              </td>
+                              <td className={cell}>
+                                <SeatsCell plan={plan} />
+                              </td>
+                              {showCompanies ? (
+                                <td className={cell}>
+                                  <CompaniesCell plan={plan} />
+                                </td>
+                              ) : null}
+                              {showAddons ? (
+                                <td className={cell}>
+                                  <AddonsCell plan={plan} />
+                                </td>
+                              ) : null}
+                              <td className={`sticky right-0 z-[1] border-b border-[#eef1f5] px-3 py-2.5 text-right align-top ${surface}`}>
+                                <span className="inline-flex items-center gap-1.5">
+                                  {canEdit(plan) ? <EditButton plan={plan} onEdit={() => openForm(plan)} /> : null}
+                                  <RowMenu variant="icon" label={`Actions for ${plan.name}`} actions={menuFor(plan)} />
                                 </span>
                               </td>
-                            ) : null}
-                            <td className={`sticky right-0 z-[1] px-1.5 py-1 pr-2 text-right ${plan.active ? "bg-white" : "bg-[#fdf3f2]"}`}>
-                              <RowMenu label={`Actions for ${plan.name}`} actions={menuFor(plan)} />
-                            </td>
-                          </tr>
-                        ))}
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     ))}
                   </table>
@@ -456,7 +440,7 @@ const Plans = () => {
             ) : null}
           </>
         ) : (
-          <div className="mx-3 mt-2 mb-3 min-h-[14rem] flex-1 overflow-y-auto sm:mx-4">{state ?? <PricingPageView plans={plans} onEdit={(plan) => openForm(plan)} />}</div>
+          <div className="mx-3 mt-2 mb-3 sm:mx-4 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">{state ?? <PricingPageView plans={plans} onEdit={(plan) => openForm(plan)} />}</div>
         )}
       </section>
 
