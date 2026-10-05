@@ -12,6 +12,7 @@ import {
   writeWebRtcAudioDevicePreferences,
   type WebRtcAudioDevicePreferences,
 } from '@/lib/webrtc-audio-devices';
+import { readNotificationPrefs, scaleVolume } from '@/lib/notification-prefs';
 
 type Props = { open: boolean; onOpenChange: (open: boolean) => void };
 type Check = { label: string; ok: boolean; detail: string };
@@ -138,7 +139,11 @@ const DialpadAudioSettings = ({ open, onOpenChange }: Props) => {
 
   const playTestTone = async (deviceId: string, ringtone = false) => {
     const audio = new Audio(ringtone ? '/tones/incoming-call.ogg' : undefined);
-    audio.volume = 0.65;
+    /* The ringtone test plays at the "Phone ringer" level from My Account ›
+       Notifications (100% = the 0.65 it always used), so it sounds like the
+       real ring. Not muted by "Mute all": somebody pressing Test wants to hear
+       it. The speaker tone and the device choice are untouched. */
+    audio.volume = ringtone ? scaleVolume(0.65, readNotificationPrefs().sounds.volume.ringer) : 0.65;
     await setAudioOutputDevice(audio, deviceId).catch(() => false);
     if (ringtone) {
       await audio.play();
