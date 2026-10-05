@@ -885,7 +885,7 @@ const Dialpad = ({
                          actually reads. */
                       ? 'grid grid-cols-1 md:grid-cols-[minmax(320px,380px)_minmax(0,1fr)] gap-3 px-3 pb-3'
                       : 'grid grid-cols-1 md:grid-cols-[minmax(0,35%)_minmax(0,65%)] xxl:grid-cols-[minmax(0,30%)_minmax(0,70%)] gap-1')
-                    : 'mx-auto flex w-full max-w-[min(100vw-1rem,360px)] justify-center max-[380px]:max-w-[min(100vw-0.5rem,320px)] sm:max-w-[min(100vw-2rem,400px)] md:max-w-[min(100%,300px)] lg:max-w-[min(100%,300px)] xl:max-w-[min(100%,430px)]',
+                    : 'mx-auto flex w-full justify-center' /* the frame sets the width; the body fills it */,
                 )}
               >
                 <div
@@ -992,7 +992,7 @@ const Dialpad = ({
                          actually reads. */
                       ? 'grid grid-cols-1 md:grid-cols-[minmax(320px,380px)_minmax(0,1fr)] gap-3 px-3 pb-3'
                       : 'grid grid-cols-1 md:grid-cols-[minmax(0,35%)_minmax(0,65%)] xxl:grid-cols-[minmax(0,30%)_minmax(0,70%)] gap-1')
-                  : 'mx-auto flex w-full max-w-[min(100vw-1rem,360px)] justify-center max-[380px]:max-w-[min(100vw-0.5rem,320px)] sm:max-w-[min(100vw-2rem,400px)] md:max-w-[min(100%,300px)] lg:max-w-[min(100%,300px)] xl:max-w-[min(100%,430px)]',
+                  : 'mx-auto flex w-full justify-center' /* the frame sets the width; the body fills it */,
               )}
             >
               <div className={cn(isMaxiMode ? 'h-full min-h-0 min-w-0' : 'h-full min-h-0 w-full')}>

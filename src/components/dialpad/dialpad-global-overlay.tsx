@@ -158,7 +158,12 @@ const DialpadGlobalOverlay = () => {
         : `pointer-events-auto rounded-[24px] bg-white shadow-[0px_12px_50px_0px_rgba(0,_0,_0,_0.3)] ${
             isMaxiMode
               ? 'h-full w-full max-w-[calc(100dvw-6rem)] max-h-[calc(100dvh-2rem)] overflow-hidden'
-              : 'max-h-[calc(100dvh-2rem)] max-w-[calc(100dvw-400px)] overflow-hidden md:max-w-[min(100%,300px)] lg:max-w-[min(100%,300px)] xl:max-w-[min(100%,430px)]'
+              : /* One width at every screen size: 420px, or the whole screen
+                   less its margins on a phone. It was capped at 300px on
+                   medium and large screens, which cut every name in the
+                   call list short, and on a phone the cap worked out to the
+                   screen width MINUS 400px - less than nothing. */
+                'max-h-[calc(100dvh-2rem)] w-[min(420px,calc(100dvw-2rem))] overflow-hidden'
           }`,
     [isFullPage, isMaxiMode],
   );
