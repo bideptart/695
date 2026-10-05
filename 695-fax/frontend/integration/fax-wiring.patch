@@ -1,0 +1,1386 @@
+diff --git a/src/lib/addon-purchase.ts b/src/lib/addon-purchase.ts
+index 1d12f538..13497765 100644
+--- a/src/lib/addon-purchase.ts
++++ b/src/lib/addon-purchase.ts
+@@ -33,8 +33,22 @@ export interface AddonQuote {
+      purchase then goes through untaxed, and the dialog says so. */
+   tax_note: string | null;
+   period_end: string | null;
++  /* True when the company's plan includes this add-on at no charge. The totals
++     are then 0, there is no tax, and the purchase takes no card. */
++  free?: boolean;
+ }
+ 
++/* A quote that costs nothing because the plan includes the add-on. Read off
++   the server's own flag, never off a total that happens to be 0. */
++export const isFreeQuote = (quote: AddonQuote | null | undefined): boolean => quote?.free === true;
++
++export const FREE_QUOTE_TEXT =
++  'Included with your plan. Nothing is charged today, and nothing is added to your bill.';
++
++/* What is sent to take an add-on the plan includes: the id and the quantity,
++   and no card, because nothing is charged. */
++export const freeBuyPayloadOf = (quote: AddonQuote) => ({ addon_id: quote.addon_id, qty: quote.qty });
++
+ export interface HeldAddon {
+   uuid: string;
+   addon_id: string;
+@@ -108,7 +122,10 @@ export const quoteLines = (quote: AddonQuote | null | undefined): QuoteLine[] =>
+     });
+   }
+   lines.push({
+-    label: quote.tax_calculation_id ? `Tax (${Number(quote.tax_percentage ?? 0).toFixed(2)}%)` : 'Tax',
++    /* The rate is printed when the server sent one. A rate it did not send is
++       not "0.00%": the tax amount beside it is still the server's, and a
++       percentage of nought next to it would say no tax was charged. */
++    label: quote.tax_calculation_id && knownNumber(quote.tax_percentage) !== null ? `Tax (${Number(quote.tax_percentage).toFixed(2)}%)` : 'Tax',
+     amount: quote.tax_calculation_id ? roundMoney(quote.tax_amount) : null,
+     note: quote.tax_note ?? undefined,
+   });
+@@ -121,6 +138,30 @@ export const quoteLines = (quote: AddonQuote | null | undefined): QuoteLine[] =>
+   return lines;
+ };
+ 
++/* What a purchase makes out of date, as the query keys those things are held
++ * under - each one is the key its own screen reads with, and a test
++ * (tests/addon-purchase-test.cjs) reads the sources to make sure each still
++ * is. The dialog used to name two keys nothing is held under
++ * (`getMyPlanDetails`, `getBillingList`), so the bill, the plan detail and the
++ * company's feature switches were not asked for again after a purchase.
++ *
++ *   companyAddons        what the company holds (Add-ons, Licences & resources)
++ *   faxLicence           a fax licence bought is one more held, and one more spare
++ *   useGetMyPlanDetails  the plan detail the billing screens share
++ *   billingList          the ledger, as the Summary and the Statement read it
++ *   getInvoice           the ledger, as the Invoices table reads it
++ *   getUsersDetails      the company's feature tree: an add-on with a switch
++ *                        turns it on, and the menus read the tree
++ */
++export const ADDON_PURCHASE_REFRESHES: string[][] = [
++  ['companyAddons'],
++  ['faxLicence'],
++  ['useGetMyPlanDetails'],
++  ['billingList'],
++  ['getInvoice'],
++  ['getUsersDetails'],
++];
++
+ /* How many of one add-on the company holds, counting the ones already
+    cancelled but still paid for until the period ends. */
+ export const heldQty = (rows: unknown, addonId: string): number =>
+@@ -134,17 +175,51 @@ const monthly = (r: HeldAddon): number | null => {
+   return unit === null || qty === null ? null : roundMoney(unit * qty);
+ };
+ 
++/* The add-on ids the company's plan includes at no charge, from the server's
++   catalogue as `readCatalogue()` read it (`included` on a row is the plan's
++   INCLUDED override, set in the back office). Empty when the catalogue has not
++   been read: then nothing is claimed to be included. */
++export const includedAddonIds = (catalogue: unknown): Set<string> =>
++  new Set(
++    (Array.isArray(catalogue) ? catalogue : [])
++      .filter((row: any) => row?.includedWithPlan === true && typeof row?.id === 'string')
++      .map((row: any) => row.id as string),
++  );
++
++export const INCLUDED_HELD_DETAIL = 'Included with your plan — not charged while you are on it';
++
+ /* Nested licence lines for the Licences page: one per held add-on, monthly
+    amount = qty × unit price (the recurring part; the registration fee was a
+    one-off on the invoice it was charged on). Cancelled ones say when they
+-   end; ended ones are not shown. */
+-export const heldLicenceLines = (rows: unknown, formatDate: (d: string) => string = (d) => d): LicenceLine[] =>
++   end; ended ones are not shown.
++
++   An add-on the company's PLAN INCLUDES is not charged for: the renewal
++   prices its row at nothing while the plan includes it (helpers/faxLicence:
++   renewalRows), whatever price the row itself carries - the row keeps the
++   catalogue's, so that it renews at that if the company moves to a plan that
++   does not include it. So for an id in `included` the line carries no rate and
++   no amount and says why, instead of printing the row's price as a charge. */
++export const heldLicenceLines = (
++  rows: unknown,
++  formatDate: (d: string) => string = (d) => d,
++  included: Set<string> = new Set(),
++): LicenceLine[] =>
+   (Array.isArray(rows) ? rows : [])
+     .filter((r: any) => r?.status === 'ACTIVE' || r?.status === 'CANCELLED')
+     .map((r: HeldAddon): LicenceLine => {
++      const ends = r.status === 'CANCELLED' && r.ends_at ? ` · ends ${formatDate(r.ends_at)}` : '';
++      if (included.has(r.addon_id)) {
++        return {
++          label: r.name,
++          detail: `${r.qty} × ${INCLUDED_HELD_DETAIL}${ends}`,
++          nested: true,
++          qty: knownNumber(r.qty),
++          rate: null,
++          amount: null,
++        };
++      }
+       const amount = monthly(r);
+       const unit = knownNumber(r.unit_price);
+-      const ends = r.status === 'CANCELLED' && r.ends_at ? ` · ends ${formatDate(r.ends_at)}` : '';
+       return {
+         label: r.name,
+         detail: `${r.qty} × ${unit === null ? '?' : `$${unit}`} a ${r.per} a month${ends}`,
+@@ -155,9 +230,79 @@ export const heldLicenceLines = (rows: unknown, formatDate: (d: string) => strin
+       };
+     });
+ 
+-export const heldMonthlyTotal = (rows: unknown): number | null => {
+-  const lines = heldLicenceLines(rows);
+-  if (!lines.length) return 0;
+-  if (lines.some((l) => l.amount === null)) return null;
+-  return roundMoney(lines.reduce((t, l) => t + (l.amount ?? 0), 0));
++/* What the held add-ons come to a month: the sum of the rows that are charged.
++   One the plan includes adds nothing. Null when a charged row's price is not
++   known - a total with a hole in it is not a total. */
++export const heldMonthlyTotal = (rows: unknown, included: Set<string> = new Set()): number | null => {
++  const charged = (Array.isArray(rows) ? rows : []).filter(
++    (r: any) => (r?.status === 'ACTIVE' || r?.status === 'CANCELLED') && !included.has(r?.addon_id),
++  );
++  if (!charged.length) return 0;
++  const amounts = charged.map((r: any) => monthly(r as HeldAddon));
++  if (amounts.some((a) => a === null)) return null;
++  return roundMoney(amounts.reduce((t: number, a) => t + (a ?? 0), 0));
++};
++
++/* ---- what the Summary says about the add-ons a company holds --------------- */
++
++/* The Summary's "next bill estimate" is the server's figure for the SEATS
++ * (`next_billing_amount` = the seat price × the seats billed), and its add-on
++ * table lists what the ledger charged this period. Neither says anything about
++ * an add-on bought in an earlier period, one the plan includes, or one brought
++ * in at no charge - so a company holding fax licences read "No add-ons have
++ * been charged on this plan this period" under the heading "Add-ons on the
++ * plan", beside an estimate that left them out without saying so.
++ *
++ * This is the sentence that says it: what is held and continues, by the
++ * server's own names and quantities, and that it is billed apart from the
++ * seats. It carries no price and no total - the Licences page prints each
++ * row's own. Null when nothing held continues. A stopped add-on is paid up to
++ * the end of its period and does not renew, so it is not in the sentence. */
++export const heldAddonsNote = (rows: unknown): string | null => {
++  const totals = new Map<string, number>();
++  for (const r of (Array.isArray(rows) ? rows : []) as HeldAddon[]) {
++    if (!r || r.status !== 'ACTIVE') continue;
++    const name = String(r.name ?? '').trim();
++    const qty = knownNumber(r.qty);
++    if (!name || qty === null || qty <= 0) continue;
++    totals.set(name, (totals.get(name) ?? 0) + qty);
++  }
++  if (!totals.size) return null;
++  const list = [...totals.entries()].map(([name, qty]) => `${qty} × ${name}`).join(', ');
++  return `This account holds ${list}. Add-ons are billed apart from the seats when the plan renews, so the next bill estimate above does not include them.`;
++};
++
++/* ---- held, and not on the list of add-ons on offer ------------------------ */
++
++export interface HeldNotOffered {
++  addon_id: string;
++  /* The name on the held rows: the catalogue no longer gives one. */
++  name: string;
++  rows: HeldAddon[];
++}
++
++/* The add-ons a company holds that the server's catalogue does not list.
++ *
++ * The catalogue lists what is on offer (`addon_catalogue.status = A`). An
++ * add-on the provider has switched off in the back office leaves it - "hidden
++ * from the billing add-ons screen and cannot be bought; companies who already
++ * hold it keep it" - and a held row of it goes on renewing with the plan. With
++ * no card there was nothing on the page to stop it with. These are those rows,
++ * grouped by add-on, so the page can show them and offer Stop.
++ *
++ * `offeredIds` are the ids the catalogue listed. Rows that have ended are not
++ * held any more and are left out.
++ */
++export const heldNotOffered = (rows: unknown, offeredIds: Iterable<string>): HeldNotOffered[] => {
++  const offered = new Set(offeredIds);
++  const groups = new Map<string, HeldNotOffered>();
++  for (const r of (Array.isArray(rows) ? rows : []) as HeldAddon[]) {
++    if (!r || (r.status !== 'ACTIVE' && r.status !== 'CANCELLED')) continue;
++    const id = String(r.addon_id ?? '').trim();
++    if (!id || offered.has(id)) continue;
++    const group = groups.get(id) ?? { addon_id: id, name: String(r.name ?? '').trim() || id, rows: [] };
++    group.rows.push(r);
++    groups.set(id, group);
++  }
++  return [...groups.values()];
+ };
+diff --git a/src/lib/csv-download.ts b/src/lib/csv-download.ts
+index c8e93e79..b1605a5c 100644
+--- a/src/lib/csv-download.ts
++++ b/src/lib/csv-download.ts
+@@ -15,8 +15,77 @@ export const csvValue = (value: CsvCell): string => {
+   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+ };
+ 
++/* A cell a spreadsheet will not run.
++ *
++ * Excel, Sheets and LibreOffice treat a cell that begins with `=`, `+`, `-` or
++ * `@` as a formula, and a formula in a file somebody was sent can read the
++ * rest of the sheet or reach out to another machine. Anything a customer or a
++ * caller can put a value into - a name, a label, a number that arrives from
++ * outside - can begin with one of those. So text that does is written with an
++ * apostrophe in front, which makes the cell text. Some spreadsheets show the
++ * apostrophe; that is the price of the cell not being run.
++ *
++ * THE RULE, which is the strictest one any export in the portal had (the
++ * change log's) and is now the only one:
++ *   - leading white space is looked past, because spreadsheets look past it:
++ *     spaces, tabs, carriage returns, LINE FEEDS and every other control
++ *     character before the first real one;
++ *   - the full-width forms count too (`＝`, `＋`, `－`, `＠`): some spreadsheets
++ *     read them as the plain ones;
++ *   - a cell that itself begins with a tab, a carriage return or a line feed
++ *     is guarded whatever follows.
++ *
++ * A real number is left alone: -1.5 is a figure, not a formula, and with an
++ * apostrophe it would stop adding up.
++ *
++ * TWO KINDS OF TEXT THAT BEGIN WITH A SIGN ARE LEFT ALONE TOO, because they
++ * cannot call anything and the apostrophe does harm - it shows in the
++ * spreadsheet, and it breaks the file when it is imported again:
++ *   - a cell that is ONLY a signed number: `-12.50`, `+5`;
++ *   - a `+` followed by digits and spaces and nothing else: a phone number,
++ *     `+16146359495`, `+44 20 7946 0000`.
++ * "Only" is exact. A sign followed by anything that is not a plain number -
++ * `-2+3`, `+1+cmd|' /C calc'!A0`, `-5%`, `+1 (614) 635-9495`, a sign behind a
++ * space - is guarded like everything else.
++ *
++ * EVERY CSV THE PORTAL WRITES GOES THROUGH THIS. `csvText` (and so
++ * `downloadCsv`) applies it to every cell; a writer that builds its own lines
++ * uses `csvGuarded` or `csvQuoted` below. tests/csv-guard-test.cjs walks src/
++ * and fails on a writer that does neither.
++ */
++const FORMULA_START = /^[=+\-@\uFF1D\uFF0B\uFF0D\uFF20]/;
++/* The whole cell, with the plain ASCII sign only: a full-width sign, or white
++   space on either side, is not a plain number. */
++const ONLY_A_SIGNED_NUMBER = /^[+-]\d+(?:\.\d+)?$/;
++const ONLY_A_PHONE_NUMBER = /^\+\d[\d ]*$/;
++
++/** Text that begins with a sign and still cannot be a formula. */
++export const csvIsPlainSignedValue = (value: string): boolean =>
++  ONLY_A_SIGNED_NUMBER.test(value) || (ONLY_A_PHONE_NUMBER.test(value) && !value.endsWith(' '));
++
++export const csvSafeCell = (value: CsvCell): CsvCell => {
++  if (typeof value !== 'string') return value;
++  if (csvIsPlainSignedValue(value)) return value;
++  let start = 0;
++  while (start < value.length && (value.charCodeAt(start) <= 32 || /\s/.test(value[start]))) start += 1;
++  return FORMULA_START.test(value.slice(start)) || /^[\t\r\n]/.test(value) ? `'${value}` : value;
++};
++
++/** Any value as guarded text, not yet quoted. Numbers and booleans as they are. */
++export const csvGuarded = (value: unknown): string => {
++  if (value === null || value === undefined) return '';
++  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') return String(value);
++  return String(csvSafeCell(String(value)));
++};
++
++/** Guarded, and quoted only where the text needs it. */
++export const csvCellText = (value: unknown): string => csvValue(csvGuarded(value));
++
++/** Guarded, and always in quotes - for the writers that quote every cell. */
++export const csvQuoted = (value: unknown): string => `"${csvGuarded(value).replace(/"/g, '""')}"`;
++
+ export const csvText = (head: CsvCell[], rows: CsvCell[][]): string =>
+-  [head, ...rows].map((row) => row.map(csvValue).join(',')).join('\n');
++  [head, ...rows].map((row) => row.map((cell) => csvValue(csvSafeCell(cell))).join(',')).join('\n');
+ 
+ /* The bytes that go in the file: BOM, then the text. */
+ export const csvFileText = (head: CsvCell[], rows: CsvCell[][]): string => CSV_BOM + csvText(head, rows);
+diff --git a/src/lib/number-labels.ts b/src/lib/number-labels.ts
+index 32f2ceea..425070c6 100644
+--- a/src/lib/number-labels.ts
++++ b/src/lib/number-labels.ts
+@@ -131,8 +131,67 @@ const DID_TYPE_NAMES: Record<string, string> = {
+   M: 'Mobile',
+ };
+ 
++/**
++ * Whether this number is a fax line.
++ *
++ * A fax line is a different thing from the numbers around it in the list, and
++ * every rule in this file that is about CALLS has to ask this first. It is
++ * bought for one person - "the line is the licence" - it carries faxes to that
++ * person's Inbox, and it takes no calls at all. So it has no call handling, and
++ * that absence is how it is meant to be: a fax line with no routing is not a
++ * number somebody forgot to set up.
++ *
++ * Read strictly rather than by truthiness. The column is a tinyint, and
++ * depending on who serialises it a row arrives carrying true, 1 or "1" - or
++ * "0", which is truthy and is not a fax line.
++ */
++export const isFaxLine = (did: any): boolean => {
++  const flag = did?.is_fax_enabled;
++  return flag === true || flag === 1 || flag === '1' || flag === 'true';
++};
++
++/**
++ * A person's numbers without their fax lines.
++ *
++ * A fax line is a number of theirs, so the two places a person's numbers come
++ * from - `POST /api/did/user-assigned` and `assigned_did` on a person record -
++ * list it with the rest. Left in, somebody's fax line is offered as the number
++ * they call or text from.
++ *
++ * Since the third round of fax work the server marks the row
++ * (`is_fax_enabled`, docs/FAX-ROUND-3.md F1), and a row that carries the mark
++ * is taken out on it. That is the only way to tell when an admin is looking at
++ * SOMEBODY ELSE's numbers - their caller ID, the numbers that ring them. For
++ * the signed-in person there is a second way, which also covers a server that
++ * does not send the mark yet: their own fax lines, from the fax endpoint
++ * (`faxLines`), compared by their digits.
++ */
++export const withoutFaxLines = <T,>(numbers: T[] | null | undefined, faxLines: any[] | null | undefined = []): T[] => {
++  const digitsOf = (value: unknown): string => String(value ?? '').replace(/\D/g, '');
++  const fax = new Set(
++    (faxLines || [])
++      .map((line: any) => digitsOf(line?.did_number ?? line?.number ?? line?.phone_number))
++      .filter(Boolean),
++  );
++  return (numbers || []).filter(
++    (row: any) => !isFaxLine(row) && !fax.has(digitsOf(row?.did_number ?? row?.number) || '-'),
++  );
++};
++
++/**
++ * Is there a number here that could be the company's main number?
++ *
++ * The main number is the caller ID the switch presents and the home country
++ * for the calling rules, so only a number that makes calls can be it. A fax
++ * line cannot. This is what the "No main number is set" prompt on Numbers
++ * asks before telling somebody to pick one: a company whose only number is a
++ * fax line has nothing to pick, and no row with a star to pick it with.
++ */
++export const anyNumberCouldBeMain = (numbers: unknown): boolean =>
++  Array.isArray(numbers) && numbers.some((row) => Boolean(row) && !isFaxLine(row));
++
+ export const numberTypeOf = (did: any): string => {
+-  if (did?.is_fax_enabled) return 'Fax';
++  if (isFaxLine(did)) return 'Fax';
+   const key = String(did?.did_type ?? '')
+     .trim()
+     .toUpperCase();
+@@ -177,7 +236,72 @@ const featureList = (did: any): string[] | null => {
+ };
+ 
+ /** Whether anything at all is known about what this number can do. */
+-export const hasRecordedCapability = (did: any): boolean => featureList(did) !== null;
++export const hasRecordedCapability = (did: any): boolean => recordedFeatures(did) !== null;
++
++/* What each recorded feature is called on screen. The four the carrier reports
++   for a voice number keep the wording the number tables have always used. */
++const FEATURE_NAMES: Record<string, string> = {
++  sms_in: 'SMS-IN',
++  sms_out: 'SMS-OUT',
++  voice_in: 'VOICE-IN',
++  voice_out: 'VOICE-OUT',
++  fax: 'Fax',
++};
++
++/**
++ * A feature's name for a reader.
++ *
++ * A key nobody has named yet is still shown, tidied into words, rather than
++ * dropped. That is the whole lesson of this function - see `recordedFeatures`.
++ */
++export const featureName = (key: unknown): string => {
++  const raw = String(key ?? '').trim();
++  const known = FEATURE_NAMES[raw.toLowerCase()];
++  if (known) return known;
++  const words = raw.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
++  return words ? words.charAt(0).toUpperCase() + words.slice(1) : '';
++};
++
++export type RecordedFeature = { key: string; name: string };
++
++/**
++ * Every feature recorded for this number, named - or null when nothing is.
++ *
++ * The Features column used to keep only the features it had an icon for, and
++ * print "None" when that left nothing. The icon table knows four voice and
++ * text features. So the first fax line, whose row says `features: ["fax"]`,
++ * was listed as having none: a recorded feature was thrown away for want of a
++ * picture, and the screen then reported its absence as a fact about the number.
++ *
++ * So nothing recorded is ever dropped here. Whether a feature has an icon is
++ * the table's business; whether the number has the feature is not.
++ *
++ * Three answers, as with `Capability`:
++ *   null        nobody recorded anything             -> "Not recorded"
++ *   []          recorded, and the number has none    -> "None"
++ *   [ ... ]     what it has
++ *
++ * A fax line always has Fax, whatever its `features` column holds. Being a fax
++ * line is itself the record - `is_fax_enabled` is what every fax rule on the
++ * platform reads - so a line bought before the column was filled in must not
++ * read "Not recorded" beside a badge that says FAX.
++ */
++export const recordedFeatures = (did: any): RecordedFeature[] | null => {
++  const listed = featureList(did);
++  const keys = (listed ?? []).map((key) => key.trim()).filter(Boolean);
++  if (isFaxLine(did) && !keys.some((key) => key.toLowerCase() === 'fax')) keys.push('fax');
++  if (listed === null && keys.length === 0) return null;
++
++  const seen = new Set<string>();
++  const features: RecordedFeature[] = [];
++  for (const key of keys) {
++    const id = key.toLowerCase();
++    if (seen.has(id)) continue;
++    seen.add(id);
++    features.push({ key: id, name: featureName(key) });
++  }
++  return features;
++};
+ 
+ /** Whether this number can carry text messages: yes, no, or nobody recorded it. */
+ export const smsCapability = (did: any): Capability => {
+@@ -262,6 +386,21 @@ export const lineOf = (did: any): Line | null => {
+ export const isRouted = (did: any): boolean =>
+   Boolean(parseActions(did?.forward_call_actions)?.call_handling?.business_hours?.type);
+ 
++/**
++ * Whether this number is one whose callers are going unanswered: it takes
++ * calls, and nothing says where they go.
++ *
++ * This is the question behind the "Not routed" badge, and behind every count
++ * of numbers that need attention. `isRouted` alone is not that question: it
++ * answers "is there routing", and a fax line has none because it takes no
++ * calls. Asked of the first fax line it produced a yellow NOT ROUTED badge
++ * beside the blue FAX one, on a number that was working exactly as bought.
++ *
++ * Anything that warns about, counts or offers to fix unrouted numbers should
++ * ask this, not `!isRouted`.
++ */
++export const needsCallHandling = (did: any): boolean => !isFaxLine(did) && !isRouted(did);
++
+ /**
+  * Whether this number may be handed to a person, and if not, why not.
+  *
+@@ -284,6 +423,25 @@ export const isRouted = (did: any): boolean =>
+  * against a second client.
+  */
+ export const canAssignToPerson = (did: any): LabelBlock => {
++  /* A fax line is refused before anything else, and for a reason that has
++     nothing to do with who should have it. The endpoint that puts a number on
++     a person (`POST /api/did/assign-did/:uuid`) was written for a voice number
++     being handed to somebody as their own line, and it does three other
++     things in the same write: it stores call handling that rings the person's
++     extension, it marks the number as one included with the plan, and it
++     makes the number the person's outgoing caller ID if they have none. On a
++     fax line each of those is wrong. The server refuses it for a fax line
++     now; this is the screen's half of the same rule. Whose fax line it is
++     changes through its own action, `POST /api/fax/reassign-line`
++     (lib/number-row-actions.ts). */
++  if (isFaxLine(did)) {
++    return {
++      ok: false,
++      reason:
++        'A fax line is not a call number, so it is not assigned as one. Use Assign fax line or Reassign fax line on its row.',
++    };
++  }
++
+   const type = String(did?.did_type ?? '')
+     .trim()
+     .toUpperCase();
+diff --git a/src/pages/admin-settings/numbers/all-numbers/add-number-new/modal/payment-modal/index.tsx b/src/pages/admin-settings/numbers/all-numbers/add-number-new/modal/payment-modal/index.tsx
+index 0ccb8e96..93a962e0 100755
+--- a/src/pages/admin-settings/numbers/all-numbers/add-number-new/modal/payment-modal/index.tsx
++++ b/src/pages/admin-settings/numbers/all-numbers/add-number-new/modal/payment-modal/index.tsx
+@@ -2,26 +2,32 @@ import PaymentScreen from '@/components/payment';
+ import { invalidateNumberLists } from '@/lib/number-list-cache';
+ import { Dialog, DialogContent } from '@/components/ui/dialog';
+ import { useMutation, useQueryClient } from '@tanstack/react-query';
+-import { useEffect, useRef } from 'react';
+-import {
+-  allNumbersList,
+-  assignDIDNumber,
+-  buyFaxDidNumbers,
+-  didAssign,
+-  didCompleteProcess,
+-  didCreateOrder,
+-  removeAssignNumber,
+-} from '@/services/api';
+-import { watchFaxNumberArrival } from '@/lib/fax-provisioning-watch';
+-import { assignPurchasedNumber } from '@/lib/assign-purchased-number';
+-import {
+-  forgetPendingPurchase,
+-  getPendingPurchase,
+-  rememberPendingPurchase,
+-} from '@/lib/pending-number-purchases';
++import { useEffect, useRef, useState } from 'react';
++import { didAssign, didCreateOrder } from '@/services/api';
+ import { getEnv, handleAlert } from '@/lib/utils';
+ import { CloseIcon } from '@/assets/icons';
+-
++import { amountCorrectedText, orderPlacedText, payButtonText, refusedAmountOf } from '@/lib/number-order-amount';
++
++/* The checkout for a number bought from the Numbers page.
++ *
++ * It buys call numbers and nothing else. It used to buy fax numbers too
++ * (`isFaxNumber`): it authorised a card through /api/fax/buy-did-numbers,
++ * watched the inventory for the number to arrive, and then assigned it to
++ * somebody through the ordinary number-assign. All three are gone. A fax line
++ * is added with a fax licence, from its own dialog
++ * (pages/directory/add-fax-line-dialog.tsx, docs/FAX-LICENCE-MODEL.md): the
++ * licence is the only thing paid for, the number is ordered when the line is
++ * added, and it is given to its person by a call that writes no call handling
++ * onto it.
++ *
++ * THE AMOUNT IS THE SERVER'S (docs/FAX-ROUND-3.md, A3 and A5). What is shown
++ * on the button is the server's quote for the numbers chosen. It is still sent
++ * with the order - the server that is live today charges what it is sent - but
++ * the purchase does not depend on it: a server that works the charge out
++ * itself may ignore it, and one that refuses a different amount says what the
++ * right one is. That amount is then shown here, the order is quoted again, and
++ * paying again sends the server's own figure. Nothing is charged by a refusal.
++ */
+ const PaymentModal = ({
+   modalState,
+   setModalState,
+@@ -31,12 +37,15 @@ const PaymentModal = ({
+   billingDetails,
+   IDs,
+   features,
+-  isFaxNumber,
+-  faxReservationId,
+ }: any) => {
+   const queryClient = useQueryClient();
+   const paymentRef = useRef<any>(null);
+-  const paymentData = useRef<any>(null);
++  /* The amount the server said this order costs, when it refused the one it
++     was sent. It wins over the quote for as long as this checkout is open:
++     it is the server's answer about this very order. */
++  const [serverAmount, setServerAmount] = useState<number | null>(null);
++  const [amountNotice, setAmountNotice] = useState<string | null>(null);
++  const payAmount: number | null = serverAmount ?? (typeof amount === 'number' ? amount : null);
+ 
+   const { mutate: mutateDIDAssign } = useMutation({
+     mutationKey: ['didAssign'],
+@@ -44,22 +53,34 @@ const PaymentModal = ({
+   });
+ 
+   const { mutate: mutateCreateOrder, isPending } = useMutation({
+-    mutationFn: isFaxNumber ? buyFaxDidNumbers : didCreateOrder,
++    mutationFn: didCreateOrder,
+     onSuccess: (response) => {
+       const responseData = response?.data?.data ?? response?.data ?? response;
+       const result = responseData?.result;
+ 
+       if (result?.requires_action) {
+-        paymentData.current = result?.didProcessObj;
+         paymentRef.current.handle3DSPayment(result?.payment_intent || result?.payment_intent_id);
+         return;
+       }
+-      handleSuccess(responseData?.message);
++      /* The server's sentence, and what it says it charged. */
++      handleSuccess(orderPlacedText(response));
++    },
++    onError: (error: unknown) => {
++      /* The request layer has already shown the server's sentence. If the
++         refusal was about the amount and carries the right one, the checkout
++         takes it: the button now says what the order costs, and the quote is
++         asked for again so the bill behind this dialog is right too. The card
++         that was chosen or typed is left as it is, so paying again is one
++         press. */
++      const right = refusedAmountOf(error);
++      if (right === null) return;
++      setAmountNotice(amountCorrectedText(payAmount, right));
++      setServerAmount(right);
++      queryClient.invalidateQueries({ queryKey: ['getDIDBillingDetails'] });
+     },
+   });
+   const handleSuccess = (message = 'Order Created Successfully') => {
+     paymentRef.current?.resetPaymentState();
+-    paymentData.current = null;
+     setModalState(false);
+     if (data?.groupId?.needs_registration) {
+       mutateDIDAssign({
+@@ -72,120 +93,28 @@ const PaymentModal = ({
+     }
+     handleClose();
+     invalidateNumberLists(queryClient);
+-    /* A fax purchase is not finished here, so it is not announced as finished.
+-       The server has authorized a card and queued the order; the number is
+-       ordered by the Stripe webhook afterwards, and when THAT fails the
+-       customer is currently told nothing at all. Somebody bought a number, was
+-       told it worked, and never got one. So: say what is actually true, then
+-       watch for the number and report what really happened.
+-       (lib/fax-provisioning-watch.ts) */
+-    if (isFaxNumber) {
+-      const didNumber = String(data?.virtualNumbers?.[0]?.name || '').trim();
+-      handleAlert({
+-        text: didNumber
+-          ? `Payment authorized. Setting up ${didNumber} - it will appear in Numbers shortly.`
+-          : 'Payment authorized. Your fax number is being set up.',
+-        type: 'success',
+-      });
+-
+-      if (didNumber) {
+-        /* Written down before anything else, because a toast is gone on the next
+-           render and gone on refresh - which is exactly when somebody goes
+-           looking for the number they just paid for. Numbers shows this until
+-           the real row arrives. */
+-        rememberPendingPurchase({ didNumber, startedAt: Date.now(), isFax: true });
+-
+-        void watchFaxNumberArrival({
+-          didNumber,
+-          fetchNumbers: () => allNumbersList({ page: 1, limit: 200 }),
+-        }).then((outcome) => {
+-          if (outcome === 'arrived') {
+-            /* Assign it HERE, where the person who bought it is standing.
+-
+-               The numbers page can do this too, and does - but only if somebody
+-               opens it, and the buyer has no reason to. Worse, this watcher
+-               used to delete the record on arrival, so by the time Numbers was
+-               ever opened the intention was gone for good. Whoever sees the
+-               arrival first carries it out; `forgetPendingPurchase` runs only
+-               once the assignment is settled. */
+-            const intended = getPendingPurchase(didNumber)?.assignTo;
+-
+-            if (intended?.uuid) {
+-              /* Not a bare assign: the number arrives held by whoever bought
+-                 it, because that is the user the payment intent names, and the
+-                 assign endpoint only takes numbers out of the spare pool. See
+-                 lib/assign-purchased-number.ts - it releases first when that is
+-                 what the server is complaining about. */
+-              void assignPurchasedNumber({
+-                didNumber,
+-                personUuid: intended.uuid,
+-                assign: assignDIDNumber,
+-                unassign: removeAssignNumber,
+-              }).then((assignOutcome) => {
+-                if (assignOutcome === 'failed') {
+-                  /* Left in the pending store on purpose: the numbers page
+-                     retries on arrival, so a failure here is a delay rather
+-                     than a loss. */
+-                  invalidateNumberLists(queryClient);
+-                  handleAlert({
+-                    text: `${didNumber} arrived but could not be assigned to ${intended.name}. It is in Numbers - assign it there.`,
+-                    type: 'error',
+-                  });
+-                  return;
+-                }
+-
+-                forgetPendingPurchase(didNumber);
+-                invalidateNumberLists(queryClient);
+-                handleAlert({
+-                  text: `${didNumber} is ready and assigned to ${intended.name}.`,
+-                  type: 'success',
+-                });
+-              });
+-              return;
+-            }
+-
+-            forgetPendingPurchase(didNumber);
+-            invalidateNumberLists(queryClient);
+-            handleAlert({
+-              text: `${didNumber} is ready. Assign it to a user in Numbers before faxing from it.`,
+-              type: 'success',
+-            });
+-            return;
+-          }
+-          /* Unconfirmed, NOT failed - we cannot see the webhook from here, and
+-             a slow order must not be reported as a broken one. The pending row
+-             is deliberately LEFT in place: it carries the number and the advice
+-             long after this toast has gone. */
+-          invalidateNumberLists(queryClient);
+-          handleAlert({
+-            text: `${didNumber} has not appeared in Numbers yet - it is still listed there as setting up.`,
+-            type: 'error',
+-          });
+-        });
+-      }
+-      return;
+-    }
+-
+     if (message) handleAlert({ text: message, type: 'success' });
+   };
+ 
+-  const { mutate: mutateDidCompleteProcess, isPending: didCompletePending } = useMutation({
+-    mutationKey: ['didCompleteProcess'],
+-    mutationFn: didCompleteProcess,
+-  });
+-
+-  /* A declined 3DS challenge used to close this modal and stop there - no
+-     toast, no message, nothing. The bookkeeping call below only tells the
+-     server the charge didn't go through; it says nothing to the person who
+-     was just declined, so that had to be said here regardless of whether the
+-     bookkeeping call itself succeeds. */
++  /* AFTER A CARD CHALLENGE NOTHING MORE IS SENT (2 Oct 2026).
++     This used to post the order's "process record" back to the server's
++     complete-did-process route with `payment_succeeded: true` or `false` -
++     the browser telling the server whether it had been paid. The server no
++     longer takes anybody's word for that: the number is ordered when the
++     payment itself is confirmed, and the route is retired
++     (tests/retired-routes-test.cjs). The order this checkout places
++     (POST /api/didw/create-order) never returned a process record anyway, so
++     the call could not be reached from here.
++
++     A declined challenge still has to be SAID: the modal used to close with
++     no message at all. */
+   const notifyPaymentFailed = () =>
+     handleAlert({
+       text: 'The payment was not completed, so no number was purchased. Please try again.',
+       type: 'error',
+     });
+ 
+-  const isApiLoad = [isPending, didCompletePending].some((v) => v);
++  const isApiLoad = isPending;
+ 
+   useEffect(() => {
+     if (!modalState) return;
+@@ -208,48 +137,14 @@ const PaymentModal = ({
+   }, [modalState]);
+ 
+   const handle3DSFailure = () => {
+-    const failedPaymentData = paymentData.current;
+-    paymentData.current = null;
+     setModalState(false);
+     notifyPaymentFailed();
+-
+-    if (!failedPaymentData) return;
+-
+-    mutateDidCompleteProcess({
+-      did_process: { ...failedPaymentData, payment_succeeded: false },
+-      did_ids: failedPaymentData?.requestedData?.did_ids,
+-    });
+   };
+ 
++  /* The card challenge was cleared, so the modal closes and says what is
++     known - the payment - and not that the order is finished. */
+   const handle3DSSuccess = () => {
+-    const confirmedPaymentData = paymentData.current;
+-
+-    /* A fax DID is finished by the payment webhook, not from here.
+-       `/api/fax/buy-did-numbers` authorizes the charge and returns
+-       `{requires_action, payment_intent}` - it never returns the
+-       `didProcessObj` that only the DIDWW order path builds, so there is
+-       nothing for `complete-did-process` to complete. Calling it anyway sent
+-       `did_ids: undefined` into the DIDWW purchase routine: the customer
+-       cleared the card challenge, was charged, and then watched a modal that
+-       never closed and never said anything. */
+-    if (isFaxNumber || !confirmedPaymentData) {
+-      handleSuccess(
+-        'Payment authorized. Your fax number is being set up and will appear in Numbers shortly.',
+-      );
+-      return;
+-    }
+-
+-    mutateDidCompleteProcess(
+-      {
+-        did_process: { ...confirmedPaymentData, payment_succeeded: true },
+-        did_ids: confirmedPaymentData?.requestedData?.did_ids,
+-      },
+-      {
+-        onSuccess: (data) => {
+-          handleSuccess(data?.data?.data?.message);
+-        },
+-      },
+-    );
++    handleSuccess('Payment confirmed. Your number will appear in Numbers once the order completes.');
+   };
+   const onSuccessPayment = (paymentMethod: any) => {
+     const didCity =
+@@ -259,38 +154,26 @@ const PaymentModal = ({
+       data?.city?.value ||
+       data?.city;
+ 
+-    const payload = isFaxNumber
+-      ? {
+-          did_number: data?.virtualNumbers?.[0]?.name,
+-          country_name: data?.location?.label,
+-          country_iso: data?.location?.value,
+-          package_uuid: data?.location?.fax_package_uuid,
+-          reservation_id: faxReservationId,
+-          did_type: data?.numberType?.value === 'toll_free' ? 'T' : 'L',
+-          city: '',
+-          state: '',
+-          features: ['fax'],
+-          payment_method_id: paymentMethod?.id || paymentMethod?.payment_method_id,
+-          save: Boolean(paymentMethod?.isSavedCard),
+-        }
+-      : {
+-          type: 'stripe',
+-          save: paymentMethod?.isSavedCard,
+-          payment_method_id: paymentMethod?.id || paymentMethod?.payment_method_id,
+-          did_ids: data?.virtualNumbers?.length
+-            ? data?.virtualNumbers?.map((item: any) => item?.value)
+-            : [data?.groupId?.value],
+-          amount,
+-          country: data?.location?.value,
+-          did_type: data?.numberType,
+-          ...(didCity ? { did_city: didCity } : {}),
+-          name: data?.did_name || '',
+-          site: data?.site?.value,
+-          callback_url: `${getEnv()?.VITE_API_BASE_URL}/api/didw/callback`,
+-          package_uuid: billingDetails?.package_uuid,
+-          package_type: billingDetails?.package_type,
+-          features: Array.isArray(features) ? features : [],
+-        };
++    const payload = {
++      type: 'stripe',
++      save: paymentMethod?.isSavedCard,
++      payment_method_id: paymentMethod?.id || paymentMethod?.payment_method_id,
++      did_ids: data?.virtualNumbers?.length
++        ? data?.virtualNumbers?.map((item: any) => item?.value)
++        : [data?.groupId?.value],
++      /* The server's own figure - its quote, or what it said when it refused.
++         Never a 0 standing in for an amount nobody could read. */
++      ...(payAmount !== null ? { amount: payAmount } : {}),
++      country: data?.location?.value,
++      did_type: data?.numberType,
++      ...(didCity ? { did_city: didCity } : {}),
++      name: data?.did_name || '',
++      site: data?.site?.value,
++      callback_url: `${getEnv()?.VITE_API_BASE_URL}/api/didw/callback`,
++      package_uuid: billingDetails?.package_uuid,
++      package_type: billingDetails?.package_type,
++      features: Array.isArray(features) ? features : [],
++    };
+     paymentMethod?.setLoader(false);
+     mutateCreateOrder(payload);
+   };
+@@ -324,10 +207,19 @@ const PaymentModal = ({
+               </div>
+               <div className="text-gray-800 text-sm">Select and add your payment information</div>
+             </div>
++            {amountNotice ? (
++              <p
++                role="alert"
++                data-testid="number-amount-corrected"
++                className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-gray-900"
++              >
++                {amountNotice}
++              </p>
++            ) : null}
+             <PaymentScreen
+               ref={paymentRef}
+               onSuccessPayment={onSuccessPayment}
+-              submitButtonText={`Pay $${amount || 0} due today`}
++              submitButtonText={payButtonText(payAmount)}
+               isSavedPaymentCard={false}
+               onSuccess3dsPayment={() => handle3DSSuccess()}
+               onFailure3dsPayment={handle3DSFailure}
+diff --git a/src/services/api/index.tsx b/src/services/api/index.tsx
+index b00fa6f9..32c0424e 100644
+--- a/src/services/api/index.tsx
++++ b/src/services/api/index.tsx
+@@ -28,9 +28,9 @@ export const login = (data: any) => {
+   });
+ };
+ export const googleLogin = (data: any) => {
+-  /* SSO_NEW_USER / SSO_NEEDS_SIGNUP are expected 404s the page handles itself
+-     (get-started continues signup; login asks them to sign up). Do not toast
+-     the server message — especially "No account yet - let's set one up." */
++  /* SSO_NEW_USER / SSO_NEEDS_SIGNUP / SIGNUP_PAYMENT_INCOMPLETE are expected
++     answers the page handles itself (continue signup, ask them to sign up,
++     or resume unpaid payment). Do not toast the server message. */
+   return apiClient({
+     method: routes.GOOGLE_LOGIN.METHOD,
+     url: routes.GOOGLE_LOGIN.URL,
+@@ -142,12 +142,17 @@ export const getContactList = (data: any) => {
+     data: sanitizedData,
+   });
+ };
+-export const getContactDetail = (data: any) => {
++/* `hideToastOnError`: contact-api has no /contact/detail route deployed, so
++   every call 404s and the response interceptor turned that into a red toast on
++   the conversation list. Callers already fall back to the conversation's own
++   contact fields, so they answer the failure themselves. */
++export const getContactDetail = (data: any, options?: { hideToastOnError?: boolean }) => {
+   return apiClient({
+     method: routes.CONTACT_DETAIL.METHOD,
+     url: routes.CONTACT_DETAIL.URL,
+     data,
+-  });
++    ...(options?.hideToastOnError ? { hideToastOnError: true } : {}),
++  } as CustomAxiosRequestConfig);
+ };
+ 
+ /* `hideToastOnError` is for the one caller that answers a failure itself: a
+@@ -271,6 +276,8 @@ export const getSignupStatus = (token: string) =>
+   apiClient({ method: routes.SIGNUP_STATUS.METHOD, url: routes.SIGNUP_STATUS.URL, headers: { Authorization: `Bearer ${token}` }, hideToastOnError: true, allowUnauthorized: true } as CustomAxiosRequestConfig);
+ export const retrySignupProvision = (token: string) =>
+   apiClient({ method: routes.SIGNUP_PROVISION_RETRY.METHOD, url: routes.SIGNUP_PROVISION_RETRY.URL, data: {}, headers: { Authorization: `Bearer ${token}` }, hideToastOnError: true, allowUnauthorized: true } as CustomAxiosRequestConfig);
++export const resendSignupCredentials = (token: string) =>
++  apiClient({ method: routes.SIGNUP_RESEND_CREDENTIALS.METHOD, url: routes.SIGNUP_RESEND_CREDENTIALS.URL, data: {}, headers: { Authorization: `Bearer ${token}` }, hideToastOnError: true, allowUnauthorized: true } as CustomAxiosRequestConfig);
+ 
+ /* Which numbers the signed-in person may block a caller on. */
+ export const getBlockReach = () =>
+@@ -469,6 +476,59 @@ export const dashboardStats = (data: any) => {
+   });
+ };
+ 
++/**
++ * The three reports Home's overview panels read.
++ *
++ * `allowUnauthorized` matters here. A 401 anywhere else means the session has
++ * ended, so the interceptor clears it and signs the person out — which is
++ * right for a page they opened, and wrong for a panel that merely offers a
++ * channel they may have no permission for. Home asks for calls, messages and
++ * meetings whether or not the account has all three; without this, one
++ * unauthorised background poll signed people out of the product.
++ *
++ * They are quiet as well: a panel that cannot load says so on itself rather
++ * than raising a toast on every poll.
++ */
++export const dashboardStatsQuiet = (data: any) => {
++  return apiClient({
++    method: routes.DASHBOARD_STATS.METHOD,
++    url: routes.DASHBOARD_STATS.URL,
++    data,
++    hideToastOnError: true,
++    allowUnauthorized: true,
++  } as any);
++};
++
++export const smsLogGraphQuiet = (data: any) => {
++  return apiClient({
++    method: routes.SMS_LOG_GRAPH.METHOD,
++    url: routes.SMS_LOG_GRAPH.URL,
++    data,
++    hideToastOnError: true,
++    allowUnauthorized: true,
++  } as any);
++};
++
++export const meetingListQuiet = (data: any) => {
++  return apiClient({
++    method: routes.MEETING_LIST.METHOD,
++    url: routes.MEETING_LIST.URL,
++    data,
++    hideToastOnError: true,
++    allowUnauthorized: true,
++  } as any);
++};
++
++export const getAIReceptionistListQuiet = (data?: any) => {
++  return apiClient({
++    method: routes.GET_AI_RECEPTIONIST_LIST.METHOD,
++    url: routes.GET_AI_RECEPTIONIST_LIST.URL,
++    data,
++    hideToastOnError: true,
++    allowUnauthorized: true,
++  } as any);
++};
++
+ export const forwardActionType = (data: any) => {
+   return apiClient({
+     method: routes.FORWARDING_ACTION_TYPE.METHOD,
+@@ -595,6 +655,27 @@ export const updateMemberForwading = (data: any) => {
+   });
+ };
+ 
++export type OfficeTransferBody = {
++  site_uuid: string;
++  expected_site_uuid?: string | null;
++  expected_updated_at?: string | null;
++  /** The screen loaded the person with no office at all. */
++  expected_no_office?: boolean;
++  move_device_uuids?: string[];
++  transfer_request_uuid: string;
++  dry_run?: boolean;
++  confirm_release_numbers?: boolean;
++};
++
++export const officeTransfer = (userUuid: string, data: OfficeTransferBody) => {
++  return apiClient({
++    method: routes.USER_OFFICE_TRANSFER.METHOD,
++    url: `${routes.USER_OFFICE_TRANSFER.URL}/${encodeURIComponent(userUuid.trim())}`,
++    data,
++    hideToastOnError: true,
++  } as CustomAxiosRequestConfig);
++};
++
+ export const countryList = (config?: CustomAxiosRequestConfig) => {
+   return apiClient({
+     ...config,
+@@ -701,13 +782,44 @@ export const reserveFaxDidNumber = (data: { did_number: string }) => {
+     data,
+   });
+ };
+-export const buyFaxDidNumbers = (data: any) => {
+-  return apiClient({
+-    method: routes.FAX_BUY_DID_NUMBERS.METHOD,
+-    url: routes.FAX_BUY_DID_NUMBERS.URL,
+-    data,
+-  });
+-};
++/* Fax licences (docs/FAX-LICENCE-MODEL.md). All four are quiet: the screens
++   that call them word a refusal themselves, in the place it applies to, so a
++   second toast from the request layer would only say it twice.
++
++   `faxAssignLine` orders the chosen number at the carrier and records it for
++   the named person, using a spare licence. It is never a payment.
++   `faxReassignLine` changes who a fax line belongs to and nothing else;
++   `assign_to_user_uuid: null` has to be sent to unassign - a missing field is
++   refused, so a slip cannot take a line off somebody. */
++const quietFax = (route: { METHOD: string; URL: string }) => (data: object = {}) =>
++  apiClient({ method: route.METHOD, url: route.URL, data, hideToastOnError: true } as CustomAxiosRequestConfig);
++export const getFaxLicence = quietFax(routes.FAX_LICENCE);
++export const faxAssignLine = quietFax(routes.FAX_ASSIGN_LINE) as (data: {
++  did_number: string;
++  reservation_id?: string;
++  assign_to_user_uuid?: string;
++}) => ReturnType<typeof apiClient>;
++export const faxReassignLine = quietFax(routes.FAX_REASSIGN_LINE) as (data: {
++  uuid: string;
++  assign_to_user_uuid: string | null;
++}) => ReturnType<typeof apiClient>;
++export const getFaxUsage = quietFax(routes.FAX_USAGE) as (data?: { period?: string }) => ReturnType<typeof apiClient>;
++/* A conversation's faxes, asked for in the background to learn which fax has
++   just arrived (pages/inbox/use-fax-conversations.ts). Quiet: if it cannot be
++   read the announcement is made without it, and nobody is shown an error for
++   a question they did not ask. */
++export const getFaxListQuiet = quietFax(routes.FAX_LIST);
++/* The fax history. Quiet like the rest: the History section says in its own
++   place when it cannot be read. */
++export const getFaxLedger = quietFax(routes.FAX_LEDGER) as (data: {
++  from?: string;
++  to?: string;
++  line?: string;
++  direction?: string;
++  status?: string;
++  page?: number;
++  limit?: number;
++}) => ReturnType<typeof apiClient>;
+ export const getDIDBillingDetails = (data: any) => {
+   return apiClient({
+     method: routes.DID_BILLING_DETAILS.METHOD,
+@@ -786,13 +898,6 @@ export const didCreateOrder = (data: any) => {
+     data,
+   });
+ };
+-export const didCompleteProcess = (data: any) => {
+-  return apiClient({
+-    method: routes.DID_COMPLETE_PROCESS.METHOD,
+-    url: routes.DID_COMPLETE_PROCESS.URL,
+-    data,
+-  });
+-};
+ export const userUpdateStatus = (data: any) => {
+   return apiClient({
+     method: routes.USER_UPDATE_STATUS.METHOD,
+@@ -1911,6 +2016,19 @@ export const releaseDidToCarrier = (didNumber: string) => {
+   });
+ };
+ 
++/* The same call without the automatic error toast, for the numbers table,
++   which words a failed release itself: the server's message for a carrier
++   refusal can be as bare as "HTTP 404", and the reader has to be told the
++   number is still theirs. */
++export const releaseDidToCarrierQuiet = (didNumber: string) => {
++  const config: CustomAxiosRequestConfig = {
++    method: routes.RELEASE_DID_TO_CARRIER.METHOD,
++    url: `${routes.RELEASE_DID_TO_CARRIER.URL}/${didNumber}`,
++    hideToastOnError: true,
++  };
++  return apiClient(config);
++};
++
+ // User Template
+ export const upsertTemplate = ({ uuid = '', ...data }) => {
+   return apiClient({
+@@ -2192,6 +2310,16 @@ export const assignNumber = (data: any) => {
+     data,
+   });
+ };
++/* The same request without the shared error toast, for the screens that say
++   in their own place what happened to each person (lib/included-number.ts):
++   the server's sentence belongs beside the person it is about, once. */
++export const assignNumberQuiet = (data: any) =>
++  apiClient({
++    method: routes.ASSIGN_NUMBER.METHOD,
++    url: routes.ASSIGN_NUMBER.URL,
++    data,
++    hideToastOnError: true,
++  } as CustomAxiosRequestConfig);
+ 
+ export const getCompanyInfo = (uuid: string) => {
+   return apiClient({
+@@ -2305,6 +2433,27 @@ export const resumeSignupPayment = (data: any, config: any = {}) => {
+   });
+ };
+ 
++/** Persist mid-funnel signup progress (OTP-gated draft token). */
++export const putSignupDraft = (data: any, config: any = {}) => {
++  return apiClient({
++    method: routes.SIGNUP_DRAFT.METHOD,
++    url: routes.SIGNUP_DRAFT.URL,
++    data,
++    hideToastOnError: true,
++    ...config,
++  } as CustomAxiosRequestConfig);
++};
++
++export const getSignupDraft = (draftToken: string, config: any = {}) => {
++  return apiClient({
++    method: routes.SIGNUP_DRAFT_GET.METHOD,
++    url: routes.SIGNUP_DRAFT_GET.URL,
++    params: { draft_token: draftToken },
++    hideToastOnError: true,
++    ...config,
++  } as CustomAxiosRequestConfig);
++};
++
+ export const sendOtp = (data: any) => {
+   return apiClient({
+     method: routes.SEND_OTP.METHOD,
+@@ -3087,6 +3236,29 @@ export const logout = (data: any) => {
+   });
+ };
+ 
++/* The same endpoint, as sign-out itself calls it (lib/sign-out.ts).
++   Quiet, because nobody leaving should be shown an error about leaving; and a
++   401 is not passed to the session-expired handler, because "your session has
++   already ended" is the answer sign-out wanted, not a reason to raise the
++   Session Terminated dialog over somebody who pressed Sign out. The timeout
++   stops a request nobody is waiting for any more: sign-out itself gives up
++   after SIGN_OUT_WAIT_MS (four seconds) and carries on. */
++export const logoutThisSession = (data: {
++  type: 'single';
++  user_uuid: string;
++  device_securities: string[];
++}) => {
++  const config: CustomAxiosRequestConfig = {
++    method: routes.LOGOUT.METHOD,
++    url: routes.LOGOUT.URL,
++    data,
++    hideToastOnError: true,
++    allowUnauthorized: true,
++    timeout: 8000,
++  };
++  return apiClient(config);
++};
++
+ export const renewPlan = (data: any) => {
+   return apiClient({
+     method: routes.RENEW_PLAN.METHOD,
+@@ -3984,56 +4156,6 @@ export const deleteOmniChannel = (data: { uuid: string }) => {
+   });
+ };
+ 
+-/* WhatsApp message templates. Meta must approve a template before it can be sent,
+-   so these are draft-then-submit rather than save-and-use. */
+-export const getWhatsappNumbers = () => {
+-  return apiClient({
+-    method: routes.WHATSAPP_NUMBERS.METHOD,
+-    url: routes.WHATSAPP_NUMBERS.URL,
+-  });
+-};
+-export const getWhatsappTemplateList = (data?: any) => {
+-  return apiClient({
+-    method: routes.WHATSAPP_TEMPLATE_LIST.METHOD,
+-    url: routes.WHATSAPP_TEMPLATE_LIST.URL,
+-    data,
+-  });
+-};
+-export const createWhatsappTemplate = (data: any) => {
+-  return apiClient({
+-    method: routes.WHATSAPP_TEMPLATE_CREATE.METHOD,
+-    url: routes.WHATSAPP_TEMPLATE_CREATE.URL,
+-    data,
+-  });
+-};
+-export const updateWhatsappTemplate = (data: any) => {
+-  return apiClient({
+-    method: routes.WHATSAPP_TEMPLATE_UPDATE.METHOD,
+-    url: routes.WHATSAPP_TEMPLATE_UPDATE.URL,
+-    data,
+-  });
+-};
+-export const submitWhatsappTemplate = (data: { uuid: string }) => {
+-  return apiClient({
+-    method: routes.WHATSAPP_TEMPLATE_SUBMIT.METHOD,
+-    url: routes.WHATSAPP_TEMPLATE_SUBMIT.URL,
+-    data,
+-  });
+-};
+-export const syncWhatsappTemplates = (data: { omni_channel_uuid?: string }) => {
+-  return apiClient({
+-    method: routes.WHATSAPP_TEMPLATE_SYNC.METHOD,
+-    url: routes.WHATSAPP_TEMPLATE_SYNC.URL,
+-    data,
+-  });
+-};
+-export const deleteWhatsappTemplate = (data: { uuid: string }) => {
+-  return apiClient({
+-    method: routes.WHATSAPP_TEMPLATE_DELETE.METHOD,
+-    url: routes.WHATSAPP_TEMPLATE_DELETE.URL,
+-    data,
+-  });
+-};
+ 
+ export const getNumbersCount = (data?: any) => {
+   return apiClient({
+@@ -4212,6 +4334,10 @@ export const buyAddon = (data: object) =>
+   apiClient({ method: routes.COMPANY_ADDON_BUY.METHOD, url: routes.COMPANY_ADDON_BUY.URL, data });
+ export const cancelAddon = (data: { uuid: string }) =>
+   apiClient({ method: routes.COMPANY_ADDON_CANCEL.METHOD, url: routes.COMPANY_ADDON_CANCEL.URL, data });
++/* The numbers list, for the Add-ons page to count fax lines with. Quiet: a
++   count that cannot be read is said on the card ("Could not be counted just
++   now"), not raised as an error over a billing page. */
++export const allNumbersListQuiet = quiet(routes.ALL_NUMBERS_LIST);
+ 
+ export const getSmsTemplateList = (data?: any) => {
+   return apiClient({
+@@ -4244,3 +4370,19 @@ export const deleteSmsTemplate = (data: { id: string }) => {
+     data,
+   });
+ };
++
++/* Links a recording already uploaded to media (type video_recording) to its
++   meeting: video-api looks the meeting up by meetingId (the room code) and
++   adds a row to the Recordings list. duration is in seconds, fileSize bytes. */
++export const saveMeetingRecordingWebhook = (data: {
++  meetingId: string;
++  fileName: string;
++  duration: number;
++  fileSize: number;
++}) => {
++  return apiClient({
++    method: routes.MEETING_RECORDING_WEBHOOK.METHOD,
++    url: routes.MEETING_RECORDING_WEBHOOK.URL,
++    data,
++  });
++};
+diff --git a/src/services/api/routes.tsx b/src/services/api/routes.tsx
+index 9f5287ec..4ffcb893 100644
+--- a/src/services/api/routes.tsx
++++ b/src/services/api/routes.tsx
+@@ -320,7 +320,6 @@ export const routes = {
+   // number - all
+   ALL_NUMBERS_LIST: {
+     METHOD: 'POST',
+-    // URL: '/api/didw/list',
+     URL: '/api/numbers/list',
+   },
+ 
+@@ -357,6 +356,11 @@ export const routes = {
+     METHOD: 'POST',
+     URL: '/api/user/update',
+   },
++  /* Moving a person to another office is its own action, not a field on /update. */
++  USER_OFFICE_TRANSFER: {
++    METHOD: 'POST',
++    URL: '/api/user/office-transfer',
++  },
+ 
+   MEETING_LIST: {
+     METHOD: 'POST',
+@@ -455,9 +459,29 @@ export const routes = {
+     METHOD: 'POST',
+     URL: '/api/fax/reserve-did-number',
+   },
+-  FAX_BUY_DID_NUMBERS: {
++  /* A fax line is added with a fax licence (docs/FAX-LICENCE-MODEL.md). The
++     old combined purchase, /api/fax/buy-did-numbers, is retired on the server
++     and has no route here on purpose: nothing in the portal may call it. */
++  FAX_LICENCE: {
++    METHOD: 'POST',
++    URL: '/api/fax/licence',
++  },
++  FAX_ASSIGN_LINE: {
++    METHOD: 'POST',
++    URL: '/api/fax/assign-line',
++  },
++  FAX_REASSIGN_LINE: {
++    METHOD: 'POST',
++    URL: '/api/fax/reassign-line',
++  },
++  FAX_USAGE: {
+     METHOD: 'POST',
+-    URL: '/api/fax/buy-did-numbers',
++    URL: '/api/fax/usage',
++  },
++  /* A company's fax history, a row per fax (docs/FAX-ROUND-3.md, section C). */
++  FAX_LEDGER: {
++    METHOD: 'POST',
++    URL: '/api/fax/ledger',
+   },
+   DID_BILLING_DETAILS: {
+     METHOD: 'POST',
+@@ -495,10 +519,6 @@ export const routes = {
+     METHOD: 'POST',
+     URL: '/api/didw/create-order',
+   },
+-  DID_COMPLETE_PROCESS: {
+-    METHOD: 'POST',
+-    URL: '/api/did/complete-did-process',
+-  },
+   USER_UPDATE_STATUS: {
+     METHOD: 'POST',
+     URL: '/api/user/update-status',
+@@ -1241,6 +1261,14 @@ export const routes = {
+     METHOD: 'POST',
+     URL: '/api/signup/resume-payment',
+   },
++  SIGNUP_DRAFT: {
++    METHOD: 'PUT',
++    URL: '/api/signup/draft',
++  },
++  SIGNUP_DRAFT_GET: {
++    METHOD: 'GET',
++    URL: '/api/signup/draft',
++  },
+   SEND_OTP: {
+     METHOD: 'POST',
+     URL: '/api/send-otp',
+@@ -1449,6 +1477,7 @@ export const routes = {
+   /* The get-started flow's "Setting things up" screen. */
+   SIGNUP_STATUS: { METHOD: 'GET', URL: '/api/get-started/status' },
+   SIGNUP_PROVISION_RETRY: { METHOD: 'POST', URL: '/api/get-started/provision-retry' },
++  SIGNUP_RESEND_CREDENTIALS: { METHOD: 'POST', URL: '/api/get-started/resend-credentials' },
+   CAMPAIGN_CALL_LOGS: {
+     METHOD: 'POST',
+     URL: '/api/campaign/call/statistics',
+@@ -1962,34 +1991,6 @@ export const routes = {
+     METHOD: 'DELETE',
+     URL: '/api/omni/delete',
+   },
+-  WHATSAPP_NUMBERS: {
+-    METHOD: 'POST',
+-    URL: '/api/omni/whatsapp-numbers',
+-  },
+-  WHATSAPP_TEMPLATE_LIST: {
+-    METHOD: 'POST',
+-    URL: '/api/omni/whatsapp-templates/list',
+-  },
+-  WHATSAPP_TEMPLATE_CREATE: {
+-    METHOD: 'POST',
+-    URL: '/api/omni/whatsapp-templates',
+-  },
+-  WHATSAPP_TEMPLATE_UPDATE: {
+-    METHOD: 'POST',
+-    URL: '/api/omni/whatsapp-templates/update',
+-  },
+-  WHATSAPP_TEMPLATE_SUBMIT: {
+-    METHOD: 'POST',
+-    URL: '/api/omni/whatsapp-templates/submit',
+-  },
+-  WHATSAPP_TEMPLATE_SYNC: {
+-    METHOD: 'POST',
+-    URL: '/api/omni/whatsapp-templates/sync',
+-  },
+-  WHATSAPP_TEMPLATE_DELETE: {
+-    METHOD: 'DELETE',
+-    URL: '/api/omni/whatsapp-templates/delete',
+-  },
+   GET_NUMBERS_COUNT: {
+     METHOD: 'GET',
+     URL: '/api/did/numbers',
+@@ -2107,4 +2108,10 @@ export const routes = {
+     METHOD: 'POST',
+     URL: '/api/v1/sms/template/delete',
+   },
++  /* Unauthenticated default-api webhook that links an uploaded meeting
++     recording (media type video_recording) to its meeting in video-api. */
++  MEETING_RECORDING_WEBHOOK: {
++    METHOD: 'POST',
++    URL: '/api/v1/webhook/meeting/save-recording',
++  },
+ };

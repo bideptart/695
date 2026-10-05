@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "type": "commonjs",
+  "description": "backOffice.js, backOfficeStore.js, BackOfficeController.js and the two routers are installed into default-api, which is CommonJS. The repository root is an ES module package, so this folder says otherwise."
+}
