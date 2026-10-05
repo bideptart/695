@@ -150,26 +150,15 @@
   min-width: 0;
 }
 
-/* Sizes come from the Directory toolbar (.contacts-toolbar, mcm-page.css):
-   30px controls, 8px corners. The 38px square forced on every button here
-   squeezed text buttons such as "New schedule" into a 38px box. */
 .analytics-report-page__filters .filters > button {
   flex: none;
+  width: 38px;
+  height: 38px;
 }
 
-/* Plain selects and date fields get the same 30px chip as the search box. */
-.analytics-report-page__filters.contacts-toolbar select,
-.analytics-report-page__filters.contacts-toolbar .mcm-date-input {
-  height: 30px;
-  min-height: 30px;
-  border: 1px solid var(--line, #dfe5f0);
-  border-radius: 8px;
-  background-color: var(--surface, #fff);
-  font-size: 12px;
-}
-.analytics-report-page__filters.contacts-toolbar label {
-  font-size: 12px;
-  color: var(--ink-2, #3d4a63);
+.analytics-report-page__filters :is(input, select, button, [role='combobox']) {
+  min-height: 38px;
+  border-radius: 12px;
 }
 
 .analytics-report-page__body {
