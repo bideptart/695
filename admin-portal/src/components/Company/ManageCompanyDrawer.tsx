@@ -512,7 +512,7 @@ const ManageCompanyDrawer = ({ initialData }) => {
             />
           </label>
           <p className="text-[12.5px] text-grey-700" title="The company's own. A plan change does not change it.">
-            Billing cycle <span className="font-medium text-grey-900">{cycle ? cycle.label : "not known"}</span>
+            <span>Billing cycle</span> <span className="font-medium text-grey-900">{cycle ? cycle.label : "not known"}</span>
             <span className="sr-only sm:not-sr-only"> - the company's own, kept by a plan change</span>
           </p>
           {chosenPlan?.seats?.cap ? <p className="basis-full text-[12px] text-grey-600">{`This plan holds up to ${chosenPlan.seats.cap}.`}</p> : null}
