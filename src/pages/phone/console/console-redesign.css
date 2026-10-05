@@ -559,46 +559,21 @@
   color: var(--warn);
 }
 
-/* one call: the large card */
+/* one call: a plain white card — who, how long, and three facts */
 .mcm-console.pc-redesign .pc-leg.solo {
-  padding: 12px 14px 12px;
+  padding: 14px 16px;
   border-color: var(--pc-edge);
   border-radius: 16px;
-  background: var(--pc-wash);
-  box-shadow: none;
+  background: var(--surface);
+  box-shadow: var(--pc-shadow);
+}
+.mcm-console.pc-redesign .pc-leg.solo .console-live-leg-identity {
+  gap: 12px;
 }
 .mcm-console.pc-redesign .pc-leg.solo .console-live-leg-status {
   display: none;
 }
-.mcm-console.pc-redesign .pc-leg-top {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 8px;
-  margin-bottom: 10px;
-}
-.mcm-console.pc-redesign .pc-leg-live {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--ink-2);
-  font-size: 12.5px;
-  font-weight: 600;
-}
-.mcm-console.pc-redesign .pc-leg-live b {
-  color: var(--ink);
-  font-weight: 700;
-}
-.mcm-console.pc-redesign .pc-leg-sep {
-  width: 1px;
-  height: 13px;
-  background: var(--line);
-}
-.mcm-console.pc-redesign .pc-leg-pills {
-  display: inline-flex;
-  gap: 6px;
-}
+
 .mcm-console.pc-redesign .pc-pill {
   display: inline-flex;
   align-items: center;
@@ -660,56 +635,91 @@
   font-size: 16px;
   font-weight: 700;
 }
-.mcm-console.pc-redesign .pc-thiscall {
+.mcm-console.pc-redesign .pc-leg.solo .console-live-leg-name small {
+  margin-top: 1px;
+  font-size: 12px;
+}
+.mcm-console.pc-redesign .pc-solo-time {
   display: flex;
+  flex: none;
   flex-direction: column;
-  align-items: center;
-  width: min(240px, 100%);
-  margin: 12px auto 0;
-  padding: 8px 12px;
+  align-items: flex-end;
+  gap: 4px;
+}
+.mcm-console.pc-redesign .pc-solo-time b {
+  color: var(--ink);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+}
+.mcm-console.pc-redesign .pc-solo-time .pc-pill {
+  padding: 2px 9px;
+  font-size: 11px;
+}
+.mcm-console.pc-redesign .pc-pill > i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.mcm-console.pc-redesign .pc-pill.live > i {
+  animation: pc-pulse 2s ease-in-out infinite;
+}
+.mcm-console.pc-redesign .pc-solo-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 14px 0 0;
   border: 1px solid var(--pc-edge);
   border-radius: 12px;
-  background: var(--surface);
+  background: var(--surface-2);
 }
-.mcm-console.pc-redesign .pc-thiscall span {
+.mcm-console.pc-redesign .pc-solo-facts > div {
+  min-width: 0;
+  padding: 9px 12px;
+}
+.mcm-console.pc-redesign .pc-solo-facts > div + div {
+  border-left: 1px solid var(--pc-edge);
+}
+.mcm-console.pc-redesign .pc-solo-facts dt {
   color: var(--ink-4);
   font-size: 10px;
   font-weight: 600;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
 }
-.mcm-console.pc-redesign .pc-thiscall b {
-  color: var(--ink);
-  font-size: 24px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  font-variant-numeric: tabular-nums;
-}
-.mcm-console.pc-redesign .pc-wave {
+.mcm-console.pc-redesign .pc-solo-facts dd {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  height: 22px;
-  margin: 12px 4px 0;
+  gap: 5px;
+  margin: 3px 0 0;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.mcm-console.pc-redesign .pc-wave i {
-  width: 2px;
-  height: 100%;
-  border-radius: 2px;
-  background: var(--accent);
-  opacity: 0.3;
-  transform: scaleY(var(--h));
+.mcm-console.pc-redesign .pc-solo-facts dd .ic {
+  flex: none;
+  color: var(--accent);
 }
-.mcm-console.pc-redesign .pc-wave.on i {
-  opacity: 0.75;
-  animation: pc-wave 1s ease-in-out infinite;
-  animation-delay: var(--d);
+.mcm-console.pc-redesign .pc-solo-facts dd.is-rec {
+  color: #b91c1c;
 }
-@keyframes pc-wave {
-  50% {
-    transform: scaleY(calc(var(--h) * 0.35 + 0.12));
-  }
+.mcm-console.pc-redesign .pc-solo-facts dd.is-rec i {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--pc-red);
+  animation: pc-pulse 1.4s ease-in-out infinite;
 }
+.dark .mcm-console.pc-redesign .pc-solo-facts dd.is-rec {
+  color: #fca5a5;
+}
+
 /* the bar above carries every control of a single connected call */
 .mcm-console.pc-redesign .pc-leg.solo.connected .console-live-leg-actions {
   display: none;
@@ -973,8 +983,31 @@
   color: inherit;
 }
 .mcm-console.pc-redesign .pc-ring .caller {
+  gap: 12px;
   padding: 4px 0 12px;
   border-bottom: 1px solid #1f2937;
+}
+.mcm-console.pc-redesign .pc-ring .caller > div:nth-child(2) {
+  flex: 1;
+}
+.mcm-console.pc-redesign .pc-ring .caller-av {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  font-size: 16px;
+}
+.mcm-console.pc-redesign .pc-ring .caller-name {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.mcm-console.pc-redesign .pc-ring .caller-num {
+  font-size: 12.5px;
+}
+.mcm-console.pc-redesign .pc-ring .caller-state .state-pill {
+  padding: 3px 10px;
+  font-size: 11px;
 }
 .mcm-console.pc-redesign .pc-ring .caller-av {
   border: 1px solid #374151;
@@ -988,15 +1021,40 @@
   color: #9ca3af;
 }
 .mcm-console.pc-redesign .pc-ring .popstrip {
-  gap: 6px;
-  padding-top: 10px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 12px;
+  overflow: visible;
   background: transparent;
   border: 0;
+  border-radius: 0;
 }
 .mcm-console.pc-redesign .pc-ring .popcell {
-  border: 1px solid #374151;
-  border-radius: 8px;
-  background: #1f2937;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid #2b3647;
+  border-radius: 10px;
+  background: #1a2332;
+}
+.mcm-console.pc-redesign .pc-ring .popcell:last-child {
+  border-right: 1px solid #2b3647;
+}
+.mcm-console.pc-redesign .pc-ring .popcell .k {
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+/* the whole value, wrapped if it must, never cut to "Ne…" */
+.mcm-console.pc-redesign .pc-ring .popcell .v {
+  margin-top: 3px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
 }
 .mcm-console.pc-redesign .pc-ring .popcell .k {
   color: #9ca3af;
@@ -1601,16 +1659,9 @@
       0 -10px 0 0 var(--surface),
       0 8px 22px rgba(11, 11, 13, 0.18);
   }
-  .mcm-console.pc-redesign .pc-thiscall {
-    margin-top: 8px;
-    padding: 6px 12px;
-  }
-  .mcm-console.pc-redesign .pc-thiscall b {
-    font-size: 20px;
-  }
-  .mcm-console.pc-redesign .pc-wave {
-    margin-top: 8px;
-  }
+  
+  
+  
   .mcm-console.pc-redesign .ptab {
     padding: 11px 9px 9px;
   }
@@ -1667,6 +1718,9 @@
   .mcm-console.pc-redesign .console-live-bar-actions {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
+  .mcm-console.pc-redesign .pc-ring .popstrip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .mcm-console.pc-redesign .pc-detail-list {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1676,12 +1730,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mcm-console.pc-redesign .pc-tab-ping::after,
-  .mcm-console.pc-redesign .pc-wave.on i,
-  .mcm-console.pc-redesign .pc-pill.rec i,
-  .mcm-console.pc-redesign .pc-ring-dots::after {
-    animation: none;
-  }
+  
 }
 
 /* the park form scrolls as one; its rows keep their own height */

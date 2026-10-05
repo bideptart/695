@@ -312,17 +312,6 @@ const SessionStrip = ({
   );
 };
 
-/* A decorative voice wave under the call, as in the phone prototype. It moves
-   only while the call is connected and not on hold. */
-const WAVE = [0.4, 0.7, 1, 0.7, 0.5, 1, 0.7, 0.4, 0.7, 1, 0.7, 0.5, 1, 0.7, 0.4, 0.6, 0.9, 0.5, 0.8, 0.4];
-const CallWave = ({ on }: { on: boolean }) => (
-  <div className={`pc-wave${on ? ' on' : ''}`} aria-hidden="true">
-    {WAVE.map((h, i) => (
-      <i key={i} style={{ ['--h' as any]: h, ['--d' as any]: `${(i % 5) * 0.15}s` }} />
-    ))}
-  </div>
-);
-
 const copyText = (text: string) => {
   const value = String(text || '').trim();
   if (!value) return;
@@ -366,20 +355,6 @@ const LiveCallCards = ({
         className={`console-live-leg pc-leg ${solo ? 'solo' : selected ? 'lead' : 'other'} is-${tone}${selected ? ' selected' : ''}${connected ? ' connected' : ''}`}
         key={leg.id}
       >
-        {solo ? (
-          <div className="pc-leg-top">
-            <span className="pc-leg-live">
-              <span className={`dot ${tone === 'live' ? 'green' : tone === 'held' ? 'amber' : 'amber pulsing'}`} />
-              {connected ? 'Live call' : status}
-              <span className="pc-leg-sep" aria-hidden="true" />
-              <b className="num">{mmss(sessionSeconds(leg))}</b>
-            </span>
-            <span className="pc-leg-pills">
-              {recording ? <span className="pc-pill rec"><i />Recording</span> : null}
-              <span className={`pc-pill ${tone}`}>{connected ? (held ? 'On hold' : 'Connected') : status}</span>
-            </span>
-          </div>
-        ) : null}
         <div className="console-live-leg-identity">
           <span className="console-live-leg-avatar">
             {held && !solo ? <Ic n="pause" size={14} /> : (isNumberLike(name) ? '' : initialsOf(name)) || <Ic n="user" size={solo ? 20 : 16} />}
@@ -401,7 +376,9 @@ const LiveCallCards = ({
                   <Ic n="copy" size={12} />
                 </button>
               ) : null}
-              <span className="pc-leg-kind"> · {ordered.length === 1 ? 'Connected call' : index === 0 ? 'Original call' : 'Added call'}</span>
+              {solo ? null : (
+                <span className="pc-leg-kind"> · {index === 0 ? 'Original call' : 'Added call'}</span>
+              )}
             </small>
             {!solo ? (
               <span className="pc-leg-sub num">
@@ -412,15 +389,46 @@ const LiveCallCards = ({
           <span className={`console-live-leg-status${held ? ' held' : ''}`}>
             {status}
           </span>
+          {solo ? (
+            <span className="pc-solo-time">
+              <b className="num" aria-label={`Call time ${mmss(sessionSeconds(leg))}`}>
+                {mmss(sessionSeconds(leg))}
+              </b>
+              <span className={`pc-pill ${tone}`}>
+                <i />
+                {connected ? (held ? 'On hold' : 'Connected') : status}
+              </span>
+            </span>
+          ) : null}
         </div>
         {solo ? (
-          <>
-            <div className="pc-thiscall">
-              <span>This call</span>
-              <b className="num">{mmss(sessionSeconds(leg))}</b>
+          <dl className="pc-solo-facts">
+            <div>
+              <dt>Call type</dt>
+              <dd>
+                <Ic n={leg.direction === 'incoming' ? 'arrow-in' : 'arrow-out'} size={13} />
+                {leg.direction === 'incoming' ? 'Inbound' : 'Outbound'}
+              </dd>
             </div>
-            <CallWave on={connected && !held} />
-          </>
+            <div>
+              <dt>Started</dt>
+              <dd className="num">
+                {leg.connectedAt || leg.startedAt
+                  ? new Date(leg.connectedAt || leg.startedAt).toLocaleTimeString([], {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })
+                  : 'Not started'}
+              </dd>
+            </div>
+            <div>
+              <dt>Recording</dt>
+              <dd className={recording ? 'is-rec' : ''}>
+                {recording ? <i aria-hidden="true" /> : null}
+                {recording ? 'Recording' : 'Not recording'}
+              </dd>
+            </div>
+          </dl>
         ) : null}
         <div className="console-live-leg-actions">
           {!connected && leg.direction === 'incoming' ? (
