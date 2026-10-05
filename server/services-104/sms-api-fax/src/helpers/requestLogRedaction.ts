@@ -54,8 +54,11 @@ const SECRET_NAME_PARTS = [
     "media_url", "preview_url",
 ];
 /* Short enough to turn up inside other words, so these must be a word of the
-   name on their own: `otp`, `email_otp`, `verifyOtp` - not `hotplug`. */
-const SECRET_NAME_WORDS = new Set(["otp", "totp"]);
+   name on their own: `otp`, `email_otp`, `verifyOtp` - not `hotplug`.
+   `credential` is what a sign-in with Google posts: the field holds Google's
+   ID token for the person, which signs them in wherever it is accepted until
+   it runs out. (`googleCredential`, `credentials` - the same.) */
+const SECRET_NAME_WORDS = new Set(["otp", "totp", "credential", "credentials"]);
 
 const wordsOf = (name: string): string[] => name
     .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
@@ -64,18 +67,33 @@ const wordsOf = (name: string): string[] => name
     .split(/[^a-z0-9]+/)
     .filter(Boolean);
 
+/* A log is the same few names over and over - and text made to be slow is one
+   name a hundred thousand times - so what was decided about a name is kept:
+   a short name, and no more of them than a real log has. */
+const DECIDED = new Map<string, boolean>();
+const DECIDED_MAX = 2000;
+const DECIDED_NAME_MAX = 120;
+
 /** Is a field of this name secret whatever it holds? Never throws. */
 export function isSecretKey(name: unknown): boolean {
     try {
         const key = String(name === null || name === undefined ? "" : name);
         if (!key) return false;
+        const known = DECIDED.get(key);
+        if (known !== undefined) return known;
         const lower = key.toLowerCase();
-        if (SECRET_NAME_PARTS.some((part) => lower.includes(part))) return true;
-        /* camelCase forms of the two-word parts above: cardNumber, apiKey. */
-        const words = wordsOf(key);
-        const joined = words.join("_");
-        if (SECRET_NAME_PARTS.some((part) => joined.includes(part))) return true;
-        return words.some((word) => SECRET_NAME_WORDS.has(word));
+        let secret = SECRET_NAME_PARTS.some((part) => lower.includes(part));
+        if (!secret) {
+            /* camelCase forms of the two-word parts above: cardNumber, apiKey. */
+            const words = wordsOf(key);
+            const joined = words.join("_");
+            secret = SECRET_NAME_PARTS.some((part) => joined.includes(part)) || words.some((word) => SECRET_NAME_WORDS.has(word));
+        }
+        if (key.length <= DECIDED_NAME_MAX) {
+            if (DECIDED.size >= DECIDED_MAX) DECIDED.clear();
+            DECIDED.set(key, secret);
+        }
+        return secret;
     } catch (error) {
         return true;
     }
@@ -92,6 +110,15 @@ const BEARER = /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{16,}/g;
    quoted or escaped: "KEY", a run of hex, "_", and the secret part. The first
    characters stay, as they do for a Stripe key: they say which key it was. */
 const TELNYX_KEY = /\b(KEY[0-9A-Fa-f]{6})[0-9A-Fa-f]{10,}_[A-Za-z0-9]{8,}/g;
+/* A signed token (JWT: three runs of base64url, the first two the encoding of
+   a JSON object, which begins "eyJ"), whatever field it is in: an ID token
+   from Google, a session's token, an invitation. Nothing of it is kept - its
+   first two parts are the person's name and address, merely encoded.
+   It is looked for only where a run of those characters BEGINS: looked for at
+   every "eyJ" inside one long run, each try read the run to its end, and a
+   megabyte of "eyJaaaaaaaaa-" was a minute of nothing else. (Built from text,
+   as the card pattern below is, and for the same reason.) */
+const SIGNED_TOKEN = new RegExp("(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\\.eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}", "g");
 
 const luhn = (digits: string): boolean => {
     let sum = 0;
@@ -110,50 +137,126 @@ const luhn = (digits: string): boolean => {
    card scheme AND a valid check digit. Phone numbers (15 digits at most, and
    not starting like a card), timestamps and ids are left readable. */
 export function looksLikeCardNumber(digits: string): boolean {
-    if (!/^\d+$/.test(digits)) return false;
-    if (digits.length === 15) return /^3[47]/.test(digits) && luhn(digits);
+    if (typeof digits !== "string" || !/^\d+$/.test(digits)) return false;
+    return cardDigits(digits);
+}
+/* The same, of a string known to be digits only - by arithmetic, with no
+   pattern: this is called for every run of digits a log entry has. */
+function cardDigits(digits: string): boolean {
+    const first = digits.charCodeAt(0) - 48;
+    const second = digits.charCodeAt(1) - 48;
+    if (digits.length === 15) return first === 3 && (second === 4 || second === 7) && luhn(digits);
     if (digits.length !== 16) return false;
-    const four = Number(digits.slice(0, 4));
-    const scheme = digits[0] === "4"
-        || /^5[1-5]/.test(digits)
+    const four = first * 1000 + second * 100 + (digits.charCodeAt(2) - 48) * 10 + (digits.charCodeAt(3) - 48);
+    const scheme = first === 4
+        || (first === 5 && second >= 1 && second <= 5)
         || (four >= 2221 && four <= 2720)
-        || /^(6011|65|64[4-9])/.test(digits)
+        || four === 6011 || (first === 6 && second === 5) || (four >= 6440 && four <= 6499)
         || (four >= 3528 && four <= 3589);
     return scheme && luhn(digits);
 }
 
-/* 15 or 16 digits, optionally in groups, standing on their own. Built from
-   text: this service is compiled for a version of the language that has no
-   "not preceded by" in a pattern written out, though the one it runs on does. */
-const CARD_CANDIDATE = new RegExp("(?<![A-Za-z0-9_.+-])(?:\\d[ -]?){14,15}\\d(?![A-Za-z0-9_-])", "g");
+/* 15 or 16 digits, optionally in groups, standing on their own - and beginning
+   as a card of some scheme begins (2 to 6): a run of digits that begins
+   otherwise is never looked at twice. Built from text: this service is
+   compiled for a version of the language that has no "not preceded by" in a
+   pattern written out, though the one it runs on does. */
+const CARD_CANDIDATE = new RegExp("(?<![A-Za-z0-9_.+-])[2-6][ -]?(?:\\d[ -]?){13,14}\\d(?![A-Za-z0-9_-])", "g");
+const CARD_STARS: Record<number, string> = { 15: "*".repeat(11), 16: "*".repeat(12) };
 const maskCard = (found: string): string => {
-    const digits = found.replace(/[ -]/g, "");
-    return looksLikeCardNumber(digits) ? `${"*".repeat(digits.length - 4)}${digits.slice(-4)}` : found;
+    /* (15 or 16 characters: there is no space or dash among them) */
+    let digits = found;
+    if (found.length > 16) {
+        digits = "";
+        let from = 0;
+        for (let i = 0; i < found.length; i += 1) {
+            const code = found.charCodeAt(i);
+            if (code === 32 || code === 45) {
+                if (i > from) digits += found.slice(from, i);
+                from = i + 1;
+            }
+        }
+        digits += found.slice(from);
+    }
+    return cardDigits(digits) ? CARD_STARS[digits.length] + digits.slice(-4) : found;
 };
 
 /* --- names, in text that was never parsed --------------------------------- */
 
-/* This runs on every log entry, and an entry can be megabytes of JSON, so the
-   search itself picks out the few names worth a second look - any name with one
-   of the fragments above in it - and isSecretKey then decides. A value already
-   hidden is skipped. */
-const NAME_HINT = `(?:${[...SECRET_NAME_PARTS, ...SECRET_NAME_WORDS]
-    .map((part) => part.replace(/_/g, '[^a-z0-9"\\\\]?'))
-    .join("|")})`;
+/* This runs on every log entry, and whoever sends a request chooses what is in
+   it, so every rule below is ONE search with a fixed replacement - no function
+   is called for a name that is found, and nothing is tried twice. A name is
+   secret in one of two ways, exactly as isSecretKey decides (and the tests
+   put thousands of made names through both to hold them together):
+
+     a FRAGMENT anywhere in it      password, token, api_key, apiKey, api-key
+                                    (whatever the letters' case)
+     a WORD of it on its own        otp, email_otp, verifyOtp, OTPCode -
+                                    never hotplug, slotPosition, footprint
+
+   so each kind of text has two patterns: one for the fragments, one for the
+   words. A value already hidden is skipped. */
+const PART_HINT = `(?:${SECRET_NAME_PARTS.map((part) => part.replace(/_/g, '[^a-z0-9"\\\\]?')).join("|")})`;
+/* A word, as wordsOf cuts a name into words: at anything that is not a letter
+   or a digit, between a small letter or digit and a capital (verifyOtp), and
+   before the last capital of a run that a small letter follows (OTPCode). A
+   word is written in one of three ways - otp, Otp, OTP - and each has its own
+   edges. The pattern that uses this is NOT case-blind. */
+const wordForms = (word: string): string[] => {
+    const upper = word.toUpperCase();
+    /* (the letters first, and only then what stands before them: a search
+       can run to the next "o", and cannot run to the next "not after a letter") */
+    return [
+        `${word}(?<![A-Za-z0-9]${word})(?![a-z0-9])`,
+        `${upper[0]}${word.slice(1)}(?![a-z0-9])`,
+        `${upper}(?<![A-Z]${upper})(?![a-z0-9])(?![A-Z](?![a-z]))`,
+    ];
+};
+const WORD_HINT = `(?:${Array.from(SECRET_NAME_WORDS).map((word) => wordForms(word).join("|")).join("|")})`;
+/* What a text must have for any of the words to be in it at all: the three
+   patterns that go by a word are not tried on a text with none of this. */
+const WORD_ANYWHERE = /otp|credential/i;
 const NAME_CHAR = '(?:[^"\\\\]|\\\\.)';
+/* HOW A NAME IS READ, in all three kinds of text. A name is looked at ONCE for
+   a fragment or a word (from its first character, within its first eighty),
+   and is then read to its end in one go - there is one place a name can end,
+   and it is not tried again. A pattern that instead tried every place in the
+   name the fragment could begin at, and every end after it, read whatever
+   followed the name again for each of them: a name packed with "cvc" and a
+   megabyte of spaces after it took a second and a half. What follows the name
+   - the spaces before a colon, a value - is read once. */
 /* "name": "value" and "name": 123 in JSON text. The logger masks parsed JSON
-   by name itself; this is for a body it could not parse, or logged as text. */
-const JSON_PAIR = new RegExp(
-    `"(${NAME_CHAR}{0,80}?${NAME_HINT}${NAME_CHAR}{0,80}?)"(\\s*:\\s*)(?!"\\*{5}")("(?:[^"\\\\]|\\\\.)*"|[^\\s,}\\]"[{][^,}\\]]*)`, "gi");
+   by name itself; this is for a body it could not parse, or logged as text.
+   A name begins at a quote that is not itself escaped: text that is JSON
+   inside a string is the next rule's, and a pattern that took every escaped
+   quote for the beginning of a name took two seconds on a megabyte of them. */
+const jsonPair = (hint: string, flags: string): RegExp => new RegExp(
+    `(?<!\\\\)"(?=${NAME_CHAR}{0,80}?${hint})(${NAME_CHAR}{0,200}?)"(\\s*:\\s*)(?!"\\*{5}")(?:"(?:[^"\\\\]|\\\\.)*"|[^\\s,}\\]"[{][^,}\\]]*)`, flags);
+const JSON_PAIR = jsonPair(PART_HINT, "gi");
+const JSON_PAIR_WORD = jsonPair(WORD_HINT, "g");
+const JSON_PAIR_MASKED = `"$1"$2"${MASK}"`;
 /* The same pair inside JSON that was itself written into a string - \\"name\\":\\"value\\"
    - as an answer is when it is logged inside another answer. One level of it,
-   and a value that is text: that is the shape the logs hold. */
-const ESCAPED_JSON_PAIR = new RegExp(
-    `\\\\"([A-Za-z0-9_.-]{0,80}?${NAME_HINT}[A-Za-z0-9_.-]{0,80}?)\\\\"(\\s*:\\s*)\\\\"(?!\\*{5}\\\\")((?:(?!\\\\").)*?)\\\\"`, "gi");
-/* ?name=value and &name=value, in the address or a form body. */
+   and a value that is text: that is the shape the logs hold. (The name is
+   whatever stands between the two escaped quotes.) */
+const ESCAPED_NAME_CHAR = '[^"\\\\]';
+const escapedJsonPair = (hint: string, flags: string): RegExp => new RegExp(
+    `\\\\"(?=${ESCAPED_NAME_CHAR}{0,80}?${hint})(${ESCAPED_NAME_CHAR}{0,200}?)\\\\"(\\s*:\\s*)\\\\"(?!\\*{5}\\\\")(?:(?!\\\\").)*?\\\\"`, flags);
+const ESCAPED_JSON_PAIR = escapedJsonPair(PART_HINT, "gi");
+const ESCAPED_JSON_PAIR_WORD = escapedJsonPair(WORD_HINT, "g");
+const ESCAPED_JSON_PAIR_MASKED = `\\"$1\\"$2\\"${MASK}\\"`;
+/* ?name=value and &name=value, in the address or a form body. A name is a run
+   of the characters a name is written in, and may have ONE other character in
+   it - the one a fragment allows between its two words ("card number",
+   "api+key"). Each run is taken whole, once (the `(?=(...))\\n` below is how
+   a pattern says "take this and do not give any of it back"). */
 const QUERY_NAME_CHAR = "[A-Za-z0-9_.%[\\]-]";
-const QUERY_PAIR = new RegExp(
-    `([?&])(${QUERY_NAME_CHAR}{0,80}?${NAME_HINT}${QUERY_NAME_CHAR}{0,80}?)=(?!\\*{5}(?:[&\\s"'#]|$))([^&\\s"'#]+)`, "gi");
+const QUERY_NAME_RUN = (group: number): string => `(?=(${QUERY_NAME_CHAR}{0,200}))\\${group}`;
+const queryPair = (hint: string, flags: string): RegExp => new RegExp(
+    `([?&])(?=${QUERY_NAME_CHAR}{0,80}?${hint})(${QUERY_NAME_RUN(3)}(?:[^A-Za-z0-9"\\\\=]${QUERY_NAME_RUN(4)})?)=(?!\\*{5}(?:[&\\s"'#]|$))[^&\\s"'#]+`, flags);
+const QUERY_PAIR = queryPair(PART_HINT, "gi");
+const QUERY_PAIR_WORD = queryPair(WORD_HINT, "g");
+const QUERY_PAIR_MASKED = `$1$2=${MASK}`;
 
 /* A signed address: a link that works for whoever holds it, for as long as it
    lasts - the one-hour upload address the media service hands out, the
@@ -168,30 +271,321 @@ const SIGNED_ADDRESS_PAIR = /([?&])(X-Amz-Signature|X-Amz-Credential|X-Amz-Secur
    answer, inside escaped text, as a value of an address. The company's part
    stays readable; the file's name, which is what opens the document, does
    not. Written twice: as it is typed, and as it is when an address is carried
-   inside another address (%2F for /). */
-const DOCUMENT_ADDRESS = /(\/api\/media\/direct\/[^/\s"'\\?#&]+\/(?:fax|video_recording)\/)(?!\*{5}(?:[\s"'\\?#&]|$))[^/\s"'\\?#&]+/gi;
-const DOCUMENT_ADDRESS_ENCODED = /(%2Fapi%2Fmedia%2Fdirect%2F(?:(?!%2F)[^\s"'\\?#&])+%2F(?:fax|video_recording)%2F)(?!\*{5}(?:[\s"'\\?#&]|$))(?:(?!%2F)[^\s"'\\?#&])+/gi;
+   inside another address (%2F for /).
+
+   IN EVERY FORM THE ADDRESS IS WRITTEN IN. The public one is
+   /api/media/direct/<company>/fax/<file>. Inside the platform the same
+   document is asked for as direct/<company>/fax/<file> - the `endpoint` an
+   internal call names when it fails - and at the media service's own address,
+   http://localhost:<port>/api/v1/direct/<company>/fax/<file>. All three end in
+   the same three parts, and the first two parts and the public prefix are no
+   secret: whoever has the file's name has the document. So it is the path
+   from `direct/` on that is looked for, whatever stands before it - as long
+   as `direct` begins a part of a path (not "redirect/", not "indirect/").
+   (Built from text, as the card pattern above is, and for the same reason.) */
+const DOCUMENT_ADDRESS = new RegExp("((?<![A-Za-z0-9_.~-])direct\\/[^/\\s\"'\\\\?#&]+\\/(?:fax|video_recording)\\/)(?!\\*{5}(?:[\\s\"'\\\\?#&]|$))[^/\\s\"'\\\\?#&]+", "gi");
+const DOCUMENT_ADDRESS_ENCODED = new RegExp("((?:(?<=%2F)|(?<![A-Za-z0-9_.~%-]))direct%2F(?:(?!%2F)[^\\s\"'\\\\?#&])+%2F(?:fax|video_recording)%2F)(?!\\*{5}(?:[\\s\"'\\\\?#&]|$))(?:(?!%2F)[^\\s\"'\\\\?#&])+", "gi");
+
+/* THE SAME DOCUMENT WITH NO `direct/` BEFORE IT. A meeting's recording is also
+   asked for as /api/media/<company>/video_recording/<file>, and is kept at the
+   store as .../<company>/video_recording/<file>: the company's id, the kind of
+   document, the file. A company's id is a uuid, so that is what is looked for
+   - <uuid>/fax/<file> and <uuid>/video_recording/<file>, typed or encoded -
+   whatever stands before the id. (The search goes to each "/fax/" and
+   "/video_recording/" in the text and looks back for the id: it does not walk
+   the text an id at a time.) */
+const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const COMPANY_DOCUMENT = new RegExp(`(\\/(?<=${UUID}\\/)(?:fax|video_recording)\\/)(?!\\*{5}(?:[\\s"'\\\\?#&]|$))[^/\\s"'\\\\?#&]+`, "gi");
+const COMPANY_DOCUMENT_ENCODED = new RegExp(`(%2F(?<=${UUID}%2F)(?:fax|video_recording)%2F)(?!\\*{5}(?:[\\s"'\\\\?#&]|$))(?:(?!%2F)[^\\s"'\\\\?#&])+`, "gi");
+/* What a text must have for either kind of address to be in it at all. */
+const DOCUMENT_KIND_HINT = /(?:fax|video_recording)(?:\/|%2F)/i;
+
+/* The file's name is what opens the document, so it is hidden wherever else
+   the same entry carries it: a body that names the file beside its address
+   (`fileName`, a recording's `name`), an answer that repeats it. The names are
+   learned from the addresses in the text, before those are hidden; a name too
+   short to be told from an ordinary word is left out, and so is an entry with
+   more addresses than could be a mistake. */
+const DOCUMENT_NAME_MIN = 8;
+const DOCUMENT_NAMES_MAX = 64;
+/* ...and no more addresses are read for their names than an entry of a real
+   log has: the addresses themselves are all hidden whatever their number. */
+const DOCUMENT_ADDRESSES_READ_MAX = 512;
+/* What a text must have for the encoded form of an address, and for a stored
+   fax's name, to be in it at all (see the rules). */
+const ENCODED_ADDRESS_HINT = /direct%2F/i;
+const ENCODED_KIND_HINT = /%2F(?:fax|video_recording)%2F/i;
+const STORED_FAX_HINT = /\.(?:pdf|tiff?)(?![A-Za-z0-9])/i;
+function documentNames(text: string): Set<string> {
+    const names = new Set<string>();
+    if (!DOCUMENT_KIND_HINT.test(text)) return names;
+    const encoded = ENCODED_KIND_HINT.test(text);
+    let read = 0;
+    for (const pattern of [DOCUMENT_ADDRESS, DOCUMENT_ADDRESS_ENCODED, COMPANY_DOCUMENT, COMPANY_DOCUMENT_ENCODED]) {
+        if ((pattern === DOCUMENT_ADDRESS_ENCODED || pattern === COMPANY_DOCUMENT_ENCODED) && !encoded) continue;
+        pattern.lastIndex = 0;
+        let found: RegExpExecArray | null;
+        while ((found = pattern.exec(text)) !== null) {
+            const name = found[0].slice(found[1].length);
+            if (name.length >= DOCUMENT_NAME_MIN && !/^\*+$/.test(name)) names.add(name);
+            read += 1;
+            if (names.size > DOCUMENT_NAMES_MAX || read >= DOCUMENT_ADDRESSES_READ_MAX) { pattern.lastIndex = 0; return names; }
+        }
+        pattern.lastIndex = 0;
+    }
+    return names;
+}
+/* A stored fax document is named <uuid>.pdf (or .tif): that name alone, with
+   the company's id - which is in every entry - is the document's address. It
+   is hidden whatever field it is in, with or without an address beside it;
+   the kind of file stays readable. An id on its own is not a file's name and
+   is left as it is. */
+const STORED_FAX_NAME = new RegExp("(?<![A-Za-z0-9_-])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\\.(?:pdf|tiff?))(?![A-Za-z0-9])", "gi");
+
+/* The lines default-api's sign-in and its administrators' settings write with
+   a person's address in them ("[MASTER_OTP] bypass used email=...",
+   "[TRUSTED_DEVICE]", "[MFA_REQUIRED]", "... changed by=...", "[ADMIN_ACCESS]
+   ... by=..."). This service writes none of them; the rule is here because
+   the rules are default-api's, one for one. Who it was stays traceable - the
+   first letter and the domain. */
+const TAGGED_LINE = /\[(?:MASTER_OTP|MFA_REQUIRED|TRUSTED_DEVICE|ADMIN_ACCESS)\]/;
+const TAGGED_ADDRESS = /(\[(?:MASTER_OTP|MFA_REQUIRED|TRUSTED_DEVICE|ADMIN_ACCESS)\][^\n[]{0,200}?\b(?:email|by)=)([^\s@=]+@[^\s@=]+)/g;
+
+/* --- a person's address or number, as a line may carry it -------------------- */
+
+/* These three are called from the lines default-api writes straight to pm2's
+   log - with whatever the caller sent: the sender of a text as the carrier's
+   webhook gives it, the address somebody typed to sign in. No ceiling stands
+   before them, and a request waits while they work. So each of them looks at
+   NO MORE THAN A CONTACT'S LENGTH: an address, a number, a short list of
+   either is never longer than this, and anything longer is not looked at at
+   all - it is written as a fixed mask and its length. What they do with the
+   rest is done a character at a time, or with a search for one character:
+   nothing that can try the same text twice. (maskContact once split its text
+   on "spaces, a comma, spaces": twenty thousand spaces took a third of a
+   second, a hundred and fifty thousand took twenty.) They are timed with the
+   rules, on text made to be slow (the timing test), every one of them. */
+export const CONTACT_MAX = 256;
+const tooLongForAContact = (text: string): string => `${MASK}(${text.length} chars)`;
+/* What was handed over, as text: a text, a number - and nothing else is made
+   into text at all (a list of a million things is not a contact, and making
+   it into text is itself work that grows with it): that is a fixed mask. */
+const contactText = (value: unknown): string | null => {
+    if (value === null || value === undefined) return "";
+    if (typeof value === "string") return value;
+    if (typeof value === "number" || typeof value === "bigint" || typeof value === "boolean") return String(value);
+    return null;
+};
+const isSpace = (code: number): boolean => code === 32 || (code >= 9 && code <= 13);
+
+/** An e-mail address as a log line may carry it: its first character and its
+    domain. Anything that is not an address comes back as it is; anything
+    longer than a contact is a fixed mask and its length. Never throws. */
+export function maskEmail(value: unknown): string {
+    try {
+        const text = contactText(value);
+        if (text === null) return MASK;
+        if (text.length > CONTACT_MAX) return tooLongForAContact(text);
+        const at = text.lastIndexOf("@");
+        if (at < 1 || at === text.length - 1) return text;
+        for (let i = 0; i < text.length; i += 1) if (isSpace(text.charCodeAt(i))) return text;
+        if (text.slice(1, at) === MASK) return text;
+        return `${text[0]}${MASK}${text.slice(at)}`;
+    } catch (error) {
+        return MASK;
+    }
+}
+
+/** A telephone number as a log line may carry it: its last four digits. What
+    has fewer than seven digits - a short code, "unknown", a name - comes back
+    as it is; anything longer than a contact is a fixed mask and its length.
+    Never throws. */
+export function maskPhone(value: unknown): string {
+    try {
+        const text = contactText(value);
+        if (text === null) return MASK;
+        if (text.length > CONTACT_MAX) return tooLongForAContact(text);
+        let digits = "";
+        for (let i = 0; i < text.length; i += 1) {
+            const code = text.charCodeAt(i);
+            if (code >= 48 && code <= 57) digits += text[i];
+        }
+        return digits.length < 7 ? text : `${MASK}${digits.slice(-4)}`;
+    } catch (error) {
+        return MASK;
+    }
+}
+
+/** Whoever a line names, by an address or a number - or several, with commas
+    or semicolons between them: each as maskEmail or maskPhone writes it.
+    Anything longer than a contact is a fixed mask and its length. Never throws. */
+export function maskContact(value: unknown): string {
+    try {
+        const text = contactText(value);
+        if (text === null) return MASK;
+        if (text.length > CONTACT_MAX) return tooLongForAContact(text);
+        let out = "";
+        let from = 0;
+        /* one pass: a part ends at a comma, a semicolon, or the end */
+        for (let i = 0; i <= text.length; i += 1) {
+            const code = i < text.length ? text.charCodeAt(i) : 44;
+            if (code !== 44 && code !== 59) continue;
+            out += contactPart(text.slice(from, i));
+            if (i < text.length) out += text[i];
+            from = i + 1;
+        }
+        return out;
+    } catch (error) {
+        return MASK;
+    }
+}
+/* One part of a list: the spaces around it stay; a number may be written with
+   spaces in it, an address may not - so a part with an address in it is taken
+   a word at a time. */
+function contactPart(part: string): string {
+    let lead = 0;
+    while (lead < part.length && isSpace(part.charCodeAt(lead))) lead += 1;
+    let end = part.length;
+    while (end > lead && isSpace(part.charCodeAt(end - 1))) end -= 1;
+    const core = part.slice(lead, end);
+    if (!core) return part;
+    if (!core.includes("@")) return `${part.slice(0, lead)}${maskPhone(core)}${part.slice(end)}`;
+    let out = part.slice(0, lead);
+    let from = 0;
+    for (let i = 0; i <= core.length; i += 1) {
+        if (i < core.length && !isSpace(core.charCodeAt(i))) continue;
+        const word = core.slice(from, i);
+        out += word.includes("@") ? maskEmail(word) : word;
+        if (i < core.length) out += core[i];
+        from = i + 1;
+    }
+    return out + part.slice(end);
+}
+
+/* THE RULES, in the order they are applied. Each is one step: text in, text
+   out. They are a list - and exported - so that the test of how long each one
+   takes (requestLogRedaction.timing.test.ts) runs every one of them, the very
+   functions the logger runs, against text made to be slow to search; a rule
+   added here is timed there without anybody remembering to. `names` is what
+   documentNames learned from the entry before anything was hidden. */
+export interface Rule { name: string; run: (text: string, names?: Set<string>) => string }
+export const RULES: Rule[] = [
+    { name: "a payment's client secret", run: (text) => text.replace(STRIPE_CLIENT_SECRET, `$1${MASK}`) },
+    { name: "a Stripe key", run: (text) => text.replace(STRIPE_KEY, `$1${MASK}`) },
+    { name: "a bearer token", run: (text) => text.replace(BEARER, `$1${MASK}`) },
+    { name: "the carrier's key", run: (text) => text.replace(TELNYX_KEY, `$1${MASK}`) },
+    { name: "a signed token", run: (text) => (text.includes("eyJ") ? text.replace(SIGNED_TOKEN, MASK) : text) },
+    { name: "a secret name in JSON, by a fragment", run: (text) => text.replace(JSON_PAIR, JSON_PAIR_MASKED) },
+    { name: "a secret name in JSON, by a word", run: (text) => (WORD_ANYWHERE.test(text) ? text.replace(JSON_PAIR_WORD, JSON_PAIR_MASKED) : text) },
+    { name: "a secret name in escaped JSON, by a fragment", run: (text) => text.replace(ESCAPED_JSON_PAIR, ESCAPED_JSON_PAIR_MASKED) },
+    { name: "a secret name in escaped JSON, by a word", run: (text) => (WORD_ANYWHERE.test(text) ? text.replace(ESCAPED_JSON_PAIR_WORD, ESCAPED_JSON_PAIR_MASKED) : text) },
+    { name: "a secret name in an address, by a fragment", run: (text) => text.replace(QUERY_PAIR, QUERY_PAIR_MASKED) },
+    { name: "a secret name in an address, by a word", run: (text) => (WORD_ANYWHERE.test(text) ? text.replace(QUERY_PAIR_WORD, QUERY_PAIR_MASKED) : text) },
+    { name: "a signed address", run: (text) => text.replace(SIGNED_ADDRESS_PAIR, `$1$2=${MASK}`) },
+    { name: "a document's address", run: (text) => text.replace(DOCUMENT_ADDRESS, `$1${MASK}`) },
+    /* Two patterns that cannot be found by a plain search for their first
+       letters (each begins by looking behind itself) are tried only on text
+       that has what each of them needs: on a line of megabytes with neither,
+       they were most of the time the whole redaction took. */
+    { name: "a document's address, encoded", run: (text) => (ENCODED_ADDRESS_HINT.test(text) ? text.replace(DOCUMENT_ADDRESS_ENCODED, `$1${MASK}`) : text) },
+    { name: "a document's address by the company's id", run: (text) => (DOCUMENT_KIND_HINT.test(text) ? text.replace(COMPANY_DOCUMENT, `$1${MASK}`) : text) },
+    { name: "a document's address by the company's id, encoded", run: (text) => (ENCODED_KIND_HINT.test(text) ? text.replace(COMPANY_DOCUMENT_ENCODED, `$1${MASK}`) : text) },
+    { name: "a stored fax's name", run: (text) => (STORED_FAX_HINT.test(text) ? text.replace(STORED_FAX_NAME, `${MASK}$1`) : text) },
+    { name: "a card number", run: (text) => text.replace(CARD_CANDIDATE, maskCard) },
+    {
+        name: "a document's name, wherever else the entry has it",
+        run: (text, names) => {
+            let out = text;
+            (names || new Set<string>()).forEach((name) => {
+                if (out.includes(name)) out = out.split(name).join(MASK);
+            });
+            return out;
+        },
+    },
+    { name: "a person's address on a tagged line", run: (text) => (TAGGED_LINE.test(text) ? text.replace(TAGGED_ADDRESS, (found, lead, address) => `${lead}${maskEmail(address)}`) : text) },
+];
+/* What is done before any rule: the names are learned. Timed with the rules. */
+export const LEARNING: Rule = { name: "learning the documents' names", run: (text) => { documentNames(text); return text; } };
+export const learnedNames = documentNames;
 
 function redact(text: string): string {
-    return text
-        .replace(STRIPE_CLIENT_SECRET, `$1${MASK}`)
-        .replace(STRIPE_KEY, `$1${MASK}`)
-        .replace(BEARER, `$1${MASK}`)
-        .replace(TELNYX_KEY, `$1${MASK}`)
-        .replace(JSON_PAIR, (pair, name, colon) => (isSecretKey(name) ? `"${name}"${colon}"${MASK}"` : pair))
-        .replace(ESCAPED_JSON_PAIR, (pair, name, colon) => (isSecretKey(name) ? `\\"${name}\\"${colon}\\"${MASK}\\"` : pair))
-        .replace(QUERY_PAIR, (pair, lead, name) => (isSecretKey(name) ? `${lead}${name}=${MASK}` : pair))
-        .replace(SIGNED_ADDRESS_PAIR, `$1$2=${MASK}`)
-        .replace(DOCUMENT_ADDRESS, `$1${MASK}`)
-        .replace(DOCUMENT_ADDRESS_ENCODED, `$1${MASK}`)
-        .replace(CARD_CANDIDATE, maskCard);
+    const names = documentNames(text);
+    let out = text;
+    for (const rule of RULES) out = rule.run(out, names);
+    return out;
 }
 
 export const WITHHELD = "\n[request log entry withheld: it could not be checked for secrets]\n";
 
+/* THE CEILING. The request logger runs this on the event loop, on whatever a
+   request carried - and this service, like default-api, accepts megabytes of
+   JSON. Every rule is held to a time on text made to be slow
+   (requestLogRedaction.timing.test.ts) - but that is a list of the texts
+   somebody thought of. THIS is what does not rest on a list: a text this long
+   is not searched at all. It is written as what it
+   was - a length - and nothing of it. (The line ends it began and ended with
+   are kept, so that an entry is still an entry and a line a line.) */
+export const SCAN_MAX = 256 * 1024;
+/* WHICH REQUEST IT WAS is kept. An entry of the request log begins with a line
+   the logger itself made - the time, the method, the address - before any
+   body; and after the request's line comes the answer's, which begins with
+   its status. Those are read from where they stand: the first two thousand
+   characters of the entry, for the head (a pattern tied to the very start, on
+   that short piece alone); and, for the status, the eighty characters after
+   the first line end - found by a plain search for that one character, not a
+   pattern (a request's body is written as JSON, on one line). Neither body
+   is searched, and nothing of either is kept. The address is kept WITHOUT
+   what follows its "?", and goes through the rules like any short text - it
+   may be a document's. An entry that does not begin that way keeps nothing
+   but its length. */
+const HEAD_MAX = 2048;
+const HEAD_OF_AN_ENTRY = /^\n?\[(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z)\] Request: ([A-Z]{1,16}) /;
+const STATUS_OF_AN_ANSWER = /^\[\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z\] Response: (\d{3}) - Body: /;
+function whichRequest(text: string): string {
+    const head = text.slice(0, HEAD_MAX);
+    const opened = HEAD_OF_AN_ENTRY.exec(head);
+    if (!opened) return "";
+    let from = opened[0].length;
+    /* default-api writes "IP: <where from> URL: <address>"; the SMS service writes the address at once */
+    if (head.startsWith("IP: ", from)) {
+        const labelled = head.indexOf(" URL: ", from);
+        if (labelled < 0 || labelled - from > 120) return "";
+        from = labelled + 6;
+    }
+    const ends = head.indexOf(" - Body: ", from);
+    if (ends < 0) return "";
+    let address = head.slice(from, ends);
+    const query = address.indexOf("?");
+    if (query >= 0) address = address.slice(0, query);
+    if (!address || address.length > 1024) return "";
+    for (let i = 0; i < address.length; i += 1) if (isSpace(address.charCodeAt(i))) return "";
+    const lineEnd = text.indexOf("\n", 1);
+    const answered = lineEnd > 0 ? STATUS_OF_AN_ANSWER.exec(text.slice(lineEnd + 1, lineEnd + 81)) : null;
+    return ` ${opened[1]} ${opened[2]} ${redact(address)}${answered ? ` -> ${answered[1]}` : ""}`;
+}
+const tooLongToScan = (text: string): string => {
+    let kept = "";
+    try { kept = whichRequest(text); } catch (error) { kept = ""; }
+    return `${text.startsWith("\n") ? "\n" : ""}[withheld: ${Buffer.byteLength(text, "utf8")} bytes, too long to scan]${kept}${text.endsWith("\n") ? "\n" : ""}`;
+};
+
 /** The log entry as it may be written to the file. Never throws: an entry that
-    cannot be checked is withheld, not written as it is. */
+    cannot be checked is withheld, not written as it is; one longer than the
+    ceiling is withheld without being searched. */
 export function redactLogText(text: unknown): string {
+    try {
+        const entry = typeof text === "string" ? text : String(text);
+        return entry.length > SCAN_MAX ? tooLongToScan(entry) : redact(entry);
+    } catch (error) {
+        return WITHHELD;
+    }
+}
+
+/** The same with no ceiling: for a file ALREADY ON DISK, read a line at a time
+    by a process of its own - nobody's request waits for it, and a long line of
+    an old log is searched and kept, not thrown away. Never for anything a
+    request can reach. Never throws. */
+export function redactStoredLogText(text: unknown): string {
     try {
         return redact(typeof text === "string" ? text : String(text));
     } catch (error) {

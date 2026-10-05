@@ -47,12 +47,15 @@ const NAMES = [
     "telnyx_details", "telnyxDetails", "TELNYX_DETAILS", "telnyx_api_key", "telnyxApiKey", "telnyx_fax_connection_id",
     "mediaUrl", "storedMediaUrl", "originalMediaUrl", "previewUrl", "media_url", "original_media_url", "preview_url", "media_urls", "media", "url", "fileName", "file_name",
     "from", "to", "pageCount", "fax_rate", "idempotency_key", "payment_intent", "amount", "name", "details", "telnyx",
+    "credential", "Credential", "credentials", "googleCredential", "google_credential", "X-Amz-Credential", "accredited", "incredible", "credit", "credentialing", "id_token", "idToken",
     "", " ", "a".repeat(200), "ключ", "to-ken", "t.o.k.e.n", "tokens", "secretary", "keynote",
 ];
 const NAME_INPUTS: unknown[] = [...NAMES, null, undefined, 0, 12, true, {}, [], ["token"], { toString() { throw new Error("no name"); } }];
 
 const DOC_COMPANY = "c0000000-0000-4000-8000-000000000001";
 const DOC = `https://api.example.com/api/media/direct/${DOC_COMPANY}/fax/21281509-aaaa-4bbb-8ccc-0123456789ab.pdf`;
+/* Made up for this file: three runs of base64url, the shape of a signed token (an ID token, a session's). */
+const SIGNED = ["eyJhbGciOiJSUzI1NiIsImtpZCI6Im1hZGUtdXAifQ", "eyJlbWFpbCI6ImFkYUBleGFtcGxlLmNvbSIsIm5hbWUiOiJBZGEifQ", "c2lnbmF0dXJlLW1hZGUtdXAtZm9yLXRoaXMtZmlsZQ"].join(".");
 const TEXTS = [
     /* A fax document's address: plain, as a field, escaped, inside another address, and what must be left alone. */
     `GET /api/media/direct/${DOC_COMPANY}/fax/21281509-aaaa-4bbb-8ccc-0123456789ab.pdf HTTP/1.1 200`,
@@ -61,6 +64,39 @@ const TEXTS = [
     `GET /redirect?next=${encodeURIComponent(DOC)}&x=1`,
     `GET /api/media/direct/${DOC_COMPANY}/video_recording/meet.mp4 and /api/media/direct/${DOC_COMPANY}/recording/call.mp3 and /api/media/direct/upload/url`,
     `${DOC} twice ${DOC}`,
+    /* The same document in the forms the platform uses inside itself, and what only looks like one. */
+    `{"endpoint":"direct/${DOC_COMPANY}/fax/21281509-aaaa-4bbb-8ccc-0123456789ab.pdf","error":"AxiosError: Request failed with status code 404","level":"error"}`,
+    `{"level":"info","message":"Media server call successful: http://localhost:3005/api/v1/direct/${DOC_COMPANY}/video_recording/room-7731_1790000000-442.mp4","responseStatus":200}`,
+    `Media server call failed endpoint: direct/${DOC_COMPANY}/fax/21281509-aaaa-4bbb-8ccc-0123456789ab.pdf status 404`,
+    `endpoint=direct/${DOC_COMPANY}/video_recording/room-7731_1790000000-442.mp4`,
+    `GET /x?next=${encodeURIComponent(`http://localhost:3005/api/v1/direct/${DOC_COMPANY}/fax/21281509-aaaa-4bbb-8ccc-0123456789ab.pdf`)}&y=1 200`,
+    `GET /x?endpoint=${encodeURIComponent(`direct/${DOC_COMPANY}/video_recording/room-7731_1790000000-442.mp4`)} 200`,
+    JSON.stringify({ data: JSON.stringify({ endpoint: `direct/${DOC_COMPANY}/fax/21281509-aaaa-4bbb-8ccc-0123456789ab.pdf` }) }),
+    `direct/${DOC_COMPANY}/fax/21281509-aaaa-4bbb-8ccc-0123456789ab.pdf`,
+    `GET /redirect/${DOC_COMPANY}/fax/contract-of-sale.pdf 200`, `GET /api/indirect/${DOC_COMPANY}/fax/contract-of-sale.pdf 200`,
+    `{"endpoint":"direct/${DOC_COMPANY}/recording/call-1.mp3"}`, `{"endpoint":"direct/upload/url"}`, `{"endpoint":"direct/${DOC_COMPANY}/fax/"}`, `{"endpoint":"direct/${DOC_COMPANY}/fax/*****"}`,
+    /* A document's file name, wherever else the same entry carries it; and a stored fax's name on its own. */
+    `Request: POST h/api/v1/webhook/meeting/save-recording - Body: {"meetingId":"m-1","fileName":"room-7731_1790000000-442.mp4","url":"https://h/api/media/direct/${DOC_COMPANY}/video_recording/room-7731_1790000000-442.mp4"}\nResponse: 200 - Body: {"data":{"name":"room-7731_1790000000-442.mp4","size":10}}`,
+    `Request: POST h/api/fax/send - Body: {"from":"+12125550100","to":"+12125550101","mediaUrl":"*****","pageCount":1,"fileName":"21281509-aaaa-4bbb-8ccc-0123456789ab.pdf"}`,
+    '{"stored":"21281509-AAAA-4BBB-8CCC-0123456789AB.TIFF","other":"21281509-aaaa-4bbb-8ccc-0123456789ab.tif","id":"21281509-aaaa-4bbb-8ccc-0123456789ab","avatar":"21281509-aaaa-4bbb-8ccc-0123456789ab.png","x":"21281509-aaaa-4bbb-8ccc-0123456789ab.pdfx"}',
+    '{"fileName":"contract.pdf","file_name":"Invoice 2026-10.pdf","stored":"*****.pdf"}',
+    `{"link":"/api/media/direct/${DOC_COMPANY}/fax/a.pdf","note":"see a.pdf and data.pdf"}`,
+    Array.from({ length: 80 }, (_, i) => `/api/media/direct/${DOC_COMPANY}/fax/document-number-${i}.pdf`).join(" ") + " document-number-3.pdf document-number-79.pdf",
+    /* A name too short to be learned is still hidden in its address, plain and encoded. */
+    `{"endpoint":"direct/${DOC_COMPANY}/fax/a.pdf"}`, `GET /x?endpoint=direct%2F${DOC_COMPANY}%2Ffax%2Fa.pdf&y=1 200`,
+    `GET /x?next=http%3A%2F%2Flocalhost%3A3005%2Fapi%2Fv1%2Fdirect%2F${DOC_COMPANY}%2Fvideo_recording%2Fr.mp4 200`,
+    /* What a sign-in with Google posts, and a signed token under any name. */
+    `Request: POST IP: 203.0.113.9 URL: h/api/auth/google - Body: {"credential":"${SIGNED}","device_id":"d-1"}`,
+    `credential=${SIGNED}&g_csrf_token=abc123`, `GET /cb?credential=${SIGNED}&state=1 200`, JSON.stringify({ data: JSON.stringify({ credential: SIGNED }) }),
+    `{"blob":"${SIGNED}"}`, `signed in with ${SIGNED} at noon`, `{"data":{"session":{"value":"${SIGNED}"}}}`, `${SIGNED}.${SIGNED}`,
+    '{"note":"eyJ is how base64 of a JSON object begins"}', '{"half":"eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIxMjM0NSJ9"}', '{"v":"1.2.3"}', '{"credential":"*****"}', '{"credential":null,"credentials":{"a":1},"accredited":"yes"}',
+    /* The line written when the support sign-in code is used. */
+    "2026-10-02T15:17:02: [MASTER_OTP] bypass used email=ada.lovelace@example.com device=7f3c2a10-0000-4000-8000-00000000d001 ip=203.0.113.9 env=production",
+    "[MASTER_OTP] settings changed by=ops@example.com ip=203.0.113.9 enabled=true ips=2", "[MASTER_OTP] bypass used email=a*****@example.com device=d ip=1.2.3.4",
+    "[MASTER_OTP] rejected: correct code, ip not allowed ip=203.0.113.9 allowlist_size=2 production=true", "sign-in email=ada.lovelace@example.com ok", '{"email":"ada.lovelace@example.com"}',
+    "[MASTER_OTP] bypass used email= device=d", "[MASTER_OTP] bypass used email=not-an-address device=d", "[MASTER_OTP] changed by=unknown ip=x\nnext line by=bob@example.com",
+    "[MFA_REQUIRED] trusted-device skip refused email=ada.lovelace@example.com device=d-1", "[TRUSTED_DEVICE] otp skipped email=ada.lovelace@example.com device=d-1 verified_at=Fri Oct 02 2026 days=30",
+    "[ADMIN_ACCESS] allowlist saved by=ops@example.com ip=203.0.113.9 count=2", "[OTHER_TAG] something email=ada.lovelace@example.com", "MASTER_OTP bypass used email=ada.lovelace@example.com",
     /* The carrier's key: as an object, as text, escaped, in the address, twice, and beside other things. */
     `Request: POST host/api/v1/fax/send - Body: {"from":"+12125550100","to":"+14155550199","telnyx_details":{"telnyx_api_key":"${FAKE_KEY}","telnyx_fax_connection_id":"3061048511446386562"}}`,
     `{"telnyx_details":"*****","to":"+14155550199"}`,
@@ -125,6 +161,23 @@ const CARD_INPUTS = [
     "6011111111111117", "3530111333300000", "1234567812345678", "12125550100", "", "abc", "4242 4242 4242 4242", "42424242424242424",
 ];
 
+/* Thousands of made names: each word, written every way, with everything that can stand before and after it. */
+const WORD_NAMES: string[] = (() => {
+    const before = ["", "a", "z", "A", "Z", "1", "_", "-", ".", "x_", "email_", "verify", "VERIFY", "aB", "AB", "A1", "\u00e9", "my.", "user[", "%5B"];
+    const after = ["", "s", "S", "x", "X", "1", "_", "_code", "Code", "CODE", "C", "Cd", "CDe", "-x", ".x", "]", "\u00e9", "s_at"];
+    const cased = (word: string): string[] => {
+        const all = new Set([word, word.toUpperCase(), word[0].toUpperCase() + word.slice(1)]);
+        if (word.length <= 4) for (let mask = 0; mask < 2 ** word.length; mask += 1) all.add(Array.from(word).map((letter, i) => ((mask >> i) & 1 ? letter.toUpperCase() : letter)).join(""));
+        else for (let i = 0; i < word.length; i += 1) all.add(word.slice(0, i) + word[i].toUpperCase() + word.slice(i + 1));
+        return Array.from(all);
+    };
+    const names: string[] = [];
+    for (const word of ["otp", "totp", "credential", "credentials", "hotplug", "footprint", "slot"]) {
+        for (const written of cased(word)) for (const lead of before) for (const tail of after) names.push(`${lead}${written}${tail}`);
+    }
+    return names;
+})();
+
 test("this service's rules are default-api's: every input comes out of both the same, character for character",
     { skip: referenceThere ? false : `default-api's requestLogRedaction.js is not here to compare with (${referencePath})` }, () => {
         assert.equal(ours.MASK, theirs.MASK);
@@ -158,7 +211,69 @@ test("this service's rules are default-api's: every input comes out of both the 
             }
         }
         assert.equal(compared, NAMES.length * values.length * 3);
+
+        /* A person's address and number, as a line may carry them. */
+        assert.equal(ours.CONTACT_MAX, theirs.CONTACT_MAX);
+        for (const value of ["+12125550100", "(212) 555-0100", "88811", "unknown", "", null, undefined, 12125550100, "ada.lovelace@example.com", "a@x.com,b.c@y.org", "+1 212 555 0100; ada@example.com", "to ada@example.com now", "*****0100", "a*****@example.com",
+            "  ada@example.com ,\t+12125550100 ; ", `${"a".repeat(244)}@example.com`, `${"a".repeat(245)}@example.com`, " ".repeat(300), `ada@example.com,${" ".repeat(20000)},+12125550100`, {}, [], ["ada@example.com"], true, 10n]) {
+            assert.equal(ours.maskPhone(value), theirs.maskPhone(value), `maskPhone(${String(value).slice(0, 40)})`);
+            assert.equal(ours.maskContact(value), theirs.maskContact(value), `maskContact(${String(value).slice(0, 40)})`);
+            assert.equal(ours.maskEmail(value), theirs.maskEmail(value), `maskEmail(${String(value).slice(0, 40)})`);
+        }
+        /* The same rules, by name and in the same order; the same ceiling; and the same answer for a text over it. */
+        assert.deepEqual(ours.RULES.map((rule) => rule.name), theirs.RULES.map((rule: { name: string }) => rule.name));
+        assert.equal(ours.LEARNING.name, theirs.LEARNING.name);
+        assert.equal(ours.SCAN_MAX, theirs.SCAN_MAX);
+        const long = `{"password":"p"}${" ".repeat(ours.SCAN_MAX)}`;
+        assert.ok(redactLogText(long) === theirs.redactLogText(long) && ours.redactStoredLogText(long) === theirs.redactStoredLogText(long));
+        /* ...and, of an entry that begins as a request's does, the same head kept: which request it was, and nothing of its bodies */
+        const pad = "x".repeat(ours.SCAN_MAX);
+        for (const entry of [
+            `\n[2026-10-02T10:00:00.000Z] Request: POST IP: 203.0.113.5 URL: h/api/media/direct/${DOC_COMPANY}/fax/21281509-aaaa-4bbb-8ccc-0123456789ab.pdf?token=abc - Body: {"n":"${pad}"}\n[2026-10-02T10:00:00.120Z] Response: 422 - Body: {}\n`,
+            `[2026-10-02T10:00:00.000Z] Request: POST sms.example.test/api/v1/fax/send - Body: {"n":"${pad}"}\n`,
+            `\n[2026-10-02T10:00:00.000Z] Request: POST IP: 1.2.3.4 URL: h/api/x y - Body: ${pad}\n`, `\n[2026-10-02T10:00:00.000Z] Request: GET IP: ::1 URL: h/x - Body: {}\n${pad}`,
+        ]) assert.ok(redactLogText(entry) === theirs.redactLogText(entry), `redactLogText differs for an entry over the ceiling: ${entry.slice(0, 80)}`);
+        assert.equal(redactLogText(`[2026-10-02T10:00:00.000Z] Request: POST sms.example.test/api/v1/fax/send?securityCode=abc - Body: {"n":"${pad}"}\n`).replace(/\d+ bytes/, "N bytes"),
+            "[withheld: N bytes, too long to scan] 2026-10-02T10:00:00.000Z POST sms.example.test/api/v1/fax/send\n");
+        /* Every made name, and every piece of the text made to be slow (a few kB of each), through both. */
+        for (const name of WORD_NAMES) {
+            assert.equal(isSecretKey(name), theirs.isSecretKey(name), name);
+            const text = `{"${name}":"v-1"} ?${name}=v-1`;
+            assert.ok(redactLogText(text) === theirs.redactLogText(text), `redactLogText differs for ${text}`);
+        }
+        const slow = createRequire(path.join(here, "requestLogRedaction.test.ts"))(path.resolve(here, "../../test/adversarial.cjs"));
+        for (const { name, piece } of slow.pieces()) {
+            const text = slow.repeated(piece, 4096);
+            assert.ok(redactLogText(text) === theirs.redactLogText(text), `redactLogText differs for 4 kB of ${name}`);
+        }
     });
+
+test("NEGATIVE CONTROL: a text longer than the ceiling is not searched at all - it is written as its length, and nothing of it", () => {
+    assert.equal(ours.SCAN_MAX, 256 * 1024);
+    const secret = '"password":"hunter2-made-up"';
+    const within = `{${secret},"pad":"${"x".repeat(ours.SCAN_MAX - secret.length - 11)}"}`;
+    assert.equal(within.length, ours.SCAN_MAX);
+    assert.ok(redactLogText(within).startsWith(`{"password":"${MASK}","pad":"xxx`), "at the ceiling an entry is searched as ever");
+    const over = `${within} `;
+    assert.equal(redactLogText(over), `[withheld: ${over.length} bytes, too long to scan]`);
+    assert.equal(redactLogText(`\n${over}\n`), `\n[withheld: ${over.length + 2} bytes, too long to scan]\n`);
+    assert.equal(redactLogText(redactLogText(over)), redactLogText(over));
+    const stored = ours.redactStoredLogText(over);
+    assert.equal(stored.includes("hunter2"), false);
+    assert.equal(stored.length, over.length - "hunter2-made-up".length + MASK.length);
+});
+
+test("a name is secret in text exactly when isSecretKey says so: a word of the name, never a part of another word", () => {
+    let made = 0, secret = 0;
+    for (const name of WORD_NAMES) {
+        const wanted = isSecretKey(name);
+        made += 1; if (wanted) secret += 1;
+        assert.equal(redactLogText(`{"a":1,"${name}":"v-1","b":2}`), wanted ? `{"a":1,"${name}":"${MASK}","b":2}` : `{"a":1,"${name}":"v-1","b":2}`, `JSON: ${name}`);
+        if (/^[A-Za-z0-9_.-]+$/.test(name)) assert.equal(redactLogText(`{\\"${name}\\":\\"v-1\\"}`), wanted ? `{\\"${name}\\":\\"${MASK}\\"}` : `{\\"${name}\\":\\"v-1\\"}`, `escaped JSON: ${name}`);
+        if (/^[A-Za-z0-9_.%[\]-]+$/.test(name)) assert.equal(redactLogText(`GET /x?a=1&${name}=v-1&b=2 200`), wanted ? `GET /x?a=1&${name}=${MASK}&b=2 200` : `GET /x?a=1&${name}=v-1&b=2 200`, `address: ${name}`);
+    }
+    assert.ok(made > 10000 && secret > 500 && secret < made / 2, `${made} names, ${secret} of them secret`);
+});
 
 test("the comparison with default-api's rules must not be skipped where it was asked for", () => {
     /* Whoever names the file wants the comparison. A name that leads nowhere is a mistake, not a reason to skip. */
@@ -290,6 +405,37 @@ test("a fax document's address does not reach the log: the file part of our own 
     assert.equal(redactLogText(`{"note":"sent ${ours} today"}`), `{"note":"sent https://api.example.com/api/media/direct/${company}/fax/${MASK} today"}`);
     /* a file's name on its own, and other media, are left to be read */
     for (const plain of ['{"fileName":"contract.pdf","file_name":"3f2b.pdf"}', `GET /api/media/${company}/recording/call.mp3`]) assert.equal(redactLogText(plain), plain);
+});
+
+test("NEGATIVE CONTROL: the gaps the first hour of the logs showed are closed here as they are in default-api", () => {
+    const FILE = "21281509-aaaa-4bbb-8ccc-0123456789ab.pdf";
+    /* the document's address in the forms the platform uses inside itself */
+    assert.equal(redactLogText(`{"endpoint":"direct/${DOC_COMPANY}/fax/${FILE}","error":"x"}`), `{"endpoint":"direct/${DOC_COMPANY}/fax/${MASK}","error":"x"}`);
+    assert.equal(redactLogText(`call: http://localhost:3005/api/v1/direct/${DOC_COMPANY}/video_recording/room-7731_1790000000-442.mp4 ok`), `call: http://localhost:3005/api/v1/direct/${DOC_COMPANY}/video_recording/${MASK} ok`);
+    assert.equal(redactLogText("GET /redirect/acme/fax/contract-of-sale.pdf 200"), "GET /redirect/acme/fax/contract-of-sale.pdf 200", "`direct` inside another word is not it");
+    /* ...and with no `direct/` before it: the company's id, the kind of document, the file - typed, encoded, and its name learned */
+    assert.equal(redactLogText(`GET /api/media/${DOC_COMPANY}/video_recording/room-7731_1790000000-442.webm 200`), `GET /api/media/${DOC_COMPANY}/video_recording/${MASK} 200`);
+    assert.equal(redactLogText(`{"key":"${DOC_COMPANY}/fax/${FILE}","next":"x%2F${DOC_COMPANY}%2Fvideo_recording%2Fr.mp4&y"}`), `{"key":"${DOC_COMPANY}/fax/${MASK}","next":"x%2F${DOC_COMPANY}%2Fvideo_recording%2F${MASK}&y"}`);
+    assert.equal(redactLogText(`{"name":"room-7731_1790000000-442.webm","path":"/api/media/${DOC_COMPANY}/video_recording/room-7731_1790000000-442.webm"}`),
+        `{"name":"${MASK}","path":"/api/media/${DOC_COMPANY}/video_recording/${MASK}"}`);
+    for (const plain of ["GET /api/media/acme/video_recording/room-1.webm 200", `GET /api/media/${DOC_COMPANY}/recording/call-1.mp3 200`, `{"company":"${DOC_COMPANY}","kind":"video_recording"}`]) assert.equal(redactLogText(plain), plain);
+    assert.equal(redactLogText(`GET /x?endpoint=direct%2F${DOC_COMPANY}%2Ffax%2Fa.pdf&y=1 200`), `GET /x?endpoint=direct%2F${DOC_COMPANY}%2Ffax%2F${MASK}&y=1 200`, "a short name, in the encoded form");
+    /* the file's name beside its address, and a stored fax's name on its own */
+    assert.equal(redactLogText(`{"fileName":"room-7731_1790000000-442.mp4","url":"/api/media/direct/${DOC_COMPANY}/video_recording/room-7731_1790000000-442.mp4"}`),
+        `{"fileName":"${MASK}","url":"/api/media/direct/${DOC_COMPANY}/video_recording/${MASK}"}`);
+    assert.equal(redactLogText(`{"mediaUrl":"${MASK}","fileName":"${FILE}","faxId":"21281509-aaaa-4bbb-8ccc-0123456789ab"}`), `{"mediaUrl":"${MASK}","fileName":"${MASK}.pdf","faxId":"21281509-aaaa-4bbb-8ccc-0123456789ab"}`);
+    assert.equal(redactLogText('{"fileName":"contract.pdf"}'), '{"fileName":"contract.pdf"}');
+    /* Google's credential by its name, and a signed token under any name */
+    for (const name of ["credential", "credentials", "googleCredential"]) assert.equal(isSecretKey(name), true, name);
+    for (const name of ["accredited", "credit", "fileName", "name"]) assert.equal(isSecretKey(name), false, name);
+    assert.equal(redactLogText(`{"credential":"${SIGNED}","device_id":"d-1"}`), `{"credential":"${MASK}","device_id":"d-1"}`);
+    assert.equal(redactLogText(`{"blob":"${SIGNED}"}`), `{"blob":"${MASK}"}`);
+    assert.deepEqual(maskedCopy({ credential: SIGNED, device_id: "d-1" }), { credential: MASK, device_id: "d-1" });
+    /* the support sign-in line: who it was stays traceable, the address does not */
+    assert.equal(ours.maskEmail("ada.lovelace@example.com"), `a${MASK}@example.com`);
+    assert.equal(redactLogText("[MASTER_OTP] bypass used email=ada.lovelace@example.com device=d ip=203.0.113.9"), `[MASTER_OTP] bypass used email=a${MASK}@example.com device=d ip=203.0.113.9`);
+    assert.equal(redactLogText('{"email":"ada.lovelace@example.com"}'), '{"email":"ada.lovelace@example.com"}');
+    if (theirs) for (const value of ["ada.lovelace@example.com", "a@b.co", "", "x", null, undefined, 12, `a${MASK}@example.com`, "two words@example.com"]) assert.equal(ours.maskEmail(value), theirs.maskEmail(value));
 });
 
 test("the code an internal call is let in by is hidden in the address and in a body", () => {
