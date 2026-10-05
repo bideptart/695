@@ -26,6 +26,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import * as yup from 'yup';
+import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
 
 const formDefaultValues = {
   choose_inventory: true,
@@ -174,6 +175,7 @@ const IndividualAssignNumber = ({ rowData, handleClose }: any) => {
     mutationFn: watchChooseInventory ? assignNumberUser : assignNumber,
     onSuccess: ({ data }: any) => {
       queryClient.invalidateQueries({ queryKey: ['fetchUsersList'] });
+      invalidateGlobalUsersDirectory(queryClient);
       handleAlert({ text: data?.data?.message, type: 'success' });
       handleClose();
     },

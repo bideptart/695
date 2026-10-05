@@ -17,6 +17,7 @@ import {
 } from '@/lib/person-profile-fields';
 import { handleAlert } from '@/lib/utils';
 import { updateMemberForwading } from '@/services/api';
+import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
 
 /* Fill in one person's custom profile fields.
  *
@@ -84,6 +85,7 @@ const ProfileFieldsTab = ({ person, personName, onDirtyChange }: ProfileFieldsTa
          greetings and holidays read the same record, and a stale copy is how a
          later save is built on data that has already moved. */
       queryClient.invalidateQueries({ queryKey: ['fetchUsersList'] });
+      invalidateGlobalUsersDirectory(queryClient);
       queryClient.invalidateQueries({ queryKey: ['userTemplateList'] });
     },
     onError: (error: any) => {

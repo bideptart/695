@@ -20,6 +20,7 @@ const PAGE_SIZE = 25;
 import InlineAddNumberDrawer, {
   useCanBuyNumbers,
 } from '@/pages/admin-settings/numbers/all-numbers/add-number-new/inline-add-number-drawer';
+import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
 
 interface AssignCallerIdModalProps {
   open: boolean;
@@ -73,6 +74,7 @@ const AssignCallerIdModal: FC<AssignCallerIdModalProps> = ({ open, onClose, user
     mutationFn: assignNumberUser,
     onSuccess: ({ data }: any) => {
       queryClient.invalidateQueries({ queryKey: ['fetchUsersList'] });
+      invalidateGlobalUsersDirectory(queryClient);
       queryClient.invalidateQueries({ queryKey: ['numbers-list-modal'] });
       handleAlert({
         text: data?.data?.message || 'Number assigned successfully',
