@@ -277,7 +277,7 @@ const CallRules: FC<CallRulesProps> = ({
       <TooltipContent side="bottom" align="start" className="mcm-infotip">
         The first rule that applies wins. The rest are skipped.
         <span className="mcm-infotip-sub">
-          Queues, menus and outside numbers save, but are not followed yet.
+          Announcements and groups save, but are not followed yet.
         </span>
       </TooltipContent>
     </Tooltip>
@@ -318,6 +318,7 @@ const CallRules: FC<CallRulesProps> = ({
       errors={errors}
       forwardState="callRules.forwardCall"
       description="Every call goes here immediately — your devices are not rung at all. Use it when you are away; switch it off to go back to normal ringing."
+      unsupportedTypes={['DEPARTMENT', 'MESSAGE']}
       isUser={true}
       SITE_UUID={watch('basic.site.value')}
       selectedUserExt={watch('basic.extension')}
@@ -641,14 +642,10 @@ const CallRules: FC<CallRulesProps> = ({
          happens when this is left unset - the caller hears
          silence - so that is what it now says. */
       description="The last stop for a call: rejected, unanswered, or every device offline. Keep it on voicemail — left unset, the call simply ends and the caller hears silence."
-      /* Verified in the call switch: only voicemail, an extension
-         and hang-up can run once the ring has already failed. A
-         queue or a menu needs an answer-and-script sequence of its
-         own and an outside number needs a carrier lookup, neither
-         of which can start from inside the extension that has just
-         finished ringing. The other three saved perfectly and did
-         nothing, with nothing on this screen saying so. */
-      unsupportedTypes={['PHONE', 'QUEUE', 'IVR', 'DEPARTMENT', 'MESSAGE']}
+      /* The switch follows voicemail, an extension, an outside number, a
+         queue, a menu and hang-up after the ring (PERSON_AFTER_RING_TYPES in
+         dialplan_service.py); an announcement or a group is saved and ignored. */
+      unsupportedTypes={['DEPARTMENT', 'MESSAGE']}
       isUser={true}
       SITE_UUID={watch('basic.site.value')}
       selectedUserExt={watch('basic.extension')}
