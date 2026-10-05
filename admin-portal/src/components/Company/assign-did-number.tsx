@@ -1,17 +1,18 @@
-import { useState } from "react";
-import { Controller, useForm } from "react-hook-form";
+import type { ComponentType } from "react";
+import { Controller, useForm, type Resolver } from "react-hook-form";
 import { yupResolver } from "@hookform/resolvers/yup";
 import * as yup from "yup";
 import Dialog from "@/Widgets/Dialog";
 import TextInput from "../TextInput";
 import CommonButton from "../CommonButton";
-import { showSuccessToast, showErrorToast } from "@/Widgets/Toaster";
+import { showSuccessToast } from "@/Widgets/Toaster";
 import countryList from "@/data/country.json";
 import CustomSelect from "../CustomSelect";
-import PhoneInput from "react-phone-input-2";
+import PhoneInput, { type CountryData } from "react-phone-input-2";
 import { useMutation } from "@tanstack/react-query";
 import { assignDIDNumber } from "./action";
 import { CYCLES } from "@/lib/planState";
+import { BUTTON_PAD, INPUT_PAD } from "./ManageCompanyDrawer";
 
 /* The period is named as the tenant portal names a billing cycle
    (lib/planState.CYCLES); only the number of months is sent. */
@@ -42,7 +43,21 @@ const didSchema = yup.object().shape({
     .required("DID Period is required"),
 });
 
-const defaultValues = {
+type SelectOption = { label?: string; value?: string; countryCode?: string };
+
+/* The form as it is held while it is filled in (the schema above says what a
+   finished one must be): a country and a period are chosen as options. */
+type DidValues = {
+  did_name: string;
+  did_number: string;
+  country: SelectOption | null;
+  state: string;
+  city: string;
+  did_cost: string;
+  did_period: SelectOption | string;
+};
+
+const defaultValues: DidValues = {
   did_name: "",
   did_number: "",
   country: null,
@@ -52,16 +67,42 @@ const defaultValues = {
   did_period: "",
 };
 
+/* The shared select is untyped (its props are read from its defaults); this
+   is the part of it used here, typed. */
+const Select = CustomSelect as unknown as ComponentType<{
+  options: SelectOption[];
+  onChange: (value: SelectOption) => void;
+  value?: SelectOption | string | null;
+  isSearch?: boolean;
+  error?: string;
+  label?: string;
+  placeholder?: string;
+  threshold?: number;
+  padding?: string;
+  name?: string;
+}>;
+
+type AssignProps = {
+  dahsboardDialogData: { dialogModal?: boolean; dialogDataDetails?: { uuid?: string } };
+  setDialogData?: (next: { dialogModal: boolean; dialogDataDetails: Record<string, unknown> }) => void;
+};
+
+/* Laid out for a short screen and a phone: as wide as a phone allows (it was
+   30% of the window - about 117px on a phone), every field at its own height,
+   and Cancel and Submit docked at the bottom of the dialog's one scroll area,
+   so they stay in sight when the fields do not all fit. */
+const SELECT_PAD = "px-3 py-2";
+
 const AssignDIDNumber = ({
   dahsboardDialogData,
   setDialogData = () => {},
-}: any) => {
+}: AssignProps) => {
   const { dialogModal = false, dialogDataDetails = {} } = dahsboardDialogData;
   //console.log({ dialogDataDetails });
   const { mutate: mutateAssignDIDNumber, isPending } = useMutation({
     mutationFn: assignDIDNumber,
-    onSuccess: (data: any) => {
-      showSuccessToast(data?.message || "DID Assigned Successfully");
+    onSuccess: (data) => {
+      showSuccessToast((data as { message?: string } | undefined)?.message || "DID Assigned Successfully");
       reset();
       setDialogData({ dialogModal: false, dialogDataDetails: {} });
     },
@@ -75,12 +116,13 @@ const AssignDIDNumber = ({
     watch,
     setValue,
     control,
-  } = useForm({
-    resolver: yupResolver(didSchema),
+  } = useForm<DidValues>({
+    /* The schema's own types are those of a finished form; the resolver is the same at run time. */
+    resolver: yupResolver(didSchema) as unknown as Resolver<DidValues>,
     defaultValues,
   });
 
-  const onSubmit = async (values: any) => {
+  const onSubmit = async (values: DidValues) => {
     //console.log({ values, dahsboardDialogData });
     const { country, did_period, did_name, ...otherValues } = values;
     // return
@@ -88,7 +130,7 @@ const AssignDIDNumber = ({
       ...otherValues,
       country: country?.value,
       name: did_name,
-      duration: Number(did_period?.value),
+      duration: Number(typeof did_period === "object" ? did_period?.value : undefined),
       company_uuid: dialogDataDetails?.uuid,
     };
     mutateAssignDIDNumber(data);
@@ -99,7 +141,8 @@ const AssignDIDNumber = ({
       show={dialogModal}
       hideCancel
       showCloseIcon
-      mainClass="w-[30%]"
+      title="Assign number"
+      mainClass="w-full max-w-lg"
       hideSubmit
       onClose={() => {
         reset();
@@ -115,6 +158,7 @@ const AssignDIDNumber = ({
           placeholder="Enter DID Name"
           {...register("did_name")}
           error={errors.did_name?.message}
+          padding={INPUT_PAD}
         />
 
         <Controller
@@ -167,14 +211,16 @@ const AssignDIDNumber = ({
               <PhoneInput
                 country={"us"}
                 value={field.value}
-                onChange={(value, countryData: any, e: any) => {
+                onChange={(value: string, countryData: Partial<CountryData>, e: unknown) => {
                   const matched = countryList?.find(
-                    (item: any) =>
+                    (item) =>
                       item?.alpha2code?.toLowerCase() ===
                       countryData?.countryCode?.toLowerCase()
                   );
                   //console.log({ countryData, matched });
-                  if (e?._reactName === "onClick") {
+                  /* Which of the phone input's own events this is: a country picked, or a number typed. */
+                  const how = (e as { _reactName?: string } | null)?._reactName;
+                  if (how === "onClick") {
                     const dialCode = `+${countryData?.dialCode || ""}`;
                     // reset phone number to just dial code
                     setValue("did_number", dialCode, { shouldValidate: true });
@@ -185,10 +231,10 @@ const AssignDIDNumber = ({
                         label: matched?.countryname || countryData?.name,
                         value:
                           matched?.alpha2code || `+${countryData?.dialCode}`,
-                      } as any,
+                      },
                       { shouldValidate: true }
                     );
-                  } else if (e?._reactName === "onChange") {
+                  } else if (how === "onChange") {
                     field.onChange(value);
                     setValue(
                       "country",
@@ -196,7 +242,7 @@ const AssignDIDNumber = ({
                         label: matched?.countryname || countryData?.name,
                         value:
                           matched?.alpha2code || `+${countryData?.dialCode}`,
-                      } as any,
+                      },
                       { shouldValidate: true }
                     );
                   }
@@ -220,28 +266,27 @@ const AssignDIDNumber = ({
         />
 
         <div className="grid grid-cols-2 gap-3">
-          <CustomSelect
-            options={
-              countryList?.map((item: any) => ({
-                label: item?.countryname,
-                value: item?.alpha2code,
-                countryCode: item?.countryprefix,
-              })) as any
-            }
-            onChange={(val: any) => {
+          <Select
+            options={countryList?.map((item) => ({
+              label: item?.countryname,
+              value: item?.alpha2code,
+              countryCode: item?.countryprefix,
+            }))}
+            onChange={(val) => {
               //console.log({ val });
               setValue("country", val, {
                 shouldValidate: true,
               });
-              setValue("did_number", val?.countryCode, {
+              setValue("did_number", val?.countryCode as string, {
                 shouldValidate: true,
               });
             }}
-            value={watch("country") as any}
+            value={watch("country")}
             isSearch={true}
-            error={errors?.country?.message as any}
+            error={errors?.country?.message}
             label="Country"
             threshold={0}
+            padding={SELECT_PAD}
           />
 
           <TextInput
@@ -249,6 +294,7 @@ const AssignDIDNumber = ({
             placeholder="Enter State"
             {...register("state")}
             error={errors.state?.message}
+            padding={INPUT_PAD}
           />
         </div>
         <TextInput
@@ -256,6 +302,7 @@ const AssignDIDNumber = ({
           placeholder="Enter City"
           {...register("city")}
           error={errors.city?.message}
+          padding={INPUT_PAD}
         />
         <div className="grid grid-cols-2 gap-3">
           <Controller
@@ -305,11 +352,12 @@ const AssignDIDNumber = ({
                 }}
                 value={field.value || ""}
                 error={errors.did_cost?.message}
+                padding={INPUT_PAD}
               />
             )}
           />
 
-          <CustomSelect
+          <Select
             label="DID Period"
             placeholder="Select Period"
             {...register("did_period")}
@@ -322,10 +370,11 @@ const AssignDIDNumber = ({
             }}
             value={watch("did_period")}
             error={errors.did_period?.message}
+            padding={SELECT_PAD}
           />
         </div>
 
-        <div className="flex justify-end pt-4 gap-2">
+        <div className="sticky bottom-0 z-10 -mb-px flex justify-end gap-2 border-t border-grey-300 bg-white pb-1 pt-3">
           <CommonButton
             submitText="Cancel"
             btnType="button"
@@ -334,6 +383,7 @@ const AssignDIDNumber = ({
             textColor="text-primary"
             extraClasses="hover:text-white"
             contentClasses="flex-row-reverse"
+            padding={BUTTON_PAD}
             onClick={() => {
               reset();
               setDialogData({ dialogModal: false, dialogDataDetails: {} });
@@ -348,6 +398,7 @@ const AssignDIDNumber = ({
             textColor="text-white"
             extraClasses="hover:text-white"
             contentClasses="flex-row-reverse"
+            padding={BUTTON_PAD}
           />
         </div>
       </form>

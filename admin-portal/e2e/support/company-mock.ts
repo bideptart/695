@@ -84,3 +84,53 @@ export const memberPage = (rows: Json[], body: Json | null): { rows: Json[]; tot
   });
   return { rows: ordered.slice((page - 1) * limit, page * limit), total: rows.length };
 };
+
+/*
+ * A company shaped like a real one that sends the drawers to their limits
+ * (e2e/18-drawers-short-screens): a sign-up that was never finished - no plan
+ * status at all (null, as the list sends it), payment not verified, no free
+ * number taken - with a long name, and an owner with a very long e-mail.
+ * Every field is one the admin company list sends (Admin/CompanyController,
+ * attributes), with MySQL's own shapes: a decimal wallet as a string, dates
+ * as null when there are none.
+ *
+ * `realShapedCompany({ email_verified: false })` is the same company the
+ * server counts as "registration pending" (SummaryLogsService): e-mail,
+ * payment and free number all false.
+ */
+export const REAL_SHAPED_UUID = "company-smart-education";
+export const REAL_SHAPED_NAME = "Smart Education System International Academy of Learning Pvt Ltd";
+export const REAL_SHAPED_EMAIL = "administrator.accounts-department@smart-education-system-international-academy.test.invalid";
+
+export const realShapedCompany = (overrides: Json = {}): Json => ({
+  uuid: REAL_SHAPED_UUID,
+  name: REAL_SHAPED_NAME,
+  created_at: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString(),
+  plan_status: null,
+  plan_uuid: null,
+  plan: null,
+  plan_duration: 1,
+  is_trial: "N",
+  identity_proofs: null,
+  plan_start_date: null,
+  plan_expiration_date: null,
+  licenses: 1,
+  revoked_license_count: 0,
+  amount: "0.00",
+  did_count: 0,
+  site_count: 0,
+  members_count: 1,
+  db_status: null,
+  purchase_plan_detail: null,
+  email_verified: true,
+  payment_verified: false,
+  free_did: false,
+  city: "Bengaluru",
+  state: "Karnataka",
+  country: "India",
+  ...overrides,
+});
+
+export const REAL_SHAPED_MEMBERS: Json[] = [
+  person(61, "Venkatasubramanian", "Ramachandran-Iyer", REAL_SHAPED_EMAIL, { role: "ADMIN", created_by: "COMPANY", phone: "+91 98450 12345" }),
+];
