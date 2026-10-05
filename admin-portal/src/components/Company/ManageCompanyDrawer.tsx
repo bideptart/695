@@ -118,22 +118,12 @@ const historyDetail = (row, planName) => {
   return "";
 };
 
-/* Inputs and buttons at their own size at every width: the shared input and
-   button size themselves by breakpoints this build does not have below 640px,
-   where they came out about 20px high. */
+/* Inputs and buttons at one size at every width, a step above the shared
+   input's own (py-1.5 below 1500 px), to sit level with the drawer's docked
+   buttons. (They were also the workaround for the xs:/xxl: screens the
+   stylesheet did not have; index.css defines those now.) */
 export const FIELD_PAD = "py-2";
 export const BUTTON_PAD = "px-4 py-2";
-
-/* The shared input gives a number box the pattern "[0-9.-]*". Chrome compiles
-   a pattern with the v flag, where a bare "-" in a class is not allowed, so it
-   reports that pattern as an invalid regular expression - a console error -
-   whenever it checks the box (scrolling the drawer to a plan can be enough).
-   The same characters, escaped as the v flag wants, given to the box itself
-   as it is put on the page; what the box accepts is the shared input's own
-   filtering, unchanged. */
-export const validNumberPattern = (input) => {
-  if (input && input.getAttribute("pattern") === "[0-9.-]*") input.setAttribute("pattern", "[0-9.\\-]*");
-};
 
 export const Field = ({ label, children, hint = "" }) => (
   <div className="flex min-w-0 flex-col gap-1">
@@ -491,7 +481,7 @@ const ManageCompanyDrawer = ({ initialData }) => {
           <label className="flex items-center gap-2">
             <span className="text-sm font-medium text-grey-900">Seats</span>
             <TextInput
-              ref={validNumberPattern}
+             
               type="number"
               min={1}
               step={1}
@@ -659,7 +649,7 @@ const ManageCompanyDrawer = ({ initialData }) => {
           </Field>
           <div className="min-w-[10rem] flex-1">
             <Field label="Amount ($)" hint={fundsError || (amountNum > 0 ? `New balance ${money(newBalance)}` : `Balance ${money(balance)}`)}>
-              <TextInput ref={validNumberPattern} type="number" min={0.01} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" padding={FIELD_PAD} />
+              <TextInput type="number" min={0.01} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" padding={FIELD_PAD} />
             </Field>
           </div>
         </div>

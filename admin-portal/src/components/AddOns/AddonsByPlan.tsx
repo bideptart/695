@@ -57,7 +57,8 @@ const CHIP: Record<string, string> = {
   "not-sold": "bg-[#fbeaea] text-[#9c1f15]",
 };
 const GridCellWords = ({ view }: { view: CellView }) => (
-  <span className="flex min-w-0 flex-col items-start gap-0.5">
+  /* The chip and what it is stored as, on one line where they fit. */
+  <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
     <span
       className={`max-w-full truncate rounded-md px-1.5 py-0.5 text-[12.5px] leading-4 ${
         CHIP[view.kind] ?? (view.light ? "bg-[#f2f5f9] font-normal text-grey-700" : "bg-[#eaf2ff] font-semibold text-[#1f4f9c]")
@@ -66,7 +67,7 @@ const GridCellWords = ({ view }: { view: CellView }) => (
     >
       {view.text}
     </span>
-    <span className="text-[11px] text-grey-700">{view.setting}</span>
+    <span className="text-[11px] leading-4 text-grey-700">{view.setting}</span>
   </span>
 );
 import { failureKind, ListEmpty, ListFailed, ListLoading, ListRefused } from "../ListState";
@@ -243,7 +244,7 @@ const AddonsByPlan = () => {
                 Plan
               </th>
               {addons.map((addon) => (
-                <th key={addon.uuid} scope="col" className="sticky top-0 z-20 w-[15rem] min-w-[15rem] border-b border-r border-grey-300 bg-grey-100 px-3 py-2 text-left align-top font-normal last:border-r-0">
+                <th key={addon.uuid} scope="col" className="sticky top-0 z-20 w-[14rem] min-w-[14rem] border-b border-r border-grey-300 bg-grey-100 px-3 py-2 text-left align-top font-normal last:border-r-0">
                   <span className="block break-words text-[13px] font-semibold text-grey-900">{addon.name}</span>
                   <span className="mt-1 flex flex-wrap items-center gap-1">
                     <Badge tone={addon.sale.onSale ? "green" : addon.sale.label === "Deactivated" ? "red" : "amber"} title={addon.sale.why ?? undefined}>
@@ -302,8 +303,8 @@ const AddonsByPlan = () => {
                     const own = givenNumber(addon.row.price);
                     const stored = storedView(addon, plan.uuid);
                     return (
-                      <td key={addon.uuid} className={`w-[15rem] min-w-[15rem] border-b border-r border-grey-300 px-3 py-2 align-top last:border-r-0 ${isChanged ? "bg-primary/10" : plan.active ? "" : "bg-red/5"}`}>
-                        <span className="flex min-w-0 flex-col gap-1.5">
+                      <td key={addon.uuid} className={`w-[14rem] min-w-[14rem] border-b border-r border-grey-300 px-2.5 py-1.5 align-top last:border-r-0 ${isChanged ? "bg-primary/10" : plan.active ? "" : "bg-red/5"}`}>
+                        <span className="flex min-w-0 flex-col gap-1">
                           <GridCellWords view={cellView(addon, plan.uuid, edits)} />
                           <OverrideControl
                             name={`grid-${column}-${plan.uuid}`}
@@ -315,6 +316,7 @@ const AddonsByPlan = () => {
                             invalid={!!problem}
                             disabled={saver.isSaving}
                             defaultPrice={addon.price.set && own !== null ? `its own: ${money(own)}` : ""}
+                            compact
                           />
                           {isChanged ? (
                             <span className="flex flex-wrap items-center gap-x-2 text-[12px] font-semibold text-primary-900">

@@ -24,14 +24,17 @@ export interface OverrideControlProps {
   /* The add-on's own price, shown in the empty own-price box: what applies
      when the plan is given none of its own. */
   defaultPrice?: string;
+  /* Smaller, for a grid of many: the same three choices and the same own-price
+     box (still shown only for "Add-on"), a size down. */
+  compact?: boolean;
 }
 
-const OverrideControl = ({ name, label, state, ownPrice, onState, onOwnPrice, invalid = false, disabled = false, defaultPrice = "" }: OverrideControlProps) => (
+const OverrideControl = ({ name, label, state, ownPrice, onState, onOwnPrice, invalid = false, disabled = false, defaultPrice = "", compact = false }: OverrideControlProps) => (
   /* `relative`: the radio buttons are hidden by being taken out of the flow,
      and something taken out of the flow belongs to the nearest positioned box
      above it. Without one here they belong to the page, and a long list of
      these controls inside a scrolling box makes the PAGE scroll. */
-  <div className="relative flex min-w-0 flex-col gap-1.5">
+  <div className={`relative flex min-w-0 flex-col ${compact ? "gap-1" : "gap-1.5"}`}>
     <div role="radiogroup" aria-label={label} className={`inline-flex max-w-full flex-wrap self-start overflow-hidden rounded-lg border border-grey-400 ${disabled ? "opacity-60" : ""}`}>
       {OVERRIDE_STATES.map((option) => {
         const on = state === option.value;
@@ -39,7 +42,7 @@ const OverrideControl = ({ name, label, state, ownPrice, onState, onOwnPrice, in
           <label
             key={option.value}
             title={option.hint}
-            className={`border-r border-grey-400 px-2.5 py-1 text-[12px] font-semibold last:border-r-0 focus-within:ring-2 focus-within:ring-primary/40 ${disabled ? "cursor-not-allowed" : "cursor-pointer"} ${on ? "bg-primary text-white" : "bg-white text-grey-900 hover:bg-primary/5"}`}
+            className={`border-r border-grey-400 font-semibold last:border-r-0 ${compact ? "px-2 py-0.5 text-[11.5px] leading-5" : "px-2.5 py-1 text-[12px]"} focus-within:ring-2 focus-within:ring-primary/40 ${disabled ? "cursor-not-allowed" : "cursor-pointer"} ${on ? "bg-primary text-white" : "bg-white text-grey-900 hover:bg-primary/5"}`}
           >
             <input type="radio" name={name} className="sr-only" checked={on} disabled={disabled} onChange={() => onState(option.value)} />
             {option.label}
@@ -48,7 +51,7 @@ const OverrideControl = ({ name, label, state, ownPrice, onState, onOwnPrice, in
       })}
     </div>
     {state === "ADD_ON" ? (
-      <label className="flex items-center gap-1.5 text-[12px] text-grey-800">
+      <label className={`flex items-center gap-1.5 text-grey-800 ${compact ? "text-[11.5px]" : "text-[12px]"}`}>
         <span className="whitespace-nowrap">Own price $</span>
         <input
           type="text"
@@ -59,7 +62,7 @@ const OverrideControl = ({ name, label, state, ownPrice, onState, onOwnPrice, in
           placeholder={defaultPrice || "the add-on's own"}
           aria-label={`${label}: own price. Empty: the add-on's own price.`}
           aria-invalid={invalid}
-          className={`w-32 min-w-0 rounded-md border bg-white px-2 py-1 text-[12px] text-grey-900 placeholder:text-grey-600 placeholder:normal-case! focus:border-primary focus:outline-none disabled:bg-grey-300 ${invalid ? "border-red" : "border-grey-400"}`}
+          className={`min-w-0 rounded-md border bg-white text-grey-900 ${compact ? "w-28 px-1.5 py-0.5 text-[11.5px]" : "w-32 px-2 py-1 text-[12px]"} placeholder:text-grey-600 placeholder:normal-case! focus:border-primary focus:outline-none disabled:bg-grey-300 ${invalid ? "border-red" : "border-grey-400"}`}
         />
       </label>
     ) : null}

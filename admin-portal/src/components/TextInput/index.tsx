@@ -189,7 +189,8 @@ const TextInput: FC<TextInputProps> = forwardRef<
               ref={ref as React.Ref<HTMLInputElement>}
               type={type === "number" ? "text" : type} // Use text type for better control
               inputMode={type === "number" ? "decimal" : undefined}
-              pattern={type === "number" ? "[0-9.-]*" : undefined}
+              /* The hyphen escaped: the browser checks a pattern with the v flag, where a bare "-" in a class is an invalid expression (a console error). */
+              pattern={type === "number" ? "[0-9.\\-]*" : undefined}
               placeholder={placeholder}
               value={value}
               onInput={handleInput}

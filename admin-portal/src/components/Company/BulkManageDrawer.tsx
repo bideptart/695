@@ -22,7 +22,6 @@ import {
   parseDay,
   previewExpiry,
   todayUtc,
-  validNumberPattern,
   ymd,
 } from "./ManageCompanyDrawer";
 
@@ -257,7 +256,7 @@ const BulkManageDrawer = ({ companies: initialCompanies = [] }) => {
                   </Chip>
                   {seatsMode === "set" ? (
                     <div className="w-24">
-                      <TextInput ref={validNumberPattern} type="number" value={seats} onChange={(e) => setSeats(e.target.value)} padding={FIELD_PAD} />
+                      <TextInput type="number" value={seats} onChange={(e) => setSeats(e.target.value)} padding={FIELD_PAD} />
                     </div>
                   ) : null}
                 </div>
@@ -343,7 +342,7 @@ const BulkManageDrawer = ({ companies: initialCompanies = [] }) => {
                 </Field>
                 <div className="min-w-[10rem] flex-1">
                   <Field label="Amount per company ($)" hint={amountError}>
-                    <TextInput ref={validNumberPattern} type="number" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" padding={FIELD_PAD} />
+                    <TextInput type="number" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" padding={FIELD_PAD} />
                   </Field>
                 </div>
               </div>

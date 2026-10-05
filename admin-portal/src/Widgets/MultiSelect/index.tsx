@@ -98,11 +98,12 @@ const MultiSelect: React.FC<MultiSelectProps> = ({
             } min-w-28 flex justify-between items-center w-full bg-white border text-grey-700 hover:bg-white shadow-sm px-1 font-normal min-h-9 rounded-lg cursor-pointer`}
           onClick={() => setIsOpen(!isOpen)}
         >
-          <div className="flex gap-2 max-h-9 overflow-auto flex-wrap">
+          {/* One chip at most ("n options selected"), on one line: the box never scrolls inside a form that does. */}
+          <div className="flex min-w-0 max-h-9 flex-nowrap gap-2 overflow-hidden">
             {selectedOptions.length > 0 ? (
 
-              <div className="inline-flex items-center rounded-lg bg-grey-300 px-2 py-1 text-sm font-medium text-grey-900 ring-1 ring-inset ring-grey-300 gap-1 capitalize">
-                <span className="flex items-center gap-1"><p>{selectedOptions.length} {selectedOptions?.length == 1 ? "option" : "options"} Selected</p>
+              <div className="inline-flex min-w-0 items-center rounded-lg bg-grey-300 px-2 py-1 text-sm font-medium text-grey-900 ring-1 ring-inset ring-grey-300 gap-1 capitalize">
+                <span className="flex min-w-0 items-center gap-1"><p className="truncate whitespace-nowrap">{selectedOptions.length} {selectedOptions?.length == 1 ? "option" : "options"} Selected</p>
                   <button
                     disabled={disabled}
                     onClick={(e) => {

@@ -1,6 +1,15 @@
 @import "tailwindcss";
 
 @theme {
+  /* The two screens tailwind.config.ts names that Tailwind does not have:
+     the stylesheet never loads that file (there is no @config), so every
+     xs: and xxl: class in the source was silently dropped - below 640 px the
+     shared input and button lost their padding. Only these two are taken
+     from it: its sm/md/lg/xl (768/1024/1280/1500) differ from Tailwind's own
+     (640/768/1024/1280), which every screen is built and tested against. */
+  --breakpoint-xs: 280px;
+  --breakpoint-xxl: 1600px;
+
   --color-primary: #009fc9;
   --color-primary-500: #157a93;
   --color-primary-600: #eff8ff;
