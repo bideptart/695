@@ -10,7 +10,6 @@
 import { dayWords, knownCount, knownFlag, knownNumber, knownText } from "../BackOffice/words";
 import { CYCLES } from "../../lib/planState";
 import type { PillTone } from "../BackOffice/Pill";
-import { companyStatus, type CompanyStatusTone } from "./companyStatus";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -26,24 +25,39 @@ const todayUtc = (now: Date): number => Date.UTC(now.getUTCFullYear(), now.getUT
 export interface RowStatus {
   word: string;
   tone: PillTone;
-  /** Why the word, for the tooltip - with the stored value when it is none of the four. */
+  /** Said on hover: what the word stands for, and the raw value when it is not one of the four. */
   title: string;
+  kind: "active" | "expired" | "suspended" | "deactivated" | "registration-pending" | "none";
 }
 
-const STATUS_TONE: Record<CompanyStatusTone, PillTone> = { good: "green", bad: "red", warn: "amber", off: "slate", pending: "amber", unknown: "slate" };
+/** The admin API's own `registration_pending` (SummaryLogsService.companySummaryLogs):
+    { payment_verified: false, free_did: false, email_verified: false }. */
+export const isRegistrationPending = (row: Record<string, unknown>): boolean =>
+  knownFlag(row.payment_verified) === false && knownFlag(row.free_did) === false && knownFlag(row.email_verified) === false;
 
-/* The back office's one status rule (companyStatus), the same words as the
-   Manage drawers. The list row carries `plan_status` only: whether an
-   INACTIVE company was suspended or deactivated is in its history, which the
-   list does not read - so it is "Inactive" here (the Manage drawer, which
-   reads the history, says which). A status that is none of the four is
-   "Registration pending" by the server's own rule, or "No status". An active
-   company on a trial is "Trial" on the list. */
-export const statusOf = (row: Record<string, unknown>): RowStatus => {
-  const status = companyStatus(row);
-  if (status.key === "ACTIVE" && knownFlag(row.is_trial) === true) return { word: "Trial", tone: "blue", title: "Active, on a trial: its users can sign in." };
-  return { word: status.word, tone: STATUS_TONE[status.tone], title: status.title };
+/**
+ * A company's status in words - the ONE rule, shared with the Manage drawer:
+ *   ACTIVE -> Active, EXPIRED -> Expired, SUSPENDED -> Suspended,
+ *   INACTIVE -> Deactivated (STATUS_WORD); any other value, or none ->
+ *   "Registration pending" when the server's registration_pending rule matches
+ *   the row, else "No status" - never a bare dash - with the raw value said.
+ */
+export const statusWords = (row: Record<string, unknown>): RowStatus => {
+  const raw = knownText(row.plan_status);
+  const status = (raw ?? "").toUpperCase();
+  if (status === "ACTIVE") return { word: "Active", tone: "green", title: "Active: users can sign in", kind: "active" };
+  if (status === "EXPIRED") return { word: "Expired", tone: "red", title: "Expired: the plan ended and was not renewed", kind: "expired" };
+  if (status === "SUSPENDED") return { word: "Suspended", tone: "amber", title: "Suspended: users are signed out", kind: "suspended" };
+  if (status === "INACTIVE") return { word: "Deactivated", tone: "slate", title: "Deactivated: switched off by an administrator or by the billing rules", kind: "deactivated" };
+  const sent = raw === null ? "the server sent no status" : `the server sent the status "${raw}"`;
+  if (isRegistrationPending(row)) {
+    return { word: "Registration pending", tone: "amber", title: `Registration pending: no e-mail check, payment or number yet (${sent})`, kind: "registration-pending" };
+  }
+  return { word: "No status", tone: "slate", title: `No status: ${sent}`, kind: "none" };
 };
+
+/** Kept for the list's cells: the same as statusWords. */
+export const statusOf = statusWords;
 
 /* ---- the plan period -------------------------------------------------------------- */
 

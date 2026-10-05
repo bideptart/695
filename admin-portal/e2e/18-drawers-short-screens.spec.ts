@@ -370,7 +370,7 @@ test.describe("Short screens - Manage company", () => {
     const pill = d.getByTestId("company-status");
     /* E-mail verified, payment not: not the server's "registration pending" - and no status stored. */
     await expect(pill).toHaveText("No status");
-    await expect(pill).toHaveAttribute("title", /none of Active, Expired, Suspended or Deactivated/);
+    await expect(pill.locator("[title]").first()).toHaveAttribute("title", /^No status: the server sent no status/);
     await expect(d.getByTestId("company-heading")).not.toContainText("—");
 
     /* E-mail, payment and the free number all still to do: the server's own rule. */
@@ -443,6 +443,60 @@ test.describe("Short screens - Manage company", () => {
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-expanded", was === "true" ? "false" : "true");
   });
+});
+
+/* ---- Close, at every width a back office is opened at ------------------------------------ */
+
+/* Held here since the Companies list's own spec stopped holding the drawers
+   (17-companies at fbf0b4e6): the close button of every Manage drawer is inside
+   the panel, in the window, the top element where it is pressed, 36px, and
+   closes the drawer - opened from the table, or from a card below 1024px. */
+const CLOSE_WIDTHS: Size[] = [
+  { width: 390, height: 844 },
+  { width: 768, height: 1024 },
+  { width: 1024, height: 768 },
+  { width: 1100, height: 760 },
+  { width: 1280, height: 800 },
+  { width: 1366, height: 768 },
+  { width: 1440, height: 900 },
+  { width: 1600, height: 900 },
+  { width: 1920, height: 1080 },
+  { width: 1366, height: 625 },
+  { width: 1280, height: 600 },
+];
+
+test.describe("Drawers - Close is inside the panel at every width", () => {
+  test.skip(SHOT_TAG === "before", "Pictures of an old build only (E2E_SHOT_TAG=before).");
+  test.beforeEach(async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+  });
+
+  for (const size of CLOSE_WIDTHS) {
+    test(`at ${size.width}x${size.height}: Close is inside the panel, in reach, and closes it`, async ({ page, office }) => {
+      await page.setViewportSize(size);
+      await office.open("/companies");
+      const entries = page.getByRole("main").locator("tbody tr:visible, ul[aria-label='Companies'] > li:visible");
+      await entries.filter({ hasText: "Acme Dental Group" }).getByRole("button", { name: "Manage" }).click();
+      const panel = drawer(page);
+      await expect(panel.getByRole("heading", { name: "Acme Dental Group" })).toBeVisible();
+      await settle(page, 350);
+      const close = panel.getByRole("button", { name: "Close", exact: true });
+      const at = await close.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const p = (el.closest("#drawer-example") as HTMLElement).getBoundingClientRect();
+        const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return {
+          inside: r.left >= p.left && r.right <= p.right && r.top >= p.top,
+          inWindow: r.left >= 0 && r.right <= window.innerWidth && r.top >= 0,
+          onTop: top === el || el.contains(top),
+          size: Math.round(r.width),
+        };
+      });
+      expect(at).toEqual({ inside: true, inWindow: true, onTop: true, size: 36 });
+      await close.click();
+      await expect(page.locator(OPEN_PANEL)).toHaveCount(0);
+    });
+  }
 });
 
 /* ---- Manage selected ----------------------------------------------------------------- */

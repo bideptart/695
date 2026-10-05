@@ -14,6 +14,7 @@ import { manageTabs, unsavedTabsQuestion } from "@/lib/unsavedTabs";
 import { useLeaveGuard } from "@/lib/useLeaveGuard";
 import { knownFlag } from "../BackOffice/words";
 import CompanyIdentity, { CompanyHeading, IdentityDetailsProvider } from "./CompanyIdentity";
+import { Pill } from "../BackOffice/Pill";
 import { companyStatus, STATUS_WORDS } from "./companyStatus";
 import {
   companyOpsFunds,
@@ -89,15 +90,6 @@ export const previewStatus = ({ status, expiry }) => {
   return s;
 };
 
-/* The pill's colour, by the status's tone (companyStatus). */
-const TONE_STYLE = {
-  good: "bg-green/10 text-green",
-  bad: "bg-red/10 text-red",
-  warn: "bg-orange/10 text-orange",
-  off: "bg-grey-300 text-grey-700",
-  pending: "bg-primary-600 text-primary-900 ring-1 ring-inset ring-[#cdeaf4]",
-  unknown: "bg-[#eef1f5] text-[#475467] ring-1 ring-inset ring-[#d7dde6]",
-};
 export const STATUS_WORD = STATUS_WORDS;
 
 const ACTION_WORD = {
@@ -292,10 +284,9 @@ const ManageCompanyDrawer = ({ initialData }) => {
      action in the history says which. */
   const lastStatusAction = history.find((r) => String(r?.action).startsWith("status:"));
   const storedStatus = String(company?.plan_status || "").toUpperCase();
-  /* In words, never a bare dash: a status that is none of the four is
-     "Registration pending" by the server's own rule, or "No status". */
+  /* In words, never a bare dash - the list's one rule (companyRow.statusWords),
+     with Suspended read from the history and the days overdue. */
   const status = companyStatus(company, { lastStatusAction: lastStatusAction?.action ?? null });
-  const displayStatus = status.key;
 
   const expiry = parseDay(company?.plan_expiration_date);
   const daysLeft = expiry ? Math.round((expiry.getTime() - todayUtc().getTime()) / DAY) : null;
@@ -436,8 +427,10 @@ const ManageCompanyDrawer = ({ initialData }) => {
   );
 
   const statusPill = (
-    <span className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${TONE_STYLE[status.tone]}`} title={status.title} data-testid="company-status" data-status={displayStatus}>
-      {status.text}
+    <span className="inline-flex shrink-0" data-testid="company-status" data-kind={status.kind}>
+      <Pill tone={status.tone} title={status.title}>
+        {status.text}
+      </Pill>
     </span>
   );
 

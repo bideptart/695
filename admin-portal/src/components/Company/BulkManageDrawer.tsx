@@ -10,7 +10,7 @@ import { bulkPlanChangeLines, DEACTIVATED_REFUSED, heldSwitchesKept, planChangeB
 import { bulkTabs, runningQuestion, signature, unsavedTabsQuestion } from "@/lib/unsavedTabs";
 import { useLeaveGuard } from "@/lib/useLeaveGuard";
 import { companyOpsFunds, companyOpsPlan, companyOpsStatus, companyOpsValidity } from "./action";
-import { companyStatus } from "./companyStatus";
+import { statusWords } from "./companyRow";
 import {
   ActionFooter,
   Chip,
@@ -47,11 +47,11 @@ const STATUS_ACTIONS = [
   { key: "INACTIVE", label: "Deactivate" },
 ];
 
-/* Each company's status as the Companies list says it (companyStatus, the one
-   rule): the list rows carry the stored status only, so suspended and
-   deactivated are both "Inactive"; a status that is none of the four is said
-   in words, never a dash. */
-const rowStatus = (c) => companyStatus(c).word;
+/* Each company's status as the Companies list says it (companyRow.statusWords,
+   the one rule): the rows carry the stored status only, so a suspended
+   company reads as the list reads it; a status that is none of the four is
+   "Registration pending" or "No status", never a dash. */
+const rowStatus = (c) => statusWords(c).word;
 const plural = (n, word) => `${n} ${n === 1 ? word : word === "company" ? "companies" : `${word}s`}`;
 
 const BulkManageDrawer = ({ companies: initialCompanies = [] }) => {

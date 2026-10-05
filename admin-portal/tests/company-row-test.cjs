@@ -6,16 +6,24 @@ let pass = 0, fail = 0;
 const t = (n, c) => { c ? pass++ : fail++; console.log(`    ${c ? 'PASS' : 'FAIL'}  ${n}`); };
 const NOW = new Date(Date.UTC(2026, 9, 5, 9, 0, 0));
 
-console.log('  --- status ---');
-t('active', R.statusOf({ plan_status: 'ACTIVE', is_trial: 'N' }).word === 'Active' && R.statusOf({ plan_status: 'ACTIVE' }).tone === 'green');
-t('active on a trial is Trial', R.statusOf({ plan_status: 'ACTIVE', is_trial: 'Y' }).word === 'Trial');
-t('expired', R.statusOf({ plan_status: 'EXPIRED' }).word === 'Expired' && R.statusOf({ plan_status: 'EXPIRED' }).tone === 'red');
-t('inactive (the row cannot tell suspended from deactivated)', R.statusOf({ plan_status: 'INACTIVE' }).word === 'Inactive');
-t('suspended when the server says so', R.statusOf({ plan_status: 'SUSPENDED' }).word === 'Suspended');
-/* One rule with the Manage drawers (companyStatus): none of the four is "No status", or the server's "Registration pending". */
-t('no status is said in words, never a dash', R.statusOf({}).word === 'No status');
-t('another word is No status, with the stored value in the title', R.statusOf({ plan_status: 'PENDING' }).word === 'No status' && /"PENDING"/.test(R.statusOf({ plan_status: 'PENDING' }).title));
-t('e-mail, payment and the free number all still to do: Registration pending', R.statusOf({ plan_status: null, email_verified: false, payment_verified: false, free_did: false }).word === 'Registration pending');
+console.log('  --- status: the one rule shared with the Manage drawer ---');
+const W = R.statusWords;
+t('active', W({ plan_status: 'ACTIVE', is_trial: 'N' }).word === 'Active' && W({ plan_status: 'ACTIVE' }).tone === 'green');
+t('a trial is still Active (the plan says Trial)', W({ plan_status: 'ACTIVE', is_trial: 'Y' }).word === 'Active');
+t('expired', W({ plan_status: 'EXPIRED' }).word === 'Expired' && W({ plan_status: 'EXPIRED' }).tone === 'red');
+t('suspended', W({ plan_status: 'SUSPENDED' }).word === 'Suspended');
+t('inactive is Deactivated, as STATUS_WORD says', W({ plan_status: 'INACTIVE' }).word === 'Deactivated');
+t('lower case is read too', W({ plan_status: 'active' }).word === 'Active');
+let u = W({ plan_status: null, email_verified: false, payment_verified: 0, free_did: false });
+t('no status and nothing verified is Registration pending (the server\'s own rule)', u.word === 'Registration pending' && u.kind === 'registration-pending');
+t('and says the server sent no status', /sent no status/.test(u.title));
+u = W({ plan_status: 'PENDING', email_verified: true, payment_verified: false, free_did: false });
+t('another value with something verified is No status', u.word === 'No status' && u.kind === 'none');
+t('with the raw value in its title', /"PENDING"/.test(u.title));
+u = W({ plan_status: '', email_verified: null, payment_verified: false, free_did: false });
+t('a flag not sent does not make the rule match', u.word === 'No status');
+t('never a bare dash', [W({}), W({ plan_status: '---' })].every((x) => x.word && x.word !== '—' && x.word !== '---'));
+t('the rule on its own', R.isRegistrationPending({ email_verified: 0, payment_verified: 'N', free_did: false }) && !R.isRegistrationPending({ email_verified: 1, payment_verified: 0, free_did: 0 }));
 
 console.log('  --- the plan period ---');
 let p = R.periodOf({ plan_start_date: '2026-09-23', plan_expiration_date: '2026-10-23' }, NOW);

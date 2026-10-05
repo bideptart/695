@@ -4,15 +4,17 @@
  * The table puts every cell inside a <p>, so these are spans throughout.
  */
 import { Pill } from "../BackOffice/Pill";
-import { moneyOf, periodOf, planOf, seatsOf, statusOf } from "./companyRow";
+import { moneyOf, periodOf, planOf, seatsOf, statusWords } from "./companyRow";
 
 type Row = Record<string, unknown>;
 
 export const StatusCell = ({ row }: { row: Row }) => {
-  const status = statusOf(row);
+  const status = statusWords(row);
+  const period = status.kind === "expired" ? periodOf(row) : null;
+  const overdue = period && period.days !== null && period.days < 0 ? `, ${-period.days} ${period.days === -1 ? "day" : "days"} overdue` : "";
   return (
-    <span className="inline-flex" data-testid="company-status">
-      <Pill tone={status.tone} title={status.title}>
+    <span className="inline-flex max-w-full" data-testid="company-status" data-kind={status.kind}>
+      <Pill tone={status.tone} title={`${status.title}${overdue}`}>
         {status.word}
       </Pill>
     </span>
