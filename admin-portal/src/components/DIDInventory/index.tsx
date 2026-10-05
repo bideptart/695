@@ -173,34 +173,41 @@ const rowKey = (row: StockRow) => row.key;
 const LEVELS_KEY = ["didInventoryLevels"];
 const readLevels = async () => readStockLevels(await getInventoryLevels());
 
-/* One total: its name and its figure on one line, in a slot of a fixed
-   height - the same while the figure is on its way as when it is there, so
-   nothing under the totals moves when they land. What the figure counts is in
-   the tooltip. */
+/* One figure: a dot in its state's colour, its name and its count, in a
+   chip of a fixed height - the same while the figure is on its way as when it
+   is there, so nothing under the figures moves when they land. What it counts
+   is in the tooltip, and a figure that carries a rule says it ("never back on
+   sale"). */
 const Tile = ({
   label,
   value,
   note,
   loading,
+  dot,
+  rule,
   className = "",
 }: {
   label: string;
   value: string | null;
   note: string;
   loading: boolean;
+  dot?: string;
+  rule?: string;
   className?: string;
 }) => (
-  <div className={`flex h-9 min-w-0 items-center gap-2 ${className}`} title={`${label}: ${note}`} data-tile>
-    <span className="min-w-0 truncate text-[11px] font-semibold uppercase tracking-[0.06em] text-grey-700">{label}</span>
-    <span className="flex h-6 shrink-0 items-center text-[15px] font-semibold leading-6 tabular-nums text-secondary">
+  <div className={`flex h-9 min-w-0 shrink items-center gap-2 rounded-lg border border-[#e4e9f1] bg-white px-2.5 ${className}`} title={`${label}: ${note}`} data-tile>
+    {dot ? <i aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${dot}`} /> : null}
+    <span className="min-w-0 truncate text-[12px] font-medium text-grey-800">{label}</span>
+    <span className="flex h-6 shrink-0 items-center text-[14px] font-semibold leading-6 tabular-nums text-secondary">
       {loading ? (
-        <span aria-hidden="true" className="block h-3.5 w-12 animate-pulse rounded bg-[#eef1f5]" />
+        <span aria-hidden="true" className="block h-3.5 w-10 animate-pulse rounded bg-[#eef1f5] motion-reduce:animate-none" />
       ) : value === null ? (
-        <span className="text-[13px] font-medium text-grey-700">Not sent</span>
+        <span className="text-[12.5px] font-medium text-grey-700">Not sent</span>
       ) : (
         value
       )}
     </span>
+    {rule ? <span className="hidden truncate text-[11.5px] text-grey-700 min-[1440px]:inline">{rule}</span> : null}
   </div>
 );
 
@@ -296,21 +303,23 @@ const StockTotals = memo(
     const figure = (value: number | null | undefined) => (value === null || value === undefined ? null : countWords(value));
     return (
       <div className="flex shrink-0 flex-col gap-2">
-        {/* One compact row from 1024 px: the totals are a line to glance at, not a block that pushes the list down. */}
-        <div
-          className="grid shrink-0 grid-cols-2 gap-x-5 rounded-xl border border-grey-300 bg-white px-4 py-0.5 sm:grid-cols-3 lg:flex lg:flex-wrap lg:justify-between lg:gap-x-6"
-          data-testid="stock-totals"
-        >
-          <Tile loading={loading} label="Sold, in use" value={figure(totals?.inUse)} note="routed to a person or a call flow" />
-          <Tile loading={loading} label="Not in use" value={figure(totals?.notInUse)} note="on the shelf, held, or routed to nobody" />
-          <Tile loading={loading} label="Expired" value={figure(totals?.expired)} note="not on sale" />
-          <Tile loading={loading} label="Released" value={figure(totals?.released)} note="not on sale" />
+        {/* The figures, one wrapping row of chips: the line to glance at, not a block that pushes the list down. */}
+        {/* From 1024 px one line that never wraps (a chip shrinks and its name is cut, never the figure): the
+            row is the same height while the figures are on their way as when they are there, so the list under it does not move. */}
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5 lg:flex-nowrap" data-testid="stock-totals">
+          <Tile loading={loading} dot="bg-[#64748b]" label="Sold, in use" value={figure(totals?.inUse)} note="routed to a person or a call flow" />
+          <Tile loading={loading} dot="bg-[#12805c]" label="Not in use" value={figure(totals?.notInUse)} note="on the shelf, held, or routed to nobody" />
+          {/* Always in their place - "Not sent" when the server does not count them - so nothing moves when the figures land. */}
+          <Tile loading={loading} dot="bg-[#b07d18]" label="Held" value={figure(totals?.held)} note="in a checkout now - part of not in use" />
+          <Tile loading={loading} dot="bg-[#b42318]" label="Failed" value={figure(totals?.failed)} note="the carrier order did not complete" />
+          <Tile loading={loading} dot="bg-[#cbd5e1]" label="Expired" value={figure(totals?.expired)} note="not on sale" rule="not on sale" />
+          <Tile loading={loading} dot="bg-[#cbd5e1]" label="Released" value={figure(totals?.released)} note="never back on sale" rule="never back on sale" />
           <Tile
             loading={loading}
             label="Carrier cost"
             value={totals ? moneyWords(totals.monthly) : null}
             note="a month, for the numbers still held"
-            className="col-span-2 sm:col-span-1"
+            className="sm:ml-auto"
           />
         </div>
         {regionsOpen ? <ByRegion stock={stock} /> : null}
@@ -336,8 +345,8 @@ const Tabs = memo(({ tabs, value, known, onChange }: { tabs: StockTab[]; value: 
           aria-selected={active}
           disabled={!known && tab.value !== ""}
           onClick={() => onChange(tab.value)}
-          className={`flex h-8 items-center gap-1.5 rounded-lg border px-2 text-[12.5px] font-medium ${
-            active ? "border-primary bg-primary/10 text-primary-900" : "border-grey-300 bg-white text-grey-800 hover:border-primary"
+          className={`flex h-8 items-center gap-1.5 rounded-full border px-3 text-[12.5px] font-medium transition-colors motion-reduce:transition-none ${
+            active ? "border-primary bg-primary-600 text-primary-900" : "border-[#dfe7f0] bg-white text-grey-800 hover:border-primary"
           }`}
         >
           {tab.label}
@@ -513,6 +522,9 @@ const StockNumbers = memo(() => {
         notice={notice}
         skeletonRows={12}
         showing={showing}
+        /* Five rows at the least: on a laptop with the browser's bars (1280x600) the
+           list then fits under the figures without the page scrolling too. */
+        minRows={5}
       />
 
       {/* Under the table, where its arrival moves no row. */}
@@ -558,7 +570,7 @@ const DIDInventory = () => {
 
   return (
     <section
-      className="flex h-full min-h-0 w-full min-w-0 flex-col gap-2.5 overflow-y-auto overflow-x-hidden bg-white p-3 lg:p-4"
+      className="flex h-full min-h-0 w-full min-w-0 flex-col gap-2 overflow-y-auto overflow-x-hidden bg-white p-3 lg:px-4 lg:py-3"
       data-testid="number-stock"
     >
       <header className="flex shrink-0 flex-wrap items-baseline gap-x-4 gap-y-0.5">

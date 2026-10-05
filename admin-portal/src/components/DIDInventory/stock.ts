@@ -273,13 +273,17 @@ export interface StockLevel {
   notInUse: number | null;
   expired: number | null;
   released: number | null;
+  /** Part of "not in use": held in a checkout now. */
+  held: number | null;
+  /** The carrier order did not complete. */
+  failed: number | null;
   total: number | null;
 }
 
 export interface StockLevels {
   levels: StockLevel[];
   /** Each total is null when no level carried that count - never a made-up 0. */
-  totals: { inUse: number | null; notInUse: number | null; expired: number | null; released: number | null; monthly: number | null };
+  totals: { inUse: number | null; notInUse: number | null; expired: number | null; released: number | null; held: number | null; failed: number | null; monthly: number | null };
   /** The region filter's choices: the server's own region values. */
   regions: { value: string; label: string }[];
   /** The type filter's choices: the server's own type words. */
@@ -327,6 +331,8 @@ export const readStockLevels = (body: unknown): StockLevels | null => {
         notInUse: knownNumber(entry.free),
         expired: knownNumber(entry.expired),
         released: knownNumber(entry.released),
+        held: knownNumber(entry.held),
+        failed: knownNumber(entry.failed),
         total: knownNumber(entry.total),
       };
     });
@@ -354,6 +360,8 @@ export const readStockLevels = (body: unknown): StockLevels | null => {
       notInUse: sumOf(levels.map((level) => level.notInUse)),
       expired: sumOf(levels.map((level) => level.expired)),
       released: sumOf(levels.map((level) => level.released)),
+      held: sumOf(levels.map((level) => level.held)),
+      failed: sumOf(levels.map((level) => level.failed)),
       monthly: sumOf(monthly),
     },
     regions,
