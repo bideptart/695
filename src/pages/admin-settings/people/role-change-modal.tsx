@@ -91,6 +91,9 @@ const RoleChangeModal: FC<RoleChangeModalProps> = ({ open, setOpen, userData }) 
         type: 'success',
       });
       queryClient.invalidateQueries({ queryKey: ['fetchUsersList'] });
+      /* The People list no longer polls every 2 seconds, so it is told. */
+      queryClient.invalidateQueries({ queryKey: ['directoryPeople'] });
+      queryClient.invalidateQueries({ queryKey: ['directoryPersonScopes'] });
       invalidateRoleLists(queryClient);
       invalidateGlobalUsersDirectory(queryClient);
       setSearch('');
@@ -163,10 +166,10 @@ const RoleChangeModal: FC<RoleChangeModalProps> = ({ open, setOpen, userData }) 
   return (
     <Dialog open={open} onOpenChange={(val) => (val ? setOpen(true) : handleClose())}>
       <DialogContent
-        className="w-[760px] max-w-[calc(100%-2rem)] p-0 gap-0"
+        className="w-[760px] max-w-[calc(100%-2rem)] max-h-[calc(100dvh-2rem)] p-0 gap-0 flex flex-col overflow-hidden"
         showCloseButton={false}
       >
-        <div className="flex items-start justify-between p-5 border-b border-gray-200">
+        <div className="flex flex-none items-start justify-between p-5 border-b border-gray-200">
           <div className="flex flex-col gap-1">
             <h4 className="text-gray-900 text-lg font-semibold">Change role</h4>
             <p className="text-sm text-gray-500">
@@ -182,7 +185,7 @@ const RoleChangeModal: FC<RoleChangeModalProps> = ({ open, setOpen, userData }) 
           </button>
         </div>
 
-        <div className="p-4 border-b border-gray-200">
+        <div className="flex-none p-4 border-b border-gray-200">
           <Input
             placeholder="Search roles..."
             className="pl-10"
@@ -197,7 +200,7 @@ const RoleChangeModal: FC<RoleChangeModalProps> = ({ open, setOpen, userData }) 
           />
         </div>
 
-        <div className="max-h-[430px] overflow-y-auto p-3 flex flex-col gap-1.5">
+        <div className="flex-1 min-h-0 overflow-y-auto p-3 flex flex-col gap-1.5">
           {isLoading ? (
             <div className="w-full min-h-[180px] flex items-center justify-center">
               <Loader variant="blue" />
@@ -252,7 +255,7 @@ const RoleChangeModal: FC<RoleChangeModalProps> = ({ open, setOpen, userData }) 
           )}
         </div>
 
-        <div className="border-t border-gray-200 text-sm  bg-gray-50 px-6 py-4 flex items-center justify-between">
+        <div className="flex-none border-t border-gray-200 text-sm  bg-gray-50 px-6 py-4 flex items-center justify-between">
           <p className="text-gray-600 font-medium">
             Selected:{' '}
             <span className="text-gray-900">
@@ -264,8 +267,8 @@ const RoleChangeModal: FC<RoleChangeModalProps> = ({ open, setOpen, userData }) 
             <Button type="button" variant={'transparent'} onClick={handleClose}>
               Cancel
             </Button>
-            <Button type="button" variant={'outline'} onClick={handleSubmit} disabled={isPending}>
-              {isPending ? <Loader variant="blue" size="sm" /> : 'Save'}
+            <Button type="button" variant={'primary'} onClick={handleSubmit} disabled={isPending}>
+              {isPending ? <Loader variant="white" size="sm" /> : 'Save'}
             </Button>
           </div>
         </div>

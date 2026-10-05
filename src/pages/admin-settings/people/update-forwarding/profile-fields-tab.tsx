@@ -17,6 +17,7 @@ import {
 } from '@/lib/person-profile-fields';
 import { handleAlert } from '@/lib/utils';
 import { updateMemberForwading } from '@/services/api';
+import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
 
 /* Fill in one person's custom profile fields.
  *
@@ -40,9 +41,11 @@ interface ProfileFieldsTabProps {
   /** The person record the panel was hydrated from. Echoed back on save. */
   person: any;
   personName?: string;
+  /* Told whenever there are values not yet saved, so closing can ask first. */
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
-const ProfileFieldsTab = ({ person, personName }: ProfileFieldsTabProps) => {
+const ProfileFieldsTab = ({ person, personName, onDirtyChange }: ProfileFieldsTabProps) => {
   const queryClient = useQueryClient();
   const [values, setValues] = useState<Record<string, string>>({});
   const [touched, setTouched] = useState(false);
@@ -68,6 +71,11 @@ const ProfileFieldsTab = ({ person, personName }: ProfileFieldsTabProps) => {
 
   const stillMissing = missingRequired(definitions, values);
 
+  useEffect(() => {
+    onDirtyChange?.(touched);
+  }, [touched]);
+  useEffect(() => () => onDirtyChange?.(false), []);
+
   const { mutate: save, isPending } = useMutation({
     mutationFn: (payload: Record<string, any>) => updateMemberForwading(payload),
     onSuccess: () => {
@@ -76,7 +84,8 @@ const ProfileFieldsTab = ({ person, personName }: ProfileFieldsTabProps) => {
       /* The whole person is invalidated, not just this tab: forwarding,
          greetings and holidays read the same record, and a stale copy is how a
          later save is built on data that has already moved. */
-      queryClient.invalidateQueries({ queryKey: ['getUserList'] });
+      queryClient.invalidateQueries({ queryKey: ['fetchUsersList'] });
+      invalidateGlobalUsersDirectory(queryClient);
       queryClient.invalidateQueries({ queryKey: ['userTemplateList'] });
     },
     onError: (error: any) => {
@@ -170,10 +179,16 @@ const ProfileFieldsTab = ({ person, personName }: ProfileFieldsTabProps) => {
       })}
 
       <div className="flex items-center gap-3 pt-2">
-        <Button type="button" onClick={onSave} disabled={isPending || !touched}>
+        <Button type="button" onClick={onSave} disabled={isPending || !touched || !person?.uuid}>
           {isPending ? 'Saving…' : 'Save profile fields'}
         </Button>
-        {touched ? <span className="mcm-field-note">Not saved yet.</span> : null}
+        {touched ? (
+          <span className="mcm-field-note">Not saved yet.</span>
+        ) : (
+          <span className="mcm-field-note">
+            Saved straight away with this button; Save changes does not save these.
+          </span>
+        )}
       </div>
     </div>
   );

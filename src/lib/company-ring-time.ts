@@ -248,4 +248,26 @@ export const getRingTimeOptions = (
   return options.sort((a, b) => Number(a.value) - Number(b.value));
 };
 
+/**
+ * A stored or chosen ring time as whole seconds, or null when there is none.
+ *
+ * The switch reads `timeout` as `int(str(timeout))`, so it must be a plain
+ * number. Records saved by the old drawer hold it wrapped in one or two
+ * `{ label, value }` layers; those are unwrapped here rather than lost.
+ */
+export const ringSeconds = (raw: unknown): number | null => {
+  let current: unknown = raw;
+  for (let depth = 0; depth < 5; depth += 1) {
+    if (current && typeof current === 'object' && 'value' in (current as object)) {
+      current = (current as { value?: unknown }).value;
+      continue;
+    }
+    break;
+  }
+  if (current === null || typeof current === 'undefined' || typeof current === 'object') return null;
+  if (typeof current === 'string' && current.trim() === '') return null;
+  const seconds = Math.round(Number(current));
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : null;
+};
+
 export default getCompanyRingTimeOption;

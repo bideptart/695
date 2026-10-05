@@ -471,6 +471,11 @@ const CommonSettingPermission: FC<any> = ({
           data={data}
           selectedUserExt={selectedUserExt}
           closedHoursOwnedElsewhere={closedHoursOwnedElsewhere}
+          /* A person's after-hours action is run by the switch's person rules,
+             which do not play announcements or ring groups. */
+          closedHourUnsupportedTypes={
+            origin === 'user_extension' ? ['DEPARTMENT', 'MESSAGE'] : null
+          }
         />
       )}
       {modalState?.bussinessHoursModal && isCampaignHours && (

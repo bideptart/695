@@ -9,7 +9,8 @@ import { useFormContext } from 'react-hook-form';
 import PhoneInput from 'react-phone-input-2';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { FC, useEffect, useMemo, useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
 import { getTemplateList } from '@/services/api';
 import useDebounce from '@/hooks/use-debounce';
 import { usePaginatedUsers } from '@/hooks/use-paginated-users';
@@ -58,6 +59,7 @@ const PersonExtensionField: FC<{
   saved: string;
   onSaved: (extension: string) => void;
 }> = ({ personUuid, siteUuid, saved, onSaved }) => {
+  const queryClient = useQueryClient();
   const [draft, setDraft] = useState(saved);
   const debouncedDraft = useDebounce(draft, 400);
   const [refusal, setRefusal] = useState('');
@@ -88,6 +90,10 @@ const PersonExtensionField: FC<{
     onSuccess: (_result, extension) => {
       setRefusal('');
       onSaved(extension);
+      /* The list row and every directory copy still show the old number. */
+      queryClient.invalidateQueries({ queryKey: ['fetchUsersList'] });
+      invalidateGlobalUsersDirectory(queryClient);
+      queryClient.invalidateQueries({ queryKey: ['c12NextFreeExtension'] });
       handleAlert({ type: 'success', text: `Extension saved as ${extension}.` });
     },
     onError: (error) => {
@@ -212,7 +218,12 @@ const BasicInformation: FC<any> = ({
   customClass = 'xxl:max-h-[calc(100vh-450px)] xxl:h-[calc(100vh_-_21rem)]',
   /* Optional: the person's own record, when a caller has it to hand. */
   person = null,
-}) => {
+  /* Optional: told when a part that saves on its own button has saved, so the
+     drawer does not count it as an unsaved change. */
+  onImmediateSave = null,
+}: any) => {
+  const savedNow = (path: string, value: unknown) =>
+    onImmediateSave ? onImmediateSave(path, value) : setValue(path, value);
   const { data: dataSiteList = [], isLoading } = useGetSite();
 
   const { data: templatesList = [] } = useQuery({
@@ -396,7 +407,7 @@ const BasicInformation: FC<any> = ({
             sites={dataSiteList}
             isLoading={isLoading}
             onMoved={(destination) => {
-              setValue('basic.site', { label: destination.name, value: destination.uuid });
+              savedNow('basic.site', { label: destination.name, value: destination.uuid });
             }}
           />
           <div className="mcm-field">
@@ -404,14 +415,18 @@ const BasicInformation: FC<any> = ({
               <Label htmlFor="person-extension">Extension</Label>
               {/* C12. Editable only where PUT /api/c12/extension/:user_uuid
                   answers; everywhere else it keeps the old read-only label. */}
-              {!hasApi || !personUuid ? <span className="mcm-lock">Read only</span> : null}
+              {!hasApi || !personUuid ? (
+                <span className="mcm-lock">Read only</span>
+              ) : (
+                <span className="mcm-lock">Saves on its own</span>
+              )}
             </div>
             {hasApi && personUuid ? (
               <PersonExtensionField
                 personUuid={personUuid}
                 siteUuid={String(watch('basic.site')?.value || '')}
                 saved={String(watch('basic.extension') || '')}
-                onSaved={(extension) => setValue('basic.extension', extension)}
+                onSaved={(extension) => savedNow('basic.extension', extension)}
               />
             ) : (
               <>
@@ -439,7 +454,11 @@ const BasicInformation: FC<any> = ({
               </Label>
               {/* C12. PUT /api/user/:uuid/manager is one field on its own route:
                   /api/user/update replaces the record and eight callers share it. */}
-              {!hasApi || !personUuid ? <span className="mcm-lock">Read only</span> : null}
+              {!hasApi || !personUuid ? (
+                <span className="mcm-lock">Read only</span>
+              ) : (
+                <span className="mcm-lock">Saves on its own</span>
+              )}
             </div>
             {hasApi && personUuid ? (
               <ManagerPicker
@@ -447,7 +466,7 @@ const BasicInformation: FC<any> = ({
                 currentManagerName={String(watch('basic.manager_name') || '')}
                 labelledBy="person-manager-label"
                 describedBy="person-manager-note"
-                onSaved={(managerName) => setValue('basic.manager_name', managerName)}
+                onSaved={(managerName) => savedNow('basic.manager_name', managerName)}
               />
             ) : (
               <Input

@@ -4,7 +4,7 @@ import { getTaxesAndFees } from '@/services/api';
 import { useQuery } from '@tanstack/react-query';
 import moment from 'moment';
 import { useEffect } from 'react';
-import { ReceiptText } from 'lucide-react';
+import { AlertTriangle, ReceiptText } from 'lucide-react';
 
 const OrderSummary = ({
   orderSummary = {},
@@ -16,25 +16,44 @@ const OrderSummary = ({
   const { totalPayableUnit } = orderSummary || {};
   const { user: userInfo } = useUser();
 
-  const { data: getTaxes = {}, isLoading } = useQuery({
-    queryKey: ['getDepartmentAndCallLogs', totalPayableUnit],
+  const companyUuid = userInfo?.company_info?.uuid;
+  /* Its own key: the old one was shared with an unrelated screen's cache. */
+  const {
+    data: getTaxes = {},
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
+    queryKey: ['addPeopleTax', companyUuid, totalPayableUnit],
     queryFn: () =>
       getTaxesAndFees({
-        company_uuid: userInfo?.company_info?.uuid,
+        company_uuid: companyUuid,
         licenses: totalPayableUnit,
       }),
     select: (data) => data?.data?.data?.result || {},
     enabled: totalPayableUnit > 0,
   });
+  /* The currency the quote came back in (Stripe Tax returns it). */
+  const currencyCode = String(getTaxes?.currency || 'usd').toUpperCase();
+
+  /* A new seat count is a new quote: the old amount must not stay on the Pay
+     button while the new one loads, or after it fails. */
+  useEffect(() => {
+    onCalculationChange?.(null);
+  }, [totalPayableUnit]);
 
   useEffect(() => {
-    if (!getTaxes?.total_amount || !onCalculationChange) return;
-
+    if (!onCalculationChange) return;
+    if (isError || !getTaxes?.total_amount) {
+      onCalculationChange(null);
+      return;
+    }
     onCalculationChange({
       total_amount: Number(getTaxes.total_amount),
       tax_calculation_id: getTaxes.tax_calculation_id,
+      currency: currencyCode,
     });
-  }, [getTaxes?.total_amount, getTaxes?.tax_calculation_id]);
+  }, [getTaxes?.total_amount, getTaxes?.tax_calculation_id, isError]);
 
   // const planCost = dataGetMyPlanDetails?.current_plan_details?.discount_enabled
   //   ? dataGetMyPlanDetails?.current_plan_details?.discount_price
@@ -74,8 +93,19 @@ const OrderSummary = ({
     return days > 0 ? days : 1;
   })();
   const lastChargedDay = expirationDate.clone().subtract(1, 'day');
-  const nextCycleStart = expirationDate.clone().add(1, 'day');
-  const money = (value: any) => `$${value ?? 0}`;
+  /* The prorated charge ends the day before expiry, so the next period starts
+     on the expiry date itself; "+1 day" left a day out between the two. */
+  const nextCycleStart = expirationDate.clone();
+  const money = (value: any) => {
+    const amount = Number(value ?? 0);
+    try {
+      return new Intl.NumberFormat('en-US', { style: 'currency', currency: currencyCode }).format(
+        Number.isFinite(amount) ? amount : 0,
+      );
+    } catch {
+      return `${Number.isFinite(amount) ? amount.toFixed(2) : '0.00'} ${currencyCode}`;
+    }
+  };
   const row = 'flex items-center justify-between gap-4 py-2';
   const label = 'text-gray-600';
   const value = 'font-medium tabular-nums text-gray-900';
@@ -92,8 +122,7 @@ const OrderSummary = ({
       <div
         className={`overflow-hidden rounded-xl border border-gray-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] ${customClass}`}
       >
-        {/* The currency, said once. The platform only ever charges in US
-            dollars - the payment code has `currency: 'usd'` and no other. */}
+        {/* The currency, said once: the one the server's quote came back in. */}
         <header className="flex items-center justify-between gap-2 border-b border-gray-200 bg-gray-50 px-4 py-2.5">
           <span className="flex min-w-0 items-center gap-2">
             <span
@@ -106,8 +135,25 @@ const OrderSummary = ({
               Order summary
             </span>
           </span>
-          <span className="shrink-0 text-[11px] font-medium text-gray-500">All amounts in USD</span>
+          <span className="shrink-0 text-[11px] font-medium text-gray-500">All amounts in {currencyCode}</span>
         </header>
+
+        {isError ? (
+          /* No price is not a price of $0. */
+          <div role="alert" className="flex flex-col gap-2 px-4 py-4 text-[13px] text-gray-700" data-testid="order-summary-error">
+            <p className="flex items-start gap-2">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+              <span>
+                We could not work out the price for {totalPayableUnit} seat
+                {totalPayableUnit === 1 ? '' : 's'}. Nothing will be charged until it loads.
+              </span>
+            </p>
+            <button type="button" className="btn ghost self-start" onClick={() => refetch()}>
+              Try again
+            </button>
+          </div>
+        ) : (
+        <>
 
         <dl className="divide-y divide-gray-100 px-4 text-[13px]">
           <div className={row}>
@@ -174,7 +220,7 @@ const OrderSummary = ({
             ) : (
               <>
                 {money(getTaxes?.total_amount || 0)}{' '}
-                <span className="text-[11px] font-medium text-gray-500">USD</span>
+                <span className="text-[11px] font-medium text-gray-500">{currencyCode}</span>
               </>
             )}
           </span>
@@ -183,13 +229,15 @@ const OrderSummary = ({
         {/* Today's figure is only the prorated top-up; say what recurs. */}
         {!isLoading && getTaxes?.plan_cost ? (
           <p className="border-t border-gray-100 px-4 py-2 text-xs text-gray-500">
-            Then ${getTaxes.plan_cost}/month per seat, starting {nextCycleStart.format('MMM D')}
+            Then {money(getTaxes.plan_cost)}/month per seat, starting {nextCycleStart.format('MMM D')}
             {totalPayableUnit > 1
-              ? ` ($${(Number(getTaxes.plan_cost) * totalPayableUnit).toFixed(2)}/month total for ${totalPayableUnit} seats)`
+              ? ` (${money(Number(getTaxes.plan_cost) * totalPayableUnit)}/month total for ${totalPayableUnit} seats)`
               : ''}
             .
           </p>
         ) : null}
+        </>
+        )}
       </div>
     </section>
   );

@@ -61,7 +61,16 @@ export type LiveQueue = {
   target: ServiceLevelTarget;
 };
 
-export const useLiveContactCentre = (selectedRange: any) => {
+export type LiveContactCentreOptions = {
+  /** False sends none of this hook's requests (for a screen that shows no
+      presence, queue or call figure). Defaults to true. */
+  enabled?: boolean;
+};
+
+export const useLiveContactCentre = (
+  selectedRange: any,
+  { enabled = true }: LiveContactCentreOptions = {},
+) => {
   const browserTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   const { liveCalls, eventLiveCallsData, usersOnlineStatus, liveQueueCalls, campaignLiveCallsData } =
@@ -78,6 +87,7 @@ export const useLiveContactCentre = (selectedRange: any) => {
     queryFn: () => callQueueList({ page: 1, limit: 200, filters: [], search: '' }),
     select: (res: any) => res?.data?.data?.result?.rows || [],
     refetchInterval: KPI_REFRESH_MS,
+    enabled,
   });
 
   const queues: LiveQueue[] = useMemo(
@@ -134,6 +144,7 @@ export const useLiveContactCentre = (selectedRange: any) => {
       };
     },
     refetchInterval: 10000,
+    enabled,
   });
 
   const { data: roster = [], isPending: isRosterLoading } = useQuery({
@@ -141,6 +152,7 @@ export const useLiveContactCentre = (selectedRange: any) => {
     queryFn: () => getUserList({ page: 1, limit: 200 }),
     select: (res: any) => res?.data?.data?.result?.rows || [],
     refetchInterval: KPI_REFRESH_MS,
+    enabled,
   });
 
   /* The report is computed one extension at a time and it will not guess:
@@ -170,7 +182,7 @@ export const useLiveContactCentre = (selectedRange: any) => {
     queryKey: ['performanceAgentReportList', selectedRange, rosterExtensions],
     /* Nothing to ask about until the roster has arrived, and an empty array is
        refused by the same schema rule. */
-    enabled: rosterExtensions.length > 0,
+    enabled: enabled && rosterExtensions.length > 0,
     queryFn: () =>
       callReportAgentListQuiet({
         page: 1,
@@ -233,6 +245,7 @@ export const useLiveContactCentre = (selectedRange: any) => {
       }),
     select: (res: any) => res?.data?.rows || res?.data?.data?.result?.rows || [],
     refetchInterval: KPI_REFRESH_MS,
+    enabled,
   });
 
   const queueStatsByUuid = useMemo(() => {
@@ -302,7 +315,7 @@ export const useLiveContactCentre = (selectedRange: any) => {
   // selected range. The live queue feed only carries a right-now snapshot and
   // the per-queue REST report reads near-zero for today, so neither matched
   // the call volume actually visible in Call History.
-  const callStats = useCallStats(selectedRange, { targetSecondsByQueue });
+  const callStats = useCallStats(enabled ? selectedRange : null, { targetSecondsByQueue });
 
   const totals = useMemo(
     () => ({ answered: callStats.answeredCalls, total: callStats.totalCalls }),
@@ -327,7 +340,7 @@ export const useLiveContactCentre = (selectedRange: any) => {
   const { data: seriesForRange } = useQueueSeries(selectedRange, {
     granularity: 'day',
     queueUuids,
-    enabled: queueUuids.length > 0,
+    enabled: enabled && queueUuids.length > 0,
     refetchMs: SERIES_REFRESH_MS,
   });
   const serviceLevel = useMemo(() => {

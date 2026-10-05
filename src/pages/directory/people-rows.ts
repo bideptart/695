@@ -20,7 +20,9 @@ import { handleDate } from '@/components/custom/date-dropdown/constant';
 import { getAgentLiveState } from '@/pages/performance/agent-rows';
 import { roleDisplayName } from '@/pages/admin-settings/roles/role-names';
 import { useMembersSkills } from '@/hooks/use-queue-skills';
-import { fetchAllPages } from '@/lib/fetch-all-pages';
+import { fetchAllPages, PEOPLE_MAX_PAGES } from '@/lib/fetch-all-pages';
+
+const EMPTY_UUIDS: string[] = [];
 
 /**
  * The organisation roster, as the console's People page reads it.
@@ -189,6 +191,19 @@ export type PeopleQuery = {
   loadAll?: boolean;
 };
 
+/** How a screen wants the roster kept fresh. Every field is optional and the
+    defaults are what the Directory screens have always had. */
+export type PeopleRowsOptions = {
+  /** How often the roster and the states are asked for again. Default: the
+      2-second live clock. */
+  refetchInterval?: number | false;
+  /** Skip presence, queue membership and skills, for a screen that shows none
+      of them: `presence`, `queues` and `skills` stay empty. */
+  lite?: boolean;
+  /** No error toast from the roster request; read `isError` instead. */
+  quiet?: boolean;
+};
+
 /** The most the whole-roster shape will ever fetch. */
 export const ROSTER_LIMIT = 500;
 
@@ -235,9 +250,11 @@ const listPayload = (query?: PeopleQuery) => {
   };
 };
 
-export const usePeopleRows = (query?: PeopleQuery) => {
+export const usePeopleRows = (query?: PeopleQuery, options: PeopleRowsOptions = {}) => {
+  const { lite = false, quiet = false } = options;
+  const refetchInterval = options.refetchInterval ?? KPI_REFRESH_MS;
   const today = useMemo(() => handleDate('Today'), []);
-  const { queues, activeQueueCalls } = useLiveContactCentre(today);
+  const { queues, activeQueueCalls } = useLiveContactCentre(today, { enabled: !lite });
   const { usersOnlineStatus } = useSocketEvents();
 
   const payload = useMemo(
@@ -247,25 +264,29 @@ export const usePeopleRows = (query?: PeopleQuery) => {
 
   const loadAll = Boolean(query?.loadAll);
 
+  const listOptions = quiet ? { hideToastOnError: true } : undefined;
   const {
     data: page,
     isPending: isRosterLoading,
     isFetching,
+    isError: isRosterError,
     refetch: refetchRoster,
   } = useQuery({
     /* 'directoryPeople' stays the first key so the existing invalidations
        (remove person, change role, caller ID) still refresh every page. */
     queryKey: ['directoryPeople', payload, loadAll],
     queryFn: async () => {
-      if (!loadAll) return getUserList(payload);
+      if (!loadAll) return getUserList(payload, listOptions);
       /* Every page, in the shape one page comes back in, so nothing
          downstream has to know which of the two it is looking at. */
       const { page: _page, limit: _limit, ...rest } = payload as any;
-      const rows = await fetchAllPages((params) => getUserList(params), rest);
+      const rows = await fetchAllPages((params) => getUserList(params, listOptions), rest, {
+        maxPages: PEOPLE_MAX_PAGES,
+      });
       return { data: { data: { result: { rows, total: rows.length, totalPages: 1 } } } };
     },
     select: (res: any) => res?.data?.data?.result || {},
-    refetchInterval: KPI_REFRESH_MS,
+    refetchInterval,
     /* Keep the last page on screen while the next one loads, so paging does
        not flash an empty table. */
     placeholderData: keepPreviousData,
@@ -280,13 +301,17 @@ export const usePeopleRows = (query?: PeopleQuery) => {
     () => roster.map((person: any) => String(person?.uuid || '')).filter(Boolean),
     [roster],
   );
-  const { byUser: skillsByUser } = useMembersSkills(rosterUuids);
+  const { byUser: skillsByUser } = useMembersSkills(lite ? EMPTY_UUIDS : rosterUuids);
 
   /* One request for every person's state, joined by uuid below. Refreshed on
      the same clock as the roster, and invalidated by suspend / reactivate /
      remove / restore. A failed request leaves every state null, and the
      screen then shows no pill rather than a wrong one. */
-  const { data: stateByUuid } = useQuery({
+  const {
+    data: stateByUuid,
+    isError: isStatesError,
+    refetch: refetchStates,
+  } = useQuery({
     queryKey: ['directoryPersonStates'],
     queryFn: getPersonStates,
     select: (res: any) => {
@@ -298,7 +323,7 @@ export const usePeopleRows = (query?: PeopleQuery) => {
       });
       return map;
     },
-    refetchInterval: KPI_REFRESH_MS,
+    refetchInterval,
     retry: false,
   });
   /* One request for every person's admin scope (POST /api/person/scope),
@@ -521,10 +546,35 @@ export const usePeopleRows = (query?: PeopleQuery) => {
     [sites],
   );
 
+  /** Every location and group, with ids, for filters that match on the id. */
+  const locations = useMemo(
+    () =>
+      (sites as any[])
+        .map((site) => ({ uuid: String(site?.uuid || ''), name: String(site?.name || '') }))
+        .filter((site) => site.uuid && site.name)
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [sites],
+  );
+  const groups = useMemo(
+    () =>
+      (departments as any[])
+        .map((group) => ({ uuid: String(group?.uuid || ''), name: String(group?.name || '') }))
+        .filter((group) => group.uuid && group.name)
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [departments],
+  );
+
   return {
     rows,
     isLoading: isRosterLoading,
+    /* The roster request failed and nothing is on screen from before. */
+    isError: isRosterError && roster.length === 0,
     isFetching,
+    /* The states request failed, so every state is null; it can be asked again. */
+    isStatesError,
+    refetchStates,
+    locations,
+    groups,
     /* So the bar under the table can ask for the roster again. */
     refetch: refetchRoster,
     /* Fall back to what is on screen when the server sends no total, so a

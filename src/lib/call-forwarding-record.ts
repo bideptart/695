@@ -70,3 +70,14 @@ export const mergeCallForwarding = (
    the switch alike. */
 export const dndIsOn = (dnd: unknown): boolean =>
   dnd === true || (isPlainObject(dnd) && (dnd as { enabled?: unknown }).enabled === true);
+
+/* The person's outgoing caller ID (`users.caller_id`, which the switch dials
+   out with) from the number chosen as Default Caller ID. Same shape the
+   server's own My Phone save writes (CommonHelper.sanitizePhoneNumber): "+"
+   and 10 to 14 digits. Anything else is null, and the caller then leaves the
+   stored value alone. */
+export const callerIdFromChoice = (raw: unknown): string | null => {
+  if (raw === null || typeof raw === 'undefined') return null;
+  const digits = String(raw).replace(/[^0-9]/g, '').replace(/^0+/, '');
+  return /^\d{10,14}$/.test(digits) ? `+${digits}` : null;
+};

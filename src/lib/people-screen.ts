@@ -134,3 +134,73 @@ export const pendingInviteMap = (rows: unknown, now: Date = new Date()): Map<str
   }
   return map;
 };
+
+/* ---- Last signed in, from the lighter list --------------------------------- */
+
+/** uuid -> last_login_at from the user list's `displayType: "dropdown"` rows,
+    the only list shape that carries the column today. Null when the answer
+    does not carry the column at all, so the screen says "not available"
+    rather than a wrong "Never". */
+export const lastSignInMap = (rows: unknown): Map<string, string | null> | null => {
+  if (!Array.isArray(rows) || rows.length === 0) return null;
+  if (!rows.some((row) => row && typeof row === 'object' && 'last_login_at' in (row as object))) return null;
+  const map = new Map<string, string | null>();
+  for (const raw of rows) {
+    const row: any = raw || {};
+    const uuid = String(row.uuid || '').trim();
+    if (uuid) map.set(uuid, row.last_login_at ? String(row.last_login_at) : null);
+  }
+  return map;
+};
+
+/* ---- A person switched off by the plan, not by an administrator ------------ */
+
+/** The stored status the plan job writes when it turns people off. Read from
+    the list's own `status` column; /api/person/state folds both into
+    SUSPENDED, which offered a Reactivate the plan would then contradict. */
+export const planOffLabel = (status: unknown): string | null => {
+  const value = String(status ?? '').trim().toUpperCase();
+  if (value === 'INACTIVE') return 'Off: plan inactive';
+  if (value === 'EXPIRED') return 'Off: plan expired';
+  return null;
+};
+
+/* ---- Sorting ---------------------------------------------------------------- */
+
+export type PeopleSortKey = 'name' | 'role' | 'location' | 'lastSeen';
+export type PeopleSort = { key: PeopleSortKey; desc: boolean } | null;
+
+type SortableRow = { name: string; roleLabel: string; location: string; uuid: string };
+
+/** The rows in the order asked for. Blanks ("—", no sign-in) sort last either
+    way, so the people with a value are the ones read first. */
+export const sortPeople = <T extends SortableRow>(
+  rows: readonly T[],
+  sort: PeopleSort,
+  lastSeenOf: (row: T) => unknown = () => null,
+): T[] => {
+  if (!sort) return [...rows];
+  const valueOf = (row: T): string | number | null => {
+    if (sort.key === 'lastSeen') {
+      const d = toDate(lastSeenOf(row));
+      return d ? d.getTime() : null;
+    }
+    const text = String(sort.key === 'name' ? row.name : sort.key === 'role' ? row.roleLabel : row.location).trim();
+    return text && text !== '—' ? text.toLocaleLowerCase() : null;
+  };
+  return [...rows].sort((a, b) => {
+    const va = valueOf(a);
+    const vb = valueOf(b);
+    if (va === null && vb === null) return 0;
+    if (va === null) return 1;
+    if (vb === null) return -1;
+    const order = typeof va === 'number' && typeof vb === 'number' ? va - vb : String(va).localeCompare(String(vb));
+    return sort.desc ? -order : order;
+  });
+};
+
+/** Click a heading: ascending, then descending, then back to the list's own order. */
+export const nextSort = (current: PeopleSort, key: PeopleSortKey): PeopleSort => {
+  if (!current || current.key !== key) return { key, desc: false };
+  return current.desc ? null : { key, desc: true };
+};

@@ -6,6 +6,7 @@ import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-di
 import AlertConfirm from '@/components/custom/alert-confirm';
 import CustomAvatar from '@/components/custom/custom-avatar';
 import { Ic } from '@/components/mcm/icons';
+import { Button } from '@/components/ui/button';
 import { roleDisplayName } from '@/pages/admin-settings/roles/role-names';
 import {
   ACCEPT_OFFER_BODY,
@@ -191,16 +192,25 @@ const RemovedPeople = ({ canRestore }: { canRestore: boolean }) => {
                 </td>
                 <td>
                   {canRestore ? (
-                    <button
-                      type="button"
-                      className="mini solid"
-                      title={`Restore ${row.name}`}
-                      aria-label={`Restore ${row.name}`}
-                      onClick={() => setRestoring(row)}
-                    >
-                      <Ic n="refresh" size={12} />
-                      Restore
-                    </button>
+                    (() => {
+                      /* The server refuses once the window has passed, so the
+                         button says so instead of offering it. */
+                      const passed = Boolean(row.restoreUntil && row.restoreUntil.getTime() <= Date.now());
+                      return (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="primary"
+                          disabled={passed}
+                          title={passed ? 'Restore window has passed' : `Restore ${row.name}`}
+                          aria-label={passed ? `Restore ${row.name}: restore window has passed` : `Restore ${row.name}`}
+                          onClick={() => setRestoring(row)}
+                        >
+                          <Ic n="refresh" size={12} />
+                          {passed ? 'Window passed' : 'Restore'}
+                        </Button>
+                      );
+                    })()
                   ) : (
                     <span style={{ color: 'var(--ink-4)' }}>—</span>
                   )}

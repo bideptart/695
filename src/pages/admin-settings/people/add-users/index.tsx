@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FC } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { formInitialState } from '../../constants';
-import AddUserInfo from './add-user-info';
+import AddUserInfo, { type ValidationErrorMap } from './add-user-info';
+import { inviteBlockedReason } from './invite-limits';
 import SetupOption from './setup-options';
 import { ChevronRight, Info } from 'lucide-react';
 import CustomTooltip from '@/components/custom/custom-tooltip';
@@ -23,9 +24,8 @@ import {
 } from './schema';
 import { yupResolver } from '@hookform/resolvers/yup';
 import AlertConfirm from '@/components/custom/alert-confirm';
-import MultipleAssignNumber from './multiple-assign-number';
-import AssignUsNumbers from './assign-us-numbers';
-import { Dialog, DialogContent } from '@/components/ui/dialog';
+import AssignOwnNumbers from './assign-us-numbers';
+import { notify } from './number-helpers';
 import { useGetMyPlanDetails } from '@/hooks/common';
 import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
 import { ADMIN_BY_DEFAULT_WARNING, willBecomeAdminByDefault } from '@/lib/invite-role';
@@ -39,9 +39,19 @@ interface AddUsersProps {
   onDirtyChange?: (isDirty: boolean) => void;
 }
 
+/* "3 people added", keeping whatever else the server said after its own
+   "People added." (the invite-link sentence). */
+const addedMessage = (count: number, serverMessage?: string) => {
+  const who = count === 1 ? '1 person' : `${count} people`;
+  const tail = String(serverMessage || '')
+    .replace(/^\s*(people|users|members?)\s+(added|created)(\s+successfully)?\.?\s*/i, '')
+    .trim();
+  return count > 0 ? `${who} added.${tail ? ` ${tail}` : ''}` : serverMessage || 'People added.';
+};
+
 const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
   const { data: dataGetMyPlanDetails } = useGetMyPlanDetails();
-  const { refetch: refetchUserApi } = useUser();
+  const { user: me, refetch: refetchUserApi } = useUser();
 
   const [isPaymentRequired, setIspaymentRequired] = useState<any>(false);
   const [orderSummary, setOrderSummary] = useState<any>(null);
@@ -59,11 +69,15 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
     formInitialState?.password_type || 'email',
   );
   const [isUserValidatorError, setIsUserValidatorError] = useState(false);
+  /* The server's answers on email, phone and extension, held here so they
+     survive going to step 2 and Back (step 1 unmounts in between). */
+  const [validationErrors, setValidationErrors] = useState<ValidationErrorMap>({});
+  /* Once people exist nothing on this form is unsaved any more. */
+  const [created, setCreated] = useState(false);
   const [alertAssignNumber, setAlertAssignNumber] = useState(false);
-  const [showAssignNumber, setShowAssignNumber] = useState(false);
   const [newUsers, setNewUsers] = useState([]);
-  /* Step 4, after a paid invite: give the new people US numbers the company
-     already owns, in this window. */
+  /* The last step, after any invite: give the new people numbers, the
+     company's own first, in this window. */
   const [assignStep, setAssignStep] = useState(false);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
 
@@ -75,7 +89,9 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
   const [paymentCalculation, setPaymentCalculation] = useState<{
     total_amount: number;
     tax_calculation_id: string | null;
+    currency?: string;
   } | null>(null);
+  const dueCurrency = paymentCalculation?.currency || 'USD';
 
   /* Which settings template each role starts with (Default permissions page).
      Each person whose role has one is sent that template's settings; the
@@ -113,10 +129,12 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
       const body = response?.data || {};
       const errorCode = String(body?.code || body?.error_code || body?.data?.code || '');
       const errorMessage = String(body?.message || '');
+      /* The server answers 422 "Payment is required for this transaction." */
       const needsPayment =
         response?.status === 402 ||
         errorCode.toUpperCase() === 'PAYMENT_REQUIRED' ||
-        /payment[\s_-]*required/i.test(errorMessage);
+        /payment[\s_-]*required/i.test(errorMessage) ||
+        /payment\b.*\brequired/i.test(errorMessage);
 
       // Anything else already surfaces through the shared axios error toast.
       if (!needsPayment) return;
@@ -145,19 +163,24 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
     setPaymentCalculation(null);
     queryClient.invalidateQueries({ queryKey: ['fetchUsersList'] });
     queryClient.invalidateQueries({ queryKey: ['useGetMyPlanDetails'] });
+    /* The People tabs read these: without them the invite expiry and Resend
+       lagged behind the new rows. */
+    queryClient.invalidateQueries({ queryKey: ['pendingInvites'] });
+    queryClient.invalidateQueries({ queryKey: ['directoryPeople'] });
+    queryClient.invalidateQueries({ queryKey: ['directoryPersonStates'] });
     invalidateGlobalUsersDirectory(queryClient);
 
     refetchUserApi();
-    handleAlert({
-      text: data?.data?.message || 'Member created successfully',
-      type: 'success',
-    });
-
     const users = data?.data?.result?.createdUsers || [];
+    setCreated(true);
+    onDirtyChange?.(false);
+    /* Bottom-right: top-centre sits over the dialog's close button. */
+    notify(addedMessage(users?.length || watchUsers?.length || 0, data?.data?.message));
+
     if (users?.length > 0) {
       setNewUsers(users);
-      /* A paid invite goes straight on to step 4 in this window. An invite
-         that needed no payment keeps the "assign now / later" prompt. */
+      /* A paid invite goes straight on to the assignment step. An invite that
+         needed no payment asks first; "now" opens the same step. */
       if (isPaymentRequired) setAssignStep(true);
       else setAlertAssignNumber(true);
     }
@@ -205,23 +228,21 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
     );
 
   useEffect(() => {
-    onDirtyChange?.(hasUnsavedInput);
-  }, [hasUnsavedInput]);
+    onDirtyChange?.(hasUnsavedInput && !created);
+  }, [hasUnsavedInput, created]);
 
   /* Payment is a step of its own when seats have to be bought: it used to
      replace the Setup options panel while the header still said step 2. */
   const needsPaymentStep = (orderSummary?.totalPayableUnit ?? 0) > 0;
+  const assignStepNumber = needsPaymentStep ? 4 : 3;
   const StepContent = [
     { number: 1, title: 'Add user info' },
     { number: 2, title: 'Setup options' },
-    ...(needsPaymentStep
-      ? [
-          { number: 3, title: 'Payment' },
-          { number: 4, title: 'Assign numbers' },
-        ]
-      : []),
+    ...(needsPaymentStep ? [{ number: 3, title: 'Payment' }] : []),
+    ...(needsPaymentStep || assignStep ? [{ number: assignStepNumber, title: 'Assign numbers' }] : []),
   ];
-  const shownStep = assignStep ? 4 : status === 'show_payment' ? 3 : currentStep;
+  const shownStep = assignStep ? assignStepNumber : status === 'show_payment' ? 3 : currentStep;
+  const shownTitle = StepContent.find((step) => step.number === shownStep)?.title || '';
   const [payState, setPayState] = useState<{ disabled: boolean; loading: boolean; label: string }>({
     disabled: true,
     loading: false,
@@ -262,8 +283,15 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
 
   const onSubmit = (data: any) => {
     const { password_type, users, site } = data || {};
+    const blocked = inviteBlockedReason(me, dataGetMyPlanDetails);
+    if (blocked) {
+      handleAlert({ text: blocked, type: 'error' });
+      return;
+    }
 
     if (currentStep === 1) {
+      /* The step-2 crumb submits too; it must stop where the footer button does. */
+      if (isUserValidatorError) return;
       setCurrentStep((p) => p + 1);
     } else {
       if (isPaymentRequired) {
@@ -345,12 +373,15 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
     paymentData.current = payload;
   };
 
-  const handle3DSSuccess = () => {
+  const handle3DSSuccess = (paymentIntent?: { id?: string }) => {
     mutateAddMember({
       ...paymentData?.current,
       payment: {
         ...paymentData?.current?.payment,
         status: 'confirmed',
+        /* Which payment Stripe confirmed, so the server can look it up rather
+           than take "confirmed" on trust. add-member already reads this key. */
+        ...(paymentIntent?.id ? { payment_intent_id: paymentIntent.id } : {}),
       },
     });
     paymentData.current = null;
@@ -370,6 +401,8 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
           setIsUserValidatorError,
           dataGetMyPlanDetails,
           setPaymentCalculation,
+          validationErrors,
+          setValidationErrors,
         }}
       />
     ),
@@ -387,6 +420,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
             onPayStateChange: setPayState,
             /* So the button that charges the card can name the amount. */
             totalDue: paymentCalculation?.total_amount,
+            totalCurrency: dueCurrency,
             isApiLoad: isPendingAddMember,
             handle3DSSuccess,
             handle3DSFailure,
@@ -405,6 +439,11 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
               screen saying "1 — 2"; a breadcrumb says the same thing in the
               corner and gives the finished step back as a way to return. */}
           <div className="mcm-invite-head">
+            {/* On a phone the step names do not fit in a row; say where you are instead. */}
+            <p className="text-xs font-semibold text-gray-700 sm:hidden" data-testid="step-of">
+              Step {shownStep} of {StepContent.length} · {shownTitle}
+            </p>
+            <div className="hidden sm:block">
             <nav className="mcm-crumbs" aria-label="Progress">
               {StepContent.map((step, index) => {
                 const done = shownStep > step.number;
@@ -457,7 +496,9 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
                         </span>
                         {step.title}
                       </span>
-                    ) : step.number === shownStep + 1 && !isPendingAddMember && step.number < 4 ? (
+                    ) : step.number === shownStep + 1 &&
+                      !isPendingAddMember &&
+                      step.number !== assignStepNumber ? (
                       <button type="submit" form="mcm-invite-form" className="mcm-crumb is-next">
                         <span className="mcm-crumb-num" aria-hidden="true">
                           {step.number}
@@ -476,6 +517,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
                 );
               })}
             </nav>
+            </div>
 
             {seatLine ? (
               <div className="mcm-seatline">
@@ -507,7 +549,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
           </div>
           {assignStep ? (
             <div className="mcm-invite-scroll min-h-0 flex-1 overflow-y-auto pr-1">
-              <AssignUsNumbers users={newUsers} onDone={() => setDrawerState(false)} />
+              <AssignOwnNumbers users={newUsers} onDone={() => setDrawerState(false)} />
             </div>
           ) : (
           <form
@@ -535,7 +577,7 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
                     {orderSummary.totalPayableUnit === 1 ? '' : 's'} to buy
                     {/* The amount, now that step 2 works it out before payment. */}
                     {paymentCalculation?.total_amount
-                      ? ` — $${Number(paymentCalculation.total_amount).toFixed(2)} USD due today`
+                      ? ` — $${Number(paymentCalculation.total_amount).toFixed(2)} ${dueCurrency} due today`
                       : ''}
                   </span>
                 ) : (
@@ -549,11 +591,11 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
                   the fact. */}
               {currentStep === 2 && status !== 'show_payment' ? (
                 <p className="text-xs text-gray-500">
-                  They can sign in straight away. Phone numbers are assigned separately, after this.
+                  They can sign in once they accept the invite. Phone numbers are assigned after this.
                 </p>
               ) : null}
               </div>
-              <div className="flex min-w-max flex-nowrap justify-start gap-2 overflow-x-auto overflow-y-hidden sm:justify-end lg:min-w-0 lg:justify-end lg:overflow-visible">
+              <div className="ml-auto flex flex-wrap justify-end gap-2">
                 {/* On every other view the forward button is here, bottom right.
                     On the payment view it sits inside the card form instead,
                     so the only button in this corner was Back - exactly where
@@ -623,8 +665,14 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
                     ) : paymentCalculation?.total_amount ? (
                       /* The amount due today, on the button that charges it —
                          the order summary above already computed it, so this
-                         is the same number, not a second guess at it. */
-                      `Save & Continue — $${Number(paymentCalculation.total_amount).toFixed(2)} USD due today`
+                         is the same number, not a second guess at it. On a
+                         phone it is only in the line beside the button. */
+                      <>
+                        Save &amp; Continue
+                        <span className="hidden sm:inline">
+                          {` — $${Number(paymentCalculation.total_amount).toFixed(2)} ${dueCurrency} due today`}
+                        </span>
+                      </>
                     ) : (
                       'Save & Continue'
                     )}
@@ -653,8 +701,8 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
               apiLoading: false,
               headerText: newUsers?.length === 1 ? 'Person added' : 'People added',
               onConfirm: () => {
-                setShowAssignNumber(true);
                 setAlertAssignNumber(false);
+                setAssignStep(true);
               },
               onCancel: () => {
                 setDrawerState(false);
@@ -667,8 +715,8 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
               descriptionTextComp: (
                 <div className="text-md">
                   {newUsers?.length === 1
-                    ? 'They can sign in now, but they have no phone number yet. Calls to them will not connect until one is assigned.'
-                    : 'They can sign in now, but they have no phone numbers yet. Calls to them will not connect until each has one assigned.'}
+                    ? 'They can sign in once they accept the invite. They have no phone number yet, so calls to them will not connect until one is assigned.'
+                    : 'They can sign in once they accept the invite. They have no phone numbers yet, so calls to them will not connect until each has one assigned.'}
                 </div>
               ),
               closeBtnText: 'Do it later',
@@ -698,49 +746,6 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
           />
         </div>
       </FormProvider>
-      {showAssignNumber && (
-        <Dialog open={showAssignNumber} onOpenChange={setShowAssignNumber}>
-          <DialogContent
-            className="md:w-3/6 p-3 max-h-[99%] overflow-y-auto w-full"
-            showCloseButton={false}
-            onEscapeKeyDown={(e) => e.preventDefault()}
-            onPointerDownOutside={(e) => e.preventDefault()}
-          >
-            <MultipleAssignNumber
-              {...{
-                users: newUsers,
-                handleClose: () => {
-                  setShowAssignNumber(false);
-                  setDrawerState(false);
-                },
-                showAssignNumber,
-                setShowAssignNumber,
-              }}
-            />
-          </DialogContent>
-        </Dialog>
-      )}
-      {/* {showAssignNumber && (
-        <SideDrawer
-          isOpen={showAssignNumber}
-          handleClose={() => setShowAssignNumber(false)}
-          isHeader={true}
-          width="45%"
-          content={
-            <MultipleAssignNumber
-              {...{
-                users: newUsers,
-                handleClose: () => {
-                  setShowAssignNumber(false);
-                  setDrawerState(false);
-                },
-                showAssignNumber,
-                setShowAssignNumber,
-              }}
-            />
-          }
-        />
-      )} */}
     </>
   );
 };

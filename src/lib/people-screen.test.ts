@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lastSeenText, matchesLastSeen, pendingInviteMap, personTab } from './people-screen';
+import { lastSeenText, lastSignInMap, matchesLastSeen, nextSort, pendingInviteMap, personTab, planOffLabel, sortPeople } from './people-screen';
 
 const now = new Date('2026-09-10T12:00:00Z');
 
@@ -48,4 +48,38 @@ test('a person with an invite, or PENDING, sits on the Pending tab; everyone els
   assert.equal(personTab({ uuid: 'u9', state: 'PENDING' }, invites), 'pending');
   assert.equal(personTab({ uuid: 'u2', state: 'SUSPENDED' }, invites), 'active');
   assert.equal(personTab({ uuid: 'u3', state: null }, invites), 'active');
+});
+
+test('last sign-in comes from the dropdown rows, and is unknown when the column is missing', () => {
+  const map = lastSignInMap([{ uuid: 'a', last_login_at: '2026-09-30T09:00:00Z' }, { uuid: 'b', last_login_at: null }]);
+  assert.equal(map?.get('a'), '2026-09-30T09:00:00Z');
+  assert.equal(map?.get('b'), null);
+  assert.equal(lastSignInMap([{ uuid: 'a' }]), null);
+  assert.equal(lastSignInMap([]), null);
+  assert.equal(lastSignInMap(undefined), null);
+});
+
+test('a person the plan turned off is named for it, not as suspended', () => {
+  assert.equal(planOffLabel('INACTIVE'), 'Off: plan inactive');
+  assert.equal(planOffLabel('expired'), 'Off: plan expired');
+  assert.equal(planOffLabel('SUSPENDED'), null);
+  assert.equal(planOffLabel(undefined), null);
+});
+
+test('sorting by a column, blanks last, and the three-step heading', () => {
+  const rows = [
+    { uuid: '1', name: 'Grace Hopper', roleLabel: 'Agent', location: 'Head office' },
+    { uuid: '2', name: 'Ada Lovelace', roleLabel: 'Account owner', location: '—' },
+    { uuid: '3', name: 'Katherine Johnson', roleLabel: 'Agent', location: 'Remote' },
+  ];
+  assert.deepEqual(sortPeople(rows, { key: 'name', desc: false }).map((r) => r.uuid), ['2', '1', '3']);
+  assert.deepEqual(sortPeople(rows, { key: 'name', desc: true }).map((r) => r.uuid), ['3', '1', '2']);
+  assert.deepEqual(sortPeople(rows, { key: 'location', desc: false }).map((r) => r.uuid), ['1', '3', '2']);
+  const seen: Record<string, string | null> = { '1': '2026-09-01T00:00:00Z', '2': null, '3': '2026-09-20T00:00:00Z' };
+  assert.deepEqual(sortPeople(rows, { key: 'lastSeen', desc: true }, (r) => seen[r.uuid]).map((r) => r.uuid), ['3', '1', '2']);
+  assert.deepEqual(sortPeople(rows, null).map((r) => r.uuid), ['1', '2', '3']);
+  assert.deepEqual(nextSort(null, 'name'), { key: 'name', desc: false });
+  assert.deepEqual(nextSort({ key: 'name', desc: false }, 'name'), { key: 'name', desc: true });
+  assert.equal(nextSort({ key: 'name', desc: true }, 'name'), null);
+  assert.deepEqual(nextSort({ key: 'name', desc: true }, 'role'), { key: 'role', desc: false });
 });

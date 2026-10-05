@@ -1557,8 +1557,10 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
             email: 'grace@example.invalid',
             extension: '2001',
             role: 'AGENT',
-            deleted_at: '2026-09-20T09:00:00.000Z',
-            restore_until: '2026-09-23T09:00:00.000Z',
+            /* Inside the 72-hour window whenever the suite runs: People hides
+               Restore once restore_until has passed, as the server refuses it. */
+            deleted_at: new Date(Date.now() - 24 * 3_600_000).toISOString(),
+            restore_until: new Date(Date.now() + 48 * 3_600_000).toISOString(),
           }],
         }));
 

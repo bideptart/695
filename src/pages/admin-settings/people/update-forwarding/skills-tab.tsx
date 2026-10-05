@@ -9,12 +9,14 @@ import { Link } from 'react-router-dom';
 interface SkillsTabProps {
   userUuid?: string;
   personName?: string;
+  /* Told whenever there are ratings not yet saved, so closing can ask first. */
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 /* Rate one person on every skill in the catalogue. Saved on its own, apart
    from the rest of the profile, because a rating is a routing change and
    should land the moment the admin confirms it. */
-const SkillsTab = ({ userUuid, personName }: SkillsTabProps) => {
+const SkillsTab = ({ userUuid, personName, onDirtyChange }: SkillsTabProps) => {
   const queryClient: any = useQueryClient();
   const [ratings, setRatings] = useState<Record<string, number>>({});
   const [saved, setSaved] = useState<Record<string, number>>({});
@@ -51,13 +53,18 @@ const SkillsTab = ({ userUuid, personName }: SkillsTabProps) => {
     return Array.from(keys).some((key) => (ratings[key] || 0) !== (saved[key] || 0));
   }, [ratings, saved]);
 
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty]);
+  useEffect(() => () => onDirtyChange?.(false), []);
+
   const { mutate: save, isPending } = useMutation({
     mutationFn: setUserSkills,
     onSuccess: () => {
       handleAlert({ text: 'Skills saved', type: 'success' });
       setSaved(ratings);
-      queryClient.invalidateQueries(['getUserSkills', userUuid]);
-      queryClient.invalidateQueries(['getSkillsList']);
+      queryClient.invalidateQueries({ queryKey: ['getUserSkills', userUuid] });
+      queryClient.invalidateQueries({ queryKey: ['getSkillsList'] });
     },
   });
 
@@ -101,11 +108,14 @@ const SkillsTab = ({ userUuid, personName }: SkillsTabProps) => {
     <div className="flex flex-col gap-4 p-4">
       <div className="flex items-start justify-between gap-4">
         <div className="flex flex-col gap-1">
-          <p className="font-semibold text-gray-900">Skills</p>
+          <p className="flex items-center gap-2 font-semibold text-gray-900">
+            Skills <span className="mcm-lock">Saves on its own</span>
+          </p>
           <p className="text-xs text-gray-500 max-w-prose">
             Rate {personName || 'this person'} on each skill: 1 star means they can cover it, 5
             means they are the best choice. A queue that asks for a skill rings the highest-rated
-            free person first. Leave a skill unrated if they do not handle it.
+            free person first. Leave a skill unrated if they do not handle it. Ratings are
+            saved with Save skills, straight away; Save changes does not save them.
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
