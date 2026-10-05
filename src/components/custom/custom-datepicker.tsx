@@ -13,14 +13,8 @@ interface CustomDatePickerProps {
   placeholder?: string;
   disabled?: boolean;
   minDate?: Date;
-  /* The other end of a range. Without it a "from" field happily picks a day
-     after its own "to", which the report then has to refuse. */
-  maxDate?: Date;
   label?: React.ReactNode;
   error?: any;
-  /* A filter bar sits these next to each other rather than stacked in a form,
-     where a full-width control would stretch across the whole row. */
-  className?: string;
 }
 
 export function CustomDatePicker({
@@ -29,13 +23,11 @@ export function CustomDatePicker({
   placeholder = 'Pick a date',
   disabled = false,
   minDate,
-  maxDate,
   label = null,
   error = '',
-  className,
 }: CustomDatePickerProps) {
   return (
-    <div className={cn('flex flex-col gap-1.5 w-full', className)}>
+    <div className="flex flex-col gap-1.5 w-full">
       {(label || error) && (
         <div className="flex items-center justify-between">
           <Label>{label}</Label>
@@ -66,11 +58,8 @@ export function CustomDatePicker({
             onSelect={onChange}
             initialFocus
             disabled={(date) => {
-              if (minDate && moment(date).isBefore(moment(minDate).startOf('day'))) {
-                return true;
-              }
-              if (maxDate && moment(date).isAfter(moment(maxDate).endOf('day'))) {
-                return true;
+              if (minDate) {
+                return moment(date).isBefore(moment(minDate).startOf('day'));
               }
               return false;
             }}

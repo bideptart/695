@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { keepPreviousData, useInfiniteQuery, useQueries } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueries } from '@tanstack/react-query';
 import { pickCounterpartNumber } from '@/lib/call-number';
 import moment from 'moment';
 import { fetchPhone, getContactInfoV1 } from '@/services/api';
@@ -507,13 +507,6 @@ const CallListColumn = ({
           sort: { key: 'start_stamp', desc: true },
         }),
       initialPageParam: 1,
-      /* Switching All/Inbound/Outbound/Missed, the source tab or the date
-         range keeps the list you were looking at until the new answer
-         arrives, instead of tearing it down for a loading placeholder.
-         Every placeholder tried here - shimmer, pulse, static bars, a
-         spinner - was reported as the thing that looked broken; the list
-         quietly swapping in place is the version nobody notices. */
-      placeholderData: keepPreviousData,
       getNextPageParam: (lastPage: any) => {
         const result = lastPage?.data?.data?.result;
         const { currentPage, totalPages } = result || {};
@@ -772,22 +765,22 @@ const CallListColumn = ({
 
       <div className="list">
         {isPending ? (
-          /* Only a true cold start lands here - once anything has been on
-             screen, keepPreviousData above holds it while the next answer
-             loads. No placeholder rows and nothing animated: every version
-             of that (shimmer, pulse, static bars, a spinner) was the thing
-             people reported as broken. One quiet line, in the same shape as
-             the empty state. */
-          <div role="status" aria-live="polite" aria-label="Loading calls">
+          <div className="cr-skel-list" role="status" aria-live="polite" aria-label="Loading calls">
             {slowLoad ? (
               <p className="cr-skel-note">
                 The server is taking longer than usual to send your calls. They will appear here as soon as it answers.
               </p>
             ) : null}
-            <div className="empty" style={{ height: 200 }}>
-              <Ic n="phone" size={30} />
-              <p>Loading your calls…</p>
-            </div>
+            {Array.from({ length: 6 }, (_, i) => (
+              <div key={i} className="cr-skel-row" aria-hidden="true">
+                <span className="cr-skel av" />
+                <span className="cr-skel-body">
+                  <span className="cr-skel line" style={{ width: `${58 - ((i * 9) % 22)}%` }} />
+                  <span className="cr-skel line short" style={{ width: `${40 - ((i * 7) % 14)}%` }} />
+                  <span className="cr-skel pill" />
+                </span>
+              </div>
+            ))}
           </div>
         ) : !rows.length ? (
           <div className="empty" style={{ height: 200 }}>

@@ -54,7 +54,6 @@ import { Checkbox } from '@/components/ui/checkbox';
 import CustomAvatar from '@/components/custom/custom-avatar';
 import { Skeleton } from '@/components/ui/skeleton';
 import CreateContactNew from '../../new-contact/create-new-contact';
-import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 /* -------------------- VALIDATION -------------------- */
 
@@ -438,7 +437,6 @@ function CreateNewLeadGroup({
     <Dialog open={modalState} onOpenChange={setModalState}>
       <DialogContent className="mcm-leads-dialog mcm-leads-group sm:w-1/2 md:w-1/3 w-full p-4 max-h-[99%] overflow-y-auto">
         <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-2.5">
-          <RequiredFieldsProvider schema={schema} context={{ selectedCreateType }}>
           {/* HEADER */}
           <div className="mcm-ld-title flex justify-between font-semibold">
             {isEditing
@@ -455,9 +453,7 @@ function CreateNewLeadGroup({
           <div className="mcm-ld-scroll flex flex-col gap-3.5">
           {/* KIND — asked, never inferred from the URL */}
           <div className="flex flex-col gap-1.5">
-                <span className="mcm-ld-label text-sm font-medium text-gray-700">
-                  What is this list for?
-                </span>
+            <span className="mcm-ld-label text-sm font-medium text-gray-700">What is this list for?</span>
             {isEditing ? (
               <div className="flex items-center gap-2">
                 <span className="inline-flex items-center rounded-md bg-gray-100 px-2 py-1 text-sm font-medium text-gray-700">
@@ -508,9 +504,7 @@ function CreateNewLeadGroup({
 
           {/* HOW THE LIST GETS FILLED */}
           <div className="flex flex-col gap-1.5">
-                <span className="mcm-ld-label text-sm font-medium text-gray-700">
-                  Who goes in it?
-                </span>
+            <span className="mcm-ld-label text-sm font-medium text-gray-700">Who goes in it?</span>
             <div className="grid grid-cols-3 gap-2">
               {(
                 [
@@ -586,8 +580,8 @@ function CreateNewLeadGroup({
                 <Plus className="h-4 w-4" /> Add another
               </button>
               <p className="text-xs text-gray-500">
-                    Include the country code, e.g. +91. Paste a column from a spreadsheet to fill a
-                    row per line. A number with no name is saved under the number.
+                Include the country code, e.g. +91. Paste a column from a spreadsheet to fill a row
+                per line. A number with no name is saved under the number.
               </p>
             </div>
           )}
@@ -595,9 +589,8 @@ function CreateNewLeadGroup({
           {fillMode === 'upload' && (
             <div className="flex flex-col gap-2">
               <p className="text-xs text-gray-500">
-                    Any CSV or Excel file with a phone column works. Names, email and consent
-                    columns are optional; common headings such as "Mobile" or "Phone Number" are
-                    understood.
+                Any CSV or Excel file with a phone column works. Names, email and consent columns
+                are optional; common headings such as "Mobile" or "Phone Number" are understood.
               </p>
               {isLead ? (
                 <p className="text-xs text-gray-500">
@@ -656,12 +649,8 @@ function CreateNewLeadGroup({
                 <div className="flex flex-col items-center">
                   <UploadIcon className="mcm-ld-drop-icon h-5 w-5" />
                   <p className="mcm-ld-drop-title pt-2 text-sm text-gray-900">Upload File</p>
-                      <p className="mcm-ld-drop-hint mt-2 text-sm text-gray-700">
-                        Supported Format .csv, .xlsx, .xls
-                      </p>
-                      {file ? (
-                        <p className="mcm-ld-file mt-2 text-sm text-primary">{file.name}</p>
-                      ) : null}
+                  <p className="mcm-ld-drop-hint mt-2 text-sm text-gray-700">Supported Format .csv, .xlsx, .xls</p>
+                  {file ? <p className="mcm-ld-file mt-2 text-sm text-primary">{file.name}</p> : null}
                 </div>
                 <input
                   id="group-file-upload"
@@ -753,9 +742,7 @@ function CreateNewLeadGroup({
                       {item.message}
                     </li>
                   ))}
-                      {uploadErrors.length > 50 ? (
-                        <li>and {uploadErrors.length - 50} more</li>
-                      ) : null}
+                  {uploadErrors.length > 50 ? <li>and {uploadErrors.length - 50} more</li> : null}
                 </ul>
               ) : null}
             </div>
@@ -790,11 +777,7 @@ function CreateNewLeadGroup({
                 </>
               ) : (
                 <>
-                    <Button
-                      variant="transparent"
-                      type="button"
-                      onClick={() => setModalState(false)}
-                    >
+                  <Button variant="transparent" type="button" onClick={() => setModalState(false)}>
                     Cancel
                   </Button>
                   <Button type="submit" disabled={isPending}>
@@ -804,7 +787,6 @@ function CreateNewLeadGroup({
               )}
             </div>
           </div>
-          </RequiredFieldsProvider>
         </form>
       </DialogContent>
     </Dialog>
@@ -914,10 +896,7 @@ const ContactSelectionList = React.memo(({ isLeadList, selectedIds, onSelect }: 
             const isSelected = selectedIds.includes(contact._id);
 
             return (
-              <div
-                key={contact._id}
-                className="mcm-ld-pick-row flex items-center gap-3 p-2 cursor-pointer"
-              >
+              <div key={contact._id} className="mcm-ld-pick-row flex items-center gap-3 p-2 cursor-pointer">
                 {/* ✅ ONLY checkbox triggers update */}
                 <Checkbox
                   checked={isSelected}

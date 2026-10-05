@@ -1,4 +1,3 @@
-import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 // import Breadcrumb from '@/components/custom/breadcrumb';
 import CommonSettingPermission from '@/components/common-settings';
 import { Button } from '@/components/ui/button';
@@ -319,9 +318,6 @@ export const General: FC<GeneralProps> = ({ heading = 'Preferences' }) => {
             onSubmit={handleSubmit(onSubmit)}
             className="acct-prefs-form"
           >
-            <RequiredFieldsProvider
-              schema={upsertUserSettingsSchema[FORWARDING_TAB_CONSTANT.SETTING_PERMISSIONS]}
-            >
               <SaveBlockedNote reason={gate.reason} show={loadFailed} />
               <ChangedElsewhereNote
                 keys={dismissedNote ? [] : changedElsewhere}
@@ -372,7 +368,6 @@ export const General: FC<GeneralProps> = ({ heading = 'Preferences' }) => {
                   />
                 }
               />
-            </RequiredFieldsProvider>
           </form>
         </FormProvider>
       </div>

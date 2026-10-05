@@ -10,13 +10,7 @@ import { yupResolver } from '@hookform/resolvers/yup';
 import { CAMPAIGN_SCEHAM } from './schema';
 import { CAMPAIGN_TYPE_LIST, DIALER_TYPE, PREVIW_INITIALS, leadEditLock } from './consts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  allNumbersList,
-  createCampaign,
-  getCallScript,
-  getCampaignDetail,
-  playPauseCampaign,
-} from '@/services/api';
+import { allNumbersList, createCampaign, getCallScript, getCampaignDetail, playPauseCampaign } from '@/services/api';
 import { useNavigate } from 'react-router-dom';
 import { handleAlert } from '@/lib/utils';
 import { useGetGroupList, useGetPlans, useGetSite } from '@/hooks/common';
@@ -38,7 +32,6 @@ import { firstTabForPaths, tabsWithErrors, type CampaignTabKey } from '@/lib/cam
 import { knownDialMode, openingDialMethod } from '@/lib/campaign-dial-mode';
 import CustomSelect from '@/components/custom/custom-select';
 import './wizard-polish.css';
-import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 const SCRIPT_DIAL_METHODS = ['PREDICTIVE', 'PROGRESSIVE', 'PREVIEW', 'QUEUE'];
 
@@ -227,10 +220,7 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
      date of their own. An existing campaign keeps what it saved. */
   const campaignZone = String(watch('settings.operational_hours.regional.timezone')?.value || '');
   const datesTouched = Boolean(
-    dirtyFields?.startDate ||
-    dirtyFields?.endDate ||
-    touchedFields?.startDate ||
-    touchedFields?.endDate,
+    dirtyFields?.startDate || dirtyFields?.endDate || touchedFields?.startDate || touchedFields?.endDate,
   );
   useEffect(() => {
     /* The rule itself lives in src/lib/campaign-dates.ts (followZoneDates),
@@ -243,10 +233,8 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
       endDate: getValues('endDate'),
     });
     if (!next) return;
-    if (getValues('startDate') !== next.startDate)
-      setValue('startDate', next.startDate, { shouldValidate: true });
-    if (getValues('endDate') !== next.endDate)
-      setValue('endDate', next.endDate, { shouldValidate: true });
+    if (getValues('startDate') !== next.startDate) setValue('startDate', next.startDate, { shouldValidate: true });
+    if (getValues('endDate') !== next.endDate) setValue('endDate', next.endDate, { shouldValidate: true });
   }, [campaignZone, datesTouched, getValues, isEditMode, setValue]);
 
   const notifyValidationErrors = (fallback?: string) => {
@@ -298,10 +286,7 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
       /* A new campaign lands on its own page, where the Start button is. */
       if (!isEditMode) {
         const newId = response?.data?.data?.result?.campaignObjId;
-        if (newId)
-          navigate('/campaign/all-campaigns/compaign-record', {
-            state: { campaignId: String(newId) },
-          });
+        if (newId) navigate('/campaign/all-campaigns/compaign-record', { state: { campaignId: String(newId) } });
       }
     },
     /* A refused save used to arrive only as a red toast in the corner, while the
@@ -455,10 +440,7 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
         <AgentsList scriptList={scriptList} dialMethod={dialMethod} />
       ),
       [CAMPAIGN_UPSERT_TAB_CONSTANT.INBOUND]: (
-        <InboundAndCallbacks
-          campaignStatus={campaignStatus}
-          inventoryNumberList={inventoryNumberList}
-        />
+        <InboundAndCallbacks campaignStatus={campaignStatus} inventoryNumberList={inventoryNumberList} />
       ),
       [CAMPAIGN_UPSERT_TAB_CONSTANT.REVIEW]: (
         <Review dialMethod={dialMethod} groupList={groupList} isEditMode={isEditMode} />
@@ -671,29 +653,15 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
 
           {campaignStatus === 'PROCESSING' && dialMethod !== DIALER_TYPE.INBOUND ? (
             <div className="mcm-cw-banner flex items-center justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-              <span>
-                This campaign is running, so its settings are locked. Pause it to make changes;
-                start it again when done.
-              </span>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                className="shadow-none whitespace-nowrap"
-                disabled={isPausing}
-                onClick={() =>
-                  mutatePause({ campaignId: campaignData?._id, campaignStatus: 'PAUSE' })
-                }
-              >
+              <span>This campaign is running, so its settings are locked. Pause it to make changes; start it again when done.</span>
+              <Button type="button" variant="secondary" size="sm" className="shadow-none whitespace-nowrap" disabled={isPausing} onClick={() => mutatePause({ campaignId: campaignData?._id, campaignStatus: 'PAUSE' })}>
                 {isPausing ? 'Pausing…' : 'Pause and edit'}
               </Button>
             </div>
           ) : leadEditLock(campaignStatus, dialMethod).locked ? (
             /* Completed: say what it keeps rather than leaving dead
                controls unexplained. */
-            <p className="mcm-cw-status-note text-xs text-gray-500">
-              {leadEditLock(campaignStatus, dialMethod).reason}
-            </p>
+            <p className="mcm-cw-status-note text-xs text-gray-500">{leadEditLock(campaignStatus, dialMethod).reason}</p>
           ) : campaignStatus && campaignStatus !== 'NEW' ? (
             /* Paused. It used to say the number and the lead list were fixed
                for good once a campaign had started, which was both the old
@@ -738,61 +706,52 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
               onSubmit={formInstance.handleSubmit(onSubmit)}
               className="mcm-cw-form flex h-full w-full flex-col gap-4 justify-between"
             >
-              <RequiredFieldsProvider
-                schema={CAMPAIGN_SCEHAM[activeTab]}
-                context={{ schemaContext }}
-              >
-                {stepLookUp?.[activeTab]}
-                <div className="mcm-cw-footer flex flex-row items-center justify-between gap-2">
+              {stepLookUp?.[activeTab]}
+              <div className="mcm-cw-footer flex flex-row items-center justify-between gap-2">
+                <Button
+                  className="mcm-cw-btn mcm-cw-btn--cancel"
+                  variant={'transparent'}
+                  type="button"
+                  onClick={() => setDrawerState(false)}
+                >
+                  Cancel
+                </Button>
+                <div className="mcm-cw-footer-actions flex flex-row items-center gap-2">
                   <Button
-                    className="mcm-cw-btn mcm-cw-btn--cancel"
-                    variant={'transparent'}
+                    className="mcm-cw-btn mcm-cw-btn--back"
+                    variant={'outline'}
                     type="button"
-                    onClick={() => setDrawerState(false)}
+                    onClick={handlePrev}
+                    disabled={activeTab === TABS_ORDER[0]}
                   >
-                    Cancel
+                    Prev
                   </Button>
-                  <div className="mcm-cw-footer-actions flex flex-row items-center gap-2">
+                  {activeTab !== LAST_TAB && (
                     <Button
-                      className="mcm-cw-btn mcm-cw-btn--back"
+                      className="mcm-cw-btn mcm-cw-btn--next"
                       variant={'outline'}
                       type="button"
-                      onClick={handlePrev}
-                      disabled={activeTab === TABS_ORDER[0]}
+                      onClick={handleNext}
                     >
-                      Prev
+                      Next
                     </Button>
-                    {activeTab !== LAST_TAB && (
-                      <Button
-                        className="mcm-cw-btn mcm-cw-btn--next"
-                        variant={'outline'}
-                        type="button"
-                        onClick={handleNext}
-                      >
-                        Next
-                      </Button>
-                    )}
-                    {activeTab === LAST_TAB && (
-                      <Button
-                        className="mcm-cw-btn mcm-cw-btn--save"
-                        variant={'primary'}
-                        type="submit"
-                        disabled={isPendingAddCampaign}
-                      >
-                        {/* "Launch" promised a campaign that starts dialling and
+                  )}
+                  {activeTab === LAST_TAB && (
+                    <Button
+                      className="mcm-cw-btn mcm-cw-btn--save"
+                      variant={'primary'}
+                      type="submit"
+                      disabled={isPendingAddCampaign}
+                    >
+                      {/* "Launch" promised a campaign that starts dialling and
                           delivered a saved campaign on a page whose only
                           primary button is "Start campaign". Say what the
                           button does. */}
-                        {isPendingAddCampaign
-                          ? 'Saving...'
-                          : isEditMode
-                            ? 'Save changes'
-                            : 'Create campaign'}
-                      </Button>
-                    )}
-                  </div>
+                      {isPendingAddCampaign ? 'Saving...' : isEditMode ? 'Save changes' : 'Create campaign'}
+                    </Button>
+                  )}
                 </div>
-              </RequiredFieldsProvider>
+              </div>
             </form>
           </FormProvider>
         </div>

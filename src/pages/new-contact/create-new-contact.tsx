@@ -1,4 +1,3 @@
-import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 import React, { useState, useEffect, useRef } from 'react';
 import { useForm } from 'react-hook-form';
 import moment from 'moment';
@@ -105,9 +104,7 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
     last: string;
   } | null>(null);
   const [showMore, setShowMore] = useState(false);
-  const extraPhones: { label?: string; number: string }[] = Array.isArray(
-    contactData?.contact?.phones,
-  )
+  const extraPhones: { label?: string; number: string }[] = Array.isArray(contactData?.contact?.phones)
     ? contactData.contact.phones.filter((p: any) => p?.number)
     : [];
   const { mutate: removePhone, isPending: removingPhone } = useMutation({
@@ -121,10 +118,7 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
       }
     },
     onError: (error: any) => {
-      handleAlert({
-        text: error?.response?.data?.message || 'Could not remove the number.',
-        type: 'error',
-      });
+      handleAlert({ text: error?.response?.data?.message || 'Could not remove the number.', type: 'error' });
     },
   });
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -234,8 +228,7 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
         handleAlert({
           text: !navigator.onLine
             ? 'Network unavailable. Please check your internet connection.'
-            : apiMessage ||
-              `Could not save this ${kindLabel(kind, { lower: true })}. Please retry.`,
+            : apiMessage || `Could not save this ${kindLabel(kind, { lower: true })}. Please retry.`,
           type: 'error',
         });
         return;
@@ -436,14 +429,7 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
       setValue('company', company ?? (keepFormDataAfterSave ? currentValues?.company : ''));
       setValue('webpage', webpage ?? (keepFormDataAfterSave ? currentValues?.webpage : ''));
       setValue('title', title ?? (keepFormDataAfterSave ? currentValues?.title : ''));
-      if (
-        gender ||
-        dob ||
-        webpage ||
-        title ||
-        safeContactData?.address?.street ||
-        safeContactData?.address?.city
-      ) {
+      if (gender || dob || webpage || title || safeContactData?.address?.street || safeContactData?.address?.city) {
         setShowMore(true);
       }
 
@@ -784,458 +770,424 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
     }
   };
 
-  /* This dialog scrolls, and several fields sit below the fold - so a rejected
-     Phone Number could be marked in red on a part of the form nobody was
-     looking at, leaving the Save button apparently doing nothing. react-hook-
-     form focuses the first invalid field it registered, but the phone and the
-     selects are set through setValue rather than register, so it cannot reach
-     them. This brings whichever field actually failed into view and puts the
-     cursor in it. */
-  const focusFirstInvalidField = (formErrors: Record<string, unknown>) => {
-    const firstName = Object.keys(formErrors)[0];
-    if (!firstName) return;
-    const field = document.querySelector<HTMLElement>(`[name="${firstName}"]`);
-    if (!field) return;
-    field.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    field.focus({ preventScroll: true });
-  };
-
   return (
     <form
       className="w-full flex flex-col gap-2 justify-between h-full min-h-0"
-      onSubmit={handleSubmit(onSubmit, focusFirstInvalidField)}
+      onSubmit={handleSubmit(onSubmit)}
     >
-      <RequiredFieldsProvider schema={newContactValidationSchema}>
-        {/* <div className={`flex flex-col gap-4 ${isDisable?'h-[calc(100vh_-_10rem)]':'h-[calc(100vh_-_14rem)]'} overflow-auto pr-3`}> */}
-        {/* px-1.5 is not decoration: this container scrolls, so it clips anything
+      {/* <div className={`flex flex-col gap-4 ${isDisable?'h-[calc(100vh_-_10rem)]':'h-[calc(100vh_-_14rem)]'} overflow-auto pr-3`}> */}
+      {/* px-1.5 is not decoration: this container scrolls, so it clips anything
           that reaches outside it. The focus ring sits 2px off a field and is
           2px wide, and with no left padding at all its left edge was sliced
           straight off. 6px each side clears the ring and makes the two sides
           symmetric — it used to have 4px on the right and none on the left. */}
-        <div className="flex flex-col flex-1 min-h-0 overflow-auto gap-4 px-1.5 pt-2 pb-4">
-          {!isDisable && (
-            /* It was a bare grey circle: nothing said it could be clicked, and a
+      <div className="flex flex-col flex-1 min-h-0 overflow-auto gap-4 px-1.5 pt-2 pb-4">
+        {!isDisable && (
+          /* It was a bare grey circle: nothing said it could be clicked, and a
              screen reader had no name to read for it. Same control, now with a
              name beside it and one for assistive tech too. */
-            <div className="flex items-center gap-3">
-              <label
-                htmlFor="file-upload"
-                aria-label={avatar || imagePreview ? 'Change the photo' : 'Add a photo'}
-                className="rounded-full border border-gray-200 relative w-14 h-14 cursor-pointer shrink-0"
-              >
-                {watch('avatar') || imagePreview || avatar ? (
-                  <div className="h-full w-full rounded-full relative group">
-                    {showExistingCustomAvatar ? (
-                      <CustomAvatar
-                        name={`${watch('first_name') || ''} ${watch('last_name') || ''}`.trim()}
-                        image={existingProfilePic}
-                        size="56"
-                        type="contact"
-                        isActivityInfo={false}
-                      />
-                    ) : (
-                      <AuthenticatedImage
-                        src={
-                          imagePreview ||
-                          (watch('avatar') instanceof File
-                            ? URL.createObjectURL(watch('avatar'))
-                            : typeof avatar === 'string'
-                              ? avatar
-                              : '')
-                        }
-                        alt="Preview"
-                        className="rounded-full object-cover h-14 w-14"
-                        loading="lazy"
-                      />
-                    )}
-                    <span
-                      title="Edit image"
-                      className="absolute bottom-0 right-0 w-4 h-4 bg-primary rounded-full p-1"
-                    >
-                      <Icon name="EditIcon" className="text-white w-full h-full" />
-                    </span>
-
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setImagePreview(null);
-                        setValue('avatar', null);
-                        if (fileInputRef.current) {
-                          fileInputRef.current.value = '';
-                        }
-                      }}
-                      className="absolute cursor-pointer top-0 right-0 w-4 h-4 bg-red-500 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
-                      title="Remove image"
-                    >
-                      <X className="text-white size-3" />
-                    </button>
-                  </div>
+          <div className="flex items-center gap-3">
+          <label
+            htmlFor="file-upload"
+            aria-label={avatar || imagePreview ? 'Change the photo' : 'Add a photo'}
+            className="rounded-full border border-gray-200 relative w-14 h-14 cursor-pointer shrink-0"
+          >
+            {watch('avatar') || imagePreview || avatar ? (
+              <div className="h-full w-full rounded-full relative group">
+                {showExistingCustomAvatar ? (
+                  <CustomAvatar
+                    name={`${watch('first_name') || ''} ${watch('last_name') || ''}`.trim()}
+                    image={existingProfilePic}
+                    size="56"
+                    type="contact"
+                    isActivityInfo={false}
+                  />
                 ) : (
-                  <div className="h-14 w-14 bg-gray-500 rounded-full flex items-center justify-center">
-                    <Icon name="User" className="text-white w-10 h-10" />
-                  </div>
+                  <AuthenticatedImage
+                    src={
+                      imagePreview ||
+                      (watch('avatar') instanceof File
+                        ? URL.createObjectURL(watch('avatar'))
+                        : typeof avatar === 'string'
+                          ? avatar
+                          : '')
+                    }
+                    alt="Preview"
+                    className="rounded-full object-cover h-14 w-14"
+                    loading="lazy"
+                  />
                 )}
-
-                <input
-                  ref={fileInputRef}
-                  id="file-upload"
-                  type="file"
-                  className="hidden"
-                  accept="image/*"
-                  onClick={(e) => {
-                    e.currentTarget.value = '';
-                  }}
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (!file || !validateFileSize(MAX_FILE_SIZE, file)) return;
-                    setValue('avatar', file);
-                    setImagePreview(URL.createObjectURL(file));
-                  }}
-                  disabled={isDisable}
-                />
-              </label>
-              <label htmlFor="file-upload" className="min-w-0 cursor-pointer">
-                <span className="block text-sm font-medium text-gray-800">
-                  {avatar || imagePreview ? 'Change photo' : 'Add a photo'}
+                <span
+                  title="Edit image"
+                  className="absolute bottom-0 right-0 w-4 h-4 bg-primary rounded-full p-1"
+                >
+                  <Icon name="EditIcon" className="text-white w-full h-full" />
                 </span>
-                <span className="block text-xs text-gray-500">Optional</span>
-              </label>
-            </div>
-          )}
 
-          {/* Am I saving a lead or a contact? Asked here rather than inferred
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setImagePreview(null);
+                    setValue('avatar', null);
+                    if (fileInputRef.current) {
+                      fileInputRef.current.value = '';
+                    }
+                  }}
+                  className="absolute cursor-pointer top-0 right-0 w-4 h-4 bg-red-500 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                  title="Remove image"
+                >
+                  <X className="text-white size-3" />
+                </button>
+              </div>
+            ) : (
+              <div className="h-14 w-14 bg-gray-500 rounded-full flex items-center justify-center">
+                <Icon name="User" className="text-white w-10 h-10" />
+              </div>
+            )}
+
+            <input
+              ref={fileInputRef}
+              id="file-upload"
+              type="file"
+              className="hidden"
+              accept="image/*"
+              onClick={(e) => {
+                e.currentTarget.value = '';
+              }}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (!file || !validateFileSize(MAX_FILE_SIZE, file)) return;
+                setValue('avatar', file);
+                setImagePreview(URL.createObjectURL(file));
+              }}
+              disabled={isDisable}
+            />
+          </label>
+          <label htmlFor="file-upload" className="min-w-0 cursor-pointer">
+            <span className="block text-sm font-medium text-gray-800">
+              {avatar || imagePreview ? 'Change photo' : 'Add a photo'}
+            </span>
+            <span className="block text-xs text-gray-500">Optional</span>
+          </label>
+          </div>
+        )}
+
+        {/* Am I saving a lead or a contact? Asked here rather than inferred
             from whichever screen opened this form. A saved record shows its
             kind read-only: flipping it would move the person between the
             directory and the dialer behind their back. */}
-          {!isDisable && (
-            <div className="flex flex-col gap-1.5">
-              <Label>Saving as</Label>
-              {isEditingRecord ? (
-                <span className="inline-flex w-fit items-center rounded-md bg-gray-100 px-2 py-1 text-sm font-medium text-gray-700">
-                  {kindLabel(kind)}
-                </span>
-              ) : (
-                <div className="flex gap-2">
-                  {[CONTACT_KIND.CONTACT, CONTACT_KIND.LEAD].map((option) => {
-                    const active = kind === option;
-                    return (
-                      <button
-                        key={option}
-                        type="button"
-                        onClick={() => {
-                          if (option === kind) return;
-                          setKind(option);
-                          /* The groups on offer are filtered by kind, so a
+        {!isDisable && (
+          <div className="flex flex-col gap-1.5">
+            <Label>Saving as</Label>
+            {isEditingRecord ? (
+              <span className="inline-flex w-fit items-center rounded-md bg-gray-100 px-2 py-1 text-sm font-medium text-gray-700">
+                {kindLabel(kind)}
+              </span>
+            ) : (
+              <div className="flex gap-2">
+                {[CONTACT_KIND.CONTACT, CONTACT_KIND.LEAD].map((option) => {
+                  const active = kind === option;
+                  return (
+                    <button
+                      key={option}
+                      type="button"
+                      onClick={() => {
+                        if (option === kind) return;
+                        setKind(option);
+                        /* The groups on offer are filtered by kind, so a
                            selection made under the old kind would save this
                            person into a list of the other sort. */
-                          setValue('belongsTo', null);
-                        }}
-                        aria-pressed={active}
-                        className={`flex-1 rounded-lg border px-3 py-2 text-left transition ${
-                          active
-                            ? 'border-primary bg-primary/5'
-                            : 'border-gray-200 hover:border-gray-300'
-                        }`}
-                      >
-                        <span className="block text-sm font-semibold text-gray-800">
-                          {kindLabel(option)}
-                        </span>
-                        <span className="block text-xs text-gray-500">
-                          {option === CONTACT_KIND.LEAD
-                            ? 'Can be dialled by a campaign'
-                            : 'Lives in the directory only'}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-
-          <div className="flex gap-4 flex-col">
-            <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
-              <Input
-                label={'First Name'}
-                required
-                {...register('first_name')}
-                placeholder="Enter first name"
-                type="text"
-                error={errors?.first_name?.message}
-                disabled={isDisable}
-                maxLength={50}
-              />
-
-              <Input
-                label={'Last Name'}
-                {...register('last_name')}
-                placeholder="Enter last name"
-                type="text"
-                error={errors?.last_name?.message}
-                disabled={isDisable}
-                maxLength={50}
-              />
-            </div>
-            <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
-              <Input
-                {...register('email')}
-                placeholder="Enter email"
-                type="email"
-                label={'Email'}
-                error={errors?.email?.message}
-                disabled={isDisable}
-              />
-              <div className="flex flex-col gap-1.5 w-full">
-                <div className="flex items-center justify-between">
-                  <Label required>Phone Number</Label>
-                  {errors?.phone?.message && <ErrorTooltip text={errors?.phone?.message} />}
-                </div>
-                <div className="flex gap-1">
-                  <PhoneInput
-                    country={'us'}
-                    value={watch('phone')}
-                    onChange={(value) => {
-                      setValue('phone', value, {
-                        shouldValidate: true,
-                      });
-                    }}
-                    containerClass={errors?.phone?.message ? 'phone-error' : ''}
-                    disabled={isDisable}
-                    inputProps={{ name: 'phone' }}
-                  />
-                </div>
-                {/* The reason, in words, under the field. This is hand-built
-                    rather than a shared Input, and it carried only the red
-                    tooltip icon beside the label - so a rejected number showed
-                    a red box and no way to find out what was wrong with it
-                    without hovering an icon. */}
-                {errors?.phone?.message ? (
-                  <p className="text-xs leading-snug text-red-600">
-                    {String(errors.phone.message)}
-                  </p>
-                ) : null}
-              </div>
-            </div>
-            {isEditMode && extraPhones.length ? (
-              <div className="flex flex-col gap-1.5">
-                <Label>Other numbers</Label>
-                <ul className="flex flex-col gap-1">
-                  {extraPhones.map((p) => (
-                    <li
-                      key={p.number}
-                      className="flex items-center justify-between rounded-md border border-gray-200 px-3 py-1.5 text-sm"
+                        setValue('belongsTo', null);
+                      }}
+                      aria-pressed={active}
+                      className={`flex-1 rounded-lg border px-3 py-2 text-left transition ${
+                        active
+                          ? 'border-primary bg-primary/5'
+                          : 'border-gray-200 hover:border-gray-300'
+                      }`}
                     >
-                      <span>
-                        <span className="text-gray-900">{p.number}</span>
-                        <span className="ml-2 text-xs uppercase tracking-wide text-gray-500">
-                          {p.label || 'other'}
-                        </span>
+                      <span className="block text-sm font-semibold text-gray-800">
+                        {kindLabel(option)}
                       </span>
-                      {!isDisable ? (
-                        <button
-                          type="button"
-                          className="text-xs text-red-600 hover:underline"
-                          disabled={removingPhone}
-                          onClick={() =>
-                            removePhone({ contact_id: String(contactData?._id), phone: p.number })
-                          }
-                        >
-                          Remove
-                        </button>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
+                      <span className="block text-xs text-gray-500">
+                        {option === CONTACT_KIND.LEAD
+                          ? 'Can be dialled by a campaign'
+                          : 'Lives in the directory only'}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
-            ) : null}
-            <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
-              <Input
-                placeholder="Enter company"
-                {...register('company')}
-                label="Company"
-                error={errors?.company?.message}
-                disabled={isDisable}
-                maxLength={50}
-              />
+            )}
+          </div>
+        )}
+
+        <div className="flex gap-4 flex-col">
+          <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
+            <Input
+              label={'First Name'}
+              required
+              {...register('first_name')}
+              placeholder="Enter first name"
+              type="text"
+              error={errors?.first_name?.message}
+              disabled={isDisable}
+              maxLength={50}
+            />
+
+            <Input
+              label={'Last Name'}
+              {...register('last_name')}
+              placeholder="Enter last name"
+              type="text"
+              error={errors?.last_name?.message}
+              disabled={isDisable}
+              maxLength={50}
+            />
+          </div>
+          <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
+            <Input
+              {...register('email')}
+              placeholder="Enter email"
+              type="email"
+              label={'Email'}
+              error={errors?.email?.message}
+              disabled={isDisable}
+            />
+            <div className="flex flex-col gap-1.5 w-full">
+              <div className="flex items-center justify-between">
+                <Label required>Phone Number</Label>
+                {errors?.phone?.message && <ErrorTooltip text={errors?.phone?.message} />}
+              </div>
+              <div className="flex gap-1">
+                <PhoneInput
+                  country={'us'}
+                  value={watch('phone')}
+                  onChange={(value) => {
+                    setValue('phone', value, {
+                      shouldValidate: true,
+                    });
+                  }}
+                  containerClass={errors?.phone?.message ? 'phone-error' : ''}
+                  disabled={isDisable}
+                />
+              </div>
             </div>
-            {/* Everything a phone hides behind "More": details, social, address.
+          </div>
+          {isEditMode && extraPhones.length ? (
+            <div className="flex flex-col gap-1.5">
+              <Label>Other numbers</Label>
+              <ul className="flex flex-col gap-1">
+                {extraPhones.map((p) => (
+                  <li key={p.number} className="flex items-center justify-between rounded-md border border-gray-200 px-3 py-1.5 text-sm">
+                    <span>
+                      <span className="text-gray-900">{p.number}</span>
+                      <span className="ml-2 text-xs uppercase tracking-wide text-gray-500">{p.label || 'other'}</span>
+                    </span>
+                    {!isDisable ? (
+                      <button
+                        type="button"
+                        className="text-xs text-red-600 hover:underline"
+                        disabled={removingPhone}
+                        onClick={() => removePhone({ contact_id: String(contactData?._id), phone: p.number })}
+                      >
+                        Remove
+                      </button>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
+            <Input
+              placeholder="Enter company"
+              {...register('company')}
+              label="Company"
+              error={errors?.company?.message}
+              disabled={isDisable}
+              maxLength={50}
+            />
+          </div>
+          {/* Everything a phone hides behind "More": details, social, address.
               Open when a saved contact already has any of it, so editing never
               hides what is there. */}
-            <button
-              type="button"
-              className="self-start text-sm font-medium text-primary hover:underline"
-              onClick={() => setShowMore((v) => !v)}
-            >
-              {showMore ? 'Fewer details' : 'More details'}
-            </button>
-            {showMore ? (
-              <>
-                <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
-                  <CustomSelect
-                    label={'Gender'}
-                    options={genderOptions}
-                    handleChange={(value: any) =>
-                      setValue(
-                        `gender`,
-                        {
-                          value: value?.value,
-                          label: value?.label,
-                        },
-                        {
-                          shouldValidate: true,
-                        },
-                      )
-                    }
-                    value={watch('gender')}
-                    isDisabled={isDisable}
-                  />
-                  <div className="flex flex-col gap-1.5 w-full">
-                    <Input
-                      type="date"
-                      {...register('dob')}
-                      label="Birth Date"
-                      error={errors?.dob?.message}
-                      disabled={isDisable}
-                      max={today}
-                    />
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
-                  <Input
-                    placeholder="Enter webpage"
-                    {...register('webpage')}
-                    label="Webpage"
-                    error={errors?.webpage?.message}
-                    disabled={isDisable}
-                    maxLength={150}
-                  />
-                </div>
-                <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
-                  <Input
-                    placeholder="Enter title"
-                    {...register('title')}
-                    label="Title"
-                    error={errors?.title?.message}
-                    disabled={isDisable}
-                    maxLength={50}
-                  />
-                  <Input
-                    placeholder="Enter twitter ID"
-                    {...register('twitter')}
-                    label="Twitter ID"
-                    error={errors?.twitter?.message}
-                    disabled={isDisable}
-                    // maxLength={150}
-                  />
-                </div>
+          <button
+            type="button"
+            className="self-start text-sm font-medium text-primary hover:underline"
+            onClick={() => setShowMore((v) => !v)}
+          >
+            {showMore ? 'Fewer details' : 'More details'}
+          </button>
+          {showMore ? (
+          <>
+          <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
+            <CustomSelect
+              label={'Gender'}
+              options={genderOptions}
+              handleChange={(value: any) =>
+                setValue(
+                  `gender`,
+                  {
+                    value: value?.value,
+                    label: value?.label,
+                  },
+                  {
+                    shouldValidate: true,
+                  },
+                )
+              }
+              value={watch('gender')}
+              isDisabled={isDisable}
+            />
+            <div className="flex flex-col gap-1.5 w-full">
+              <Input
+                type="date"
+                {...register('dob')}
+                label="Birth Date"
+                error={errors?.dob?.message}
+                disabled={isDisable}
+                max={today}
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
+            <Input
+              placeholder="Enter webpage"
+              {...register('webpage')}
+              label="Webpage"
+              error={errors?.webpage?.message}
+              disabled={isDisable}
+              maxLength={150}
+            />
+          </div>
+          <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
+            <Input
+              placeholder="Enter title"
+              {...register('title')}
+              label="Title"
+              error={errors?.title?.message}
+              disabled={isDisable}
+              maxLength={50}
+            />
+            <Input
+              placeholder="Enter twitter ID"
+              {...register('twitter')}
+              label="Twitter ID"
+              error={errors?.twitter?.message}
+              disabled={isDisable}
+              // maxLength={150}
+            />
+          </div>
 
-                <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
-                  <Input
-                    placeholder="Enter facebook ID"
-                    {...register('facebook')}
-                    label="Facebook ID"
-                    error={errors?.facebook?.message}
-                    disabled={isDisable}
-                  />
-                  <Input
-                    placeholder="Enter linkedin ID"
-                    {...register('linkedin')}
-                    label="Linkedin ID"
-                    error={errors?.linkedin?.message}
-                    disabled={isDisable}
-                  />
-                </div>
+          <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
+            <Input
+              placeholder="Enter facebook ID"
+              {...register('facebook')}
+              label="Facebook ID"
+              error={errors?.facebook?.message}
+              disabled={isDisable}
+            />
+            <Input
+              placeholder="Enter linkedin ID"
+              {...register('linkedin')}
+              label="Linkedin ID"
+              error={errors?.linkedin?.message}
+              disabled={isDisable}
+            />
+          </div>
 
-                {/* The channels this contact can be reached on. They live in the same
+          {/* The channels this contact can be reached on. They live in the same
               `social` map as the profiles above — the server takes whatever
               keys it is given — so Directory can offer a real action per
               channel instead of only dialling a number. */}
-                <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
-                  <Input
-                    placeholder="e.g. +1 256 808 1010"
-                    {...register('whatsapp')}
-                    label="WhatsApp number"
-                    error={errors?.whatsapp?.message}
-                    disabled={isDisable}
-                  />
-                  <Input
-                    placeholder="e.g. @acme"
-                    {...register('instagram')}
-                    label="Instagram handle"
-                    error={errors?.instagram?.message}
-                    disabled={isDisable}
-                  />
-                </div>
+          <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
+            <Input
+              placeholder="e.g. +1 256 808 1010"
+              {...register('whatsapp')}
+              label="WhatsApp number"
+              error={errors?.whatsapp?.message}
+              disabled={isDisable}
+            />
+            <Input
+              placeholder="e.g. @acme"
+              {...register('instagram')}
+              label="Instagram handle"
+              error={errors?.instagram?.message}
+              disabled={isDisable}
+            />
+          </div>
 
-                <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
-                  <Input
-                    placeholder="e.g. @acme"
-                    {...register('telegram')}
-                    label="Telegram handle"
-                    error={errors?.telegram?.message}
-                    disabled={isDisable}
-                  />
-                </div>
+          <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
+            <Input
+              placeholder="e.g. @acme"
+              {...register('telegram')}
+              label="Telegram handle"
+              error={errors?.telegram?.message}
+              disabled={isDisable}
+            />
+          </div>
 
-                <div className="flex flex-col w-full gap-4">
-                  <p className="font-semibold text-gray-900">Address Information</p>
-                  <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
-                    <Input
-                      placeholder="Enter street"
-                      {...register('street')}
-                      label="Street"
-                      error={errors?.street?.message}
-                      disabled={isDisable}
-                      // maxLength={120}
-                    />
-                    <Input
-                      placeholder="Enter city"
-                      {...register('city')}
-                      label="City"
-                      error={errors?.city?.message}
-                      disabled={isDisable}
-                      maxLength={50}
-                    />
-                  </div>
-                  <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
-                    <Input
-                      placeholder="Enter state"
-                      {...register('state')}
-                      label="State"
-                      error={errors?.state?.message}
-                      disabled={isDisable}
-                      maxLength={50}
-                    />
-                    <Input
-                      placeholder="Enter zipcode"
-                      {...register('zipcode')}
-                      label="ZIP Code"
-                      error={errors?.zipcode?.message}
-                      disabled={isDisable}
-                      maxLength={10}
-                    />
-                  </div>
-                  <div className="flex gap-4 flex-wrap relative">
-                    <CustomSelect
-                      label={'Country'}
-                      options={countryList?.map((country: any) => ({
-                        label: country?.name || '',
-                        value: country?.name || '',
-                      }))}
-                      handleChange={(value) => {
-                        setValue('country', value, { shouldValidate: true });
-                      }}
-                      value={watch('country')}
-                      placeholder={'Select Country'}
-                      error={errors?.country?.message}
-                      isDisabled={isDisable}
-                    />
-                  </div>
-                </div>
-              </>
-            ) : null}
+          <div className="flex flex-col w-full gap-4">
+            <p className="font-semibold text-gray-900">Address Information</p>
+            <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
+              <Input
+                placeholder="Enter street"
+                {...register('street')}
+                label="Street"
+                error={errors?.street?.message}
+                disabled={isDisable}
+                // maxLength={120}
+              />
+              <Input
+                placeholder="Enter city"
+                {...register('city')}
+                label="City"
+                error={errors?.city?.message}
+                disabled={isDisable}
+                maxLength={50}
+              />
+            </div>
+            <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
+              <Input
+                placeholder="Enter state"
+                {...register('state')}
+                label="State"
+                error={errors?.state?.message}
+                disabled={isDisable}
+                maxLength={50}
+              />
+              <Input
+                placeholder="Enter zipcode"
+                {...register('zipcode')}
+                label="ZIP Code"
+                error={errors?.zipcode?.message}
+                disabled={isDisable}
+                maxLength={10}
+              />
+            </div>
+            <div className="flex gap-4 flex-wrap relative">
+              <CustomSelect
+                label={'Country'}
+                options={countryList?.map((country: any) => ({
+                  label: country?.name || '',
+                  value: country?.name || '',
+                }))}
+                handleChange={(value) => {
+                  setValue('country', value, { shouldValidate: true });
+                }}
+                value={watch('country')}
+                placeholder={'Select Country'}
+                error={errors?.country?.message}
+                isDisabled={isDisable}
+              />
+            </div>
+
+          </div>
+          </>
+          ) : null}
             {!isSystemGenerated && (
               <div className="flex gap-4 flex-wrap relative">
                 <div className="flex flex-col gap-1.5 w-full">
@@ -1313,7 +1265,7 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
                 </div>
               </div>
             )}
-            {/* <div className="flex flex-col w-full gap-4">
+          {/* <div className="flex flex-col w-full gap-4">
             <p className="font-semibold text-gray-900">Notes Information</p>
             <div className="flex gap-4 relative">
               <div className="flex flex-col gap-1.5 w-full">
@@ -1334,66 +1286,63 @@ const CreateContactNew: React.FC<CreateNewContactProps> = ({
               </div>
             </div>
           </div> */}
-          </div>
         </div>
-        {!isDisable && (
-          <div className="flex shrink-0 pt-2 justify-end gap-2 border-t border-gray-100 bg-white">
-            {!hideCancelButton ? (
-              <Button type="button" variant="transparent" onClick={attemptCancel}>
-                Cancel
-              </Button>
-            ) : null}
-            <Button
-              variant={'primary'}
-              type="submit"
-              disabled={
-                showLoader || PendingAddContact || PendingUpdateContact || PendingImageUpload
-              }
-            >
-              {PendingAddContact || PendingUpdateContact || PendingImageUpload || showLoader ? (
-                <div className="flex items-center justify-center p-5">
-                  <Loader variant="blue" size="sm" />
-                </div>
-              ) : isEditingRecord ? (
-                'Save changes'
-              ) : (
-                /* "Submit" named the mechanism, not the outcome. */
-                `Add ${kindLabel(kind, { lower: true })}`
-              )}
+      </div>
+      {!isDisable && (
+        <div className="flex shrink-0 pt-2 justify-end gap-2 border-t border-gray-100 bg-white">
+          {!hideCancelButton ? (
+            <Button type="button" variant="transparent" onClick={attemptCancel}>
+              Cancel
             </Button>
-          </div>
-        )}
+          ) : null}
+          <Button
+            variant={'primary'}
+            type="submit"
+            disabled={showLoader || PendingAddContact || PendingUpdateContact || PendingImageUpload}
+          >
+            {PendingAddContact || PendingUpdateContact || PendingImageUpload || showLoader ? (
+              <div className="flex items-center justify-center p-5">
+                <Loader variant="blue" size="sm" />
+              </div>
+            ) : isEditingRecord ? (
+              'Save changes'
+            ) : (
+              /* "Submit" named the mechanism, not the outcome. */
+              `Add ${kindLabel(kind, { lower: true })}`
+            )}
+          </Button>
+        </div>
+      )}
 
-        <AlertConfirm {...discardConfirmProps} />
+      <AlertConfirm {...discardConfirmProps} />
 
-        {/* The number is taken. Who by, and is this the name it should carry? */}
-        {duplicate ? (
-          <AlertConfirm
-            open
-            setOpen={(open: boolean) => {
-              if (!open) setDuplicate(null);
-            }}
-            headerText="This number is already saved"
-            apiLoading={PendingUpdateContact}
-            confirmBtnText="Update name"
-            closeBtnText="Cancel"
-            descriptionTextComp={
-              <span className="flex flex-col gap-2 text-sm text-900/80">
-                <span>
-                  <b>{duplicate.existing?.contact?.phone || ''}</b> is already saved as{' '}
-                  <b>{savedName(duplicate.existing) || 'a contact with no name'}</b>.
-                </span>
-                <span>
-                  Update that name to <b>{`${duplicate.first} ${duplicate.last}`.trim()}</b>?
-                  Nothing else on the saved {kindLabel(kind, { lower: true })} changes, and the
-                  other details filled in here are not saved.
-                </span>
+      {/* The number is taken. Who by, and is this the name it should carry? */}
+      {duplicate ? (
+        <AlertConfirm
+          open
+          setOpen={(open: boolean) => {
+            if (!open) setDuplicate(null);
+          }}
+          headerText="This number is already saved"
+          apiLoading={PendingUpdateContact}
+          confirmBtnText="Update name"
+          closeBtnText="Cancel"
+          descriptionTextComp={
+            <span className="flex flex-col gap-2 text-sm text-900/80">
+              <span>
+                <b>{duplicate.existing?.contact?.phone || ''}</b> is already saved as{' '}
+                <b>{savedName(duplicate.existing) || 'a contact with no name'}</b>.
               </span>
-            }
-            onConfirm={handleUpdateDuplicateName}
-          />
-        ) : null}
-      </RequiredFieldsProvider>
+              <span>
+                Update that name to <b>{`${duplicate.first} ${duplicate.last}`.trim()}</b>? Nothing
+                else on the saved {kindLabel(kind, { lower: true })} changes, and the other details
+                filled in here are not saved.
+              </span>
+            </span>
+          }
+          onConfirm={handleUpdateDuplicateName}
+        />
+      ) : null}
     </form>
   );
 };

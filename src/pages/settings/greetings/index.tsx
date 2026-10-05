@@ -21,7 +21,6 @@ import { yupResolver } from '@hookform/resolvers/yup';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
-import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 type GreetingKey = 'welcome_greeting' | 'voicemail' | 'ring_tone' | 'on_hold_music';
 
@@ -230,12 +229,8 @@ const Greetings = () => {
             onSubmit={handleSubmit(onSubmit)}
             className="flex w-full min-w-0 flex-col gap-4"
           >
-            <RequiredFieldsProvider
-              schema={upsertUserSettingsSchema[FORWARDING_TAB_CONSTANT.GREETING_NOTIFICATION]}
-            >
               <SaveBlockedNote reason={gate.reason} show={loadFailed} />
               <PersonalGreetings slotPolicy={slotPolicy} officeName={companyPolicy.officeName} />
-            </RequiredFieldsProvider>
           </form>
         </FormProvider>
       </div>

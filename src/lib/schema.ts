@@ -1,5 +1,8 @@
 import * as yup from 'yup';
-import { isReservedExtension, reservedExtensionMessage } from '@/constants/reserved-extensions';
+import {
+  isReservedExtension,
+  reservedExtensionMessage,
+} from '@/constants/reserved-extensions';
 
 export const requiredStringFn = (fieldName: string) => {
   return yup.string().required(`${fieldName} is required`);
@@ -7,7 +10,7 @@ export const requiredStringFn = (fieldName: string) => {
 export const optionalString = (fieldName: string, min: number, max: number) => {
   return yup
     .string()
-    .transform((value) => (value === '' ? undefined : value))
+    .transform((value) => (value === "" ? undefined : value))
     .optional()
     .min(min, `${fieldName} must be at least ${min} characters`)
     .max(max, `${fieldName} must not exceed ${max} characters`);
@@ -19,44 +22,6 @@ export const requiredString = (fieldName: string, min = 2, max = 50) => {
     .matches(/^\S.*\S$|^\S$/, 'Spaces not allowed')
     .matches(/^(?!^[^A-Za-z]*$).*$/, `${fieldName} must contain at least one letter`)
     .min(min, `${fieldName} must be at least ${min} characters`)
-    .max(max, `${fieldName} must not exceed ${max} characters`);
-};
-
-/* A person's name, not a company's.
- *
- * `requiredString` only asks for one letter somewhere in the value, so "1John"
- * and "John2" both passed it - and it is used for company names, site names
- * and campaign names, where digits are perfectly ordinary. A person's name is
- * the narrower case: it begins with a letter and carries no digits at all.
- * Accents, spaces, hyphens, apostrophes and full stops stay allowed, because
- * "O'Brien", "Jean-Luc" and "St. John" are all real names.
- */
-export const personName = (fieldName: string, min = 1, max = 50) => {
-  return yup
-    .string()
-    .required(`${fieldName} is required`)
-    .matches(/^\S.*\S$|^\S$/, 'Spaces not allowed')
-    .matches(/^\p{L}/u, `${fieldName} must start with a letter`)
-    .matches(/^[^0-9]*$/u, `${fieldName} cannot contain numbers`)
-    .min(min, `${fieldName} must be at least ${min} characters`)
-    .max(max, `${fieldName} must not exceed ${max} characters`);
-};
-
-/** The same rule for a name the form does not insist on. */
-export const optionalPersonName = (fieldName: string, max = 50) => {
-  return yup
-    .string()
-    .nullable()
-    .notRequired()
-    .transform((value) => (value === '' ? undefined : value))
-    .matches(/^\p{L}/u, {
-      message: `${fieldName} must start with a letter`,
-      excludeEmptyString: true,
-    })
-    .matches(/^[^0-9]*$/u, {
-      message: `${fieldName} cannot contain numbers`,
-      excludeEmptyString: true,
-    })
     .max(max, `${fieldName} must not exceed ${max} characters`);
 };
 
@@ -121,18 +86,25 @@ export const requiredPostalCode = () => {
     .max(9, 'Postal Code must not exceed 9 digits');
 };
 
-export const requiredDescription = (fieldName: string, max?: number) => {
+export const requiredDescription = (
+  fieldName: string,
+  max?: number
+) => {
   let schema = yup
     .string()
     .required(`${fieldName} is required`)
     .trim(`${fieldName} cannot start or end with spaces`);
 
-  if (typeof max === 'number') {
-    schema = schema.max(max, `${fieldName} must not exceed ${max} characters`);
+  if (typeof max === "number") {
+    schema = schema.max(
+      max,
+      `${fieldName} must not exceed ${max} characters`
+    );
   }
 
   return schema;
 };
+
 
 export const requiredMembers = (fieldName: string) => {
   return yup
@@ -159,5 +131,8 @@ export const requiredURL = (fieldName: string) => {
     .string()
     .required(`${fieldName} is required`)
     .matches(/^\S+$/, 'Spaces are not allowed')
-    .matches(/^(https?:\/\/)?([\w-]+\.)+[\w-]{2,}(\/\S*)?$/, `Invalid ${fieldName} format`);
+    .matches(
+      /^(https?:\/\/)?([\w-]+\.)+[\w-]{2,}(\/\S*)?$/,
+      `Invalid ${fieldName} format`
+    )
 };

@@ -15,7 +15,6 @@ import PasswordRulesIndicator, { PASSWORD_RULES } from './password-rules-indicat
 import { getEnv, handleAlert } from '@/lib/utils';
 import Loader from '@/components/custom/loader';
 import { useOrganization } from '@/hooks/use-organisation';
-import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 export const newPasswordSchema = yup.object({
   password: yup
@@ -117,53 +116,51 @@ const ResetPassword = () => {
               className="pt-16 sm:min-h-[calc(100vh_-_6rem)] xs:min-h-0 flex flex-col justify-center items-center"
               onSubmit={handleSubmit(handleFormSubmit)}
             >
-              <RequiredFieldsProvider schema={newPasswordSchema}>
-                <div className="flex flex-col xxl:w-2/3 xl:w-3/4 lg:w-4/5 md:w-11/12 xs:w-full gap-8">
-                  <div className="flex flex-col gap-3">
-                    <h1 className="text-4xl text-black font-semibold">Recover your password</h1>
-                    <h6 className="text-base text-grey-800 font-normal">
-                      Enter a new password below
-                    </h6>
-                  </div>
-                  <div className="flex flex-col gap-6">
-                    <div className="flex flex-col gap-5">
-                      <div className="flex flex-col gap-1.5">
-                        <Input
-                          onIconClick={() => togglePasswordVisibility('new_password')}
-                          Icon={showPassword?.new_password ? <EyeLineOff /> : <EyeLine />}
-                          placeholder="Enter new password"
-                          label="New Password"
-                          type={showPassword?.new_password ? 'text' : 'password'}
-                          {...register('password')}
-                          error={errors?.password?.message}
-                        />
-                        <PasswordRulesIndicator password={password} />
-                      </div>
-                      <Input
-                        onIconClick={() => togglePasswordVisibility('confirm_password')}
-                        Icon={showPassword?.confirm_password ? <EyeLineOff /> : <EyeLine />}
-                        placeholder="Enter confirm password"
-                        label="Confirm Password"
-                        type={showPassword?.confirm_password ? 'text' : 'password'}
-                        {...register('confirm_password')}
-                        error={errors?.confirm_password?.message}
-                      />
-                    </div>
-                    <Button type="submit" disabled={isPending}>
-                      {isPending ? <Loader variant="blue" /> : 'Reset Password'}
-                    </Button>
-                  </div>
-                  <p className="text-sm text-grey-800 font-normal text-center">
-                    Remembered your password?
-                    <span
-                      className="text-primary hover:text-primary/80 font-semibold cursor-pointer"
-                      onClick={() => navigate('/')}
-                    >
-                      &nbsp;Log in&nbsp;
-                    </span>
-                  </p>
+              <div className="flex flex-col xxl:w-2/3 xl:w-3/4 lg:w-4/5 md:w-11/12 xs:w-full gap-8">
+                <div className="flex flex-col gap-3">
+                  <h1 className="text-4xl text-black font-semibold">Recover your password</h1>
+                  <h6 className="text-base text-grey-800 font-normal">
+                    Enter a new password below
+                  </h6>
                 </div>
-              </RequiredFieldsProvider>
+                <div className="flex flex-col gap-6">
+                  <div className="flex flex-col gap-5">
+                    <div className="flex flex-col gap-1.5">
+                      <Input
+                        onIconClick={() => togglePasswordVisibility('new_password')}
+                        Icon={showPassword?.new_password ? <EyeLineOff /> : <EyeLine />}
+                        placeholder="Enter new password"
+                        label="New Password"
+                        type={showPassword?.new_password ? 'text' : 'password'}
+                        {...register('password')}
+                        error={errors?.password?.message}
+                      />
+                      <PasswordRulesIndicator password={password} />
+                    </div>
+                    <Input
+                      onIconClick={() => togglePasswordVisibility('confirm_password')}
+                      Icon={showPassword?.confirm_password ? <EyeLineOff /> : <EyeLine />}
+                      placeholder="Enter confirm password"
+                      label="Confirm Password"
+                      type={showPassword?.confirm_password ? 'text' : 'password'}
+                      {...register('confirm_password')}
+                      error={errors?.confirm_password?.message}
+                    />
+                  </div>
+                  <Button type="submit" disabled={isPending}>
+                    {isPending ? <Loader variant="blue" /> : 'Reset Password'}
+                  </Button>
+                </div>
+                <p className="text-sm text-grey-800 font-normal text-center">
+                  Remembered your password?
+                  <span
+                    className="text-primary hover:text-primary/80 font-semibold cursor-pointer"
+                    onClick={() => navigate('/')}
+                  >
+                    &nbsp;Log in&nbsp;
+                  </span>
+                </p>
+              </div>
             </form>
           </div>
         </section>

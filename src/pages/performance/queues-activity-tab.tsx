@@ -4,7 +4,6 @@ import PerfStatCard from './stat-card';
 import type { QueueCallStats } from '@/hooks/use-call-stats';
 import { CDR_LIMIT } from '@/hooks/use-call-stats';
 import { formatSecsToClock } from './format';
-import InfoTip from './info-tip';
 import buildQueueRows from './queue-rows';
 import type { QueueRow, QueueStats, LiveQueueStats } from './queue-rows';
 import { getAgentLiveState, AGENT_STATUS_STYLES } from './agent-rows';
@@ -131,7 +130,7 @@ const QueuesActivityTab = ({
           type="button"
           className="cursor-pointer text-left font-semibold text-primary hover:underline"
           onClick={() => setSelectedQueueUuid(row.original.uuid)}
-          aria-label={`Open ${row.original.name}`}
+          title={`Open ${row.original.name}`}
         >
           {row.original.name}
         </button>
@@ -155,16 +154,16 @@ const QueuesActivityTab = ({
     },
     { header: 'Members', accessorKey: 'membersCount' },
     {
-      header: () => <InfoTip tip="Members of this queue on a call right now."><span>On a call</span></InfoTip>,
+      header: () => <span title="People from this queue on a call right now">On a call</span>,
       accessorKey: 'interacting',
     },
     {
-      header: () => <InfoTip tip="Every call that reached this queue, answered or not."><span>Offered</span></InfoTip>,
+      header: () => <span title="Calls that reached this queue">Offered</span>,
       accessorKey: 'offered',
       cell: ({ row }: any) => (row.original.offered === null ? '—' : row.original.offered),
     },
     {
-      header: () => <InfoTip tip="Offered calls a member came on the line for."><span>Handled</span></InfoTip>,
+      header: () => <span title="Calls an agent answered">Handled</span>,
       accessorKey: 'handledToday',
       cell: ({ row }: any) =>
         row.original.handledToday === null || row.original.handledToday === undefined
@@ -172,7 +171,7 @@ const QueuesActivityTab = ({
           : row.original.handledToday,
     },
     {
-      header: () => <InfoTip tip="Callers who hung up before anyone answered."><span>Abandoned</span></InfoTip>,
+      header: () => <span title="Callers who hung up before anyone answered">Abandoned</span>,
       accessorKey: 'abandoned',
       cell: ({ row }: any) =>
         row.original.abandoned === null || row.original.abandoned === undefined
@@ -181,9 +180,9 @@ const QueuesActivityTab = ({
     },
     {
       header: () => (
-        <InfoTip tip="The share of calls answered inside this queue's own target wait.">
-          <span>Service level</span>
-        </InfoTip>
+        <span title="Service level: share of calls answered within this queue's target seconds">
+          Service level
+        </span>
       ),
       accessorKey: 'sla',
       /* Measured against this queue's own seconds, which may differ from the
@@ -192,20 +191,18 @@ const QueuesActivityTab = ({
         row.original.sla === null ? (
           '—'
         ) : (
-          <InfoTip
-            tip={`Answered within ${row.original.slaTargetSec}s${
+          <span
+            title={`Answered within ${row.original.slaTargetSec}s${
               row.original.slaTargetPct !== null ? ` · target ${row.original.slaTargetPct}%` : ''
             }`}
           >
-            <span>
-              {Math.round(row.original.sla)}%
-              <small className="ml-1 text-gray-500">/{row.original.slaTargetSec}s</small>
-            </span>
-          </InfoTip>
+            {Math.round(row.original.sla)}%
+            <small className="ml-1 text-gray-500">/{row.original.slaTargetSec}s</small>
+          </span>
         ),
     },
     {
-      header: () => <InfoTip tip="How long callers held before someone picked up. Abandoned calls are left out."><span>Avg wait</span></InfoTip>,
+      header: () => <span title="Average speed of answer: how long callers waited before someone picked up">Avg wait</span>,
       accessorKey: 'asa',
       cell: ({ row }: any) =>
         row.original.asa === null || row.original.asa === undefined
@@ -213,13 +210,13 @@ const QueuesActivityTab = ({
           : formatSecsToClock(row.original.asa),
     },
     {
-      header: () => <InfoTip tip="How long an answered call lasted, hello to hang-up. Wrap-up is not counted."><span>Avg handle</span></InfoTip>,
+      header: () => <span title="Average handle time: how long an answered call lasted">Avg handle</span>,
       accessorKey: 'aht',
       cell: ({ row }: any) =>
         row.original.aht === null ? '—' : formatSecsToClock(row.original.aht),
     },
     {
-      header: () => <InfoTip tip="Abandoned calls as a share of everything offered."><span>Abandon rate</span></InfoTip>,
+      header: () => <span title="Abandoned calls as a share of offered calls">Abandon rate</span>,
       accessorKey: 'abandonRate',
     },
   ];
@@ -388,7 +385,7 @@ const QueuesActivityTab = ({
     ];
 
     return (
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-3 px-[22px] py-4">
         <div
           className="flex items-center gap-1.5"
           style={{ fontSize: 11.5, color: 'var(--ink-3)' }}
@@ -445,7 +442,7 @@ const QueuesActivityTab = ({
   }
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3 px-[22px] py-4">
       <div className="grid grid-cols-2 gap-2 md:grid-cols-4 min-[1600px]:grid-cols-7">
         <PerfStatCard
           label="Busiest queue"

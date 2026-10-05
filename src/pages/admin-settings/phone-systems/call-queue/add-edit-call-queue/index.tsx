@@ -51,7 +51,6 @@ import QueueSettings from './queue-settings';
 import DispositionModal from '@/pages/auto-dialer/dispositions/add-edit-dispositions';
 import { callForwardingOptions } from '@/components/custom/forwarding-actions';
 import '@/components/mcm/mcm-page.css';
-import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 interface AddCallQueueProps {
   drawerState: boolean;
@@ -330,7 +329,9 @@ const AddCallQueue: FC<AddCallQueueProps> = ({
       }
 
       const numbers = await fetchAllPages(allNumbersList);
-      const chosen = (numbers as any[]).filter((did) => pendingUuids.includes(String(did?.uuid)));
+      const chosen = (numbers as any[]).filter((did) =>
+        pendingUuids.includes(String(did?.uuid)),
+      );
       const patches = chosen
         .map((did) =>
           buildQueueAttachPatch(did, {
@@ -525,22 +526,13 @@ const AddCallQueue: FC<AddCallQueueProps> = ({
       waiting: {
         ...WAITING_DEFAULTS,
         ...(watch('settings.waiting') || {}),
-        callback: {
-          ...WAITING_DEFAULTS.callback,
-          ...((watch('settings.waiting') || {}).callback || {}),
-        },
+        callback: { ...WAITING_DEFAULTS.callback, ...((watch('settings.waiting') || {}).callback || {}) },
       },
       after_call: {
         ...AFTER_CALL_DEFAULTS,
         ...(watch('settings.after_call') || {}),
-        last_agent: {
-          ...AFTER_CALL_DEFAULTS.last_agent,
-          ...((watch('settings.after_call') || {}).last_agent || {}),
-        },
-        service_level: {
-          ...AFTER_CALL_DEFAULTS.service_level,
-          ...((watch('settings.after_call') || {}).service_level || {}),
-        },
+        last_agent: { ...AFTER_CALL_DEFAULTS.last_agent, ...((watch('settings.after_call') || {}).last_agent || {}) },
+        service_level: { ...AFTER_CALL_DEFAULTS.service_level, ...((watch('settings.after_call') || {}).service_level || {}) },
       },
       escalation: { ...ESCALATION_DEFAULTS, ...(watch('settings.escalation') || {}) },
       /* Which skills the queue asks for, and the lowest rating that counts. */
@@ -604,7 +596,10 @@ const AddCallQueue: FC<AddCallQueueProps> = ({
         delete memberPayload.label;
         delete memberPayload.value;
         delete memberPayload.ring_time;
-        memberPayload.timeout = seedDeviceRingTime(m.ring_time ?? m.timeout, companySettings).value;
+        memberPayload.timeout = seedDeviceRingTime(
+          m.ring_time ?? m.timeout,
+          companySettings,
+        ).value;
         return memberPayload;
       }) || [];
     /* Keyed on the id, falling back to the extension. Keying on the id alone
@@ -656,12 +651,14 @@ const AddCallQueue: FC<AddCallQueueProps> = ({
     });
     // Reconstruct members with label and value for UI consistency
     const uniqueMembers = queueInfo?.members
-      ? dedupeMembers(queueInfo.members).map((m: any) => ({
+      ? dedupeMembers(queueInfo.members).map(
+          (m: any) => ({
             ...m,
             label: m.label || m.name || `${m.first_name} ${m.last_name}`,
             value: m.value || m.extension,
             ring_time: hydrateMemberRingTime(m.ring_time ?? m.timeout),
-        }))
+          }),
+        )
       : [];
     setValue('members', uniqueMembers);
 
@@ -882,10 +879,6 @@ const AddCallQueue: FC<AddCallQueueProps> = ({
           onSubmit={formInstance.handleSubmit(onSubmit)}
           className="mcm-page mcm-userform flex h-full min-h-0 w-full flex-col justify-between gap-3 pt-2 sm:gap-4 sm:pt-3"
         >
-          <RequiredFieldsProvider
-            schema={upsertCallQueueSchema[schemaIndex[activeTab]]}
-            context={{ schemaContext }}
-          >
           <Tabs
             value={activeTab}
             onValueChange={handleTabChange}
@@ -920,10 +913,7 @@ const AddCallQueue: FC<AddCallQueueProps> = ({
                 />
               </div>
             </TabsContent>
-              <TabsContent
-                value={TAB_CONSTANT.GREETING_NOTIFICATION}
-                className="mt-0 min-h-0 flex-1"
-              >
+            <TabsContent value={TAB_CONSTANT.GREETING_NOTIFICATION} className="mt-0 min-h-0 flex-1">
               <GreetingNotification />
             </TabsContent>
             <TabsContent value={TAB_CONSTANT.RING_STRATEGY} className="mt-0 min-h-0 flex-1">
@@ -973,7 +963,6 @@ const AddCallQueue: FC<AddCallQueueProps> = ({
               </Button>
             )}
           </div>
-          </RequiredFieldsProvider>
         </form>
       </FormProvider>
       {modalState && (

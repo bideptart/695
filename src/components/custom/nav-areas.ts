@@ -178,9 +178,7 @@ export const PERFORMANCE_VIEWS: AreaView[] = [
   { key: 'flows', label: 'Flows', icon: 'IntegrationIcon' },
   { key: 'dashboards', label: 'Boards', icon: 'Grid' },
   // everything the platform has that the console does not
-  /* A pulse, not a second phone: Calls and Live sat two rows apart with the
-     same handset glyph and read as the same tab. */
-  { key: 'live-interactions', label: 'Live', icon: 'ActivityIcon', sep: true },
+  { key: 'live-interactions', label: 'Live', icon: 'PhoneCallingLine', sep: true },
   { key: 'callbacks', label: 'Callbacks', icon: 'CallBackReschuledStrokeIcon' },
   { key: 'campaign-activity', label: 'Campaigns', icon: 'DialerIcon' },
   { key: 'speech-text', label: 'Speech', icon: 'TranscriptLineIcon' },

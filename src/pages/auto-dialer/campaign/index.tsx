@@ -1,25 +1,7 @@
 import { campaignWindow } from '@/lib/campaign-window';
-import { Fragment, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  CalendarClock,
-  Eye,
-  MoreHorizontal,
-  Pause,
-  Play,
-  SlidersHorizontal,
-  Trash2,
-  type LucideIcon,
-} from 'lucide-react';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 
 import TableManager from '@/components/custom/table-manager';
 import SideDrawer from '@/components/custom/side-drawer';
@@ -295,92 +277,6 @@ const MODE_FILTERS: Array<[string, string]> = [
   [DIALER_TYPE.INBOUND, 'Inbound'],
 ];
 
-type CampaignAction = {
-  key: string;
-  label: string;
-  icon: LucideIcon;
-  onSelect: () => void;
-  /* Why this one cannot run on this campaign. The row used to keep every
-     action on screen as a dimmed icon that answered a click with a warning
-     toast - so the reason was only ever visible after pressing something that
-     did nothing. It is written under the item now, before the press. */
-  lock?: string | null;
-  danger?: boolean;
-  separated?: boolean;
-};
-
-/* One menu per row instead of five icon buttons.
- *
- * Every row carried Start/Pause, board, reschedule, edit and delete as
- * separate buttons, which is most of the width of the Actions column spent on
- * icons that are unlabelled until hovered - and the reason an icon was dimmed
- * was not readable at all. The same actions, named, with their reasons. */
-const CampaignRowActions = ({
-  items,
-  name,
-}: {
-  items: Array<CampaignAction | false | '' | null | undefined>;
-  name: string;
-}) => {
-  const list = items.filter((item): item is CampaignAction => Boolean(item));
-  if (!list.length) return null;
-  return (
-    <div className="rowacts" onClick={(event) => event.stopPropagation()}>
-      <DropdownMenu modal={false}>
-        <DropdownMenuTrigger
-          className="mcm-rowact mcm-rowact-more"
-          aria-label={`Actions for ${name}`}
-          title="Actions"
-        >
-          <MoreHorizontal className="h-5 w-5" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="end"
-          sideOffset={6}
-          collisionPadding={16}
-          className="w-60 overflow-y-auto rounded-xl border border-gray-200 bg-white p-1.5 shadow-[0_12px_32px_-8px_rgba(15,23,42,0.25)]"
-        >
-          <DropdownMenuLabel className="truncate px-2 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400">
-            {name}
-          </DropdownMenuLabel>
-          {list.map((item, index) => {
-            const ItemIcon = item.icon;
-            return (
-              <Fragment key={item.key}>
-                {item.separated && index > 0 && !list[index - 1]?.separated ? (
-                  <DropdownMenuSeparator className="my-1 bg-gray-100" />
-                ) : null}
-                <DropdownMenuItem
-                  disabled={Boolean(item.lock)}
-                  onSelect={item.onSelect}
-                  className={`flex cursor-pointer items-start gap-2.5 rounded-lg px-2 py-1.5 text-[13px] ${
-                    item.danger
-                      ? 'text-red-600 focus:bg-red-50 focus:text-red-700'
-                      : 'text-gray-700 focus:bg-gray-100 focus:text-gray-900'
-                  }`}
-                >
-                  <ItemIcon
-                    className={`mt-0.5 h-4 w-4 shrink-0 ${item.danger ? 'text-red-500' : 'text-gray-400'}`}
-                    strokeWidth={1.75}
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="block">{item.label}</span>
-                    {item.lock ? (
-                      <span className="block text-[11.5px] leading-snug text-gray-400">
-                        {item.lock}
-                      </span>
-                    ) : null}
-                  </span>
-                </DropdownMenuItem>
-              </Fragment>
-            );
-          })}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
-  );
-};
-
 /**
  * `embedded` is set when Performance -> Campaigns renders this list beneath its
  * own stat cards. In that case the page title and the KPI strip would be a
@@ -404,7 +300,8 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
   const { data: siteRows = [] } = useGetSite();
   const { data: groupRows = [] } = useGetGroupList({ type: 'LEAD', generatedBy: null });
   const siteNameOf = useCallback(
-    (siteId: unknown) => (siteRows as any[]).find((site: any) => site?.uuid === siteId)?.name || '',
+    (siteId: unknown) =>
+      (siteRows as any[]).find((site: any) => site?.uuid === siteId)?.name || '',
     [siteRows],
   );
   const groupNamesOf = useCallback(
@@ -418,8 +315,7 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
             (groupRows as any[]).find((group: any) => String(group?._id) === id)?.groupName || '',
         )
         .filter(Boolean);
-      if (!names.length)
-        return ids.length ? `${ids.length} group${ids.length === 1 ? '' : 's'}` : '';
+      if (!names.length) return ids.length ? `${ids.length} group${ids.length === 1 ? '' : 's'}` : '';
       return names.length > 2 ? `${names[0]} +${names.length - 1} more` : names.join(', ');
     },
     [groupRows],
@@ -747,7 +643,9 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
             <div className="cname" title={String(data.queue)}>
               {data.queue}
             </div>
-            {data?.queue_extension ? <div className="cmeta num">{data.queue_extension}</div> : null}
+            {data?.queue_extension ? (
+              <div className="cmeta num">{data.queue_extension}</div>
+            ) : null}
           </div>
         );
       },
@@ -951,11 +849,13 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
         const isRunning = data?.campaignStatus === 'PROCESSING';
 
         const windowText = days.windowText;
+        const say = (text: string) => handleAlert({ text, type: 'warning' });
         const isCompleted = data?.campaignStatus === 'COMPLETED';
-        /* Each reason below is carried into the menu and written under the item
-           it belongs to. It used to be delivered as a warning toast, but only
-           after pressing a dimmed icon - so the one moment the reason was
-           readable was after doing something that did nothing. */
+        /* Every icon does something: the action when it can, a sentence
+           saying why not when it cannot. A greyed button with a tooltip that
+           never shows read as "broken". */
+        const act = (blocked: string | null, run: () => void) => () =>
+          blocked ? say(blocked) : run();
         const startBlocked = isCompleted
           ? 'This campaign is completed. Edit it to change the dates, or reschedule it.'
           : outOfWindow
@@ -972,55 +872,75 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
           isRunning && !isInboundLine ? 'Pause the campaign first, then edit it.' : null;
         const deleteBlocked =
           isRunning && !isInboundLine ? 'Pause the campaign first, then delete it.' : null;
-        const campaignName = data?.campaignName || data?.name || 'this campaign';
+        const dim = (blocked: string | null) => (blocked ? { opacity: 0.45 } : undefined);
 
         return (
-          <CampaignRowActions
-            name={campaignName}
-            items={[
-              /* No Join here on purpose. This list is where a campaign is set
-                 up and operated - started, paused, rescheduled, edited. Taking
-                 a campaign as an agent belongs to the Campaign Workspace,
-                 which is where the join actually happens. */
-              campaignAccess?.pause &&
-                !isInboundLine && {
-                  key: 'playpause',
-                  label: isRunning ? 'Pause campaign' : 'Start campaign',
-                  icon: isRunning ? Pause : Play,
-                  lock: isRunning ? null : startBlocked,
-                  onSelect: () => onPlayPause(data),
-                },
-              campaignAccess?.summary && {
-                key: 'board',
-                label: 'Open live board',
-                icon: Eye,
-                onSelect: () => openMonitor(data),
-              },
-              campaignAccess?.pause && {
-                key: 'reschedule',
-                label: 'Reschedule campaign',
-                icon: CalendarClock,
-                lock: rescheduleBlocked,
-                onSelect: () => onReSchedule(data),
-              },
-              campaignAccess?.edit && {
-                key: 'edit',
-                label: 'Edit campaign',
-                icon: SlidersHorizontal,
-                lock: editBlocked,
-                onSelect: () => setDrawerState({ selectedCampaign: data, isModalOpen: true }),
-              },
-              campaignAccess?.delete && {
-                key: 'delete',
-                label: 'Delete campaign',
-                icon: Trash2,
-                lock: deleteBlocked,
-                danger: true,
-                separated: true,
-                onSelect: () => setShowDeleteConfirmation(data),
-              },
-            ]}
-          />
+          <div className="rowacts" onClick={(event) => event.stopPropagation()}>
+            {/* No Join here on purpose. This list is where a campaign is set
+                up and operated - started, paused, rescheduled, edited. Taking
+                a campaign as an agent belongs to the Campaign Workspace, which
+                is where the join actually happens. */}
+            {campaignAccess?.pause && String(data?.dialMethod).toUpperCase() !== 'INBOUND' && (
+              <CustomTooltip
+                text={isRunning ? 'Pause campaign' : startBlocked || 'Start campaign'}
+                side="top"
+              >
+                <button
+                  type="button"
+                  className="mini ic"
+                  style={dim(isRunning ? null : startBlocked)}
+                  onClick={act(isRunning ? null : startBlocked, () => onPlayPause(data))}
+                >
+                  <Ic n={isRunning ? 'pause' : 'play'} size={12} />
+                </button>
+              </CustomTooltip>
+            )}
+            {campaignAccess?.summary && (
+              <CustomTooltip text="Open live board" side="top">
+                <button type="button" className="mini ic" onClick={() => openMonitor(data)}>
+                  <Ic n="eye" size={12} />
+                </button>
+              </CustomTooltip>
+            )}
+            {campaignAccess?.pause && (
+              <CustomTooltip text={rescheduleBlocked || 'Reschedule campaign'} side="top">
+                <button
+                  type="button"
+                  className="mini ic"
+                  style={dim(rescheduleBlocked)}
+                  onClick={act(rescheduleBlocked, () => onReSchedule(data))}
+                >
+                  <Ic n="cal" size={12} />
+                </button>
+              </CustomTooltip>
+            )}
+            {campaignAccess?.edit && (
+              <CustomTooltip text={editBlocked || 'Edit campaign'} side="top">
+                <button
+                  type="button"
+                  className="mini ic"
+                  style={dim(editBlocked)}
+                  onClick={act(editBlocked, () =>
+                    setDrawerState({ selectedCampaign: data, isModalOpen: true }),
+                  )}
+                >
+                  <Ic n="sliders" size={12} />
+                </button>
+              </CustomTooltip>
+            )}
+            {campaignAccess?.delete && (
+              <CustomTooltip text={deleteBlocked || 'Delete campaign'} side="top">
+                <button
+                  type="button"
+                  className="mini ic"
+                  style={dim(deleteBlocked)}
+                  onClick={act(deleteBlocked, () => setShowDeleteConfirmation(data))}
+                >
+                  <Ic n="trash" size={12} />
+                </button>
+              </CustomTooltip>
+            )}
+          </div>
         );
       },
     },
@@ -1080,11 +1000,11 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
             <div>
               <div className="eyebrow">Campaign · Outbound and inbound</div>
               <h1>Campaigns</h1>
-              {/* Kept to one line. The sentence this replaced also listed the
-                  contact outcomes and the agent load, which are the stat tiles
-                  and the columns immediately below it - so it spent three lines
-                  describing what the page was already showing. */}
-              <p>Every outbound and inbound campaign. Open one to watch it live.</p>
+              <p>
+                Every calling campaign on one line: outbound dialling with its contact outcomes and
+                agent load, and inbound lines where customers call the team. Open one to watch it
+                live.
+              </p>
             </div>
             <button className="btn ghost" type="button" onClick={() => navigate('/campaign/leads')}>
               <Ic n="users" />
@@ -1138,33 +1058,33 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
           </div>
 
           <div className="cmp-segset" role="group" aria-label="Campaign status">
-            {STATUS_FILTERS.map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                className={`fchip cmp-seg cmp-seg-status${statusFilter === value ? ' on' : ''}`}
-                onClick={() => setStatusFilter(value)}
-              >
-                {/* The green dot is a live signal, not a decoration: it shows only
+          {STATUS_FILTERS.map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              className={`fchip cmp-seg cmp-seg-status${statusFilter === value ? ' on' : ''}`}
+              onClick={() => setStatusFilter(value)}
+            >
+              {/* The green dot is a live signal, not a decoration: it shows only
                   while at least one campaign is actually running. A dot on an
                   empty "Running" list read as an error (owner, 14 Sep). */}
-                {value === 'PROCESSING' && kpis.running > 0 ? <span className="dot green" /> : null}
-                {label}
-              </button>
-            ))}
+              {value === 'PROCESSING' && kpis.running > 0 ? <span className="dot green" /> : null}
+              {label}
+            </button>
+          ))}
           </div>
 
           <div className="cmp-segset" role="group" aria-label="Dialler mode">
-            {MODE_FILTERS.map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                className={`fchip cmp-seg cmp-seg-mode${modeFilter === value ? ' on' : ''}`}
-                onClick={() => setModeFilter(value)}
-              >
-                {label}
-              </button>
-            ))}
+          {MODE_FILTERS.map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              className={`fchip cmp-seg cmp-seg-mode${modeFilter === value ? ' on' : ''}`}
+              onClick={() => setModeFilter(value)}
+            >
+              {label}
+            </button>
+          ))}
           </div>
         </div>
 

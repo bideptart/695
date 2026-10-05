@@ -7,7 +7,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { DateFilterTypes, handleDate } from '@/components/custom/date-dropdown/constant';
-import InfoTip from '@/pages/performance/info-tip';
 
 /**
  * The page header every redesigned Analytics view shares: title, live line,
@@ -54,12 +53,10 @@ const AnalyticsHeader = ({
         <h1>{title}</h1>
         <p className="qp-meta">
           <span className="qp-dot is-on" aria-hidden="true" />
-          <InfoTip tip={liveHint}>
-            <span>{liveText}</span>
-          </InfoTip>
+          <span title={liveHint}>{liveText}</span>
         </p>
         <p className="qp-meta">{scope}</p>
-        <p className="qp-hint">Hover a tile’s icon for what its figure means</p>
+        <p className="qp-hint">Hover any figure for what it means</p>
       </div>
       <div className="qp-head-actions">
         <DropdownMenu modal={false}>

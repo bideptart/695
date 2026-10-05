@@ -1,8 +1,7 @@
-import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 import FileCropper from '@/components/custom/file-cropper';
 import Loader from '@/components/custom/loader';
 import { Button } from '@/components/ui/button';
-import { personName } from '@/lib/schema';
+import { requiredString } from '@/lib/schema';
 import { handleAlert, MAX_FILE_SIZE, validateFileSize } from '@/lib/utils';
 import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
 import { basicInitialState } from '@/pages/admin-settings/constants';
@@ -38,8 +37,8 @@ import {
 
 export const BasicInfoSettingSchema = yup.object().shape({
   basic: yup.object().shape({
-    first_name: personName('First name', 2, 50),
-    last_name: personName('Last name', 2, 50),
+    first_name: requiredString('First name', 2, 50),
+    last_name: requiredString('Last name', 2, 50),
     /* The column is varchar(30) and the database is strict: one character
        over and the whole save fails, name and photo with it. The field stops
        typing at the limit; this catches a pasted value. */
@@ -381,7 +380,6 @@ const BasicInfoSettings = () => {
                   onSubmit={handleSubmit(onSubmit)}
                   className="acct-main"
                 >
-                  <RequiredFieldsProvider schema={BasicInfoSettingSchema}>
                     <ProfileSummary
                       userInfo={userInfoData?.user_info}
                       photo={shownPhoto}
@@ -399,7 +397,6 @@ const BasicInfoSettings = () => {
                       aria-hidden
                     />
                     <ProfileForm selfProfile={selfProfileAvailable} />
-                  </RequiredFieldsProvider>
                 </form>
               </FormProvider>
             </div>

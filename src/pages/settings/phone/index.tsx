@@ -45,7 +45,6 @@ import { GovernedField } from '@/components/mcm/setting-source';
  * Both are read off the feature table rather than listed by hand where they
  * are used — see src/lib/settings-features.ts. */
 const PHONE_GOVERNED = ['business_hours', 'display_number'] as const;
-import { RequiredFieldsProvider } from '@/components/ui/required-fields';
 
 /* The Save button sits in the page head, outside the form, and is tied to it
    by this id. */
@@ -536,7 +535,6 @@ const IncomingCalls = () => {
           className="acct-body narrow acct-phone"
         >
           <SaveBlockedNote reason={gate.reason} show={loadFailed} />
-          <RequiredFieldsProvider schema={phoneSettingsSchema} context={{ schemaContext }}>
           {/* What the switch reads from this page, as of the patch of 3 Sep
               2026 (proven by offline tests and by reading the running switch,
               not yet by a real call), for a call dialled straight to the
@@ -657,7 +655,6 @@ const IncomingCalls = () => {
             displayNumberLock={companyPolicy.resolve('display_number')}
             officeName={companyPolicy.officeName}
           />
-          </RequiredFieldsProvider>
         </form>
       </FormProvider>
     </AccountPage>

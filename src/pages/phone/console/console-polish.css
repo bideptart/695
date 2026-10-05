@@ -262,8 +262,8 @@
 }
 .mcm-console .call-row {
   gap: 10px;
-  margin-bottom: 4px;
-  padding: 12px 14px;
+  margin-bottom: 2px;
+  padding: 11px 8px;
   border: 1px solid transparent;
   border-bottom: 1px solid transparent;
   border-radius: 14px;
@@ -500,11 +500,12 @@
   }
 }
 
-/* ---- call list loading ------------------------------------------------
-   There are no placeholder rows any more. Tab, filter and date switches keep
-   the previous list on screen until the next answer lands (keepPreviousData
-   in call-list-column.tsx); a true cold start shows one quiet line in the
-   empty state's own shape. Only the slow-server note keeps a style. */
+/* ---- call list loading ------------------------------------------------ */
+.mcm-console .cr-skel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
 .mcm-console .cr-skel-note {
   margin: 4px 4px 8px;
   padding: 10px 12px;
@@ -515,6 +516,52 @@
   font-size: 12px;
   line-height: 1.45;
 }
+.mcm-console .cr-skel-row {
+  display: flex;
+  gap: 10px;
+  padding: 12px 8px;
+}
+.mcm-console .cr-skel-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+.mcm-console .cr-skel {
+  display: block;
+  border-radius: 8px;
+  background: linear-gradient(90deg, var(--surface-3) 25%, var(--surface-2) 50%, var(--surface-3) 75%);
+  background-size: 200% 100%;
+  animation: mcmcSkel 1.2s linear infinite;
+}
+.mcm-console .cr-skel.av {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+}
+.mcm-console .cr-skel.line {
+  height: 11px;
+}
+.mcm-console .cr-skel.line.short {
+  height: 9px;
+}
+.mcm-console .cr-skel.pill {
+  width: 70px;
+  height: 16px;
+  border-radius: 99px;
+}
+@keyframes mcmcSkel {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mcm-console .cr-skel {
+    animation: none;
+  }
+}
+
 /* ---------------------------------------------------------------------------
    LAPTOP SCREENS — measured against the Mac range
 
@@ -579,40 +626,31 @@
    read as a wall of buttons. The card keeps a sensible width and sits in the
    middle of the room it is given.
    --------------------------------------------------------------------------- */
-/* On a 15"/16" Mac the extra width all landed in the middle column, so the
-   dialpad floated in a wide empty bay while the call list stayed at its 320px
-   minimum - the densest content on the page, in the narrowest column - and the
-   transcript panel stayed capped at 460. The room is shared out instead: the
-   list and the panel take most of it, and the dialer grows a little.
-   This used to start at 1600px, which left the 1400-1599 range - the
-   default scaled resolution of a 14" and 15" MacBook - with the capped card
-   floating and the list still pinned at 320. It starts at 1400 now. */
 @media (min-width: 1400px) {
-  .mcm-console .phone-grid {
-    grid-template-columns: 360px minmax(440px, 1fr) minmax(440px, 520px);
-  }
   .mcm-console .col.stage .stage-inner > .card {
     width: 100%;
-    max-width: 560px;
+    max-width: 520px;
     margin-left: auto;
     margin-right: auto;
   }
 }
 
+/* On a 15"/16" Mac the extra width all landed in the middle column, so the
+   dialpad floated in a wide empty bay while the call list stayed at its 320px
+   minimum - the densest content on the page, in the narrowest column - and the
+   transcript panel stayed capped at 460. The room is shared out instead: the
+   list and the panel take most of it, and the dialer grows a little. */
 @media (min-width: 1600px) {
   .mcm-console .phone-grid {
     grid-template-columns: 380px minmax(440px, 1fr) minmax(460px, 540px);
   }
   .mcm-console .col.stage .stage-inner > .card {
-    max-width: 600px;
+    max-width: 560px;
   }
 }
 
 @media (min-width: 1800px) {
   .mcm-console .phone-grid {
     grid-template-columns: 420px minmax(460px, 1fr) minmax(500px, 600px);
-  }
-  .mcm-console .col.stage .stage-inner > .card {
-    max-width: 640px;
   }
 }

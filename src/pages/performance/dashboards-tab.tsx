@@ -6,7 +6,7 @@ import { SocketEvents } from '@/context/socket-events-context';
 import { useUser } from '@/hooks/use-user';
 import { handleDate } from '@/components/custom/date-dropdown/constant';
 import { callQueueList, campaignList } from '@/services/api';
-import AnimatedNumber from './animated-number';
+import { useAnimatedNumber } from './use-animated-number';
 import { useCallStats } from '@/hooks/use-call-stats';
 import { formatSecsToClock } from './format';
 import PerfStatCard from './stat-card';
@@ -77,43 +77,42 @@ const DashboardsTab = () => {
   const onlineAgentsCount = (usersOnlineStatus || []).filter((u: any) => u?.online).length;
   const avgHandleTime = callStats.avgHandleSec ?? 0;
 
+  const queuesAnimated = useAnimatedNumber(queues.length);
+  const campaignsAnimated = useAnimatedNumber(activeCampaignsCount);
+  const agentsAnimated = useAnimatedNumber(onlineAgentsCount);
+  const answeredAnimated = useAnimatedNumber(callStats.answeredCalls);
+  const ahtAnimated = useAnimatedNumber(avgHandleTime);
 
   return (
-    <div className="w-full">
+    <div className="w-full px-[22px] py-4">
       <p className="page-note" style={{ marginBottom: 12 }}>
         A quick-glance overview across queues, campaigns and agents.
       </p>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
         <PerfStatCard
           label="Active Queues"
-          value={<AnimatedNumber value={queues.length} />}
+          value={String(Math.round(queuesAnimated))}
           icon={Headset}
         />
         <PerfStatCard
           label="Active Campaigns"
-          value={<AnimatedNumber value={activeCampaignsCount} />}
+          value={String(Math.round(campaignsAnimated))}
           sub={`of ${campaigns.length} total`}
           icon={Megaphone}
         />
         <PerfStatCard
           label="Agents Online"
-          value={<AnimatedNumber value={onlineAgentsCount} />}
+          value={String(Math.round(agentsAnimated))}
           icon={Users}
         />
         <PerfStatCard
           label="Answered Today"
-          value={<AnimatedNumber value={callStats.answeredCalls} />}
+          value={String(Math.round(answeredAnimated))}
           icon={PhoneCall}
         />
         <PerfStatCard
           label="Avg Handle Time"
-          value={
-            callStats.avgHandleSec === null ? (
-              '—'
-            ) : (
-              <AnimatedNumber value={avgHandleTime} format={formatSecsToClock} />
-            )
-          }
+          value={callStats.avgHandleSec === null ? '—' : formatSecsToClock(ahtAnimated)}
           icon={TimerIcon}
         />
         <PerfStatCard

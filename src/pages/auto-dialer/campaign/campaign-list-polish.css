@@ -118,35 +118,14 @@
 }
 
 /* ---- KPI tiles: separate soft cards with an icon tile ------------------ */
-/* Six figures, in rows that fit them.
- *
- * `auto-fit` with a 136px floor kept all six on one line down to about 900px
- * of page - and 136px is narrower than the labels, so "LIVE CAMPAIGNS" and
- * "DNC / BLOCKED" wrapped to two lines and the strip read as a block of text
- * rather than six numbers. Auto-fit cannot help here either: one tile short of
- * a row it leaves a 5 + 1 orphan, which looks worse than the crowding.
- *
- * So the count is stated per width. Three across is the common case on a
- * laptop and gives every label its own line; six only where six genuinely fit.
- */
 .mcm-campaign-area .cmp-list .kpis {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-  margin-bottom: 20px;
+  grid-template-columns: repeat(auto-fit, minmax(136px, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
   background: transparent;
   border: 0;
   border-radius: 0;
   overflow: visible;
-}
-@media (min-width: 1100px) {
-  .mcm-campaign-area .cmp-list .kpis {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-@media (min-width: 1750px) {
-  .mcm-campaign-area .cmp-list .kpis {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
 }
 .mcm-campaign-area .cmp-list .kpi.cmp-kpi {
   --kpi-ink: var(--accent);
@@ -160,9 +139,9 @@
     'v v'
     'd d';
   align-items: center;
-  column-gap: 8px;
+  column-gap: 6px;
   min-width: 0;
-  padding: 16px 16px 15px 16px;
+  padding: 14px 12px 13px 14px;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 16px;
@@ -320,8 +299,8 @@
 .mcm-campaign-area .cmp-list .tbar {
   container: cmptbar / inline-size;
   flex-wrap: wrap;
-  gap: 12px 0;
-  margin-bottom: 20px;
+  gap: 10px 0;
+  margin-bottom: 16px;
 }
 .mcm-campaign-area .cmp-list .tbar .cmp-search {
   flex: 1 1 0;
@@ -561,8 +540,8 @@
 
 /* header: small, muted, uppercase on a light band */
 .mcm-campaign-area .cmp-list .panel-card table thead th {
-  height: 46px;
-  padding: 0 14px;
+  height: 40px;
+  padding: 0 10px;
   background: var(--surface-2);
   border-bottom: 1px solid var(--line);
   font-size: 10.5px;
@@ -571,14 +550,9 @@
   text-transform: uppercase;
   color: var(--ink-3);
 }
-/* Rows used to sit on 8px of padding, on the argument that a denser list holds
-   more of itself on one screen. But a campaign row is four or five stacked
-   lines already - name over "9 of 9 still to call" over a progress bar, and a
-   status cell that can run to three lines of its own - so the tight padding
-   was not buying a shorter list, it was removing the gap BETWEEN rows that
-   tells you where one campaign ends and the next begins. */
+/* rows stay close to campaign.css's dense rhythm so a screen holds a list */
 .mcm-campaign-area .cmp-list .panel-card table tbody td {
-  padding: 14px;
+  padding: 8px 10px;
   border-bottom: 1px solid var(--line-2);
   font-size: 13px;
   color: var(--ink-2);
@@ -587,11 +561,11 @@
 }
 .mcm-campaign-area .cmp-list .panel-card table thead th:first-child,
 .mcm-campaign-area .cmp-list .panel-card table tbody td:first-child {
-  padding-left: 18px;
+  padding-left: 14px;
 }
 .mcm-campaign-area .cmp-list .panel-card table thead th:last-child,
 .mcm-campaign-area .cmp-list .panel-card table tbody td:last-child {
-  padding-right: 16px;
+  padding-right: 12px;
 }
 .mcm-campaign-area .cmp-list .panel-card table tbody tr:last-child td {
   border-bottom: 0;
