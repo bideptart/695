@@ -73,6 +73,44 @@ jobs:
           echo 'VITE_API_BASE_URL=https://ci.invalid' > "$RUNNER_TEMP/ci-env/.env"
           MCM_ENV_DIR="$RUNNER_TEMP/ci-env" npx vite build
 
+  # The back office (admin-portal/): the provider's own console, a separate app
+  # with its own dependencies. Its unit tests are pure modules bundled and run
+  # with node (tests/run.cjs). Its type check is a ratchet, not a clean pass:
+  # the source came into the repository on 2 Oct 2026 with 39 type errors in
+  # it, so the gate is "no error that is not on the list of those"
+  # (tests/typecheck.cjs). The build proves it bundles; like the portal's, it
+  # is given a stand-in API origin and is not a deployable build - the one that
+  # reaches the site is made by server/services-104/install-admin-portal.sh on
+  # the server, from the same commit, with the real environment file.
+  back-office:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: admin-portal
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: admin-portal/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Unit tests
+        run: npm run test
+
+      - name: Types (no error that was not already there)
+        run: npm run typecheck
+
+      - name: Build
+        run: |
+          echo 'VITE_API_BASE_URL=https://ci.invalid' > .env.ci
+          npx vite build --mode ci
+
   # A pull request may only move work one step along the line. Without this, a
   # feature branch can be opened straight against main and the only thing
   # between it and customers is somebody noticing.
@@ -125,10 +163,20 @@ jobs:
           done
 
       - name: shellcheck (errors only)
-        run: shellcheck --severity=error scripts/deploy-release.sh tests/deploy-release-sandbox-test.sh
+        run: shellcheck --severity=error scripts/deploy-release.sh tests/deploy-release-sandbox-test.sh server/services-104/install-admin-portal.sh tests/install-admin-portal-sandbox-test.sh
 
       - name: Release script sandbox test
         run: bash tests/deploy-release-sandbox-test.sh
+
+      # The back office's install script, run for real in a throwaway
+      # directory: a bare run changes nothing, a wrong argument is refused, a
+      # served build nobody can account for stops it, --apply keeps the old
+      # build and installs the new one, and a site that does not come up gets
+      # its old build back by itself.
+      - name: Back office install script sandbox test
+        run: |
+          bash -n server/services-104/install-admin-portal.sh
+          bash tests/install-admin-portal-sandbox-test.sh
 
       # The rules the backend patches install, which need no database: who may
       # buy a fax number and what, how a fax moves, is refunded and is threaded,
