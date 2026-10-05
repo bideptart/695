@@ -13,6 +13,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { MoreHorizontal } from "lucide-react";
 
 export interface RowAction {
   key: string;
@@ -24,7 +25,10 @@ export interface RowAction {
 const MENU_WIDTH = 208;
 const ITEM_HEIGHT = 36;
 
-const RowMenu = ({ label, actions }: { label: string; actions: RowAction[] }) => {
+/* `icon`: a small square button with the three dots, its word ("Actions")
+   read out and not drawn - for a list that has the room for nothing more.
+   The default is the button with the word, as the Add-ons list has it. */
+const RowMenu = ({ label, actions, variant = "button" }: { label: string; actions: RowAction[]; variant?: "button" | "icon" }) => {
   const [open, setOpen] = useState(false);
   const [place, setPlace] = useState<{ top: number; left: number } | null>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -120,9 +124,21 @@ const RowMenu = ({ label, actions }: { label: string; actions: RowAction[] }) =>
         aria-expanded={open}
         aria-label={label}
         onClick={toggle}
-        className="rounded-md border border-grey-400 bg-white px-2 py-1 text-[12px] font-semibold text-grey-900 hover:border-primary hover:text-primary focus-visible:border-primary focus-visible:outline-none"
+        title={variant === "icon" ? "Actions" : undefined}
+        className={
+          variant === "icon"
+            ? `grid h-8 w-8 place-items-center rounded-lg border text-grey-800 transition-colors hover:border-primary hover:text-primary-500 focus-visible:border-primary focus-visible:outline-none motion-reduce:transition-none ${open ? "border-primary bg-primary-600 text-primary-900" : "border-[#dfe7f0] bg-white"}`
+            : "rounded-md border border-grey-400 bg-white px-2 py-1 text-[12px] font-semibold text-grey-900 hover:border-primary hover:text-primary focus-visible:border-primary focus-visible:outline-none"
+        }
       >
-        Actions
+        {variant === "icon" ? (
+          <>
+            <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+            <span className="sr-only">Actions</span>
+          </>
+        ) : (
+          "Actions"
+        )}
       </button>
       {open
         ? createPortal(
