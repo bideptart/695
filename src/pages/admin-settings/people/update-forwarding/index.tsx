@@ -309,9 +309,14 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ drawerState, setDrawerSta
       } catch (err: any) {
         const inner: any[] = Array.isArray(err?.inner) && err.inner.length ? err.inner : [err];
         const messages: string[] = [];
+        const seenPaths = new Set<string>();
         inner.forEach((validationError: any) => {
-          if (validationError?.path) {
-            formInstance.setError(validationError.path as any, {
+          const errorPath = String(validationError?.path || '');
+          /* One message per field: the first rule it broke. */
+          if (errorPath && seenPaths.has(errorPath)) return;
+          seenPaths.add(errorPath);
+          if (errorPath) {
+            formInstance.setError(errorPath as any, {
               type: 'manual',
               message: validationError.message,
             });
