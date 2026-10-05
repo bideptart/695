@@ -129,7 +129,7 @@ const historyDetail = (row, planName) => {
 /* Inputs and buttons at their own size at every width: the shared input and
    button size themselves by breakpoints this build does not have below 640px,
    where they came out about 20px high. */
-export const INPUT_PAD = "py-2";
+export const FIELD_PAD = "py-2";
 export const BUTTON_PAD = "px-4 py-2";
 
 /* The shared input gives a number box the pattern "[0-9.-]*". Chrome compiles
@@ -213,7 +213,7 @@ export const ActionFooter = ({ reason, setReason, reasonRequired = true, reasonH
           placeholder="Reason for this change"
           inputClasses="mcm-sentence placeholder:normal-case!"
           mainClasses="min-w-[11rem] flex-1"
-          padding={INPUT_PAD}
+          padding={FIELD_PAD}
           maxLength={500}
         />
         {confirming ? null : (
@@ -504,7 +504,7 @@ const ManageCompanyDrawer = ({ initialData }) => {
               step={1}
               value={seats}
               mainClasses="w-24"
-              padding={INPUT_PAD}
+              padding={FIELD_PAD}
               onChange={(e) => {
                 setSeats(e.target.value);
                 setPlanRefusal("");
@@ -613,7 +613,7 @@ const ManageCompanyDrawer = ({ initialData }) => {
             value={date}
             min={ymd(start) || undefined}
             mainClasses="w-full max-w-[16rem]"
-            padding={INPUT_PAD}
+            padding={FIELD_PAD}
             onChange={(e) => {
               setDate(e.target.value);
               setDays(null);
@@ -666,12 +666,12 @@ const ManageCompanyDrawer = ({ initialData }) => {
           </Field>
           <div className="min-w-[10rem] flex-1">
             <Field label="Amount ($)" hint={fundsError || (amountNum > 0 ? `New balance ${money(newBalance)}` : `Balance ${money(balance)}`)}>
-              <TextInput ref={validNumberPattern} type="number" min={0.01} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" padding={INPUT_PAD} />
+              <TextInput ref={validNumberPattern} type="number" min={0.01} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" padding={FIELD_PAD} />
             </Field>
           </div>
         </div>
         <Field label="Reference (optional)">
-          <TextInput value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Invoice or transfer ID" inputClasses="mcm-sentence placeholder:normal-case!" maxLength={120} padding={INPUT_PAD} />
+          <TextInput value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Invoice or transfer ID" inputClasses="mcm-sentence placeholder:normal-case!" maxLength={120} padding={FIELD_PAD} />
         </Field>
       </div>
     );

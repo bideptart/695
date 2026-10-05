@@ -27,8 +27,10 @@ s = S.companyStatus({ plan_status: 'EXPIRED', plan_expiration_date: '2026-10-05'
 t('an end date of today is not overdue yet', s.detail === null && s.text === 'Expired');
 s = S.companyStatus({ plan_status: 'EXPIRED' }, { today });
 t('no end date: Expired, no days made up', s.text === 'Expired');
+s = S.companyStatus({ plan_status: 'INACTIVE' }, { lastStatusAction: null, today });
+t('INACTIVE, its history read and no suspend in it, is Deactivated', s.key === 'INACTIVE' && s.word === 'Deactivated' && s.tone === 'off');
 s = S.companyStatus({ plan_status: 'INACTIVE' }, { today });
-t('INACTIVE is Deactivated', s.key === 'INACTIVE' && s.word === 'Deactivated' && s.tone === 'off');
+t('INACTIVE with its history not read (the list) is Inactive, and says why', s.key === 'INACTIVE' && s.word === 'Inactive' && /history says/.test(s.title));
 s = S.companyStatus({ plan_status: 'INACTIVE' }, { lastStatusAction: 'status:SUSPENDED', today });
 t('INACTIVE after a suspend is Suspended', s.key === 'SUSPENDED' && s.word === 'Suspended' && s.tone === 'warn');
 s = S.companyStatus({ plan_status: 'INACTIVE' }, { lastStatusAction: 'status:INACTIVE', today });
@@ -64,7 +66,7 @@ t('and the title names what was not sent', /did not say free number/.test(s.titl
 s = S.companyStatus({ email_verified: false, payment_verified: false, free_did: 'maybe' });
 t('a flag that is not a yes or a no is not false', s.word === 'No status');
 t('nothing at all is No status', S.companyStatus(null).word === 'No status' && S.companyStatus(undefined).text === 'No status');
-t('never a dash', ['ACTIVE', 'EXPIRED', 'INACTIVE', 'SUSPENDED', '', null, 'X'].every((v) => !/^[—–-]$/.test(S.companyStatus({ plan_status: v }).text)));
+t('never a dash', ['ACTIVE', 'EXPIRED', 'INACTIVE', 'SUSPENDED', '', null, 'X'].every((v) => !/^[—–-]?$/.test(S.companyStatus({ plan_status: v }).text)));
 
 console.log('  --- the rule on its own ---');
 t('holds', S.registrationPending(pending).holds === true);

@@ -16,8 +16,8 @@ import { mayCloseDrawer } from "@/lib/leaveGuard";
  * half off the screen on a phone. It is still the panel's own first button,
  * and it still asks first when a form in the drawer has something unsaved.
  *
- * A closed drawer is off the screen and hidden as well, so nothing in it can
- * be reached by Tab or read out by a screen reader.
+ * A closed drawer waits off the screen, inert and hidden from a screen
+ * reader: nothing in it can be reached by Tab or read out - not even Close.
  *
  * ON A PHONE many older forms size their body only from breakpoints of 640px
  * and up, so below that the body had no height and nothing scrolled: the end
@@ -66,9 +66,11 @@ const SideDrawer = ({ isOpenProp = null, isHeaderProp = null, contentProp = null
       {isHeader && <div className={`fixed inset-0 bg-black/50 z-[50] transition-opacity ${isOpen ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0"}`}></div>}
       <div
         id="drawer-example"
-        className={`fixed top-0 flex flex-col ${isHeader ? "z-[50]" : "z-[31]"} shadow-lg bg-white ${isOpen ? "translate-x-0 right-0" : "translate-x-full right-[-1rem] invisible"} ${isHeader ? "m-0 h-full" : "xxl:h-[calc(100vh_-_4rem)] xl:h-[calc(100vh_-_3rem)] lg:h-[calc(100vh_-_3rem)] md:h-[calc(100vh_-_3rem)] sm:h-[calc(100vh_-_3rem)] xs:h-[calc(100vh_-_3rem)] transition-transform ease-in-out duration-300 xxl:mt-16 xl:mt-14 lg:mt-12 md:mt-12 sm:mt-12 xs:mt-12 backdrop-blur-md"}`}
+        className={`fixed top-0 flex flex-col ${isHeader ? "z-[50]" : "z-[31]"} shadow-lg bg-white ${isOpen ? "translate-x-0 right-0" : "translate-x-full right-[-1rem]"} ${isHeader ? "m-0 h-full" : "xxl:h-[calc(100vh_-_4rem)] xl:h-[calc(100vh_-_3rem)] lg:h-[calc(100vh_-_3rem)] md:h-[calc(100vh_-_3rem)] sm:h-[calc(100vh_-_3rem)] xs:h-[calc(100vh_-_3rem)] transition-transform ease-in-out duration-300 xxl:mt-16 xl:mt-14 lg:mt-12 md:mt-12 sm:mt-12 xs:mt-12 backdrop-blur-md"}`}
         tabIndex={-1}
         aria-labelledby={title ? "drawer-label" : undefined}
+        aria-hidden={isOpen ? undefined : true}
+        inert={isOpen ? undefined : true}
         style={{
           width: `${width || "calc(100% - 5.2rem)"}`,
           minWidth: "min(calc(100vw - 1rem), 22rem)",
@@ -86,7 +88,7 @@ const SideDrawer = ({ isOpenProp = null, isHeaderProp = null, contentProp = null
           onClick={handleClose}
           aria-label="Close"
           title="Close"
-          className="absolute right-3 top-3 z-20 grid h-8 w-8 place-items-center rounded-lg text-grey-800 outline-none transition-colors hover:bg-grey-300 hover:text-secondary focus-visible:ring-2 focus-visible:ring-primary/50 motion-reduce:transition-none"
+          className="absolute right-2.5 top-2.5 z-20 grid h-9 w-9 place-items-center rounded-lg text-grey-800 outline-none transition-colors hover:bg-grey-300 hover:text-secondary focus-visible:ring-2 focus-visible:ring-primary/50 motion-reduce:transition-none"
         >
           <X className="h-5 w-5" aria-hidden="true" />
         </button>

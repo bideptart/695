@@ -12,7 +12,7 @@ import PhoneInput, { type CountryData } from "react-phone-input-2";
 import { useMutation } from "@tanstack/react-query";
 import { assignDIDNumber } from "./action";
 import { CYCLES } from "@/lib/planState";
-import { BUTTON_PAD, INPUT_PAD } from "./ManageCompanyDrawer";
+import { BUTTON_PAD, FIELD_PAD } from "./ManageCompanyDrawer";
 
 /* The period is named as the tenant portal names a billing cycle
    (lib/planState.CYCLES); only the number of months is sent. */
@@ -158,7 +158,7 @@ const AssignDIDNumber = ({
           placeholder="Enter DID Name"
           {...register("did_name")}
           error={errors.did_name?.message}
-          padding={INPUT_PAD}
+          padding={FIELD_PAD}
         />
 
         <Controller
@@ -294,7 +294,7 @@ const AssignDIDNumber = ({
             placeholder="Enter State"
             {...register("state")}
             error={errors.state?.message}
-            padding={INPUT_PAD}
+            padding={FIELD_PAD}
           />
         </div>
         <TextInput
@@ -302,7 +302,7 @@ const AssignDIDNumber = ({
           placeholder="Enter City"
           {...register("city")}
           error={errors.city?.message}
-          padding={INPUT_PAD}
+          padding={FIELD_PAD}
         />
         <div className="grid grid-cols-2 gap-3">
           <Controller
@@ -352,7 +352,7 @@ const AssignDIDNumber = ({
                 }}
                 value={field.value || ""}
                 error={errors.did_cost?.message}
-                padding={INPUT_PAD}
+                padding={FIELD_PAD}
               />
             )}
           />

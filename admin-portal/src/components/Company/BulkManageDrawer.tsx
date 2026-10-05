@@ -15,8 +15,7 @@ import {
   ActionFooter,
   Chip,
   Field,
-  INPUT_PAD,
-  STATUS_WORD,
+  FIELD_PAD,
   TabStrip,
   VALIDITY_STEPS,
   money,
@@ -48,10 +47,11 @@ const STATUS_ACTIONS = [
   { key: "INACTIVE", label: "Deactivate" },
 ];
 
-/* The list only knows the stored status; suspended and deactivated are both
-   INACTIVE. Any other status is said in words (companyStatus), never a dash. */
-const ROW_STATUS = { ...STATUS_WORD, INACTIVE: "Inactive" };
-const rowStatus = (c) => ROW_STATUS[String(c?.plan_status || "").toUpperCase()] || companyStatus(c).word;
+/* Each company's status as the Companies list says it (companyStatus, the one
+   rule): the list rows carry the stored status only, so suspended and
+   deactivated are both "Inactive"; a status that is none of the four is said
+   in words, never a dash. */
+const rowStatus = (c) => companyStatus(c).word;
 const plural = (n, word) => `${n} ${n === 1 ? word : word === "company" ? "companies" : `${word}s`}`;
 
 const BulkManageDrawer = ({ companies: initialCompanies = [] }) => {
@@ -257,7 +257,7 @@ const BulkManageDrawer = ({ companies: initialCompanies = [] }) => {
                   </Chip>
                   {seatsMode === "set" ? (
                     <div className="w-24">
-                      <TextInput ref={validNumberPattern} type="number" value={seats} onChange={(e) => setSeats(e.target.value)} padding={INPUT_PAD} />
+                      <TextInput ref={validNumberPattern} type="number" value={seats} onChange={(e) => setSeats(e.target.value)} padding={FIELD_PAD} />
                     </div>
                   ) : null}
                 </div>
@@ -317,7 +317,7 @@ const BulkManageDrawer = ({ companies: initialCompanies = [] }) => {
                   type="date"
                   value={date}
                   mainClasses="w-full max-w-[16rem]"
-                  padding={INPUT_PAD}
+                  padding={FIELD_PAD}
                   onChange={(e) => {
                     setDate(e.target.value);
                     setDays(null);
@@ -343,12 +343,12 @@ const BulkManageDrawer = ({ companies: initialCompanies = [] }) => {
                 </Field>
                 <div className="min-w-[10rem] flex-1">
                   <Field label="Amount per company ($)" hint={amountError}>
-                    <TextInput ref={validNumberPattern} type="number" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" padding={INPUT_PAD} />
+                    <TextInput ref={validNumberPattern} type="number" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" padding={FIELD_PAD} />
                   </Field>
                 </div>
               </div>
               <Field label="Reference (optional)">
-                <TextInput value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Invoice or transfer ID" inputClasses="mcm-sentence placeholder:normal-case!" maxLength={120} padding={INPUT_PAD} />
+                <TextInput value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Invoice or transfer ID" inputClasses="mcm-sentence placeholder:normal-case!" maxLength={120} padding={FIELD_PAD} />
               </Field>
             </>
           )}

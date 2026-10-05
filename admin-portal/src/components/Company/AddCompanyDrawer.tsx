@@ -16,7 +16,7 @@ import { setCloseDrawer } from "@/services/redux/drawerSlice";
 import validationSchema from "./schema";
 import SwitchButton from "@/Widgets/SwitchButton";
 import { LICENSE_OPTIONS } from "./constant";
-import { BUTTON_PAD, INPUT_PAD } from "./ManageCompanyDrawer";
+import { BUTTON_PAD, FIELD_PAD } from "./ManageCompanyDrawer";
 import { Country, State, City } from 'country-state-city';
 import Countries from "@/data/countries.json";
 
@@ -213,7 +213,7 @@ const AddCompanyDrawer = () => {
   }, [watchedCountry?.value, stateOptions?.length, cityOptions?.length, setValue]);
   /* Inputs and buttons at their own size at every width (the shared ones size
      themselves by breakpoints this build does not have below 640px). */
-  const field = { padding: INPUT_PAD };
+  const field = { padding: FIELD_PAD };
   const select = { padding: "px-3 py-2" };
   const row = "flex flex-col gap-4 sm:flex-row";
 

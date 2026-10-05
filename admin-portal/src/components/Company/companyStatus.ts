@@ -2,9 +2,12 @@
  *
  *   ACTIVE      "Active"
  *   EXPIRED     "Expired", and how many days overdue once the end date has passed
- *   SUSPENDED   "Suspended" (stored as INACTIVE; the drawer knows it from the
- *               company's history - the list does not, and says "Deactivated")
- *   INACTIVE    "Deactivated"
+ *   SUSPENDED   "Suspended"
+ *   INACTIVE    "Deactivated" - or, where the company's history was not read,
+ *               "Inactive": suspending and deactivating are both stored as
+ *               INACTIVE, and only the latest status action in the history
+ *               says which (the Manage drawer reads it; the Companies list
+ *               does not, and says "Inactive")
  *   anything else, or nothing:
  *               "Registration pending" when the server's own rule says so,
  *               otherwise "No status" - with the stored value in the title.
@@ -22,7 +25,8 @@
  * with the missing field named in the title.
  *
  * Pure: no React, no I/O, today passed in (tests/company-status-test.cjs).
- * The Companies list uses the identical rule.
+ * The one rule for the back office: the Companies list's status pill
+ * (companyRow.statusOf) and the Manage drawers all say it from here.
  */
 import { knownFlag } from "../BackOffice/words";
 
@@ -99,8 +103,10 @@ const plural = (count: number, one: string) => `${count} ${count === 1 ? one : `
  *
  * `row`              a Companies list row (or the drawer's copy of it).
  * `lastStatusAction` the latest status action in the company's history
- *                    ("status:SUSPENDED" ...), when it is known: a stored
- *                    INACTIVE whose latest action was a suspend is "Suspended".
+ *                    ("status:SUSPENDED" ...), or null when it has none. A
+ *                    stored INACTIVE whose latest action was a suspend is
+ *                    "Suspended", otherwise "Deactivated". Left out (the
+ *                    history was not read): "Inactive".
  * `today`            for the days overdue; defaults to now.
  */
 export const companyStatus = (row: unknown, options: { lastStatusAction?: string | null; today?: Date } = {}): CompanyStatus => {
@@ -109,6 +115,7 @@ export const companyStatus = (row: unknown, options: { lastStatusAction?: string
   const raw = rawValue === null || rawValue === undefined ? "" : String(rawValue).trim();
   const stored = raw.toUpperCase();
 
+  const historyRead = options.lastStatusAction !== undefined;
   let key: CompanyStatusKey;
   if (stored === "INACTIVE" && options.lastStatusAction === "status:SUSPENDED") key = "SUSPENDED";
   else if (stored === "ACTIVE" || stored === "EXPIRED" || stored === "SUSPENDED" || stored === "INACTIVE") key = stored;
@@ -120,10 +127,18 @@ export const companyStatus = (row: unknown, options: { lastStatusAction?: string
 
   switch (key) {
     case "ACTIVE":
+      word = STATUS_WORDS.ACTIVE;
+      title = "Active: its users can sign in.";
+      break;
     case "SUSPENDED":
+      word = STATUS_WORDS.SUSPENDED;
+      title = "Suspended: switched off by an administrator; its users cannot sign in.";
+      break;
     case "INACTIVE":
-      word = STATUS_WORDS[key];
-      title = key === "SUSPENDED" ? "Suspended: switched off by an administrator; its users cannot sign in." : key === "INACTIVE" ? "Deactivated: switched off; its users cannot sign in." : "Active: its users can sign in.";
+      word = historyRead ? STATUS_WORDS.INACTIVE : "Inactive";
+      title = historyRead
+        ? "Deactivated: switched off; its users cannot sign in."
+        : "Inactive: switched off - suspended or deactivated, which the company's history says (Manage); its users cannot sign in.";
       break;
     case "EXPIRED": {
       word = STATUS_WORDS.EXPIRED;
