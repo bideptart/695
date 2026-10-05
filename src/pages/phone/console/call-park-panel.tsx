@@ -24,6 +24,12 @@ export const parkSlotFromInput = (value: string): string | null => {
 interface Props {
   callerLabel: string;
   callerNumber: string;
+  /** How long the call has been up, for the call card at the top. */
+  callSeconds?: number;
+  /** The agent's own extension. */
+  extension?: string;
+  /** 'Inbound' or 'Outbound'. */
+  direction?: string;
   /** The lot as the switch last reported it. */
   parkedRows: ParkedCall[];
   /** False until the first lot snapshot has arrived. */
@@ -36,9 +42,22 @@ interface Props {
   onPark: (slot: string) => void;
 }
 
+const initials = (text: string) =>
+  String(text || '')
+    .replace(/[^\p{L} ]/gu, ' ')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0] || '')
+    .join('')
+    .toUpperCase() || '#';
+
 const CallParkPanel = ({
   callerLabel,
   callerNumber,
+  callSeconds,
+  extension,
+  direction,
   parkedRows,
   rowsReady,
   pending,
@@ -69,6 +88,7 @@ const CallParkPanel = ({
 
   const slot = parkSlotFromInput(parkId);
   const isLotFull = rowsReady && PARK_SLOTS.every((s) => occupied.has(s));
+  const freeCount = rowsReady ? PARK_SLOTS.filter((s) => !occupied.has(s)).length : 0;
   const fieldError =
     slot === null
       ? 'Enter a park ID from *71 to *79, or leave it empty.'
@@ -76,17 +96,55 @@ const CallParkPanel = ({
         ? `*${slot} already holds a call. Choose a free slot.`
         : null;
   const canPark = rowsReady && !pending && !fieldError && !isLotFull;
+  const clock = (total: number) =>
+    `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
 
   return (
     <section className="console-park-panel" role="dialog" aria-label="Call park">
       <header className="console-park-head">
         <span className="console-park-badge" aria-hidden="true">P</span>
-        <h2>Call park</h2>
+        <div className="console-park-titles">
+          <h2>Call park</h2>
+          <p>Park the current call on a free slot. Anyone in your company can pick it up.</p>
+        </div>
+        <button
+          type="button"
+          className="console-park-close"
+          aria-label="Close"
+          disabled={pending}
+          onClick={onCancel}
+        >
+          ×
+        </button>
       </header>
-      <p className="console-park-who">
-        Park {callerLabel}
-        {callerNumber && callerNumber !== callerLabel ? ` · ${callerNumber}` : ''}
-      </p>
+
+      <div className="console-park-call">
+        <span className="console-park-av" aria-hidden="true">{initials(callerLabel)}</span>
+        <div className="console-park-who">
+          <strong>{callerLabel}</strong>
+          {callerNumber && callerNumber !== callerLabel ? <span className="num">{callerNumber}</span> : null}
+        </div>
+        <dl className="console-park-facts">
+          {typeof callSeconds === 'number' ? (
+            <div>
+              <dt>Call duration</dt>
+              <dd className="num">{clock(callSeconds)}</dd>
+            </div>
+          ) : null}
+          {extension ? (
+            <div>
+              <dt>Extension</dt>
+              <dd className="num">{extension}</dd>
+            </div>
+          ) : null}
+          {direction ? (
+            <div>
+              <dt>Call type</dt>
+              <dd>{direction}</dd>
+            </div>
+          ) : null}
+        </dl>
+      </div>
 
       <form
         onSubmit={(event) => {
@@ -113,11 +171,19 @@ const CallParkPanel = ({
           {fieldError || 'Leave empty to auto-assign an available park slot.'}
         </p>
 
-        <div className="console-park-divider" />
-
-        <h3 className="console-park-label">
-          {isLotFull ? 'Every park slot is in use' : 'Available park slots'}
-        </h3>
+        <div className="console-park-slots-head">
+          <h3 className="console-park-label">
+            {isLotFull ? 'Every park slot is in use' : 'Park slots'}
+          </h3>
+          <span className="console-park-count">
+            {rowsReady ? `${freeCount} of ${PARK_SLOTS.length} available` : 'Checking…'}
+          </span>
+        </div>
+        <div className="console-park-legend" aria-hidden="true">
+          <span><i className="is-free" />Available</span>
+          <span><i className="is-taken" />In use</span>
+          <span><i className="is-picked" />Selected</span>
+        </div>
         <div className="console-park-grid" role="group" aria-label="Park slots">
           {PARK_SLOTS.map((s) => {
             const row = occupied.get(s);
@@ -133,11 +199,24 @@ const CallParkPanel = ({
                 onClick={() => setParkId(selected ? '' : `*${s}`)}
               >
                 <strong className="num">*{s}</strong>
-                <span>{!rowsReady ? 'Checking…' : row ? 'In use' : 'Available'}</span>
+                <span>{!rowsReady ? 'Checking…' : row ? 'In use' : selected ? 'Selected' : 'Available'}</span>
+                {row ? (
+                  <small className="console-park-slot-who">
+                    {row.caller_name || row.caller_number || 'Number withheld'}
+                    {' · '}
+                    <span className="num">{clock(row.seconds)}</span>
+                  </small>
+                ) : null}
               </button>
             );
           })}
         </div>
+
+        {slot ? (
+          <p className="console-park-note">
+            The call waits on <b className="num">*{slot}</b>. Anyone can pick it up from Parked calls or by dialling *{slot}.
+          </p>
+        ) : null}
 
         {error ? <p className="console-park-error" role="alert">{error}</p> : null}
 

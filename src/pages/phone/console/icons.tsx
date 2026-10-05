@@ -58,7 +58,11 @@ export type ConsoleIconName =
   | 'expand'
   | 'target'
   | 'trend'
-  | 'merge';
+  | 'merge'
+  | 'dots'
+  | 'phone-plus'
+  | 'shrink'
+  | 'swap';
 
 export const ConsoleIconSprite = () => (
   <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true">
@@ -142,4 +146,8 @@ const SPRITE = `<g id="mcmi-home"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-
 <g id="mcmi-expand"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></g>
 <g id="mcmi-target"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/></g>
 <g id="mcmi-trend"><path d="M3 17l6-6 4 4 8-8M21 7h-5M21 7v5"/></g>
+<g id="mcmi-dots"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></g>
+<g id="mcmi-phone-plus"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.4 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5c.9.4 1.8.6 2.8.7a2 2 0 0 1 1.7 2zM18 2v7M14.5 5.5h7"/></g>
+<g id="mcmi-shrink"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></g>
+<g id="mcmi-swap"><path d="M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></g>
 <g id="mcmi-merge"><path d="M8 21V9a5 5 0 0 0-5-5M16 21V9a5 5 0 0 1 5-5M12 3v18"/></g>`;

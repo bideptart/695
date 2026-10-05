@@ -383,7 +383,8 @@
      the screen. It has to live in this layer: the base rule above pins the
      field at 2.5rem with !important, and a layered !important beats an
      unlayered one, so the same override written in console.css never applied. */
-  .mcm-console .col-title .console-datefilter {
+  .mcm-console .col-title .console-datefilter,
+  .mcm-console .pc-filter-row .console-datefilter {
     max-width: 138px !important;
   }
 
@@ -441,7 +442,8 @@
     height: 15px !important;
   }
 
-  .mcm-console .col-title .console-datefilter .custom-react-select__control {
+  .mcm-console .col-title .console-datefilter .custom-react-select__control,
+  .mcm-console .pc-filter-row .console-datefilter .custom-react-select__control {
     min-height: 28px !important;
     height: 28px !important;
     border-radius: 8px !important;
@@ -452,20 +454,24 @@
     overflow: hidden !important;
   }
 
-  .mcm-console .col-title .console-datefilter .custom-react-select__value-container {
+  .mcm-console .col-title .console-datefilter .custom-react-select__value-container,
+  .mcm-console .pc-filter-row .console-datefilter .custom-react-select__value-container {
     padding: 0 !important;
     font-size: 12px !important;
   }
 
-  .mcm-console .col-title .console-datefilter .custom-react-select__single-value {
+  .mcm-console .col-title .console-datefilter .custom-react-select__single-value,
+  .mcm-console .pc-filter-row .console-datefilter .custom-react-select__single-value {
     font-size: 12px !important;
   }
 
-  .mcm-console .col-title .console-datefilter .custom-react-select__indicator {
+  .mcm-console .col-title .console-datefilter .custom-react-select__indicator,
+  .mcm-console .pc-filter-row .console-datefilter .custom-react-select__indicator {
     padding: 0 !important;
   }
 
-  .mcm-console .col-title .console-datefilter .custom-react-select__indicator svg {
+  .mcm-console .col-title .console-datefilter .custom-react-select__indicator svg,
+  .mcm-console .pc-filter-row .console-datefilter .custom-react-select__indicator svg {
     width: 15px !important;
     height: 15px !important;
   }
@@ -1126,6 +1132,25 @@
       opacity: 0;
       transform: translateX(-50%) translateY(-500px);
     }
+  }
+
+  /* The Phone page's call controls sit on a near-black panel. The disabled
+     rule above paints buttons light grey, which on that panel read as a lit
+     white tile - the opposite of disabled. Same layer and more specific, so
+     it wins. */
+  .mcm-console.pc-redesign .console-live-bar-actions button:disabled {
+    background-color: #1b1b1f !important;
+    border: 1px solid #26262c !important;
+    color: #e5e7eb !important;
+    opacity: 0.4 !important;
+  }
+  .mcm-console.pc-redesign .pc-merge:disabled,
+  .mcm-console.pc-redesign .pc-leg .console-live-leg-actions button:disabled,
+  .mcm-console.pc-redesign .console-call-keypad-actions button:disabled {
+    background-color: var(--surface) !important;
+    border: 1px solid var(--line) !important;
+    color: var(--ink-3) !important;
+    opacity: 0.5 !important;
   }
 }
 

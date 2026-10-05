@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { handleAlert } from '@/lib/utils';
 import { getVoicemailAction, updateVoicemailAction } from '@/services/api';
 import { useUsersDirectory } from '@/hooks/use-users-directory';
+import { usePhoneAccess } from '@/lib/phone-access';
 import { Ic } from './icons';
 
 /**
@@ -32,6 +33,7 @@ const nameOf = (user: any): string =>
 const VoicemailWorkflow = ({ callUuid }: { callUuid: string }) => {
   const queryClient = useQueryClient();
   const { users } = useUsersDirectory();
+  const access = usePhoneAccess();
 
   const { data: actionRes, isLoading, isError, isSuccess } = useQuery({
     queryKey: ['voicemail-action', callUuid],
@@ -136,11 +138,19 @@ const VoicemailWorkflow = ({ callUuid }: { callUuid: string }) => {
             disabled={isLoading || unavailable}
           >
             <option value="">Unassigned</option>
-            {(users || []).map((u: any) => (
-              <option key={u?.uuid} value={u?.uuid}>
-                {nameOf(u)}
-              </option>
-            ))}
+            {(users || []).map((u: any) => {
+              /* An agent assigns to themselves or to nobody; the person it is
+                 already with stays selectable so the form can show it. */
+              const allowed =
+                access.can('voicemail.assign', u?.uuid) ||
+                String(u?.uuid || '') === String(action?.assigned_to || '');
+              return (
+                <option key={u?.uuid} value={u?.uuid} disabled={!allowed}>
+                  {nameOf(u)}
+                  {allowed ? '' : ' - managers only'}
+                </option>
+              );
+            })}
           </select>
         </label>
 
