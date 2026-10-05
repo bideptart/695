@@ -574,9 +574,8 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ drawerState, setDrawerSta
          payload wiped the person's photo on every save from this drawer. This
          drawer does not edit the photo; it only has to hand it back. */
       profile: data?.profile ?? null,
-      /* Omitted rather than sent empty: a blank value here means we failed to
-         resolve the current site, not that the admin cleared it. */
-      ...(basic?.site?.value ? { site_uuid: basic.site.value } : {}),
+      /* No site_uuid: /api/user/update ignores it, and a location change is
+         its own action (move-location.tsx). */
       /* Only the keys above belong to this drawer. Everything else already on
          the record — the person's own presence among them — is carried through,
          so saving here does not delete what another screen owns. */
