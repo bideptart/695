@@ -180,7 +180,13 @@ const ProfileFieldsTab = ({ person, personName, onDirtyChange }: ProfileFieldsTa
         <Button type="button" onClick={onSave} disabled={isPending || !touched}>
           {isPending ? 'Saving…' : 'Save profile fields'}
         </Button>
-        {touched ? <span className="mcm-field-note">Not saved yet.</span> : null}
+        {touched ? (
+          <span className="mcm-field-note">Not saved yet.</span>
+        ) : (
+          <span className="mcm-field-note">
+            Saved straight away with this button; Save changes does not save these.
+          </span>
+        )}
       </div>
     </div>
   );

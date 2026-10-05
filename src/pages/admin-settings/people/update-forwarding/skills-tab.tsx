@@ -108,11 +108,14 @@ const SkillsTab = ({ userUuid, personName, onDirtyChange }: SkillsTabProps) => {
     <div className="flex flex-col gap-4 p-4">
       <div className="flex items-start justify-between gap-4">
         <div className="flex flex-col gap-1">
-          <p className="font-semibold text-gray-900">Skills</p>
+          <p className="flex items-center gap-2 font-semibold text-gray-900">
+            Skills <span className="mcm-lock">Saves on its own</span>
+          </p>
           <p className="text-xs text-gray-500 max-w-prose">
             Rate {personName || 'this person'} on each skill: 1 star means they can cover it, 5
             means they are the best choice. A queue that asks for a skill rings the highest-rated
-            free person first. Leave a skill unrated if they do not handle it.
+            free person first. Leave a skill unrated if they do not handle it. Ratings are
+            saved with Save skills, straight away; Save changes does not save them.
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
