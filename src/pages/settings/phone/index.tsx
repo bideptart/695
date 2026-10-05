@@ -228,8 +228,7 @@ const IncomingCalls = () => {
          Same shape as failure_action; the router reads it as rule 3.5. */
       busy_action: buildBusyActionPayload(callRules?.busyAction, selectedUser),
       /* Round 2 (5 Oct 2026): `dnd_schedule` and `priority_callers`. Stored
-         as sent; nothing on the server reads either yet, and the screen says
-         so. Left out while untouched and never stored, so a save does not add
+         as sent; the switch follows both (apply-dnd-priority.sh). Left out while untouched and never stored, so a save does not add
          two empty blocks to somebody's record. */
       ...buildDndExtrasPayload(
         userDetails?.call_forwarding,
@@ -604,8 +603,8 @@ const IncomingCalls = () => {
           <div className="acct-note" role="status">
             <span className="acct-note-l">What works today</span>
             <p>
-              Live for direct calls: Do Not Disturb (set here or from your avatar menu), Forward
-              All, presence, ring time, device order, Caller ID, and after-ring to voicemail, an
+              Live for direct calls: Do Not Disturb (set here, from your avatar menu, or on a
+              schedule), priority callers, Forward All, presence, ring time, device order, Caller ID, and after-ring to voicemail, an
               extension, an outside number, a queue, a menu, or hang up.
             </p>
           </div>
