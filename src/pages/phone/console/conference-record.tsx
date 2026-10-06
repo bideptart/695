@@ -95,11 +95,15 @@ const ConferenceRecord = ({
                   <NumberWithFlag number={part.number} className="num" />
                 ) : null}
                 <span>
-                  {part.direction === 'in'
-                    ? `Called in${part.byName ? `, answered by ${part.byName}` : ''}`
-                    : index === 0
-                      ? `Called by ${part.byName || 'your team'}`
-                      : `Added by ${part.byName || 'your team'}`}
+                  {part.how === 'added'
+                    ? part.byName
+                      ? `Added by ${part.byName} during the call`
+                      : 'Added during the call'
+                    : part.direction === 'in'
+                      ? `Called in${part.byName ? `, answered by ${part.byName}` : ''}`
+                      : index === 0
+                        ? `Called by ${part.byName || 'your team'}`
+                        : `Added by ${part.byName || 'your team'}`}
                 </span>
               </div>
               <dl className="conf-person-facts">

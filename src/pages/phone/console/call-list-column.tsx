@@ -76,6 +76,8 @@ export type ConferencePart = {
   /** our side of the leg: the extension that dialled them, or answered */
   byExtension: string;
   byName: string;
+  /** merged = on a call merged into it; added = dialled into it later */
+  how: 'merged' | 'added';
   outcomeLabel: string;
   outcomeTone: 'pos' | 'neu' | 'neg';
   hasRecording: boolean;
@@ -376,12 +378,13 @@ export const groupConferenceRows = (
   resolveName: ((number: string) => string) | undefined,
   timeZone: string,
 ): ConsoleCallRow[] => {
-  type Group = { parts: ConferencePart[]; legs: any[]; hostRows: ConsoleCallRow[] };
+  type Leg = { row: ConsoleCallRow; log: any };
+  type Group = { external: Leg[]; onName: Leg[]; parts: ConferencePart[]; hostRows: ConsoleCallRow[]; legs: any[] };
   const groups = new Map<string, Group>();
   const groupOf = (key: string) => {
     const found = groups.get(key);
     if (found) return found;
-    const created: Group = { parts: [], legs: [], hostRows: [] };
+    const created: Group = { external: [], onName: [], parts: [], hostRows: [], legs: [] };
     groups.set(key, created);
     return created;
   };
@@ -389,70 +392,178 @@ export const groupConferenceRows = (
     const resolved = realNameOrEmpty(resolveName?.(extension) || '');
     return resolved && resolved !== extension ? resolved : extension ? `Ext ${extension}` : '';
   };
+  const clean = (value: unknown) => String(value ?? '').trim();
+  /* A person's extension: short digits, never the switch's 0000000000. */
+  const isExtension = (value: string) => /^\d{2,6}$/.test(value) && !/^0+$/.test(value);
+  /* Our side of a leg. On a merged call's row `caller_id_number` holds the
+     outside number and `extension` the agent (call_history 2712, 6 Oct). */
+  const extensionOf = (log: any) =>
+    [clean(log?.extension), clean(log?.caller_id_number)].find(isExtension) || '';
+  const mostCommon = (values: string[]) => {
+    const counts = new Map<string, number>();
+    values.filter(Boolean).forEach((v) => counts.set(v, (counts.get(v) || 0) + 1));
+    return [...counts.entries()].sort((x, y) => y[1] - x[1])[0]?.[0] || '';
+  };
+  const partFrom = (
+    row: ConsoleCallRow,
+    log: any,
+    person: { name: string; number: string; byExtension: string; how: ConferencePart['how'] },
+  ): ConferencePart => {
+    const outcome = callOutcome(log);
+    const joined = log?.answer_stamp || log?.start_stamp;
+    return {
+      row,
+      leg: log,
+      name: person.name,
+      number: person.number,
+      direction: String(log?.direction || '').toLowerCase() === 'inbound' ? 'in' : 'out',
+      joinedAt: joined ? callTimeText(joined, timeZone) : '',
+      leftAt: log?.end_stamp ? callTimeText(log.end_stamp, timeZone) : '',
+      joinedMs: stampMs(joined) || stampMs(log?.start_stamp),
+      talkSeconds: talkSeconds(log),
+      byExtension: person.byExtension,
+      byName: person.byExtension ? nameOf(person.byExtension) : '',
+      how: person.how,
+      outcomeLabel: outcome.label,
+      outcomeTone: outcome.tone,
+      hasRecording: isRecorded(log),
+      hasTranscript: isTranscribed(log),
+    };
+  };
+  const personName = (row: ConsoleCallRow) =>
+    (row.name && row.name !== 'Unknown Contact' ? row.name : '') || row.number || 'Unknown Contact';
 
+  /* 1. Legs the switch tagged with the conference: a person's own leg
+     (forward_type CONFERENCE, filed under their number), and legs filed
+     under the conference's name - the host's own, and any colleague who was
+     on a call merged into it (call_history 2716/2717). */
   rows.forEach((row) => {
     getEntryLogs(row.raw).forEach((log: any) => {
-      const ownNumber = getEntryNumber(log);
-      const onConferenceName = CONFERENCE_NAME.test(ownNumber);
+      const onConferenceName = CONFERENCE_NAME.test(getEntryNumber(log));
       if (!onConferenceName && !isMergedLeg(log)) return;
       const key = conferenceKey(log);
       if (!key) return;
       const group = groupOf(key);
       group.legs.push(log);
-      if (onConferenceName || row.detail === 'Merged call') {
-        if (!group.hostRows.includes(row)) group.hostRows.push(row);
-        return;
-      }
-      if (group.parts.some((part) => part.leg === log)) return;
-      const outcome = callOutcome(log);
-      const direction: 'in' | 'out' =
-        String(log?.direction || '').toLowerCase() === 'inbound' ? 'in' : 'out';
-      const byExtension = String(
-        direction === 'out'
-          ? log?.caller_id_number || log?.extension || ''
-          : log?.extension || log?.destination_number || '',
-      ).trim();
-      const joined = log?.answer_stamp || log?.start_stamp;
-      const named = row.name && row.name !== 'Unknown Contact' ? row.name : '';
-      group.parts.push({
-        row,
-        leg: log,
-        name: named || row.number || 'Unknown Contact',
-        number: row.number,
-        direction,
-        joinedAt: joined ? callTimeText(joined, timeZone) : '',
-        leftAt: log?.end_stamp ? callTimeText(log.end_stamp, timeZone) : '',
-        joinedMs: stampMs(joined) || stampMs(log?.start_stamp),
-        talkSeconds: talkSeconds(log),
-        byExtension,
-        byName: nameOf(byExtension),
-        outcomeLabel: outcome.label,
-        outcomeTone: outcome.tone,
-        hasRecording: isRecorded(log),
-        hasTranscript: isTranscribed(log),
-      });
+      if (onConferenceName || row.detail === 'Merged call') group.onName.push({ row, log });
+      else group.external.push({ row, log });
     });
   });
 
+  /* Every leg tied to a conference, so a person's own row can step aside
+     when one of them is their latest call. */
+  const attached = new Set<any>();
+
+  groups.forEach((group) => {
+    /* The host: the agent on the conference's outside legs, else the most
+       common extension among the legs on its name. */
+    const host =
+      mostCommon(group.external.map(({ log }) => extensionOf(log))) ||
+      mostCommon(group.onName.map(({ log }) => extensionOf(log)));
+    group.external.forEach(({ row, log }) => {
+      if (group.parts.some((part) => part.leg === log)) return;
+      attached.add(log);
+      group.parts.push(
+        partFrom(row, log, {
+          name: personName(row),
+          number: row.number,
+          byExtension: extensionOf(log) || host,
+          how: 'merged',
+        }),
+      );
+    });
+    group.onName.forEach(({ row, log }) => {
+      attached.add(log);
+      const extension = extensionOf(log);
+      if (!extension || extension === host) {
+        if (!group.hostRows.includes(row)) group.hostRows.push(row);
+        return;
+      }
+      /* A colleague's own leg into the conference. */
+      if (group.parts.some((part) => part.number === extension)) return;
+      group.parts.push(
+        partFrom(row, log, { name: nameOf(extension), number: extension, byExtension: host, how: 'merged' }),
+      );
+    });
+  });
+
+  /* 2. People dialled INTO a running conference (Add call while in it, by the
+     host or any member) carry no conference tag: the switch dials them with
+     "conference <name> dial loopback/<number>" and the record looks like a
+     plain outgoing call (call_history 2714/2715, Umar added by ext 7242).
+     Such a leg belongs to a conference when it started while that
+     conference was running and either ended within seconds of its end -
+     everyone drops together when the host ends it - or carries the dial-in
+     marker (extension 0000000000, or its own number). The switch also writes
+     a second record of the same leg; both are folded into one person. */
+  const DIAL_IN_SLACK_MS = 5000;
+  const windows = [...groups.entries()]
+    .filter(([, group]) => group.parts.length || group.hostRows.length)
+    .map(([key, group]) => {
+      const starts = group.legs.map((leg) => stampMs(leg?.start_stamp)).filter(Boolean);
+      const ends = group.legs.map((leg) => stampMs(leg?.end_stamp)).filter(Boolean);
+      return {
+        key,
+        group,
+        start: starts.length ? Math.min(...starts) : 0,
+        end: ends.length ? Math.max(...ends) : 0,
+      };
+    })
+    .filter((w) => w.start && w.end);
+  if (windows.length) {
+    rows.forEach((row) => {
+      getEntryLogs(row.raw).forEach((log: any) => {
+        if (attached.has(log) || isMergedLeg(log) || CONFERENCE_NAME.test(getEntryNumber(log))) return;
+        const start = stampMs(log?.start_stamp);
+        const end = stampMs(log?.end_stamp);
+        if (!start || !end) return;
+        const extension = clean(log?.extension);
+        const dialInMarker =
+          /^0+$/.test(extension) || (digitsOf(extension).length > 6 && digitsOf(extension) === digitsOf(row.number));
+        const match = windows.find(
+          (w) =>
+            start > w.start &&
+            start < w.end &&
+            end <= w.end + DIAL_IN_SLACK_MS &&
+            (Math.abs(end - w.end) <= DIAL_IN_SLACK_MS || dialInMarker),
+        );
+        if (!match) return;
+        attached.add(log);
+        const number = row.number;
+        const twin = match.group.parts.find(
+          (part) =>
+            digitsOf(part.number) === digitsOf(number) &&
+            Math.abs(stampMs(part.leg?.start_stamp) - start) <= 3000,
+        );
+        if (twin) return;
+        match.group.parts.push(
+          partFrom(row, log, { name: personName(row), number, byExtension: '', how: 'added' }),
+        );
+      });
+    });
+  }
+
   const hidden = new Set<ConsoleCallRow>();
+  rows.forEach((row) => {
+    const logs = getEntryLogs(row.raw);
+    if (attached.has(newestLog(row.raw, logs))) hidden.add(row);
+  });
   const conferenceRows: ConsoleCallRow[] = [];
   groups.forEach((group, key) => {
     if (!group.parts.length) return;
     const parts = [...group.parts].sort((a, b) => a.joinedMs - b.joinedMs);
-    const starts = group.legs.map((leg) => stampMs(leg?.start_stamp)).filter(Boolean);
-    const ends = group.legs.map((leg) => stampMs(leg?.end_stamp)).filter(Boolean);
+    const allLegs = [...group.legs, ...parts.map((part) => part.leg)];
+    const starts = allLegs.map((leg) => stampMs(leg?.start_stamp)).filter(Boolean);
+    const ends = allLegs.map((leg) => stampMs(leg?.end_stamp)).filter(Boolean);
     const startMs = starts.length ? Math.min(...starts) : parts[0].joinedMs;
     const endMs = ends.length ? Math.max(...ends) : 0;
-    const startLeg =
-      group.legs.find((leg) => stampMs(leg?.start_stamp) === startMs) || parts[0].leg;
+    const startLeg = allLegs.find((leg) => stampMs(leg?.start_stamp) === startMs) || parts[0].leg;
     const lengthSeconds = endMs && startMs ? Math.max(0, Math.round((endMs - startMs) / 1000)) : 0;
     const first = parts[0];
     const answered = parts.find((part) => part.talkSeconds > 0) || first;
-
-    parts.forEach((part) => {
-      const logs = getEntryLogs(part.row.raw);
-      if (newestLog(part.row.raw, logs) === part.leg || logs.length <= 1) hidden.add(part.row);
-    });
+    const host =
+      mostCommon(parts.filter((part) => part.how === 'merged').map((part) => part.byExtension)) ||
+      first.byExtension;
     group.hostRows.forEach((row) => hidden.add(row));
 
     conferenceRows.push({
@@ -478,8 +589,8 @@ export const groupConferenceRows = (
       hasVoicemail: false,
       logData: {
         main: startLeg,
-        count: group.legs.length,
-        acc_logs: group.legs,
+        count: allLegs.length,
+        acc_logs: allLegs,
         number: '',
       },
       conference: {
@@ -488,8 +599,8 @@ export const groupConferenceRows = (
         startedAt: startMs ? callTimeText(startLeg?.start_stamp, timeZone) : '',
         endedAt: endMs ? callTimeText(new Date(endMs).toISOString(), timeZone) : '',
         lengthSeconds,
-        hostExtension: first.byExtension,
-        hostName: first.byName,
+        hostExtension: host,
+        hostName: host ? nameOf(host) : '',
       },
     });
   });
