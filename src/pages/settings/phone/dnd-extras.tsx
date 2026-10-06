@@ -4,10 +4,12 @@
  * Both live in the page's form (`dndSchedule`, `priorityCallers` — outside
  * `callRules`, so the shared Call Rules editor never sees them) and are saved
  * with "Save call handling" into `call_forwarding.dnd_schedule` and
- * `call_forwarding.priority_callers`. The server keeps them, and nothing on the
- * server reads them yet (checked on prod, 5 Oct 2026), so each carries the
- * amber not-applied flag and one sentence saying so. Neither is listed under
- * "What works today", and neither may be until the switch follows it.
+ * `call_forwarding.priority_callers`. The switch follows both from the install
+ * of server/services-104/apply-dnd-priority.sh (dialplan_service.py
+ * person_call_plan, via dnd_priority.py): a listed caller gets past every kind
+ * of Do Not Disturb, Forward All still first; the schedule acts as Do Not
+ * Disturb in the person's own timezone (Preferences > Regional) and is not
+ * followed when none is set - the screen says so.
  *
  * Pure helpers (mask, validation, normalising, payload) are in
  * src/lib/phone-dnd-extras.ts.
@@ -17,7 +19,6 @@ import { useFormContext } from 'react-hook-form';
 import { Eye, EyeOff, X } from 'lucide-react';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
-import { NotAppliedFlag } from '@/pages/settings/not-applied-note';
 import {
   DND_DAYS,
   DND_DAY_LABELS,
@@ -35,8 +36,6 @@ import {
   type DndSchedule,
   type PriorityCallers,
 } from '@/lib/phone-dnd-extras';
-
-export const NOT_FOLLOWED_FLAG = 'Saved — not followed by the phone system yet';
 
 /* Inside the Do Not Disturb card, under its explanation. */
 export const DndScheduleSection = () => {
@@ -58,9 +57,8 @@ export const DndScheduleSection = () => {
             <label htmlFor={switchId} className="cursor-pointer">
               Turn on automatically on a schedule
             </label>
-            <NotAppliedFlag>{NOT_FOLLOWED_FLAG}</NotAppliedFlag>
           </h5>
-          <p>Do Not Disturb switches on and off by itself at these times.</p>
+          <p>At these times callers go to your voicemail, as if Do Not Disturb were on.</p>
         </div>
         <Switch
           id={switchId}
@@ -123,8 +121,8 @@ export const DndScheduleSection = () => {
         </div>
       ) : null}
       <p className="acct-dnds-note">
-        Saved when you press Save call handling. Your schedule is stored on your account and will
-        take effect once the phone system supports it; until then, use the switch above.
+        Saved when you press Save call handling. Times are in the timezone set under Preferences ›
+        Regional; without one, the schedule is not followed. Priority callers still ring you.
       </p>
     </div>
   );
@@ -175,7 +173,6 @@ export const PriorityCallersCard = () => {
           </label>
         </h4>
         <span className="acct-chip">{priorityChip(value)}</span>
-        <NotAppliedFlag>{NOT_FOLLOWED_FLAG}</NotAppliedFlag>
         <div className="acct-push">
           <Switch
             id={switchId}
@@ -191,8 +188,8 @@ export const PriorityCallersCard = () => {
           one.
         </p>
         <p className="acct-prio-note">
-          Saved when you press Save call handling. Your list is stored on your account and will take
-          effect once the phone system supports it.
+          Saved when you press Save call handling. A colleague is recognised by their extension, an
+          outside caller by their number.
         </p>
         <div
           className={`acct-prio-area${value.enabled ? '' : ' off'}`}

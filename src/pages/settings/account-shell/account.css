@@ -73,7 +73,10 @@
 }
 .mcm-page .mcm-account .acct-top-actions {
   display: flex;
-  flex: none;
+  /* May shrink, so its buttons wrap instead of running off a phone screen. */
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
@@ -88,9 +91,10 @@
   min-width: 0;
   padding: 16px 22px 40px;
 }
-.mcm-page .mcm-account .acct-body.narrow {
-  max-width: 1100px;
-}
+/* `narrow` used to cap the column at 1100px, left-aligned, which left an empty
+   band down the right of every wide screen (5 Oct 2026). Every page now fills
+   the width; long paragraphs keep their own reading measure (max-width on
+   .acct-sub, .acct-card-sub, .acct-lead). */
 .mcm-page .mcm-account .acct-cols {
   display: flex;
   align-items: flex-start;
@@ -115,6 +119,9 @@
 @media (max-width: 1100px) {
   .mcm-page .mcm-account .acct-cols {
     flex-direction: column;
+    /* Stacked, the form takes the full width (flex-start shrank it to its
+       content and left a band down the right). */
+    align-items: stretch;
   }
   .mcm-page .mcm-account .acct-side {
     position: static;
@@ -2045,5 +2052,55 @@
   }
   .mcm-page .mcm-account .acct-nt-radios {
     grid-template-columns: 1fr;
+  }
+}
+
+/* ---------- Notifications matrix on a phone or a narrow window ----------
+   Five columns need 860px. When the matrix itself is narrower than that (a
+   phone, a tablet, a window with the side menu open - so a container query,
+   not the window width) it stacks instead of scrolling sideways: the channel headings (with their badges and "Turn on for all")
+   become a grid of their own, and each event is a row with its four switches
+   beneath it, each labelled with its channel (data-channel). */
+.mcm-page .mcm-account .acct-matrix {
+  container-type: inline-size;
+}
+@container (max-width: 860px) {
+  .mcm-page .mcm-account .acct-mx-scroll {
+    overflow-x: visible;
+  }
+  .mcm-page .mcm-account .acct-mx-h,
+  .mcm-page .mcm-account .acct-mx-r {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    min-width: 0;
+  }
+  .mcm-page .mcm-account .acct-mx-h > .acct-mx-l {
+    display: none;
+  }
+  .mcm-page .mcm-account .acct-mx-ch {
+    padding: 12px 6px;
+  }
+  .mcm-page .mcm-account .acct-mx-r > .acct-mx-l {
+    grid-column: 1 / -1;
+    padding: 14px 16px 4px;
+  }
+  .mcm-page .mcm-account .acct-mx-c {
+    justify-content: flex-start;
+    padding: 6px 4px 14px;
+  }
+  .mcm-page .mcm-account .acct-mx-c[data-channel]::before {
+    content: attr(data-channel);
+    font-size: 11px;
+    line-height: 1.2;
+    text-align: center;
+    color: var(--ink-3);
+  }
+}
+@container (max-width: 440px) {
+  .mcm-page .mcm-account .acct-mx-h,
+  .mcm-page .mcm-account .acct-mx-r {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .mcm-page .mcm-account .acct-mx-ch:nth-child(n + 4) {
+    border-top: 1px solid var(--line);
   }
 }
