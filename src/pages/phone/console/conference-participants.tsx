@@ -73,10 +73,13 @@ const elapsed = (fromMs: number | null, nowMs: number): string => {
 const ConferenceParticipants = ({
   session,
   recording = false,
+  startedAt,
 }: {
   session: DialpadSession | null;
   /** effective recording state of the call (company rule included) */
   recording?: boolean;
+  /** when the earliest of the merged calls connected (stage-column) */
+  startedAt?: number;
 }) => {
   const { socketEventsManager } = useSocketEvents();
   const { user } = useUser();
@@ -221,7 +224,9 @@ const ConferenceParticipants = ({
           </small>
         </span>
         <span className="pc-solo-time">
-          <b className="num">{mmss(sessionSeconds(session))}</b>
+          <b className="num">
+            {mmss(startedAt ? Math.max(0, Math.floor((nowMs - startedAt) / 1000)) : sessionSeconds(session))}
+          </b>
           <span className={`pc-pill ${held ? 'held' : 'live'}`}>
             <i />
             {held ? 'On hold' : 'Connected'}

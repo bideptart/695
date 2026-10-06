@@ -1,4 +1,12 @@
+import { useState } from 'react';
+import { Loader2 } from 'lucide-react';
 import NumberWithFlag from '@/components/custom/number-with-flag';
+import ReadyAudio from '@/components/custom/ready-audio';
+import { useCompanyFeatures } from '@/hooks/rbac';
+import { useUser } from '@/hooks/use-user';
+import { useCompanyTimeZone } from '@/hooks/use-company-time-zone';
+import { callTimeText } from '@/lib/call-log-outcome';
+import { handleDownloadFile, MEDIA_URL } from '@/lib/utils';
 import { Ic } from './icons';
 import { formatDuration, initialsOf, isNumberLike } from './copilot-adapter';
 import { useConsoleDialer } from './dial-number';
@@ -23,9 +31,74 @@ const ConferenceRecord = ({
   onOpenPerson: (row: ConsoleCallRow) => void;
 }) => {
   const { dial } = useConsoleDialer();
+  const { user } = useUser();
+  const { features } = useCompanyFeatures();
+  const { timeZone } = useCompanyTimeZone();
+  /* The same signed player, address and permission as a single call's record
+     (call-record.tsx): <MEDIA_URL>/<company>/recording/<recording_file_url>,
+     listening needs reports.action.call_recording_listen. */
+  const companyUuid = String(user?.company_info?.uuid || '').trim();
+  const canListen = Boolean(features?.plan_features?.reports?.action?.call_recording_listen);
+  const [playing, setPlaying] = useState<string | null>(null);
+  const [downloading, setDownloading] = useState<Record<string, boolean>>({});
   const conference = row.conference;
   if (!conference) return null;
   const { parts } = conference;
+
+  const urlOf = (leg: any) => {
+    const file = String(leg?.recording_file_url ?? '').trim();
+    return file && companyUuid ? `${MEDIA_URL}/${companyUuid}/recording/${file}` : '';
+  };
+  const conferenceRecordings = (conference.hostLegs || []).filter((leg) => urlOf(leg));
+
+  /* Play and download for one recorded leg; the player opens under its row. */
+  const recordingButtons = (key: string, leg: any, name: string) => {
+    const url = urlOf(leg);
+    return (
+      <>
+        <button
+          type="button"
+          className={`legbtn play ${playing === key ? 'on' : ''}`}
+          title={!url ? 'No recording' : !canListen ? 'Your plan does not allow listening' : playing === key ? 'Hide player' : 'Play recording'}
+          aria-label={playing === key ? `Hide ${name}'s recording` : `Play ${name}'s recording`}
+          disabled={!url || !canListen}
+          onClick={() => setPlaying(playing === key ? null : key)}
+        >
+          <Ic n={playing === key ? 'pause' : 'play'} size={14} />
+        </button>
+        <button
+          type="button"
+          className="legbtn dl"
+          title={downloading[key] ? 'Preparing download…' : url ? 'Download recording' : 'No recording'}
+          aria-label={`Download ${name}'s recording`}
+          disabled={!url || downloading[key]}
+          onClick={() =>
+            handleDownloadFile({
+              fileUrl: url,
+              name: `${name}-${conference.startedAt || row.time}`,
+              setLoading: (value: any) =>
+                setDownloading((prev) => ({
+                  ...prev,
+                  [key]: typeof value === 'function' ? value(prev[key]) : value,
+                })),
+            })
+          }
+        >
+          {downloading[key] ? (
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+          ) : (
+            <Ic n="dl" size={14} />
+          )}
+        </button>
+      </>
+    );
+  };
+  const player = (key: string, leg: any) =>
+    playing === key && urlOf(leg) ? (
+      <div className="leg-audio conf-audio">
+        <ReadyAudio authenticated src={urlOf(leg)} controls autoPlay />
+      </div>
+    ) : null;
 
   return (
     <>
@@ -72,6 +145,34 @@ const ConferenceRecord = ({
           </dd>
         </div>
       </dl>
+
+      {conferenceRecordings.length ? (
+        <section className="card conf-record-people" aria-label="Conference recording">
+          <div className="conf-record-label">Conference recording</div>
+          {conferenceRecordings.map((leg, i) => (
+            <div className="conf-rec" key={`host-${i}`}>
+              <div className="conf-rec-row">
+                <span className="conf-person-av" aria-hidden="true">
+                  <Ic n="rec" size={15} />
+                </span>
+                <div className="conf-person-main">
+                  <strong>
+                    {conference.hostName ? `${conference.hostName}’s line` : 'Host’s line'}
+                  </strong>
+                  <div className="conf-person-sub">
+                    <span className="num">
+                      {leg?.start_stamp ? callTimeText(leg.start_stamp, timeZone) : ''}
+                      {Number(leg?.billsec) > 0 ? ` · ${formatDuration(Number(leg.billsec))}` : ''}
+                    </span>
+                  </div>
+                </div>
+                <div className="conf-person-acts">{recordingButtons(`host-${i}`, leg, 'Conference')}</div>
+              </div>
+              {player(`host-${i}`, leg)}
+            </div>
+          ))}
+        </section>
+      ) : null}
 
       <section className="card conf-record-people" aria-label="People on this call">
         <div className="conf-record-label">People on this call ({parts.length})</div>
@@ -120,8 +221,10 @@ const ConferenceRecord = ({
                   <dd className="num">{part.talkSeconds > 0 ? formatDuration(part.talkSeconds) : 'Not answered'}</dd>
                 </div>
               </dl>
+              {player(`part-${index}`, part.leg)}
             </div>
             <div className="conf-person-acts">
+              {part.hasRecording || urlOf(part.leg) ? recordingButtons(`part-${index}`, part.leg, part.name) : null}
               <button
                 type="button"
                 className="legbtn"

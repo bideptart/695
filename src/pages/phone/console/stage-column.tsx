@@ -855,7 +855,15 @@ const StageColumn = ({
     ids: string[];
     at: number;
     people: { name: string; number: string; joined: number }[];
+    /** one of the merged calls was being recorded on demand */
+    wasRecording: boolean;
+    /** when the earliest merged call connected */
+    startedAt: number;
   } | null>(null);
+  /* When each conference began, by the call that carries it: the earliest of
+     the merged calls, not the call the switch kept (which can be the one
+     added last - its clock made the conference look as if it restarted). */
+  const [conferenceStartById, setConferenceStartById] = useState<Record<string, number>>({});
   const rememberMerge = useCallback(
     (legs: DialpadSession[]) => {
       localMergeRef.current = {
@@ -866,6 +874,8 @@ const StageColumn = ({
           number: String(leg.remoteNumber || '').trim(),
           joined: leg.connectedAt || leg.startedAt || Date.now(),
         })),
+        wasRecording: legs.some((leg) => Boolean(leg.isRecording) && !leg.recordingLocked),
+        startedAt: Math.min(...legs.map((leg) => leg.connectedAt || leg.startedAt || Date.now())),
       };
     },
     [callerName],
@@ -887,6 +897,21 @@ const StageColumn = ({
       stillUp: keep.id,
       conference: keep.conferenceData?.conference_id || null,
     });
+    setConferenceStartById((current) => ({ ...current, [keep.id]: pending.startedAt }));
+    /* The switch ends this phone's leg of one merged call, and an on-demand
+       recording running on that leg ends with it (6 Oct 2026 12:43, conference
+       c8e161fb…: recorded on the Neel call, which was the leg ended). Carry it
+       on: start recording on the call that stayed up, through the same Record
+       request the button sends. Automatic recording needs nothing - the switch
+       records those calls on its own. */
+    if (
+      pending.wasRecording &&
+      !keep.isRecording &&
+      !keep.recordingLocked &&
+      !keep.recordingPending
+    ) {
+      dialpad.toggleRecordingCall(keep.id);
+    }
     if (keep.conferenceData) return;
     const myName =
       `${user?.user_info?.first_name || ''} ${user?.user_info?.last_name || ''}`.trim() || 'You';
@@ -1672,7 +1697,14 @@ const StageColumn = ({
             <span className="dot green" />
             <strong>{session?.conferenceData ? 'Conference' : liveSessions.length > 1 ? `${liveSessions.length} calls` : 'Live call'}</strong>
             {recordingControl.recording ? <span className="console-recording-pill">Recording</span> : null}
-            <small>{callerName(session)} · {mmss(secs)}</small>
+            <small>
+              {callerName(session)} ·{' '}
+              {mmss(
+                session && conferenceStartById[session.id] && session.conferenceData
+                  ? Math.max(0, Math.floor((Date.now() - conferenceStartById[session.id]) / 1000))
+                  : secs,
+              )}
+            </small>
           </div>
           <div className="console-live-bar-actions">
             <button type="button" data-k="mute" disabled={!isCallConnected} className={session?.isMuted ? 'on' : ''}
@@ -1748,6 +1780,7 @@ const StageColumn = ({
                 key={conferenceSession.id}
                 session={conferenceSession}
                 recording={recordingControl.recording}
+                startedAt={conferenceStartById[conferenceSession.id]}
               />
             ))}
             <LiveCallCards

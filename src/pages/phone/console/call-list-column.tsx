@@ -92,6 +92,8 @@ export type ConferenceSummary = {
   lengthSeconds: number;
   hostExtension: string;
   hostName: string;
+  /** the host's own legs into the conference; the conference recording is on these */
+  hostLegs: any[];
 };
 
 const DIRECTION_FILTERS: { key: 'all' | 'in' | 'out' | 'miss'; label: string; filter: any[] }[] = [
@@ -379,12 +381,19 @@ export const groupConferenceRows = (
   timeZone: string,
 ): ConsoleCallRow[] => {
   type Leg = { row: ConsoleCallRow; log: any };
-  type Group = { external: Leg[]; onName: Leg[]; parts: ConferencePart[]; hostRows: ConsoleCallRow[]; legs: any[] };
+  type Group = {
+    external: Leg[];
+    onName: Leg[];
+    parts: ConferencePart[];
+    hostRows: ConsoleCallRow[];
+    hostLegs: any[];
+    legs: any[];
+  };
   const groups = new Map<string, Group>();
   const groupOf = (key: string) => {
     const found = groups.get(key);
     if (found) return found;
-    const created: Group = { external: [], onName: [], parts: [], hostRows: [], legs: [] };
+    const created: Group = { external: [], onName: [], parts: [], hostRows: [], hostLegs: [], legs: [] };
     groups.set(key, created);
     return created;
   };
@@ -477,6 +486,7 @@ export const groupConferenceRows = (
       const extension = extensionOf(log);
       if (!extension || extension === host) {
         if (!group.hostRows.includes(row)) group.hostRows.push(row);
+        if (!group.hostLegs.includes(log)) group.hostLegs.push(log);
         return;
       }
       /* A colleague's own leg into the conference. */
@@ -601,6 +611,7 @@ export const groupConferenceRows = (
         lengthSeconds,
         hostExtension: host,
         hostName: host ? nameOf(host) : '',
+        hostLegs: group.hostLegs,
       },
     });
   });

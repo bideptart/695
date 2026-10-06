@@ -2188,3 +2188,27 @@
 .mcm-console.pc-redesign .pc-conf-people[open] > * + * {
   margin-top: 8px;
 }
+
+/* recordings in Conference details */
+.mcm-console .conf-rec {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.mcm-console .conf-rec-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mcm-console .conf-rec-row strong {
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.mcm-console .conf-audio {
+  margin-top: 10px;
+}
+.mcm-console .conf-audio audio {
+  width: 100%;
+}
