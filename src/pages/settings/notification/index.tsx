@@ -518,7 +518,12 @@ const SettingsNotification = () => {
                       const channel = value as NotificationChannel;
                       const state = NOTIFICATION_DELIVERY[item.value][channel];
                       return (
-                        <div key={channel} className="acct-mx-c" role="cell">
+                        <div
+                          key={channel}
+                          className="acct-mx-c"
+                          role="cell"
+                          data-channel={label}
+                        >
                           <Switch
                             disabled={isCellDisabled(item.id, channel)}
                             className="cursor-pointer"
