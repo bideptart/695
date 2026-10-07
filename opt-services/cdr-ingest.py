@@ -1385,13 +1385,19 @@ def internal_receiving_leg(x, y):
     """
     if leg_role(x) != "user" or leg_role(y) != "user":
         return None
-    if x["context"] != "internal" or y["context"] != "internal":
+    # MCM_MERGED_RECEIVING_LEG_V1 (7 Oct 2026): a caller's leg that was merged
+    # into a conference reads context "conference" and the conference name as
+    # its destination; its receiving leg is still a fragment of it.
+    def merged(leg):
+        return is_conference_name(leg["destination_number"])
+    if (x["context"] != "internal" and not merged(x)) or (y["context"] != "internal" and not merged(y)):
         return None
     for recv, caller in ((x, y), (y, x)):
-        if (is_session_token(recv["destination_number"])
+        if (recv["context"] == "internal"
+                and is_session_token(recv["destination_number"])
                 and recv.get("_parent_uuid") == caller["xml_cdr_uuid"]
                 and recv["xml_cdr_uuid"] != caller["xml_cdr_uuid"]
-                and EXTENSION_RE.match(caller["destination_number"] or "")):
+                and (EXTENSION_RE.match(caller["destination_number"] or "") or merged(caller))):
             return recv
     return None
 
