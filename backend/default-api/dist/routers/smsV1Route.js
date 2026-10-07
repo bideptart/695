@@ -50,11 +50,15 @@ const legacyFaxWebhookAuth = require("../middlewares/TelnyxWebhookAuth").default
 smsV1Route.get(`/webhook/fax`, (_req, res) => {
     res.status(200).send("OK");
 });
-smsV1Route.post(`/webhook/fax`, legacyFaxWebhookAuth, (0, responseHelper_1.catchErrors)(webhookFax));
+/*MCM_NUMBERS_ROUND3_V1*/
+/* These two kept a copy of anything posted and sent it straight back. They
+   keep a copy by the fax webhooks' rule now (helpers/numbersRound3Store:
+   keepLegacyFaxEvent) and answer what those answer: `{ success: true }`. */
+smsV1Route.post(`/webhook/fax`, legacyFaxWebhookAuth, require("../helpers/numbersRound3").carrierWebhook(require("../helpers/numbersRound3Store").keepLegacyFaxEvent, "legacy-fax"));
 smsV1Route.get(`/webhook/fax-failover`, (_req, res) => {
     res.status(200).send("OK");
 });
-smsV1Route.post(`/webhook/fax-failover`, legacyFaxWebhookAuth, (0, responseHelper_1.catchErrors)(webhookFaxFailover));
+smsV1Route.post(`/webhook/fax-failover`, legacyFaxWebhookAuth, require("../helpers/numbersRound3").carrierWebhook(require("../helpers/numbersRound3Store").keepLegacyFaxEvent, "legacy-fax-failover"));
 //smsV1Route.post(`/webhook/instagram`, catchErrors(saveInstagramWebhookResponse));
 //smsV1Route.post(`/webhook/facebook`, catchErrors(saveFacebookWebhookResponse));
 //smsV1Route.get(`/webhook/instagram`, catchErrors(saveInstagramWebhookResponse));
@@ -108,3 +112,4 @@ smsV1Route.post("/calls/contact-activity", (0, responseHelper_1.catchErrors)(cam
 smsV1Route.post("/calls/wallet-update-webhook", (0, responseHelper_1.catchErrors)(campaign.walletUpdateWebhook));
 smsV1Route.post("/calls/callcenter-update-webhook", PrivateCallAuth_1.PrivateCallAuth, (0, responseHelper_1.catchErrors)(campaign.callcenterUpdateWebhook)); // added duplicate route for v1 case internal
 exports.default = smsV1Route;
+/*MCM_NUMBERS_ROUND3_CUT ddf3913f18a2*/

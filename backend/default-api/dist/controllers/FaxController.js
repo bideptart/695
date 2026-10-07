@@ -36,6 +36,9 @@ const faxSettlement = require("../helpers/faxSettlement");
 const faxLicence = require("../helpers/faxLicence");
 const faxLicenceStore = require("../helpers/faxLicenceStore");
 const faxCarrier = require("../helpers/faxCarrier");
+/*MCM_NUMBERS_ROUND3_V1*/
+const numbersRound3 = require("../helpers/numbersRound3");
+const numbersRound3Store = require("../helpers/numbersRound3Store");
 /*MCM_FAX_PURCHASE_RULES_V1*/
 const faxPurchaseRules = require("../helpers/faxPurchaseRules");
 class FaxController extends BaseController_1.default {
@@ -759,10 +762,39 @@ class FaxController extends BaseController_1.default {
         this.buyFaxDidNumberRetired = (request, res) => __awaiter(this, void 0, void 0, function* () {
             return this.sendError(res, faxLicence.RETIRED, null, 409);
         });
+        /*MCM_NUMBERS_ROUND3_V1*/
+        /* POST /api/fax/ledger { from?, to?, line?, direction?, status?, page?, limit? }
+           - a company's fax history, newest first. Somebody who may buy
+           numbers sees the company's whole history; anybody else sees the
+           lines assigned to them. It is metadata only: the rows are built
+           field by named field (helpers/numbersRound3: ledgerRows), and no
+           file name, document address or preview is among them. */
+        this.faxLedger = (request, res) => __awaiter(this, void 0, void 0, function* () {
+            const auth = request.auth || {};
+            const answer = yield numbersRound3Store.faxLedger(auth, request.body, (endpoint, data) => SmsApiService_1.SmsApiService.callSmsApi(endpoint, "POST", data, auth));
+            if (!answer.ok) {
+                throw this.createAppError(answer.message, answer.status);
+            }
+            return this.sendSuccess(res, globalResponse_1.default.SUCCESS, answer.result);
+        });
         this.handleInboundFaxWebhook = (request, response) => __awaiter(this, void 0, void 0, function* () {
             var _a, _b, _c, _d, _e;
             const webhookData = request.body;
-            yield WebhookModel_1.default.create({ response: JSON.stringify(webhookData) });
+            /*MCM_NUMBERS_ROUND3_V1*/
+            /* A copy of every event was kept here before anything was
+               checked. While the carrier's signature is only observed
+               (TELNYX_WEBHOOK_MODE is not `enforce`) anybody who can reach
+               this address could add rows without end. Now: when the
+               signature is enforced the event is kept at once, as before -
+               the middleware has already refused everything else. Otherwise
+               it is kept once it has been matched to a number on this
+               platform (below). What is kept for a genuine event is the same
+               text as before: the event exactly as it arrived. */
+            const webhookAsReceived = JSON.stringify(webhookData);
+            const webhookSigned = numbersRound3.webhookSignatureEnforced(process.env.TELNYX_WEBHOOK_MODE);
+            if (webhookSigned) {
+                yield WebhookModel_1.default.create({ response: webhookAsReceived });
+            }
             const payload = ((_a = webhookData === null || webhookData === void 0 ? void 0 : webhookData.data) === null || _a === void 0 ? void 0 : _a.payload) || {};
             const direction = String(payload.direction || "").toLowerCase();
             const senderIdentifier = this.getFaxWebhookNumber(payload.from);
@@ -782,6 +814,10 @@ class FaxController extends BaseController_1.default {
             const remoteNumber = direction === "outbound" ? toNumber : senderPhoneNumber;
             if (!localNumber) {
                 throw this.createAppError("Invalid fax webhook payload.", 422);
+            }
+            /*MCM_NUMBERS_ROUND3_V1*/
+            if (!webhookSigned && (yield numbersRound3Store.isOurNumber(localNumber))) {
+                yield WebhookModel_1.default.create({ response: webhookAsReceived });
             }
             const [faxUser, remoteUserDetails] = yield Promise.all([
                 this.getFaxWebhookUser(localNumber, remoteNumber),
@@ -803,6 +839,23 @@ class FaxController extends BaseController_1.default {
             ].filter(Boolean).join(" ").trim();
             const faxWebhookResponse = yield SmsApiService_1.SmsApiService.callSmsApi("fax/webhook/inbound", "POST", webhookData, faxUser);
             const billingAction = (_e = (_d = (_c = faxWebhookResponse === null || faxWebhookResponse === void 0 ? void 0 : faxWebhookResponse.data) === null || _c === void 0 ? void 0 : _c.data) === null || _d === void 0 ? void 0 : _d.result) === null || _e === void 0 ? void 0 : _e.billing;
+            /*MCM_NUMBERS_ROUND3_V1*/
+            /* A fax has arrived: the person the line belongs to is told, in
+               the browser and by e-mail - once per fax, because the SMS
+               service says `first_received` once per fax and a replayed event
+               says false. It is started here and NOT waited for
+               (helpers/numbersRound3Store.tellFaxReceived): it cannot fail
+               this handler or hold up the answer to the carrier. It is handed
+               the line, the sender, the fax id and a page count, and nothing
+               of the document. */
+            numbersRound3Store.tellFaxReceived({
+                answer: faxWebhookResponse,
+                companyUuid: faxUser.company_uuid,
+                line: localNumber,
+                from: remoteNumber,
+                faxId: payload.fax_id,
+                pages: payload.page_count,
+            });
             if ((billingAction === null || billingAction === void 0 ? void 0 : billingAction.action) === "refund") {
                 yield this.rollbackFaxUsage(faxUser.company_uuid, {
                     creditsDeducted: Number(billingAction.credits_deducted || 0),
@@ -838,24 +891,32 @@ class FaxController extends BaseController_1.default {
                     }));
                 }
             }
-            return response.status(200).send(new ResponseModel_1.ResponseModel({
-                success: true,
-                data: {
-                    message: "FAX",
-                    getResponseData: webhookData,
-                },
-            }));
+            /*MCM_NUMBERS_ROUND3_V1*/
+            /* The carrier is told the event was taken, and nothing else. This
+               sent the whole event back, with whose line it was added to it
+               (helpers/numbersRound3: WEBHOOK_ANSWER). The router answers for
+               this handler in any case (carrierWebhook); this is so that the
+               handler cannot say more even if it is bound some other way. */
+            return response.status(200).json(numbersRound3.WEBHOOK_ANSWER);
         });
         this.handleFaxFailoverWebhook = (request, response) => __awaiter(this, void 0, void 0, function* () {
             const webhookData = request.body;
-            yield WebhookModel_1.default.create({ response: JSON.stringify(webhookData) });
-            return response.status(200).send(new ResponseModel_1.ResponseModel({
-                success: true,
-                data: {
-                    message: "FAX",
-                    getResponseData: webhookData,
-                },
-            }));
+            /*MCM_NUMBERS_ROUND3_V1*/
+            /* The same rule as the handler above: kept at once when the
+               signature is enforced; otherwise only an event that names a
+               number on this platform is kept. */
+            const failoverPayload = (webhookData && webhookData.data && webhookData.data.payload) || {};
+            if (numbersRound3.webhookSignatureEnforced(process.env.TELNYX_WEBHOOK_MODE)
+                || (yield numbersRound3Store.isOurNumber(this.getFaxWebhookNumber(failoverPayload.to), this.getFaxWebhookNumber(failoverPayload.from)))) {
+                yield WebhookModel_1.default.create({ response: JSON.stringify(webhookData) });
+            }
+            /*MCM_NUMBERS_ROUND3_V1*/
+            /* The carrier is told the event was taken, and nothing else. This
+               sent the whole event back, with whose line it was added to it
+               (helpers/numbersRound3: WEBHOOK_ANSWER). The router answers for
+               this handler in any case (carrierWebhook); this is so that the
+               handler cannot say more even if it is bound some other way. */
+            return response.status(200).json(numbersRound3.WEBHOOK_ANSWER);
         });
     }
     /* Trial and expired plans cannot add numbers. The portal says so before the
@@ -1012,7 +1073,8 @@ class FaxController extends BaseController_1.default {
             });
             const faxRateCardUuid = String((plan === null || plan === void 0 ? void 0 : plan.fax_rate_card_uuid) || "").trim();
             if (!faxRateCardUuid) {
-                throw this.createAppError("FAX rate card is not configured for the company plan.", 422);
+                /*MCM_NUMBERS_ROUND3_V1*/
+                throw this.createAppError(faxLicence.NO_RATE_CARD_SEND, 422);
             }
             const prefixes = yield CommonHelper_1.default.advanceNumberFilter(to);
             const rate = prefixes.length
@@ -1137,3 +1199,4 @@ class FaxController extends BaseController_1.default {
     }
 }
 exports.default = FaxController;
+/*MCM_NUMBERS_ROUND3_CUT ddf3913f18a2*/

@@ -1580,7 +1580,12 @@ class CommonHelper {
                         site_uuid: (_e = requestedData === null || requestedData === void 0 ? void 0 : requestedData.site) !== null && _e !== void 0 ? _e : "",
                         buy_date: (0, utils_1.formatDate)(),
                         renewal_date: (0, utils_1.addDays)((0, utils_1.formatDate)(), 30),
-                        monthly_cost: requestedData === null || requestedData === void 0 ? void 0 : requestedData.amount,
+                        /*MCM_NUMBERS_ROUND3_V1*/
+                        /* The package's monthly price, as the purchase states
+                           it - not `amount`, the prorated first charge for the
+                           whole order, which is what every renewal then
+                           charged (helpers/numbersRound3: monthlyCostToStore). */
+                        monthly_cost: require("./numbersRound3").monthlyCostToStore(requestedData),
                         setup_cost: 0.0,
                         did_type: (_f = (0, commonUtils_1.getDidTypeRequestData)(requestedData === null || requestedData === void 0 ? void 0 : requestedData.did_type)) !== null && _f !== void 0 ? _f : "L",
                         type: "P",
@@ -2305,16 +2310,20 @@ class CommonHelper {
             throw new ThrowException_1.default(`Error in creating user (DB).`, "FileNotFoundError");
         });
     }
-    static releaseDidForwarding(db_name, did_number) {
+    /*MCM_NUMBERS_ROUND3_V1*/
+    /* `owned` is the row the caller has in hand - its id and its company. When
+       it is given, THAT row is the one taken off its account. This found the
+       number by the number alone: whichever company's live row of it there
+       was, whoever was asking - and its three callers each already had the
+       row (helpers/numbersRound3: forwardingRow). */
+    static releaseDidForwarding(db_name, did_number, owned) {
         return __awaiter(this, void 0, void 0, function* () {
             var _a, _b, _c, _d;
             const transaction = yield database_1.sequelize.transaction();
             try {
                 const ivrs = [];
                 const model = yield DIDNumber_1.default.findOne({
-                    where: {
-                        did_number,
-                    },
+                    where: require("./numbersRound3").forwardingRow(did_number, owned),
                     transaction,
                 });
                 if (!model) {
@@ -3041,3 +3050,4 @@ CommonHelper.algorithm = "aes-256-cbc";
 CommonHelper.phoneUtil = google_libphonenumber_1.PhoneNumberUtil.getInstance();
 CommonHelper.breachedPasswordCache = new Map();
 exports.default = CommonHelper;
+/*MCM_NUMBERS_ROUND3_CUT ddf3913f18a2*/

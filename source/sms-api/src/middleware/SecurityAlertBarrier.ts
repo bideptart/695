@@ -3,8 +3,9 @@ import { NextFunction, Request, Response } from "express";
 
 export const hasValidSecurityAlertBarrier = (req: Request): boolean => {
     const secureCode =
+        /* MCM_FAX_LOG_V1: from the header (or the body) - not from the address,
+           which is what a request log, a proxy and an access log keep. */
         String(req.headers["x-secure-code"] || "").trim() ||
-        String(req.query?.securityCode || "").trim() ||
         String((req.body as any)?.securityCode || "").trim();
 
     return (

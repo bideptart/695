@@ -49,6 +49,10 @@ faxRoute.post("/buy-did-numbers", AuthMiddleware_1.default, canBuyNumbers, canAs
 faxRoute.post("/licence", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(fax.faxLicence));
 faxRoute.post("/assign-line", AuthMiddleware_1.default, canBuyNumbers, canAssignNumbers, (0, responseHelper_1.catchErrors)(fax.assignFaxLine));
 faxRoute.post("/usage", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(fax.faxUsage));
+/*MCM_NUMBERS_ROUND3_V1*/
+/* A company's fax history. A session is all the route asks for, as for usage:
+   the controller decides whose lines the caller is shown. */
+faxRoute.post("/ledger", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(fax.faxLedger));
 faxRoute.post("/reassign-line", AuthMiddleware_1.default, canBuyNumbers, canAssignNumbers, (0, responseHelper_1.catchErrors)(fax.reassignFaxLine));
 /*MCM_TELNYX_WEBHOOK_SIGNATURE_V1*/
 const TelnyxWebhookAuth_1 = require("../middlewares/TelnyxWebhookAuth");
@@ -59,6 +63,14 @@ const TelnyxWebhookAuth_1 = require("../middlewares/TelnyxWebhookAuth");
 
    Installed in OBSERVE mode: it logs the verdict and lets the request through.
    Not finished until TELNYX_WEBHOOK_MODE is set to enforce. */
-faxRoute.post("/webhook/inbound", TelnyxWebhookAuth_1.default, (0, responseHelper_1.catchErrors)(fax.handleInboundFaxWebhook));
-faxRoute.post("/webhook/failover", TelnyxWebhookAuth_1.default, (0, responseHelper_1.catchErrors)(fax.handleFaxFailoverWebhook));
+/*MCM_NUMBERS_ROUND3_V1*/
+/* What the carrier is answered is decided in one place
+   (helpers/numbersRound3: carrierWebhook): `{ success: true }` and nothing
+   else - not the event back, not whose line it was, and the same for a number
+   that is ours as for one that is not - or a bare 503 when the event should be
+   sent again. The router's usual error wrapper would have answered an error
+   with its sentence. */
+faxRoute.post("/webhook/inbound", TelnyxWebhookAuth_1.default, require("../helpers/numbersRound3").carrierWebhook(fax.handleInboundFaxWebhook, "inbound"));
+faxRoute.post("/webhook/failover", TelnyxWebhookAuth_1.default, require("../helpers/numbersRound3").carrierWebhook(fax.handleFaxFailoverWebhook, "failover"));
 exports.default = faxRoute;
+/*MCM_NUMBERS_ROUND3_CUT ddf3913f18a2*/

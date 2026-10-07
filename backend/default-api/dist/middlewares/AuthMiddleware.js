@@ -66,6 +66,11 @@ const PLAN_RENEW_ALLOWED_ROUTES = new Set([
     "POST:/api/user/current-plan-detail",
     "POST:/api/card/list",
     "POST:/api/payment/plan-renew",
+    /*MCM_NUMBERS_ROUND3_V1*/
+    /* The renewal screen prices the renewal before it is paid for, naming its
+       own company. That request now has to prove whose it is, so the session
+       it is made with must be let through to it. */
+    "POST:/api/plan/calculate-tax",
     "POST:/api/payment/upgrade-trial-plan",
 ]);
 const auth = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
@@ -232,10 +237,22 @@ const auth = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () 
                 const routePath = (req.originalUrl || "").split("?")[0];
                 const routeKey = `${req.method.toUpperCase()}:${routePath}`;
                 const isCompanyPlanInactive = ((_e = user === null || user === void 0 ? void 0 : user.company) === null || _e === void 0 ? void 0 : _e.plan_status) === "EXPIRED";
-                if ((user === null || user === void 0 ? void 0 : user.role) !== "ADMIN" || !isCompanyPlanInactive) {
+                /*MCM_NUMBERS_ROUND3_V1*/
+                /* A plan-renewal session may sign out - itself, and nobody
+                   else. Signing out was not on the list, so the portal could
+                   not end this session; and once the plan had been paid for,
+                   the session was refused everything, sign-out included. It is
+                   let through whatever the plan's state. The sign-out route
+                   takes a `user_uuid`: one that is not this session's own
+                   person is refused here (helpers/numbersRound3). */
+                const renewalSignOut = require("../helpers/numbersRound3").renewalSignOut(routeKey, req.body, user === null || user === void 0 ? void 0 : user.uuid);
+                if (renewalSignOut.refuse) {
+                    return res.status(403).json({ message: renewalSignOut.refuse });
+                }
+                if (!renewalSignOut.allowed && ((user === null || user === void 0 ? void 0 : user.role) !== "ADMIN" || !isCompanyPlanInactive)) {
                     return res.status(403).json({ message: "Your account is currently restricted. Please try again later." });
                 }
-                if (!PLAN_RENEW_ALLOWED_ROUTES.has(routeKey)) {
+                if (!renewalSignOut.allowed && !PLAN_RENEW_ALLOWED_ROUTES.has(routeKey)) {
                     return res.status(403).json({ message: "This endpoint is not available for plan renewal token." });
                 }
             }
@@ -307,3 +324,4 @@ const auth = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () 
     }
 });
 exports.default = auth;
+/*MCM_NUMBERS_ROUND3_CUT ddf3913f18a2*/

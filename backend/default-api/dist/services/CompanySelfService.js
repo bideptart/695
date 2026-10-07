@@ -53,7 +53,7 @@ const writeSelfCompany = (companyUuid, values, actor) => __awaiter(void 0, void 
         return null;
     const diff = (0, companySelfLogic_1.changedCompanyFields)(before, values);
     if (!diff.length) {
-        console.info(`[company-self] ${JSON.stringify({ at: new Date().toISOString(), company_uuid: companyUuid, by: actor.uuid, email: actor.email, ip: actor.ip, changed: [] })}`);
+        console.info(`[company-self] ${JSON.stringify({ at: new Date().toISOString(), company_uuid: companyUuid, by: actor.uuid, email: /*MCM_LOG_REDACTION_V1*/ ((value) => { try { const mask = require("../helpers/requestLogRedaction").maskContact; return typeof mask === "function" ? mask(value) : "*****"; } catch (error) { return "*****"; } })(actor.email), ip: actor.ip, changed: [] })}`);
         return { row: before, changed: [] };
     }
     /* Only the keys the validator accepted, and only those that differ. */
@@ -67,7 +67,7 @@ const writeSelfCompany = (companyUuid, values, actor) => __awaiter(void 0, void 
         at: new Date().toISOString(),
         company_uuid: companyUuid,
         by: actor.uuid,
-        email: actor.email,
+        /*MCM_LOG_REDACTION_V1*/ email: ((value) => { try { const mask = require("../helpers/requestLogRedaction").maskContact; return typeof mask === "function" ? mask(value) : "*****"; } catch (error) { return "*****"; } })(actor.email),
         ip: actor.ip,
         changed: diff,
     })}`);
@@ -75,3 +75,4 @@ const writeSelfCompany = (companyUuid, values, actor) => __awaiter(void 0, void 
     return after ? { row: after, changed: diff.map((d) => d.field) } : null;
 });
 exports.writeSelfCompany = writeSelfCompany;
+/*MCM_LOG_REDACTION_CUT b06d44a05efd*/

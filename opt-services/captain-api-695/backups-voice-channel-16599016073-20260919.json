@@ -1,0 +1,14 @@
+[
+ {
+  "id": 9,
+  "captain_assistant_id": 46,
+  "phone_number": "+16599016073",
+  "label": "Voice (+16599016073)",
+  "did_uuid": null,
+  "transfer_number": null,
+  "enabled": true,
+  "created_at": "2026-09-17 06:16:36.263670+00:00",
+  "updated_at": "2026-09-17 06:16:36.263670+00:00",
+  "company_uuid": "f5ad257d-ec50-46cb-a8a5-276b1a816796"
+ }
+]

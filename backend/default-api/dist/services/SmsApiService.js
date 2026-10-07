@@ -33,7 +33,7 @@ const ymdDate = isoDate.substring(0, 10); // e.g., 2024-10-11
 // Configure Winston logger
 const logger = winston_1.default.createLogger({
     level: "info",
-    format: winston_1.default.format.combine(winston_1.default.format.timestamp(), winston_1.default.format.json()),
+    format: winston_1.default.format.combine(winston_1.default.format.timestamp(), winston_1.default.format.json(), /*MCM_NUMBERS_ROUND3_V1*/ require("../helpers/numbersRound3").redactedFormat(winston_1.default)),
     transports: [
         // Error log file (e.g., /logs/errors-YYYY-MM-DD.log)
         new winston_1.default.transports.File({
@@ -97,11 +97,22 @@ SmsApiService.callSmsApi = (endpoint_1, ...args_1) => __awaiter(void 0, [endpoin
                as an expired session. */
             "x-secure-code": String(process.env.PRIVATE_CALL_SECRET || "").trim(),
         };
+        /*MCM_NUMBERS_ROUND3_V1*/
+        /* A fax send carries the carrier's credentials (`telnyx_details`: the
+           API key). They went in the request body, and the SMS service's
+           request log writes every body it is sent. They go in a header now -
+           which that log does not write - and are left out of the body
+           (helpers/numbersRound3: carrierDetailsOutOfBody). Every other call,
+           and a send with no credentials on it, is sent exactly as before. */
+        const carrierDetails = require("../helpers/numbersRound3").carrierDetailsOutOfBody(endpoint, data);
+        if (carrierDetails.header) {
+            headers[require("../helpers/numbersRound3").CARRIER_HEADER] = carrierDetails.header;
+        }
         const config = {
             method: method,
             url: `http://localhost:${process.env.SMS_PORT}/api/v1/${endpoint}`,
             headers: headers,
-            data: ["POST", "PATCH", "DELETE"].includes(method) ? data : undefined,
+            data: ["POST", "PATCH", "DELETE"].includes(method) ? carrierDetails.body : undefined,
             timeout: SMS_TIMEOUT_MS,
         };
         const response = yield breaker.fire(config);
@@ -153,3 +164,4 @@ SmsApiService.callSmsApi = (endpoint_1, ...args_1) => __awaiter(void 0, [endpoin
         }
     }
 });
+/*MCM_NUMBERS_ROUND3_CUT ddf3913f18a2*/

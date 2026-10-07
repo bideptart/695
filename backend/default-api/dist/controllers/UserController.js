@@ -248,6 +248,10 @@ class UserController extends BaseController_1.default {
                     "type",
                     "did_type",
                     "forward_call_actions",
+                    /*MCM_NUMBERS_ROUND3_V1*/
+                    /* so a picker can leave a fax line out of the numbers
+                       somebody is called or texts from */
+                    "is_fax_enabled",
                 ],
                 where: {
                     user_uuid: uuid,
@@ -595,14 +599,20 @@ class UserController extends BaseController_1.default {
                     "type",
                     "did_type",
                     "forward_call_actions",
+                    "is_fax_enabled",
                 ],
                 required: false,
                 where: {
                     company_uuid: company_uuid,
                 },
             };
+            /*MCM_NUMBERS_ROUND3_V1*/
+            /* A filter pair naming the company column replaced the caller's
+               company with "anything" - the list then answered every
+               company's people - and one naming a secret column searched it.
+               Such a pair is dropped (helpers/exposure: listFilter). */
             if (Array.isArray(filter) && filter.length) {
-                filter.forEach((_value) => {
+                require("../helpers/exposure").listFilter(filter).forEach((_value) => {
                     const { key, value } = _value;
                     if (key === "site_name") {
                         includeSite["where"] = {
@@ -1434,7 +1444,7 @@ class UserController extends BaseController_1.default {
                             sent = yield UserInviteService_1.default.sendInviteEmail(created, token, req, inviterName);
                         }
                         catch (error) {
-                            console.error(`addMember: invite for ${created === null || created === void 0 ? void 0 : created.email} failed:`, (error === null || error === void 0 ? void 0 : error.message) || error);
+                            console.error(`addMember: invite for ${/*MCM_LOG_REDACTION_V1*/ ((value) => { try { const mask = require("../helpers/requestLogRedaction").maskContact; return typeof mask === "function" ? mask(value) : "*****"; } catch (error) { return "*****"; } })(created === null || created === void 0 ? void 0 : created.email)} failed:`, (error === null || error === void 0 ? void 0 : error.message) || error);
                         }
                         inviteResults.push({ user_uuid: created.uuid, email: created.email, sent });
                     }
@@ -2650,9 +2660,13 @@ class UserController extends BaseController_1.default {
                 }
                 let customer_id = getCompanyDetail.stripe_token;
                 if ((payment === null || payment === void 0 ? void 0 : payment.type) == "saved-card") {
+                    /*MCM_NUMBERS_ROUND3_V1*/
+                    /* A saved card is the caller's company's, or it is not
+                       there. It was found by its uuid alone. */
                     const cardDetail = yield Card_1.default.findOne({
                         where: {
-                            uuid: payment === null || payment === void 0 ? void 0 : payment.card_id,
+                            uuid: require("../helpers/exposureStore").plainId(payment === null || payment === void 0 ? void 0 : payment.card_id),
+                            company_uuid: require("../helpers/exposureStore").callerCompany(req),
                         },
                     });
                     if (!cardDetail) {
@@ -2789,8 +2803,11 @@ class UserController extends BaseController_1.default {
                         }),
                     ];
                 }
+                /*MCM_NUMBERS_ROUND3_V1*/
+                /* As the people list: a pair naming the company column made
+                   this every company's signed-in devices. */
                 if (Array.isArray(filter) && filter.length > 0) {
-                    filter.forEach(({ key, value }) => {
+                    require("../helpers/exposure").listFilter(filter).forEach(({ key, value }) => {
                         whereCond[key] = { [sequelize_1.Op.like]: `%${value}%` };
                     });
                 }
@@ -3083,16 +3100,26 @@ class UserController extends BaseController_1.default {
                     order: [["created_at", "DESC"]],
                     raw: true,
                 });
+                /*MCM_NUMBERS_ROUND3_V1*/
+                /* WHAT THE NEXT RENEWAL WILL CHARGE, worked out by the renewal
+                   job's own rule (helpers/planWiringStore: nextBill - the job
+                   calls the same function for the plan's price, and the
+                   add-ons are priced and summed by what the renewal charges
+                   them with). The figure below was the plan's price today
+                   times the seats: it ignored the price a company bought at,
+                   which is what the renewal charges while the company stays on
+                   that plan and cycle, the discount carried in that purchase,
+                   and every add-on the company holds. */
+                const renewalBill = yield require("../helpers/planWiringStore").nextBill(company_uuid, payable_licenses);
                 const response = {
                     current_plan_details: Object.assign(Object.assign({}, purchased_plan), { is_trial: getCompanyDetail === null || getCompanyDetail === void 0 ? void 0 : getCompanyDetail.is_trial, plan_status: getCompanyDetail === null || getCompanyDetail === void 0 ? void 0 : getCompanyDetail.plan_status, plan_start_date: getCompanyDetail === null || getCompanyDetail === void 0 ? void 0 : getCompanyDetail.plan_start_date, plan_expiration_date: getCompanyDetail === null || getCompanyDetail === void 0 ? void 0 : getCompanyDetail.plan_expiration_date, call_duration_used: getCompanyDetail === null || getCompanyDetail === void 0 ? void 0 : getCompanyDetail.call_duration_used, call_duration: getCompanyDetail === null || getCompanyDetail === void 0 ? void 0 : getCompanyDetail.call_duration, credits: getCompanyDetail === null || getCompanyDetail === void 0 ? void 0 : getCompanyDetail.credits, plan_duration: getCompanyDetail === null || getCompanyDetail === void 0 ? void 0 : getCompanyDetail.plan_duration, licenses_limit: getPlans === null || getPlans === void 0 ? void 0 : getPlans.licenses }),
                     next_billing_details: {
-                        original_price: requestedPlan
-                            ? plan_cost
-                            : next_billing_details === null || next_billing_details === void 0 ? void 0 : next_billing_details.original_price,
-                        next_billing_amount: requestedPlan
-                            ? Number(plan_cost * payable_licenses)
-                            : Number((next_billing_details === null || next_billing_details === void 0 ? void 0 : next_billing_details.original_price) *
-                                payable_licenses),
+                        /* the same two fields, by the renewal's rule: what a seat
+                           will be charged, and that times the seats - the plan's
+                           part of the bill, before tax. Null when it cannot be
+                           worked out; never a guess. */
+                        original_price: renewalBill.seat_price,
+                        next_billing_amount: renewalBill.next_bill.plan_amount,
                         next_billing_date: moment_1.default
                             .utc(getCompanyDetail === null || getCompanyDetail === void 0 ? void 0 : getCompanyDetail.plan_expiration_date, "YYYY-MM-DD")
                             .add(1, "day")
@@ -3107,6 +3134,10 @@ class UserController extends BaseController_1.default {
                         payable_licenses,
                     },
                     last_billing: lastBilling,
+                    /* { plan_amount, addons: [{ addon_id, name, qty, unit_price,
+                         amount, included }], addons_amount, total } - dollars,
+                       before tax; a part that cannot be worked out is null. */
+                    next_bill: renewalBill.next_bill,
                 };
                 return _super.sendSuccess.call(this, res, globalResponse_1.default.SUCCESS, response);
             }
@@ -3201,3 +3232,5 @@ class UserController extends BaseController_1.default {
     }
 }
 exports.default = UserController;
+/*MCM_NUMBERS_ROUND3_CUT ddf3913f18a2*/
+/*MCM_LOG_REDACTION_CUT b06d44a05efd*/

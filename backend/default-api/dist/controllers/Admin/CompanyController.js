@@ -927,7 +927,8 @@ class CompanyController extends BaseController_1.default {
                 state: joi_1.default.string().optional(),
                 country: joi_1.default.string().optional(),
                 postal_code: joi_1.default.string().optional(),
-                plan_uuid: joi_1.default.string().uuid().required(),
+                /*MCM_PLAN_ID_V1*/ /* a plan id is a key, not a GUID (helpers/planId) */
+                plan_uuid: require("../../helpers/planId").rule(joi_1.default).required(),
                 plan_duration: joi_1.default.number().integer().min(1).max(12).default(1), // 1 to 12 months
                 is_trial: joi_1.default.boolean().default(false),
                 allow_country: joi_1.default.array().items(joi_1.default.string()).optional(), // accept array
@@ -936,6 +937,13 @@ class CompanyController extends BaseController_1.default {
             if (error)
                 return res.status(422).json({ message: error.details[0].message });
             const { name, address, city, state, country, postal_code, plan_uuid, plan_duration, is_trial, allow_country, } = value;
+            /*MCM_PLAN_ID_V1*/
+            /* ...and so the plan is looked up before anything is written:
+               this handler never did, and wrote the company whatever the
+               plan id was. */
+            const knownPlan = yield Plan_1.default.findOne({ where: { uuid: plan_uuid }, attributes: ["uuid"] });
+            if (!knownPlan)
+                return res.status(422).json({ message: "Invalid Plan" });
             if (Array.isArray(allow_country)) {
                 value.allow_country = yield this.getCountryDetail(allow_country);
             }
@@ -1241,3 +1249,4 @@ class CompanyController extends BaseController_1.default {
     }
 }
 exports.default = CompanyController;
+/*MCM_PLAN_ID_CUT d27a5cc6c46b*/

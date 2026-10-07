@@ -42,6 +42,10 @@ const TelnyxService_1 = require("../services/TelnyxService");
 const faxSettlement = require("../helpers/faxSettlement");
 /*MCM_FAX_RELEASE_V2*/
 const faxCarrier = require("../helpers/faxCarrier");
+/*MCM_NUMBERS_ROUND3_V1*/
+const numbersRound3 = require("../helpers/numbersRound3");
+const numbersRound3Store = require("../helpers/numbersRound3Store");
+const voiceCarrier = require("../helpers/voiceCarrier");
 const AzureTtsVoice_1 = __importDefault(require("../models/AzureTtsVoice"));
 const MediaApiService_1 = require("../services/MediaApiService");
 const SocketApiService_1 = require("../services/SocketApiService");
@@ -876,7 +880,10 @@ class CronController extends BaseController_1.default {
                     for (const company of expiredCompanies) {
                         const getCompanyDid = yield DIDNumber_1.default.findAll({ where: { company_uuid: company === null || company === void 0 ? void 0 : company.uuid }, attributes: ['uuid', 'did_number'] });
                         for (let did of getCompanyDid) {
-                            yield CommonHelper_1.default.releaseDidForwarding(company === null || company === void 0 ? void 0 : company.db_name, did === null || did === void 0 ? void 0 : did.did_number);
+                            /*MCM_NUMBERS_ROUND3_V1*/
+                            /* This company's row, by its id - not whichever
+                               row holds the number. */
+                            yield CommonHelper_1.default.releaseDidForwarding(company === null || company === void 0 ? void 0 : company.db_name, did === null || did === void 0 ? void 0 : did.did_number, { uuid: did === null || did === void 0 ? void 0 : did.uuid, company_uuid: company === null || company === void 0 ? void 0 : company.uuid });
                         }
                     }
                     return "Success";
@@ -947,7 +954,7 @@ class CronController extends BaseController_1.default {
             catch (lookupError) {
                 throw new Error(faxSettlement.releaseRefusedLine({ didNumber, carrierId: faxRelease.carrierId, error: lookupError, asking: true }));
             }
-            yield this.releaseDidForwardingForPurge(dbName, didNumber);
+            yield this.releaseDidForwardingForPurge(dbName, didNumber, did.uuid);
             if (!held.listed) {
                 console.log(`CRON:- cleanupDeletedDIDNumbersCron ${faxSettlement.alreadyReleasedLine({ didNumber, carrierId: faxRelease.carrierId })}`);
                 return;
@@ -960,16 +967,83 @@ class CronController extends BaseController_1.default {
             }
         });
     }
-    releaseDidForwardingForPurge(dbName, didNumber) {
+    /*MCM_NUMBERS_ROUND3_V1*/
+    /* The last step for a call number that was let go: it is given back to
+       the voice carrier, BY ITS NUMBER, once.
+
+       The carrier is asked for the number first (helpers/voiceCarrier):
+
+         it lists it, live        the carrier is told to terminate it, by the
+                                  id it has just given - when that has been
+                                  switched on (VOICE_NUMBER_RELEASE_MODE=
+                                  release); otherwise the row is kept and the
+                                  line says what would have been done
+         it lists it, terminated  it has been told already (a release that
+                                  got as far as the carrier and no further):
+                                  it is not asked a second time
+         it does not list it      there is nothing to give back and nothing
+                                  being paid for. This is the ONLY thing that
+                                  means "already gone"
+         it cannot be asked       no address, no answer, an answer that cannot
+                                  be read: thrown
+
+       Anything thrown here is logged by the caller, which keeps the row; the
+       number is tried again the next night and is never forgotten while it
+       may still be being paid for. A row the caller goes on to archive can no
+       longer be found by Undo, so a number the carrier has let go cannot be
+       brought back. Resolves to how the carrier gave the number up:
+       "released", "already" or "absent". */
+    releaseVoiceNumberForPurge(dbName, didNumber, did) {
+        return __awaiter(this, void 0, void 0, function* () {
+            let held;
+            try {
+                held = yield voiceCarrier.findNumber(didNumber);
+            }
+            catch (lookupError) {
+                throw new Error(numbersRound3.voiceReleaseRefusedLine({ didNumber, error: lookupError, asking: true }));
+            }
+            const step = numbersRound3.voiceReleaseStep(held, Boolean(dbName));
+            /* Telling the carrier is off unless it has been switched on
+               (helpers/numbersRound3: voiceReleaseMode). What does not touch
+               the carrier - archiving a row whose number it no longer has -
+               goes on either way. */
+            if (step === "terminate" && numbersRound3.voiceReleaseMode(process.env.VOICE_NUMBER_RELEASE_MODE) !== "release") {
+                throw numbersRound3.voiceReleaseReport({ didNumber, carrierId: held.id });
+            }
+            if (step === "keep") {
+                throw new Error(numbersRound3.voiceReleaseRefusedLine({ didNumber, carrierId: held.id, error: new Error(numbersRound3.NO_COMPANY_DATABASE) }));
+            }
+            yield this.releaseDidForwardingForPurge(dbName, didNumber, did.uuid);
+            if (step === "terminate") {
+                try {
+                    yield voiceCarrier.terminateNumber(held.id);
+                }
+                catch (carrierError) {
+                    throw new Error(numbersRound3.voiceReleaseRefusedLine({ didNumber, carrierId: held.id, error: carrierError }));
+                }
+                console.log(`CRON:- cleanupDeletedDIDNumbersCron ${numbersRound3.voiceReleasedLine({ didNumber, carrierId: held.id })}`);
+            }
+            else {
+                console.log(`CRON:- cleanupDeletedDIDNumbersCron ${numbersRound3.voiceAlreadyReleasedLine({ didNumber, carrierId: held.id, terminated: step === "already" })}`);
+            }
+            const outcome = step === "terminate" ? "released" : step;
+            yield numbersRound3Store.recordRelease(numbersRound3.releaseAudit({ didNumber, did, outcome, carrierId: held.id }));
+            /* How the carrier gave the number up: the caller marks its stock row by it. */
+            return outcome;
+        });
+    }
+    /*MCM_NUMBERS_ROUND3_V1*/
+    /* `rowUuid` is the row the job is working on. This found the number by
+       the number alone, released rows included - and could find another row
+       of the same number than the one being released. */
+    releaseDidForwardingForPurge(dbName, didNumber, rowUuid) {
         return __awaiter(this, void 0, void 0, function* () {
             var _a, _b, _c, _d;
             const transaction = yield database_1.sequelize.transaction();
             try {
                 const ivrs = [];
                 const didModel = yield DIDNumber_1.default.findOne({
-                    where: {
-                        did_number: didNumber,
-                    },
+                    where: rowUuid ? { uuid: rowUuid } : { did_number: didNumber },
                     paranoid: false,
                     transaction,
                 });
@@ -990,7 +1064,16 @@ class CronController extends BaseController_1.default {
                 didModel.site_uuid = null;
                 didModel.user_uuid = null;
                 yield didModel.save({ transaction });
-                if (ivrs.length) {
+                /*MCM_NUMBERS_ROUND3_V1*/
+                /* The call menus are in the company's own database. When that
+                   could not be found this ran against a database called
+                   "null", failed, and the row was kept - every night, for
+                   ever. The menu is left as it is, a line says so, and the
+                   release goes on. */
+                if (ivrs.length && !dbName) {
+                    console.error(`CRON:- cleanupDeletedDIDNumbersCron ${numbersRound3.menuNotUnlinkedLine({ didNumber })}`);
+                }
+                if (ivrs.length && dbName) {
                     yield database_1.sequelize.query(`UPDATE ${dbName}.ivrs SET did_number = NULL WHERE extension IN (:ivrs)`, {
                         replacements: {
                             ivrs,
@@ -1111,6 +1194,12 @@ class CronController extends BaseController_1.default {
             const didw = new DidwwControllerOwn_1.default();
             let processedCount = 0;
             let failedCount = 0;
+            /*MCM_NUMBERS_ROUND3_V1*/
+            /* Call numbers past their 30 days that the voice carrier still
+               holds and the job may not release (VOICE_NUMBER_RELEASE_MODE).
+               They are not failures; they are work waiting on a person, and
+               the last line of the run says how many. */
+            let voiceHeldCount = 0;
             for (const did of didRows) {
                 const didNumber = String((_a = did.did_number) !== null && _a !== void 0 ? _a : "").trim();
                 if (!didNumber) {
@@ -1129,10 +1218,19 @@ class CronController extends BaseController_1.default {
                     },
                     attributes: ["db_name"],
                 });
-                if (!(company === null || company === void 0 ? void 0 : company.db_name)) {
-                    failedCount += 1;
-                    console.error(`CRON:- cleanupDeletedDIDNumbersCron skipping DID ${didNumber} because company db_name was not found.`);
-                    continue;
+                /*MCM_NUMBERS_ROUND3_V1*/
+                /* The row was SKIPPED here when its company's database name
+                   could not be found - every night, before anything asked
+                   which carrier holds the number. A fax number in that state
+                   would never have been given back to Telnyx. The tenant
+                   database is only needed to unhook a number from a call
+                   menu, so the release goes on without it: a fax number is
+                   found at Telnyx and given back as ever; a call number is
+                   archived if its carrier no longer has it, and kept, with a
+                   line saying why, if the carrier still does. */
+                const companyDbName = company && company.db_name ? company.db_name : null;
+                if (!companyDbName) {
+                    console.error(`CRON:- cleanupDeletedDIDNumbersCron ${numbersRound3.noCompanyDatabaseLine({ didNumber, companyUuid: did.company_uuid })}`);
                 }
                 const didSnapshot = did.get({ plain: true });
                 const archivedDidSnapshot = Object.assign(Object.assign({}, didSnapshot), { did_type: (_b = (0, commonUtils_1.getDidTypeRequestData)(didSnapshot === null || didSnapshot === void 0 ? void 0 : didSnapshot.did_type)) !== null && _b !== void 0 ? _b : "L" });
@@ -1147,12 +1245,40 @@ class CronController extends BaseController_1.default {
                        not hold it. FAX_NUMBER_RELEASE_MODE=report in .env
                        keeps fax numbers (and only those) and logs instead. */
                     const faxRelease = faxSettlement.carrierReleaseFor(didSnapshot, process.env.FAX_NUMBER_RELEASE_MODE);
-                    if (faxRelease.carrier === "telnyx") {
-                        yield this.releaseFaxNumberForPurge(company.db_name, didNumber, didSnapshot, faxRelease);
+                    /*MCM_NUMBERS_ROUND3_V1*/
+                    /* FIRST: is the number in use again? A released number
+                       that is on an account again, was released a second
+                       time since, or is back in the platform's own stock
+                       must not be given back to its carrier on account of
+                       this old row - that would take a number away from
+                       whoever has it now. Such a row is archived and no
+                       carrier is told anything; nor is the number's routing
+                       touched (it is found by the number, and the row found
+                       could be the one in use). If it cannot be found out,
+                       this throws and the row is kept. */
+                    const inUseAgain = yield numbersRound3Store.numberInUseAgain(didSnapshot);
+                    /* How the number's carrier gave it up, once it has:
+                       "released", "already" or "absent". Stays null for a
+                       number that is in use again - its carrier was told
+                       nothing, and its stock row is not this row's. */
+                    let givenUp = null;
+                    if (inUseAgain.reused) {
+                        console.log(`CRON:- cleanupDeletedDIDNumbersCron ${numbersRound3.releaseSupersededLine({ didNumber, reuse: inUseAgain })}`);
+                    }
+                    else if (faxRelease.carrier === "telnyx") {
+                        yield this.releaseFaxNumberForPurge(companyDbName, didNumber, didSnapshot, faxRelease);
+                        givenUp = "released";
                     }
                     else {
-                        yield this.releaseDidForwardingForPurge(company.db_name, didNumber);
-                        yield this.releaseDidNumberWithRetry(didw, didNumber, authLikePayload);
+                        /* A call number goes back to the voice carrier the
+                           carrier's own way. What was called here
+                           (DidwwControllerOwn.releaseNumber) posts to an
+                           address the carrier does not have: it could only
+                           fail, and the row was then kept and retried for
+                           ever. The carrier is only TOLD to let a number go
+                           when VOICE_NUMBER_RELEASE_MODE=release is set in
+                           .env; until then the job says what it would do. */
+                        givenUp = yield this.releaseVoiceNumberForPurge(companyDbName, didNumber, didSnapshot);
                     }
                     yield database_1.sequelize.transaction((transaction) => __awaiter(this, void 0, void 0, function* () {
                         const existingArchivedDid = (archivedDidSnapshot === null || archivedDidSnapshot === void 0 ? void 0 : archivedDidSnapshot.uuid)
@@ -1169,6 +1295,18 @@ class CronController extends BaseController_1.default {
                         else {
                             yield DeletedDIDNumber_1.default.create(archivedDidSnapshot, { transaction });
                         }
+                        /*MCM_NUMBERS_ROUND3_V1*/
+                        /* A number that came off the platform's own stock has
+                           a row there that says `sold`, to this company, for
+                           as long as nothing changes it. Now that the carrier
+                           has given the number up it says `released` - not
+                           `sold` (nobody has it) and not `free` (it cannot be
+                           sold: the carrier no longer has it). In the same
+                           transaction as the archive: both, or neither and
+                           the row is kept for the next night. */
+                        if (givenUp) {
+                            yield numbersRound3Store.shelfGivenUp(didSnapshot, givenUp, transaction);
+                        }
                         const destroyWhere = did.uuid ? { uuid: did.uuid } : { id: did.id };
                         yield DIDNumber_1.default.destroy({
                             where: destroyWhere,
@@ -1179,11 +1317,23 @@ class CronController extends BaseController_1.default {
                     processedCount += 1;
                 }
                 catch (error) {
-                    failedCount += 1;
-                    console.error(`CRON:- cleanupDeletedDIDNumbersCron failed to archive/purge DID ${didNumber} (uuid=${did.uuid}): ${error === null || error === void 0 ? void 0 : error.message}`);
+                    /*MCM_NUMBERS_ROUND3_V1*/
+                    if (numbersRound3.isVoiceReleaseReport(error)) {
+                        voiceHeldCount += 1;
+                        console.error(`CRON:- cleanupDeletedDIDNumbersCron ${error.message}`);
+                    }
+                    else {
+                        failedCount += 1;
+                        console.error(`CRON:- cleanupDeletedDIDNumbersCron failed to archive/purge DID ${didNumber} (uuid=${did.uuid}): ${error === null || error === void 0 ? void 0 : error.message}`);
+                    }
                 }
             }
-            console.log(`CRON:- cleanupDeletedDIDNumbersCron completed. Processed=${processedCount}, Failed=${failedCount}.`);
+            /*MCM_NUMBERS_ROUND3_V1*/
+            /* One line for the whole run: how many call numbers are waiting
+               on VOICE_NUMBER_RELEASE_MODE. An error line when there are any,
+               so that it stands out where errors are read. */
+            (voiceHeldCount > 0 ? console.error : console.log)(`CRON:- cleanupDeletedDIDNumbersCron ${numbersRound3.voiceReleasePendingLine(voiceHeldCount)}`);
+            console.log(`CRON:- cleanupDeletedDIDNumbersCron completed. Processed=${processedCount}, Failed=${failedCount}, HeldNotReleased=${voiceHeldCount}.`);
             return true;
         });
     }
@@ -1899,39 +2049,16 @@ class CronController extends BaseController_1.default {
                                 const card = yield Card_1.default.findOne({ where: { company_uuid: company === null || company === void 0 ? void 0 : company.uuid, is_primary: 1 } });
                                 let licenses = getLatestCompanyDetail === null || getLatestCompanyDetail === void 0 ? void 0 : getLatestCompanyDetail.licenses;
                                 // Check plan type
-                                let plan_cost_obj;
-                                if ((getLatestCompanyDetail === null || getLatestCompanyDetail === void 0 ? void 0 : getLatestCompanyDetail.is_trial) === 'Y') {
-                                    plan_cost_obj = typeof (getLatestCompanyDetail === null || getLatestCompanyDetail === void 0 ? void 0 : getLatestCompanyDetail.purchase_plan_detail) === 'string'
-                                        ? JSON.parse(getLatestCompanyDetail.purchase_plan_detail)
-                                        : getLatestCompanyDetail === null || getLatestCompanyDetail === void 0 ? void 0 : getLatestCompanyDetail.purchase_plan_detail;
-                                }
-                                else {
-                                    /* Charge what they bought, for as long as they are on it.
-                                       Editing a plan in super-admin used to reprice every company
-                                       already on it at their next renewal. A trial already honoured
-                                       the price stored at purchase; a paid renewal now does too,
-                                       unless the company has since changed plan or billing cycle. */
-                                    const DURATION_TYPE = { 1: "MONTHLY", 3: "QUARTERLY", 6: "SIX_MONTH", 12: "YEARLY" };
-                                    let bought = null;
-                                    try {
-                                        bought = typeof (getLatestCompanyDetail === null || getLatestCompanyDetail === void 0 ? void 0 : getLatestCompanyDetail.purchase_plan_detail) === "string"
-                                            ? JSON.parse(getLatestCompanyDetail.purchase_plan_detail)
-                                            : getLatestCompanyDetail === null || getLatestCompanyDetail === void 0 ? void 0 : getLatestCompanyDetail.purchase_plan_detail;
-                                    }
-                                    catch (e) {
-                                        bought = null;
-                                    }
-                                    const samePlan = bought && String(bought.plan_uuid || "") === String(plan_uuid || "");
-                                    const sameCycle = bought && String(bought.type || "") === DURATION_TYPE[Number(plan_duration)];
-                                    const priced = bought && Number(bought.original_price) >= 0;
-                                    if (samePlan && sameCycle && priced) {
-                                        plan_cost_obj = bought;
-                                        console.log(`CRON:- renewPlanCron company ${company === null || company === void 0 ? void 0 : company.uuid} charged its purchased price (${bought.type} ${bought.original_price}), not the plan's current price.`);
-                                    }
-                                    else {
-                                        plan_cost_obj = yield CommonHelper_1.default.planPricing(plan_uuid, licenses, plan_duration);
-                                    }
-                                }
+                                /*MCM_NUMBERS_ROUND3_V1*/
+                                /* WHICH PRICE THE PLAN RENEWS AT. The rule that was written out
+                                   here - a trial at the price it was bought at; a paid company
+                                   at the price it bought at while it is on that plan and cycle,
+                                   otherwise at the plan's price today - is now in
+                                   helpers/planWiring (renewalCostChoice), moved word for word,
+                                   and this job calls it. So does the next bill a company is
+                                   shown (UserController.userCurrentPlanDetail): what is shown
+                                   and what is charged come from one piece of code. */
+                                let plan_cost_obj = yield require("../helpers/planWiringStore").renewalPlanCost(getLatestCompanyDetail, plan_uuid, licenses, plan_duration, (bought) => console.log(`CRON:- renewPlanCron company ${company === null || company === void 0 ? void 0 : company.uuid} charged its purchased price (${bought.type} ${bought.original_price}), not the plan's current price.`));
                                 if (card) {
                                     const days_diff = company === null || company === void 0 ? void 0 : company.DiffDate;
                                     let uuid = company === null || company === void 0 ? void 0 : company.uuid;
@@ -1997,7 +2124,13 @@ class CronController extends BaseController_1.default {
                                         }
                                         console.log(`CRON:- renewPlanCron company ${company === null || company === void 0 ? void 0 : company.uuid} has renewed successfully.`);
                                         /* Add-ons held on the plan renew on the same card, as their own charge. */
-                                        yield (0, AddonRenewal_1.chargeHeldAddons)({ company: getLatestCompanyDetail !== null && getLatestCompanyDetail !== void 0 ? getLatestCompanyDetail : company, paymentMethod, customerId: customerId, today, plan_duration: Number(plan_duration), userUuid: card === null || card === void 0 ? void 0 : card.user_uuid });
+                                        /*MCM_NUMBERS_ROUND3_V1*/
+                                        /* `plan_uuid` is the plan that has just been charged for - the
+                                           one the company is on from now. The company's row read above
+                                           still names the plan it was on (the payment webhook moves it),
+                                           so an add-on the NEW plan includes was charged for, on the word
+                                           of the old plan, at the first renewal after a change. */
+                                        yield (0, AddonRenewal_1.chargeHeldAddons)({ company: getLatestCompanyDetail !== null && getLatestCompanyDetail !== void 0 ? getLatestCompanyDetail : company, paymentMethod, customerId: customerId, today, plan_duration: Number(plan_duration), userUuid: card === null || card === void 0 ? void 0 : card.user_uuid, plan_uuid: plan_uuid });
                                     }
                                     else {
                                         if (days_diff >= 2) {
@@ -2336,3 +2469,4 @@ CronController.isQueueMetricAlertsRunning = false;
 /** Per-company "last refill" clock (in-process second belt beside the Stripe idempotency key). */
 CronController.autoRechargeLastRun = new Map();
 exports.default = CronController;
+/*MCM_NUMBERS_ROUND3_CUT ddf3913f18a2*/

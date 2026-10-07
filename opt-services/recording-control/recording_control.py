@@ -138,23 +138,26 @@ def stop_recording(uuid):
 
 
 def call_status(uuid):
-    """Whether this live call is recording, and whether it is locked (automatic).
-    recording_follow_transfer is set whenever recording is on (automatic or
-    on-demand); ondemand_recording is set only by an agent's on-demand toggle. So
-    recording-on with no on-demand flag means automatic -> locked."""
+    """Whether this live call is recording RIGHT NOW, and whether that is locked.
+
+    MCM_RECORDING_STATUS_V2 (6 Oct 2026): recording_follow_transfer is also set
+    when the dialplan only arms on-demand recording, so it cannot mean
+    "recording". Ask the switch instead: a running uuid_record is a
+    session_record media bug on the channel. Locked = recording that was not
+    started on demand (the company's automatic recording)."""
     out = fs_script(
-        "printf 'RFT='; fs_cli -x 'uuid_getvar {u} recording_follow_transfer'; "
+        "printf 'BUGS='; fs_cli -x 'uuid_buglist {u}' | tr -d '\\n'; echo; "
         "printf 'OD='; fs_cli -x 'uuid_getvar {u} ondemand_recording'".format(u=uuid)
     )
-    rft = od = ""
+    bugs = od = ""
     for line in out.splitlines():
         line = line.strip()
-        if line.startswith("RFT="):
-            rft = line[4:].strip()
+        if line.startswith("BUGS="):
+            bugs = line[5:]
         elif line.startswith("OD="):
             od = line[3:].strip()
-    recording = (rft == "true") or (od == "true")
-    locked = (rft == "true") and (od != "true")
+    recording = "session_record" in bugs
+    locked = recording and od != "true"
     return {"recording": recording, "locked": locked}
 
 

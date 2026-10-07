@@ -166,6 +166,17 @@ class PlansController extends BaseController_1.default {
                 };
                 /* 🚀  run query & paginate */
                 const plans = yield Plan_1.default.findAndCountAll(queryOptions);
+                /*MCM_BACK_OFFICE_API_V1*/
+                /* Each plan also says how many companies are on it, whether
+                   the signed-out plan list returns it (and why not), and how
+                   it sells each add-on - the public list's own cell, with the
+                   setting stored for this plan beside it. The companies are
+                   counted in one statement for the page and the settings read
+                   in one (helpers/backOfficeStore.adminPlanRows). It never
+                   throws: the list is answered as it was if this cannot be
+                   added. The rows come back as plain objects - what they
+                   would have been written out as anyway. */
+                plans.rows = yield require("../../helpers/backOfficeStore").adminPlanRows(plans.rows, req.auth && req.auth.org_id);
                 return this.sendSuccess(res, globalResponse_1.default.SUCCESS, yield (0, paginate_1.paginate)(req, plans, { limit, page: pageNo }), 200);
             }
             catch (err) {
@@ -334,12 +345,13 @@ class PlansController extends BaseController_1.default {
             for (const role of roleRecords) {
                 yield RoleFeature_1.default.update({
                     description: `Default features for ${role.name} (${plan_name})`,
-                    permission: sequelize_2.default.literal(`
-                        JSON_MERGE_PATCH(
-                            permission,
-                            '${JSON.stringify(partialPermission)}'
-                        )
-                        `),
+                    /*MCM_NUMBERS_ROUND3_V1*/
+                    /* The same statement, with the features handed to it as a
+                       VALUE. They were pasted between quotes into the
+                       statement's own text: a quote or a backslash in a
+                       feature's name or label broke the statement, and could
+                       have been made to end it and begin another. */
+                    permission: sequelize_2.default.fn("JSON_MERGE_PATCH", sequelize_2.default.col("permission"), JSON.stringify(partialPermission)),
                 }, {
                     where: {
                         plan_uuid,
@@ -1175,3 +1187,5 @@ class PlansController extends BaseController_1.default {
     }
 }
 exports.default = PlansController;
+/*MCM_NUMBERS_ROUND3_CUT ddf3913f18a2*/
+/*MCM_BACK_OFFICE_API_CUT 22b8deea0512*/

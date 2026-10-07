@@ -21,8 +21,9 @@ export class BaseController {
             new ResponseModel({
                 success: false,
                 error: {
+                    /* MCM_FAX_LOG_V1: where in the code it happened is in this service's
+                       own log line above; it is not sent to whoever is calling. */
                     message,
-                    location, // add location info in response if needed
                 },
             }),
         );

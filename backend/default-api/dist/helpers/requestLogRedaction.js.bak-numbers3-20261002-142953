@@ -1,0 +1,180 @@
+"use strict";
+/* What must not be readable in logs/requests-<date>.log.
+ *
+ * default-api's request logger writes every request and response body to that
+ * file. It already replaced the value of any key whose name contains
+ * "password", "token", "secret" and a few more. Two things got past it:
+ *
+ *   a secret under an innocent name   the fax purchase answers with Stripe's
+ *                                     client secret in a field called
+ *                                     `payment_intent`. Nothing in the name says
+ *                                     so; the VALUE does (pi_..._secret_...).
+ *   names it did not know             `otp` (every sign-in code was in the file),
+ *                                     card numbers and their check digits.
+ *
+ * So this works on names AND on what a value looks like, and it is applied to
+ * the finished log text - the address, both bodies, whatever shape they are in.
+ * Only the text written to the file changes. The request the handlers see and
+ * the response the caller gets are never touched: nothing here is given the
+ * live objects to change, only strings and copies.
+ *
+ * A payment's id (pi_...) is kept and only the part after `_secret_` is hidden:
+ * the id alone opens nothing, and it is what a payment is traced by.
+ *
+ * Pure: no file, no network. Installed as dist/helpers/requestLogRedaction.js
+ * by server/services-104/apply-fax-settlement.sh; tested by fax-settlement/test/.
+ */
+Object.defineProperty(exports, "__esModule", { value: true });
+
+const MASK = "*****";
+exports.MASK = MASK;
+
+/* Anywhere in the name, as the logger has always matched them. */
+const SECRET_NAME_PARTS = [
+    "password", "passwd", "passcode", "secret", "token", "authorization",
+    "api_key", "apikey", "private_key", "privatekey",
+    "card_number", "cardnumber", "cvv", "cvc",
+];
+/* Short enough to turn up inside other words, so these must be a word of the
+   name on their own: `otp`, `email_otp`, `verifyOtp` - not `hotplug`. */
+const SECRET_NAME_WORDS = new Set(["otp", "totp"]);
+
+const wordsOf = (name) => name
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+
+/** Is a field of this name secret whatever it holds? Never throws. */
+function isSecretKey(name) {
+    try {
+        const key = String(name === null || name === undefined ? "" : name);
+        if (!key) return false;
+        const lower = key.toLowerCase();
+        if (SECRET_NAME_PARTS.some((part) => lower.includes(part))) return true;
+        /* camelCase forms of the two-word parts above: cardNumber, apiKey. */
+        const words = wordsOf(key);
+        const joined = words.join("_");
+        if (SECRET_NAME_PARTS.some((part) => joined.includes(part))) return true;
+        return words.some((word) => SECRET_NAME_WORDS.has(word));
+    }
+    catch (error) {
+        return true;
+    }
+}
+exports.isSecretKey = isSecretKey;
+
+/* --- values that are secret whatever they are called ---------------------- */
+
+/* Stripe: <object>_<id>_secret_<secret>. The id stays. */
+const STRIPE_CLIENT_SECRET = /\b((?:pi|seti|src|cuss|vs|cs_live|cs_test)_[A-Za-z0-9]+_secret_)[A-Za-z0-9_]+/g;
+/* Stripe API, restricted, ephemeral and webhook-signing keys. */
+const STRIPE_KEY = /\b((?:sk|rk|ek)_(?:live|test)_|whsec_)[A-Za-z0-9]{8,}/g;
+const BEARER = /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{16,}/g;
+
+const luhn = (digits) => {
+    let sum = 0;
+    for (let i = 0; i < digits.length; i += 1) {
+        let digit = digits.charCodeAt(digits.length - 1 - i) - 48;
+        if (i % 2 === 1) {
+            digit *= 2;
+            if (digit > 9) digit -= 9;
+        }
+        sum += digit;
+    }
+    return sum % 10 === 0;
+};
+
+/* A card number, not merely a long number: the length and leading digits of a
+   card scheme AND a valid check digit. Phone numbers (15 digits at most, and
+   not starting like a card), timestamps and ids are left readable. */
+function looksLikeCardNumber(digits) {
+    if (!/^\d+$/.test(digits)) return false;
+    if (digits.length === 15) return /^3[47]/.test(digits) && luhn(digits);
+    if (digits.length !== 16) return false;
+    const four = Number(digits.slice(0, 4));
+    const scheme = digits[0] === "4"
+        || /^5[1-5]/.test(digits)
+        || (four >= 2221 && four <= 2720)
+        || /^(6011|65|64[4-9])/.test(digits)
+        || (four >= 3528 && four <= 3589);
+    return scheme && luhn(digits);
+}
+exports.looksLikeCardNumber = looksLikeCardNumber;
+
+/* 15 or 16 digits, optionally in groups, standing on their own. */
+const CARD_CANDIDATE = /(?<![A-Za-z0-9_.+-])(?:\d[ -]?){14,15}\d(?![A-Za-z0-9_-])/g;
+const maskCard = (found) => {
+    const digits = found.replace(/[ -]/g, "");
+    return looksLikeCardNumber(digits) ? `${"*".repeat(digits.length - 4)}${digits.slice(-4)}` : found;
+};
+
+/* --- names, in text that was never parsed --------------------------------- */
+
+/* This runs on every log entry, and an entry can be megabytes of JSON, so the
+   search itself picks out the few names worth a second look - any name with one
+   of the fragments above in it - and isSecretKey then decides. A value already
+   hidden is skipped. Calling a function for every field of every row instead
+   took ten times as long as everything else the logger does. */
+const NAME_HINT = `(?:${[...SECRET_NAME_PARTS, ...SECRET_NAME_WORDS]
+    .map((part) => part.replace(/_/g, '[^a-z0-9"\\\\]?'))
+    .join("|")})`;
+const NAME_CHAR = '(?:[^"\\\\]|\\\\.)';
+/* "name": "value" and "name": 123 in JSON text. The logger masks parsed JSON
+   by name itself; this is for a body it could not parse, or logged as text. */
+const JSON_PAIR = new RegExp(
+    `"(${NAME_CHAR}{0,80}?${NAME_HINT}${NAME_CHAR}{0,80}?)"(\\s*:\\s*)(?!"\\*{5}")("(?:[^"\\\\]|\\\\.)*"|[^\\s,}\\]"[{][^,}\\]]*)`, "gi");
+/* ?name=value and &name=value, in the address or a form body. */
+const QUERY_NAME_CHAR = "[A-Za-z0-9_.%[\\]-]";
+const QUERY_PAIR = new RegExp(
+    `([?&])(${QUERY_NAME_CHAR}{0,80}?${NAME_HINT}${QUERY_NAME_CHAR}{0,80}?)=(?!\\*{5}(?:[&\\s"'#]|$))([^&\\s"'#]+)`, "gi");
+
+function redact(text) {
+    return text
+        .replace(STRIPE_CLIENT_SECRET, `$1${MASK}`)
+        .replace(STRIPE_KEY, `$1${MASK}`)
+        .replace(BEARER, `$1${MASK}`)
+        .replace(JSON_PAIR, (pair, name, colon) => (isSecretKey(name) ? `"${name}"${colon}"${MASK}"` : pair))
+        .replace(QUERY_PAIR, (pair, lead, name) => (isSecretKey(name) ? `${lead}${name}=${MASK}` : pair))
+        .replace(CARD_CANDIDATE, maskCard);
+}
+
+const WITHHELD = "\n[request log entry withheld: it could not be checked for secrets]\n";
+exports.WITHHELD = WITHHELD;
+
+/** The log entry as it may be written to the file. Never throws: an entry that
+    cannot be checked is withheld, not written as it is. */
+function redactLogText(text) {
+    try {
+        return redact(typeof text === "string" ? text : String(text));
+    }
+    catch (error) {
+        return WITHHELD;
+    }
+}
+exports.redactLogText = redactLogText;
+
+const RAW_BODY_LIMIT = 1024 * 1024;
+
+/** What the logger should describe for a request body. Only a raw (unparsed)
+    body is changed: the payment webhook's body reaches the logger as bytes, and
+    was written to the file as one number per byte. Parsed, it can be masked by
+    name like any other body; unparseable or large, only its size is logged.
+    Returns a new value - the request's own body is not touched. Never throws. */
+function bodyForLog(body) {
+    try {
+        if (!(body instanceof Uint8Array)) return body;
+        if (body.byteLength > RAW_BODY_LIMIT) return `[raw body, ${body.byteLength} bytes]`;
+        try {
+            return JSON.parse(Buffer.from(body).toString("utf8"));
+        }
+        catch (error) {
+            return `[raw body, ${body.byteLength} bytes]`;
+        }
+    }
+    catch (error) {
+        return "[request body withheld: it could not be read for the log]";
+    }
+}
+exports.bodyForLog = bodyForLog;

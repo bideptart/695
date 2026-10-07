@@ -86,8 +86,12 @@ class AdminPortalAccessService {
         const tmp = `${DESIRED}.tmp-${process.pid}`;
         fs.writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o644 });
         fs.renameSync(tmp, DESIRED);
-        console.warn(`[ADMIN_ACCESS] allowlist saved by=${data.updated_by_email || data.updated_by || "unknown"} ip=${me} count=${ips.length}`);
+        /*MCM_LOG_REDACTION_V1*/
+        /* The administrator's address as its first letter and its domain; the
+           saved file itself keeps who it was, whole. */
+        console.warn(`[ADMIN_ACCESS] allowlist saved by=${((value) => { try { const mask = require("../helpers/requestLogRedaction").maskEmail; return typeof mask === "function" ? mask(value) : "*****"; } catch (error) { return "*****"; } })(data.updated_by_email || data.updated_by || "unknown")} ip=${me} count=${ips.length}`);
         return { result: AdminPortalAccessService.view(clientIp) };
     }
 }
 exports.AdminPortalAccessService = AdminPortalAccessService;
+/*MCM_LOG_REDACTION_CUT b06d44a05efd*/

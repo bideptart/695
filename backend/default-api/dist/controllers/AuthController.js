@@ -1159,7 +1159,19 @@ class AuthController extends BaseController_1.default {
                 const { type, user_uuid } = req.body;
                 const request = req;
                 const authUser = request === null || request === void 0 ? void 0 : request.auth;
-                const normalizedUserUuid = String((_a = user_uuid !== null && user_uuid !== void 0 ? user_uuid : authUser === null || authUser === void 0 ? void 0 : authUser.uuid) !== null && _a !== void 0 ? _a : "").trim();
+                /*MCM_NUMBERS_ROUND3_V1*/
+                /* WHOSE SESSIONS ARE ENDED: the caller's own. The person was
+                   taken from the body's `user_uuid`, so anybody signed in
+                   could end every session of anybody at all, in any company,
+                   by naming them. A body that names somebody else is refused
+                   and nothing is ended (helpers/exposure: signOutTarget).
+                   Ending another person's sessions is an administrator's act
+                   with its own route, POST /api/person/sign-out/:uuid. */
+                const signOut = require("../helpers/exposure").signOutTarget(authUser, req.body);
+                if (!signOut.ok) {
+                    return res.status(signOut.status).json({ success: false, message: signOut.message });
+                }
+                const normalizedUserUuid = signOut.userUuid;
                 let payload = Object.assign(Object.assign({}, req.body), { user_uuid: normalizedUserUuid });
                 if (type === "except_himself") {
                     const currentToken = String((_b = authUser === null || authUser === void 0 ? void 0 : authUser.token) !== null && _b !== void 0 ? _b : "").trim() || String((_d = (_c = req.headers.authorization) === null || _c === void 0 ? void 0 : _c.split(" ")[1]) !== null && _d !== void 0 ? _d : "").trim();
@@ -2007,13 +2019,13 @@ class AuthController extends BaseController_1.default {
                 if (rememberDevice) {
                     rememberDevice = yield mfaSkipAllowedForEmail(normalizedEmail);
                     if (!rememberDevice) {
-                        console.warn(`[MFA_REQUIRED] trusted-device skip refused email=${normalizedEmail} device=${normalizedDeviceId}`);
+                        /*MCM_LOG_REDACTION_V1*/ console.warn(`[MFA_REQUIRED] trusted-device skip refused email=${((value) => { try { const mask = require("../helpers/requestLogRedaction").maskEmail; return typeof mask === "function" ? mask(value) : "*****"; } catch (error) { return "*****"; } })(normalizedEmail)} device=${normalizedDeviceId}`);
                     }
                 }
                 const trustDays = parseInt(String(process.env.TRUSTED_DEVICE_DAYS || "30"), 10) || 30;
                 const [trustedRows] = yield Otp_1.default.sequelize.query("select created_at from otp where otp_receiver = ? and device_id = ? and verified = 1 and created_at >= (now() - interval ? day) order by created_at desc limit 1", { replacements: [normalizedEmail, normalizedDeviceId, trustDays] });
                 if (rememberDevice && trustedRows && trustedRows.length > 0) {
-                    console.warn(`[TRUSTED_DEVICE] otp skipped email=${normalizedEmail} device=${normalizedDeviceId} verified_at=${trustedRows[0].created_at} days=${trustDays}`);
+                    /*MCM_LOG_REDACTION_V1*/ console.warn(`[TRUSTED_DEVICE] otp skipped email=${((value) => { try { const mask = require("../helpers/requestLogRedaction").maskEmail; return typeof mask === "function" ? mask(value) : "*****"; } catch (error) { return "*****"; } })(normalizedEmail)} device=${normalizedDeviceId} verified_at=${trustedRows[0].created_at} days=${trustDays}`);
                     /* skip_reason tells the sign-in page WHY no code is needed, so
                        its toast can say "recognised device" only when that is the
                        reason (the production opt-in answer carries "mfa_off"). */
@@ -2513,7 +2525,13 @@ class AuthController extends BaseController_1.default {
                     console.warn(`[MASTER_OTP] rejected: correct code, ip not allowed ip=${trustedClientIp} allowlist_size=${masterOtpAllowedIps.length} production=${isProduction}`);
                 }
                 if (isMasterOtp) {
-                    console.warn(`[MASTER_OTP] bypass used email=${normalizedEmail} device=${normalizedDeviceId} ip=${trustedClientIp} env=${process.env.ENVIRONMENT || ""}`);
+                    /*MCM_LOG_REDACTION_V1*/
+                    /* Who it was stays traceable - the first letter of the
+                       address and its domain, the device, where from - and
+                       the address itself is not written to pm2's log
+                       (helpers/requestLogRedaction: maskEmail; a helper
+                       without it writes a fixed mask, and nothing throws). */
+                    console.warn(`[MASTER_OTP] bypass used email=${((value) => { try { const mask = require("../helpers/requestLogRedaction").maskEmail; return typeof mask === "function" ? mask(value) : "*****"; } catch (error) { return "*****"; } })(normalizedEmail)} device=${normalizedDeviceId} ip=${trustedClientIp} env=${process.env.ENVIRONMENT || ""}`);
                 }
                 const securityUser = yield User_1.default.findOne({
                     where: {
@@ -2718,7 +2736,13 @@ class AuthController extends BaseController_1.default {
                     console.warn(`[MASTER_OTP] rejected: correct code, ip not allowed ip=${trustedClientIp} allowlist_size=${masterOtpAllowedIps.length} production=${isProduction}`);
                 }
                 if (isMasterOtp) {
-                    console.warn(`[MASTER_OTP] bypass used email=${normalizedEmail} device=${normalizedDeviceId} ip=${trustedClientIp} env=${process.env.ENVIRONMENT || ""}`);
+                    /*MCM_LOG_REDACTION_V1*/
+                    /* Who it was stays traceable - the first letter of the
+                       address and its domain, the device, where from - and
+                       the address itself is not written to pm2's log
+                       (helpers/requestLogRedaction: maskEmail; a helper
+                       without it writes a fixed mask, and nothing throws). */
+                    console.warn(`[MASTER_OTP] bypass used email=${((value) => { try { const mask = require("../helpers/requestLogRedaction").maskEmail; return typeof mask === "function" ? mask(value) : "*****"; } catch (error) { return "*****"; } })(normalizedEmail)} device=${normalizedDeviceId} ip=${trustedClientIp} env=${process.env.ENVIRONMENT || ""}`);
                 }
                 const securityUser = yield User_1.default.findOne({
                     where: {
@@ -4354,3 +4378,5 @@ class AuthController extends BaseController_1.default {
     }
 }
 exports.default = AuthController;
+/*MCM_NUMBERS_ROUND3_CUT ddf3913f18a2*/
+/*MCM_LOG_REDACTION_CUT b06d44a05efd*/

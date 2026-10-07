@@ -29,7 +29,7 @@ const ymdDate = isoDate.substring(0, 10); // e.g., 2024-10-11
 // Configure Winston logger
 const logger = winston_1.default.createLogger({
     level: "info",
-    format: winston_1.default.format.combine(winston_1.default.format.timestamp(), winston_1.default.format.json()),
+    format: winston_1.default.format.combine(winston_1.default.format.timestamp(), winston_1.default.format.json(), /*MCM_NUMBERS_ROUND3_V1*/ require("../helpers/numbersRound3").redactedFormat(winston_1.default)),
     transports: [
         // Error log file (e.g., /logs/errors-YYYY-MM-DD.log)
         new winston_1.default.transports.File({
@@ -125,3 +125,4 @@ SocketApiService.callSocketApi = (endpoint_1, ...args_1) => __awaiter(void 0, [e
         }
     }
 });
+/*MCM_NUMBERS_ROUND3_CUT ddf3913f18a2*/

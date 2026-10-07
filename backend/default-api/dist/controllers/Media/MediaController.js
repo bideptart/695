@@ -39,6 +39,25 @@ class MediaController extends BaseController_1.BaseController {
                         },
                     }));
                 }
+                /*MCM_NUMBERS_ROUND3_V1*/
+                /* WHOSE STORAGE. The company came from the body: a signed-in
+                   person could be handed an upload address inside another
+                   company's storage by naming it. With a session the company
+                   is the session's, and a body that names another is refused
+                   (helpers/exposure: mediaCompany). The internal route - which
+                   proves itself with the internal secret and has no session -
+                   is as it was. */
+                const uploadOwner = require("../../helpers/exposure").mediaCompany(request.auth, requestData.uuid);
+                if (!uploadOwner.ok) {
+                    return response.status(uploadOwner.status).send(new ResponseModel_1.ResponseModel({
+                        success: false,
+                        error: { message: uploadOwner.message },
+                    }));
+                }
+                /* what was checked is what is sent */
+                if (uploadOwner.session) {
+                    requestData.uuid = uploadOwner.company;
+                }
                 const mediaApiResponse = yield MediaApiService_1.MediaApiService.callMediaApi("upload/url", "POST", requestData);
                 const company = yield Company_1.default.findOne({
                     where: { uuid: requestData === null || requestData === void 0 ? void 0 : requestData.uuid },
@@ -447,7 +466,17 @@ class MediaController extends BaseController_1.BaseController {
         });
         this.getBucketSize = (request, response) => __awaiter(this, void 0, void 0, function* () {
             try {
-                const requestData = request.body;
+                /*MCM_NUMBERS_ROUND3_V1*/
+                /* How much a company stores is that company's to ask: the
+                   session's company, not one named in the body. */
+                const storageOwner = require("../../helpers/exposure").mediaCompany(request.auth || {}, request.body && request.body.uuid, require("../../helpers/exposure").STORAGE_OWN_COMPANY);
+                if (!storageOwner.ok) {
+                    return response.status(storageOwner.status).send(new ResponseModel_1.ResponseModel({
+                        success: false,
+                        error: { message: storageOwner.message },
+                    }));
+                }
+                const requestData = Object.assign({}, request.body, { uuid: storageOwner.company });
                 const mediaApiResponse = yield MediaApiService_1.MediaApiService.callMediaApi("get-bucket-size", "POST", requestData);
                 return response.status(200).json(mediaApiResponse.data);
             }
@@ -474,3 +503,4 @@ class MediaController extends BaseController_1.BaseController {
     }
 }
 exports.MediaController = MediaController;
+/*MCM_NUMBERS_ROUND3_CUT ddf3913f18a2*/

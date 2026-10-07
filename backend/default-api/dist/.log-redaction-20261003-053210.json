@@ -1,0 +1,21 @@
+{
+ "cut": "b06d44a05efd",
+ "files": {
+  "controllers/Admin/UserController.js": "268ad4e9bc66cee58383a244ec02eafb84bbd2b2b86a836541d67aaca841f02f",
+  "controllers/AuthController.js": "f4b813166252cdc6b9811149ca04c25a9f7f80bda5ab40b1ed824317a8d082de",
+  "controllers/MissedCallProcess/index.js": "551e3763fc46261bfcbc8246c8fbef7ce4f97c3662ef1c426f40d9dc6bf14a38",
+  "controllers/SmsController.js": "868e96e07fc4f56d99106889afd6e83b363d6721b3b2ab4c39d1744a43ff1930",
+  "controllers/UserController.js": "9238c6a65dfc20b916601dc1f44f2e8a43ec559c5df24c7587f9c038b07571c4",
+  "controllers/VoicemailProcess/index.js": "f37f63b6720be895f4bf3d344c694cadb1c0001e9301cba94d278d11e048ea4e",
+  "helpers/exposure.js": "5ed66b7f798f87cb7316f6b5f83953137cbe3b5cf931ac86c2631cfd79abc20b",
+  "helpers/numbersRound3.js": "af329a5a1a5ae2f337d1ecd19cae5d72913bd35efa510ca1861284ccee4c9fee",
+  "helpers/requestLogRedaction.js": "4cc9c2cc5bb43c7905978130fad151084b0609702328a8cc833d76d40de86e91",
+  "lib/smsMessagingRules.js": "a078b0f63a79e92c83f97625770e421af00083465597445d1aed5a41ed265ac0",
+  "services/AdminPortalAccessService.js": "1c8bf982ef3896a13ff320dc09e3b613788997258ab5a7c97557b0c2593dc6ed",
+  "services/CompanySelfService.js": "2a1ba8d8c28407c22ba951107fcecf2ee12a2d8e02f36c74dc1afea6a14d08f9",
+  "services/MasterOtpSettingService.js": "d3f8c78cb5fef2c2c1dbecdef6813cc1ed88350051014cc7f43d1fcca62ab238",
+  "services/UserInviteService.js": "55a939d2f9a009a7baa77d5de9cb8c686c4f9e98b8c993319d09b34cfd315ab6",
+  "services/alerts/QueueAlertService.js": "ce893f1d51c0cac8057b9cfa0be26f1e0ea083bc6cf3a8b209c3ed16f7f736b2"
+ },
+ "marker": "MCM_LOG_REDACTION_V1"
+}

@@ -35,6 +35,8 @@ const DidCountryModel_1 = __importDefault(require("../../models/Admin/DidCountry
 const inputSecurity_1 = require("../../utils/inputSecurity");
 /*MCM_FAX_RELEASE_V1*/
 const faxSettlement = require("../../helpers/faxSettlement");
+/*MCM_NUMBERS_ROUND3_V1*/
+const numbersRound3 = require("../../helpers/numbersRound3");
 class DidwwControllerOwn extends BaseController_1.default {
     static getDialCodeByCountry(country) {
         return __awaiter(this, void 0, void 0, function* () {
@@ -650,7 +652,25 @@ class DidwwControllerOwn extends BaseController_1.default {
                 //     return super.sendError(res, `Amount mismatch. Expected: ${payableCost}, Received: ${requestedData?.amount}`);
                 // }
                 // const amountToBePaidCents = Math.round(payableCost * 100);
-                const amountToBePaidCents = Math.round((requestedData === null || requestedData === void 0 ? void 0 : requestedData.amount) * 100);
+                /*MCM_NUMBERS_ROUND3_V1*/
+                /* What is charged is what was worked out just above - the
+                   package's monthly price in proportion to the days left, for
+                   each number - and not the amount the browser sent, which is
+                   what was charged until now. An amount from the browser is
+                   only checked: more than a cent away from ours, the purchase
+                   is refused with ours in the sentence and nothing is
+                   authorised. A request that sends no amount is charged ours.
+                   A number whose price cannot be worked out is not sold. */
+                const purchaseCharge = numbersRound3.voicePurchaseCharge({
+                    monthlyPrice: cost,
+                    payablePerNumber: payableCost,
+                    count: didIdsToProcess.length,
+                    browserAmount: requestedData === null || requestedData === void 0 ? void 0 : requestedData.amount,
+                });
+                if (!purchaseCharge.ok) {
+                    return _super.sendError.call(this, res, purchaseCharge.message, null, purchaseCharge.status);
+                }
+                const amountToBePaidCents = purchaseCharge.cents;
                 const didFeaturesMetadata = (() => {
                     var _a;
                     try {
@@ -680,7 +700,12 @@ class DidwwControllerOwn extends BaseController_1.default {
                         did_ids: didIdsToProcess.join(','),
                         remaining_days: Number(remainingDays),
                         original_price: Number(cost),
-                        cost: Number(requestedData === null || requestedData === void 0 ? void 0 : requestedData.amount),
+                        /*MCM_NUMBERS_ROUND3_V1*/
+                        /* What was charged, as worked out here; and the
+                           package's monthly price, which is what each number's
+                           row keeps and every renewal charges. */
+                        cost: purchaseCharge.amount,
+                        did_monthly_cost: purchaseCharge.monthlyPrice,
                         company_uuid: company_uuid,
                         notification_message: `You've successfully purchased DID.You're all set!`,
                         did_country: String((_g = requestedData === null || requestedData === void 0 ? void 0 : requestedData.country) !== null && _g !== void 0 ? _g : "").trim(),
@@ -714,6 +739,12 @@ class DidwwControllerOwn extends BaseController_1.default {
                                 ? "action_required"
                                 : "authorized";
                             responsePayload.did_status = "processing";
+                            /*MCM_NUMBERS_ROUND3_V1*/
+                            /* What was authorised, so the portal can show the
+                               server's figure rather than its own. */
+                            responsePayload.amount = purchaseCharge.amount;
+                            responsePayload.monthly_price = purchaseCharge.monthlyPrice;
+                            responsePayload.numbers = purchaseCharge.count;
                             successCount++;
                             // for (const currentDidId of didIds) {
                             //   try {
@@ -1001,8 +1032,14 @@ class DidwwControllerOwn extends BaseController_1.default {
             {
                 const ids = Array.isArray(available_did_id) ? available_did_id : [available_did_id];
                 const claimed = [];
+                /*MCM_NUMBERS_ROUND3_V1*/
+                /* Which of them THIS order took from the shelf - as against a
+                   number the company already had, whose row also says sold. */
+                const takenNow = new Set();
                 for (const one of ids) {
                     const row = yield (0, didInventory_1.claimFromInventory)(one, userData === null || userData === void 0 ? void 0 : userData.company_uuid);
+                    if (row && row.taken_now === true)
+                        takenNow.add(row.did_number);
                     if (row) {
                         claimed.push({
                             didNumber: row.did_number,
@@ -1021,7 +1058,8 @@ class DidwwControllerOwn extends BaseController_1.default {
                    one order; put back what was claimed and let the carrier path
                    handle the whole request rather than half-succeeding. */
                 for (const c of claimed) {
-                    yield (0, didInventory_1.returnToInventory)(c.didNumber);
+                    /*MCM_NUMBERS_ROUND3_V1*/ /* only what this order took, and only for this company */
+                    yield (0, didInventory_1.returnToInventory)(c.didNumber, { company: userData === null || userData === void 0 ? void 0 : userData.company_uuid, takenNow: takenNow.has(c.didNumber) });
                 }
             }
             const payload = {
@@ -1176,7 +1214,11 @@ class DidwwControllerOwn extends BaseController_1.default {
                 }
                 // Included number: the seat's plan already covers it, so the DID
                 // row is recorded at zero incremental cost to the customer.
-                const requestedData = Object.assign({}, req.body, { amount: 0 });
+                /*MCM_NUMBERS_ROUND3_V1*/
+                /* An included number costs nothing a month, whatever the
+                   request says: the row's monthly cost is stated here, now that
+                   a stated one is what the row keeps. */
+                const requestedData = Object.assign({}, req.body, { amount: 0, monthly_cost: 0 });
                 const orderResult = yield this.createOrderInternal([available_did_id], seat, requestedData);
                 if (!orderResult || orderResult.status !== 200 || !Array.isArray(orderResult.data) || orderResult.data.length === 0) {
                     return _super.sendError.call(this, res, "The carrier did not accept the order for this number. Nothing was charged and your included number is still available.");
@@ -1464,11 +1506,20 @@ class DidwwControllerOwn extends BaseController_1.default {
                    soft-deleted rows. Before this the carrier release happened here
                    immediately and the same row was released a second time by the
                    cron a month later. */
-                yield DIDNumber_1.default.update({ deleted_at: new Date(), forward_call_actions: null, settings: null, user_uuid: null }, { where: { did_number } });
-                yield User_1.default.update({ caller_id: null }, // Setting caller_id to null
-                { where: { caller_id: did_number } } // Matching records
-                );
-                return _super.sendSuccess.call(this, res, "Number released. It is kept for 30 days in case you need it back, then given back to the carrier.");
+                /*MCM_NUMBERS_ROUND3_V1*/
+                /* The row that was found on the caller's own account is the
+                   row that is marked - by its id, on that account. It was
+                   marked by its bare digits, which a number stored with a "+"
+                   never matched (so nothing was released, and the answer said
+                   it had been), and which would have matched another
+                   company's number stored without one. The caller IDs cleared
+                   are this company's, in both forms the number is written. */
+                yield DIDNumber_1.default.update({ deleted_at: new Date(), forward_call_actions: null, settings: null, user_uuid: null }, { where: { uuid: ownedNumber.uuid, company_uuid: releaseCompany } });
+                yield User_1.default.update({ caller_id: null }, { where: { company_uuid: releaseCompany, caller_id: releaseForms } });
+                /* What the person is told is true whatever the nightly job is
+                   set to do: a fax line is given back to its carrier; of a
+                   call number only what is certain is said. */
+                return _super.sendSuccess.call(this, res, numbersRound3.releasedSentence(faxSettlement.isFaxNumber(ownedNumber), faxSettlement.FAX_NUMBER_RELEASED));
             }
             return _super.sendError.call(this, res, "Invalid request");
         });
@@ -1608,12 +1659,24 @@ class DidwwControllerOwn extends BaseController_1.default {
             var _a, _b, _c;
             try {
                 const rawBody = req.body;
-                // Log the webhook
-                yield WholesaleApiLog_1.default.create({
-                    action: "Call Back Webhook",
-                    response_payload: rawBody,
-                    success: true,
-                });
+                /*MCM_NUMBERS_ROUND3_V1*/
+                /* A CARRIER'S CALLBACK, WITH NO SIGN-IN. It kept a copy of
+                   whatever anybody posted and then rewrote `did_numbers` rows
+                   by the order id in the body - and a body with no order id
+                   matched every row that has none. Nothing registers this
+                   address with the carrier any more (an order's number is
+                   known when the order is placed), so what is left is the
+                   least it must do safely (helpers/exposureStore:
+                   applyOrderCallback): act only on an order this platform
+                   placed, fill in a number only on a row that is still
+                   waiting for one - never rewrite a row that holds a number -
+                   and keep a copy only of a callback that is about an order of
+                   ours. The answer is the same whatever was done. */
+                const orderCallback = yield require("../../helpers/exposureStore").applyOrderCallback(rawBody, (given) => CommonHelper_1.default.normalizePurchasedDidNumber(given) || CommonHelper_1.default.addPlusIfNotExist(String(given !== null && given !== void 0 ? given : "")));
+                if (!orderCallback.ours) {
+                    res.status(200).send(require("../../helpers/exposure").CALLBACK_ANSWER);
+                    return;
+                }
                 // ----- SAFE VALIDATION -----
                 // if (!rawBody || !rawBody.id || !rawBody.order_id || !rawBody.did_number) {
                 //     console.error("❌ Webhook missing required fields:", rawBody);
@@ -1625,22 +1688,9 @@ class DidwwControllerOwn extends BaseController_1.default {
                 const did_order_id = String((_b = rawBody === null || rawBody === void 0 ? void 0 : rawBody.order_id) !== null && _b !== void 0 ? _b : "").trim();
                 const did_number = CommonHelper_1.default.normalizePurchasedDidNumber(rawBody.did_number) ||
                     CommonHelper_1.default.addPlusIfNotExist(String((_c = rawBody.did_number) !== null && _c !== void 0 ? _c : ""));
-                if (type && type == "modify_order_status") {
-                    const updateResult = yield DIDNumber_1.default.update({
-                        did_status_response: rawBody,
-                    }, {
-                        where: { did_order_id }
-                    });
-                }
-                else {
-                    // ----- UPDATE DB -----
-                    const updateResult = yield DIDNumber_1.default.update({
-                        did_number: did_number,
-                        did_id: did_id,
-                    }, {
-                        where: { did_order_id }
-                    });
-                }
+                /* (What was written here - by the order id alone, onto rows
+                   that already held a number - is now applyOrderCallback's,
+                   above.) */
                 res.status(200).send("Webhook received and processed ✅");
                 logger_1.Logger.info("DidwwControllerOwn", `Webhook callback processed. Updated DID: ${did_number}`);
             }
@@ -1666,6 +1716,15 @@ class DidwwControllerOwn extends BaseController_1.default {
             try {
                 const { packages_type, country_iso } = req.body;
                 const { email, company_uuid, uuid: user_uuid } = req.auth;
+                /*MCM_NUMBERS_ROUND3_V1*/
+                /* `packages_type` was written into the statement below as
+                   text. It is held to the shape a number type has - letters,
+                   digits, "_" and "-" - and anything else is refused before
+                   any statement is made; and what is left is handed to the
+                   statement as a value (below), not pasted into it. */
+                if (require("../../helpers/exposure").packageType(packages_type) === null) {
+                    return _super.sendError.call(this, res, require("../../helpers/exposure").UNKNOWN_NUMBER_TYPE, null, 422);
+                }
                 const getCompanyDetail = yield Company_1.default.findOne({ where: { uuid: company_uuid } });
                 // const packageRecord = await Package.findOne({
                 //     where: {
@@ -1679,13 +1738,14 @@ class DidwwControllerOwn extends BaseController_1.default {
                 const didCountryPackageCostModel = yield DidCountryModel_1.default.findOne({
                     where: {
                         country_code_iso2: country_iso,
-                        [sequelize_1.Op.and]: sequelize_1.Sequelize.literal(`
-                    JSON_CONTAINS(
-                        packages_cost,
-                        JSON_OBJECT('type', '${packages_type}'),
-                        '$'
-                    )
-                    `)
+                        /*MCM_NUMBERS_ROUND3_V1*/
+                        /* The same test, with the type handed to the
+                           statement as a VALUE - it is no longer part of the
+                           statement's text at all. (The path '$' - the whole
+                           document, which is what JSON_CONTAINS looks in when
+                           it is given no path - is left out: this library
+                           writes a "$" in a function's argument as "$$".) */
+                        [sequelize_1.Op.and]: sequelize_1.Sequelize.where(sequelize_1.Sequelize.fn("JSON_CONTAINS", sequelize_1.Sequelize.col("packages_cost"), sequelize_1.Sequelize.fn("JSON_OBJECT", "type", String(packages_type))), 1)
                     }
                 });
                 //Filter ONLY MONTHLY record
@@ -1731,3 +1791,4 @@ class DidwwControllerOwn extends BaseController_1.default {
    asked for on every Add Number open. Ported from the running build. */
 DidwwControllerOwn._groupTypeCache = null;
 exports.default = DidwwControllerOwn;
+/*MCM_NUMBERS_ROUND3_CUT ddf3913f18a2*/

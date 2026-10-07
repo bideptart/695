@@ -32,7 +32,15 @@ exports.MODULE_BY_PREFIX = [
     ["/api/call-queue", "phone_system_action.access.QUEUE"],
     ["/api/crm", "integration.IS_SHOW"],
     ["/api/zapier", "integration.IS_SHOW"],
-    ["/api/fax", "messages.access.FAX"],
+    /*MCM_NUMBERS_ROUND3_V1*/
+    /* /api/fax is NOT tied to a plan switch. It was tied to
+       `messages.access.FAX`, a switch in the plan's own tree - but fax is
+       sold as a licence on every plan that has a fax rate card, and buying
+       one turns on a different switch. The day PLAN_ENFORCE is set, every
+       fax route - the licence's own included - would have answered 403 to a
+       company that had bought fax on a plan whose tree says FAX false. Who
+       may use fax is decided where the licence is counted (helpers/
+       faxLicence). */
 ].sort((a, b) => b[0].length - a[0].length);
 function keyFor(path) {
     const p = String(path || "").split("?")[0];
@@ -120,3 +128,4 @@ function planEntitlementCheck(req, res) {
         }
     });
 }
+/*MCM_NUMBERS_ROUND3_CUT ddf3913f18a2*/

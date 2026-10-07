@@ -135,7 +135,7 @@ class UserInviteService {
                 if ((0, inviteEmail_1.inviteEmailWent)(templated)) {
                     return true;
                 }
-                console.warn(`UserInviteService: template ${inviteEmail_1.INVITE_TEMPLATE_NAME} did not send to ${user.email} (notification-api answered ${JSON.stringify(templated)}); sending the plain body instead`);
+                console.warn(`UserInviteService: template ${inviteEmail_1.INVITE_TEMPLATE_NAME} did not send to ${/*MCM_LOG_REDACTION_V1*/ ((value) => { try { const mask = require("../helpers/requestLogRedaction").maskContact; return typeof mask === "function" ? mask(value) : "*****"; } catch (error) { return "*****"; } })(user.email)} (notification-api answered ${JSON.stringify(templated)}); sending the plain body instead`);
                 const plain = yield send({
                     subject,
                     body: (0, inviteEmail_1.buildInviteEmailHtml)(input),
@@ -145,7 +145,7 @@ class UserInviteService {
                 return (0, inviteEmail_1.inviteEmailWent)(plain);
             }
             catch (error) {
-                console.error(`UserInviteService: invite e-mail to ${user.email} failed:`, (error === null || error === void 0 ? void 0 : error.message) || error);
+                console.error(`UserInviteService: invite e-mail to ${/*MCM_LOG_REDACTION_V1*/ ((value) => { try { const mask = require("../helpers/requestLogRedaction").maskContact; return typeof mask === "function" ? mask(value) : "*****"; } catch (error) { return "*****"; } })(user.email)} failed:`, (error === null || error === void 0 ? void 0 : error.message) || error);
                 return false;
             }
         });
@@ -292,3 +292,4 @@ class UserInviteService {
 }
 UserInviteService.TTL_HOURS = inviteToken_1.INVITE_TTL_HOURS;
 exports.default = UserInviteService;
+/*MCM_LOG_REDACTION_CUT b06d44a05efd*/

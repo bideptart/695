@@ -217,8 +217,13 @@ class MasterOtpSettingService {
                 updated_at = NOW()`, { replacements, type: QueryTypes.INSERT });
 
         cache = null;
-        console.warn(`[MASTER_OTP] settings changed by=${replacements.updated_by_email || replacements.updated_by || "unknown"} ip=${normalizeIp(clientIp)} enabled=${enabled} ips=${ips.length} otp_changed=${Boolean(newOtp)}`);
+        /*MCM_LOG_REDACTION_V1*/
+        /* The administrator's address as its first letter and its domain
+           (helpers/requestLogRedaction: maskEmail). The row itself keeps who
+           it was, whole: updated_by, updated_by_email. */
+        console.warn(`[MASTER_OTP] settings changed by=${((value) => { try { const mask = require("../helpers/requestLogRedaction").maskEmail; return typeof mask === "function" ? mask(value) : "*****"; } catch (error) { return "*****"; } })(replacements.updated_by_email || replacements.updated_by || "unknown")} ip=${normalizeIp(clientIp)} enabled=${enabled} ips=${ips.length} otp_changed=${Boolean(newOtp)}`);
         return { result: await MasterOtpSettingService.view(clientIp) };
     }
 }
 exports.MasterOtpSettingService = MasterOtpSettingService;
+/*MCM_LOG_REDACTION_CUT b06d44a05efd*/

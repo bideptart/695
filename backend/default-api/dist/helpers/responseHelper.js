@@ -18,7 +18,7 @@ if (!fs_1.default.existsSync(logDir)) {
 const ymdDate = new Date().toISOString().substring(0, 10);
 const logger = winston_1.default.createLogger({
     level: "info",
-    format: winston_1.default.format.combine(winston_1.default.format.timestamp(), winston_1.default.format.json()),
+    format: winston_1.default.format.combine(winston_1.default.format.timestamp(), winston_1.default.format.json(), /*MCM_NUMBERS_ROUND3_V1*/ require("./numbersRound3").redactedFormat(winston_1.default)),
     transports: [
         new winston_1.default.transports.File({
             filename: path_1.default.join(logDir, `errors-${ymdDate}.log`),
@@ -140,3 +140,4 @@ const notFound = (req, res, next) => {
     });
 };
 exports.notFound = notFound;
+/*MCM_NUMBERS_ROUND3_CUT ddf3913f18a2*/

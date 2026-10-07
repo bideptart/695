@@ -26,6 +26,7 @@ from person_endpoints import person_endpoints, render_bridge, describe as descri
 from toll_fraud import high_risk_refusal, international_limit_actions
 from consent_notice import notice_scope, should_play_notice
 from voicemail_inbox import unread_messages, inbox_actions
+from dnd_priority import is_priority_caller, dnd_schedule_active  # MCM_DND_PRIORITY
 from call_waiting import person_on_call, on_call_extensions, esl_api  # call waiting (10 Sep 2026); esl_api for park pickup (15 Sep)
 from mwi import (mailbox_accounts, handset_logins, sweep_counts, unread_count,
                  account_parts, query_account, push as mwi_push,
@@ -2821,7 +2822,8 @@ def busy_action_route(forwarding, own_ext):
         return None
 
 
-def person_call_plan(record, own_ext, company_seconds, internal=False, caller=None, domain=None):
+def person_call_plan(record, own_ext, company_seconds, internal=False, caller=None, domain=None,
+                     priority_from=None):  # MCM_DND_PRIORITY priority_from: a colleague's extension
     """What this person's own rules say about a direct call to them.
 
     `internal` is True when the caller is a colleague on this switch, which is
@@ -2843,6 +2845,10 @@ def person_call_plan(record, own_ext, company_seconds, internal=False, caller=No
     settings = _person_dict(record.get("settings"))
     forwarding = _person_dict(record.get("call_forwarding"))
     incoming = _person_dict(forwarding.get("incoming_calls"))
+    # MCM_DND_PRIORITY - a caller on this person's priority list (My Phone) gets past
+    # Do not disturb: the presence, the switch and the schedule. Forward all
+    # is still checked first for them. Unreadable list = nobody is let through.
+    priority = is_priority_caller(forwarding, caller or priority_from)
 
     # 0. Presence, set from the header menu and stored on this same record.
     #
@@ -2853,7 +2859,7 @@ def person_call_plan(record, own_ext, company_seconds, internal=False, caller=No
     # customer through, because being busy with work is not the same as being
     # unreachable by the people you are working for.
     presence = person_presence(forwarding)
-    if presence == PRESENCE_DND:
+    if presence == PRESENCE_DND and not priority:  # MCM_DND_PRIORITY
         plan["reroute"], plan["rule"] = _own_voicemail(own_ext), "do not disturb"
         return plan
     if presence == PRESENCE_BUSY and internal:
@@ -2877,11 +2883,15 @@ def person_call_plan(record, own_ext, company_seconds, internal=False, caller=No
     # 2. Do not disturb. Stored as a plain true by every screen today; an
     # enabled {type, value} block is read as a destination should one appear.
     dnd = forwarding.get("dnd")
-    if dnd is True or (isinstance(dnd, dict) and dnd.get("enabled")):
+    # MCM_DND_PRIORITY - the schedule counts as Do not disturb while it is in force.
+    dnd_on = dnd is True or (isinstance(dnd, dict) and dnd.get("enabled"))
+    scheduled = (not dnd_on) and dnd_schedule_active(forwarding, settings)
+    if (dnd_on or scheduled) and not priority:
         route = person_route(dnd, own_ext) if isinstance(dnd, dict) else None
         if not route or (route["type"] == "EXTENSION" and route["value"] == own_ext):
             route = _own_voicemail(own_ext)
-        plan["reroute"], plan["rule"] = route, "do not disturb"
+        plan["reroute"], plan["rule"] = route, (  # MCM_DND_PRIORITY
+            "do not disturb (schedule)" if scheduled else "do not disturb")
         return plan
 
     # 3. The person's own hours. Same judge as the company's; only a definite
@@ -4278,7 +4288,7 @@ def build_user_dialplan(params, user, domain, transfer=False):
             try:
                 internal_plan = person_call_plan(
                     person_record(company_uuid, dest_clean), dest_clean, ring_seconds,
-                    internal=True, domain=domain)
+                    internal=True, domain=domain, priority_from=caller_ext)  # MCM_DND_PRIORITY
                 internal_route = internal_plan.get("reroute")
             except Exception as e:
                 log("error", "person rules could not be judged for an internal call, "

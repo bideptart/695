@@ -4468,7 +4468,8 @@ class AIController extends BaseController_1.default {
                     if (did_uuids && did_uuids.length) {
                         for (let did_uuid of did_uuids) {
                             const did_number = yield DIDNumber_1.default.findOne({
-                                where: { uuid: did_uuid },
+                                /*MCM_NUMBERS_ROUND3_V1*/ /* the caller's company's numbers only */
+                                where: { uuid: did_uuid, company_uuid: require("../../helpers/exposureStore").callerCompany(userData) },
                                 attributes: ["uuid", "did_number"],
                             });
                             finalDids.push(did_number);
@@ -4993,6 +4994,22 @@ class AIController extends BaseController_1.default {
                             },
                         }));
                     }
+                    /*MCM_NUMBERS_ROUND3_V1*/
+                    /* The number must be the caller's company's. The call
+                       handling in the body was written onto the number with
+                       that uuid - ANY company's - so anybody signed in could
+                       send another company's calls wherever they liked.
+                       Another company's number is answered as one that is not
+                       there (helpers/exposureStore: ownNumber). */
+                    const ownNumber = yield require("../../helpers/exposureStore").ownNumber(userData, did_uuid);
+                    if (!ownNumber) {
+                        return response.status(422).send(new ResponseModel_1.ResponseModel({
+                            success: false,
+                            error: {
+                                message: require("../../helpers/exposure").NUMBER_NOT_FOUND,
+                            },
+                        }));
+                    }
                     // const forward_call_actions = agent?.data?.data?.result?.forward_call_actions
                     forward_call_actions.call_handling.business_hours = {
                         // "ai_forward_to": {
@@ -5010,9 +5027,9 @@ class AIController extends BaseController_1.default {
                         forward_call_actions: JSON.stringify(forward_call_actions),
                         site_uuid: (_a = forward_call_actions === null || forward_call_actions === void 0 ? void 0 : forward_call_actions.did_info) === null || _a === void 0 ? void 0 : _a.site,
                     }, {
-                        where: { uuid: did_uuid }, // Condition to match the record
+                        where: { uuid: ownNumber.uuid, company_uuid: ownNumber.company_uuid }, // Condition to match the record
                     });
-                    const savedAgent = yield AiMongoService_1.default.setAgentDid(userData, agentId, did_uuid);
+                    const savedAgent = yield AiMongoService_1.default.setAgentDid(userData, agentId, ownNumber.uuid);
                     return response.status(200).json({
                         success: true,
                         data: {
@@ -5063,11 +5080,12 @@ class AIController extends BaseController_1.default {
                             },
                         }));
                     }
-                    const findDid = yield DIDNumber_1.default.findOne({
-                        where: {
-                            uuid: did_uuid,
-                        },
-                    });
+                    /*MCM_NUMBERS_ROUND3_V1*/
+                    /* The caller's company's number, or none: this cleared the
+                       business-hours handling of any company's number. The id
+                       is plain text or it finds nothing - a list found any
+                       one of its members (helpers/exposureStore: ownNumber). */
+                    const findDid = yield require("../../helpers/exposureStore").ownNumber(userData, did_uuid);
                     if (!findDid) {
                         return response.status(422).send(new ResponseModel_1.ResponseModel({
                             success: false,
@@ -5086,7 +5104,7 @@ class AIController extends BaseController_1.default {
                     findDid.forward_call_actions =
                         JSON.stringify(forward_call_actions);
                     yield findDid.save();
-                    const savedAgent = yield AiMongoService_1.default.removeAgentDid(userData, agentId, did_uuid);
+                    const savedAgent = yield AiMongoService_1.default.removeAgentDid(userData, agentId, findDid.uuid);
                     return response.status(200).json({
                         success: true,
                         data: {
@@ -6338,7 +6356,8 @@ class AIController extends BaseController_1.default {
                     if (did_uuids && did_uuids.length) {
                         for (let did_uuid of did_uuids) {
                             const did_number = yield DIDNumber_1.default.findOne({
-                                where: { uuid: did_uuid },
+                                /*MCM_NUMBERS_ROUND3_V1*/ /* the caller's company's numbers only */
+                                where: { uuid: did_uuid, company_uuid: require("../../helpers/exposureStore").callerCompany(userData) },
                                 attributes: ["uuid", "did_number"],
                             });
                             finalDids.push(did_number);
@@ -6958,3 +6977,4 @@ AIController.FAQ_SOURCE_MAX_CHARS = 60000;
 AIController.MAX_REVIEW_FAQS_PER_SOURCE = 3;
 AIController.knowledgeReviewJobsInProgress = new Set();
 exports.default = AIController;
+/*MCM_NUMBERS_ROUND3_CUT ddf3913f18a2*/

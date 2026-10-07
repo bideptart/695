@@ -86,7 +86,12 @@ const chargeHeldAddons = (args) => __awaiter(void 0, void 0, void 0, function* (
            that were charged for - so the switches of the included ones are
            put back here. If that fails it is logged; the charge for the
            others still goes ahead. */
-        const pricedForPlan = yield faxLicenceStore.rowsForRenewal(plain, company.plan_uuid);
+        /*MCM_NUMBERS_ROUND3_V1*/
+        /* The plan being renewed ONTO, when the caller says which (the
+           renewal job does): "included" is asked of the plan the company is
+           on from now, not the one it is leaving. A caller that says nothing
+           is as before. */
+        const pricedForPlan = yield faxLicenceStore.rowsForRenewal(plain, args.plan_uuid || company.plan_uuid);
         const includedSwitches = faxLicence.includedSwitches(pricedForPlan);
         if (includedSwitches.length) {
             try {
@@ -162,3 +167,4 @@ const chargeHeldAddons = (args) => __awaiter(void 0, void 0, void 0, function* (
     }
 });
 exports.chargeHeldAddons = chargeHeldAddons;
+/*MCM_NUMBERS_ROUND3_CUT ddf3913f18a2*/

@@ -768,8 +768,14 @@ class DidController extends BaseController_1.default {
     getInventoryList(req, res) {
         return __awaiter(this, void 0, void 0, function* () {
             const stock = require("../../helpers/DidStockLifecycle");
-            return this.sendSuccess(res, globalResponse_1.default.SUCCESS, yield stock.list(DIDNumber_1.default.sequelize, req));
+            /*MCM_BACK_OFFICE_API_V1*/
+            /* Each number also says whether it is a fax line and, while it is
+               on a company's account, which company it is sold to. Nothing
+               the list said before is changed (helpers/backOfficeStore.
+               stockAnswer; one statement for the page, and it never throws). */
+            return this.sendSuccess(res, globalResponse_1.default.SUCCESS, yield require("../../helpers/backOfficeStore").stockAnswer(yield stock.list(DIDNumber_1.default.sequelize, req)));
         });
     }
 }
 exports.default = DidController;
+/*MCM_BACK_OFFICE_API_CUT 22b8deea0512*/

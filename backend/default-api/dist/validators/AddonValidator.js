@@ -12,7 +12,10 @@ const joi_1 = __importDefault(require("joi"));
  * that only means something as one of a fixed set of values.
  */
 const planOverrideSchema = joi_1.default.object({
-    plan_uuid: joi_1.default.string().uuid().required(),
+    /*MCM_PLAN_ID_V1*/
+    /* A plan id is a key, not a GUID (helpers/planId). The handler looks
+       every plan in the list up before it writes anything. */
+    plan_uuid: require("../helpers/planId").rule(joi_1.default).required(),
     state: joi_1.default.string().valid("INCLUDED", "ADD_ON", "NOT_AVAILABLE").required(),
     /* Only meaningful when state is ADD_ON; a plan-specific price different
        from the catalogue's own. Left null, the catalogue price applies. */
@@ -61,3 +64,4 @@ exports.addonListValidation = joi_1.default.object()
     sort_col: joi_1.default.string().optional(),
     sort_dir: joi_1.default.string().valid("ASC", "DESC", "asc", "desc").optional(),
 });
+/*MCM_PLAN_ID_CUT d27a5cc6c46b*/

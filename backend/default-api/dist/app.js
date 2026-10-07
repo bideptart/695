@@ -168,7 +168,12 @@ const corsOptions = {
 // app.use(cors(corsOptions));
 const accessLogStream = fs_1.default.createWriteStream("logs/api.log", { flags: "a" });
 const customFormat = ":method :url :status :response-time ms :res[content-length]";
-app.use((0, morgan_1.default)(customFormat, { stream: accessLogStream }));
+/*MCM_NUMBERS_ROUND3_V1*/
+/* logs/api.log carries every address as it arrived, query string and all. Each
+   line goes through the same redaction as logs/requests-<date>.log first
+   (helpers/requestLogRedaction, by way of helpers/numbersRound3). The file and
+   its open stream are the same ones; only the text written changes. */
+app.use((0, morgan_1.default)(customFormat, { stream: require("./helpers/numbersRound3").redactedStream(accessLogStream) }));
 app.use(express_1.default.static("public"));
 app.use(express_1.default.static(path_1.default.join(__dirname, "./", "resources")));
 app.use(express_1.default.urlencoded({ limit: "5mb", extended: true }));
@@ -309,8 +314,12 @@ const startServer = () => __awaiter(void 0, void 0, void 0, function* () {
     // Interactive API docs are for developers, not the public internet. Serve
     // them outside production, or in production only when SWAGGER_PUBLIC=true
     // is set deliberately. Otherwise the path does not exist (404).
-    if (String(process.env.ENVIRONMENT || "").toLowerCase() !== "production" ||
-        String(process.env.SWAGGER_PUBLIC || "").toLowerCase() === "true") {
+    /*MCM_NUMBERS_ROUND3_V1*/
+    /* Served ONLY when SWAGGER_PUBLIC=true is set, on purpose. They were also
+       served whenever ENVIRONMENT was anything but "production" - an empty or
+       mistyped ENVIRONMENT put every route, with its parameters, on the
+       public internet. Without the setting the path does not exist (404). */
+    if (String(process.env.SWAGGER_PUBLIC || "").trim().toLowerCase() === "true") {
         app.use("/api-docs", swagger_ui_express_1.default.serve, swagger_ui_express_1.default.setup(swaggerDocument));
     }
     const cronOptions = {
@@ -352,8 +361,9 @@ const startServer = () => __awaiter(void 0, void 0, void 0, function* () {
         /* Runs once per day at 00:10 UTC */
         node_cron_1.default.schedule("10 0 * * *", () => __awaiter(void 0, void 0, void 0, function* () {
             const cronHandle = new CronController_1.default();
-            yield cronHandle.didPlanRenewalCron();
-            yield cronHandle.renewPlanCron();
+            /* AUTOPAYMENT DISABLED 2026-10-06 on owner instruction - do not re-enable without asking */
+            /* yield cronHandle.didPlanRenewalCron(); */
+            /* yield cronHandle.renewPlanCron(); */
             yield cronHandle.azureTtsVoices();
             yield cronHandle.renewZohoWebhookSubscriptionsCron();
         }), cronOptions);
@@ -418,3 +428,4 @@ startServer();
 //   }
 // }
 // initializeNats();
+/*MCM_NUMBERS_ROUND3_CUT ddf3913f18a2*/

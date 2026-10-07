@@ -60,8 +60,13 @@ const claimFromInventory = (idOrNumber, companyUuid) => __awaiter(void 0, void 0
         const row = rows[0];
         if (!row)
             return null;
+        /*MCM_NUMBERS_ROUND3_V1*/
+        /* The row says whether THIS call is the one that sold it (the count of
+           rows it changed). The answer below - "this company already owns
+           it" - is a row that read `sold` before the call began, and must
+           never be mistaken for one, by whoever puts a claim back. */
         if (Number(affected) > 0)
-            return row;
+            return Object.assign(row, { taken_now: true });
         /* Not changed by us. Only treat it as ours if this company already owns
            it; anything else belongs to somebody else and must not be handed
            over a second time. */
@@ -85,18 +90,26 @@ const claimFromInventory = (idOrNumber, companyUuid) => __awaiter(void 0, void 0
 });
 exports.claimFromInventory = claimFromInventory;
 /** Put a number back, for a purchase that failed after the claim. */
-const returnToInventory = (didNumber) => __awaiter(void 0, void 0, void 0, function* () {
+/*MCM_NUMBERS_ROUND3_V1*/
+/* PUT BACK ONLY WHAT THIS ORDER TOOK. This set the stock row of the number
+   back to on-sale by the number alone, wherever the row read `sold` - which
+   is also what the row of a number its company bought long ago reads. An
+   order that named a stock number the company already had, beside a carrier
+   number, put the customer's live number back on sale. `taken` says whose
+   order it was and whether the claim itself took the number; a number that
+   any number row holds - on an account, or released - is left where it is
+   (helpers/numbersRound3Store: putBackOnShelf). Called with no `taken`, it
+   puts nothing back. */
+const returnToInventory = (didNumber, taken) => __awaiter(void 0, void 0, void 0, function* () {
     const digits = String(didNumber || "").replace(/[^0-9]/g, "");
     if (!digits)
         return;
     try {
-        yield database_1.sequelize.query(`UPDATE did_inventory
-                SET status = 'free', company_uuid = NULL, sold_at = NULL,
-                    held_until = NULL, held_by = NULL
-              WHERE did_number = :number AND status = 'sold'`, { replacements: { number: digits }, type: sequelize_1.QueryTypes.UPDATE });
+        yield require("./numbersRound3Store").putBackOnShelf(digits, taken);
     }
     catch (error) {
         console.error("[did-inventory] could not return number to stock:", error && error.message);
     }
 });
 exports.returnToInventory = returnToInventory;
+/*MCM_NUMBERS_ROUND3_CUT ddf3913f18a2*/

@@ -1,0 +1,16 @@
+{
+ "cut": "22b8deea0512",
+ "files": {
+  "controllers/Admin/AdminAddonController.js": "79037c75614d0ed6ee2b7962ea74e6f865da62c90dd1838c71f51c0ee460d184",
+  "controllers/Admin/BackOfficeController.js": "036a902de0c8d89eccc5850114d8b0e5cfc4f848ddf3c47eed6ba83bf4554a4b",
+  "controllers/Admin/DidController.js": "0ab75114f2496cc6931960862ae1fcaa9c3d842d3f025e30472442eca5ade973",
+  "controllers/Admin/PlansController.js": "f42e97a1312b547958388e9c001eb29b23fcabc45c0bdaf74286df00a3fdad49",
+  "controllers/PlanController.js": "3b756f926661618ca357192f9d180b944f833fdbeef31662f5285fdd16100915",
+  "helpers/backOffice.js": "67f4c56bf8a00d4eb1c0f15519f6b28eed3c0a4351efc17353719ec1d23c8126",
+  "helpers/backOfficeStore.js": "3198647de48b0320363d6ef0432e82c10bc90fcdc7d358a277871a1de10b292d",
+  "routers/Admin/companyOverviewRoute.js": "caa8b39f97a85dbb583dd2b683ae11b5121c09e7216dc15af9d4046c0da07cdf",
+  "routers/Admin/faxLinesRoute.js": "9e0055d67a000a17fcaa31d677210cd5350931f73dbf30822bd99825f437b1e4",
+  "routers/Admin/index.js": "88b9c4f496dc5f170b2a14775a7f217dc44bb40cf32f1a2e8d18ead1377b1891"
+ },
+ "marker": "MCM_BACK_OFFICE_API_V1"
+}

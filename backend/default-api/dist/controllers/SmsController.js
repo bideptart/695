@@ -642,7 +642,7 @@ class SmsController extends BaseController_1.BaseController {
                 const dbName = companyUuid ? yield (0, companySection_1.dbNameForCompany)(companyUuid) : "";
                 const messaging = dbName ? yield (0, companySection_1.readCompanySection)(dbName, companyUuid, "company_messaging", String((owner === null || owner === void 0 ? void 0 : owner.uuid) || "")) : null;
                 if (!(0, companySection_1.smsAllowedFrom)(messaging)) {
-                    console.warn(`[SMS_OFF] inbound dropped: texting is off for company=${companyUuid} from=${decodedData === null || decodedData === void 0 ? void 0 : decodedData.SMS_SRC_ADDR} to=${decodedData === null || decodedData === void 0 ? void 0 : decodedData.SMS_DST_ADDR} keyword=${keyword || "none"}`);
+                    console.warn(`[SMS_OFF] inbound dropped: texting is off for company=${companyUuid} from=${/*MCM_LOG_REDACTION_V1*/ ((value) => { try { const mask = require("../helpers/requestLogRedaction").maskContact; return typeof mask === "function" ? mask(value) : "*****"; } catch (error) { return "*****"; } })(decodedData === null || decodedData === void 0 ? void 0 : decodedData.SMS_SRC_ADDR)} to=${((value) => { try { const mask = require("../helpers/requestLogRedaction").maskContact; return typeof mask === "function" ? mask(value) : "*****"; } catch (error) { return "*****"; } })(decodedData === null || decodedData === void 0 ? void 0 : decodedData.SMS_DST_ADDR)} keyword=${keyword || "none"}`);
                     return response.status(200).json({ decodedData: decodedData, dropped: true, reason: "texting_off" });
                 }
                 /* The SMS service opens the company's own database to store the
@@ -659,7 +659,7 @@ class SmsController extends BaseController_1.BaseController {
                    STOP/START above are still honoured first. */
                 const block = dbName ? yield (0, blockedNumbers_1.blockFor)(dbName, companyUuid, decodedData === null || decodedData === void 0 ? void 0 : decodedData.SMS_SRC_ADDR, String((owner === null || owner === void 0 ? void 0 : owner.uuid) || ""), decodedData === null || decodedData === void 0 ? void 0 : decodedData.SMS_DST_ADDR) : null;
                 if (block) {
-                    console.warn(`[SMS_BLOCKED] inbound dropped: sender is blocked company=${companyUuid} from=${decodedData === null || decodedData === void 0 ? void 0 : decodedData.SMS_SRC_ADDR} to=${decodedData === null || decodedData === void 0 ? void 0 : decodedData.SMS_DST_ADDR} block=${block === null || block === void 0 ? void 0 : block._id} kind=${block === null || block === void 0 ? void 0 : block.kind} line=${block === null || block === void 0 ? void 0 : block.line}`);
+                    console.warn(`[SMS_BLOCKED] inbound dropped: sender is blocked company=${companyUuid} from=${/*MCM_LOG_REDACTION_V1*/ ((value) => { try { const mask = require("../helpers/requestLogRedaction").maskContact; return typeof mask === "function" ? mask(value) : "*****"; } catch (error) { return "*****"; } })(decodedData === null || decodedData === void 0 ? void 0 : decodedData.SMS_SRC_ADDR)} to=${((value) => { try { const mask = require("../helpers/requestLogRedaction").maskContact; return typeof mask === "function" ? mask(value) : "*****"; } catch (error) { return "*****"; } })(decodedData === null || decodedData === void 0 ? void 0 : decodedData.SMS_DST_ADDR)} block=${block === null || block === void 0 ? void 0 : block._id} kind=${block === null || block === void 0 ? void 0 : block.kind} line=${block === null || block === void 0 ? void 0 : block.line}`);
                     return response.status(200).json({ decodedData: decodedData, dropped: true, reason: "blocked" });
                 }
                 /* MCM_PERSON_NOTIFY_V1: the number owner's own "SMS Notifications"
@@ -730,11 +730,11 @@ class SmsController extends BaseController_1.BaseController {
                 return;
             const text = keyword === "stop" ? smsMessagingRules_1.STOP_REPLY : keyword === "start" ? smsMessagingRules_1.START_REPLY : (0, companySection_1.helpReplyFrom)(messaging);
             if (!text) {
-                console.warn(`[SMS_KEYWORD] help from ${to} to ${from}: no HELP reply saved under Company > Messaging, nothing sent`);
+                console.warn(`[SMS_KEYWORD] help from ${/*MCM_LOG_REDACTION_V1*/ ((value) => { try { const mask = require("../helpers/requestLogRedaction").maskContact; return typeof mask === "function" ? mask(value) : "*****"; } catch (error) { return "*****"; } })(to)} to ${((value) => { try { const mask = require("../helpers/requestLogRedaction").maskContact; return typeof mask === "function" ? mask(value) : "*****"; } catch (error) { return "*****"; } })(from)}: no HELP reply saved under Company > Messaging, nothing sent`);
                 return;
             }
             if (!(yield (0, smsMessagingRules_1.replyAllowedOnce)(companyUuid, from, to, keyword))) {
-                console.warn(`[SMS_KEYWORD] ${keyword} from ${to} to ${from}: already answered within the hour, nothing sent`);
+                console.warn(`[SMS_KEYWORD] ${keyword} from ${/*MCM_LOG_REDACTION_V1*/ ((value) => { try { const mask = require("../helpers/requestLogRedaction").maskContact; return typeof mask === "function" ? mask(value) : "*****"; } catch (error) { return "*****"; } })(to)} to ${((value) => { try { const mask = require("../helpers/requestLogRedaction").maskContact; return typeof mask === "function" ? mask(value) : "*****"; } catch (error) { return "*****"; } })(from)}: already answered within the hour, nothing sent`);
                 return;
             }
             const dbName = yield (0, companySection_1.dbNameForCompany)(companyUuid);
@@ -755,7 +755,7 @@ class SmsController extends BaseController_1.BaseController {
             };
             yield this.sendSms(fakeRequest, fakeResponse);
             const failed = status >= 400 || (body === null || body === void 0 ? void 0 : body.success) === false;
-            console.warn(`[SMS_KEYWORD] ${keyword} ${failed ? "reply refused" : "replied"} from=${from} to=${to} status=${status}${failed ? " reason=" + JSON.stringify(((_c = body === null || body === void 0 ? void 0 : body.error) === null || _c === void 0 ? void 0 : _c.message) || (body === null || body === void 0 ? void 0 : body.message) || "") : ""}`);
+            console.warn(`[SMS_KEYWORD] ${keyword} ${failed ? "reply refused" : "replied"} from=${/*MCM_LOG_REDACTION_V1*/ ((value) => { try { const mask = require("../helpers/requestLogRedaction").maskContact; return typeof mask === "function" ? mask(value) : "*****"; } catch (error) { return "*****"; } })(from)} to=${((value) => { try { const mask = require("../helpers/requestLogRedaction").maskContact; return typeof mask === "function" ? mask(value) : "*****"; } catch (error) { return "*****"; } })(to)} status=${status}${failed ? " reason=" + JSON.stringify(((_c = body === null || body === void 0 ? void 0 : body.error) === null || _c === void 0 ? void 0 : _c.message) || (body === null || body === void 0 ? void 0 : body.message) || "") : ""}`);
         });
         this.sendVoicemail = (request, response) => __awaiter(this, void 0, void 0, function* () {
             var _b, _c, _d, _e, _f;
@@ -2395,6 +2395,7 @@ SmsController.notifyInboundSms = (owner, decodedData, dbName) => __awaiter(void 
     notes.push(`person's choice: ${choice.saved ? "saved" : "default"}`);
     if ((_b = plan.why) === null || _b === void 0 ? void 0 : _b.length)
         notes.push(...plan.why);
-    console.log(`[SMS_NOTIFY] inbound to=${to} ext=${extension || "?"} from=${from || "unknown"} ${sent}${notes.length ? " (" + notes.join("; ") + ")" : ""}`);
+    /*MCM_LOG_REDACTION_V1*/ console.log(`[SMS_NOTIFY] inbound to=${((value) => { try { const mask = require("../helpers/requestLogRedaction").maskContact; return typeof mask === "function" ? mask(value) : "*****"; } catch (error) { return "*****"; } })(to)} ext=${extension || "?"} from=${((value) => { try { const mask = require("../helpers/requestLogRedaction").maskContact; return typeof mask === "function" ? mask(value) : "*****"; } catch (error) { return "*****"; } })(from || "unknown")} ${sent}${notes.length ? " (" + notes.join("; ") + ")" : ""}`);
     return sent;
 });
+/*MCM_LOG_REDACTION_CUT b06d44a05efd*/

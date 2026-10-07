@@ -354,9 +354,10 @@ class VoicemailProcessController {
             catch (e) {
                 result.notes.push(`email failed: ${String(((_f = (_e = e === null || e === void 0 ? void 0 : e.response) === null || _e === void 0 ? void 0 : _e.data) === null || _f === void 0 ? void 0 : _f.message) || e.message).slice(0, 200)}`);
             }
-            console.log(`voicemail-process ${callUuid}: to_text=${decision.on ? "on" : "off"} (${decision.source}) transcript=${result.transcript ? result.transcript.length + " chars" : "none"} emailed=${result.emailed_to || "no"} sent=${result.sent || "none"} ${result.notes.join("; ")}`);
+            console.log(`voicemail-process ${callUuid}: to_text=${decision.on ? "on" : "off"} (${decision.source}) transcript=${result.transcript ? result.transcript.length + " chars" : "none"} emailed=${/*MCM_LOG_REDACTION_V1*/ ((value) => { try { const mask = require("../../helpers/requestLogRedaction").maskContact; return typeof mask === "function" ? mask(value) : "*****"; } catch (error) { return "*****"; } })(result.emailed_to || "no")} sent=${result.sent || "none"} ${result.notes.join("; ")}`);
             return res.status(200).json({ success: true, data: result });
         });
     }
 }
 exports.default = VoicemailProcessController;
+/*MCM_LOG_REDACTION_CUT b06d44a05efd*/

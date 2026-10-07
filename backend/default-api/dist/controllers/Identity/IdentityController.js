@@ -360,11 +360,12 @@ class IdentityController extends BaseController_1.default {
                 if (!uuid) {
                     return _super.sendError.call(this, res, "Please provide uuid");
                 }
-                const identityExist = yield IdentityModel_1.default.findOne({ where: { identity_id: uuid } });
+                /*MCM_NUMBERS_ROUND3_V1*/ /* the caller's company's identity, or none */
+                const identityExist = yield require("../../helpers/exposureStore").ownRow(req, IdentityModel_1.default, { identity_id: uuid });
                 if (!identityExist) {
                     return _super.sendError.call(this, res, "The provided identity ID does not exist.");
                 }
-                const response = yield (0, DidwwHelper_1.callDidwwRequestWholeSaleApi)(`identity/update`, Object.assign({}, requestData));
+                const response = yield (0, DidwwHelper_1.callDidwwRequestWholeSaleApi)(`identity/update`, Object.assign({}, requestData, { uuid: identityExist.identity_id }));
                 const updateResponse = yield identityExist.update({ identity: restpayload });
                 return _super.sendSuccess.call(this, res, "identity updated successfully", { rows: updateResponse });
             }
@@ -390,9 +391,12 @@ class IdentityController extends BaseController_1.default {
             var _a, _b, _c, _d;
             try {
                 const { identity_id } = req.params;
-                const result = yield IdentityModel_1.default.findOne({
-                    where: { identity_id },
-                });
+                /*MCM_NUMBERS_ROUND3_V1*/
+                /* The caller's company's identity, or none. It was found by
+                   its id alone: anybody signed in could delete any company's
+                   identity - at the carrier too - with its addresses and its
+                   proof files. */
+                const result = yield require("../../helpers/exposureStore").ownRow(req, IdentityModel_1.default, { identity_id });
                 if (result) {
                     const linkedDidCount = yield DIDNumber_1.default.count({
                         where: {
@@ -458,9 +462,8 @@ class IdentityController extends BaseController_1.default {
             var _a, _b;
             try {
                 const { address_id } = req.params;
-                const result = yield IdentityAddressModel_1.default.findOne({
-                    where: { address_id },
-                });
+                /*MCM_NUMBERS_ROUND3_V1*/ /* the caller's company's address, or none */
+                const result = yield require("../../helpers/exposureStore").ownRow(req, IdentityAddressModel_1.default, { address_id });
                 if (result) {
                     const linkedDidCount = yield DIDNumber_1.default.count({
                         where: {
@@ -527,11 +530,12 @@ class IdentityController extends BaseController_1.default {
                 if (!identity_id) {
                     return _super.sendError.call(this, res, "Plese provide identity id.");
                 }
-                const identityExist = yield IdentityModel_1.default.findOne({ where: { identity_id } });
+                /*MCM_NUMBERS_ROUND3_V1*/ /* the caller's company's identity, or none */
+                const identityExist = yield require("../../helpers/exposureStore").ownRow(req, IdentityModel_1.default, { identity_id });
                 if (!identityExist) {
                     return _super.sendError.call(this, res, "The provided identity ID does not exist.");
                 }
-                const response = yield (0, DidwwHelper_1.callDidwwRequestWholeSaleApi)(`identity/address/add`, Object.assign({}, req.body));
+                const response = yield (0, DidwwHelper_1.callDidwwRequestWholeSaleApi)(`identity/address/add`, Object.assign({}, req.body, { identity_id: identityExist.identity_id }));
                 // ----------------------------------------------------
                 // Create in local DB ONLY IF STATUS == 200
                 // ----------------------------------------------------
@@ -574,17 +578,23 @@ class IdentityController extends BaseController_1.default {
                     return _super.sendError.call(this, res, "Please provide identity_id and address_id.");
                 }
                 // Check identity exists
-                const identityExist = yield IdentityModel_1.default.findOne({ where: { identity_id } });
+                /*MCM_NUMBERS_ROUND3_V1*/ /* the caller's company's identity, or none */
+                const identityExist = yield require("../../helpers/exposureStore").ownRow(req, IdentityModel_1.default, { identity_id });
                 if (!identityExist) {
                     return _super.sendError.call(this, res, "The provided identity ID does not exist.");
                 }
                 // Check address exists locally
-                const identityAddressExist = yield IdentityAddressModel_1.default.findOne({ where: { address_id } });
+                /*MCM_NUMBERS_ROUND3_V1*/ /* the caller's company's address, or none */
+                const identityAddressExist = yield require("../../helpers/exposureStore").ownRow(req, IdentityAddressModel_1.default, { address_id });
                 if (!identityAddressExist) {
                     return _super.sendError.call(this, res, "The provided address ID does not exist.");
                 }
                 // Payload expected by API
-                const payload = Object.assign({ uuid: address_id, identity_id }, addressData);
+                /*MCM_NUMBERS_ROUND3_V1*/
+                /* The two ids LAST, and from the rows that were found: the rest
+                   of the body came after them, so a `uuid` in it replaced the
+                   address that had been checked with any address at all. */
+                const payload = Object.assign({}, addressData, { uuid: identityAddressExist.address_id, identity_id: identityExist.identity_id });
                 // Call Remote UPDATE API
                 const response = yield (0, DidwwHelper_1.callDidwwRequestWholeSaleApi)(`identity/address/update`, payload);
                 // Update ONLY if success
@@ -656,13 +666,14 @@ class IdentityController extends BaseController_1.default {
                 if (!validTypes.includes(statusValue)) {
                     return _super.sendError.call(this, res, `Invalid type. Please select 'identity' or 'address'.`);
                 }
-                const identity = yield IdentityModel_1.default.findOne({ where: { identity_id } });
+                /*MCM_NUMBERS_ROUND3_V1*/ /* the caller's company's identity, or none */
+                const identity = yield require("../../helpers/exposureStore").ownRow(req, IdentityModel_1.default, { identity_id });
                 if (!identity) {
                     return _super.sendError.call(this, res, `The provided identity ID does not exist.`);
                 }
                 // ✅ Build multipart form
                 const formData = new form_data_1.default();
-                formData.append("identity_id", identity_id);
+                formData.append("identity_id", identity.identity_id);
                 // ✅ Append proof_type_id[] correctly
                 proof_type_id.forEach((idVal) => {
                     formData.append("proof_type_id[]", idVal);
@@ -732,18 +743,20 @@ class IdentityController extends BaseController_1.default {
                 if (!validTypes.includes(type)) {
                     return _super.sendError.call(this, res, `Invalid type. Please select ${validTypes}.`);
                 }
-                const identity = yield IdentityModel_1.default.findOne({ where: { identity_id } });
+                /*MCM_NUMBERS_ROUND3_V1*/ /* the caller's company's identity, or none */
+                const identity = yield require("../../helpers/exposureStore").ownRow(req, IdentityModel_1.default, { identity_id });
                 if (!identity) {
                     return _super.sendError.call(this, res, `The provided identity ID does not exist.`);
                 }
-                const address = yield IdentityAddressModel_1.default.findOne({ where: { address_id } });
+                /*MCM_NUMBERS_ROUND3_V1*/ /* the caller's company's address, or none */
+                const address = yield require("../../helpers/exposureStore").ownRow(req, IdentityAddressModel_1.default, { address_id });
                 if (!address) {
                     return _super.sendError.call(this, res, `The provided address ID does not exist.`);
                 }
                 // ✅ Build multipart form
                 const formData = new form_data_1.default();
-                formData.append("identity_id", identity_id);
-                formData.append("address_id", address_id);
+                formData.append("identity_id", identity.identity_id);
+                formData.append("address_id", address.address_id);
                 // ✅ Append proof_type_id[] correctly
                 proof_type_id.forEach((idVal) => {
                     formData.append("proof_type_id[]", idVal);
@@ -799,13 +812,12 @@ class IdentityController extends BaseController_1.default {
                 if (!validTypes.includes((0, request_1.getString)(type))) {
                     return _super.sendError.call(this, res, `Invalid type. Please select ${validTypes}.`);
                 }
-                const proof = yield IdentityProofModel_1.default.findOne({
-                    where: {
-                        [sequelize_1.Op.or]: [
-                            { proof_id }, // match proof_id
-                            { uuid: proof_id } // OR match uuid with same incoming value
-                        ]
-                    }
+                /*MCM_NUMBERS_ROUND3_V1*/ /* the caller's company's proof, or none */
+                const proof = yield require("../../helpers/exposureStore").ownRow(req, IdentityProofModel_1.default, {
+                    [sequelize_1.Op.or]: [
+                        { proof_id }, // match proof_id
+                        { uuid: proof_id } // OR match uuid with same incoming value
+                    ]
                 });
                 if (!proof) {
                     return _super.sendError.call(this, res, `The provided proof ID does not exist.`);
@@ -900,13 +912,14 @@ class IdentityController extends BaseController_1.default {
                 if (!validTypes.includes(type)) {
                     return _super.sendError.call(this, res, `Invalid type. Please select ${validTypes}`);
                 }
-                const identity = yield IdentityModel_1.default.findOne({ where: { identity_id } });
+                /*MCM_NUMBERS_ROUND3_V1*/ /* the caller's company's identity, or none */
+                const identity = yield require("../../helpers/exposureStore").ownRow(req, IdentityModel_1.default, { identity_id });
                 if (!identity) {
                     return _super.sendError.call(this, res, `The provided identity ID does not exist.`);
                 }
                 // ✅ Build multipart form
                 const formData = new form_data_1.default();
-                formData.append("identity_id", identity_id);
+                formData.append("identity_id", identity.identity_id);
                 // ✅ Append proof_type_id[] correctly
                 supporting_document_template_id.forEach((idVal) => {
                     formData.append("supporting_document_template_id[]", idVal);
@@ -971,11 +984,27 @@ class IdentityController extends BaseController_1.default {
             try {
                 const { did_id, identity_id, address_id, did_number, callBack_url } = req.body;
                 const { uuid: user_uuid } = req.auth;
+                /*MCM_NUMBERS_ROUND3_V1*/
+                /* The caller's company's number, or none. It was found by the
+                   number alone, and the carrier was then asked to put the
+                   identity on it - another company's number included. */
                 const didResult = yield DIDNumber_1.default.findOne({
-                    where: { did_number },
+                    where: { did_number: require("../../helpers/exposureStore").plainId(did_number), company_uuid: require("../../helpers/exposureStore").callerCompany(req) },
                 });
                 if (!didResult) {
                     return _super.sendError.call(this, res, "Didnumber not found");
+                }
+                /* ...and the identity and the address put on it are the
+                   caller's company's own (Z4): the carrier was handed
+                   whatever ids the body named - another company's verified
+                   identity could be put on the caller's number. */
+                const ownIdentity = yield require("../../helpers/exposureStore").ownRow(req, IdentityModel_1.default, { identity_id });
+                if (!ownIdentity) {
+                    return _super.sendError.call(this, res, "The provided identity ID does not exist.");
+                }
+                const ownAddress = yield require("../../helpers/exposureStore").ownRow(req, IdentityAddressModel_1.default, { address_id });
+                if (!ownAddress) {
+                    return _super.sendError.call(this, res, "The provided address ID does not exist.");
                 }
                 // return super.sendSuccess(res, "Did identity assigned successfully");
                 const orderstatus = yield (0, DidwwHelper_1.callDidwwRequestWholeSaleApi)(`did/order/status`, { order_id: didResult === null || didResult === void 0 ? void 0 : didResult.did_order_id });
@@ -984,7 +1013,7 @@ class IdentityController extends BaseController_1.default {
                 }
                 const order_id = (_a = orderstatus === null || orderstatus === void 0 ? void 0 : orderstatus.data) === null || _a === void 0 ? void 0 : _a.uuid; //uuid of did numbers table form wholesale
                 // return super.sendSuccess(res, "Didnumber order  found", orderstatus?.data?.uuid)
-                const addressVerificationsPostResp = yield (0, DidwwHelper_1.callDidwwRequestWholeSaleApi)(`did/assign/identity/address`, Object.assign(Object.assign({}, req.body), { did_id: order_id }));
+                const addressVerificationsPostResp = yield (0, DidwwHelper_1.callDidwwRequestWholeSaleApi)(`did/assign/identity/address`, Object.assign(Object.assign({}, req.body), { did_id: order_id, did_number: didResult.did_number, identity_id: ownIdentity.identity_id, address_id: ownAddress.address_id }));
                 //return super.sendSuccess(res, "Didnumber order  found", addressVerificationsPostResp)
                 if (addressVerificationsPostResp.status === 200) {
                     const addressVerificationsPostData = addressVerificationsPostResp === null || addressVerificationsPostResp === void 0 ? void 0 : addressVerificationsPostResp.data[0];
@@ -1032,12 +1061,22 @@ class IdentityController extends BaseController_1.default {
         return __awaiter(this, void 0, void 0, function* () {
             try {
                 const requestData = req.body;
-                const address_verification_id = requestData.address_verification_id;
+                /*MCM_NUMBERS_ROUND3_V1*/
+                /* A CARRIER'S CALLBACK, WITH NO SIGN-IN - and nothing in a
+                   request proves it is the carrier's. It kept a copy of
+                   whatever anybody posted, whether or not it named anything
+                   of ours. It is held to the one thing that can be checked:
+                   the verification it names must be one THIS platform
+                   started (helpers/exposureStore: startedVerification). One
+                   that is not is answered as ever, changes nothing and is not
+                   kept. */
+                const result = yield require("../../helpers/exposureStore").startedVerification(requestData);
+                if (!result) {
+                    return _super.sendSuccess.call(this, res, "callback recived");
+                }
+                const address_verification_id = result.address_verification_id;
                 const status = requestData === null || requestData === void 0 ? void 0 : requestData.status;
                 const reject_reasons = requestData.reject_reason;
-                const result = yield didAdressVerificationModel_1.default.findOne({
-                    where: { address_verification_id },
-                });
                 if (result) {
                     const addressVerifcationData = {
                         address_verification_id,
@@ -1206,3 +1245,4 @@ class IdentityController extends BaseController_1.default {
     }
 }
 exports.default = IdentityController;
+/*MCM_NUMBERS_ROUND3_CUT ddf3913f18a2*/

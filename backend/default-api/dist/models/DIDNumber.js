@@ -238,4 +238,19 @@ DIDNumber.addHook("beforeBulkCreate", (instances) => __awaiter(void 0, void 0, v
         instance.owner_uuid = owner.owner_uuid;
     }
 }));
+/*MCM_NUMBERS_ROUND3_V1*/
+/* A NUMBER THAT IS ON AN ACCOUNT IS NOT ON SALE. Before a number row is
+   written - by any of the purchase paths, one row or several - the number's
+   row in the platform's own stock (did_inventory), if it has one, is taken for
+   the row's company again, in the same transaction, and read back: a number
+   the stock says is sold to ANOTHER company is not written, and the order's
+   line fails as "That number has just been taken." A number bought at the
+   carrier has no stock row, and this changes nothing for it. */
+DIDNumber.addHook("beforeCreate", "stockRowIsTheirs", (instance, options) => require("../helpers/numbersRound3Store").holdStockRow(instance, options));
+DIDNumber.addHook("beforeBulkCreate", "stockRowsAreTheirs", (instances, options) => __awaiter(void 0, void 0, void 0, function* () {
+    for (const instance of instances) {
+        yield require("../helpers/numbersRound3Store").holdStockRow(instance, options);
+    }
+}));
 exports.default = DIDNumber;
+/*MCM_NUMBERS_ROUND3_CUT ddf3913f18a2*/

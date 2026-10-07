@@ -32,8 +32,13 @@ class BillingController extends BaseController_1.default {
             const limit = parseInt((_a = req.body.limit) !== null && _a !== void 0 ? _a : "25"); // Directly parsing req.body.limit
             const offset = (parseInt(page !== null && page !== void 0 ? page : "1") - 1) * limit;
             let where = { company_uuid };
-            if (filter.length > 0) {
-                filter.forEach(({ key, value }) => {
+            /*MCM_NUMBERS_ROUND3_V1*/
+            /* The same as the numbers list: { key: "company_uuid", value: "" }
+               answered every company's payments. The filter may name only a
+               column of the bill that is searched by (helpers/exposure:
+               listFilter, BILLING_LIST_COLUMNS - the portal sends bill_no). */
+            {
+                require("../helpers/exposure").listFilter(filter, require("../helpers/exposure").BILLING_LIST_COLUMNS).forEach(({ key, value }) => {
                     where[key] = { [sequelize_1.Op.like]: `%${value}%` };
                 });
             }
@@ -78,9 +83,13 @@ class BillingController extends BaseController_1.default {
                 offset,
                 where,
                 order: sort_col ? [[sort_col, sort_dir]] : [],
-                attributes: {
-                    exclude: ["id"], // Exclude company_uuid from the result
-                },
+                /*MCM_NUMBERS_ROUND3_V1*/
+                /* The columns the billing screens read, and no others
+                   (helpers/exposure: BILLING_LIST_SHOWN). Every column of the
+                   payment was answered - the provider's charge id and
+                   payment-method id, the address it was paid from - to any
+                   member of the company. */
+                attributes: [...require("../helpers/exposure").BILLING_LIST_SHOWN],
                 include
             };
             // Execute query
@@ -91,3 +100,4 @@ class BillingController extends BaseController_1.default {
     }
 }
 exports.default = BillingController;
+/*MCM_NUMBERS_ROUND3_CUT ddf3913f18a2*/

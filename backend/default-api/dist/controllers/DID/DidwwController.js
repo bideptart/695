@@ -27,6 +27,8 @@ const commonUtils_1 = require("../../utils/commonUtils");
 const inputSecurity_1 = require("../../utils/inputSecurity");
 /*MCM_FAX_RELEASE_V1*/
 const faxSettlement = require("../../helpers/faxSettlement");
+/*MCM_NUMBERS_ROUND3_V1*/
+const numbersRound3 = require("../../helpers/numbersRound3");
 class DidwwController extends BaseController_1.default {
     constructor() {
         super();
@@ -540,21 +542,37 @@ class DidwwController extends BaseController_1.default {
                    from Numbers > Released for 30 days, and given back to
                    Telnyx by the nightly job after that. No carrier is called
                    here. Only this one row, on this one account. */
-                if (faxSettlement.isFaxNumber(ownedNumber)) {
+                /*MCM_NUMBERS_ROUND3_V1*/
+                /* EVERY number is released this way now, not only a fax line.
+
+                   A call number used to be terminated at the carrier here,
+                   at once, and then marked by its bare digits - but numbers
+                   are stored with a "+", so the row stayed live: the number
+                   was gone at the carrier and still on the account, shown,
+                   assigned and renewed. And the portal told the person they
+                   had 30 days and an Undo, which was the other handler's
+                   promise, not this one's.
+
+                   One state for a released number: out of service now (this
+                   one row, found on the caller's own account above, in either
+                   stored form), kept for 30 days, restorable from Numbers >
+                   Released, and given back to its carrier by the nightly job
+                   after that, once (CronController) - a fax line always, a
+                   call number when that has been switched on. No carrier is
+                   called here, so there is nothing for Undo to bring back
+                   that the carrier has let go. */
+                {
                     yield DIDNumber_1.default.update({ deleted_at: new Date(), forward_call_actions: null, settings: null, user_uuid: null }, { where: { uuid: ownedNumber.uuid, company_uuid: releaseCompany } });
                     yield User_1.default.update({ caller_id: null }, { where: { company_uuid: releaseCompany, caller_id: releaseForms } });
-                    return _super.sendSuccess.call(this, res, faxSettlement.FAX_NUMBER_RELEASED);
+                    /* What the person is told is true whatever the nightly
+                       job is set to do: a fax line is given back to its
+                       carrier; of a call number only what is certain is said. */
+                    return _super.sendSuccess.call(this, res, numbersRound3.releasedSentence(faxSettlement.isFaxNumber(ownedNumber), faxSettlement.FAX_NUMBER_RELEASED));
                 }
-                const fetchedId = yield (0, didHelper_1.findDidNumber)(did_number);
-                yield (0, didHelper_1.releaseDidNumber)(fetchedId);
-                yield DIDNumber_1.default.update({ deleted_at: new Date(), forward_call_actions: null, settings: null }, { where: { did_number } });
-                yield User_1.default.update({ caller_id: null }, // Setting caller_id to null
-                { where: { caller_id: did_number } } // Matching records
-                );
-                return _super.sendSuccess.call(this, res, "DID released successfully.");
             }
             return _super.sendError.call(this, res, "Invalid request");
         });
     }
 }
 exports.default = DidwwController;
+/*MCM_NUMBERS_ROUND3_CUT ddf3913f18a2*/

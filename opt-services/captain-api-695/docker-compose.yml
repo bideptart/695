@@ -1,0 +1,86 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: captain
+      POSTGRES_PASSWORD: captain
+      POSTGRES_DB: captain
+    ports:
+      - "5438:5432"
+    volumes:
+      - captain_pgdata:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6380:6379"
+
+  # The platform's message bus. esl-manager publishes each transcript line to
+  # `socket.emitRoom` and socket-api relays it to the browser; the copilot
+  # worker subscribes to the same subject. Not part of captain-api's own
+  # runtime, but nothing downstream works locally without it.
+  nats:
+    image: nats:2-alpine
+    command: ["-js", "-m", "8222"]
+    ports:
+      - "4222:4222"
+      - "8222:8222"
+
+  captain-api:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://captain:captain@postgres:5432/captain
+      REDIS_URL: redis://redis:6379/0
+      MAIN_API_URL: http://host.docker.internal:3000/api
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - postgres
+      - redis
+    volumes:
+      - .:/app
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+  worker:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://captain:captain@postgres:5432/captain
+      REDIS_URL: redis://redis:6379/0
+      MAIN_API_URL: http://host.docker.internal:3000/api
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - postgres
+      - redis
+    volumes:
+      - .:/app
+    command: celery -A app.workers.celery_app worker --loglevel=info -Q default,low
+
+  composio-service:
+    build: ../composio-service
+    ports:
+      - "8001:8001"
+    env_file: ../composio-service/.env
+    environment:
+      CAPTAIN_API_URL: http://captain-api:8000
+    depends_on:
+      - captain-api
+
+  livekit-service:
+    build: ../livekit-service
+    ports:
+      - "8002:8002"
+    env_file: ../livekit-service/.env
+    environment:
+      CAPTAIN_API_URL: http://captain-api:8000
+      COMPOSIO_SERVICE_URL: http://composio-service:8001
+    depends_on:
+      - captain-api
+      - composio-service
+
+volumes:
+  captain_pgdata:

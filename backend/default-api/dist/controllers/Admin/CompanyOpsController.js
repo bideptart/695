@@ -144,7 +144,11 @@ class CompanyOpsController {
     async plan(req, res) {
         const { error, value } = joi.object({
             uuid: joi.string().uuid().required(),
-            plan_uuid: joi.string().uuid().required(),
+            /*MCM_PLAN_ID_V1*/
+            /* A plan id is a key, not a GUID: three plans' ids are not GUIDs
+               (helpers/planId). The lookup just below decides whether there
+               is such a plan. */
+            plan_uuid: require("../../helpers/planId").rule(joi).required(),
             licenses: joi.number().integer().optional(),
             reason: reasonField.required(),
         }).validate(req.body || {});
@@ -168,6 +172,11 @@ class CompanyOpsController {
         }
         const before = snapshot(company);
         await Company.update({ plan_uuid: value.plan_uuid, licenses: seats, plan_features: plan.features, purchase_plan_detail: costSnapshot }, { where: { uuid: value.uuid } });
+        /*MCM_NUMBERS_ROUND3_V1*/
+        /* The tree is the new plan's now; the add-ons the company holds are put
+           back on it (helpers/planWiringStore: keepHeldSwitches - it never
+           throws, and says in the log what it could not put back). */
+        await require("../../helpers/planWiringStore").keepHeldSwitches(value.uuid, "the back office's plan move");
         const after = snapshot(await loadCompany(value.uuid));
         await audit(req, value.uuid, "plan", value.reason, Object.assign({}, before, { plan_name: undefined }), Object.assign({}, after, { plan_name: plan.plan_name }));
         return ok(res, `Plan changed to ${plan.plan_name}.`, { company: after });
@@ -252,3 +261,5 @@ class CompanyOpsController {
     }
 }
 exports.CompanyOpsController = CompanyOpsController;
+/*MCM_PLAN_ID_CUT d27a5cc6c46b*/
+/*MCM_NUMBERS_ROUND3_CUT ddf3913f18a2*/

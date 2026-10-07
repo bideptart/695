@@ -1,0 +1,282 @@
+export const features = [
+  { name: "chat", label: "Chat" },
+  { name: "campaign", label: "Campaign", showCustomSelect: true },
+  { name: "video", label: "Video" },
+  { name: "ivr", label: "IVR" },
+  { name: "call_queue", label: "Call Queue" },
+];
+
+export const options = [
+  {
+    id: "1",
+    label: "Buy",
+    value: "buy",
+  },
+  {
+    id: "2",
+    label: "Sell",
+    value: "sell",
+  },
+];
+
+export const CarrierOptions = [
+  {
+    label: "No Call Carrier",
+    value: "No Call Carrier",
+  },
+];
+
+export const TAB = {
+  PLAN_FEATURES: "Plan Features",
+  TRIAL_FEATURES: "Trial Features",
+};
+
+export const ACCESS_TAB = {
+  AGENT_FEATURES: "Agent Features",
+  SUB_ADMIN_FEATURES: "Sub-Admin Features",
+  MANAGER_FEATURES: "Manger Features",
+};
+
+export const TrialPeriodOptions = [
+  { label: "1 day", value: 1 },
+  { label: "5 days", value: 5 },
+  { label: "7 days", value: 7 },
+  { label: "14 days", value: 14 },
+  { label: "21 days", value: 21 },
+];
+
+export const TrialPlanOptions = [
+  { label: "Yes", value: 1 },
+  { label: "No", value: 0 },
+];
+
+export const DIDNumberTypeOptions = [
+  { label: "Local", value: "Local" },
+  { label: "Mobile", value: "Mobile" },
+  { label: "Toll Free", value: "Toll Free" },
+];
+
+export const TrialCardOptions = [
+  { label: "Yes, card required (nothing charged until the trial ends)", value: "Y" },
+  { label: "No, start without a card", value: "N" },
+];
+
+/* ------------------------------------------------------------ product lines
+
+   A plan belongs to exactly one product, and the pricing page shows one
+   product per tab. The four values are the `product_line` enum on `plans`;
+   the labels are the words a customer reads and are the only ones that may
+   appear on screen. */
+export const PRODUCT_LINE = {
+  BUSINESS: "BUSINESS",
+  SUPPORT: "SUPPORT",
+  SELL: "SELL",
+  AI: "AI",
+} as const;
+
+export const PRODUCT_LINE_LABELS: Record<string, string> = {
+  BUSINESS: "Business phone",
+  SUPPORT: "Contact centre",
+  SELL: "Sales dialer",
+  AI: "AI agent",
+};
+
+export const ProductLineOptions = [
+  { label: PRODUCT_LINE_LABELS.BUSINESS, value: PRODUCT_LINE.BUSINESS },
+  { label: PRODUCT_LINE_LABELS.SUPPORT, value: PRODUCT_LINE.SUPPORT },
+  { label: PRODUCT_LINE_LABELS.SELL, value: PRODUCT_LINE.SELL },
+  { label: PRODUCT_LINE_LABELS.AI, value: PRODUCT_LINE.AI },
+];
+
+/* The order products are grouped in, on this list and on the pricing page. */
+export const PRODUCT_LINE_ORDER = [PRODUCT_LINE.BUSINESS, PRODUCT_LINE.SUPPORT, PRODUCT_LINE.SELL, PRODUCT_LINE.AI];
+
+export const productLineLabel = (value?: string | null) => PRODUCT_LINE_LABELS[String(value || "").toUpperCase()] || PRODUCT_LINE_LABELS.BUSINESS;
+
+/* The rungs each product usually sells. Only suggestions - `tier` is free
+   text, so a product can be given a rung nobody has used before without a
+   code change. */
+export const TIER_SUGGESTIONS: Record<string, string[]> = {
+  BUSINESS: ["Basic", "Starter", "Professional", "Enterprise"],
+  SUPPORT: ["Essentials", "Advanced", "Premium"],
+  SELL: ["Essentials", "Advanced", "Premium"],
+  AI: ["Essentials", "Advanced", "Premium"],
+};
+
+export const BILLING_MODEL = {
+  PER_SEAT: "PER_SEAT",
+  POOL: "POOL",
+  QUOTE: "QUOTE",
+} as const;
+
+/* How the plan is charged. The wording is the admin's, not the customer's:
+   these never reach the pricing page. */
+export const BillingModelOptions = [
+  { label: "Per user, per month", value: BILLING_MODEL.PER_SEAT },
+  { label: "Conversation pool", value: BILLING_MODEL.POOL },
+  { label: "Quote only, price hidden", value: BILLING_MODEL.QUOTE },
+];
+
+export const BILLING_MODEL_LABELS: Record<string, string> = {
+  PER_SEAT: "Per user, per month",
+  POOL: "Conversation pool",
+  QUOTE: "Quote only",
+};
+
+export const planInitialState = {
+  product_line: ProductLineOptions[0],
+  tier: "",
+  tier_rank: 0,
+  billing_model: BillingModelOptions[0],
+  min_seats: 1,
+  pool_size: "",
+  plan_name: "",
+  licenses: "",
+  description: "",
+  /* A plan a super-admin just built is meant to be sold: every enterprise
+     billing console (Stripe's Products, Chargebee's Plans) creates a new
+     price active by default and asks for an explicit action to archive one,
+     never the other way round. A brand-new plan here starts Active so
+     "Show on the pricing page" is not silently overruled by a status the
+     form never showed. */
+  is_active: true,
+  show_on_pricing: true,
+  sort_order: 0,
+  is_popular: false,
+  trial_requires_card: TrialCardOptions[0],
+  pricing_bullets: "",
+  is_trial: TrialPlanOptions[1],
+  trial_period: {},
+  monthly_cost: {
+    original_price: 0,
+    discount_price: 0,
+    discount: 0,
+    type: "MONTHLY",
+    discount_enabled: false,
+  },
+  quarterly_cost: {
+    original_price: 0,
+    discount_price: 0,
+    discount: 0,
+    type: "QUARTERLY",
+    discount_enabled: false,
+  },
+  six_month_cost: {
+    original_price: 0,
+    discount_price: 0,
+    discount: 0,
+    type: "SIX_MONTH",
+    discount_enabled: false,
+  },
+  yearly_cost: {
+    original_price: 0,
+    discount_price: 0,
+    discount: 0,
+    type: "YEARLY",
+    discount_enabled: false,
+  },
+  countries: [],
+  call_countries: [],
+  credits: 0,
+  country_sms: [], // New state for Country SMS
+  // inbound_ratecard_uuid: {},
+  outbound_rate_card: {},
+  sms_rate_card_uuid: {},
+  mms_rate_card_uuid: {},
+  fax_rate_card_uuid: {},
+  tollfree_rates: "",
+  did_countries: [],
+  did_number_type: [],
+
+  fax_countries: [],
+  ai_message_rate: null,
+  ai_call_rate: null,
+  ai_message_free_reply: null,
+  ai_call_free_minutes: null,
+  free_storage: null,
+  per_gb_price: null,
+  did_count: null,
+  sms_price: null,
+  call_price: null,
+  mms_price: null,
+  fax_price: null,
+};
+
+export const EXPANDED_CATEGORIES = {
+  phone_system: false,
+  messages: false,
+  chat: false,
+  omni_channel: false,
+  video: false,
+  integration: false,
+  advanced_Call_management: false,
+  calling_rates: false,
+  billing: false,
+  reports: false,
+  settings: false,
+  virtual_numbers: false,
+  trail_plan_settings: false,
+};
+
+export const PLAN_FIELDS = {
+  title: "",
+  rateTitle: "Call Rate",
+  creditField: "credits",
+  fields: [
+    {
+      type: "multiSelect",
+      label: "Call Country",
+      placeholder: "Select Call Country",
+      name: "call_countries",
+    },
+  ],
+};
+
+export const SMS_PLAN_FIELDS = {
+  title: "",
+  rateTitle: "SMS/MMS Rate",
+  creditField: "credits",
+  fields: [
+    {
+      type: "multiSelect",
+      label: "SMS/MMS Country",
+      placeholder: "Select Country SMS/MMS",
+      name: "country_sms",
+    },
+  ],
+};
+
+export const FAX_PLAN_FIELDS = {
+  title: "",
+  rateTitle: "FAX Rate",
+  creditField: "credits",
+  fields: [
+    {
+      type: "multiSelect",
+      label: "Fax Country",
+      placeholder: "Select Fax Country",
+      name: "fax_countries",
+    },
+  ],
+};
+export const PLAN_STATUS = {
+  ACTIVE: "A",
+  DEACTIVE: "D",
+};
+export const PLAN_SETTINGS_STATUS = {
+  A: "ACTIVE",
+  D: "INACTIVE",
+};
+
+export const ACCESS_TYPE = {
+  AGENT: 1,
+  SUPER_ADMIN: 2,
+  MANAGER: 3,
+};
+
+export const RATE_TYPE = {
+  SMS: "sms",
+  MMS: "mms",
+  CALL: "call",
+  FAX: "fax",
+};

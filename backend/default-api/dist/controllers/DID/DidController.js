@@ -43,6 +43,9 @@ const DeviceSecurityModel_1 = __importDefault(require("../../models/DeviceSecuri
 const inputSecurity_1 = require("../../utils/inputSecurity");
 /*MCM_FAX_LICENCE_V1*/
 const faxLicence = require("../../helpers/faxLicence");
+/*MCM_NUMBERS_ROUND3_V1*/
+const numbersRound3 = require("../../helpers/numbersRound3");
+const numbersRound3Store = require("../../helpers/numbersRound3Store");
 /* Audit rows 1.2 / 1.12 (14 Sep 2026). */
 const MAX_NUMBERS_PER_PERSON = 30;
 const RELEASE_COOLING_OFF_DAYS = 30;
@@ -68,18 +71,25 @@ const getCountryRegionalSettings = (countryInfo, user, userUuid, fallbackRegiona
     const settings = yield CommonHelper_1.default.generateDefaultGeneralSetting(countryInfo, `${user.first_name} ${user.last_name}`, userUuid, user.extension.toString(), user);
     return Object.assign(Object.assign({}, settings.operational_hours.regional), { time_format: "24" });
 });
-const unassignDidNumber = (did_number) => __awaiter(void 0, void 0, void 0, function* () {
+/*MCM_NUMBERS_ROUND3_V1*/
+/* Whose number is it? This looked the number, and whoever has it as their
+   caller ID, up by the number alone. Both callers now say which company is
+   asking, and both lookups stay inside it: a number that is another company's
+   is answered exactly as a number that is not there, and nothing of theirs is
+   read or changed. What happens to the company's own number is as it was. */
+const unassignDidNumber = (did_number, companyUuid) => __awaiter(void 0, void 0, void 0, function* () {
     var _a;
     const sanitizeNumber = CommonHelper_1.default.sanitizePhoneNumber(did_number, false);
+    const ownCompany = { company_uuid: String(companyUuid || "") };
     const findUser = yield User_1.default.findOne({
-        where: {
+        where: Object.assign({
             caller_id: sanitizeNumber,
-        },
+        }, ownCompany),
     });
     const findDid = yield DIDNumber_1.default.findOne({
-        where: {
+        where: Object.assign({
             did_number: sanitizeNumber,
-        },
+        }, ownCompany),
     });
     if (!findDid) {
         return { ok: false, message: "DID Number does not found." };
@@ -151,8 +161,15 @@ class DidController extends BaseController_1.default {
             if (role === "AGENT") {
                 where["user_uuid"] = uuid;
             }
+            /*MCM_NUMBERS_ROUND3_V1*/
+            /* The filter names the column to narrow by, and was taken at its
+               word AFTER the company had been set: { key: "company_uuid",
+               value: "" } answered every company's numbers, and "user_uuid"
+               let somebody who sees only their own see everybody's. It may
+               name only a column this list shows (helpers/exposure:
+               listFilter, NUMBER_LIST_COLUMNS); any other pair is dropped. */
             if (Array.isArray(filter) && filter.length) {
-                filter.forEach((_value) => {
+                require("../../helpers/exposure").listFilter(filter, require("../../helpers/exposure").NUMBER_LIST_COLUMNS).forEach((_value) => {
                     const { key, value } = _value;
                     where[key] = { [sequelize_1.Op.like]: `${value}%` };
                 });
@@ -299,9 +316,31 @@ class DidController extends BaseController_1.default {
                 paranoid: false,
             });
             if (!row) {
-                return _super.sendError.call(this, res, "That number is not waiting to be released, or its 30 days are over and it has gone back to the carrier.", null, 404);
+                /*MCM_NUMBERS_ROUND3_V1*/
+                /* Said without a word about the carrier: a call number past
+                   its 30 days may or may not have been given back. */
+                return _super.sendError.call(this, res, numbersRound3.UNDO_NOT_WAITING, null, 404);
             }
-            yield DIDNumber_1.default.update({ deleted_at: null }, { where: { uuid, company_uuid }, paranoid: false });
+            /*MCM_NUMBERS_ROUND3_V1*/
+            /* A number comes back only if it is still this company's to have
+               (helpers/numbersRound3Store: bringBack):
+
+                 not one that has been given out again, or put back in the
+                 platform's stock, since - a number this company itself bought
+                 off that stock is its own, and comes back;
+                 only if its carrier still has it. The carrier is asked now (a
+                 read). One it no longer lists, or has been told to let go, is
+                 not brought back - the row would show a number that does not
+                 ring, and bill for it. If the carrier cannot be asked, nothing
+                 is changed and the person is told to try again;
+                 and a fax line only if a fax licence is spare for it - the
+                 one it had may have gone to another line since, or been
+                 stopped. Counted and written under the lock that adding a
+                 line takes, so two cannot pass on one licence. */
+            const undone = yield numbersRound3Store.bringBack(row, company_uuid);
+            if (!undone.ok) {
+                return _super.sendError.call(this, res, undone.message, null, undone.status);
+            }
             return _super.sendSuccess.call(this, res, `${row.did_number} is back on the account. It is unassigned and has no forwarding; set those up again from Numbers.`);
         });
     }
@@ -347,7 +386,11 @@ class DidController extends BaseController_1.default {
             const { uuid } = req.params;
             let transaction = yield database_1.sequelize.transaction();
             try {
-                yield DIDNumber_1.default.update({ forward_call_actions: null }, { where: { uuid } });
+                /*MCM_NUMBERS_ROUND3_V1*/
+                /* (No route reaches this any more - routers/numberRoute.) The
+                   number is matched by its uuid AND the caller's company; it
+                   was matched by its uuid alone. */
+                yield DIDNumber_1.default.update({ forward_call_actions: null }, { where: { uuid, company_uuid: require("../../helpers/exposureStore").callerCompany(req) } });
                 yield transaction.commit();
             }
             catch (error) {
@@ -603,11 +646,33 @@ class DidController extends BaseController_1.default {
                             uuid: currentDid.user_uuid,
                             company_uuid,
                         },
-                        attributes: ["uuid", "first_name", "last_name", "extension"],
+                        attributes: ["uuid", "first_name", "last_name", "extension", "did_entitlement_total", "did_entitlement_used"],
                         transaction,
+                        lock: transaction.LOCK.UPDATE,
                     });
                     if (!targetUser) {
                         throw new Error(`User ${currentDid.user_uuid} not found or deleted`);
+                    }
+                    /*MCM_NUMBERS_ROUND3_V1*/
+                    /* THIS ROUTE ORDERS A NUMBER AT THE CARRIER AND TAKES NO
+                       PAYMENT. That is right for one thing: the number a seat
+                       includes. It never looked whether the seat had one left,
+                       so anybody who could assign numbers could order as many
+                       as they liked, free. The seat is read under a lock, must
+                       have an included number left (helpers/exposure:
+                       includedNumberLeft - the count POST /api/didw/claim-included
+                       keeps), and that number is counted as used below, in the
+                       same transaction as the row.
+                       THE WAY OUT: INCLUDED_NUMBER_MODE=report in .env turns
+                       the refusal back into a log line (INCLUDED_NUMBER_REPORT)
+                       - the number is ordered with no payment, as before -
+                       until it is decided what such a seat should be offered. */
+                    const includedNumber = require("../../helpers/exposure").includedNumberFor(targetUser, process.env.INCLUDED_NUMBER_MODE);
+                    if (includedNumber.line) {
+                        console.warn(includedNumber.line);
+                    }
+                    if (!includedNumber.ok) {
+                        throw new Error(includedNumber.message);
                     }
                     const currentDidWithUser = Object.assign(Object.assign({}, currentDid), { extension: targetUser.extension, name: `${targetUser.first_name} ${targetUser.last_name}`.trim() });
                     const didw = new DidwwControllerOwn_1.default();
@@ -641,6 +706,10 @@ class DidController extends BaseController_1.default {
                             yield (0, didHelper_1.addTrunkWholesale)(orderStatus.data.uuid);
                         }
                     }
+                    /*MCM_NUMBERS_ROUND3_V1*/
+                    if (includedNumber.count) {
+                        yield User_1.default.update({ did_entitlement_used: includedNumber.used + 1 }, { where: { uuid: targetUser.uuid, company_uuid }, transaction });
+                    }
                     yield transaction.commit();
                     successCount++;
                 }
@@ -662,7 +731,8 @@ class DidController extends BaseController_1.default {
                     errors: errorMessages,
                 });
             }
-            return _super.sendError.call(this, res, "Unable to assign number(s).", {
+            /*MCM_NUMBERS_ROUND3_V1*/ /* the portal shows this sentence and nothing else: say why, when the why is one thing */
+            return _super.sendError.call(this, res, require("../../helpers/exposure").assignRefusalMessage(errorMessages), {
                 successCount,
                 errorCount,
                 errors: errorMessages,
@@ -682,8 +752,13 @@ class DidController extends BaseController_1.default {
                 return _super.sendError.call(this, res, error.details[0].message);
             }
             const { uuid, forward_call_actions } = value;
+            /*MCM_NUMBERS_ROUND3_V1*/
+            /* The caller's own company's number, or none: this set the call
+               handling of any company's number whose id was named. The write
+               below is held to the same company. */
+            const forwardingCompany = String((userData && userData.company_uuid) || "");
             const oldRecord = yield DIDNumber_1.default.findOne({
-                where: { uuid },
+                where: { uuid, company_uuid: forwardingCompany },
                 raw: true, // optional (plain object)
             });
             if (oldRecord) {
@@ -691,14 +766,17 @@ class DidController extends BaseController_1.default {
                     forward_call_actions: JSON.stringify(forward_call_actions),
                     site_uuid: (_a = forward_call_actions === null || forward_call_actions === void 0 ? void 0 : forward_call_actions.did_info) === null || _a === void 0 ? void 0 : _a.site,
                 }, {
-                    where: { uuid }, // Condition to match the record
+                    where: { uuid, company_uuid: forwardingCompany }, // Condition to match the record
                 });
                 const oldDidNumber = String((_b = oldRecord === null || oldRecord === void 0 ? void 0 : oldRecord.did_number) !== null && _b !== void 0 ? _b : "").trim();
                 const didDigitsOnly = oldDidNumber.replace(/\D/g, "");
                 const callerIdCandidates = Array.from(new Set([oldDidNumber, didDigitsOnly ? `+${didDigitsOnly}` : "", didDigitsOnly].filter(Boolean)));
                 if (callerIdCandidates.length > 0) {
+                    /*MCM_NUMBERS_ROUND3_V1*/
+                    /* Only this company's people: the number is this company's. */
                     yield User_1.default.update({ caller_id: null }, {
                         where: {
+                            company_uuid: String((userData && userData.company_uuid) || ""),
                             caller_id: {
                                 [sequelize_1.Op.in]: callerIdCandidates,
                             },
@@ -805,7 +883,7 @@ class DidController extends BaseController_1.default {
                     return _super.sendError.call(this, res, faxLineRefusal.message, null, faxLineRefusal.status);
                 }
                 if (type == "re-assign") {
-                    const unassignResult = yield unassignDidNumber(did_number);
+                    const unassignResult = yield unassignDidNumber(did_number, company_uuid);
                     if (!unassignResult.ok) {
                         return _super.sendError.call(this, res, unassignResult.message);
                     }
@@ -817,8 +895,17 @@ class DidController extends BaseController_1.default {
                  * @returns {Promise<Object>} - A promise resolving to the did_number data.
                  * @throws {Error} - If the did_number is not found or a error occurs.
                  */
+                /*MCM_NUMBERS_ROUND3_V1*/
+                /* Only a number on the caller's own account can be given to
+                   one of its people. This found ANY company's number that
+                   happened to be unassigned and unrouted, and pointed it at
+                   this person's extension. Another company's number now finds
+                   nothing here, and is answered below as a number that is
+                   already assigned - what a number that does not exist has
+                   always been answered. */
                 const findDid = yield DIDNumber_1.default.findOne({
                     where: {
+                        company_uuid,
                         did_number: {
                             [sequelize_1.Op.or]: [
                                 { [sequelize_1.Op.eq]: did_number }, // NULL values
@@ -1008,7 +1095,7 @@ class DidController extends BaseController_1.default {
             if (!ownedByCaller) {
                 return _super.sendError.call(this, res, "DID Number does not found.");
             }
-            const result = yield unassignDidNumber(did_number);
+            const result = yield unassignDidNumber(did_number, company_uuid);
             if (result.ok) {
                 return _super.sendSuccess.call(this, res, result.message);
             }
@@ -1025,9 +1112,13 @@ class DidController extends BaseController_1.default {
             try {
                 const userData = req.auth;
                 const { uuid } = req.body;
+                /*MCM_NUMBERS_ROUND3_V1*/
+                /* The caller's own company's number, or none: this took the
+                   call handling off any company's number whose id was named. */
                 const findDid = yield DIDNumber_1.default.findOne({
                     where: {
                         uuid: uuid,
+                        company_uuid: String((userData && userData.company_uuid) || ""),
                     },
                 });
                 if (!findDid) {
@@ -1053,8 +1144,11 @@ class DidController extends BaseController_1.default {
                 const didDigitsOnly = didNumber.replace(/\D/g, "");
                 const callerIdCandidates = Array.from(new Set([didNumber, didDigitsOnly ? `+${didDigitsOnly}` : "", didDigitsOnly].filter(Boolean)));
                 if (callerIdCandidates.length > 0) {
+                    /*MCM_NUMBERS_ROUND3_V1*/
+                    /* Only this company's people: the number is this company's. */
                     yield User_1.default.update({ caller_id: null }, {
                         where: {
+                            company_uuid: String((userData && userData.company_uuid) || ""),
                             caller_id: {
                                 [sequelize_1.Op.in]: callerIdCandidates,
                             },
@@ -1268,8 +1362,27 @@ class DidController extends BaseController_1.default {
             var _a;
             const { db_name } = req.auth;
             const { did_number } = req.params;
+            /*MCM_NUMBERS_ROUND3_V1*/
+            /* Whose number is it? What follows finds the number by itself and
+               takes it off its account - any company's, for anybody signed in
+               who named it. It is looked up on the caller's own account first,
+               by the very text that will be used to find it again, and a number
+               that is not theirs is answered as one that is not there. */
+            const forwardingOwner = String((req.auth && req.auth.company_uuid) || "").trim();
+            const ownedForRelease = forwardingOwner && String(did_number || "").trim()
+                ? yield DIDNumber_1.default.findOne({
+                    where: { company_uuid: forwardingOwner, did_number: String(did_number), deleted_at: null },
+                    attributes: ["uuid"],
+                })
+                : null;
+            if (!ownedForRelease) {
+                return _super.sendError.call(this, res, "DID number not found");
+            }
             try {
-                const response = yield CommonHelper_1.default.releaseDidForwarding(db_name, did_number);
+                /* ...and THAT row is the one taken off its account: the helper
+                   is handed its id and its company, and no longer looks the
+                   number up again by itself. */
+                const response = yield CommonHelper_1.default.releaseDidForwarding(db_name, did_number, { uuid: ownedForRelease.uuid, company_uuid: forwardingOwner });
                 if (response) {
                     return _super.sendSuccess.call(this, res, "DID Released Successfully.");
                 }
@@ -1381,7 +1494,7 @@ class DidController extends BaseController_1.default {
                 };
                 const userAssignedDid = yield DIDNumber_1.default.findAndCountAll({
                     where: whereCond,
-                    attributes: ["uuid", "did_number", "did_country"],
+                    attributes: ["uuid", "did_number", "did_country", "is_fax_enabled"],
                     order: [["created_at", "DESC"]],
                     offset,
                     limit,
@@ -2126,3 +2239,4 @@ class DidController extends BaseController_1.default {
     }
 }
 exports.default = DidController;
+/*MCM_NUMBERS_ROUND3_CUT ddf3913f18a2*/

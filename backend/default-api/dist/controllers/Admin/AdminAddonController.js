@@ -62,6 +62,12 @@ class AdminAddonController extends BaseController_1.default {
                 order: sort_col ? [[sort_col, sort_dir]] : [],
             };
             const model = yield AddonCatalogueEntry_1.default.findAndCountAll(queryOptions);
+            /*MCM_BACK_OFFICE_API_V1*/
+            /* Each add-on also says whether it DOES anything: a switch some
+               code reads, or a reader of what companies hold. False is an
+               add-on that can be bought and changes nothing
+               (helpers/backOfficeStore.adminAddonRows; it never throws). */
+            model.rows = require("../../helpers/backOfficeStore").adminAddonRows(model.rows);
             return this.sendSuccess(res, globalResponse_1.default.SUCCESS, yield (0, paginate_1.paginate)(req, model, { limit, page: parseInt(page !== null && page !== void 0 ? page : "1") }), 200);
         });
     }
@@ -157,3 +163,4 @@ class AdminAddonController extends BaseController_1.default {
     }
 }
 exports.default = AdminAddonController;
+/*MCM_BACK_OFFICE_API_CUT 22b8deea0512*/

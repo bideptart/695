@@ -87,6 +87,124 @@ const transcriptFinalizationStateTtlMs = 24 * 60 * 60 * 1000;
 /* Park slots 71..79, handed out in turn per lot rather than "lowest free", so
    two callers parked a minute apart never share a number. The switch is asked
    which slots are taken right before parking; "" means let the switch choose. */
+/* MCM_PARK_RETURN: ring the parker back when a parked call times out, and
+   leave the caller in the lot when they do not answer. */
+const __parkReturnTimers: Map<string, ReturnType<typeof setTimeout>> = new Map();
+const __parkNumber = (name: string, fallback: number) => {
+  const value = Number(process.env[name]);
+  return Number.isFinite(value) && value > 0 ? value : fallback;
+};
+const PARK_TIMEOUT_SECONDS = Math.min(900, Math.max(30, __parkNumber("PARK_TIMEOUT_SECONDS", 120)));
+const PARK_RETRY_SECONDS = Math.min(600, Math.max(20, __parkNumber("PARK_RETRY_SECONDS", 60)));
+const PARK_RETURN_ATTEMPTS = Math.min(10, Math.max(1, Math.floor(__parkNumber("PARK_RETURN_ATTEMPTS", 4))));
+const PARK_RING_SECONDS = 25;
+/* The switch's own timeout: only reached when every ring-back went unanswered. */
+const PARK_LAST_RESORT_SECONDS =
+  PARK_TIMEOUT_SECONDS + (PARK_RETURN_ATTEMPTS - 1) * PARK_RETRY_SECONDS + PARK_RETURN_ATTEMPTS * PARK_RING_SECONDS + 30;
+
+interface ParkReturn {
+  partner: string;
+  lot: string;
+  owner: string;
+  domain: string;
+  callerNumber: string;
+  callerName: string;
+  attempt: number;
+}
+
+/** The parker's phones that are registered right now: 1000_web, 1000_p1 ... */
+async function __parkerDevices(owner: string, domain: string): Promise<string[]> {
+  try {
+    const raw = await ESLController.api("show", "registrations as json");
+    const rows = (JSON.parse(String(raw || "{}")).rows || []) as any[];
+    const own = new RegExp(`^${owner.replace(/[^0-9A-Za-z]/g, "")}(_web|_hw|_p\\d+)?$`);
+    return Array.from(
+      new Set(
+        rows
+          .filter((row) => String(row?.realm || "") === domain && own.test(String(row?.reg_user || "")))
+          .map((row) => String(row.reg_user)),
+      ),
+    );
+  } catch (err) {
+    console.warn("Park: could not read registrations", err);
+    return [];
+  }
+}
+
+async function __stillParked(partner: string, lot: string): Promise<boolean | null> {
+  try {
+    const xml = await ESLController.api("valet_info", lot);
+    if (!String(xml || "").includes("<lots")) return null;
+    return parseValetInfo(xml, lot).some((row) => row.uuid === partner);
+  } catch {
+    return null;
+  }
+}
+
+function __scheduleParkReturn(job: ParkReturn, seconds: number) {
+  const existing = __parkReturnTimers.get(job.partner);
+  if (existing) clearTimeout(existing);
+  __parkReturnTimers.set(
+    job.partner,
+    setTimeout(() => {
+      __parkReturnTimers.delete(job.partner);
+      __returnParkedCall(job).catch((err) => console.warn("Park: ring-back failed", err));
+    }, seconds * 1000),
+  );
+}
+
+async function __returnParkedCall(job: ParkReturn): Promise<void> {
+  const parked = await __stillParked(job.partner, job.lot);
+  if (parked === false) return; // picked up, or the caller hung up
+  if (job.attempt > PARK_RETURN_ATTEMPTS) {
+    console.log(`Park: ${job.partner} still parked after ${PARK_RETURN_ATTEMPTS} ring-backs; the switch's last resort applies`);
+    return;
+  }
+  const devices = await __parkerDevices(job.owner, job.domain);
+  const next = () => __scheduleParkReturn({ ...job, attempt: job.attempt + 1 }, PARK_RETRY_SECONDS);
+  if (!devices.length) {
+    console.log(`Park: ring-back ${job.attempt}/${PARK_RETURN_ATTEMPTS} for ${job.partner}: ${job.owner} has no phone registered; caller stays parked`);
+    next();
+    return;
+  }
+  const clean = (value: string) => String(value || "").replace(/[^0-9A-Za-z +._-]/g, "").trim().slice(0, 40);
+  const label = clean(job.callerName) || clean(job.callerNumber) || "caller";
+  const vars = [
+    "ignore_early_media=true",
+    `originate_timeout=${PARK_RING_SECONDS}`,
+    `origination_caller_id_name='Parked: ${label}'`,
+    `origination_caller_id_number=${clean(job.callerNumber).replace(/[^0-9+]/g, "") || "0"}`,
+    `sip_h_X-Domain=${job.domain}`,
+    `park_return_for=${job.partner}`,
+  ].join(",");
+  const dial = devices.map((device) => `user/${device}@${job.domain}`).join(",");
+  console.log(`Park: ring-back ${job.attempt}/${PARK_RETURN_ATTEMPTS} for ${job.partner} -> ${devices.join(",")}`);
+  await ESLController.event(
+    { command: "originate", arg: `{${vars}}${dial} &park()`, fsServer },
+    async (result: any) => {
+      const body = String(typeof result?.getBody === "function" ? result.getBody() : result?.body || result || "").trim();
+      const answered = /^\+OK\s+([0-9a-f-]{36})/i.exec(body);
+      if (!answered) {
+        console.log(`Park: ring-back ${job.attempt} for ${job.partner} not answered (${body.slice(0, 60)}); caller stays parked`);
+        next();
+        return;
+      }
+      const parkerLeg = answered[1];
+      /* Somebody may have picked the caller up while the parker's phone rang. */
+      if ((await __stillParked(job.partner, job.lot)) === false) {
+        await ESLController.api("uuid_kill", `${parkerLeg} NORMAL_CLEARING`);
+        return;
+      }
+      const bridged = String(await ESLController.api("uuid_bridge", `${parkerLeg} ${job.partner}`)).trim();
+      console.log(`Park: ring-back ${job.attempt} answered on ${parkerLeg}, bridge to ${job.partner}: ${bridged || "none"}`);
+      if (!bridged.startsWith("+OK")) {
+        await ESLController.api("uuid_kill", `${parkerLeg} NORMAL_CLEARING`);
+        next();
+      }
+    },
+  );
+}
+
 const __lastParkSlot: Map<string, number> = new Map();
 async function __nextParkSlot(lot: string): Promise<string> {
   const first = 71;
@@ -470,6 +588,28 @@ export class CallController {
       console.warn(`Park: refused, leg ${leg} belongs to ${legDomain}, not ${data.domain} owner=${owner}`);
       return;
     }
+    /* MCM_PARK_OWNER: socket-api now names the asker from the token
+       (MCM_PARK_LOCK). The leg must be theirs: a browser's own leg carries
+       their login as sip_from_user (calls they place) or dialed_user /
+       presence_id (calls they receive). */
+    if (data?.token_stamped) {
+      const login = (value: string) => String(value || "").split("@")[0].replace(/_(web|hw|p\d+)$/, "").trim();
+      const channel = await getvar(leg, "channel_name");
+      const owners = new Set(
+        [
+          await getvar(leg, "sip_from_user"),
+          await getvar(leg, "dialed_user"),
+          await getvar(leg, "presence_id"),
+          channel.includes(".invalid") ? "" : channel.split("/").pop() || "",
+        ]
+          .map(login)
+          .filter(Boolean),
+      );
+      if (!owners.has(owner)) {
+        console.warn(`Park: refused, leg ${leg} belongs to ${Array.from(owners).join("/") || "nobody known"}, not ${owner}`);
+        return;
+      }
+    }
     const partner = (await getvar(leg, "signal_bond")) || (await getvar(leg, "bridge_uuid"));
     if (!partner) {
       console.warn(`Park: refused, leg ${leg} has nobody bridged to it owner=${owner}`);
@@ -526,7 +666,7 @@ export class CallController {
       agentPlacedIt ? await getvar(leg, "callee_id_name") : await getvar(partner, "caller_id_name"),
     );
     const now = Math.floor(Date.now() / 1000);
-    const timeout = Math.min(900, Math.max(30, Number(process.env.PARK_TIMEOUT_SECONDS) || 120));
+    const timeout = PARK_LAST_RESORT_SECONDS; /* MCM_PARK_RETURN: the call manager rings back first */
     const earlier = await getvar(partner, "park_log");
     const origin = (await getvar(partner, "park_origin_leg")) || leg;
     const facts = [
@@ -578,6 +718,12 @@ export class CallController {
         `timeout=${timeout}s recording=${recordingMoved ? "carried" : "none"} reply=${reply || "none"}`,
     );
     if (!reply.startsWith("+OK")) return;
+    if (safe(owner)) {
+      __scheduleParkReturn(
+        { partner, lot, owner: safe(owner), domain: legDomain, callerNumber, callerName, attempt: 1 },
+        PARK_TIMEOUT_SECONDS,
+      );
+    }
     /* The customer is in the lot; the agent's own leg has nobody on it now. */
     setTimeout(() => {
       ESLController.api("uuid_kill", `${leg} NORMAL_CLEARING`).catch(() => undefined);
@@ -713,6 +859,137 @@ const __resolveLocalLegBySipCallId = (sipCallId: string, owner: string): string 
   return "";
 };
 
+// MCM_CONF_MEMBER_CONTROL:member-merge
+// Who asked, from the login token: socket-api stamps requester_extension and
+// requester_domain on add-call-conf. Absent (an older socket-api) means none
+// of the participant paths below run and everything behaves as before.
+const __trustedRequester = (data) => {
+  const extension = __normalizeUser(data?.requester_extension);
+  const domain = String(data?.requester_domain || "").trim();
+  return {
+    extension: /^[0-9A-Za-z_.-]{1,32}$/.test(extension) ? extension : "",
+    domain,
+    domainKey: domain.toLowerCase(),
+  };
+};
+
+const __publishConferenceMergeResult = (
+  requester: { extension: string; domain: string },
+  result: { ok: boolean; reason?: string; confId?: string },
+) => {
+  console.log(
+    `[conf-member-merge] ${requester.domain} ext ${requester.extension}: ${result.ok ? "joined" : "refused"} ${result.confId || ""} ${result.reason || ""}`,
+  );
+  NatsController.publishEvent("socket.emitRoom", {
+    socketId: requester.domain,
+    emitter: "conference-merge-result",
+    payload: {
+      requester_extension: requester.extension,
+      conference_id: result.confId || "",
+      ok: result.ok,
+      reason: result.reason || "",
+      at: new Date().toISOString(),
+    },
+  });
+};
+
+/** A participant (host or not) merging their other call into the conference
+ *  they are in. Returns true when this merge was theirs to handle - joined or
+ *  refused - and false when it is an ordinary two-call merge. */
+const __mergeIntoMemberConference = async (data, callerUuid: string, childUuid: string) => {
+  const requester = __trustedRequester(data);
+  if (!requester.extension || !requester.domainKey) {
+    return false;
+  }
+  const allMembers = (store.getState().conferenceMembers || []) as any[];
+  const myMember = allMembers
+    .filter(
+      (member) =>
+        __normalizeUser(__conferenceMemberNumber(member)) === requester.extension &&
+        String(member?.domain || "").trim().toLowerCase() === requester.domainKey,
+    )
+    .sort((a, b) => (b?.member_joined_timestamp || 0) - (a?.member_joined_timestamp || 0))[0];
+  if (!myMember?.confId) {
+    return false;
+  }
+  const confId = String(myMember.confId);
+  const confMembers = __getConferenceMembersSnapshot(confId);
+  const memberUuids = new Set(confMembers.map((member) => member?.uniqueId).filter(Boolean));
+  const bridgeCalls = ((store.getState() as any).bridgeCalls || []) as any[];
+  const bridgeOf = (uuid: string) =>
+    bridgeCalls.find((call) => call?.callerUniqueId === uuid || call?.calledUniqueId === uuid);
+  const inConference = (uuid: string) => {
+    if (memberUuids.has(uuid)) return true;
+    const bridge = bridgeOf(uuid);
+    return Boolean(bridge && (memberUuids.has(bridge.callerUniqueId) || memberUuids.has(bridge.calledUniqueId)));
+  };
+  const legs = [callerUuid, childUuid].filter(Boolean);
+  const outside = legs.filter((uuid) => !inConference(uuid));
+  // Theirs only when the conference is one of the two calls: it is either the
+  // leg the switch could not place (the call the conference sent to their
+  // browser has no Call-ID the switch tracked) or a leg already in it.
+  if (legs.length === 2 && outside.length === 2) {
+    return false;
+  }
+  const refuse = (reason: string) => {
+    __publishConferenceMergeResult(requester, { ok: false, reason, confId });
+    return true;
+  };
+  if (outside.length !== 1) {
+    return refuse("Your other call was not found on the switch. Try Merge again in a moment.");
+  }
+  if (confMembers.length >= 5) {
+    return refuse("This conference is full (5 people). Someone has to leave before another can join.");
+  }
+  const bridge = bridgeOf(outside[0]);
+  if (!bridge) {
+    return refuse("Your other call is not connected yet. Merge once they have answered.");
+  }
+  // The asker's own side of that call: their extension on the channel scores
+  // above a browser contact (*.invalid), so a call to a colleague on a browser
+  // phone still tells the two sides apart.
+  const sideScore = (channelName: string, user: string) => {
+    const name = String(channelName || "");
+    if (
+      name.includes(`/${requester.extension}@`) ||
+      name.includes(`/${requester.extension}_`) ||
+      __normalizeUser(user) === requester.extension
+    ) {
+      return 2;
+    }
+    return name.includes(".invalid") ? 1 : 0;
+  };
+  const callerScore = sideScore(bridge.callerchannelName, bridge.callerUser);
+  const calledScore = sideScore(bridge.calledchannelName, bridge.calledUser);
+  if (callerScore === calledScore) {
+    return refuse("Could not tell which side of your other call to bring in.");
+  }
+  const mine = callerScore > calledScore ? bridge.callerUniqueId : bridge.calledUniqueId;
+  const far = callerScore > calledScore ? bridge.calledUniqueId : bridge.callerUniqueId;
+  if (!far || memberUuids.has(far)) {
+    return refuse("That person is already in this conference.");
+  }
+  const targetFsServer = bridge.fsServer || myMember.fsServer || fsServer;
+  await ESLController.api("uuid_setvar", `${far} mcm_conf_added_by ${requester.extension}`, targetFsServer);
+  const moved = String(
+    (await ESLController.api("uuid_transfer", `${far} ${confId} XML conference`, targetFsServer)) || "",
+  ).trim();
+  console.log(
+    `[conf-member-merge] move ${far} into ${confId} for ext ${requester.extension}: ${moved || "no reply"}`,
+  );
+  if (!/^\+?OK/i.test(moved)) {
+    return refuse("The switch did not move the call into the conference. Both calls are unchanged.");
+  }
+  // Their own line to that person has nobody on it now; end it.
+  if (mine && !memberUuids.has(mine)) {
+    setTimeout(() => {
+      ESLController.api("uuid_kill", `${mine} NORMAL_CLEARING`, targetFsServer);
+    }, 2500);
+  }
+  __publishConferenceMergeResult(requester, { ok: true, confId });
+  return true;
+};
+
 const __createConferenceFromBridgedCalls = async (data) => {
   // Expected input:
   // - callerUniqueId: the local/common leg of the first call to anchor in conference
@@ -727,6 +1004,11 @@ const __createConferenceFromBridgedCalls = async (data) => {
     console.log(
       `Merge legs resolved by SIP Call-ID caller=${callerUniqueId || "none"} (${data.callerSipCallId || ""}) child=${childUniqueId || "none"} (${data.childSipCallId || ""})`,
     );
+  }
+
+  // MCM_CONF_MEMBER_CONTROL:member-merge-route - a merge that involves the conference the asker is already in
+  if (await __mergeIntoMemberConference(data, callerUniqueId, childUniqueId)) {
+    return;
   }
 
   const confId = `${callerUniqueId}_${childUniqueId}`;
@@ -812,6 +1094,28 @@ const __addCallToConf = async (data) => {
 
   let fsServer = initialFsServer;
 
+  // MCM_CONF_MEMBER_CONTROL:add-tenant-and-added-by - the asker comes from the login token (socket-api). Never add
+  // into another tenant's conference; remember who added the person.
+  const addRequester = __trustedRequester(data);
+  if (addRequester.domainKey) {
+    const conferenceDomains = conferenceMembers
+      .filter((member) => member.confId === confId)
+      .map((member) => String(member?.domain || "").trim().toLowerCase())
+      .filter(Boolean);
+    if (conferenceDomains.length && !conferenceDomains.includes(addRequester.domainKey)) {
+      console.warn(`[conf-add] refused: conference ${confId} is not in ${addRequester.domain}`);
+      return;
+    }
+  }
+  const addedByVar = addRequester.extension ? `,mcm_conf_added_by=${addRequester.extension}` : "";
+  if (childUniqueId && addRequester.extension) {
+    await ESLController.api(
+      "uuid_setvar",
+      `${childUniqueId} mcm_conf_added_by ${addRequester.extension}`,
+      initialFsServer || undefined,
+    );
+  }
+
   if (!fsServer) {
     const member = conferenceMembers.find((m) => m.confId === confId);
     if (member) {
@@ -827,7 +1131,7 @@ const __addCallToConf = async (data) => {
     }
     : {
       command: "conference",
-      arg: `${confId} dial {sip_from_user=${user},sip_h_X-Domain=${domain},conference_name=${confId}}loopback/${newcall}/internal`,
+      arg: `${confId} dial {sip_from_user=${user},sip_h_X-Domain=${domain},conference_name=${confId}${addedByVar}}loopback/${newcall}/internal`, // MCM_CONF_MEMBER_CONTROL:add-dial-added-by
       fsServer,
     };
   ESLController.event(event);
@@ -2556,6 +2860,7 @@ const __buildConferenceMembersPayload = (
     // MCM_CONF_MEMBER_CONTROL:roster-state
     is_muted: member.muted === true,
     is_held: member.held === true,
+    added_by: conferenceAddedBy.get(member.unique_id) || null, // MCM_CONF_MEMBER_CONTROL:roster-added-by
   }));
 };
 
@@ -2690,7 +2995,12 @@ const __buildConferenceSipCallIds = (
   [
     ...new Set(
       confMembers
-        .map((member) => member?.xCid || member?.sipCallId)
+        .map(
+          (member) =>
+            member?.xCid ||
+            member?.sipCallId ||
+            browserContactSipIds.get(member?.uniqueId), // MCM_CONF_MEMBER_CONTROL:browser-sip-ids
+        )
         .filter(Boolean),
     ),
   ];
@@ -4415,6 +4725,7 @@ const __onChannelHangup = async (event) => {
 
 const __onCustom = async (event) => {
   await __learnBrowserContactNumber(event); // MCM_CONF_MEMBER_CONTROL:browser-number-ask
+  await __learnConferenceMemberFacts(event); // MCM_CONF_MEMBER_CONTROL:member-facts-ask
   const eventInfo = __getMemberInfo(event);
   const eventMemberNumber = eventInfo.userNumber || eventInfo.userName || "";
 
@@ -5711,6 +6022,60 @@ const __learnBrowserContactNumber = async (event) => {
     }
   }
   console.log(`[browser-contact-number] ${uniqueId}: no extension found for ${channelName}`);
+};
+
+// MCM_CONF_MEMBER_CONTROL:member-facts
+// Facts about a member that conference events do not carry, asked of the
+// switch once when they join: who added them (mcm_conf_added_by, set by the
+// add or merge that brought them in) and, for a browser phone, the Call-ID of
+// the leg the switch sent to that browser - the id the phone itself knows.
+const conferenceAddedBy = new Map<string, string>();
+const browserContactSipIds = new Map<string, string>();
+const __switchVar = async (uniqueId: string, variable: string, targetFsServer?: string) => {
+  const value = String(
+    (await ESLController.api("uuid_getvar", `${uniqueId} ${variable}`, targetFsServer || fsServer)) || "",
+  ).trim();
+  return value === "_undef_" || /^-ERR/i.test(value) ? "" : value;
+};
+const __learnConferenceMemberFacts = async (event) => {
+  if (__getEventValue(event, "Action") !== "add-member") {
+    return;
+  }
+  const uniqueId = String(__getEventValue(event, "Unique-ID") || "").trim();
+  if (!uniqueId) {
+    return;
+  }
+  if (conferenceAddedBy.size > 5000) conferenceAddedBy.clear();
+  if (browserContactSipIds.size > 5000) browserContactSipIds.clear();
+  const addedBy = __normalizeUser(await __switchVar(uniqueId, "mcm_conf_added_by", event.fsServer));
+  if (/^[0-9A-Za-z_.-]{1,32}$/.test(addedBy)) {
+    conferenceAddedBy.set(uniqueId, addedBy);
+  }
+  const channelName = String(__getEventValue(event, "Channel-Name") || "");
+  if (browserContactSipIds.has(uniqueId)) {
+    return;
+  }
+  // The phone's own leg: the member itself when the browser leg was moved in,
+  // or - when the conference dialled the person (loopback/<ext>-a) - the leg
+  // bridged to the other half of that loopback.
+  let phoneLeg = "";
+  if (/@[^@]*\.invalid$/i.test(channelName)) {
+    phoneLeg = uniqueId;
+  } else if (/^loopback\//i.test(channelName)) {
+    const otherHalf = await __switchVar(uniqueId, "other_loopback_leg_uuid", event.fsServer);
+    if (otherHalf) {
+      phoneLeg =
+        (await __switchVar(otherHalf, "bridge_uuid", event.fsServer)) ||
+        (await __switchVar(otherHalf, "signal_bond", event.fsServer));
+    }
+  }
+  if (!/^[0-9a-f-]{36}$/i.test(phoneLeg)) {
+    return;
+  }
+  const sipCallId = await __switchVar(phoneLeg, "sip_call_id", event.fsServer);
+  if (/^[A-Za-z0-9@._:+-]{6,128}$/.test(sipCallId)) {
+    browserContactSipIds.set(uniqueId, sipCallId);
+  }
 };
 
 const __getMemberInfo = (event) => {

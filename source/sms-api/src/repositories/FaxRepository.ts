@@ -1,10 +1,11 @@
 import { randomUUID } from "crypto";
 import { HttpException } from "@/exceptions/HttpException";
 import {
-    allowanceKey, allowanceSplit, BillingAction, carrierPages, checkAllowanceRequest, checkMediaUrl, checkUsageRequest,
-    claimVerdict, clearsUnread, digitsOf, historyFilter, isAllowancePeriod, isFinalStatus, isIdempotencyKey, periodOf,
-    publicApiOrigins, sendAllowance, settlementFor, shouldAdvance, statusFromEvent, threadIdFor, toE164, unreadOf,
-    usageAnswer, usagePipeline,
+    allowanceKey, allowanceSplit, asksForPreview, BillingAction, carrierPages, checkAllowanceRequest, checkLedgerRequest,
+    checkMediaUrl, checkUsageRequest, claimVerdict, cleanFailureDetail, cleanFileName, clearsUnread, digitsOf, FAX_NOT_CONFIGURED,
+    faxPages, historyFilter, isAllowancePeriod, isFinalStatus, isIdempotencyKey, keepsPreview, ledgerAnswer, ledgerPipeline,
+    periodOf, publicApiOrigins, refundedInFull, sendAllowance, settlementFor, shouldAdvance, statusFromEvent, threadIdFor,
+    toE164, unreadOf, usageAnswer, usagePipeline,
 } from "@/helpers/fax";
 import { FaxAllowanceModel } from "@/models/FaxAllowanceModel";
 import { FaxMessageModel } from "@/models/FaxMessageModel";
@@ -19,7 +20,7 @@ import { FaxMediaStore } from "@/services/FaxMediaStore";
    and the carrier event ids, are this service's working state, not the
    customer's business - what they ended up paying for is. */
 const PUBLIC_FIELDS =
-    "faxId faxMessageId direction from to status failureReason pageCount carrierPageCount settledPages settledCost " +
+    "faxId faxMessageId direction from to status failureReason failureDetail pageCount carrierPageCount settledPages settledCost " +
     "fileName mediaUrl storedMediaUrl originalMediaUrl previewUrl faxRate faxCost remoteName createdAt updatedAt finishedAt";
 
 /* A request's hold on an idempotency key, or the fax the key already sent. */
@@ -173,7 +174,7 @@ export class FaxRepository {
         const apiKey = String(body?.telnyx_details?.telnyx_api_key ?? "").trim();
         const connectionId = String(body?.telnyx_details?.telnyx_fax_connection_id ?? "").trim();
         if (!apiKey || !connectionId) {
-            throw new HttpException(422, "Fax is not configured for this account.");
+            throw new HttpException(422, FAX_NOT_CONFIGURED);
         }
         const key = body?.idempotency_key;
         if (key !== undefined && !isIdempotencyKey(key)) {
@@ -207,12 +208,13 @@ export class FaxRepository {
             claim = { id: outcome.id, token: outcome.token };
         }
 
+        const previewAsked = asksForPreview(body?.storePreview);
         let sent: { id: string; status?: string };
         try {
             sent = await this.carrier.send({
                 apiKey, connectionId, from, to,
                 mediaUrl: String(body.mediaUrl).trim(),
-                storePreview: Boolean(body?.storePreview),
+                storePreview: previewAsked,
                 previewFormat: body?.previewFormat,
             });
         } catch (error: any) {
@@ -232,10 +234,16 @@ export class FaxRepository {
             direction: "outbound",
             from, to, localNumber: from, remoteNumber: to,
             pageCount: Number(body?.pageCount) || 0,
-            fileName: media.fileName,
+            /* What the person called the document, made safe to show. It is a
+               label and nothing else: the document is where mediaUrl says, and
+               nothing is ever found, fetched or stored by this name. Without
+               one, the name in the address - the media store's own - as before. */
+            fileName: cleanFileName(body?.fileName) ?? media.fileName,
             mediaUrl: String(body.mediaUrl).trim(),
             /* Our own copy: the portal uploaded it to our media store. */
             storedMediaUrl: String(body.mediaUrl).trim(),
+            /* Whether a preview link the carrier sends later is ours to keep. */
+            previewRequested: previewAsked,
             faxRate: Number(body?.fax_rate) || 0,
             faxCost: Number(body?.usage_deducted_amount ?? body?.fax_cost) || 0,
             /* False for a fax wholly inside the line's allowance: no money was
@@ -356,17 +364,24 @@ export class FaxRepository {
     /**
      * One carrier event about one fax, already authenticated and matched to a
      * number by default-api. Safe to receive twice, late, or out of order.
+     *
+     * `first_received` in the answer is true for one event in a fax's life:
+     * the one that counted a received fax as unread. default-api tells the
+     * line's owner about a new fax when it sees it, so it must be said once
+     * and never again - a replay, a second "received", an event that came
+     * together with the one that won, a fax we sent and an event that is not
+     * the end of anything all answer false.
      */
     public static async handleWebhook(
         body: any, user: IUser,
-    ): Promise<{ fax: object | null; billing: BillingAction; duplicate?: boolean; ignored?: string }> {
+    ): Promise<{ fax: object | null; billing: BillingAction; first_received: boolean; duplicate?: boolean; ignored?: string }> {
         const payload = body?.data?.payload ?? {};
         const faxId = String(payload?.fax_id ?? "").trim();
         /* An event we cannot use is acknowledged, not refused: a refusal makes
            the carrier send it again, and it will be no more usable then. */
         const ignore = (why: string) => {
             console.warn(`FaxRepository ~ handleWebhook: ignored (${why})`, { faxId, event: body?.data?.event_type });
-            return { fax: null, billing: { action: "none" as const }, ignored: why };
+            return { fax: null, billing: { action: "none" as const }, ignored: why, first_received: false };
         };
         if (!faxId) return ignore("no fax id");
 
@@ -386,7 +401,7 @@ export class FaxRepository {
             return ignore("fax belongs to another account");
         }
         if (eventId && current?.eventIds?.includes(eventId)) {
-            return { fax: null, billing: { action: "none" }, duplicate: true };
+            return { fax: null, billing: { action: "none" }, duplicate: true, first_received: false };
         }
 
         const now = new Date();
@@ -399,8 +414,14 @@ export class FaxRepository {
         const pages = carrierPages(payload?.page_count);
         if (pages !== null) set.carrierPageCount = pages;
         if (payload?.failure_reason && (advance || !current?.failureReason)) set.failureReason = String(payload.failure_reason);
+        /* The carrier's own account of it, kept on the same terms as the
+           reason: the one that came with the event that ended the fax, and
+           never wiped by a later event that says nothing. */
+        const detail = cleanFailureDetail(payload?.internal_failure_reason);
+        if (detail !== null && (advance || !current?.failureDetail)) set.failureDetail = detail;
         if (payload?.original_media_url) set.originalMediaUrl = String(payload.original_media_url);
-        if (payload?.preview_url) set.previewUrl = String(payload.preview_url);
+        /* A preview of a fax we sent is kept only if the send asked for one. */
+        if (payload?.preview_url && keepsPreview(direction, current)) set.previewUrl = String(payload.preview_url);
 
         if (direction === "inbound") {
             if (pages !== null) set.pageCount = pages;
@@ -462,7 +483,10 @@ export class FaxRepository {
                     faxId, usageWebhookFulfilled: { $ne: true },
                     $or: [{ usageChargeDeducted: true }, { allowancePages: { $gt: 0 } }],
                 },
-                { $set: { usageWebhookFulfilled: true, usageRefunded: status === "failed" } },
+                /* One update, with the rule for "the whole charge went back"
+                   inside it, applied to the record it finds: see
+                   refundedInFull. */
+                [{ $set: { usageWebhookFulfilled: true, usageRefunded: refundedInFull(status) } }],
                 { new: false },
             ).lean();
             if (claimed) {
@@ -495,6 +519,7 @@ export class FaxRepository {
             }
         }
 
+        let firstReceived = false;
         if (theirNumber) {
             try {
                 /* A fax that has just been received is unread. The same flip as
@@ -508,6 +533,11 @@ export class FaxRepository {
                         { new: false },
                     ).lean();
                     addUnread = Boolean(uncounted);
+                    /* Noted before the thread is touched: the flip is what
+                       cannot happen twice, so it is what says "new" - even if
+                       the thread then cannot be written and the count on it
+                       is one short. Nobody is told again later. */
+                    firstReceived = addUnread;
                 }
                 await this.touchThread(companyId, ourNumber, theirNumber, userUuid, updated?.status || status || "queued", direction, now, addUnread);
             } catch (error: any) {
@@ -516,8 +546,15 @@ export class FaxRepository {
         }
 
         return {
-            fax: updated ? { faxId: updated.faxId, faxMessageId: updated.faxMessageId, status: updated.status, direction: updated.direction } : null,
+            fax: updated
+                ? {
+                    faxId: updated.faxId, faxMessageId: updated.faxMessageId, status: updated.status, direction: updated.direction,
+                    /* For the notice default-api sends about a new fax. */
+                    pages: faxPages(updated),
+                }
+                : null,
             billing,
+            first_received: firstReceived,
         };
     }
 
@@ -673,5 +710,33 @@ export class FaxRepository {
             usagePipeline(companyId, lines, asked.period, FaxAllowanceModel.collection.name) as any[],
         );
         return { period: asked.period, lines: usageAnswer(companyId, asked.period, asked.lines, rows) };
+    }
+
+    /* --- a company's fax history -------------------------------------------- */
+
+    /**
+     * The company's faxes in a range of days, newest first, a page at a time:
+     * one row each, of when, which line, who with, how it ended and what it
+     * cost. Nothing of the document itself - a row is made from a list of
+     * named fields (ledgerPipeline, ledgerRow), and the document's name and
+     * addresses are not on it.
+     *
+     * Scoped as `usage` is, and for the same reasons: to the caller's company
+     * and nothing narrower, with no look at the numbers table. Which lines a
+     * person may ask about is default-api's to decide - somebody who looks
+     * after the account asks about all of them by naming none. The company
+     * comes from the request's headers, which only default-api can set; a
+     * company named in the body is not read.
+     */
+    public static async ledger(body: any, user: IUser): Promise<object> {
+        const asked = checkLedgerRequest(body, new Date());
+        if (asked.ok === false) throw new HttpException(422, asked.reason);
+        /* A list with nothing in it is somebody with no fax line. Their
+           history is empty, and the database need not be asked to say so. */
+        if (asked.lines !== null && asked.lines.length === 0) return ledgerAnswer(asked, null);
+
+        const companyId = String(user?.companyUuid ?? "");
+        const found = await FaxMessageModel.aggregate(ledgerPipeline(companyId, asked) as any[]).allowDiskUse(true);
+        return ledgerAnswer(asked, found[0]);
     }
 }

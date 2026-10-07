@@ -105,7 +105,7 @@ class MissedCallProcessController {
                 const company = yield Company_1.default.findOne({ where: { uuid: companyUuid }, attributes: ["uuid", "db_name", "name"] });
                 if (!company || !company.db_name) {
                     result.notes.push("company not found");
-                    console.log(`missed-call ${callUuid}: ext=${extension} from=${from || "unknown"} skipped: company ${companyUuid} not found`);
+                    console.log(`missed-call ${callUuid}: ext=${extension} from=${/*MCM_LOG_REDACTION_V1*/ ((value) => { try { const mask = require("../../helpers/requestLogRedaction").maskContact; return typeof mask === "function" ? mask(value) : "*****"; } catch (error) { return "*****"; } })(from || "unknown")} skipped: company ${companyUuid} not found`);
                     return res.status(200).json({ success: true, data: result });
                 }
                 const [users] = yield database_1.sequelize.query(`SELECT uuid, email, phone, first_name, last_name, notification_settings
@@ -113,7 +113,7 @@ class MissedCallProcessController {
                 const person = Array.isArray(users) && users.length ? users[0] : null;
                 if (!person) {
                     result.notes.push(`no person on extension ${extension}`);
-                    console.log(`missed-call ${callUuid}: ext=${extension} from=${from || "unknown"} skipped: no person on that extension`);
+                    console.log(`missed-call ${callUuid}: ext=${extension} from=${/*MCM_LOG_REDACTION_V1*/ ((value) => { try { const mask = require("../../helpers/requestLogRedaction").maskContact; return typeof mask === "function" ? mask(value) : "*****"; } catch (error) { return "*****"; } })(from || "unknown")} skipped: no person on that extension`);
                     return res.status(200).json({ success: true, data: result });
                 }
                 let devices = [];
@@ -161,9 +161,10 @@ class MissedCallProcessController {
             catch (e) {
                 result.notes.push(`failed: ${String((e === null || e === void 0 ? void 0 : e.message) || e).slice(0, 200)}`);
             }
-            console.log(`missed-call ${callUuid}: ext=${extension} from=${from || "unknown"} ${result.sent || "nothing sent"}${result.notes.length ? " (" + result.notes.join("; ") + ")" : ""}`);
+            console.log(`missed-call ${callUuid}: ext=${extension} from=${/*MCM_LOG_REDACTION_V1*/ ((value) => { try { const mask = require("../../helpers/requestLogRedaction").maskContact; return typeof mask === "function" ? mask(value) : "*****"; } catch (error) { return "*****"; } })(from || "unknown")} ${result.sent || "nothing sent"}${result.notes.length ? " (" + result.notes.join("; ") + ")" : ""}`);
             return res.status(200).json({ success: true, data: result });
         });
     }
 }
 exports.default = MissedCallProcessController;
+/*MCM_LOG_REDACTION_CUT b06d44a05efd*/

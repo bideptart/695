@@ -299,7 +299,7 @@ class QueueAlertService {
                         }
                         catch (error) {
                             deliveryError = String((error === null || error === void 0 ? void 0 : error.message) || error).slice(0, 300);
-                            console.error(`CRON:- queueMetricAlerts delivery failed [${company.db_name}] rule ${rule.id} to ${recipient.email || recipient.phone}: ${deliveryError}`);
+                            console.error(`CRON:- queueMetricAlerts delivery failed [${company.db_name}] rule ${rule.id} to ${/*MCM_LOG_REDACTION_V1*/ ((value) => { try { const mask = require("../../helpers/requestLogRedaction").maskContact; return typeof mask === "function" ? mask(value) : "*****"; } catch (error) { return "*****"; } })(recipient.email || recipient.phone)}: ${deliveryError}`);
                         }
                     }
                     /* MCM_ALERT_WEBHOOK (10.8): the same breach to the rule's webhook, as JSON. */
@@ -375,3 +375,4 @@ class QueueAlertService {
     }
 }
 exports.QueueAlertService = QueueAlertService;
+/*MCM_LOG_REDACTION_CUT b06d44a05efd*/

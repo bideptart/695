@@ -28,6 +28,8 @@ const otpRoute_1 = __importDefault(require("./otpRoute"));
 const notificationsRoute_1 = __importDefault(require("./notificationsRoute"));
 const addonRoute_1 = __importDefault(require("./addonRoute"));
 const companyOpsRoute_1 = __importDefault(require("./companyOpsRoute")); // admin-company-ops-104-131
+/*MCM_BACK_OFFICE_API_V1*/const companyOverviewRoute_1 = __importDefault(require("./companyOverviewRoute"));
+/*MCM_BACK_OFFICE_API_V1*/const faxLinesRoute_1 = __importDefault(require("./faxLinesRoute"));
 const numberPurchaseRoute_1 = __importDefault(require("./numberPurchaseRoute")); // number-purchase-otp-104-131
 /*INBOX_ADMIN_V1*/const smppGatewayRoute_1 = __importDefault(require("./smppGatewayRoute"));
 /*INBOX_ADMIN_V1*/const smsComplianceRoute_1 = __importDefault(require("./smsComplianceRoute"));
@@ -42,6 +44,13 @@ adminRoute.use("/rate", AdminMiddleware_1.default, ratesRoute_1.default);
 adminRoute.use("/plan", AdminMiddleware_1.default, plansRoute_1.default);
 adminRoute.use("/addon", AdminMiddleware_1.default, addonRoute_1.default);
 adminRoute.use("/company-ops", AdminMiddleware_1.default, companyOpsRoute_1.default); // admin-company-ops-104-131
+/*MCM_BACK_OFFICE_API_V1*/
+/* What the back office asks about a company's plan and about fax lines - both
+   read-only, both behind the administrator's guard here AND on each route
+   (docs/BACK-OFFICE-PLANS.md). The first is a second router on /company-ops:
+   a path the router above does not have falls through to it. */
+adminRoute.use("/company-ops", AdminMiddleware_1.default, companyOverviewRoute_1.default);
+adminRoute.use("/fax", AdminMiddleware_1.default, faxLinesRoute_1.default);
 adminRoute.use("/number-purchase", AdminMiddleware_1.default, numberPurchaseRoute_1.default); // number-purchase-otp-104-131
 /*INBOX_ADMIN_V1*/adminRoute.use("/smpp-gateway", AdminMiddleware_1.default, smppGatewayRoute_1.default);
 /*INBOX_ADMIN_V1*/adminRoute.use("/sms-compliance", AdminMiddleware_1.default, smsComplianceRoute_1.default);
@@ -61,3 +70,4 @@ adminRoute.use("/alerts", alertRoute_1.default);
 adminRoute.use("/otp", otpRoute_1.default);
 adminRoute.use("/notifications", AdminMiddleware_1.default, notificationsRoute_1.default);
 exports.default = adminRoute;
+/*MCM_BACK_OFFICE_API_CUT 22b8deea0512*/

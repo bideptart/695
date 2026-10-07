@@ -1088,7 +1088,15 @@ class PaymentController extends BaseController_1.default {
                     continue;
                 }
                 try {
-                    yield CommonHelper_1.default.releaseDidForwarding(companyDbName, didNumber);
+                    /*MCM_NUMBERS_ROUND3_V1*/
+                    /* The row the payment bought, by its id, on the company
+                       that paid - not whichever row holds the number now. The
+                       rows read above include released ones; found again by
+                       its number alone, a number that had been released and
+                       sold on would have been taken from whoever has it now.
+                       A row that is already released is not found, and is
+                       logged by the catch below. */
+                    yield CommonHelper_1.default.releaseDidForwarding(companyDbName, didNumber, { uuid: didModel.uuid, company_uuid: resolvedCompany.uuid });
                 }
                 catch (error) {
                     console.error(`Failed to release DID service for lost dispute ${String((_f = dispute === null || dispute === void 0 ? void 0 : dispute.id) !== null && _f !== void 0 ? _f : "").trim()}:`, error === null || error === void 0 ? void 0 : error.message);
@@ -1529,7 +1537,7 @@ class PaymentController extends BaseController_1.default {
                 }
                 const cardExist = yield Card_1.default.findOne({ where: { user_uuid: uuid } });
                 if (type == 'saved-card') {
-                    const cardDetail = yield Card_1.default.findOne({ where: { uuid: card_id } });
+                    /*MCM_NUMBERS_ROUND3_V1*/ /* a saved card is the caller's company's, or it is not there */ const cardDetail = yield Card_1.default.findOne({ where: { uuid: require("../../helpers/exposureStore").plainId(card_id), company_uuid: require("../../helpers/exposureStore").callerCompany(req) } });
                     if (!cardDetail) {
                         return _super.sendError.call(this, res, "Invalid card!");
                     }
@@ -1719,7 +1727,7 @@ class PaymentController extends BaseController_1.default {
                     customerIsNew = true;
                 }
                 if (card_id) {
-                    const cardDetail = yield Card_1.default.findOne({ where: { uuid: card_id } });
+                    /*MCM_NUMBERS_ROUND3_V1*/ /* a saved card is the caller's company's, or it is not there */ const cardDetail = yield Card_1.default.findOne({ where: { uuid: require("../../helpers/exposureStore").plainId(card_id), company_uuid: require("../../helpers/exposureStore").callerCompany(req) } });
                     if (!cardDetail) {
                         return _super.sendError.call(this, res, "Invalid card!");
                     }
@@ -2881,6 +2889,13 @@ class PaymentController extends BaseController_1.default {
                                         }
                                     });
                                     yield RequestPlan_1.default.destroy({ where: { company_uuid: (_212 = paymentIntent.metadata) === null || _212 === void 0 ? void 0 : _212.company_uuid } });
+                                    /*MCM_NUMBERS_ROUND3_V1*/
+                                    /* The company's feature tree has just been replaced with the
+                                       plan's own. What the company holds on top of it - its add-ons
+                                       - is put back: the switch stored on each held row
+                                       (helpers/planWiringStore: keepHeldSwitches). It never throws;
+                                       a failure is one line in the log, and the payment goes on. */
+                                    yield require("../../helpers/planWiringStore").keepHeldSwitches(paymentIntent.metadata && paymentIntent.metadata.company_uuid, "a plan renewal");
                                     // Billing payload
                                     billingPayload = {
                                         bill_no: yield CommonHelper_1.default.generateUniqueTimeString(),
@@ -2938,6 +2953,13 @@ class PaymentController extends BaseController_1.default {
                                             company_uuid: (_232 = paymentIntent.metadata) === null || _232 === void 0 ? void 0 : _232.company_uuid
                                         }
                                     });
+                                    /*MCM_NUMBERS_ROUND3_V1*/
+                                    /* The company's feature tree has just been replaced with the
+                                       plan's own. What the company holds on top of it - its add-ons
+                                       - is put back: the switch stored on each held row
+                                       (helpers/planWiringStore: keepHeldSwitches). It never throws;
+                                       a failure is one line in the log, and the payment goes on. */
+                                    yield require("../../helpers/planWiringStore").keepHeldSwitches(paymentIntent.metadata && paymentIntent.metadata.company_uuid, "a plan upgrade");
                                     // Billing payload
                                     billingPayload = {
                                         bill_no: yield CommonHelper_1.default.generateUniqueTimeString(),
@@ -3038,6 +3060,13 @@ class PaymentController extends BaseController_1.default {
                                             uuid: user_uuid
                                         }
                                     });
+                                    /*MCM_NUMBERS_ROUND3_V1*/
+                                    /* The company's feature tree has just been replaced with the
+                                       plan's own. What the company holds on top of it - its add-ons
+                                       - is put back: the switch stored on each held row
+                                       (helpers/planWiringStore: keepHeldSwitches). It never throws;
+                                       a failure is one line in the log, and the payment goes on. */
+                                    yield require("../../helpers/planWiringStore").keepHeldSwitches(company && company.uuid, "a trial's upgrade");
                                     // Billing payload
                                     billingPayload = {
                                         bill_no: yield CommonHelper_1.default.generateUniqueTimeString(),
@@ -3297,8 +3326,19 @@ class PaymentController extends BaseController_1.default {
                                         }
                                         else {
                                             const addonMeta = (_296 = paymentIntent.metadata) !== null && _296 !== void 0 ? _296 : {};
-                                            const addonDef = (0, AddonCatalogue_1.findAddon)(addonMeta.addon_id);
-                                            const addonRow = (0, AddonCatalogue_1.recordShape)(addonMeta, company.uuid, user === null || user === void 0 ? void 0 : user.uuid, paymentIntent.id, today);
+                                            /*MCM_NUMBERS_ROUND3_V1*/
+                                            /* The add-on's own row, READ NOW, as the quote and the purchase
+                                               read it. This looked it up in the copy of the catalogue that
+                                               helpers/AddonCatalogue refreshes once a minute: an add-on the
+                                               back office had created, or switched back on, inside that
+                                               minute was quoted and charged from its row and then not found
+                                               here - the ledger row was written and the add-on was not. For
+                                               a payment that needed authentication this webhook is the only
+                                               thing that records it. What is written is field for field
+                                               what it was (faxLicence.recordFor is recordShape with the
+                                               add-on handed in). */
+                                            const addonDef = yield require("../../helpers/faxLicenceStore").addonDefNow(addonMeta.addon_id);
+                                            const addonRow = require("../../helpers/faxLicence").recordFor(addonMeta, addonDef, company.uuid, user === null || user === void 0 ? void 0 : user.uuid, paymentIntent.id, today);
                                             let addonUuid = null;
                                             if (addonRow) {
                                                 const createdAddon = yield CompanyAddon_1.default.create(addonRow, { transaction: tx });
@@ -3743,7 +3783,7 @@ class PaymentController extends BaseController_1.default {
             let payment_method;
             let customer_id;
             if (type == 'saved-card') {
-                const cardDetail = yield Card_1.default.findOne({ where: { uuid: card_id } });
+                /*MCM_NUMBERS_ROUND3_V1*/ /* a saved card is the caller's company's, or it is not there */ const cardDetail = yield Card_1.default.findOne({ where: { uuid: require("../../helpers/exposureStore").plainId(card_id), company_uuid: require("../../helpers/exposureStore").callerCompany(req) } });
                 if (!cardDetail) {
                     return _super.sendError.call(this, res, "Invalid card!");
                 }
@@ -3978,3 +4018,4 @@ class PaymentController extends BaseController_1.default {
     }
 }
 exports.default = PaymentController;
+/*MCM_NUMBERS_ROUND3_CUT ddf3913f18a2*/

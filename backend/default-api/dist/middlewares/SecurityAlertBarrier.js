@@ -31,8 +31,11 @@ const getSourceIp = (request) => {
 const SecurityAlertBarrier = (req, res, next) => {
     var _a, _b;
     const sourceIp = getSourceIp(req);
+    /*MCM_NUMBERS_ROUND3_V1*/
+    /* The internal code is taken from the header (or the body) - no longer
+       from the address. Every caller sends the header; an address is what
+       access logs, proxies and browser histories keep. */
     const secureCode = String(req.headers["x-secure-code"] || "").trim() ||
-        String(((_a = req.query) === null || _a === void 0 ? void 0 : _a.securityCode) || "").trim() ||
         String(((_b = req.body) === null || _b === void 0 ? void 0 : _b.securityCode) || "").trim();
     const expectedCode = String(process.env.PRIVATE_CALL_SECRET || "").trim();
     const hasValidSecureCode = Boolean(expectedCode && secureCode === expectedCode);
@@ -49,3 +52,4 @@ const SecurityAlertBarrier = (req, res, next) => {
     });
 };
 exports.default = SecurityAlertBarrier;
+/*MCM_NUMBERS_ROUND3_CUT ddf3913f18a2*/

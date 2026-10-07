@@ -136,7 +136,7 @@ class UserController extends BaseController_1.default {
                     inviteSent = yield UserInviteService_1.default.sendInviteEmail(user, invite.token, req, inviterName);
                 }
                 catch (inviteError) {
-                    console.error(`Admin addMember: invite for ${normalizedEmail} failed:`, (inviteError === null || inviteError === void 0 ? void 0 : inviteError.message) || inviteError);
+                    console.error(`Admin addMember: invite for ${/*MCM_LOG_REDACTION_V1*/ ((value) => { try { const mask = require("../../helpers/requestLogRedaction").maskContact; return typeof mask === "function" ? mask(value) : "*****"; } catch (error) { return "*****"; } })(normalizedEmail)} failed:`, (inviteError === null || inviteError === void 0 ? void 0 : inviteError.message) || inviteError);
                 }
                 /* The row comes back with the bcrypt hash; the browser has no use for it. */
                 const created = typeof (user === null || user === void 0 ? void 0 : user.get) === "function" ? user.get({ plain: true }) : Object.assign({}, user);
@@ -233,3 +233,4 @@ class UserController extends BaseController_1.default {
     }
 }
 exports.default = UserController;
+/*MCM_LOG_REDACTION_CUT b06d44a05efd*/

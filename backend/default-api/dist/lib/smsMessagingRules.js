@@ -164,7 +164,7 @@ const isOptedOut = (company_uuid, customer) => __awaiter(void 0, void 0, void 0,
         return !!(row === null || row === void 0 ? void 0 : row.opted_out);
     }
     catch (error) {
-        console.error(`[SMS_OPTOUT] lookup failed, treating ${customer_number} as opted out:`, (error === null || error === void 0 ? void 0 : error.message) || error);
+        console.error(`[SMS_OPTOUT] lookup failed, treating ${/*MCM_LOG_REDACTION_V1*/ ((value) => { try { const mask = require("../helpers/requestLogRedaction").maskContact; return typeof mask === "function" ? mask(value) : "*****"; } catch (error) { return "*****"; } })(customer_number)} as opted out:`, (error === null || error === void 0 ? void 0 : error.message) || error);
         return true;
     }
 });
@@ -185,11 +185,11 @@ const recordKeyword = (company_uuid, our, customer, keyword, rawText) => __await
             source: "inbound-keyword",
             last_keyword: normaliseWord(rawText),
         }, { upsert: true, new: true, setDefaultsOnInsert: true });
-        console.warn(`[SMS_OPTOUT] ${keyword === "stop" ? "opted out" : "opted back in"} company=${company_uuid} customer=${customer_number} via=${(0, exports.normaliseNumber)(our)}`);
+        console.warn(`[SMS_OPTOUT] ${keyword === "stop" ? "opted out" : "opted back in"} company=${company_uuid} customer=${/*MCM_LOG_REDACTION_V1*/ ((value) => { try { const mask = require("../helpers/requestLogRedaction").maskContact; return typeof mask === "function" ? mask(value) : "*****"; } catch (error) { return "*****"; } })(customer_number)} via=${((value) => { try { const mask = require("../helpers/requestLogRedaction").maskContact; return typeof mask === "function" ? mask(value) : "*****"; } catch (error) { return "*****"; } })((0, exports.normaliseNumber)(our))}`);
         return true;
     }
     catch (error) {
-        console.error(`[SMS_OPTOUT] failed to record ${keyword} for ${customer_number}:`, (error === null || error === void 0 ? void 0 : error.message) || error);
+        console.error(`[SMS_OPTOUT] failed to record ${keyword} for ${/*MCM_LOG_REDACTION_V1*/ ((value) => { try { const mask = require("../helpers/requestLogRedaction").maskContact; return typeof mask === "function" ? mask(value) : "*****"; } catch (error) { return "*****"; } })(customer_number)}:`, (error === null || error === void 0 ? void 0 : error.message) || error);
         return false;
     }
 });
@@ -214,8 +214,9 @@ const replyAllowedOnce = (company_uuid_1, our_1, customer_1, keyword_1, ...args_
         return true;
     }
     catch (error) {
-        console.error(`[SMS_KEYWORD] throttle lookup failed, not replying to ${customer_number}:`, (error === null || error === void 0 ? void 0 : error.message) || error);
+        console.error(`[SMS_KEYWORD] throttle lookup failed, not replying to ${/*MCM_LOG_REDACTION_V1*/ ((value) => { try { const mask = require("../helpers/requestLogRedaction").maskContact; return typeof mask === "function" ? mask(value) : "*****"; } catch (error) { return "*****"; } })(customer_number)}:`, (error === null || error === void 0 ? void 0 : error.message) || error);
         return false;
     }
 });
 exports.replyAllowedOnce = replyAllowedOnce;
+/*MCM_LOG_REDACTION_CUT b06d44a05efd*/

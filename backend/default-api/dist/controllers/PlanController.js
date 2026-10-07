@@ -32,6 +32,9 @@ const CallRate_1 = __importDefault(require("../models/Admin/CallRate"));
 const SmsRate_1 = __importDefault(require("../models/Admin/SmsRate"));
 const database_1 = require("../config/database");
 const jsonwebtoken_1 = __importDefault(require("jsonwebtoken")); // plan-list-visibility
+/*MCM_NUMBERS_ROUND3_V1*/
+const planWiring = require("../helpers/planWiring");
+const planWiringStore = require("../helpers/planWiringStore");
 class PlanController extends BaseController_1.default {
     constructor() {
         super();
@@ -110,9 +113,18 @@ class PlanController extends BaseController_1.default {
             //
             // The anonymous branch is unchanged in meaning and in SQL: it is still
             // status = 'A' AND show_on_pricing = 1.
+            /*MCM_BACK_OFFICE_API_V1*/
+            /* What "for sale" means is asked of helpers/backOffice
+               (publicPlanWhere: status 'A' and show_on_pricing 1 - what was
+               written here, twice). The back office tells an administrator
+               whether a plan is on the pricing page by holding that same
+               object against the plan's row, so the two cannot come to
+               disagree: change it there and both change. The statement this
+               builds is the one it built before. */
+            const forSale = require("../helpers/backOffice").publicPlanWhere();
             const visibility = ownPlanUuid
-                ? { [sequelize_1.Op.or]: [{ status: 'A', show_on_pricing: 1 }, { uuid: ownPlanUuid }] }
-                : { status: 'A', show_on_pricing: 1 };
+                ? { [sequelize_1.Op.or]: [forSale, { uuid: ownPlanUuid }] }
+                : forSale;
             // Build query options
             const queryOptions = {
                 where: Object.assign(Object.assign({}, (search && {
@@ -127,6 +139,16 @@ class PlanController extends BaseController_1.default {
             };
             // Execute query
             const sites = yield Plan_1.default.findAndCountAll(queryOptions);
+            /*MCM_NUMBERS_ROUND3_V1*/
+            /* Each plan says how IT sells each add-on - included, on sale at
+               the plan's own price or the catalogue's, or not sold - so the
+               pricing page and the plan comparison can show what the back
+               office set per plan. Made from the card the tenant catalogue
+               answers a company on that plan with, so the two cannot
+               disagree; the overrides of every plan in the page are read in
+               one query. No switch name and no grants: this list is answered
+               to people who are not signed in. */
+            sites.rows = yield planWiringStore.plansWithAddons(sites.rows);
             // Return the result
             return this.sendSuccess(res, globalResponse_1.default.SUCCESS, yield (0, paginate_1.paginate)(req, sites, { limit, page: parseInt(page) }), 200);
         });
@@ -157,14 +179,25 @@ class PlanController extends BaseController_1.default {
         return __awaiter(this, void 0, void 0, function* () {
             const { company_uuid, domain, extension, caller_id, email } = req.auth;
             const { requested_plan_uuid, type, duration, action_type } = req.body;
+            /*MCM_NUMBERS_ROUND3_V1*/
+            /* A PLAN IS CHANGED BY PAYING FOR IT. `type: "IMMEDIATE"` wrote the
+               company's plan here, there and then: no payment, no check of who
+               was asking, no check of what plan. Nothing sends it - the
+               portal's "upgrade now" goes through a payment and the back
+               office has its own route - so it is refused and nothing is
+               written. What is left is a request for the next billing date,
+               and that is held to something the renewal can act on: an upgrade
+               or a downgrade to a plan this company could have seen in the
+               plan list, for a cycle that plan prices - or a cancellation
+               (helpers/planWiringStore: planChangeRule). */
+            const planChange = yield planWiringStore.planChangeRule(req.auth, req.body);
+            if (!planChange.ok) {
+                return this.sendError(res, planChange.message, null, planChange.status);
+            }
             const companyDetail = yield Company_1.default.findOne({ where: { uuid: company_uuid }, attributes: ['plan_expiration_date', 'licenses'] });
             if (type === 'IMMEDIATE') {
-                yield Company_1.default.update({
-                    plan_uuid: requested_plan_uuid,
-                    plan_duration: duration,
-                }, {
-                    where: { uuid: company_uuid }
-                });
+                /* Not reached: refused above. The statement that wrote the plan is gone. */
+                return this.sendError(res, planWiring.PLAN_CHANGE_BY_PAYING, null, 422);
             }
             else {
                 // const company_licenses = await CompanyLicense.findAll({
@@ -668,3 +701,5 @@ class PlanController extends BaseController_1.default {
     }
 }
 exports.default = PlanController;
+/*MCM_NUMBERS_ROUND3_CUT ddf3913f18a2*/
+/*MCM_BACK_OFFICE_API_CUT 22b8deea0512*/
