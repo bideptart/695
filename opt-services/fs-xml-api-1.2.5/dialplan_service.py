@@ -4370,6 +4370,13 @@ def build_user_dialplan(params, user, domain, transfer=False):
                 # beep. `continue_on_fail` above is the other half: it is what
                 # lets a bridge that never connected reach that fallback at all.
                 {"application": "set", "data": "hangup_after_bridge=true"},
+            ] + ([
+                # MCM_LOOPBACK_CODECS_V1 (8 Oct 2026): a conference's Add call
+                # reaches this route on a loopback channel, whose audio is L16.
+                # A browser leg copies the caller's codec and cannot do L16
+                # (488, NO CODECS), so name the codecs for the legs it rings.
+                {"application": "export", "data": "nolocal:absolute_codec_string=^^:PCMU:PCMA:opus"},
+            ] if str(params.get("Channel-Name") or params.get("Caller-Channel-Name") or "").startswith("loopback/") else []) + [
                 {"application": "bridge", "data": person_bridge or person_bridge_legs(company_uuid, dest_clean, domain)},
                 # Direct calls used to end here: a colleague who was offline,
                 # busy or away gave the caller an instant failure (5 Sep 2026
