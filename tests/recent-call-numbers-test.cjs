@@ -36,10 +36,23 @@ assert.deepEqual(
   ['+14155550303'],
   'the current call is omitted',
 );
+const names = { '+14155550101': 'Ava', '+14155550303': 'Ben' };
+const resolveName = (number) => names[number] || '';
 assert.deepEqual(
-  pickRecentCallNumbers(rows, '1000', 'Ben', [], 'UTC').map((row) => row.number),
+  pickRecentCallNumbers(rows, '1000', 'Ben', [], 'UTC', resolveName).map((row) => row.number),
   ['+14155550303'],
   'name search keeps matching recent calls',
+);
+assert.deepEqual(
+  pickRecentCallNumbers([{ ...mine, contact_name: 'Agent Own Name' }], '1000', '', [], 'UTC')
+    .map((row) => row.name),
+  ['+14155550101'],
+  'the log row contact_name (the agent own name) is never shown as the other party',
+);
+assert.deepEqual(
+  pickRecentCallNumbers([mine], '1000', '', [], 'UTC', resolveName).map((row) => row.name),
+  ['Ava'],
+  'a directory or saved-contact name is shown when one is known',
 );
 assert.deepEqual(
   pickRecentCallNumbers([mine, { ...mine, start_stamp: '2026-09-22 08:00:00' }], '1000', '', [], 'UTC')

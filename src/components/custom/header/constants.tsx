@@ -15,7 +15,7 @@ import {
   VideocameraAdd,
   VoicemailLineIcon,
 } from '@/assets/icons';
-import { BellIcon, CreditCardIcon, VideoIcon } from 'lucide-react';
+import { BellIcon, CreditCardIcon, Printer, VideoIcon } from 'lucide-react';
 import BusyImage from '@/assets/images/status/busy.png';
 import DNDImage from '@/assets/images/status/do-not-disturb.png';
 import { PRESENCE_STATES } from '@/hooks/use-my-presence';
@@ -36,6 +36,9 @@ export const statusImageLookup: any = {
 
 export const notificationIconLookup: any = {
   sms: <Chat className="text-gray-700 w-full h-full" />,
+  /* A fax that has arrived on the person's fax line. The same icon the Inbox's
+     Fax tab carries. */
+  fax_received: <Printer className="text-gray-700 w-full h-full" />,
   voicemail: <VoicemailLineIcon className="text-gray-700 w-full h-full" />,
   voicemailgroup: <VoicemailLineIcon className="text-gray-700 w-full h-full" />,
   missedcall: <MissedCallStrokeIcon className="text-gray-700 w-full h-full" />,
@@ -72,6 +75,12 @@ export const notificationFilters: any = [
     label: 'SMS',
     value: ['sms'],
     icon: <Chat className="text-gray-700 w-full h-full" />,
+  },
+  {
+    id: 11,
+    label: 'Fax',
+    value: ['fax_received'],
+    icon: <Printer className="text-gray-700 w-full h-full" />,
   },
   {
     id: 3,
@@ -140,6 +149,8 @@ export const notificationSources: Record<
   { label: string; to?: string; adminOnly?: boolean; page?: string }
 > = {
   sms: { label: 'SMS', to: '/inbox', page: 'Inbox' },
+  /* `tab=fax` opens the Inbox on its Fax tab (pages/inbox/index.tsx). */
+  fax_received: { label: 'Fax', to: '/inbox?tab=fax', page: 'Inbox' },
   voicemail: { label: 'Voicemail', to: '/phone', page: 'Phone' },
   voicemailgroup: { label: 'Group voicemail', to: '/phone', page: 'Phone' },
   missedcall: { label: 'Missed call', to: '/phone', page: 'Phone' },

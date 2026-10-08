@@ -24,6 +24,7 @@ import { parsePhoneNumber as parsePhoneNumberStrict } from 'libphonenumber-js/ma
 import { CreditCardIcon } from 'lucide-react';
 import { COMMN_CONST, COMMON_CONST } from '@/constants/common-const';
 import { getDomain } from 'tldts';
+import { isPopupAllowed, type PopupCategory } from '@/lib/notification-prefs';
 
 type LogEntry = {
   caller_id_number: string;
@@ -217,7 +218,7 @@ export const getDomainNameFromLocation = () => {
   if (typeof window === 'undefined') return '';
 
   const host = window.location.hostname.includes('localhost')
-    ? 'dev-local.mycountrymobile.com'
+    ? 'dev-local.mcmbpo.com'
     : window.location.hostname;
 
   return getDomain(host, { allowPrivateDomains: true }) || host;
@@ -1509,13 +1510,21 @@ export const showPushNotification = async ({
   title = '',
   icon = '',
   onClick = () => null,
+  category,
 }: {
   body?: string;
   title?: string;
   icon?: unknown;
   onClick?: any;
+  /** What the pop-up is about. The four kinds on My Account › Notifications
+      (calls, missed, texts, device) obey that page's per-browser switches;
+      anything else, or nothing, shows exactly as it always has. */
+  category?: PopupCategory;
 }) => {
   if (typeof window === 'undefined' || !('Notification' in window)) return;
+  /* Checked before the permission prompt too: somebody who turned a kind off
+     is not asked for permission on its behalf. */
+  if (!isPopupAllowed(category)) return;
 
   if (Notification.permission === 'default') {
     await Notification.requestPermission();

@@ -1,5 +1,0 @@
-{
-  "private": true,
-  "type": "commonjs",
-  "description": "Everything under this directory is destined for default-api's dist, which is CommonJS. The frontend repo this lives in is \"type\": \"module\" - this file is what stops that from breaking install/ and tests/."
-}

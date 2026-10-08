@@ -3,6 +3,7 @@ import CustomSelect from '@/components/custom/custom-select';
 import Flag, { toFlagNumber } from '@/components/flag';
 import useClickOutside from '@/hooks/use-click-outside';
 import { useUser } from '@/hooks/use-user';
+import { useMyFaxLines, withoutFaxLines } from '@/hooks/use-my-fax-lines';
 import useDebounce from '@/hooks/use-debounce';
 import { mediaUploadUrl, sendSms, userSMSInfo } from '@/services/api';
 import { yupResolver } from '@hookform/resolvers/yup';
@@ -112,7 +113,13 @@ const SendSMSModal = ({ handleClose = () => null, defaultNumber, selectedDID }: 
   const [mmsPreviewUrl, setMmsPreviewUrl] = useState<string>('');
   const [isSending, setIsSending] = useState<boolean>(false);
   const queryClient = useQueryClient();
-  const allDIDNumbers = useMemo(() => user?.assigned_did || [], [user?.assigned_did]);
+  /* A text is sent from a number that texts. The person's fax line is one of
+     their numbers and is not offered here. */
+  const { faxLines: myFaxLines } = useMyFaxLines();
+  const allDIDNumbers = useMemo(
+    () => withoutFaxLines<any>(user?.assigned_did || [], myFaxLines),
+    [user?.assigned_did, myFaxLines],
+  );
   const [country, setCountry] = useState<string>('');
   // const totalFunds = user?.company_info?.amount ? `$${user?.company_info?.amount}` : '00.00';
   const [dlsStatus, setDlsStatus] = useState(null);

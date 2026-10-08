@@ -24,7 +24,7 @@
  *   wrong. So every field is quoted and every quote inside one is doubled — the
  *   rule spreadsheets actually implement.
  *
- *   Values that start with =, +, - or @. A spreadsheet treats those as formulas,
+ *   Values that start with =, +, -, @, a tab or a carriage return. A spreadsheet treats those as formulas,
  *   which is how a field of ordinary text becomes a broken cell, and in the
  *   nastier version how a value somebody typed into a name box runs when the
  *   file is opened. A single quote in front makes it text again, which is what
@@ -161,8 +161,11 @@ export const toExportRow = (
  * leading apostrophe is there.
  */
 export const escapeCell = (value: unknown): string => {
-  const raw = Array.isArray(value) ? value.map(text).filter(Boolean).join(' ') : text(value);
-  const safe = /^[=+\-@]/.test(raw) ? `'${raw}` : raw;
+  const joined = Array.isArray(value) ? value.map(text).filter((v) => v && v !== '—').join(' ') : text(value);
+  /* The screen's "nothing here" dash is not data; the cell is left empty. */
+  const raw = joined === '—' ? '' : joined;
+  /* Tab and carriage return start a formula in some spreadsheets too. */
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
   return `"${safe.replace(/"/g, '""')}"`;
 };
 

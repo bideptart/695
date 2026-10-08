@@ -84,6 +84,8 @@ export type ClashKind =
   | 'email-twice'
   /** Somebody on the account already signs in with this email address. */
   | 'email-taken'
+  /** Somebody removed in the last 72 hours still holds this email address. */
+  | 'email-removed'
   /** The same extension is on two rows of this invite. */
   | 'extension-twice'
   /** Somebody on the account already answers on this extension. */
@@ -155,6 +157,11 @@ export interface InviteDuplicateInput {
    * clashes are found.
    */
   roster?: readonly ExistingPersonLike[] | null;
+  /**
+   * People removed recently and still restorable. Their address stays taken
+   * until the restore window ends, so the server refuses a new person with it.
+   */
+  removed?: readonly ExistingPersonLike[] | null;
 }
 
 /**
@@ -165,10 +172,16 @@ export interface InviteDuplicateInput {
  * administrator wondering which of the two is wrong, when the answer is always
  * "the one you typed again".
  */
-export const findInviteClashes = ({ rows, roster }: InviteDuplicateInput): Clash[] => {
+export const findInviteClashes = ({ rows, roster, removed }: InviteDuplicateInput): Clash[] => {
   const list = Array.isArray(rows) ? rows : [];
   const existing = Array.isArray(roster) ? roster : [];
   if (!list.length) return [];
+
+  const removedEmail = new Map<string, ExistingPersonLike>();
+  (Array.isArray(removed) ? removed : []).forEach((person) => {
+    const email = normaliseEmail(person?.email);
+    if (email && !removedEmail.has(email)) removedEmail.set(email, person);
+  });
 
   const takenEmail = new Map<string, ExistingPersonLike>();
   const takenExtension = new Map<string, ExistingPersonLike>();
@@ -191,12 +204,21 @@ export const findInviteClashes = ({ rows, roster }: InviteDuplicateInput): Clash
       if (firstAt === undefined) {
         seenEmail.set(email, index);
         const already = takenEmail.get(email);
+        const wasRemoved = already ? null : removedEmail.get(email);
         if (already) {
           found.push({
             row: index,
             field: 'email',
             kind: 'email-taken',
             message: `${nameOfPerson(already)} already signs in with ${email}${placeOf(already)}. A person belongs to one location, so they cannot be added a second time — open them on the People page and change their location instead.`,
+            blocking: true,
+          });
+        } else if (wasRemoved) {
+          found.push({
+            row: index,
+            field: 'email',
+            kind: 'email-removed',
+            message: `${nameOfPerson(wasRemoved)} was removed recently and still holds ${email}. Restore them from the Removed tab on the People page instead of adding them again.`,
             blocking: true,
           });
         }
@@ -284,7 +306,8 @@ export const summariseClashes = (clashes: readonly Clash[]): string => {
   const list = Array.isArray(clashes) ? clashes : [];
   if (!list.length) return '';
   const alreadyHere = list.filter(
-    (clash) => clash.kind === 'email-taken' || clash.kind === 'extension-taken',
+    (clash) =>
+      clash.kind === 'email-taken' || clash.kind === 'extension-taken' || clash.kind === 'email-removed',
   ).length;
   const repeated = list.length - alreadyHere;
 
@@ -323,6 +346,7 @@ export const summariseClashes = (clashes: readonly Clash[]): string => {
 export const explainTakenEmail = (
   email: unknown,
   roster: readonly ExistingPersonLike[] | null | undefined,
+  removed?: readonly ExistingPersonLike[] | null,
 ): string => {
   const wanted = normaliseEmail(email);
   if (!wanted) return '';
@@ -331,6 +355,12 @@ export const explainTakenEmail = (
   );
   if (here) {
     return `${nameOfPerson(here)} already signs in with ${wanted}${placeOf(here)}. A person belongs to one location, so they cannot be added a second time — open them on the People page and change their location instead.`;
+  }
+  const gone = (Array.isArray(removed) ? removed : []).find(
+    (person) => normaliseEmail(person?.email) === wanted,
+  );
+  if (gone) {
+    return `${nameOfPerson(gone)} was removed recently and still holds ${wanted}. Restore them from the Removed tab on the People page instead of adding them again.`;
   }
   return `${wanted} cannot be used for a new person here. If it is their address, they may already sign in somewhere else; otherwise use a different address.`;
 };

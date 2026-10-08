@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { isFaxLine } from '@/lib/number-labels';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Search } from 'lucide-react';
@@ -57,6 +58,9 @@ const SmsNumbersStep = () => {
   const numbers: NumberRow[] = useMemo(
     () =>
       (data || [])
+        /* A fax line is a number in use, so it is in this list - and it sends
+           and receives faxes, not texts. It is not offered for an SMS inbox. */
+        .filter((row: any) => !isFaxLine(row))
         .map((row: any) => ({
           number: toE164(row?.did_number),
           country: row?.did_country || undefined,

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { exampleStatement, buildStatement } from './statement';
+import { readCatalogue } from './addons';
 import {
   addOnsOf,
   examplePaymentMethodOf,
@@ -63,8 +64,24 @@ test('invoice history: one row per ledger row, every period, newest first', () =
   assert.equal(list[3].status, null);
 });
 
+/* The add-on catalogue as the server answers, read as the screens read it:
+   the example's add-on lines are priced from it. */
+const catalogue = readCatalogue({
+  data: {
+    data: {
+      result: {
+        addons: [
+          { id: 'ai-copilot', name: 'AI copilot', price: 10, setup_fee: 0, per: 'seat', purchasable: true },
+          { id: 'toll-free', name: 'Toll-free number', price: 12, setup_fee: 0, per: 'number', purchasable: true },
+          { id: 'compliance', name: 'Messaging compliance pack', price: 10, setup_fee: 25, per: 'brand', purchasable: true },
+        ],
+      },
+    },
+  },
+});
+
 test('the example history is the example bill flattened, add-ons included', () => {
-  const s = exampleStatement(rows, new Date('2026-09-15T12:00:00Z'));
+  const s = exampleStatement(rows, new Date('2026-09-15T12:00:00Z'), catalogue);
   const list = invoiceRowsFromStatement(s);
   const lines = s.sections.reduce((n, sec) => n + sec.lines.reduce((m, l) => m + 1 + (l.children?.length ?? 0), 0), 0);
   assert.equal(list.length, lines);
@@ -96,12 +113,20 @@ test('the example payment method comes from the example bill and nowhere else', 
 });
 
 test('add-ons are the nested licence lines plus the other services', () => {
-  const s = exampleStatement(rows, new Date('2026-09-15T12:00:00Z'));
+  const s = exampleStatement(rows, new Date('2026-09-15T12:00:00Z'), catalogue);
   const addOns = addOnsOf(s);
   const nested = s.sections.find((x) => x.id === 'licences')!.lines[0].children!.length;
   const other = s.sections.find((x) => x.id === 'other')!.lines.length;
+  assert.equal(nested, 1, 'AI copilot, the one per-seat add-on this catalogue prices');
   assert.equal(addOns.length, nested + other);
   assert.ok(addOns.every((l) => l.kind === 'charge'));
+});
+
+test('with no add-on catalogue the example lists no add-on, and the note about it is not an invoice', () => {
+  const s = exampleStatement(rows, new Date('2026-09-15T12:00:00Z'));
+  assert.equal(addOnsOf(s).length, 0, 'no catalogue: no add-on line and no figure');
+  const list = invoiceRowsFromStatement(s);
+  assert.ok(list.every((r) => r.reference?.startsWith('EX-')), 'the line that says the catalogue is missing is not a row of the history');
 });
 
 test('the real summary reads the next bill from the plan detail and says nothing it was not told', () => {

@@ -1,11 +1,13 @@
-/* The four products a customer can buy, and what is in each tier.
+/* The writing about the four products a customer can buy: who each tier is
+ * for, and what is in it.
  *
- * This is the shop window, not the billing record. `plan-catalogue.ts` holds
- * the four legacy single-product plans that Change plan and the plan
- * comparison read against a live `Plan` row; nothing here replaces those, and
- * nothing here is charged from. A price on this page is what we ASK; a price
- * on a bill is what the server WORKED OUT. Keeping them in separate files is
- * what stops a marketing edit from quietly changing somebody's invoice.
+ * WORDS ONLY. Which products and tiers exist, what each costs by the month and
+ * by the year, how few seats may be bought and which tier is badged are the
+ * plan RECORDS' (`GET /api/plan/list`), read by `product-plans-live.ts`. This
+ * file used to carry a price and a seat minimum beside every tier, and a flat
+ * annual discount, which the Plans & pricing screen printed whenever it had no
+ * price list; no screen reads a price from here now, and none is kept here to
+ * be read (tests/no-typed-plan-prices-test.cjs).
  *
  * Three rules this list follows, and the reason for each:
  *
@@ -16,10 +18,9 @@
  *    live nor being built is simply absent from this file; there is no third
  *    state, on purpose.
  *
- * 2. **`monthlyPerSeat: null` means we quote it, not that it is free.** Every
- *    rung of the sales dialer is quoted on volume — list size and how many
- *    agents — so this file carries no figure for any of them. The page prints
- *    "Talk to us" and shows no number rather than inventing one.
+ * 2. **A tier's price is the record's, and `null` there means we quote it,
+ *    not that it is free.** The page prints "Talk to us" and shows no number
+ *    rather than inventing one.
  *
  * 3. **Tiers inherit upwards and say so.** Each tier lists only what it adds,
  *    and names the tier beneath it. Repeating thirty lines on every card is
@@ -36,24 +37,53 @@ export interface PlanFeature {
   detail?: string;
 }
 
+/* What this file writes about one tier. No price and no seat minimum: those
+   are the record's. */
+export interface TierProse {
+  id: string;
+  name: string;
+  /* One sentence: who this tier is for. Not a feature summary. */
+  who: string;
+  /* The tier immediately beneath this one, whose features this one also has. */
+  builtOn?: string;
+  /* Names this rung used to go by - see `alsoKnownAs` on ProductTier. */
+  alsoKnownAs?: string[];
+  features: PlanFeature[];
+  /* The tier this writing would lead with. Not what the screen badges: that
+     is the record's own flag. */
+  recommended?: boolean;
+}
+
+/* What this file writes about one product. */
+export interface EditorialProduct {
+  id: string;
+  name: string;
+  summary: string;
+  note?: string;
+  usage?: UsageRate[];
+  includedMinutesPerSeat?: number;
+  tiers: TierProse[];
+}
+
+/* One tier as the screen shows it: the record's facts, joined to the writing
+   above by `product-plans-live.ts`. Never built in this file. */
 export interface ProductTier {
   id: string;
   name: string;
-  /* Per seat per month, billed monthly. `null` where the edition is quoted.
-     On a conversation pool (see `poolSize`) this is the price of the whole
-     pool, not of a seat. */
+  /* Per seat per month, billed monthly, from the plan record. `null` where
+     the edition is quoted. On a conversation pool (see `poolSize`) this is the
+     price of the whole pool, not of a seat. */
   monthlyPerSeat: number | null;
-  /* What a year costs, when the figure comes from the plan record rather than
-     from the flat discount below: per seat for a per-seat tier, for the whole
-     pool otherwise. `null` means the record carries no yearly price at all;
-     absent means this tier was not built from a record, and only then is the
-     flat `ANNUAL_DISCOUNT` the right answer. Set by `product-plans-live.ts`. */
+  /* What a year costs on the plan record: per seat for a per-seat tier, for
+     the whole pool otherwise. `null` means the record carries no yearly price
+     at all. */
   annualPrice?: number | null;
   /* Conversations a month, where the tier is sold as a pool for the whole
      company instead of by the seat. Present only on a pool, so the card can
      say what it includes rather than pricing it "per seat", which a pool is
      not. `minimumSeats` means nothing on one of these. */
   poolSize?: number;
+  /* The fewest seats that can be bought, from the plan record. */
   minimumSeats: number;
   /* One sentence: who this tier is for. Not a feature summary. */
   who: string;
@@ -67,7 +97,8 @@ export interface ProductTier {
      two records claim one piece of prose. */
   alsoKnownAs?: string[];
   features: PlanFeature[];
-  /* Marks the tier a customer most often wants, for the page to highlight. */
+  /* Marks the tier a customer most often wants, for the page to highlight:
+     the record's own flag. */
   recommended?: boolean;
 }
 
@@ -115,21 +146,7 @@ const building = (label: string, detail?: string): PlanFeature => ({
   ...(detail ? { detail } : {}),
 });
 
-/* Annual is a flat discount rather than a second price per tier: one number to
-   change, and no way for the two to drift apart.
-
-   This is the figure for THIS file only. The screen builds its cards from the
-   plan records (`product-plans-live.ts`), and each record carries its own real
-   discounted yearly row; the screen prints that and works the saving out from
-   it. The flat percentage below is used only when the records cannot be
-   reached and the screen falls back to the static catalogue — where a flat
-   percentage is exactly what this file always meant. */
-export const ANNUAL_DISCOUNT = 0.15;
-
-export const annualPerSeat = (monthly: number | null): number | null =>
-  monthly === null ? null : Math.round(monthly * 12 * (1 - ANNUAL_DISCOUNT));
-
-export const PRODUCTS: Product[] = [
+export const PRODUCTS: EditorialProduct[] = [
   /* THE BUSINESS LINE, and what its plans are called.
    *
    * The reference product for this ladder is Dialpad Connect, and the obvious
@@ -178,8 +195,6 @@ export const PRODUCTS: Product[] = [
       {
         id: 'phone-standard',
         name: 'Standard',
-        monthlyPerSeat: 20,
-        minimumSeats: 1,
         who: 'A small team that needs a proper phone number and a menu.',
         features: [
           live('Unlimited domestic calling'),
@@ -202,8 +217,6 @@ export const PRODUCTS: Product[] = [
       {
         id: 'phone-pro',
         name: 'Pro',
-        monthlyPerSeat: 32,
-        minimumSeats: 3,
         who: 'A growing business with more than one office or team.',
         builtOn: 'Standard',
         recommended: true,
@@ -229,13 +242,6 @@ export const PRODUCTS: Product[] = [
       {
         id: 'phone-enterprise',
         name: 'Enterprise',
-        /* Quoted, not free. The plan record behind this rung carries a
-           zero-cost row, and zero is the one number that must never reach the
-           card: a company that reads "$0" on the enterprise tier does not ring
-           sales, it signs up and then finds out. `null` is what makes the
-           screen print "Talk to us" and no figure at all. */
-        monthlyPerSeat: null,
-        minimumSeats: 25,
         who: 'A company whose identity provider, retention rules and paperwork decide how it is allowed to buy software.',
         builtOn: 'Pro',
         features: [
@@ -268,8 +274,6 @@ export const PRODUCTS: Product[] = [
       {
         id: 'cc-essentials',
         name: 'Essentials',
-        monthlyPerSeat: 65,
-        minimumSeats: 3,
         who: 'A support desk that has outgrown a ring group.',
         builtOn: 'Business phone Pro',
         features: [
@@ -288,8 +292,6 @@ export const PRODUCTS: Product[] = [
       {
         id: 'cc-advanced',
         name: 'Advanced',
-        monthlyPerSeat: 95,
-        minimumSeats: 3,
         who: 'A contact centre that wants AI answering the easy questions.',
         builtOn: 'Essentials',
         recommended: true,
@@ -307,8 +309,6 @@ export const PRODUCTS: Product[] = [
       {
         id: 'cc-premium',
         name: 'Premium',
-        monthlyPerSeat: 125,
-        minimumSeats: 5,
         who: 'A centre answering on more than one channel, with rosters to run.',
         builtOn: 'Advanced',
         features: [
@@ -347,8 +347,6 @@ export const PRODUCTS: Product[] = [
         /* Named for the dialling mode until Sep 2026. The rung is the same
            rung; a record still saying "Preview" keeps these words. */
         alsoKnownAs: ['Preview'],
-        monthlyPerSeat: null,
-        minimumSeats: 3,
         who: 'A small team working one list at a time, where the agent reads before calling.',
         builtOn: 'Business phone Pro',
         features: [
@@ -365,8 +363,6 @@ export const PRODUCTS: Product[] = [
         id: 'dialer-advanced',
         name: 'Advanced',
         alsoKnownAs: ['Progressive'],
-        monthlyPerSeat: null,
-        minimumSeats: 3,
         who: 'A sales floor that wants no dead air between calls, dialling inside the rules.',
         builtOn: 'Essentials',
         recommended: true,
@@ -384,8 +380,6 @@ export const PRODUCTS: Product[] = [
         id: 'dialer-premium',
         name: 'Premium',
         alsoKnownAs: ['Predictive'],
-        monthlyPerSeat: null,
-        minimumSeats: 5,
         who: 'A large floor that needs every agent talking, with a supervisor watching it happen.',
         builtOn: 'Advanced',
         features: [
@@ -409,8 +403,6 @@ export const PRODUCTS: Product[] = [
       {
         id: 'ai-voice',
         name: 'AI voice agent',
-        monthlyPerSeat: 45,
-        minimumSeats: 1,
         who: 'Callers who should be answered the moment they ring.',
         features: [
           live('100 voice minutes included', 'Then $0.25 a minute.'),
@@ -424,8 +416,6 @@ export const PRODUCTS: Product[] = [
       {
         id: 'ai-chat',
         name: 'AI chat agent',
-        monthlyPerSeat: 25,
-        minimumSeats: 1,
         who: 'A website that gets the same twenty questions all day.',
         recommended: true,
         features: [
@@ -439,131 +429,23 @@ export const PRODUCTS: Product[] = [
   },
 ];
 
-export const productById = (id: string): Product | undefined =>
+export const productById = (id: string): EditorialProduct | undefined =>
   PRODUCTS.find((product) => product.id === id);
 
 /* ------------------------------------------------------------------ */
 
-export interface CatalogueAddOn {
-  id: string;
-  name: string;
-  summary: string;
-  price: number | null;
-  /* What the price is charged against. Printed beside the figure, because
-     "$12" means three different things across this list. */
-  per: string;
-  /* False where the add-on is designed but not yet built. The page says so
-     rather than letting somebody order it. */
-  available: boolean;
-  /* Set where the thing IS built but is not bought from the add-ons screen -
-     fax, which is sold as a number in Numbers. Without it the screens say "Not
-     built yet", which stopped being true once the fax flow shipped and is
-     exactly the kind of billing-screen untruth this file exists to avoid. */
-  soldElsewhere?: string;
-}
-
-export const CATALOGUE_ADD_ONS: CatalogueAddOn[] = [
-  {
-    id: 'toll-free',
-    name: 'Toll-free number',
-    summary: 'A free-to-call number, plus $0.02 a minute for calls in.',
-    price: 12,
-    per: 'number a month',
-    available: true,
-  },
-  {
-    id: 'extra-number',
-    name: 'Extra local number',
-    summary: 'Another number on the same account.',
-    price: 3,
-    per: 'number a month',
-    available: true,
-  },
-  {
-    id: 'international',
-    name: 'Extra international minutes',
-    summary: '2,000 more landline minutes across the same 20 countries your plan covers.',
-    price: 20,
-    per: 'seat a month',
-    available: true,
-  },
-  {
-    id: 'storage',
-    name: 'Extra recording storage',
-    summary: 'More room for recordings beyond what the plan includes.',
-    price: 0.5,
-    per: 'GB a month',
-    available: true,
-  },
-  {
-    id: 'ai-copilot',
-    name: 'AI copilot',
-    summary: 'Transcripts, summaries and sentiment on your own calls.',
-    price: 10,
-    per: 'seat a month',
-    available: true,
-  },
-  {
-    id: 'screen-capture',
-    name: 'Screen capture',
-    summary: "Record the agent's screen alongside the call.",
-    price: 6,
-    per: 'seat a month',
-    available: true,
-  },
-  {
-    id: 'spam-watch',
-    name: 'Spam monitoring',
-    summary: 'Watch whether your numbers get flagged, and get them cleared.',
-    price: 15,
-    per: 'number a month',
-    available: true,
-  },
-  {
-    id: 'compliance',
-    name: 'Messaging compliance pack',
-    summary: 'Brand and campaign registration so your texts get delivered.',
-    price: 10,
-    per: 'brand a month, plus $25 to register',
-    available: true,
-  },
-  {
-    id: 'room-device',
-    name: 'Conference room device',
-    summary: 'A licence for a phone in a meeting room.',
-    price: 8,
-    per: 'device a month',
-    available: true,
-  },
-  {
-    id: 'large-meeting',
-    name: 'Large meeting',
-    summary: 'Up to 300 people in one meeting.',
-    price: 25,
-    per: 'host a month',
-    available: true,
-  },
-  {
-    id: 'fax',
-    name: 'Internet fax',
-    summary: 'Send and receive fax from the portal, on its own fax number.',
-    /* Deliberately null. The model is settled - a per-number add-on, on every
-       plan - but the figure is not, and a price invented here would be
-       budgeted against. Setting it, with `available: true` and `per: 'number a
-       month'`, is the single change that puts fax on sale. The arithmetic that
-       will consume it is already written and tested in lib/fax-billing.ts. */
-    price: null,
-    per: 'number a month',
-    available: false,
-    soldElsewhere:
-      'Approved as a per-number add-on on every plan. Not on sale until its price is set.',
-  },
-  {
-    id: 'porting',
-    name: 'Number porting',
-    summary: 'Bring an existing number across from another provider. Not built yet.',
-    price: null,
-    per: 'number',
-    available: false,
-  },
-];
+/* NO ADD-ON AND NO ADD-ON PRICE IS LISTED IN THIS FILE.
+ *
+ * It used to end with `CATALOGUE_ADD_ONS`: every add-on with a price typed
+ * beside it, which the pricing page, the plan comparison and the example
+ * statement printed. A price changed in the provider's back office then went
+ * on being shown here at the old figure. Add-ons, and everything about them
+ * that is a figure - price, unit, one-off fee, how many may be held - live in
+ * the database and reach the portal from `GET /api/company-addon/catalogue`
+ * (read by lib/addons.ts; turned into what those screens print by
+ * lib/addon-offer.ts). With no answer from the server the screens say so in
+ * words; nothing here stands in for it.
+ *
+ * tests/no-typed-addon-prices-test.cjs fails if an add-on list, or an add-on
+ * price, is typed into this file again.
+ */

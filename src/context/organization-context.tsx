@@ -138,7 +138,7 @@ export const OrganizationProvider = ({ children }: { children: ReactNode }) => {
 
   const fetchMainSiteInfo = useCallback(async () => {
     const domain = getDomain().includes('localhost')
-      ? 'https://dev-local.mycountrymobile.com'
+      ? 'https://dev-local.mcmbpo.com'
       : getDomain();
 
     /* Paint from the last answer first. With one in hand the app boots now and
@@ -276,11 +276,14 @@ export const OrganizationProvider = ({ children }: { children: ReactNode }) => {
     error,
   };
 
-  /* A missing Stripe key used to hold the whole app on the loader here, before
-     the error and no-organisation checks could run. On localhost that is the
-     normal case (a pk_live key is refused above), so the app never booted.
-     Without a key `stripePromise` is null: Elements accepts that, and only the
-     card forms are unavailable. */
+  /* Wait for the key only while the organisation answer is on its way. An
+     organisation whose answer carries no publishable key would otherwise hold
+     every page, the login included, on this loader forever (8 Oct 2026); the
+     app runs without Stripe and the card forms say so themselves. */
+  if (!stripePublishableKey && isLoading) {
+    return <FullPageLoader />;
+  }
+
   if (isNoOrgPage) {
     return (
       <OrganizationContext.Provider value={{ ...value, isLoading: false }}>

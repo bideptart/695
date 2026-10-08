@@ -18,7 +18,7 @@
 
 import { FORWARD_TYPES } from '@/constants/forwarding-consts';
 
-import { normaliseLabel, parseActions } from './number-labels';
+import { isFaxLine, normaliseLabel, parseActions } from './number-labels';
 
 /** The queue a number is being pointed at, as the routing blob has to record it. */
 export type QueueRef = {
@@ -90,6 +90,10 @@ export type AttachBlock = { ok: true } | { ok: false; reason: string };
  */
 export const canAttach = (did: any): AttachBlock => {
   if (!did?.uuid) return { ok: false, reason: 'This number has no record to save against.' };
+  /* A fax line takes no calls, so it cannot ring a queue - and attaching it
+     would write call handling onto a number that must not have any. Refused
+     here, which is the guard both the single and the bulk attach go through. */
+  if (isFaxLine(did)) return { ok: false, reason: 'This is a fax line. It takes no calls, so it cannot ring a queue.' };
   return { ok: true };
 };
 

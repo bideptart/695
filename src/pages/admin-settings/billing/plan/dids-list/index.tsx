@@ -3,6 +3,7 @@ import TableManager from '@/components/custom/table-manager';
 import { allNumbersList } from '@/services/api';
 import NumberWithFlag from '@/components/custom/number-with-flag';
 import { UNAVAILABLE, knownNumber } from '@/lib/billing-money';
+import { isFaxLine } from '@/lib/number-labels';
 
 // const DID_TYPE_MAP = {
 //   L: 'LOCAL_DID',
@@ -35,6 +36,21 @@ const DIDList = () => {
       accessorKey: 'monthly_cost',
       cell: ({ row }: any) => {
         const { monthly_cost } = row.original ?? {};
+
+        /* A fax line's own cost is 0 on purpose: its fax licence carries the
+           charge (docs/FAX-LICENCE-MODEL.md, "One charge, not two"). Printed as
+           "0.00 Free" it told somebody a number they pay a licence for costs
+           nothing, so it says where the charge is instead. */
+        if (isFaxLine(row.original)) {
+          return (
+            <div className="flex items-center gap-2" data-testid="did-cost-fax">
+              <span className="font-medium">Billed with its fax licence</span>
+              <span className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider rounded-full border bg-[var(--color-ucass-active)]/10 text-[var(--color-ucass-active)] border-[var(--color-ucass-active)]/20">
+                Fax
+              </span>
+            </div>
+          );
+        }
 
         /* Read before converting. `Number(null)` is 0, and a cost of zero here
            is not a blank — it puts a green "Free" badge on a number the customer

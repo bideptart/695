@@ -349,6 +349,75 @@ export const PERMISSION_AREAS: readonly PermissionArea[] = [
   },
 ];
 
+/* ---- Since the census ------------------------------------------------------ */
+
+/**
+ * Routes that refuse today and are NOT in the 21 September census, because a
+ * later server change put a refusing guard on them.
+ *
+ * The census above is a dated reading of one fixture and is left exactly as it
+ * was measured: its counts are the fixture's, and the test re-derives them. But
+ * a reading that is left alone goes stale the day the server changes, and for
+ * Billing it had: the table called every billing permission "recorded, not yet
+ * refused" while four routes had begun to refuse.
+ *
+ * So what changed afterwards is written here, each entry dated and naming the
+ * server change it came with, and `permissionAreaRows()` adds it to the
+ * census's rows before a label is derived. An entry is added only for a guard
+ * that is passed in the route's own argument list WITHOUT the report-mode
+ * override, i.e. one that follows PERMISSION_ENFORCE (read as `enforce` on the
+ * date above). It is still a reading: the same switch can move.
+ *
+ * Billing, round 3 of the fax and numbers work (docs/FAX-ROUND-3.md; server
+ * patch `numbers-round-3`, marker MCM_NUMBERS_ROUND3_V1, and the plan-wiring
+ * patch that followed it): `billing.action.change_plan` is asked before an
+ * add-on is bought or stopped and before a plan change is scheduled or
+ * withdrawn. Somebody without it is answered 403 with the server's sentence
+ * and `permission: "billing.action.change_plan"`. The census's five recording
+ * rows for Billing are untouched by this: renewing and paying for a plan still
+ * only record, which is why the area is "partly" and not "refused".
+ */
+export interface EnforcementAmendment {
+  /** The area of PERMISSION_AREAS this adds to. */
+  areaId: string;
+  key: string;
+  /** Route x guard rows that refuse, in the census's own unit. */
+  enforceRows: number;
+  /** Where they are, for the citation. */
+  enforcedVia: readonly string[];
+  /** What somebody without the permission can no longer do, as a clause. */
+  refuses: string;
+  /** The server change it came with. */
+  since: string;
+}
+
+export const ENFORCEMENT_AMENDED_ON = 'October 2026';
+
+export const ENFORCEMENT_AMENDMENTS: readonly EnforcementAmendment[] = [
+  {
+    areaId: 'billing',
+    key: 'billing.action.change_plan',
+    enforceRows: 4,
+    enforcedVia: [
+      'routers/companyAddonRoute.js (POST /api/company-addon/buy, POST /api/company-addon/cancel)',
+      'routers/planRoute.js (POST /api/plan/change/request, GET /api/plan/cancel/request/:uuid)',
+    ],
+    refuses: 'buying or stopping an add-on, and scheduling or withdrawing a plan change',
+    since: `the round-3 server change of ${ENFORCEMENT_AMENDED_ON}`,
+  },
+];
+
+/** A census area with whatever has been added to it since. */
+export const amendedArea = (area: PermissionArea): PermissionArea => {
+  const added = ENFORCEMENT_AMENDMENTS.filter((entry) => entry.areaId === area.id);
+  if (!added.length) return area;
+  return {
+    ...area,
+    enforceRows: area.enforceRows + added.reduce((n, entry) => n + entry.enforceRows, 0),
+    enforcedVia: [...area.enforcedVia, ...added.flatMap((entry) => entry.enforcedVia)],
+  };
+};
+
 /**
  * The label for an area, computed from its rows and never written by hand.
  *
@@ -391,7 +460,7 @@ export interface AreaRow {
 
 /** The table a screen renders. Every row's status is derived; none is typed. */
 export const permissionAreaRows = (): AreaRow[] =>
-  PERMISSION_AREAS.map((area) => {
+  PERMISSION_AREAS.map(amendedArea).map((area) => {
     const status = deriveAreaStatus(area);
     const cite =
       status === 'unguarded'
@@ -462,6 +531,12 @@ export const PERMISSIONS_ARE_CHECKED_NOTE = (() => {
     parts.push(
       `Not guarded at all on the routes that return the data — a signed-in person can ask for it directly whatever this page says: ${inWords(unguarded)}.`,
     );
+  }
+  /* What has begun to refuse since that count was taken. The count itself is
+     left as measured; this says what is no longer true of it. */
+  for (const entry of ENFORCEMENT_AMENDMENTS) {
+    const label = PERMISSION_AREAS.find((area) => area.id === entry.areaId)?.label ?? entry.areaId;
+    parts.push(`Since ${entry.since}, ${label} refuses ${entry.refuses} without the permission; those routes are not in the count above.`);
   }
   parts.push(
     'This is a server setting your provider can change without a website release, so treat this as a reading taken on the date above rather than a permanent state.',

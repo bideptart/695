@@ -6,21 +6,33 @@
  * and "remove" here mean buying and returning licences, not flicking something
  * on.
  *
- * Two rules shape everything below, and both come from the same place - a
- * billing screen that states something untrue turns into a refund conversation.
+ * Three rules shape everything below, and all three come from the same place -
+ * a billing screen that states something untrue turns into a refund
+ * conversation.
  *
- *   The on/off state is read, never assumed. Whether a company has an add-on is
- *   decided by the plan features the platform actually reports, so the badge on
- *   each card is the truth about that account rather than a guess.
+ *   EVERY FIGURE IS THE SERVER'S. Which add-ons exist, what each is called,
+ *   what it costs, what it is charged against, its one-off fee, whether it can
+ *   be bought here and why not all come from `GET /api/company-addon/catalogue`
+ *   - the `addon_catalogue` table the provider edits in the back office. The
+ *   two AI agents are plans of their own, priced by their records on
+ *   `/api/plan/list`. This file used to read a price list kept in the portal
+ *   (`CATALOGUE_ADD_ONS`); a price changed in the back office then showed the
+ *   old figure here until somebody shipped the portal again. It holds no
+ *   price, no allowance and no limit now, and it never fills one in: a figure
+ *   the server did not send is said in words.
  *
- *   No price is typed in here. Every figure comes from one of two places the
- *   product owner already maintains: the add-on catalogue (`CATALOGUE_ADD_ONS`,
- *   the same list the pricing page and the example statement read) or, for the
- *   AI agents, the plan record itself from /api/plan/list - the AI voice and AI
- *   chat agents are sold as plans of their own since 15 Sep 2026, not as
- *   add-ons, so their price is whatever the record says today. Anything neither
- *   source prices says "Not available yet". A number here that turned out to be
- *   wrong would be the worst kind of wrong: somebody would budget against it.
+ *   WHAT THE SERVER DOES NOT LIST IS NOT OFFERED. There is no card for an
+ *   add-on that is missing from the catalogue, however well this file could
+ *   describe it.
+ *
+ *   The on/off state is read, never assumed. Whether a company has an add-on
+ *   is decided by what it holds and by the switch the SERVER names for that
+ *   add-on (`entitlement_key`, set in the back office) in the feature tree the
+ *   platform reports - so the badge on each card is the truth about that
+ *   account, not a guess, and not a mapping kept in the portal.
+ *
+ * What stays here is wording that is not a figure - what an add-on is for and
+ * what it saves somebody doing - keyed by the server's own id.
  *
  * The same file works out the "User licences" view for Licences & resources:
  * the plan seats as quantity × the record's monthly rate, with what each seat
@@ -28,10 +40,10 @@
  * money arithmetic, and money arithmetic gets a test.
  */
 
-import { CATALOGUE_ADD_ONS } from './product-plans';
 import { priceView, productOf } from './pricing-cards';
 import { describeStoredAllowance } from './plan-catalogue';
 import { knownNumber, roundMoney } from './billing-money';
+import { FAX_ADDON_KEY } from './fax-line-capacity';
 
 /* Where an add-on hangs on the bill. The reference bill nests per-seat add-ons
    under the user licence, per-number ones under the numbers, and the rest on
@@ -41,14 +53,14 @@ export type AddOnGroup = 'seat' | 'number' | 'account';
 
 export const GROUP_LABEL: Record<AddOnGroup, { title: string; blurb: string }> = {
   seat: { title: 'Per user licence', blurb: 'Bought for each seat, and billed under that seat.' },
-  number: { title: 'Per number', blurb: 'Bought for each number, and billed with the numbers.' },
-  account: { title: 'For the whole account', blurb: 'One per account, not tied to a seat or a number.' },
+  number: { title: 'Per number', blurb: 'Bought for each number or line, and billed with the plan.' },
+  account: { title: 'For the whole account', blurb: 'Not tied to a seat or a number.' },
 };
 
 export const GROUP_ORDER: AddOnGroup[] = ['seat', 'number', 'account'];
 
-/* Which source prices this add-on. A catalogue entry is looked up by its id; a
-   plan is looked up on the live plan list by product line and tier, and the
+/* Which source prices this add-on: a row of the server's add-on catalogue, or
+   a plan record on the live plan list, found by product line and tier. The
    allowance fields name which columns on that record say what is included and
    what a unit costs past it. */
 export type PriceSource =
@@ -60,47 +72,53 @@ export type PriceSource =
     };
 
 export interface AddOn {
-  /* The catalogue key for a catalogue-backed card - the identifier the server
-     knows. Correlate held rows and purchases on this, never on `proseId`. */
+  /* The server's key: `addon_catalogue.addon_key`. Held rows carry it as
+     `addon_id`, and a quote and a purchase are asked for by it. */
   id: string;
-  /* The editorial id this card is written under. Kept because the prose is
-     keyed by it; it is NOT a server identifier. */
-  proseId?: string;
+  /* From the server. */
   name: string;
-  /* One line, in the customer's language, not the platform's. */
+  /* One line, in the customer's language, not the platform's. No figures. */
   summary: string;
   /* What a customer stops paying for, or stops doing by hand, if they take it.
      This is the line that tells somebody whether it is worth the money. */
   replaces: string;
-  /* How it is charged, in words. Derived from the source's unit, not typed. */
+  /* How it is charged, in words, from the server's unit. */
   billing: string;
   group: AddOnGroup;
   source: PriceSource;
-  /* The plan-feature path that says whether this account already has it, read
-     from what the platform reports. Left unset where the platform has no flag
-     of its own for this add-on - then the honest answer is "we cannot tell",
-     not "you do not have it". Sharing another add-on's flag would be worse
-     still: it would claim you already had something you have not bought. */
-  featureKey?: string;
-  /* Extra detail worth expanding, where there is any. */
+  /* The dotted path in the company's feature tree that the server switches on
+     for this add-on - the catalogue row's `entitlement_key`, set in the back
+     office - or unset where the row names none. It is the server's: the portal
+     used to keep a path of its own per add-on (`calling_rates` for the
+     international pool, `virtual_numbers` for an extra number), and so said
+     "On your plan" of an add-on nobody had bought, because the module that
+     path belongs to was switched on. */
+  entitlementKey?: string;
+  /* Extra detail worth expanding, where there is any. No figures. */
   detail?: string[];
 
-  /* False where the add-on is designed but not built (the catalogue says so),
-     or where a plan-priced add-on's record is not on the plan list. The screen
-     says "Not available yet" and prints no price. */
-  available: boolean;
-  /* Set where the thing is built but not sold from this screen, carrying the
-     sentence that says where it IS sold. */
-  soldElsewhere?: string;
-  /* Price in US dollars per month, from the source. Undefined means the source
-     has no price, and the screen says so. */
+  /* Per month, in US dollars, from the server. Undefined means the server has
+     set no price, and the screen says so in words. */
   monthlyPrice?: number;
-  /* What the price is charged against, from the source ("seat a month"). */
+  /* What the price is charged against, from the server ("seat", "number"). */
   per?: string;
-  /* What the monthly price includes, and in what unit. */
+  /* Charged once when one is bought. Undefined when the server set none. */
+  setupFee?: number;
+  /* Whether it can be bought from this screen, and the server's sentence for
+     why not. */
+  purchasable: boolean;
+  reason: string | null;
+  /* The most that may be held, from the server. Null means no limit - the
+     catalogue writes that as 0, which is not "none may be held". */
+  maxQty: number | null;
+  /* Set when the company's plan includes it at no charge. */
+  includedWithPlan?: boolean;
+  /* What each one brings, where the server's row says so. */
+  grants?: GrantLine[];
+  /* For a plan-priced card: what the monthly price includes, in what unit, and
+     what each unit costs once the allowance is used up. From the plan record. */
   included?: number;
   includedUnit?: string;
-  /* What each unit costs once the allowance is used up. */
   overageRate?: number;
 }
 
@@ -108,7 +126,7 @@ export interface AddOn {
    the allowance. Kept here and tested because it is money - the same sum done
    slightly differently on two screens is how a bill stops matching a quote. */
 export const estimateMonthlyCost = (
-  addOn: AddOn,
+  addOn: Pick<AddOn, 'monthlyPrice' | 'included' | 'overageRate'>,
   used?: number,
 ): { total: number; base: number; overage: number; overUnits: number } | null => {
   if (addOn.monthlyPrice === undefined) return null;
@@ -128,189 +146,263 @@ export const estimateMonthlyCost = (
   return { total: Math.round((base + overage) * 100) / 100, base, overage, overUnits };
 };
 
-/* ------------------------------------------------------------ the catalogue */
+/* ------------------------------------------------- the server's catalogue */
+
+/* One row of `GET /api/company-addon/catalogue`, as this file reads it. */
+export interface CatalogueRow {
+  id: string;
+  name: string;
+  /* Null: the server sent no usable figure. */
+  price: number | null;
+  setupFee: number | null;
+  per: string;
+  /* Null: no limit (the server's 0). */
+  maxQty: number | null;
+  purchasable: boolean;
+  reason: string | null;
+  grants: Record<string, unknown> | null;
+  /* The switch this add-on turns on in the company's feature tree, as a dotted
+     path, or null when the back office names none. */
+  entitlementKey: string | null;
+  /* The server's `included`: the company's plan has it at no charge. The row
+     is already what applies to this company - its plan's own price, and
+     "Not available on your plan." where the plan does not sell it. */
+  includedWithPlan: boolean;
+}
+
+const words = (value: unknown): string => String(value ?? '').trim();
+
+const parseGrants = (value: unknown): Record<string, unknown> | null => {
+  let parsed = value;
+  /* The column is JSON, and arrives parsed or as text depending on who
+     serialised the row. */
+  if (typeof parsed === 'string') {
+    try {
+      parsed = JSON.parse(parsed);
+    } catch {
+      return null;
+    }
+  }
+  return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+    ? (parsed as Record<string, unknown>)
+    : null;
+};
+
+/* The catalogue rows out of the endpoint's answer, or null when there is no
+   answer to read - the request has not returned, or it failed. Null and an
+   empty list are different: an empty list is the server saying nothing is on
+   offer, and null is this page not knowing. */
+export const readCatalogue = (response: unknown): CatalogueRow[] | null => {
+  const r = response as any;
+  const list = r?.data?.data?.result?.addons ?? r?.data?.result?.addons ?? r?.result?.addons ?? r?.addons;
+  if (!Array.isArray(list)) return null;
+
+  const seen = new Set<string>();
+  const rows: CatalogueRow[] = [];
+  for (const raw of list) {
+    const id = words(raw?.id ?? raw?.addon_key).toLowerCase();
+    /* A row with no key cannot be quoted or bought, and one with no name
+       cannot be put on a card. Neither is given a name made up here. */
+    if (!id || !words(raw?.name) || seen.has(id)) continue;
+    seen.add(id);
+    const max = knownNumber(raw?.max_qty);
+    rows.push({
+      id,
+      name: words(raw.name),
+      price: knownNumber(raw?.price),
+      setupFee: knownNumber(raw?.setup_fee),
+      per: words(raw?.per),
+      maxQty: max !== null && max > 0 ? Math.floor(max) : null,
+      purchasable: raw?.purchasable === true || raw?.purchasable === 1,
+      reason: words(raw?.reason) || null,
+      grants: parseGrants(raw?.grants),
+      entitlementKey: words(raw?.entitlement_key) || null,
+      includedWithPlan: raw?.included === true,
+    });
+  }
+  return rows;
+};
+
+/* What each one brings, as a line for the card: a label and a sentence built
+   from the server's own number. */
+export interface GrantLine {
+  label: string;
+  text: string;
+}
+
+/* Only grants this screen knows how to say. An unknown key is left out, not
+   printed raw. The fax line's grants are not said from here: its card reads
+   `POST /api/fax/licence`, which gives them after the company's plan override. */
+export const grantLines = (grants: Record<string, unknown> | null | undefined): GrantLine[] => {
+  const lines: GrantLine[] = [];
+  const minutes = knownNumber(grants?.intl_pool_minutes);
+  if (minutes !== null && minutes > 0) {
+    lines.push({
+      label: 'What each one adds',
+      text: `${minutes.toLocaleString('en-US')} international landline minutes a month, added to the pool the account shares.`,
+    });
+  }
+  return lines;
+};
+
+/* ----------------------------------------------- wording, keyed by the id */
 
 interface Prose {
-  id: string;
+  summary: string;
   replaces: string;
-  group: AddOnGroup;
-  featureKey?: string;
+  group?: AddOnGroup;
   detail?: string[];
 }
 
-/* A card priced by the catalogue. Name, summary, price, unit and availability
-   all come from the catalogue entry; only the customer-facing "what it saves
-   you" line and the entitlement flag are written here. If the id finds no
-   entry the card comes back nameless and unavailable, which the test catches
-   - better than a typo quietly producing a card with an invented price.
-
-   The card's `id` is the CATALOGUE key, not the prose one. It is the only
-   identifier the server knows: `/company-addon/catalogue` returns rows keyed
-   `addon_key`, held rows carry `addon_id`, and a purchase posts `addon_id`.
-   This used to take `prose.id`, and for seven of twelve cards the two differ
-   (`ai-copilot`/`ai`, `screen-capture`/`screen_capture`, and five more), so
-   `sellable?.[addOn.id]` missed, the purchase block rendered as null, and five
-   add-ons the server sells could not be bought from this screen at all. The
-   editorial id stays reachable as `proseId` for anything that wants it. */
-const fromCatalogue = (catalogueId: string, prose: Prose): AddOn => {
-  const entry = CATALOGUE_ADD_ONS.find((candidate) => candidate.id === catalogueId);
-  const available = Boolean(entry?.available);
-  return {
-    id: catalogueId,
-    proseId: prose.id,
-    name: entry?.name ?? '',
-    summary: entry?.summary ?? '',
-    replaces: prose.replaces,
-    billing: entry ? `Charged per ${entry.per}.` : 'Not available yet.',
-    group: prose.group,
-    source: { kind: 'catalogue', id: catalogueId },
-    featureKey: prose.featureKey,
-    detail: prose.detail,
-    available,
-    soldElsewhere: entry?.soldElsewhere,
-    /* A price on an unbuilt add-on is a price nobody can pay. */
-    monthlyPrice: available && entry && entry.price !== null ? entry.price : undefined,
-    per: entry?.per,
-  };
-};
-
-/* A card priced by a plan record. Nothing is known until the plan list is read,
-   so the static entry is unavailable and unpriced; `pricedAddOns` fills it in. */
-const fromPlan = (
-  tier: string,
-  summary: string,
-  allowance: { includedField: string; rateField: string; unit: string },
-  prose: Prose,
-): AddOn => ({
-  /* Not catalogue-backed (`available: false`, `source.kind: 'plan'`), so this
-     id never correlates with a server row and the prose one stays its identity. */
-  id: prose.id,
-  proseId: prose.id,
-  name: tier,
-  summary,
-  replaces: prose.replaces,
-  billing: 'Bought per seat, monthly, as a licence of its own.',
-  group: prose.group,
-  source: { kind: 'plan', tier, allowance },
-  featureKey: prose.featureKey,
-  detail: prose.detail,
-  available: false,
-});
-
-/* The catalogue, as cards.
- *
- * One card per catalogue entry, plus the two AI agents. Nothing here describes
- * something the catalogue does not sell - the plan's own modules (campaigns,
- * monitoring, reports, video) are plan features, and Modules & access already
- * says which of those this account has. Listing them here with no price told a
- * customer they were extras nobody could buy yet, when they come with the
- * plan. */
-export const ADD_ONS: AddOn[] = [
-  /* --- per seat --- */
-  fromCatalogue('international', {
-    id: 'international',
-    group: 'seat',
+/* What each add-on is for. Nothing in here is a price, an allowance or a
+   limit - those are the server's - and nothing in here puts a card on the
+   page: a card exists because the server listed the id. An id the server lists
+   and this table does not know still gets its card, with the server's name
+   and figures and no description. Nor does anything in here say which switch
+   an add-on turns on: that is the row's `entitlement_key`. */
+const PROSE: Record<string, Prose> = {
+  international: {
+    summary: 'More international landline minutes, on top of what your plan includes.',
     replaces: 'Replaces per-minute charges for landline calls to the countries your plan already covers.',
-    featureKey: 'calling_rates',
     detail: [
       'Adds to the pooled international minutes your plan includes; the pool is shared across the account.',
       'Past the pool, calls carry on at the per-country rate on the destinations page rather than being blocked.',
       'Unused minutes do not carry over to the following month.',
     ],
-  }),
-  fromCatalogue('ai-copilot', {
-    id: 'ai',
-    group: 'seat',
+  },
+  'ai-copilot': {
+    summary: 'Transcripts, summaries and sentiment on your own calls.',
     replaces: 'Replaces writing up calls by hand.',
-    featureKey: 'ai',
-  }),
-  fromCatalogue('screen-capture', {
-    id: 'screen_capture',
-    group: 'seat',
+  },
+  'screen-capture': {
+    summary: "Record the agent's screen alongside the call.",
     replaces: 'Replaces asking an agent what was on their screen when a call went wrong.',
-    /* No featureKey: the platform reports no flag of its own for screen capture,
-       so the card says it cannot tell rather than borrowing the monitoring flag. */
-  }),
-  fromPlan(
-    'AI voice agent',
-    'An AI voice that answers and speaks to callers, sold as a licence of its own.',
-    { includedField: 'ai_call_free_minutes', rateField: 'ai_call_rate', unit: 'minutes' },
-    {
-      id: 'ai_voice',
-      group: 'seat',
-      replaces: 'Replaces somebody having to pick up simply to find out what a caller wants.',
-      /* No featureKey on purpose. This is bought separately from AI copilot and
-         the platform reports no flag of its own for it. */
-      detail: [
-        'Past the included minutes it keeps working, and each further minute is charged at the rate shown.',
-        'Every minute costs real money to run - speech recognition, the model and the voice - so the rate covers that rather than being set to look cheap.',
-      ],
-    },
-  ),
-  fromPlan(
-    'AI chat agent',
-    'An AI that answers web chat and messaging on its own, sold as a licence of its own.',
-    { includedField: 'ai_message_free_reply', rateField: 'ai_message_rate', unit: 'replies' },
-    {
-      id: 'ai_chat',
-      group: 'seat',
-      replaces: 'Replaces somebody answering the same twenty questions all day.',
-      detail: ['Past the included replies it keeps answering, and each further reply is charged at the rate shown.'],
-    },
-  ),
-
-  /* --- per number --- */
-  fromCatalogue('toll-free', {
-    id: 'toll_free',
-    group: 'number',
+  },
+  'toll-free': {
+    summary: 'A number that costs your callers nothing to ring.',
     replaces: 'Replaces callers paying to reach you.',
-  }),
-  fromCatalogue('extra-number', {
-    id: 'extra_number',
-    group: 'number',
+  },
+  'extra-number': {
+    summary: 'Another number on the same account.',
     replaces: 'Replaces sharing one number across a whole team.',
-    featureKey: 'virtual_numbers',
-  }),
-  fromCatalogue('spam-watch', {
-    id: 'spam_watch',
-    group: 'number',
+  },
+  'spam-watch': {
+    summary: 'Watch whether your numbers get flagged, and get them cleared.',
     replaces: 'Replaces finding out your number is flagged when nobody answers it any more.',
-  }),
-  fromCatalogue('fax', {
-    id: 'fax',
-    group: 'number',
+  },
+  fax: {
+    summary: 'Send and receive fax from the portal, on a number of its own.',
     replaces: 'Replaces a physical fax line.',
-  }),
-  fromCatalogue('porting', {
-    id: 'porting',
     group: 'number',
-    replaces: 'Replaces telling everyone your new number.',
-  }),
-
-  /* --- for the whole account --- */
-  fromCatalogue('storage', {
-    id: 'storage',
-    group: 'account',
+    detail: [
+      'A fax line is its own number, for fax only, and belongs to one person. Their faxes arrive in their Inbox.',
+      'A licence is used when a line is added and is spare again when that line is released. It is billed whether or not it is in use; once stopped it ends with the period.',
+      'Each line has its own pages each month. They are not shared between lines, and pages beyond them are charged per page.',
+    ],
+  },
+  storage: {
+    summary: 'More room for recordings beyond what the plan includes.',
     replaces: 'Replaces deleting old recordings to make room.',
-  }),
-  fromCatalogue('compliance', {
-    id: 'compliance',
     group: 'account',
+  },
+  compliance: {
+    summary: 'Brand and campaign registration so your texts get delivered.',
     replaces: 'Replaces texts that never arrive because the carrier filtered them.',
-  }),
-  fromCatalogue('room-device', {
-    id: 'room_device',
     group: 'account',
+  },
+  'room-device': {
+    summary: 'A licence for a phone in a meeting room.',
     replaces: 'Replaces a personal seat sitting in a meeting room.',
-  }),
-  fromCatalogue('large-meeting', {
-    id: 'large_meeting',
     group: 'account',
+  },
+  'large-meeting': {
+    summary: 'Meetings larger than your plan allows.',
     replaces: 'Replaces a separate webinar subscription.',
-  }),
-];
+    group: 'account',
+  },
+};
+
+/* Where a card sits when the wording above does not place it: by what the
+   server says it is charged against. */
+const groupOf = (per: string): AddOnGroup => {
+  const unit = per.trim().toLowerCase();
+  if (unit === 'seat' || unit === 'user') return 'seat';
+  if (unit === 'number' || unit === 'line') return 'number';
+  return 'account';
+};
+
+/* "Charged per seat, each month." The unit is the server's word, printed as it
+   came. With no unit sent, nothing is said about one. */
+const billingOf = (row: CatalogueRow): string => {
+  if (row.includedWithPlan) return 'Included with your plan.';
+  return row.per ? `Charged per ${row.per}, each month.` : 'Charged each month.';
+};
+
+/* One card from one catalogue row. Name, price, unit, one-off fee, whether it
+   can be bought and why not are the row's; only the description is ours. */
+export const cardFromCatalogue = (row: CatalogueRow): AddOn => {
+  const prose = PROSE[row.id];
+  return {
+    id: row.id,
+    name: row.name,
+    summary: prose?.summary ?? '',
+    replaces: prose?.replaces ?? '',
+    billing: billingOf(row),
+    group: prose?.group ?? groupOf(row.per),
+    source: { kind: 'catalogue', id: row.id },
+    entitlementKey: row.entitlementKey ?? undefined,
+    detail: prose?.detail,
+    /* 0 is what an unset price looks like in a catalogue (see `priceLine`), so
+       it is carried as "no price" and never as a figure. */
+    monthlyPrice: row.price !== null && row.price > 0 ? row.price : undefined,
+    per: row.per || undefined,
+    setupFee: row.setupFee !== null && row.setupFee > 0 ? row.setupFee : undefined,
+    purchasable: row.purchasable,
+    reason: row.reason,
+    maxQty: row.maxQty,
+    includedWithPlan: row.includedWithPlan || undefined,
+    grants: row.id === FAX_ADDON_KEY ? [] : grantLines(row.grants),
+  };
+};
 
 /* ------------------------------------------------------- plan-priced cards */
+
+interface AgentCard {
+  id: string;
+  tier: string;
+  summary: string;
+  replaces: string;
+  allowance: { includedField: string; rateField: string; unit: string };
+  detail?: string[];
+}
+
+/* The two AI agents. They are sold as plans of their own since 15 Sep 2026,
+   not as add-ons, so they are not in the add-on catalogue: each is priced by
+   its record on the live plan list, and has a card only when that list has
+   the record. */
+const AGENT_CARDS: AgentCard[] = [
+  {
+    id: 'ai_voice',
+    tier: 'AI voice agent',
+    summary: 'An AI voice that answers and speaks to callers, sold as a licence of its own.',
+    replaces: 'Replaces somebody having to pick up simply to find out what a caller wants.',
+    allowance: { includedField: 'ai_call_free_minutes', rateField: 'ai_call_rate', unit: 'minutes' },
+    /* No switch of its own: it is a plan record, not a catalogue row, and the
+       platform reports no flag for it. */
+    detail: [
+      'Past the included minutes it keeps working, and each further minute is charged at the rate shown.',
+      'Every minute costs real money to run - speech recognition, the model and the voice - so the rate covers that rather than being set to look cheap.',
+    ],
+  },
+  {
+    id: 'ai_chat',
+    tier: 'AI chat agent',
+    summary: 'An AI that answers web chat and messaging on its own, sold as a licence of its own.',
+    replaces: 'Replaces somebody answering the same twenty questions all day.',
+    allowance: { includedField: 'ai_message_free_reply', rateField: 'ai_message_rate', unit: 'replies' },
+    detail: ['Past the included replies it keeps answering, and each further reply is charged at the rate shown.'],
+  },
+];
 
 /* The plan record an AI agent card is priced from: the row on the live plan list
    with product line AI and that tier. The tier is the contract; the plan name
@@ -326,111 +418,181 @@ export const findAgentPlan = (planRows: unknown, tier: string): any => {
   );
 };
 
-const withPlanPrice = (addOn: AddOn, plan: any): AddOn => {
-  if (addOn.source.kind !== 'plan') return addOn;
-  if (!plan) return addOn;
-  const { allowance } = addOn.source;
+const cardFromPlan = (agent: AgentCard, plan: any): AddOn => {
   /* priceView applies the same refusals the pricing page does (a quoted plan,
      a missing or negative month), so this card cannot print a figure the
      pricing page would not. */
   const view = priceView(plan, 'MONTHLY');
-  const included = knownNumber(plan?.[allowance.includedField]);
-  const rate = knownNumber(plan?.[allowance.rateField]);
+  const included = knownNumber(plan?.[agent.allowance.includedField]);
+  const rate = knownNumber(plan?.[agent.allowance.rateField]);
   return {
-    ...addOn,
-    name: String(plan?.plan_name ?? '').trim() || addOn.name,
-    available: true,
+    id: agent.id,
+    name: String(plan?.plan_name ?? '').trim() || agent.tier,
+    summary: agent.summary,
+    replaces: agent.replaces,
+    billing: 'Bought per seat, monthly, as a licence of its own.',
+    group: 'seat',
+    source: { kind: 'plan', tier: agent.tier, allowance: agent.allowance },
+    detail: agent.detail,
     monthlyPrice: view.kind === 'priced' ? view.perMonth : undefined,
-    per: 'seat a month',
+    per: 'seat',
+    /* A plan is bought on the Plan screen, not through the add-on purchase. */
+    purchasable: false,
+    reason: null,
+    maxQty: null,
     included: included ?? undefined,
-    includedUnit: allowance.unit,
+    includedUnit: agent.allowance.unit,
     overageRate: rate ?? undefined,
   };
 };
 
-/* The cards with every price filled in: catalogue prices are already on the
-   static list; the AI agents are priced from the plan rows passed in. With no
-   rows the agents stay unpriced and unavailable, which the screen says out
-   loud rather than guessing. */
-export const pricedAddOns = (planRows: unknown, addOns: AddOn[] = ADD_ONS): AddOn[] =>
-  addOns.map((addOn) =>
-    addOn.source.kind === 'plan' ? withPlanPrice(addOn, findAgentPlan(planRows, addOn.source.tier)) : addOn,
-  );
+/* The cards this page shows: one for every add-on the server's catalogue
+   lists, in the server's order, and one for each AI agent whose plan record is
+   on the plan list. With no catalogue and no plan rows there are no cards. */
+export const addOnCards = (catalogue: CatalogueRow[] | null | undefined, planRows?: unknown): AddOn[] => {
+  const fromCatalogue = (catalogue ?? []).map(cardFromCatalogue);
+  const taken = new Set(fromCatalogue.map((card) => card.id));
+  const agents = AGENT_CARDS.map((agent) => ({ agent, plan: findAgentPlan(planRows, agent.tier) }))
+    .filter(({ agent, plan }) => plan && !taken.has(agent.id))
+    .map(({ agent, plan }) => cardFromPlan(agent, plan));
+  return [...fromCatalogue, ...agents];
+};
 
 export const addOnsInGroup = (addOns: AddOn[], group: AddOnGroup): AddOn[] =>
   addOns.filter((addOn) => addOn.group === group);
 
 /* ------------------------------------------------------------- entitlement */
 
-export type AddOnState = 'included' | 'not-included' | 'unknown' | 'unavailable';
+export type AddOnState = 'included' | 'not-included' | 'unknown';
+
+/* The boolean at the end of a dotted path in the feature tree, or undefined
+   when the path does not reach one. Read the way the server reads the same
+   path (helpers/permissionTree: readPermission): case-sensitive, and `1`/`0`
+   and "true"/"false" are booleans, because JSON that has been through the
+   database and back has arrived in those shapes. */
+export const switchAt = (tree: unknown, key: string | null | undefined): boolean | undefined => {
+  const parts = String(key ?? '').split('.').map((part) => part.trim()).filter(Boolean);
+  if (!tree || typeof tree !== 'object' || !parts.length) return undefined;
+  let node: any = tree;
+  for (const part of parts) {
+    if (!node || typeof node !== 'object' || !(part in node)) return undefined;
+    node = node[part];
+  }
+  if (typeof node === 'boolean') return node;
+  if (node === 1 || node === '1' || node === 'true') return true;
+  if (node === 0 || node === '0' || node === 'false') return false;
+  return undefined;
+};
 
 /* Whether this company already has an add-on.
  *
- * `unknown` is a real answer and not a failure. If the platform has not told us
- * what the plan includes - the call has not returned, or the shape is not what
- * we expect - then saying "not included" would be a guess, and somebody could
- * buy a thing they already have on the strength of it.
+ * `held` is how many of it the company holds on its add-on rows, or null when
+ * those rows have not been read. Holding one settles it: that is a purchase,
+ * and nothing about the plan can make it untrue. So does the server saying the
+ * company's plan includes it.
  *
- * `unavailable` is different again: nobody has it because it is not built yet.
+ * Otherwise the switch the SERVER names for the add-on answers - the row's
+ * `entitlement_key`, the dotted path in the company's feature tree that buying
+ * it turns on. Where the plan's own tree already has that switch on, the plan
+ * carries what the add-on sells, and the card says so. `unknown` is a real
+ * answer and not a failure. If the platform has not told us what the plan
+ * includes - the call has not returned, or the shape is not what we expect -
+ * then saying "not included" would be a guess, and somebody could buy a thing
+ * they already have on the strength of it.
+ *
+ * An add-on with no switch, bought only from this screen, and of which the
+ * company is known to hold none, is not on the plan: there is no other way to
+ * have it.
+ *
+ * FAX IS COUNTED, NOT SWITCHED (docs/FAX-LICENCE-MODEL.md: "Fax is never part
+ * of a seat plan"). A company has fax when it holds a fax licence, whatever a
+ * switch in its plan's tree says: a plan written before the licence model can
+ * still carry `messages.action.send_fax`, and a card reading that would tell a
+ * company with no licence that fax is on its plan.
  */
-export const addOnState = (features: any, addOn: AddOn): AddOnState => {
-  if (!addOn.available) return 'unavailable';
-  /* No flag exists for this one, so nothing can be concluded about it. */
-  if (!addOn.featureKey) return 'unknown';
+export const addOnState = (features: any, addOn: AddOn, held: number | null = null): AddOnState => {
+  if (addOn.includedWithPlan) return 'included';
+  if (held !== null && held > 0) return 'included';
+
+  if (!addOn.entitlementKey || addOn.id === FAX_ADDON_KEY) {
+    return held === 0 && addOn.purchasable && addOn.source.kind === 'catalogue' ? 'not-included' : 'unknown';
+  }
   if (!features || typeof features !== 'object') return 'unknown';
 
-  const node = features[addOn.featureKey];
-  if (node === undefined || node === null) return 'not-included';
-
-  /* The platform reports a feature either as a plain flag or as an object with
-     an IS_SHOW flag on it. Both mean the same thing here. */
-  if (typeof node === 'boolean') return node ? 'included' : 'not-included';
-  if (typeof node === 'object') {
-    const shown = (node as any).IS_SHOW;
-    if (shown === undefined) return 'included';
-    return shown ? 'included' : 'not-included';
-  }
-
-  return 'unknown';
+  /* A path that does not reach a switch is a switch that is not on. */
+  return switchAt(features, addOn.entitlementKey) === true ? 'included' : 'not-included';
 };
 
 export const STATE_LABEL: Record<AddOnState, string> = {
   included: 'On your plan',
   'not-included': 'Not on your plan',
-  /* Not "Not available yet": that phrase is reserved for things nobody can buy,
-     and a card wearing it for the wrong reason would tell a customer a $12
-     number cannot be had. */
+  /* Never "no" when the truth is "we do not know". */
   unknown: 'Cannot tell from your plan',
-  unavailable: 'Not available yet',
 };
 
 /* A one-line summary for the top of the screen. Counting only what is known,
-   because an add-on whose state could not be read is not evidence either way. */
+   because an add-on whose state could not be read is not evidence either way.
+   `heldOf` says how many of an add-on the company holds, or null when that is
+   not known. */
 export const countByState = (
   features: any,
-  addOns: AddOn[] = ADD_ONS,
-): { included: number; notIncluded: number; unknown: number; unavailable: number } => {
-  const counts = { included: 0, notIncluded: 0, unknown: 0, unavailable: 0 };
+  addOns: AddOn[],
+  heldOf: (id: string) => number | null = () => null,
+): { included: number; notIncluded: number; unknown: number } => {
+  const counts = { included: 0, notIncluded: 0, unknown: 0 };
   addOns.forEach((addOn) => {
-    const state = addOnState(features, addOn);
+    const state = addOnState(features, addOn, heldOf(addOn.id));
     if (state === 'included') counts.included += 1;
     else if (state === 'not-included') counts.notIncluded += 1;
-    else if (state === 'unavailable') counts.unavailable += 1;
     else counts.unknown += 1;
   });
   return counts;
 };
 
-/* What the price line says when there is no price to print, in one place rather
-   than in six. */
-export const priceText = (): string => 'Not available yet';
+/* What the price line says when the server has set no price. */
+export const PRICE_NOT_SET = 'Price not set';
+export const INCLUDED_WITH_PLAN = 'Included with your plan';
 
-/* There is still no self-serve purchase for add-ons in this UI. The only buying
-   endpoint, /api/user/buy-license, buys seats of the company's plan - it takes a
-   seat count and a payment, and no add-on id - so a button here would have
-   nothing to call. (The endpoint prices the seats itself; that was fixed, and
-   is no longer the reason.) */
-export const canPurchaseHere = (): boolean => false;
+export type PriceLine =
+  | { kind: 'money'; amount: number; per: string }
+  | { kind: 'words'; text: string };
+
+/* What the price cell of a card prints.
+ *
+ * The rule this exists for: A PRICE OF ZERO IS NOT A PRICE. In a catalogue, 0
+ * is what an unset price looks like - a column nobody has put a figure in, not
+ * a free product. Printed as money it reads "$0.00 per number", which is an
+ * offer, and somebody will hold us to it. So a figure is printed only when it
+ * is a real, positive amount; everything else is said in words, and no figure
+ * is put in its place.
+ *
+ * In order of what the reader most needs to know:
+ *   the plan includes it        -> say so
+ *   a positive price            -> the figure, and what it is charged against
+ *   a plan record not read yet  -> "Loading price…"
+ *   anything else               -> "Price not set"
+ */
+export const priceLine = (addOn: Pick<AddOn, 'monthlyPrice' | 'per' | 'source' | 'includedWithPlan'>, pricePending = false): PriceLine => {
+  if (addOn.includedWithPlan) return { kind: 'words', text: INCLUDED_WITH_PLAN };
+
+  const amount = Number(addOn.monthlyPrice);
+  if (addOn.monthlyPrice === undefined || addOn.monthlyPrice === null || !Number.isFinite(amount) || amount <= 0) {
+    return {
+      kind: 'words',
+      text: pricePending && addOn.source.kind === 'plan' ? 'Loading price…' : PRICE_NOT_SET,
+    };
+  }
+
+  return { kind: 'money', amount, per: addOn.per ? `${addOn.per} a month` : 'month' };
+};
+
+/* How many may be bought in one go, for the quantity control: the server's
+   `max_qty`, or null when there is no limit. The catalogue writes "no limit"
+   as 0, and the dialog used to read that 0 as a ceiling of one. */
+export const quantityCeiling = (maxQty: unknown): number | null => {
+  const max = knownNumber(maxQty);
+  return max !== null && max > 0 ? Math.floor(max) : null;
+};
 
 /* ------------------------------------------------------ user licences view */
 

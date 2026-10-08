@@ -140,6 +140,9 @@ export const upsertUserSettingsSchema: Record<string, yup.ObjectSchema<any>> = {
      surfaced as "Fix the highlighted field under Skills" on every save. */
   [FORWARDING_TAB_CONSTANT.SKILLS]: yup.object().shape({}),
 
+  /* Saved on its own button too ("Save profile fields"). */
+  [FORWARDING_TAB_CONSTANT.PROFILE_FIELDS]: yup.object().shape({}),
+
   [FORWARDING_TAB_CONSTANT.CALL_RULES]: yup.object().shape({
     callRules: yup.object().shape({
       forwardCall: yup.object().shape({
@@ -207,3 +210,8 @@ export const upsertUserSettingsSchema: Record<string, yup.ObjectSchema<any>> = {
     }),
   }),
 };
+
+/* Every lookup goes through this: a tab with no rules validates as empty
+   rather than throwing and blocking Save for every person. */
+export const schemaForTab = (tab: string): yup.ObjectSchema<any> =>
+  upsertUserSettingsSchema[tab] ?? yup.object().shape({});

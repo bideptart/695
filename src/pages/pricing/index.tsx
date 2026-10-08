@@ -6,7 +6,6 @@ import { useGetPlans } from '@/hooks/common';
 import PlanCards from './plan-cards';
 import CompareTable from './compare-table';
 import AiAgentBand from './ai-agent-band';
-import { hasComparison, withCatalogueLines } from '@/lib/pricing-fallback';
 import './pricing.css';
 import {
   initialProduct,
@@ -44,10 +43,17 @@ const Pricing = () => {
   const [cycle, setCycle] = useState<Cycle>('MONTHLY');
   const [menuOpen, setMenuOpen] = useState(false);
   const compareRef = useRef<HTMLDivElement>(null);
-  const { data: planRecords, isLoading } = useGetPlans();
-  /* The records, plus a catalogue line for any of the four tabs that has no
-     purchasable record yet (see pricing-fallback.ts). */
-  const planData = useMemo(() => withCatalogueLines(planRecords as PricingPlan[] | undefined), [planRecords]);
+  /* The plans are the records GET /api/plan/list answers with, and nothing
+     else. A product line with no plan on that list has no tab: the page used
+     to print a ladder of its own for Sell and Support - rungs and prices typed
+     into the portal - whenever the list showed none, so a line the provider
+     had hidden in the back office stayed on sale here at figures the back
+     office could not change. */
+  const { data: planData, isLoading } = useGetPlans();
+  /* Nobody is signed in on this page: the route sends a signed-in person on to
+     the portal. So the comparison explains an add-on a plan does not sell by
+     the plan alone - the server's own sentence is written for a signed-in
+     company about its own plan, and is not shown here (lib/plan-addons.ts). */
   /* Which product tab is open lives in the query string, so a link can open a
      tab, the back button walks the tabs and a reload lands where it left off.
      Every other parameter is carried through untouched - ?planId= deep links
@@ -134,7 +140,7 @@ const Pricing = () => {
                 <button type="button" className="text-sm font-semibold leading-6 hover:text-primary focus:text-primary" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>
                   Plans
                 </button>
-                {showsPriceList(product) && hasComparison(planData, product) && (
+                {showsPriceList(product) && (
                   <button type="button" className="text-sm font-semibold leading-6 hover:text-primary focus:text-primary" onClick={() => compareRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
                     Compare features
                   </button>
@@ -166,7 +172,7 @@ const Pricing = () => {
             {menuOpen && (
               <div id="pricing-mobile-menu" className="md:hidden border-t border-gray-100 px-4 py-4 flex flex-col gap-3">
                 <button type="button" className="text-left text-sm font-semibold py-2" onClick={() => { setMenuOpen(false); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Plans</button>
-                {showsPriceList(product) && hasComparison(planData, product) && (
+                {showsPriceList(product) && (
                   <button type="button" className="text-left text-sm font-semibold py-2" onClick={() => { setMenuOpen(false); compareRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>Compare features</button>
                 )}
                 <button type="button" className="text-left text-sm font-semibold py-2" onClick={() => navigate(TALK_TO_SALES_PATH)}>Talk to sales</button>
@@ -222,7 +228,7 @@ const Pricing = () => {
               )}
               <div className="h-8" />
               {/* A line built from marketing copy alone has nothing honest to compare. */}
-              {showsPriceList(product) && hasComparison(planData, product) && (
+              {showsPriceList(product) && (
                 <div ref={compareRef} className="w-full min-w-0 scroll-mt-6">
                   <CompareTable plans={planData} product={product} cycle={cycle} />
                 </div>

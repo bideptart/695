@@ -33,7 +33,16 @@ export const listTrustedDevices = async (): Promise<TrustedDevicesOutcome> => {
   }
 };
 
-export const revokeTrustedDevice = (id: string) =>
+/* The list query, as one object, so the page's Security checkup and the cards
+   below it observe the same cache entry: one request, one answer, and the two
+   can never disagree. */
+export const trustedDevicesQuery = {
+  queryKey: TRUSTED_DEVICES_QUERY_KEY,
+  queryFn: listTrustedDevices,
+  retry: false,
+} as const;
+
+export const revokeTrustedDevice =(id: string) =>
   apiClient({ method: 'POST', url: REVOKE_URL, data: { id } });
 
 export const revokeAllTrustedDevices = () =>

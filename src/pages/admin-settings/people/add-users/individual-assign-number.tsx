@@ -1,4 +1,5 @@
 import CustomSelect from '@/components/custom/custom-select';
+import { isFaxLine } from '@/lib/number-labels';
 import CustomTooltip from '@/components/custom/custom-tooltip';
 import Loader from '@/components/custom/loader';
 import TableManager from '@/components/custom/table-manager';
@@ -6,7 +7,6 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Switch } from '@/components/ui/switch';
-import { useGetMyPlanDetails } from '@/hooks/common';
 import { useUser } from '@/hooks/use-user';
 import { normalizeDidCountries } from '@/lib/did-countries';
 import { handleAlert } from '@/lib/utils';
@@ -19,7 +19,6 @@ import {
   getAvailableDid,
   getDidGroup,
   getDidPrefixes,
-  getNumbersCount,
   reserveDid,
 } from '@/services/api';
 import { yupResolver } from '@hookform/resolvers/yup';
@@ -27,6 +26,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import * as yup from 'yup';
+import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
 
 const formDefaultValues = {
   choose_inventory: true,
@@ -89,8 +89,6 @@ const IndividualAssignNumber = ({ rowData, handleClose }: any) => {
         })),
     [user?.company_info?.allow_country],
   );
-  const { data: dataGetMyPlanDetails } = useGetMyPlanDetails();
-  const totalPaybleLicences = dataGetMyPlanDetails?.license_detail?.payable_licenses || 0;
   const {
     handleSubmit,
     watch,
@@ -115,12 +113,6 @@ const IndividualAssignNumber = ({ rowData, handleClose }: any) => {
   ] = watch(['choose_inventory', 'inventory', 'country', 'state', 'city', 'did_number', 'groupId']);
 
   const countryIso = watchCountry?.value;
-  const { data: numbersCount } = useQuery({
-    queryKey: ['numberCountList'],
-    queryFn: () => getNumbersCount(),
-    select: (data: any) => data?.data?.data?.result?.counts || {},
-  });
-
   const { data: dataStateList, isLoading: isLoadingStateList } = useQuery({
     queryKey: ['regionList', countryIso],
     queryFn: () => didRegionList({ country_iso: countryIso }),
@@ -172,7 +164,10 @@ const IndividualAssignNumber = ({ rowData, handleClose }: any) => {
         type: 'inventory',
         filters: [{ did_type: 'L' }],
       }),
-    select: (data: any) => data?.data?.data?.result?.rows || [],
+    /* A spare fax line is in inventory too, and is not a number to give
+       somebody as their own line. */
+    select: (data: any) =>
+      ((data?.data?.data?.result?.rows || []) as unknown[]).filter((row) => !isFaxLine(row)),
     enabled: watchChooseInventory,
   });
 
@@ -180,6 +175,7 @@ const IndividualAssignNumber = ({ rowData, handleClose }: any) => {
     mutationFn: watchChooseInventory ? assignNumberUser : assignNumber,
     onSuccess: ({ data }: any) => {
       queryClient.invalidateQueries({ queryKey: ['fetchUsersList'] });
+      invalidateGlobalUsersDirectory(queryClient);
       handleAlert({ text: data?.data?.message, type: 'success' });
       handleClose();
     },
@@ -325,18 +321,24 @@ const IndividualAssignNumber = ({ rowData, handleClose }: any) => {
       className="flex h-full min-h-0 w-full flex-col justify-between gap-3"
     >
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden pt-2 pr-1">
-        {numbersCount?.free < totalPaybleLicences ? (
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <Label>Choose From Inventory</Label>
-            <Switch
-              onCheckedChange={(_) => {
-                const { city, country, did_number, inventory, state } = formDefaultValues;
-                reset({ choose_inventory: _, city, country, did_number, inventory, state });
-              }}
-              checked={watchChooseInventory}
-            />
-          </div>
-        ) : null}
+        {/* Always offered: it only appeared when free numbers were fewer than
+            paid seats, so with plenty in stock there was no way to buy one. */}
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <Label htmlFor="choose-inventory">Choose From Inventory</Label>
+          <Switch
+            id="choose-inventory"
+            onCheckedChange={(_) => {
+              const { city, country, did_number, inventory, state } = formDefaultValues;
+              reset({ choose_inventory: _, city, country, did_number, inventory, state });
+            }}
+            checked={watchChooseInventory}
+          />
+          <span className="text-xs text-gray-500">
+            {watchChooseInventory
+              ? 'One of your own numbers. Turn off to buy a new one.'
+              : "A new number, using this seat's included number."}
+          </span>
+        </div>
 
         {watchChooseInventory ? (
           <CustomSelect
@@ -515,8 +517,9 @@ const IndividualAssignNumber = ({ rowData, handleClose }: any) => {
                                         (d: any) => d.id === value,
                                       );
                                       if (selected) {
+                                        /* The available-numbers answer carries `number`; there is no `attributes`. */
                                         setValue('did_number', {
-                                          label: selected.attributes?.number,
+                                          label: selected.number,
                                           value: selected.id,
                                         });
                                       }

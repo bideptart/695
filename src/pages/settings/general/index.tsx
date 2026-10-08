@@ -23,7 +23,11 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { FC, useEffect, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { Link } from 'react-router-dom';
+import { Info } from 'lucide-react';
 import { COMPANY_RULES_PATH } from '@/pages/admin-settings/company/company-sections';
+import { AccountSettingRow } from '@/components/common-settings/account-rows';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { AccountPage } from '../account-shell/account-page';
 import {
   DIRECT_CALLS_ONLY_WORDING,
   LiveNote,
@@ -90,6 +94,11 @@ export const General: FC<GeneralProps> = ({ heading = 'Preferences' }) => {
     currentVoicemailPin.length <= 10;
 
   const [dismissedNote, setDismissedNote] = useState(false);
+  /* The two small dialogs of the 3 Oct 2026 layout: the notes that used to
+     stack above the settings, and the voicemail PIN form. Neither saves
+     anything on opening or closing. */
+  const [howItWorksOpen, setHowItWorksOpen] = useState(false);
+  const [pinDialogOpen, setPinDialogOpen] = useState(false);
 
   /* MA-5. This screen's eight keys share the `settings` column with six more,
      including `international_calling` — the one per-person key the switch
@@ -272,152 +281,163 @@ export const General: FC<GeneralProps> = ({ heading = 'Preferences' }) => {
   }, [userInfoData]);
 
   return (
-    <>
-      <section className="w-full h-full min-h-0 flex flex-col overflow-hidden bg-gray-200/15">
-        {/* <Breadcrumb breadcrumbs={breadcrumbData} /> */}
-        <div className="flex items-center justify-between p-3 border-b border-gray-200 min-h-[65px] bg-white">
-          <div>
-            <p className="text-gray-900 font-semibold text-lg">{heading}</p>
-            <p className="text-gray-500 text-xs">
-              Your own regional settings, business hours and call handling. Company-wide rules live
-              under{' '}
-              <Link to={COMPANY_RULES_PATH} className="font-medium text-primary hover:underline">
-                Company → Company Rules
-              </Link>
-              .
+    <AccountPage
+      title={heading}
+      description={
+        <>
+          Your own regional settings, business hours and call handling. Company-wide rules live
+          under <Link to={COMPANY_RULES_PATH}>Company → Company Rules</Link>.
+        </>
+      }
+      actions={
+        <>
+          <button type="button" className="btn ghost" onClick={() => setHowItWorksOpen(true)}>
+            <Info className="ic" aria-hidden="true" />
+            How this works
+          </button>
+          {/* Saving before the company rule has arrived could write a value the
+              company does not allow, so the button waits for it. The query has
+              no retry, so this is one request long either way. In the page head
+              now, outside the <form>, so it names the form it submits. */}
+          <Button
+            variant={'primary'}
+            type="submit"
+            form="preferences-form"
+            disabled={gate.disabled || companyPolicy.isLoading}
+            title={gate.reason || undefined}
+          >
+            {PendingGeneralSettings ? 'Submitting...' : 'Save preferences'}
+          </Button>
+        </>
+      }
+    >
+      <div className="acct-body narrow">
+        <FormProvider {...methods}>
+          <form
+            id="preferences-form"
+            onSubmit={handleSubmit(onSubmit)}
+            className="acct-prefs-form"
+          >
+              <SaveBlockedNote reason={gate.reason} show={loadFailed} />
+              <ChangedElsewhereNote
+                keys={dismissedNote ? [] : changedElsewhere}
+                onDismiss={() => setDismissedNote(true)}
+              />
+              <CommonSettingPermission
+                type={'GENERAL_SETTING'}
+                data={{ user_info: userInfoData?.user_info, settings: userInfoData?.settings }}
+                IS_ADMIN={false}
+                origin={'general_settings'}
+                company_info={userInfoData?.company_info}
+                isChooseTemplate={false}
+                /* These are the person's own settings — their timezone, their
+                   hours, their recording preference — so they may edit them.
+                   This used to be `isEditable={IS_ADMIN}`, which greyed out the
+                   whole page for everyone who was not an admin, including every
+                   tenant that has no company rule at all. Holding people back
+                   from settings the company controls is the company rule's job,
+                   and it does it per setting rather than per job title. */
+                isEditable={true}
+                // isShowVoicemail={true}
+                selectedUserExt={userInfoData?.user_info?.extension}
+                /* The My Account layout (3 Oct 2026): grouped Calls / AI /
+                   Regional rows. Opted in only here - the five other screens
+                   sharing this editor keep the card layout they already had. */
+                variant="account"
+                accountAiTag={
+                  <span className="acct-tag warn" title={NOT_APPLIED_WORDING}>
+                    Saved, not applied yet
+                  </span>
+                }
+                /* The PIN keeps its own immediate save (savePinColumn above);
+                   the row only opens the same form in a dialog. */
+                accountCallsExtra={
+                  <AccountSettingRow
+                    title="Voicemail PIN"
+                    hint="The private PIN you use to open voicemail from a phone."
+                    description={
+                      voicemailPinConfigured
+                        ? 'Your PIN is masked and is never displayed back on this screen.'
+                        : 'No PIN yet. Create one to open your voicemail from a phone.'
+                    }
+                    dotOn={voicemailPinConfigured}
+                    chip={voicemailPinConfigured ? 'PIN set' : 'Not set'}
+                    chipTone={voicemailPinConfigured ? 'on' : 'warn'}
+                    canOpen
+                    onOpen={() => setPinDialogOpen(true)}
+                  />
+                }
+              />
+          </form>
+        </FormProvider>
+      </div>
+
+      {/* The notes that used to stand above the settings, word for word.
+          Since the switch patch of 3 Sep 2026 the person's own Business Hours
+          (with the closed-hours destination, else voicemail) ARE read for a
+          call dialled straight to their extension. The person's Display Number
+          is read too, for the calls they make: the router's
+          display_number_caller_id takes the company's number when the company
+          rule is applied and locked, the person's (else the company's) when it
+          is applied but open, and the person's otherwise - so the only time
+          this page's choice is not used is when the field is greyed out.
+          Recording reads the person's own preference on every call as of
+          20 Sep 2026, subject to a company or office lock (dialplan_service.py
+          effective_recording_policy, MCM_POLICY_PERSON_FALLBACK); an
+          applied-and-locked company rule still outranks it. Transcription and
+          AI monitoring personal copies remain deferred. */}
+      <Dialog open={howItWorksOpen} onOpenChange={setHowItWorksOpen}>
+        <DialogContent className="mcm-dialog gap-3 p-5 sm:max-w-[560px]" aria-describedby={undefined}>
+          <DialogHeader>
+            <DialogTitle>How this works</DialogTitle>
+          </DialogHeader>
+          <LiveNote title="Business Hours and Display Number: Active">
+            Your hours are followed for direct calls. {DIRECT_CALLS_ONLY_WORDING} The display
+            number you pick here is shown on calls you make, unless your company has locked it —
+            then the field is greyed out and the company's number is shown instead.
+          </LiveNote>
+          <div className="rounded-lg border border-gray-200 bg-white p-3 text-sm text-gray-600">
+            <strong className="text-gray-900">
+              Recording: your choice, unless your company locks it
+            </strong>
+            <p className="mt-1">
+              Your recording preference is read on your calls. Your company (or your office, if it
+              has its own rule) can lock this setting — then the field is greyed out and the
+              company's choice is used instead. Saving a preference here does not by itself
+              confirm that a call will be recorded.
             </p>
           </div>
-        </div>
-        <div className="flex min-h-0 flex-1 flex-col p-3">
-          <FormProvider {...methods}>
-            <form
-              onSubmit={handleSubmit(onSubmit)}
-              className="flex h-full min-h-0 w-full flex-col gap-3"
-            >
-              <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-                {/* The cards below are a shared editor with no badge of its own
-                    on a personal page, so the honest notes sit above them.
-                    Since the switch patch of 3 Sep 2026 the person's own
-                    Business Hours (with the closed-hours destination, else
-                    voicemail) ARE read for a call dialled straight to their
-                    extension. The person's Display Number is read too, for
-                    the calls they make: the router's display_number_caller_id
-                    takes the company's number when the company rule is
-                    applied and locked, the person's (else the company's) when
-                    it is applied but open, and the person's otherwise - so
-                    the only time this page's choice is not used is when the
-                    field is greyed out. Recording reads the person's own
-                    preference on every call as of 20 Sep 2026, subject to a
-                    company or office lock - the office-adoption condition that
-                    used to stand here was removed from the switch that morning
-                    and never applied to anybody, because no office has ever
-                    saved a recording policy. Transcription and AI monitoring
-                    personal copies remain deferred. */}
-                <div className="mb-3 flex flex-col gap-2">
-                  <SaveBlockedNote reason={gate.reason} show={loadFailed} />
-                  <ChangedElsewhereNote
-                    keys={dismissedNote ? [] : changedElsewhere}
-                    onDismiss={() => setDismissedNote(true)}
-                  />
-                  <LiveNote title="Business Hours and Display Number: Active">
-                    Your hours are followed for direct calls. {DIRECT_CALLS_ONLY_WORDING} The
-                    display number you pick here is shown on calls you make, unless your company has
-                    locked it — then the field is greyed out and the company's number is shown
-                    instead.
-                  </LiveNote>
-                  {/* Rewritten 20 Sep 2026 against the running switch on 181.
-                      It used to say a personal recording preference was only
-                      read once an office had a recording policy. That was true
-                      until this morning and is not true now: the person is read
-                      FIRST (dialplan_service.py effective_recording_policy, the
-                      MCM_POLICY_PERSON_FALLBACK change, running since 06:10
-                      UTC), and no office anywhere has ever saved a recording
-                      policy — site_policy_sections holds 0 rows across all 82
-                      tenants, against a control of 111 sites and 4,185 people.
-                      Under the old sentence, the gate threw the person away
-                      unread on every call, so the screen described a path that
-                      nobody could reach.
-                      The last sentence stays, because it is still true: an
-                      applied-and-locked company rule still outranks this
-                      choice, and six real calls on 181 today resolved exactly
-                      that way. */}
-                  <div className="rounded-lg border border-gray-200 bg-white p-3 text-sm text-gray-600">
-                    <strong className="text-gray-900">Recording: your choice, unless your company locks it</strong>
-                    <p className="mt-1">
-                      Your recording preference is read on your calls. Your company (or your office,
-                      if it has its own rule) can lock this setting — then the field is greyed out
-                      and the company's choice is used instead. Saving a preference here does not by
-                      itself confirm that a call will be recorded.
-                    </p>
-                  </div>
-                  <NotAppliedNote title={NOT_APPLIED_WORDING}>
-                    Covers Transcription and AI Monitoring — set under{' '}
-                    <Link to={COMPANY_RULES_PATH} className="font-semibold underline">
-                      Company Rules
-                    </Link>
-                    .
-                  </NotAppliedNote>
-                </div>
-                <div className="mb-3">
-                  <VoicemailPinSettings
-                    configured={voicemailPinConfigured}
-                    minimumLength={companyPolicy.voicemailPinMinimum}
-                    requirement={companyPolicy.voicemailPinRequirement}
-                    saving={savingVoicemailPin}
-                    onSave={saveVoicemailPin}
-                    blockedReason={loadFailed ? gate.reason : null}
-                  />
-                </div>
-                <CommonSettingPermission
-                  type={'GENERAL_SETTING'}
-                  data={{ user_info: userInfoData?.user_info, settings: userInfoData?.settings }}
-                  IS_ADMIN={false}
-                  origin={'general_settings'}
-                  company_info={userInfoData?.company_info}
-                  isChooseTemplate={false}
-                  /* These are the person's own settings — their timezone, their
-                     hours, their recording preference — so they may edit them.
-                     This used to be `isEditable={IS_ADMIN}`, which greyed out the
-                     whole page for everyone who was not an admin, including every
-                     tenant that has no company rule at all. Holding people back
-                     from settings the company controls is the company rule's job,
-                     and it does it per setting rather than per job title. */
-                  isEditable={true}
-                  // isShowVoicemail={true}
-                  customClass="md:min-h-[calc(100vh_-_13rem)]"
-                  selectedUserExt={userInfoData?.user_info?.extension}
-                  /* One bordered panel with a divider between rows, instead
-                     of each setting in its own separately-boxed card. Opted
-                     in only here - the five other screens sharing this
-                     editor keep the card layout they already had. */
-                  variant="panel"
-                />
-                {/* Saving before the company rule has arrived could write a value the
-                    company does not allow, so the button waits for it. The query has
-                    no retry, so this is one request long either way.
+          <NotAppliedNote title={NOT_APPLIED_WORDING}>
+            Covers Transcription and AI Monitoring — set under{' '}
+            <Link to={COMPANY_RULES_PATH} className="font-semibold underline">
+              Company Rules
+            </Link>
+            .
+          </NotAppliedNote>
+          <p className="text-sm text-gray-600">
+            A greyed-out setting is set for everyone by your company or your office, and says so
+            under it. Nothing on this page is saved until you press Save preferences — except the
+            voicemail PIN, which is saved on its own when you set it.
+          </p>
+        </DialogContent>
+      </Dialog>
 
-                    Inside the scrolling content, not a sibling of it - a
-                    sibling sits outside this pane's own scroll and reads as
-                    pinned to the bottom of the screen regardless of how far
-                    down the settings actually run, which is the same
-                    floating-over-content problem `mcm-stickyfoot` had. This
-                    way the button is simply the last thing in the form, only
-                    reached by scrolling all the way down. */}
-                <div className="flex justify-end border-t border-gray-200 mt-3 pt-4">
-                  <Button
-                    variant={'primary'}
-                    type="submit"
-                    disabled={gate.disabled || companyPolicy.isLoading}
-                    title={gate.reason || undefined}
-                  >
-                    {PendingGeneralSettings ? 'Submitting...' : 'Save preferences'}
-                  </Button>
-                </div>
-              </div>
-            </form>
-          </FormProvider>
-        </div>
-      </section>{' '}
-    </>
+      <Dialog open={pinDialogOpen} onOpenChange={setPinDialogOpen}>
+        <DialogContent
+          className="mcm-dialog gap-0 p-4 pt-11 sm:max-w-[680px]"
+          aria-describedby={undefined}
+        >
+          <DialogTitle className="sr-only">Voicemail PIN</DialogTitle>
+          <VoicemailPinSettings
+            configured={voicemailPinConfigured}
+            minimumLength={companyPolicy.voicemailPinMinimum}
+            requirement={companyPolicy.voicemailPinRequirement}
+            saving={savingVoicemailPin}
+            onSave={saveVoicemailPin}
+            blockedReason={loadFailed ? gate.reason : null}
+          />
+        </DialogContent>
+      </Dialog>
+    </AccountPage>
   );
 };

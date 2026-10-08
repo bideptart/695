@@ -2,26 +2,32 @@ import PaymentScreen from '@/components/payment';
 import { invalidateNumberLists } from '@/lib/number-list-cache';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef } from 'react';
-import {
-  allNumbersList,
-  assignDIDNumber,
-  buyFaxDidNumbers,
-  didAssign,
-  didCompleteProcess,
-  didCreateOrder,
-  removeAssignNumber,
-} from '@/services/api';
-import { watchFaxNumberArrival } from '@/lib/fax-provisioning-watch';
-import { assignPurchasedNumber } from '@/lib/assign-purchased-number';
-import {
-  forgetPendingPurchase,
-  getPendingPurchase,
-  rememberPendingPurchase,
-} from '@/lib/pending-number-purchases';
+import { useEffect, useRef, useState } from 'react';
+import { didAssign, didCompleteProcess, didCreateOrder } from '@/services/api';
 import { getEnv, handleAlert } from '@/lib/utils';
 import { CloseIcon } from '@/assets/icons';
+import { amountCorrectedText, orderPlacedText, payButtonText, refusedAmountOf } from '@/lib/number-order-amount';
 
+/* The checkout for a number bought from the Numbers page.
+ *
+ * It buys call numbers and nothing else. It used to buy fax numbers too
+ * (`isFaxNumber`): it authorised a card through /api/fax/buy-did-numbers,
+ * watched the inventory for the number to arrive, and then assigned it to
+ * somebody through the ordinary number-assign. All three are gone. A fax line
+ * is added with a fax licence, from its own dialog
+ * (pages/directory/add-fax-line-dialog.tsx, docs/FAX-LICENCE-MODEL.md): the
+ * licence is the only thing paid for, the number is ordered when the line is
+ * added, and it is given to its person by a call that writes no call handling
+ * onto it.
+ *
+ * THE AMOUNT IS THE SERVER'S (docs/FAX-ROUND-3.md, A3 and A5). What is shown
+ * on the button is the server's quote for the numbers chosen. It is still sent
+ * with the order - the server that is live today charges what it is sent - but
+ * the purchase does not depend on it: a server that works the charge out
+ * itself may ignore it, and one that refuses a different amount says what the
+ * right one is. That amount is then shown here, the order is quoted again, and
+ * paying again sends the server's own figure. Nothing is charged by a refusal.
+ */
 const PaymentModal = ({
   modalState,
   setModalState,
@@ -31,12 +37,16 @@ const PaymentModal = ({
   billingDetails,
   IDs,
   features,
-  isFaxNumber,
-  faxReservationId,
 }: any) => {
   const queryClient = useQueryClient();
   const paymentRef = useRef<any>(null);
   const paymentData = useRef<any>(null);
+  /* The amount the server said this order costs, when it refused the one it
+     was sent. It wins over the quote for as long as this checkout is open:
+     it is the server's answer about this very order. */
+  const [serverAmount, setServerAmount] = useState<number | null>(null);
+  const [amountNotice, setAmountNotice] = useState<string | null>(null);
+  const payAmount: number | null = serverAmount ?? (typeof amount === 'number' ? amount : null);
 
   const { mutate: mutateDIDAssign } = useMutation({
     mutationKey: ['didAssign'],
@@ -44,7 +54,7 @@ const PaymentModal = ({
   });
 
   const { mutate: mutateCreateOrder, isPending } = useMutation({
-    mutationFn: isFaxNumber ? buyFaxDidNumbers : didCreateOrder,
+    mutationFn: didCreateOrder,
     onSuccess: (response) => {
       const responseData = response?.data?.data ?? response?.data ?? response;
       const result = responseData?.result;
@@ -54,7 +64,21 @@ const PaymentModal = ({
         paymentRef.current.handle3DSPayment(result?.payment_intent || result?.payment_intent_id);
         return;
       }
-      handleSuccess(responseData?.message);
+      /* The server's sentence, and what it says it charged. */
+      handleSuccess(orderPlacedText(response));
+    },
+    onError: (error: unknown) => {
+      /* The request layer has already shown the server's sentence. If the
+         refusal was about the amount and carries the right one, the checkout
+         takes it: the button now says what the order costs, and the quote is
+         asked for again so the bill behind this dialog is right too. The card
+         that was chosen or typed is left as it is, so paying again is one
+         press. */
+      const right = refusedAmountOf(error);
+      if (right === null) return;
+      setAmountNotice(amountCorrectedText(payAmount, right));
+      setServerAmount(right);
+      queryClient.invalidateQueries({ queryKey: ['getDIDBillingDetails'] });
     },
   });
   const handleSuccess = (message = 'Order Created Successfully') => {
@@ -72,100 +96,6 @@ const PaymentModal = ({
     }
     handleClose();
     invalidateNumberLists(queryClient);
-    /* A fax purchase is not finished here, so it is not announced as finished.
-       The server has authorized a card and queued the order; the number is
-       ordered by the Stripe webhook afterwards, and when THAT fails the
-       customer is currently told nothing at all. Somebody bought a number, was
-       told it worked, and never got one. So: say what is actually true, then
-       watch for the number and report what really happened.
-       (lib/fax-provisioning-watch.ts) */
-    if (isFaxNumber) {
-      const didNumber = String(data?.virtualNumbers?.[0]?.name || '').trim();
-      handleAlert({
-        text: didNumber
-          ? `Payment authorized. Setting up ${didNumber} - it will appear in Numbers shortly.`
-          : 'Payment authorized. Your fax number is being set up.',
-        type: 'success',
-      });
-
-      if (didNumber) {
-        /* Written down before anything else, because a toast is gone on the next
-           render and gone on refresh - which is exactly when somebody goes
-           looking for the number they just paid for. Numbers shows this until
-           the real row arrives. */
-        rememberPendingPurchase({ didNumber, startedAt: Date.now(), isFax: true });
-
-        void watchFaxNumberArrival({
-          didNumber,
-          fetchNumbers: () => allNumbersList({ page: 1, limit: 200 }),
-        }).then((outcome) => {
-          if (outcome === 'arrived') {
-            /* Assign it HERE, where the person who bought it is standing.
-
-               The numbers page can do this too, and does - but only if somebody
-               opens it, and the buyer has no reason to. Worse, this watcher
-               used to delete the record on arrival, so by the time Numbers was
-               ever opened the intention was gone for good. Whoever sees the
-               arrival first carries it out; `forgetPendingPurchase` runs only
-               once the assignment is settled. */
-            const intended = getPendingPurchase(didNumber)?.assignTo;
-
-            if (intended?.uuid) {
-              /* Not a bare assign: the number arrives held by whoever bought
-                 it, because that is the user the payment intent names, and the
-                 assign endpoint only takes numbers out of the spare pool. See
-                 lib/assign-purchased-number.ts - it releases first when that is
-                 what the server is complaining about. */
-              void assignPurchasedNumber({
-                didNumber,
-                personUuid: intended.uuid,
-                assign: assignDIDNumber,
-                unassign: removeAssignNumber,
-              }).then((assignOutcome) => {
-                if (assignOutcome === 'failed') {
-                  /* Left in the pending store on purpose: the numbers page
-                     retries on arrival, so a failure here is a delay rather
-                     than a loss. */
-                  invalidateNumberLists(queryClient);
-                  handleAlert({
-                    text: `${didNumber} arrived but could not be assigned to ${intended.name}. It is in Numbers - assign it there.`,
-                    type: 'error',
-                  });
-                  return;
-                }
-
-                forgetPendingPurchase(didNumber);
-                invalidateNumberLists(queryClient);
-                handleAlert({
-                  text: `${didNumber} is ready and assigned to ${intended.name}.`,
-                  type: 'success',
-                });
-              });
-              return;
-            }
-
-            forgetPendingPurchase(didNumber);
-            invalidateNumberLists(queryClient);
-            handleAlert({
-              text: `${didNumber} is ready. Assign it to a user in Numbers before faxing from it.`,
-              type: 'success',
-            });
-            return;
-          }
-          /* Unconfirmed, NOT failed - we cannot see the webhook from here, and
-             a slow order must not be reported as a broken one. The pending row
-             is deliberately LEFT in place: it carries the number and the advice
-             long after this toast has gone. */
-          invalidateNumberLists(queryClient);
-          handleAlert({
-            text: `${didNumber} has not appeared in Numbers yet - it is still listed there as setting up.`,
-            type: 'error',
-          });
-        });
-      }
-      return;
-    }
-
     if (message) handleAlert({ text: message, type: 'success' });
   };
 
@@ -224,18 +154,12 @@ const PaymentModal = ({
   const handle3DSSuccess = () => {
     const confirmedPaymentData = paymentData.current;
 
-    /* A fax DID is finished by the payment webhook, not from here.
-       `/api/fax/buy-did-numbers` authorizes the charge and returns
-       `{requires_action, payment_intent}` - it never returns the
-       `didProcessObj` that only the DIDWW order path builds, so there is
-       nothing for `complete-did-process` to complete. Calling it anyway sent
-       `did_ids: undefined` into the DIDWW purchase routine: the customer
-       cleared the card challenge, was charged, and then watched a modal that
-       never closed and never said anything. */
-    if (isFaxNumber || !confirmedPaymentData) {
-      handleSuccess(
-        'Payment authorized. Your fax number is being set up and will appear in Numbers shortly.',
-      );
+    /* Nothing to complete: the order answered without the process record
+       the completion call needs. The card challenge was cleared, so the modal
+       closes and says what is known - the payment - and not that the order
+       is finished. */
+    if (!confirmedPaymentData) {
+      handleSuccess('Payment confirmed. Your number will appear in Numbers once the order completes.');
       return;
     }
 
@@ -259,38 +183,26 @@ const PaymentModal = ({
       data?.city?.value ||
       data?.city;
 
-    const payload = isFaxNumber
-      ? {
-          did_number: data?.virtualNumbers?.[0]?.name,
-          country_name: data?.location?.label,
-          country_iso: data?.location?.value,
-          package_uuid: data?.location?.fax_package_uuid,
-          reservation_id: faxReservationId,
-          did_type: data?.numberType?.value === 'toll_free' ? 'T' : 'L',
-          city: '',
-          state: '',
-          features: ['fax'],
-          payment_method_id: paymentMethod?.id || paymentMethod?.payment_method_id,
-          save: Boolean(paymentMethod?.isSavedCard),
-        }
-      : {
-          type: 'stripe',
-          save: paymentMethod?.isSavedCard,
-          payment_method_id: paymentMethod?.id || paymentMethod?.payment_method_id,
-          did_ids: data?.virtualNumbers?.length
-            ? data?.virtualNumbers?.map((item: any) => item?.value)
-            : [data?.groupId?.value],
-          amount,
-          country: data?.location?.value,
-          did_type: data?.numberType,
-          ...(didCity ? { did_city: didCity } : {}),
-          name: data?.did_name || '',
-          site: data?.site?.value,
-          callback_url: `${getEnv()?.VITE_API_BASE_URL}/api/didw/callback`,
-          package_uuid: billingDetails?.package_uuid,
-          package_type: billingDetails?.package_type,
-          features: Array.isArray(features) ? features : [],
-        };
+    const payload = {
+      type: 'stripe',
+      save: paymentMethod?.isSavedCard,
+      payment_method_id: paymentMethod?.id || paymentMethod?.payment_method_id,
+      did_ids: data?.virtualNumbers?.length
+        ? data?.virtualNumbers?.map((item: any) => item?.value)
+        : [data?.groupId?.value],
+      /* The server's own figure - its quote, or what it said when it refused.
+         Never a 0 standing in for an amount nobody could read. */
+      ...(payAmount !== null ? { amount: payAmount } : {}),
+      country: data?.location?.value,
+      did_type: data?.numberType,
+      ...(didCity ? { did_city: didCity } : {}),
+      name: data?.did_name || '',
+      site: data?.site?.value,
+      callback_url: `${getEnv()?.VITE_API_BASE_URL}/api/didw/callback`,
+      package_uuid: billingDetails?.package_uuid,
+      package_type: billingDetails?.package_type,
+      features: Array.isArray(features) ? features : [],
+    };
     paymentMethod?.setLoader(false);
     mutateCreateOrder(payload);
   };
@@ -324,10 +236,19 @@ const PaymentModal = ({
               </div>
               <div className="text-gray-800 text-sm">Select and add your payment information</div>
             </div>
+            {amountNotice ? (
+              <p
+                role="alert"
+                data-testid="number-amount-corrected"
+                className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-gray-900"
+              >
+                {amountNotice}
+              </p>
+            ) : null}
             <PaymentScreen
               ref={paymentRef}
               onSuccessPayment={onSuccessPayment}
-              submitButtonText={`Pay $${amount || 0} due today`}
+              submitButtonText={payButtonText(payAmount)}
               isSavedPaymentCard={false}
               onSuccess3dsPayment={() => handle3DSSuccess()}
               onFailure3dsPayment={handle3DSFailure}

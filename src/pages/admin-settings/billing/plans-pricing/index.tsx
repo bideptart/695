@@ -23,12 +23,19 @@
  * come from the hand-written catalogue, which had drifted: it showed tiers
  * nobody could buy and an annual discount the records did not give. The
  * catalogue is still where the writing lives — what each tier is for, what is
- * in it, and which lines are not built yet — and it is still what this screen
- * falls back to if the price list cannot be loaded, saying so when it does.
+ * in it, and which lines are not built yet.
+ *
+ * **It is not a price list to fall back on.** While the records are on their
+ * way, when they cannot be read and when they hold nothing to show, this screen
+ * used to print the catalogue's own tiers at the catalogue's own prices, as
+ * "our standard published prices". Those are figures typed into the portal;
+ * the back office cannot change them. The screen now says, in words, that it
+ * has no price list (`priceListWords`), and shows no plan and no price.
  */
 
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 
 import { AdminPage } from '@/pages/admin-settings/page-shell';
 import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
@@ -36,16 +43,16 @@ import { Button } from '@/components/ui/button';
 import { formatMoney } from '@/lib/billing-money';
 import { useGetPlans } from '@/hooks/common';
 import { ABSOLUTE } from '../billing-sections';
+import { type Product, type ProductTier, type PlanFeature } from '@/lib/product-plans';
 import {
-  PRODUCTS,
-  ANNUAL_DISCOUNT,
-  annualPerSeat,
-  CATALOGUE_ADD_ONS,
-  type Product,
-  type ProductTier,
-  type PlanFeature,
-} from '@/lib/product-plans';
-import { annualSavingPct, productsFromPlans, tierAnnual } from '@/lib/product-plans-live';
+  PRICE_LIST_NOT_SENT_TEXT,
+  annualSavingPct,
+  priceListWords,
+  productsFromPlans,
+} from '@/lib/product-plans-live';
+import { readCatalogue } from '@/lib/addons';
+import { ADD_ONS_NOT_SENT_TEXT, addOnOffer } from '@/lib/addon-offer';
+import { getAddonCatalogueQuiet } from '@/services/api';
 
 type Billing = 'monthly' | 'yearly';
 
@@ -77,9 +84,9 @@ const PriceLine = ({ tier, billing }: { tier: ProductTier; billing: Billing }) =
     );
   }
 
-  /* The real yearly figure from the plan record where there is one; the flat
-     catalogue discount only on a tier that did not come from a record. */
-  const yearly = tierAnnual(tier, annualPerSeat);
+  /* The yearly figure on the plan record, or none where the record has no
+     yearly price. Every tier on this screen is built from a record. */
+  const yearly = tier.annualPrice ?? null;
   const yearlyPerMonth = yearly === null ? null : yearly / 12;
   /* A pool is one price for the whole company, so "per seat" would be wrong on
      it however many people end up using it. */
@@ -216,34 +223,37 @@ const TierCard = ({
 const PlansPricing = () => {
   const navigate = useNavigate();
   const [billing, setBilling] = useState<Billing>('monthly');
-  const [productId, setProductId] = useState<string>(PRODUCTS[0].id);
+  const [productId, setProductId] = useState<string | null>(null);
 
   /* The same call the public pricing page and Change plan make, and the same
      cache entry, so the three cannot show three different prices. */
   const { data: planRows, isPending, isError } = useGetPlans();
   const live = useMemo(() => productsFromPlans((planRows as unknown[]) || []), [planRows]);
 
-  /* The hand-written catalogue is the fallback and nothing more. It only shows
-     while the price list is in flight, or when it could not be fetched at all
-     — and the page says so when it does, because those prices are the
-     published ones rather than this account's. */
-  const usingLive = live.length > 0;
-  const products = usingLive ? live : PRODUCTS;
-  const fallbackNote = usingLive
-    ? null
-    : isPending
-      ? 'Loading the current price list…'
-      : isError
-        ? 'We could not load the current price list, so these are our standard published prices.'
-        : 'These are our standard published prices.';
+  /* The add-ons, from the server's catalogue - the same rows, and the same
+     cache entry, as the Add-ons page sells from. This page used to print a
+     list with prices that was typed into the portal; it holds none now, and
+     says so in words when the list has not arrived (lib/addon-offer.ts). */
+  const { data: addonCatalogue, isPending: addonsPending } = useQuery({
+    queryKey: ['addonCatalogue'],
+    queryFn: getAddonCatalogueQuiet,
+    select: readCatalogue,
+    retry: false,
+    staleTime: 60_000,
+  });
+  const addOns = useMemo(
+    () => addOnOffer({ catalogue: addonCatalogue, pending: addonsPending }),
+    [addonCatalogue, addonsPending],
+  );
 
-  const product = products.find((p) => p.id === productId) ?? products[0];
-  /* The real saving on this product, worked out from its own records. The flat
-     catalogue discount applies only to the fallback, where it is the only
-     figure that file has. */
-  const savingPercent = usingLive
-    ? annualSavingPct(product)
-    : Math.round(ANNUAL_DISCOUNT * 100);
+  /* The plans are the records' or they are not shown. With no list from the
+     server there is a sentence, and no plan and no price beside it. */
+  const products = live;
+  const noPriceList = priceListWords({ count: live.length, pending: isPending, failed: isError });
+
+  const product: Product | null = products.find((p) => p.id === productId) ?? products[0] ?? null;
+  /* The real saving on this product, worked out from its own records. */
+  const savingPercent = annualSavingPct(product);
 
   /* Every priced tier lands on the same screen, because that screen is the one
      place a plan change is priced and charged by the server. */
@@ -277,8 +287,16 @@ const PlansPricing = () => {
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3">
         {/* The product switcher. Four products is too many for tabs that wrap
             on a narrow window, so these are buttons that reflow. */}
-        {fallbackNote ? (
-          <p className="mb-3 text-xs text-gray-500 dark:text-muted-foreground">{fallbackNote}</p>
+        {noPriceList ? (
+          /* Amber where the list should have come and did not; plain while it
+             is on its way or where there is nothing on it. */
+          <p
+            className={`mcm-setrow-note${noPriceList === PRICE_LIST_NOT_SENT_TEXT ? '' : ' is-info'}`}
+            style={{ marginBottom: 12 }}
+            data-testid="pricing-plans-words"
+          >
+            {noPriceList}
+          </p>
         ) : null}
 
         <div className="mb-3 flex flex-wrap gap-2">
@@ -287,9 +305,9 @@ const PlansPricing = () => {
               key={p.id}
               type="button"
               onClick={() => setProductId(p.id)}
-              aria-pressed={p.id === productId}
+              aria-pressed={p.id === product?.id}
               className={`rounded-lg border px-3.5 py-2 text-sm font-medium transition-colors ${
-                p.id === productId
+                p.id === product?.id
                   ? 'border-primary bg-primary/5 text-primary'
                   : 'border-gray-200 text-gray-600 hover:border-gray-300 dark:border-border dark:text-muted-foreground'
               }`}
@@ -299,6 +317,7 @@ const PlansPricing = () => {
           ))}
         </div>
 
+        {product ? (
         <SettingCard title={product.name} description={product.summary} note={product.note}>
           {/* Three tiers is the widest product now that the dialer is outbound
               only, so cards stay readable rather than being squeezed to a
@@ -315,12 +334,13 @@ const PlansPricing = () => {
             ))}
           </div>
         </SettingCard>
+        ) : null}
 
         {/* Only the dialer has these. Shown as its own card rather than a line
             on each tier, because the rate is the same whichever edition you
             take — and because a per-minute charge is the thing a customer most
             resents discovering later. */}
-        {product.usage?.length ? (
+        {product?.usage?.length ? (
           <SettingCard
             title="Minutes on top of the seat"
             description="What a connected minute costs once your pooled minutes are used up."
@@ -353,29 +373,57 @@ const PlansPricing = () => {
         <SettingCard
           title="Add-ons"
           description="Extras you can put on top of any plan."
-          note="Add-ons are licences on your plan, not switches on this page. To add or remove one, speak to your account manager."
+          note="Add-ons are licences on your plan, not switches on this page. They are bought, and stopped, on the Add-ons page."
         >
-          {CATALOGUE_ADD_ONS.map((addOn) => (
-            <SettingRow
-              key={addOn.id}
-              label={addOn.name}
-              description={addOn.summary}
-              control={
-                addOn.available && addOn.price !== null ? (
-                  <span className="whitespace-nowrap text-sm font-semibold tabular-nums text-gray-900 dark:text-gray-100">
-                    {formatMoney(addOn.price)}
-                    <span className="ml-1 text-xs font-normal text-gray-500 dark:text-muted-foreground">
-                      a {addOn.per}
-                    </span>
-                  </span>
-                ) : (
-                  <span className="whitespace-nowrap text-xs text-gray-500 dark:text-muted-foreground">
-                    Not available yet
-                  </span>
-                )
-              }
-            />
-          ))}
+          {addOns.kind === 'words' ? (
+            /* Amber where the list should have come and did not; plain
+               guidance while it is on its way or where none is offered. */
+            <p
+              className={`mcm-setrow-note${addOns.text === ADD_ONS_NOT_SENT_TEXT ? '' : ' is-info'}`}
+              style={{ marginTop: 10 }}
+              data-testid="pricing-addons-words"
+            >
+              {addOns.text}
+            </p>
+          ) : (
+            addOns.rows.map((addOn) => (
+              <div key={addOn.id} data-testid="pricing-addon">
+                <SettingRow
+                  label={addOn.name}
+                  description={addOn.unavailable ? `${addOn.summary} ${addOn.unavailable}`.trim() : addOn.summary}
+                  control={
+                    addOn.price ? (
+                      <span
+                        className="whitespace-nowrap text-sm font-semibold tabular-nums text-gray-900 dark:text-gray-100"
+                        data-testid="pricing-addon-price"
+                      >
+                        {addOn.price}
+                        <span className="ml-1 text-xs font-normal text-gray-500 dark:text-muted-foreground">
+                          {addOn.priceWords}
+                          {addOn.oneOff ? `, ${addOn.oneOff}` : ''}
+                        </span>
+                      </span>
+                    ) : (
+                      /* No price from the server: said in words, and no figure
+                         put in its place. */
+                      <span
+                        className="whitespace-nowrap text-xs text-gray-500 dark:text-muted-foreground"
+                        data-testid="pricing-addon-price"
+                      >
+                        {addOn.priceWords}
+                      </span>
+                    )
+                  }
+                />
+              </div>
+            ))
+          )}
+          <p className="py-2 text-xs text-gray-500 dark:text-muted-foreground">
+            <Link to={ABSOLUTE('add-ons')} className="font-medium text-primary hover:underline">
+              Open Add-ons
+            </Link>{' '}
+            to buy one or to see what this account already holds.
+          </p>
         </SettingCard>
 
         <SettingCard

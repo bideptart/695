@@ -16,6 +16,7 @@
  */
 
 import { knownNumber, roundMoney } from './billing-money';
+import type { NextBill } from './next-bill';
 import { amountOf, statusOf, type BillLine, type LineStatus, type Money, type Statement } from './statement';
 
 /* ------------------------------------------------------------ invoice list */
@@ -68,6 +69,9 @@ export const invoiceRowsFromStatement = (statement: Statement): InvoiceRow[] => 
   const rows: InvoiceRow[] = [];
   let i = 0;
   const push = (line: BillLine) => {
+    /* A line that only says something - it is neither a charge nor a payment,
+       so it is not a row of the invoice history. */
+    if (line.kind === 'info') return;
     rows.push({
       id: `${line.ref ?? 'line'}-${i++}`,
       date: line.date ?? null,
@@ -139,9 +143,15 @@ export interface CurrentBilling {
   plan: Statement['plan'];
   period: Statement['period'];
   nextBillDate: string | null;
-  /* What the next bill is expected to be. Real: `next_billing_amount` from the
-     plan detail. Example: the recurring charges on the sample bill. */
+  /* What the next bill is expected to be. Real: the server's `next_bill.total`
+     - plan and held add-ons, before tax - where the plan detail carries
+     `next_bill`; on a server that does not send it, `next_billing_amount`,
+     which is the seats alone. Example: the recurring charges on the sample
+     bill. */
   nextBillEstimate: Money;
+  /* The server's next bill, part by part (lib/next-bill.ts), or null where the
+     plan detail carries none - and always null on the example. */
+  nextBill: NextBill | null;
   /* The per-seat price behind the estimate (`original_price` on the plan
      detail is per seat, not a total); null when it did not come back. */
   nextBillPerSeat: Money;
@@ -168,6 +178,9 @@ export interface RealExtras {
   nextBilling?: any;
   /* license_detail from the same call */
   licenceDetail?: any;
+  /* `next_bill` from the same call, as readNextBill() read it; null or absent
+     when the server sends none. */
+  nextBill?: NextBill | null;
 }
 
 const exampleLicences = (statement: Statement): LicenceCounts => {
@@ -204,15 +217,19 @@ export const summaryOf = (statement: Statement, extras: RealExtras = {}): Curren
     const recurring = statement.sections
       .filter((s) => s.id === 'licences' || s.id === 'other')
       .reduce((total, s) => total + (s.subtotal ?? 0), 0);
-    return { ...base, nextBillEstimate: roundMoney(recurring), nextBillPerSeat: null, licences: exampleLicences(statement) };
+    return { ...base, nextBillEstimate: roundMoney(recurring), nextBill: null, nextBillPerSeat: null, licences: exampleLicences(statement) };
   }
 
   const nb = extras.nextBilling ?? {};
   const estimate = knownNumber(nb?.next_billing_amount);
   const list = knownNumber(nb?.original_price);
+  const bill = extras.nextBill ?? null;
   return {
     ...base,
-    nextBillEstimate: estimate,
+    /* The server's own total where it sends one - null there is "could not be
+       worked out", and stays null rather than falling back to the seats. */
+    nextBillEstimate: bill ? bill.total : estimate,
+    nextBill: bill,
     /* `original_price` on next_billing_details is the PER-SEAT price (the Plan
        screen prints it as "price × licences = next amount"), not a list total,
        so it is shown as the unit price behind the estimate - never compared to

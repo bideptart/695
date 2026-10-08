@@ -14,6 +14,14 @@ interface IGREETINGPROPS {
   mediaOptionsGreetingNotifications: Array<any>;
   formParentKey?: string;
   customClass?: string;
+  /* `account` draws the rows as the My Account redesign's slot list (3 Oct
+     2026): a coloured icon tile, a title and one sentence, the source and lock
+     chips, the switch, and the picker in a panel under the row once the slot
+     is on. Only the person's own Greetings page asks for it. Every admin
+     screen leaves it out and gets exactly the markup it had before. The
+     behaviour - what the switch writes, the stock recording picked on enable,
+     the form kept across the upload drawer - is the same code either way. */
+  variant?: 'default' | 'account';
 }
 
 const CommonGreetingNotification: FC<IGREETINGPROPS> = ({
@@ -21,6 +29,7 @@ const CommonGreetingNotification: FC<IGREETINGPROPS> = ({
   mediaOptionsGreetingNotifications,
   formParentKey = 'greetings',
   customClass = 'h-[calc(100vh_-_17rem)]',
+  variant = 'default',
 }) => {
   const isStarterPlan = useIsStarterPlan();
   const greetingFormSnapshotRef = useRef<{
@@ -103,6 +112,147 @@ const CommonGreetingNotification: FC<IGREETINGPROPS> = ({
     });
     greetingFormSnapshotRef.current = null;
   };
+
+  /* The recording picker for one slot. One definition for both layouts so the
+     two cannot drift: same field name, same upload rule (none for ring tone),
+     same option shape. `layout` only carries width classes. */
+  const pickerFor = (
+    name: string,
+    label: string,
+    layout: {
+      selectCustomClass?: string;
+      selectCustomClassSecond?: string;
+      audioCustomClass?: string;
+    } = {},
+  ) => (
+    <SelectGreeting
+      name={
+        name === 'voicemail'
+          ? 'voicemail'
+          : name === 'menu'
+            ? 'prompt'
+            : 'greeting'
+      }
+      isShowUpload={name !== 'ring_tone'}
+      {...layout}
+      onGreetingUploadStart={preserveGreetingForm}
+      onGreetingUploadSuccess={restoreGreetingForm}
+      onChangeMedia={(e) =>
+        setValue(`${formParentKey}.${name}.value`, e as ISELECTVALUE, {
+          shouldDirty: true,
+          shouldTouch: true,
+          shouldValidate: true,
+        })
+      }
+      /* `is_default` matters as much as the uuid: it is what
+         tells the player to fetch from the shared default
+         path instead of this company's folder, where a stock
+         file does not exist. Without it a stock recording
+         resolved to a 404 and the row read "Unable to load
+         this audio." */
+      options={optionsData[name]?.map((item: GreetingItem) => ({
+        label: item.name,
+        value: item.filename,
+        uuid: item.uuid,
+        is_default: item.is_default,
+      }))}
+      value={watch(`${formParentKey}.${name}.value`) || null}
+      errors={
+        (errors as any)?.[formParentKey]?.[name]?.value?.value?.message ||
+        (errors as any)?.[formParentKey]?.[name]?.value?.message
+          ? `${label} is required`
+          : ''
+      }
+    />
+  );
+
+  if (variant === 'account') {
+    /* The same rows, drawn for My Account. Same switch (same id, same
+       `disabled`, same handler), same chips with the same accessible text, and
+       the picker only once the slot is on - exactly when the default layout
+       shows it. A locked slot keeps the greyed, unclickable picker and the
+       `aria-describedby` pointing at the full lock sentence. */
+    return (
+      <div className="acct-slots">
+        {visibleMediaOptions.map(
+          (
+            { name, label, icon, disabled, lockNote, lockLabel, sourceNote, sourceTone, title, blurb, tone },
+            index,
+          ) => {
+            const heading = title || `${capitalizeFirstLetter(label)} message`;
+            return (
+              <div key={`${name}-${index}`} className="acct-slot">
+                <div className="acct-slot-t">
+                  <span className={`acct-slot-i${tone ? ` ${tone}` : ''}`} aria-hidden="true">
+                    <Icon name={icon} />
+                  </span>
+                  <div className="acct-slot-x">
+                    <b id={`greeting-title-${name}`}>{heading}</b>
+                    {blurb ? <p>{blurb}</p> : null}
+                  </div>
+                  <div className="acct-slot-ctl">
+                    {sourceNote ? (
+                      <span
+                        className={`acct-chip${sourceTone ? ` ${sourceTone}` : ''}`}
+                        aria-label={`Where this recording comes from: ${sourceNote}`}
+                      >
+                        {sourceNote}
+                      </span>
+                    ) : null}
+                    {lockNote ? (
+                      <>
+                        <Tooltip>
+                          <TooltipTrigger
+                            type="button"
+                            className="acct-chip acct-slot-lock"
+                            aria-describedby={`greeting-lock-${name}`}
+                          >
+                            {lockLabel || 'Set by your company'}
+                          </TooltipTrigger>
+                          <TooltipContent side="left" className="mcm-infotip">
+                            {lockNote}
+                          </TooltipContent>
+                        </Tooltip>
+                        <span id={`greeting-lock-${name}`} className="sr-only">
+                          {lockNote}
+                        </span>
+                      </>
+                    ) : null}
+                    {name === 'waiting' ? null : (
+                      <Switch
+                        id={`switch-${name}`}
+                        aria-labelledby={`greeting-title-${name}`}
+                        checked={watchMedia?.[name]?.enabled ?? false}
+                        onCheckedChange={(checked) => onChangeMedia(name, checked)}
+                        className="cursor-pointer"
+                        disabled={disabled || Boolean(lockNote)}
+                      />
+                    )}
+                  </div>
+                </div>
+                {watchMedia?.[name]?.enabled ? (
+                  <div
+                    className={`acct-slot-b${lockNote ? ' pointer-events-none opacity-60' : ''}`}
+                    aria-disabled={lockNote ? true : undefined}
+                    aria-describedby={lockNote ? `greeting-lock-${name}` : undefined}
+                  >
+                    <span className="acct-slot-l">Recording</span>
+                    <div className="acct-slot-pick">
+                      {pickerFor(name, label, {
+                        selectCustomClass: 'w-full',
+                        selectCustomClassSecond: 'min-w-0 flex-1',
+                        audioCustomClass: 'w-full',
+                      })}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            );
+          },
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className={`w-full ${customClass} overflow-y-auto`}>
@@ -187,44 +337,7 @@ const CommonGreetingNotification: FC<IGREETINGPROPS> = ({
                 >
                   {watchMedia?.[name]?.enabled && (
                     <>
-                      <SelectGreeting
-                        name={
-                          name === 'voicemail'
-                            ? 'voicemail'
-                            : name === 'menu'
-                              ? 'prompt'
-                              : 'greeting'
-                        }
-                        isShowUpload={name !== 'ring_tone'}
-                        onGreetingUploadStart={preserveGreetingForm}
-                        onGreetingUploadSuccess={restoreGreetingForm}
-                        onChangeMedia={(e) =>
-                          setValue(`${formParentKey}.${name}.value`, e as ISELECTVALUE, {
-                            shouldDirty: true,
-                            shouldTouch: true,
-                            shouldValidate: true,
-                          })
-                        }
-                        /* `is_default` matters as much as the uuid: it is what
-                           tells the player to fetch from the shared default
-                           path instead of this company's folder, where a stock
-                           file does not exist. Without it a stock recording
-                           resolved to a 404 and the row read "Unable to load
-                           this audio." */
-                        options={optionsData[name]?.map((item: GreetingItem) => ({
-                          label: item.name,
-                          value: item.filename,
-                          uuid: item.uuid,
-                          is_default: item.is_default,
-                        }))}
-                        value={watch(`${formParentKey}.${name}.value`) || null}
-                        errors={
-                          (errors as any)?.[formParentKey]?.[name]?.value?.value?.message ||
-                          (errors as any)?.[formParentKey]?.[name]?.value?.message
-                            ? `${label} is required`
-                            : ''
-                        }
-                      />
+                      {pickerFor(name, label)}
                     </>
                   )}
                 </div>

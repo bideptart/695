@@ -33,6 +33,10 @@ export type DraftField = {
   style: StyleBag | null;
   labelStyle: StyleBag | null;
   visibility: EditGroup | null;
+  // id of the form node this field came from. A widget can hold several forms
+  // (an image build makes one per section); without this every field after the
+  // first form was dropped on save, leaving those forms pointing at missing keys.
+  formId?: string;
 };
 
 export type DraftButton = {
@@ -196,13 +200,17 @@ export const deriveDraftState = (config: WidgetConfig): DraftBundle => {
     (config.schema || []).map((field) => [field.key, field]),
   );
   const children = card.children || [];
-  const formNode = children.find((child) => child.type === 'form');
+  const formNodes = children.filter((child) => child.type === 'form');
+  const formNode = formNodes[0];
 
   const fieldsState: DraftField[] = [];
-  (formNode?.fields || []).forEach((key) => {
+  const seenKeys = new Set<string>();
+  formNodes.forEach((form) => (form.fields || []).forEach((key) => {
     const field = schemaByKey[key];
-    if (!field) return;
+    if (!field || seenKeys.has(key)) return;
+    seenKeys.add(key);
     fieldsState.push({
+      formId: form.id,
       name: field.key,
       label: field.label || '',
       type: field.type,
@@ -217,7 +225,7 @@ export const deriveDraftState = (config: WidgetConfig): DraftBundle => {
       labelStyle: styleFrom(field.labelStyle),
       visibility: visibilityFromBackend(field.visibleWhen),
     });
-  });
+  }));
 
   const buttonsState: DraftButton[] = [];
   children
@@ -301,6 +309,8 @@ const childrenFromTemplate = (
   template: DraftChild[],
   formNode: WidgetNode | null,
   buttonNodes: WidgetNode[],
+  // Field keys for every form after the first, by that form's id.
+  otherFormKeys: Map<string, string[]> = new Map(),
 ): WidgetNode[] => {
   if (!template.length) return [...(formNode ? [formNode] : []), ...buttonNodes];
 
@@ -316,6 +326,13 @@ const childrenFromTemplate = (
         ([key]) => !BUILDER_OWNED_FORM_KEYS.includes(key),
       );
       out.push({ ...Object.fromEntries(preservedEntries), ...formNode } as WidgetNode);
+      return;
+    }
+    if (child.type === 'form') {
+      // Rebuilt from its own fields so it never references a removed key; a
+      // form left with none is dropped (the backend rejects an empty form).
+      const keys = otherFormKeys.get(child.id as string) || [];
+      if (keys.length) out.push({ ...childWithVisibility(child), fields: keys } as WidgetNode);
       return;
     }
     if (child.type === 'button') {
@@ -344,11 +361,28 @@ export const layoutFromState = (
   statesList: DraftState[] = [],
 ): WidgetNode[] => {
   const schema = schemaFromFields(fieldsList, statesList);
-  const formNode: WidgetNode | null = schema.length
+
+  // Each field goes back into the form it came from. Fields from the first form,
+  // or with no known form (e.g. added later), go into the builder's own form.
+  // schemaFromFields keeps exactly the labelled fields, in order.
+  const labelledFields = fieldsList.filter((field) => field.label);
+  const templateFormIds = templateChildren.filter((child) => child.type === 'form').map((child) => child.id as string);
+  const firstFormKeys: string[] = [];
+  const otherFormKeys = new Map<string, string[]>();
+  schema.forEach((field, index) => {
+    const formId = labelledFields[index]?.formId;
+    if (formId && formId !== templateFormIds[0] && templateFormIds.includes(formId)) {
+      otherFormKeys.set(formId, [...(otherFormKeys.get(formId) || []), field.key]);
+    } else {
+      firstFormKeys.push(field.key);
+    }
+  });
+
+  const formNode: WidgetNode | null = firstFormKeys.length
     ? {
         type: 'form',
         id: 'preview_form',
-        fields: schema.map((f) => f.key),
+        fields: firstFormKeys,
         ...(formStyle ? { style: formStyle } : {}),
       }
     : null;
@@ -372,7 +406,7 @@ export const layoutFromState = (
       } as WidgetNode;
     });
 
-  const children = childrenFromTemplate(templateChildren, formNode, buttonNodes);
+  const children = childrenFromTemplate(templateChildren, formNode, buttonNodes, otherFormKeys);
 
   return [
     {

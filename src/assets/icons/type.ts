@@ -58,6 +58,7 @@ export type IconType =
   | 'Download'
   | 'AddAppIcon'
   | 'TaskIcon'
+  | 'ParkIcon'
   | 'PDFIcon'
   | 'LinkIcon'
   | 'PhoneIcon1'

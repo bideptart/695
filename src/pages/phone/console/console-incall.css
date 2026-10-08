@@ -613,15 +613,49 @@
   font-size: 12px;
 }
 .mcm-console .console-call-done {
-  padding: 40px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 44px 24px 40px;
   text-align: center;
 }
+.mcm-console .console-call-done h2 {
+  margin: 0 0 6px;
+  color: var(--ink);
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+.mcm-console .console-call-done p {
+  max-width: 300px;
+  color: var(--ink-3);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
 .mcm-console .console-call-done .btn {
-  margin-top: 22px;
+  min-width: 200px;
+  height: 44px;
+  margin-top: 26px;
+  padding: 0 22px;
+  font-size: 14px;
+}
+.mcm-console .console-call-done .btn:focus-visible {
+  outline: 2px solid var(--accent-edge);
+  outline-offset: 2px;
 }
 .mcm-console .console-done-mark {
-  color: #16a379;
-  font-size: 38px;
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  margin-bottom: 18px;
+  border-radius: 50%;
+  background: var(--live-wash);
+  box-shadow: 0 0 0 8px color-mix(in srgb, var(--live-wash) 45%, transparent);
+  color: var(--live);
+}
+.mcm-console .console-done-mark .ic {
+  stroke-width: 2.4;
 }
 /* Match the existing Unified blue used by the approved dialer reference. */
 .mcm-console .dial-actions > .btn.primary,
@@ -641,4 +675,217 @@
 @media (max-width: 640px) {
   .mcm-console .console-live-leg-identity { flex-wrap: wrap; }
   .mcm-console .console-live-leg-actions { margin-left: 0; }
+}
+
+/* ------------------------------------------------------- call park panel ----
+   Opens from Park on a live call and sits over the right-hand column, so the
+   call controls and the call itself stay visible while a slot is chosen. */
+.mcm-console .console-park-panel {
+  position: fixed;
+  top: 76px;
+  right: 16px;
+  z-index: 60;
+  width: min(380px, calc(100vw - 32px));
+  max-height: calc(100vh - 92px);
+  overflow-y: auto;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  color: var(--ink);
+  animation: console-park-in 0.16s ease-out;
+}
+@keyframes console-park-in {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mcm-console .console-park-panel { animation: none; }
+}
+.mcm-console .console-park-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mcm-console .console-park-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.mcm-console .console-park-badge {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 800;
+}
+.mcm-console .console-park-who {
+  margin: 12px 0 16px;
+  color: var(--ink-2);
+  font-size: 13.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.mcm-console .console-park-label {
+  display: block;
+  margin: 0 0 8px;
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.mcm-console .console-park-input {
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 14.5px;
+}
+.mcm-console .console-park-input::placeholder {
+  color: var(--ink-4);
+}
+.mcm-console .console-park-input:focus-visible {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent-edge);
+  outline-offset: 1px;
+}
+.mcm-console .console-park-input[aria-invalid='true'] {
+  border-color: var(--crit);
+}
+.mcm-console .console-park-hint {
+  margin: 8px 0 0;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.mcm-console .console-park-hint.is-error,
+.mcm-console .console-park-error {
+  color: var(--crit);
+}
+.mcm-console .console-park-error {
+  margin: 14px 0 0;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.mcm-console .console-park-divider {
+  height: 1px;
+  margin: 18px 0 16px;
+  background: var(--line);
+}
+.mcm-console .console-park-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.mcm-console .console-park-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 10px 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
+}
+.mcm-console .console-park-slot strong {
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 700;
+}
+.mcm-console .console-park-slot span {
+  color: var(--live);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.mcm-console .console-park-slot:hover:not(:disabled) {
+  border-color: var(--accent-edge);
+  background: var(--accent-wash);
+}
+.mcm-console .console-park-slot.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-wash);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.mcm-console .console-park-slot:focus-visible {
+  outline: 2px solid var(--accent-edge);
+  outline-offset: 2px;
+}
+.mcm-console .console-park-slot:disabled {
+  cursor: not-allowed;
+}
+.mcm-console .console-park-slot.is-taken {
+  background: var(--surface-2);
+}
+.mcm-console .console-park-slot.is-taken strong {
+  color: var(--ink-4);
+}
+.mcm-console .console-park-slot.is-taken span {
+  color: var(--warn);
+}
+.mcm-console .console-park-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 20px;
+}
+.mcm-console .console-park-cancel,
+.mcm-console .console-park-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 46px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: filter 0.12s, background 0.12s;
+}
+.mcm-console .console-park-cancel {
+  border-color: var(--line);
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+.mcm-console .console-park-cancel:hover:not(:disabled) {
+  border-color: var(--accent-edge);
+}
+.mcm-console .console-park-submit {
+  background: var(--live);
+  color: #fff;
+}
+.mcm-console .console-park-submit:hover:not(:disabled) {
+  filter: brightness(0.93);
+}
+.mcm-console .console-park-cancel:focus-visible,
+.mcm-console .console-park-submit:focus-visible {
+  outline: 2px solid var(--accent-edge);
+  outline-offset: 2px;
+}
+.mcm-console .console-park-cancel:disabled,
+.mcm-console .console-park-submit:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.mcm-console .console-park-submit-mark {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid currentColor;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 800;
 }

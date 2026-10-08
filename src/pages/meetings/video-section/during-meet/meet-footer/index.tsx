@@ -1,73 +1,56 @@
-import {} from // RecordCircle,
-// TranscriptLineIcon,
-'@/assets/icons';
 import CustomTooltip from '@/components/custom/custom-tooltip';
-import { useJitsi } from '@/hooks/use-jitsi';
-import {
-  Camera,
-  Check,
-  ChevronUp,
-  InfoIcon,
-  LucideCircleDot,
-  LucideGrid2X2Plus,
-  LucideMessageSquareMore,
-  LucideMic,
-  LucideMicOff,
-  LucideSmilePlus,
-  LucideVideo,
-  LucideVideoOff,
-  Mic,
-  PhoneIcon,
-  ScreenShare,
-  ScreenShareOff,
-  Users,
-  Volume2,
-} from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import MeetingInfo from './widgets/MeetingInfo';
-import InviteParticipants from './widgets/InviteParticipants';
-import ParticipantChat from './widgets/participant-chat';
-import EmojiReaction from './widgets/EmojiReaction';
-import MoreOptions from './widgets/MoreOptions';
-import EndMeetingConfirmation from './widgets/EndMeetingConfirmation';
-import VirtualBackgroundModal from './widgets/VirtualBackgroundModal';
+import Loader from '@/components/custom/loader';
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuPortal,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { getMeetingDetails, startStopRecording } from '@/services/api';
-import { handleAlert, secondsToHHMMSS } from '@/lib/utils';
-import Loader from '@/components/custom/loader';
-import { useSocketEvents } from '@/hooks/use-socket-events';
-import { useUser } from '@/hooks/use-user';
+import { useJitsi } from '@/hooks/use-jitsi';
+import {
+  Check,
+  ChevronUp,
+  CircleDot,
+  Ellipsis,
+  Hand,
+  Info,
+  MessageSquareText,
+  Mic,
+  MicOff,
+  MonitorUp,
+  MonitorX,
+  PhoneOff,
+  Smile,
+  Square,
+  Users,
+  Video,
+  VideoOff,
+  Volume2,
+} from 'lucide-react';
+import type { ReactNode } from 'react';
+import { useRoom } from '../room-context';
+import { ROOM_MENU } from '../room-ui';
+import { RECORDING_START_EXPLAINER } from './use-recording';
+import EmojiReaction from './widgets/EmojiReaction';
 
-let recordingInterval: any = null;
+type DeviceOption = { id: string; label: string };
 
-const MeetFooter = ({
-  apiMeetingData,
-  meetState,
-  widgetType,
-  setWidgetType,
-  setViewType,
-  viewType,
-}: {
-  apiMeetingData: any;
-  meetState: any;
-  widgetType: any;
-  setWidgetType: any;
-  setViewType: any;
-  viewType: string;
-}) => {
+const toOptions = (list: any[] = [], fallback: string): DeviceOption[] =>
+  (list || []).map((item: any) => ({ id: item.deviceId, label: item.label || fallback }));
+
+const ToolLabel = ({ children }: { children: ReactNode }) => (
+  <span className="live-tool-label">{children}</span>
+);
+
+/*
+ * Bottom control bar (prototype .live-toolbar). Same actions as the old
+ * footer: mic/camera mute and device switching, screen share, participants,
+ * chat (unread from the socket), reactions and hand, browser recording with its
+ * REST bookkeeping (useRecordingControl in the room context), more, leave.
+ */
+const MeetFooter = () => {
   const {
     isHost,
     isLocalAudioMuted,
@@ -77,10 +60,6 @@ const MeetFooter = ({
     muteLocalVideoTrack,
     disableScreenShare,
     enableScreenShare,
-    emojiReactions,
-    isActiveRecording,
-    stopRecording,
-    startRecording,
     roomAccessRequests,
     devices,
     cameraDeviceId,
@@ -91,549 +70,372 @@ const MeetFooter = ({
     setSpeakerDeviceId,
     updateLocalVideoTrack,
     updateLocalAudioTrack,
-    roomCode,
-    recordingLoader,
     currentActiveScreenShareId,
+    remoteTracks,
     whiteBoardState,
     participantsListing,
+    isScreenShareRestricted,
+    isHandRaised,
+    sendHandRaisedEvent,
   } = useJitsi();
-  const { allChats, handleUnread } = useSocketEvents();
-  const { user } = useUser();
-  const meetingActorUuid = user?.uuid || user?.guest_info?.uuid;
-  const currentChat = allChats?.find((chat: any) => chat?.chatId === roomCode);
-  const myData = currentChat?.users?.find((chatUser: any) => chatUser?.uuid === meetingActorUuid);
-  const [recordingElapsedSeconds, setRecordingElapsedSeconds] = useState(0);
-  const [showVirtualBackgroundModal, setShowVirtualModal] = useState(false);
-  const [localRecordingStartTime, setLocalRecordingStartTime] = useState<string | null>(null);
-  const [fallbackRecordingStartTime, setFallbackRecordingStartTime] = useState<string | null>(null);
-  const prevIsActiveRecording = useRef(isActiveRecording);
-  const recordingJustStoppedRef = useRef(false);
-  const unreadMsgCount = myData?.unreadMsg || 0;
-  const queryClient = useQueryClient();
-  const { data: meetingDetails } = useQuery({
-    queryKey: ['meetingDetails', roomCode, isActiveRecording],
-    queryFn: () => getMeetingDetails({ meetingId: roomCode }),
-    enabled: !!roomCode && isActiveRecording,
-    select: (data) => data?.data?.data?.result?.[0] || {},
-  });
+  const {
+    access,
+    panel,
+    togglePanel,
+    setDialog,
+    canModerate,
+    canRecord,
+    recording,
+    confirm,
+    unreadCount,
+  } = useRoom();
 
-  const recordingStartUtc = meetingDetails?.recordingStartUtc;
-  // Prefer fallback over API when set (avoids stale recordingStartUtc after stop→start). Host uses localRecordingStartTime.
-  const timerStartTime = localRecordingStartTime || fallbackRecordingStartTime || recordingStartUtc;
+  const micOptions = toOptions(devices?.micDevices, 'Unknown Microphone');
+  const speakerOptions = toOptions(devices?.speakerDevices, 'Unknown Speaker');
+  const cameraOptions = toOptions(devices?.cameraDevices, 'Unknown Camera');
 
-  const { mutate: startStopRecordingMutate } = useMutation({
-    mutationKey: ['startStopRecording'],
-    mutationFn: startStopRecording,
-    onSuccess: () => {
-      if (isActiveRecording) {
-        queryClient.invalidateQueries({ queryKey: ['meetingDetails', roomCode, true] });
-        queryClient.removeQueries({ queryKey: ['meetingDetails', roomCode] });
-      }
-    },
-    onError: (error) => {
-      console.log('error', error);
-    },
-  });
-
-  // When recording stops: clear cache and mark that we saw a stop (so next start is a "restart"). When recording starts after a stop: set fallback so guest timer uses fresh start, not stale API.
-  useEffect(() => {
-    const wasRecording = prevIsActiveRecording.current;
-    prevIsActiveRecording.current = isActiveRecording;
-
-    if (wasRecording && !isActiveRecording) {
-      queryClient.removeQueries({ queryKey: ['meetingDetails', roomCode] });
-      setFallbackRecordingStartTime(null);
-      recordingJustStoppedRef.current = true;
-    } else if (!wasRecording && isActiveRecording) {
-      queryClient.removeQueries({ queryKey: ['meetingDetails', roomCode] });
-      if (recordingJustStoppedRef.current) {
-        setFallbackRecordingStartTime(new Date().toISOString());
-        recordingJustStoppedRef.current = false;
-      }
+  /* Screen share availability, as the old footer worked it out, plus the
+     host's "only I can share" switch (the context refuses it anyway). */
+  const isWhiteboardActive = Boolean(whiteBoardState?.isWhiteBoardopen);
+  const sharerDesktop = currentActiveScreenShareId
+    ? remoteTracks?.[currentActiveScreenShareId]?.desktop
+    : null;
+  const isAnotherUserSharingScreen = Boolean(
+    currentActiveScreenShareId && sharerDesktop && !sharerDesktop?.muted,
+  );
+  const screenSharingName =
+    participantsListing?.find((p: any) => p?._id === currentActiveScreenShareId)?._displayName ||
+    'Another participant';
+  const isRestrictedForMe = Boolean(isScreenShareRestricted && !isHost);
+  let shareBlockedReason = '';
+  if (!isScreenShareEnabled) {
+    if (isWhiteboardActive) {
+      shareBlockedReason = `Screen share is off while the whiteboard is open (started by ${whiteBoardState?.startedByName || 'someone'})`;
+    } else if (isAnotherUserSharingScreen) {
+      shareBlockedReason = `${screenSharingName} is sharing their screen`;
+    } else if (isRestrictedForMe) {
+      shareBlockedReason = 'Only the host can share';
     }
-  }, [isActiveRecording, queryClient, roomCode]);
-
-  // Recording timer: use local start time when we just started (avoids stale API data), else API's recordingStartUtc
-  useEffect(() => {
-    if (!isActiveRecording || !timerStartTime) {
-      setRecordingElapsedSeconds(0);
-      return;
-    }
-    const updateElapsed = () => {
-      const start = new Date(timerStartTime).getTime();
-      setRecordingElapsedSeconds(Math.floor((Date.now() - start) / 1000));
-    };
-    updateElapsed();
-    const interval = setInterval(updateElapsed, 1000);
-    return () => clearInterval(interval);
-  }, [isActiveRecording, timerStartTime]);
-
-  const handleRecordingToggle = async () => {
-    if (isActiveRecording) {
-      stopRecording();
-      setLocalRecordingStartTime(null);
-      startStopRecordingHandler();
-      clearInterval(recordingInterval);
-      recordingInterval = null;
-    } else {
-      /* startRecording resolves with {status:'error'} rather than rejecting, so
-         dropping the result on the floor made a failed recording look like a
-         no-op: the spinner cleared and nothing else happened. */
-      const result: any = await startRecording();
-      if (result?.status === 'error') {
-        handleAlert({
-          type: 'error',
-          text: 'Could not start recording. The recording service did not respond.',
-        });
-      }
-    }
-  };
+  }
 
   const toggleScreenShare = () => {
     if (isScreenShareEnabled) {
       disableScreenShare();
       return;
     }
-    if (isScreenShareDisabled) return;
+    if (shareBlockedReason) return;
     enableScreenShare();
   };
 
-  const isWhiteboardActive = Boolean(whiteBoardState?.isWhiteBoardopen);
-  const isAnotherUserSharingScreen = Boolean(
-    currentActiveScreenShareId && currentActiveScreenShareId !== '',
+  const participantCount = (participantsListing?.length || 0) + 1;
+  const lobbyCount = canModerate ? roomAccessRequests?.length || 0 : 0;
+
+  const stopRecordingWithConfirm = () =>
+    confirm({
+      title: 'Stop recording?',
+      text: 'The recording will be saved to this meeting.',
+      confirmLabel: 'Stop recording',
+      danger: true,
+      onConfirm: () => recording.handleRecordingToggle(),
+    });
+
+  /* Everyone will see REC, so starting is confirmed first. */
+  const startRecordingWithConfirm = () =>
+    confirm({
+      title: 'Start recording?',
+      text: RECORDING_START_EXPLAINER,
+      confirmLabel: 'Start recording',
+      onConfirm: () => recording.handleRecordingToggle(),
+    });
+
+  const shareButton = (
+    <button
+      type="button"
+      className={`live-tool${isScreenShareEnabled ? ' on share-on' : ''}${shareBlockedReason ? ' is-disabled' : ''}`}
+      aria-pressed={isScreenShareEnabled}
+      aria-disabled={Boolean(shareBlockedReason)}
+      aria-label={isScreenShareEnabled ? 'Stop sharing' : 'Share screen'}
+      onClick={toggleScreenShare}
+    >
+      {isScreenShareEnabled ? <MonitorX /> : <MonitorUp />}
+      <ToolLabel>{isScreenShareEnabled ? 'Stop Sharing' : 'Share Screen'}</ToolLabel>
+    </button>
   );
-
-  const screenSharingParticipant = participantsListing?.find(
-    (p: any) => p?._id === currentActiveScreenShareId,
-  );
-  const screenSharingName = screenSharingParticipant?._displayName || 'Another participant';
-
-  const isScreenShareDisabled =
-    isWhiteboardActive || (isAnotherUserSharingScreen && !isScreenShareEnabled);
-  const canInviteParticipants = Boolean(
-    isHost && apiMeetingData?.videoFeatures?.access?.TEAM_INVITE,
-  );
-
-  let screenShareTooltip = isScreenShareEnabled ? 'Stop Share' : 'Screen Share';
-  if (isWhiteboardActive) {
-    screenShareTooltip = `Screen share disabled while whiteboard is active (shared by ${whiteBoardState?.startedByName || 'someone'})`;
-  } else if (isAnotherUserSharingScreen && !isScreenShareEnabled) {
-    screenShareTooltip = `${screenSharingName} is sharing screen`;
-  }
-
-  const startStopRecordingHandler = () => {
-    const startTime = new Date().toISOString();
-    const payload = {
-      meetingId: roomCode,
-      recordingStartTime: startTime,
-      ...(isActiveRecording ? { recordingEndTime: startTime } : {}),
-    };
-    if (!isActiveRecording) {
-      setLocalRecordingStartTime(startTime);
-    }
-    startStopRecordingMutate(payload);
-  };
-
-  const micOptions =
-    devices?.micDevices?.map((item: any) => ({
-      id: item.deviceId,
-      label: item.label || 'Unknown Microphone',
-      value: item.deviceId,
-    })) || [];
-
-  const speakerOptions =
-    devices?.speakerDevices?.map((item: any) => ({
-      id: item.deviceId,
-      label: item.label || 'Unknown Speaker',
-      value: item.deviceId,
-    })) || [];
-  const cameraOptions =
-    devices?.cameraDevices?.map((item: any) => ({
-      id: item.deviceId,
-      label: item.label || 'Unknown Camera',
-      value: item.deviceId,
-    })) || [];
-
-  useEffect(() => {
-    if (isActiveRecording && isHost) {
-      startStopRecordingHandler();
-    }
-  }, [isActiveRecording]);
-
-  useEffect(() => {
-    if (widgetType === 'chat' && unreadMsgCount > 0 && currentChat?.chatId) {
-      handleUnread({ chatId: currentChat.chatId, type: 'read' }, true);
-    }
-  }, [widgetType, unreadMsgCount, currentChat?.chatId]);
 
   return (
-    <div className="flex items-center justify-center px-6 h-20 bg-[#0f1216] border-t border-zinc-800/80">
-      <div
-        className="relative flex flex-col items-start justify-start gap-1"
-        onClick={(e) => {
-          e.stopPropagation();
-        }}
+    <footer className="live-toolbar" role="toolbar" aria-label="Meeting controls">
+      <button
+        type="button"
+        className="live-tool live-sm-up-flex"
+        onClick={() => setDialog('info')}
+        aria-label="Meeting information"
       >
-        <div
-          className="text-white bg-zinc-800 ring-1 ring-inset ring-white/5 w-12 h-12 rounded-full hover:bg-zinc-700 flex items-center justify-center cursor-pointer"
-          onClick={() =>
-            setWidgetType((prev: string) => (prev === 'meeting_info' ? '' : 'meeting_info'))
-          }
+        <Info />
+        <ToolLabel>Info</ToolLabel>
+      </button>
+      <span className="live-tool-sep live-sm-up" aria-hidden="true" />
+
+      {/* Microphone */}
+      <div className="live-split">
+        <button
+          type="button"
+          className={`live-tool${isLocalAudioMuted ? ' control-off' : ''}`}
+          aria-pressed={!isLocalAudioMuted}
+          aria-label={isLocalAudioMuted ? 'Unmute' : 'Mute'}
+          onClick={() => muteLocalAudioTrack()}
         >
-          <InfoIcon className="w-6 h-6" />
-        </div>
-        <span className="text-zinc-400 text-[11px] text-center w-full">Info</span>
-        {widgetType === 'meeting_info' && (
-          <div className="absolute top-14 z-[9999]">
-            <MeetingInfo meetState={meetState} />
-          </div>
-        )}
-      </div>
-      <div
-        className="flex items-center gap-3 mx-auto"
-        onClick={(e) => {
-          e.stopPropagation();
-        }}
-      >
-        <div className="relative flex flex-col items-center justify-center gap-1">
-          <div className="relative flex items-center">
-            <CustomTooltip text={isLocalAudioMuted ? 'Unmute' : 'Mute'} side="top">
-              <div
-                className={`w-14 h-12 rounded-l-full flex items-center justify-center cursor-pointer text-white ring-1 ring-inset ring-white/5 ${
-                  isLocalAudioMuted
-                    ? 'bg-red-600 hover:bg-red-500'
-                    : 'bg-zinc-800 hover:bg-zinc-700'
-                }`}
-                onClick={muteLocalAudioTrack}
-              >
-                {!isLocalAudioMuted ? (
-                  <LucideMic className="w-6 h-6" />
-                ) : (
-                  <LucideMicOff className="w-6 h-6" />
-                )}
-              </div>
-            </CustomTooltip>
-            <DropdownMenu>
-              <DropdownMenuTrigger className=" cursor-pointer focus:outline-0  rounded-r-full   text-white bg-zinc-900 w-11 h-12 flex items-center justify-center ">
-                <ChevronUp className="w-4.5" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent>
-                <DropdownMenuLabel className="flex items-center gap-1 font-bold">
-                  <Mic size={16} />
-                  Audio Devices
-                </DropdownMenuLabel>
-                <DropdownMenuSeparator />
-                {micOptions?.length ? (
-                  micOptions?.map((mic: { id: string; label: string; value: string }) => {
-                    const isSelected = mic?.id === micDeviceId;
-
-                    return (
-                      <DropdownMenuItem
-                        key={mic?.id}
-                        className="flex items-center justify-between"
-                        onClick={() => {
-                          setMicDeviceId(mic?.value);
-                          updateLocalAudioTrack(mic?.value);
-                        }}
-                      >
-                        {mic?.label}
-                        {isSelected && <Check className="w-4 h-4 text-green-600" />}
-                      </DropdownMenuItem>
-                    );
-                  })
-                ) : (
-                  <DropdownMenuItem disabled>No microphone found</DropdownMenuItem>
-                )}
-                <DropdownMenuGroup>
-                  <DropdownMenuSub>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuSubTrigger className="flex items-center gap-1 font-bold">
-                      <Volume2 size={15} />
-                      Speaker Devices
-                    </DropdownMenuSubTrigger>
-                    <DropdownMenuPortal>
-                      <DropdownMenuSubContent>
-                        {speakerOptions?.length ? (
-                          speakerOptions?.map(
-                            (speaker: { id: string; label: string; value: string }) => {
-                              const isSelected = speaker?.id === speakerDeviceId;
-                              return (
-                                <DropdownMenuItem
-                                  key={speaker?.id}
-                                  className="flex items-center justify-between"
-                                  onClick={() => setSpeakerDeviceId(speaker?.value)}
-                                >
-                                  {speaker?.label}
-                                  {isSelected && <Check className="w-4 h-4 text-green-600" />}
-                                </DropdownMenuItem>
-                              );
-                            },
-                          )
-                        ) : (
-                          <DropdownMenuItem disabled>No speakers found</DropdownMenuItem>
-                        )}
-                      </DropdownMenuSubContent>
-                    </DropdownMenuPortal>
-                  </DropdownMenuSub>
-                </DropdownMenuGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-          <span className="text-zinc-400 text-[11px] text-center ">
-            {isLocalAudioMuted ? 'Unmute' : 'Mute'}
-          </span>
-        </div>{' '}
-        <div className="relative flex flex-col items-center justify-center gap-1">
-          <div className="relative flex items-center">
-            <CustomTooltip text={isLocalVideoMuted ? 'Video On' : 'Video Off'} side="top">
-              <div
-                className={`w-14 h-12 rounded-l-full flex items-center justify-center cursor-pointer text-white ring-1 ring-inset ring-white/5 ${
-                  isLocalVideoMuted
-                    ? 'bg-red-600 hover:bg-red-500'
-                    : 'bg-zinc-800 hover:bg-zinc-700'
-                }`}
-                onClick={muteLocalVideoTrack}
-              >
-                {isLocalVideoMuted ? (
-                  <LucideVideoOff className="w-6 h-6" />
-                ) : (
-                  <LucideVideo className="w-6 h-6" />
-                )}
-              </div>
-            </CustomTooltip>
-            <DropdownMenu>
-              <DropdownMenuTrigger className=" cursor-pointer focus:outline-0  rounded-r-full   text-white bg-zinc-900 w-11 h-12 flex items-center justify-center ">
-                <ChevronUp className="w-4.5" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent>
-                <DropdownMenuLabel className="flex items-center gap-1 font-bold">
-                  <Camera size={16} />
-                  Camera Devices
-                </DropdownMenuLabel>
-                <DropdownMenuSeparator />
-
-                {cameraOptions?.length ? (
-                  cameraOptions?.map((camera: { id: string; label: string; value: string }) => {
-                    const isSelected = camera?.id === cameraDeviceId;
-
-                    return (
-                      <DropdownMenuItem
-                        key={camera?.id}
-                        className="flex items-center justify-between"
-                        onClick={() => {
-                          setCameraDeviceId(camera?.value);
-                          updateLocalVideoTrack(camera?.value);
-                        }}
-                      >
-                        {camera?.label}
-                        {isSelected && <Check className="w-4 h-4 text-green-600" />}
-                      </DropdownMenuItem>
-                    );
-                  })
-                ) : (
-                  <DropdownMenuItem disabled>No speakers found</DropdownMenuItem>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-          <span className="text-zinc-400 text-[11px] text-center ">
-            {isLocalVideoMuted ? 'Video On' : 'Video Off'}
-          </span>
-        </div>
-        {apiMeetingData?.videoFeatures?.access?.SCREEN_SHARING && (
-          <div className="relative flex flex-col items-center justify-center gap-1">
-            <CustomTooltip text={screenShareTooltip} side="top">
-              <div
-                className={`w-12 h-12 rounded-full text-white ${
-                  isScreenShareDisabled
-                    ? 'bg-gray-700 opacity-50 cursor-not-allowed'
-                    : 'bg-zinc-800 ring-1 ring-inset ring-white/5 hover:bg-zinc-700 cursor-pointer'
-                } flex items-center justify-center`}
-                onClick={toggleScreenShare}
-              >
-                {isScreenShareEnabled ? (
-                  <ScreenShareOff className="w-6 h-6" />
-                ) : (
-                  <ScreenShare className="w-6 h-6" />
-                )}
-              </div>
-            </CustomTooltip>
-            <span className="text-zinc-400 text-[11px] text-center ">
-              {isScreenShareEnabled ? 'Stop Share' : 'Screen Share'}
-            </span>
-          </div>
-        )}
-        <div className="relative flex flex-col items-center justify-center gap-1">
-          <div
-            className=" w-12 h-12 rounded-full text-white bg-zinc-800 ring-1 ring-inset ring-white/5 hover:bg-zinc-700 flex items-center justify-center cursor-pointer"
-            onClick={() =>
-              setWidgetType((prev: string) => (prev === 'participant' ? '' : 'participant'))
-            }
+          {isLocalAudioMuted ? <MicOff /> : <Mic />}
+          <ToolLabel>{isLocalAudioMuted ? 'Unmute' : 'Mute'}</ToolLabel>
+        </button>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            className="live-caret live-md-up-flex"
+            aria-label="Choose microphone"
           >
-            <Users className="w-6 h-6" />
-          </div>
-          <span className="text-zinc-400 text-[11px] text-center ">Participants</span>
-          {roomAccessRequests && roomAccessRequests.length ? (
-            <span className="min-w-6 h-6 text-xs rounded-full bg-red-700 text-white flex items-center justify-center cursor-pointer absolute -top-[8px] -right-[8px]">
-              {roomAccessRequests?.length}
+            <ChevronUp className="h-3.5 w-3.5" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="top" align="start" className={`${ROOM_MENU} live-device-menu`}>
+            <DropdownMenuLabel className="live-menu-h">
+              <Mic className="h-3.5 w-3.5" /> Microphone
+            </DropdownMenuLabel>
+            {micOptions.length ? (
+              micOptions.map((mic) => (
+                <DropdownMenuItem
+                  key={mic.id}
+                  onSelect={() => {
+                    setMicDeviceId(mic.id);
+                    updateLocalAudioTrack(mic.id);
+                  }}
+                >
+                  <span className="live-ellipsis">{mic.label}</span>
+                  <Check className={`ml-auto live-check${mic.id === micDeviceId ? ' on' : ''}`} />
+                </DropdownMenuItem>
+              ))
+            ) : (
+              <DropdownMenuItem disabled>No microphone found</DropdownMenuItem>
+            )}
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel className="live-menu-h">
+              <Volume2 className="h-3.5 w-3.5" /> Speaker
+            </DropdownMenuLabel>
+            {speakerOptions.length ? (
+              speakerOptions.map((speaker) => (
+                <DropdownMenuItem key={speaker.id} onSelect={() => setSpeakerDeviceId(speaker.id)}>
+                  <span className="live-ellipsis">{speaker.label}</span>
+                  <Check
+                    className={`ml-auto live-check${speaker.id === speakerDeviceId ? ' on' : ''}`}
+                  />
+                </DropdownMenuItem>
+              ))
+            ) : (
+              <DropdownMenuItem disabled>No speakers found</DropdownMenuItem>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+
+      {/* Camera */}
+      <div className="live-split">
+        <button
+          type="button"
+          className={`live-tool${isLocalVideoMuted ? ' control-off' : ''}`}
+          aria-pressed={!isLocalVideoMuted}
+          aria-label={isLocalVideoMuted ? 'Start video' : 'Stop video'}
+          onClick={() => muteLocalVideoTrack()}
+        >
+          {isLocalVideoMuted ? <VideoOff /> : <Video />}
+          <ToolLabel>{isLocalVideoMuted ? 'Start Video' : 'Stop Video'}</ToolLabel>
+        </button>
+        <DropdownMenu>
+          <DropdownMenuTrigger className="live-caret live-md-up-flex" aria-label="Choose camera">
+            <ChevronUp className="h-3.5 w-3.5" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="top" align="start" className={`${ROOM_MENU} live-device-menu`}>
+            <DropdownMenuLabel className="live-menu-h">
+              <Video className="h-3.5 w-3.5" /> Camera
+            </DropdownMenuLabel>
+            {cameraOptions.length ? (
+              cameraOptions.map((camera) => (
+                <DropdownMenuItem
+                  key={camera.id}
+                  onSelect={() => {
+                    setCameraDeviceId(camera.id);
+                    updateLocalVideoTrack(camera.id);
+                  }}
+                >
+                  <span className="live-ellipsis">{camera.label}</span>
+                  <Check
+                    className={`ml-auto live-check${camera.id === cameraDeviceId ? ' on' : ''}`}
+                  />
+                </DropdownMenuItem>
+              ))
+            ) : (
+              <DropdownMenuItem disabled>No camera found</DropdownMenuItem>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+
+      {/* Screen share */}
+      {access.SCREEN_SHARING ? (
+        <div className="live-split live-sm-up-flex">
+          {shareBlockedReason ? (
+            <CustomTooltip text={shareBlockedReason} side="top">
+              {shareButton}
+            </CustomTooltip>
+          ) : (
+            shareButton
+          )}
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              className="live-caret live-md-up-flex"
+              aria-label="Screen share options"
+            >
+              <ChevronUp className="h-3.5 w-3.5" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              side="top"
+              align="start"
+              className={`${ROOM_MENU} live-device-menu`}
+            >
+              <DropdownMenuLabel className="live-menu-h">Share</DropdownMenuLabel>
+              <DropdownMenuItem
+                disabled={Boolean(shareBlockedReason)}
+                onSelect={() => toggleScreenShare()}
+              >
+                {isScreenShareEnabled ? <MonitorX /> : <MonitorUp />}
+                {isScreenShareEnabled ? 'Stop sharing' : 'Choose a screen, window or tab'}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <div className="live-menu-note">
+                <Volume2 className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  System audio is included when the source supports it. Tick &quot;Share audio&quot;
+                  in your browser&apos;s share dialog.
+                </span>
+              </div>
+              {shareBlockedReason ? (
+                <div className="live-menu-note live-note-warn">{shareBlockedReason}</div>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      ) : null}
+
+      <span className="live-tool-sep" aria-hidden="true" />
+
+      <button
+        type="button"
+        className={`live-tool${panel === 'participants' ? ' on' : ''}`}
+        aria-pressed={panel === 'participants'}
+        aria-label={`Participants (${participantCount})${lobbyCount ? `, ${lobbyCount} waiting` : ''}`}
+        onClick={() => togglePanel('participants')}
+      >
+        <Users />
+        <ToolLabel>Participants</ToolLabel>
+        <span className="live-count">{participantCount}</span>
+        {lobbyCount ? (
+          <span className="live-count live-count-alert live-count-left">{lobbyCount}</span>
+        ) : null}
+      </button>
+
+      {access.CHAT ? (
+        <button
+          type="button"
+          className={`live-tool${panel === 'chat' ? ' on' : ''}`}
+          aria-pressed={panel === 'chat'}
+          aria-label={unreadCount && panel !== 'chat' ? `Chat, ${unreadCount} unread` : 'Chat'}
+          onClick={() => togglePanel('chat')}
+        >
+          <MessageSquareText />
+          <ToolLabel>Chat</ToolLabel>
+          {unreadCount > 0 && panel !== 'chat' ? (
+            <span className="live-count live-count-alert">
+              {unreadCount > 9 ? '9+' : unreadCount}
             </span>
           ) : null}
-        </div>
-        {apiMeetingData?.videoFeatures?.access?.CHAT && (
-          <div
-            className="relative flex flex-col items-center justify-center gap-1"
-            // onClick={() => {
-            //   setUnreadMsg(0);
-            // }}
-          >
-            <div
-              className="text-white bg-zinc-800 ring-1 ring-inset ring-white/5 w-12 h-12 rounded-full hover:bg-zinc-700 flex items-center justify-center cursor-pointer"
-              onClick={() => {
-                handleUnread({ chatId: currentChat?.chatId, type: 'read' }, true);
-                setWidgetType((prev: any) => (prev === 'chat' ? '' : 'chat'));
-              }}
-            >
-              <LucideMessageSquareMore className="w-6 h-6" />
-            </div>
-            <span className="text-zinc-400 text-[11px] text-center ">Chat</span>
-            {unreadMsgCount > 0 && widgetType !== 'chat' && (
-              <span className="bg-red-600 absolute text-white font-normal  rounded-full -top-[5px] left-[33px] px-1  border-white border-2 text-xs  min-w-5 min-h-5 flex items-center justify-center ">
-                {unreadMsgCount > 9 ? '9+' : unreadMsgCount}
-              </span>
-            )}
-          </div>
-        )}
-        <div className="relative flex flex-col items-center justify-center gap-1">
-          <div
-            className="text-white bg-zinc-800 ring-1 ring-inset ring-white/5 w-12 h-12 rounded-full hover:bg-zinc-700 flex items-center justify-center cursor-pointer"
-            onClick={() => setWidgetType((prev: string) => (prev === 'reaction' ? '' : 'reaction'))}
-          >
-            <LucideSmilePlus className="w-6 h-6" />
-          </div>
-          <span className="text-zinc-400 text-[11px] text-center ">Reaction</span>
-          {widgetType === 'reaction' && <EmojiReaction apiMeetingData={apiMeetingData} />}
-          {emojiReactions?.length > 0 &&
-            emojiReactions?.map((reaction, index) => (
-              <div key={index} className="flying-emoji">
-                {reaction?.msg ? reaction?.msg : reaction}
-              </div>
-            ))}
-        </div>
-        {isHost && apiMeetingData?.videoFeatures?.access?.RECORDING && (
-          <div
-            onClick={handleRecordingToggle}
-            className="relative flex flex-col items-center justify-center gap-1"
-          >
-            <CustomTooltip
-              text={isActiveRecording ? 'Stop Recording' : 'Start Recording'}
-              side="top"
-            >
-              <div
-                className={`w-12 h-12 rounded-full ${
-                  isActiveRecording ? 'bg-red-600' : 'bg-zinc-800 ring-1 ring-inset ring-white/5'
-                } hover:bg-zinc-700 flex items-center justify-center cursor-pointer`}
-              >
-                {recordingLoader ? (
-                  <Loader variant="white" />
-                ) : (
-                  <LucideCircleDot className="w-6 h-6 text-white" />
-                )}
-              </div>
-            </CustomTooltip>
-            <span className="text-zinc-400 text-[11px] text-center ">Recording</span>
-          </div>
-        )}
-        <div className="relative flex flex-col items-center justify-center gap-1">
-          <div
-            onClick={() => setWidgetType((prev: string) => (prev === 'more' ? '' : 'more'))}
-            className="text-white bg-zinc-800 ring-1 ring-inset ring-white/5 w-12 h-12 rounded-full hover:bg-zinc-700 flex items-center justify-center cursor-pointer"
-          >
-            <LucideGrid2X2Plus className="w-6 h-6" />
-          </div>
-          <span className="text-zinc-400 text-[11px] text-center ">More</span>
-          {widgetType === 'more' && (
-            <MoreOptions
-              setViewType={setViewType}
-              viewType={viewType}
-              setShowVirtualModal={setShowVirtualModal}
-              setWidgetType={setWidgetType}
-              apiMeetingData={apiMeetingData}
-              meetState={meetState}
-            />
-          )}
-          {canInviteParticipants && widgetType === 'invite_participants' && (
-            <InviteParticipants meetState={meetState} />
-          )}
-          {canInviteParticipants && widgetType === 'invite_members_direct' && (
-            <InviteParticipants
-              meetState={meetState}
-              directModalType="members"
-              onClose={() => setWidgetType('')}
-            />
-          )}
-          {canInviteParticipants && widgetType === 'invite_others_direct' && (
-            <InviteParticipants
-              meetState={meetState}
-              directModalType="others"
-              onClose={() => setWidgetType('')}
-            />
-          )}
-        </div>
-        <div
-          className="flex items-center gap-3"
-          onClick={(e) => {
-            e.stopPropagation();
-          }}
-        >
-          <div className="relative flex flex-col items-center justify-center gap-1">
-            <CustomTooltip text={'Leave Meeting'} side="top">
-              <div
-                className="w-12 h-12 rounded-full bg-red-600 hover:bg-red-500 flex items-center justify-center cursor-pointer"
-                onClick={() =>
-                  setWidgetType((prev: string) => (prev === 'leave_meeting' ? '' : 'leave_meeting'))
-                }
-              >
-                <PhoneIcon className="w-6 h-6 text-white rotate-[135deg]" />
-              </div>
-            </CustomTooltip>
-            <span className="text-zinc-400 text-[11px] text-center ">End</span>
-          </div>
-        </div>
-        {['participant', 'chat'].includes(widgetType) && (
-          <ParticipantChat
-            handleClose={(e: any) => {
-              e.stopPropagation();
-              setWidgetType('');
-            }}
-            defaultTab={widgetType}
-          />
-        )}
-        {['leave_meeting'].includes(widgetType) && (
-          <EndMeetingConfirmation
-            handleClose={() => {
-              setWidgetType('');
-            }}
-            meetState={meetState}
-          />
-        )}
-      </div>
+        </button>
+      ) : null}
 
-      {isActiveRecording && (
-        <div className="rounded-md px-3 py-2 bg-red-500/15 text-xs text-red-300 font-medium min-w-[94px]">
-          <span className="flex items-center gap-2">
-            <LucideCircleDot className="animate-pulse" />
-            {secondsToHHMMSS(recordingElapsedSeconds)}
-          </span>
-        </div>
-      )}
-      {showVirtualBackgroundModal && (
-        <VirtualBackgroundModal
-          handleClose={() => {
-            setShowVirtualModal(false);
-          }}
-        />
-      )}
-    </div>
+      <DropdownMenu>
+        <DropdownMenuTrigger className="live-tool live-sm-up-flex" aria-label="Reactions">
+          <Smile />
+          <ToolLabel>Reactions</ToolLabel>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent side="top" align="center" className={`${ROOM_MENU} live-react-menu`}>
+          <EmojiReaction showRaiseHand={access.RAISE_HAND} />
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      {access.RAISE_HAND ? (
+        <button
+          type="button"
+          className={`live-tool${isHandRaised ? ' on' : ''}`}
+          aria-pressed={Boolean(isHandRaised)}
+          aria-label={isHandRaised ? 'Lower hand' : 'Raise hand'}
+          onClick={() => sendHandRaisedEvent()}
+        >
+          <Hand />
+          <ToolLabel>{isHandRaised ? 'Lower hand' : 'Raise hand'}</ToolLabel>
+        </button>
+      ) : null}
+
+      {canRecord ? (
+        recording.isActiveRecording ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              className="live-tool on rec-on live-sm-up-flex"
+              aria-label="Recording options"
+            >
+              {recording.recordingLoader ? <Loader variant="white" /> : <CircleDot />}
+              <ToolLabel>Recording</ToolLabel>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              side="top"
+              align="center"
+              className={`${ROOM_MENU} live-device-menu`}
+            >
+              <DropdownMenuItem variant="destructive" onSelect={stopRecordingWithConfirm}>
+                <Square /> Stop recording
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : (
+          <button
+            type="button"
+            className="live-tool live-sm-up-flex"
+            aria-label="Start recording"
+            disabled={recording.recordingLoader}
+            onClick={startRecordingWithConfirm}
+          >
+            {recording.recordingLoader ? <Loader variant="white" /> : <CircleDot />}
+            <ToolLabel>Record</ToolLabel>
+          </button>
+        )
+      ) : null}
+
+      <button
+        type="button"
+        className={`live-tool${panel === 'more' ? ' on' : ''}`}
+        aria-pressed={panel === 'more'}
+        aria-label="More options"
+        onClick={() => togglePanel('more')}
+      >
+        <Ellipsis />
+        <ToolLabel>More</ToolLabel>
+      </button>
+
+      <span className="live-tool-sep" aria-hidden="true" />
+      <button
+        type="button"
+        className="live-leave"
+        aria-label="Leave meeting"
+        onClick={() => setDialog('end')}
+      >
+        <PhoneOff className="h-5 w-5" />
+        <span className="live-sm-up">Leave</span>
+      </button>
+    </footer>
   );
 };
 

@@ -1,4 +1,5 @@
 import { Plus, SearchLine } from '@/assets/icons';
+import { isFaxLine } from '@/lib/number-labels';
 import { Icon } from '@/assets/icons/icon';
 import Loader from '@/components/custom/loader';
 import NumberWithFlag from '@/components/custom/number-with-flag';
@@ -6,13 +7,20 @@ import { invalidateNumberLists } from '@/lib/number-list-cache';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { capitalizeFirstLetter, handleAlert } from '@/lib/utils';
+import { handleAlert } from '@/lib/utils';
 import { allNumbersList, assignNumberUser, removeForwarding } from '@/services/api';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { FC, useMemo, useState } from 'react';
+import { FC, useEffect, useMemo, useState } from 'react';
+import AlertConfirm from '@/components/custom/alert-confirm';
+import { fetchAllPages } from '@/lib/fetch-all-pages';
+import { formatDid } from './number-helpers';
+
+/* Rows drawn at a time; the rest come with "Show more". */
+const PAGE_SIZE = 25;
 import InlineAddNumberDrawer, {
   useCanBuyNumbers,
 } from '@/pages/admin-settings/numbers/all-numbers/add-number-new/inline-add-number-drawer';
+import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
 
 interface AssignCallerIdModalProps {
   open: boolean;
@@ -38,6 +46,9 @@ const AssignCallerIdModal: FC<AssignCallerIdModalProps> = ({ open, onClose, user
   const canBuyNumbers = useCanBuyNumbers();
   const [search, setSearch] = useState('');
   const [removingForwardingUuid, setRemovingForwardingUuid] = useState('');
+  /* Removing forwarding can unroute a main line, so it is asked first. */
+  const [confirmRemove, setConfirmRemove] = useState<{ uuid: string; number: string } | null>(null);
+  const [shown, setShown] = useState(PAGE_SIZE);
   const [reassignData, setReassignData] = useState<{
     open: boolean;
     didNumber: string;
@@ -48,14 +59,14 @@ const AssignCallerIdModal: FC<AssignCallerIdModalProps> = ({ open, onClose, user
     assignedTo: '',
   });
 
+  /* Every page: one request for 9,999,999 rows was cut to 200 by the request layer. */
   const { data: dataGetAllNumbers = [], isLoading: isLoadingGetAllNumbers } = useQuery({
-    queryKey: ['numbers-list-modal', 1, 9999999],
-    queryFn: () =>
-      allNumbersList({
-        page: 1,
-        limit: 9999999,
-      }),
-    select: (data: any) => data?.data?.data?.result?.rows || [],
+    queryKey: ['numbers-list-modal', 'all-pages'],
+    queryFn: () => fetchAllPages(allNumbersList, {}),
+    /* Fax lines are left out: this modal gives somebody a number to make and
+       take calls on, through the number-assign that writes call handling onto
+       it. A fax line takes no calls, and the server refuses that call for one. */
+    select: (rows: any[]) => ((rows || []) as unknown[]).filter((row) => !isFaxLine(row)),
     enabled: open,
   });
 
@@ -63,6 +74,7 @@ const AssignCallerIdModal: FC<AssignCallerIdModalProps> = ({ open, onClose, user
     mutationFn: assignNumberUser,
     onSuccess: ({ data }: any) => {
       queryClient.invalidateQueries({ queryKey: ['fetchUsersList'] });
+      invalidateGlobalUsersDirectory(queryClient);
       queryClient.invalidateQueries({ queryKey: ['numbers-list-modal'] });
       handleAlert({
         text: data?.data?.message || 'Number assigned successfully',
@@ -95,12 +107,14 @@ const AssignCallerIdModal: FC<AssignCallerIdModalProps> = ({ open, onClose, user
 
   const targetUserUuid = userData?.user_uuid || userData?.uuid;
   const fullName =
-    `${capitalizeFirstLetter(userData?.first_name || '')}${userData?.last_name ? ` ${userData?.last_name}` : ''}`.trim() ||
+    `${userData?.first_name || ''}${userData?.last_name ? ` ${userData?.last_name}` : ''}`.trim() ||
     'this person';
 
+  /* Search by number (any formatting), by the number's name, or by who has it. */
   const filteredNumbers = useMemo(() => {
     const keyword = search.trim().toLowerCase();
     if (!keyword) return dataGetAllNumbers;
+    const digits = keyword.replace(/\D/g, '');
 
     return dataGetAllNumbers?.filter((item: any) => {
       const assignedName = `${item?.User?.first_name || ''} ${item?.User?.last_name || ''}`
@@ -108,9 +122,7 @@ const AssignCallerIdModal: FC<AssignCallerIdModalProps> = ({ open, onClose, user
         .toLowerCase();
 
       return (
-        String(item?.did_number || '')
-          .toLowerCase()
-          .includes(keyword) ||
+        (digits.length > 0 && String(item?.did_number || '').replace(/\D/g, '').includes(digits)) ||
         String(item?.did_name || '')
           .toLowerCase()
           .includes(keyword) ||
@@ -118,6 +130,8 @@ const AssignCallerIdModal: FC<AssignCallerIdModalProps> = ({ open, onClose, user
       );
     });
   }, [dataGetAllNumbers, search]);
+  useEffect(() => setShown(PAGE_SIZE), [search, open]);
+  const visibleNumbers = (filteredNumbers || []).slice(0, shown);
 
   const handleAssignNumber = (didNumber: string, type?: 're-assign') => {
     if (!didNumber || !targetUserUuid) return;
@@ -155,9 +169,11 @@ const AssignCallerIdModal: FC<AssignCallerIdModalProps> = ({ open, onClose, user
         <DialogContent className="w-[680px] p-0 gap-0" showCloseButton={false}>
           <div className="p-5 border-b border-gray-200 flex items-start justify-between gap-4">
             <div className="flex flex-col gap-0.5">
-              <h4 className="text-gray-900 font-semibold text-xl">Assign Caller ID</h4>
+              {/* It changes who owns a number and where it rings, not only the caller ID. */}
+              <h4 className="text-gray-900 font-semibold text-xl">Give a number</h4>
               <p className="text-sm text-gray-500">
-                Selecting number for <span className="text-primary font-semibold">{fullName}</span>
+                The number you pick rings <span className="text-primary font-semibold">{fullName}</span> and
+                becomes their caller ID.
               </p>
             </div>
             <button
@@ -179,16 +195,12 @@ const AssignCallerIdModal: FC<AssignCallerIdModalProps> = ({ open, onClose, user
 
           <div className="p-4 flex flex-col gap-4">
             <Input
-              placeholder="Search numbers..."
+              placeholder="Search by number, name or person"
+              aria-label="Search numbers"
               className="pl-10"
               IconPosition="left-0 pl-3 inset-y-0"
               value={search}
-              inputMode="numeric"
-              pattern="[0-9]*"
-              onChange={(e) => {
-                const numericValue = e.target.value.replace(/\D/g, '');
-                setSearch(numericValue);
-              }}
+              onChange={(e) => setSearch(e.target.value)}
               Icon={<SearchLine className="text-gray-500" />}
             />
 
@@ -198,7 +210,7 @@ const AssignCallerIdModal: FC<AssignCallerIdModalProps> = ({ open, onClose, user
                   <Loader variant="blue" />
                 </div>
               ) : filteredNumbers?.length > 0 ? (
-                filteredNumbers?.map((item: any) => {
+                visibleNumbers.map((item: any) => {
                   const assignedName =
                     `${item?.User?.first_name || ''}${item?.User?.last_name ? ` ${item?.User?.last_name}` : ''}`.trim();
                   const isAssigned = Boolean(item?.user_uuid || assignedName);
@@ -259,7 +271,9 @@ const AssignCallerIdModal: FC<AssignCallerIdModalProps> = ({ open, onClose, user
                           variant="destructiveOutline"
                           className="min-w-[150px] shrink-0"
                           disabled={isPendingAssignNumber || isPendingRemoveForwarding}
-                          onClick={() => handleRemoveForwarding(item?.uuid)}
+                          onClick={() =>
+                            setConfirmRemove({ uuid: item?.uuid, number: item?.did_number || '' })
+                          }
                         >
                           {isRemovingThisForwarding ? (
                             <Loader variant="blue" />
@@ -290,6 +304,17 @@ const AssignCallerIdModal: FC<AssignCallerIdModalProps> = ({ open, onClose, user
                   No numbers found.
                 </div>
               )}
+              {!isLoadingGetAllNumbers && filteredNumbers?.length > shown ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="self-center"
+                  onClick={() => setShown((current) => current + PAGE_SIZE)}
+                >
+                  Show more ({filteredNumbers.length - shown} left)
+                </Button>
+              ) : null}
             </div>
           </div>
           <div className="flex items-center justify-between border-t border-gray-200 px-4 py-3">
@@ -346,7 +371,7 @@ const AssignCallerIdModal: FC<AssignCallerIdModalProps> = ({ open, onClose, user
               </div>
 
               <h5 className="text-gray-900 text-[34px] leading-none font-semibold">
-                Re-assign Caller ID?
+                Re-assign this number?
               </h5>
 
               <p className="text-gray-500 text-sm leading-6">
@@ -394,6 +419,28 @@ const AssignCallerIdModal: FC<AssignCallerIdModalProps> = ({ open, onClose, user
           </DialogContent>
         </Dialog>
       </Dialog>
+      <AlertConfirm
+        open={Boolean(confirmRemove)}
+        setOpen={(value) => {
+          if (!value) setConfirmRemove(null);
+        }}
+        headerText="Remove forwarding?"
+        descriptionTextComp={
+          <div className="text-md">
+            Calls to {formatDid(confirmRemove?.number)} will stop going where they go now. If this is a main
+            line or menu number, callers will no longer reach it.
+          </div>
+        }
+        closeBtnText="Keep forwarding"
+        confirmBtnText="Remove forwarding"
+        onConfirm={() => {
+          const uuid = confirmRemove?.uuid;
+          setConfirmRemove(null);
+          handleRemoveForwarding(uuid);
+        }}
+        onCancel={() => setConfirmRemove(null)}
+        onClose={() => setConfirmRemove(null)}
+      />
       <InlineAddNumberDrawer
         open={open && buyOpen}
         title={`Add a number for ${fullName}`}

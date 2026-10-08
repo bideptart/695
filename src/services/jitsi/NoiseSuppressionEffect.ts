@@ -26,7 +26,11 @@ export class NoiseSuppressionEffect {
         this._audioSource.connect(this._noiseSuppressorNode).connect(this._audioDestination);
       })
       .catch((error) => {
-        console.error('Error while adding audio worklet module: ', error);
+        /* Without the worklet nothing was connected to the output, so the
+           microphone went into the meeting silent (the file was missing from
+           the 695 build until 2 Oct 2026). Pass the voice through as it is. */
+        console.error('Noise suppression unavailable; sending the microphone unprocessed: ', error);
+        this._audioSource.connect(this._audioDestination);
       });
 
     // Sync the effect track muted state with the original track state.

@@ -24,8 +24,6 @@ const SortableItem: FC<any> = ({
   setValue,
   user_extension,
   watch,
-  //   handleEditDevice,
-  //   incomingCall,
 }) => {
   const { attributes, listeners, setNodeRef, transform, transition } = useSortable({ id });
 
@@ -140,26 +138,6 @@ const SortableItem: FC<any> = ({
         )}
       </p>
       <p className="w-10 flex-none font-medium text-sm">&nbsp;</p>
-      {/* <p className="w-1/4">
-        {objKey !== 'web' && (
-          <div className="flex items-center gap-3">
-            <span className="cursor-pointer" onClick={() => handleEditDevice(objKey)}>
-              <Pen />
-            </span>
-            <span
-              className="cursor-pointer"
-              onClick={() => {
-                // const clone = { ...device };
-                const newDevices = { ...incomingCall.deviceOptions };
-                delete newDevices[objKey];
-                setValue('callRules.incomingCall.deviceOptions', newDevices);
-              }}
-            >
-              <TrashBin />
-            </span>
-          </div>
-        )}
-      </p> */}
     </div>
   );
 };
@@ -170,7 +148,6 @@ const DeviceOptionsList: FC<any> = ({
   incomingCall,
   setValue,
   RINGING_OPTIONS,
-  handleEditDevice,
   user_extension,
   watch,
 }) => {
@@ -223,7 +200,6 @@ const DeviceOptionsList: FC<any> = ({
             device={deviceOptions[key]}
             setValue={setValue}
             ringingOptions={RINGING_OPTIONS}
-            handleEditDevice={handleEditDevice}
             user_extension={user_extension}
             watch={watch}
           />

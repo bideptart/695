@@ -1,38 +1,30 @@
-## Change Card
+## What this changes
 
-> **What:**
-> **Why:**
-> **Where:** (server, branch, system)
-> **Customer effect:**
-> **Risk:** low / medium / high
-> **Testing:** (how we proved it — name the command and the CONTROL)
-> **Saving:** (branch)
-> **Release:** saved only / ready to merge / ready to deploy
+<!-- One or two sentences a non-developer could follow. -->
+
+## Which step is this?
+
+- [ ] feature / fix → `develop`
+- [ ] `develop` → `staging` (promotion: will be deployed to 695.mycountrymobile.com)
+- [ ] `staging` → `main` (promotion: **main is frozen** until staging passes `docs/TESTING-695.md` and the owner approves)
+- [ ] `hotfix/*` → `main` (say below why it cannot wait, and who merges it back down)
+
+## How it was checked
+
+<!-- Name the host every piece of evidence came from. "It builds" is not a check. -->
+
+- [ ] CI is green on the last commit
+- [ ] Tests added or updated for the behaviour that changed
+- [ ] For a promotion to `main`: the staging deploy is logged `result=ok` for this tree, and the sections of `docs/TESTING-695.md` that apply were run on 695 — results below
+
+## Risk and rollback
+
+<!-- What breaks if this is wrong, and the exact command that undoes it. -->
+
+- Touches the backend (`/var/www/prod/*`, a dist patch, an `.env`)? If yes, name the script and its back-out line.
+- Rollback: `sudo bash scripts/deploy-release.sh staging --rollback`
 
 ## Status
 
-- [ ] CLAIMED — the builder says it is done
-- [ ] TESTED — automated checks passed
-- [ ] CONFIRMED — an **independent** auditor verified it (not the builder)
-- [ ] Owner approved for merge
-
-## Evidence
-
-Name what was actually run or read. A description of the fix is not evidence.
-
-- Host every check ran against:
-- Command / check:
-- **Control** (the check that proves the check works):
-
-## Before ticking CONFIRMED
-
-- [ ] Verified by someone who did **not** write it
-- [ ] If it touches a running service: process start time is **newer** than the file mtime
-- [ ] If it claims something is absent: the same search found a known control
-- [ ] The host is named and is **not** `142.93.121.121` (retired 17 Sep)
-
-## Deployment
-
-- [ ] Not being deployed by this PR, **or** the owner has explicitly approved deployment
-- [ ] No other agent is deploying right now
-- [ ] Rollback written down and tested
+<!-- Use the agreed words exactly: OPEN / CLAIMED / TESTED / CONFIRMED / MERGED / DEPLOYED / LIVE VERIFIED.
+     You never mark your own work CONFIRMED. -->

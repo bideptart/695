@@ -1,41 +1,96 @@
-import { useJitsi } from '@/hooks/use-jitsi';
+import { Check, Hash, Link2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { useRoom } from '../../room-context';
+import { LiveDialog } from '../../room-ui';
+import { copyToClipboard } from '../../room-utils';
+import MeetingTimer from '../../timer';
 
-const MeetingInfo = ({ meetState }: { meetState: any }) => {
-  const { participantsListing } = useJitsi();
-  const host = participantsListing?.find((p: any) => p?._properties?.get?.('isHost') === 'true');
-  const hostName = host?._displayName ?? '';
+const formatStarted = (value: string) => {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleString([], {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+};
+
+/** "Meeting information" dialog (prototype dlgInfo). */
+const MeetingInfo = ({ open, onClose }: { open: boolean; onClose: () => void }) => {
+  const { meetingName, meetingId, meetingLink, hostName, startUtc } = useRoom();
+  const [copied, setCopied] = useState<'' | 'link' | 'id'>('');
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(''), 1600);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+
+  const doCopy = async (kind: 'link' | 'id') => {
+    const ok = await copyToClipboard(kind === 'link' ? meetingLink : meetingId);
+    if (ok) setCopied(kind);
+  };
+
   return (
-    <div className="bg-white rounded-xl absolute bottom-20 px-4 pt-4 pb-5 flex flex-col items-center w-[360px]">
-      <div className="flex flex-col gap-1">
-        <small className="text-gray-700">Meeting details</small>
-        <h5 className="text-primary-800 font-bold break-words">
-          {meetState?.meetName || 'Meeting'}
-        </h5>
-        <div className="flex flex-col pt-2 gap-1.5">
-          <div className="flex gap-3">
-            <small className="text-gray-900 font-semibold w-1/4">Host</small>
-            <small className="font-medium w-3/4 break-words">
-              {hostName || meetState?.hostName || 'Unknown'}
-            </small>
-          </div>
-          <div className="flex gap-3">
-            <small className="text-gray-900 font-semibold w-1/4">Meeting ID</small>
-            <small className="font-medium w-3/4 break-words">
-              {meetState?.meetUniqueKey ?? ''}
-            </small>
-          </div>
-          <div className="flex gap-3">
-            <small className="text-gray-900 font-semibold w-1/4">Meeting Link</small>
-            <div className="flex flex-col gap-1 w-3/4">
-              <div className="font-medium break-words text-xs text-primary underline cursor-pointer">
-                {`${window.location.origin}/video-meet?meetCode=${meetState?.meetUniqueKey}`}
-              </div>
-            </div>
-          </div>
+    <LiveDialog open={open} onClose={onClose} title="Meeting information">
+      <dl className="live-info">
+        <div>
+          <dt>Meeting name</dt>
+          <dd>{meetingName || '—'}</dd>
         </div>
+        <div>
+          <dt>Meeting ID</dt>
+          <dd className="live-tabular">{meetingId || '—'}</dd>
+        </div>
+        <div>
+          <dt>Meeting link</dt>
+          <dd className="live-ellipsis" title={meetingLink}>
+            {meetingLink || '—'}
+          </dd>
+        </div>
+        <div>
+          <dt>Host</dt>
+          <dd>{hostName || 'Unknown'}</dd>
+        </div>
+        <div>
+          <dt>Started at</dt>
+          <dd>{formatStarted(startUtc)}</dd>
+        </div>
+        <div>
+          <dt>Duration</dt>
+          <dd>
+            <MeetingTimer startTime={startUtc} className="live-tabular" />
+          </dd>
+        </div>
+      </dl>
+      <div className="live-card-actions">
+        <button
+          type="button"
+          className={`live-mini-btn live-mini-primary${copied === 'link' ? ' done' : ''}`}
+          onClick={() => doCopy('link')}
+          disabled={!meetingLink}
+        >
+          {copied === 'link' ? (
+            <Check className="h-3.5 w-3.5" />
+          ) : (
+            <Link2 className="h-3.5 w-3.5" />
+          )}
+          {copied === 'link' ? 'Copied!' : 'Copy meeting link'}
+        </button>
+        <button
+          type="button"
+          className={`live-mini-btn${copied === 'id' ? ' done' : ''}`}
+          onClick={() => doCopy('id')}
+          disabled={!meetingId}
+        >
+          {copied === 'id' ? <Check className="h-3.5 w-3.5" /> : <Hash className="h-3.5 w-3.5" />}
+          {copied === 'id' ? 'Copied!' : 'Copy meeting ID'}
+        </button>
       </div>
-      <div className="absolute polygon w-5 h-5 bg-white bottom-[-10px] left-4"></div>
-    </div>
+    </LiveDialog>
   );
 };
 

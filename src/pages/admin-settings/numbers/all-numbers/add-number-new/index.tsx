@@ -13,7 +13,6 @@ import {
   getDIDBillingDetails,
   reserveDid,
   reserveDidQuantity,
-  reserveFaxDidNumber,
   uploadAddressProof,
   uploadIdentityProof,
   uploadIdentitySupportingDocuments,
@@ -25,26 +24,23 @@ import { GETSCHEMA, initialState, packageName } from '../constants';
 import CreateNewAddress from '../../identities-and-address-page-layout/addresses/create-new-address';
 import Loader from '@/components/custom/loader';
 import { toast } from 'react-toastify';
-import { useGetMyPlanDetails } from '@/hooks/common';
-import { buildFaxBillingDetails } from '@/lib/fax-pricing';
 
 const AddNumber = ({ handleClose, onCancel, onDirtyChange }: any) => {
   const [currentStep, setCurrentStep] = useState(1);
   const [status, setStatus] = useState(1);
   const schemaContext = useRef(null);
   const [modalState, setModalState] = useState(false);
-  const [amount, setAmount] = useState(0);
+  /* What the order costs today, by the server's quote; null until there is one.
+     Worked out on the Checkout step (step-two.tsx, lib/number-order-amount.ts). */
+  const [amount, setAmount] = useState<number | null>(null);
   const [rowData, setRowData] = useState<any>(null);
   const [features, setFeatures] = useState<any>([]);
-  /* Permanently false. The wizard no longer sells fax - that moved to the
-     person's own row, where the line can be bought FOR somebody rather than
-     landing on whoever was signed in. The flag stays because the fax branches
-     below and in the checkout are still reached by the new dialog, which
-     passes its own `isFaxNumber`; only this wizard's copy is pinned off.
-     Restoring the wizard's fax mode means restoring the radio that set this -
-     see branch `backup/fax-radio-in-wizard`. */
-  const [isFaxNumber] = useState(false);
-  const [faxReservationId, setFaxReservationId] = useState('');
+  /* This wizard buys call numbers. It does not sell fax: a fax line is added
+     with a fax licence, from "Add fax line" on Numbers or from a person's row
+     (pages/directory/add-fax-line-dialog.tsx). The fax mode it once had - its
+     own reservation, a price worked out here from the number package, and a
+     checkout that called /api/fax/buy-did-numbers - is gone with the purchase
+     it fed, which the server no longer accepts. */
   const [IDs, setIDs] = useState({
     identity_id: '',
     address_id: '',
@@ -109,33 +105,11 @@ const AddNumber = ({ handleClose, onCancel, onDirtyChange }: any) => {
       }),
     select: (data) => data?.data?.data?.result?.rows,
     /* Fetched as soon as the country and type are known, so the table on step 1
-       can quote the price the checkout will charge (the same source, no drift).
-       Never in fax mode: this endpoint prices the VOICE package, and asking it
-       about a country we only sell fax in throws on the server rather than
-       returning nothing. */
-    enabled: !!numberType?.label && !!location?.value && !isFaxNumber,
+       can quote the price the checkout will charge (the same source, no drift). */
+    enabled: !!numberType?.label && !!location?.value,
   });
 
-  /* The plan's own dates, for the prorated share of a fax number's first month.
-     Shares its query key with the rest of the app, so this is a cache read
-     wherever the plan has already been fetched. */
-  const { data: planDetails } = useGetMyPlanDetails(undefined, isFaxNumber);
-
-  /* A fax number is not sold out of the voice package, so it cannot be priced
-     from one. Same shape, different source: the country row the fax country
-     list already returned. */
-  const faxBillingDetails = useMemo(
-    () =>
-      buildFaxBillingDetails({
-        location,
-        numberTypeValue: numberType?.value,
-        planDuration: planDetails?.current_plan_details?.plan_duration,
-        planExpirationDate: planDetails?.current_plan_details?.plan_expiration_date,
-      }),
-    [location, numberType?.value, planDetails],
-  );
-
-  const billingDetails = isFaxNumber ? faxBillingDetails : voiceBillingDetails;
+  const billingDetails = voiceBillingDetails;
 
   const { mutateAsync: mutateUploadProofs, isPending: isUploadProofPending } = useMutation({
     mutationKey: ['uploadIdentityProof'],
@@ -265,17 +239,6 @@ const AddNumber = ({ handleClose, onCancel, onDirtyChange }: any) => {
     },
   });
 
-  const { mutate: mutateReserveFaxDid, isPending: faxReservationPending } = useMutation({
-    mutationKey: ['reserveFaxDidNumber'],
-    mutationFn: reserveFaxDidNumber,
-    onSuccess: (response: any) => {
-      const result =
-        response?.data?.data?.result ?? response?.data?.result ?? response?.result ?? {};
-      setFaxReservationId(result?.reservation_id || result?.reservation?.id || result?.id || '');
-      setCurrentStep((p) => p + 1);
-    },
-  });
-
   const needsRegistration = watchGroupId?.needs_registration;
 
   const isLoading = [
@@ -285,7 +248,6 @@ const AddNumber = ({ handleClose, onCancel, onDirtyChange }: any) => {
     isUploadProofPending,
     isUploadSupportingDocuments,
     isCreateAddressPending,
-    faxReservationPending,
   ].some((v) => v);
 
   const steps = useMemo(
@@ -366,7 +328,6 @@ const AddNumber = ({ handleClose, onCancel, onDirtyChange }: any) => {
                 status={status}
                 setStatus={setStatus}
                 setFeatures={setFeatures}
-                isFaxNumber={isFaxNumber}
                 billingDetails={billingDetails}
               />
             ),
@@ -380,8 +341,6 @@ const AddNumber = ({ handleClose, onCancel, onDirtyChange }: any) => {
                 handleClose={handleClose}
                 setAmount={setAmount}
                 billingDetails={billingDetails}
-                isFaxNumber={isFaxNumber}
-                faxReservationId={faxReservationId}
               />
             ),
           }
@@ -392,7 +351,6 @@ const AddNumber = ({ handleClose, onCancel, onDirtyChange }: any) => {
                 status={status}
                 setStatus={setStatus}
                 setFeatures={setFeatures}
-                isFaxNumber={isFaxNumber}
                 billingDetails={billingDetails}
               />
             ),
@@ -402,8 +360,6 @@ const AddNumber = ({ handleClose, onCancel, onDirtyChange }: any) => {
                 handleClose={handleClose}
                 setAmount={setAmount}
                 billingDetails={billingDetails}
-                isFaxNumber={isFaxNumber}
-                faxReservationId={faxReservationId}
               />
             ),
           },
@@ -413,8 +369,6 @@ const AddNumber = ({ handleClose, onCancel, onDirtyChange }: any) => {
       billingDetails,
       formInstance,
       handleClose,
-      faxReservationId,
-      isFaxNumber,
       needsRegistration,
       rowData,
       status,
@@ -425,12 +379,7 @@ const AddNumber = ({ handleClose, onCancel, onDirtyChange }: any) => {
     if (isLoading) return;
     const isQuantity = watchVirtualNumbers?.length === 0;
     if (currentStep == 1) {
-      if (isFaxNumber) {
-        setFaxReservationId('');
-        mutateReserveFaxDid({
-          did_number: watchVirtualNumbers?.[0]?.name,
-        });
-      } else if (isQuantity) {
+      if (isQuantity) {
         mutateReserveDidQuantity({
           sku_id: watchGroupId?.sku_id,
           quantity: watchQuantity?.value,
@@ -449,9 +398,8 @@ const AddNumber = ({ handleClose, onCancel, onDirtyChange }: any) => {
            protect, so a hold buys nothing here anyway.
            The mutation is kept, not deleted: once the order path can resolve
            a reserved DID (or order through the reservation), restoring this is
-           a one-line change. Fax and quantity paths are untouched - fax needs
-           its reservation_id for buyFaxDidNumbers, and quantity orders by SKU,
-           not by available_did_id. */
+           a one-line change. The quantity path is untouched - it orders by
+           SKU, not by available_did_id. */
         setCurrentStep((p) => p + 1);
       }
     } else if (currentStep === 2 && needsRegistration) {
@@ -649,10 +597,13 @@ const AddNumber = ({ handleClose, onCancel, onDirtyChange }: any) => {
                 </Button>
               )}
               {currentStep === steps?.length && (
+                /* With no quote there is no amount to show, and nobody is
+                   asked to pay an amount they cannot see. The step says why. */
                 <Button
                   variant="outline"
                   className="min-w-0 flex-1 px-3 sm:min-w-32 sm:flex-none"
                   onClick={() => setModalState(true)}
+                  disabled={amount === null}
                 >
                   Pay
                 </Button>
@@ -671,8 +622,6 @@ const AddNumber = ({ handleClose, onCancel, onDirtyChange }: any) => {
           billingDetails={billingDetails}
           IDs={IDs}
           features={features}
-          isFaxNumber={isFaxNumber}
-          faxReservationId={faxReservationId}
         />
       )}
     </>

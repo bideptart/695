@@ -1,69 +1,77 @@
+import '@/styles/video-redesign.css';
+import '../room.css';
 import { useJitsi } from '@/hooks/use-jitsi';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import LocalTrackContainer from './local-track-container';
-import ConnectionAlert from './connection-alert';
-import RemoteTrackContainer from './remote-track-container';
-import MeetFooter from './meet-footer';
-import LobbyAlerts from './lobby-alerts';
-import Whiteboard from './whiteboard';
-import PersentationTrackContainer from './presenting-track-container';
-import MeetingHeader from './meeting-header';
-import { useUser } from '@/hooks/use-user';
 import { useSocketEvents } from '@/hooks/use-socket-events';
-import Subtitles from './meet-footer/widgets/Subtitles';
-import { Maximize, Minimize } from 'lucide-react';
+import { useUser } from '@/hooks/use-user';
+import { useMeetingSessionId } from '@/hooks/use-meeting-session-id';
+import { toggleBackgroundEffect } from '@/services/jitsi/virtual-background/toggleBackgroundsEffect';
+import { adjustmentsActive } from '@/lib/meeting-media-prefs';
+import { useEffect, useRef } from 'react';
+import { joinPrefs } from '../room-prefs';
+import LiveCaptions from './captions';
+import ConnectionAlert from './connection-alert';
+import LiveHeader from './live-header';
+import LobbyAlerts from './lobby-alerts';
+import MeetFooter from './meet-footer';
+import { RoomProvider, useRoom } from './room-context';
+import RoomDialogs from './room-dialogs';
+import SidePanel from './side-panel';
+import Stage from './stage';
+import { useWhiteboardSync } from './whiteboard';
 
-const NORMAL_GRID_SCROLLABLE_CLASS =
-  'grid min-h-0 w-full gap-2 p-4 m-auto items-stretch content-start';
-const NORMAL_GRID_COMPACT_CLASS = 'grid h-full min-h-0 w-full gap-2 p-4';
+/*
+ * Carries choices from the pre-join screen into the call once the local
+ * tracks exist: a muted microphone, and the background picked on the preview
+ * (the preview track is disposed on join, so its effect is re-applied to the
+ * real camera track).
+ */
+const JoinCarryOver = () => {
+  const {
+    localAudioTrack,
+    isLocalAudioMuted,
+    muteLocalAudioTrack,
+    localVideoTrack,
+    virtualBackgroundOptions,
+  } = useJitsi();
+  const { bumpLocalVideo } = useRoom();
+  const appliedToTrackRef = useRef<any>(null);
 
-const NORMAL_GRID_STYLE_MAP: Record<number, CSSProperties> = {
-  1: {
-    gridTemplateColumns: 'repeat(1, minmax(0, 1fr))',
-    gridTemplateRows: 'minmax(0, 1fr)',
-  },
-  2: {
-    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-    gridTemplateRows: 'minmax(0, 1fr)',
-  },
-  3: {
-    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-    gridTemplateRows: 'repeat(2, minmax(0, 1fr))',
-  },
-  4: {
-    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-    gridTemplateRows: 'repeat(2, minmax(0, 1fr))',
-  },
-  5: {
-    gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-    gridTemplateRows: 'repeat(2, minmax(0, 1fr))',
-  },
-  6: {
-    gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-    gridTemplateRows: 'repeat(2, minmax(0, 1fr))',
-  },
-  7: {
-    gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-    gridTemplateRows: 'repeat(3, minmax(0, 1fr))',
-  },
-  8: {
-    gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-    gridTemplateRows: 'repeat(3, minmax(0, 1fr))',
-  },
-  9: {
-    gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-    gridTemplateRows: 'repeat(3, minmax(0, 1fr))',
-  },
+  useEffect(() => {
+    if (!joinPrefs.micOff || !localAudioTrack) return;
+    joinPrefs.micOff = false;
+    if (!isLocalAudioMuted) muteLocalAudioTrack();
+  }, [localAudioTrack, isLocalAudioMuted, muteLocalAudioTrack]);
+
+  useEffect(() => {
+    if (!localVideoTrack || appliedToTrackRef.current === localVideoTrack) return;
+    appliedToTrackRef.current = localVideoTrack;
+    // A background and/or the popup's picture adjustments (auto lighting, touch-up, sliders).
+    if (!virtualBackgroundOptions?.backgroundEffectEnabled && !adjustmentsActive()) return;
+    void toggleBackgroundEffect(virtualBackgroundOptions, localVideoTrack).then(() =>
+      bumpLocalVideo(),
+    );
+  }, [localVideoTrack]);
+
+  return null;
 };
 
-const getNormalGridStyle = (tileCount: number): CSSProperties =>
-  NORMAL_GRID_STYLE_MAP[tileCount] || {
-    gridTemplateColumns: 'repeat(5, minmax(0, 1fr))',
-    gridAutoRows: 'minmax(180px, auto)',
-  };
-
-const getNormalGridClassName = (isScrollable: boolean): string =>
-  isScrollable ? NORMAL_GRID_SCROLLABLE_CLASS : NORMAL_GRID_COMPACT_CLASS;
+const RoomLayout = () => {
+  const { panel } = useRoom();
+  return (
+    <div className={`vmx-room live-room${panel ? ' panel-open' : ''}`}>
+      <LobbyAlerts />
+      <ConnectionAlert />
+      <LiveHeader />
+      <div className="live-body">
+        <Stage />
+        <SidePanel />
+      </div>
+      <MeetFooter />
+      <RoomDialogs />
+      <JoinCarryOver />
+    </div>
+  );
+};
 
 const DuringMeet = ({
   meetState,
@@ -79,7 +87,6 @@ const DuringMeet = ({
   meetingData?: any;
 }) => {
   const {
-    participantsListing,
     whiteBoardState,
     remoteTracks,
     participantsIds,
@@ -89,25 +96,29 @@ const DuringMeet = ({
     roomCode,
     localVideoTrack,
     localAudioTrack,
-    isUserSubtitlesOn,
     isScreenShareEnabled,
-    isSelfViewHidden,
+    clearPresentationFocus,
   } = useJitsi();
   const { user } = useUser();
+  const meetingSessionId = useMeetingSessionId();
+  const attendeeName =
+    [user?.user_info?.first_name, user?.user_info?.last_name].filter(Boolean).join(' ') ||
+    user?.guest_info?.name ||
+    '';
+  const attendeeEmail = user?.user_info?.email || user?.email || user?.guest_info?.email || '';
   const { socketEventsManager } = useSocketEvents();
   const meetingActorUuid = user?.uuid || user?.guest_info?.uuid;
-  const [widgetType, setWidgetType] = useState('');
-  const [isWhiteboardFullscreen, setIsWhiteboardFullscreen] = useState(false);
-  const whiteboardPanelRef = useRef<HTMLDivElement | null>(null);
   const whiteboardWasActiveRef = useRef(false);
   const isWhiteboardActive = Boolean(whiteBoardState?.isWhiteBoardopen);
-  const totalParticipantsCount = participantsListing?.length || 0;
-  const hasParticipants = totalParticipantsCount > 0;
-  const normalViewTileCount =
-    (isSelfViewHidden ? 0 : 1) + totalParticipantsCount + (isWhiteboardActive ? 1 : 0);
-  const isScrollableNormalGrid = normalViewTileCount > 9;
-  const normalGridClassName = getNormalGridClassName(isScrollableNormalGrid);
-  const normalGridStyle = getNormalGridStyle(normalViewTileCount);
+  /* Whiteboard strokes are synced for the whole meeting, not only while the
+     board is on screen. */
+  useWhiteboardSync();
+
+  /* The old gallery set currentActiveScreenShareId on a tile click. Pinning
+     is local now, so drop any stale click-focus (a real share is kept). */
+  useEffect(() => {
+    clearPresentationFocus();
+  }, []);
 
   useEffect(() => {
     const handleConfirmedUnload = (event: PageTransitionEvent) => {
@@ -165,25 +176,6 @@ const DuringMeet = ({
   }, [isWhiteboardActive, currentActiveScreenShareId, isScreenShareEnabled, viewType]);
 
   useEffect(() => {
-    if (currentActiveScreenShareId) {
-      setTimeout(() => {
-        setViewType('presentation');
-      }, 1000);
-    }
-  }, [currentActiveScreenShareId]);
-
-  useEffect(() => {
-    const onFullscreenChange = () => {
-      setIsWhiteboardFullscreen(Boolean(document.fullscreenElement));
-    };
-
-    document.addEventListener('fullscreenchange', onFullscreenChange);
-    return () => {
-      document.removeEventListener('fullscreenchange', onFullscreenChange);
-    };
-  }, []);
-
-  useEffect(() => {
     if (isRoomJoined && user?.uuid) {
       socketEventsManager?.emit(
         'user-presence-update',
@@ -213,6 +205,13 @@ const DuringMeet = ({
           jid: userID,
           meetingId: roomCode,
           userUuid: meetingActorUuid,
+          /* Who joined, so the meeting's attendee list can name them (a guest
+             or a colleague who came by link is not on the invite list). */
+          name: attendeeName,
+          email: attendeeEmail,
+          extension: user?.user_info?.extension || '',
+          type: user?.uuid ? 'USER' : 'GUEST',
+          sessionId: meetingSessionId,
         },
         (response: any) => {
           console.log('meeting-participant-user-insert:', response);
@@ -221,7 +220,7 @@ const DuringMeet = ({
     }
   }, [isRoomJoined, meetingActorUuid, user?.uuid]);
 
-  // Keep remote audio attached even when whiteboard view hides participant tiles.
+  // Keep remote audio attached whatever the stage shows (tiles come and go).
   useEffect(() => {
     const audioContainer = document.getElementById('RemoteAudioContainer');
     if (!audioContainer) return;
@@ -262,169 +261,21 @@ const DuringMeet = ({
     });
   }, [participantsIds, remoteTracks, viewType]);
 
-  const toggleWhiteboardFullscreen = async () => {
-    try {
-      if (document.fullscreenElement) {
-        await document.exitFullscreen();
-        return;
-      }
-
-      if (whiteboardPanelRef.current?.requestFullscreen) {
-        await whiteboardPanelRef.current.requestFullscreen();
-      }
-    } catch (err) {
-      console.log('Whiteboard fullscreen toggle failed', err);
-    }
-  };
-
-  const openPresentationMode = () => {
-    setViewType('presentation');
-  };
-
   return (
-    <div
-      className="w-full flex sm:flex-row xs:flex-col md:min-h-screen xs:min-h-0 overflow-hidden"
-      onClick={() => {
-        setWidgetType('');
-      }}
+    <RoomProvider
+      meetState={meetState}
+      apiMeetingData={apiMeetingData}
+      meetingData={meetingData}
+      viewType={viewType}
+      setViewType={setViewType}
     >
-      <LobbyAlerts />
-      <ConnectionAlert />
-      <div className="w-full sm:h-screen xs:h-auto flex flex-col relative min-h-0">
-        <MeetingHeader apiMeetingData={meetingData} meetState={meetState} />
-        <div
-          className={`flex h-[calc(100%_-_8.5rem)] py-3 bg-[#0b0d10] gap-4 min-h-0 ${isUserSubtitlesOn ? 'md:flex-row flex-col' : ''}`}
-        >
-          <div className={`${isUserSubtitlesOn ? 'flex-1 min-w-0 min-h-0' : 'w-full min-h-0'}`}>
-            {viewType === 'whiteboard' ? (
-              <div
-                className={`grid grid-rows-1 px-2 gap-4 w-full h-full min-h-0 ${!hasParticipants ? '' : 'grid-cols-5'}`}
-              >
-                <div className={hasParticipants ? 'col-span-4' : 'w-full h-full'}>
-                  <div ref={whiteboardPanelRef} className="relative w-full h-full">
-                    <Whiteboard />
-                    <button
-                      type="button"
-                      className="absolute top-2 right-2 z-30 bg-black/70 hover:bg-black/80 text-white text-xs px-2.5 py-1.5 rounded-md flex items-center gap-1 cursor-pointer"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggleWhiteboardFullscreen();
-                      }}
-                    >
-                      {isWhiteboardFullscreen ? (
-                        <Minimize className="w-3.5 h-3.5" />
-                      ) : (
-                        <Maximize className="w-3.5 h-3.5" />
-                      )}
-                      {isWhiteboardFullscreen ? 'Exit Full Screen' : 'Full Screen'}
-                    </button>
-                  </div>
-                </div>
-                {hasParticipants && (
-                  <div className="h-full min-h-0 overflow-y-auto pr-2">
-                    <div className="grid gap-4 h-fit min-h-0">
-                      <LocalTrackContainer
-                        isPersentingMode={true}
-                        forceTileLayout={hasParticipants}
-                        onPresentationClick={() => {
-                          setViewType('presentation');
-                        }}
-                        onTileClick={openPresentationMode}
-                      />
-                      <RemoteTrackContainer onTileClick={openPresentationMode} />
-                    </div>
-                  </div>
-                )}
-              </div>
-            ) : viewType === 'presentation' ? (
-              <div
-                className={`grid grid-rows-1 px-2 gap-4 w-full h-full min-h-0 ${!hasParticipants ? '' : 'grid-cols-5'}`}
-              >
-                {currentActiveScreenShareId ? (
-                  <PersentationTrackContainer extraClasses="col-span-4" />
-                ) : (
-                  <LocalTrackContainer
-                    extraClasses="col-span-4"
-                    forceTileLayout={hasParticipants}
-                  />
-                )}
-                {hasParticipants && (
-                  <div className="h-full min-h-0 overflow-y-auto pr-2">
-                    <div className="grid gap-4 h-fit min-h-0">
-                      {currentActiveScreenShareId && (
-                        <LocalTrackContainer
-                          isPersentingMode={true}
-                          forceTileLayout={hasParticipants}
-                        />
-                      )}
-                      {isWhiteboardActive && (
-                        <div
-                          className="bg-gray-900 rounded-xl aspect-video relative overflow-hidden min-h-0 min-w-0 cursor-pointer"
-                          onClick={() => {
-                            setViewType('whiteboard');
-                          }}
-                        >
-                          <Whiteboard />
-                          <div className="absolute inset-0 z-10 bg-black/10" />
-                          <div className="absolute top-2 right-2 z-20 bg-black/70 text-white text-xs px-2 py-1 rounded">
-                            Whiteboard
-                          </div>
-                        </div>
-                      )}
-                      <RemoteTrackContainer onTileClick={openPresentationMode} />
-                    </div>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div
-                className={`h-full min-h-0 w-full overflow-x-hidden ${isScrollableNormalGrid ? 'overflow-y-auto' : 'overflow-y-hidden'}`}
-              >
-                <div className={normalGridClassName} style={normalGridStyle}>
-                  {!isSelfViewHidden && (
-                    <LocalTrackContainer
-                      onTileClick={openPresentationMode}
-                      forceTileLayout={normalViewTileCount > 1}
-                    />
-                  )}
-                  {isWhiteboardActive && (
-                    <div
-                      className="bg-gray-900 rounded-xl aspect-video relative flex items-center justify-center overflow-hidden w-full h-full min-h-0 min-w-0 cursor-pointer"
-                      onClick={() => {
-                        setViewType('whiteboard');
-                      }}
-                    >
-                      <Whiteboard />
-                      <div className="absolute inset-0 z-10 bg-black/10" />
-                      <div className="absolute top-2 right-2 z-20 bg-black/70 text-white text-xs px-2 py-1 rounded">
-                        Whiteboard
-                      </div>
-                    </div>
-                  )}
-                  {participantsListing?.length > 0 && (
-                    <RemoteTrackContainer onTileClick={openPresentationMode} />
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-          {isUserSubtitlesOn ? (
-            <div className="w-full md:w-[360px] md:min-w-[320px] h-full bg-gray-900 rounded-xl border border-gray-700 overflow-hidden">
-              <Subtitles />
-            </div>
-          ) : null}
-        </div>
-        <MeetFooter
-          apiMeetingData={apiMeetingData}
-          meetState={meetState}
-          setWidgetType={setWidgetType}
-          widgetType={widgetType}
-          setViewType={setViewType}
-          viewType={viewType}
-        />
-        <div id="RemoteAudioContainer" className="hidden" />
-      </div>
-    </div>
+      <RoomLayout />
+      {/* Outside the room layout so it is mounted before any tile and never
+          re-created by a layout change. */}
+      <div id="RemoteAudioContainer" hidden />
+      {/* Browser speech captions + transcript history for the whole call. */}
+      <LiveCaptions />
+    </RoomProvider>
   );
 };
 

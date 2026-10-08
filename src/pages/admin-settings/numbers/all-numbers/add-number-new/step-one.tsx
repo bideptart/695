@@ -681,19 +681,20 @@ const StepOne = ({
           {/* The Fax Yes/No question used to sit here.
 
               It asked which number, and never asked for whom - so a fax line
-              bought here landed on whoever happened to be signed in, and the
-              person who actually needed it had to be found and assigned by
-              hand afterwards. Fax attaches to a person, so it is now bought
-              from that person's row: People > (person) > Add a fax line.
+              bought here landed on whoever happened to be signed in. Fax
+              attaches to a person and needs a fax licence, so it is added from
+              its own dialog: "Add fax line" on Numbers, or People > (person) >
+              Add a fax line (docs/FAX-LICENCE-MODEL.md).
 
               The fax branches further down this file are NOT removed. They are
-              reached only when `isFaxNumber` is true, which nothing here can
-              now make it, so they are inert - and leaving them inert is the
-              cheaper, safer state than unpicking forty-two conditionals out of
-              a step that also sells every voice number we have. Restoring the
-              question is this block coming back; branch
-              `backup/fax-radio-in-wizard` carries the last version that had
-              it. */}
+              reached only when `isFaxNumber` is true, and the wizard no longer
+              passes it at all, so they are inert - a number search and some
+              wording, with nothing behind them that can charge a card or order
+              a number: the wizard's fax reservation, its fax price and the
+              checkout's fax purchase have all been taken out. Leaving them
+              inert is the cheaper, safer state than unpicking forty-two
+              conditionals out of a step that also sells every voice number we
+              have. */}
 
           {/* Says what answering "Yes" just bought you.
 

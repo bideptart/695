@@ -15,6 +15,27 @@ export const csvValue = (value: CsvCell): string => {
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 };
 
+/* A cell a spreadsheet will not run.
+ *
+ * Excel, Sheets and LibreOffice treat a cell that begins with `=`, `+`, `-` or
+ * `@` as a formula, and a formula in a file somebody was sent can read the
+ * rest of the sheet or reach out to another machine. Anything a customer or a
+ * caller can put a value into - a name, a label, a number that arrives from
+ * outside - can begin with one of those. So text that does is written with an
+ * apostrophe in front, which makes the cell text. Some spreadsheets show the
+ * apostrophe; that is the price of the cell not being run. A tab or a carriage
+ * return in front gets the same, because some spreadsheets skip them before
+ * looking for the `=`.
+ *
+ * A real number is left alone: -1.5 is a figure, not a formula, and with an
+ * apostrophe it would stop adding up. Only a JavaScript number counts - a
+ * number that arrives as text is treated as text.
+ */
+export const csvSafeCell = (value: CsvCell): CsvCell => {
+  if (typeof value !== 'string') return value;
+  return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+};
+
 export const csvText = (head: CsvCell[], rows: CsvCell[][]): string =>
   [head, ...rows].map((row) => row.map(csvValue).join(',')).join('\n');
 

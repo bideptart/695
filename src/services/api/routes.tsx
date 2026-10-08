@@ -460,9 +460,29 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/fax/reserve-did-number',
   },
-  FAX_BUY_DID_NUMBERS: {
+  /* A fax line is added with a fax licence (docs/FAX-LICENCE-MODEL.md). The
+     old combined purchase, /api/fax/buy-did-numbers, is retired on the server
+     and has no route here on purpose: nothing in the portal may call it. */
+  FAX_LICENCE: {
     METHOD: 'POST',
-    URL: '/api/fax/buy-did-numbers',
+    URL: '/api/fax/licence',
+  },
+  FAX_ASSIGN_LINE: {
+    METHOD: 'POST',
+    URL: '/api/fax/assign-line',
+  },
+  FAX_REASSIGN_LINE: {
+    METHOD: 'POST',
+    URL: '/api/fax/reassign-line',
+  },
+  FAX_USAGE: {
+    METHOD: 'POST',
+    URL: '/api/fax/usage',
+  },
+  /* A company's fax history, a row per fax (docs/FAX-ROUND-3.md, section C). */
+  FAX_LEDGER: {
+    METHOD: 'POST',
+    URL: '/api/fax/ledger',
   },
   DID_BILLING_DETAILS: {
     METHOD: 'POST',
@@ -2092,5 +2112,11 @@ export const routes = {
   SMS_TEMPLATE_DELETE: {
     METHOD: 'POST',
     URL: '/api/v1/sms/template/delete',
+  },
+  /* Unauthenticated default-api webhook that links an uploaded meeting
+     recording (media type video_recording) to its meeting in video-api. */
+  MEETING_RECORDING_WEBHOOK: {
+    METHOD: 'POST',
+    URL: '/api/v1/webhook/meeting/save-recording',
   },
 };

@@ -6,6 +6,7 @@ import OrderSummary from '../order-summary';
 import PaymentScreen from '@/components/payment';
 import { KeyRound, Mail, Users } from 'lucide-react';
 import { INVITE_RESEND_WHERE } from '@/lib/server-enforcement-truth';
+import { PASSWORD_RULE_TEXT } from '../schema';
 
 /* The three ways somebody can end up with a password, as cards rather than a
    bare radio list. Each one is a decision about what the new person receives,
@@ -42,7 +43,7 @@ const PASSWORD_OPTIONS = [
     icon: Users,
     title: 'Set one password for everyone',
     blurb:
-      'You tell them the password yourself. They also get the invite link, in case they want to choose their own.',
+      'You tell them the password yourself. They can sign in with it once they accept the invite, which they get by e-mail.',
     tag: '',
   },
   {
@@ -50,7 +51,8 @@ const PASSWORD_OPTIONS = [
     id: 'password-individual',
     icon: KeyRound,
     title: 'Set a password for each person',
-    blurb: 'You tell each person their password yourself. They also get the invite link.',
+    blurb:
+      'You tell each person their password yourself. They can sign in with it once they accept the invite, which they get by e-mail.',
     tag: '',
   },
 ];
@@ -96,7 +98,7 @@ const SetupOption = ({
                  Falls back to "Pay" until the price has been worked out. */
               submitButtonText={
                 paymentProps?.totalDue
-                  ? `Pay $${Number(paymentProps.totalDue).toFixed(2)} USD`
+                  ? `Pay $${Number(paymentProps.totalDue).toFixed(2)} ${paymentProps?.totalCurrency || 'USD'}`
                   : 'Pay'
               }
             />
@@ -182,10 +184,7 @@ const SetupOption = ({
                       {/* The rules, before they are broken. They were only ever
                           shown as errors, one rule at a time, so setting a password
                           could fail five times running. 30 is the server's limit. */}
-                      <p className="mcm-pw-rules md:col-span-2">
-                        8 to 30 characters, with an upper and a lower case letter, a number and one
-                        of @ $ ! % * ? &amp;. No spaces.
-                      </p>
+                      <p className="mcm-pw-rules md:col-span-2">{PASSWORD_RULE_TEXT}</p>
                     </div>
                   ) : null}
 
@@ -231,8 +230,7 @@ const SetupOption = ({
                           read as a note about the passwords rather than running
                           into the Person / Password labels above them. */}
                       <p className="mcm-pw-rules">
-                        Each password: 8 to 30 characters, with an upper and a lower case letter, a
-                        number and one of @ $ ! % * ? &amp;. No spaces.
+                        Each password: {PASSWORD_RULE_TEXT} It cannot be the person&apos;s e-mail address.
                       </p>
                     </div>
                   ) : null}

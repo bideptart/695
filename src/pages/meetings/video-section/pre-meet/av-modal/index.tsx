@@ -1,24 +1,59 @@
-import { SpeakerLine } from '@/assets/icons';
-import CustomAvatar from '@/components/custom/custom-avatar';
-import CustomSelect from '@/components/custom/custom-select';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import '@/styles/video-redesign.css';
+import '../../room.css';
 import { useJitsi } from '@/hooks/use-jitsi';
 import { useUser } from '@/hooks/use-user';
 import { validateMeetingPassword } from '@/services/api';
-import { yupResolver } from '@hookform/resolvers/yup';
+import { getVirtualBackgroundList } from '@/services/jitsi/virtual-background/constants';
+import { toggleBackgroundEffect } from '@/services/jitsi/virtual-background/toggleBackgroundsEffect';
 import { useMutation } from '@tanstack/react-query';
-import { VideoIcon } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { useForm } from 'react-hook-form';
-import * as yup from 'yup';
+import {
+  Check,
+  Copy,
+  Headphones,
+  Image as ImageIcon,
+  KeyRound,
+  Maximize2,
+  Mic,
+  MicOff,
+  Minimize2,
+  Video,
+  VideoOff,
+  Volume2,
+} from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { describeMediaError } from '../../utils';
-import MeetingShell from '../../meeting-shell';
+import { BackgroundPicker } from '../../during-meet/meet-footer/widgets/VirtualBackgroundModal';
+import { copyToClipboard, initialsOf, meetingLinkFor } from '../../during-meet/room-utils';
+import { joinPrefs } from '../../room-prefs';
+import { playTestTone, useStreamLevel } from '@/lib/media-preview';
+import { AUTOJOIN_PARAM, takeJoinPrefs, type MeetingJoinPrefs } from '@/lib/meeting-join-prefs';
+import { DEFAULT_ADJUSTMENTS, mediaPrefs } from '@/lib/meeting-media-prefs';
 
 let removeListener: any = () => null;
-type AVStep = 'av_setup' | 'password_gate' | '';
+
+/* Choices handed over by the Meetings page's join popup (?autojoin=1). Read
+   once per meeting code and kept here, so a second render cannot lose them. */
+let autoJoinCache: { code: string; prefs: MeetingJoinPrefs | null } | null = null;
+const readAutoJoinPrefs = (): MeetingJoinPrefs | null => {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get(AUTOJOIN_PARAM) !== '1') return null;
+  const code = params.get('meetCode') || '';
+  if (!code) return null;
+  if (autoJoinCache?.code !== code) {
+    autoJoinCache = { code, prefs: takeJoinPrefs(code) };
+    /* Video Enhancements from the popup, in place before the room creates its
+       tracks (noise suppression, HD, adjustments, mirror). */
+    const media = autoJoinCache.prefs?.media;
+    if (media) {
+      Object.assign(mediaPrefs, media, {
+        adjustments: { ...DEFAULT_ADJUSTMENTS, ...(media.adjustments || {}) },
+      });
+    }
+  }
+  return autoJoinCache.prefs;
+};
 
 const getFriendlyPasswordError = (error: any) => {
   const safeParseJson = (value: string) => {
@@ -75,22 +110,48 @@ const getFriendlyPasswordError = (error: any) => {
   return 'Unable to validate meeting password right now.';
 };
 
+const METER_BARS = 10;
+
+
+/*
+ * Pre-join lobby (prototype Start Meeting / pre-join, spec 1.7-1.8): camera
+ * preview with mic/camera toggles and backgrounds, device pickers with a live
+ * mic meter, the password when the meeting needs one, then join.
+ *
+ * Every readiness rule of the old screen is kept: join waits for the
+ * presence socket, the XMPP connection, an identity and the 3.5s setup
+ * settle; a stalled setup says what it is waiting for; the preview is torn
+ * down only after a successful join.
+ */
 const AVModal = ({ meetState, setMeetState }: { meetState: any; setMeetState: any }) => {
   const { user } = useUser();
+  const navigate = useNavigate();
   const meetingActorUuid = user?.uuid || user?.guest_info?.uuid || '';
   const { isSocketConnected } = useSocketEvents();
-  const [entryStep, setEntryStep] = useState<AVStep>('av_setup');
   const [meetingPassword, setMeetingPassword] = useState('');
   const [passwordError, setPasswordError] = useState('');
-  const [pendingJoinAction, setPendingJoinAction] = useState<{ withVideo: boolean } | null>(null);
   const [isJoining, setIsJoining] = useState(false);
   const [isSetupComplete, setIsSetupComplete] = useState(false);
   const [mediaError, setMediaError] = useState('');
+  const [linkCopied, setLinkCopied] = useState(false);
+  const [speakerTest, setSpeakerTest] = useState<'' | 'playing' | 'done' | 'failed'>('');
+  const [backgroundList, setBackgroundList] = useState<any[]>([]);
+  const [isStageFull, setIsStageFull] = useState(false);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   /* Setup waits on the presence socket and on having an identity, and both can
      simply never arrive. Before this the join buttons sat disabled reading
      "Connecting…" for as long as the tab was left open, with nothing saying
      what was being waited for or that anything was wrong. */
   const [isSetupStalled, setIsSetupStalled] = useState(false);
+  /* pending: joining by itself with the popup's choices; failed: show this
+     screen as usual (password needed, setup stalled, join refused, or the
+     person cancelled). */
+  const [autoPrefs] = useState(readAutoJoinPrefs);
+  const [autoState, setAutoState] = useState<'idle' | 'pending' | 'failed' | 'done'>(
+    autoPrefs ? 'pending' : 'idle',
+  );
+  const autoTriedRef = useRef(false);
 
   useEffect(() => {
     if (isSetupComplete) {
@@ -120,24 +181,6 @@ const AVModal = ({ meetState, setMeetState }: { meetState: any; setMeetState: an
   const displayLastName = user?.user_info?.last_name || guestLastName || '';
   const displayName = `${displayFirstName} ${displayLastName}`.trim();
 
-  const validationSchema = yup.object().shape({
-    name: meetState?.isGuest ? yup.string().required('Name is required') : yup.string(),
-    audio_device: yup.mixed(),
-    video_device: yup.mixed(),
-    speaker_device: yup.mixed(),
-  });
-
-  const { watch, setValue } = useForm({
-    mode: 'all',
-    defaultValues: {
-      name: '',
-      audio_device: null,
-      video_device: null,
-      speaker_device: null,
-    },
-    resolver: yupResolver(validationSchema),
-  });
-
   const { mutateAsync: validateMeetingPasswordMutate, isPending: isValidatingPassword } =
     useMutation({
       mutationFn: validateMeetingPassword,
@@ -147,12 +190,11 @@ const AVModal = ({ meetState, setMeetState }: { meetState: any; setMeetState: an
   const {
     errors,
     AVVideoTrack,
+    AVAudioTrack,
     devices,
     isTestingMic,
     handleTestMic,
-    isRoomJoined,
     joinMeetHandler,
-    updateLocalVideoTrack,
     destroyAVTracks,
     handleAVVideoPreview,
     handleAVAudioPreview,
@@ -161,10 +203,36 @@ const AVModal = ({ meetState, setMeetState }: { meetState: any; setMeetState: an
     cameraDeviceId,
     micDeviceId,
     speakerDeviceId,
+    setCameraDeviceId,
+    setMicDeviceId,
+    setSpeakerDeviceId,
     isAVVideoMuted,
+    isAVAudioMuted,
+    muteAVVideoTrack,
+    muteAVAudioTrack,
     isHost,
     isJitsiConnection,
+    virtualBackgroundOptions,
+    setVirtualBackgroundOptions,
   } = useJitsi();
+
+  /* After initializeSystemAVConfig, which fills in default devices from a
+     snapshot of state: applied any earlier, the popup's choices would be
+     overwritten by those defaults. Devices that have gone away are skipped. */
+  const applyAutoJoinPrefs = async () => {
+    if (!autoPrefs) return;
+    try {
+      const all = await navigator.mediaDevices.enumerateDevices();
+      const has = (kind: MediaDeviceKind, id?: string) =>
+        Boolean(id) && all.some((d) => d.kind === kind && d.deviceId === id);
+      if (has('audioinput', autoPrefs.micId)) setMicDeviceId(autoPrefs.micId);
+      if (has('videoinput', autoPrefs.camId)) setCameraDeviceId(autoPrefs.camId);
+      if (has('audiooutput', autoPrefs.speakerId)) setSpeakerDeviceId(autoPrefs.speakerId);
+    } catch {
+      // Keep the defaults.
+    }
+    if (autoPrefs.background) setVirtualBackgroundOptions(autoPrefs.background);
+  };
 
   useEffect(() => {
     navigator.mediaDevices
@@ -179,14 +247,20 @@ const AVModal = ({ meetState, setMeetState }: { meetState: any; setMeetState: an
         });
         (async () => {
           removeListener = await initializeSystemAVConfig();
+          await applyAutoJoinPrefs();
         })();
       })
       .catch((err) => {
         setMediaError(describeMediaError(err));
         (async () => {
           removeListener = await initializeSystemAVConfig();
+          await applyAutoJoinPrefs();
         })();
       });
+
+    getVirtualBackgroundList().then((response: any) => {
+      if (response?.status === 200) setBackgroundList(response.data || []);
+    });
 
     return () => {
       destroyAVTracks();
@@ -194,6 +268,9 @@ const AVModal = ({ meetState, setMeetState }: { meetState: any; setMeetState: an
     };
   }, []);
 
+  /* The device pickers drive these three effects: changing a select sets the
+     context's device id, which rebuilds the preview track (or routes audio
+     output) exactly as the old screen meant to. */
   useEffect(() => {
     handleAVVideoPreview();
   }, [cameraDeviceId]);
@@ -206,84 +283,98 @@ const AVModal = ({ meetState, setMeetState }: { meetState: any; setMeetState: an
     handleChangeSpeakerDevice();
   }, [speakerDeviceId]);
 
-  useEffect(() => {
-    if (AVVideoTrack && Object.keys(AVVideoTrack).length > 0) {
-      const video: any = document.querySelector('#avPreviewVideo');
-      if (!video) return;
-
-      try {
-        video.srcObject = AVVideoTrack?.stream;
-        const vidPromise = video?.play();
-        if (vidPromise !== undefined) {
-          vidPromise
-            .then(() => {
-              video?.play();
-            })
-            .catch(() => {
-              video?.pause();
-            });
-        }
-      } catch (err) {
-        console.log('AV MODAL', err);
-      }
+  const attachPreview = () => {
+    const video = videoRef.current;
+    if (!video || !AVVideoTrack?.stream) return;
+    try {
+      video.srcObject = AVVideoTrack.stream;
+      const vidPromise = video.play();
+      if (vidPromise !== undefined) vidPromise.catch(() => video.pause());
+    } catch (err) {
+      console.warn('AV MODAL', err);
     }
-  }, [AVVideoTrack, isAVVideoMuted]);
-
-  useEffect(() => {
-    if (devices) {
-      setValue('audio_device', {
-        label: devices?.micDevices?.[0]?.label,
-        value: devices?.micDevices?.[0]?.deviceId,
-      });
-      setValue('video_device', {
-        label: devices?.cameraDevices?.[0]?.label,
-        value: devices?.cameraDevices?.[0]?.deviceId,
-      });
-      setValue('speaker_device', {
-        label: devices?.speakerDevices?.[0]?.label,
-        value: devices?.speakerDevices?.[0]?.deviceId,
-      });
-    }
-  }, [devices]);
-
-  const continueHandle = async () => {
-    await updateLocalVideoTrack();
-    // await updateLocalAudioTrack();
-    // closeWidget();
   };
 
-  const proceedToJoinMeeting = async ({ withVideo = false }: { withVideo?: boolean }) => {
-    if (isJoining || !isSocketConnected || !isJitsiConnection || !meetingActorUuid || !isSetupComplete)
-      return;
+  const hasPreview = Boolean(
+    AVVideoTrack?.stream?.active && !errors?.['avVideo'] && !mediaError && !isAVVideoMuted,
+  );
+
+  useEffect(() => {
+    if (hasPreview) attachPreview();
+  }, [AVVideoTrack, isAVVideoMuted, hasPreview]);
+
+  /* The chosen background follows the preview track (a camera change makes
+     a new one) and is re-applied to the real camera once in the call. */
+  const appliedPreviewRef = useRef<any>(null);
+  useEffect(() => {
+    if (!AVVideoTrack || appliedPreviewRef.current === AVVideoTrack) return;
+    appliedPreviewRef.current = AVVideoTrack;
+    if (!virtualBackgroundOptions?.backgroundEffectEnabled) return;
+    void toggleBackgroundEffect(virtualBackgroundOptions, AVVideoTrack).then(attachPreview);
+  }, [AVVideoTrack]);
+
+  const pickBackground = async (options: any) => {
+    setVirtualBackgroundOptions(options);
+    if (!AVVideoTrack) return;
+    await toggleBackgroundEffect(options, AVVideoTrack);
+    attachPreview();
+  };
+
+  useEffect(() => {
+    const onChange = () => setIsStageFull(document.fullscreenElement === stageRef.current);
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+
+  const toggleStageFullscreen = async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await stageRef.current?.requestFullscreen?.();
+    } catch (err) {
+      console.warn('Preview fullscreen failed', err);
+    }
+  };
+
+  const micLevel = useStreamLevel(AVAudioTrack?.stream, Boolean(AVAudioTrack) && !isAVAudioMuted);
+  const litBars = Math.round(micLevel * METER_BARS);
+
+  const isPasswordValidationRequired = Boolean(
+    meetState?.isPasswordRequired && !meetState?.isPasswordAuth && !isHost,
+  );
+
+  const proceedToJoinMeeting = async ({
+    withVideo = false,
+    micOff,
+  }: {
+    withVideo?: boolean;
+    micOff?: boolean;
+  }): Promise<boolean> => {
+    if (
+      isJoining ||
+      !isSocketConnected ||
+      !isJitsiConnection ||
+      !meetingActorUuid ||
+      !isSetupComplete
+    )
+      return false;
     try {
       setIsJoining(true);
+      /* The Jitsi join always starts with the mic live; the room mutes it
+         straight after if it was off here. */
+      joinPrefs.micOff = micOff ?? Boolean(isAVAudioMuted);
       const didJoin = await joinMeetHandler(meetState?.meetName, { withVideo });
       /* Only tear the preview down once we are actually in. Doing it
          unconditionally meant a failed join also killed the camera, so the
          screen you were left on could no longer show you yourself either. */
       if (didJoin) destroyAVTracks();
+      else joinPrefs.micOff = false;
+      return didJoin;
     } finally {
       setIsJoining(false);
     }
   };
 
-  const handleSubmitForm = async ({ withVideo = false }: { withVideo?: boolean }) => {
-    if (isJoining) return;
-    const isPasswordValidationRequired = Boolean(
-      meetState?.isPasswordRequired && !meetState?.isPasswordAuth && !isHost,
-    );
-
-    if (isPasswordValidationRequired) {
-      setPendingJoinAction({ withVideo });
-      setPasswordError('');
-      setEntryStep('password_gate');
-      return;
-    }
-
-    await proceedToJoinMeeting({ withVideo });
-  };
-
-  const handleValidateMeetingPassword = async () => {
+  const handleValidateMeetingPassword = async (withVideo: boolean) => {
     const password = meetingPassword.trim();
     const meetingId = String(meetState?.meetUniqueKey || '').trim();
 
@@ -300,299 +391,505 @@ const AVModal = ({ meetState, setMeetState }: { meetState: any; setMeetState: an
     try {
       await validateMeetingPasswordMutate({ meetingId, password });
       setPasswordError('');
-      setEntryStep('');
       setMeetingPassword('');
       setMeetState((prev: any) => ({ ...prev, isPasswordAuth: true }));
-
-      const pendingAction = pendingJoinAction || { withVideo: false };
-      setPendingJoinAction(null);
-      await proceedToJoinMeeting({ withVideo: pendingAction.withVideo });
+      await proceedToJoinMeeting({ withVideo });
     } catch (error: any) {
       setPasswordError(getFriendlyPasswordError(error));
     }
   };
 
-  const handleBackFromPasswordGate = () => {
-    setEntryStep('av_setup');
-    setPasswordError('');
-    setMeetingPassword('');
-    setPendingJoinAction(null);
+  const handleSubmitForm = async ({ withVideo = false }: { withVideo?: boolean }) => {
+    if (isJoining) return;
+    if (isPasswordValidationRequired) {
+      setPasswordError('');
+      await handleValidateMeetingPassword(withVideo);
+      return;
+    }
+    await proceedToJoinMeeting({ withVideo });
   };
 
   /* isSocketConnected is the app's own presence socket. Joining needs the XMPP
      connection to the meeting server, which is a different thing entirely, and
      was never checked - so the buttons went live while a join could still do
      nothing at all. */
-  const isReadyToJoin = isSocketConnected && isJitsiConnection && meetingActorUuid && isSetupComplete;
-  const isJoinBlocked = isJoining || !isReadyToJoin;
+  const isReadyToJoin =
+    isSocketConnected && isJitsiConnection && meetingActorUuid && isSetupComplete;
+  const isJoinBlocked = isJoining || isValidatingPassword || !isReadyToJoin;
   const joinButtonLabel = (fallback: string) =>
     !isReadyToJoin
       ? 'Connecting…'
-      : isJoining
-        ? 'Joining…'
-        : fallback;
+      : isValidatingPassword
+        ? 'Checking password…'
+        : isJoining
+          ? 'Joining…'
+          : fallback;
+
+  const meetingId = String(meetState?.meetUniqueKey || '');
+  const meetingLink = meetingLinkFor(meetingId);
+  const copyLink = async () => {
+    if (await copyToClipboard(meetingLink)) {
+      setLinkCopied(true);
+      window.setTimeout(() => setLinkCopied(false), 2000);
+    }
+  };
+
+  const testSpeaker = async () => {
+    setSpeakerTest('playing');
+    const ok = await playTestTone(speakerDeviceId);
+    setSpeakerTest(ok ? 'done' : 'failed');
+  };
+
+  const canPreviewVideo = !errors?.['avVideo'] && !mediaError;
+  const cameraOn = canPreviewVideo && !isAVVideoMuted && Boolean(AVVideoTrack);
+  /* "Join Meeting" brings the camera unless it was switched off here (or is
+     unusable); "Join with mic only" never does. */
+  const wantsVideo = canPreviewVideo && !isAVVideoMuted;
+  const selectedBackground =
+    !virtualBackgroundOptions?.backgroundEffectEnabled ||
+    !virtualBackgroundOptions?.selectedThumbnail
+      ? 'none'
+      : String(virtualBackgroundOptions.selectedThumbnail);
+
+  const cancel = () => navigate(user?.uuid ? '/video' : '/');
+
+  const micStatus = !AVAudioTrack
+    ? { text: 'No microphone', tone: 'bad' }
+    : isAVAudioMuted
+      ? { text: 'Muted', tone: 'bad' }
+      : micLevel > 0.08
+        ? { text: 'Mic is working', tone: 'good' }
+        : { text: 'Say something to test', tone: '' };
+
+  /* Auto-join from the Meetings page popup: go in as soon as the connection is
+     ready, with the mic/camera chosen there. Anything that needs a person -
+     a password, a stalled setup, a refused join - drops back to this screen. */
+  useEffect(() => {
+    if (autoState !== 'pending' || autoTriedRef.current) return;
+    if (isPasswordValidationRequired || mediaError || isSetupStalled) {
+      setAutoState('failed');
+      return;
+    }
+    if (!isReadyToJoin) return;
+    autoTriedRef.current = true;
+    void (async () => {
+      const ok = await proceedToJoinMeeting({
+        withVideo: Boolean(autoPrefs?.camOn) && canPreviewVideo,
+        micOff: !autoPrefs?.micOn,
+      });
+      setAutoState(ok ? 'done' : 'failed');
+    })();
+  }, [autoState, isReadyToJoin, isPasswordValidationRequired, mediaError, isSetupStalled]);
+
+  if (autoState === 'pending' || autoState === 'done') {
+    return (
+      <div className="vmx-room vmx-lobby-page">
+        <div className="lobby-card lobby-autojoin" role="status" aria-live="polite">
+          <span className="lobby-header-icon" aria-hidden="true">
+            <Video className="h-5 w-5" />
+          </span>
+          <h1 className="lobby-title">Joining {meetState?.meetName || 'the meeting'}…</h1>
+          <p className="lobby-sub">Using the microphone, camera and background you picked.</p>
+          <span className="lobby-autojoin-spinner" aria-hidden="true" />
+          <button type="button" className="live-btn" onClick={() => setAutoState('failed')}>
+            Show join options
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <MeetingShell
-      status={entryStep === 'password_gate' ? 'Protected meeting' : 'Before you join'}
-      meetingName={meetState?.meetName}
-      hostName={meetState?.hostName}
-      meetingCode={meetState?.meetUniqueKey}
-      width={entryStep === 'password_gate' ? 'narrow' : 'wide'}
-    >
-      {entryStep === 'av_setup' ? (
-        <div className="flex flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-          <div className="grid gap-5 p-4 sm:p-5 md:grid-cols-2">
-            <div className="flex flex-col gap-2">
-              <div className="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-xl bg-[#161a21] text-white">
-                {errors?.['avVideo'] || mediaError || !AVVideoTrack?.stream?.active ? (
-                  <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-8 text-center text-sm leading-6 text-white">
-                    {mediaError ? (
-                      mediaError
-                    ) : errors?.['avVideo'] ? (
-                      'Camera preview is unavailable. Check your camera permissions and that no other app is using it.'
-                    ) : (
-                      <CustomAvatar name={displayName || 'Guest'} size="120" />
-                    )}
-                  </div>
-                ) : (
-                  <video
-                    style={{ transform: 'rotateY(180deg)' }}
-                    className="pointer-events-none h-full w-full object-cover"
-                    autoPlay
-                    playsInline
-                    id="avPreviewVideo"
-                  ></video>
-                )}
-                {/* Your own name on your own tile, the way it appears to
-                    everybody else once you are in the meeting. */}
-                <span className="absolute bottom-2 left-2 max-w-[70%] truncate rounded-md bg-black/55 px-2 py-1 text-xs font-medium text-white">
-                  {displayName || 'Guest'}
-                </span>
-              </div>
-              <p className="text-xs text-gray-500">
-                This preview is only visible to you. Nobody in the meeting sees it until you join.
+    <div className="vmx-room vmx-lobby-page">
+      <div className="lobby-card" role="region" aria-labelledby="lobbyTitle">
+        <div className="lobby-head">
+          <div className="lobby-brand-col">
+            <span className="lobby-header-icon" aria-hidden="true">
+              <Video className="h-5 w-5" />
+            </span>
+            <div className="min-w-0">
+              <h1 className="lobby-title" id="lobbyTitle">
+                Ready to join?
+              </h1>
+              <p className="lobby-sub live-ellipsis">
+                {meetState?.meetName || 'Meeting'}
+                {meetState?.hostName ? ` · Hosted by ${meetState.hostName}` : ''}
               </p>
-            </div>
-
-            <div className="flex flex-col gap-4">
-              <div className="flex flex-col gap-0.5">
-                <h2 className="text-base font-semibold text-gray-900">Audio &amp; video</h2>
-                <p className="text-xs text-gray-500">
-                  Pick the devices you want to use, then join the meeting.
-                </p>
-              </div>
-
-              <CustomSelect
-                label="Microphone"
-                value={watch('audio_device')}
-                handleChange={(e) => {
-                  setValue('audio_device', e);
-                }}
-                placeholder="Select audio device"
-                options={
-                  devices &&
-                  devices?.micDevices &&
-                  devices?.micDevices?.length &&
-                  devices?.micDevices?.map((item: any) => ({
-                    id: item.deviceId,
-                    label: item.label,
-                    value: item.deviceId,
-                  }))
-                }
-              />
-
-              <CustomSelect
-                label="Camera"
-                placeholder="Select video device"
-                options={
-                  devices &&
-                  devices?.cameraDevices &&
-                  devices?.cameraDevices?.length &&
-                  devices?.cameraDevices?.map((item: any) => ({
-                    id: item.deviceId,
-                    label: item.label,
-                    value: item.deviceId,
-                  }))
-                }
-                value={watch('video_device')}
-                handleChange={(e) => {
-                  setValue('video_device', e);
-                }}
-              />
-
-              <CustomSelect
-                label="Speaker"
-                placeholder="Select speaker device"
-                options={
-                  devices &&
-                  devices?.speakerDevices &&
-                  devices?.speakerDevices?.length &&
-                  devices?.speakerDevices?.map((item: any) => ({
-                    id: item.deviceId,
-                    label: item.label,
-                    value: item.deviceId,
-                  }))
-                }
-                value={watch('speaker_device')}
-                handleChange={(e) => {
-                  setValue('speaker_device', e);
-                }}
-              />
-
-              <div className="flex flex-col gap-1">
-                <Label>Mic test</Label>
-                <Button type="button" variant={'outline'} onClick={handleTestMic}>
-                  {isTestingMic ? 'Say Hi — you will hear your voice' : 'Start test'}
-                </Button>
-              </div>
             </div>
           </div>
-
-          {mediaError && (
-            <div className="mx-4 mb-4 flex flex-col items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 sm:mx-5 sm:mb-5">
-              <p className="text-sm text-red-700">{mediaError}</p>
-              <Button
+          {meetingId ? (
+            <div className="lobby-meta">
+              <span className="lobby-id-badge" title={meetingId}>
+                ID <strong>{meetingId}</strong>
+              </span>
+              <button
                 type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => window.location.reload()}
+                className="live-btn live-btn-sm"
+                onClick={copyLink}
+                aria-label="Copy meeting link"
               >
-                Reload
-              </Button>
-              <p className="text-xs text-gray-500">
-                You can still join with audio only if a microphone is available.
-              </p>
+                {linkCopied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                {linkCopied ? 'Copied' : 'Copy link'}
+              </button>
             </div>
-          )}
+          ) : null}
+        </div>
 
-          {isSetupStalled && !isSetupComplete && (
-            <div className="mx-4 mb-4 flex flex-col items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 sm:mx-5 sm:mb-5">
-              <p className="text-sm text-amber-800">
-                {!isSocketConnected
-                  ? 'Still connecting to the server. Check your network, then reload.'
-                  : !isJitsiConnection
-                    ? 'Still connecting to the meeting server. Check your network, then reload.'
+        <div className="lobby-body">
+          <div className="lobby-left">
+            <div className="lobby-stage" ref={stageRef}>
+              {hasPreview ? (
+                <video
+                  ref={videoRef}
+                  className="lobby-video"
+                  autoPlay
+                  playsInline
+                  muted
+                  id="avPreviewVideo"
+                />
+              ) : (
+                <div className="lobby-avatar" role="status">
+                  {mediaError ? (
+                    mediaError
+                  ) : errors?.['avVideo'] ? (
+                    'Camera preview is unavailable. Check your camera permissions and that no other app is using it.'
+                  ) : (
+                    <>
+                      <span className="camera-off-avatar">
+                        {initialsOf(displayName || 'Guest')}
+                      </span>
+                      <span>{isAVVideoMuted ? 'Your camera is off' : 'Starting camera…'}</span>
+                    </>
+                  )}
+                </div>
+              )}
+              <span className="lobby-glass lobby-cam-badge">
+                <span className={`status-dot-sm${cameraOn ? ' good' : ' bad'}`} />
+                {cameraOn ? 'Camera is on' : 'Camera is off'}
+              </span>
+              <button
+                type="button"
+                className="lobby-glass lobby-fullscreen-btn"
+                onClick={toggleStageFullscreen}
+                aria-label={isStageFull ? 'Exit full screen preview' : 'Full screen preview'}
+              >
+                {isStageFull ? (
+                  <Minimize2 className="h-4 w-4" />
+                ) : (
+                  <Maximize2 className="h-4 w-4" />
+                )}
+              </button>
+              <span className="lobby-glass lobby-name-badge">{displayName || 'Guest'}</span>
+              <div className="lobby-preview-controls" role="group" aria-label="Preview controls">
+                <button
+                  type="button"
+                  className={`lobby-preview-ctrl${!isAVAudioMuted && AVAudioTrack ? ' active' : ''}`}
+                  aria-pressed={!isAVAudioMuted && Boolean(AVAudioTrack)}
+                  disabled={!AVAudioTrack}
+                  onClick={() => muteAVAudioTrack()}
+                >
+                  <span className="lobby-ctrl-icon">
+                    {!isAVAudioMuted && AVAudioTrack ? (
+                      <Mic className="h-4 w-4" />
+                    ) : (
+                      <MicOff className="h-4 w-4" />
+                    )}
+                  </span>
+                  Mic
+                </button>
+                <button
+                  type="button"
+                  className={`lobby-preview-ctrl${cameraOn ? ' active' : ''}`}
+                  aria-pressed={cameraOn}
+                  disabled={!canPreviewVideo || !AVVideoTrack}
+                  onClick={() => muteAVVideoTrack()}
+                >
+                  <span className="lobby-ctrl-icon">
+                    {cameraOn ? <Video className="h-4 w-4" /> : <VideoOff className="h-4 w-4" />}
+                  </span>
+                  Camera
+                </button>
+              </div>
+            </div>
+            <p className="lobby-hint">
+              This preview is only visible to you. Nobody in the meeting sees it until you join.
+            </p>
+
+            <section aria-labelledby="lobbyBgTitle">
+              <h2 className="lobby-section-title" id="lobbyBgTitle">
+                <ImageIcon className="h-4 w-4" />
+                Background
+              </h2>
+              <BackgroundPicker
+                selected={selectedBackground}
+                backgrounds={backgroundList}
+                onPick={(options) => void pickBackground(options)}
+                disabled={!cameraOn}
+              />
+            </section>
+          </div>
+
+          <div className="lobby-side">
+            <section className="lobby-panel" aria-labelledby="lobbyDevicesTitle">
+              <div className="lobby-panel-head">
+                <h2 className="lobby-section-title" id="lobbyDevicesTitle">
+                  <Headphones className="h-4 w-4" />
+                  Audio &amp; Video Devices
+                </h2>
+                <button
+                  type="button"
+                  className="live-btn live-btn-sm"
+                  onClick={handleTestMic}
+                  aria-pressed={Boolean(isTestingMic)}
+                >
+                  {isTestingMic ? 'Stop mic test' : 'Test mic'}
+                </button>
+              </div>
+
+              <div className="lobby-device">
+                <span className="device-static-icon">
+                  <Mic className="h-4 w-4" />
+                </span>
+                <div className="lobby-device-main">
+                  <label className="lobby-label" htmlFor="lobbyMicSelect">
+                    Microphone
+                  </label>
+                  <select
+                    id="lobbyMicSelect"
+                    className="live-select"
+                    value={micDeviceId || ''}
+                    onChange={(e) => setMicDeviceId(e.target.value)}
+                  >
+                    {devices?.micDevices?.length ? (
+                      devices.micDevices.map((item: any) => (
+                        <option key={item.deviceId} value={item.deviceId}>
+                          {item.label || 'Microphone'}
+                        </option>
+                      ))
+                    ) : (
+                      <option value="">No microphone found</option>
+                    )}
+                  </select>
+                  <div className="lobby-meter-row">
+                    <div className="audio-meter" aria-hidden="true">
+                      {Array.from({ length: METER_BARS }).map((_, i) => (
+                        <span
+                          key={i}
+                          className={i < litBars ? 'lit' : ''}
+                          style={{ height: `${i < litBars ? 30 + (i / METER_BARS) * 70 : 14}%` }}
+                        />
+                      ))}
+                    </div>
+                    <span className="lobby-status" role="status" aria-live="polite">
+                      <span
+                        className={`status-dot-sm${micStatus.tone ? ` ${micStatus.tone}` : ''}`}
+                      />
+                      {isTestingMic ? 'Say hi — you will hear your voice' : micStatus.text}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="lobby-device">
+                <span className="device-static-icon">
+                  <Video className="h-4 w-4" />
+                </span>
+                <div className="lobby-device-main">
+                  <label className="lobby-label" htmlFor="lobbyCamSelect">
+                    Camera
+                  </label>
+                  <div className="lobby-select-row">
+                    <select
+                      id="lobbyCamSelect"
+                      className="live-select"
+                      value={cameraDeviceId || ''}
+                      onChange={(e) => setCameraDeviceId(e.target.value)}
+                    >
+                      {devices?.cameraDevices?.length ? (
+                        devices.cameraDevices.map((item: any) => (
+                          <option key={item.deviceId} value={item.deviceId}>
+                            {item.label || 'Camera'}
+                          </option>
+                        ))
+                      ) : (
+                        <option value="">No camera found</option>
+                      )}
+                    </select>
+                    {cameraOn ? <span className="lobby-hd">HD</span> : null}
+                  </div>
+                </div>
+              </div>
+
+              <div className="lobby-device">
+                <span className="device-static-icon">
+                  <Volume2 className="h-4 w-4" />
+                </span>
+                <div className="lobby-device-main">
+                  <label className="lobby-label" htmlFor="lobbySpeakerSelect">
+                    Speaker
+                  </label>
+                  <div className="lobby-select-row">
+                    <select
+                      id="lobbySpeakerSelect"
+                      className="live-select"
+                      value={speakerDeviceId || ''}
+                      onChange={(e) => {
+                        setSpeakerDeviceId(e.target.value);
+                        setSpeakerTest('');
+                      }}
+                    >
+                      {devices?.speakerDevices?.length ? (
+                        devices.speakerDevices.map((item: any) => (
+                          <option key={item.deviceId} value={item.deviceId}>
+                            {item.label || 'Speaker'}
+                          </option>
+                        ))
+                      ) : (
+                        <option value="">System default</option>
+                      )}
+                    </select>
+                    <button
+                      type="button"
+                      className="live-btn live-btn-sm"
+                      onClick={testSpeaker}
+                      disabled={speakerTest === 'playing'}
+                    >
+                      Test
+                    </button>
+                  </div>
+                  {speakerTest ? (
+                    <span className="lobby-status" role="status">
+                      <span
+                        className={`status-dot-sm${speakerTest === 'done' ? ' good' : speakerTest === 'failed' ? ' bad' : ''}`}
+                      />
+                      {speakerTest === 'playing'
+                        ? 'Playing a test sound…'
+                        : speakerTest === 'done'
+                          ? 'Did you hear the tone?'
+                          : 'Could not play on this speaker'}
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+            </section>
+
+            {isPasswordValidationRequired ? (
+              <section className="lobby-panel" aria-labelledby="lobbyPasswordTitle">
+                <h2 className="lobby-section-title" id="lobbyPasswordTitle">
+                  <KeyRound className="h-4 w-4" />
+                  Meeting password
+                </h2>
+                <p className="lobby-sub">
+                  This meeting is protected. The host can give you the password.
+                </p>
+                <label className="lobby-label mt-2" htmlFor="lobbyPasswordInput">
+                  Password
+                </label>
+                <input
+                  id="lobbyPasswordInput"
+                  type="password"
+                  className="lobby-input"
+                  placeholder="Enter password"
+                  value={meetingPassword}
+                  maxLength={32}
+                  autoComplete="off"
+                  aria-invalid={Boolean(passwordError)}
+                  aria-describedby={passwordError ? 'lobbyPasswordError' : undefined}
+                  onChange={(event) => {
+                    setMeetingPassword(event.target.value);
+                    if (passwordError) setPasswordError('');
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' && !isJoinBlocked) {
+                      void handleSubmitForm({ withVideo: wantsVideo });
+                    }
+                  }}
+                />
+                {passwordError ? (
+                  <p className="lobby-error" id="lobbyPasswordError" role="alert">
+                    {passwordError}
+                  </p>
+                ) : null}
+              </section>
+            ) : null}
+          </div>
+        </div>
+
+        {mediaError ? (
+          <div className="lobby-alert" role="alert">
+            <span>{mediaError}</span>
+            <button
+              type="button"
+              className="live-btn live-btn-sm"
+              onClick={() => window.location.reload()}
+            >
+              Reload
+            </button>
+            <span className="lobby-sub">
+              You can still join with audio only if a microphone is available.
+            </span>
+          </div>
+        ) : null}
+
+        {isSetupStalled && !isSetupComplete ? (
+          <div className="lobby-alert lobby-alert-warn" role="status">
+            <span>
+              {!isSocketConnected
+                ? 'Still connecting to the server. Check your network, then reload.'
+                : !isJitsiConnection
+                  ? 'Still connecting to the meeting server. Check your network, then reload.'
                   : !meetingActorUuid
                     ? 'Your session could not be read. Reload, and sign in again if this continues.'
                     : 'This is taking longer than usual. Reload to try again.'}
-              </p>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => window.location.reload()}
-              >
-                Reload
-              </Button>
-            </div>
-          )}
-
-          {/* The join controls on their own bar, the way every other form in the
-              console ends: the action on the right, what the page is waiting
-              for on the left, rather than two buttons floating under a card. */}
-          <div className="flex flex-col gap-3 border-t border-gray-200 bg-gray-50 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
-            <p className="text-xs text-gray-500">
-              {isJoinBlocked && !isJoining
-                ? isSetupStalled
-                  ? 'Still waiting on the connection.'
-                  : 'Getting the meeting ready…'
-                : meetState?.hostName
-                  ? `You are joining ${meetState?.hostName}'s meeting.`
-                  : 'You are ready to join.'}
-            </p>
-
-            <div className="flex flex-wrap items-center gap-3">
-              {isRoomJoined && (
-                <>
-                  <Button
-                    variant={'secondary'}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      // closeWidget();
-                    }}
-                  >
-                    Cancel
-                  </Button>
-                  <Button type="button" variant="primary" onClick={continueHandle}>
-                    Continue
-                  </Button>
-                </>
-              )}
-
-              {!isRoomJoined && (
-                <>
-                  <Button
-                    variant={'outline'}
-                    className="cursor-pointer"
-                    type="button"
-                    disabled={isJoinBlocked}
-                    onClick={() => handleSubmitForm({ withVideo: false })}
-                  >
-                    <SpeakerLine className="w-5 h-5" />
-                    {joinButtonLabel('Join with mic only')}
-                  </Button>
-                  {!errors['avVideo'] && (
-                    <Button
-                      variant={'primary'}
-                      className="cursor-pointer min-w-40"
-                      type="button"
-                      disabled={isJoinBlocked}
-                      onClick={() => handleSubmitForm({ withVideo: true })}
-                    >
-                      <VideoIcon className="w-5 h-5" />
-                      {joinButtonLabel('Join with video')}
-                    </Button>
-                  )}
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-      ) : (
-        <div className="flex flex-col gap-4 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-          <div className="flex flex-col gap-1">
-            <h2 className="text-base font-semibold text-gray-900">Enter meeting password</h2>
-            <p className="text-xs text-gray-500">
-              This meeting is protected. The host can give you the password.
-            </p>
-          </div>
-          <Input
-            label="Password"
-            type="password"
-            placeholder="Enter password"
-            value={meetingPassword}
-            onChange={(event) => {
-              setMeetingPassword(event.target.value);
-              if (passwordError) setPasswordError('');
-            }}
-            error={passwordError}
-            maxLength={32}
-            autoFocus
-          />
-          {passwordError ? <p className="text-sm text-red-600 leading-5">{passwordError}</p> : null}
-          <div className="flex items-center justify-end gap-2">
-            <Button type="button" variant="outline" onClick={handleBackFromPasswordGate}>
-              Back
-            </Button>
-            <Button
+            </span>
+            <button
               type="button"
-              variant="primary"
-              onClick={handleValidateMeetingPassword}
-              disabled={
-                isValidatingPassword ||
-                isJoining ||
-                !isSocketConnected ||
-                !meetingActorUuid ||
-                !isSetupComplete
-              }
+              className="live-btn live-btn-sm"
+              onClick={() => window.location.reload()}
             >
-              {isValidatingPassword ? 'Validating...' : isJoining ? 'Joining...' : 'Continue'}
-            </Button>
+              Reload
+            </button>
+          </div>
+        ) : null}
+
+        <div className="lobby-foot">
+          <p className="lobby-foot-note">
+            {isJoinBlocked && !isJoining && !isValidatingPassword
+              ? isSetupStalled
+                ? 'Still waiting on the connection.'
+                : 'Getting the meeting ready…'
+              : meetState?.hostName
+                ? `You are joining ${meetState?.hostName}'s meeting.`
+                : 'You are ready to join.'}
+          </p>
+          <div className="lobby-foot-actions">
+            <button type="button" className="live-btn" onClick={cancel}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="live-btn"
+              disabled={isJoinBlocked}
+              onClick={() => handleSubmitForm({ withVideo: false })}
+            >
+              <Mic className="h-4 w-4" />
+              {joinButtonLabel('Join with mic only')}
+            </button>
+            {!errors?.['avVideo'] ? (
+              <button
+                type="button"
+                className="live-btn live-btn-primary lobby-start-btn"
+                disabled={isJoinBlocked}
+                onClick={() => handleSubmitForm({ withVideo: wantsVideo })}
+              >
+                <Video className="h-4 w-4" />
+                {joinButtonLabel('Join Meeting')}
+              </button>
+            ) : null}
           </div>
         </div>
-      )}
-    </MeetingShell>
+      </div>
+    </div>
   );
 };
 

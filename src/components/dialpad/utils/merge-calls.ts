@@ -1,5 +1,9 @@
 import type { DialpadSession } from '@/context/dialpad-context';
-import { getHeaderFirstValue } from '@/components/dialpad/session-display';
+import {
+  buildConferenceMergePayloadUnchecked,
+  conferenceMergePayloadIssue,
+  type ConferenceMergePayload,
+} from '@/components/dialpad/utils/merge-payload';
 
 /* ---------------------------------------------------------------------------
  * The merge payload, in one place.
@@ -27,34 +31,10 @@ export const getConnectedConferenceMembersCount = (targetSession?: DialpadSessio
   return conferenceMembers.filter((conferenceMember: any) => !conferenceMember?.left).length;
 };
 
-// The switch needs one leg of each call: it moves that leg together with
-// whoever it is bridged to. For a call this phone dialled the record carries
-// the phone's own leg as call_uuid and often no b_leg_uuid at all, so until
-// 5 Sep 2026 both ids went out empty, the server logged "missing UUIDs" and
-// nothing happened while this panel closed as if the merge had worked.
-const legOf = (live: any) => String(live?.b_leg_uuid || live?.call_uuid || '').trim();
+export type MergeCallsPayload = ConferenceMergePayload;
 
-// The phone always knows each call's SIP Call-ID (X-cid for calls it
-// received); the server can resolve its own leg from that when the live
-// record never arrived, which is the normal case for plain browser calls.
-const sipIdOf = (s: DialpadSession | null | undefined) =>
-  String(
-    s?.liveCallData?.sip_call_id ||
-      getHeaderFirstValue(s?.headers, 'x-cid') ||
-      getHeaderFirstValue(s?.headers, 'call-id') ||
-      '',
-  ).trim();
-
-export type MergeCallsPayload = {
-  confId: string;
-  callerUniqueId: string;
-  childUniqueId: string;
-  callerSipCallId: string;
-  childSipCallId: string;
-  direction: any;
-  conferenceOwner: string;
-};
-
+/* Delegates to merge-payload.ts, the one builder every merge path uses, so the
+   leg-id rules (and their fixes) cannot drift between two copies again. */
 export const buildMergeCallsPayload = ({
   session,
   currentSession,
@@ -68,36 +48,19 @@ export const buildMergeCallsPayload = ({
   /** The other call being pulled in. */
   targetSession: DialpadSession;
   conferenceOwner: string;
-}): MergeCallsPayload => {
-  const conferenceId = String(session?.conferenceData?.conference_id || '').trim();
-  const anchorSession = session || currentSession;
-
-  return {
-    confId: conferenceId || targetSession?.conferenceData?.conference_id || '',
-    callerUniqueId: legOf(session?.liveCallData) || legOf(currentSession?.liveCallData),
-    childUniqueId: targetSession?.conferenceData?.conference_id
-      ? String(currentSession?.liveCallData?.call_uuid || '')
-      : legOf(targetSession?.liveCallData) ||
-        (currentSession?.liveCallData?.direction === 'inbound'
-          ? String(currentSession?.liveCallData?.call_uuid || '')
-          : legOf(currentSession?.liveCallData)),
-    callerSipCallId: sipIdOf(anchorSession),
-    childSipCallId: sipIdOf(targetSession),
-    direction: currentSession?.liveCallData?.direction,
+}): MergeCallsPayload =>
+  buildConferenceMergePayloadUnchecked({
+    anchorSession: session || currentSession,
+    currentSession,
+    targetSession,
+    conferenceId: String(session?.conferenceData?.conference_id || '').trim(),
     conferenceOwner,
-  };
-};
+  });
 
 /**
  * Why this merge cannot be sent yet, or null when it can. The switch silently
  * does nothing when it cannot tell the two calls apart, so the screen checks
  * first and says so rather than closing as if it had worked.
  */
-export const mergeCallsPayloadIssue = (payload: MergeCallsPayload): string | null => {
-  const callerKey = payload.callerUniqueId || payload.callerSipCallId;
-  const childKey = payload.childUniqueId || payload.childSipCallId;
-  if (!callerKey || !childKey || callerKey === childKey) {
-    return 'These calls cannot be merged yet: the switch has not reported both call ids. Try again in a moment.';
-  }
-  return null;
-};
+export const mergeCallsPayloadIssue = (payload: MergeCallsPayload): string | null =>
+  conferenceMergePayloadIssue(payload);

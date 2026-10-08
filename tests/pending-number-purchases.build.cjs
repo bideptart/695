@@ -20,8 +20,10 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 var pending_number_purchases_exports = {};
 __export(pending_number_purchases_exports, {
   PROVISIONING_TIMEOUT_MS: () => PROVISIONING_TIMEOUT_MS,
+  agoWords: () => agoWords,
   forgetPendingPurchase: () => forgetPendingPurchase,
   getPendingPurchase: () => getPendingPurchase,
+  pendingPurchaseNotice: () => pendingPurchaseNotice,
   reconcilePendingPurchases: () => reconcilePendingPurchases,
   rememberPendingPurchase: () => rememberPendingPurchase,
   viewPendingPurchases: () => viewPendingPurchases
@@ -83,6 +85,26 @@ var viewPendingPurchases = (liveNumbers, now = Date.now(), timeoutMs = PROVISION
     };
   });
 };
+var agoWords = (elapsedMs) => {
+  const minutes = Math.max(1, Math.round(Math.max(0, Number(elapsedMs) || 0) / 6e4));
+  if (minutes < 120) return `${minutes} ${minutes === 1 ? "minute" : "minutes"} ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `${hours} hours ago`;
+  return `${Math.round(hours / 24)} days ago`;
+};
+var pendingPurchaseNotice = (row) => {
+  const kind = row.isFax ? "Fax \xB7 " : "";
+  if (row.status === "unconfirmed") {
+    return {
+      badge: `${kind}Not confirmed`,
+      text: `We could not confirm this order. It was placed ${agoWords(row.elapsedMs)} and the number is still not in your inventory. Your card may have been charged. Do not buy this number again - contact support and quote ${row.didNumber}, and they will find the order.`
+    };
+  }
+  return {
+    badge: `${kind}Setting up`,
+    text: "Payment authorized. This number is being set up - it should appear in the list below on its own, usually within a minute."
+  };
+};
 var reconcilePendingPurchases = (liveNumbers) => {
   const present = new Set(
     (liveNumbers || []).map((row) => digitsOf(row?.did_number ?? row?.number ?? row?.phone_number ?? row)).filter(Boolean)
@@ -94,8 +116,10 @@ var reconcilePendingPurchases = (liveNumbers) => {
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   PROVISIONING_TIMEOUT_MS,
+  agoWords,
   forgetPendingPurchase,
   getPendingPurchase,
+  pendingPurchaseNotice,
   reconcilePendingPurchases,
   rememberPendingPurchase,
   viewPendingPurchases

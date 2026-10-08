@@ -1,7 +1,0 @@
-2630148cdacd1458fd7d55a77603b6f1  ./controllers/Admin/RcsComplianceController.js
-fe176df01cc3e663086370ee965aebe9  ./controllers/Admin/SmppGatewayController.js
-f2f980bb594521829947e99d9e121af3  ./controllers/Admin/SmsComplianceController.js
-79acac1204fbe849bd3f602cc136d3b6  ./routers/Admin/rcsComplianceRoute.js
-33d46f3dbd4cacdc184590697bc8a9b8  ./routers/Admin/smppGatewayRoute.js
-cf264c493994c0a9df8101987ca0d289  ./routers/Admin/smsComplianceRoute.js
-a111f6b5fd708f021dc02fd01299cf64  ./services/InboxApiService.js

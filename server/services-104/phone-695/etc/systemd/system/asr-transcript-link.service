@@ -1,0 +1,8 @@
+[Unit]
+Description=Link the live transcriber's transcript files (and their sentiment) to call_history rows
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/asr-transcript-link.py --apply
+Nice=10

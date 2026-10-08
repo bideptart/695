@@ -1,3 +1,0 @@
-Read read-only from 104.194.8.181 (ssh mcm-api-new, hostname reliablesite) on 2026-09-23 ~11:50 UTC by the customer-account lane.
-/opt/esl-manager/lib/index.js  md5 3b77824f70499e575aaccdf566b028fd  size 218207  mtime 2026-09-23 08:56:44 UTC (another lane: codex/multileg-controls-20260922, .bak-b3a48168 beside it)  esl-manager ActiveEnterTimestamp 2026-09-23 11:43:26 UTC (after the FreeSWITCH restart).
-Diff vs the 20260922T1412Z read (5e8f15b4): 5 logical statements inside the section-07 confMemberControl gate (requester looked up by domain); removeCallToConf is a one-line forward to that gate.

@@ -7,7 +7,6 @@ import ListItem from './list-item';
 import CustomSelect from '@/components/custom/custom-select';
 import {
   getDLCStatus,
-  getFaxAssignedDidNumbers,
   getSMSList,
   mediaUploadUrl,
   sendSms,
@@ -33,6 +32,7 @@ import moment from 'moment';
 import Loader from '@/components/custom/loader';
 import { useUser } from '@/hooks/use-user';
 import { useUserDetails } from '@/hooks/use-user-details';
+import { useMyFaxLines, withoutFaxLines } from '@/hooks/use-my-fax-lines';
 import { count } from 'sms-length';
 import { useSmsRateCredits } from '@/hooks/use-sms-rate-credits';
 import { useNameForNumber } from '@/hooks/use-contact-suggestions';
@@ -51,6 +51,7 @@ import {
 import SendSMSModal from './send-sms-modal';
 import SendFaxModal from './send-fax-modal';
 import FaxContent from './fax-content';
+import { useFaxUnreadWatch } from './use-fax-conversations';
 import { useMessagingPermissions } from '@/hooks/use-messaging-permissions';
 import {
   ArrowDown,
@@ -125,8 +126,6 @@ const MESSAGE_GROUP_WINDOW_MINUTES = 3;
 
 const SOFT_BREAK_CHUNK_SIZE = 24;
 const SMS_COUNT_LIMIT = 5;
-const FAX_ASSIGNED_DID_PAYLOAD = { page: 1, limit: 200 };
-const EMPTY_FAX_DID_NUMBERS: any[] = [];
 
 const getFaxDidNumber = (item: any) =>
   String(item?.did_number || item?.phone_number || item?.number || '').trim();
@@ -738,7 +737,20 @@ const InnerSidebarInbox = (props: any) => {
   const debouncedSearch = useDebounce<string>(search, 300);
   const { user } = useUser();
   const did_number = getParam('did_number');
-  const allDIDNumbers = useMemo(() => user?.assigned_did || [], [user?.assigned_did]);
+  /* The numbers this person texts from. Their fax line is one of their numbers
+     and is not one of these: it has its own picker on the Fax tab. */
+  const { faxLines: myFaxLines } = useMyFaxLines();
+  const allDIDNumbers = useMemo(
+    () => withoutFaxLines<any>(user?.assigned_did || [], myFaxLines),
+    [user?.assigned_did, myFaxLines],
+  );
+  /* Unread faxes on the selected fax line, for the Fax tab. Lives here because
+     this column is mounted on both tabs: the count has to be visible from SMS,
+     which is where somebody who is not looking at faxes will be. */
+  const faxUnreadTotal = useFaxUnreadWatch(selectedFaxDID?.value, {
+    enabled: Boolean(messagesAccess?.send_fax),
+    showing: type === 'fax',
+  });
   // const defaultTab = messagesAccess?.send_message
   //   ? 'messages'
   //   : messagesAccess?.send_mms
@@ -811,6 +823,11 @@ const InnerSidebarInbox = (props: any) => {
             <TabsTrigger value="fax">
               <Printer className="size-3.5" />
               Fax
+              {faxUnreadTotal > 0 ? (
+                <span className="mcm-badge" aria-label={`${faxUnreadTotal} unread`}>
+                  {faxUnreadTotal > 99 ? '99+' : faxUnreadTotal}
+                </span>
+              ) : null}
             </TabsTrigger>
           )}
         </TabsList>
@@ -1315,14 +1332,19 @@ const InboxContent = ({
                   <div className="mcm-thread-name">{name}</div>
                   <div className="mcm-thread-num">
                     <NumberWithFlag number={otherNumber} className="mcm-num truncate" />
-                    <span className="mcm-tag neu hidden sm:inline-flex">
-                      {type === 'fax' ? 'FAX' : 'SMS / MMS'}
+                    {/* Wrapped for the same reason as the fax thread header
+                        (fax-content.tsx): the themed element's own `display`
+                        outranks Tailwind's `hidden`. */}
+                    <span className="hidden sm:inline-flex">
+                      <span className="mcm-tag neu">{type === 'fax' ? 'FAX' : 'SMS / MMS'}</span>
                     </span>
                   </div>
                 </div>
-                <span className="mcm-chip hidden lg:inline-flex">
-                  <span className="mcm-eyebrow">From</span>
-                  <span className="mcm-num max-w-40 truncate">{selectedDID?.value || 'NA'}</span>
+                <span className="hidden lg:inline-flex">
+                  <span className="mcm-chip">
+                    <span className="mcm-eyebrow">From</span>
+                    <span className="mcm-num max-w-40 truncate">{selectedDID?.value || 'NA'}</span>
+                  </span>
                 </span>
                 <button
                   type="button"
@@ -1772,10 +1794,25 @@ const Inbox = () => {
   const [isCompactLayout, setIsCompactLayout] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 1280 : false,
   );
-  const { formState, number, chatId, faxMessageId } = getAllParams();
+  const { formState, number, chatId, faxMessageId, tab: requestedTab } = getAllParams();
   const { data: dataFetchContact } = useFetchContact();
   const { features } = useCompanyFeatures();
-  const messagesAccess = features?.plan_features?.messages?.action || {};
+  const planMessagesAccess = features?.plan_features?.messages?.action;
+  /* Asked for everybody, not only where the role says "send fax": the line is
+     the licence (hooks/use-my-fax-lines.ts). Somebody given a fax line can fax
+     from it whether or not their role has the tick-box. */
+  const {
+    faxLines: faxAssignedNumbers,
+    hasFaxLine,
+    isLoading: isFaxDIDLoading,
+  } = useMyFaxLines();
+  const messagesAccess = useMemo(
+    () => ({
+      ...(planMessagesAccess || {}),
+      send_fax: Boolean(planMessagesAccess?.send_fax) || hasFaxLine,
+    }),
+    [planMessagesAccess, hasFaxLine],
+  );
   const canUseMessages = Boolean(messagesAccess?.send_message || messagesAccess?.send_mms);
   const canUseFax = Boolean(messagesAccess?.send_fax);
   const [type, setType] = useState<string>('messages');
@@ -1786,20 +1823,6 @@ const Inbox = () => {
   const isComposing = showSendSMSModal || showSendFaxModal;
   const hasActiveConversation =
     isComposing || (type === 'fax' ? Boolean(faxMessageId) : Boolean(chatId));
-  const { data: faxAssignedNumbers = EMPTY_FAX_DID_NUMBERS, isLoading: isFaxDIDLoading } = useQuery(
-    {
-      queryKey: ['faxAssignedDidNumbers', FAX_ASSIGNED_DID_PAYLOAD],
-      queryFn: () => getFaxAssignedDidNumbers(FAX_ASSIGNED_DID_PAYLOAD),
-      select: (response) => {
-        const result = response?.data?.data?.result;
-        if (Array.isArray(result)) return result;
-        if (Array.isArray(result?.rows)) return result.rows;
-        if (Array.isArray(result?.data)) return result.data;
-        return EMPTY_FAX_DID_NUMBERS;
-      },
-      enabled: Boolean(messagesAccess?.send_fax),
-    },
-  );
   const { data: faxUserDetails } = useUserDetails();
   const defaultFaxId = useMemo(() => readDefaultFaxId(faxUserDetails), [faxUserDetails]);
 
@@ -1890,6 +1913,36 @@ const Inbox = () => {
     });
   }, [canUseFax, canUseMessages]);
 
+  /* `/inbox?tab=fax` opens on the Fax tab: it is where the "new fax" email and
+     the bell's fax notification send somebody, and without it they landed on
+     SMS and had to find the fax themselves. It is acted on once for each time
+     somebody arrives by that address - it waits for the fax lines to be known,
+     since until then nobody "can use fax" - so it never pulls the person back
+     after they have switched tab themselves.
+
+     `gone` is when the parameter was last seen to have left the address. This
+     page writes to the address from several places, each from the copy of it
+     that was current when it was drawn, so one of them can put the parameter
+     back a moment after it was taken off. That is not somebody asking again;
+     the parameter turning up after it has been gone a while is. */
+  const tabRequestRef = useRef({ applied: false, gone: 0 });
+  useEffect(() => {
+    const request = tabRequestRef.current;
+    if (requestedTab !== 'fax') {
+      if (request.applied && !request.gone) request.gone = Date.now();
+      return;
+    }
+    if (!canUseFax) return;
+    const askedAgain = request.applied && request.gone > 0 && Date.now() - request.gone > 1000;
+    if (!request.applied || askedAgain) {
+      tabRequestRef.current = { applied: true, gone: 0 };
+      setSelectedChat({});
+      setType('fax');
+      return;
+    }
+    request.gone = 0;
+  }, [requestedTab, canUseFax]);
+
   /* Keep SMS and fax conversation state isolated when switching tabs.
      This effect drops the OTHER tab's stale URL param and nothing else. It used
      to clear `selectedChat` too, which broke the Fax → SMS round trip: coming
@@ -1898,14 +1951,19 @@ const Inbox = () => {
      changed) and wiped the selection while clearing the stale faxMessageId.
      chatId set with no selection is the loading state, and nothing re-ran to
      resolve it — the thread sat on skeletons for ever. Clearing the selection
-     is the tab switch's job, and it already does it. */
+     is the tab switch's job, and it already does it.
+
+     `tab=fax` goes the same way once it has been acted on and the person is on
+     another tab: the address must not go on saying "fax", or a reload would
+     bring them back to a tab they had left. All of it is taken off in one
+     write - two writes from the same copy of the address undo each other. */
   useEffect(() => {
-    if (type === 'fax' && chatId) {
-      removeParam('chatId');
-    } else if (type === 'messages' && faxMessageId) {
-      removeParam('faxMessageId');
-    }
-  }, [chatId, faxMessageId, type]);
+    const stale: string[] = [];
+    if (type === 'fax' && chatId) stale.push('chatId');
+    if (type === 'messages' && faxMessageId) stale.push('faxMessageId');
+    if (type !== 'fax' && requestedTab === 'fax' && tabRequestRef.current.applied) stale.push('tab');
+    if (stale.length) removeParam(stale);
+  }, [chatId, faxMessageId, type, requestedTab]);
 
   useEffect(() => {
     if (formState === 'contact' && number) {

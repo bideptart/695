@@ -2346,6 +2346,8 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
             });
           }
           showPushNotification({
+            /* Not one of the kinds that page governs: shows as it always has. */
+            category: 'meetings',
             title: 'Meeting reminder',
             body,
             icon: mainSiteInfo?.fav_icon || mainSiteInfo?.small_logo,
@@ -2370,6 +2372,8 @@ export const SocketEventsProvider = ({ children }: { children: ReactNode }) => {
             });
           } else {
             showPushNotification({
+              /* Obeys "Text messages" on My Account › Notifications. */
+              category: 'texts',
               title: `New SMS from ${data?.from}`,
               body: data?.message,
               icon: mainSiteInfo?.fav_icon || mainSiteInfo?.small_logo,

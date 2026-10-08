@@ -46,6 +46,7 @@ import {
   setAudioOutputDevice,
   WEBRTC_AUDIO_DEVICE_EVENT,
 } from '@/lib/webrtc-audio-devices';
+import { notificationSoundVolume } from '@/lib/notification-prefs';
 
 /* A skip in progress: everything the side panel needs to ask the agent why,
    plus the way back to the card that started it. onConfirm is the card's own
@@ -1772,6 +1773,21 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
 
       if (audioElement.paused) {
         audioElement.currentTime = 0;
+      }
+
+      /* My Account › Notifications › Sounds, per browser: "Phone ringer", or
+         "Alert while on a call" when another call is already connected. Both
+         default to 100%, the full volume this element always played at; muted
+         is silent. The output device is untouched - that stays with
+         applyPreferredAudioSink above. */
+      const onAnotherCall = Object.entries(sessionsStateRef.current).some(
+        ([otherId, other]) =>
+          otherId !== sessionId && (other?.status === 'accepted' || other?.status === 'confirmed'),
+      );
+      try {
+        audioElement.volume = notificationSoundVolume(onAnotherCall ? 'onCall' : 'ringer', 1);
+      } catch {
+        /* Some browsers (iOS) do not let a page set volume; it rings as before. */
       }
 
       void audioElement.play().catch(() => undefined);
@@ -3733,6 +3749,9 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
   );
 
   const pendingConferenceRef = useRef<{ sessionIds: string[]; at: number } | null>(null);
+  /* How long after this phone asks for a merge a conference update may be
+     claimed for those calls when the switch's ids cannot be matched. */
+  const PENDING_CONFERENCE_MS = 60_000;
   const expectConference = useCallback((sessionIds: string[]) => {
     pendingConferenceRef.current = { sessionIds: sessionIds.filter(Boolean), at: Date.now() };
   }, []);
@@ -3758,15 +3777,73 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
         if (!matches) return;
 
         hasChanges = true;
+        const placeholder = String(currentSession.conferenceData?.conference_id ?? '').startsWith('local:');
         nextSessions[sessionId] = {
           ...currentSession,
           conferenceData: {
-            ...(currentSession.conferenceData || {}),
+            ...(placeholder ? {} : currentSession.conferenceData || {}),
             ...conferenceData,
+            local: Boolean(conferenceData?.local),
           },
         };
       });
 
+      /* A plain browser call usually has no switch record (liveCallData), and
+         the switch sends conference members without their SIP Call-IDs, so on
+         the merge that matters most - two calls this phone placed - the call
+         that stays up matches nothing above and the page never learns it is
+         now in a conference: the roster with each caller's Mute / Hold /
+         Hang up never appears (5 Oct 2026, conferences 4e69d680…_e1aca408…
+         and b5490293…_a77d2a90…). Worse, the switch's first updates (one or
+         two members) can match the OTHER leg - the one the switch is about to
+         end - and that hid the gap.
+         This phone asked for the merge a moment ago (expectConference), so
+         the conference belongs to those calls: once it has three people, or
+         as soon as one of those calls matched it, it is attached to every one
+         of them still up. Later updates then match on the conference id. */
+      const pending = pendingConferenceRef.current;
+      const incomingConferenceId = String(
+        conferenceData?.conference_id ?? conferenceData?.conferenceId ?? conferenceData?.confId ?? '',
+      ).trim();
+      const memberCount = Array.isArray(conferenceData?.conference_members)
+        ? conferenceData.conference_members.filter((member: any) => member && !member.left).length
+        : 0;
+      if (pending && Date.now() - pending.at < PENDING_CONFERENCE_MS && incomingConferenceId) {
+        const pendingMatched = pending.sessionIds.some(
+          (sessionId) =>
+            String(nextSessions[sessionId]?.conferenceData?.conference_id ?? '').trim() ===
+            incomingConferenceId,
+        );
+        if (pendingMatched || memberCount >= 3) {
+          pending.sessionIds.forEach((sessionId) => {
+            const currentSession = nextSessions[sessionId];
+            if (!currentSession || !isLiveSessionStatus(currentSession.status)) return;
+            const currentId = String(currentSession.conferenceData?.conference_id ?? '').trim();
+            if (currentId === incomingConferenceId) return;
+            /* Never take a call away from a different conference it is in. A
+               page-side placeholder (stage-column: "local:") is not one - the
+               switch's own conference replaces it. */
+            if (currentId && !currentId.startsWith('local:')) return;
+            hasChanges = true;
+            nextSessions[sessionId] = {
+              ...currentSession,
+              conferenceData: { ...conferenceData },
+            };
+          });
+        }
+      }
+
+      /* One line per conference update, so a merge that does not show up as a
+         conference on the Phone page can be traced from the browser console. */
+      console.info('[phone-conference] update', {
+        conference: incomingConferenceId,
+        members: memberCount,
+        sipCallIds: conferenceData?.sip_call_ids || [],
+        attachedTo: Object.keys(nextSessions).filter(
+          (id) => nextSessions[id] !== prev[id] && nextSessions[id]?.conferenceData,
+        ),
+        mergeRequest: pending ? pending.sessionIds : null,
+      });
       return hasChanges ? nextSessions : prev;
     });
   }, []);

@@ -24,7 +24,7 @@ export interface NavItem {
   viewKey?: string;
 }
 
-export const navList = (features: any, IS_ADMIN: boolean): NavItem[] =>
+export const navList = (features: any, IS_ADMIN: boolean, hasFaxLine = false): NavItem[] =>
   [
     {
       id: 1,
@@ -43,6 +43,14 @@ export const navList = (features: any, IS_ADMIN: boolean): NavItem[] =>
       name: 'Phone',
       link: '/phone',
       icon: 'PhoneIcon',
+    },
+    {
+      /* The company's park lot. Ungated, like Phone: whoever can take a call
+         can take a parked one, agent or admin. */
+      id: 17,
+      name: 'Call Park',
+      link: '/call-park',
+      icon: 'ParkIcon',
     },
     {
       id: 8,
@@ -76,8 +84,11 @@ export const navList = (features: any, IS_ADMIN: boolean): NavItem[] =>
       name: 'Inbox',
       link: '/inbox',
       icon: 'InboxIcon',
-      enabled: Boolean(features?.plan_features?.messages?.IS_SHOW),
+      /* Somebody who has been given a fax line needs Inbox to use it, whatever
+         their plan's messaging switches say (hooks/use-my-fax-lines.ts). */
+      enabled: Boolean(features?.plan_features?.messages?.IS_SHOW) || hasFaxLine,
       visible:
+        hasFaxLine ||
         Boolean(features?.plan_features?.messages?.action?.send_fax) ||
         Boolean(features?.plan_features?.messages?.action?.send_message) ||
         Boolean(features?.plan_features?.messages?.action?.send_mms),

@@ -2,6 +2,11 @@ import Header from '@/components/custom/header';
 import Sidebar from '@/components/custom/sidebar';
 import { useAreaNav } from '@/components/custom/use-area-nav';
 import { createContext, useContext, type ReactNode } from 'react';
+/* The header offset (.mcm-app-content padding-top) and the rail's position live
+   here, and only auth-layout.tsx imported it. Opening /video-meet straight from
+   an invite link never loads that chunk, so the lobby slid under the fixed
+   header and the rail lost its offset. */
+import '@/layout/mobile-layout.css';
 
 /* The app chrome around the parts of a meeting that are not the call itself.
  *

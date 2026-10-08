@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { isFaxLine } from '@/lib/number-labels';
 import {
   Check, Facebook, MessageCircle, Smartphone, Mail, Braces, Send, MessageSquare, Instagram,
   Search, Copy, Phone, Codepen,
@@ -134,7 +135,9 @@ const AddInboxWizard = ({
 
     allNumbersList({ limit: 100 }).then((res: any) => {
       const rows = res?.data?.data?.result?.rows || res?.data?.result?.rows || res?.data?.data?.rows || [];
-      const list = Array.isArray(rows) ? rows : [];
+      /* A fax line takes no calls, so it cannot be the number a voice agent
+         answers - and it must not be the one picked by default. */
+      const list = (Array.isArray(rows) ? rows : []).filter((row: unknown) => !isFaxLine(row));
       setAvailableNumbers(list);
       if (list[0]?.did_number) {
         setPhoneNumber(list[0].did_number);

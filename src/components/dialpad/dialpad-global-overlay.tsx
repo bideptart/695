@@ -11,6 +11,7 @@ import {
 import { useLocation } from 'react-router-dom';
 import Dialpad from '.';
 import ScreenCaptureController from './screen-capture-controller';
+import OnCallBar from '@/components/on-call-bar';
 import type { DialpadMaxiTab } from './components/dialpad-maxi-side-panel';
 
 type DragPosition = {
@@ -157,7 +158,12 @@ const DialpadGlobalOverlay = () => {
         : `pointer-events-auto rounded-[24px] bg-white shadow-[0px_12px_50px_0px_rgba(0,_0,_0,_0.3)] ${
             isMaxiMode
               ? 'h-full w-full max-w-[calc(100dvw-6rem)] max-h-[calc(100dvh-2rem)] overflow-hidden'
-              : 'max-h-[calc(100dvh-2rem)] max-w-[calc(100dvw-400px)] overflow-hidden md:max-w-[min(100%,300px)] lg:max-w-[min(100%,300px)] xl:max-w-[min(100%,430px)]'
+              : /* One width at every screen size: 420px, or the whole screen
+                   less its margins on a phone. It was capped at 300px on
+                   medium and large screens, which cut every name in the
+                   call list short, and on a phone the cap worked out to the
+                   screen width MINUS 400px - less than nothing. */
+                'max-h-[calc(100dvh-2rem)] w-[min(420px,calc(100dvw-2rem))] overflow-hidden'
           }`,
     [isFullPage, isMaxiMode],
   );
@@ -396,17 +402,25 @@ const DialpadGlobalOverlay = () => {
 
   if (isDialpadRoute) return null;
 
+  /* Away from Phone, a live call that the dialpad would show in its micro
+     size is shown as the on-call bar instead: the same call, every control,
+     across the bottom of the page. A campaign keeps its own full screen, and a
+     dialpad somebody opened at full size stays as it is. */
+  const showOnCallBar = !isCampaignDialer && hasLiveCall && (!isDialpadOpen || modalSize === 'micro');
+  const showDialpadFrame = isDialpadOpen && !showOnCallBar;
+
   return (
     <>
       {/* Agent screen capture lives beside the dialpad, not inside it: its
           pill must stay visible while the dialpad is closed. */}
       <ScreenCaptureController />
+      <OnCallBar enabled={showOnCallBar} />
     <div
       ref={overlayRef}
-      aria-hidden={!isDialpadOpen}
+      aria-hidden={!showDialpadFrame}
       className={`pointer-events-none fixed inset-0 z-[1300] overflow-hidden ${
         isFullPage ? 'p-0' : 'p-4'
-      } ${isDialpadOpen ? 'visible' : 'invisible'}`}
+      } ${showDialpadFrame ? 'visible' : 'invisible'}`}
     >
       <div
         ref={draggableNodeRef}

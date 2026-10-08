@@ -1,8 +1,0 @@
-# gitleaks config for mcm-live-snapshot: default rules, plus one narrow exception.
-[extend]
-useDefault = true
-
-[[allowlists]]
-description = "Built web apps: the heuristic generic-api-key rule fires on minified code and name lists. Specific rules still apply."
-targetRules = ["generic-api-key"]
-paths = ['''var/www/(web-portal|admin-unified)/dist/.*\.js$''']

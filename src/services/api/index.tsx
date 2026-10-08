@@ -74,12 +74,18 @@ export const acceptInvite = (data: { token: string; password: string }) => {
   });
 };
 
-export const resendInvite = (data: { user_uuid: string }) => {
+/* `hideToastOnError` for a screen that reports the failure itself. The index
+   signature lets these still be passed straight to useMutation, which hands
+   them a context object as the second argument. */
+type QuietOption = { hideToastOnError?: boolean; [key: string]: unknown };
+
+export const resendInvite = (data: { user_uuid: string }, options?: QuietOption) => {
   return apiClient({
     method: routes.INVITE_RESEND.METHOD,
     url: routes.INVITE_RESEND.URL,
     data,
-  });
+    ...(options?.hideToastOnError ? { hideToastOnError: true } : {}),
+  } as CustomAxiosRequestConfig);
 };
 
 export const pendingInvites = () => {
@@ -303,12 +309,13 @@ export const mediaUploadUrl = (data: any) => {
   });
 };
 
-export const getUserList = (data?: any) => {
+export const getUserList = (data?: any, options?: QuietOption) => {
   return apiClient({
     method: routes.USER_LIST.METHOD,
     url: routes.USER_LIST.URL,
     data,
-  });
+    ...(options?.hideToastOnError ? { hideToastOnError: true } : {}),
+  } as CustomAxiosRequestConfig);
 };
 export const getCampaignAgentActivity = (data?: any) => {
   return apiClient({
@@ -729,13 +736,44 @@ export const reserveFaxDidNumber = (data: { did_number: string }) => {
     data,
   });
 };
-export const buyFaxDidNumbers = (data: any) => {
-  return apiClient({
-    method: routes.FAX_BUY_DID_NUMBERS.METHOD,
-    url: routes.FAX_BUY_DID_NUMBERS.URL,
-    data,
-  });
-};
+/* Fax licences (docs/FAX-LICENCE-MODEL.md). All four are quiet: the screens
+   that call them word a refusal themselves, in the place it applies to, so a
+   second toast from the request layer would only say it twice.
+
+   `faxAssignLine` orders the chosen number at the carrier and records it for
+   the named person, using a spare licence. It is never a payment.
+   `faxReassignLine` changes who a fax line belongs to and nothing else;
+   `assign_to_user_uuid: null` has to be sent to unassign - a missing field is
+   refused, so a slip cannot take a line off somebody. */
+const quietFax = (route: { METHOD: string; URL: string }) => (data: object = {}) =>
+  apiClient({ method: route.METHOD, url: route.URL, data, hideToastOnError: true } as CustomAxiosRequestConfig);
+export const getFaxLicence = quietFax(routes.FAX_LICENCE);
+export const faxAssignLine = quietFax(routes.FAX_ASSIGN_LINE) as (data: {
+  did_number: string;
+  reservation_id?: string;
+  assign_to_user_uuid?: string;
+}) => ReturnType<typeof apiClient>;
+export const faxReassignLine = quietFax(routes.FAX_REASSIGN_LINE) as (data: {
+  uuid: string;
+  assign_to_user_uuid: string | null;
+}) => ReturnType<typeof apiClient>;
+export const getFaxUsage = quietFax(routes.FAX_USAGE) as (data?: { period?: string }) => ReturnType<typeof apiClient>;
+/* A conversation's faxes, asked for in the background to learn which fax has
+   just arrived (pages/inbox/use-fax-conversations.ts). Quiet: if it cannot be
+   read the announcement is made without it, and nobody is shown an error for
+   a question they did not ask. */
+export const getFaxListQuiet = quietFax(routes.FAX_LIST);
+/* The fax history. Quiet like the rest: the History section says in its own
+   place when it cannot be read. */
+export const getFaxLedger = quietFax(routes.FAX_LEDGER) as (data: {
+  from?: string;
+  to?: string;
+  line?: string;
+  direction?: string;
+  status?: string;
+  page?: number;
+  limit?: number;
+}) => ReturnType<typeof apiClient>;
 export const getDIDBillingDetails = (data: any) => {
   return apiClient({
     method: routes.DID_BILLING_DETAILS.METHOD,
@@ -1693,26 +1731,29 @@ export const smsLogGraph = (data: any) => {
   });
 };
 
-export const deleteMember = (id: any) => {
+export const deleteMember = (id: any, options?: QuietOption) => {
   return apiClient({
     method: routes.DELETE_MEMBER.METHOD,
     url: `${routes.DELETE_MEMBER.URL}/${id}`,
-  });
+    ...(options?.hideToastOnError ? { hideToastOnError: true } : {}),
+  } as CustomAxiosRequestConfig);
 };
 
 /* Person states. See routes.tsx beside PERSON_SUSPEND for what each one is. */
-export const suspendMember = (id: string) => {
+export const suspendMember = (id: string, options?: QuietOption) => {
   return apiClient({
     method: routes.PERSON_SUSPEND.METHOD,
     url: `${routes.PERSON_SUSPEND.URL}/${id}`,
-  });
+    ...(options?.hideToastOnError ? { hideToastOnError: true } : {}),
+  } as CustomAxiosRequestConfig);
 };
 
-export const signOutEverywhere = (id: string) => {
+export const signOutEverywhere = (id: string, options?: QuietOption) => {
   return apiClient({
     method: routes.PERSON_SIGN_OUT.METHOD,
     url: `${routes.PERSON_SIGN_OUT.URL}/${id}`,
-  });
+    ...(options?.hideToastOnError ? { hideToastOnError: true } : {}),
+  } as CustomAxiosRequestConfig);
 };
 export const reactivateMember = (id: string) => {
   return apiClient({
@@ -1937,6 +1978,19 @@ export const releaseDidToCarrier = (didNumber: string) => {
     method: routes.RELEASE_DID_TO_CARRIER.METHOD,
     url: `${routes.RELEASE_DID_TO_CARRIER.URL}/${didNumber}`,
   });
+};
+
+/* The same call without the automatic error toast, for the numbers table,
+   which words a failed release itself: the server's message for a carrier
+   refusal can be as bare as "HTTP 404", and the reader has to be told the
+   number is still theirs. */
+export const releaseDidToCarrierQuiet = (didNumber: string) => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.RELEASE_DID_TO_CARRIER.METHOD,
+    url: `${routes.RELEASE_DID_TO_CARRIER.URL}/${didNumber}`,
+    hideToastOnError: true,
+  };
+  return apiClient(config);
 };
 
 // User Template
@@ -2449,12 +2503,16 @@ export const upsertCustomRole = (data: any) => {
   });
 };
 
-export const assignRoleBulkUsers = (data: { role_uuid: string; users: string[] }) => {
+export const assignRoleBulkUsers = (
+  data: { role_uuid: string; users: string[] },
+  options?: QuietOption,
+) => {
   return apiClient({
     method: routes.ASSIGN_ROLE_BULK_USERS.METHOD,
     url: routes.ASSIGN_ROLE_BULK_USERS.URL,
     data,
-  });
+    ...(options?.hideToastOnError ? { hideToastOnError: true } : {}),
+  } as CustomAxiosRequestConfig);
 };
 
 export const deleteCustomRole = (uuid: string) => {
@@ -3120,12 +3178,17 @@ export const videoDashboardStats = (data: any) => {
 };
 
 // Device Security
-export const deviceSecurityList = (data: object) => {
+/* `hideToastOnError` is for the one caller that answers a failure itself: a
+   session search with no matches comes back as 422 "Device securities not
+   found", and Security & Privacy shows "No sessions match your search." rather
+   than a red toast. Called without it, the request is exactly as before. */
+export const deviceSecurityList = (data: object, options?: { hideToastOnError?: boolean }) => {
   return apiClient({
     method: routes.DEVICE_SECURITY.METHOD,
     url: routes.DEVICE_SECURITY.URL,
     data,
-  });
+    ...(options?.hideToastOnError ? { hideToastOnError: true } : {}),
+  } as CustomAxiosRequestConfig);
 };
 
 export const logout = (data: any) => {
@@ -3134,6 +3197,29 @@ export const logout = (data: any) => {
     url: routes.LOGOUT.URL,
     data,
   });
+};
+
+/* The same endpoint, as sign-out itself calls it (lib/sign-out.ts).
+   Quiet, because nobody leaving should be shown an error about leaving; and a
+   401 is not passed to the session-expired handler, because "your session has
+   already ended" is the answer sign-out wanted, not a reason to raise the
+   Session Terminated dialog over somebody who pressed Sign out. The timeout
+   stops a request nobody is waiting for any more: sign-out itself gives up
+   after SIGN_OUT_WAIT_MS (four seconds) and carries on. */
+export const logoutThisSession = (data: {
+  type: 'single';
+  user_uuid: string;
+  device_securities: string[];
+}) => {
+  const config: CustomAxiosRequestConfig = {
+    method: routes.LOGOUT.METHOD,
+    url: routes.LOGOUT.URL,
+    data,
+    hideToastOnError: true,
+    allowUnauthorized: true,
+    timeout: 8000,
+  };
+  return apiClient(config);
 };
 
 export const renewPlan = (data: any) => {
@@ -4211,6 +4297,10 @@ export const buyAddon = (data: object) =>
   apiClient({ method: routes.COMPANY_ADDON_BUY.METHOD, url: routes.COMPANY_ADDON_BUY.URL, data });
 export const cancelAddon = (data: { uuid: string }) =>
   apiClient({ method: routes.COMPANY_ADDON_CANCEL.METHOD, url: routes.COMPANY_ADDON_CANCEL.URL, data });
+/* The numbers list, for the Add-ons page to count fax lines with. Quiet: a
+   count that cannot be read is said on the card ("Could not be counted just
+   now"), not raised as an error over a billing page. */
+export const allNumbersListQuiet = quiet(routes.ALL_NUMBERS_LIST);
 
 export const getSmsTemplateList = (data?: any) => {
   return apiClient({
@@ -4240,6 +4330,22 @@ export const deleteSmsTemplate = (data: { id: string }) => {
   return apiClient({
     method: routes.SMS_TEMPLATE_DELETE.METHOD,
     url: routes.SMS_TEMPLATE_DELETE.URL,
+    data,
+  });
+};
+
+/* Links a recording already uploaded to media (type video_recording) to its
+   meeting: video-api looks the meeting up by meetingId (the room code) and
+   adds a row to the Recordings list. duration is in seconds, fileSize bytes. */
+export const saveMeetingRecordingWebhook = (data: {
+  meetingId: string;
+  fileName: string;
+  duration: number;
+  fileSize: number;
+}) => {
+  return apiClient({
+    method: routes.MEETING_RECORDING_WEBHOOK.METHOD,
+    url: routes.MEETING_RECORDING_WEBHOOK.URL,
     data,
   });
 };

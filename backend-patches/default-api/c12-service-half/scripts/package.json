@@ -1,7 +1,0 @@
-{
-  "name": "c12-preflight-reports",
-  "private": true,
-  "type": "commonjs",
-  "_why": "These three files are CommonJS. Without this marker node decides from the NEAREST package.json going up, and in the frontend repo that one says \"type\": \"module\", so `require` is not defined and the report dies before it opens a connection. Copy this file to the host with the scripts.",
-  "description": "C12 pre-flight reports. SELECT only, no write path. See ../README.md section 10.1."
-}
