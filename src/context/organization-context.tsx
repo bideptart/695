@@ -276,7 +276,11 @@ export const OrganizationProvider = ({ children }: { children: ReactNode }) => {
     error,
   };
 
-  if (!stripePublishableKey) {
+  /* Wait for the key only while the organisation answer is on its way. An
+     organisation whose answer carries no publishable key would otherwise hold
+     every page, the login included, on this loader forever (8 Oct 2026); the
+     app runs without Stripe and the card forms say so themselves. */
+  if (!stripePublishableKey && isLoading) {
     return <FullPageLoader />;
   }
 
