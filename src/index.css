@@ -1144,6 +1144,33 @@
     color: var(--ink-3) !important;
     opacity: 0.5 !important;
   }
+
+  /* Campaign area (owner's campaigns-role prototype): a refused action keeps
+     its own look, faded, with its reason in the tooltip - not a grey slab. */
+  .cx .cx-btn:disabled,
+  .cx .cx-ib:disabled,
+  .cx .cx-chip:disabled,
+  .cx .cx-prow:disabled {
+    background-color: var(--surface, #fff) !important;
+    border: 1px solid var(--line, #dfe5f0) !important;
+    color: var(--ink-2, #4a5670) !important;
+    opacity: 0.45 !important;
+  }
+  .cx .cx-btn.primary:disabled {
+    background-color: var(--accent, #2563eb) !important;
+    border-color: var(--accent, #2563eb) !important;
+    color: #fff !important;
+  }
+  .cx .cx-btn.good:disabled {
+    background-color: var(--live, #0d9488) !important;
+    border-color: var(--live, #0d9488) !important;
+    color: #fff !important;
+  }
+  .cx .cx-tog:disabled {
+    background-color: var(--line, #dfe5f0) !important;
+    border: 0 !important;
+    opacity: 0.45 !important;
+  }
 }
 
 @layer utilities {

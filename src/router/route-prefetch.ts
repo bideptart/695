@@ -379,6 +379,20 @@ const routePrefetchers: RoutePrefetcher[] = [
     importers: withCampaign(() => import('@/pages/auto-dialer/dnc')),
   },
   {
+    prefix: '/campaign/callbacks',
+    importers: withCampaign(() => import('@/pages/auto-dialer/callbacks')),
+  },
+  {
+    prefix: '/campaign/reports',
+    importers: withCampaign(() => import('@/pages/auto-dialer/reports')),
+  },
+  {
+    prefix: '/campaign/my-campaigns',
+    importers: withCampaign(
+      () => import('@/components/running-campaign-outer/my-campaigns-list-standalone'),
+    ),
+  },
+  {
     prefix: '/campaign',
     importers: withCampaign(() => import('@/pages/auto-dialer/power-predictive')),
   },
