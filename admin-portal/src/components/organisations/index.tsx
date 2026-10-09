@@ -28,9 +28,17 @@ import { RATE_CARD_FILTER_FIELDS } from "@/constants";
 import AddOrganisationDrawer from "./addOrganisation";
 import AddDomainDrawer from "./addDomainDrawer";
 import AddEmailDetailsDrawer from "./addEmailDetailsDrawer";
+import AddStripeDetailsDrawer from "./addStripeDetailsDrawer";
 import { OrganisationList, toggleOrganisationStatus } from "./actions";
-import { Check, Eye } from "lucide-react";
+import { Check, CreditCard, Eye } from "lucide-react";
 
+const hasStripeDetails = (props: any) =>
+    Boolean(
+        props?.stripe_publish_key?.toString()?.trim() ||
+        props?.stripe_secret_key?.toString()?.trim() ||
+        props?.stripe_webhook_secret?.toString()?.trim() ||
+        props?.stripe_account_name?.toString()?.trim()
+    );
 
 const OrganisationListing: FC = () => {
     const queryClient = useQueryClient();
@@ -126,6 +134,7 @@ const OrganisationListing: FC = () => {
     });
 
     const optionsAssigned = (props) => {
+        const isStripeDetailsAdded = hasStripeDetails(props);
         const options = [
             {
                 id: 0,
@@ -157,6 +166,18 @@ const OrganisationListing: FC = () => {
                 icon: <Icon name="Pen" />,
                 cb: (props) => {
                     handleAddDomain(props);
+                },
+            },
+            /* The Stripe form only lived on /upsert-organisation-setting, which
+               no menu links to, so a site's payment keys could not be reached
+               from here. Same drawer, same save. */
+            {
+                id: 7,
+                name: isStripeDetailsAdded ? "Update Stripe Details" : "Add Stripe Details",
+                value: "stripe-details",
+                icon: <CreditCard className="size-[19px]" />,
+                cb: (props) => {
+                    handleOpenStripeDetails(props);
                 },
             },
             // {
@@ -233,6 +254,23 @@ const OrganisationListing: FC = () => {
                     <AddEmailDetailsDrawer
                         drawerConfig={{
                             title: "Email details",
+                            width: "30%",
+                        }}
+                        initialData={props}
+                    />
+                ),
+                header: true,
+            })
+        );
+    }
+
+    const handleOpenStripeDetails = (props: any) => {
+        dispatch(
+            setOpenDrawer({
+                content: (
+                    <AddStripeDetailsDrawer
+                        drawerConfig={{
+                            title: hasStripeDetails(props) ? "Update Stripe Details" : "Add Stripe Details",
                             width: "30%",
                         }}
                         initialData={props}
