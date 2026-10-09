@@ -73,6 +73,35 @@ export type ChooseCampaignTimezoneInput = {
 
 const clean = (value: unknown): string => String(value || '').trim();
 
+/* Old IANA spellings that browsers (Chrome on Windows reports India as
+   "Asia/Calcutta") and older saved settings still produce, but the report
+   database rejects: "unrecognized time zone identifier". Each maps to the
+   name the current tz database uses for the same zone, so the times are
+   unchanged. */
+const ZONE_ALIASES: Record<string, string> = {
+  'Asia/Calcutta': 'Asia/Kolkata',
+  'Asia/Katmandu': 'Asia/Kathmandu',
+  'Asia/Saigon': 'Asia/Ho_Chi_Minh',
+  'Asia/Rangoon': 'Asia/Yangon',
+  'Asia/Dacca': 'Asia/Dhaka',
+  'Asia/Thimbu': 'Asia/Thimphu',
+  'Asia/Ulan_Bator': 'Asia/Ulaanbaatar',
+  'Europe/Kiev': 'Europe/Kyiv',
+  'Atlantic/Faeroe': 'Atlantic/Faroe',
+  'Pacific/Truk': 'Pacific/Chuuk',
+  'Pacific/Ponape': 'Pacific/Pohnpei',
+  'America/Buenos_Aires': 'America/Argentina/Buenos_Aires',
+  'America/Indianapolis': 'America/Indiana/Indianapolis',
+  'America/Louisville': 'America/Kentucky/Louisville',
+};
+
+/** A zone name the server accepts: an old alias becomes its current name,
+    anything else is returned trimmed and unchanged. */
+export const canonicalTimeZone = (zone: unknown): string => {
+  const z = clean(zone);
+  return ZONE_ALIASES[z] ?? z;
+};
+
 /** The browser's zone, or '' where Intl cannot say (old engines, odd locales). */
 export const readBrowserZone = (): string => {
   try {

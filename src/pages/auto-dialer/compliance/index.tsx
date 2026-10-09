@@ -57,6 +57,7 @@ import {
   ViewOnly,
   fmtNum,
 } from '../shared/cx';
+import { canonicalTimeZone } from '@/lib/campaign-timezone';
 import './compliance.css';
 
 /**
@@ -179,7 +180,7 @@ const Muted = ({ children, title }: { children: ReactNode; title?: string }) => 
 const ComplianceScreen = () => {
   const access = useCampaignAccess();
   const navigate = useNavigate();
-  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const timezone = canonicalTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone) || 'UTC';
 
   /* ── the rules ─────────────────────────────────────────────────────── */
 

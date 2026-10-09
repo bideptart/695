@@ -23,6 +23,7 @@ import {
   useOutcomeMix,
   type RangeKey,
 } from './report-data';
+import { canonicalTimeZone } from '@/lib/campaign-timezone';
 import './reports.css';
 
 /* Campaign › Reports (owner, supervisor) and My results (agent), drawn to the
@@ -76,7 +77,7 @@ const TeamReports = ({
   isOwner: boolean;
 }) => {
   const zone = useCompanyTimeZone();
-  const timeZone = zone.timeZone;
+  const timeZone = canonicalTimeZone(zone.timeZone) || 'UTC';
   const { from, to } = rangeDates(range, timeZone);
   const { users } = useUsersDirectory();
 
@@ -318,7 +319,7 @@ const TeamReports = ({
 
 const MyResults = ({ range, setRange }: { range: RangeKey; setRange: (r: RangeKey) => void }) => {
   const zone = useCompanyTimeZone();
-  const timeZone = zone.timeZone;
+  const timeZone = canonicalTimeZone(zone.timeZone) || 'UTC';
   const { from, to } = rangeDates(range, timeZone);
 
   /* The agent-day routes answer an agent with their own rows only, whatever
