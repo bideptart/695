@@ -129,6 +129,12 @@ export type PersonRow = {
       role when nothing is stored: "Mumbai", "Sales, Support", "no groups yet".
       Empty for the owner and for everybody who is not an administrator. */
   scopeSuffix: string;
+  /** The same reach as a value, for a screen that words it its own way
+      (Admin › People's Reach column). Null when scope does not apply. */
+  reach?: EffectiveScope | null;
+  /** Whether the scope list had a row for this person at all. False means
+      the reach is not known, which is not the same as "reaches nobody". */
+  scopeKnown?: boolean;
   department: string;
   /** Where the person sits, for the caller's reach check: their location's
       uuid and the uuids of the groups they belong to. */
@@ -494,6 +500,8 @@ export const usePeopleRows = (query?: PeopleQuery, options: PeopleRowsOptions = 
           role: role || '—',
           roleLabel: role ? roleDisplayName(role) : '—',
           scopeSuffix: scopeSuffix(reach, scopeDirectory),
+          reach,
+          scopeKnown: Boolean(scopeRow),
           department: (departmentByUser.names.get(personUuid) || []).join(', ') || '—',
           locationUuid: String(person?.site_uuid || ''),
           groupUuids,
