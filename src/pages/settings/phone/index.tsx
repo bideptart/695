@@ -40,6 +40,8 @@ import {
   validateDndSchedule,
 } from '@/lib/phone-dnd-extras';
 import { DndScheduleSection, PriorityCallersCard } from './dnd-extras';
+import { useMyDnd } from '@/hooks/use-my-dnd';
+import { clockLabel } from '@/lib/my-dnd-state';
 
 /* C5 / §10.4: the two rules that reach a person through THIS screen's column.
  *
@@ -101,6 +103,11 @@ const IncomingCalls = () => {
 
   const { handleSubmit } = methods;
   const dndOn = watch('callRules.doNotDisturb') === true;
+  /* What applies to a call right now, from the SAVED record: the schedule in
+     force, or Do not disturb chosen as your status, also hold calls back
+     while this switch is off - so the card says so instead of "Off". */
+  const myDnd = useMyDnd();
+  const dndOtherwise = !dndOn && myDnd.on ? myDnd.source : null;
 
   const { mutate: saveDnd, isPending: isSavingDnd } = useMutation({
     mutationFn: (enabled: boolean) => saveConfirmedDnd(enabled, getUserDetails, updateUserSettings),
@@ -651,14 +658,25 @@ const IncomingCalls = () => {
               with a plain `true`: own voicemail, no ring, direct calls only. */}
           <div className="acct-mcard">
             <div className="acct-mch">
-              <span className={`acct-dot${dndOn ? ' crit' : ''}`} aria-hidden="true" />
+              <span
+                className={`acct-dot${dndOn || dndOtherwise ? ' crit' : ''}`}
+                aria-hidden="true"
+              />
               <h4>
                 <label htmlFor="doNotDisturb" className="cursor-pointer">
                   Do Not Disturb
                 </label>
               </h4>
-              <span className={`acct-chip${dndOn ? ' warn' : ''}`}>
-                {isSavingDnd ? 'Saving…' : dndOn ? 'Saved · On' : 'Off'}
+              <span className={`acct-chip${dndOn || dndOtherwise ? ' warn' : ''}`}>
+                {isSavingDnd
+                  ? 'Saving…'
+                  : dndOn
+                    ? 'Saved · On'
+                    : dndOtherwise === 'schedule'
+                      ? `On now · schedule until ${clockLabel(myDnd.until)}`
+                      : dndOtherwise === 'status'
+                        ? 'On · set as your status'
+                        : 'Off'}
               </span>
               <div className="acct-push">
                 <Switch

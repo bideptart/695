@@ -16,6 +16,9 @@
  */
 import { useId, useState, type KeyboardEvent } from 'react';
 import { useFormContext } from 'react-hook-form';
+import { Link } from 'react-router-dom';
+import { useUser } from '@/hooks/use-user';
+import { personTimezone } from '@/lib/my-dnd-state';
 import { Eye, EyeOff, X } from 'lucide-react';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
@@ -40,6 +43,10 @@ import {
 /* Inside the Do Not Disturb card, under its explanation. */
 export const DndScheduleSection = () => {
   const { watch, setValue } = useFormContext();
+  /* The phone system judges the schedule in the person's own timezone and
+     ignores it when there is none (dnd_priority.py), so say so here. */
+  const { user } = useUser();
+  const timezone = personTimezone(user?.settings);
   const schedule: DndSchedule = watch('dndSchedule') || defaultDndSchedule();
   const ids = useId();
   const switchId = `${ids}-dnd-schedule`;
@@ -117,6 +124,17 @@ export const DndScheduleSection = () => {
             <p className="acct-field-err" id={errorId} role="alert">
               {error}
             </p>
+          ) : null}
+          {!timezone && user ? (
+            <p className="acct-field-err" role="status">
+              No timezone is set, so this schedule is not followed yet. Set one under{' '}
+              <Link to="/admin-settings/account/preferences" className="underline">
+                Preferences › Regional
+              </Link>
+              .
+            </p>
+          ) : timezone ? (
+            <span className="acct-times-hint">Times are in {timezone}.</span>
           ) : null}
         </div>
       ) : null}

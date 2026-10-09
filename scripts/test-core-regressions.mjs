@@ -75,6 +75,16 @@ try {
   copyFileSync(join(root, 'tests', 'phone-dnd-extras-test.cjs'), join(tests, 'phone-dnd-extras-test.cjs'));
   run(process.execPath, [join(tests, 'phone-dnd-extras-test.cjs')]);
 
+  /* Do Not Disturb on your avatar: the status, the My Phone switch or the
+     schedule in force - the schedule judged exactly as the switch judges it.
+     A block of its own so it merges cleanly. */
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/lib/my-dnd-state.ts', '--bundle', '--platform=node', '--format=cjs',
+    `--outfile=${join(tests, 'my-dnd-state.build.cjs')}`,
+  ]);
+  copyFileSync(join(root, 'tests', 'my-dnd-state-test.cjs'), join(tests, 'my-dnd-state-test.cjs'));
+  run(process.execPath, [join(tests, 'my-dnd-state-test.cjs')]);
+
   /* The pricing page rendered, not just the libraries under it. Its own runner
      compiles the component tree fresh, so it is spawned from the repo rather
      than copied into the scratch fixture. Added 19 Sep, after a merge left the

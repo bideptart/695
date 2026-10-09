@@ -9,6 +9,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover';
 import { Dialog, DialogContent, DialogTitle } from '../../ui/dialog';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import CustomAvatar from '../custom-avatar';
+import { useMyDnd } from '@/hooks/use-my-dnd';
 import CompanyLogoMark from '../company-logo-mark';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useSocketEvents } from '@/hooks/use-socket-events';
@@ -38,6 +39,9 @@ import { getRoutePrefetchHandlers, prefetchRoute } from '@/router/route-prefetch
 
 const Header = () => {
   const { user, handleRemoveUser } = useUser();
+  /* Do Not Disturb from the My Phone switch or schedule is not in the presence
+     broadcast, so the avatar dot is told about it directly. */
+  const myDnd = useMyDnd();
   const { mainSiteInfo } = useOrganization();
   // The organisation context is loosely typed; name the two fields the brand
   // block reads rather than widening the shared context type.
@@ -582,6 +586,13 @@ const Header = () => {
                       `${user?.user_info?.first_name || ''} ${user?.user_info?.last_name || ''}`.trim() ||
                       'Your profile'
                     }
+                    /* On hover, why the dot is red: the dot itself takes no
+                       pointer events, so its own tooltip never opens here. */
+                    title={
+                      myDnd.on
+                        ? `Do not disturb${myDnd.reason ? ` · ${myDnd.reason}` : ''}`
+                        : undefined
+                    }
                   >
                     <CompanyLogoMark />
                     {/* `disablePreview` matters most here. This avatar sits
@@ -599,6 +610,11 @@ const Header = () => {
                       isActivityInfo={false}
                       disablePreview
                       size="36"
+                      dndNote={
+                        myDnd.on
+                          ? `Do not disturb${myDnd.reason ? ` · ${myDnd.reason}` : ''}`
+                          : null
+                      }
                     />
                   </PopoverTrigger>
                   {/* No padding here: the profile card draws its own sections edge

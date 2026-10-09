@@ -3,7 +3,8 @@ import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useCompanyFeatures } from '@/hooks/rbac';
-import { useMyPresence, presenceQualifier } from '@/hooks/use-my-presence';
+import { useMyPresence, presenceQualifier, PRESENCE_LABEL } from '@/hooks/use-my-presence';
+import { useMyDnd } from '@/hooks/use-my-dnd';
 import { useMyPresenceControl } from '@/hooks/use-presence-control';
 import { statusImageLookup } from '../constants';
 import CustomAvatar from '../../custom-avatar';
@@ -78,6 +79,17 @@ const AvatarContent = ({ setProfileState }: any) => {
      the person's voicemail greeting and personal settings. */
   const { isOnCall } = useMyPresenceControl();
   const presenceNote = presenceQualifier(effectiveSocketStatus, { onCall: isOnCall });
+
+  /* Do Not Disturb that your status does not show: the My Phone switch, or
+     the schedule while it is in force. Calls to you go to voicemail either
+     way, so the row says so rather than "Available". */
+  const myDnd = useMyDnd();
+  const showDnd = myDnd.on && myDnd.source !== 'status';
+  const shownStatus = showDnd ? 'dnd' : effectiveSocketStatus;
+  const shownLabel = showDnd ? PRESENCE_LABEL.dnd : presenceLabel;
+  const shownNote = showDnd
+    ? [isOnCall ? 'On a call' : null, myDnd.reason].filter(Boolean).join(' · ')
+    : presenceNote;
 
   const handleAddFunds = () => {
     navigate('/admin-settings/billing/purchase');
@@ -164,18 +176,34 @@ const AvatarContent = ({ setProfileState }: any) => {
         <span className="w-[68px] shrink-0 text-xs text-gray-500">Status</span>
         <span className="flex min-w-0 flex-1 items-center gap-2">
           <span className="flex h-4 w-4 shrink-0 items-center justify-center" aria-hidden="true">
-            {statusImageLookup[effectiveSocketStatus] ?? statusImageLookup['online']}
+            {statusImageLookup[shownStatus] ?? statusImageLookup['online']}
           </span>
           {/* The label, not the stored value, and "On a call" beside it rather
               than instead of it: the declared state comes back when the call
               ends, so hiding it would misreport what is stored. */}
-          <span className="truncate text-[13px] font-medium text-gray-800">
-            {presenceLabel}
-            {presenceNote && presenceNote !== presenceLabel ? (
-              <span className="font-normal text-gray-500"> · {presenceNote}</span>
+          {/* The reason sits on its own line: "Do not disturb · On a schedule
+              until 11:20 AM" does not fit beside the label in this card. */}
+          <span className="min-w-0 text-[13px] font-medium leading-tight text-gray-800">
+            <span className="block truncate">{shownLabel}</span>
+            {shownNote && shownNote !== shownLabel ? (
+              <span className="block text-xs font-normal text-gray-500">{shownNote}</span>
             ) : null}
           </span>
         </span>
+        {/* Where to turn it off: the switch and the schedule live on My Phone. */}
+        {showDnd ? (
+          <button
+            type="button"
+            className="shrink-0 rounded-md px-1.5 py-0.5 text-xs font-medium text-primary hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+            {...getRoutePrefetchHandlers('/admin-settings/account/phone')}
+            onClick={() => {
+              navigate('/admin-settings/account/phone');
+              setProfileState(false);
+            }}
+          >
+            Change
+          </button>
+        ) : null}
       </div>
 
       {/* Details */}
