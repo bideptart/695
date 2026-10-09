@@ -17,7 +17,7 @@ import {
 } from '@/assets/icons';
 import { BellIcon, CreditCardIcon, Printer, VideoIcon } from 'lucide-react';
 import BusyImage from '@/assets/images/status/busy.png';
-import DNDImage from '@/assets/images/status/do-not-disturb.png';
+import { DndDot } from '../custom-avatar';
 import { PRESENCE_STATES } from '@/hooks/use-my-presence';
 /* Names and behaviour text come from `use-my-presence`, the single place the
    three states are described. `title` is kept as the key because the header and
@@ -31,7 +31,7 @@ export const presenceStatusArray = PRESENCE_STATES.map((state) => ({
 export const statusImageLookup: any = {
   online: <div className="w-3 h-3 rounded-full bg-green-500"></div>,
   busy: <img src={BusyImage} alt="BusyImage" className="min-w-3 min-h-3 max-w-3" />,
-  dnd: <img src={DNDImage} alt="DNDImage" className="min-w-3 min-h-3 max-w-3" />,
+  dnd: <DndDot size={12} />,
 };
 
 export const notificationIconLookup: any = {
