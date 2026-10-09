@@ -1,18 +1,79 @@
-import CustomSelect from '@/components/custom/custom-select';
-import { Button } from '@/components/ui/button';
-import { ISELECTVALUE } from '@/interfaces/api-interfaces';
-import { dropdownList, getCampaignComplianceReport } from '@/services/api';
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useQueries, useQuery } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
 import moment from 'moment';
-import { useEffect, useMemo, useState } from 'react';
+import {
+  CheckCircle2,
+  Clock,
+  Download,
+  Megaphone,
+  Pencil,
+  Phone,
+  RotateCcw,
+  ShieldCheck,
+  type LucideIcon,
+} from 'lucide-react';
+
+import CustomSelect from '@/components/custom/custom-select';
+import { ISELECTVALUE } from '@/interfaces/api-interfaces';
+import {
+  campaignList,
+  dropdownList,
+  getCallingRules,
+  getCampaignActivtyLogs,
+  getCampaignComplianceReport,
+  siteList,
+} from '@/services/api';
+import { useCampaignAccess } from '@/hooks/use-campaign-access';
+import { getSection } from '@/lib/company-settings-api';
+import {
+  LINES_RANGE,
+  QUEUE_SECTION,
+  readAttemptCap,
+  readAttemptWindow,
+  readMaxLines,
+  readTotalLines,
+} from '@/lib/queue-company-settings';
+import { getCountryName, readMainLocationCountry } from '@/lib/company-default-country';
+import type { CallingRules } from '@/lib/campaign-compliance';
+import { dialModeOf } from '@/lib/campaign-role';
+import { QUEUE_SECTION_QUERY_KEY } from '@/pages/admin-settings/company/company-queue-grace';
 /* The same bar the Directory tables use. It pages rows that are already on the
    client - no call changes, no new fields - which is all this page needs: the
    report arrives whole and three tables of it ran to 8305px of scrolling. */
 import { DirectoryPager, pageSlice } from '@/pages/directory/pager';
-import '../campaign-admin-polish.css';
+import {
+  Btn,
+  Card,
+  CxPage,
+  Denied,
+  KV,
+  Kpis,
+  Notice,
+  PageHead,
+  Prog,
+  Seg,
+  Soon,
+  ViewOnly,
+  fmtNum,
+} from '../shared/cx';
+import './compliance.css';
 
 /**
- * The figures a regulator asks for, read from the campaign call log:
+ * Campaign › Setup › Compliance, drawn to the owner's campaigns-role
+ * prototype (scrCompliance).
+ *
+ * Top: the rules, as cards. Every value is read from a real source -
+ *   calling hours, abandon limit   GET /campaign/calling-rules for the
+ *                                  company's main-location country: the
+ *                                  module the dialler itself enforces
+ *   cross-campaign attempt cap,    company-settings section `queue` (what
+ *   line ceilings                  Company › Campaign timers saves)
+ *   recording                      each campaign's settings.recording
+ * - and where the platform has no company-wide value the card says "Set per
+ * campaign", because that is where the setting lives.
+ *
+ * Bottom: the figures a regulator asks for, read from the campaign call log:
  *   - per campaign per day: calls, live answers, abandoned, abandon rate
  *     against the cap (3 % over 30 days is the US rule)
  *   - per outgoing number per day: calls, answers, callbacks
@@ -41,6 +102,10 @@ type DayRow = {
 type NumberRow = Omit<DayRow, 'campaignId' | 'campaignName' | 'dialMethod'> & { didNumber: string | null };
 
 const ABANDON_CAP_PERCENT = 3;
+/* Amber from here on the week table, as in the prototype (2.5 of 3). */
+const ABANDON_WARN_PERCENT = 2.5;
+const NOT_LIVE = 'Not live yet — needs the server';
+const SUM_KEYS = ['calls', 'answered', 'abandoned', 'machine', 'busy', 'noAnswer', 'callbacks', 'talkSeconds', 'answeredLive'] as const;
 
 const pct = (n: number) => `${(Number(n) || 0).toFixed(1)}%`;
 const mins = (s: number) => `${Math.round((Number(s) || 0) / 60)} min`;
@@ -57,7 +122,176 @@ const download = (name: string, text: string) => {
   URL.revokeObjectURL(link.href);
 };
 
-const Compliance = () => {
+/* One line per campaign across a window, on the chosen basis. */
+const rollUpByCampaign = (byDay: DayRow[], basis: 'answered' | 'all', basisText: string): DayRow[] => {
+  const acc = new Map<string, DayRow>();
+  for (const r of byDay) {
+    const key = r.campaignId || '';
+    const cur =
+      acc.get(key) ||
+      ({ ...r, calls: 0, answered: 0, abandoned: 0, machine: 0, busy: 0, noAnswer: 0, callbacks: 0, talkSeconds: 0, answeredLive: 0, abandonRatePercent: 0, overCap: false } as DayRow);
+    for (const k of SUM_KEYS) cur[k] = (cur[k] || 0) + (r[k] || 0);
+    acc.set(key, cur);
+  }
+  return Array.from(acc.values()).map((r) => {
+    const denominator = basis === 'answered' ? r.answeredLive : r.calls;
+    const rate = denominator > 0 ? (r.abandoned / denominator) * 100 : 0;
+    /* The cap is written against answered calls; measured on all calls it
+       is not the same test, so the over-cap flag only speaks on that basis. */
+    return {
+      ...r,
+      abandonRatePercent: Math.round(rate * 100) / 100,
+      overCap: basis === 'answered' && r.answeredLive > 0 && rate > ABANDON_CAP_PERCENT,
+      abandonRateBasis: basisText,
+    };
+  });
+};
+
+/* A rule card: title, key/value rows, and one action in the foot. */
+const RuleCard = ({
+  title,
+  icon,
+  note,
+  rows,
+  action,
+}: {
+  title: string;
+  icon: LucideIcon;
+  note?: string;
+  rows: Array<[ReactNode, ReactNode]>;
+  action: ReactNode;
+}) => (
+  <Card title={title} icon={icon} right={note} foot={action} className="cx-comp-card">
+    <div className="cx-comp-kvs">
+      {rows.map(([k, v], i) => (
+        <KV key={i} k={k} v={v} />
+      ))}
+    </div>
+  </Card>
+);
+
+const Muted = ({ children, title }: { children: ReactNode; title?: string }) => (
+  <span className="cx-comp-muted" title={title}>
+    {children}
+  </span>
+);
+
+const ComplianceScreen = () => {
+  const access = useCampaignAccess();
+  const navigate = useNavigate();
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+
+  /* ── the rules ─────────────────────────────────────────────────────── */
+
+  const { data: sites = [] } = useQuery({
+    queryKey: ['siteList'],
+    queryFn: () => siteList({ page: 1, limit: 1000 }),
+    select: (response: any) => response?.data?.data?.result?.rows || [],
+    staleTime: 10 * 60 * 1000,
+    retry: false,
+  });
+  const companyCountry = readMainLocationCountry(sites);
+  const countryName = getCountryName(companyCountry) || companyCountry;
+
+  const rulesQuery = useQuery({
+    queryKey: ['campaign-calling-rules', companyCountry],
+    queryFn: async () => {
+      const response: any = await getCallingRules(companyCountry);
+      return (response?.data?.data?.result || null) as (CallingRules & Record<string, any>) | null;
+    },
+    enabled: Boolean(companyCountry),
+    staleTime: 60 * 60 * 1000,
+  });
+  const rules = rulesQuery.data;
+
+  const queueQuery = useQuery({
+    queryKey: QUEUE_SECTION_QUERY_KEY,
+    queryFn: () => getSection(QUEUE_SECTION),
+    staleTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+  const queueSettings = queueQuery.data?.settings;
+  const maxLines = readMaxLines(queueSettings);
+  const totalLines = readTotalLines(queueSettings);
+  const attemptCap = readAttemptCap(queueSettings);
+  const attemptWindow = readAttemptWindow(queueSettings);
+
+  const { data: campaigns = { rows: [] as any[], total: 0 } } = useQuery({
+    queryKey: ['complianceCampaignList'],
+    queryFn: () => campaignList({ page: 1, limit: 100, filters: [] }),
+    select: (res: any) => ({
+      rows: (res?.data?.data?.result?.rows || []) as any[],
+      total: Number(res?.data?.data?.result?.total) || 0,
+    }),
+    staleTime: 60 * 1000,
+  });
+  const recorded = campaigns.rows.filter((c: any) => c?.settings?.recording?.automatic?.enabled === true).length;
+
+  const companyValue = (value: ReactNode): ReactNode =>
+    queueQuery.isPending ? (
+      '…'
+    ) : queueQuery.isError ? (
+      <Muted title="Your role may not be allowed to read company settings">Couldn&apos;t be read</Muted>
+    ) : (
+      value
+    );
+
+  const rulesValue = (value: () => ReactNode): ReactNode => {
+    if (!companyCountry) {
+      return <Muted title="Set the main location's country under Company › Locations">No company country set</Muted>;
+    }
+    if (rulesQuery.isPending) return '…';
+    if (rulesQuery.isError || !rules) return <Muted>Couldn&apos;t be read</Muted>;
+    return value();
+  };
+
+  const unconfirmed = (confirmed?: boolean) =>
+    confirmed === false ? (
+      <Muted title="The platform's cautious default for this country, not a checked legal rule"> · safe default</Muted>
+    ) : null;
+
+  const perCampaignAction = (
+    <Btn small icon={Pencil} reason={access.why('compEdit')} onClick={() => navigate('/campaign/all-campaigns')}>
+      Set per campaign in its Calling rules
+    </Btn>
+  );
+  const ceilingsWhy = access.why('ceilings');
+
+  /* ── this week ─────────────────────────────────────────────────────── */
+
+  const weekTo = moment().format('YYYY-MM-DD');
+  const weekFrom = moment().subtract(6, 'days').format('YYYY-MM-DD');
+  const weekQuery = useQuery({
+    queryKey: ['campaignComplianceReport', weekFrom, weekTo, undefined, timezone],
+    queryFn: () =>
+      getCampaignComplianceReport({ from: weekFrom, to: weekTo, timezone, abandonCapPercent: ABANDON_CAP_PERCENT }),
+    select: (res) => res?.data?.data?.result || null,
+  });
+  const weekRows = useMemo(
+    () =>
+      rollUpByCampaign((weekQuery.data?.byDay || []) as DayRow[], 'answered', 'abandoned ÷ answered by a person')
+        .filter((r) => r.campaignId)
+        .sort((a, b) => b.calls - a.calls),
+    [weekQuery.data],
+  );
+
+  /* Leads on each campaign's list that are on do-not-call. The lead states
+     are all-time, not this week's - the column heading says so. Same key as
+     the campaign board's own count, so it is shared, not asked twice. */
+  const dncCounts = useQueries({
+    queries: weekRows.map((r) => ({
+      queryKey: ['campaignOutcomeStates', String(r.campaignId)],
+      queryFn: () =>
+        getCampaignActivtyLogs({ page: 1, limit: 1, filters: [{ key: 'campaign_uuid', value: r.campaignId }] }),
+      select: (response: any) => response?.data?.data?.result?.states || null,
+      staleTime: 30 * 1000,
+      refetchOnWindowFocus: false,
+    })),
+  });
+
+  /* ── the detailed report (kept from the old page) ──────────────────── */
+
   /* Which calls the abandon rate is a share OF. "answered" is the regulator's
      denominator (abandoned ÷ calls a person answered) and the default; "all"
      divides by every call placed, which reads lower and is what some products
@@ -68,13 +302,13 @@ const Compliance = () => {
   const [from, setFrom] = useState(moment().subtract(29, 'days').format('YYYY-MM-DD'));
   const [to, setTo] = useState(moment().format('YYYY-MM-DD'));
   const [campaign, setCampaign] = useState<ISELECTVALUE | undefined>();
+  const [view, setView] = useState<'campaign' | 'day' | 'number'>('campaign');
   const [campPage, setCampPage] = useState(0);
   const [campSize, setCampSize] = useState(25);
   const [dayPage, setDayPage] = useState(0);
   const [daySize, setDaySize] = useState(25);
   const [numPage, setNumPage] = useState(0);
   const [numSize, setNumSize] = useState(25);
-  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
   const { data: campaignOptions = [] } = useQuery({
     queryKey: ['dropdownList', 'compliance'],
@@ -118,24 +352,7 @@ const Compliance = () => {
 
   /* One line per campaign across the whole window: this is the figure the
      rule is measured on, not any single day. */
-  const byCampaign = useMemo(() => {
-    const acc = new Map<string, DayRow>();
-    for (const r of byDay) {
-      const key = r.campaignId || '';
-      const cur = acc.get(key) || { ...r, calls: 0, answered: 0, abandoned: 0, machine: 0, busy: 0, noAnswer: 0, callbacks: 0, talkSeconds: 0, answeredLive: 0, abandonRatePercent: 0, overCap: false };
-      for (const k of ['calls', 'answered', 'abandoned', 'machine', 'busy', 'noAnswer', 'callbacks', 'talkSeconds', 'answeredLive'] as const) {
-        cur[k] = (cur[k] || 0) + (r[k] || 0);
-      }
-      acc.set(key, cur);
-    }
-    return Array.from(acc.values()).map((r) => {
-      const denominator = basis === 'answered' ? r.answeredLive : r.calls;
-      const rate = denominator > 0 ? (r.abandoned / denominator) * 100 : 0;
-      /* The cap is written against answered calls; measured on all calls it
-         is not the same test, so the over-cap flag only speaks on that basis. */
-      return { ...r, abandonRatePercent: Math.round(rate * 100) / 100, overCap: basis === 'answered' && r.answeredLive > 0 && rate > ABANDON_CAP_PERCENT, abandonRateBasis: basisText };
-    });
-  }, [byDay, basis, basisText]);
+  const byCampaign = useMemo(() => rollUpByCampaign(byDay, basis, basisText), [byDay, basis, basisText]);
 
   /* Change the dates or the campaign and you are looking at a different
      report, so page five of the old one is not a place that still exists. */
@@ -145,202 +362,509 @@ const Compliance = () => {
     setNumPage(0);
   }, [from, to, campaign, data]);
 
-  const cell = 'px-3 py-2 text-sm text-gray-800 whitespace-nowrap tabular-nums';
-  const head = 'px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-gray-500 text-left whitespace-nowrap';
+  const loadingRow = (span: number, empty: string) => (
+    <tr>
+      <td colSpan={span} className="empty">
+        {isLoading ? 'Loading…' : empty}
+      </td>
+    </tr>
+  );
+
+  const exportCurrent = () => {
+    if (view === 'campaign') {
+      download(
+        `abandon-by-campaign-${basis}-${from}-${to}.csv`,
+        toCsv(byCampaign, ['campaignName', 'dialMethod', 'calls', 'answeredLive', 'abandoned', 'abandonRatePercent', 'abandonRateBasis', 'machine', 'noAnswer', 'busy', 'callbacks', 'talkSeconds']),
+      );
+    } else if (view === 'day') {
+      download(
+        `abandon-by-day-${basis}-${from}-${to}.csv`,
+        toCsv(byDay, ['day', 'campaignName', 'dialMethod', 'calls', 'answeredLive', 'abandoned', 'abandonRatePercent', 'abandonRateBasis', 'overCap', 'machine', 'noAnswer', 'busy', 'callbacks', 'talkSeconds']),
+      );
+    } else {
+      download(
+        `calls-by-number-${from}-${to}.csv`,
+        toCsv(byNumber, ['day', 'didNumber', 'calls', 'answeredLive', 'abandoned', 'machine', 'noAnswer', 'busy', 'callbacks', 'talkSeconds']),
+      );
+    }
+  };
+  const viewRows = view === 'campaign' ? byCampaign.length : view === 'day' ? byDay.length : byNumber.length;
 
   return (
-    <div className="mcm-cadm mcm-cadm--compliance flex flex-col w-full">
-      <div className="mcm-cadm-head flex items-center justify-between p-3 border-b border-gray-200 min-h-[65px] bg-white flex-wrap gap-2">
-        <div className="mcm-cadm-titlewrap">
-          <p className="mcm-cadm-title text-gray-900 font-semibold text-lg">Compliance</p>
-          <p className="mcm-cadm-sub text-xs text-gray-500">
-            Abandon rate per campaign against the {ABANDON_CAP_PERCENT}% cap, and calls per outgoing number. Days in {timezone}.
-          </p>
-          <p className="mcm-cadm-basis text-xs text-gray-700">
-            Abandon rate = <strong>{basisText}</strong>, over {from} to {to}. The {ABANDON_CAP_PERCENT}% cap is measured against answered calls.
-          </p>
+    <CxPage className="cx-comp">
+      <PageHead
+        eyebrow="Campaign · setup"
+        title="Compliance"
+        desc="The rules that decide who may be called and when. Built once, picked by each campaign — and the company limits that no campaign can go past."
+      />
+
+      {!access.can('compEdit') ? (
+        <ViewOnly>Supervisors can see every rule and this week&apos;s figures.</ViewOnly>
+      ) : ceilingsWhy ? (
+        <Notice>
+          <b>Company limits are set by the account owner.</b> You can change calling hours, attempt limits and consent
+          on each campaign, but not the company&apos;s line or cross-campaign limits.
+        </Notice>
+      ) : null}
+
+      <div className="cx-grid3">
+        <RuleCard
+          title="Calling hours"
+          icon={Clock}
+          rows={[
+            [
+              countryName ? `${countryName} allows` : 'Allowed hours',
+              rulesValue(() => (
+                <>
+                  {[rules?.daysLabel, rules?.hoursLabel].filter(Boolean).join(', ') || 'Not set'}
+                  {unconfirmed(rules?.hoursConfirmed)}
+                </>
+              )),
+            ],
+            ['Judged in', "Each person's own local time"],
+            ['Each campaign’s hours', 'Set per campaign'],
+          ]}
+          action={perCampaignAction}
+        />
+        <RuleCard
+          title="Attempt limits"
+          icon={RotateCcw}
+          rows={[
+            ['Per person, per campaign', 'Set per campaign'],
+            ['Retry after busy / no answer', 'Set per campaign'],
+            [
+              'Across all campaigns',
+              companyValue(attemptCap ? `At most ${attemptCap} per ${attemptWindow}, per person` : 'Off'),
+            ],
+          ]}
+          action={perCampaignAction}
+        />
+        <RuleCard
+          title="Consent"
+          icon={CheckCircle2}
+          rows={[
+            ['Required for', 'Each campaign that switches it on'],
+            ['No consent on file', 'Held, not dialled — not an attempt'],
+            ['National registry', <Soon title={NOT_LIVE}>Not synced yet</Soon>],
+          ]}
+          action={perCampaignAction}
+        />
+      </div>
+
+      <div className="cx-section-h">
+        <h3>Company limits</h3>
+        <span>{ceilingsWhy ? 'set by the account owner' : 'only you can change these'}</span>
+      </div>
+      <div className="cx-grid3">
+        <RuleCard
+          title="Abandoned calls"
+          icon={ShieldCheck}
+          note="By law, per country"
+          rows={[
+            [
+              countryName ? `Legal limit · ${countryName}` : 'Legal limit',
+              rulesValue(() => (
+                <>
+                  {rules?.abandonLabel ||
+                    (rules?.abandonCapPercent != null ? `${rules.abandonCapPercent}%` : 'Not set')}
+                  {unconfirmed(rules?.abandonConfirmed)}
+                </>
+              )),
+            ],
+            ['This page measures against', `${ABANDON_CAP_PERCENT}% of answered calls`],
+            ['Each campaign’s target', 'Set per campaign'],
+            ['Caller hears', <Soon title={NOT_LIVE}>Not set</Soon>],
+          ]}
+          action={
+            <Btn
+              small
+              icon={Pencil}
+              reason={
+                ceilingsWhy ||
+                'The legal limit comes with the country. Each campaign sets its own target in its Calling rules.'
+              }
+            >
+              Edit
+            </Btn>
+          }
+        />
+        <RuleCard
+          title="Lines"
+          icon={Phone}
+          note="Company-wide"
+          rows={[
+            ['Most lines for one campaign', companyValue(maxLines ?? `Not set · platform default ${LINES_RANGE.default}`)],
+            ['All campaigns together', companyValue(totalLines ?? 'Off')],
+          ]}
+          action={
+            <Btn small icon={Pencil} reason={ceilingsWhy} onClick={() => navigate('/admin-settings/company/campaign-timers')}>
+              Edit
+            </Btn>
+          }
+        />
+        <RuleCard
+          title="Recording notice"
+          icon={Megaphone}
+          note="Company-wide"
+          rows={[
+            [
+              'Recorded automatically',
+              campaigns.total
+                ? `${fmtNum(recorded)} of ${fmtNum(campaigns.rows.length)} campaigns${campaigns.total > campaigns.rows.length ? ' (first 100)' : ''}`
+                : 'No campaigns yet',
+            ],
+            ['Announcement before the agent speaks', <Soon title={NOT_LIVE}>Not live yet</Soon>],
+          ]}
+          action={
+            <Btn small icon={Pencil} reason={ceilingsWhy || NOT_LIVE}>
+              Edit
+            </Btn>
+          }
+        />
+      </div>
+
+      <div className="cx-section-h">
+        <h3>This week</h3>
+        <span>
+          every campaign · {weekFrom} to {weekTo}, days in {timezone}
+        </span>
+      </div>
+      <Card
+        foot={`Abandoned = abandoned ÷ calls a person answered. The bar fills at the ${ABANDON_CAP_PERCENT}% cap; amber from ${ABANDON_WARN_PERCENT}%, red over the cap.`}
+      >
+        <div className="cx-tblwrap">
+          <table className="cx-tbl cx-comp-tbl">
+            <thead>
+              <tr>
+                <th>Campaign</th>
+                <th>Calls</th>
+                <th>Abandoned</th>
+                <th aria-label="Against the cap" />
+                <th title="The server doesn't count these yet">Called outside hours</th>
+                <th title="Leads on the campaign's list that are on do-not-call — all time, not only this week">
+                  On do-not-call (all time)
+                </th>
+                <th title="The server doesn't count these yet">Held — no consent</th>
+              </tr>
+            </thead>
+            <tbody>
+              {weekRows.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="empty">
+                    {weekQuery.isPending
+                      ? 'Loading…'
+                      : weekQuery.isError
+                        ? 'This week’s figures could not be loaded.'
+                        : 'No campaign calls this week.'}
+                  </td>
+                </tr>
+              ) : (
+                weekRows.map((r, i) => {
+                  const over = r.overCap;
+                  const warn = !over && r.abandonRatePercent >= ABANDON_WARN_PERCENT;
+                  const states = dncCounts[i]?.data as any;
+                  return (
+                    <tr key={r.campaignId || i}>
+                      <td>
+                        <div className="cx-cname">
+                          <b>{r.campaignName || r.campaignId}</b>
+                          {r.dialMethod ? <span>{dialModeOf(r.dialMethod)}</span> : null}
+                        </div>
+                      </td>
+                      <td className="cx-num">{fmtNum(r.calls)}</td>
+                      <td className={`cx-num ${over ? 'cx-comp-bad' : warn ? 'cx-comp-warn' : ''}`}>
+                        {r.answeredLive > 0 ? pct(r.abandonRatePercent) : <Muted>No live answers</Muted>}
+                      </td>
+                      <td className="cx-comp-barcell">
+                        <Prog
+                          value={Math.min(r.abandonRatePercent, ABANDON_CAP_PERCENT)}
+                          total={ABANDON_CAP_PERCENT}
+                          tone={over ? 'bad' : warn ? 'warn' : undefined}
+                        />
+                      </td>
+                      <td>
+                        <Soon title={NOT_LIVE}>Not counted</Soon>
+                      </td>
+                      <td className="cx-num">
+                        {dncCounts[i]?.isPending ? '…' : states ? fmtNum(states.dnc) : <Muted>Not loaded</Muted>}
+                      </td>
+                      <td>
+                        <Soon title={NOT_LIVE}>Not counted</Soon>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
         </div>
-        <div className="flex items-center gap-2 filters flex-wrap">
-          <select
-            aria-label="What the abandon rate is a share of"
-            className="mcm-cadm-basis-select h-9 rounded-md border border-gray-200 px-2 text-sm"
-            value={basis}
-            onChange={(e) => setBasis(e.target.value as 'answered' | 'all')}
-          >
-            <option value="answered">Rate of answered calls</option>
-            <option value="all">Rate of all calls placed</option>
-          </select>
-          <input type="date" className="mcm-cadm-date h-9 rounded-md border border-gray-200 px-2 text-sm" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
-          <span className="text-gray-400 text-sm">to</span>
-          <input type="date" className="mcm-cadm-date h-9 rounded-md border border-gray-200 px-2 text-sm" value={to} min={from} onChange={(e) => setTo(e.target.value)} />
-          <div className="min-w-[220px]">
-            <CustomSelect isClearable placeholder="All campaigns" options={campaignOptions} handleChange={(e: ISELECTVALUE) => setCampaign(e || undefined)} value={campaign} inputClass="team_chat" />
-          </div>
+      </Card>
+
+      <div className="cx-section-h">
+        <h3>Detailed report</h3>
+        <span>
+          Abandon rate = <b>{basisText}</b>, {from} to {to}. Days in {timezone}.
+        </span>
+      </div>
+
+      <div className="cx-toolbar cx-comp-toolbar">
+        <Seg
+          label="Detailed report view"
+          value={view}
+          onChange={setView}
+          options={[
+            { value: 'campaign', label: 'Per campaign' },
+            { value: 'day', label: 'Per campaign, per day' },
+            { value: 'number', label: 'Per outgoing number' },
+          ]}
+        />
+        <select
+          aria-label="What the abandon rate is a share of"
+          className="cx-inp cx-comp-ctl"
+          value={basis}
+          onChange={(e) => setBasis(e.target.value as 'answered' | 'all')}
+        >
+          <option value="answered">Rate of answered calls</option>
+          <option value="all">Rate of all calls placed</option>
+        </select>
+        <span className="cx-comp-dates">
+          <input
+            type="date"
+            aria-label="From"
+            className="cx-inp cx-comp-ctl"
+            value={from}
+            max={to}
+            onChange={(e) => setFrom(e.target.value)}
+          />
+          <span className="cx-comp-muted">to</span>
+          <input
+            type="date"
+            aria-label="To"
+            className="cx-inp cx-comp-ctl"
+            value={to}
+            min={from}
+            onChange={(e) => setTo(e.target.value)}
+          />
+        </span>
+        <div className="cx-comp-select">
+          <CustomSelect
+            isClearable
+            placeholder="All campaigns"
+            options={campaignOptions}
+            handleChange={(e: ISELECTVALUE) => setCampaign(e || undefined)}
+            value={campaign}
+            inputClass="team_chat"
+          />
         </div>
       </div>
 
-      <div className="mcm-cadm-body p-3 flex flex-col gap-4 overflow-auto">
-        {isError ? (
-          <div className="mcm-cadm-alert rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-            Could not load the report: {(error as any)?.response?.data?.error?.message || (error as any)?.message || 'unknown error'}
-          </div>
+      {isError ? (
+        <Notice tone="warn">
+          Could not load the report:{' '}
+          {(error as any)?.response?.data?.error?.message || (error as any)?.message || 'unknown error'}
+        </Notice>
+      ) : null}
+
+      <Kpis
+        cols={6}
+        items={[
+          { label: 'Calls', value: isLoading ? '…' : fmtNum(totals?.calls ?? 0) },
+          { label: 'Answered by a person', value: isLoading ? '…' : fmtNum(totals?.answeredLive ?? 0) },
+          { label: 'Abandoned', value: isLoading ? '…' : fmtNum(totals?.abandoned ?? 0) },
+          {
+            label: 'Abandon rate',
+            value: isLoading ? '…' : pct(totals?.abandonRatePercent ?? 0),
+            tone: totals?.overCap ? 'bad' : undefined,
+            sub: 'of answered calls',
+          },
+          { label: 'Answering machines', value: isLoading ? '…' : fmtNum(totals?.machine ?? 0) },
+          {
+            label: 'Days over the cap',
+            value: isLoading ? '…' : fmtNum(data?.daysOverCap ?? 0),
+            tone: Number(data?.daysOverCap ?? 0) > 0 ? 'bad' : undefined,
+          },
+        ]}
+      />
+
+      <Card
+        title={
+          view === 'campaign'
+            ? 'Per campaign, whole date range'
+            : view === 'day'
+              ? 'Per campaign, per day'
+              : 'Per outgoing number, per day'
+        }
+        right={
+          <Btn small icon={Download} disabled={!viewRows} onClick={exportCurrent}>
+            Download CSV
+          </Btn>
+        }
+        className="cx-comp-detail"
+      >
+        {view === 'number' ? (
+          <p className="cx-comp-cardnote">
+            Complaints are not tracked yet; that column will appear once the carrier feed is in.
+          </p>
         ) : null}
-
-        <div className="mcm-cadm-kpis grid grid-cols-2 md:grid-cols-6 gap-2">
-          {[
-            ['Calls', totals?.calls ?? '—'],
-            ['Answered by a person', totals?.answeredLive ?? '—'],
-            ['Abandoned', totals?.abandoned ?? '—'],
-            ['Abandon rate', totals ? pct(totals.abandonRatePercent) : '—'],
-            ['Answering machines', totals?.machine ?? '—'],
-            ['Days over the cap', data?.daysOverCap ?? '—'],
-          ].map(([label, value]) => (
-            <div key={String(label)} className="mcm-cadm-kpi rounded-md border border-gray-200 bg-white p-3">
-              <p className="mcm-cadm-kpi-k text-[11px] uppercase tracking-wide text-gray-500">{label}</p>
-              <p className={`mcm-cadm-kpi-v text-xl font-semibold tabular-nums ${(label === 'Abandon rate' && totals?.overCap) || (label === 'Days over the cap' && Number(data?.daysOverCap ?? 0) > 0) ? 'text-red-600' : 'text-gray-900'}`}>{isLoading ? '…' : String(value)}</p>
-            </div>
-          ))}
+        <div className="cx-tblwrap">
+          {view === 'campaign' ? (
+            <table className="cx-tbl cx-comp-tbl">
+              <thead>
+                <tr>
+                  {['Campaign', 'Mode', 'Calls', 'Answered by a person', 'Abandoned', `Abandon rate (${basisText})`, 'Machines', 'No answer', 'Busy', 'Callbacks', 'Talk time'].map((h) => (
+                    <th key={h}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {byCampaign.length === 0
+                  ? loadingRow(11, 'No campaign calls in this window.')
+                  : pageSlice(byCampaign, campPage, campSize).map((r) => (
+                      <tr key={r.campaignId || 'none'} className={r.overCap ? 'cx-comp-over' : ''}>
+                        <td>
+                          <b>{r.campaignName || r.campaignId || 'Not a campaign call'}</b>
+                        </td>
+                        <td>{r.dialMethod ? dialModeOf(r.dialMethod) : <Muted>Not recorded</Muted>}</td>
+                        <td className="cx-num">{r.calls}</td>
+                        <td className="cx-num">{r.answeredLive}</td>
+                        <td className="cx-num">{r.abandoned}</td>
+                        <td className={`cx-num ${r.overCap ? 'cx-comp-bad' : ''}`}>
+                          {pct(r.abandonRatePercent)}
+                          {r.overCap ? ' over cap' : ''}
+                        </td>
+                        <td className="cx-num">{r.machine}</td>
+                        <td className="cx-num">{r.noAnswer}</td>
+                        <td className="cx-num">{r.busy}</td>
+                        <td className="cx-num">{r.callbacks}</td>
+                        <td className="cx-num">{mins(r.talkSeconds)}</td>
+                      </tr>
+                    ))}
+              </tbody>
+            </table>
+          ) : view === 'day' ? (
+            <table className="cx-tbl cx-comp-tbl">
+              <thead>
+                <tr>
+                  {['Day', 'Campaign', 'Calls', 'Answered by a person', 'Abandoned', `Abandon rate (${basisText})`, 'Machines', 'No answer', 'Busy', 'Callbacks'].map((h) => (
+                    <th key={h}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {byDay.length === 0
+                  ? loadingRow(10, 'Nothing in this window.')
+                  : pageSlice(byDay, dayPage, daySize).map((r) => (
+                      <tr key={`${r.day}-${r.campaignId}`} className={r.overCap ? 'cx-comp-over' : ''}>
+                        <td className="cx-num">{r.day}</td>
+                        <td>{r.campaignName || r.campaignId || 'Not a campaign call'}</td>
+                        <td className="cx-num">{r.calls}</td>
+                        <td className="cx-num">{r.answeredLive}</td>
+                        <td className="cx-num">{r.abandoned}</td>
+                        <td className={`cx-num ${r.overCap ? 'cx-comp-bad' : ''}`}>{pct(r.abandonRatePercent)}</td>
+                        <td className="cx-num">{r.machine}</td>
+                        <td className="cx-num">{r.noAnswer}</td>
+                        <td className="cx-num">{r.busy}</td>
+                        <td className="cx-num">{r.callbacks}</td>
+                      </tr>
+                    ))}
+              </tbody>
+            </table>
+          ) : (
+            <table className="cx-tbl cx-comp-tbl">
+              <thead>
+                <tr>
+                  {['Day', 'Number shown', 'Calls', 'Answered by a person', 'Answer rate', 'Callbacks', 'Machines', 'No answer'].map((h) => (
+                    <th key={h}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {byNumber.length === 0
+                  ? loadingRow(8, 'Nothing in this window.')
+                  : pageSlice(byNumber, numPage, numSize).map((r) => (
+                      <tr key={`${r.day}-${r.didNumber}`}>
+                        <td className="cx-num">{r.day}</td>
+                        <td className="mono">{r.didNumber || <Muted>Not recorded</Muted>}</td>
+                        <td className="cx-num">{r.calls}</td>
+                        <td className="cx-num">{r.answeredLive}</td>
+                        <td className="cx-num">
+                          {r.calls > 0 ? pct((r.answeredLive / r.calls) * 100) : <Muted>No calls</Muted>}
+                        </td>
+                        <td className="cx-num">{r.callbacks}</td>
+                        <td className="cx-num">{r.machine}</td>
+                        <td className="cx-num">{r.noAnswer}</td>
+                      </tr>
+                    ))}
+              </tbody>
+            </table>
+          )}
         </div>
-
-        <section className="mcm-cadm-card rounded-md border border-gray-200 bg-white">
-          <div className="mcm-cadm-card-head flex items-center justify-between px-3 py-2 border-b border-gray-100">
-            <p className="text-sm font-semibold text-gray-900">Per campaign, whole date range</p>
-            <Button variant="secondary" size="sm" type="button" disabled={!byCampaign.length} onClick={() => download(`abandon-by-campaign-${basis}-${from}-${to}.csv`, toCsv(byCampaign, ['campaignName', 'dialMethod', 'calls', 'answeredLive', 'abandoned', 'abandonRatePercent', 'abandonRateBasis', 'machine', 'noAnswer', 'busy', 'callbacks', 'talkSeconds']))}>
-              Download CSV
-            </Button>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="min-w-full">
-              <thead className="bg-gray-50 sticky top-0"><tr>
-                {['Campaign', 'Mode', 'Calls', 'Answered by a person', 'Abandoned', `Abandon rate (${basisText})`, 'Machines', 'No answer', 'Busy', 'Callbacks', 'Talk time'].map((h) => <th key={h} className={head}>{h}</th>)}
-              </tr></thead>
-              <tbody>
-                {byCampaign.length === 0 ? (
-                  <tr><td className={`${cell} text-gray-500`} colSpan={11}>{isLoading ? 'Loading…' : 'No campaign calls in this window.'}</td></tr>
-                ) : pageSlice(byCampaign, campPage, campSize).map((r) => (
-                  <tr key={r.campaignId || 'none'} className={r.overCap ? 'bg-red-50' : ''}>
-                    <td className={cell}>{r.campaignName || r.campaignId || '—'}</td>
-                    <td className={cell}>{r.dialMethod || '—'}</td>
-                    <td className={cell}>{r.calls}</td>
-                    <td className={cell}>{r.answeredLive}</td>
-                    <td className={cell}>{r.abandoned}</td>
-                    <td className={`${cell} ${r.overCap ? 'text-red-700 font-semibold' : ''}`}>{pct(r.abandonRatePercent)}{r.overCap ? ' over cap' : ''}</td>
-                    <td className={cell}>{r.machine}</td>
-                    <td className={cell}>{r.noAnswer}</td>
-                    <td className={cell}>{r.busy}</td>
-                    <td className={cell}>{r.callbacks}</td>
-                    <td className={cell}>{mins(r.talkSeconds)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <DirectoryPager
-            total={byCampaign.length}
-            page={campPage}
-            pageSize={campSize}
-            onPage={setCampPage}
-            onPageSize={(next) => { setCampSize(next); setCampPage(0); }}
-            onRefresh={() => refetch()}
-            isRefreshing={isFetching}
-            noun="campaign"
-            nounPlural="campaigns"
-          />
-        </section>
-
-        <section className="mcm-cadm-card rounded-md border border-gray-200 bg-white">
-          <div className="mcm-cadm-card-head flex items-center justify-between px-3 py-2 border-b border-gray-100">
-            <p className="text-sm font-semibold text-gray-900">Per campaign, per day</p>
-            <Button variant="secondary" size="sm" type="button" disabled={!byDay.length} onClick={() => download(`abandon-by-day-${basis}-${from}-${to}.csv`, toCsv(byDay, ['day', 'campaignName', 'dialMethod', 'calls', 'answeredLive', 'abandoned', 'abandonRatePercent', 'abandonRateBasis', 'overCap', 'machine', 'noAnswer', 'busy', 'callbacks', 'talkSeconds']))}>
-              Download CSV
-            </Button>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="min-w-full">
-              <thead className="bg-gray-50 sticky top-0"><tr>
-                {['Day', 'Campaign', 'Calls', 'Answered by a person', 'Abandoned', `Abandon rate (${basisText})`, 'Machines', 'No answer', 'Busy', 'Callbacks'].map((h) => <th key={h} className={head}>{h}</th>)}
-              </tr></thead>
-              <tbody>
-                {byDay.length === 0 ? (
-                  <tr><td className={`${cell} text-gray-500`} colSpan={10}>{isLoading ? 'Loading…' : 'Nothing in this window.'}</td></tr>
-                ) : pageSlice(byDay, dayPage, daySize).map((r) => (
-                  <tr key={`${r.day}-${r.campaignId}`} className={r.overCap ? 'bg-red-50' : ''}>
-                    <td className={cell}>{r.day}</td>
-                    <td className={cell}>{r.campaignName || r.campaignId || '—'}</td>
-                    <td className={cell}>{r.calls}</td>
-                    <td className={cell}>{r.answeredLive}</td>
-                    <td className={cell}>{r.abandoned}</td>
-                    <td className={`${cell} ${r.overCap ? 'text-red-700 font-semibold' : ''}`}>{pct(r.abandonRatePercent)}</td>
-                    <td className={cell}>{r.machine}</td>
-                    <td className={cell}>{r.noAnswer}</td>
-                    <td className={cell}>{r.busy}</td>
-                    <td className={cell}>{r.callbacks}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <DirectoryPager
-            total={byDay.length}
-            page={dayPage}
-            pageSize={daySize}
-            onPage={setDayPage}
-            onPageSize={(next) => { setDaySize(next); setDayPage(0); }}
-            onRefresh={() => refetch()}
-            isRefreshing={isFetching}
-            noun="day"
-            nounPlural="days"
-          />
-        </section>
-
-        <section className="mcm-cadm-card rounded-md border border-gray-200 bg-white">
-          <div className="mcm-cadm-card-head flex items-center justify-between px-3 py-2 border-b border-gray-100">
-            <div>
-              <p className="text-sm font-semibold text-gray-900">Per outgoing number, per day</p>
-              <p className="text-xs text-gray-500">Complaints are not tracked yet; that column will appear once the carrier feed is in.</p>
-            </div>
-            <Button variant="secondary" size="sm" type="button" disabled={!byNumber.length} onClick={() => download(`calls-by-number-${from}-${to}.csv`, toCsv(byNumber, ['day', 'didNumber', 'calls', 'answeredLive', 'abandoned', 'machine', 'noAnswer', 'busy', 'callbacks', 'talkSeconds']))}>
-              Download CSV
-            </Button>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="min-w-full">
-              <thead className="bg-gray-50 sticky top-0"><tr>
-                {['Day', 'Number shown', 'Calls', 'Answered by a person', 'Answer rate', 'Callbacks', 'Machines', 'No answer'].map((h) => <th key={h} className={head}>{h}</th>)}
-              </tr></thead>
-              <tbody>
-                {byNumber.length === 0 ? (
-                  <tr><td className={`${cell} text-gray-500`} colSpan={8}>{isLoading ? 'Loading…' : 'Nothing in this window.'}</td></tr>
-                ) : pageSlice(byNumber, numPage, numSize).map((r) => (
-                  <tr key={`${r.day}-${r.didNumber}`}>
-                    <td className={cell}>{r.day}</td>
-                    <td className={cell}>{r.didNumber || '—'}</td>
-                    <td className={cell}>{r.calls}</td>
-                    <td className={cell}>{r.answeredLive}</td>
-                    <td className={cell}>{r.calls > 0 ? pct((r.answeredLive / r.calls) * 100) : '—'}</td>
-                    <td className={cell}>{r.callbacks}</td>
-                    <td className={cell}>{r.machine}</td>
-                    <td className={cell}>{r.noAnswer}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <DirectoryPager
-            total={byNumber.length}
-            page={numPage}
-            pageSize={numSize}
-            onPage={setNumPage}
-            onPageSize={(next) => { setNumSize(next); setNumPage(0); }}
-            onRefresh={() => refetch()}
-            isRefreshing={isFetching}
-            noun="row"
-            nounPlural="rows"
-          />
-        </section>
-      </div>
-    </div>
+        <div className="cx-comp-pager">
+          {view === 'campaign' ? (
+            <DirectoryPager
+              total={byCampaign.length}
+              page={campPage}
+              pageSize={campSize}
+              onPage={setCampPage}
+              onPageSize={(next) => {
+                setCampSize(next);
+                setCampPage(0);
+              }}
+              onRefresh={() => refetch()}
+              isRefreshing={isFetching}
+              noun="campaign"
+              nounPlural="campaigns"
+            />
+          ) : view === 'day' ? (
+            <DirectoryPager
+              total={byDay.length}
+              page={dayPage}
+              pageSize={daySize}
+              onPage={setDayPage}
+              onPageSize={(next) => {
+                setDaySize(next);
+                setDayPage(0);
+              }}
+              onRefresh={() => refetch()}
+              isRefreshing={isFetching}
+              noun="day"
+              nounPlural="days"
+            />
+          ) : (
+            <DirectoryPager
+              total={byNumber.length}
+              page={numPage}
+              pageSize={numSize}
+              onPage={setNumPage}
+              onPageSize={(next) => {
+                setNumSize(next);
+                setNumPage(0);
+              }}
+              onRefresh={() => refetch()}
+              isRefreshing={isFetching}
+              noun="row"
+              nounPlural="rows"
+            />
+          )}
+        </div>
+      </Card>
+    </CxPage>
   );
+};
+
+const Compliance = () => {
+  const access = useCampaignAccess();
+  if (!access.can('compView')) {
+    return (
+      <CxPage>
+        <Denied
+          title="Compliance is handled for you"
+          text="The dialler only calls people inside their allowed hours, skips do-not-call numbers and respects attempt limits — you don't need to check."
+        />
+      </CxPage>
+    );
+  }
+  return <ComplianceScreen />;
 };
 
 export default Compliance;

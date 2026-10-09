@@ -25,6 +25,8 @@ import { autoAnswerPlan } from '@/lib/campaign-timers';
 import { playZipTone } from '@/lib/zip-tone';
 import { pickDialpadScreen } from '@/lib/dialpad-screen';
 import DialpadAudioSettings from './components/dialpad-audio-settings';
+import DialpadCampaignCallHead from './components/dialpad-campaign-call-head';
+import './campaign-call-screen.css';
 
 type DialpadScreenState = 'idle' | 'ringing' | 'connected' | 'ended';
 type DialpadRenderMode = 'route' | 'overlay';
@@ -738,6 +740,9 @@ const Dialpad = ({
             'flex h-full min-h-0 w-full flex-col',
             frameViewportClass,
             buttonCursorClass,
+            /* The campaign call screen's own look, scoped to this class so the
+               floating dialer, /phone and ordinary calls are untouched. */
+            isFullPageCampaign && 'cx-dial',
           )}
         >
           <div
@@ -747,18 +752,26 @@ const Dialpad = ({
                  must not offer a grab cursor it cannot honour - and it gets
                  room to say what the agent is looking at. */
               isFullPageCampaign
-                ? 'gap-3 border-b border-ucass-active-bg px-4 py-2'
+                ? 'cx-dial-head gap-3 border-b border-ucass-active-bg px-4 py-2'
                 : 'dialpad-overlay-drag-handle cursor-grab px-1.5 py-1 active:cursor-grabbing',
             )}
           >
             {isFullPageCampaign ? (
-              <div className="min-w-0">
-                <p className="truncate text-[14px] font-semibold text-[#17385e]">
-                  {String(activeCampaign?.campaignName || activeCampaign?.name || '').trim() ||
-                    'Campaign dialer'}
-                </p>
-                <p className="text-[11px] text-[#6c809e]">Campaign dialer</p>
-              </div>
+              /* Back to My campaigns (the old Close), the campaign and how it
+                 dials, and today's figures. Refused while a call or its
+                 wrap-up is on screen: closing then hid the call completely. */
+              <DialpadCampaignCallHead
+                campaign={activeCampaign}
+                onBack={handleCloseDialpadFromHeader}
+                backReason={
+                  liveSessions.length
+                    ? 'End the call first'
+                    : hasAnySession
+                      ? 'Finish wrap-up first'
+                      : ''
+                }
+                refreshStats={!hasAnySession && !campaignSkipRequest}
+              />
             ) : null}
 
             {hasAnySession && !isMiniOnlyForActiveSession ? (
@@ -820,6 +833,9 @@ const Dialpad = ({
               <Settings className="h-4 w-4" />
             </button>
 
+            {/* On the campaign call screen the way out is "My campaigns" at
+                the start of the bar, so the corner X is not drawn twice. */}
+            {isFullPageCampaign ? null : (
             <button
               type="button"
               onClick={handleCloseDialpadFromHeader}
@@ -837,6 +853,7 @@ const Dialpad = ({
               <X className={isFullPageCampaign ? 'h-5 w-5' : 'h-4 w-4'} />
               {isFullPageCampaign ? <span>Close</span> : null}
             </button>
+            )}
           </div>
 
           <div
@@ -878,18 +895,24 @@ const Dialpad = ({
                   contentViewportClass,
                   isMaxiMode
                     ? (isFullPageCampaign
-                      /* A percentage column is right inside a box and wrong across a
-                         whole screen: 35% of a wide monitor is a 700px keypad. Pin the
-                         dialer to a comfortable width and give every remaining pixel to
-                         the lead, the script and the notes, which is the part an agent
-                         actually reads. */
-                      ? 'grid grid-cols-1 md:grid-cols-[minmax(320px,380px)_minmax(0,1fr)] gap-3 px-3 pb-3'
+                      /* Three columns: the queue, the call itself, and the
+                         script and tabs (campaign-call-screen.css). The pieces
+                         keep their places in the tree - a column is chosen in
+                         CSS - so nothing on a live call is remounted when the
+                         screen changes size. */
+                      ? cn('cx-dial-cols', dialpadScreen === 'idle' && 'is-idle')
                       : 'grid grid-cols-1 md:grid-cols-[minmax(0,35%)_minmax(0,65%)] xxl:grid-cols-[minmax(0,30%)_minmax(0,70%)] gap-1')
                     : 'mx-auto flex w-full justify-center' /* the frame sets the width; the body fills it */,
                 )}
               >
                 <div
-                  className={cn(isMaxiMode ? 'h-full min-h-0 min-w-0' : 'h-full min-h-0 w-full ')}
+                  className={cn(
+                    isFullPageCampaign
+                      ? 'cx-dial-pass'
+                      : isMaxiMode
+                        ? 'h-full min-h-0 min-w-0'
+                        : 'h-full min-h-0 w-full ',
+                  )}
                 >
                   <DialpadMiniFrame
                     dialpadScreen={dialpadScreen}
@@ -934,16 +957,18 @@ const Dialpad = ({
                     onOpenMaxiTab={handleOpenMaxiTab}
                     fullPage={isFullPageCampaign}
                     className={
-                      isMaxiMode
-                        ? 'h-full w-full max-w-none px-3 pb-3 pt-3 sm:px-4 sm:pb-4 sm:pt-3'
-                        : 'h-full'
+                      isFullPageCampaign
+                        ? ''
+                        : isMaxiMode
+                          ? 'h-full w-full max-w-none px-3 pb-3 pt-3 sm:px-4 sm:pb-4 sm:pt-3'
+                          : 'h-full'
                     }
                     contentClassName="h-full min-h-0"
                   />
                 </div>
 
                 {isMaxiMode ? (
-                  <div className="h-full min-h-0 min-w-0">
+                  <div className={isFullPageCampaign ? 'cx-dial-right' : 'h-full min-h-0 min-w-0'}>
                     {/* A pending Skip question is answered in the side panel, which
                         is the one place that renders it; the idle workspace must
                         step aside for it or Skip does nothing (14 Sep). */}

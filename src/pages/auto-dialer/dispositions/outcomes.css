@@ -1,0 +1,96 @@
+/* Outcomes - the prototype's `scrOutcomes` (two cards, ✓ / — consequence
+   columns). Classes `cx-out-…`, scoped under `.cx`; shared `--cx-*` tokens. */
+
+.cx.cx-out-page {
+  height: 100%;
+  overflow-y: auto;
+}
+.cx .cx-out-yes {
+  color: var(--cx-ok);
+  font-weight: 800;
+}
+.cx .cx-out-no {
+  color: var(--cx-ink-4);
+  font-weight: 700;
+}
+.cx .cx-out-tbl td {
+  vertical-align: top;
+}
+.cx .cx-out-tbl th {
+  white-space: normal;
+  min-width: 90px;
+}
+.cx .cx-out-tbl th:first-child {
+  min-width: 200px;
+}
+.cx .cx-out-name b {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.cx .cx-out-name b::before {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dispo, var(--cx-accent));
+}
+.cx .cx-out-name .cx-health {
+  max-width: 340px;
+}
+.cx .cx-out-small {
+  font-size: 12.5px;
+  color: var(--cx-ink-2);
+}
+.cx .cx-out-small .cx-health {
+  margin-top: 2px;
+}
+.cx .cx-out-what {
+  font-size: 12.5px;
+  color: var(--cx-ink-2);
+  min-width: 260px;
+  max-width: 520px;
+}
+.cx .cx-out-tbl .cx-tag {
+  white-space: normal;
+}
+.cx .cx-out-foot b {
+  color: var(--cx-ink-2);
+}
+.cx .cx-out-sysnames {
+  border-top: 1px solid var(--cx-line);
+}
+.cx .cx-out-sysnames ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 6px 18px;
+}
+.cx .cx-out-sysnames li b {
+  display: block;
+  font-size: 13px;
+}
+.cx .cx-out-sysnames li span {
+  display: block;
+  font-size: 12px;
+  color: var(--cx-ink-3);
+}
+@media (max-width: 760px) {
+  .cx .cx-out-tbl th:first-child {
+    min-width: 170px;
+  }
+  .cx .cx-out-what {
+    min-width: 200px;
+  }
+}
+.cx .cx-out-tbl td > b,
+.cx .cx-out-name b {
+  font-weight: 700;
+}
+.cx .cx-out-tbl td.cx-out-small {
+  min-width: 150px;
+}

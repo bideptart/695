@@ -4,7 +4,7 @@ import { sipContactField, AUTOMATIC_AVAILABILITY_REFRESH } from '@/lib/ring-cont
 import { useDialpad } from '@/hooks/use-dialpad';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
-// import { handleAlert } from '@/lib/utils';
+// import { cn, handleAlert } from '@/lib/utils';
 import {
   addDispositionInLeadContatc,
   createEventAndTask,
@@ -44,7 +44,7 @@ import {
 } from '@/lib/campaign-callback';
 import DialpadSessionSummaryCard from './dialpad-session-summary-card';
 import { formatDialpadDuration } from './dialpad-call-timer';
-import { handleAlert } from '@/lib/utils';
+import { cn, handleAlert } from '@/lib/utils';
 import { isExtensionDialTarget } from '@/lib/extension-utility';
 import { getMonitoringCallLabel } from '../session-display';
 import { isInsufficientInternationalCredit } from '../session-status';
@@ -61,6 +61,10 @@ type DialpadEndedScreenProps = {
      only way back was "Add Notes", which opens one tab of six. Optional: the
      phone console mounts this screen with no side panel to open. */
   onOpenPanelTab?: (tab: 'contact-info' | 'call-history') => void;
+  /* The campaign call screen only: the same wrap-up, laid out as the owner's
+     "What happened?" card. Everywhere else (the floating dialer, /phone) it
+     renders exactly as before. */
+  fullPage?: boolean;
 };
 
 /* The wait before the next lead is no longer a constant here. Leaving
@@ -105,6 +109,7 @@ const DialpadEndedScreen = ({
   onCallAgain,
   onClose,
   onOpenPanelTab,
+  fullPage = false,
 }: DialpadEndedScreenProps) => {
   const {
     clearAllSessions,
@@ -1175,8 +1180,40 @@ const DialpadEndedScreen = ({
     ],
   );
 
+  /* "This will: …" on the campaign call screen, said only from what this
+     screen really does with the outcome picked: it is saved on the call, a
+     callback outcome needs a booked time, and the wrap-up rule decides whether
+     the next call follows. Nothing is claimed about retries or do-not-call:
+     an outcome carries no such setting here. */
+  const pickedOutcomeName = selectedDispositionId
+    ? String(
+        wrapupDispositions.find(
+          (item, index) => String(item?._id || `disposition-${index}`) === selectedDispositionId,
+        )?.disposition?.name || '',
+      ).trim()
+    : '';
+  const outcomeConsequence = pickedOutcomeName
+    ? [
+        `save “${pickedOutcomeName}” on this call`,
+        pendingCallback.required
+          ? pendingCallback.satisfied
+            ? 'call them back at the booked time'
+            : 'need a callback date and time first'
+          : '',
+        wrapupRule.mayLeave ? '' : 'then move you on to the next call',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : '';
+
   return (
-    <div className="flex h-full  flex-col w-full justify-between xl:gap-10">
+    <div
+      className={
+        fullPage
+          ? 'cx-dial-ended flex h-full flex-col w-full'
+          : 'flex h-full  flex-col w-full justify-between xl:gap-10'
+      }
+    >
       <div className="mt-1 mb-2 rounded-2xl  bg-white   md:mb-4">
         <div className="mb-2.5 sm:mb-3">
           <DialpadSessionSummaryCard session={session} statusLabel={endStatus} showTimer={false} />
@@ -1185,17 +1222,36 @@ const DialpadEndedScreen = ({
         {isCreditRefusal ? (
           <DialpadCreditNotice />
         ) : (
-          <div className="rounded-xl border border-red-100  px-2.5 py-1.5 text-[11px] font-medium text-red-600  bg-red-50  max-[380px]:px-2 max-[380px]:py-1.5 max-[380px]:text-[10px] sm:px-3 sm:py-2 sm:text-xs flex items-center gap-2 ">
+          <div
+            className={cn(
+              'rounded-xl border border-red-100  px-2.5 py-1.5 text-[11px] font-medium text-red-600  bg-red-50  max-[380px]:px-2 max-[380px]:py-1.5 max-[380px]:text-[10px] sm:px-3 sm:py-2 sm:text-xs flex items-center gap-2 ',
+              /* On the campaign call screen the wrap-up card says who, how
+                 long and that the call ended; these three lines would push
+                 "What happened?" below a short laptop screen. Hidden, not
+                 removed, so nothing below them moves in the tree. */
+              fullPage && shouldShowWrapupPanel && 'cx-dial-hide',
+            )}
+          >
             <PhoneOff className="h-3 w-3 max-[380px]:h-3 max-[380px]:w-3 sm:h-3.5 sm:w-3.5" />
             {endStatus}
           </div>
         )}
 
-        <p className="mt-2.5 rounded-xl border border-[#e8edf6] bg-[#f9fbff] px-2.5 py-1.5 text-[11px] font-medium text-primary max-[380px]:px-2 max-[380px]:py-1.5 max-[380px]:text-[10px] sm:mt-3 sm:px-3 sm:py-2 sm:text-xs">
+        <p
+          className={cn(
+            'mt-2.5 rounded-xl border border-[#e8edf6] bg-[#f9fbff] px-2.5 py-1.5 text-[11px] font-medium text-primary max-[380px]:px-2 max-[380px]:py-1.5 max-[380px]:text-[10px] sm:mt-3 sm:px-3 sm:py-2 sm:text-xs',
+            fullPage && shouldShowWrapupPanel && 'cx-dial-hide',
+          )}
+        >
           Cause: {causeLabel}
         </p>
 
-        <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-[#d9e5f6] bg-ucass-active-bg px-2.5 py-1.5 text-[11px] font-semibold text-[#2f4f79] max-[380px]:px-2 max-[380px]:py-1.5 max-[380px]:text-[10px] sm:px-3 sm:py-2 sm:text-xs">
+        <div
+          className={cn(
+            'mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-[#d9e5f6] bg-ucass-active-bg px-2.5 py-1.5 text-[11px] font-semibold text-[#2f4f79] max-[380px]:px-2 max-[380px]:py-1.5 max-[380px]:text-[10px] sm:px-3 sm:py-2 sm:text-xs',
+            fullPage && shouldShowWrapupPanel && 'cx-dial-hide',
+          )}
+        >
           <span className="flex items-center gap-2">
             <Clock3 className="h-3 w-3 max-[380px]:h-3 max-[380px]:w-3 sm:h-3.5 sm:w-3.5" />
             Duration
@@ -1247,7 +1303,12 @@ const DialpadEndedScreen = ({
             None of this changes what the server stores - only how the agent
             reaches it - and the 12 Sep wrap-up timer rules are untouched. */}
         {shouldShowWrapupPanel ? (
-          <section className="mt-3 rounded-2xl border border-[#d9e5f6] bg-white p-3 text-left">
+          <section
+            className={cn(
+              'mt-3 rounded-2xl border border-[#d9e5f6] bg-white p-3 text-left',
+              fullPage && 'cx-dial-wrap',
+            )}
+          >
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0">
                 <p className="truncate text-[13px] font-semibold text-[#17385e] sm:text-sm">
@@ -1287,7 +1348,7 @@ const DialpadEndedScreen = ({
             {/* Notes first, and focused: the agent can start typing the
                 moment the call ends without clicking anything. Saved as they
                 pause, so an expiring clock can never take the text away. */}
-            <div className="mt-3">
+            <div className={cn('mt-3', fullPage && 'cx-dial-wrap-note')}>
               <div className="flex items-center justify-between gap-2">
                 <label
                   htmlFor={wrapupNoteFieldId}
@@ -1328,10 +1389,10 @@ const DialpadEndedScreen = ({
                 else. More than six and the rest go behind "More", so the row
                 never becomes a wall. */}
             {wrapupDispositions.length ? (
-              <div className="mt-3">
+              <div className={cn('mt-3', fullPage && 'cx-dial-wrap-out')}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#5a7396] sm:text-xs">
-                    Outcome
+                    {fullPage ? 'What happened?' : 'Outcome'}
                   </p>
                   {outcomeIsRequired && !selectedDispositionId ? (
                     <span className="text-[11px] font-medium text-amber-700">
@@ -1370,6 +1431,11 @@ const DialpadEndedScreen = ({
                     </button>
                   ) : null}
                 </div>
+                {fullPage && outcomeConsequence ? (
+                  <p className="cx-dial-will">
+                    <b>This will:</b> {outcomeConsequence}.
+                  </p>
+                ) : null}
                 {callbackProblem ? (
                   <p className="mt-1.5 text-[11px] font-medium text-amber-700">{callbackProblem}</p>
                 ) : null}
@@ -1386,7 +1452,7 @@ const DialpadEndedScreen = ({
 
             {/* The callback lives here too, collapsed until it is wanted. */}
             {!isExtensionCallSession ? (
-              <div className="mt-3">
+              <div className={cn('mt-3', fullPage && 'cx-dial-wrap-cb')}>
                 {isScheduleCallbackOpen ? (
                   <DialpadScheduleCallback
                     onSave={handleSaveScheduleCallback}
@@ -1410,7 +1476,7 @@ const DialpadEndedScreen = ({
 
             {/* One clear thing to press, and a quieter second. Both save the
                 notes before anything else happens. */}
-            <div className="mt-3 flex flex-col gap-1.5">
+            <div className={cn('mt-3 flex flex-col gap-1.5', fullPage && 'cx-dial-wrap-foot')}>
               <button
                 type="button"
                 disabled={isFinishingWrapup || isSavingDisposition}

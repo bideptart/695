@@ -1,342 +1,480 @@
-import { Icon } from '@/assets/icons/icon';
-import { Button } from '@/components/ui/button';
-import { handleAlert, normalizeSearchText } from '@/lib/utils';
-import { deleteContact, deleteLeadGroup } from '@/services/api';
+/* ============================================================
+   Leads — the owner's campaigns-role prototype (scrLeads, scrListDetail,
+   peopleTable, personDrawer, uploadModal), on the existing APIs.
+
+   One screen, three tabs (Lists / All people / Imports) and a list detail
+   (?list=<id>). Everything that went in before still goes in the same way:
+   the upload dialog, the list editor, the add-one-lead drawer, export, and
+   the delete confirmations are the same components, re-hosted. What the
+   server does not do yet is drawn and marked "Not live yet".
+   ============================================================ */
+import { FC, type ReactNode, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { FC, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { Download, FileClock, ListPlus, PencilLine, Upload, UserPlus } from 'lucide-react';
+import { handleAlert } from '@/lib/utils';
+import { deleteContact, deleteLeadGroup } from '@/services/api';
 import AlertConfirm from '@/components/custom/alert-confirm.tsx';
 import SideDrawer from '@/components/custom/side-drawer.tsx';
-import LeadsGroupList from './lead-group-list/index.tsx';
+import { useGetExtensions, useGetGroupList } from '@/hooks/common';
+import { useCompanyFeatures } from '@/hooks/rbac.tsx';
+import { useUser } from '@/hooks/use-user';
+import { useCampaignAccess } from '@/hooks/use-campaign-access';
+import {
+  BackLink,
+  Btn,
+  Card,
+  CxPage,
+  Denied,
+  Kpis,
+  PageHead,
+  Seg,
+  ViewOnly,
+  fmtNum,
+} from '@/pages/auto-dialer/shared/cx';
 import { LEAD_CREATE_TYPE } from './const.ts';
 import UploadContacts from './upload-contacts.tsx/index.tsx';
 import ExportContacts from './export-contacts.tsx/index.tsx';
-import LeadContactActivity from './LeadsActivity/index.tsx';
 import CreateNewLeadGroup from './add-group-lead-modal/index.tsx';
-import { Input } from '@/components/ui/input.tsx';
-import { SearchLine } from '@/assets/icons/index.tsx';
-import useDebounce from '@/hooks/use-debounce.tsx';
-import { ArrowLeft } from 'lucide-react';
-import { useCompanyFeatures } from '@/hooks/rbac.tsx';
 import CreateContactNew from '../new-contact/create-new-contact.tsx';
-import LeadContactLogs from './lead-contact-logs/index.tsx';
+import LeadsLists from './leads-lists';
+import PeopleTable, { type PeopleGates } from './people-table';
+import PersonDrawer from './person-drawer';
+import { NOT_LIVE, activeUses, useLeadCount, useListUse } from './lead-people';
 import '@/components/mcm/mcm-page.css';
-import './leads-polish.css';
+import './leads.css';
 
-interface IdrawerState {
-  addContact: boolean;
-  updateContacts: boolean;
-  exportContacts: boolean;
-  selectedContact: any;
-  leadsActivity: boolean;
-  addLead: boolean;
-  selectedGroup: any;
-  selectedCreateType: string;
-}
+type Tab = 'lists' | 'people' | 'imports';
+const ROLE_NO = 'Your role does not allow this.';
+const EXT_PARAMS = { page: 1, limit: 999999, filters: [], search: '', displayType: 'dropdown' as const };
 
-/*
- * One screen, two levels: the lead lists, and the leads inside one list.
- *
- * There used to be a "Lead view" tab beside "Lead Group" showing every lead at
- * once, with the upload button sitting on both. People uploading from the flat
- * view had to name the kind and the list themselves, and a file meant as leads
- * kept landing as contacts in no list — which the campaign then silently never
- * dialled (see src/lib/contact-kind.ts). Now the list is the way in: open a
- * lead list, and upload, add and export all act on that list, so everything
- * that goes in is a lead and is already in a list a campaign can use.
- */
 const Leads: FC = () => {
-  const [openGroup, setOpenGroup] = useState<any>(null);
-  const [selectedLeads, setSelectedLeads] = useState<string[]>([]);
-  const [search, setSearch] = useState<string>('');
-  const [showDeleteConfirmation, setShowDeleteConfirmation] = useState<any>(null);
-  const debouncedSearch = useDebounce(search, 1000);
-  const normalizedSearch = normalizeSearchText(debouncedSearch);
-  const queryClient: any = useQueryClient();
+  const access = useCampaignAccess();
+  /* The Campaign layout supplies .mcm-page; CxPage scrolls itself there. */
+  return access.can('leadsView') ? (
+    <LeadsScreen />
+  ) : (
+    <CxPage>
+      <Denied
+        title="Contact lists are managed by supervisors"
+        text="You see each person's details on your call screen when their call comes to you. People you own callbacks for are under My campaigns."
+      />
+    </CxPage>
+  );
+};
+
+const LeadsScreen: FC = () => {
+  const access = useCampaignAccess();
   const { features } = useCompanyFeatures();
   const leadsAccess = features?.plan_features?.campaign?.action || {};
+  const queryClient = useQueryClient();
+  const { user } = useUser();
+  const me = user?.uuid || user?.user_info?.uuid || '';
+  const [params, setParams] = useSearchParams();
+  const tab: Tab = (['people', 'imports'].includes(params.get('tab') || '') ? params.get('tab') : 'lists') as Tab;
+  const listId = params.get('list') || '';
 
-  const [drawerState, setDrawerState] = useState<IdrawerState>({
-    addContact: false,
-    updateContacts: false,
-    exportContacts: false,
-    selectedContact: null,
-    leadsActivity: false,
-    selectedGroup: null,
-    addLead: false,
-    selectedCreateType: LEAD_CREATE_TYPE.ADD_NEW,
-  });
-  const [confirmModelState, setConfirmState] = useState<{
-    isModal: boolean;
-    selectedGroupId: string;
-  }>({
-    isModal: false,
-    selectedGroupId: '',
-  });
+  /* ---- who may do what: the old campaign.action.* gate AND the tier ---- */
+  const tierEdit = access.why('leadsEdit');
+  const addReason = tierEdit || (leadsAccess?.add ? '' : ROLE_NO);
+  const editReason = tierEdit || (leadsAccess?.edit ? '' : ROLE_NO);
+  const delReason = tierEdit || (leadsAccess?.delete ? '' : ROLE_NO);
+  const peopleGates: PeopleGates = {
+    edit: editReason,
+    del: delReason,
+    move: editReason,
+    dnc: access.why('dncAdd'),
+    reset: access.why('leadReset'),
+  };
 
-  const openGroupId: string = openGroup?._id || '';
-  const openGroupName: string = openGroup?.groupName || openGroup?.name || '';
+  /* ---- data ---- */
+  const groups = useGetGroupList({ type: 'LEAD', generatedBy: null });
+  const lists: any[] = useMemo(() => (Array.isArray(groups.data) ? groups.data : []), [groups.data]);
+  const { data: extensions = [] } = useGetExtensions(EXT_PARAMS);
+  const creatorOf = (l: any) => {
+    const ext = (extensions as any[]).find((e) => e?.uuid === l?.createdBy);
+    if (!ext) return '';
+    const name = `${ext?.first_name || ''} ${ext?.last_name || ''}`.trim();
+    return ext?.uuid === me ? `${name} (you)` : name;
+  };
+  const listUse = useListUse(access.can('list'));
+  const uses = listUse.known ? listUse.byList : null;
+  const peopleTotal = useLeadCount(undefined, 'all');
 
-  const { mutate: mutateDeleteGroup, isPending: isPendingDeleteGroup } = useMutation({
+  const openList = lists.find((l) => String(l?._id) === listId) || null;
+  const openName = openList?.groupName || openList?.name || '';
+
+  /* ---- dialogs ---- */
+  const [upload, setUpload] = useState<{ open: boolean; id?: string; name?: string }>({ open: false });
+  const [exportFor, setExportFor] = useState<{ open: boolean; id?: string }>({ open: false });
+  const [listEditor, setListEditor] = useState<{ open: boolean; group: any }>({ open: false, group: null });
+  const [deleteList, setDeleteList] = useState<string>('');
+  const [personForm, setPersonForm] = useState<{ open: boolean; contact: any }>({ open: false, contact: null });
+  const [deletePerson, setDeletePerson] = useState<any>(null);
+  const [person, setPerson] = useState<any>(null);
+
+  const goList = (id: string) => {
+    const next = new URLSearchParams(params);
+    if (id) next.set('list', id);
+    else next.delete('list');
+    setParams(next);
+    setPerson(null);
+  };
+  const goTab = (t: Tab) => {
+    const next = new URLSearchParams(params);
+    next.delete('list');
+    if (t === 'lists') next.delete('tab');
+    else next.set('tab', t);
+    setParams(next);
+  };
+
+  const { mutate: mutateDeleteGroup, isPending: deletingGroup } = useMutation({
     mutationFn: deleteLeadGroup,
     onSuccess: (data) => {
       if (data?.data?.success) {
-        handleAlert({
-          text: data?.data?.data?.message || 'Lead group deleted successfully!',
-          type: 'success',
-        });
-        setConfirmState({
-          isModal: false,
-          selectedGroupId: '',
-        });
-        queryClient.invalidateQueries(['getGroupListQuery']);
+        handleAlert({ text: data?.data?.data?.message || 'Lead group deleted successfully!', type: 'success' });
+        if (deleteList === listId) goList('');
+        setDeleteList('');
+        queryClient.invalidateQueries({ queryKey: ['getGroupListQuery'] });
+        queryClient.invalidateQueries({ queryKey: ['getGroupList'] });
       }
     },
   });
 
-  const { mutate: mutateDeleteContact, isPending: isPendingDeleteContact } = useMutation({
+  const { mutate: mutateDeleteContact, isPending: deletingContact } = useMutation({
     mutationFn: deleteContact,
     onSuccess: (data) => {
       if (data?.data?.success) {
-        handleAlert({
-          text: data?.data?.data?.message || 'Lead deleted successfully!',
-          type: 'success',
-        });
-        setShowDeleteConfirmation(null);
-        queryClient.invalidateQueries(['getGroupContactsById']);
-        queryClient.invalidateQueries(['getGroupListQuery']);
+        handleAlert({ text: data?.data?.data?.message || 'Lead deleted successfully!', type: 'success' });
+        setDeletePerson(null);
+        queryClient.invalidateQueries({ queryKey: ['getGroupContactsById'] });
+        queryClient.invalidateQueries({ queryKey: ['getGroupListQuery'] });
       }
     },
   });
 
-  const handleOpenGroup = (group: any) => {
-    setOpenGroup(group);
-    setSearch('');
-    setSelectedLeads([]);
-  };
+  const viewOnly = access.can('leadsEdit') ? null : (
+    <ViewOnly>Your role can open lists and see each person's history, but can't upload, edit or delete.</ViewOnly>
+  );
 
-  const handleBackToGroups = () => {
-    setOpenGroup(null);
-    setSearch('');
-    setSelectedLeads([]);
+  /* ---- list detail ---- */
+  const renderDetail = () => {
+    const used = (uses && uses.get(listId)) || [];
+    const running = activeUses(used);
+    const usedWords = uses ? (used.length ? used.map((u) => u.name).join(', ') : 'no campaign') : '';
+    return (
+      <ListDetail
+        listId={listId}
+        name={openName}
+        found={Boolean(openList) || groups.isLoading}
+        usedWords={usedWords}
+        usedCount={uses ? used.length : null}
+        runningCount={running.length}
+        viewOnly={viewOnly}
+        addReason={addReason}
+        editReason={openList?.generatedBy === 'SYSTEM' ? 'Lists made by the system cannot be edited.' : editReason}
+        gates={peopleGates}
+        onBack={() => goList('')}
+        onUpload={() => setUpload({ open: true, id: listId, name: openName })}
+        onDownload={() => setExportFor({ open: true, id: listId })}
+        onAddOne={() => setPersonForm({ open: true, contact: null })}
+        onEditList={() => setListEditor({ open: true, group: openList })}
+        onOpenPerson={setPerson}
+        onEditPerson={(p) => setPersonForm({ open: true, contact: p })}
+        onDeletePerson={setDeletePerson}
+      />
+    );
   };
-
-  /* Inside a list the plus adds one lead to that list; on the list of lists it
-     starts a new list. Both end up as leads either way. */
-  const handleAdd = () => {
-    if (openGroupId) {
-      setDrawerState((prev) => ({ ...prev, addContact: true, selectedContact: null }));
-      return;
-    }
-    setDrawerState((prev: any) => ({ ...prev, addLead: true, selectedGroup: null }));
-  };
-
-  const iconButtonClass =
-    'mcm-leads-iconbtn flex h-9 w-9 shrink-0 max-h-9 max-w-9 min-h-9 min-w-9 cursor-pointer items-center justify-center rounded-lg border border-primary bg-white text-primary hover:bg-primary hover:text-white';
 
   return (
-    <>
-      <section className="mcm-page mcm-admin mcm-leads w-full bg-gray-200/15 flex flex-col overflow-x-auto overflow-y-hidden">
-        <div className="mcm-leads-head flex flex-col gap-3 border-b border-gray-200 bg-white px-2 py-2 md:min-h-[65px] md:flex-row md:items-center md:justify-between md:px-3 md:py-0">
-          <div className="mcm-leads-heading flex min-w-0 items-center gap-2">
-            {openGroupId ? (
+    <CxPage className="cx-lead">
+      {listId ? (
+        renderDetail()
+      ) : (
+        <>
+          <PageHead
+            eyebrow="Campaign · who to call"
+            title="Leads"
+            desc="Everyone your campaigns may call. A list is built once and can feed several campaigns. Do-not-call numbers and duplicates are checked on upload and again before every call."
+            actions={
               <>
-                <button
-                  type="button"
-                  onClick={handleBackToGroups}
-                  className="mcm-leads-back flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-gray-700 hover:bg-gray-100"
-                  title="Back to lead groups"
-                >
-                  <ArrowLeft className="h-5 w-5" />
-                </button>
-                <div className="min-w-0">
-                  <h3 className="mcm-leads-title truncate text-sm font-semibold text-gray-900">{openGroupName}</h3>
-                  <p className="mcm-leads-sub truncate text-xs text-gray-500">
-                    Leads in this group. Anything uploaded here is a lead.
-                  </p>
-                </div>
+                <Btn icon={ListPlus} reason={addReason || NOT_LIVE}>
+                  New smart list
+                </Btn>
+                <Btn icon={PencilLine} reason={addReason} onClick={() => setListEditor({ open: true, group: null })}>
+                  New list
+                </Btn>
+                <Btn icon={Upload} tone="primary" reason={addReason} onClick={() => setUpload({ open: true })}>
+                  Upload people
+                </Btn>
               </>
-            ) : (
-              <div className="min-w-0">
-                <h3 className="mcm-leads-title truncate text-sm font-semibold text-gray-900">Lead Groups</h3>
-                <p className="mcm-leads-sub truncate text-xs text-gray-500">
-                  Open a group to see its leads and upload more.
-                </p>
+            }
+          />
+          {viewOnly}
+          <div className="cx-lead-tabs">
+            <Seg<Tab>
+              label="Leads view"
+              value={tab}
+              onChange={goTab}
+              options={[
+                { value: 'lists', label: 'Lists', count: groups.isSuccess ? lists.length : undefined },
+                { value: 'people', label: 'All people', count: peopleTotal.data ?? undefined },
+                { value: 'imports', label: 'Imports' },
+              ]}
+            />
+          </div>
+
+          {tab === 'lists' ? (
+            <LeadsLists
+              lists={lists}
+              loading={groups.isLoading}
+              error={groups.isError}
+              creatorOf={creatorOf}
+              uses={uses}
+              gates={{ add: addReason, edit: editReason, del: delReason }}
+              onOpen={(l) => goList(String(l?._id))}
+              onUpload={(l) => setUpload({ open: true, id: String(l?._id), name: l?.groupName || l?.name })}
+              onDownload={(l) => setExportFor({ open: true, id: String(l?._id) })}
+              onEdit={(l) => setListEditor({ open: true, group: l })}
+              onDelete={(l) => setDeleteList(String(l?._id))}
+            />
+          ) : null}
+
+          {tab === 'people' ? (
+            <PeopleTable
+              withList
+              gates={peopleGates}
+              onOpenPerson={setPerson}
+              onEdit={(p) => setPersonForm({ open: true, contact: p })}
+              onDelete={setDeletePerson}
+              emptyText="Upload people to a list and they show up here."
+            />
+          ) : null}
+
+          {tab === 'imports' ? (
+            <Card>
+              <div className="cx-card-b">
+                <div className="cx-wempty">
+                  <FileClock aria-hidden="true" />
+                  <b>Import history is not recorded yet</b>
+                  <span>
+                    Each upload tells you how it went when it finishes, and rows that could not be read are listed
+                    there. A record of past imports — file, list, added, duplicates, do-not-call — needs the server.
+                  </span>
+                </div>
               </div>
-            )}
-          </div>
-          <div className="filters mcm-leads-tools flex w-full items-center gap-2 md:w-auto md:flex-nowrap md:justify-end">
-            <div className="mcm-leads-search min-w-0 flex-1 md:w-[240px] md:flex-none lg:w-[280px]">
-              <Input
-                placeholder={openGroupId ? 'Search leads' : 'Search groups'}
-                className="min-h-9 rounded-lg pl-10"
-                IconPosition="left-0 inset-y-0 pl-2"
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                }}
-                Icon={<SearchLine className=" text-gray-700" />}
-              />
-            </div>
-            <Button
-              className={`${iconButtonClass} mcm-leads-iconbtn--upload`}
-              type="button"
-              onClick={() => setDrawerState((prev) => ({ ...prev, updateContacts: true }))}
-              title={openGroupId ? `Upload leads into ${openGroupName}` : 'Upload leads'}
-            >
-              <Icon name="UploadLineIcon" className="w-5 h-5" />
-            </Button>
-            {openGroupId && (
-              <Button
-                className={`${iconButtonClass} mcm-leads-iconbtn--export`}
-                type="button"
-                onClick={() => setDrawerState((prev) => ({ ...prev, exportContacts: true }))}
-                title="Export leads"
-              >
-                <Icon name="DownloadLine" className="w-5 h-5" />
-              </Button>
-            )}
-            {leadsAccess?.add && (
-              <Button
-                className={`${iconButtonClass} mcm-leads-iconbtn--add`}
-                type="button"
-                onClick={handleAdd}
-                title={openGroupId ? 'Add a lead to this group' : 'New lead group'}
-              >
-                <Icon name="Plus" className="w-3 h-3" />
-              </Button>
-            )}
-          </div>
-        </div>
-        <div className="mcm-leads-body flex w-full min-h-0 flex-1 flex-col gap-2">
-          {openGroupId ? (
-            <LeadContactLogs
-              groupData={openGroup}
-              embedded
-              onBack={handleBackToGroups}
-              setDrawerState={setDrawerState}
-              setShowDeleteConfirmation={setShowDeleteConfirmation}
-              contextType="leads"
-              search={normalizedSearch}
-            />
-          ) : (
-            <LeadsGroupList
-              {...{
-                setConfirmState,
-                setDrawerState,
-                isLead: true,
-                onOpenContactLogs: handleOpenGroup,
-                search: normalizedSearch,
-              }}
-            />
-          )}
-        </div>
-      </section>
+            </Card>
+          ) : null}
+        </>
+      )}
+
+      {/* ---- the existing dialogs, re-hosted ---- */}
       <UploadContacts
-        drawerState={drawerState.updateContacts}
-        setDrawerState={(val) => setDrawerState((prev) => ({ ...prev, updateContacts: val }))}
+        key={`up-${upload.id || 'any'}`}
+        stepLook
+        drawerState={upload.open}
+        setDrawerState={(val) => setUpload((prev) => ({ ...prev, open: Boolean(val) }))}
         contactType="LEAD"
-        selectedGroupId={openGroupId || undefined}
-        selectedGroupLabel={openGroupName || undefined}
+        selectedGroupId={upload.id || undefined}
+        selectedGroupLabel={upload.name || undefined}
         onUploaded={(group) => {
-          /* Uploaded from the list of lists into a list that may be brand new:
-             go straight into it, so the rows that just went in are on screen. */
-          if (!openGroupId && group?.value) {
-            handleOpenGroup({ _id: group.value, groupName: group.label });
-          }
+          /* Uploaded into a list chosen in the dialog (maybe a brand new one):
+             open it, so the rows that just went in are on screen. */
+          if (!upload.id && group?.value) goList(String(group.value));
         }}
       />
       <ExportContacts
-        drawerState={drawerState.exportContacts}
-        setDrawerState={(val) => setDrawerState((prev) => ({ ...prev, exportContacts: val }))}
-        selectedGroupId={openGroupId || undefined}
+        key={`ex-${exportFor.id || 'any'}`}
+        drawerState={exportFor.open}
+        setDrawerState={(val) => setExportFor((prev) => ({ ...prev, open: Boolean(val) }))}
+        selectedGroupId={exportFor.id || undefined}
       />
-      {drawerState?.addContact && (
+      {personForm.open && (
         <SideDrawer
           width="min(500px, 94vw)"
           isHeader
-          isOpen={drawerState?.addContact}
+          isOpen={personForm.open}
           title={
-            drawerState?.selectedContact
-              ? `Update Lead (${drawerState?.selectedContact?.name?.first || ''} ${drawerState?.selectedContact?.name?.last || ''})`
-              : openGroupName
-                ? `Add Lead to ${openGroupName}`
+            personForm.contact
+              ? `Update Lead (${personForm.contact?.name?.first || ''} ${personForm.contact?.name?.last || ''})`
+              : openName
+                ? `Add Lead to ${openName}`
                 : 'Add Lead'
           }
-          handleClose={() => setDrawerState((prev) => ({ ...prev, addContact: false }))}
+          handleClose={() => setPersonForm({ open: false, contact: null })}
           content={
             <CreateContactNew
-              contactData={drawerState?.selectedContact}
+              contactData={personForm.contact}
               isDisable={false}
               setIsDisable={() => void 0}
               setDrawerState={() => void 0}
               keepFormDataAfterSave
               isLead={true}
-              defaultGroup={openGroupId ? { label: openGroupName, value: openGroupId } : null}
-              handleClose={() => setDrawerState((prev) => ({ ...prev, addContact: false }))}
+              defaultGroup={listId && openName ? { label: openName, value: listId } : null}
+              handleClose={() => setPersonForm({ open: false, contact: null })}
             />
           }
         />
       )}
-
-      {!!showDeleteConfirmation && (
+      {!!deletePerson && (
         <AlertConfirm
           {...{
-            apiLoading: isPendingDeleteContact,
-            onConfirm: () => {
-              mutateDeleteContact({ contact_uuid: [showDeleteConfirmation?._id] });
-            },
-            open: !!showDeleteConfirmation,
-            setOpen: () => setShowDeleteConfirmation(null),
+            apiLoading: deletingContact,
+            onConfirm: () => mutateDeleteContact({ contact_uuid: [deletePerson?._id] }),
+            open: !!deletePerson,
+            setOpen: () => setDeletePerson(null),
           }}
-        />
-      )}
-      {drawerState?.leadsActivity && (
-        <SideDrawer
-          title=""
-          isTab={false}
-          enableResponsive
-          isOpen={drawerState?.leadsActivity}
-          handleClose={() => setDrawerState((prev) => ({ ...prev, leadsActivity: false }))}
-          content={<LeadContactActivity rowData={drawerState?.selectedContact} />}
         />
       )}
       <AlertConfirm
         {...{
-          apiLoading: isPendingDeleteGroup,
-          onConfirm: () => {
-            mutateDeleteGroup({ groupId: confirmModelState?.selectedGroupId, type: 'LEAD' });
-          },
-          open: confirmModelState?.isModal,
-          setOpen: () => {
-            setConfirmState({
-              isModal: false,
-              selectedGroupId: '',
-            });
-          },
+          apiLoading: deletingGroup,
+          onConfirm: () => mutateDeleteGroup({ groupId: deleteList, type: 'LEAD' }),
+          open: Boolean(deleteList),
+          setOpen: () => setDeleteList(''),
         }}
       />
-      {drawerState.addLead && (
+      {listEditor.open && (
         <CreateNewLeadGroup
-          group={drawerState?.selectedGroup}
-          selectedCreateType={drawerState?.selectedCreateType}
-          onAddInExistingGroup={() => setSelectedLeads([])}
-          selectedLeads={selectedLeads}
+          group={listEditor.group}
+          selectedCreateType={LEAD_CREATE_TYPE.ADD_NEW}
+          onAddInExistingGroup={() => void 0}
+          selectedLeads={[]}
           /* A new list opens straight away, so whoever made it lands on the
-             leads they just put in it. */
+             people they just put in it. */
           onCreated={(created: any) => {
-            if (created?._id) handleOpenGroup(created);
+            if (created?._id) goList(String(created._id));
           }}
-          modalState={drawerState.addLead}
-          setModalState={() =>
-            setDrawerState((prev) => ({
-              ...prev,
-              addLead: false,
-              selectedGroup: null,
-              selectedCreateType: LEAD_CREATE_TYPE.ADD_NEW,
-            }))
-          }
+          modalState={listEditor.open}
+          setModalState={() => setListEditor({ open: false, group: null })}
         />
       )}
+      <PersonDrawer
+        person={person}
+        listName={listId ? openName : undefined}
+        onClose={() => setPerson(null)}
+        dncReason={access.why('dncAdd')}
+        resetReason={access.why('leadReset')}
+        bookReason={access.why('leadBook')}
+      />
+    </CxPage>
+  );
+};
+
+/* scrListDetail: one list, its figures, its people. */
+const ListDetail = ({
+  listId,
+  name,
+  found,
+  usedWords,
+  usedCount,
+  runningCount,
+  viewOnly,
+  addReason,
+  editReason,
+  gates,
+  onBack,
+  onUpload,
+  onDownload,
+  onAddOne,
+  onEditList,
+  onOpenPerson,
+  onEditPerson,
+  onDeletePerson,
+}: {
+  listId: string;
+  name: string;
+  found: boolean;
+  usedWords: string;
+  usedCount: number | null;
+  runningCount: number;
+  viewOnly: ReactNode;
+  addReason: string;
+  editReason: string;
+  gates: PeopleGates;
+  onBack: () => void;
+  onUpload: () => void;
+  onDownload: () => void;
+  onAddOne: () => void;
+  onEditList: () => void;
+  onOpenPerson: (p: any) => void;
+  onEditPerson: (p: any) => void;
+  onDeletePerson: (p: any) => void;
+}) => {
+  const all = useLeadCount(listId, 'all');
+  const dnc = useLeadCount(listId, 'DNC');
+  const blocked = useLeadCount(listId, 'BLOCK');
+  const n = all.data;
+  const show = (v: number | null | undefined, loading: boolean) =>
+    v == null ? (loading ? '…' : 'Not known') : fmtNum(v);
+
+  if (!found) {
+    return (
+      <>
+        <BackLink label="All lists" onClick={onBack} />
+        <PageHead
+          eyebrow="Leads · list"
+          title="This list was not found"
+          desc="It may have been deleted, or it is not a lead list."
+        />
+      </>
+    );
+  }
+
+  return (
+    <>
+      <BackLink label="All lists" onClick={onBack} />
+      <PageHead
+        eyebrow="Leads · list"
+        title={name || 'Lead list'}
+        desc={[n == null ? '' : `${fmtNum(n)} ${n === 1 ? 'person' : 'people'}`, usedWords ? `used by ${usedWords}` : '']
+          .filter(Boolean)
+          .join(' · ')}
+        actions={
+          <>
+            <Btn icon={Download} title="Names, email and number. Call results are not in the file yet." onClick={onDownload}>
+              Download list
+            </Btn>
+            <Btn icon={PencilLine} reason={editReason} onClick={onEditList}>
+              Edit list
+            </Btn>
+            <Btn icon={UserPlus} reason={addReason} onClick={onAddOne}>
+              Add a person
+            </Btn>
+            <Btn icon={Upload} tone="primary" reason={addReason} onClick={onUpload}>
+              Add people
+            </Btn>
+          </>
+        }
+      />
+      {viewOnly}
+      <Kpis
+        items={[
+          { label: 'People', value: show(n, all.isLoading), sub: 'in this list' },
+          {
+            label: 'Do-not-call',
+            value: show(dnc.data, dnc.isLoading),
+            tone: dnc.data ? 'bad' : undefined,
+            sub: 'marked on their record',
+          },
+          { label: 'Blocked', value: show(blocked.data, blocked.isLoading), sub: 'marked on their record' },
+          {
+            label: 'Used by',
+            value: usedCount == null ? 'Not known' : fmtNum(usedCount),
+            compact: usedCount == null,
+            sub: usedCount == null ? 'campaigns are not visible to your role' : `${runningCount} not finished`,
+          },
+        ]}
+      />
+      <PeopleTable
+        groupId={listId}
+        groupName={name}
+        gates={gates}
+        onOpenPerson={onOpenPerson}
+        onEdit={onEditPerson}
+        onDelete={onDeletePerson}
+        emptyText="Upload a file or add a person to fill this list."
+      />
     </>
   );
 };

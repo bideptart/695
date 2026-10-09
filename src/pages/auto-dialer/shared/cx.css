@@ -49,6 +49,14 @@
   padding: 20px 24px 40px;
   min-width: 0;
 }
+/* Inside the Campaign area's layout (pages/auto-dialer/index.tsx) the page
+   column is a fixed-height flex child with overflow hidden at desktop width,
+   so each page scrolls itself. Pages outside the area (the standalone
+   /my-campaigns) keep the document scroll. */
+.mcm-campaign-area .cx.cx-page {
+  height: 100%;
+  overflow-y: auto;
+}
 @media (max-width: 760px) {
   .cx-page {
     padding: 14px;
@@ -1288,4 +1296,38 @@ textarea.cx-inp {
   display: grid;
   place-items: center;
   flex: none;
+}
+
+/* Drawers and modals render in a portal under body with `.mcm-dialog`, which
+   carries the light tokens only. Give the Campaign area's own overlays the
+   dark set here, so no other dialog in the app changes. */
+.dark .mcm-dialog.cx {
+  --ground: #0a0f1a;
+  --surface: #111827;
+  --surface-2: #161f31;
+  --surface-3: #1e293e;
+  --ink: #e2e8f2;
+  --ink-2: #b6c1d4;
+  --ink-3: #93a1ba;
+  --ink-4: #6b7a96;
+  --line: #26314a;
+  --line-2: #1c2537;
+  --accent: #5b8dff;
+  --accent-ink: #87aaff;
+  --accent-wash: #16223d;
+  --accent-edge: #2c3f68;
+  --ai: #a97fff;
+  --ai-ink: #c0a3ff;
+  --ai-wash: #231a3d;
+  --ai-edge: #3c2d66;
+  --live: #2dd4bf;
+  --live-wash: #0f2f2c;
+  --warn: #f0a24b;
+  --warn-wash: #33240f;
+  --crit: #f87171;
+  --crit-wash: #361618;
+  --hold: #38bdf8;
+  --hold-wash: #0d2a3a;
+  --shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.6);
 }

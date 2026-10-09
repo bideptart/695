@@ -43,11 +43,11 @@ const MODE_LABEL: Record<string, string> = {
   INBOUND: 'Inbound',
 };
 
-const STATE_TONE: Record<string, string> = {
-  PROCESSING: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  NEW: 'bg-sky-50 text-sky-700 border-sky-200',
-  PAUSE: 'bg-amber-50 text-amber-700 border-amber-200',
-  COMPLETED: 'bg-slate-100 text-slate-600 border-slate-200',
+const STATE_TONE_CX: Record<string, string> = {
+  PROCESSING: 'ok',
+  NEW: 'acc',
+  PAUSE: 'warn',
+  COMPLETED: 'muted',
 };
 
 const STATE_LABEL: Record<string, string> = {
@@ -68,13 +68,13 @@ const Tile = ({
   value: string;
   hint?: string;
 }) => (
-  <div className="min-w-0 rounded-xl border border-[#e3ecfb] bg-white px-3 py-2.5">
-    <div className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[#7e93b2]">
+  <div className="cx-dial-tilebox">
+    <div className="cx-dial-tilebox-h">
       {icon}
-      <span className="truncate">{label}</span>
+      <span>{label}</span>
     </div>
-    <p className="mt-1 text-[19px] font-semibold leading-none text-[#17385e] tabular-nums">{value}</p>
-    {hint ? <p className="mt-1 truncate text-[11px] text-[#8598b6]">{hint}</p> : null}
+    <b>{value}</b>
+    {hint ? <small>{hint}</small> : null}
   </div>
 );
 
@@ -132,12 +132,8 @@ const DialpadCampaignIdleWorkspace = ({ campaign, className = '' }: IdleWorkspac
   const onBreak = dutyLabel.startsWith('On break');
   const offDuty = Boolean(dutyLabel) && dutyLabel !== 'On duty';
 
-  const dutyTone =
-    dutyLabel === 'On duty'
-      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-      : dutyLabel.startsWith('On break')
-        ? 'bg-amber-50 text-amber-700 border-amber-200'
-        : 'bg-slate-100 text-slate-600 border-slate-200';
+  const dutyToneCx =
+    dutyLabel === 'On duty' ? 'ok' : dutyLabel.startsWith('On break') ? 'warn' : 'muted';
 
   /* Said plainly, and only what is actually true of this moment. */
   const nextUp = useMemo(() => {
@@ -150,61 +146,70 @@ const DialpadCampaignIdleWorkspace = ({ campaign, className = '' }: IdleWorkspac
     return 'The dialer places the call and connects you once a person answers. There is nothing to dial by hand.';
   }, [state, dutyLabel, mode]);
 
+  /* A figure that has not loaded says so in words; it is never a bare dash
+     that could be read as a status. */
+  const pendingWord = day.isError ? 'Not available' : 'Loading';
+
   return (
-    <section
-      className={cn(
-        'flex h-full min-h-0 w-full flex-col gap-3 overflow-y-auto rounded-xl bg-[#f7faff] p-3',
-        className,
-      )}
-    >
+    <section className={cn('cx-dial-idle', className)} aria-label="Your shift">
       {/* Where the shift stands, in one line */}
-      <header className="flex flex-wrap items-center gap-2 rounded-xl border border-[#e3ecfb] bg-white px-3 py-2.5">
+      <header className="cx-dial-idle-h">
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[15px] font-semibold text-[#17385e]">
-            {campaignName || 'Campaign'}
-          </p>
-          <p className="text-[11px] text-[#7e93b2]">
-            {MODE_LABEL[mode] || 'Campaign'} dialler
-          </p>
+          <p className="cx-dial-eyebrow">Your shift</p>
+          <b className="truncate">{campaignName || 'Campaign'}</b>
+          <span>{MODE_LABEL[mode] || 'Campaign'} dialler</span>
         </div>
-        {state ? (
-          <span
-            className={cn(
-              'rounded-full border px-2.5 py-1 text-[11px] font-semibold',
-              STATE_TONE[state] || 'bg-slate-100 text-slate-600 border-slate-200',
-            )}
-          >
-            {STATE_LABEL[state] || state}
+        <div className="cx-dial-idle-tags">
+          {state ? (
+            <span className={cn('cx-dial-tag', STATE_TONE_CX[state] || 'muted')}>
+              {STATE_LABEL[state] || state}
+            </span>
+          ) : null}
+          {dutyLabel ? (
+            <span className={cn('cx-dial-tag', dutyToneCx)}>{dutyLabel}</span>
+          ) : null}
+          <span className="cx-dial-clock">
+            {new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(now)}
           </span>
-        ) : null}
-        {dutyLabel ? (
-          <span className={cn('rounded-full border px-2.5 py-1 text-[11px] font-semibold', dutyTone)}>
-            {dutyLabel}
-          </span>
-        ) : null}
-        <span className="rounded-lg bg-[#f2f6fd] px-2.5 py-1 text-[12px] font-semibold text-[#4a6489] tabular-nums">
-          {new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(now)}
-        </span>
+        </div>
       </header>
 
+      {/* Why the screen is quiet, said rather than left to be guessed at — and,
+          when the reason is the person's own duty, the way to fix it right here.
+          Sending somebody to the header chip to do it was a step they had to be
+          told about, on the one screen where they are waiting to work. */}
+      <div className="cx-dial-idle-note">
+        <Info aria-hidden="true" />
+        <p>{nextUp}</p>
+        {offDuty && canChangeOwn ? (
+          <button
+            type="button"
+            onClick={() => setDuty({ action: onBreak ? 'ready' : 'start' })}
+            className="cx-dial-dbtn go small"
+          >
+            {onBreak ? 'End break' : 'Go on duty'}
+          </button>
+        ) : null}
+      </div>
+
       {/* The day so far, from the duty history rather than anything guessed */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div className="cx-dial-tiles">
         <Tile
-          icon={<Clock3 className="h-3 w-3" />}
+          icon={<Clock3 aria-hidden="true" />}
           label="On duty"
-          value={today ? clockText(today.on_duty_s) : day.isPending ? '—' : '0m'}
+          value={today ? clockText(today.on_duty_s) : day.isPending || day.isError ? pendingWord : '0m'}
           hint={day.isError ? 'could not be read' : 'today so far'}
         />
         <Tile
-          icon={<Headphones className="h-3 w-3" />}
+          icon={<Headphones aria-hidden="true" />}
           label="On calls"
-          value={today ? clockText(today.on_call_s) : day.isPending ? '—' : '0m'}
+          value={today ? clockText(today.on_call_s) : day.isPending || day.isError ? pendingWord : '0m'}
           hint="campaign calls"
         />
         <Tile
-          icon={<Coffee className="h-3 w-3" />}
+          icon={<Coffee aria-hidden="true" />}
           label="Breaks"
-          value={today ? clockText(today.break_s) : day.isPending ? '—' : '0m'}
+          value={today ? clockText(today.break_s) : day.isPending || day.isError ? pendingWord : '0m'}
           hint={
             today && Array.isArray(today.breaks) && today.breaks.length
               ? today.breaks.map((b: any) => b.reason).filter(Boolean).join(', ')
@@ -212,35 +217,15 @@ const DialpadCampaignIdleWorkspace = ({ campaign, className = '' }: IdleWorkspac
           }
         />
         <Tile
-          icon={<PhoneCall className="h-3 w-3" />}
+          icon={<PhoneCall aria-hidden="true" />}
           label="Caller ID"
-          value={String((campaign?.callerId || [])[0] || '—')}
+          value={String((campaign?.callerId || [])[0] || '') || 'Not set'}
           hint="what the customer sees"
         />
       </div>
 
       {/* Who is actually waiting for this person right now */}
-      <DialpadWorkList framed />
-
-      {/* Why the screen is quiet, said rather than left to be guessed at — and,
-          when the reason is the person's own duty, the way to fix it right here.
-          Sending somebody to the header chip to do it was a step they had to be
-          told about, on the one screen where they are waiting to work. */}
-      <div className="flex items-start gap-2 rounded-xl border border-[#dce8fb] bg-[#f2f7ff] px-3 py-2.5">
-        <Info className="mt-0.5 h-3.5 w-3.5 flex-none text-[#4a7fd4]" />
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
-          <p className="min-w-0 flex-1 text-[12px] leading-relaxed text-[#3f5b81]">{nextUp}</p>
-          {offDuty && canChangeOwn ? (
-            <button
-              type="button"
-              onClick={() => setDuty({ action: onBreak ? 'ready' : 'start' })}
-              className="h-8 flex-none rounded-lg border border-[#d4e1f6] bg-white px-3 text-[12px] font-semibold text-[#2f4f79] transition hover:bg-[#f3f7ff]"
-            >
-              {onBreak ? 'End break' : 'Go on duty'}
-            </button>
-          ) : null}
-        </div>
-      </div>
+      <DialpadWorkList framed className="cx-dial-idle-work" />
     </section>
   );
 };

@@ -65,7 +65,7 @@ const DispositionModal: FC<DispositionProps> = ({ modalState, setModalState, edi
   const { mutate: mutateUpsertDisposition, isPending: isPendingAddDisposition } = useMutation({
     mutationFn: upsertDispositions,
     onSuccess: () => {
-      handleAlert({ text: 'Disposition upsert successfully!', type: 'success' });
+      handleAlert({ text: editdata ? 'Outcome saved.' : 'Outcome added.', type: 'success' });
       queryClient.invalidateQueries(['getDispositionsList'], { exact: true });
       setModalState(false);
     },
@@ -123,7 +123,7 @@ const DispositionModal: FC<DispositionProps> = ({ modalState, setModalState, edi
         >
           <div className="flex flex-col gap-1.5  text-900/80">
             <div className="mcm-cadm-dialog-title font-semibold truncate text-md flex items-center justify-between">
-              {editdata ? 'Update Disposition' : 'Add Disposition'}
+              {editdata ? 'Edit outcome' : 'New outcome'}
               <div
                 onClick={() => setModalState(false)}
                 className="cursor-pointer text-gray-500 ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none"
@@ -236,7 +236,7 @@ const DispositionModal: FC<DispositionProps> = ({ modalState, setModalState, edi
               Cancel
             </Button>
             <Button variant={'primary'} type="submit" disabled={isPendingAddDisposition}>
-              {isPendingAddDisposition ? 'Submitting...' : 'Submit'}
+              {isPendingAddDisposition ? 'Saving…' : editdata ? 'Save outcome' : 'Add outcome'}
             </Button>
           </div>
         </form>

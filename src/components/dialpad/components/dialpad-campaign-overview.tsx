@@ -22,7 +22,15 @@ import { useDialpad } from '@/hooks/use-dialpad';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
 import { cn, handleAlert } from '@/lib/utils';
-import { AlertTriangle, Clock3, LoaderCircle, PhoneCall } from 'lucide-react';
+import {
+  AlertTriangle,
+  Clock3,
+  Headphones,
+  LoaderCircle,
+  LogOut,
+  PauseCircle,
+  PhoneCall,
+} from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import DialpadCampaignContactCard, {
   type CampaignContactCard,
@@ -32,6 +40,7 @@ import DialpadCountdownRingTimer from './dialpad-countdown-ring-timer';
 import { getHeaderFirstValue } from '../session-display';
 
 import { isServerDialed } from '@/lib/campaign-dial-mode';
+import { dialModeOf } from '@/lib/campaign-role';
 import { emitWithAck } from '@/lib/socket-ack';
 import { nextOfferDelayMs, resolveCampaignTimer } from '@/lib/campaign-timers';
 import { useCampaignTimers } from '@/hooks/use-campaign-timers';
@@ -1794,7 +1803,229 @@ const DialpadCampaignOverview = ({
     userDetailsPayload,
   ]);
 
+  /* ── The campaign call screen (fullPage only) ─────────────────────────
+     Presentation, read from what this card already holds: the lead cards,
+     the engine's live board ("campaign-live-stats", received above), the
+     campaign document and the agent's duty. Nothing below fetches, emits or
+     times anything. The queue column is rendered AFTER the card's own
+     element, so the card keeps its place in the tree on every screen size. */
+  const dialMode = dialModeOf(campaignTypeValue);
+  const freshBoard =
+    liveStats &&
+    String(liveStats?.campaignId || '') === String(resolvedCampaignId || '') &&
+    Date.now() - Number(liveStats?.receivedAt || 0) <= LIVE_BOARD_MAX_AGE_MS
+      ? liveStats
+      : null;
+  const boardLines: any[] =
+    freshBoard && Array.isArray(freshBoard?.calls?.rows)
+      ? freshBoard.calls.rows.filter((row: any) => {
+          const st = String(row?.status || '').toLowerCase();
+          return Boolean(st) && st !== 'ended';
+        })
+      : [];
+  const notReady = Boolean(myDuty && myDuty.duty !== 'on_duty');
+  const waitingTitle = notReady
+    ? 'No calls until you’re ready'
+    : dialMode === 'Inbound'
+      ? 'Waiting for the next caller'
+      : dialMode === 'Predictive'
+        ? 'Dialling — you’ll be connected when someone answers'
+        : 'Dialling your next person';
+
+  const queueColumn = fullPage ? (() => {
+    const myExtension = String(userDetailsPayload.extension || '');
+    const STAGE: Record<string, [string, string, number]> = {
+      dialing: ['Dialling', 'dial', 20],
+      ringing: ['Ringing', 'rng', 55],
+      answered: ['Answered', 'ok', 80],
+      offering: ['Being offered', 'ok', 90],
+      talking: ['Talking', 'ok', 100],
+    };
+    const lineRows = boardLines.map((row: any, index: number) => {
+      const st = String(row?.status || '').toLowerCase();
+      const mine =
+        Boolean(myExtension) && String(row?.agentExtension || '') === myExtension;
+      const [label, tone, width] = STAGE[st] || ['In progress', 'dial', 40];
+      const attempt = Number(row?.attempt) || 0;
+      const maxAttempts = Number(row?.maxAttempts) || 0;
+      return (
+        <div
+          key={String(row?.key || row?.uuid || row?.callId || index)}
+          className={cn('cx-dial-ln', mine && 'mine')}
+        >
+          <div className="cx-dial-lnt">
+            {/* Numbers stay hidden until a person answers and is put through. */}
+            <b>{String(row?.contactName || '').trim() || `Line ${index + 1}`}</b>
+            <span className={cn('cx-dial-stg', tone)}>
+              {mine ? (st === 'offering' ? 'Offered to you' : 'Connected to you') : label}
+            </span>
+          </div>
+          <div className={cn('cx-dial-lnbar', tone)}>
+            <i style={{ width: `${width}%` }} />
+          </div>
+          {attempt ? (
+            <div className="cx-dial-lnm">
+              {maxAttempts ? `Attempt ${attempt} of ${maxAttempts}` : `Attempt ${attempt}`}
+            </div>
+          ) : null}
+        </div>
+      );
+    });
+
+    const leadRows = cards.map((card: any, index: number) => {
+      const held = isScheduledForFuture(card);
+      const left = Number(card?.remainingCallAttempts);
+      const total = Number(card?.totalCallAttempts);
+      return (
+        <div
+          key={String(card?._id || card?.contactId || index)}
+          className={cn('cx-dial-ln', index === 0 && !held && 'mine', held && 'dim')}
+        >
+          <div className="cx-dial-lnt">
+            <b>{String(card?.contactName || '').trim() || 'Unnamed lead'}</b>
+            {index === 0 && !held ? <span className="cx-dial-stg rng">On screen</span> : null}
+            {held ? <span className="cx-dial-stg muted">Held</span> : null}
+          </div>
+          {card?.contactNumber ? (
+            <div className="cx-dial-lnnum">{String(card.contactNumber)}</div>
+          ) : null}
+          {Number.isFinite(left) && Number.isFinite(total) && total > 0 ? (
+            <div className="cx-dial-lnm">
+              {left} of {total} attempts left
+            </div>
+          ) : null}
+        </div>
+      );
+    });
+
+    const agents = freshBoard?.agents || null;
+    const leads = freshBoard?.leads || null;
+    const facts: Array<[string, string]> = [];
+    if (dialMode !== 'Preview') {
+      facts.push([
+        dialMode === 'Inbound' ? 'Calls in progress' : 'Lines in use',
+        freshBoard ? String(boardLines.length) : 'Not reported',
+      ]);
+    }
+    if (leads) {
+      facts.push(['Due now', String(Number(leads?.due) || 0)]);
+      if (Number(leads?.callbacks)) facts.push(['Callbacks due', String(Number(leads.callbacks))]);
+      if (Number(leads?.future)) facts.push(['Held for later', String(Number(leads.future))]);
+    }
+    if (agents && Number(agents?.total)) {
+      facts.push(['Agents free', `${Number(agents?.idle) || 0} of ${Number(agents.total)}`]);
+    }
+    /* The header already says the hours; repeated here only when there is
+       little else to say, so the queue keeps its room on a short screen. */
+    const hours = activeCampaign ? campaignWindow(activeCampaign).reason.replace(/\.$/, '') : '';
+    if (hours && facts.length < 3) facts.push(['Hours', hours]);
+
+    return (
+      <aside className="cx-dial-q" aria-label="Campaign queue">
+        <div className="cx-dial-qh">
+          <span>
+            {dialMode === 'Preview'
+              ? 'Up next for you'
+              : dialMode === 'Inbound'
+                ? 'Callers waiting'
+                : dialMode === 'Predictive'
+                  ? 'Being dialled for the team'
+                  : 'Your line'}
+          </span>
+          <span>{dialMode === 'Preview' ? cards.length : freshBoard ? boardLines.length : ''}</span>
+        </div>
+        <div className="cx-dial-qscroll">
+          {dialMode === 'Preview' ? (
+            leadRows.length ? (
+              leadRows
+            ) : (
+              <div className="cx-dial-qempty">
+                <b>Nobody is lined up for you yet</b>
+                <span>{waitReason || 'The next person appears here as soon as they are due.'}</span>
+              </div>
+            )
+          ) : lineRows.length ? (
+            lineRows
+          ) : (
+            <div className="cx-dial-qempty">
+              <b>{freshBoard ? 'No line is out right now' : 'Live lines are not reported'}</b>
+              <span>
+                {freshBoard
+                  ? campaignActivity.detail || 'The dialler has no call out for this campaign.'
+                  : 'The dialler has not sent its live board to this screen yet.'}
+              </span>
+            </div>
+          )}
+          {dialMode !== 'Preview' && dialMode !== 'Inbound' ? (
+            <>
+              <div className="cx-dial-legend" aria-hidden="true">
+                <span>
+                  <i className="dial" />
+                  Dialling
+                </span>
+                <span>
+                  <i className="rng" />
+                  Ringing
+                </span>
+                <span>
+                  <i className="ok" />
+                  Answered
+                </span>
+              </div>
+              <p className="cx-dial-qnote">
+                Numbers are hidden until a person answers and is connected to you.
+              </p>
+            </>
+          ) : null}
+        </div>
+        <div className="cx-dial-qbox">
+          <div className="cx-dial-qh">
+            <span>{dialMode === 'Predictive' ? 'Pacing' : 'This campaign'}</span>
+          </div>
+          {facts.length ? (
+            facts.map(([label, value]) => (
+              <div key={label} className="cx-dial-kv">
+                <span>{label}</span>
+                <b>{value}</b>
+              </div>
+            ))
+          ) : (
+            <p className="cx-dial-qnote">No live figures for this campaign yet.</p>
+          )}
+        </div>
+        <button type="button" className="cx-dial-leave" onClick={handleLeaveCampaign}>
+          <LogOut aria-hidden="true" />
+          Leave this campaign
+        </button>
+      </aside>
+    );
+  })() : null;
+
+  const waitingStage = (detail: string, extra?: string) => (
+    <div className="cx-dial-ov cx-dial-wait">
+      <div className={cn('cx-dial-pulse', notReady && 'off')} aria-hidden="true">
+        {notReady ? <PauseCircle /> : dialMode === 'Inbound' ? <Headphones /> : <PhoneCall />}
+      </div>
+      <h3>{waitingTitle}</h3>
+      {detail ? <p>{detail}</p> : null}
+      {extra ? <p className="cx-dial-wait-hint">{extra}</p> : null}
+    </div>
+  );
+
   if (isServerDialedCampaign && dialpadScreen === 'idle' && !hasAnyDialpadSession) {
+    if (fullPage) {
+      return (
+        <>
+          {waitingStage(
+            [campaignActivity.headline, campaignActivity.detail].filter(Boolean).join(' — ') ||
+              (notReady
+                ? waitReason
+                : 'Their details appear here the moment someone answers.'),
+          )}
+          {queueColumn}
+        </>
+      );
+    }
     return (
       <div className="relative mb-2 mt-1">
         <div className="rounded-xl border border-ucass-active-bg bg-gradient-to-r from-[#f8fbff] to-[#f1f7ff] p-3">
@@ -1845,11 +2076,23 @@ const DialpadCampaignOverview = ({
   }
 
   if (isServerDialedCampaign) {
-    return null;
+    return fullPage ? (
+      <>
+        {null}
+        {queueColumn}
+      </>
+    ) : null;
   }
 
   if (campaignContactCards === null) {
-    return null;
+    return fullPage ? (
+      <>
+        {dialpadScreen === 'idle' && !hasAnyDialpadSession
+          ? waitingStage('The campaign brings you each person. The next one appears here as soon as it is ready.')
+          : null}
+        {queueColumn}
+      </>
+    ) : null;
   }
 
   const leadValidationDialog = (
@@ -1878,6 +2121,47 @@ const DialpadCampaignOverview = ({
   );
 
   if (totalContacts === 0) {
+    if (fullPage) {
+      return (
+        <>
+          {/* During a call or its wrap-up the wait shrinks to one quiet line:
+              the call is what is on screen. The countdown stays mounted
+              either way, exactly as on the floating dialer. */}
+          <div className={cn('cx-dial-ov cx-dial-wait', hasAnyDialpadSession && 'is-quiet')}>
+            <div
+              className={cn('cx-dial-pulse', (notReady || isWaitTerminal) && 'off')}
+              aria-hidden="true"
+            >
+              {notReady || isWaitTerminal ? <PauseCircle /> : <PhoneCall />}
+            </div>
+            <h3>
+              {notReady
+                ? waitingTitle
+                : isWaitTerminal
+                  ? 'Nothing to call right now.'
+                  : dialMode === 'Inbound'
+                    ? 'Waiting for the next caller'
+                    : 'Waiting for another contact.'}
+            </h3>
+            {waitReason ? <p>{waitReason}</p> : null}
+            {waitSettingHint ? <p className="cx-dial-wait-hint">{waitSettingHint}</p> : null}
+            {shouldShowProcessingLoopTimer && !isWaitTerminal ? (
+              <div className="cx-dial-wait-timer">
+                <DialpadCountdownRingTimer
+                  key={`empty-queue-timer-${resolvedCampaignId || 'default'}-${emptyQueueTimerRunId}`}
+                  currentTimeSeconds={nextContactDelaySeconds}
+                  onTimeEnds={handleEmptyQueueTimerEnds}
+                  size={hasAnyDialpadSession ? 'compact' : 'default'}
+                />
+                <span>Asking for the next person when this runs out</span>
+              </div>
+            ) : null}
+            {leadValidationDialog}
+          </div>
+          {queueColumn}
+        </>
+      );
+    }
     return (
       <div className="relative mb-2 mt-1 overflow-hidden rounded-2xl border border-ucass-active-bg bg-[radial-gradient(circle_at_20%_20%,rgba(177,211,255,0.35),transparent_48%),radial-gradient(circle_at_85%_80%,rgba(143,196,255,0.22),transparent_48%),linear-gradient(135deg,#f7fbff,#eef5ff)] px-3 py-3">
         <div className="pointer-events-none absolute -right-6 -top-6 h-20 w-20 rounded-full bg-ucass-active-bg/70 blur-2xl" />
@@ -1918,8 +2202,8 @@ const DialpadCampaignOverview = ({
     );
   }
 
-  return (
-    <div className="relative mb-2 mt-1">
+  const cardBranch = (
+    <div className={fullPage ? 'cx-dial-ov cx-dial-pv' : 'relative mb-2 mt-1'}>
       <Accordion
         type="single"
         collapsible
@@ -1959,6 +2243,7 @@ const DialpadCampaignOverview = ({
               skipReasons={skipReasons}
               agentDispositions={agentDispositions}
               pauseTimer={interruptedByAnotherCall}
+              fullPage={fullPage}
             />
           </AccordionContent>
 
@@ -1989,6 +2274,17 @@ const DialpadCampaignOverview = ({
         </AccordionItem>
       </Accordion>
     </div>
+  );
+
+  /* The card first, the queue column after it: the card's place in the tree
+     is the same on the floating dialer and on the full page. */
+  return fullPage ? (
+    <>
+      {cardBranch}
+      {queueColumn}
+    </>
+  ) : (
+    cardBranch
   );
 };
 

@@ -145,7 +145,7 @@ export const campaignWhy = (tier: CampaignTier, key: CampaignAbility): string =>
     case 'dncAdd':
       return 'Agents add numbers from the wrap-up screen, not here.';
     case 'dncRemove':
-      return 'Only owners and supervisors can remove a number, and a reason is recorded.';
+      return 'Only owners and supervisors can remove a number.';
     case 'compEdit':
       return 'View only for your role.';
     case 'ceilings':
@@ -190,7 +190,7 @@ export const campaignState = (
 
 /** Why Start is refused, or '' when it may start. */
 export const campaignRunBlock = (state: CampaignState): string => {
-  if (state === 'done') return "A finished campaign can't restart. Copy it to run again.";
+  if (state === 'done') return "A finished campaign can't restart. Make a new one to call again.";
   if (state === 'block')
     return "Can't start: this campaign has no callable leads. Add leads to its contact list first.";
   if (state === 'draft') return 'Finish the draft before starting — contact list and team are missing.';

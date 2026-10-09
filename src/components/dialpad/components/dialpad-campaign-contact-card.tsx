@@ -4,7 +4,8 @@ import { contactLocalTime, isAwkwardHourForContact } from '@/lib/contact-local-t
 import { isServerDialed } from '@/lib/campaign-dial-mode';
 import CustomAvatar from '@/components/custom/custom-avatar';
 import { isExtensionDialTarget, normalizeDialTargetUserPart } from '@/lib/extension-utility';
-import { Loader2, PhoneCall, SkipForward } from 'lucide-react';
+import { Clock3, Eye, Loader2, PhoneCall, RotateCcw, SkipForward } from 'lucide-react';
+import DialpadCampaignLeadDetails from './dialpad-campaign-lead-details';
 import DialpadCountdownRingTimer from './dialpad-countdown-ring-timer';
 
 export type CampaignContactCard = {
@@ -71,6 +72,10 @@ type DialpadCampaignContactCardProps = {
   timerReferenceTimestampMs?: number;
   timerKey?: string;
   onTimerValueChange?: (remainingSeconds: number) => void;
+  /* The campaign call screen: the same card laid out as the customer card
+     with its actions in a dock. Every element keeps its place in the tree
+     (the countdown above all), so switching size never restarts a clock. */
+  fullPage?: boolean;
 };
 
 const DialpadCampaignContactCard = ({
@@ -89,6 +94,7 @@ const DialpadCampaignContactCard = ({
   skipReasons = [],
   agentDispositions = [],
   pauseTimer = false,
+  fullPage = false,
 }: DialpadCampaignContactCardProps) => {
   const { sessions, activeSessionId, activeCampaign, setCampaignSkipRequest, openDialpad } =
     useDialpad();
@@ -141,6 +147,38 @@ const DialpadCampaignContactCard = ({
   const hasAnyAction = hasCallAction || hasSkipAction;
   const shouldUseTwoColumns = hasCallAction && hasSkipAction;
 
+  /* The customer card's chips on the campaign call screen: only what the lead
+     itself says. Consent and do-not-call are not on the lead card, so they are
+     not claimed here (the Contact tab reads the stored record). */
+  const leftAttempts = Number(firstCampaignCard?.remainingCallAttempts);
+  const totalAttempts = Number(firstCampaignCard?.totalCallAttempts);
+  const hasAttemptFigures =
+    Number.isFinite(leftAttempts) && Number.isFinite(totalAttempts) && totalAttempts > 0;
+  const theirTime = contactLocalTime(contactNumber);
+  const fullPageChips = fullPage ? (
+    <div className="cx-dial-cpchips">
+      {theirTime ? (
+        <span className={`cx-dial-chipf${isAwkwardHourForContact(contactNumber) ? ' warn' : ''}`}>
+          <Clock3 aria-hidden="true" />
+          <b>{theirTime}</b> their time
+        </span>
+      ) : null}
+      {hasAttemptFigures ? (
+        <span className={`cx-dial-chipf${leftAttempts <= 1 ? ' warn' : ''}`}>
+          <RotateCcw aria-hidden="true" />
+          <b>{leftAttempts}</b> of {totalAttempts} attempts left
+          {leftAttempts <= 1 ? ' · last one' : ''}
+        </span>
+      ) : null}
+      {firstCampaignCard?.previewOnly ? (
+        <span className="cx-dial-chipf">
+          <Eye aria-hidden="true" />
+          Preview only — you place this call
+        </span>
+      ) : null}
+    </div>
+  ) : null;
+
   if (isServerDialedCampaign) {
     return (
       <div className="overflow-hidden rounded-2xl border border-[#d6e5ff] bg-gradient-to-br from-[#f7fbff] via-white to-[#f3f8ff] p-3 shadow-[0_12px_24px_rgba(14,67,145,0.14)]">
@@ -154,8 +192,14 @@ const DialpadCampaignContactCard = ({
   }
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-[#d6e5ff] bg-gradient-to-br from-[#f7fbff] via-white to-[#f3f8ff] p-3 shadow-[0_12px_24px_rgba(14,67,145,0.14)]">
-      <div className="flex items-start gap-3">
+    <div
+      className={
+        fullPage
+          ? 'cx-dial-card'
+          : 'overflow-hidden rounded-2xl border border-[#d6e5ff] bg-gradient-to-br from-[#f7fbff] via-white to-[#f3f8ff] p-3 shadow-[0_12px_24px_rgba(14,67,145,0.14)]'
+      }
+    >
+      <div className={fullPage ? 'cx-dial-cprof' : 'flex items-start gap-3'}>
         <CustomAvatar
           name={contactName}
           size="40"
@@ -166,7 +210,13 @@ const DialpadCampaignContactCard = ({
 
         <div className="flex min-w-0 flex-1 items-start justify-between gap-2">
           <div className="min-w-0">
-            <p className="truncate text-[13px] font-semibold text-[#17385e]">{contactName}</p>
+            <p
+              className={
+                fullPage ? 'cx-dial-nm truncate' : 'truncate text-[13px] font-semibold text-[#17385e]'
+              }
+            >
+              {contactName}
+            </p>
             <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
               <p className="truncate text-[12px] text-[#49668f]">{contactNumber}</p>
               {/* The agent has no other way to know it is six in the morning
@@ -211,17 +261,52 @@ const DialpadCampaignContactCard = ({
         </div>
       </div>
 
+      {fullPageChips}
+
+      {/* The lead's stored record, read-only, under the card - the same reader
+          the Contact tab uses. Only before the call: once it starts the tab
+          beside the call has it. */}
+      {fullPage && !hasSessionStatus ? (
+        <div className="cx-dial-cpfields">
+          <DialpadCampaignLeadDetails lead={firstCampaignCard} activeSession={null} />
+        </div>
+      ) : null}
+
       {!hasSessionStatus && hasAnyAction ? (
-        <div className={`mt-3 grid ${shouldUseTwoColumns ? 'grid-cols-2' : 'grid-cols-1'} gap-2`}>
+        <div
+          className={
+            fullPage
+              ? 'cx-dial-dock'
+              : `mt-3 grid ${shouldUseTwoColumns ? 'grid-cols-2' : 'grid-cols-1'} gap-2`
+          }
+        >
+          {fullPage ? (
+            <span className="cx-dial-dtxt">
+              {previewTimeSeconds > 0
+                ? 'Goes back to the list when the timer runs out — call or skip before then.'
+                : 'You place this call.'}
+            </span>
+          ) : null}
           {hasCallAction ? (
             <button
               type="button"
               onClick={onCall}
               disabled={!canCall}
-              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-[12px] font-semibold text-white transition hover:bg-[#1856c0] disabled:cursor-not-allowed disabled:bg-[#a7bce3]"
+              title={
+                fullPage && !canCall
+                  ? firstCampaignCard?.contactNumber?.trim()
+                    ? 'Your phone line is not connected yet'
+                    : 'This lead has no number to call'
+                  : undefined
+              }
+              className={
+                fullPage
+                  ? 'cx-dial-dbtn go'
+                  : 'inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-[12px] font-semibold text-white transition hover:bg-[#1856c0] disabled:cursor-not-allowed disabled:bg-[#a7bce3]'
+              }
             >
               <PhoneCall className="h-3.5 w-3.5" />
-              Call
+              {fullPage ? 'Call now' : 'Call'}
             </button>
           ) : null}
 
@@ -266,14 +351,18 @@ const DialpadCampaignContactCard = ({
                 });
               }}
               disabled={!canSkip || isSkipLoading}
-              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-[#cbdcff] bg-white px-3 text-[12px] font-semibold text-[#23456f] transition hover:bg-[#f3f7ff] disabled:cursor-not-allowed disabled:opacity-60"
+              className={
+                fullPage
+                  ? 'cx-dial-dbtn ghost'
+                  : 'inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-[#cbdcff] bg-white px-3 text-[12px] font-semibold text-[#23456f] transition hover:bg-[#f3f7ff] disabled:cursor-not-allowed disabled:opacity-60'
+              }
             >
               {isSkipLoading ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
                 <SkipForward className="h-3.5 w-3.5" />
               )}
-              {isSkipLoading ? 'Skipping' : 'Skip'}
+              {isSkipLoading ? 'Skipping' : fullPage ? 'Skip…' : 'Skip'}
             </button>
           ) : null}
         </div>

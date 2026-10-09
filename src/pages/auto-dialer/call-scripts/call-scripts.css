@@ -1,0 +1,431 @@
+/* Call scripts - the prototype's `scrScripts` split (`.split .srow .qrow`)
+   and the "See it as an agent" walk (`scPrevModal`: `.spnote .spwrap .sprog
+   .steps2 .stp .stn .spsaved`). Every class is `cx-scr-…`, scoped under `.cx`
+   so it can meet nothing else. Colours are the shared `--cx-*` tokens. */
+
+/* The page fills the column it is given and scrolls on its own; on a wide
+   screen the list and the script scroll inside their cards so the card's
+   actions stay in view on a short laptop screen. */
+.cx.cx-scr-page {
+  height: 100%;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.cx.cx-scr-page > * {
+  flex: none;
+}
+.cx .cx-scr-toolbar {
+  margin-bottom: 12px;
+}
+@media (min-width: 1101px) {
+  .cx.cx-scr-page > .cx-scr-split {
+    flex: 1 1 0;
+    min-height: 340px;
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+  }
+  .cx .cx-scr-left {
+    align-self: start;
+    max-height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+  .cx .cx-scr-right {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    max-height: 100%;
+  }
+  .cx .cx-scr-list,
+  .cx .cx-scr-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .cx .cx-scr-left .cx-foot,
+  .cx .cx-scr-right .cx-foot,
+  .cx .cx-scr-right .cx-card-h {
+    flex: none;
+  }
+}
+@media (max-width: 1100px) {
+  .cx .cx-scr-list {
+    max-height: 300px;
+    overflow-y: auto;
+  }
+}
+
+/* ---- the list (prototype .srow) ---- */
+.cx .cx-scr-srow {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--cx-line);
+  background: none;
+  padding: 12px 16px;
+  text-align: left;
+  color: var(--cx-ink);
+}
+.cx .cx-scr-srow:last-child {
+  border-bottom: 0;
+}
+.cx .cx-scr-srow:hover {
+  background: var(--cx-surface-2);
+}
+.cx .cx-scr-srow.on {
+  background: var(--cx-accent-bg);
+}
+.cx .cx-scr-srow b {
+  font-size: 14px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.cx .cx-scr-srow > span:not(.cx-tag) {
+  font-size: 12px;
+  color: var(--cx-ink-3);
+}
+
+/* ---- the chosen script ---- */
+.cx .cx-scr-head {
+  flex-wrap: wrap;
+}
+.cx .cx-scr-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cx .cx-scr-body {
+  padding: 14px 16px;
+}
+.cx .cx-scr-desc {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: var(--cx-ink-2);
+}
+.cx .cx-scr-readbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 4px;
+}
+.cx .cx-scr-pretend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--cx-ink-3);
+}
+.cx .cx-scr-pretend .cx-inp {
+  width: 150px;
+  margin: 0;
+  padding: 5px 9px;
+  font-size: 12.5px;
+}
+.cx .cx-scr-sec {
+  margin-top: 14px;
+}
+.cx .cx-scr-sec span {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 600;
+  color: var(--cx-ink-4);
+}
+/* prototype .qrow */
+.cx .cx-scr-qrow {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--cx-line);
+}
+.cx .cx-scr-qrow > div:first-child {
+  min-width: 0;
+}
+.cx .cx-scr-qrow b {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.cx .cx-scr-qrow b.cx-scr-say {
+  font-weight: 500;
+  color: var(--cx-ink-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.cx .cx-scr-qrow span {
+  font-size: 12px;
+  color: var(--cx-ink-3);
+}
+.cx .cx-scr-qrow .cx-tag {
+  font-size: 11px;
+}
+.cx .cx-scr-qtags {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  flex: none;
+  max-width: 50%;
+}
+.cx .cx-scr-rules {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  font-size: 12px;
+  color: var(--cx-ink-3);
+}
+.cx .cx-scr-rules li {
+  padding: 2px 0;
+}
+.cx .cx-scr-none {
+  font-size: 12.5px;
+  color: var(--cx-ink-4);
+  margin: 0 0 8px;
+}
+.cx .cx-scr-full {
+  margin-top: 10px;
+}
+.cx .cx-scr-fullbox {
+  height: min(460px, 55vh);
+  min-height: 260px;
+}
+.cx .cx-scr-wait {
+  color: var(--cx-ink-3);
+  font-size: 13px;
+}
+.cx .cx-scr-foot {
+  padding: 10px 16px;
+}
+@media (max-width: 560px) {
+  .cx .cx-scr-qrow {
+    flex-direction: column;
+  }
+  .cx .cx-scr-qtags {
+    max-width: none;
+    justify-content: flex-start;
+  }
+  .cx .cx-scr-foot .grow {
+    display: none;
+  }
+}
+
+/* ---- "See it as an agent" (prototype scPrevModal) ---- */
+.cx .cx-scr-spnote {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  border: 1px solid var(--cx-accent-edge);
+  background: var(--cx-accent-bg);
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  color: var(--cx-ink-2);
+}
+.cx .cx-scr-spnote svg {
+  width: 16px;
+  height: 16px;
+  color: var(--cx-accent-2);
+  flex: none;
+  margin-top: 1px;
+}
+.cx .cx-scr-spwrap {
+  max-width: 640px;
+}
+.cx .cx-scr-scrh {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+.cx .cx-scr-scrh b {
+  font-size: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cx .cx-scr-scrh span {
+  font-size: 12px;
+  color: var(--cx-ink-3);
+  white-space: nowrap;
+}
+.cx .cx-scr-sprog {
+  height: 4px;
+  background: var(--cx-sunken);
+  border-radius: 9px;
+  overflow: hidden;
+  margin-bottom: 6px;
+}
+.cx .cx-scr-sprog i {
+  display: block;
+  height: 100%;
+  background: var(--cx-accent);
+  transition: width 0.2s ease;
+}
+.cx .cx-scr-stp {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 10px;
+  padding: 9px 6px;
+  border-radius: 10px;
+}
+.cx .cx-scr-stp.on {
+  background: var(--cx-accent-bg);
+}
+.cx .cx-scr-stn {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--cx-sunken);
+  display: grid;
+  place-items: center;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--cx-ink-3);
+}
+.cx .cx-scr-stp.on .cx-scr-stn {
+  background: var(--cx-accent);
+  color: #fff;
+}
+.cx .cx-scr-stp.done .cx-scr-stn {
+  background: var(--cx-ok-bg);
+  color: var(--cx-ok);
+}
+.cx .cx-scr-stn svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 3;
+}
+.cx .cx-scr-stb small {
+  display: block;
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--cx-ink-4);
+  font-weight: 700;
+}
+.cx .cx-scr-stb b {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.cx .cx-scr-stb b.say {
+  font-weight: 500;
+}
+.cx .cx-scr-stp:not(.on) b {
+  color: var(--cx-ink-3);
+}
+.cx .cx-scr-stp:not(.on) b.say {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.cx .cx-scr-stp.done b {
+  color: var(--cx-ink-2);
+}
+.cx .cx-scr-stb .cx-tag {
+  margin-top: 6px;
+}
+.cx .cx-scr-opts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.cx .cx-scr-in {
+  max-width: 320px;
+  margin-top: 8px;
+}
+.cx .cx-scr-tags {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.cx .cx-scr-tags .cx-tag {
+  margin-top: 0;
+}
+.cx .cx-scr-shn {
+  display: block;
+  font-size: 12px;
+  color: var(--cx-ink-3);
+  margin: 6px 0 0;
+}
+.cx .cx-scr-opts .cx-scr-shn {
+  flex-basis: 100%;
+}
+.cx .cx-scr-problem {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cx-bad);
+  margin-top: 6px;
+}
+.cx .cx-scr-spsaved {
+  border: 1px solid var(--cx-line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-top: 12px;
+  background: var(--cx-surface-2);
+}
+.cx .cx-scr-kv2 {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--cx-line);
+  font-size: 13px;
+}
+.cx .cx-scr-kv2:last-of-type {
+  border-bottom: 0;
+}
+.cx .cx-scr-kv2 span {
+  color: var(--cx-ink-3);
+}
+.cx .cx-scr-kv2 b {
+  font-weight: 600;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 560px) {
+  .cx .cx-scr-hide-sm {
+    display: none;
+  }
+}
+
+/* ---- the editor drawer (add-edit-script.tsx, logic untouched) ----
+   On a short screen the editor's flex column squeezed the page card until
+   the text box ran over "Save as a template" and the buttons. There, the
+   form takes its natural height and scrolls, with its Save / Publish row
+   pinned to the bottom so it is always in reach. */
+@media (max-height: 860px) {
+  .cx-scr-editor .mcm-cadm-drawer {
+    overflow-y: auto;
+  }
+  .cx-scr-editor .mcm-cadm-drawer > div,
+  .cx-scr-editor .mcm-cadm-drawer > div > div,
+  .cx-scr-editor .mcm-cadm-drawer form {
+    height: auto;
+    min-height: 0;
+  }
+  .cx-scr-editor .mcm-cadm-drawer form > div,
+  .cx-scr-editor .mcm-cadm-pagecard {
+    flex: none;
+  }
+  .cx-scr-editor .mcm-cadm-formfoot {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    background: var(--cadm-surface, #fff);
+    padding-bottom: 4px;
+  }
+}

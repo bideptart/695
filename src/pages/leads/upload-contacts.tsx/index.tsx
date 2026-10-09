@@ -15,7 +15,7 @@ import { ISELECTVALUE } from '@/interfaces/api-interfaces';
 import sampleCSVFIle from '@/assets/json/sampleCSVFIle.csv?raw';
 import sampleLeadCSVFile from '@/assets/json/sampleLeadCSVFile.csv?raw';
 import { UploadRowError, readUploadMessage, readUploadRowErrors } from '@/lib/upload-row-errors';
-import { UploadIcon } from 'lucide-react';
+import { Check, UploadIcon } from 'lucide-react';
 import { LeadsTableRow } from '../lead-group-list';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
@@ -30,6 +30,8 @@ import {
 } from '@/lib/contact-kind';
 import { readSavedContactGroupId } from '@/lib/contact-group-response';
 import '../leads-polish.css';
+import '@/pages/auto-dialer/shared/cx.css';
+import '../leads.css';
 
 interface IUploadContactProps extends DrowerProps {
   selectedGroupId?: string;
@@ -39,7 +41,16 @@ interface IUploadContactProps extends DrowerProps {
   contactType?: 'LEAD' | 'CONTACT';
   /** Called once the upload is accepted, with the list it went into. */
   onUploaded?: (group: { value: string; label: string } | null) => void;
+  /** The campaigns-role prototype's look: a wider dialog with the four steps
+      (Choose file · Match columns · Check · Done) along the top, and a Done
+      panel with the server's own answer instead of a toast. The Leads page
+      uses it; other hosts keep the plain dialog. */
+  stepLook?: boolean;
 }
+
+/* The prototype's four steps. Columns are matched by their headings on the
+   server, so step 2 is passed through rather than shown as a form. */
+const UPLOAD_STEPS = ['Choose file', 'Match columns', 'Check', 'Done'];
 
 const ALLOWED_FILE_TYPES = [
   'text/csv',
@@ -54,6 +65,7 @@ const UploadContacts: FC<IUploadContactProps> = ({
   onUploaded,
   setDrawerState,
   drawerState,
+  stepLook = false,
 }) => {
   /* `contactType` was declared for exactly this and then ignored, while the
      kind came from a bare `pathname.includes('leads')` — a different rule
@@ -98,6 +110,8 @@ const UploadContacts: FC<IUploadContactProps> = ({
      again. A toast cannot hold a list, and the request no longer toasts. */
   const [uploadErrors, setUploadErrors] = useState<UploadRowError[]>([]);
   const [uploadMessage, setUploadMessage] = useState('');
+  /* stepLook only: what the server said when it took the whole file. */
+  const [doneMessage, setDoneMessage] = useState('');
   const { mutate: mutateAddGroup, isPending } = useMutation({
     /* "New list" typed in the box: make the list first, then upload into it.
        One dialog, one step, no trip to the lists page. */
@@ -139,6 +153,12 @@ const UploadContacts: FC<IUploadContactProps> = ({
           );
           return;
         }
+        if (stepLook) {
+          /* Step 4: say it in the dialog, in the server's words. */
+          setDoneMessage(data?.data?.message || 'Upload started. Waiting for processing summary...');
+          reset();
+          return;
+        }
         handleAlert({
           text: data?.data?.message || 'Upload started. Waiting for processing summary...',
           type: 'success',
@@ -159,6 +179,7 @@ const UploadContacts: FC<IUploadContactProps> = ({
   const handleUploadModalClose = () => {
     setUploadErrors([]);
     setUploadMessage('');
+    setDoneMessage('');
     setDrawerState(false);
   };
 
@@ -199,8 +220,10 @@ const UploadContacts: FC<IUploadContactProps> = ({
   useEffect(() => {
     if (selectedGroupId) {
       setValue('groupId', {
-        label: filteredGroupList?.find((group: LeadsTableRow) => group?._id === selectedGroupId)
-          ?.name,
+        label: (() => {
+          const found = filteredGroupList?.find((group: LeadsTableRow) => group?._id === selectedGroupId);
+          return found?.groupName || found?.name;
+        })(),
         value: selectedGroupId,
       });
     }
@@ -223,6 +246,7 @@ const UploadContacts: FC<IUploadContactProps> = ({
   const watchCountry = watch('countryCode');
   const countryPrefix = watchCountry?.prefix?.split('-')?.[0] || '';
   const normalizedPrefix = countryPrefix.startsWith('+') ? countryPrefix : `+${countryPrefix}`;
+  const step = doneMessage ? 4 : isPending || uploadErrors.length || uploadMessage ? 3 : 1;
   return (
     <>
       <Dialog
@@ -236,7 +260,11 @@ const UploadContacts: FC<IUploadContactProps> = ({
         }}
       >
         <DialogContent
-          className="mcm-leads-dialog mcm-leads-upload sm:w-1/2 lg:w-1/4 p-3 min-h-[26rem] max-h-[99%] overflow-y-auto"
+          className={
+            stepLook
+              ? 'mcm-leads-dialog mcm-leads-upload cx cx-lead-upload p-4 max-h-[96%] overflow-y-auto'
+              : 'mcm-leads-dialog mcm-leads-upload sm:w-1/2 lg:w-1/4 p-3 min-h-[26rem] max-h-[99%] overflow-y-auto'
+          }
           showCloseButton={false}
         >
           <form
@@ -245,7 +273,7 @@ const UploadContacts: FC<IUploadContactProps> = ({
           >
             <div className="mcm-ld-head flex flex-col gap-1.5  text-900/80 ">
               <div className="mcm-ld-title font-semibold truncate text-md flex items-center justify-between">
-                Upload {isLead ? 'Lead' : 'Contact'}
+                {stepLook ? (isLead ? 'Upload people' : 'Upload contacts') : `Upload ${isLead ? 'Lead' : 'Contact'}`}
                 <div
                   onClick={() => {
                     handleUploadModalClose();
@@ -256,7 +284,37 @@ const UploadContacts: FC<IUploadContactProps> = ({
                   <CloseIcon className="w-3 h-3" />
                 </div>
               </div>
+              {stepLook ? (
+                <div className="cx-steps" aria-label="Upload steps">
+                  {UPLOAD_STEPS.map((label, i) => {
+                    const n = i + 1;
+                    const passed = n === 2 && step > 1;
+                    return (
+                      <span
+                        key={label}
+                        className={n === step ? 'on' : n < step ? (passed ? 'done skip' : 'done') : ''}
+                        title={
+                          n === 2
+                            ? 'Columns are matched by their headings when the file reaches the server — Phone, First name, Surname, Email, Company, Skill.'
+                            : undefined
+                        }
+                      >
+                        {n} · {label}
+                      </span>
+                    );
+                  })}
+                </div>
+              ) : null}
             </div>
+            {doneMessage ? (
+              <div className="cx-lead-done" role="status">
+                <div className="big">
+                  <Check className="w-6 h-6" aria-hidden="true" />
+                </div>
+                <h3>{uploadedInto?.label ? `Sent to ${uploadedInto.label}` : 'File sent'}</h3>
+                <p>{doneMessage}</p>
+              </div>
+            ) : (
             <div className="w-full flex flex-col gap-3">
               <div className="flex flex-col gap-2  text-900/80 ">
                 {selectedGroupId ? (
@@ -459,13 +517,22 @@ const UploadContacts: FC<IUploadContactProps> = ({
                 </small>
               </a>
             </div>
+            )}
             <div className="mcm-ld-foot justify-end flex gap-2">
-              <Button type="button" variant={'transparent'} onClick={handleUploadModalClose}>
-                Cancel
-              </Button>
-              <Button type="submit" variant={'primary'} disabled={!watch('file') || isPending}>
-                {isPending ? 'Saving...' : 'Save'}
-              </Button>
+              {doneMessage ? (
+                <Button type="button" variant={'primary'} onClick={handleUploadModalClose}>
+                  Done
+                </Button>
+              ) : (
+                <>
+                  <Button type="button" variant={'transparent'} onClick={handleUploadModalClose}>
+                    Cancel
+                  </Button>
+                  <Button type="submit" variant={'primary'} disabled={!watch('file') || isPending}>
+                    {isPending ? (stepLook ? 'Checking…' : 'Saving...') : stepLook ? (uploadErrors.length ? 'Send again' : 'Upload') : 'Save'}
+                  </Button>
+                </>
+              )}
             </div>
           </form>
         </DialogContent>

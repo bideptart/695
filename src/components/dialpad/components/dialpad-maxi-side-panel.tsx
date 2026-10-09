@@ -5,7 +5,15 @@ import { useCompanyFeatures } from '@/hooks/rbac';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { useUser } from '@/hooks/use-user';
 import DialpadCampaignSkipPanel from './dialpad-campaign-skip-panel';
-import { ContactRound, FileText, History, ListChecks, NotebookPen, Sparkles } from 'lucide-react';
+import {
+  ContactRound,
+  FileText,
+  History,
+  ListChecks,
+  NotebookPen,
+  ScrollText,
+  Sparkles,
+} from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import DialpadMaxiScriptSidebar from './dialpad-maxi-script-sidebar';
 import DialpadMaxiTabAiAssist from './dialpad-maxi-tab-ai-assist';
@@ -46,6 +54,17 @@ type DialpadTabConfig = {
   icon: ReactNode;
   component: ReactNode;
   access: boolean;
+};
+
+/* The campaign call screen's names for the same tabs (the owner's prototype).
+   Only the label changes; every tab shows exactly what it showed before. */
+const FULL_PAGE_TAB_LABEL: Record<DialpadMaxiTab, string> = {
+  'call-history': 'History',
+  transcript: 'Transcript',
+  notes: 'Notes',
+  'ai-assist': 'Copilot',
+  'contact-info': 'Contact',
+  dispositions: 'Outcome',
 };
 
 const getHeaderFirstValueFromSessionHeaders = (
@@ -130,6 +149,18 @@ const DialpadMaxiSidePanel = ({
   const { activeCampaign, campaignContactCards, campaignSkipRequest } = useDialpad();
   const [activeTab, setActiveTab] = useState<DialpadMaxiTab>('call-history');
   const dispositionAutoFocusKeyRef = useRef<string | null>(null);
+  /* Campaign call screen only: the script is a tab there instead of a column
+     beside the tabs. It stays mounted either way - its answers live inside it -
+     and is only hidden. It is "open over" one tab: the one that was showing
+     when it was opened. The campaign opens on Contact, so it starts open over
+     that; anything that moves the panel to another tab (a click, a Notes
+     button, the outcome step at wrap-up) shows that tab instead. */
+  const [scriptOverTab, setScriptOverTab] = useState<DialpadMaxiTab | null>('contact-info');
+  const [lastTabOverride, setLastTabOverride] = useState<DialpadMaxiTab | null>(activeTabOverride);
+  if (activeTabOverride !== lastTabOverride) {
+    setLastTabOverride(activeTabOverride);
+    if (activeTabOverride) setScriptOverTab(null);
+  }
 
   const sortedSessions = useMemo(
     () => [...sessions].sort((left, right) => right.startedAt - left.startedAt),
@@ -378,6 +409,8 @@ const DialpadMaxiSidePanel = ({
     [accessibleTabs, activeTab],
   );
 
+  const showScriptTab = fullPage && hasScript && scriptOverTab === activeTab;
+
   /* A skip in progress takes the whole panel. It is a question the agent has to
      answer before the lead moves, so leaving the tabs reachable underneath would
      invite them to wander off mid-answer and lose what they had typed. */
@@ -387,7 +420,7 @@ const DialpadMaxiSidePanel = ({
         className={cn(
           'flex h-full min-h-0 w-full flex-col bg-white',
           fullPage
-            ? 'rounded-2xl border border-ucass-active-bg'
+            ? 'cx-dial-rp cx-dial-rp-skip'
             : 'rounded-[32px] border border-white/80',
           className,
         )}
@@ -406,14 +439,20 @@ const DialpadMaxiSidePanel = ({
       className={cn(
         'flex h-full min-h-0 w-full flex-col bg-white',
         fullPage
-          ? 'rounded-2xl border border-ucass-active-bg px-4 pb-4 pt-0'
+          ? 'cx-dial-rp'
           : 'rounded-[32px] border border-white/80 px-3 pb-3 pt-2.5 max-[380px]:px-2.5 max-[380px]:pb-2.5 max-[380px]:pt-2 sm:px-4 sm:pb-4 sm:pt-3 md:px-2 md:pb-3 md:pt-3 xxl:p-4',
         className,
       )}
     >
-      <div className="min-h-0 flex flex-1 gap-2">
+      <div className={fullPage ? 'cx-dial-rp-in' : 'min-h-0 flex flex-1 gap-2'}>
         {hasScript ? (
-          <div className="min-h-0 w-[44%] min-w-[220px] max-w-[320px]">
+          <div
+            className={
+              fullPage
+                ? cn('cx-dial-rp-script', !showScriptTab && 'cx-dial-hide')
+                : 'min-h-0 w-[44%] min-w-[220px] max-w-[320px]'
+            }
+          >
             <DialpadMaxiScriptSidebar
               scriptId={scriptId}
               sessionId={activeSession?.id}
@@ -423,12 +462,12 @@ const DialpadMaxiSidePanel = ({
           </div>
         ) : null}
 
-        <div className="min-h-0 flex flex-1 flex-col">
+        <div className={fullPage ? 'cx-dial-rp-main' : 'min-h-0 flex flex-1 flex-col'}>
           <div
             className={cn(
               'flex items-center',
               fullPage
-                ? 'no-scrollbar mb-3 gap-1 overflow-x-auto border-b border-ucass-active-bg'
+                ? 'cx-dial-rtabs no-scrollbar gap-1 overflow-x-auto border-b border-ucass-active-bg'
                 : cn(
                     'mb-2.5 rounded-2xl border border-ucass-active-bg bg-ucass-active-bg p-1 max-[380px]:mb-2 sm:mb-3',
                     hasScript
@@ -437,13 +476,25 @@ const DialpadMaxiSidePanel = ({
                   ),
             )}
           >
+            {fullPage && hasScript ? (
+              <DialpadTabButton
+                icon={<ScrollText className="h-4 w-4" />}
+                label="Script"
+                isActive={showScriptTab}
+                onClick={() => setScriptOverTab(activeTab)}
+                underline
+              />
+            ) : null}
             {accessibleTabs.map((tabConfig) => (
               <DialpadTabButton
                 key={tabConfig.key}
                 icon={tabConfig.icon}
-                label={tabConfig.title}
-                isActive={activeTab === tabConfig.key}
-                onClick={() => setActiveTab(tabConfig.key)}
+                label={fullPage ? FULL_PAGE_TAB_LABEL[tabConfig.key] || tabConfig.title : tabConfig.title}
+                isActive={!showScriptTab && activeTab === tabConfig.key}
+                onClick={() => {
+                  if (fullPage) setScriptOverTab(null);
+                  setActiveTab(tabConfig.key);
+                }}
                 compact={hasScript}
                 underline={fullPage}
               />
@@ -453,7 +504,9 @@ const DialpadMaxiSidePanel = ({
           <div
             className={cn(
               'flex min-h-0 flex-1 flex-col',
-              fullPage ? 'no-scrollbar overflow-y-auto' : 'pr-1',
+              fullPage
+                ? cn('cx-dial-rbody no-scrollbar overflow-y-auto', showScriptTab && 'cx-dial-hide')
+                : 'pr-1',
             )}
           >
             {activeTabConfig?.component}

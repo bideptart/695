@@ -1,6 +1,6 @@
 import type { DialpadSession } from '@/context/dialpad-context';
 import { cn } from '@/lib/utils';
-import { AlertCircle, Headphones } from 'lucide-react';
+import { AlertCircle, Headphones, MicOff, PauseCircle } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { DialpadMaxiTab } from './dialpad-maxi-side-panel';
 import { KEYPAD_KEYS } from '../constants';
@@ -153,27 +153,71 @@ const DialpadMiniFrame = ({
   return (
     <div
       className={cn(
-        'flex h-full min-h-0 w-full flex-col overflow-hidden rounded-[30px] border border-white/80 bg-white  sm:rounded-[32px]',
-        'xs:p-2 xl:p-4',
+        /* On the campaign call screen this box steps out of the way: its
+           pieces are laid into the screen's columns by
+           campaign-call-screen.css, without moving in the tree. */
+        fullPage
+          ? 'cx-dial-pass'
+          : cn(
+              'flex h-full min-h-0 w-full flex-col overflow-hidden rounded-[30px] border border-white/80 bg-white  sm:rounded-[32px]',
+              'xs:p-2 xl:p-4',
+            ),
         className,
       )}
     >
       {topAccessory ? <div className="mb-2 flex items-center">{topAccessory}</div> : null}
 
       {allSessions.length > 1 ? (
-        <DialpadSessionSwitcher
-          sessions={allSessions}
-          activeSessionId={activeSessionId ?? allSessions[0]?.id ?? null}
-          onSwitchSession={onSwitchSession}
-        />
+        fullPage ? (
+          <div className="cx-dial-switch">
+            <DialpadSessionSwitcher
+              sessions={allSessions}
+              activeSessionId={activeSessionId ?? allSessions[0]?.id ?? null}
+              onSwitchSession={onSwitchSession}
+            />
+          </div>
+        ) : (
+          <DialpadSessionSwitcher
+            sessions={allSessions}
+            activeSessionId={activeSessionId ?? allSessions[0]?.id ?? null}
+            onSwitchSession={onSwitchSession}
+          />
+        )
       ) : null}
 
       <div
         className={cn(
           ' flex min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y w-full',
           contentClassName,
+          fullPage && 'cx-dial-body',
         )}
       >
+        {/* The call screen's banners: what the customer can and cannot hear
+            right now, said in words. The buttons are the same Mute and Hold
+            the call controls below use. A null slot elsewhere, so the screen
+            under it keeps its place. */}
+        {fullPage && dialpadScreen === 'connected' && (isMuted || isHold) ? (
+          <div className="cx-dial-bans">
+            {isMuted ? (
+              <div className="cx-dial-ban info" role="status">
+                <MicOff aria-hidden="true" />
+                <span>You&rsquo;re muted — the customer can&rsquo;t hear you.</span>
+                <button type="button" onClick={onMuteToggle}>
+                  Unmute
+                </button>
+              </div>
+            ) : null}
+            {isHold ? (
+              <div className="cx-dial-ban hold" role="status">
+                <PauseCircle aria-hidden="true" />
+                <span>The customer is on hold.</span>
+                <button type="button" onClick={onHoldToggle}>
+                  Resume
+                </button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         {dialpadScreen === 'idle' ? (
           <div className="flex h-full min-h-0 w-full flex-col">
             {/* <DialpadBalance /> */}
@@ -202,7 +246,15 @@ const DialpadMiniFrame = ({
                 The floating dialer keeps its keypad, and so does the full page
                 the moment manual dialling is allowed again. */}
             {isCampaignStandby ? (
-              <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-2xl border border-ucass-active-bg bg-[linear-gradient(180deg,#ffffff_0%,#f8fbff_100%)] px-5 py-8 text-center">
+              <div
+                className={cn(
+                  'flex flex-1 flex-col items-center justify-center gap-3 rounded-2xl border border-ucass-active-bg bg-[linear-gradient(180deg,#ffffff_0%,#f8fbff_100%)] px-5 py-8 text-center',
+                  /* The campaign call screen draws its own waiting state in
+                     the middle column (dialpad-campaign-overview), so this
+                     one would say it twice. */
+                  fullPage && 'cx-dial-hide',
+                )}
+              >
                 <span className="flex h-12 w-12 items-center justify-center rounded-full bg-ucass-active-bg text-[#1f4f8f]">
                   <Headphones className="h-5 w-5" />
                 </span>
@@ -249,6 +301,7 @@ const DialpadMiniFrame = ({
             onOpenPanelTab={onOpenMaxiTab}
             onCallAgain={onCallAgain}
             onClose={onCloseEndedSession}
+            fullPage={fullPage}
           />
         ) : (
           <div className="flex h-full min-h-0 w-full flex-col">
@@ -272,12 +325,12 @@ const DialpadMiniFrame = ({
       {/* Both of these sit below the scrolling area rather than inside it, so
           they must not be squeezed by it either — without shrink-0 a long lead
           card is compressed instead of the call area giving up its room. */}
-      <div className="shrink-0">
+      <div className={fullPage ? 'cx-dial-pass' : 'shrink-0'}>
         {/* Every call that is waiting for this agent right now - one ringing
             here, one they put on hold, a queue caller, a campaign customer who
             answered. Above the campaign card because it is the thing to act on;
             renders nothing at all when there is nothing waiting. */}
-        <DialpadWorkList />
+        <DialpadWorkList className={fullPage ? 'cx-dial-work' : ''} />
         <DialpadCampaignOverview
           campaignContactCards={campaignContactCards}
           dialpadScreen={dialpadScreen}
