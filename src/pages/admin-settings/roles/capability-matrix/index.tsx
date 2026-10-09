@@ -26,12 +26,12 @@
  */
 
 import { Fragment, useMemo } from 'react';
-import { Check, Minus, ScrollText, Table2 } from 'lucide-react';
+import { Check, LayoutGrid, Minus, Users, Workflow } from 'lucide-react';
 
-import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
+import { PkHead, PkPage } from '@/components/mcm/people-kit';
 import { PERMISSIONS_ARE_CHECKED_NOTE } from '@/lib/server-enforcement-truth';
-import { AdminPage } from '@/pages/admin-settings/page-shell';
 import { AreaNav } from '@/pages/admin-settings/roles/area-nav';
+import { EnforcementNote, PaxCard, PaxRow } from '@/pages/admin-settings/roles/access-control/access-parts';
 import {
   PRINCIPLES,
   SCOPE_LABEL,
@@ -43,14 +43,9 @@ import {
 /* A yes and a no, told apart by shape as well as by colour — a table read at a
    glance by somebody who cannot distinguish green from grey still has to work. */
 const Cell = ({ allowed, label }: { allowed: boolean; label: string }) => (
-  <td className="px-3 py-2 text-center align-middle">
-    <span
-      className={`inline-flex h-6 w-6 items-center justify-center rounded-full ${
-        allowed ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-400'
-      }`}
-      title={label}
-    >
-      {allowed ? <Check className="h-3.5 w-3.5" /> : <Minus className="h-3.5 w-3.5" />}
+  <td>
+    <span className={allowed ? 'pax-yes' : 'pax-no'} title={label}>
+      {allowed ? <Check aria-hidden="true" /> : <Minus aria-hidden="true" />}
       <span className="sr-only">{label}</span>
     </span>
   </td>
@@ -61,138 +56,127 @@ const CapabilityMatrixPage = () => {
   const tiers = useMemo(() => TIER_ORDER.map((tier) => tierInfo(tier)), []);
 
   return (
-    <AdminPage
-      section="People"
-      title="What each role can do"
-      description="Every capability in the product, and which kind of person gets it. Read the five principles above the table and the rest follows from them."
-      actions={<AreaNav current="/admin-settings/capability-matrix" />}
-    >
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3">
-        <SettingCard
-          title="The five things that decide the split"
-          icon={<ScrollText className="h-4 w-4" />}
-          description="Run these five questions over any capability, in this order, and the answer is the row in the table below. They matter more than the table: a capability added next year can be placed with them."
-        >
-          {PRINCIPLES.map((principle, index) => (
-            <SettingRow
-              key={principle.id}
-              label={`${index + 1}. ${principle.title}`}
-              description={principle.statement}
-            />
-          ))}
-        </SettingCard>
+    <PkPage testId="capability-matrix-page">
+      <PkHead
+        eyebrow="People"
+        title="What each role can do"
+        sub="Every capability in the product, and which kind of person gets it. Read the five principles above the table and the rest follows from them."
+        actions={<AreaNav current="/admin-settings/capability-matrix" />}
+      />
 
-        <SettingCard
-          title="The six kinds of person"
-          icon={<Table2 className="h-4 w-4" />}
-          description="Each one is named after how far it reaches, not after how senior anybody is. A Group admin is not a junior administrator — they are an administrator of one group."
-          /* No badge. This card explains a model and saves nothing, so it makes
-             no claim about itself either way — "In this app only" was the badge
-             here, and it read as a claim that none of this reaches the server. */
-          note={
-            <>
-              This table is the model rather than a report on your company. What your own roles
-              hold is on the Roles screen.
-            </>
-          }
-        >
-          {tiers.map((tier) => (
-            <SettingRow
-              key={tier.tier}
-              label={tier.label}
-              description={
-                <>
-                  <strong>Reaches: {SCOPE_LABEL[tier.scope].toLowerCase()}.</strong>{' '}
-                  {tier.description} {tier.boundary}
-                  {tier.scope === 'location' || tier.scope === 'department' ? (
-                    <>
-                      {' '}
-                      Which {tier.scope === 'location' ? 'locations' : 'groups'} is not stored
-                      yet, so today this reaches all of them.
-                    </>
-                  ) : null}
-                </>
-              }
-            />
-          ))}
-        </SettingCard>
+      <PaxCard
+        icon={<Workflow aria-hidden="true" />}
+        title="The five things that decide the split"
+        sub="Run these five questions over any capability, in this order, and the answer is the row in the table below. They matter more than the table: a capability added next year can be placed with them."
+      >
+        {PRINCIPLES.map((principle, index) => (
+          <PaxRow
+            key={principle.id}
+            label={`${index + 1}. ${principle.title}`}
+            desc={principle.statement}
+          />
+        ))}
+      </PaxCard>
 
-        <SettingCard
-          title="Capability by role"
-          icon={<Table2 className="h-4 w-4" />}
-          description="A tick means this kind of person gets it by default. A dash means it is held back on purpose — hover any row heading for the reason."
-          /* PE-7. This card carried "In this app only", which says nothing
-             checks these further down. The server checks them. The measured
-             reading, with its date and its control, is in
-             lib/server-enforcement-truth.ts. */
-          status="active"
-          note={
-            <>
-              {PERMISSIONS_ARE_CHECKED_NOTE} This table is the model rather than a report on your
-              company: what your own roles actually hold is on the Roles screen, and Default
-              permissions shows how far each one has drifted from this.
-            </>
-          }
-        >
-          {/* Wide on purpose: seven columns do not fold onto a phone, so the
-              table scrolls inside its own box rather than the whole page moving
-              sideways underneath the reader. */}
-          <div className="w-full overflow-x-auto">
-            <table className="w-full min-w-[720px] border-collapse text-sm">
-              <thead>
-                <tr className="border-b border-gray-200">
-                  <th className="px-3 py-2 text-left font-semibold text-gray-900">Capability</th>
-                  {tiers.map((tier) => (
-                    <th
-                      key={tier.tier}
-                      className="px-3 py-2 text-center font-semibold text-gray-900"
-                      title={tier.description}
-                    >
-                      <span className="block">{tier.label}</span>
-                      <span className="block text-[11px] font-normal text-gray-500">
-                        {SCOPE_LABEL[tier.scope]}
-                      </span>
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {sections.map((section) => (
-                  <Fragment key={section.area}>
-                    <tr className="bg-gray-50">
-                      <td
-                        colSpan={tiers.length + 1}
-                        className="px-3 py-2 text-xs font-semibold uppercase tracking-[0.08em] text-gray-700"
-                      >
-                        {section.title}
-                        <span className="ml-2 font-normal normal-case tracking-normal text-gray-500">
-                          {section.blurb}
-                        </span>
-                      </td>
-                    </tr>
-                    {section.rows.map((row) => (
-                      <tr key={row.rule.id} className="border-b border-gray-100">
-                        <td className="px-3 py-2 align-top">
-                          <span className="font-medium text-gray-900">{row.rule.title}</span>
-                          <span className="block text-xs text-gray-600">{row.rule.why}</span>
-                        </td>
-                        {row.cells.map((cell) => (
-                          <Cell
-                            key={cell.tier}
-                            allowed={cell.allowed}
-                            label={`${tierInfo(cell.tier).label}: ${cell.allowed ? 'yes' : 'no'}`}
-                          />
-                        ))}
-                      </tr>
-                    ))}
-                  </Fragment>
+      <PaxCard
+        icon={<Users aria-hidden="true" />}
+        title="The six kinds of person"
+        sub="Each one is named after how far it reaches, not after how senior anybody is. A Group admin is not a junior administrator — they are an administrator of one group."
+        /* No badge. This card explains a model and saves nothing, so it makes
+           no claim about itself either way — "In this app only" was the badge
+           here, and it read as a claim that none of this reaches the server. */
+        foot="This table is the model rather than a report on your company. What your own roles hold is on the Roles screen."
+        footTone="plain"
+      >
+        {tiers.map((tier) => (
+          <PaxRow
+            key={tier.tier}
+            label={tier.label}
+            desc={
+              <>
+                <strong>Reaches: {SCOPE_LABEL[tier.scope].toLowerCase()}.</strong>{' '}
+                {tier.description} {tier.boundary}
+                {tier.scope === 'location' || tier.scope === 'department' ? (
+                  <>
+                    {' '}
+                    Which {tier.scope === 'location' ? 'locations' : 'groups'} is not stored yet, so
+                    today this reaches all of them.
+                  </>
+                ) : null}
+              </>
+            }
+          />
+        ))}
+      </PaxCard>
+
+      {/* PE-7. This card carried "In this app only", which says nothing checks
+          these further down. The server checks them. The measured reading, with
+          its date and its control, is in lib/server-enforcement-truth.ts and is
+          the note under the table. */}
+      <section className="pk-card pax-card" aria-labelledby="pax-matrix-h">
+        <div className="pk-card-h">
+          <LayoutGrid aria-hidden="true" />
+          <h3 id="pax-matrix-h">Capability by role</h3>
+          <span className="pk-tag ok">Active</span>
+        </div>
+        <p className="pax-card-sub pax-matrix-sub">
+          A tick means this kind of person gets it by default. A dash means it is held back on
+          purpose — hover any row heading for the reason.
+        </p>
+        {/* Wide on purpose: seven columns do not fold onto a phone, so the
+            table scrolls inside its own box rather than the whole page moving
+            sideways underneath the reader. */}
+        <div className="pk-tblwrap pax-matrix-wrap" tabIndex={0} aria-label="Capability by role, scrolls sideways">
+          <table className="pax-matrix">
+            <thead>
+              <tr>
+                <th scope="col">Capability</th>
+                {tiers.map((tier) => (
+                  <th key={tier.tier} scope="col" title={tier.description}>
+                    <span className="pax-rname">{tier.label}</span>
+                    <span className="pax-rkey">{SCOPE_LABEL[tier.scope]}</span>
+                  </th>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        </SettingCard>
-      </div>
-    </AdminPage>
+              </tr>
+            </thead>
+            <tbody>
+              {sections.map((section) => (
+                <Fragment key={section.area}>
+                  <tr className="pax-grp">
+                    <td colSpan={tiers.length + 1} title={section.blurb}>
+                      {section.title}
+                      <span className="sr-only"> — {section.blurb}</span>
+                    </td>
+                  </tr>
+                  {section.rows.map((row) => (
+                    <tr key={row.rule.id}>
+                      {/* The reason is the row's tooltip, as in the prototype,
+                          and is read out to a screen reader with the name. */}
+                      <th scope="row" className="pax-cap" title={row.rule.why}>
+                        {row.rule.title}
+                        <span className="sr-only"> — {row.rule.why}</span>
+                      </th>
+                      {row.cells.map((cell) => (
+                        <Cell
+                          key={cell.tier}
+                          allowed={cell.allowed}
+                          label={`${tierInfo(cell.tier).label}: ${cell.allowed ? 'yes' : 'no'}`}
+                        />
+                      ))}
+                    </tr>
+                  ))}
+                </Fragment>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <EnforcementNote
+        note={PERMISSIONS_ARE_CHECKED_NOTE}
+        tail="This table is the model rather than a report on your company: what your own roles actually hold is on the Roles screen, and Default permissions shows how far each one has drifted from this."
+      />
+    </PkPage>
   );
 };
 
