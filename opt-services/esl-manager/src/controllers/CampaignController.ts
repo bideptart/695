@@ -107,7 +107,9 @@ export class CampaignController {
             `effective_caller_id_name=${encodeURIComponent(params.callerId || '')}`,
             `effective_caller_id_number=${params.callerId}`,
             `origination_caller_id_number=${params.callerId}`,
-            `bridge_answer_timeout=${DEFAULT_CALL_OUT_TIMEOUT}`
+            `bridge_answer_timeout=${DEFAULT_CALL_OUT_TIMEOUT}`,
+            // MCM_CAMPAIGN_BROWSER_CODECS_V1: browsers cannot play G729
+            `absolute_codec_string=^^:PCMU:PCMA`
         ];
 
         // Add outbound_charge_type=FREE if this is a free destination

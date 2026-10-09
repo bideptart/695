@@ -46,6 +46,15 @@ class PaymentController extends BaseController_1.default {
         super();
         this.paymentStatusWebhook = this.paymentStatusWebhook.bind(this);
         this.handleExtraStorageRenewWebhookSuccess = this.handleExtraStorageRenewWebhookSuccess.bind(this);
+        /*MCM_PAYMENT_BIND_V1*/
+        /* The routes hand Express these methods bare (Main.charge, ...), so
+           without a bound copy `this` is undefined inside them and a FAILED
+           payment throws on this.ingestPaymentFailureAlert, hiding Stripe's
+           reason and dropping the failure alert. */
+        this.charge = this.charge.bind(this);
+        this.addFundV2 = this.addFundV2.bind(this);
+        this.upgradeTrialPlan = this.upgradeTrialPlan.bind(this);
+        this.renewPlanPayment = this.renewPlanPayment.bind(this);
     }
     resetLowBalanceEmailFlag(userUuid) {
         return __awaiter(this, void 0, void 0, function* () {
