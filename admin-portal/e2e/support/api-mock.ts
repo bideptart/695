@@ -82,6 +82,13 @@ const listOf = (rows: unknown[], extra: Json = {}): Json => ({
 const resultOf = (result: unknown): Json => ({ success: true, data: { message: "Success", result } });
 const opsOk = (data: unknown, message = "Saved"): Json => ({ success: true, message, data });
 
+/* The organisation list masks the publishable key to its last 8 characters
+   (OrganisationController); a site with no keys has them empty or null. */
+export const ORGANISATIONS: Json[] = [
+  { uuid: "e2e-org-with-stripe", created_at: "2026-09-01T10:00:00.000Z", domain: "mycountrymobile.com", sub_domain: "695.mycountrymobile.com", source_name: "695", status: 1, stripe_account_name: "695 Test", stripe_publish_key: "ab12cd34", stripe_secret_key: "ef56gh78", stripe_webhook_secret: "ij90kl12" },
+  { uuid: "e2e-org-no-stripe", created_at: "2026-09-02T10:00:00.000Z", domain: "example.test", sub_domain: "new.example.test", source_name: "new", status: 1, stripe_account_name: null, stripe_publish_key: "", stripe_secret_key: "", stripe_webhook_secret: "" },
+];
+
 /* =============================================================================
  * Rate cards
  * ========================================================================== */
@@ -1500,6 +1507,10 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
         for (const row of world.stock) states[String(row.state)] = (states[String(row.state)] || 0) + 1;
         return json(resultOf({ rows: paged(rows, pageNo, limit).map(stockRow), count: rows.length, total: rows.length, states, page: pageNo, limit }));
       }
+
+      /* -------------------------------------------------------- organisations */
+      if (is("POST", "admin/organisation/list")) return json(listOf(clone(ORGANISATIONS)));
+      if (is("POST", "admin/organisation/add-stripe-details")) return json({ success: true, data: { message: "Stripe details added successfully." } });
 
       /* ------------------------- a company's own lists (company-pages-mock.ts) */
       const companyPage = companyPagesAnswer(method, path, body, { empty: options.empty, failing });
