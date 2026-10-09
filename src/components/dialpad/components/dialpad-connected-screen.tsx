@@ -5,6 +5,7 @@ import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import {
   ArrowRightLeft,
+  CalendarClock,
   Circle,
   FileText,
   Keyboard,
@@ -186,7 +187,7 @@ const DialpadConnectedScreen = ({
   const { user } = useUser();
   const { features } = useCompanyFeatures();
   const { sentimentData = {} } = useSocketEvents();
-  const { sessions, sendDtmf, activeCampaign, activeSpeakFirstTarget, handleTransfer } =
+  const { sessions, sendDtmf, activeCampaign, activeSpeakFirstTarget, handleTransfer, patchSession } =
     useDialpad();
   const advanceCallManagementAccess =
     features?.plan_features?.advance_call_management?.access || {};
@@ -532,6 +533,21 @@ const DialpadConnectedScreen = ({
                   ...previousState,
                   [sessionForStatus.id]: shouldStartRecording,
                 }));
+              }}
+            />
+          ) : null}
+          {isCampaignOrQueueCall ? (
+            /* The prototype's Callback key. The booking itself is the
+               wrap-up's (it is saved with the outcome); pressing this during
+               the call makes the wrap-up open with the booking already up. */
+            <DockAction
+              label={session?.callbackRequested ? 'Callback ✓' : 'Callback'}
+              icon={<CalendarClock />}
+              pressed={Boolean(session?.callbackRequested)}
+              reason={lockedReason}
+              onClick={() => {
+                if (!session?.id) return;
+                patchSession(session.id, { callbackRequested: !session.callbackRequested });
               }}
             />
           ) : null}

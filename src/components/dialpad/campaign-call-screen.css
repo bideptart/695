@@ -1522,3 +1522,38 @@
     animation: none;
   }
 }
+
+/* The skip question as the prototype's sheet over the lead (middle column),
+   above the preview's dock; the shift pane stays on the right. */
+.cx-dial .cx-dial-cols > .cx-dial-skipsheet {
+  grid-column: 2;
+  grid-row: 1 / -1;
+  align-self: end;
+  z-index: 6;
+  margin: 12px 14px 82px;
+  max-height: calc(100% - 100px);
+  overflow: auto;
+  background: var(--cxd-surface);
+  border: 1px solid var(--cxd-line);
+  border-radius: 16px;
+  box-shadow: 0 18px 44px rgba(13, 21, 38, 0.18), 0 3px 10px rgba(13, 21, 38, 0.08);
+  animation: cx-dial-su 0.16s ease-out;
+}
+.cx-dial .cx-dial-cols > .cx-dial-skipsheet > * {
+  height: auto;
+  max-height: none;
+  border: 0;
+  box-shadow: none;
+}
+@media (max-width: 1100px) {
+  .cx-dial .cx-dial-cols > .cx-dial-skipsheet {
+    order: 0;
+    margin: 12px 14px;
+    max-height: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cx-dial .cx-dial-cols > .cx-dial-skipsheet {
+    animation: none;
+  }
+}

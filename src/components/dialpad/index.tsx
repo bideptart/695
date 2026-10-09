@@ -14,6 +14,7 @@ import { AppWindow as AppWindowIcon, Minus, Settings, Tablet, X } from 'lucide-r
 import DialpadGuideModal from './components/dialpad-guide-modal';
 import DialpadMaxiSidePanel, { type DialpadMaxiTab } from './components/dialpad-maxi-side-panel';
 import DialpadCampaignIdleWorkspace from './components/dialpad-campaign-idle-workspace';
+import DialpadCampaignSkipPanel from './components/dialpad-campaign-skip-panel';
 import DialpadMicroFrame from './components/dialpad-micro-frame';
 import DialpadMiniFrame from './components/dialpad-mini-frame';
 import DialpadTranscriptManager from './components/dialpad-transcript-manager';
@@ -967,12 +968,22 @@ const Dialpad = ({
                   />
                 </div>
 
+                {/* The prototype's skip sheet: with no call on screen, the
+                    skip question floats over the lead in the middle column and
+                    the shift pane keeps its place on the right. With a call on
+                    screen the side panel answers it, as before - so it is
+                    rendered in exactly one place either way. */}
+                {isFullPageCampaign && !hasAnySession && campaignSkipRequest ? (
+                  <div className="cx-dial-skipsheet" role="dialog" aria-label="Skip this person">
+                    <DialpadCampaignSkipPanel request={campaignSkipRequest} />
+                  </div>
+                ) : null}
                 {isMaxiMode ? (
                   <div className={isFullPageCampaign ? 'cx-dial-right' : 'h-full min-h-0 min-w-0'}>
                     {/* A pending Skip question is answered in the side panel, which
                         is the one place that renders it; the idle workspace must
                         step aside for it or Skip does nothing (14 Sep). */}
-                    {isFullPageCampaign && !hasAnySession && !campaignSkipRequest ? (
+                    {isFullPageCampaign && !hasAnySession ? (
                       /* No call in front of them: the lead's tabs have nothing
                          to say, so the pane shows where the shift stands and
                          who is waiting instead of a screen of white. */

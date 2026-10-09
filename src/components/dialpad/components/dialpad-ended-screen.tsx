@@ -798,6 +798,24 @@ const DialpadEndedScreen = ({
     setIsScheduleCallbackOpen(false);
   }, [isExtensionCallSession, isScheduleCallbackOpen]);
 
+  /* Callback pressed on the campaign call screen's dock during the call:
+     open the booking as the wrap-up starts, once, unless one is booked. */
+  const callbackRequestedOpenedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!session?.callbackRequested || session?.callbackScheduledAt) return;
+    if (isExtensionCallSession || session?.dispositionSaved) return;
+    const key = String(session?.id || '');
+    if (callbackRequestedOpenedRef.current === key) return;
+    callbackRequestedOpenedRef.current = key;
+    setIsScheduleCallbackOpen(true);
+  }, [
+    isExtensionCallSession,
+    session?.callbackRequested,
+    session?.callbackScheduledAt,
+    session?.dispositionSaved,
+    session?.id,
+  ]);
+
   useEffect(() => {
     const sessionId = String(session?.id || '').trim();
     if (!sessionId) return;
