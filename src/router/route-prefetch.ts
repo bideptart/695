@@ -131,7 +131,27 @@ const routePrefetchers: RoutePrefetcher[] = [
   },
   {
     prefix: '/admin-settings/roles',
-    importers: withAdmin(() => import('@/pages/directory/roles')),
+    /* The list, and the editor a role row opens (/admin-settings/roles/<id>). */
+    importers: withAdmin(
+      () => import('@/pages/directory/roles'),
+      () => import('@/pages/admin-settings/roles/editor'),
+    ),
+  },
+  {
+    prefix: '/admin-settings/roles/new',
+    importers: withAdmin(() => import('@/pages/admin-settings/roles/editor')),
+  },
+  {
+    prefix: '/admin-settings/roles/compare',
+    importers: withAdmin(() => import('@/pages/admin-settings/roles/compare')),
+  },
+  {
+    prefix: '/admin-settings/roles/check',
+    importers: withAdmin(() => import('@/pages/admin-settings/roles/check-access')),
+  },
+  {
+    prefix: '/admin-settings/roles/history',
+    importers: withAdmin(() => import('@/pages/admin-settings/roles/history')),
   },
   {
     prefix: '/admin-settings/phone/departments',
