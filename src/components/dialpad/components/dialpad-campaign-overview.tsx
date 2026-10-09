@@ -1828,9 +1828,10 @@ const DialpadCampaignOverview = ({
     ? 'No calls until you’re ready'
     : dialMode === 'Inbound'
       ? 'Waiting for the next caller'
-      : dialMode === 'Predictive'
-        ? 'Dialling — you’ll be connected when someone answers'
-        : 'Dialling your next person';
+      : /* Progressive and Predictive alike: the dialler rings one line per
+           free agent of the team, and a line belongs to nobody until a
+           person answers it - so it is never "your" call before then. */
+        'Dialling for your team — you’ll be connected when someone answers';
 
   const queueColumn = fullPage ? (() => {
     const myExtension = String(userDetailsPayload.extension || '');
@@ -1928,9 +1929,7 @@ const DialpadCampaignOverview = ({
               ? 'Up next for you'
               : dialMode === 'Inbound'
                 ? 'Callers waiting'
-                : dialMode === 'Predictive'
-                  ? 'Being dialled for the team'
-                  : 'Your line'}
+                : 'Being dialled for the team'}
           </span>
           <span>{dialMode === 'Preview' ? cards.length : freshBoard ? boardLines.length : ''}</span>
         </div>
@@ -1973,7 +1972,9 @@ const DialpadCampaignOverview = ({
                 </span>
               </div>
               <p className="cx-dial-qnote">
-                Numbers are hidden until a person answers and is connected to you.
+                One line for each free agent on the team. Whoever answers goes to
+                one agent only — you, if you are the one free. Numbers are hidden
+                until then.
               </p>
             </>
           ) : null}

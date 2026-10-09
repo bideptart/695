@@ -7,6 +7,7 @@ import { isExtensionDialTarget, normalizeDialTargetUserPart } from '@/lib/extens
 import { Clock3, Eye, Loader2, PhoneCall, RotateCcw, SkipForward } from 'lucide-react';
 import DialpadCampaignLeadDetails from './dialpad-campaign-lead-details';
 import DialpadCountdownRingTimer from './dialpad-countdown-ring-timer';
+import DialpadCallTimer from './dialpad-call-timer';
 
 export type CampaignContactCard = {
   _id?: string;
@@ -110,6 +111,9 @@ const DialpadCampaignContactCard = ({
   const sessionStatus = `${currentSession?.status || ''}`.trim();
   const hasSessionStatus = Boolean(sessionStatus);
   const formattedSessionStatus = sessionStatus.replace(/_/g, ' ').toUpperCase();
+  const sessionStatusKey = sessionStatus.toLowerCase();
+  const isSessionLive = ['accepted', 'confirmed'].includes(sessionStatusKey);
+  const isSessionOver = ['ended', 'failed', 'terminated'].includes(sessionStatusKey);
 
   const contactName = firstCampaignCard?.contactName?.trim() || 'Unknown Contact';
   const contactNumber = firstCampaignCard?.contactNumber?.trim() || 'No Number';
@@ -242,7 +246,32 @@ const DialpadCampaignContactCard = ({
             </div>
           </div>
 
-          {hasSessionStatus ? (
+          {hasSessionStatus && fullPage ? (
+            /* The prototype's call-state chip on the campaign call screen:
+               ringing, the talk clock, on hold or ended - in words, read
+               from the same session the raw status comes from. */
+            <span
+              className={`cx-dial-state ${
+                isSessionLive ? (currentSession?.isOnHold ? 'hold' : 'live') : isSessionOver ? 'over' : 'ring'
+              }`}
+              role="status"
+            >
+              {isSessionLive ? (
+                <>
+                  <span className="cx-dial-sdot" aria-hidden="true" />
+                  {currentSession?.isOnHold ? 'On hold' : 'Connected'}
+                  <DialpadCallTimer connectedAt={currentSession?.connectedAt} />
+                </>
+              ) : isSessionOver ? (
+                'Call ended'
+              ) : (
+                <>
+                  <PhoneCall aria-hidden="true" />
+                  Ringing…
+                </>
+              )}
+            </span>
+          ) : hasSessionStatus ? (
             <span className="shrink-0 rounded-full border border-ucass-active-bg bg-ucass-active-bg px-2 py-0.5 text-[10px] font-semibold tracking-[0.04em] text-[#1f4f8f]">
               {formattedSessionStatus}
             </span>
@@ -264,9 +293,9 @@ const DialpadCampaignContactCard = ({
       {fullPageChips}
 
       {/* The lead's stored record, read-only, under the card - the same reader
-          the Contact tab uses. Only before the call: once it starts the tab
-          beside the call has it. */}
-      {fullPage && !hasSessionStatus ? (
+          the Contact tab uses. On the campaign call screen it stays during the
+          call too, as the prototype's customer card does. */}
+      {fullPage ? (
         <div className="cx-dial-cpfields">
           <DialpadCampaignLeadDetails lead={firstCampaignCard} activeSession={null} />
         </div>

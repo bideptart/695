@@ -318,6 +318,7 @@ const DialpadMiniFrame = ({
               isMuted={isMuted}
               isSpeakerOn={isSpeakerOn}
               onOpenMaxiTab={onOpenMaxiTab}
+              fullPage={fullPage}
             />
           </div>
         )}

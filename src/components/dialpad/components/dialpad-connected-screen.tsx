@@ -46,7 +46,40 @@ type DialpadConnectedScreenProps = {
   isMuted: boolean;
   isSpeakerOn: boolean;
   onOpenMaxiTab: (tab: DialpadMaxiTab) => void;
+  /** The full-page campaign call screen: the controls are drawn as the
+      prototype's dock (campaign-call-screen.css). Same actions, same rules. */
+  fullPage?: boolean;
 };
+
+type DockActionProps = {
+  label: string;
+  icon: ReactNode;
+  onClick: () => void;
+  pressed?: boolean;
+  /** Why it can't be used now; a non-empty reason disables it. */
+  reason?: string;
+  tone?: 'mute' | 'hold' | 'rec';
+};
+
+/* One key of the campaign call screen's dock. aria-disabled rather than
+   `disabled`, like ConnectedAction, so the app-wide disabled-button rule does
+   not paint it as a grey slab; the reason is its tooltip. */
+const DockAction = ({ label, icon, onClick, pressed, reason, tone }: DockActionProps) => (
+  <button
+    type="button"
+    className={`cx-dial-dk${pressed && tone ? ` t-${tone}` : ''}`}
+    aria-pressed={pressed === undefined ? undefined : pressed}
+    aria-disabled={reason ? true : undefined}
+    title={reason || label}
+    onClick={() => {
+      if (reason) return;
+      onClick();
+    }}
+  >
+    {icon}
+    <span>{label}</span>
+  </button>
+);
 
 type ConnectedActionProps = {
   label: string;
@@ -148,6 +181,7 @@ const DialpadConnectedScreen = ({
   isMuted,
   isSpeakerOn,
   onOpenMaxiTab,
+  fullPage = false,
 }: DialpadConnectedScreenProps) => {
   const { user } = useUser();
   const { features } = useCompanyFeatures();
@@ -399,18 +433,154 @@ const DialpadConnectedScreen = ({
   }, [sessionForStatus?.id, sessionForStatus?.status, sessions]);
   const transferNowTarget = String(activeSpeakFirstTarget || '').trim();
   const canTransferNow = Boolean(transferNowTarget && canOpenMergePanel);
+  /* The campaign call screen's dock - the same actions as the round keys
+     below, with the same rules, laid out as the prototype's bar. Transfer,
+     Add and Keypad stay unavailable on campaign and queue calls, exactly as
+     the round keys hide them; here they say so instead of vanishing. */
+  const isRingingOut = ['connecting', 'ringing', 'calling', 'progress'].includes(sessionStatus);
+  const lockedReason = shouldLockConnectedActions ? 'Not available while monitoring a call' : '';
+  const liveReason = !isSessionConnected ? 'Available once the call connects' : lockedReason;
+  const campaignOnlyReason = isCampaignOrQueueCall
+    ? 'Not available on campaign calls yet'
+    : shouldShowMergeAction
+      ? 'Finish or merge the other call first'
+      : liveReason;
+  const recordReason = liveReason || (!canToggleRecording ? (isRecordingVisible ? 'Recorded by the campaign — it can’t be paused here' : 'Recording isn’t switched on for this call') : '');
+  const dialedNumber = String(sessionForStatus?.remoteNumber || sessionForStatus?.extension || '').trim();
+  const dock = (
+    <div className={`cx-dial-calldock${isRingingOut ? ' is-ringing' : ''}`}>
+      {isRingingOut ? (
+        <>
+          <span className="cx-dial-dtxt">
+            Ringing <b className="cx-dial-mono">{dialedNumber || 'the customer'}</b>…
+          </span>
+          <button type="button" className="cx-dial-dbtn end" onClick={onEndCall}>
+            <FaPhone className="-rotate-[135deg] h-4 w-4" />
+            Cancel
+          </button>
+        </>
+      ) : (
+        <>
+          <DockAction
+            label={isMuted ? 'Unmute' : 'Mute'}
+            icon={isMuted ? <MicOff /> : <Mic />}
+            pressed={isMuted}
+            tone="mute"
+            reason={liveReason}
+            onClick={onMuteToggle}
+          />
+          {!isConferenceSession ? (
+            <DockAction
+              label={isHold ? 'Resume' : 'Hold'}
+              icon={isHold ? <PlayCircle /> : <PauseCircle />}
+              pressed={isHold}
+              tone="hold"
+              reason={liveReason}
+              onClick={onHoldToggle}
+            />
+          ) : null}
+          <DockAction
+            label={isSpeakerOn ? 'Speaker' : 'Speaker off'}
+            icon={isSpeakerOn ? <Volume2 /> : <VolumeX />}
+            pressed={!isSpeakerOn}
+            reason={liveReason}
+            onClick={onSpeakerToggle}
+          />
+          <DockAction
+            label="Keypad"
+            icon={<Keyboard />}
+            reason={isCampaignOrQueueCall ? 'Not available on campaign calls yet' : liveReason}
+            onClick={() => setActivePanel('dtmf')}
+          />
+          <span className="cx-dial-dksep" aria-hidden="true" />
+          <DockAction
+            label="Transfer"
+            icon={<ArrowRightLeft />}
+            reason={campaignOnlyReason}
+            onClick={() => setActivePanel('transfer')}
+          />
+          <DockAction
+            label="Add"
+            icon={<UserPlus />}
+            reason={isCampaignOrQueueCall ? 'Not available on campaign calls yet' : liveReason}
+            onClick={() => openAddUserPanel()}
+          />
+          {shouldShowMergeAction && !isCampaignOrQueueCall ? (
+            <DockAction
+              label="Merge"
+              icon={<MergeIcon />}
+              reason={!canOpenMergePanel ? 'Both calls must be connected' : lockedReason}
+              onClick={() => setActivePanel('merge')}
+            />
+          ) : null}
+          <span className="cx-dial-dksep" aria-hidden="true" />
+          {shouldShowRecordAction && canShowRecordingAction ? (
+            <DockAction
+              label={isRecordingVisible ? (canToggleRecording ? 'Pause rec' : 'Recording') : 'Record'}
+              icon={<Circle />}
+              pressed={isRecordingVisible}
+              tone="rec"
+              reason={recordReason}
+              onClick={() => {
+                if (!sessionForStatus?.id) return;
+                const shouldStartRecording = !isRecordingVisible;
+                sendDtmf(sessionForStatus.id, shouldStartRecording ? '*2' : '*3');
+                setRecordingOverrideBySession((previousState) => ({
+                  ...previousState,
+                  [sessionForStatus.id]: shouldStartRecording,
+                }));
+              }}
+            />
+          ) : null}
+          {!isExtensionCallSession ? (
+            <DockAction
+              label="Notes"
+              icon={<NotebookPen />}
+              reason={liveReason}
+              onClick={() => onOpenMaxiTab('notes')}
+            />
+          ) : null}
+          {canShowTranscriptionAction && !isConferenceSession && !isExtensionCallSession ? (
+            <DockAction
+              label="Transcript"
+              icon={<FileText />}
+              reason={liveReason}
+              onClick={() => onOpenMaxiTab('transcript')}
+            />
+          ) : null}
+          <span className="cx-dial-grow" />
+          <button type="button" className="cx-dial-dbtn end" onClick={onEndCall}>
+            <FaPhone className="-rotate-[135deg] h-4 w-4" />
+            {isConferenceSession ? 'Leave call' : 'End call'}
+          </button>
+        </>
+      )}
+    </div>
+  );
+
   return (
-    <div className="flex h-full min-h-0 flex-col w-full">
-      <div className="mb-1 ">
-        <DialpadSessionSummaryCard
-          session={sessionForStatus}
-          onConferenceMembersClick={
-            sessionForStatus?.conferenceData
-              ? () => setActivePanel('conference-members')
-              : undefined
-          }
-        />
-      </div>
+    <div
+      className={
+        fullPage
+          ? `cx-dial-incall flex h-full min-h-0 flex-col w-full${activePanel ? ' has-panel' : ''}`
+          : 'flex h-full min-h-0 flex-col w-full'
+      }
+    >
+      {/* On the campaign call screen the customer card above already names
+          the person and shows the call's state; the summary stays only for a
+          conference, where it lists who is on the call. */}
+      {!fullPage || isConferenceSession ? (
+        <div className="mb-1 ">
+          <DialpadSessionSummaryCard
+            session={sessionForStatus}
+            onConferenceMembersClick={
+              sessionForStatus?.conferenceData
+                ? () => setActivePanel('conference-members')
+                : undefined
+            }
+          />
+        </div>
+      ) : null}
 
       {activePanel === 'transfer' ? (
         <div className="min-h-0 flex-1 overflow-hidden pr-1">
@@ -459,7 +629,11 @@ const DialpadConnectedScreen = ({
               onOpenConferenceMembers={() => setActivePanel('conference-members')}
             />
           </div>
-          <div className="xl:mt-4 grid grid-cols-3 gap-x-1.5 gap-y-1.5 px-0.5 max-[380px]:gap-x-1 max-[380px]:gap-y-1 sm:gap-x-2.5 sm:gap-y-2 sm:px-2 md:gap-x-3 md:gap-y-2.5 md:px-3 md:mt-3 w-full mx-auto">
+          {fullPage ? dock : null}
+          <div
+            /* The campaign call screen draws these as its dock (above). */
+            style={fullPage ? { display: 'none' } : undefined}
+            className="xl:mt-4 grid grid-cols-3 gap-x-1.5 gap-y-1.5 px-0.5 max-[380px]:gap-x-1 max-[380px]:gap-y-1 sm:gap-x-2.5 sm:gap-y-2 sm:px-2 md:gap-x-3 md:gap-y-2.5 md:px-3 md:mt-3 w-full mx-auto">
             {!isConferenceSession ? (
               <ConnectedAction
                 label="Hold"

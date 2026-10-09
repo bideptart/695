@@ -1130,3 +1130,283 @@
 .cx-dial .cx-dial-pv:not(:has([data-slot='accordion-content'])) {
   padding: 0;
 }
+
+/* ============================================================
+   On a call (9 Oct 2026): the prototype's stage. The customer card (row 3)
+   takes the height and keeps the lead's details; the call's own block
+   (row 4) is only the dock, pinned at the bottom. A panel opened from the
+   dock (a conference's members) gives row 4 the height instead.
+   ============================================================ */
+.cx-dial .cx-dial-cols:has(.cx-dial-incall) {
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+}
+.cx-dial .cx-dial-cols:has(.cx-dial-incall.has-panel) {
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+}
+.cx-dial .cx-dial-cols:has(.cx-dial-incall) .cx-dial-ov {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 12px;
+}
+.cx-dial .cx-dial-cols:has(.cx-dial-incall) .cx-dial-ov .cx-dial-card {
+  flex: 1 1 auto;
+}
+.cx-dial .cx-dial-cols:has(.cx-dial-incall:not(.has-panel)) .cx-dial-body {
+  padding: 0;
+  overflow: visible;
+}
+.cx-dial .cx-dial-incall {
+  height: auto;
+}
+.cx-dial .cx-dial-incall > .w-full {
+  flex: none;
+}
+
+/* call state chip in the customer card */
+.cx-dial .cx-dial-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  font-weight: 700;
+  font-size: 13px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: var(--cxd-sunken);
+  color: var(--cxd-ink-2);
+  white-space: nowrap;
+}
+.cx-dial .cx-dial-state svg {
+  width: 15px;
+  height: 15px;
+}
+.cx-dial .cx-dial-state.ring {
+  background: var(--cxd-accent-bg);
+  color: var(--cxd-accent-2);
+}
+.cx-dial .cx-dial-state.live {
+  background: var(--cxd-ok-bg);
+  color: var(--cxd-ok);
+}
+.cx-dial .cx-dial-state.hold {
+  background: var(--cxd-warn-bg);
+  color: var(--cxd-warn);
+}
+.cx-dial .cx-dial-state.over {
+  background: var(--cxd-sunken);
+  color: var(--cxd-ink-3);
+}
+/* the talk clock inside it reads as part of the chip */
+.cx-dial .cx-dial-state > span:last-child:not(.cx-dial-sdot) {
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  font-family: var(--cxd-mono);
+  font-size: 13px;
+}
+.cx-dial .cx-dial-sdot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+
+/* the dock */
+.cx-dial .cx-dial-calldock {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 9px 14px;
+  background: var(--cxd-surface-2);
+  border-top: 1px solid var(--cxd-line);
+}
+.cx-dial .cx-dial-calldock .cx-dial-dtxt {
+  flex: 1 1 auto;
+}
+.cx-dial .cx-dial-mono {
+  font-family: var(--cxd-mono);
+  font-weight: 600;
+}
+.cx-dial .cx-dial-dk {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 60px;
+  padding: 7px 4px;
+  border: 1px solid var(--cxd-line);
+  border-radius: 12px;
+  background: var(--cxd-surface);
+  color: var(--cxd-ink-2);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.1;
+  cursor: pointer;
+}
+.cx-dial .cx-dial-dk svg {
+  width: 17px;
+  height: 17px;
+}
+.cx-dial .cx-dial-dk:not([aria-disabled='true']):hover {
+  border-color: var(--cxd-accent-edge);
+  background: var(--cxd-accent-bg);
+  color: var(--cxd-accent-2);
+}
+.cx-dial .cx-dial-dk[aria-disabled='true'] {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+.cx-dial .cx-dial-dk[aria-pressed='true'] {
+  background: var(--cxd-accent-bg);
+  color: var(--cxd-accent-2);
+  border-color: var(--cxd-accent-edge);
+}
+.cx-dial .cx-dial-dk.t-mute {
+  background: var(--cxd-bad-bg);
+  color: var(--cxd-bad);
+  border-color: #f3c9c9;
+}
+.cx-dial .cx-dial-dk.t-hold {
+  background: var(--cxd-hold-bg);
+  color: var(--cxd-hold);
+  border-color: #bfe0e6;
+}
+.cx-dial .cx-dial-dk.t-rec {
+  background: var(--cxd-warn-bg);
+  color: var(--cxd-warn);
+  border-color: #f0d9b4;
+}
+.cx-dial .cx-dial-dksep {
+  width: 1px;
+  height: 26px;
+  background: var(--cxd-line);
+  margin: 0 3px;
+}
+.cx-dial .cx-dial-grow {
+  flex: 1 1 0;
+}
+.cx-dial .cx-dial-dbtn.end {
+  background: var(--cxd-bad);
+  color: #fff;
+}
+.cx-dial .cx-dial-dbtn.end:hover {
+  filter: brightness(0.94);
+}
+.cx-dial .cx-dial-recchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 9px;
+  padding: 6px 10px;
+  border: 1px solid #f3c2c2;
+  color: var(--cxd-bad);
+  background: var(--cxd-surface);
+  margin-right: 4px;
+}
+@media (max-width: 1320px) {
+  .cx-dial .cx-dial-dk {
+    min-width: 52px;
+    font-size: 10.5px;
+  }
+}
+@media (max-width: 640px) {
+  .cx-dial .cx-dial-dksep,
+  .cx-dial .cx-dial-grow {
+    display: none;
+  }
+  .cx-dial .cx-dial-calldock .cx-dial-dbtn.end {
+    flex: 1 1 100%;
+  }
+}
+
+/* ---- 9 Oct 2026: the call and its wrap-up, tidied to the prototype ---- */
+
+/* The empty-queue countdown stays mounted under a call (its clock must keep
+   running) but is not shown: the prototype's stage has only the customer. */
+.cx-dial .cx-dial-wait.is-quiet {
+  display: none;
+}
+
+/* The dock keeps End call on the same row at 1366 wide. */
+.cx-dial .cx-dial-calldock {
+  flex-wrap: nowrap;
+  gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.cx-dial .cx-dial-calldock.is-ringing {
+  flex-wrap: wrap;
+}
+.cx-dial .cx-dial-calldock .cx-dial-dk {
+  flex: none;
+  min-width: 54px;
+  padding: 6px 3px;
+}
+.cx-dial .cx-dial-calldock .cx-dial-dbtn.end {
+  flex: none;
+  padding: 10px 14px;
+}
+.cx-dial .cx-dial-calldock .cx-dial-recchip {
+  flex: none;
+  padding: 5px 8px;
+}
+.cx-dial .cx-dial-calldock .cx-dial-dksep {
+  flex: none;
+}
+@media (max-width: 1320px) {
+  .cx-dial .cx-dial-calldock .cx-dial-dk {
+    min-width: 48px;
+  }
+}
+@media (max-width: 640px) {
+  .cx-dial .cx-dial-calldock {
+    flex-wrap: wrap;
+  }
+}
+
+/* The wrap-up's finish button reads as the prototype's "Done": green, the
+   one thing to press; going on a break is the quiet second. */
+.cx-dial .cx-dial-wrap-foot > button:first-child {
+  height: 44px;
+  border-radius: 12px;
+  background: var(--cxd-ok);
+  font-size: 14px;
+  font-weight: 800;
+}
+.cx-dial .cx-dial-wrap-foot > button:first-child:not(:disabled):hover {
+  filter: brightness(0.94);
+}
+.cx-dial .cx-dial-wrap-foot > button + button {
+  height: 38px;
+  border-radius: 12px;
+  border-color: var(--cxd-line-strong);
+  color: var(--cxd-ink-2);
+  font-size: 13px;
+}
+.cx-dial .cx-dial-calldock {
+  padding: 9px 10px;
+}
+.cx-dial .cx-dial-calldock .cx-dial-dk {
+  min-width: 50px;
+}
+.cx-dial .cx-dial-calldock .cx-dial-dksep {
+  margin: 0 1px;
+}
+.cx-dial .cx-dial-calldock .cx-dial-dbtn.end {
+  padding: 10px 12px;
+}
+/* A recording the agent cannot pause still reads as "on", not as faded. */
+.cx-dial .cx-dial-dk.t-rec[aria-disabled='true'] {
+  opacity: 1;
+  cursor: default;
+}
+@media (max-width: 1400px) {
+  .cx-dial .cx-dial-calldock .cx-dial-dk {
+    min-width: 46px;
+    font-size: 10.5px;
+  }
+}

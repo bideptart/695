@@ -294,7 +294,11 @@ const DialpadMaxiSidePanel = ({
         title: 'Dispositions',
         icon: <ListChecks className="h-4 w-4" />,
         component: <DialpadMaxiTabDispositions activeSession={activeSession} />,
+        /* On the campaign call screen the outcome is picked in the middle
+           ("What happened?"), with Save beside it; a second copy of the same
+           list here split the agent's attention between two places. */
         access:
+          !fullPage &&
           hasDispositionMetadata &&
           isEndedOrFailedSession &&
           !isRejectedCause &&
@@ -313,6 +317,7 @@ const DialpadMaxiSidePanel = ({
       isRejectedCause,
       sortedSessions,
       typedNumber,
+      fullPage,
     ],
   );
 

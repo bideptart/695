@@ -612,17 +612,14 @@ const DialpadEndedScreen = ({
          (its lead model's default, read by dispositionKind as NONE), so the
          lead settles exactly as it would have; nothing is invented and no
          outcome changes. See UNLABELLED_WRAPUP_OUTCOME. */
-      const systemOutcome = systemOutcomeOnTimeout(mode);
-      if (systemOutcome) {
-        const recorded = await saveDisposition(session, {
-          _id: '',
-          disposition: { name: systemOutcome },
-        });
-        /* The hook clears the session and asks for the next contact on its
-           own. If it refused, this mode still promises to move on, so fall
-           through and close the screen rather than trapping the agent. */
-        if (recorded) return;
-      }
+      /* Not posted any more (9 Oct 2026). campaign-api's
+         notes-disposition/save requires a non-empty disposition._id, and
+         this system outcome has none, so the request was always refused
+         ("disposition._id is not allowed to be empty") and the screen fell
+         through below anyway. The lead model's own default is already
+         "No Disposition", so leaving it unposted settles the lead exactly as
+         before - without the error in front of the agent. */
+      void systemOutcomeOnTimeout(mode);
     }
 
     try {
@@ -1215,7 +1212,9 @@ const DialpadEndedScreen = ({
       }
     >
       <div className="mt-1 mb-2 rounded-2xl  bg-white   md:mb-4">
-        <div className="mb-2.5 sm:mb-3">
+        {/* On the campaign call screen the wrap-up card below already names
+            the person, the number and the talk time. */}
+        <div className={cn('mb-2.5 sm:mb-3', fullPage && shouldShowWrapupPanel && 'cx-dial-hide')}>
           <DialpadSessionSummaryCard session={session} statusLabel={endStatus} showTimer={false} />
         </div>
 
@@ -1539,11 +1538,13 @@ const DialpadEndedScreen = ({
                    take the next call". Three across at 480px is 150px each,
                    which holds every label below without wrapping. */
                 <div
-                  className={
-                    shouldShowWrapupPanel && onOpenPanelTab
-                      ? 'grid grid-cols-3 gap-1.5 sm:gap-2'
-                      : ''
-                  }
+                  className={cn(
+                    shouldShowWrapupPanel && onOpenPanelTab ? 'grid grid-cols-3 gap-1.5 sm:gap-2' : '',
+                    /* The campaign call screen has these as tabs beside the
+                       wrap-up (Contact, History, Notes) - a second set of the
+                       same three under it was noise. */
+                    fullPage && shouldShowWrapupPanel && 'cx-dial-hide',
+                  )}
                 >
                   {shouldShowWrapupPanel && onOpenPanelTab ? (
                     <>
