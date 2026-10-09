@@ -262,6 +262,10 @@ const AdminPeople = lazy(() => import('@/pages/admin-settings/people'));
 const DeskPhones = lazy(() => import('@/pages/admin-settings/people/desk-phones'));
 const DirectoryGroups = lazy(() => import('@/pages/directory/groups'));
 const DirectoryRoles = lazy(() => import('@/pages/directory/roles'));
+const RoleEditor = lazy(() => import('@/pages/admin-settings/roles/editor'));
+const CompareRoles = lazy(() => import('@/pages/admin-settings/roles/compare'));
+const CheckAccess = lazy(() => import('@/pages/admin-settings/roles/check-access'));
+const RoleChangeHistory = lazy(() => import('@/pages/admin-settings/roles/history'));
 const AdminScope = lazy(() => import('@/pages/admin-settings/roles/admin-scope'));
 const Authentication = lazy(() => import('@/pages/admin-settings/people/authentication'));
 const DefaultPermissions = lazy(() => import('@/pages/admin-settings/roles/default-permissions'));
@@ -1377,6 +1381,35 @@ export const router = createBrowserRouter([
             path: 'roles',
             id: 'roles',
             element: <ProtectedRoute element={<DirectoryRoles />} guard={{ adminOnly: true }} />,
+          },
+          {
+            /* The rest of the Roles area (the owner's prototype, 9 Oct 2026):
+               the role editor and new-role wizard as full pages, Compare
+               roles, Check access and Change history. Same guard as the list:
+               roles management has no tree key of its own yet. */
+            path: 'roles/new',
+            id: 'roles-new',
+            element: <ProtectedRoute element={<RoleEditor />} guard={{ adminOnly: true }} />,
+          },
+          {
+            path: 'roles/compare',
+            id: 'roles-compare',
+            element: <ProtectedRoute element={<CompareRoles />} guard={{ adminOnly: true }} />,
+          },
+          {
+            path: 'roles/check',
+            id: 'roles-check',
+            element: <ProtectedRoute element={<CheckAccess />} guard={{ adminOnly: true }} />,
+          },
+          {
+            path: 'roles/history',
+            id: 'roles-history',
+            element: <ProtectedRoute element={<RoleChangeHistory />} guard={{ adminOnly: true }} />,
+          },
+          {
+            path: 'roles/:roleId',
+            id: 'roles-edit',
+            element: <ProtectedRoute element={<RoleEditor />} guard={{ adminOnly: true }} />,
           },
           {
             /* Saved replies agents reuse. Came back from Captain on 30 Sep: the
