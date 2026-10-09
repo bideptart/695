@@ -1,5 +1,4 @@
 import StarRating from '@/components/custom/star-rating';
-import { Button } from '@/components/ui/button';
 import { handleAlert } from '@/lib/utils';
 import { getSkills, getUserSkills, setUserSkills } from '@/services/api';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -98,44 +97,43 @@ const SkillsTab = ({ userUuid, personName, onDirtyChange }: SkillsTabProps) => {
 
   if (!userUuid) {
     return (
-      <div className="p-6 text-sm text-gray-600">
-        Save this person first, then come back here to rate their skills.
-      </div>
+      <section className="pep-sec">
+        <p className="pep-sec-d">Save this person first, then come back here to rate their skills.</p>
+      </section>
     );
   }
 
   return (
-    <div className="flex flex-col gap-4 p-4">
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex flex-col gap-1">
-          <p className="flex items-center gap-2 font-semibold text-gray-900">
-            Skills <span className="mcm-lock">Saves on its own</span>
-          </p>
-          <p className="text-xs text-gray-500 max-w-prose">
+    <section className="pep-sec">
+      <div className="pep-skhead">
+        <div>
+          <h3>
+            Skills <span className="pk-ro">Saves on its own</span>
+          </h3>
+          <p className="pep-sec-d">
             Rate {personName || 'this person'} on each skill: 1 star means they can cover it, 5
             means they are the best choice. A queue that asks for a skill rings the highest-rated
             free person first. Leave a skill unrated if they do not handle it. Ratings are
             saved with Save skills, straight away; Save changes does not save them.
           </p>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
-          {dirty && <span className="text-xs text-amber-600">Unsaved changes</span>}
-          <Button
+        <div className="pep-skhead-act">
+          {dirty && <span className="pep-unsaved">Unsaved changes</span>}
+          <button
             type="button"
-            variant={'primary'}
-            className="min-h-9"
+            className="pk-btn sm primary"
             disabled={!dirty || isPending}
             onClick={onSave}
           >
             {isPending ? 'Saving…' : 'Save skills'}
-          </Button>
+          </button>
         </div>
       </div>
 
       {catalogue.isLoading || mine.isLoading ? (
-        <div className="text-sm text-gray-500">Loading skills…</div>
+        <p className="pep-sec-d">Loading skills…</p>
       ) : catalogue.isError || mine.isError ? (
-        <div className="text-sm text-red-600">
+        <p className="pep-note is-bad" role="alert">
           Could not load skills.{' '}
           <button
             type="button"
@@ -147,68 +145,59 @@ const SkillsTab = ({ userUuid, personName, onDirtyChange }: SkillsTabProps) => {
           >
             Try again
           </button>
-        </div>
+        </p>
       ) : skills.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-gray-300 p-6 text-sm text-gray-600">
+        <div className="pep-empty">
           No skills yet. Add them under{' '}
-          <Link to="/admin-settings/phone/skills" className="text-primary underline">
+          <Link to="/admin-settings/phone/skills" className="mcm-link">
             Phone System → Skills
           </Link>
           , then rate people here.
         </div>
       ) : (
-        <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
-          <div className="grid grid-cols-[1fr_auto] gap-x-4 px-4 py-2 text-xs uppercase tracking-wide text-gray-500 border-b border-gray-200 bg-gray-50">
+        <div className="pep-sktbl">
+          <div className="pep-skrow pep-skcol" aria-hidden="true">
             <span>Skill</span>
             <span>Rating</span>
           </div>
+          {/* Under their category headings, so a gap reads at a glance. */}
           {groups.map((group) => [
-            <div
-              key={`h-${group.name}`}
-              className="flex items-center justify-between px-4 py-1.5 bg-gray-50 border-b border-gray-100 text-xs font-semibold text-gray-700"
-            >
-              <span>{group.name}</span>
-              <span className="font-normal text-gray-500">
+            <div key={`h-${group.name}`} className="pep-skgrp">
+              <b>{group.name}</b>
+              <span>
                 {group.skills.filter((skill) => (ratings[String(skill?._id)] || 0) > 0).length} of{' '}
                 {group.skills.length} rated
               </span>
             </div>,
             ...group.skills.map((skill) => {
-            const id = String(skill?._id);
-            const stars = ratings[id] || 0;
-            return (
-              <div
-                key={id}
-                className="grid grid-cols-[1fr_auto] gap-x-4 items-center px-4 py-3 border-b last:border-b-0 border-gray-100"
-              >
-                <div className="min-w-0">
-                  <div className="font-medium text-gray-900 truncate">{skill?.name}</div>
-                  {skill?.description && (
-                    <div className="text-xs text-gray-500 truncate">{skill.description}</div>
-                  )}
+              const id = String(skill?._id);
+              const stars = ratings[id] || 0;
+              return (
+                <div key={id} className="pep-skrow">
+                  <div className="pep-skname">
+                    <b>{skill?.name}</b>
+                    {skill?.description && <span>{skill.description}</span>}
+                  </div>
+                  <div className="pep-skstars">
+                    <StarRating
+                      value={stars}
+                      label={skill?.name}
+                      onChange={(next) => setRatings((prev) => ({ ...prev, [id]: next }))}
+                    />
+                    <span className="pep-skn">{stars ? `${stars} of 5` : 'Not rated'}</span>
+                  </div>
                 </div>
-                <div className="flex items-center gap-3">
-                  <StarRating
-                    value={stars}
-                    label={skill?.name}
-                    onChange={(next) => setRatings((prev) => ({ ...prev, [id]: next }))}
-                  />
-                  <span className="text-xs text-gray-500 w-16 text-right tabular-nums">
-                    {stars ? `${stars} of 5` : 'Not rated'}
-                  </span>
-                </div>
-              </div>
-            );
+              );
             }),
           ])}
-          <div className="px-4 py-2 text-xs text-gray-500 bg-gray-50 border-t border-gray-200">
+          <div className="pep-skfoot">
             {ratedCount === 0
               ? 'No skills rated yet.'
               : `${ratedCount} of ${skills.length} skill${skills.length === 1 ? '' : 's'} rated.`}
           </div>
         </div>
       )}
-    </div>
+    </section>
   );
 };
 

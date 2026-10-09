@@ -350,9 +350,9 @@ const LocationField: FC<Props> = ({
     preview.status === 'ready' ? describeRows(preview.rows, fromName, toName, hasFrom) : [];
 
   return (
-    <div className="mcm-fitem self-start">
-      <div className="rounded-[var(--r)] border border-[var(--line)] bg-[var(--surface)] p-3 space-y-2">
-        <div className="mcm-field-h">
+    <div className="pep-field self-start">
+      <div className="space-y-2">
+        <div className="pep-lbl">
           <Label>Location</Label>
         </div>
 
@@ -386,7 +386,7 @@ const LocationField: FC<Props> = ({
           </div>
           <button
             type="button"
-            className="btn ghost sm shrink-0"
+            className="pk-btn sm shrink-0"
             disabled={!canChange}
             aria-describedby="person-location-note"
             onClick={openDialog}
@@ -394,7 +394,7 @@ const LocationField: FC<Props> = ({
             {currentSiteLabel ? 'Change' : 'Set office'}
           </button>
         </div>
-        <p className="mcm-field-note !mt-0" id="person-location-note">
+        <p className="pep-note !mt-0" id="person-location-note">
           {OFFICE_TRANSFER_AVAILABLE
             ? 'Their number goes with them if they change office.'
             : 'Moving people between locations is coming soon.'}

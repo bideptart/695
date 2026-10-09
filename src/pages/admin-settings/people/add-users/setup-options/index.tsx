@@ -1,5 +1,5 @@
 import { userInitialState } from '../../../constants';
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import * as RadioGroupPrimitive from '@radix-ui/react-radio-group';
 import { Input } from '@/components/ui/input';
 import { useFormContext } from 'react-hook-form';
 import OrderSummary from '../order-summary';
@@ -7,6 +7,7 @@ import PaymentScreen from '@/components/payment';
 import { KeyRound, Mail, Users } from 'lucide-react';
 import { INVITE_RESEND_WHERE } from '@/lib/server-enforcement-truth';
 import { PASSWORD_RULE_TEXT } from '../schema';
+import { roleDisplayName } from '@/pages/admin-settings/roles/role-names';
 
 /* The three ways somebody can end up with a password, as cards rather than a
    bare radio list. Each one is a decision about what the new person receives,
@@ -76,11 +77,95 @@ const SetupOption = ({
   const passwordType = watch('password_type');
   const watchUsers = watch('users');
 
+  /* The fields an option asks for, in the tinted panel under the cards. */
+  const panel =
+    passwordType === 'common' ? (
+      <div className="pad-exp">
+        <div className="pad-grid2">
+          <Input
+            required
+            aria-required="true"
+            type="password"
+            label="Password"
+            placeholder="Password"
+            {...register(`password`)}
+            error={errors?.password?.message}
+            showEye={true}
+          />
+          <Input
+            required
+            aria-required="true"
+            type="password"
+            label="Confirm password"
+            placeholder="Confirm password"
+            {...register(`confirm_password`)}
+            error={errors?.confirm_password?.message}
+            showEye={true}
+          />
+        </div>
+        {/* The rules, before they are broken. They were only ever shown as
+            errors, one rule at a time, so setting a password could fail five
+            times running. 30 is the server's limit. */}
+        <p className="pad-pwhint">{PASSWORD_RULE_TEXT}</p>
+      </div>
+    ) : passwordType === 'individual' ? (
+      <div className="pad-exp">
+        <div className="pad-pwtable">
+          <div className="pad-pwrow pad-pwhead" aria-hidden="true">
+            <span>Person</span>
+            <span>
+              Password <span className="pad-req">*</span>
+            </span>
+            <span>
+              Confirm password <span className="pad-req">*</span>
+            </span>
+          </div>
+          {watchUsers?.map((field: typeof userInitialState, index: number) => {
+            const name =
+              [field?.first_name, (field as any)?.last_name].filter(Boolean).join(' ') ||
+              `Person ${index + 1}`;
+            const role = roleDisplayName((field as any)?.role?.label);
+            return (
+              <div className="pad-pwrow" key={index}>
+                <span className="pad-pwname">
+                  {name}
+                  {role ? <span className="pk-tag acc">{role}</span> : null}
+                </span>
+                <Input
+                  required
+                  aria-required="true"
+                  aria-label={`Password for ${name}`}
+                  showEye={true}
+                  placeholder="Password"
+                  type="password"
+                  {...register(`users.${index}.password`)}
+                  error={errors?.users?.[index]?.password?.message}
+                />
+                <Input
+                  required
+                  aria-required="true"
+                  aria-label={`Confirm password for ${name}`}
+                  showEye={true}
+                  placeholder="Confirm password"
+                  type="password"
+                  {...register(`users.${index}.confirm_password`)}
+                  error={errors?.users?.[index]?.confirm_password?.message}
+                />
+              </div>
+            );
+          })}
+        </div>
+        <p className="pad-pwhint">
+          Each password: {PASSWORD_RULE_TEXT} It cannot be the person&apos;s e-mail address.
+        </p>
+      </div>
+    ) : null;
+
   return (
-    <div className="mcm-invite-step flex min-h-0 flex-col gap-4 overflow-y-auto pt-1 pr-0.5">
+    <div className="pad-step2 flex min-h-0 flex-col">
       {status === 'show_payment' ? (
         <div className="flex flex-col gap-4 xl:flex-row">
-          <section className="mcm-pay-card w-full xl:w-1/2">
+          <section className="mcm-pay-card pad-pay w-full xl:w-1/2">
             <PaymentScreen
               ref={paymentProps?.paymentRef}
               /* Pay is in the window's footer, next to Back, where it can
@@ -93,9 +178,8 @@ const SetupOption = ({
               onSuccess3dsPayment={paymentProps?.handle3DSSuccess}
               onFailure3dsPayment={paymentProps?.handle3DSFailure}
               isApiLoad={paymentProps?.isApiLoad}
-              /* The amount on the button that charges it. It was just "Pay",
-                 with the figure only in the summary beside it and the footer.
-                 Falls back to "Pay" until the price has been worked out. */
+              /* The amount on the button that charges it. Falls back to "Pay"
+                 until the price has been worked out. */
               submitButtonText={
                 paymentProps?.totalDue
                   ? `Pay $${Number(paymentProps.totalDue).toFixed(2)} ${paymentProps?.totalCurrency || 'USD'}`
@@ -113,7 +197,7 @@ const SetupOption = ({
         </div>
       ) : (
         <>
-          <div className="mcm-step-lede">
+          <div className="pad-lead">
             <h3>How should they sign in?</h3>
             <p>
               This applies to everybody you are adding. Nothing here e-mails a password out — the
@@ -121,8 +205,11 @@ const SetupOption = ({
             </p>
           </div>
 
-          <RadioGroup
-            className="mcm-choice-list gap-3"
+          {/* Radix's group, so the arrow keys move between the cards and only
+              the chosen one is a tab stop - each card is the radio itself. */}
+          <RadioGroupPrimitive.Root
+            className="pad-signin"
+            aria-label="How they sign in"
             value={passwordType}
             onValueChange={(value) => {
               setTypeOfPassword(value);
@@ -131,123 +218,36 @@ const SetupOption = ({
           >
             {PASSWORD_OPTIONS.map((option) => {
               const OptionIcon = option.icon;
-              const selected = passwordType === option.value;
-
               return (
-                <div key={option.value} className="contents">
-                  <label
-                    htmlFor={option.id}
-                    className={`mcm-choice ${selected ? 'is-selected' : ''}`}
-                  >
-                    <RadioGroupItem
-                      value={option.value}
-                      id={option.id}
-                      className="mt-0.5 cursor-pointer"
-                    />
-                    <span className="mcm-choice-icon" aria-hidden="true">
-                      <OptionIcon className="h-4 w-4" />
-                    </span>
-                    <span className="mcm-choice-text">
-                      <span className="mcm-choice-title">
-                        {option.title}
-                        {option.tag ? <span className="mcm-choice-tag">{option.tag}</span> : null}
-                      </span>
-                      <span className="mcm-choice-blurb">{option.blurb}</span>
-                    </span>
-                  </label>
-
-                  {/* The fields for an option sit directly under it, so the
-                      answer and the thing it asks for are never separated by
-                      the two options you did not pick. */}
-                  {selected && option.value === 'common' ? (
-                    <div className="mcm-choice-panel grid grid-cols-1 gap-4 md:grid-cols-2">
-                      <Input
-                        required
-                        aria-required="true"
-                        type="password"
-                        label="Password"
-                        placeholder="Password"
-                        {...register(`password`)}
-                        error={errors?.password?.message}
-                        showEye={true}
-                      />
-                      <Input
-                        required
-                        aria-required="true"
-                        type="password"
-                        label="Confirm password"
-                        placeholder="Confirm password"
-                        {...register(`confirm_password`)}
-                        error={errors?.confirm_password?.message}
-                        showEye={true}
-                      />
-                      {/* The rules, before they are broken. They were only ever
-                          shown as errors, one rule at a time, so setting a password
-                          could fail five times running. 30 is the server's limit. */}
-                      <p className="mcm-pw-rules md:col-span-2">{PASSWORD_RULE_TEXT}</p>
-                    </div>
-                  ) : null}
-
-                  {selected && option.value === 'individual' ? (
-                    <div className="mcm-choice-panel flex flex-col gap-3">
-                      {watchUsers?.map((field: typeof userInitialState, index: number) => (
-                        <div
-                          className="grid grid-cols-1 gap-3 md:grid-cols-3"
-                          key={index}
-                        >
-                          <Input
-                            label={index === 0 ? 'Person' : undefined}
-                            value={
-                              [field?.first_name, (field as any)?.last_name]
-                                .filter(Boolean)
-                                .join(' ') || `Person ${index + 1}`
-                            }
-                            disabled
-                          />
-                          <Input
-                            required={index === 0}
-                            aria-required="true"
-                            showEye={true}
-                            label={index === 0 ? 'Password' : undefined}
-                            placeholder="Password"
-                            type="password"
-                            {...register(`users.${index}.password`)}
-                            error={errors?.users?.[index]?.password?.message}
-                          />
-                          <Input
-                            required={index === 0}
-                            aria-required="true"
-                            showEye={true}
-                            label={index === 0 ? 'Confirm password' : undefined}
-                            placeholder="Confirm password"
-                            type="password"
-                            {...register(`users.${index}.confirm_password`)}
-                            error={errors?.users?.[index]?.confirm_password?.message}
-                          />
-                        </div>
-                      ))}
-                      {/* The rules under the fields, set off by a line, so they
-                          read as a note about the passwords rather than running
-                          into the Person / Password labels above them. */}
-                      <p className="mcm-pw-rules">
-                        Each password: {PASSWORD_RULE_TEXT} It cannot be the person&apos;s e-mail address.
-                      </p>
-                    </div>
-                  ) : null}
-                </div>
+                <RadioGroupPrimitive.Item
+                  key={option.value}
+                  value={option.value}
+                  id={option.id}
+                  className={`pad-signin-card${option.tag ? ' is-wide' : ''}`}
+                >
+                  <span className="pad-signin-i" aria-hidden="true">
+                    <OptionIcon />
+                  </span>
+                  <span className="pad-signin-t">
+                    <b>
+                      {option.title}
+                      {option.tag ? <span className="pk-tag ok">{option.tag}</span> : null}
+                    </b>
+                    <span className="pad-signin-d">{option.blurb}</span>
+                  </span>
+                  <span className="pad-signin-dot" aria-hidden="true" />
+                </RadioGroupPrimitive.Item>
               );
             })}
-          </RadioGroup>
-          {/* What this will cost, before the button that leads to paying -
-              the same component the payment view uses, on the same cached
-              lookup, so the two cannot show different numbers. It sits after
-              the sign-in choice, under its own heading, so the price no longer
-              reads as part of the question above it. */}
+          </RadioGroupPrimitive.Root>
+          {panel}
+
+          {/* What this will cost, before the button that leads to paying - the
+              same component the payment view uses, on the same cached lookup,
+              so the two cannot show different numbers. */}
           {orderSummary?.totalPayableUnit > 0 ? (
-            <div className="mt-2 flex flex-col gap-2 border-t border-gray-100 pt-4">
-              <div className="mcm-step-lede">
-                <h3>What you&apos;ll pay</h3>
-              </div>
+            <div className="pad-cost">
+              <h3>What you&apos;ll pay</h3>
               <OrderSummary
                 orderSummary={orderSummary}
                 dataGetMyPlanDetails={dataGetMyPlanDetails}
