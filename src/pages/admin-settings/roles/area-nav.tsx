@@ -22,6 +22,10 @@
 
 import { useNavigate } from 'react-router-dom';
 
+/* The strip is also drawn by the Roles page, so it brings its own styles. */
+import '@/components/mcm/people-kit/people-kit.css';
+import '@/pages/admin-settings/roles/access-control/access-screens.css';
+
 export interface AreaStep {
   step: number;
   title: string;
@@ -70,29 +74,31 @@ const REFERENCE: AreaStep = {
 
 /**
  * The strip. `current` is the path of the screen showing it, so the step you are
- * on is marked rather than offered as a link to itself.
+ * on is marked (aria-current) rather than offered as a link to itself.
+ *
+ * Drawn as the prototype's preset pills (`pk-presets`, People area kit, 9 Oct
+ * 2026). The kit styles it under `.mcm-page`, which every admin screen sits in,
+ * the Roles page included.
  */
 export const AreaNav = ({ current }: { current: string }) => {
   const navigate = useNavigate();
 
   return (
-    <nav className="flex flex-wrap items-center gap-1.5" aria-label="Access control steps">
+    <nav className="pk-presets pax-steps" aria-label="Access control steps">
       {[...ACCESS_STEPS, REFERENCE].map((item) => {
         const here = item.path === current;
         return (
           <button
             key={item.path}
             type="button"
-            disabled={here}
+            aria-current={here ? 'page' : undefined}
             title={item.purpose}
-            onClick={() => navigate(item.path)}
-            className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
-              here
-                ? 'border-primary bg-primary/10 text-primary cursor-default'
-                : 'border-gray-200 bg-white text-gray-700 hover:border-primary hover:text-primary'
-            }`}
+            onClick={() => {
+              if (!here) navigate(item.path);
+            }}
           >
-            {item.step ? <span className="opacity-60">{item.step}.</span> : null} {item.title}
+            {item.step ? `${item.step}. ` : ''}
+            {item.title}
           </button>
         );
       })}

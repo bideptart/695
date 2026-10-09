@@ -22,6 +22,9 @@
  * a disabled button is a courtesy, never a guard.
  *
  * 375px first: one column of full-width rows, 44px targets.
+ *
+ * Drawn as the prototype's card (9 Oct 2026): the "not yet" sentence is the
+ * strip along the bottom of the card, as on the card above it.
  */
 
 import { useMemo, useState } from 'react';
@@ -29,8 +32,7 @@ import { useMutation } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { Building2 } from 'lucide-react';
 
-import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
-import { Button } from '@/components/ui/button';
+import { PaxCard, PaxRow } from '@/pages/admin-settings/roles/access-control/access-parts';
 import OfficeScopePicker, { type OfficeOption } from '@/components/custom/office-scope-picker';
 import { useRoleModelCapability } from '@/hooks/use-role-model-capability';
 import { setPersonOfficeScope } from '@/services/api';
@@ -141,12 +143,13 @@ const OfficeScopeCard = ({
   };
 
   return (
-    <SettingCard
+    <PaxCard
       title="Which offices each administrator covers"
-      icon={<Building2 className="h-4 w-4" />}
-      description="Which offices an administrator covers. An empty list covers nobody, and “All offices” is a choice somebody makes rather than something that happens by leaving the list blank."
-      status={enforced ? undefined : 'coming-soon'}
-      note={
+      icon={<Building2 aria-hidden="true" />}
+      testId="office-scope-card"
+      sub="Which offices an administrator covers. An empty list covers nobody, and “All offices” is a choice somebody makes rather than something that happens by leaving the list blank."
+      badge={enforced ? undefined : 'soon'}
+      foot={
         enforced ? undefined : (
           <>
             <strong>{UNAVAILABLE_LABEL}.</strong> This is the office list the role model moves to,
@@ -158,23 +161,23 @@ const OfficeScopeCard = ({
       }
     >
       {loading || probing ? (
-        <SettingRow label="Loading" description="Reading the people and the offices…" />
+        <PaxRow label="Loading" desc="Reading the people and the offices…" />
       ) : error ? (
-        <SettingRow
+        <PaxRow
           label="That did not load"
-          description="The people or the offices could not be fetched, so this list is incomplete."
+          desc="The people or the offices could not be fetched, so this list is incomplete."
           control={
             onRetry ? (
-              <Button type="button" variant="outline" onClick={onRetry}>
+              <button type="button" className="pk-btn sm" onClick={onRetry}>
                 Try again
-              </Button>
+              </button>
             ) : undefined
           }
         />
       ) : shown.length === 0 ? (
-        <SettingRow
+        <PaxRow
           label="Nobody administers anybody yet"
-          description="Give somebody an admin role under Roles, and they will appear here with an office list to set."
+          desc="Give somebody an admin role under Roles, and they will appear here with an office list to set."
         />
       ) : (
         shown.map((person) => {
@@ -192,19 +195,19 @@ const OfficeScopeCard = ({
               : grant.message;
 
           return (
-            <SettingRow
+            <PaxRow
               key={person.uuid}
               label={person.name}
-              description={
+              desc={
                 <>
                   {describe(person)}
                   {reason ? <> — {reason}</> : null}
                 </>
               }
               control={
-                <Button
+                <button
                   type="button"
-                  variant={open === person.uuid ? 'primary' : 'outline'}
+                  className={`pk-btn sm${open === person.uuid ? ' primary' : ''}`}
                   disabled={!mayChange || isPending}
                   title={reason || undefined}
                   aria-label={`Change which offices ${person.name} covers`}
@@ -214,7 +217,7 @@ const OfficeScopeCard = ({
                   }}
                 >
                   {open === person.uuid ? 'Editing' : 'Change'}
-                </Button>
+                </button>
               }
             >
               {open === person.uuid && draft ? (
@@ -253,37 +256,37 @@ const OfficeScopeCard = ({
                     return (
                       <>
                         {asked.ok ? null : (
-                          <p role="alert" className="text-[12px]">
+                          <p role="alert" className="pax-err">
                             {asked.message}
                           </p>
                         )}
-                        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-                          <Button type="button" variant="transparent" onClick={close}>
+                        <div className="pax-actions">
+                          <button type="button" className="pk-btn sm" onClick={close}>
                             Cancel
-                          </Button>
-                          <Button
+                          </button>
+                          <button
                             type="button"
-                            variant="primary"
+                            className="pk-btn primary sm"
                             disabled={!asked.ok || unchanged || isPending}
                             onClick={() => apply(person.uuid, draft)}
                           >
                             {isPending ? 'Saving…' : 'Save offices'}
-                          </Button>
+                          </button>
                         </div>
                       </>
                     );
                   })()}
                 </div>
               ) : null}
-            </SettingRow>
+            </PaxRow>
           );
         })
       )}
 
       {problem ? (
-        <SettingRow label="Not saved" description={<span role="alert">{problem}</span>} />
+        <PaxRow label="Not saved" desc={<span role="alert">{problem}</span>} />
       ) : null}
-    </SettingCard>
+    </PaxCard>
   );
 };
 
