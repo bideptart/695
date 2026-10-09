@@ -82,6 +82,13 @@ test.describe('Admin › People › access screens', () => {
     await expect(table.locator('thead th')).toHaveCount(7);
     const row = table.getByRole('rowheader', { name: /^Locations/ });
     await expect(row).toHaveAttribute('title', /shape of the account/);
+    // Not hover-only: the name is a button that shows the reason, for keyboard and touch.
+    const nameBtn = row.getByRole('button', { name: 'Locations' });
+    await expect(nameBtn).toHaveAttribute('aria-expanded', 'false');
+    await nameBtn.focus();
+    await page.keyboard.press('Enter');
+    await expect(nameBtn).toHaveAttribute('aria-expanded', 'true');
+    await expect(row.locator('.pax-cap-why')).toContainText('shape of the account');
     await expect(table.getByRole('row', { name: /^Locations/ }).getByText('Company Admin: yes')).toHaveCount(1);
     await expect(table.getByRole('row', { name: /^Locations/ }).getByText('User: no')).toHaveCount(1);
     await expect(page.getByText(/of 117 guarded routes on the platform, 90 record and 27 refuse/)).toBeVisible();

@@ -25,8 +25,8 @@
  * answers a request, and it does.
  */
 
-import { Fragment, useMemo } from 'react';
-import { Check, LayoutGrid, Minus, Users, Workflow } from 'lucide-react';
+import { Fragment, useMemo, useState } from 'react';
+import { Check, ChevronRight, LayoutGrid, Minus, Users, Workflow } from 'lucide-react';
 
 import { PkHead, PkPage } from '@/components/mcm/people-kit';
 import { PERMISSIONS_ARE_CHECKED_NOTE } from '@/lib/server-enforcement-truth';
@@ -42,6 +42,27 @@ import {
 
 /* A yes and a no, told apart by shape as well as by colour — a table read at a
    glance by somebody who cannot distinguish green from grey still has to work. */
+/* The row's reason. A tooltip on hover, as in the prototype — and, because a
+   tooltip alone hid it from anybody on a keyboard or a touch screen (it used to
+   be printed under the name), the name is also a button that shows it. */
+const CapabilityName = ({ title, why }: { title: string; why: string }) => {
+  const [open, setOpen] = useState(false);
+  return (
+    <th scope="row" className="pax-cap" title={why}>
+      <button
+        type="button"
+        className="pax-cap-btn"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <ChevronRight aria-hidden="true" className={open ? 'is-open' : ''} />
+        {title}
+      </button>
+      {open ? <span className="pax-cap-why">{why}</span> : <span className="sr-only"> — {why}</span>}
+    </th>
+  );
+};
+
 const Cell = ({ allowed, label }: { allowed: boolean; label: string }) => (
   <td>
     <span className={allowed ? 'pax-yes' : 'pax-no'} title={label}>
@@ -150,12 +171,7 @@ const CapabilityMatrixPage = () => {
                   </tr>
                   {section.rows.map((row) => (
                     <tr key={row.rule.id}>
-                      {/* The reason is the row's tooltip, as in the prototype,
-                          and is read out to a screen reader with the name. */}
-                      <th scope="row" className="pax-cap" title={row.rule.why}>
-                        {row.rule.title}
-                        <span className="sr-only"> — {row.rule.why}</span>
-                      </th>
+                      <CapabilityName title={row.rule.title} why={row.rule.why} />
                       {row.cells.map((cell) => (
                         <Cell
                           key={cell.tier}
