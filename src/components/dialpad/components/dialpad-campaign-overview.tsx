@@ -4,6 +4,7 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from '@/components/ui/accordion';
+import { contactLocalTime } from '@/lib/contact-local-time';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { sipContactField } from '@/lib/ring-contact-payload';
 import {
@@ -1886,13 +1887,23 @@ const DialpadCampaignOverview = ({
             <b>{String(card?.contactName || '').trim() || 'Unnamed lead'}</b>
             {index === 0 && !held ? <span className="cx-dial-stg rng">On screen</span> : null}
             {held ? <span className="cx-dial-stg muted">Held</span> : null}
+            {/* Their local time, as the prototype's row has it - only when
+                the number itself fixes the zone. */}
+            {card?.contactNumber && contactLocalTime(String(card.contactNumber)) ? (
+              <span className="cx-dial-lnw">{contactLocalTime(String(card.contactNumber))}</span>
+            ) : null}
           </div>
           {card?.contactNumber ? (
             <div className="cx-dial-lnnum">{String(card.contactNumber)}</div>
           ) : null}
           {Number.isFinite(left) && Number.isFinite(total) && total > 0 ? (
             <div className="cx-dial-lnm">
-              {left} of {total} attempts left
+              Attempt {Math.min(total, total - left + 1)} of {total}
+              {card?.callEndTime && !Number.isNaN(new Date(card.callEndTime).getTime())
+                ? ` · last called ${new Date(card.callEndTime).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`
+                : total - left === 0
+                  ? ' · never called'
+                  : ''}
             </div>
           ) : null}
         </div>

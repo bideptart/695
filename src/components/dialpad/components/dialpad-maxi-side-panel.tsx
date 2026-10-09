@@ -340,11 +340,18 @@ const DialpadMaxiSidePanel = ({
 
   const accessibleTabs = useMemo(() => {
     const allowed = tabConfigs.filter((tabConfig) => tabConfig.access);
+    /* The campaign call screen follows the prototype's row: Script (drawn
+       separately, first), Copilot, Transcript, Notes, History, Contact. The
+       lead is already on the stage in the middle, so Contact goes last. */
+    if (fullPage) {
+      const ORDER: DialpadMaxiTab[] = ['ai-assist', 'transcript', 'notes', 'call-history', 'contact-info', 'dispositions'];
+      return [...allowed].sort((a, b) => ORDER.indexOf(a.key) - ORDER.indexOf(b.key));
+    }
     if (!isCampaignContext) return allowed;
     const contactInfo = allowed.filter((tabConfig) => tabConfig.key === 'contact-info');
     if (!contactInfo.length) return allowed;
     return [...contactInfo, ...allowed.filter((tabConfig) => tabConfig.key !== 'contact-info')];
-  }, [tabConfigs, isCampaignContext]);
+  }, [tabConfigs, isCampaignContext, fullPage]);
 
   /* Being first in the row is not the same as being open. The panel starts on
      Call History, so on a campaign the agent still landed on an empty history
@@ -361,8 +368,16 @@ const DialpadMaxiSidePanel = ({
     if (campaignTabPrimedRef.current === key) return;
     if (!accessibleTabs.some((tabConfig) => tabConfig.key === 'contact-info')) return;
     campaignTabPrimedRef.current = key;
+    if (fullPage) {
+      /* Full page: the script opens first when there is one (it is drawn
+         over the active tab); otherwise the first tab of the prototype's row. */
+      const first = accessibleTabs[0]?.key || 'contact-info';
+      setActiveTab(first);
+      setScriptOverTab(hasScript ? first : null);
+      return;
+    }
     setActiveTab('contact-info');
-  }, [isCampaignContext, activeCampaign?._id, accessibleTabs]);
+  }, [isCampaignContext, activeCampaign?._id, accessibleTabs, fullPage, hasScript]);
 
   const shouldAutoFocusDispositions =
     hasDispositionMetadata &&

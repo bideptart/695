@@ -249,7 +249,15 @@ const DialpadCampaignContactCard = ({
           {hasSessionStatus && fullPage ? (
             /* The prototype's call-state chip on the campaign call screen:
                ringing, the talk clock, on hold or ended - in words, read
-               from the same session the raw status comes from. */
+               from the same session the raw status comes from - with the
+               Recording chip beside it while the call is being recorded. */
+            <span className="cx-dial-shr">
+            {isSessionLive && currentSession?.isRecording ? (
+              <span className="cx-dial-recchip" role="status">
+                <span className="cx-dial-sdot" aria-hidden="true" />
+                Recording
+              </span>
+            ) : null}
             <span
               className={`cx-dial-state ${
                 isSessionLive ? (currentSession?.isOnHold ? 'hold' : 'live') : isSessionOver ? 'over' : 'ring'
@@ -270,6 +278,7 @@ const DialpadCampaignContactCard = ({
                   Ringing…
                 </>
               )}
+            </span>
             </span>
           ) : hasSessionStatus ? (
             <span className="shrink-0 rounded-full border border-ucass-active-bg bg-ucass-active-bg px-2 py-0.5 text-[10px] font-semibold tracking-[0.04em] text-[#1f4f8f]">

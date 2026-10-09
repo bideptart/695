@@ -486,11 +486,14 @@ const DialpadConnectedScreen = ({
             reason={liveReason}
             onClick={onSpeakerToggle}
           />
+          {/* The prototype's keypad: tones the customer hears, for their phone
+              menus and PINs - the same panel and sendDtmf the phone uses. */}
           <DockAction
             label="Keypad"
             icon={<Keyboard />}
-            reason={isCampaignOrQueueCall ? 'Not available on campaign calls yet' : liveReason}
-            onClick={() => setActivePanel('dtmf')}
+            pressed={activePanel === 'dtmf'}
+            reason={liveReason}
+            onClick={() => setActivePanel(activePanel === 'dtmf' ? null : 'dtmf')}
           />
           <span className="cx-dial-dksep" aria-hidden="true" />
           <DockAction
@@ -562,7 +565,7 @@ const DialpadConnectedScreen = ({
     <div
       className={
         fullPage
-          ? `cx-dial-incall flex h-full min-h-0 flex-col w-full${activePanel ? ' has-panel' : ''}`
+          ? `cx-dial-incall flex h-full min-h-0 flex-col w-full${activePanel && activePanel !== 'dtmf' ? ' has-panel' : ''}`
           : 'flex h-full min-h-0 flex-col w-full'
       }
     >
@@ -606,7 +609,7 @@ const DialpadConnectedScreen = ({
         <div className="min-h-0 flex-1 overflow-hidden pr-1">
           <DialpadConferenceMembersList session={sessionForStatus} onBack={closeActivePanel} />
         </div>
-      ) : activePanel === 'dtmf' ? (
+      ) : activePanel === 'dtmf' && !fullPage ? (
         <div className="min-h-0 flex-1 overflow-hidden pr-1">
           <DialpadDTMFPanel
             session={sessionForStatus}
@@ -629,6 +632,20 @@ const DialpadConnectedScreen = ({
               onOpenConferenceMembers={() => setActivePanel('conference-members')}
             />
           </div>
+          {/* The campaign call screen's keypad is the prototype's sheet: it
+              floats over the stage and the dock stays where it is. */}
+          {fullPage && activePanel === 'dtmf' ? (
+            <div className="cx-dial-sheet" role="dialog" aria-label="Keypad">
+              <DialpadDTMFPanel
+                session={sessionForStatus}
+                onBack={closeActivePanel}
+                onSendDtmf={(value) => {
+                  if (!sessionForStatus?.id) return;
+                  sendDtmf(sessionForStatus.id, value);
+                }}
+              />
+            </div>
+          ) : null}
           {fullPage ? dock : null}
           <div
             /* The campaign call screen draws these as its dock (above). */

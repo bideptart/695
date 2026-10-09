@@ -1410,3 +1410,115 @@
     font-size: 10.5px;
   }
 }
+
+/* ---- 9 Oct 2026, round 2: the stage as the prototype draws it ---- */
+
+/* During a call the customer card is as tall as what it says - the stage
+   scrolls when it says a lot - instead of stretching over empty space. */
+.cx-dial .cx-dial-cols:has(.cx-dial-incall) .cx-dial-ov .cx-dial-card,
+.cx-dial .cx-dial-cols:has(.cx-dial-incall) .cx-dial-pv [data-slot='accordion'],
+.cx-dial .cx-dial-cols:has(.cx-dial-incall) .cx-dial-pv [data-slot='accordion-item'],
+.cx-dial .cx-dial-cols:has(.cx-dial-incall) .cx-dial-pv [data-slot='accordion-content'],
+.cx-dial .cx-dial-cols:has(.cx-dial-incall) .cx-dial-pv [data-slot='accordion-content'] > div {
+  flex: 0 0 auto;
+}
+.cx-dial .cx-dial-cols:has(.cx-dial-incall) .cx-dial-ov {
+  overflow-y: auto;
+}
+.cx-dial .cx-dial-cols:has(.cx-dial-incall) .cx-dial-cpfields {
+  flex: none;
+  overflow: visible;
+}
+
+/* The lead's record as the prototype's two-column field grid: Details and
+   On this campaign side by side; script answers and notes full width. */
+.cx-dial .cx-dial-cpfields > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 14px;
+  margin-top: 8px;
+}
+.cx-dial .cx-dial-cpfields > div > section {
+  margin-top: 0;
+  min-width: 0;
+}
+.cx-dial .cx-dial-cpfields > div > section:nth-of-type(n + 3) {
+  grid-column: 1 / -1;
+  margin-top: 10px;
+}
+.cx-dial .cx-dial-cpfields > div > section > div > div {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.cx-dial .cx-dial-cpfields > div > section > div > div > p:first-child {
+  width: 96px;
+}
+@media (max-width: 1320px) {
+  .cx-dial .cx-dial-cpfields > div {
+    grid-template-columns: 1fr;
+  }
+  .cx-dial .cx-dial-cpfields > div > section + section {
+    margin-top: 10px;
+  }
+}
+
+/* Recording chip beside the call state, as in the prototype's stage head. */
+.cx-dial .cx-dial-cprof .cx-dial-recchip {
+  flex: none;
+  margin-right: 0;
+  padding: 5px 9px;
+}
+.cx-dial .cx-dial-cprof > div:last-child {
+  align-items: flex-start;
+}
+.cx-dial .cx-dial-shr {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.cx-dial .cx-dial-lnt .cx-dial-lnw {
+  margin-left: auto;
+  font-family: var(--cxd-mono);
+  font-size: 11px;
+  color: var(--cxd-ink-3);
+  white-space: nowrap;
+}
+
+/* The keypad sheet over the stage (prototype .dsheet.sh-key). */
+.cx-dial .cx-dial-incall {
+  position: relative;
+}
+.cx-dial .cx-dial-sheet {
+  position: absolute;
+  left: 12px;
+  bottom: calc(100% + 8px);
+  width: 352px;
+  max-width: calc(100% - 24px);
+  max-height: min(440px, 70vh);
+  overflow: auto;
+  z-index: 5;
+  background: var(--cxd-surface);
+  border: 1px solid var(--cxd-line);
+  border-radius: 16px;
+  box-shadow: 0 18px 44px rgba(13, 21, 38, 0.18), 0 3px 10px rgba(13, 21, 38, 0.08);
+  padding: 12px 14px;
+  animation: cx-dial-su 0.16s ease-out;
+}
+@keyframes cx-dial-su {
+  from {
+    transform: translateY(12px);
+    opacity: 0.3;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cx-dial .cx-dial-sheet {
+    animation: none;
+  }
+}
