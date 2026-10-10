@@ -938,7 +938,11 @@ const CampaignRecord = () => {
      listening is safe; whisper and join would speak on that leg - to the
      customer - so they stay off until the board reports the agent's side. */
   const canMonitor = access.can('monitor');
-  const listenAllowed = Boolean(features?.plan_features?.monitoring_features?.action?.listen);
+  /* The monitoring actions are read as one group (the switch the back
+     office lists, `monitoring_features.action`) and Listen picked from it by
+     name, as the monitoring pages do. */
+  const monitoringActions: Record<string, unknown> = features?.plan_features?.monitoring_features?.action || {};
+  const listenAllowed = Boolean(monitoringActions.listen);
   const listenReason = (call: any) =>
     !canMonitor
       ? access.why('monitor')
