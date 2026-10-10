@@ -630,7 +630,8 @@ const PeopleScreen: FC = () => {
   });
   const allTicked = visible.length > 0 && visible.filter((r) => canActOn(r)).every((r) => selected.has(r.uuid));
   const tickAll = (on: boolean) => setSelected(on ? new Set(visible.filter((r) => canActOn(r)).map((r) => r.uuid)) : new Set());
-  const colCount = (isAdministrator ? 1 : 0) + 7;
+  /* Active has one column more than Pending: Location (owner, 10 Oct 2026). */
+  const colCount = (isAdministrator ? 1 : 0) + (pending ? 7 : 8);
   const firstName = (row: PersonRow) => row.name.split(/\s+/)[0] || row.name;
 
   /* The avatar square: their photo where they have one, else their initials. */
@@ -774,6 +775,7 @@ const PeopleScreen: FC = () => {
           {tickHeader}
           <PkTh label="Person" {...sortOf('name')} />
           <PkTh label="Role" className="ppl-col-role" {...sortOf('role')} />
+          <PkTh label="Location" className="ppl-col-place" {...sortOf('location')} />
           <PkTh label="Reach" className="ppl-col-reach" {...sortOf('reach')} />
           <PkTh label="Groups" className="ppl-col-groups" {...sortOf('groups')} />
           <PkTh label="Last signed in" className="ppl-col-seen" {...sortOf('lastSeen')} />
@@ -791,7 +793,7 @@ const PeopleScreen: FC = () => {
           const seen = lastSeenOf(row);
           const groupText = groupNames(row);
           const place = row.location && row.location !== '—' ? row.location : '';
-          const sub = [row.extension ? `Ext ${row.extension}` : '', place].filter(Boolean).join(' · ');
+          const sub = row.extension ? `Ext ${row.extension}` : '';
           const groupList = row.departmentNames?.length ? row.departmentNames : groupText ? [groupText] : [];
           const reach = reachWords(row, locations, groups);
           return (
@@ -807,7 +809,7 @@ const PeopleScreen: FC = () => {
                         the next line whole, and only breaks if it is wider than the
                         column. */}
                     <span className="ppl-sub">
-                      {sub || (row.email ? '' : 'No extension or location yet')}
+                      {sub || (row.email ? '' : 'No extension yet')}
                       {sub && row.email ? ' · ' : ''}
                       {row.email ? <span className="ppl-email">{row.email}</span> : null}
                     </span>
@@ -818,6 +820,9 @@ const PeopleScreen: FC = () => {
                 </div>
               </td>
               <td className="ppl-col-role">{roleTag(row, identity && roleChange.allowed)}</td>
+              <td className="ppl-col-place">
+                {place ? <div className="ppl-wrap">{place}</div> : <span className="ppl-dim">No location</span>}
+              </td>
               <td className="ppl-col-reach"><div className="ppl-wrap" title={reach.title}>{reach.text}</div></td>
               <td className="ppl-col-groups">
                 {/* Every group, each its own chip, wrapping onto more lines. */}
