@@ -3,6 +3,7 @@ import { apiClient, CustomAxiosRequestConfig } from './axios';
 import { routes } from './routes';
 import { getEnv, normalizeSearchText } from '@/lib/utils';
 import type { ContactKind } from '@/lib/contact-kind';
+import { canonicalTimeZone } from '@/lib/campaign-timezone';
 
 export const globalSearch = (data: { searchText: string; limit: number }) => {
   const searchText = normalizeSearchText(data.searchText);
@@ -2944,7 +2945,9 @@ export const getCampaignComplianceReport = (data: {
   return apiClient({
     method: routes.CAMPAIGN_COMPLIANCE_REPORT.METHOD,
     url: routes.CAMPAIGN_COMPLIANCE_REPORT.URL,
-    data,
+    /* The report groups by day in Mongo, which refuses old zone spellings
+       such as the browser's "Asia/Calcutta" - send the current name. */
+    data: data.timezone ? { ...data, timezone: canonicalTimeZone(data.timezone) } : data,
   });
 };
 
@@ -2955,12 +2958,13 @@ export const getCampaignSummary = (data: any) => {
     data,
   });
 };
-export const getContactCampaignActivty = (data: any) => {
+export const getContactCampaignActivty = (data: any, options?: QuietOption) => {
   return apiClient({
     method: routes.CONATCT_CAMPAIGN_ACTIVITY_LIST.METHOD,
     url: routes.CONATCT_CAMPAIGN_ACTIVITY_LIST.URL,
     data,
-  });
+    ...(options?.hideToastOnError ? { hideToastOnError: true } : {}),
+  } as CustomAxiosRequestConfig);
 };
 export const getCampaignActivtyLogs = (data: any) => {
   return apiClient({

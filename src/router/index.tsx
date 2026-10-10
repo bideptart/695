@@ -226,6 +226,8 @@ const IdentitiesAndAddressesPageLayout = lazy(
 const Reseller = lazy(() => import('@/pages/admin-settings/compliance/reseller'));
 const DLCBrands = lazy(() => import('@/pages/admin-settings/compliance/10DLC-brands'));
 const DNC = lazy(() => import('@/pages/auto-dialer/dnc'));
+const CampaignCallbacks = lazy(() => import('@/pages/auto-dialer/callbacks'));
+const CampaignReports = lazy(() => import('@/pages/auto-dialer/reports'));
 const AdminHome = lazy(() => import('@/pages/admin-settings/admin-home'));
 const CallCoverage = lazy(() => import('@/pages/admin-settings/call-coverage'));
 const FaxTestRun = lazy(() => import('@/pages/admin-settings/fax-test-run'));
@@ -2215,6 +2217,28 @@ export const router = createBrowserRouter([
                navigate straight to it (leaving a campaign, global search). */
             path: 'my-campaigns',
             element: <MyCampaignListStandalone />,
+          },
+          {
+            /* The owner's campaigns-role prototype: callbacks are campaign
+               work, so they have their own page in this rail. Like the
+               workspace above, an agent's own work is not behind the view
+               permission. */
+            path: 'callbacks',
+            element: <CampaignCallbacks />,
+          },
+          {
+            /* "Reports" (an agent sees "My results"). The old Statistics log
+               stays at /campaign/logs and is linked from here. */
+            path: 'reports',
+            element: (
+              <ProtectedRoute
+                element={<CampaignReports />}
+                guard={{
+                  feature: 'campaign.IS_SHOW',
+                  permission: 'campaign.action.view',
+                }}
+              />
+            ),
           },
         ],
       },

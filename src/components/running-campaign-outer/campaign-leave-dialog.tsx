@@ -1,12 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { Power, Shield } from 'lucide-react';
 import { useAgentDuty, useBreakReasons } from '@/hooks/use-agent-duty';
 import {
   LEAVE_CHOICES,
@@ -15,6 +8,7 @@ import {
   leaveOutcomeSentence,
   type LeaveChoice,
 } from '@/lib/campaign-leave';
+import { Btn, Modal, Notice } from '@/pages/auto-dialer/shared/cx';
 
 /* What happens when an agent presses Leave on a campaign card.
  *
@@ -26,7 +20,11 @@ import {
  * Four answers. The fourth - moving to another campaign - is why this is a
  * question and not an automatic break: an agent switching campaigns is still
  * working. The rules live in src/lib/campaign-leave.ts so they can be read and
- * tested without a browser; this only asks and reports. */
+ * tested without a browser; this only asks and reports.
+ *
+ * Drawn as the owner's campaigns-role prototype draws it (leaveModal, round
+ * 17): "Leaving <name>", four reason chips, one line saying what will happen,
+ * "Stay on the campaign" / "Leave". */
 
 type Props = {
   campaignName: string;
@@ -36,12 +34,27 @@ type Props = {
   onCancel: () => void;
 };
 
+/* The prototype's words for the four answers. The choices themselves, and
+   what each one writes, are lib/campaign-leave.ts's. */
+const CHIP_LABEL: Record<LeaveChoice, string> = {
+  break: 'On a break',
+  away: 'Away from my desk',
+  off_duty: 'Ending my shift',
+  stay: 'Moving to another campaign',
+};
+
+const clock = (): string => {
+  const now = new Date();
+  return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+};
+
 const CampaignLeaveDialog = ({ campaignName, open, onConfirm, onCancel }: Props) => {
   const { reasons } = useBreakReasons();
   const { canChangeOwn, ownRefusal } = useAgentDuty();
   const [choice, setChoice] = useState<LeaveChoice>('break');
   const [reasonId, setReasonId] = useState<string>('');
   const [saving, setSaving] = useState(false);
+  const [openedAt, setOpenedAt] = useState(clock);
 
   const breakReasons = useMemo(() => leaveBreakReasons(reasons), [reasons]);
 
@@ -53,10 +66,12 @@ const CampaignLeaveDialog = ({ campaignName, open, onConfirm, onCancel }: Props)
     setChoice(canChangeOwn ? 'break' : 'stay');
     setReasonId(breakReasons[0]?.id || '');
     setSaving(false);
+    setOpenedAt(clock());
   }, [open, canChangeOwn, breakReasons]);
 
   const change = leaveDutyChange({ choice, reasonId, reasons, canChangeOwn });
   const offered = canChangeOwn ? LEAVE_CHOICES : LEAVE_CHOICES.filter((c) => c.choice === 'stay');
+  const name = campaignName || 'this campaign';
 
   const confirm = async () => {
     if (saving) return;
@@ -68,78 +83,94 @@ const CampaignLeaveDialog = ({ campaignName, open, onConfirm, onCancel }: Props)
     }
   };
 
+  /* What will happen, in the prototype's words, but only ever the thing the
+     duty change below actually does. */
+  const outcome = !change ? (
+    choice === 'stay' && canChangeOwn ? (
+      <>
+        You stay <b>on duty</b> and can join another campaign straight away.
+      </>
+    ) : (
+      <>{leaveOutcomeSentence(change)}</>
+    )
+  ) : change.action === 'end' ? (
+    <>
+      You will go <b>off duty</b> — no more calls today.
+    </>
+  ) : (
+    <>
+      You will go on a <b>break</b>
+      {change.reason ? ` — ${change.reason}` : ''}. Calls stop until you come back.
+    </>
+  );
+
   return (
-    <Dialog open={open} onOpenChange={(next) => (!next && !saving ? onCancel() : undefined)}>
-      <DialogContent className="mcm-dialog mcm-ws-leave w-full gap-3 sm:max-w-[30rem]">
-        <DialogHeader className="gap-1">
-          <DialogTitle className="text-base">Leaving {campaignName || 'this campaign'}</DialogTitle>
-          <DialogDescription className="text-sm">
-            {canChangeOwn
-              ? 'What are you doing? Your duty is set to match, so the reports and the dialer agree with you.'
-              : ownRefusal || 'Your supervisor sets your status, so leaving does not change it.'}
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="flex flex-col gap-2">
-          {offered.map((item) => {
-            const on = choice === item.choice;
-            return (
-              <div key={item.choice} className="flex flex-col">
-                <button
-                  type="button"
-                  onClick={() => setChoice(item.choice)}
-                  aria-pressed={on}
-                  className={`mcm-ws-leave-choice w-full rounded-lg border px-3 py-2 text-left transition ${
-                    on
-                      ? 'is-on border-blue-300 bg-blue-50 text-blue-900'
-                      : 'border-gray-200 bg-white text-gray-800 hover:bg-gray-50'
-                  }`}
-                >
-                  <span className="block text-sm font-semibold">{item.label}</span>
-                  <span className="block text-xs text-gray-500">{item.detail}</span>
-                </button>
-
-                {/* The reasons only matter for a break, and only once it is
-                    chosen: a list of seven codes above an unmade decision is
-                    noise. */}
-                {on && item.choice === 'break' && breakReasons.length > 1 ? (
-                  <div className="mt-2 flex flex-wrap gap-2 pl-3">
-                    {breakReasons.map((r) => (
-                      <button
-                        key={r.id}
-                        type="button"
-                        onClick={() => setReasonId(r.id)}
-                        aria-pressed={reasonId === r.id}
-                        className={`mcm-ws-leave-reason rounded-full border px-3 py-1 text-xs font-semibold transition ${
-                          reasonId === r.id
-                            ? 'is-on border-blue-300 bg-white text-blue-800'
-                            : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50'
-                        }`}
-                      >
-                        {r.name}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            );
-          })}
-        </div>
-
-        <p className="text-sm text-gray-600">
-          You will be taken off {campaignName || 'the campaign'}. {leaveOutcomeSentence(change)}
-        </p>
-
-        <DialogFooter className="sm:flex-row sm:justify-end">
-          <button type="button" className="btn ghost" disabled={saving} onClick={onCancel}>
+    <Modal
+      open={open}
+      onClose={() => (!saving ? onCancel() : undefined)}
+      title={`Leaving ${name}`}
+      icon={Power}
+      width={680}
+      label="Leaving this campaign"
+      foot={
+        <>
+          <span className="grow" />
+          <Btn disabled={saving} onClick={onCancel}>
             Stay on the campaign
-          </button>
-          <button type="button" className="btn primary" disabled={saving} onClick={confirm}>
+          </Btn>
+          <Btn tone="danger" disabled={saving} onClick={confirm}>
             {saving ? 'Leaving…' : 'Leave'}
+          </Btn>
+        </>
+      }
+    >
+      <p className="cx-leave-q">
+        {canChangeOwn
+          ? 'What are you doing? Your duty is set to match.'
+          : ownRefusal || 'Your supervisor sets your status, so leaving does not change it.'}
+        <span className="cx-leave-today">Today {openedAt}</span>
+      </p>
+
+      <div className="cx-leave-chips" role="group" aria-label="Why you are leaving">
+        {offered.map((item) => (
+          <button
+            key={item.choice}
+            type="button"
+            className={`cx-chip big${choice === item.choice ? ' on' : ''}`}
+            aria-pressed={choice === item.choice}
+            title={item.detail}
+            onClick={() => setChoice(item.choice)}
+          >
+            {CHIP_LABEL[item.choice]}
           </button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        ))}
+      </div>
+
+      {/* The reasons only matter for a break, and only once it is chosen: a
+          list of seven codes above an unmade decision is noise. */}
+      {choice === 'break' && canChangeOwn && breakReasons.length > 1 ? (
+        <>
+          <p className="cx-ruleh">Which break</p>
+          <div className="cx-leave-chips" role="group" aria-label="Which break">
+            {breakReasons.map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                className={`cx-chip${reasonId === r.id ? ' on' : ''}`}
+                aria-pressed={reasonId === r.id}
+                onClick={() => setReasonId(r.id)}
+              >
+                {r.name}
+              </button>
+            ))}
+          </div>
+        </>
+      ) : null}
+
+      <Notice icon={Shield} style={{ marginTop: 12, marginBottom: 0 }}>
+        You will be taken off {name}. {outcome}
+      </Notice>
+    </Modal>
   );
 };
 

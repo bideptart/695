@@ -29,7 +29,7 @@ concurrency:
 
 jobs:
   build-and-test:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, 695-ci]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -78,7 +78,7 @@ jobs:
   # between it and customers is somebody noticing.
   promotion-guard:
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, 695-ci]
     timeout-minutes: 5
     steps:
       - name: Is this pull request coming from the right branch?
@@ -110,7 +110,7 @@ jobs:
   # it is tested like code: 40 checks in a throwaway directory, most of them
   # refusals.
   deploy-scripts:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, 695-ci]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -221,7 +221,7 @@ jobs:
           fi
 
   secrets-scan:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, 695-ci]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4

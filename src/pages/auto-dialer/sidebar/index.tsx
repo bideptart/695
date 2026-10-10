@@ -1,179 +1,168 @@
-import { FC, ReactElement, useMemo, useState } from 'react';
+import { FC, ReactElement, useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Icon } from '@/assets/icons/icon';
-import { useCompanyFeatures } from '@/hooks/rbac';
+import { useQuery } from '@tanstack/react-query';
 import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from '@/components/ui/accordion';
-import { IconType } from '@/assets/icons/type';
-import { useUser } from '@/hooks/use-user';
+  Ban,
+  BarChart3,
+  BookOpenText,
+  CalendarClock,
+  Headphones,
+  ShieldCheck,
+  Tag,
+  Users,
+  Volume2,
+} from 'lucide-react';
+import { useCompanyFeatures } from '@/hooks/rbac';
+import { useCampaignAccess } from '@/hooks/use-campaign-access';
+import { calendarMeetingList, campaignList, getGroupList, getRunningCampaigns } from '@/services/api';
+import { callbackRowOf, isCallbackTask } from '../callbacks/callback-model';
 import { getRoutePrefetchHandlers } from '@/router/route-prefetch';
 import './sidebar-polish.css';
-export interface MenuItem {
+
+/* The Campaign rail, laid out as in the owner's campaigns-role prototype:
+   the work first (Campaigns, the workspace, callbacks, leads), then a Setup
+   group - "My work" for an agent, who only has their own results there.
+
+   Who sees what follows the role layer (lib/campaign-role.ts): an agent never
+   opens the Campaigns list, Leads or the setup screens, so those rows are not
+   offered to them. The plan still gates the whole area: a company without
+   campaigns sees every row locked. */
+
+interface MenuItem {
   label: string;
-  value: string;
   icon: ReactElement;
-  key: string;
   path: string;
-  type?: 'normal' | 'accordion';
-  enabled?: boolean;
-  visible?: boolean;
+  /** Other paths that light this row (old addresses, child pages). */
   extraPaths?: string[];
-  children?: MenuItem[];
+  count?: number | null;
 }
-const campaignMenuItems = (features: any, IS_ADMIN: boolean): MenuItem[] =>
-  (
-    [
-      {
-        label: 'Campaign List',
-        value: 'all-campaigns',
-        icon: <Icon name="PhoneCallingLine" className="w-5 h-5" />,
-        key: 'all-campaigns',
-        path: '/campaign/all-campaigns',
-        enabled: Boolean(features?.plan_features?.campaign?.IS_SHOW),
-        visible: Boolean(features?.plan_features?.campaign?.action?.view),
-      },
-      {
-        /* This used to live behind the header's "+" quick menu as "My
-           Campaigns" — the agent's own entry point into a running campaign,
-           not the admin list above it. Renamed to say what it actually is.
-           Routed through /campaign/my-campaigns (a sibling of the other
-           tiles in this same sidebar, not the standalone /my-campaigns) so
-           clicking it keeps this sidebar mounted instead of leaving the
-           whole /campaign layout, which is what unmounted it and dropped
-           back to the plain page with no rail. */
-        label: 'Campaign Workspace',
-        value: 'my-campaigns',
-        icon: <Icon name="Headphones" className="w-5 h-5" />,
-        key: 'my-campaigns',
-        path: '/campaign/my-campaigns',
-        enabled: Boolean(features?.plan_features?.campaign?.IS_SHOW),
-        visible: Boolean(features?.plan_features?.campaign?.action?.view),
-      },
-      {
-        label: 'Leads',
-        value: 'leads',
-        key: 'lead',
-        icon: <Icon name="LeadsIcon" className="w-5 h-5" />,
-        path: '/campaign/leads',
-        enabled: Boolean(features?.plan_features?.campaign?.IS_SHOW),
-        visible: Boolean(features?.plan_features?.campaign?.action?.view),
-      },
-      {
-        label: 'Call Scripts',
-        value: 'call-scripts',
-        icon: <Icon name="CallScriptIcon" className="w-5 h-5" />,
-        key: 'call-scripts',
-        path: '/campaign/call-scripts',
-        enabled: Boolean(features?.plan_features?.campaign?.IS_SHOW),
-        visible: Boolean(features?.plan_features?.campaign?.action?.view),
-      },
-      {
-        label: 'Dispositions',
-        value: 'dispositions',
-        icon: <Icon name="ListIcon" className="w-5 h-5" />,
-        key: 'dispositions',
-        path: '/campaign/dispositions',
-        enabled: Boolean(features?.plan_features?.campaign?.IS_SHOW),
-        visible: Boolean(features?.plan_features?.campaign?.action?.view),
-      },
-      {
-        label: 'Statistics',
-        value: 'campaign-logs',
-        icon: <Icon name="CampaignLogsIcon" className="w-5 h-5" />,
-        key: 'campaign-logs',
-        path: '/campaign/logs',
-        enabled: Boolean(features?.plan_features?.campaign?.IS_SHOW),
-        visible: Boolean(features?.plan_features?.campaign?.action?.view),
-      },
-      // {
-      //   label: 'Disposition Logs',
-      //   value: 'disposition-logs',
-      //   icon: <Icon name="LogsIcon" className="w-5 h-5" />,
-      //   key: 'disposition-logs',
-      //   path: '/campaign/disposition-logs',
-      //   enabled: Boolean(features?.plan_features?.campaign?.IS_SHOW),
-      //   visible: Boolean(features?.plan_features?.campaign?.action?.view),
-      // },
-      {
-        label: 'Compliance',
-        value: 'compliance',
-        icon: <Icon name="Shield" className="w-5 h-5" />,
-        key: 'compliance',
-        path: '/campaign/compliance',
-        enabled: Boolean(features?.plan_features?.campaign?.IS_SHOW),
-        visible: Boolean(features?.plan_features?.campaign?.action?.view),
-      },
-      {
-        label: 'DNC',
-        value: 'dnc',
-        icon: <Icon name="LogsIcon" className="w-5 h-5" />,
-        key: 'dnc',
-        path: '/campaign/dnc',
-        enabled: Boolean(features?.plan_features?.campaign?.IS_SHOW),
-        visible: Boolean(features?.plan_features?.campaign?.action?.view),
-      },
-    ] as MenuItem[]
-  )
-    .filter(Boolean)
-    .filter((item) => {
-      if (IS_ADMIN) return true;
-      return item.visible !== false;
-    });
+
+const LEAD_LISTS: any = { type: 'LEAD', generatedBy: null };
+
 const CampaignSidebar: FC = () => {
-  const [manualActiveItem, setManualActiveItem] = useState<{
-    pathname: string;
-    value: string;
-  } | null>(null);
   const { pathname } = useLocation();
   const { features } = useCompanyFeatures();
-  const { user = {} } = useUser();
-  const IS_ADMIN = user?.user_info?.role === 'ADMIN';
+  const access = useCampaignAccess();
+  const planOn = Boolean(features?.plan_features?.campaign?.IS_SHOW);
 
-  const activeItem = useMemo(() => pathname?.split('/')[2] || '', [pathname]);
-  const openAccordionItem =
-    manualActiveItem?.pathname === pathname ? manualActiveItem.value : activeItem;
+  /* Same query, key and timer as the workspace, so the count is the list
+     the agent sees there and no second request is made while it is open. */
+  const { data: running } = useQuery({
+    queryKey: ['getRunningCampaignsList'],
+    queryFn: () => getRunningCampaigns(),
+    select: (data: any) => data?.data?.data?.result?.rows || [],
+    refetchInterval: 20 * 1000,
+    staleTime: 15 * 1000,
+    enabled: planOn,
+  });
+
+  /* The other three counts read what the pages already ask for, under the
+     same query keys (the Campaigns list, the callbacks list and the contact
+     lists), so opening the page after the rail costs no second request and the
+     rail never asks for anything the page would not. A number is shown only
+     once its list has arrived: no "0" before then. */
+  const { data: campaignTotal } = useQuery({
+    queryKey: ['campaignListForKpis'],
+    queryFn: () =>
+      campaignList({ page: 1, limit: 500, filters: [], sort: { key: 'createdAt', desc: true } }),
+    select: (data: any) => {
+      const result = data?.data?.data?.result || {};
+      return Array.isArray(result?.rows) ? (result.rows as any[]).length : null;
+    },
+    enabled: planOn && access.can('list'),
+    refetchOnWindowFocus: false,
+    staleTime: 30 * 1000,
+  });
+  const { data: callbackTasks } = useQuery({
+    queryKey: ['calendarMeetingList', 'campaign-callbacks'],
+    queryFn: () =>
+      calendarMeetingList({ page: 1, limit: 500, filters: [{ key: 'category', value: 'TASK' }] }),
+    select: (res: any) => (res?.data?.data?.result?.rows || []) as any[],
+    refetchInterval: 30 * 1000,
+    staleTime: 15 * 1000,
+    enabled: planOn,
+  });
+  /* Same key and request as useGetGroupList({ type: 'LEAD', generatedBy: null }). */
+  const { data: leadLists, isFetched: leadListsFetched } = useQuery({
+    queryKey: ['getGroupListQuery', LEAD_LISTS],
+    queryFn: () => getGroupList({ page: 1, limit: 200, ...(LEAD_LISTS as object) }),
+    select: (data: any) => (data?.data?.data?.result?.rows || []) as any[],
+    enabled: planOn && access.can('leadsView'),
+    staleTime: 30 * 1000,
+  });
+  const openCallbacks = useMemo(() => {
+    if (!Array.isArray(callbackTasks)) return null;
+    const now = new Date();
+    return callbackTasks
+      .filter(isCallbackTask)
+      .filter((task) => callbackRowOf(task, now).state !== 'done').length;
+  }, [callbackTasks]);
+
+  const { main, setup } = useMemo(() => {
+    const ic = (C: typeof Volume2) => <C className="w-5 h-5" aria-hidden="true" />;
+    const main: MenuItem[] = [];
+    if (access.can('list'))
+      main.push({
+        label: 'Campaigns',
+        icon: ic(Volume2),
+        path: '/campaign/all-campaigns',
+        count: campaignTotal ?? null,
+      });
+    main.push({
+      label: access.isAgent ? 'My campaigns' : 'Campaign workspace',
+      icon: ic(Headphones),
+      path: '/campaign/my-campaigns',
+      count: Array.isArray(running) ? running.length : null,
+    });
+    main.push({
+      label: 'My callbacks',
+      icon: ic(CalendarClock),
+      path: '/campaign/callbacks',
+      count: openCallbacks,
+    });
+    if (access.can('leadsView'))
+      main.push({
+        label: 'Leads',
+        icon: ic(Users),
+        path: '/campaign/leads',
+        count: leadListsFetched && Array.isArray(leadLists) ? leadLists.length : null,
+      });
+
+    const setup: MenuItem[] = [];
+    if (access.can('scriptsView'))
+      setup.push({ label: 'Call scripts', icon: ic(BookOpenText), path: '/campaign/call-scripts' });
+    if (access.can('outView'))
+      setup.push({
+        label: 'Outcomes',
+        icon: ic(Tag),
+        path: '/campaign/dispositions',
+        extraPaths: ['/campaign/disposition-logs'],
+      });
+    if (access.can('dncView'))
+      setup.push({ label: 'Do-not-call', icon: ic(Ban), path: '/campaign/dnc' });
+    if (access.can('compView'))
+      setup.push({ label: 'Compliance', icon: ic(ShieldCheck), path: '/campaign/compliance' });
+    setup.push({
+      label: access.isAgent ? 'My results' : 'Reports',
+      icon: ic(BarChart3),
+      path: '/campaign/reports',
+      extraPaths: ['/campaign/logs'],
+    });
+    return { main, setup };
+  }, [access, running, campaignTotal, openCallbacks, leadLists, leadListsFetched]);
+
+  const setupTitle = access.isAgent ? 'My work' : access.can('compEdit') ? 'Setup' : 'Setup · view';
 
   return (
     <div className="mcm-cmpnav flex w-full overflow-auto lg:h-[calc(100vh_-_8.5rem)] lg:flex-col">
-      <div className="mcm-cmpnav-list flex h-full min-w-max flex-row divide-x divide-gray-200 lg:min-w-0 lg:flex-col lg:divide-x-0 lg:divide-y">
-        {campaignMenuItems(features, IS_ADMIN)?.map(
-          ({ type, icon = '', path, label, children, value, enabled }, index: number) => {
-            const isActive = value === activeItem;
-            if (type === 'accordion') {
-              return (
-                <Accordion
-                  key={index}
-                  type="single"
-                  value={openAccordionItem}
-                  onValueChange={(v) => {
-                    setManualActiveItem({ pathname, value: v });
-                  }}
-                  collapsible
-                >
-                  <AccordionItem value={value} className="">
-                    <AccordionTrigger className="p-0 items-center" isActive={isActive}>
-                      <div className="flex h-12 min-w-max items-center gap-2 px-3 font-medium lg:h-14 lg:w-full lg:min-w-0">
-                        <Icon name={icon as IconType} className="w-6 h-6 p-0.5" />
-                        {label}
-                      </div>
-                    </AccordionTrigger>
-                    <AccordionContent className=" bg-ucass-primary-200/20">
-                      {children?.map(({ label, path, icon, enabled }: any, index: number) => {
-                        return <Tile key={index} {...{ label, path, icon, children, enabled }} />;
-                      })}
-                    </AccordionContent>
-                  </AccordionItem>
-                </Accordion>
-              );
-            } else {
-              return <Tile key={index} {...{ label, path, icon, children, enabled }} />;
-            }
-          },
-        )}
+      <div className="mcm-cmpnav-list flex h-full min-w-max flex-row lg:min-w-0 lg:flex-col">
+        {main.map((item) => (
+          <Tile key={item.path} {...item} enabled={planOn} pathname={pathname} />
+        ))}
+        {setup.length ? <div className="mcm-cmpnav-grp">{setupTitle}</div> : null}
+        {setup.map((item) => (
+          <Tile key={item.path} {...item} enabled={planOn} pathname={pathname} />
+        ))}
       </div>
     </div>
   );
@@ -181,32 +170,45 @@ const CampaignSidebar: FC = () => {
 
 export default CampaignSidebar;
 
-const Tile = ({ label, path, icon, children, extraPaths = [], enabled }: any) => {
+const Tile = ({
+  label,
+  path,
+  icon,
+  extraPaths = [],
+  enabled,
+  count,
+  pathname,
+}: MenuItem & { enabled: boolean; pathname: string }) => {
   const navigate = useNavigate();
-  const { pathname } = useLocation();
-  const isEnabled = enabled !== false;
   const isActive =
-    pathname === path || pathname.startsWith(path + '/') || extraPaths.includes(pathname);
+    pathname === path ||
+    pathname.startsWith(path + '/') ||
+    extraPaths.some((p) => pathname === p || pathname.startsWith(p + '/'));
 
-  const isChildrenExist = Boolean(children && children?.length);
   return (
     <div
-      className={`mcm-cmpnav-item${isActive ? ' is-active' : ''}${!isEnabled ? ' is-locked' : ''} flex h-12 min-w-max items-center gap-2 px-3 cursor-pointer lg:h-14 lg:w-full lg:min-w-0 ${
-        isActive
-          ? isChildrenExist
-            ? 'text-primary'
-            : 'text-primary bg-ucass-primary-200/50 border-b-2 border-b-primary lg:border-b-0 lg:border-r-2 lg:border-r-primary'
-          : 'text-gray-900/80'
-      } ${isChildrenExist ? 'pl-10 lg:pl-10' : ''} ${!isEnabled ? 'text-gray-400 opacity-60' : ''}`}
+      role="link"
+      tabIndex={enabled ? 0 : -1}
+      aria-current={isActive ? 'page' : undefined}
+      aria-disabled={!enabled || undefined}
+      className={`mcm-cmpnav-item${isActive ? ' is-active' : ''}${!enabled ? ' is-locked' : ''} flex h-12 min-w-max items-center gap-2 px-3 cursor-pointer lg:h-14 lg:w-full lg:min-w-0`}
       {...getRoutePrefetchHandlers(path)}
       onClick={() => {
-        if (!isEnabled || !path) return;
+        if (!enabled) return;
         navigate(path);
+      }}
+      onKeyDown={(e) => {
+        if (!enabled) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          navigate(path);
+        }
       }}
     >
       {icon}
       <p className="font-medium truncate text-sm">{label}</p>
-      {!isEnabled && <span className="text-xs">🔒</span>}
+      {count != null ? <span className="mcm-cmpnav-n">{count}</span> : null}
+      {!enabled && <span className="text-xs" title="Not in your plan">🔒</span>}
     </div>
   );
 };

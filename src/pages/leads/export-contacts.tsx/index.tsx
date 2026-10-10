@@ -137,8 +137,10 @@ const ExportContacts: FC<IExportContactsProps> = ({
   useEffect(() => {
     if (selectedGroupId) {
       setValue('groupId', {
-        label: filteredGroupList?.find((group: LeadsTableRow) => group?._id === selectedGroupId)
-          ?.name,
+        label: (() => {
+          const found = filteredGroupList?.find((group: LeadsTableRow) => group?._id === selectedGroupId);
+          return found?.groupName || found?.name;
+        })(),
         value: selectedGroupId,
       });
     }

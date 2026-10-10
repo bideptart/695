@@ -7,10 +7,12 @@
      - nothing ticked + Required (no time limit): the screen stays at 00:00
        with "Pick an outcome..." and no Close, until a label is saved through
        the Dispositions tab;
-     - nothing ticked + Required-then-moves-on: the server's own unlabelled
-       outcome ("No Disposition") is recorded and the agent moves on, which is
-       what that mode's own description promises. Until 12 Sep this held the
-       agent too, on the DEFAULT mode of every campaign;
+     - nothing ticked + Required-then-moves-on: the agent moves on, which is
+       what that mode's own description promises, and the lead keeps
+       campaign-api's own unlabelled outcome ("No Disposition", its model
+       default). Nothing is posted: the server refuses a disposition with an
+       empty _id (9 Oct 2026). Until 12 Sep this held the agent too, on the
+       DEFAULT mode of every campaign;
      - nothing ticked + Optional: it closes as before;
      - the auto-save and a Save press in the same second post once.
 
@@ -203,7 +205,7 @@ describe('T5 campaign wrap-up at 0:00', () => {
     expect(screen.queryByRole('button', { name: /close/i })).toBeNull();
   });
 
-  it('Run B2: nothing ticked under MANDATORY_TIMEOUT records the unlabelled outcome and moves on', async () => {
+  it('Run B2: nothing ticked under MANDATORY_TIMEOUT moves on without posting an empty outcome', async () => {
     /* The mode the wizard, the company defaults screen and the review all
        describe as "required, then moves on when time runs out". It used to
        behave exactly like MANDATORY, which is the mode nobody had chosen. */
@@ -211,10 +213,9 @@ describe('T5 campaign wrap-up at 0:00', () => {
 
     await runTimerOut(10);
 
-    expect(dispositionPosts()).toHaveLength(1);
-    /* campaign-api's own word for an unlabelled call: dispositionKind reads
-       it as NONE, so the lead settles exactly as it would have. */
-    expect(dispositionPosts()[0][0].disposition.disposition).toBe('No Disposition');
+    /* Nothing posted: campaign-api refuses a disposition with an empty _id,
+       and its lead model already defaults to "No Disposition". */
+    expect(dispositionPosts()).toHaveLength(0);
     expect(mocks.dialpad.current.clearSession).toHaveBeenCalledWith('session-1');
     expect(heldPatches()).toHaveLength(0);
     expect(screen.queryByText(HELD_HINT)).toBeNull();
@@ -259,13 +260,12 @@ describe('T5 campaign wrap-up at 0:00', () => {
     expect(screen.queryByText(HELD_HINT)).toBeNull();
   });
 
-  it('nothing ticked under Required-and-forced-closed records the unlabelled outcome and closes', async () => {
+  it('nothing ticked under Required-and-forced-closed closes without posting an empty outcome', async () => {
     /* Only MANDATORY - the rule with no time limit at all - holds now. */
     renderWrapup(campaignSession({ wrapupMode: 'MANDATORY_FORCED_TIMEOUT' }));
     await runTimerOut(10);
     expect(heldPatches()).toHaveLength(0);
-    expect(dispositionPosts()).toHaveLength(1);
-    expect(dispositionPosts()[0][0].disposition.disposition).toBe('No Disposition');
+    expect(dispositionPosts()).toHaveLength(0);
     expect(mocks.dialpad.current.clearSession).toHaveBeenCalledWith('session-1');
   });
 

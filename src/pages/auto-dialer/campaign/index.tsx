@@ -2,13 +2,24 @@ import { campaignWindow } from '@/lib/campaign-window';
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  CalendarClock,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Eye,
+  Volume2,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  RefreshCw,
+  Trash2,
+  Users,
+} from 'lucide-react';
 
-import TableManager from '@/components/custom/table-manager';
 import SideDrawer from '@/components/custom/side-drawer';
-import AlertConfirm from '@/components/custom/alert-confirm';
-import CustomTooltip from '@/components/custom/custom-tooltip';
-import { Ic, McmIconSprite } from '@/components/mcm/icons';
-import { capitalizeFirstLetter, handleAlert } from '@/lib/utils';
+import { handleAlert } from '@/lib/utils';
 import {
   allNumbersList,
   campaignAnalytics,
@@ -20,61 +31,64 @@ import {
 } from '@/services/api';
 import { findDidRow, numberRoutedToCampaign, restoreNumberRouting } from './inbound-routing';
 import { useCompanyFeatures } from '@/hooks/rbac';
+import { useCampaignAccess } from '@/hooks/use-campaign-access';
 import { useGetGroupList, useGetSite } from '@/hooks/common';
-import useDebounce from '@/hooks/use-debounce';
 import { SocketEvents } from '@/context/socket-events-context';
 import { HEALTH_LABEL, dialModeLabel } from '@/lib/campaign-dial-mode';
 import { campaignPauseNotice } from '@/lib/campaign-pause-notice';
-import { campaignWindowDays } from '@/lib/campaign-dates';
-import type { IAutoDialer } from '../power-predictive/campaign-list';
+import { campaignWindowDays, type CampaignWindowDays } from '@/lib/campaign-dates';
+import {
+  campaignRunBlock,
+  campaignState,
+  dialModeOf,
+  type CampaignAbility,
+  type CampaignState,
+} from '@/lib/campaign-role';
+import {
+  Btn,
+  Card,
+  CxPage,
+  Denied,
+  IconAction,
+  Kpis,
+  Modal,
+  ModeChip,
+  PageHead,
+  Prog,
+  SearchBox,
+  Seg,
+  StatePill,
+  type KpiItem,
+} from '../shared/cx';
 
 import AddEditCampaign from './add-edit-campaign';
 import AgentDetailsModal from './modal/agent-details-modal';
 import StartPreflight from './start-preflight';
-import { DIALER_TYPE } from './add-edit-campaign/consts';
-import type { CampaignAnalytics } from './campaign-ui';
-import {
-  DIAL_METHOD_LABEL,
-  OutcomeBar,
-  OutcomeLegend,
-  StatusPill,
-  fmt,
-  num,
-  pct,
-  readOutcomes,
-} from './campaign-ui';
-import '@/components/mcm/mcm-page.css';
-import './campaign.css';
-import './campaign-list-polish.css';
+import { DIAL_METHOD_LABEL, fmt, num, readOutcomes, type CampaignAnalytics } from './campaign-ui';
+import './campaigns-cx.css';
 
 /**
- * MCM Unified Console — Campaigns.
+ * Campaigns — the list, laid out as the owner's campaigns-role prototype
+ * (`scrList`): five figures across the top, a search and a state filter, and
+ * one row per campaign with the actions on the row.
  *
- * Ported from the design artifact's outbound module. The artifact's argument
- * is that a campaign row is an object you operate, not a record you read: the
- * four contact outcomes sit on every row rather than behind a popover, and the
- * transport controls are on the row itself.
+ * Every figure is read from what the platform measures: the campaign list
+ * (with each row's stored analytics), the leads counted at the moment of
+ * asking (call-statistics, one request per visible row), and the dialler's
+ * live board pushed on "campaign-live-stats" for running campaigns. Where a
+ * figure the prototype shows has no source, the tile says so in words.
  *
- * Every figure comes from `campaignAnalytics`, which is what the platform
- * actually measures today. The artifact also showed pacing — abandon rate
- * against a compliance cap, idle and effective-idle agents, outbound line
- * allocation, adjusted calls per agent. None of those exist in any current
- * endpoint, so they are not drawn here; the panel footer says so rather than
- * showing a plausible number nobody computed.
+ * Who sees what is decided by lib/campaign-role.ts through useCampaignAccess:
+ * agents never open this page (they work from My campaigns), and a refused
+ * action stays on the row, greyed, with the reason as its tooltip.
  */
 
 /**
  * The outcome counts for one campaign, asked of the server rather than read
- * from the cached snapshot.
- *
- * `campaign_analytics` is a document the API rewrites only when something asks
- * it to, so a campaign nobody has refreshed carries whatever was true last
- * time — which is why rows showed a solid "no answer" bar and 0 answered while
- * their own contacts had been reached. The call-statistics endpoint counts the
+ * from the cached snapshot. `campaign_analytics` is a document the API
+ * rewrites only when something asks it to, so a campaign nobody has refreshed
+ * carries whatever was true last time; the call-statistics endpoint counts the
  * leads themselves at the moment of asking.
- *
- * One query per campaign, shared by the outcome bar and the Answered count
- * through the same cache key.
  */
 const useCampaignOutcomeStates = (campaignId: string) =>
   useQuery({
@@ -91,31 +105,17 @@ const useCampaignOutcomeStates = (campaignId: string) =>
     refetchOnWindowFocus: false,
   });
 
-/**
- * The server's own state names, in the shape the outcome bar reads.
- *
- * `DialedButNotAnswered` is every lead with an outcome that is not ANSWERED,
- * so no-answer, busy, failed and machine all land in the amber segment — the
- * same grouping the cached analytics used.
- */
+/** The server's own state names, in the shape the outcome readers take.
+    "Still to call" is the server's PendingCall - the same test that keeps a
+    campaign running - so "N left" agrees with the agent's card and the board. */
 const analyticsFromStates = (states: any): CampaignAnalytics | null => {
   if (!states) return null;
-  const assigned = num(states.totalCall);
-  const dialed = num(states.DialedCall);
-  const answered = num(states.connected);
-  const dnc = num(states.dnc);
   return {
-    assignedLeads: assigned,
-    dialedLeads: dialed,
-    answeredLeads: answered,
+    assignedLeads: num(states.totalCall),
+    dialedLeads: num(states.DialedCall),
+    answeredLeads: num(states.connected),
     totalCallNotAnswered: num(states.DialedButNotAnswered),
-    totalDnc: dnc,
-    /* "Still to call" is the server's own count of leads that are scheduled,
-       in progress or booked for a callback and not DNC - the same test that
-       keeps a campaign running - so "N left" here agrees with the agent's card
-       and the monitor. A lead reached once and due to be tried again counts as
-       left; the remainder of the three outcomes would have said 0. Rows from a
-       server that does not send the figure fall back to that remainder. */
+    totalDnc: num(states.dnc),
     ...(states.PendingCall == null ? {} : { pendingLeads: num(states.PendingCall) }),
   };
 };
@@ -131,172 +131,322 @@ const membersOf = (raw: unknown): any[] => {
   }
 };
 
-/**
- * How many of this campaign's leads were actually answered.
- *
- * The column used to read `campaignAnalytics.answeredLeads` and show it as a
- * percentage. Two things were wrong with that. `campaign_analytics` is a
- * SNAPSHOT the API rewrites when somebody asks it to — a campaign nobody has
- * refreshed carries whatever was true the last time, which is why rows sat at
- * 0% while their bar said 100% dialled. And a percentage answers a question
- * about rate when the question being asked is "how many people did we reach".
- *
- * So this asks the call-statistics endpoint instead, which counts the leads
- * themselves — `systemDisposition === "ANSWERED"` — at the moment of asking.
- * The cached figure is shown until that lands, so the cell is never blank.
- */
-const AnsweredCount = ({
-  campaign,
-  onOpen,
-}: {
-  campaign: any;
-  onOpen: (campaign: any) => void;
-}) => {
-  const campaignId = String(campaign?._id || '');
-  const cached = num(campaign?.campaignAnalytics?.answeredLeads);
-  const { data: states } = useCampaignOutcomeStates(campaignId);
-  const answered = states ? num(states.connected) : cached;
-
-  if (!answered) {
-    return (
-      <span className="num" style={{ fontWeight: 800, fontSize: 13, color: 'var(--ink-4)' }}>
-        0
-      </span>
-    );
-  }
-
-  return (
-    <CustomTooltip text="Leads that answered — open them" side="top">
-      <button
-        type="button"
-        className="lnk num"
-        style={{ fontWeight: 800, fontSize: 13 }}
-        onClick={(event) => {
-          event.stopPropagation();
-          onOpen(campaign);
-        }}
-      >
-        {fmt(answered)}
-      </button>
-    </CustomTooltip>
-  );
-};
-
-/**
- * Contacts the campaign has rung at least once.
- *
- * The same reading the Connected count uses: the leads themselves, counted by
- * the server at the moment of asking, rather than the analytics snapshot -
- * which is only as fresh as the last time somebody pressed refresh.
- */
-const AttemptedCount = ({
-  campaign,
-  onOpen,
-}: {
-  campaign: any;
-  onOpen: (campaign: any) => void;
-}) => {
-  const campaignId = String(campaign?._id || '');
-  const cached = num(campaign?.campaignAnalytics?.dialedLeads);
-  const { data: states } = useCampaignOutcomeStates(campaignId);
-  const attempted = states ? num(states.DialedCall) : cached;
-
-  if (!attempted) {
-    return (
-      <span className="num" style={{ fontWeight: 800, fontSize: 13, color: 'var(--ink-4)' }}>
-        0
-      </span>
-    );
-  }
-
-  return (
-    <CustomTooltip text="Contacts dialled at least once — open them" side="top">
-      <button
-        type="button"
-        className="lnk num"
-        style={{ fontWeight: 800, fontSize: 13 }}
-        onClick={(event) => {
-          event.stopPropagation();
-          onOpen(campaign);
-        }}
-      >
-        {fmt(attempted)}
-      </button>
-    </CustomTooltip>
-  );
-};
-
-/**
- * The list this campaign is working through.
- *
- * Which lead group it was built from and how many contacts the dialer still
- * has to ring - the two things that answer "is there anything left to do?".
- * "Still to call" is the server's own PendingCall, the same test that keeps a
- * campaign running, so it agrees with the record page and the agent's screen.
- */
-const LeadsCell = ({ campaign, groupNames }: { campaign: any; groupNames: string }) => {
-  const { data: states } = useCampaignOutcomeStates(String(campaign?._id || ''));
-  const analytics = analyticsFromStates(states) || campaign?.campaignAnalytics;
-  const assigned = num(analytics?.assignedLeads);
-  const pending = num(analytics?.pendingLeads);
-
-  return (
-    <div style={{ minWidth: 0 }}>
-      <div className="cname" title={groupNames || 'No lead group'}>
-        {groupNames || <span style={{ color: 'var(--ink-4)' }}>No lead group</span>}
-      </div>
-      <div className="cmeta">
-        <span className="num">
-          {fmt(pending)} of {fmt(assigned)} still to call
-        </span>
-      </div>
-      <OutcomeBar analytics={analytics} showFoot={false} />
-    </div>
-  );
-};
-
+/* Kept: other pages (departments, call queues) import this shape for the
+   members dialog. */
 export interface ModalState {
   open: boolean;
   data: any[];
   type: string | null;
 }
 
-const STATUS_FILTERS: Array<[string, string]> = [
-  ['ALL', 'All'],
-  ['PROCESSING', 'Running'],
-  ['PAUSE', 'Paused'],
-  ['NEW', 'Not started'],
-  ['COMPLETED', 'Completed'],
+type Filter = 'all' | CampaignState;
+const FILTERS: Array<[Filter, string]> = [
+  ['all', 'All'],
+  ['run', 'Running'],
+  ['pause', 'Paused'],
+  ['sched', 'Scheduled'],
+  ['block', 'Not ready'],
+  ['done', 'Completed'],
 ];
 
-const MODE_FILTERS: Array<[string, string]> = [
-  ['ALL', 'All modes'],
-  [DIALER_TYPE.PREVIEW, 'Preview'],
-  [DIALER_TYPE.NORMAL, 'Progressive'],
-  [DIALER_TYPE.PREDICTIVE, 'Predictive'],
-  [DIALER_TYPE.INBOUND, 'Inbound'],
-];
+const PAGE_SIZE = 20;
+const LIST_LIMIT = 500;
+
+const ROLE_REFUSED = 'Your role does not allow this.';
+const INBOUND_RUN =
+  "An inbound campaign takes calls while its number is routed to it — change that on the campaign's page.";
+const COPY_NOT_LIVE =
+  "Not live yet — the campaign wizard can't start from a copy of a campaign yet.";
+
+/** The name as it was typed, first letter raised. (capitalizeFirstLetter
+    lowers the rest, which turned "Renewals Q4" into "Renewals q4".) */
+const nameOf = (value: unknown): string => {
+  const text = String(value ?? '').trim();
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : '';
+};
+
+const isInboundRow = (row: any) => String(row?.dialMethod || '').toUpperCase() === 'INBOUND';
+
+/** The row's state in the prototype's six words. `leadsTotal` is null while
+    nothing has counted the leads, which never reads as "Not ready". */
+const stateOfRow = (row: any, leadsTotal: number | null): CampaignState =>
+  campaignState(row?.campaignStatus, { leadsTotal, isInbound: isInboundRow(row) });
+
+const snapshotLeads = (row: any): number | null =>
+  row?.campaignAnalytics?.assignedLeads == null ? null : num(row.campaignAnalytics.assignedLeads);
+
+type Health = { text: string; tone: '' | 'warn' | 'bad'; title?: string };
+
+/** The line under the state pill: what the campaign is doing, in words. */
+const healthOf = (
+  row: any,
+  state: CampaignState,
+  board: any,
+  days: CampaignWindowDays,
+): Health => {
+  const inbound = isInboundRow(row);
+  if (state === 'run') {
+    if (inbound) return { text: 'Receiving calls', tone: '' };
+    const label = board?.health?.state ? HEALTH_LABEL[board.health.state] : null;
+    if (!label) return { text: 'No live report from the dialler yet', tone: '' };
+    const tone = label.tone === 'crit' ? 'bad' : label.tone === 'warn' ? 'warn' : '';
+    const agents = board?.agents
+      ? ` · ${num(board.agents.idle)} of ${num(board.agents.total)} agents free`
+      : '';
+    /* Why it is not dialling, on the row rather than in a tooltip: a campaign
+       could read "Running" for half an hour while calling nobody. */
+    const reason = label.tone !== 'good' && board?.health?.reason ? ` — ${board.health.reason}` : '';
+    return { text: `${label.label}${agents}${reason}`, tone, title: board?.health?.reason || label.label };
+  }
+  if (state === 'pause') {
+    const pause = campaignPauseNotice(row);
+    if (!pause) return { text: 'Paused — no new calls are placed', tone: '' };
+    return {
+      text: pause.title,
+      tone: pause.tone === 'crit' ? 'bad' : pause.tone === 'warn' ? 'warn' : '',
+      title: `${pause.title}. ${pause.text}`,
+    };
+  }
+  if (state === 'block') return { text: 'No callable leads in its list', tone: 'bad' };
+  if (state === 'done') return { text: 'Finished — its results stay here', tone: '' };
+  if (state === 'draft') return { text: 'Being set up', tone: '' };
+  if (inbound) return { text: 'Line off — not taking calls', tone: '' };
+  if (days.afterEnd) return { text: 'Past its end date — reschedule to run again', tone: 'warn' };
+  if (days.beforeStart) return { text: `Its dates begin ${days.windowText.split(' to ')[0]}`, tone: '' };
+  return { text: 'Not started — nothing is dialled until it starts', tone: '' };
+};
+
+type RowGates = {
+  run: string;
+  edit: string;
+  del: string;
+  create: string;
+  open: string;
+};
+
+type RowProps = {
+  row: any;
+  siteName: string;
+  groupNames: string;
+  board: any;
+  gates: RowGates;
+  onOpen: (row: any) => void;
+  onPlayPause: (row: any) => void;
+  onReschedule: (row: any) => void;
+  onEdit: (row: any) => void;
+  onDelete: (row: any) => void;
+  onMembers: (members: any[]) => void;
+  onCallLogs: (type: string, row: any) => void;
+};
+
+/** One campaign. Its lead counts are asked of the server once per visible
+    row; the stored snapshot stands in until they arrive. */
+const CampaignRow = ({
+  row,
+  siteName,
+  groupNames,
+  board,
+  gates,
+  onOpen,
+  onPlayPause,
+  onReschedule,
+  onEdit,
+  onDelete,
+  onMembers,
+  onCallLogs,
+}: RowProps) => {
+  const id = String(row?._id || '');
+  const { data: states } = useCampaignOutcomeStates(id);
+  const outcomes = readOutcomes(analyticsFromStates(states) || row?.campaignAnalytics);
+  const inbound = isInboundRow(row);
+  const leadsTotal = states ? num(states.totalCall) : snapshotLeads(row);
+  const state = stateOfRow(row, leadsTotal);
+  /* The window belongs to the campaign's own zone, not the reader's. */
+  const days = campaignWindowDays(row);
+  const health = healthOf(row, state, board, days);
+  const members = membersOf(row?.members);
+  const modeKnown = Boolean(DIAL_METHOD_LABEL[row?.dialMethod]);
+  const mode = dialModeOf(row?.dialMethod);
+  const running = state === 'run';
+
+  const isCompleted = String(row?.campaignStatus).toUpperCase() === 'COMPLETED';
+  const outOfWindow = days.beforeStart || days.afterEnd;
+  const canReschedule = !isCompleted && days.afterEnd;
+  /* Start: the role first, then what the campaign itself refuses. A finished
+     campaign's prototype sentence pointed at Copy, which is not live, so it
+     says what can be done instead. */
+  const runBlock = state === 'done' ? "A finished campaign can't restart. Make a new one to call again." : campaignRunBlock(state);
+  const startReason =
+    gates.run ||
+    (inbound ? INBOUND_RUN : '') ||
+    runBlock ||
+    (outOfWindow ? `The campaign window is ${days.windowText}. Edit the dates to start it now.` : '');
+  const pauseReason = gates.run || (inbound ? INBOUND_RUN : '');
+  const editReason =
+    gates.edit || (running && !inbound ? 'Pause the campaign to change its leads or team.' : '');
+  const deleteReason =
+    gates.del || (running && !inbound ? "Pause it first — a running campaign can't be deleted." : '');
+  const startLabel = state === 'sched' ? 'Start now' : state === 'pause' ? 'Resume' : 'Start';
+
+  const site = siteName || 'No site';
+  const remaining = num(outcomes.pending);
+  const assigned = num(outcomes.assigned);
+  const clickable = !gates.open;
+
+  return (
+    <tr
+      className={clickable ? 'click' : undefined}
+      onClick={clickable ? () => onOpen(row) : undefined}
+    >
+      <td className="cx-cname">
+        <b title={nameOf(row?.name)}>{nameOf(row?.name) || 'Unnamed campaign'}</b>
+        <span>
+          {site}
+          {days.startDay ? ` · ${days.windowText}` : ' · no dates set'}
+        </span>
+        {/* On a narrow screen the Mode column folds in here. */}
+        <span className="cx-cl-inmode">{modeKnown ? <ModeChip mode={mode} /> : 'Mode not set'}</span>
+      </td>
+      <td className="cx-cl-modecol">
+        {modeKnown ? <ModeChip mode={mode} /> : <span className="cx-cl-muted">Not set</span>}
+      </td>
+      <td>
+        <div className="cx-cl-team">
+          <Users className="cx-i" aria-hidden="true" />
+          <div>
+            {row?.queue ? String(row.queue) : <span className="cx-cl-muted">No team queue</span>}
+            {members.length ? (
+              <button
+                type="button"
+                className="cx-cl-sub cx-cl-lnk"
+                title="The people on this campaign"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onMembers(members);
+                }}
+              >
+                {members.length} agent{members.length === 1 ? '' : 's'}
+              </button>
+            ) : (
+              <small className="cx-cl-sub">Nobody on it yet</small>
+            )}
+          </div>
+        </div>
+      </td>
+      <td title={inbound ? undefined : groupNames || 'No contact list'}>
+        {inbound ? (
+          <span className="cx-cl-muted">Inbound — no list</span>
+        ) : assigned ? (
+          <Prog
+            value={Math.max(0, assigned - remaining)}
+            total={assigned}
+            label={`${fmt(remaining)} of ${fmt(assigned)} left`}
+          />
+        ) : (
+          <span className="cx-cl-muted">{groupNames ? 'No leads in its list' : 'No contact list'}</span>
+        )}
+      </td>
+      <td className="cx-num">
+        {outcomes.dialed ? (
+          <button
+            type="button"
+            className="cx-cl-lnk cx-num"
+            title="Contacts called at least once — open them"
+            onClick={(event) => {
+              event.stopPropagation();
+              onCallLogs('ALL', row);
+            }}
+          >
+            {fmt(outcomes.dialed)}
+          </button>
+        ) : (
+          <span className="cx-cl-zero">0</span>
+        )}
+      </td>
+      <td className="cx-num">
+        {outcomes.answered ? (
+          <button
+            type="button"
+            className="cx-cl-lnk cx-num"
+            title="People reached — open them"
+            onClick={(event) => {
+              event.stopPropagation();
+              onCallLogs('ANSWERED', row);
+            }}
+          >
+            {fmt(outcomes.answered)}
+          </button>
+        ) : (
+          <span className="cx-cl-zero">0</span>
+        )}
+      </td>
+      <td>
+        <StatePill state={state} />
+        <span className={`cx-health ${health.tone}`} title={health.title || health.text}>
+          {health.text}
+        </span>
+      </td>
+      <td>
+        <div className="cx-acts">
+          {running ? (
+            <IconAction icon={Pause} label="Pause" reason={pauseReason} onClick={() => onPlayPause(row)} />
+          ) : (
+            <IconAction icon={Play} label={startLabel} reason={startReason} onClick={() => onPlayPause(row)} />
+          )}
+          <IconAction icon={Eye} label="Open" reason={gates.open} onClick={() => onOpen(row)} />
+          <IconAction icon={Pencil} label="Edit" reason={editReason} onClick={() => onEdit(row)} />
+          <IconAction icon={Copy} label="Copy" reason={gates.create || COPY_NOT_LIVE} />
+          <IconAction icon={Trash2} label="Delete" reason={deleteReason} onClick={() => onDelete(row)} />
+          {/* Kept from the old row: a campaign past its end date can be given
+              a new run. Shown only where it applies. */}
+          {canReschedule ? (
+            <IconAction
+              icon={CalendarClock}
+              label="Reschedule"
+              reason={gates.run}
+              onClick={() => onReschedule(row)}
+            />
+          ) : null}
+        </div>
+      </td>
+    </tr>
+  );
+};
 
 /**
- * `embedded` is set when Performance -> Campaigns renders this list beneath its
- * own stat cards. In that case the page title and the KPI strip would be a
- * second header and a second set of totals on the same screen, so both are
- * dropped and the frame stops claiming full height.
+ * `embedded` drops the page head and the KPI strip, for a host page that has
+ * its own (nothing passes it today; kept so the prop stays valid).
  */
 const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
   const navigate = useNavigate();
   const queryClient: any = useQueryClient();
   const { features } = useCompanyFeatures();
   const campaignAccess = features?.plan_features?.campaign?.action;
+  const access = useCampaignAccess();
+
+  /* The tier AND the permission the old page already checked: the tier can
+     only narrow what the role tree allows, never widen it. */
+  const gate = useCallback(
+    (key: CampaignAbility, perm: string) =>
+      access.why(key) || (campaignAccess?.[perm] ? '' : ROLE_REFUSED),
+    [access, campaignAccess],
+  );
+  const gates: RowGates = useMemo(
+    () => ({
+      run: gate('run', 'pause'),
+      edit: gate('edit', 'edit'),
+      del: gate('del', 'delete'),
+      create: gate('create', 'add'),
+      open: campaignAccess?.summary ? '' : ROLE_REFUSED,
+    }),
+    [gate, campaignAccess],
+  );
 
   const [search, setSearch] = useState<string>('');
-  const [statusFilter, setStatusFilter] = useState<string>('ALL');
-  const [modeFilter, setModeFilter] = useState<string>('ALL');
-  const debouncedSearch = useDebounce(search, 1000);
+  const [filter, setFilter] = useState<Filter>('all');
+  const [page, setPage] = useState(1);
 
-  /* Names for the two ids a campaign row carries. Both lists are small and
-     cached by their own hooks, so this costs one request each for the whole
-     page rather than one per row. */
+  /* Names for the two ids a campaign row carries. */
   const { data: siteRows = [] } = useGetSite();
   const { data: groupRows = [] } = useGetGroupList({ type: 'LEAD', generatedBy: null });
   const siteNameOf = useCallback(
@@ -315,7 +465,7 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
             (groupRows as any[]).find((group: any) => String(group?._id) === id)?.groupName || '',
         )
         .filter(Boolean);
-      if (!names.length) return ids.length ? `${ids.length} group${ids.length === 1 ? '' : 's'}` : '';
+      if (!names.length) return ids.length ? `${ids.length} list${ids.length === 1 ? '' : 's'}` : '';
       return names.length > 2 ? `${names[0]} +${names.length - 1} more` : names.join(', ');
     },
     [groupRows],
@@ -326,12 +476,67 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
     isModalOpen: false,
     selectedCampaign: null,
   });
-  const [refreshingCampaignIds, setRefreshingCampaignIds] = useState<Record<string, boolean>>({});
+  const [isRefreshingFigures, setRefreshingFigures] = useState(false);
   const { socketEventsManager } = useContext(SocketEvents);
+
+  /* ── the campaigns ────────────────────────────────────────────────────
+     One read of the whole set (newest first) feeds the figures, the filter
+     counts and the table, so a state the filter counts is the state the row
+     shows. The wizard, the board and the socket all refresh this key. */
+  const {
+    data: listResult,
+    isLoading,
+    isError,
+  } = useQuery({
+    queryKey: ['campaignListForKpis'],
+    enabled: !access.isAgent,
+    queryFn: () =>
+      campaignList({ page: 1, limit: LIST_LIMIT, filters: [], sort: { key: 'createdAt', desc: true } }),
+    select: (data: any) => {
+      const result = data?.data?.data?.result || {};
+      return {
+        rows: (Array.isArray(result?.rows) ? result.rows : []) as any[],
+        total: num(result?.total ?? result?.totalItems),
+      };
+    },
+    refetchOnWindowFocus: false,
+  });
+  const allCampaigns: any[] = useMemo(() => listResult?.rows ?? [], [listResult]);
+
   /* The dialer service pushes a board per running campaign every few seconds
-     on "campaign-live-stats". Kept here by campaign id so each row can show
-     what it is doing right now; a board older than 30 s is treated as gone. */
+     on "campaign-live-stats", kept here by campaign id. A board older than
+     30 s is treated as gone. */
   const [liveBoards, setLiveBoards] = useState<Record<string, { board: any; at: number }>>({});
+
+  const { mutate: mutateCampaignAnalytics } = useMutation({
+    mutationFn: campaignAnalytics,
+    onSuccess: (response: any, variables: any) => {
+      const analytics = response?.data?.data?.result;
+      const campaignId = variables?.campaignId;
+      if (!analytics || !campaignId) return;
+      queryClient.setQueriesData({ queryKey: ['campaignListForKpis'] }, (oldData: any) => {
+        const existing = oldData?.data?.data?.result;
+        if (!existing) return oldData;
+        const rows = Array.isArray(existing?.rows) ? existing.rows : [];
+        return {
+          ...oldData,
+          data: {
+            ...oldData.data,
+            data: {
+              ...oldData.data.data,
+              result: {
+                ...existing,
+                rows: rows.map((c: any) =>
+                  c?._id === campaignId ? { ...c, campaignAnalytics: analytics } : c,
+                ),
+              },
+            },
+          },
+        };
+      });
+    },
+  });
+
   useEffect(() => {
     if (!socketEventsManager) return;
     const onLive = (payload: any) => {
@@ -347,8 +552,8 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
       const id = String(payload?.campaignId || '');
       if (!id) return;
       mutateCampaignAnalytics({ campaignId: id });
-      /* The row's bar and Answered count are counted live, not read from the
-         snapshot that mutation rewrites; they need asking again too. */
+      /* The row's counts are read live, not from the snapshot that mutation
+         rewrites; they need asking again too. */
       queryClient.invalidateQueries({ queryKey: ['campaignOutcomeStates', id] });
     };
     socketEventsManager.on('campaign-live-stats', onLive);
@@ -359,56 +564,96 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
       socketEventsManager.off('campaign-state-update', onState);
       socketEventsManager.off('campaign-analytics-updated', onAnalytics);
     };
-  }, [socketEventsManager]);
+  }, [socketEventsManager, queryClient, mutateCampaignAnalytics]);
   const liveBoardFor = (id: string) => {
     const entry = liveBoards[String(id)];
     return entry && Date.now() - entry.at < 30000 ? entry.board : null;
   };
-  const [showDeleteConfirmation, setShowDeleteConfirmation] = useState<IAutoDialer | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
 
-  /* ── aggregates for the KPI strip ────────────────────────────────────
-     The table is paginated, so totals cannot come from the visible page.
-     This pulls the campaign set once and counts it, the same way the
-     inventory pages pull their full list for a summary. */
-  const { data: allCampaigns = [], isLoading: isLoadingKpis } = useQuery({
-    queryKey: ['campaignListForKpis'],
-    enabled: !embedded,
-    queryFn: () =>
-      campaignList({ page: 1, limit: 500, filters: [], sort: { key: 'createdAt', desc: true } }),
-    select: (data: any) => data?.data?.data?.result?.rows || [],
-    refetchOnWindowFocus: false,
-  });
+  /* ── the figures ────────────────────────────────────────────────────── */
+  const stateById = useMemo(() => {
+    const map: Record<string, CampaignState> = {};
+    allCampaigns.forEach((row) => {
+      map[String(row?._id)] = stateOfRow(row, snapshotLeads(row));
+    });
+    return map;
+  }, [allCampaigns]);
 
   const kpis = useMemo(() => {
-    const rows: any[] = Array.isArray(allCampaigns) ? allCampaigns : [];
-    const byStatus = (status: string) =>
-      rows.filter((r) => String(r?.campaignStatus).toUpperCase() === status).length;
-
-    const totals = rows.reduce(
+    const count = (s: CampaignState) => allCampaigns.filter((r) => stateById[String(r?._id)] === s).length;
+    const totals = allCampaigns.reduce(
       (acc, row) => {
         const o = readOutcomes(row?.campaignAnalytics);
-        acc.assigned += o.assigned;
         acc.answered += o.answered;
-        acc.noAnswer += o.noAnswer;
-        acc.dnc += o.dnc;
-        acc.pending += o.pending;
         acc.dialed += o.dialed;
         return acc;
       },
-      { assigned: 0, answered: 0, noAnswer: 0, dnc: 0, pending: 0, dialed: 0 },
+      { answered: 0, dialed: 0 },
     );
-
+    /* Need attention: running but held back (the dialler's own health says
+       waiting or limited), or not ready to run at all. */
+    const attention = allCampaigns.filter((row) => {
+      const s = stateById[String(row?._id)];
+      if (s === 'block') return true;
+      if (s !== 'run') return false;
+      const entry = liveBoards[String(row?._id)];
+      const board = entry && Date.now() - entry.at < 30000 ? entry.board : null;
+      const tone = board?.health?.state ? HEALTH_LABEL[board.health.state]?.tone : null;
+      return tone === 'crit' || tone === 'warn';
+    }).length;
+    /* Agents on duty: only the dialler's live boards know who is signed in,
+       and only for running campaigns. Counted once per person across them. */
+    const freshBoards = Object.values(liveBoards)
+      .filter((entry) => Date.now() - entry.at < 30000)
+      .map((entry) => entry.board);
+    const onDuty = new Set<string>();
+    freshBoards.forEach((board) =>
+      (Array.isArray(board?.agents?.rows) ? board.agents.rows : []).forEach((agent: any) => {
+        if (!agent?.duty || agent.duty === 'offline' || agent.phase === 'not_joined') return;
+        onDuty.add(String(agent.userUuid || agent.extension || agent.name || ''));
+      }),
+    );
+    const everyone = new Set<string>();
+    allCampaigns.forEach((row) =>
+      membersOf(row?.members).forEach((m: any) => {
+        const key = String(m?.user_uuid || m?.extension || '');
+        if (key) everyone.add(key);
+      }),
+    );
     return {
-      total: rows.length,
-      running: byStatus('PROCESSING'),
-      paused: byStatus('PAUSE'),
-      scheduled: byStatus('NEW'),
-      completed: byStatus('COMPLETED'),
+      total: allCampaigns.length,
+      running: count('run'),
+      paused: count('pause'),
+      scheduled: count('sched'),
+      attention,
+      boards: freshBoards.length,
+      onDuty: onDuty.size,
+      people: everyone.size,
       ...totals,
     };
-  }, [allCampaigns]);
+  }, [allCampaigns, stateById, liveBoards]);
 
-  /* ── mutations ────────────────────────────────────────────────────── */
+  /* ── search, filter, page ───────────────────────────────────────────── */
+  const matches = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return allCampaigns;
+    return allCampaigns.filter((row) =>
+      [row?.name, row?.queue, siteNameOf(row?.siteId), DIAL_METHOD_LABEL[row?.dialMethod]]
+        .map((v) => String(v || '').toLowerCase())
+        .some((v) => v.includes(q)),
+    );
+  }, [allCampaigns, search, siteNameOf]);
+  const filtered = useMemo(
+    () => (filter === 'all' ? matches : matches.filter((row) => stateById[String(row?._id)] === filter)),
+    [matches, filter, stateById],
+  );
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  const pageRows = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  useEffect(() => setPage(1), [search, filter]);
+
+  /* ── mutations ──────────────────────────────────────────────────────── */
   const invalidateCampaigns = () => {
     queryClient.invalidateQueries(['getCampaignList']);
     queryClient.invalidateQueries({ queryKey: ['getCampaignListForPreview'] });
@@ -424,25 +669,12 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
         handleAlert({ text: 'Campaign has been rescheduled successfully', type: 'success' });
         return;
       }
-      /* Start and pause leave you on the list.
-         Starting used to navigate to the live board, which is a different job:
-         this button decides whether the campaign is running - whether its
-         agents can pick it up and it begins dialling - and being thrown onto
-         another page every time made pausing and restarting a few campaigns in
-         a row unusable. The eye button is how you open the board.
-         Said out loud instead, because a row changing its own status chip is
-         easy to miss. */
+      /* Start and pause leave you on the list; the eye opens the board. */
       if (variables?.campaignStatus === 'PROCESSING') {
-        /* Starting a campaign outside its calling hours used to say "Campaign
-           started. Agents can now join and start dialling" and then, a beat
-           later, pop up "has stopped: calling hours ended". Both were on screen
-           at once and the first one was simply untrue - the engine pauses it
-           again immediately, so no agent can dial anything.
-           The window is decided from the campaign's own hours and timezone, the
-           same judgement the engine makes, so the two agree. Closed: raise the
-           hours notice this browser already knows how to show, and say nothing
-           about starting. */
-        const startedCampaign = (Array.isArray(allCampaigns) ? allCampaigns : []).find(
+        /* Started outside its calling hours: the engine pauses it again at
+           once, so do not claim it started - raise the hours notice this
+           browser already knows how to show. */
+        const startedCampaign = allCampaigns.find(
           (row: any) => String(row?._id || '') === String(variables?.campaignId || ''),
         );
         const window = startedCampaign ? campaignWindow(startedCampaign) : null;
@@ -494,51 +726,15 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
         text: data?.data?.message || 'Campaign Deleted Successfully!',
         type: 'success',
       });
-      setShowDeleteConfirmation(null);
+      setDeleteTarget(null);
       invalidateCampaigns();
     },
   });
 
-  const { mutate: mutateCampaignAnalytics } = useMutation({
-    mutationFn: campaignAnalytics,
-    onSuccess: (response: any, variables: any) => {
-      const analytics = response?.data?.data?.result;
-      const campaignId = variables?.campaignId;
-      if (!analytics || !campaignId) return;
-
-      queryClient.setQueriesData({ queryKey: ['getCampaignListForPreview'] }, (oldData: any) => {
-        const existing = oldData?.data?.data?.result;
-        if (!existing) return oldData;
-        const rows = Array.isArray(existing?.rows) ? existing.rows : [];
-        return {
-          ...oldData,
-          data: {
-            ...oldData.data,
-            data: {
-              ...oldData.data.data,
-              result: {
-                ...existing,
-                rows: rows.map((c: any) =>
-                  c?._id === campaignId ? { ...c, campaignAnalytics: analytics } : c,
-                ),
-              },
-            },
-          },
-        };
-      });
-    },
-    onSettled: (_data, _error, variables: any) => {
-      const campaignId = variables?.campaignId;
-      if (campaignId) setRefreshingCampaignIds((prev) => ({ ...prev, [campaignId]: false }));
-    },
-  });
-
-  /* ── row actions ──────────────────────────────────────────────────── */
-  /* Pausing is instant - it stops something that is already happening and the
-     row says so. STARTING asks first, because "Running" is the one state this
-     product has been able to show while placing no call at all: a preview
-     campaign nobody has joined, a shut calling window, an empty contact list.
-     The panel says which of those is true before the campaign goes green. */
+  /* ── row actions ────────────────────────────────────────────────────── */
+  /* Pausing is instant. Starting asks first (StartPreflight), because
+     "Running" is the one state this product can show while placing no call
+     at all; the panel says which of those is true before it goes green. */
   const [startConfirm, setStartConfirm] = useState<any>(null);
   const applyStatusChange = (data: any) =>
     mutateStatus({
@@ -549,609 +745,236 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
     if (data?.campaignStatus === 'PROCESSING') return applyStatusChange(data);
     return setStartConfirm(data);
   };
-
-  const onReSchedule = (data: any) =>
+  const onReschedule = (data: any) =>
     mutateStatus({ campaignId: data?._id, campaignStatus: 'RESCHEDULED' });
-
   const handleNavigateToCallLogs = (type: string, data: any) =>
     navigate('/campaign/all-campaigns/compaign-call-logs', { state: { type, data } });
-
-  /* The id also goes in the URL. Router state alone does not survive a reload
-     or a pasted link, and the board would then have no campaign to show. */
+  /* The id also goes in the URL: router state alone does not survive a reload. */
   const openMonitor = (data: any) =>
     navigate(
       `/campaign/all-campaigns/compaign-record?campaignId=${encodeURIComponent(String(data?._id || ''))}`,
       { state: { campaignDetails: data, campaignId: data?._id } },
     );
 
-  /* ── columns ──────────────────────────────────────────────────────── */
-  const columns: any = [
-    {
-      /* The name, the site it belongs to and the days it runs — the three
-         things that tell one campaign from another at a glance. The agent
-         count sits here too, as a chip, rather than taking a column of its
-         own. */
-      header: 'Campaign',
-      accessorKey: 'name',
-      cell: ({ row }: any) => {
-        const data = row?.original || {};
-        const days = campaignWindowDays(data);
-        const members = membersOf(data?.members);
-        return (
-          <div style={{ minWidth: 0 }}>
-            <div className="cname" title={capitalizeFirstLetter(data?.name)}>
-              {capitalizeFirstLetter(data?.name)}
-            </div>
-            <div className="cmeta">
-              <span title="Site">{siteNameOf(data?.siteId) || 'No site'}</span>
-              {days.windowText ? (
-                <>
-                  <span className="sl">•</span>
-                  <span className="num">{days.windowText}</span>
-                </>
-              ) : null}
-              {members.length ? (
-                <>
-                  <span className="sl">•</span>
-                  <button
-                    type="button"
-                    className="lnk num"
-                    title="The agents assigned to this campaign"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      setModalState({ open: true, type: 'members', data: members });
-                    }}
-                  >
-                    {members.length} agent{members.length === 1 ? '' : 's'}
-                  </button>
-                </>
-              ) : (
-                <>
-                  <span className="sl">•</span>
-                  <span style={{ color: 'var(--ink-4)' }}>Unassigned</span>
-                </>
-              )}
-            </div>
-          </div>
-        );
-      },
-    },
-    {
-      /* Which dialler this campaign is. It used to be a chip under the name,
-         where a reader scanning a column of campaigns could not compare it. */
-      header: 'Mode',
-      accessorKey: 'dialMethod',
-      cell: ({ row }: any) => {
-        const mode = DIAL_METHOD_LABEL[row?.original?.dialMethod];
-        return mode ? (
-          <span className="tag neu">{mode}</span>
-        ) : (
-          <span style={{ color: 'var(--ink-4)' }}>Not set</span>
-        );
-      },
-    },
-    {
-      /* Where an answered call lands. A campaign with no queue cannot hand a
-         call to anybody, which is worth seeing from the list. */
-      header: 'Queue',
-      accessorKey: 'queue',
-      cell: ({ row }: any) => {
-        const data = row?.original || {};
-        if (!data?.queue) return <span className="tag warn">No queue</span>;
-        return (
-          <div style={{ minWidth: 0 }}>
-            <div className="cname" title={String(data.queue)}>
-              {data.queue}
-            </div>
-            {data?.queue_extension ? (
-              <div className="cmeta num">{data.queue_extension}</div>
-            ) : null}
-          </div>
-        );
-      },
-    },
-    {
-      /* The list this campaign is working through: which group it came from,
-         how many of them the dialer still has to ring, and the outcome bar. */
-      header: 'Leads',
-      accessorKey: 'totalCount',
-      enableSorting: false,
-      cell: ({ row }: any) => {
-        const data = row?.original || {};
-        const campaignId = data?._id;
-        const isRefreshing = !!refreshingCampaignIds[campaignId];
-        return (
-          <div className="outcomecell">
-            <div style={{ flex: 1, minWidth: 130 }}>
-              <LeadsCell campaign={data} groupNames={groupNamesOf(data?.groupId)} />
-            </div>
-            <CustomTooltip text="Refresh these figures" side="top">
-              <button
-                type="button"
-                className="mini ic refreshbtn"
-                disabled={isRefreshing || !campaignId}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  if (!campaignId || isRefreshing) return;
-                  setRefreshingCampaignIds((prev) => ({ ...prev, [campaignId]: true }));
-                  mutateCampaignAnalytics({ campaignId });
-                  /* The bar and the counts read the live figures, not the
-                     snapshot this mutation rewrites, so they have to be asked
-                     again as well. */
-                  queryClient.invalidateQueries({
-                    queryKey: ['campaignOutcomeStates', campaignId],
-                  });
-                }}
-              >
-                <Ic n="refresh" size={12} className={isRefreshing ? 'pulsing' : ''} />
-              </button>
-            </CustomTooltip>
-          </div>
-        );
-      },
-    },
-    {
-      /* Contacts the campaign has rung at least once. */
-      header: 'Attempted',
-      accessorKey: 'dialedLeads',
-      enableSorting: false,
-      cell: ({ row }: any) => (
-        <AttemptedCount
-          campaign={row?.original}
-          onOpen={(campaign: any) => handleNavigateToCallLogs('ALL', campaign)}
-        />
-      ),
-    },
-    {
-      header: 'Connected',
-      accessorKey: 'answeredLeads',
-      enableSorting: false,
-      cell: ({ row }: any) => (
-        <AnsweredCount
-          campaign={row?.original}
-          onOpen={(campaign) => handleNavigateToCallLogs('ANSWERED', campaign)}
-        />
-      ),
-    },
-    {
-      header: 'Status',
-      accessorKey: 'campaignStatus',
-      cell: ({ row }: any) => {
-        const board = liveBoardFor(row?.original?._id);
-        const health = board?.health?.state ? HEALTH_LABEL[board.health.state] : null;
-        /* Who stopped it and why, in the row itself. Before this a wallet
-           with no credit and an administrator's pause were the same grey
-           "Paused" chip. */
-        const pause = campaignPauseNotice(row?.original);
-        if (!board || !health)
-          return (
-            <div
-              style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}
-            >
-              <StatusPill
-                status={row?.original?.campaignStatus}
-                dialMethod={row?.original?.dialMethod}
-                pauseTitle={pause ? `${pause.title}. ${pause.text}` : ''}
-              />
-              {pause ? (
-                <span
-                  className="src"
-                  style={{
-                    maxWidth: 260,
-                    color:
-                      pause.tone === 'crit'
-                        ? '#b42318'
-                        : pause.tone === 'warn'
-                          ? '#b54708'
-                          : undefined,
-                  }}
-                  title={`${pause.title}. ${pause.text}`}
-                >
-                  {pause.title}
-                </span>
-              ) : null}
-            </div>
-          );
-        const tone =
-          health.tone === 'good'
-            ? 'pos'
-            : health.tone === 'crit'
-              ? 'neg'
-              : health.tone === 'warn'
-                ? 'warn'
-                : 'neu';
-        return (
-          <div
-            style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}
-          >
-            <span
-              className={`tag ${tone}`}
-              /* The server's own sentence when it has one; otherwise the long
-                 form of the label, which the chip itself no longer has room
-                 for. Never an empty tooltip. */
-              title={
-                (pause ? `${pause.title}. ${pause.text}` : '') ||
-                board?.health?.reason ||
-                (board?.health?.state === 'agent_driven'
-                  ? 'Agents dial from their own records; the system does not dial for them.'
-                  : health.label)
-              }
-            >
-              {health.tone === 'good' ? <span className="dot green" /> : null}
-              {health.label}
-            </span>
-            {pause ? (
-              <span
-                className="src"
-                style={{
-                  maxWidth: 260,
-                  color:
-                    pause.tone === 'crit'
-                      ? '#b42318'
-                      : pause.tone === 'warn'
-                        ? '#b54708'
-                        : undefined,
-                }}
-                title={`${pause.title}. ${pause.text}`}
-              >
-                {pause.title}
-              </span>
-            ) : null}
-            {/* Why it is not dialling, ON the row rather than inside a tooltip.
-                The engine has always sent this sentence - "No agent has joined
-                the campaign yet." - and the chip has always hidden it behind a
-                hover, which is why a campaign could read "Running" at a glance
-                for half an hour while calling nobody. A campaign that IS
-                dialling says nothing extra; there is nothing to explain. */}
-            {!pause && health.tone !== 'good' && board?.health?.reason ? (
-              <span
-                className="src"
-                style={{
-                  maxWidth: 260,
-                  color: health.tone === 'crit' ? '#b42318' : '#b54708',
-                }}
-                title={board.health.reason}
-              >
-                {board.health.reason}
-              </span>
-            ) : null}
-            <span className="src num">
-              {num(board?.calls?.linesInUse)} call{num(board?.calls?.linesInUse) === 1 ? '' : 's'}{' '}
-              up
-              {/* Lines used against lines allowed. Shown only once the dialler
-                  reports a ceiling; an older engine sends none and the old
-                  wording stands rather than a made-up "of 0". */}
-              {num(board?.calls?.maxLines) > 0 ? ` of ${num(board?.calls?.maxLines)} lines` : ''} ·{' '}
-              {num(board?.agents?.idle)} idle of {num(board?.agents?.total)}
-            </span>
-          </div>
-        );
-      },
-    },
-    {
-      /* An unlabelled column of icons gives a reader nothing to go on, and the
-         header row looked like it simply ran out. Right-aligned to sit over the
-         buttons below it. */
-      header: () => <span style={{ display: 'block', textAlign: 'right' }}>Actions</span>,
-      accessorKey: 'action',
-      enableSorting: false,
-      cell: ({ row }: any) => {
-        const data = row?.original || {};
-        /* The window belongs to the campaign's own zone, not the reader's.
-           Comparing browser days refused a Start on the campaign's own first
-           day to anybody west of it, and printed the day before in the
-           sentence that said why (src/lib/campaign-dates campaignWindowDays). */
-        const days = campaignWindowDays(data);
-        const outOfWindow =
-          data?.campaignStatus === 'COMPLETED' || days.beforeStart || days.afterEnd;
-        const isExpired = days.afterEnd;
-        const canReschedule = data?.campaignStatus !== 'COMPLETED' && isExpired;
-        const isRunning = data?.campaignStatus === 'PROCESSING';
+  /* The stored figures are recomputed only when something asks. The socket
+     asks after every call; this asks for the rows on screen now. */
+  const refreshFigures = () => {
+    if (isRefreshingFigures) return;
+    setRefreshingFigures(true);
+    pageRows.forEach((row) => {
+      const id = String(row?._id || '');
+      if (!id) return;
+      mutateCampaignAnalytics({ campaignId: id });
+      queryClient.invalidateQueries({ queryKey: ['campaignOutcomeStates', id] });
+    });
+    setTimeout(() => setRefreshingFigures(false), 1500);
+  };
 
-        const windowText = days.windowText;
-        const say = (text: string) => handleAlert({ text, type: 'warning' });
-        const isCompleted = data?.campaignStatus === 'COMPLETED';
-        /* Every icon does something: the action when it can, a sentence
-           saying why not when it cannot. A greyed button with a tooltip that
-           never shows read as "broken". */
-        const act = (blocked: string | null, run: () => void) => () =>
-          blocked ? say(blocked) : run();
-        const startBlocked = isCompleted
-          ? 'This campaign is completed. Edit it to change the dates, or reschedule it.'
-          : outOfWindow
-            ? `The campaign window is ${windowText}. Edit the dates to start it now.`
-            : null;
-        const rescheduleBlocked = canReschedule
-          ? null
-          : isCompleted
-            ? 'A completed campaign cannot be rescheduled; make a new one.'
-            : 'Only a campaign past its end date can be rescheduled.';
-        /* An inbound line is always "running"; it can be edited or deleted as it is. */
-        const isInboundLine = String(data?.dialMethod).toUpperCase() === 'INBOUND';
-        const editBlocked =
-          isRunning && !isInboundLine ? 'Pause the campaign first, then edit it.' : null;
-        const deleteBlocked =
-          isRunning && !isInboundLine ? 'Pause the campaign first, then delete it.' : null;
-        const dim = (blocked: string | null) => (blocked ? { opacity: 0.45 } : undefined);
+  /* ── agents work from My campaigns ──────────────────────────────────── */
+  if (access.isAgent) {
+    return (
+      <CxPage>
+        <Denied
+          title="Campaigns are managed by supervisors and campaign managers"
+          text="Your campaigns are under My campaigns. Go on duty there and their calls will come to you."
+        />
+      </CxPage>
+    );
+  }
 
-        return (
-          <div className="rowacts" onClick={(event) => event.stopPropagation()}>
-            {/* No Join here on purpose. This list is where a campaign is set
-                up and operated - started, paused, rescheduled, edited. Taking
-                a campaign as an agent belongs to the Campaign Workspace, which
-                is where the join actually happens. */}
-            {campaignAccess?.pause && String(data?.dialMethod).toUpperCase() !== 'INBOUND' && (
-              <CustomTooltip
-                text={isRunning ? 'Pause campaign' : startBlocked || 'Start campaign'}
-                side="top"
-              >
-                <button
-                  type="button"
-                  className="mini ic"
-                  style={dim(isRunning ? null : startBlocked)}
-                  onClick={act(isRunning ? null : startBlocked, () => onPlayPause(data))}
-                >
-                  <Ic n={isRunning ? 'pause' : 'play'} size={12} />
-                </button>
-              </CustomTooltip>
-            )}
-            {campaignAccess?.summary && (
-              <CustomTooltip text="Open live board" side="top">
-                <button type="button" className="mini ic" onClick={() => openMonitor(data)}>
-                  <Ic n="eye" size={12} />
-                </button>
-              </CustomTooltip>
-            )}
-            {campaignAccess?.pause && (
-              <CustomTooltip text={rescheduleBlocked || 'Reschedule campaign'} side="top">
-                <button
-                  type="button"
-                  className="mini ic"
-                  style={dim(rescheduleBlocked)}
-                  onClick={act(rescheduleBlocked, () => onReSchedule(data))}
-                >
-                  <Ic n="cal" size={12} />
-                </button>
-              </CustomTooltip>
-            )}
-            {campaignAccess?.edit && (
-              <CustomTooltip text={editBlocked || 'Edit campaign'} side="top">
-                <button
-                  type="button"
-                  className="mini ic"
-                  style={dim(editBlocked)}
-                  onClick={act(editBlocked, () =>
-                    setDrawerState({ selectedCampaign: data, isModalOpen: true }),
-                  )}
-                >
-                  <Ic n="sliders" size={12} />
-                </button>
-              </CustomTooltip>
-            )}
-            {campaignAccess?.delete && (
-              <CustomTooltip text={deleteBlocked || 'Delete campaign'} side="top">
-                <button
-                  type="button"
-                  className="mini ic"
-                  style={dim(deleteBlocked)}
-                  onClick={act(deleteBlocked, () => setShowDeleteConfirmation(data))}
-                >
-                  <Ic n="trash" size={12} />
-                </button>
-              </CustomTooltip>
-            )}
-          </div>
-        );
-      },
-    },
-  ];
-  const KPI_CARDS = [
+  const KPIS: KpiItem[] = [
     {
-      key: 'live',
-      label: 'Live campaigns',
-      value: (
-        <>
-          {kpis.running}
-          <small> / {kpis.total}</small>
-        </>
-      ),
-      sub: `${kpis.paused} paused · ${kpis.scheduled} scheduled`,
+      label: 'Running now',
+      value: kpis.running,
+      small: `/ ${kpis.total}`,
+      sub: `${kpis.scheduled} scheduled · ${kpis.paused} paused`,
     },
     {
-      key: 'leads',
-      label: 'Leads assigned',
-      value: fmt(kpis.assigned),
-      sub: `${fmt(kpis.pending)} still callable`,
+      label: 'Need attention',
+      value: kpis.attention,
+      tone: kpis.attention ? 'warn' : undefined,
+      sub: 'waiting for agents or not ready',
     },
+    kpis.boards
+      ? {
+          label: 'Agents on duty',
+          value: kpis.onDuty,
+          small: kpis.people ? `/ ${kpis.people}` : undefined,
+          sub: 'signed in, across running campaigns',
+        }
+      : {
+          label: 'Agents on duty',
+          value: 'Not reported',
+          compact: true,
+          sub: 'shows while a campaign is running',
+        },
     {
-      key: 'dialed',
-      label: 'Dialled',
+      /* Not "Calls today": the stored figures count contacts called since
+         each campaign began, and nothing on this page counts by day. */
+      label: 'Contacts called',
       value: fmt(kpis.dialed),
-      sub: `${pct(kpis.dialed, kpis.assigned)}% of assigned`,
+      sub: `${fmt(kpis.answered)} reached a person`,
     },
     {
-      key: 'answered',
-      label: 'Answered',
-      value: `${pct(kpis.answered, kpis.dialed)}%`,
-      sub: `${fmt(kpis.answered)} connects`,
-      tone: 'good' as const,
-    },
-    {
-      key: 'noanswer',
-      label: 'No answer',
-      value: `${pct(kpis.noAnswer, kpis.dialed)}%`,
-      sub: fmt(kpis.noAnswer),
-    },
-    {
-      key: 'dnc',
-      label: 'DNC / blocked',
-      value: `${pct(kpis.dnc, kpis.dialed)}%`,
-      sub: fmt(kpis.dnc),
-      tone: kpis.dnc > 0 ? ('warnv' as const) : undefined,
+      label: 'Reach rate',
+      value: kpis.dialed ? `${Math.round((kpis.answered / kpis.dialed) * 100)}%` : 'No calls yet',
+      compact: !kpis.dialed,
+      sub: 'people reached ÷ contacts called',
     },
   ];
+
+  const truncated = num(listResult?.total) > allCampaigns.length;
 
   return (
-    <div className={`mcm-page cmp cmp-list${embedded ? ' embedded' : ''}`}>
-      <McmIconSprite />
-      <div className="page">
-        {!embedded && (
-          <div className="page-head">
-            <div>
-              <div className="eyebrow">Campaign · Outbound and inbound</div>
-              <h1>Campaigns</h1>
-              <p>
-                Every calling campaign on one line: outbound dialling with its contact outcomes and
-                agent load, and inbound lines where customers call the team. Open one to watch it
-                live.
-              </p>
-            </div>
-            <button className="btn ghost" type="button" onClick={() => navigate('/campaign/leads')}>
-              <Ic n="users" />
-              Lead groups
-            </button>
-            {campaignAccess?.add && (
-              <button
-                className="btn primary"
-                type="button"
+    <CxPage className="cx-cl">
+      {!embedded ? (
+        <PageHead
+          eyebrow="Campaign · outbound and inbound"
+          title="Campaigns"
+          desc={`${access.isOwner ? 'Every campaign in the company.' : 'Campaigns run by the teams you supervise.'} Open one to watch it live.`}
+          actions={
+            <>
+              <Btn icon={Users} onClick={() => navigate('/campaign/leads')}>
+                Contact lists
+              </Btn>
+              <Btn
+                icon={Plus}
+                tone="primary"
+                reason={gates.create}
                 onClick={() => setDrawerState({ selectedCampaign: null, isModalOpen: true })}
               >
-                <Ic n="plus" />
                 New campaign
-              </button>
-            )}
-          </div>
-        )}
+              </Btn>
+            </>
+          }
+        />
+      ) : null}
 
-        {!embedded && (
-          <div className="kpis">
-            {KPI_CARDS.map((kpi) => (
-              <div className={`kpi cmp-kpi is-${kpi.key}`} key={kpi.key}>
-                <div className="k">{kpi.label}</div>
-                <div className={`v num${kpi.tone ? ` ${kpi.tone}` : ''}`}>
-                  {isLoadingKpis ? (
-                    <span className="skel" style={{ display: 'block', width: 62, height: 24 }} />
-                  ) : (
-                    kpi.value
-                  )}
-                </div>
-                <div className="d">{kpi.sub}</div>
-              </div>
-            ))}
-          </div>
-        )}
+      {!embedded ? <Kpis items={KPIS} /> : null}
 
-        <div className="tbar">
-          <div className="cmp-search">
-            <Ic n="search" />
-            <input
-              placeholder="Search campaigns"
-              aria-label="Search campaigns"
-              value={search}
-              maxLength={50}
-              onChange={(event) => {
-                const value = event.target.value;
-                if (value.startsWith(' ')) return;
-                setSearch(value);
-              }}
-            />
-          </div>
-
-          <div className="cmp-segset" role="group" aria-label="Campaign status">
-          {STATUS_FILTERS.map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              className={`fchip cmp-seg cmp-seg-status${statusFilter === value ? ' on' : ''}`}
-              onClick={() => setStatusFilter(value)}
-            >
-              {/* The green dot is a live signal, not a decoration: it shows only
-                  while at least one campaign is actually running. A dot on an
-                  empty "Running" list read as an error (owner, 14 Sep). */}
-              {value === 'PROCESSING' && kpis.running > 0 ? <span className="dot green" /> : null}
-              {label}
-            </button>
-          ))}
-          </div>
-
-          <div className="cmp-segset" role="group" aria-label="Dialler mode">
-          {MODE_FILTERS.map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              className={`fchip cmp-seg cmp-seg-mode${modeFilter === value ? ' on' : ''}`}
-              onClick={() => setModeFilter(value)}
-            >
-              {label}
-            </button>
-          ))}
-          </div>
-        </div>
-
-        <div className="panel-card">
-          <div className="pc-head">
-            <h3>All campaigns</h3>
-            {Object.keys(liveBoards).length ? (
-              <span className="src live pc-right">
-                <Ic n="spark" size={10} />
-                live
-              </span>
-            ) : (
-              <span className="src pc-right">refreshes on change</span>
-            )}
-          </div>
-
-          <TableManager
-            {...{
-              columns,
-              fetcherKey: 'getCampaignListForPreview',
-              fetcherFn: campaignList,
-              emptyTablePlaceholder: 'No campaigns found',
-              descriptionEmptyTable: 'Create a campaign to start dialling',
-              getRowClassName: () => 'rowlink',
-              /* Clicking the row opens that campaign's board. Every
-                 interactive cell already stops propagation, so this only fires
-                 on the row itself. Gated by the same permission as the eye. */
-              ...(campaignAccess?.summary ? { onRowClick: openMonitor } : {}),
-              extraParams: {
-                ...(debouncedSearch ? { search: debouncedSearch } : {}),
-                filters: [
-                  ...(modeFilter !== 'ALL' ? [{ key: 'dialMethod', value: modeFilter }] : []),
-                  ...(statusFilter !== 'ALL'
-                    ? [{ key: 'campaignStatus', value: statusFilter }]
-                    : []),
-                ],
-                sort: { key: 'createdAt', desc: true },
-              },
-              customClass: 'w-full',
-            }}
-          />
-
-          <div className="pc-foot">
-            <OutcomeLegend />
-            <span className="pc-right">
-              Running campaigns show what is holding them back and how many calls are up. Open one
-              for the live board.
-            </span>
-          </div>
-        </div>
+      <div className="cx-toolbar">
+        <SearchBox value={search} onChange={setSearch} placeholder="Search campaigns" />
+        <Seg
+          label="Campaign state"
+          value={filter}
+          onChange={setFilter}
+          options={FILTERS.map(([value, label]) => ({ value, label }))}
+        />
       </div>
+
+      <Card
+        foot={
+          <>
+            <span>
+              {filtered.length} of {allCampaigns.length} campaign{allCampaigns.length === 1 ? '' : 's'} · updates live
+              {truncated ? ` · the newest ${LIST_LIMIT} are listed` : ''}
+            </span>
+            <span className="grow" />
+            <Btn
+              small
+              icon={RefreshCw}
+              disabled={isRefreshingFigures || !pageRows.length}
+              title="Recount the figures for the campaigns on this page"
+              onClick={refreshFigures}
+            >
+              {isRefreshingFigures ? 'Refreshing…' : 'Refresh figures'}
+            </Btn>
+            {pageCount > 1 ? (
+              <span className="cx-cl-pager">
+                <button
+                  type="button"
+                  className="cx-ib"
+                  aria-label="Previous page"
+                  title="Previous page"
+                  disabled={currentPage <= 1}
+                  onClick={() => setPage(currentPage - 1)}
+                >
+                  <ChevronLeft aria-hidden="true" />
+                </button>
+                <span>
+                  Page {currentPage} of {pageCount}
+                </span>
+                <button
+                  type="button"
+                  className="cx-ib"
+                  aria-label="Next page"
+                  title="Next page"
+                  disabled={currentPage >= pageCount}
+                  onClick={() => setPage(currentPage + 1)}
+                >
+                  <ChevronRight aria-hidden="true" />
+                </button>
+              </span>
+            ) : null}
+          </>
+        }
+      >
+        <div className="cx-tblwrap">
+          <table className="cx-tbl cx-cl-tbl">
+            <thead>
+              <tr>
+                <th>Campaign</th>
+                <th className="cx-cl-modecol">Mode</th>
+                <th>Team</th>
+                <th>Leads</th>
+                <th>Calls</th>
+                <th>Reached</th>
+                <th>Status</th>
+                <th style={{ textAlign: 'right' }}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {pageRows.map((row) => (
+                <CampaignRow
+                  key={String(row?._id)}
+                  row={row}
+                  siteName={siteNameOf(row?.siteId)}
+                  groupNames={groupNamesOf(row?.groupId)}
+                  board={liveBoardFor(row?._id)}
+                  gates={gates}
+                  onOpen={openMonitor}
+                  onPlayPause={onPlayPause}
+                  onReschedule={onReschedule}
+                  onEdit={(data) => setDrawerState({ selectedCampaign: data, isModalOpen: true })}
+                  onDelete={setDeleteTarget}
+                  onMembers={(members) => setModalState({ open: true, type: 'People on this campaign', data: members })}
+                  onCallLogs={handleNavigateToCallLogs}
+                />
+              ))}
+              {!pageRows.length ? (
+                <tr>
+                  <td colSpan={8} className="empty">
+                    {isLoading ? (
+                      'Loading campaigns…'
+                    ) : isError ? (
+                      'The campaigns could not be loaded. Try again in a moment.'
+                    ) : allCampaigns.length ? (
+                      'No campaigns in this view.'
+                    ) : (
+                      <span className="cx-cl-first">
+                        <Volume2 className="cx-i" aria-hidden="true" />
+                        No campaigns yet. Create one to start dialling.
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              ) : null}
+            </tbody>
+          </table>
+        </div>
+      </Card>
 
       {drawerState?.isModalOpen && (
         <SideDrawer
           isOpen={drawerState?.isModalOpen}
           title={
             drawerState?.selectedCampaign
-              ? /* The mode belongs in the title: the owner opened campaign
-                   after campaign without being told which dialler each one
-                   used. Only added when the row actually carries it - the
-                   drawer says it again, from the campaign's own record. */
-                `Update (${drawerState?.selectedCampaign?.name}${
+              ? `Edit ${drawerState?.selectedCampaign?.name || 'campaign'}${
                   dialModeLabel(drawerState?.selectedCampaign?.dialMethod)
                     ? ` · ${dialModeLabel(drawerState?.selectedCampaign?.dialMethod)}`
                     : ''
-                })`
-              : 'Add Campaign'
+                }`
+              : 'New campaign'
           }
           isTab={false}
           enableResponsive
@@ -1177,21 +1000,42 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
         <AgentDetailsModal modalState={modalState} setModalState={setModalState} />
       )}
 
-      {!!showDeleteConfirmation && (
-        <AlertConfirm
-          {...{
-            apiLoading: isPendingDeleteCampaign,
-            onConfirm: () => mutateDeleteCampaign(showDeleteConfirmation?._id),
-            open: !!showDeleteConfirmation,
-            setOpen: () => setShowDeleteConfirmation(null),
-          }}
-        />
-      )}
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => (isPendingDeleteCampaign ? undefined : setDeleteTarget(null))}
+        title={`Delete ${deleteTarget?.name || 'this campaign'}?`}
+        icon={Trash2}
+        width={480}
+        foot={
+          <>
+            <Btn disabled={isPendingDeleteCampaign} onClick={() => setDeleteTarget(null)}>
+              Keep it
+            </Btn>
+            <Btn
+              tone="danger"
+              icon={Trash2}
+              disabled={isPendingDeleteCampaign}
+              onClick={() => deleteTarget && mutateDeleteCampaign(deleteTarget._id)}
+            >
+              {isPendingDeleteCampaign ? 'Deleting…' : 'Delete campaign'}
+            </Btn>
+          </>
+        }
+      >
+        <p className="cx-cl-p">
+          The campaign and its settings are removed. This can&rsquo;t be undone.
+        </p>
+        <p className="cx-cl-p">
+          If one of its numbers sends calls to this campaign, that number&rsquo;s own rule is put
+          back first.
+        </p>
+      </Modal>
+
       {startConfirm ? (
         <StartPreflight
           campaign={startConfirm}
-          /* The engine's own board when it has one, so the panel counts the
-             contacts and the people the dialer counts, not a second opinion. */
+          /* The engine's own board when it has one, so the panel counts what
+             the dialler counts. */
           board={liveBoardFor(startConfirm?._id)}
           open
           loading={isTogglingStatus}
@@ -1202,7 +1046,7 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
           }}
         />
       ) : null}
-    </div>
+    </CxPage>
   );
 };
 

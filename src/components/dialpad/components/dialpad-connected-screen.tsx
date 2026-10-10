@@ -5,6 +5,7 @@ import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import {
   ArrowRightLeft,
+  CalendarClock,
   Circle,
   FileText,
   Keyboard,
@@ -18,6 +19,7 @@ import {
   UserPlus,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import type { DialpadMaxiTab } from './dialpad-maxi-side-panel';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -46,7 +48,40 @@ type DialpadConnectedScreenProps = {
   isMuted: boolean;
   isSpeakerOn: boolean;
   onOpenMaxiTab: (tab: DialpadMaxiTab) => void;
+  /** The full-page campaign call screen: the controls are drawn as the
+      prototype's dock (campaign-call-screen.css). Same actions, same rules. */
+  fullPage?: boolean;
 };
+
+type DockActionProps = {
+  label: string;
+  icon: ReactNode;
+  onClick: () => void;
+  pressed?: boolean;
+  /** Why it can't be used now; a non-empty reason disables it. */
+  reason?: string;
+  tone?: 'mute' | 'hold' | 'rec';
+};
+
+/* One key of the campaign call screen's dock. aria-disabled rather than
+   `disabled`, like ConnectedAction, so the app-wide disabled-button rule does
+   not paint it as a grey slab; the reason is its tooltip. */
+const DockAction = ({ label, icon, onClick, pressed, reason, tone }: DockActionProps) => (
+  <button
+    type="button"
+    className={`cx-dial-dk${pressed && tone ? ` t-${tone}` : ''}`}
+    aria-pressed={pressed === undefined ? undefined : pressed}
+    aria-disabled={reason ? true : undefined}
+    title={reason || label}
+    onClick={() => {
+      if (reason) return;
+      onClick();
+    }}
+  >
+    {icon}
+    <span>{label}</span>
+  </button>
+);
 
 type ConnectedActionProps = {
   label: string;
@@ -148,11 +183,12 @@ const DialpadConnectedScreen = ({
   isMuted,
   isSpeakerOn,
   onOpenMaxiTab,
+  fullPage = false,
 }: DialpadConnectedScreenProps) => {
   const { user } = useUser();
   const { features } = useCompanyFeatures();
   const { sentimentData = {} } = useSocketEvents();
-  const { sessions, sendDtmf, activeCampaign, activeSpeakFirstTarget, handleTransfer } =
+  const { sessions, sendDtmf, activeCampaign, activeSpeakFirstTarget, handleTransfer, patchSession } =
     useDialpad();
   const advanceCallManagementAccess =
     features?.plan_features?.advance_call_management?.access || {};
@@ -162,7 +198,7 @@ const DialpadConnectedScreen = ({
   // const canShowAiAssistAction = HIDE_AI_ASSIST || Boolean(features?.plan_features?.ai?.IS_SHOW);
 
   const [activePanel, setActivePanel] = useState<
-    'transfer' | 'merge' | 'conference-members' | 'add-user' | 'dtmf' | null
+    'transfer' | 'merge' | 'conference-members' | 'add-user' | 'dtmf' | 'callback' | null
   >(null);
   const [recordingOverrideBySession, setRecordingOverrideBySession] = useState<
     Record<string, boolean>
@@ -399,18 +435,164 @@ const DialpadConnectedScreen = ({
   }, [sessionForStatus?.id, sessionForStatus?.status, sessions]);
   const transferNowTarget = String(activeSpeakFirstTarget || '').trim();
   const canTransferNow = Boolean(transferNowTarget && canOpenMergePanel);
+  /* The campaign call screen's dock - the same actions as the round keys
+     below, with the same rules, laid out as the prototype's bar. Transfer,
+     Add and Keypad stay unavailable on campaign and queue calls, exactly as
+     the round keys hide them; here they say so instead of vanishing. */
+  const isRingingOut = ['connecting', 'ringing', 'calling', 'progress'].includes(sessionStatus);
+  const lockedReason = shouldLockConnectedActions ? 'Not available while monitoring a call' : '';
+  const liveReason = !isSessionConnected ? 'Available once the call connects' : lockedReason;
+  const campaignOnlyReason = isCampaignOrQueueCall
+    ? 'Not available on campaign calls yet'
+    : shouldShowMergeAction
+      ? 'Finish or merge the other call first'
+      : liveReason;
+  const recordReason = liveReason || (!canToggleRecording ? (isRecordingVisible ? 'Recorded by the campaign — it can’t be paused here' : 'Recording isn’t switched on for this call') : '');
+  const dialedNumber = String(sessionForStatus?.remoteNumber || sessionForStatus?.extension || '').trim();
+  const dock = (
+    <div className={`cx-dial-calldock${isRingingOut ? ' is-ringing' : ''}`}>
+      {isRingingOut ? (
+        <>
+          <span className="cx-dial-dtxt">
+            Ringing <b className="cx-dial-mono">{dialedNumber || 'the customer'}</b>…
+          </span>
+          <button type="button" className="cx-dial-dbtn end" onClick={onEndCall}>
+            <FaPhone className="-rotate-[135deg] h-4 w-4" />
+            Cancel
+          </button>
+        </>
+      ) : (
+        <>
+          <DockAction
+            label={isMuted ? 'Unmute' : 'Mute'}
+            icon={isMuted ? <MicOff /> : <Mic />}
+            pressed={isMuted}
+            tone="mute"
+            reason={liveReason}
+            onClick={onMuteToggle}
+          />
+          {!isConferenceSession ? (
+            <DockAction
+              label={isHold ? 'Resume' : 'Hold'}
+              icon={isHold ? <PlayCircle /> : <PauseCircle />}
+              pressed={isHold}
+              tone="hold"
+              reason={liveReason}
+              onClick={onHoldToggle}
+            />
+          ) : null}
+          <DockAction
+            label={isSpeakerOn ? 'Speaker' : 'Speaker off'}
+            icon={isSpeakerOn ? <Volume2 /> : <VolumeX />}
+            pressed={!isSpeakerOn}
+            reason={liveReason}
+            onClick={onSpeakerToggle}
+          />
+          {/* The prototype's keypad: tones the customer hears, for their phone
+              menus and PINs - the same panel and sendDtmf the phone uses. */}
+          <DockAction
+            label="Keypad"
+            icon={<Keyboard />}
+            pressed={activePanel === 'dtmf'}
+            reason={liveReason}
+            onClick={() => setActivePanel(activePanel === 'dtmf' ? null : 'dtmf')}
+          />
+          <span className="cx-dial-dksep" aria-hidden="true" />
+          <DockAction
+            label="Transfer"
+            icon={<ArrowRightLeft />}
+            reason={campaignOnlyReason}
+            onClick={() => setActivePanel('transfer')}
+          />
+          <DockAction
+            label="Add"
+            icon={<UserPlus />}
+            reason={isCampaignOrQueueCall ? 'Not available on campaign calls yet' : liveReason}
+            onClick={() => openAddUserPanel()}
+          />
+          {shouldShowMergeAction && !isCampaignOrQueueCall ? (
+            <DockAction
+              label="Merge"
+              icon={<MergeIcon />}
+              reason={!canOpenMergePanel ? 'Both calls must be connected' : lockedReason}
+              onClick={() => setActivePanel('merge')}
+            />
+          ) : null}
+          <span className="cx-dial-dksep" aria-hidden="true" />
+          {shouldShowRecordAction && canShowRecordingAction ? (
+            <DockAction
+              label={isRecordingVisible ? (canToggleRecording ? 'Pause rec' : 'Recording') : 'Record'}
+              icon={<Circle />}
+              pressed={isRecordingVisible}
+              tone="rec"
+              reason={recordReason}
+              onClick={() => {
+                if (!sessionForStatus?.id) return;
+                const shouldStartRecording = !isRecordingVisible;
+                sendDtmf(sessionForStatus.id, shouldStartRecording ? '*2' : '*3');
+                setRecordingOverrideBySession((previousState) => ({
+                  ...previousState,
+                  [sessionForStatus.id]: shouldStartRecording,
+                }));
+              }}
+            />
+          ) : null}
+          {isCampaignOrQueueCall ? (
+            /* The prototype's Callback key. The booking itself is the
+               wrap-up's (it is saved with the outcome); pressing this during
+               the call makes the wrap-up open with the booking already up. */
+            <DockAction
+              label={session?.callbackRequested ? 'Callback ✓' : 'Callback'}
+              icon={<CalendarClock />}
+              pressed={Boolean(session?.callbackRequested) || activePanel === 'callback'}
+              reason={lockedReason}
+              onClick={() => {
+                if (!session?.id) return;
+                /* The campaign call screen asks first, in the prototype's
+                   sheet; the floating dialer has no dock and never gets here. */
+                if (fullPage) {
+                  setActivePanel(activePanel === 'callback' ? null : 'callback');
+                  return;
+                }
+                patchSession(session.id, { callbackRequested: !session.callbackRequested });
+              }}
+            />
+          ) : null}
+          {/* Notes and Transcript are tabs on the right of this screen, one
+              press away, so the dock keeps to the prototype's keys. */}
+          <span className="cx-dial-grow" />
+          <button type="button" className="cx-dial-dbtn end" onClick={onEndCall}>
+            <FaPhone className="-rotate-[135deg] h-4 w-4" />
+            {isConferenceSession ? 'Leave call' : 'End call'}
+          </button>
+        </>
+      )}
+    </div>
+  );
+
   return (
-    <div className="flex h-full min-h-0 flex-col w-full">
-      <div className="mb-1 ">
-        <DialpadSessionSummaryCard
-          session={sessionForStatus}
-          onConferenceMembersClick={
-            sessionForStatus?.conferenceData
-              ? () => setActivePanel('conference-members')
-              : undefined
-          }
-        />
-      </div>
+    <div
+      className={
+        fullPage
+          ? `cx-dial-incall flex h-full min-h-0 flex-col w-full${activePanel && activePanel !== 'dtmf' && activePanel !== 'callback' ? ' has-panel' : ''}`
+          : 'flex h-full min-h-0 flex-col w-full'
+      }
+    >
+      {/* On the campaign call screen the customer card above already names
+          the person and shows the call's state; the summary stays only for a
+          conference, where it lists who is on the call. */}
+      {!fullPage || isConferenceSession ? (
+        <div className="mb-1 ">
+          <DialpadSessionSummaryCard
+            session={sessionForStatus}
+            onConferenceMembersClick={
+              sessionForStatus?.conferenceData
+                ? () => setActivePanel('conference-members')
+                : undefined
+            }
+          />
+        </div>
+      ) : null}
 
       {activePanel === 'transfer' ? (
         <div className="min-h-0 flex-1 overflow-hidden pr-1">
@@ -436,7 +618,7 @@ const DialpadConnectedScreen = ({
         <div className="min-h-0 flex-1 overflow-hidden pr-1">
           <DialpadConferenceMembersList session={sessionForStatus} onBack={closeActivePanel} />
         </div>
-      ) : activePanel === 'dtmf' ? (
+      ) : activePanel === 'dtmf' && !fullPage ? (
         <div className="min-h-0 flex-1 overflow-hidden pr-1">
           <DialpadDTMFPanel
             session={sessionForStatus}
@@ -459,7 +641,79 @@ const DialpadConnectedScreen = ({
               onOpenConferenceMembers={() => setActivePanel('conference-members')}
             />
           </div>
-          <div className="xl:mt-4 grid grid-cols-3 gap-x-1.5 gap-y-1.5 px-0.5 max-[380px]:gap-x-1 max-[380px]:gap-y-1 sm:gap-x-2.5 sm:gap-y-2 sm:px-2 md:gap-x-3 md:gap-y-2.5 md:px-3 md:mt-3 w-full mx-auto">
+          {/* The campaign call screen's keypad is the prototype's sheet: it
+              floats over the stage and the dock stays where it is. */}
+          {fullPage && activePanel === 'dtmf' ? (
+            <div className="cx-dial-sheet" role="dialog" aria-label="Keypad">
+              <DialpadDTMFPanel
+                fullPage
+                session={sessionForStatus}
+                onBack={closeActivePanel}
+                onSendDtmf={(value) => {
+                  if (!sessionForStatus?.id) return;
+                  sendDtmf(sessionForStatus.id, value);
+                }}
+              />
+            </div>
+          ) : null}
+          {/* The prototype's "Book a callback" sheet. The booking is made in
+              the wrap-up and saved with the outcome (so a dropped call cannot
+              lose it); this marks the call so the wrap-up opens with it up. */}
+          {fullPage && activePanel === 'callback' ? (
+            <div className="cx-dial-sheet cx-dial-cbsheet" role="dialog" aria-label="Book a callback">
+              <div className="cx-dial-shh">
+                <CalendarClock aria-hidden="true" />
+                <b>Book a callback</b>
+                <button
+                  type="button"
+                  className="cx-dial-ib"
+                  aria-label="Close"
+                  onClick={closeActivePanel}
+                >
+                  <X />
+                </button>
+              </div>
+              <p className="cx-dial-cbtext">
+                {session?.callbackRequested
+                  ? 'A callback is marked for this call. Your wrap-up opens with the booking up: pick the day and time there, and it is saved with the outcome.'
+                  : 'Pick the day, the time and who calls back in your wrap-up — it is saved with the outcome, so it cannot be lost if the call drops. Mark it now and the wrap-up opens with it up.'}
+              </p>
+              <div className="cx-dial-shf">
+                {session?.callbackRequested ? (
+                  <button
+                    type="button"
+                    className="cx-dial-btn"
+                    onClick={() => {
+                      if (session?.id) patchSession(session.id, { callbackRequested: false });
+                      closeActivePanel();
+                    }}
+                  >
+                    Don’t book one
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="cx-dial-btn primary"
+                    onClick={() => {
+                      if (session?.id) patchSession(session.id, { callbackRequested: true });
+                      closeActivePanel();
+                    }}
+                  >
+                    <CalendarClock aria-hidden="true" />
+                    Book it in the wrap-up
+                  </button>
+                )}
+                <button type="button" className="cx-dial-btn" onClick={closeActivePanel}>
+                  Close
+                </button>
+              </div>
+            </div>
+          ) : null}
+          {fullPage ? dock : null}
+          <div
+            /* The campaign call screen draws these as its dock (above). */
+            style={fullPage ? { display: 'none' } : undefined}
+            className="xl:mt-4 grid grid-cols-3 gap-x-1.5 gap-y-1.5 px-0.5 max-[380px]:gap-x-1 max-[380px]:gap-y-1 sm:gap-x-2.5 sm:gap-y-2 sm:px-2 md:gap-x-3 md:gap-y-2.5 md:px-3 md:mt-3 w-full mx-auto">
             {!isConferenceSession ? (
               <ConnectedAction
                 label="Hold"

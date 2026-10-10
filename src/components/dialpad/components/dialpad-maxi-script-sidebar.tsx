@@ -1,7 +1,9 @@
 import Loader from '@/components/custom/loader';
-import { scriptValuesFromCall } from '@/lib/script-variables';
-import { pagesOf } from '@/lib/script-pages';
+import { resolveScriptNodes, scriptValuesFromCall, type ScriptVariableValues } from '@/lib/script-variables';
+import { nextPageId, pagesOf, type ScriptPage } from '@/lib/script-pages';
 import ScriptPagesViewer from '@/components/custom/script-pages-viewer';
+import TextEditor from '@/components/custom/text-editor';
+import { Check } from 'lucide-react';
 import {
   scriptInputsIn,
   validateScriptAnswers,
@@ -36,6 +38,203 @@ type DialpadMaxiScriptSidebarProps = {
   /* The disposition the agent has chosen so far on this call: a page can
      send the call to another page on the strength of it. */
   disposition?: string | null;
+  /* The full-page campaign call screen: the same pages drawn as the
+     prototype's numbered steps. */
+  fullPage?: boolean;
+  /* No call yet: the steps are listed to read ahead, none is open.
+     'waiting' - nobody on screen; 'preview' - a lead is on screen. */
+  readAhead?: 'waiting' | 'incoming' | 'preview' | null;
+};
+
+/* The words of a page, flattened, for the one-line summary of a step that
+   is not the open one. */
+const plainText = (nodes: unknown): string => {
+  const out: string[] = [];
+  const walk = (node: any) => {
+    if (Array.isArray(node)) {
+      node.forEach(walk);
+      return;
+    }
+    if (!node || typeof node !== 'object') return;
+    if (typeof node.text === 'string') out.push(node.text);
+    if (Array.isArray(node.children)) {
+      node.children.forEach(walk);
+      if (node.type && node.type !== 'text') out.push(' ');
+    }
+  };
+  walk(nodes);
+  return out.join('').replace(/\s+/g, ' ').trim();
+};
+
+/* The script as the prototype's steps: a progress bar, every step on the
+   path numbered, the open one with its words, its questions and its choices,
+   and Back / Skip step under them. The path and every rule are the page
+   reader's (ScriptPagesViewer): Next follows a choice made here, then the
+   call's disposition, then the following page - so a step for the other
+   branch is never listed. Answers go through the same scriptRun. */
+const ScriptSteps = ({
+  title,
+  pages,
+  values,
+  disposition,
+  resetKey,
+  scriptRun,
+  readAhead,
+}: {
+  title: string;
+  pages: ScriptPage[];
+  values: ScriptVariableValues;
+  disposition?: string | null;
+  resetKey: string;
+  scriptRun: ScriptRun | null;
+  readAhead: 'waiting' | 'incoming' | 'preview' | null;
+}) => {
+  const [trail, setTrail] = useState<string[]>([]);
+  const [choice, setChoice] = useState<string | null>(null);
+  useEffect(() => {
+    setTrail(pages[0] ? [pages[0].id] : []);
+    setChoice(null);
+  }, [resetKey, pages]);
+
+  const currentId = trail[trail.length - 1] || pages[0]?.id || '';
+  /* The steps still ahead on this path, as Next would walk them now. */
+  const steps = useMemo(() => {
+    const path = trail.length ? [...trail] : currentId ? [currentId] : [];
+    const seen = new Set(path);
+    let id: string | null = currentId;
+    for (let guard = 0; guard < 40 && id; guard += 1) {
+      const next = nextPageId(pages, id, { choice: null, disposition });
+      if (!next || seen.has(next)) break;
+      path.push(next);
+      seen.add(next);
+      id = next;
+    }
+    return path;
+  }, [trail, currentId, pages, disposition]);
+  const at = Math.max(0, (trail.length || 1) - 1);
+  const current = pages.find((page) => page.id === currentId) || pages[0];
+  const targetId = current ? nextPageId(pages, current.id, { choice, disposition }) : null;
+  const [finished, setFinished] = useState(false);
+  useEffect(() => setFinished(false), [resetKey]);
+
+  const goTo = (id: string | null) => {
+    if (!id) return;
+    setTrail((prev) => [...prev, id]);
+    setChoice(null);
+  };
+  const goBack = () => {
+    if (finished) {
+      setFinished(false);
+      return;
+    }
+    setTrail((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
+    setChoice(null);
+  };
+  const advance = () => {
+    if (targetId) goTo(targetId);
+    else setFinished(true);
+  };
+  const pick = (label: string) => {
+    setChoice(label);
+    const id = current ? nextPageId(pages, current.id, { choice: label, disposition }) : null;
+    if (id) goTo(id);
+  };
+
+  if (!current) return null;
+  const live = !readAhead;
+  const total = steps.length;
+  const done = finished ? total : at;
+  return (
+    <div className="cx-dial-scr">
+      <div className="cx-dial-scrh">
+        <b>{title}</b>
+        <span>{finished ? 'Complete' : `Step ${at + 1} of ${total}`}</span>
+      </div>
+      <div className="cx-dial-sprog" aria-hidden="true">
+        <i style={{ width: `${total ? Math.min(100, (done / total) * 100) : 0}%` }} />
+      </div>
+      {readAhead ? (
+        <p className="cx-dial-scrnote">
+          {readAhead === 'waiting'
+            ? 'Opens step by step when someone answers. Here’s what you’ll cover:'
+            : readAhead === 'incoming'
+              ? 'Opens step by step when someone calls. Here’s what you’ll cover:'
+              : 'Read ahead now — answers can be picked once the call connects.'}
+        </p>
+      ) : null}
+      <div className="cx-dial-steps">
+        {steps.map((id, index) => {
+          const page = pages.find((item) => item.id === id);
+          if (!page) return null;
+          const isOn = live && !finished && index === at;
+          const isDone = live && (finished ? index <= at : index < at);
+          const words = plainText(resolveScriptNodes(page.body, values));
+          return (
+            <div
+              key={`${id}-${index}`}
+              className={`cx-dial-stp${isOn ? ' on' : ''}${isDone ? ' done' : ''}`}
+            >
+              <div className="cx-dial-stn">{isDone ? <Check aria-hidden="true" /> : index + 1}</div>
+              <div className="cx-dial-stb">
+                <small>{page.title || `Step ${index + 1}`}</small>
+                {isOn ? (
+                  <>
+                    <div className="cx-dial-stbody">
+                      <TextEditor
+                        key={`${resetKey}-${page.id}-${trail.length}`}
+                        initialValue={resolveScriptNodes(page.body, values)}
+                        readOnly={true}
+                        maxHeight="h-auto text-[13.5px]"
+                        scriptRun={scriptRun}
+                      />
+                    </div>
+                    {page.choices.length ? (
+                      <div className="cx-dial-opts">
+                        {page.choices.map((label) => (
+                          <button
+                            key={label}
+                            type="button"
+                            className={`cx-dial-chip2${choice === label ? ' on' : ''}`}
+                            onClick={() => pick(label)}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <button type="button" className="cx-dial-chip2 on" onClick={advance}>
+                        Done — next
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <b>{words || 'No words on this step'}</b>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {finished ? (
+        <p className="cx-dial-scrdone">
+          <Check aria-hidden="true" />
+          <span>
+            <b>Script complete.</b> Your answers are saved with the outcome.
+          </span>
+        </p>
+      ) : null}
+      {live ? (
+        <div className="cx-dial-stnav">
+          <button type="button" className="cx-dial-btn" onClick={goBack} disabled={!finished && trail.length <= 1}>
+            Back
+          </button>
+          <button type="button" className="cx-dial-btn primary" onClick={advance} disabled={finished}>
+            {targetId ? 'Skip step' : 'Finish'}
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
 };
 
 type ScriptNode = {
@@ -111,6 +310,8 @@ const DialpadMaxiScriptSidebar = ({
   sessionId,
   call,
   disposition,
+  fullPage = false,
+  readAhead = null,
 }: DialpadMaxiScriptSidebarProps) => {
   const normalizedScriptId = String(scriptId || '').trim();
 
@@ -198,6 +399,34 @@ const DialpadMaxiScriptSidebar = ({
     () => ({ answers, onAnswer, values: callValues, problems }),
     [answers, onAnswer, callValues, problems],
   );
+
+  if (fullPage) {
+    return (
+      <section className="cx-dial-scrwrap" aria-label="Script">
+        {!normalizedScriptId ? (
+          <p className="cx-dial-empty">No script assigned.</p>
+        ) : isScriptLoading ? (
+          <div className="cx-dial-empty">
+            <Loader variant="blue" />
+          </div>
+        ) : isScriptError ? (
+          <p className="cx-dial-empty">{scriptErrorText}</p>
+        ) : hasScriptContent ? (
+          <ScriptSteps
+            title={scriptTitle}
+            pages={pages}
+            values={callValues}
+            disposition={disposition}
+            resetKey={`${sessionId || 'session'}-${normalizedScriptId}`}
+            scriptRun={readAhead ? null : scriptRun}
+            readAhead={readAhead}
+          />
+        ) : (
+          <p className="cx-dial-empty">Script content not available.</p>
+        )}
+      </section>
+    );
+  }
 
   return (
     <aside className="h-full min-h-0 rounded-2xl border border-ucass-active-bg bg-white p-2.5">

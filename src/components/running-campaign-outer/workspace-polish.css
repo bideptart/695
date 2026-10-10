@@ -1,911 +1,564 @@
 /* ============================================================
-   Campaign Workspace (/campaign/my-campaigns and /my-campaigns) - visual polish.
+   Campaign workspace / My campaigns (/campaign/my-campaigns and /my-campaigns)
+   - the owner's campaigns-role prototype (scrWorkspace, round 15 join card).
 
-   Styling only. Every hook is a class name added to the existing markup in
-   my-campaigns-list-standalone.tsx and campaign-leave-dialog.tsx; nothing here
-   changes what a control does or what data it shows.
+   Built on the Campaign area's shared pieces (src/pages/auto-dialer/shared/
+   cx.tsx + cx.css). Everything here is prefixed `cx-ws-` and scoped under
+   `.cx`, except the microphone dialog, which is still the app's own Dialog
+   and keeps its `.mcm-ws-mic` hook.
 
-   Scope: the workspace renders inside the campaign area AND on the standalone
-   /my-campaigns route outside it, so everything hangs off the component's own
-   root, `section.mcm-workspace`. Pieces that portal to <body> carry their own
-   root class: `.mcm-ws-pop` (analytics popover), `.mcm-ws-mic` (microphone
-   dialog) and `.mcm-ws-leave` (leave dialog).
-
-   Tokens: inside the campaign area the workspace reads that area's `.mcm-page`
-   variables. Outside it (the standalone route, and the portals) it reads the
-   app-wide `--mcm-*` tokens from index.css. Both sets carry the same palette
-   and both follow the per-brand accent lock, so nothing here hard-codes the
-   brand blue. (The bare `--accent` name cannot be used outside `.mcm-page`:
-   the shadcn theme defines it on :root as a light grey.)
-
-   `section.mcm-workspace` (0,1,1) is deliberate: the `.mcm-page` compatibility
-   layer restyles utilities such as `.bg-white` at (0,2,0), and a plain
-   `.mcm-workspace .x` would tie with it and depend on stylesheet order.
+   Tokens: inside the Campaign area `.cx` reads the area's `.mcm-page`
+   variables. The same screen is also routed at /my-campaigns, OUTSIDE that
+   area, where `--surface`, `--line` and friends do not exist and the bare
+   `--accent` is the shadcn theme's light grey. There the `--cx-*` set is
+   pointed at the app-wide `--mcm-*` tokens from index.css, which carry the
+   same palette, the per-brand accent and a dark variant.
    ============================================================ */
 
-section.mcm-workspace,
-.mcm-ws-pop,
-.mcm-ws-mic,
-.mcm-ws-leave {
-  --ws-accent: var(--mcm-accent);
-  --ws-accent-ink: var(--mcm-accent-ink);
-  --ws-accent-wash: var(--mcm-accent-wash);
-  --ws-accent-edge: var(--mcm-accent-edge);
-
-  --ws-ink: var(--mcm-ink);
-  --ws-ink-2: var(--mcm-ink-2);
-  --ws-ink-3: var(--mcm-ink-3);
-  --ws-ink-4: var(--mcm-ink-4);
-
-  --ws-line: var(--mcm-line);
-  --ws-line-2: var(--mcm-line-2);
-
-  --ws-surface: var(--mcm-surface);
-  --ws-surface-2: var(--mcm-surface-2);
-  --ws-surface-3: var(--mcm-surface-3);
-
-  --ws-success: var(--mcm-live);
-  --ws-success-wash: var(--mcm-live-wash);
-  --ws-warn: var(--mcm-warn);
-  --ws-warn-wash: var(--mcm-warn-wash);
-  --ws-danger: var(--mcm-crit);
-  --ws-danger-wash: var(--mcm-crit-wash);
+.cx.cx-ws:not(.mcm-page .cx-ws) {
+  --cx-bg: var(--mcm-surface-2);
+  --cx-surface: var(--mcm-surface);
+  --cx-surface-2: var(--mcm-surface-2);
+  --cx-sunken: var(--mcm-surface-3);
+  --cx-line: var(--mcm-line);
+  --cx-ink: var(--mcm-ink);
+  --cx-ink-2: var(--mcm-ink-2);
+  --cx-ink-3: var(--mcm-ink-3);
+  --cx-ink-4: var(--mcm-ink-4);
+  --cx-accent: var(--mcm-accent);
+  --cx-accent-2: var(--mcm-accent-ink);
+  --cx-accent-bg: var(--mcm-accent-wash);
+  --cx-accent-edge: var(--mcm-accent-edge);
+  --cx-ok: var(--mcm-live);
+  --cx-ok-bg: var(--mcm-live-wash);
+  --cx-warn: var(--mcm-warn);
+  --cx-warn-bg: var(--mcm-warn-wash);
+  --cx-bad: var(--mcm-crit);
+  --cx-bad-bg: var(--mcm-crit-wash);
+  background: var(--mcm-surface-2);
 }
 
-/* Inside the campaign area. (The leave dialog keeps the --mcm-* set: `.mcm-dialog`
-   carries a token block of its own that the brand lock does not reach.) */
-.mcm-page section.mcm-workspace {
-  --ws-accent: var(--accent);
-  --ws-accent-ink: var(--accent-ink);
-  --ws-accent-wash: var(--accent-wash);
-  --ws-accent-edge: var(--accent-edge);
-
-  --ws-ink: var(--ink);
-  --ws-ink-2: var(--ink-2);
-  --ws-ink-3: var(--ink-3);
-  --ws-ink-4: var(--ink-4);
-
-  --ws-line: var(--line);
-  --ws-line-2: var(--line-2);
-
-  --ws-surface: var(--surface);
-  --ws-surface-2: var(--surface-2);
-  --ws-surface-3: var(--surface-3);
-
-  --ws-success: var(--live);
-  --ws-success-wash: var(--live-wash);
-  --ws-warn: var(--warn);
-  --ws-warn-wash: var(--warn-wash);
-  --ws-danger: var(--crit);
-  --ws-danger-wash: var(--crit-wash);
+/* The same screen at /my-campaigns, outside the Campaign area: there the
+   column it sits in neither stretches it nor scrolls, so it does both itself.
+   (Inside the area cx.css's `.mcm-campaign-area .cx.cx-page` rule does it.) */
+.cx.cx-ws:not(.mcm-campaign-area .cx-ws) {
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
-/* Derived values, the same in both places. */
-section.mcm-workspace,
-.mcm-ws-pop,
-.mcm-ws-mic,
-.mcm-ws-leave {
-  --ws-line-strong: #cfd8e6;
-  --ws-success-edge: #b5e6de;
-  --ws-warn-edge: #f3d6a8;
-  --ws-danger-edge: #f5c6c6;
-  --ws-call: #16a34a;
-  --ws-call-ink: #15803d;
-
-  --ws-shadow-sm: 0 1px 2px rgba(13, 21, 38, 0.06);
-  --ws-shadow-card: 0 1px 2px rgba(13, 21, 38, 0.06), 0 14px 32px -18px rgba(13, 21, 38, 0.18);
-  --ws-shadow-lift: 0 2px 4px rgba(13, 21, 38, 0.06), 0 18px 36px -18px rgba(13, 21, 38, 0.26);
-  --ws-ring: 0 0 0 3px color-mix(in srgb, var(--ws-accent) 18%, transparent);
-  --ws-glow: color-mix(in srgb, var(--ws-accent) 60%, transparent);
+/* ---- join card ("You are working on" / "Pick a campaign to start") ---- */
+.cx .cx-ws-join {
+  margin-bottom: 14px;
 }
-
-/* ---- page frame ---- */
-section.mcm-workspace {
-  background:
-    radial-gradient(120% 60% at 50% 0%, color-mix(in srgb, var(--ws-accent) 5%, transparent), transparent 60%),
-    var(--ws-surface-2);
-  color: var(--ws-ink);
+.cx .cx-ws-join.on {
+  border-color: var(--cx-accent-edge);
+  background: linear-gradient(180deg, var(--cx-accent-bg), var(--cx-surface) 70%);
 }
-
-section.mcm-workspace :is(button, a, [role='button']):focus-visible {
-  outline: 2px solid var(--ws-accent);
-  outline-offset: 2px;
-}
-
-/* Header: a titled bar with an icon tile, matching Home and Phone. */
-section.mcm-workspace .mcm-ws-head {
-  position: relative;
-  justify-content: flex-start;
-  gap: 14px;
-  min-height: 72px;
-  padding: 14px 22px;
-  background: var(--ws-surface);
-  border-bottom: 1px solid var(--ws-line);
-}
-/* Tile on ::before, glyph on ::after. The glyph is a mask filled with the
-   accent token, so it follows the brand colour instead of a baked-in hex. */
-section.mcm-workspace .mcm-ws-head::before {
-  content: '';
-  flex: none;
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  background: var(--ws-accent-wash);
-  box-shadow: inset 0 0 0 1px var(--ws-accent-edge);
-}
-section.mcm-workspace .mcm-ws-head::after {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 32px;
-  width: 20px;
-  height: 20px;
-  margin-top: -10px;
-  background: var(--ws-accent);
-  pointer-events: none;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Ccircle cx='12' cy='12' r='6'/%3E%3Ccircle cx='12' cy='12' r='2'/%3E%3C/svg%3E") center / contain no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Ccircle cx='12' cy='12' r='6'/%3E%3Ccircle cx='12' cy='12' r='2'/%3E%3C/svg%3E") center / contain no-repeat;
-}
-section.mcm-workspace .mcm-ws-title {
-  font-size: 18px;
-  font-weight: 700;
-  line-height: 1.25;
-  letter-spacing: -0.01em;
-  color: var(--ws-ink);
-}
-section.mcm-workspace .mcm-ws-sub {
-  margin-top: 3px;
-  max-width: 680px;
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--ws-ink-3);
-}
-
-section.mcm-workspace .mcm-ws-body {
-  min-height: 0;
-  gap: 14px;
-  padding: 16px 20px 20px;
-}
-
-/* ---- "Calls waiting for you" frame (shared work list, framed variant) ---- */
-section.mcm-workspace .mcm-ws-waiting {
-  padding: 14px 16px;
-  border: 1px solid var(--ws-line);
-  border-radius: 16px;
-  background: var(--ws-surface);
-  box-shadow: var(--ws-shadow-sm);
-}
-section.mcm-workspace .mcm-ws-waiting > div:first-child {
-  margin-bottom: 10px;
-}
-section.mcm-workspace .mcm-ws-waiting > div:first-child > div > p {
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--ws-ink);
-}
-section.mcm-workspace .mcm-ws-waiting > div:first-child > p {
-  padding: 3px 10px;
-  border: 1px solid var(--ws-line-2);
-  border-radius: 999px;
-  background: var(--ws-surface-2);
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--ws-ink-3);
-}
-
-/* ---- main panel + segmented tabs ---- */
-section.mcm-workspace .mcm-ws-panel {
-  border: 1px solid var(--ws-line);
-  border-radius: 18px;
-  background: var(--ws-surface);
-  box-shadow: var(--ws-shadow-card);
-}
-section.mcm-workspace .mcm-ws-tabbar {
-  padding: 12px 14px 10px;
-  background: var(--ws-surface);
-  background-image: none;
-  border-bottom: 1px solid var(--ws-line-2);
-}
-section.mcm-workspace .mcm-ws-tabbar > div {
-  padding: 0;
-}
-section.mcm-workspace .mcm-ws-seg {
-  width: auto;
-  max-width: 100%;
-  gap: 2px;
-  padding: 4px;
-  border: 1px solid var(--ws-line-2);
-  border-radius: 12px;
-  background: var(--ws-surface-3);
-}
-section.mcm-workspace .mcm-ws-seg-btn {
-  height: 34px;
-  padding: 0 14px;
-  border-radius: 9px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ws-ink-3);
-  white-space: nowrap;
-  transition:
-    background-color 0.15s ease,
-    color 0.15s ease,
-    box-shadow 0.15s ease;
-}
-section.mcm-workspace .mcm-ws-seg-btn:hover {
-  color: var(--ws-ink);
-  background: rgba(255, 255, 255, 0.55);
-}
-section.mcm-workspace .mcm-ws-seg-btn.is-active {
-  background: var(--ws-surface);
-  color: var(--ws-ink);
-  box-shadow:
-    0 1px 2px rgba(13, 21, 38, 0.1),
-    0 0 0 1px rgba(13, 21, 38, 0.03);
-}
-section.mcm-workspace .mcm-ws-seg-btn.is-active svg {
-  color: var(--ws-accent);
-}
-
-section.mcm-workspace .mcm-ws-content {
-  padding: 16px;
-}
-
-/* ---- campaign cards ---- */
-section.mcm-workspace .mcm-ws-grid {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
-  gap: 14px;
-}
-
-@keyframes mcm-ws-rise {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-section.mcm-workspace .mcm-ws-card {
-  position: relative;
-  gap: 4px;
-  padding: 16px 18px 14px;
-  border: 1px solid var(--ws-line);
-  border-radius: 16px;
-  background: var(--ws-surface);
-  box-shadow: var(--ws-shadow-sm);
-  transition:
-    border-color 0.18s ease,
-    box-shadow 0.18s ease,
-    transform 0.18s ease;
-  /* `backwards`, not `both`: a held end state would override the hover lift. */
-  animation: mcm-ws-rise 0.32s ease-out backwards;
-}
-section.mcm-workspace .mcm-ws-card:hover {
-  border-color: var(--ws-line-strong);
-  box-shadow: var(--ws-shadow-lift);
-  transform: translateY(-1px);
-}
-/* A thin bar across the top says "you are on this one" at a glance. */
-section.mcm-workspace .mcm-ws-card::before {
-  content: '';
-  position: absolute;
-  top: -1px;
-  left: 18px;
-  right: 18px;
-  height: 3px;
-  border-radius: 0 0 3px 3px;
-  background: transparent;
-}
-section.mcm-workspace .mcm-ws-card.is-joined {
-  border-color: var(--ws-success-edge);
-}
-section.mcm-workspace .mcm-ws-card.is-joined::before {
-  background: var(--ws-success);
-}
-
-section.mcm-workspace .mcm-ws-card-top {
-  margin-bottom: 2px;
-  row-gap: 6px;
-}
-section.mcm-workspace .mcm-ws-card-name {
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1.3;
-  letter-spacing: -0.005em;
-  color: var(--ws-ink);
-}
-section.mcm-workspace .mcm-ws-card-meta {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--ws-ink-3);
-}
-
-/* Status: tinted rounded pill with a leading dot. */
-section.mcm-workspace .mcm-ws-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 22px;
-  padding: 0 9px 0 8px;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  background: var(--ws-surface-3);
-  color: var(--ws-ink-2);
-  font-size: 11.5px;
-  font-weight: 600;
-  line-height: 1;
-}
-section.mcm-workspace .mcm-ws-status::before {
-  content: '';
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-}
-section.mcm-workspace .mcm-ws-status--processing {
-  background: var(--ws-success-wash);
-  border-color: var(--ws-success-edge);
-  color: var(--ws-success);
-}
-section.mcm-workspace .mcm-ws-status--processing::before {
-  animation: mcm-ws-pulse 1.8s ease-in-out infinite;
-}
-section.mcm-workspace .mcm-ws-status--pause {
-  background: var(--ws-warn-wash);
-  border-color: var(--ws-warn-edge);
-  color: var(--ws-warn);
-}
-section.mcm-workspace .mcm-ws-status--new {
-  background: var(--ws-accent-wash);
-  border-color: var(--ws-accent-edge);
-  color: var(--ws-accent-ink);
-}
-section.mcm-workspace .mcm-ws-status--completed {
-  background: var(--ws-surface-3);
-  border-color: var(--ws-line);
-  color: var(--ws-ink-2);
-}
-
-@keyframes mcm-ws-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 rgba(13, 148, 136, 0.45);
-  }
-  50% {
-    box-shadow: 0 0 0 4px rgba(13, 148, 136, 0);
-  }
-}
-
-section.mcm-workspace .mcm-ws-chip {
-  display: inline-flex;
-  align-items: center;
-  height: 22px;
-  padding: 0 9px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1;
-}
-section.mcm-workspace .mcm-ws-chip.is-here {
-  background: var(--ws-accent-wash);
-  border-color: var(--ws-accent-edge);
-  color: var(--ws-accent-ink);
-}
-section.mcm-workspace .mcm-ws-chip.is-elsewhere {
-  background: var(--ws-warn-wash);
-  border-color: var(--ws-warn-edge);
-  color: var(--ws-warn);
-}
-
-section.mcm-workspace .mcm-ws-note {
-  margin-top: 8px;
-  padding: 6px 10px;
-  border: 1px solid var(--ws-warn-edge);
-  border-radius: 9px;
-  background: var(--ws-warn-wash);
-  font-size: 11.5px;
-  line-height: 1.45;
-  color: var(--ws-warn);
-}
-section.mcm-workspace .mcm-ws-auto {
+.cx .cx-ws-jrow {
   display: flex;
   align-items: center;
-  width: fit-content;
-  max-width: 100%;
-  margin-top: 8px;
-  padding: 2px 9px;
-  border-radius: 999px;
-  background: var(--ws-success-wash);
-  font-size: 11px;
+  gap: 14px;
+  padding: 14px 16px;
+  flex-wrap: wrap;
+}
+.cx .cx-ws-jic {
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+  background: var(--cx-sunken);
+  color: var(--cx-ink-3);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.cx .cx-ws-jic svg {
+  width: 19px;
+  height: 19px;
+}
+.cx .cx-ws-join.on .cx-ws-jic {
+  background: var(--cx-surface);
+  color: var(--cx-accent-2);
+}
+.cx .cx-ws-jtx {
+  min-width: 0;
+  flex: 1 1 240px;
+}
+.cx .cx-ws-eb {
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--cx-ink-4);
+  font-weight: 800;
+  margin: 0 0 2px;
+}
+.cx .cx-ws-join.on .cx-ws-eb {
+  color: var(--cx-accent-2);
+}
+.cx .cx-ws-jtx > b {
+  display: block;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx .cx-ws-jtx > span {
+  display: block;
+  font-size: 13px;
+  color: var(--cx-ink-3);
+  margin-top: 2px;
+  max-width: 76ch;
+}
+.cx .cx-ws-jtx > span.cx-ws-warnline {
+  color: var(--cx-warn);
   font-weight: 600;
-  color: var(--ws-success);
+  font-size: 12.5px;
 }
-section.mcm-workspace .mcm-ws-activity {
-  margin-top: 8px;
-  font-size: 11.5px;
-}
-section.mcm-workspace .mcm-ws-activity--live {
-  color: var(--ws-success);
-}
-section.mcm-workspace .mcm-ws-activity--warn {
-  color: var(--ws-warn);
-}
-section.mcm-workspace .mcm-ws-activity--idle {
-  color: var(--ws-ink-3);
-}
-section.mcm-workspace .mcm-ws-activity-detail {
-  font-size: 11.5px;
-  color: var(--ws-ink-3);
-}
-
-/* ---- card actions: one consistent 36px button family ---- */
-section.mcm-workspace .mcm-ws-actions {
+.cx .cx-ws-jact {
+  display: flex;
   gap: 8px;
-  margin-top: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  flex: none;
 }
-section.mcm-workspace .mcm-ws-btn {
+.cx .cx-ws-jfoot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--cx-line);
+  padding: 8px 16px;
+  background: var(--cx-surface-2);
+}
+.cx .cx-ws-lnk {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
   gap: 7px;
-  height: 36px;
-  padding: 0 14px;
-  border: 1px solid var(--ws-line);
-  border-radius: 10px;
-  background: var(--ws-surface);
-  color: var(--ws-ink-2);
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--cx-accent-2);
+  font-weight: 700;
   font-size: 13px;
-  font-weight: 600;
-  line-height: 1;
-  transition:
-    background-color 0.15s ease,
-    border-color 0.15s ease,
-    color 0.15s ease,
-    box-shadow 0.15s ease,
-    transform 0.1s ease;
 }
-section.mcm-workspace .mcm-ws-btn:active:not(:disabled) {
-  transform: translateY(1px);
-}
-section.mcm-workspace .mcm-ws-btn:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-  box-shadow: none;
-}
-
-/* Join is the one thing a card asks of the agent: full width, call green. */
-section.mcm-workspace .mcm-ws-btn--join {
-  width: 100%;
-  height: 38px;
-  margin-top: 6px;
-  border-color: var(--ws-call);
-  background: var(--ws-call);
-  color: #fff;
-  box-shadow: 0 8px 18px -10px rgba(22, 163, 74, 0.75);
-}
-section.mcm-workspace .mcm-ws-btn--join::before {
-  content: '';
-  flex: none;
+.cx .cx-ws-lnk svg {
   width: 15px;
   height: 15px;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z'/%3E%3C/svg%3E")
-    center / contain no-repeat;
 }
-section.mcm-workspace .mcm-ws-btn--join:hover:not(:disabled) {
-  border-color: var(--ws-call-ink);
-  background: var(--ws-call-ink);
-  box-shadow: 0 10px 22px -10px rgba(22, 163, 74, 0.85);
+.cx .cx-ws-lnk:hover {
+  text-decoration: underline;
 }
-section.mcm-workspace .mcm-ws-btn--join:disabled {
-  border-color: var(--ws-line);
-  background: var(--ws-surface-3);
-  color: var(--ws-ink-3);
-  opacity: 1;
-}
-section.mcm-workspace .mcm-ws-btn--join:disabled::before {
-  opacity: 0;
-  width: 0;
-  margin-right: -7px;
-}
-
-section.mcm-workspace .mcm-ws-btn--open {
-  border-color: var(--ws-accent);
-  background: var(--ws-accent);
-  color: #fff;
-  box-shadow: 0 8px 18px -10px var(--ws-glow);
-}
-section.mcm-workspace .mcm-ws-btn--open:hover {
-  border-color: var(--ws-accent-ink);
-  background: var(--ws-accent-ink);
-}
-
-section.mcm-workspace .mcm-ws-btn--leave {
-  border-color: var(--ws-danger-edge);
-  background: var(--ws-surface);
-  color: var(--ws-danger);
-}
-section.mcm-workspace .mcm-ws-btn--leave:hover:not(:disabled) {
-  border-color: var(--ws-danger);
-  background: var(--ws-danger-wash);
-}
-
-section.mcm-workspace .mcm-ws-btn--warn {
-  border-color: var(--ws-warn-edge);
-  background: var(--ws-warn-wash);
-  color: var(--ws-warn);
-}
-section.mcm-workspace .mcm-ws-btn--warn:hover:not(:disabled) {
-  border-color: var(--ws-warn);
-  background: color-mix(in srgb, var(--ws-warn) 14%, var(--ws-warn-wash));
-}
-
-/* ---- progress strip ---- */
-section.mcm-workspace .mcm-ws-progress {
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--ws-line-2);
-}
-section.mcm-workspace .mcm-ws-progress-row {
-  gap: 10px;
-}
-section.mcm-workspace .mcm-ws-bar,
-section.mcm-workspace .mcm-ws-bar-skel {
-  height: 8px;
-  border-radius: 999px;
-  background: var(--ws-surface-3);
-}
-section.mcm-workspace .mcm-ws-bar {
-  transition: box-shadow 0.15s ease;
-}
-section.mcm-workspace .mcm-ws-progress-row > div:hover > .mcm-ws-bar {
-  box-shadow: 0 0 0 3px var(--ws-accent-wash);
-}
-section.mcm-workspace .mcm-ws-bar > * + * {
-  border-left: 2px solid var(--ws-surface);
-}
-section.mcm-workspace .mcm-ws-bar-pending {
-  background: #c3cbda;
-}
-section.mcm-workspace .mcm-ws-bar-connected {
-  background: var(--ws-call);
-}
-section.mcm-workspace .mcm-ws-bar-noanswer {
-  background: #f0a24b;
-}
-section.mcm-workspace .mcm-ws-refresh {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  color: var(--ws-ink-3);
-  transition:
-    background-color 0.15s ease,
-    color 0.15s ease;
-}
-section.mcm-workspace .mcm-ws-refresh:hover:not(:disabled) {
-  background: var(--ws-accent-wash);
-  color: var(--ws-accent);
-}
-
-/* ---- analytics popover (portaled) ---- */
-.mcm-ws-pop {
-  padding: 14px 16px;
-  border: 1px solid var(--ws-line);
-  border-radius: 14px;
-  background: var(--ws-surface);
-  box-shadow:
-    0 2px 6px rgba(13, 21, 38, 0.06),
-    0 18px 40px -18px rgba(13, 21, 38, 0.28);
-  color: var(--ws-ink-2);
-}
-.mcm-ws-pop .mcm-ws-pop-title {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--ws-ink);
-}
-.mcm-ws-pop .mcm-ws-pop-count {
+.cx .cx-ws-phone {
+  margin-left: auto;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  min-width: 26px;
-  height: 22px;
-  padding: 0 8px;
-  border: 1px solid var(--ws-accent-edge);
-  border-radius: 999px;
-  background: var(--ws-accent-wash);
-  color: var(--ws-accent-ink);
-  font-size: 11.5px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-.mcm-ws-pop .border-t {
-  margin-top: 8px;
-  padding-top: 10px;
-  border-color: var(--ws-line-2);
-}
-.mcm-ws-pop .text-xs:not(.mcm-ws-pop-count) {
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  color: var(--ws-ink-3);
-}
-.mcm-ws-pop .relative.overflow-hidden {
-  height: 6px;
-  border-radius: 999px;
-  background: var(--ws-surface-3);
-}
-.mcm-ws-pop .relative.overflow-hidden > div {
-  border-radius: 999px;
-}
-.mcm-ws-pop .bg-slate-400 {
-  background: #aab4c6;
-}
-.mcm-ws-pop .bg-green-400 {
-  background: var(--ws-call);
-}
-.mcm-ws-pop .bg-orange-300 {
-  background: #f0a24b;
-}
-
-/* ---- empty and quiet states ---- */
-section.mcm-workspace .mcm-ws-quiet {
-  position: relative;
-  padding: 24px 20px;
-  border: 1px dashed var(--ws-line-strong);
-  border-radius: 16px;
-  background: var(--ws-surface-2);
-}
-section.mcm-workspace .mcm-ws-quiet::before {
-  content: '';
-  display: block;
-  width: 44px;
-  height: 44px;
-  margin: 0 auto 10px;
-  border-radius: 14px;
-  background: var(--ws-accent-wash);
-  box-shadow: 0 8px 20px -12px var(--ws-glow);
-}
-section.mcm-workspace .mcm-ws-quiet::after {
-  content: '';
-  position: absolute;
-  top: 35px;
-  left: 50%;
-  width: 22px;
-  height: 22px;
-  margin-left: -11px;
-  background: var(--ws-accent);
-  pointer-events: none;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cline x1='10' x2='10' y1='15' y2='9'/%3E%3Cline x1='14' x2='14' y1='15' y2='9'/%3E%3C/svg%3E") center / contain no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cline x1='10' x2='10' y1='15' y2='9'/%3E%3Cline x1='14' x2='14' y1='15' y2='9'/%3E%3C/svg%3E") center / contain no-repeat;
-}
-section.mcm-workspace .mcm-ws-quiet-title {
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--ws-ink);
-}
-section.mcm-workspace .mcm-ws-quiet-sub {
+  gap: 7px;
+  border: 1px solid var(--cx-line);
+  border-radius: 10px;
+  padding: 5px 11px;
   font-size: 12.5px;
-  color: var(--ws-ink-3);
-}
-
-section.mcm-workspace .mcm-ws-empty {
-  gap: 6px;
-}
-section.mcm-workspace .mcm-ws-empty img {
-  box-sizing: content-box;
-  width: 72px;
-  min-width: 72px;
-  max-width: 72px;
-  margin-bottom: 8px;
-  padding: 14px 16px;
-  border-radius: 20px;
-  background: var(--ws-accent-wash);
-  box-shadow: 0 10px 24px -14px var(--ws-glow);
-}
-section.mcm-workspace .mcm-ws-empty-title {
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--ws-ink);
-}
-section.mcm-workspace .mcm-ws-empty-sub {
-  max-width: 320px;
-  font-size: 12.5px;
-  text-align: center;
-  color: var(--ws-ink-3);
-}
-section.mcm-workspace .mcm-ws-error {
-  margin-top: 4px;
-  padding: 14px 16px;
-  border: 1px solid var(--ws-danger-edge);
-  border-radius: 12px;
-  background: var(--ws-danger-wash);
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--ws-danger);
-}
-
-/* ---- assigned, not running ---- */
-section.mcm-workspace .mcm-ws-assigned {
-  margin-top: 18px;
-  overflow: hidden;
-  border: 1px solid var(--ws-line);
-  border-radius: 14px;
-  background: var(--ws-surface);
-  box-shadow: var(--ws-shadow-sm);
-}
-section.mcm-workspace .mcm-ws-assigned-toggle {
-  padding: 12px 16px;
-  transition: background-color 0.15s ease;
-}
-section.mcm-workspace .mcm-ws-assigned-toggle:hover {
-  background: var(--ws-surface-2);
-}
-section.mcm-workspace .mcm-ws-assigned-toggle:focus-visible {
-  outline-offset: -2px;
-}
-section.mcm-workspace .mcm-ws-assigned-title {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--ws-ink-2);
-}
-section.mcm-workspace .mcm-ws-assigned-list {
-  border-top-color: var(--ws-line-2);
-}
-section.mcm-workspace .mcm-ws-assigned-list > * + * {
-  border-color: var(--ws-line-2);
-}
-section.mcm-workspace .mcm-ws-assigned-row {
-  padding: 11px 16px;
-  transition: background-color 0.12s ease;
-}
-section.mcm-workspace .mcm-ws-assigned-row:hover {
-  background: var(--ws-surface-2);
-}
-section.mcm-workspace .mcm-ws-assigned-name {
-  font-size: 13.5px;
   font-weight: 600;
-  color: var(--ws-ink);
+  color: var(--cx-ink-2);
+  background: var(--cx-surface);
+  white-space: nowrap;
 }
-section.mcm-workspace .mcm-ws-assigned-meta {
-  font-size: 11.5px;
-  color: var(--ws-ink-3);
+.cx .cx-ws-phone svg {
+  width: 14px;
+  height: 14px;
 }
-section.mcm-workspace .mcm-ws-state {
-  display: inline-flex;
+.cx .cx-ws-phone.ok svg {
+  color: var(--cx-ok);
+}
+.cx .cx-ws-phone.warn {
+  color: var(--cx-warn);
+  background: var(--cx-warn-bg);
+  border-color: transparent;
+}
+
+/* What the campaign is doing this second, from the live board. */
+.cx .cx-ws-live {
+  display: inline-flex !important;
   align-items: center;
   gap: 6px;
-  height: 22px;
-  padding: 0 9px 0 8px;
-  border-radius: 999px;
-  font-size: 11.5px;
-  font-weight: 600;
-  line-height: 1;
+  font-weight: 700;
+  color: var(--cx-ink-2);
 }
-section.mcm-workspace .mcm-ws-state::before {
-  content: '';
-  width: 6px;
-  height: 6px;
+.cx .cx-ws-live.live {
+  color: var(--cx-ok);
+}
+.cx .cx-ws-live.warn {
+  color: var(--cx-warn);
+}
+.cx .cx-ws-live i {
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: currentColor;
+  flex: none;
+  animation: cx-ws-pulse 1.6s ease-in-out infinite;
 }
-section.mcm-workspace .mcm-ws-state.is-paused {
-  border-color: var(--ws-warn-edge);
-  background: var(--ws-warn-wash);
-  color: var(--ws-warn);
-}
-section.mcm-workspace .mcm-ws-state.is-waiting {
-  border-color: var(--ws-accent-edge);
-  background: var(--ws-accent-wash);
-  color: var(--ws-accent-ink);
-}
-section.mcm-workspace .mcm-ws-assigned-note {
-  border-top-color: var(--ws-line-2);
-  background: var(--ws-surface-2);
-  font-size: 11.5px;
-  color: var(--ws-ink-3);
+@keyframes cx-ws-pulse {
+  50% {
+    opacity: 0.35;
+  }
 }
 
-/* ---- assigned queues tab ---- */
-section.mcm-workspace .mcm-ws-queues {
-  gap: 14px;
+/* ---- calls waiting (the shared work list, unframed) ---- */
+.cx .cx-ws-calls {
+  margin-bottom: 14px;
+  background: var(--cx-surface);
+  border: 1px solid var(--cx-line);
+  border-radius: var(--cx-r-lg);
+  box-shadow: var(--cx-shadow);
+  padding: 10px 12px 6px;
 }
-section.mcm-workspace .mcm-ws-search {
-  max-width: 420px;
+.cx .cx-ws-calls:empty {
+  display: none;
 }
-section.mcm-workspace .mcm-ws-search input[data-slot='input'] {
-  height: 38px;
-  min-height: 38px;
-  border: 1px solid var(--ws-line);
+
+/* ---- tabs card ---- */
+.cx .cx-ws-tabs {
+  overflow: visible;
+}
+.cx .cx-ws-seg {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px;
+  border-bottom: 1px solid var(--cx-line);
+  background: var(--cx-surface-2);
+  border-radius: var(--cx-r-lg) var(--cx-r-lg) 0 0;
+  flex-wrap: wrap;
+}
+.cx .cx-ws-seg button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid transparent;
+  background: none;
   border-radius: 10px;
-  background: var(--ws-surface-2);
-  box-shadow: none;
-  font-size: 13px;
-  color: var(--ws-ink);
-  transition:
-    border-color 0.15s ease,
-    background-color 0.15s ease,
-    box-shadow 0.15s ease;
-}
-section.mcm-workspace .mcm-ws-search input[data-slot='input']::placeholder {
-  color: var(--ws-ink-4);
-}
-section.mcm-workspace .mcm-ws-search input[data-slot='input']:hover {
-  border-color: var(--ws-line-strong);
-}
-section.mcm-workspace .mcm-ws-search input[data-slot='input']:focus {
-  outline: none;
-  border-color: var(--ws-accent);
-  background: var(--ws-surface);
-  box-shadow: var(--ws-ring);
-}
-section.mcm-workspace .mcm-ws-search svg {
-  color: var(--ws-ink-4);
-}
-section.mcm-workspace .mcm-ws-queue-grid {
-  gap: 14px;
-}
-section.mcm-workspace .mcm-ws-queue > div {
-  gap: 12px;
-  padding: 14px 16px;
-  border: 1px solid var(--ws-line);
-  border-radius: 16px;
-  background: var(--ws-surface);
-  box-shadow: var(--ws-shadow-sm);
-  transition:
-    border-color 0.18s ease,
-    box-shadow 0.18s ease;
-  animation: mcm-ws-rise 0.32s ease-out backwards;
-}
-section.mcm-workspace .mcm-ws-queue > div:hover {
-  border-color: var(--ws-line-strong);
-  box-shadow: var(--ws-shadow-lift);
-}
-section.mcm-workspace .mcm-ws-queue > div > div:first-child > p {
-  font-size: 15px;
+  padding: 8px 16px;
   font-weight: 700;
-  color: var(--ws-ink);
+  font-size: 13.5px;
+  color: var(--cx-ink-3);
 }
-section.mcm-workspace .mcm-ws-queue div.border.rounded-lg {
-  border-color: var(--ws-line-2);
-  border-radius: 12px;
-  background: var(--ws-surface-2);
+.cx .cx-ws-seg button svg {
+  width: 15px;
+  height: 15px;
 }
-/* The queue card's Join / Leave toggle, in the same button family as the
-   campaign cards. */
-section.mcm-workspace .mcm-ws-queue > div > div:first-child button {
+.cx .cx-ws-seg button[aria-pressed='true'] {
+  background: var(--cx-surface);
+  border-color: var(--cx-line);
+  color: var(--cx-accent-2);
+  box-shadow: var(--cx-shadow);
+}
+.cx .cx-ws-body {
+  padding: 14px 16px 16px;
+}
+.cx .cx-ws-wnote {
+  font-size: 12.5px;
+  color: var(--cx-ink-3);
+  margin: 0 2px 10px;
+  text-align: right;
+}
+.cx .cx-ws-loading {
+  display: grid;
+  place-items: center;
+  padding: 36px 0;
+}
+
+/* ---- campaign cards on this screen ---- */
+.cx .cx-ws-cc.is-here {
+  border-color: var(--cx-accent-edge);
+  box-shadow: 0 0 0 1px var(--cx-accent-edge), var(--cx-shadow);
+}
+.cx .cx-ws-cname {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx .cx-ws-cc .top > div > span {
   display: inline-flex;
   align-items: center;
-  height: 34px;
-  padding: 0 14px;
-  border-radius: 10px;
-  font-size: 13px;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-top: 3px;
+}
+.cx .cx-ws-cc .what small {
+  display: block;
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: var(--cx-ink-3);
+}
+.cx .cx-ws-cc .what small.warn {
+  color: var(--cx-warn);
   font-weight: 600;
-  transition:
-    background-color 0.15s ease,
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
 }
-section.mcm-workspace .mcm-ws-queue > div > div:first-child button.bg-emerald-600 {
-  border-color: var(--ws-call);
-  background: var(--ws-call);
-  box-shadow: 0 8px 18px -10px rgba(22, 163, 74, 0.75);
+.cx .cx-ws-cc .what small.ok {
+  color: var(--cx-ok);
+  font-weight: 600;
 }
-section.mcm-workspace .mcm-ws-queue > div > div:first-child button.bg-emerald-600:hover:not(:disabled) {
-  border-color: var(--ws-call-ink);
-  background: var(--ws-call-ink);
+.cx .cx-ws-figs-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--cx-ink-3);
+  margin-top: -4px;
 }
-section.mcm-workspace .mcm-ws-queue > div > div:first-child button.bg-rose-50 {
-  border-color: var(--ws-danger-edge);
-  background: var(--ws-surface);
-  color: var(--ws-danger);
+.cx .cx-ws-refresh {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 0;
+  background: none;
+  color: var(--cx-ink-3);
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
 }
-section.mcm-workspace .mcm-ws-queue > div > div:first-child button.bg-rose-50:hover:not(:disabled) {
-  border-color: var(--ws-danger);
-  background: var(--ws-danger-wash);
+.cx .cx-ws-refresh:hover:not(:disabled) {
+  background: var(--cx-sunken);
+  color: var(--cx-accent-2);
+}
+.cx .cx-ws-refresh svg {
+  width: 13px;
+  height: 13px;
+}
+.cx .cx-ws-spin {
+  width: 15px;
+  height: 15px;
+  color: var(--cx-ink-3);
+  animation: cx-ws-spin 0.9s linear infinite;
+  flex: none;
+}
+@keyframes cx-ws-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.cx .cx-ws-here {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--cx-ok-bg);
+  color: var(--cx-ok);
+  border-radius: 9px;
+  padding: 7px 11px;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.cx .cx-ws-here svg {
+  width: 14px;
+  height: 14px;
+}
+.cx .cx-ws-cc.is-resting {
+  box-shadow: none;
+  background: var(--cx-surface-2);
 }
 
-/* ---- microphone dialog (portaled) ---- */
+/* ---- "Assigned, not running" accordion ---- */
+.cx .cx-ws-acc {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 8px;
+  margin-top: 12px;
+  border: 1px solid var(--cx-line);
+  border-radius: 12px;
+  padding: 12px 15px;
+  background: var(--cx-surface);
+  font-weight: 700;
+  font-size: 13.5px;
+  color: var(--cx-ink);
+  text-align: left;
+}
+.cx .cx-ws-acc svg {
+  margin-left: auto;
+  width: 16px;
+  height: 16px;
+  color: var(--cx-ink-3);
+  transition: transform 0.15s;
+}
+.cx .cx-ws-acc svg.up {
+  transform: rotate(180deg);
+}
+.cx .cx-ws-rest {
+  margin-top: 12px;
+}
+
+/* ---- queues ---- */
+.cx .cx-ws-qtools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.cx .cx-ws-qtools .cx-sbox {
+  flex: 1;
+  max-width: 420px;
+}
+.cx .cx-ws-qs {
+  display: grid;
+  gap: 10px;
+}
+.cx .cx-ws-q {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border: 1px solid var(--cx-line);
+  border-radius: 14px;
+  padding: 12px 15px;
+  background: var(--cx-surface);
+  min-width: 0;
+}
+.cx .cx-ws-q.on {
+  border-color: var(--cx-accent-edge);
+  background: var(--cx-accent-bg);
+}
+.cx .cx-ws-q .n {
+  min-width: 0;
+  flex: 1;
+}
+.cx .cx-ws-q .n b {
+  display: block;
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx .cx-ws-q .n span {
+  font-size: 12px;
+  color: var(--cx-ink-3);
+}
+.cx .cx-ws-q .m {
+  margin-left: auto;
+  display: flex;
+  gap: 20px;
+  text-align: right;
+  flex: none;
+}
+.cx .cx-ws-q .m b,
+.cx .cx-ws-qmem {
+  display: block;
+  font-size: 15px;
+  font-weight: 800;
+  margin-left: auto;
+}
+.cx .cx-ws-q .m b.ok {
+  color: var(--cx-ok);
+}
+.cx .cx-ws-q .m span {
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--cx-ink-4);
+}
+.cx .cx-ws-qmem {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--cx-accent-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.cx .cx-ws-qnote {
+  font-size: 12.5px;
+  color: var(--cx-ink-3);
+  margin: 12px 2px 0;
+}
+
+/* ---- parked calls dialog ---- */
+.cx .cx-ws-mlead {
+  margin: 0 0 12px;
+  color: var(--cx-ink-3);
+  font-size: 13px;
+}
+
+/* The board is drawn for a page of its own; inside the dialog the empty
+   slots are compact so a held call is seen without scrolling. */
+.cx .cx-ws-park .park-board-head h2 {
+  display: none;
+}
+.cx .cx-ws-park .park-board-head p {
+  margin: 0 0 10px;
+}
+.cx .cx-ws-park .park-board-grid {
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+}
+.cx .cx-ws-park .park-tile.is-empty {
+  min-height: 64px;
+}
+.cx .cx-ws-park .park-tile.is-held {
+  min-height: 140px;
+}
+
+/* ---- narrow screens ---- */
+@media (max-width: 900px) {
+  .cx .cx-ws-jact {
+    width: 100%;
+  }
+  .cx .cx-ws-q {
+    flex-wrap: wrap;
+  }
+  .cx .cx-ws-q .m {
+    gap: 12px;
+    margin-left: 0;
+    text-align: left;
+  }
+  .cx .cx-ws-q .m b,
+  .cx .cx-ws-qmem {
+    margin-left: 0;
+  }
+}
+@media (max-width: 520px) {
+  .cx .cx-ws-jact .cx-btn {
+    flex: 1;
+    justify-content: center;
+  }
+  .cx .cx-ws-phone {
+    margin-left: 0;
+  }
+  .cx .cx-ws-seg button {
+    padding: 8px 10px;
+    font-size: 13px;
+  }
+}
+/* A short laptop screen: a tighter rhythm so the campaign cards start
+   above the fold. */
+@media (max-height: 700px) {
+  .cx.cx-ws .cx-ph {
+    margin-bottom: 10px;
+  }
+  .cx .cx-ws-jrow {
+    padding: 10px 14px;
+  }
+  .cx .cx-ws-join,
+  .cx .cx-ws-calls {
+    margin-bottom: 10px;
+  }
+  .cx .cx-ws-seg {
+    padding: 8px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cx .cx-ws-live i,
+  .cx .cx-ws-spin {
+    animation: none;
+  }
+}
+
+/* ---- microphone dialog (portaled; the app's own Dialog) ---- */
 .mcm-ws-mic {
+  --ws-accent: var(--mcm-accent);
+  --ws-ink: var(--mcm-ink);
+  --ws-ink-2: var(--mcm-ink-2);
+  --ws-line: var(--mcm-line);
+  --ws-line-2: var(--mcm-line-2);
   border-color: var(--ws-line);
   border-radius: 18px;
   box-shadow:
@@ -921,8 +574,8 @@ section.mcm-workspace .mcm-ws-queue > div > div:first-child button.bg-rose-50:ho
 .mcm-ws-mic .border-b {
   border-color: var(--ws-line-2);
 }
-/* Only the neutral body copy: the permission error line is `text-red-700` and
-   an unlayered `p` rule would otherwise repaint it grey. */
+/* Only the neutral body copy: the permission error line is `text-red-700`
+   and an unlayered `p` rule would otherwise repaint it grey. */
 .mcm-ws-mic p.text-gray-800 {
   color: var(--ws-ink-2);
 }
@@ -938,99 +591,190 @@ section.mcm-workspace .mcm-ws-queue > div > div:first-child button.bg-rose-50:ho
   outline-offset: 2px;
 }
 
-/* ---- leave dialog (portaled, already on the .mcm-dialog system) ---- */
-.mcm-ws-leave.mcm-dialog {
-  border-color: var(--ws-line);
-  border-radius: 18px;
-  box-shadow:
-    0 2px 6px rgba(13, 21, 38, 0.06),
-    0 28px 64px -24px rgba(13, 21, 38, 0.38);
+/* ---- leave dialog (portaled cx Modal; campaign-leave-dialog.tsx) ---- */
+.cx .cx-leave-q {
+  margin: 0 0 10px;
+  color: var(--cx-ink-3);
+  font-size: 13px;
 }
-.mcm-ws-leave.mcm-dialog .mcm-ws-leave-choice {
-  position: relative;
-  padding: 10px 12px 10px 40px;
-  border-color: var(--ws-line);
-  border-radius: 12px;
-  background: var(--ws-surface);
-  color: var(--ws-ink);
-  transition:
-    border-color 0.15s ease,
-    background-color 0.15s ease,
-    box-shadow 0.15s ease;
+.cx .cx-leave-today {
+  background: var(--cx-sunken);
+  color: var(--cx-ink-3);
+  border-radius: 7px;
+  padding: 1px 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  margin-left: 6px;
+  white-space: nowrap;
 }
-.mcm-ws-leave.mcm-dialog .mcm-ws-leave-choice::before {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 14px;
-  width: 16px;
-  height: 16px;
-  margin-top: -8px;
-  border: 1.5px solid var(--ws-line-strong);
-  border-radius: 50%;
-  background: var(--ws-surface);
-  transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
+.cx .cx-leave-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 2px;
 }
-.mcm-ws-leave.mcm-dialog .mcm-ws-leave-choice:hover {
-  border-color: var(--ws-line-strong);
-  background: var(--ws-surface-2);
-}
-.mcm-ws-leave.mcm-dialog .mcm-ws-leave-choice.is-on {
-  border-color: var(--ws-accent);
-  background: var(--ws-accent-wash);
-  box-shadow: var(--ws-ring);
-}
-.mcm-ws-leave.mcm-dialog .mcm-ws-leave-choice.is-on::before {
-  border-color: var(--ws-accent);
-  box-shadow: inset 0 0 0 3.5px var(--ws-surface);
-  background: var(--ws-accent);
-}
-.mcm-ws-leave.mcm-dialog .mcm-ws-leave-choice .text-xs {
-  color: var(--ws-ink-3);
-}
-.mcm-ws-leave.mcm-dialog .mcm-ws-leave-choice:focus-visible,
-.mcm-ws-leave.mcm-dialog .mcm-ws-leave-reason:focus-visible {
-  outline: 2px solid var(--ws-accent);
-  outline-offset: 2px;
-}
-.mcm-ws-leave.mcm-dialog .mcm-ws-leave-reason {
-  height: 28px;
-  padding: 0 12px;
-  border-color: var(--ws-line);
-  color: var(--ws-ink-2);
-  transition:
-    border-color 0.15s ease,
-    background-color 0.15s ease,
-    color 0.15s ease;
-}
-.mcm-ws-leave.mcm-dialog .mcm-ws-leave-reason:hover {
-  background: var(--ws-surface-2);
-}
-.mcm-ws-leave.mcm-dialog .mcm-ws-leave-reason.is-on {
-  border-color: var(--ws-accent-edge);
-  background: var(--ws-accent-wash);
-  color: var(--ws-accent-ink);
+.cx .cx-leave-chips .cx-chip {
+  margin: 0;
 }
 
-/* ---- motion preference ---- */
-@media (prefers-reduced-motion: reduce) {
-  section.mcm-workspace .mcm-ws-card,
-  section.mcm-workspace .mcm-ws-queue > div {
-    animation: none;
-    transition: none;
+/* ---- round 2: prototype fidelity ---- */
+
+/* The joined card's own figures (prototype .jstats). */
+.cx .cx-ws-jstats {
+  display: flex;
+  gap: 18px;
+  text-align: center;
+  flex: none;
+  margin-right: 4px;
+}
+.cx .cx-ws-jstats b {
+  display: block;
+  font-size: 19px;
+  font-weight: 800;
+}
+.cx .cx-ws-jstats span {
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--cx-ink-4);
+}
+
+/* The parked-call count on the link (prototype .lnk .n2). */
+.cx .cx-ws-n2 {
+  background: var(--cx-accent);
+  color: #fff;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  margin-left: 2px;
+}
+
+/* Queue cells the server cannot fill yet. */
+.cx .cx-ws-q .m b.soon {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--cx-warn);
+  background: var(--cx-warn-bg);
+  border-radius: 999px;
+  padding: 2px 8px;
+  margin-top: 2px;
+  white-space: nowrap;
+}
+
+/* Parked calls dialog rows (prototype .pkrow). */
+.cx .cx-ws-pks {
+  display: grid;
+  gap: 8px;
+}
+.cx .cx-ws-pk {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--cx-line);
+  border-radius: 12px;
+  padding: 11px 13px;
+  background: var(--cx-surface);
+}
+.cx .cx-ws-pkslot {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--cx-accent-bg);
+  color: var(--cx-accent-2);
+  display: grid;
+  place-items: center;
+  font-family: var(--cx-mono);
+  font-weight: 700;
+  font-size: 14px;
+  flex: none;
+}
+.cx .cx-ws-pkm {
+  min-width: 0;
+  flex: 1;
+}
+.cx .cx-ws-pkm b {
+  font-size: 13.5px;
+}
+.cx .cx-ws-pkm small {
+  color: var(--cx-ink-4);
+  font-size: 11.5px;
+  margin-left: 4px;
+}
+.cx .cx-ws-pknum {
+  font-family: var(--cx-mono);
+  font-size: 12.5px;
+  color: var(--cx-ink-2);
+  font-weight: 600;
+  margin-top: 2px;
+}
+.cx .cx-ws-pktags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 5px 0 2px;
+}
+.cx .cx-ws-pkr {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+.cx .cx-ws-pkt {
+  font-family: var(--cx-mono);
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--cx-warn);
+}
+
+/* Updates for you (prototype .feed). */
+.cx .cx-ws-feed .cx-row {
+  padding: 9px 16px;
+}
+.cx .cx-ws-feedic {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: var(--cx-accent-bg);
+  color: var(--cx-accent-2);
+}
+.cx .cx-ws-feedic.ok {
+  background: var(--cx-ok-bg);
+  color: var(--cx-ok);
+}
+.cx .cx-ws-feedic.warn {
+  background: var(--cx-warn-bg);
+  color: var(--cx-warn);
+}
+.cx .cx-ws-feedic svg {
+  width: 16px;
+  height: 16px;
+}
+.cx .cx-ws-feedt {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+}
+.cx .cx-ws-feedw {
+  font-size: 12px;
+  color: var(--cx-ink-3);
+  flex: none;
+}
+@media (max-width: 520px) {
+  .cx .cx-ws-pk {
+    flex-wrap: wrap;
   }
-  section.mcm-workspace .mcm-ws-card:hover,
-  section.mcm-workspace .mcm-ws-btn:active:not(:disabled) {
-    transform: none;
+  .cx .cx-ws-pkr {
+    width: 100%;
+    margin-left: 0;
+    justify-content: space-between;
   }
-  section.mcm-workspace .mcm-ws-status--processing::before {
-    animation: none;
-  }
-  section.mcm-workspace .mcm-ws-btn,
-  section.mcm-workspace .mcm-ws-seg-btn,
-  .mcm-ws-leave.mcm-dialog .mcm-ws-leave-choice {
-    transition: none;
+  .cx .cx-ws-jstats {
+    width: 100%;
+    justify-content: flex-start;
   }
 }

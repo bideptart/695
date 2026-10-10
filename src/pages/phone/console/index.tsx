@@ -1,10 +1,13 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useUser } from '@/hooks/use-user';
 import DialpadTranscriptManager from '@/components/dialpad/components/dialpad-transcript-manager';
-import { ConsoleIconSprite } from './icons';
+import { ConsoleIconSprite, Ic, type ConsoleIconName } from './icons';
 import CallListColumn, { type ConsoleCallRow, type ConsoleLogSource } from './call-list-column';
 import StageColumn from './stage-column';
 import PanelColumn from './panel-column';
+import CallRecord from './call-record';
+import ConferenceRecord from './conference-record';
+import { useCompanyFeatures } from '@/hooks/rbac';
 import { useConsoleCall } from './use-console-call';
 import { useCallLogRefresh } from './use-call-log-refresh';
 import { useCallerName } from './use-caller-name';
@@ -12,6 +15,24 @@ import { checklistState, scoreSentiment, talkRatio, toConsoleTurns } from './cop
 import './console.css';
 import './console-polish.css';
 import './console-incall.css';
+import './console-redesign.css';
+
+/* The dialer card's tabs, after the phone prototype. Keypad and Active Call
+   are two views of the one stage; History, Recordings and Voicemails are the
+   call log's three sources. */
+type LeftTab = 'keypad' | 'active' | 'history' | 'recordings' | 'voicemails';
+const LEFT_TABS: { id: LeftTab; label: string; icon: ConsoleIconName; source?: ConsoleLogSource }[] = [
+  { id: 'keypad', label: 'Keypad', icon: 'grid' },
+  { id: 'active', label: 'Active Call', icon: 'phone' },
+  { id: 'history', label: 'History', icon: 'clock', source: 'call' },
+  { id: 'recordings', label: 'Recordings', icon: 'rec', source: 'recording' },
+  { id: 'voicemails', label: 'Voicemails', icon: 'vm', source: 'voicemail' },
+];
+const RECORD_LABEL: Record<ConsoleLogSource, string> = {
+  call: 'Call details',
+  recording: 'Recording details',
+  voicemail: 'Voicemail details',
+};
 
 /**
  * MCM Unified Console — phone console.
@@ -39,6 +60,17 @@ const PhoneConsole = () => {
      shows a leg from the group you just left. */
   const [selectedLeg, setSelectedLeg] = useState<any>(null);
   const [logSource, setLogSource] = useState<ConsoleLogSource>('call');
+  const [leftTab, setLeftTab] = useState<LeftTab>(() => (state === 'idle' ? 'keypad' : 'active'));
+  /* Which of the stage's two views was last on screen. The stage stays
+     mounted under every tab, so a park, merge or transfer in flight is not
+     lost when the agent looks at History mid-call. */
+  const stageView: 'keypad' | 'active' = leftTab === 'keypad' ? 'keypad' : 'active';
+  const [fullscreen, setFullscreen] = useState(false);
+  const workspaceRef = useRef<HTMLDivElement>(null);
+  const { features } = useCompanyFeatures();
+  const canSeeRecordings = Boolean(
+    features?.plan_features?.advance_call_management?.access?.RECORDING,
+  );
   // A request from the stage to open a specific panel tab. `at` makes repeat
   // requests focus the composer even when the same tab is already selected.
   const [panelRequest, setPanelRequest] = useState<{
@@ -46,6 +78,41 @@ const PhoneConsole = () => {
     leg?: any;
     at: number;
   } | null>(null);
+
+  /* A call that starts, rings in, or ends into wrap-up brings the Active
+     Call tab forward; nothing else moves the agent between tabs. */
+  const prevState = useRef(state);
+  useEffect(() => {
+    const before = prevState.current;
+    prevState.current = state;
+    if (before === state) return;
+    if (state === 'incoming' || state === 'dialing' || state === 'wrapup') setLeftTab('active');
+    else if (state === 'active' && before === 'idle') setLeftTab('active');
+  }, [state]);
+
+  useEffect(() => {
+    if (!fullscreen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setFullscreen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [fullscreen]);
+
+  const clearSelection = useCallback(() => {
+    setSelectedCall(null);
+    setSelectedLeg(null);
+    setPanelRequest(null);
+  }, []);
+
+  const openTab = (next: LeftTab) => {
+    const meta = LEFT_TABS.find((t) => t.id === next);
+    if (meta?.source && meta.source !== logSource) {
+      setLogSource(meta.source);
+      clearSelection();
+    }
+    setLeftTab(next);
+  };
 
   /* The list refetches when cdr-ingest publishes a completed call. Keep the
      already-open conversation on that freshly returned row too; otherwise the
@@ -73,8 +140,12 @@ const PhoneConsole = () => {
   const talk = useMemo(() => talkRatio(spoken), [spoken]);
   const checklist = useMemo(() => checklistState(spoken), [spoken]);
 
+  const liveCall = state !== 'idle';
+  const listTab = leftTab === 'history' || leftTab === 'recordings' || leftTab === 'voicemails';
+  const tabs = LEFT_TABS.filter((t) => t.id !== 'recordings' || canSeeRecordings);
+
   return (
-    <div className="mcm-console">
+    <div className={`mcm-console pc-redesign${fullscreen ? ' ws-full' : ''}`}>
       <ConsoleIconSprite />
       {/* Headless. It relays transcript socket messages onto the session and
           auto-starts transcription per the user's settings. Normally mounted by
@@ -82,44 +153,73 @@ const PhoneConsole = () => {
           /phone — without this the console's live transcript would stay empty
           on the one page that shows it. */}
       <DialpadTranscriptManager />
-      <div className="phone-grid">
-        <CallListColumn
-          selectedId={selectedCall?.id || null}
-          selectedCall={selectedCall}
-          onSelectedRefresh={refreshSelectedCall}
-          onSelect={(row) => {
-            setSelectedCall(row);
-            setSelectedLeg(null);
-            setPanelRequest(null);
-          }}
-          source={logSource}
-          onSourceChange={(next) => {
-            setLogSource(next);
-            setSelectedCall(null);
-            setSelectedLeg(null);
-            setPanelRequest(null);
-          }}
-          liveNumber={session?.remoteNumber}
-          pendingCalls={pendingCalls}
-        />
-        <StageColumn
-          state={state}
-          session={session}
-          secs={secs}
-          dialpad={dialpad}
-          turns={spoken}
-          checklist={checklist}
-          onEndWrapup={endWrapup}
-          wrapupRemaining={wrapupRemaining}
-          selectedCall={selectedCall}
-          onBackToDialer={() => {
-            setSelectedCall(null);
-            setSelectedLeg(null);
-          }}
-          onSelectLeg={setSelectedLeg}
-          onOpenTranscript={(leg) => setPanelRequest({ tab: 'transcript', leg, at: Date.now() })}
-          onOpenNotes={() => setPanelRequest({ tab: 'notes', at: Date.now() })}
-        />
+      <div className="phone-grid pc-grid" ref={workspaceRef}>
+        <section className="pc-phone" aria-label="Phone" hidden={fullscreen}>
+          <div className="pc-tabs" role="tablist" aria-label="Phone">
+            {tabs.map((t) => (
+              <button
+                type="button"
+                key={t.id}
+                role="tab"
+                aria-selected={leftTab === t.id}
+                className={`pc-tab${leftTab === t.id ? ' on' : ''}`}
+                title={t.id === 'active' && liveCall ? 'A call is in progress' : undefined}
+                onClick={() => openTab(t.id)}
+              >
+                <Ic n={t.icon} size={16} />
+                <span>{t.label}</span>
+                {t.id === 'active' && liveCall ? <i className="pc-tab-ping" aria-hidden="true" /> : null}
+              </button>
+            ))}
+          </div>
+          <div className={`pc-tabbody${listTab ? ' is-list' : ''}`}>
+            <div className="pc-pane" hidden={listTab}>
+              <StageColumn
+                state={state}
+                session={session}
+                secs={secs}
+                dialpad={dialpad}
+                turns={spoken}
+                checklist={checklist}
+                onEndWrapup={endWrapup}
+                wrapupRemaining={wrapupRemaining}
+                onOpenNotes={() => setPanelRequest({ tab: 'notes', at: Date.now() })}
+                view={stageView}
+                onShowKeypad={() => setLeftTab('keypad')}
+                onShowActive={() => setLeftTab('active')}
+              />
+            </div>
+            <div className="pc-pane" hidden={!listTab}>
+              <CallListColumn
+                variant="tab"
+                selectedId={selectedCall?.id || null}
+                selectedCall={selectedCall}
+                onSelectedRefresh={refreshSelectedCall}
+                onSelect={(row) => {
+                  setSelectedCall(row);
+                  setSelectedLeg(null);
+                  setPanelRequest(null);
+                  /* One column on a phone: the details open below the list,
+                     so bring them into view, as the prototype does. */
+                  if (window.matchMedia?.('(max-width: 979px)').matches) {
+                    window.setTimeout(() => {
+                      workspaceRef.current
+                        ?.querySelector('.panel-col')
+                        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }, 60);
+                  }
+                }}
+                source={logSource}
+                onSourceChange={(next) => {
+                  setLogSource(next);
+                  clearSelection();
+                }}
+                liveNumber={session?.remoteNumber}
+                pendingCalls={pendingCalls}
+              />
+            </div>
+          </div>
+        </section>
         <PanelColumn
           state={state}
           session={session}
@@ -131,6 +231,36 @@ const PhoneConsole = () => {
           selectedCall={selectedCall}
           selectedLeg={selectedLeg}
           panelRequest={panelRequest}
+          fullscreen={fullscreen}
+          onToggleFullscreen={() => setFullscreen((on) => !on)}
+          record={
+            selectedCall
+              ? {
+                  key: selectedCall.id,
+                  label: selectedCall.conference ? 'Conference details' : RECORD_LABEL[logSource],
+                  content: selectedCall.conference ? (
+                    <ConferenceRecord
+                      row={selectedCall}
+                      onBack={clearSelection}
+                      onOpenPerson={(row) => {
+                        setSelectedCall(row);
+                        setSelectedLeg(null);
+                        setPanelRequest(null);
+                      }}
+                    />
+                  ) : (
+                    <CallRecord
+                      row={selectedCall}
+                      onBack={clearSelection}
+                      onOpenTranscript={(leg) =>
+                        setPanelRequest({ tab: 'transcript', leg, at: Date.now() })
+                      }
+                      onSelectLeg={setSelectedLeg}
+                    />
+                  ),
+                }
+              : null
+          }
         />
       </div>
     </div>
