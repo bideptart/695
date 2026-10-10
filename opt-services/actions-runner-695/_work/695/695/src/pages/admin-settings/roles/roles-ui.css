@@ -453,14 +453,15 @@
 /* ---------- editor frame ---------- */
 .mcm-page .prl-edhead {
   position: sticky;
-  top: -22px;
+  /* Matches the People kit's page padding (pk-scroll: 14px 16px). */
+  top: -14px;
   z-index: 6;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 10px 12px;
-  margin: -22px -28px 16px;
-  padding: 12px 28px;
+  margin: -14px -16px 14px;
+  padding: 10px 16px;
   background: var(--surface);
   border-bottom: 1px solid var(--line);
   box-shadow: 0 4px 14px rgba(13, 21, 38, 0.05);
@@ -1694,9 +1695,9 @@
 }
 @media (max-width: 880px) {
   .mcm-page .prl-edhead {
-    top: -18px;
-    margin: -18px -18px 14px;
-    padding: 10px 18px;
+    top: -14px;
+    margin: -14px -14px 14px;
+    padding: 10px 14px;
   }
   .mcm-page .prl-ed {
     grid-template-columns: minmax(0, 1fr);
@@ -1740,9 +1741,9 @@
 }
 @media (max-width: 608px) {
   .mcm-page .prl-edhead {
-    top: -14px;
-    margin: -14px -14px 14px;
-    padding: 10px 14px;
+    top: -12px;
+    margin: -12px -12px 12px;
+    padding: 10px 12px;
   }
   .mcm-page .prl-edact {
     width: 100%;
@@ -1832,12 +1833,13 @@
 /* The wizard's Back / Continue stay on screen at short laptop heights
    (1366x768 leaves ~615 px of page): the step footers stick to the bottom
    of the scroll area instead of sitting below the fold. */
+/* The step footers sit at the end of the step, as in the prototype. Pinned to
+   the bottom they covered the step's own content (and showed it underneath,
+   in the scroll area's padding); Back and Next are in the top bar instead,
+   which stays on screen. */
 .mcm-page .prl-stepcard-f,
 .mcm-page .prl-wizf {
-  position: sticky;
-  bottom: 0;
-  z-index: 5;
-  box-shadow: 0 -6px 14px rgba(13, 21, 38, 0.06);
+  position: static;
 }
 .mcm-page .prl-wizf {
   margin-top: 8px;
@@ -1848,4 +1850,267 @@
 }
 .mcm-page .prl-assignlist {
   max-height: min(380px, 42vh);
+}
+
+/* ---------- compact permission board (owner, 10 Oct 2026) ----------
+   Less padding in the area cards and section rows, so a screen of permissions
+   is a screen of permissions rather than headers and gaps. */
+.mcm-page .prl-mod {
+  margin-bottom: 10px;
+}
+.mcm-page .prl-mod.detail .prl-mh {
+  padding: 12px 16px;
+}
+.mcm-page .prl-mod.detail .prl-mi {
+  width: 32px;
+  height: 32px;
+}
+.mcm-page .prl-mod.detail .prl-mt h4 {
+  font-size: 15px;
+}
+.mcm-page .prl-mb {
+  padding: 2px 14px 12px;
+}
+.mcm-page .prl-sm {
+  margin-top: 8px;
+}
+.mcm-page .prl-smh {
+  padding: 7px 12px;
+}
+.mcm-page .prl-acts2 {
+  gap: 6px;
+  padding: 8px 12px 10px;
+}
+.mcm-page .prl-pn {
+  margin-top: 10px;
+}
+.mcm-page .prl-etb {
+  row-gap: 6px;
+}
+.mcm-page .prl-mnav,
+.mcm-page .prl-sumpanel {
+  top: 62px;
+  max-height: calc(100dvh - 190px);
+}
+
+/* ---------- wizard step 1: tighter, with the Reach list ---------- */
+.mcm-page .prl-stepcard-h {
+  padding: 16px 24px 12px;
+}
+.mcm-page .prl-stepcard-h h2 {
+  font-size: 18px;
+}
+.mcm-page .prl-stepcard-b {
+  padding: 16px 24px 18px;
+}
+.mcm-page .prl-stepcard-f {
+  padding: 10px 24px;
+}
+.mcm-page .prl-stepgrid {
+  gap: 32px;
+}
+.mcm-page .prl-stepgrid h3 {
+  margin-bottom: 10px;
+}
+.mcm-page textarea.prl-inp {
+  max-height: 200px;
+}
+.mcm-page .prl-rlist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mcm-page .prl-rchoice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.mcm-page .prl-rchoice:hover:not(.off) {
+  border-color: var(--ink-4);
+}
+.mcm-page .prl-rchoice:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.mcm-page .prl-rchoice.on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.mcm-page .prl-rchoice.off {
+  cursor: not-allowed;
+  background: var(--surface-2);
+}
+.mcm-page .prl-rchoice .prl-ri {
+  width: 32px;
+  height: 32px;
+  background: var(--surface-3);
+  color: var(--ink-2);
+}
+.mcm-page .prl-rchoice.on .prl-ri {
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+}
+.mcm-page .prl-rchoice.off .prl-ri {
+  opacity: 0.6;
+}
+.mcm-page .prl-rt2 {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.mcm-page .prl-rt2 b {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.mcm-page .prl-rchoice.off .prl-rt2 b {
+  color: var(--ink-3);
+}
+.mcm-page .prl-rt2 .pk-ro {
+  margin-left: 0;
+}
+.mcm-page .prl-rd2 {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--ink-3);
+}
+.mcm-page .prl-rdot {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border: 2px solid var(--line-2);
+  border-radius: 50%;
+  background: var(--surface);
+}
+.mcm-page .prl-rchoice.on .prl-rdot {
+  border: 5px solid var(--accent);
+}
+.mcm-page .prl-rchoice.off .prl-rdot {
+  visibility: hidden;
+}
+
+/* The board's status line holds no space while it has nothing to say. */
+.mcm-page .prl-said:empty {
+  min-height: 0;
+  margin: 0;
+}
+.mcm-page .prl-edmain > .prl-etb:first-child,
+.mcm-page .prl-etb {
+  margin-top: 0;
+  margin-bottom: 8px;
+}
+.mcm-page .prl-etb .pk-sbox {
+  min-width: 200px;
+  flex: 1 1 220px;
+}
+.mcm-page .prl-wizf {
+  margin-top: 4px;
+}
+/* The top bar's buttons: compact, on one line with the stepper where it fits. */
+.mcm-page .prl-edhead .prl-edact .pk-btn {
+  min-height: 32px;
+}
+/* Below 1500 px the stepper names only the step you are on, so the title,
+   the four steps and Cancel / Back / Next share one line. */
+@media (max-width: 1500px) {
+  .mcm-page .prl-stepper li:not(.prl-bar) button:not([aria-current='step']) .prl-sl {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .mcm-page .prl-bar {
+    width: 18px;
+  }
+}
+.mcm-page .prl-hint .prl-mono {
+  white-space: nowrap;
+}
+
+/* ---------- the area list (owner, 10 Oct 2026: "make it better") ----------
+   Wider, calmer: one current area marked with a bar at the left, the others
+   plain; an area with something on reads darker and its count turns blue;
+   counts are small pills. */
+.mcm-page .prl-ed {
+  grid-template-columns: 236px minmax(0, 1fr);
+}
+@media (min-width: 1376px) {
+  .mcm-page .prl-ed {
+    grid-template-columns: 236px minmax(0, 1fr) 280px;
+  }
+}
+.mcm-page .prl-mnav-in {
+  padding: 8px;
+}
+.mcm-page .prl-g {
+  margin: 14px 10px 6px;
+  font-size: 10px;
+  color: var(--ink-3);
+}
+.mcm-page .prl-mnav button {
+  position: relative;
+  gap: 10px;
+  margin-bottom: 1px;
+  padding: 7px 10px;
+  color: var(--ink-3);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+.mcm-page .prl-mnav button.has {
+  color: var(--ink);
+  font-weight: 600;
+}
+.mcm-page .prl-mnav button:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.mcm-page .prl-mnav button.on {
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+  font-weight: 700;
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.mcm-page .prl-mnav .prl-c {
+  min-width: 34px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--ink-3);
+  font-size: 10.5px;
+  text-align: center;
+}
+.mcm-page .prl-mnav button.has .prl-c {
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+}
+.mcm-page .prl-mnav button.on .prl-c {
+  background: var(--surface);
+}
+.mcm-page .prl-mnav button.on .prl-ring::after {
+  background: var(--accent-wash);
+}
+@media (max-width: 880px) {
+  .mcm-page .prl-ed {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mcm-page .prl-mnav button {
+    padding: 6px 10px;
+  }
 }

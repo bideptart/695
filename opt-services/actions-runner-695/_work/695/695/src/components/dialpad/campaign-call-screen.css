@@ -2848,3 +2848,22 @@
 .cx-dial .cx-dial-cols:has(.cx-dial-wrap) .cx-dial-pass > .cx-dial-pv {
   display: none;
 }
+
+/* Preview: the campaign's other waiting leads under the agent's own, read-only
+   (the prototype's "Up next" list; the server hands them out one at a time). */
+.cx-dial .cx-dial-qh.cx-dial-qh-sub {
+  margin-top: 14px;
+}
+.cx-dial .cx-dial-qhint {
+  font-size: 11.5px;
+  color: var(--cxd-ink-4);
+  margin: -2px 4px 9px;
+}
+.cx-dial .cx-dial-ln.cx-dial-ln-wait {
+  opacity: 1;
+  background: var(--cxd-surface-2);
+  cursor: default;
+}
+.cx-dial .cx-dial-ln.cx-dial-ln-wait .cx-dial-lnt b {
+  color: var(--cxd-ink-2);
+}

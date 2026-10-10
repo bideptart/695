@@ -2966,12 +2966,13 @@ export const getContactCampaignActivty = (data: any, options?: QuietOption) => {
     ...(options?.hideToastOnError ? { hideToastOnError: true } : {}),
   } as CustomAxiosRequestConfig);
 };
-export const getCampaignActivtyLogs = (data: any) => {
+export const getCampaignActivtyLogs = (data: any, options?: QuietOption) => {
   return apiClient({
     method: routes.CAMPAIGN_CALL_LOGS.METHOD,
     url: routes.CAMPAIGN_CALL_LOGS.URL,
     data,
-  });
+    ...(options?.hideToastOnError ? { hideToastOnError: true } : {}),
+  } as CustomAxiosRequestConfig);
 };
 
 export const getCampaignRetryCallLogs = (data?: object) => {
