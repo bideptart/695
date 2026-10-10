@@ -223,6 +223,30 @@ export const PermissionBoard = ({
   const needle = q.trim().toLowerCase();
   const DM = !needle && !detailAll && !onlyOn;
 
+  /* With every area open, the list follows the scroll: the area whose card is
+     nearest the top of the screen is the current one. */
+  useEffect(() => {
+    if (DM) return undefined;
+    const main = mainRef.current;
+    const root = main?.closest('.pk-scroll') as HTMLElement | null;
+    if (!main || !root || typeof IntersectionObserver === 'undefined') return undefined;
+    const seen = new Map<string, number>();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          const id = entry.target.id.replace('prl-area-', '');
+          if (entry.isIntersecting) seen.set(id, entry.boundingClientRect.top);
+          else seen.delete(id);
+        });
+        const top = [...seen.entries()].sort((a, b) => a[1] - b[1])[0];
+        if (top) setDetail(top[0]);
+      },
+      { root, rootMargin: '-90px 0px -55% 0px', threshold: 0 },
+    );
+    main.querySelectorAll('section[id^="prl-area-"]').forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, [DM, open, needle, onlyOn, model]);
+
   const apply = (changes: [string, boolean][]) => {
     if (readOnly || !changes.length) return;
     onChange(writeMany(tree, changes));
@@ -403,10 +427,9 @@ export const PermissionBoard = ({
             {sections.map((section) => {
               const leavesOn = section.leaves.filter((l) => set.has(l.path)).length;
               const son = leavesOn > 0;
-              /* Always listed, greyed while the section is off: a row with only a
-                 switch and "0/6" said nothing about what it would turn on, and
-                 ticking one of them turns the section on by itself. */
-              const showChips = true;
+              /* As in the prototype: a section's permissions appear once its
+                 switch is on (or while a search is looking inside it). */
+              const showChips = son || (Boolean(needle) && !readOnly);
               const allOn = leavesOn === section.leaves.length;
               return (
                 <div key={section.id} className={`prl-sm${son ? ' on' : ''}`}>
@@ -524,12 +547,15 @@ export const PermissionBoard = ({
                 {areas.map((area) => {
                   const cnt = areaCounts(area, set);
                   const pct = cnt.tot ? Math.round((cnt.on / cnt.tot) * 100) : 0;
-                  const current = DM ? detail === area.id : open.has(area.id);
+                  /* One current area, in either view: the one shown, or in "Open
+                     all" the one scrolled to. Marking every open area made the
+                     whole list blue. */
+                  const current = detail === area.id;
                   return (
                     <button
                       key={area.id}
                       type="button"
-                      className={current ? 'on' : ''}
+                      className={`${current ? 'on' : ''}${cnt.on ? ' has' : ''}`.trim() || undefined}
                       aria-current={current ? 'true' : undefined}
                       onClick={() => jump(area.id)}
                     >
