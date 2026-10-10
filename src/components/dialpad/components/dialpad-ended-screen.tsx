@@ -17,14 +17,18 @@ import { mayAdvanceWithoutWrapup, wrapupClockNote } from '@/lib/wrapup-presence'
 import moment from 'moment';
 import {
   CalendarClock,
+  Check,
   Clock3,
   History,
   NotebookPen,
   Phone,
   PhoneOff,
+  Tag,
   Trash2,
   User,
 } from 'lucide-react';
+import { contactLocalTime } from '@/lib/contact-local-time';
+import { stageInitials } from './dialpad-campaign-stage-head';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import DialpadCountdownRingTimer from './dialpad-countdown-ring-timer';
 import { holdsForLabel, systemOutcomeOnTimeout, wrapupVerdict } from '@/lib/wrapup-rule';
@@ -49,6 +53,25 @@ import { isExtensionDialTarget } from '@/lib/extension-utility';
 import { getMonitoringCallLabel } from '../session-display';
 import { isInsufficientInternationalCredit } from '../session-status';
 import DialpadCreditNotice from './dialpad-credit-notice';
+
+/* The wrap-up's seconds left, for the campaign call screen's dock sentence.
+   Read from the same reference the wrap-up countdown uses; it decides
+   nothing - the countdown above still ends the wrap-up. */
+const WrapupClockText = ({ seconds, referenceMs }: { seconds: number; referenceMs: number }) => {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  const left = referenceMs
+    ? Math.max(0, seconds - Math.floor((now - referenceMs) / 1000))
+    : Math.max(0, seconds);
+  return (
+    <b className="cx-dial-mono">
+      {String(Math.floor(left / 60)).padStart(2, '0')}:{String(left % 60).padStart(2, '0')}
+    </b>
+  );
+};
 
 type DialpadEndedScreenProps = {
   session: DialpadSession | null;
@@ -119,6 +142,7 @@ const DialpadEndedScreen = ({
     makeCall,
     patchSession,
     sipContact,
+    activeCampaign,
   } = useDialpad();
   const {
     save: saveDisposition,
@@ -378,6 +402,12 @@ const DialpadEndedScreen = ({
   const outcomeIsRequired =
     wrapupDispositions.length > 0 && !hasDispositionForRule && holdsForLabel(wrapupMode);
   const finishButtonLabel = wrapupRule.mayLeave ? 'Save' : 'Save and take the next call';
+  /* Preview hands the agent the next person; the other modes give them the
+     next call. Only the campaign call screen's wording reads this. */
+  const isPreviewWrapup =
+    String(session?.campaignMetaData?.response?.dialMethod || activeCampaign?.dialMethod || '')
+      .trim()
+      .toUpperCase() === 'PREVIEW';
   const canGoOnBreak = Boolean(canChangeOwnDuty) && pickableReasons(breakReasons).length > 0;
   const callDurationSeconds = useMemo(() => {
     const callStartTimeMs = Number(session?.connectedAt || session?.startedAt || 0);
@@ -1326,7 +1356,21 @@ const DialpadEndedScreen = ({
               fullPage && 'cx-dial-wrap',
             )}
           >
-            <div className="flex flex-wrap items-start justify-between gap-2">
+            <div
+              className={cn(
+                'flex flex-wrap items-start justify-between gap-2',
+                fullPage && 'cx-dial-sh cx-dial-wraph',
+              )}
+            >
+              {/* The campaign call screen's stage head: the person's tile. A
+                  slot in both layouts, so nothing after it moves in the tree. */}
+              {fullPage ? (
+                <span className="cx-dial-shav" aria-hidden="true">
+                  {stageInitials(wrapupContactName === 'This contact' ? '' : wrapupContactName) || (
+                    <User />
+                  )}
+                </span>
+              ) : null}
               <div className="min-w-0">
                 <p className="truncate text-[13px] font-semibold text-[#17385e] sm:text-sm">
                   {wrapupContactName}
@@ -1336,6 +1380,9 @@ const DialpadEndedScreen = ({
                     wrapupContactNumber,
                     `talked ${formatDialpadDuration(callDurationSeconds)}`,
                     wrapupServiceName,
+                    fullPage && wrapupContactNumber && contactLocalTime(wrapupContactNumber)
+                      ? `${contactLocalTime(wrapupContactNumber)} their time`
+                      : '',
                   ]
                     .filter(Boolean)
                     .join(' · ')}
@@ -1343,7 +1390,10 @@ const DialpadEndedScreen = ({
               </div>
 
               {shouldShowWrapupTimer ? (
-                <div className="flex shrink-0 items-center gap-2">
+                <div
+                  className={cn('flex shrink-0 items-center gap-2', fullPage && 'cx-dial-wrapclock')}
+                  role={fullPage ? 'status' : undefined}
+                >
                   <span className="text-[11px] font-medium text-[#5a7396]">Wrap-up</span>
                   <DialpadCountdownRingTimer
                     currentTimeSeconds={wrapupTimeSeconds}
@@ -1356,7 +1406,12 @@ const DialpadEndedScreen = ({
                 /* No countdown is a decision the campaign made, not a missing
                    part of the screen. Saying so stops an agent waiting for a
                    clock that is never going to appear. */
-                <span className="shrink-0 text-[11px] font-medium text-[#5a7396]">
+                <span
+                  className={cn(
+                    'shrink-0 text-[11px] font-medium text-[#5a7396]',
+                    fullPage && 'cx-dial-wrapclock is-note',
+                  )}
+                >
                   {wrapupClockNote(false, wrapupRule.mayLeave)}
                 </span>
               )}
@@ -1371,7 +1426,7 @@ const DialpadEndedScreen = ({
                   htmlFor={wrapupNoteFieldId}
                   className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#5a7396] sm:text-xs"
                 >
-                  Notes
+                  {fullPage ? 'Note' : 'Notes'}
                 </label>
                 <span className="text-[10px] font-semibold text-[#6c809e]">
                   {isSavingWrapupNote
@@ -1394,7 +1449,7 @@ const DialpadEndedScreen = ({
                   void saveWrapupNote();
                 }}
                 rows={3}
-                placeholder="What happened on this call?"
+                placeholder={fullPage ? 'What happened, and what happens next' : 'What happened on this call?'}
                 className="mt-1 w-full resize-y rounded-xl border border-[#d4e1f6] bg-white px-3 py-2 text-[12px] text-[#23456f] outline-none placeholder:text-[#9bb0cd] focus:border-primary sm:text-sm"
               />
               {wrapupNoteError ? (
@@ -1407,11 +1462,21 @@ const DialpadEndedScreen = ({
                 never becomes a wall. */}
             {wrapupDispositions.length ? (
               <div className={cn('mt-3', fullPage && 'cx-dial-wrap-out')}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
+                <div
+                  className={cn(
+                    'flex flex-wrap items-center justify-between gap-2',
+                    fullPage && 'cx-dial-wrap-outh',
+                  )}
+                >
+                  {fullPage ? <Tag className="cx-dial-wrap-outic" aria-hidden="true" /> : null}
                   <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#5a7396] sm:text-xs">
                     {fullPage ? 'What happened?' : 'Outcome'}
                   </p>
-                  {outcomeIsRequired && !selectedDispositionId ? (
+                  {fullPage ? (
+                    outcomeIsRequired ? (
+                      <span className="cx-dial-req">required</span>
+                    ) : null
+                  ) : outcomeIsRequired && !selectedDispositionId ? (
                     <span className="text-[11px] font-medium text-amber-700">
                       Pick an outcome to finish
                     </span>
@@ -1450,7 +1515,10 @@ const DialpadEndedScreen = ({
                 </div>
                 {fullPage && outcomeConsequence ? (
                   <p className="cx-dial-will">
-                    <b>This will:</b> {outcomeConsequence}.
+                    <Check aria-hidden="true" />
+                    <span>
+                      <b>This will:</b> {outcomeConsequence}.
+                    </span>
                   </p>
                 ) : null}
                 {callbackProblem ? (
@@ -1500,9 +1568,28 @@ const DialpadEndedScreen = ({
                 onClick={() => {
                   void finishWrapup(false);
                 }}
-                className="flex h-10 items-center justify-center gap-2 rounded-xl bg-primary text-[13px] font-semibold text-white transition disabled:cursor-not-allowed disabled:opacity-60"
+                title={
+                  fullPage && outcomeIsRequired && !selectedDispositionId
+                    ? 'Pick what happened first'
+                    : undefined
+                }
+                className={cn(
+                  'flex h-10 items-center justify-center gap-2 rounded-xl bg-primary text-[13px] font-semibold text-white transition disabled:cursor-not-allowed disabled:opacity-60',
+                  fullPage && 'cx-dial-wdone',
+                )}
               >
-                {isFinishingWrapup || isSavingDisposition ? 'Saving…' : finishButtonLabel}
+                {fullPage && !(isFinishingWrapup || isSavingDisposition) ? (
+                  <Check className="h-4 w-4" aria-hidden="true" />
+                ) : null}
+                {isFinishingWrapup || isSavingDisposition
+                  ? 'Saving…'
+                  : fullPage
+                    ? wrapupRule.mayLeave
+                      ? 'Done'
+                      : isPreviewWrapup
+                        ? 'Done, next person'
+                        : 'Done, ready for next call'
+                    : finishButtonLabel}
               </button>
               {canGoOnBreak ? (
                 <button
@@ -1511,10 +1598,31 @@ const DialpadEndedScreen = ({
                   onClick={() => {
                     void finishWrapup(true);
                   }}
-                  className="flex h-9 items-center justify-center gap-2 rounded-xl border border-[#d4e1f6] bg-white text-[12px] font-semibold text-[#5a7396] transition disabled:cursor-not-allowed disabled:opacity-60"
+                  className={cn(
+                    'flex h-9 items-center justify-center gap-2 rounded-xl border border-[#d4e1f6] bg-white text-[12px] font-semibold text-[#5a7396] transition disabled:cursor-not-allowed disabled:opacity-60',
+                    fullPage && 'cx-dial-wbreak',
+                  )}
                 >
                   Save and go on break
                 </button>
+              ) : null}
+              {/* The prototype's dock sentence: how long is left and what
+                  waits on it. Last in the tree, placed first by CSS. */}
+              {fullPage ? (
+                <span className="cx-dial-dtxt">
+                  {shouldShowWrapupTimer ? (
+                    <>
+                      Wrap-up{' '}
+                      <WrapupClockText
+                        seconds={wrapupTimeSeconds}
+                        referenceMs={wrapupReferenceTimestampMs}
+                      />{' '}
+                      left · {isPreviewWrapup ? 'the next person waits' : 'no new calls'}
+                    </>
+                  ) : (
+                    wrapupClockNote(false, wrapupRule.mayLeave)
+                  )}
+                </span>
               ) : null}
             </div>
           </section>

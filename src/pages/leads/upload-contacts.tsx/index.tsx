@@ -52,6 +52,23 @@ interface IUploadContactProps extends DrowerProps {
    server, so step 2 is passed through rather than shown as a form. */
 const UPLOAD_STEPS = ['Choose file', 'Match columns', 'Check', 'Done'];
 
+/* The column rules, folded away so the first step is the drop zone. */
+const ColumnHelp = () => (
+  <details className="cx-lead-colhelp">
+    <summary>How your columns are read</summary>
+    <p>
+      Any CSV or Excel file with a phone column works. Names, email and consent columns are optional; common headings
+      such as "Mobile" or "Phone Number" are understood.
+    </p>
+    <p>
+      Use your own column names, in any order: we recognise Phone / Mobile / Cell / Telephone, First name, Surname /
+      Last name, Email, Company and Skill, and every other column is kept on the lead for the agent to see. A Skill
+      column names the skill or language a lead needs, as it is spelt under Skills; that lead is then only offered to
+      people rated on it. Leave the cell empty for a lead anyone can take.
+    </p>
+  </details>
+);
+
 const ALLOWED_FILE_TYPES = [
   'text/csv',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -273,7 +290,14 @@ const UploadContacts: FC<IUploadContactProps> = ({
           >
             <div className="mcm-ld-head flex flex-col gap-1.5  text-900/80 ">
               <div className="mcm-ld-title font-semibold truncate text-md flex items-center justify-between">
-                {stepLook ? (isLead ? 'Upload people' : 'Upload contacts') : `Upload ${isLead ? 'Lead' : 'Contact'}`}
+                {stepLook ? (
+                  <span className="cx-lead-uptitle">
+                    <UploadIcon className="w-4 h-4" aria-hidden="true" />
+                    {isLead ? 'Upload a list' : 'Upload contacts'}
+                  </span>
+                ) : (
+                  `Upload ${isLead ? 'Lead' : 'Contact'}`
+                )}
                 <div
                   onClick={() => {
                     handleUploadModalClose();
@@ -315,12 +339,21 @@ const UploadContacts: FC<IUploadContactProps> = ({
                 <p>{doneMessage}</p>
               </div>
             ) : (
-            <div className="w-full flex flex-col gap-3">
+            <div className={`w-full flex flex-col gap-3${stepLook ? ' cx-lead-upbody' : ''}`}>
               <div className="flex flex-col gap-2  text-900/80 ">
                 {selectedGroupId ? (
                   /* No list picker here — the list is the screen you opened.
                      Say so anyway, because the last thing a person sees before
                      they press Save should be where the rows land. */
+                  stepLook ? (
+                    <div className="cx-lead-upto">
+                      <p>
+                        Add to: <b>{selectedGroupLabel || 'this group'}</b> · as{' '}
+                        {isLead ? 'leads a campaign can dial' : 'contacts'}
+                      </p>
+                      {isLead ? <ColumnHelp /> : null}
+                    </div>
+                  ) : (
                   <div className="mcm-ld-info w-full rounded-md border border-gray-200 bg-gray-50 p-2.5">
                     <p className="text-xs text-gray-700">
                       These rows go into{' '}
@@ -336,6 +369,7 @@ const UploadContacts: FC<IUploadContactProps> = ({
                       </p>
                     ) : null}
                   </div>
+                  )
                 ) : null}
                 {!selectedGroupId && (
                   <div className="w-full ">
@@ -397,6 +431,10 @@ const UploadContacts: FC<IUploadContactProps> = ({
                         />
                       </div>
                     ) : null}
+                    {stepLook ? (
+                      <ColumnHelp />
+                    ) : (
+                      <>
                     <p className="mt-2 text-xs text-gray-500">
                       Any CSV or Excel file with a phone column works. Names, email and consent columns are optional;
                       common headings such as "Mobile" or "Phone Number" are understood.
@@ -408,6 +446,8 @@ const UploadContacts: FC<IUploadContactProps> = ({
                         people rated on it. Leave the cell empty for a lead anyone can take.
                       </p>
                     ) : null}
+                      </>
+                    )}
                   </div>
                 )}
                 <CustomSelect
@@ -460,16 +500,33 @@ const UploadContacts: FC<IUploadContactProps> = ({
                   </>
                 )}
               </div>
-              <div className="flex gap-4 flex-row">
+              <div className={stepLook ? 'cx-lead-updrop' : 'flex gap-4 flex-row'}>
                 <label
                   htmlFor="file-upload"
-                  className={`mcm-ld-drop ${watch('file') ? 'has-file' : ''} flex flex-col items-center justify-center w-full h-44 border-2 border-dashed border-gray-200 rounded-xl cursor-pointer bg-white hover:border-gray-400`}
+                  className={`mcm-ld-drop ${watch('file') ? 'has-file' : ''} flex flex-col items-center justify-center w-full ${stepLook ? 'cx-lead-dz' : 'h-44'} border-2 border-dashed border-gray-200 rounded-xl cursor-pointer bg-white hover:border-gray-400`}
+                  onDragOver={stepLook ? (e) => e.preventDefault() : undefined}
+                  onDrop={
+                    stepLook
+                      ? (e) => {
+                          e.preventDefault();
+                          const file = e.dataTransfer?.files?.[0];
+                          if (file && ALLOWED_FILE_TYPES.includes(file.type)) setValue('file', file);
+                          else handleAlert({ text: 'Please upload a valid file (CSV, XLS, or XLSX)', type: 'error' });
+                        }
+                      : undefined
+                  }
                 >
                   <div className="flex flex-col items-center">
                     <UploadIcon className="mcm-ld-drop-icon w-5 h-5" />
 
-                    <p className="mcm-ld-drop-title pt-2 text-sm text-gray-900">Upload File</p>
-                    <p className="mcm-ld-drop-hint mt-2 text-sm text-gray-700">Supported Format .csv, .xlsx, .xls</p>
+                    <p className="mcm-ld-drop-title pt-2 text-sm text-gray-900">
+                      {stepLook ? 'Drop a CSV or Excel file' : 'Upload File'}
+                    </p>
+                    <p className="mcm-ld-drop-hint mt-2 text-sm text-gray-700">
+                      {stepLook
+                        ? "Any column names — we match them by heading. Click to choose a file."
+                        : 'Supported Format .csv, .xlsx, .xls'}
+                    </p>
                     {watch('file') && (
                       <p className="mcm-ld-file mt-2 text-sm text-primary">{watch('file')?.name}</p>
                     )}
@@ -486,6 +543,11 @@ const UploadContacts: FC<IUploadContactProps> = ({
                   />
                 </label>
               </div>
+              {stepLook && isPending ? (
+                <p className="cx-lead-checking" role="status">
+                  Checking {watch('file')?.name || 'the file'} against do-not-call and the people already in the list…
+                </p>
+              ) : null}
               {uploadMessage || uploadErrors.length ? (
                 <div
                   className="mcm-ld-error w-full rounded-md border border-red-200 bg-red-50 p-2.5 text-xs text-red-700 flex flex-col gap-1"
@@ -518,7 +580,7 @@ const UploadContacts: FC<IUploadContactProps> = ({
               </a>
             </div>
             )}
-            <div className="mcm-ld-foot justify-end flex gap-2">
+            <div className={`mcm-ld-foot justify-end flex gap-2${stepLook ? ' cx-lead-upfoot' : ''}`}>
               {doneMessage ? (
                 <Button type="button" variant={'primary'} onClick={handleUploadModalClose}>
                   Done

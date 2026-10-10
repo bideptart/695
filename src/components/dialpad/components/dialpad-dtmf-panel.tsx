@@ -1,19 +1,23 @@
 import type { DialpadSession } from '@/context/dialpad-context';
 import { KEYPAD_KEYS } from '../constants';
-import { ChevronLeft, Delete } from 'lucide-react';
+import { ChevronLeft, Delete, Grid3x3, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 type DialpadDTMFPanelProps = {
   session: DialpadSession | null;
   onBack: () => void;
   onSendDtmf: (value: string) => void;
+  /** The campaign call screen's keypad sheet (prototype): a titled sheet with
+      a close button, square keys and a line on what the customer hears. The
+      same tones through the same onSendDtmf. */
+  fullPage?: boolean;
 };
 
 const DTMF_MAX_PREVIEW_LENGTH = 64;
 const connectedActionButtonBase =
   'border border-ucass-active-bg bg-ucass-active-bg text-[#224162] shadow-[0_4px_8px_rgba(33,56,90,0.08)] transition hover:bg-primary hover:text-white hover:border-primary';
 
-const DialpadDTMFPanel = ({ session, onBack, onSendDtmf }: DialpadDTMFPanelProps) => {
+const DialpadDTMFPanel = ({ session, onBack, onSendDtmf, fullPage = false }: DialpadDTMFPanelProps) => {
   const [dtmfValue, setDtmfValue] = useState('');
 
   const canSendDtmf = Boolean(session?.id);
@@ -40,8 +44,17 @@ const DialpadDTMFPanel = ({ session, onBack, onSendDtmf }: DialpadDTMFPanelProps
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col w-full">
-      <div className="flex items-center justify-between gap-2">
+    <div className={fullPage ? 'cx-dial-kp flex h-full min-h-0 flex-col w-full' : 'flex h-full min-h-0 flex-col w-full'}>
+      {fullPage ? (
+        <div className="cx-dial-shh">
+          <Grid3x3 aria-hidden="true" />
+          <b>Keypad</b>
+          <button type="button" onClick={onBack} aria-label="Close the keypad" className="cx-dial-ib">
+            <X />
+          </button>
+        </div>
+      ) : null}
+      <div className={fullPage ? 'cx-dial-hide' : 'flex items-center justify-between gap-2'}>
         <button
           type="button"
           onClick={onBack}
@@ -53,8 +66,12 @@ const DialpadDTMFPanel = ({ session, onBack, onSendDtmf }: DialpadDTMFPanelProps
       </div>
 
       <div className="mt-2 sm:mt-2.5">
-        <div className="relative min-h-[36px] w-full rounded-lg border border-[#d2ddef] bg-white px-2.5 py-2 pr-[84px] text-[11px] font-semibold tracking-[0.06em] text-[#1f2f47] max-[380px]:min-h-[32px] max-[380px]:px-2 max-[380px]:py-1.5 max-[380px]:pr-[72px] max-[380px]:text-[10px] sm:min-h-[38px] sm:px-3 sm:pr-[92px] sm:text-[12px] md:text-[13px]">
-          {maskedDtmfValue || 'Tap to send tones'}
+        <div
+          className={`relative min-h-[36px] w-full rounded-lg border border-[#d2ddef] bg-white px-2.5 py-2 pr-[84px] text-[11px] font-semibold tracking-[0.06em] text-[#1f2f47] max-[380px]:min-h-[32px] max-[380px]:px-2 max-[380px]:py-1.5 max-[380px]:pr-[72px] max-[380px]:text-[10px] sm:min-h-[38px] sm:px-3 sm:pr-[92px] sm:text-[12px] md:text-[13px]${
+            fullPage ? ` cx-dial-kpdisp${maskedDtmfValue ? '' : ' is-ph'}` : ''
+          }`}
+        >
+          {maskedDtmfValue || (fullPage ? 'Tones you press appear here' : 'Tap to send tones')}
           <div className="absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center gap-1">
             <button
               type="button"
@@ -117,6 +134,11 @@ const DialpadDTMFPanel = ({ session, onBack, onSendDtmf }: DialpadDTMFPanelProps
           })}
         </div>
       </div>
+      {fullPage ? (
+        <p className="cx-dial-shn">
+          Every key you press is heard by the customer — use it for their phone menus and PINs.
+        </p>
+      ) : null}
     </div>
   );
 };

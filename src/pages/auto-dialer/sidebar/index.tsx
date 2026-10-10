@@ -7,14 +7,15 @@ import {
   BookOpenText,
   CalendarClock,
   Headphones,
-  Megaphone,
   ShieldCheck,
   Tag,
   Users,
+  Volume2,
 } from 'lucide-react';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { useCampaignAccess } from '@/hooks/use-campaign-access';
-import { getRunningCampaigns } from '@/services/api';
+import { calendarMeetingList, campaignList, getGroupList, getRunningCampaigns } from '@/services/api';
+import { callbackRowOf, isCallbackTask } from '../callbacks/callback-model';
 import { getRoutePrefetchHandlers } from '@/router/route-prefetch';
 import './sidebar-polish.css';
 
@@ -36,6 +37,8 @@ interface MenuItem {
   count?: number | null;
 }
 
+const LEAD_LISTS: any = { type: 'LEAD', generatedBy: null };
+
 const CampaignSidebar: FC = () => {
   const { pathname } = useLocation();
   const { features } = useCompanyFeatures();
@@ -53,20 +56,77 @@ const CampaignSidebar: FC = () => {
     enabled: planOn,
   });
 
+  /* The other three counts read what the pages already ask for, under the
+     same query keys (the Campaigns list, the callbacks list and the contact
+     lists), so opening the page after the rail costs no second request and the
+     rail never asks for anything the page would not. A number is shown only
+     once its list has arrived: no "0" before then. */
+  const { data: campaignTotal } = useQuery({
+    queryKey: ['campaignListForKpis'],
+    queryFn: () =>
+      campaignList({ page: 1, limit: 500, filters: [], sort: { key: 'createdAt', desc: true } }),
+    select: (data: any) => {
+      const result = data?.data?.data?.result || {};
+      return Array.isArray(result?.rows) ? (result.rows as any[]).length : null;
+    },
+    enabled: planOn && access.can('list'),
+    refetchOnWindowFocus: false,
+    staleTime: 30 * 1000,
+  });
+  const { data: callbackTasks } = useQuery({
+    queryKey: ['calendarMeetingList', 'campaign-callbacks'],
+    queryFn: () =>
+      calendarMeetingList({ page: 1, limit: 500, filters: [{ key: 'category', value: 'TASK' }] }),
+    select: (res: any) => (res?.data?.data?.result?.rows || []) as any[],
+    refetchInterval: 30 * 1000,
+    staleTime: 15 * 1000,
+    enabled: planOn,
+  });
+  /* Same key and request as useGetGroupList({ type: 'LEAD', generatedBy: null }). */
+  const { data: leadLists, isFetched: leadListsFetched } = useQuery({
+    queryKey: ['getGroupListQuery', LEAD_LISTS],
+    queryFn: () => getGroupList({ page: 1, limit: 200, ...(LEAD_LISTS as object) }),
+    select: (data: any) => (data?.data?.data?.result?.rows || []) as any[],
+    enabled: planOn && access.can('leadsView'),
+    staleTime: 30 * 1000,
+  });
+  const openCallbacks = useMemo(() => {
+    if (!Array.isArray(callbackTasks)) return null;
+    const now = new Date();
+    return callbackTasks
+      .filter(isCallbackTask)
+      .filter((task) => callbackRowOf(task, now).state !== 'done').length;
+  }, [callbackTasks]);
+
   const { main, setup } = useMemo(() => {
-    const ic = (C: typeof Megaphone) => <C className="w-5 h-5" aria-hidden="true" />;
+    const ic = (C: typeof Volume2) => <C className="w-5 h-5" aria-hidden="true" />;
     const main: MenuItem[] = [];
     if (access.can('list'))
-      main.push({ label: 'Campaigns', icon: ic(Megaphone), path: '/campaign/all-campaigns' });
+      main.push({
+        label: 'Campaigns',
+        icon: ic(Volume2),
+        path: '/campaign/all-campaigns',
+        count: campaignTotal ?? null,
+      });
     main.push({
       label: access.isAgent ? 'My campaigns' : 'Campaign workspace',
       icon: ic(Headphones),
       path: '/campaign/my-campaigns',
       count: Array.isArray(running) ? running.length : null,
     });
-    main.push({ label: 'My callbacks', icon: ic(CalendarClock), path: '/campaign/callbacks' });
+    main.push({
+      label: 'My callbacks',
+      icon: ic(CalendarClock),
+      path: '/campaign/callbacks',
+      count: openCallbacks,
+    });
     if (access.can('leadsView'))
-      main.push({ label: 'Leads', icon: ic(Users), path: '/campaign/leads' });
+      main.push({
+        label: 'Leads',
+        icon: ic(Users),
+        path: '/campaign/leads',
+        count: leadListsFetched && Array.isArray(leadLists) ? leadLists.length : null,
+      });
 
     const setup: MenuItem[] = [];
     if (access.can('scriptsView'))
@@ -89,7 +149,7 @@ const CampaignSidebar: FC = () => {
       extraPaths: ['/campaign/logs'],
     });
     return { main, setup };
-  }, [access, running]);
+  }, [access, running, campaignTotal, openCallbacks, leadLists, leadListsFetched]);
 
   const setupTitle = access.isAgent ? 'My work' : access.can('compEdit') ? 'Setup' : 'Setup · view';
 
@@ -147,7 +207,7 @@ const Tile = ({
     >
       {icon}
       <p className="font-medium truncate text-sm">{label}</p>
-      {count != null && count > 0 ? <span className="mcm-cmpnav-n">{count}</span> : null}
+      {count != null ? <span className="mcm-cmpnav-n">{count}</span> : null}
       {!enabled && <span className="text-xs" title="Not in your plan">🔒</span>}
     </div>
   );

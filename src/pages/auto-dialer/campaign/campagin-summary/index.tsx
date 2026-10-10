@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
   AlertTriangle,
-  ArrowRightLeft,
+  Move,
   BookOpen,
   CalendarClock,
   CheckCircle2,
@@ -1404,7 +1404,7 @@ const CampaignRecord = () => {
                             />
                           ) : null}
                           <IconAction
-                            icon={ArrowRightLeft}
+                            icon={Move}
                             label={`Move ${person.name} to another campaign`}
                             reason={access.why('move')}
                             onClick={() =>

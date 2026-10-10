@@ -3,10 +3,10 @@
    this person can see campaigns, which campaigns use it. "Still callable"
    and per-list do-not-call counts are not kept by the server for a whole
    list, so those columns are not drawn. */
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Download, ListChecks, PencilLine, Trash2, Upload } from 'lucide-react';
-import { Card, Empty, IconAction, SearchBox, Tag, fmtNum } from '@/pages/auto-dialer/shared/cx';
-import { fmtWhen, activeUses, type ListUse } from './lead-people';
+import { Card, Empty, IconAction, Tag, fmtNum } from '@/pages/auto-dialer/shared/cx';
+import { fmtWhen, activeUses, useLeadCount, type ListUse } from './lead-people';
 
 export type ListGates = {
   /** Why uploading into a list is refused ('' = allowed). */
@@ -17,12 +17,22 @@ export type ListGates = {
   del: string;
 };
 
+/* Do-not-call people in one list: the contact list's own tag filter, one
+   count request per row (only the first rows asked, so a long list of lists
+   stays cheap). */
+const ListDnc = ({ id, on }: { id: string; on: boolean }) => {
+  const q = useLeadCount(id, 'DNC', on);
+  if (q.data != null) return <>{fmtNum(q.data)}</>;
+  return <span className="cx-lead-quiet cx-lead-small">{q.isLoading && on ? '…' : 'Not counted'}</span>;
+};
+
 const LeadsLists = ({
   lists,
   loading,
   error,
   creatorOf,
   uses,
+  search,
   gates,
   onOpen,
   onUpload,
@@ -36,6 +46,8 @@ const LeadsLists = ({
   creatorOf: (list: any) => string;
   /** Campaigns per list id, or null when campaigns cannot be read here. */
   uses: Map<string, ListUse[]> | null;
+  /** The text typed in the search box on the tab row. */
+  search: string;
   gates: ListGates;
   onOpen: (list: any) => void;
   onUpload: (list: any) => void;
@@ -43,18 +55,14 @@ const LeadsLists = ({
   onEdit: (list: any) => void;
   onDelete: (list: any) => void;
 }) => {
-  const [search, setSearch] = useState('');
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
     return q ? lists.filter((l) => String(l?.groupName || l?.name || '').toLowerCase().includes(q)) : lists;
   }, [lists, search]);
-  const cols = uses ? 6 : 5;
+  const cols = 8;
 
   return (
     <>
-      <div className="cx-toolbar">
-        <SearchBox value={search} onChange={setSearch} placeholder="Search lists" />
-      </div>
       <Card
         foot={
           <span>
@@ -70,8 +78,10 @@ const LeadsLists = ({
               <tr>
                 <th>List</th>
                 <th>Type</th>
-                <th style={{ textAlign: 'right' }}>People</th>
-                {uses ? <th>Used by</th> : null}
+                <th>People</th>
+                <th title="Kept per campaign, not on the list yet">Still callable</th>
+                <th>Do-not-call</th>
+                <th>Used by</th>
                 <th>Updated</th>
                 <th style={{ textAlign: 'right' }}>Actions</th>
               </tr>
@@ -98,7 +108,7 @@ const LeadsLists = ({
                   </td>
                 </tr>
               ) : (
-                shown.map((l) => {
+                shown.map((l, idx) => {
                   const id = String(l?._id);
                   const count = Number(l?.leadCount) || 0;
                   const system = l?.generatedBy === 'SYSTEM';
@@ -122,12 +132,20 @@ const LeadsLists = ({
                       <td>
                         <Tag>{String(l?.groupMode || '').toUpperCase() === 'SMART' ? 'Smart · rule' : 'Static'}</Tag>
                       </td>
-                      <td className="cx-num" style={{ textAlign: 'right' }}>
-                        {count ? fmtNum(count) : <Tag tone="bad">Empty</Tag>}
+                      <td className="cx-num">{fmtNum(count)}</td>
+                      <td>
+                        {count ? (
+                          <span className="cx-lead-quiet cx-lead-small" title="How many are still callable is kept per campaign, not on the list yet.">
+                            Not recorded
+                          </span>
+                        ) : (
+                          <Tag tone="bad">Empty</Tag>
+                        )}
                       </td>
-                      {uses ? (
-                        <td>
-                          {used.length ? (
+                      <td className="cx-num">{count ? <ListDnc id={id} on={idx < 40} /> : 0}</td>
+                      <td>
+                        {uses ? (
+                          used.length ? (
                             <div className="cx-lead-used">
                               {used.slice(0, 3).map((u) => (
                                 <Tag key={u.id} tone={u.state === 'done' ? undefined : 'acc'} title={u.stateLabel}>
@@ -140,9 +158,13 @@ const LeadsLists = ({
                             </div>
                           ) : (
                             <span className="cx-lead-quiet cx-lead-small">No campaign</span>
-                          )}
-                        </td>
-                      ) : null}
+                          )
+                        ) : (
+                          <span className="cx-lead-quiet cx-lead-small" title="Your role cannot see campaigns.">
+                            Not visible
+                          </span>
+                        )}
+                      </td>
                       <td className="cx-lead-quiet cx-lead-small">
                         {fmtWhen(l?.updatedAt || l?.createdAt) || 'Not recorded'}
                       </td>

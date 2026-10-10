@@ -19,7 +19,18 @@ const shown = (value: WalkAnswer | undefined): string => {
   return String(value);
 };
 
-const ScriptPreviewModal = ({ script, open, onClose }: { script: any; open: boolean; onClose: () => void }) => {
+const ScriptPreviewModal = ({
+  script,
+  open,
+  onClose,
+  campaign,
+}: {
+  script: any;
+  open: boolean;
+  onClose: () => void;
+  /* A campaign that uses this script, named in the note when there is one. */
+  campaign?: string;
+}) => {
   const pages = useMemo(() => pagesOf(script), [script]);
   const values = useMemo(() => sampleScriptValues(), []);
   const [step, setStep] = useState(0);
@@ -173,7 +184,7 @@ const ScriptPreviewModal = ({ script, open, onClose }: { script: any; open: bool
     );
   };
 
-  const foot = complete ? (
+  const foot = (
     <>
       <Btn icon={RotateCcw} onClick={restart}>
         Start again
@@ -181,20 +192,6 @@ const ScriptPreviewModal = ({ script, open, onClose }: { script: any; open: bool
       <span className="grow" />
       <Btn tone="primary" onClick={onClose}>
         Close
-      </Btn>
-    </>
-  ) : (
-    <>
-      <Btn icon={RotateCcw} onClick={restart} title="Start again">
-        <span className="cx-scr-hide-sm">Start again</span>
-      </Btn>
-      <span className="grow" />
-      <Btn icon={ArrowLeft} disabled={step === 0} onClick={() => setStep((s) => Math.max(0, s - 1))}>
-        Back
-      </Btn>
-      <Btn onClick={skip}>Skip step</Btn>
-      <Btn icon={Check} tone="primary" onClick={next}>
-        Done — next
       </Btn>
     </>
   );
@@ -206,14 +203,20 @@ const ScriptPreviewModal = ({ script, open, onClose }: { script: any; open: bool
       icon={Eye}
       title={`${script?.name || 'Script'} — as an agent sees it`}
       label="The agent's view"
-      width={720}
+      width={680}
       foot={foot}
     >
       <div className="cx-scr-spnote">
         <ShieldCheck aria-hidden="true" />
         <div>
-          This is a preview on a pretend call with <b>{person}</b> — sample details stand in for the real
-          person. Nobody is called and nothing is saved.
+          This is a preview on a pretend call with <b>{person}</b>
+          {campaign ? (
+            <>
+              {' '}
+              from <b>{campaign}</b>
+            </>
+          ) : null}
+          . Nobody is called and nothing is saved.
         </div>
       </div>
       <div className="cx-scr-spwrap">
@@ -261,6 +264,18 @@ const ScriptPreviewModal = ({ script, open, onClose }: { script: any; open: bool
             );
           })}
         </div>
+        {!complete && steps.length ? (
+          <div className="cx-scr-spbar">
+            <Btn icon={ArrowLeft} disabled={step === 0} onClick={() => setStep((s) => Math.max(0, s - 1))}>
+              Back
+            </Btn>
+            <span className="grow" />
+            <Btn onClick={skip}>Skip step</Btn>
+            <Btn icon={Check} tone="primary" onClick={next}>
+              Done — next
+            </Btn>
+          </div>
+        ) : null}
         {complete ? (
           <div className="cx-lock ok" style={{ marginTop: 12 }}>
             <Check className="cx-i" aria-hidden="true" />

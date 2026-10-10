@@ -1,5 +1,5 @@
-import { ArrowLeft, Megaphone } from 'lucide-react';
-import { useAgentDayToday } from '@/hooks/use-agent-day';
+import { ChevronLeft, Megaphone } from 'lucide-react';
+import { browserTimeZone, useAgentDay } from '@/hooks/use-agent-day';
 import { useUser } from '@/hooks/use-user';
 import { campaignWindow } from '@/lib/campaign-window';
 import { dialModeOf } from '@/lib/campaign-role';
@@ -13,9 +13,12 @@ import { dialModeOf } from '@/lib/campaign-role';
  * the same handler); it is refused while a call or its wrap-up is on screen,
  * with the reason as its tooltip, because closing then hid the call entirely.
  *
- * The figures are the agent-day summary the idle pane already reads, under the
- * same query key, and only fetched while that pane is the one on screen - so
- * this bar adds no request of its own. During a call it shows the last answer.
+ * The figures are the prototype's: Skipped (Preview only), Handled, Reached
+ * and Talk time - the agent's own, today, on THIS campaign. They are the
+ * agent-day "preview" figures (campaign-api, scoped to the agent by the
+ * server), which count per campaign: leads skipped by the agent, calls
+ * placed, calls that connected and their talk time. Refreshed every minute
+ * while no call is on screen; during a call the last answer stays.
  */
 
 type DialpadCampaignCallHeadProps = {
@@ -36,6 +39,9 @@ const clockText = (seconds: unknown): string => {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 };
 
+const todayIn = (timeZone: string) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+
 const DialpadCampaignCallHead = ({
   campaign,
   onBack,
@@ -43,9 +49,23 @@ const DialpadCampaignCallHead = ({
   refreshStats = true,
 }: DialpadCampaignCallHeadProps) => {
   const { user } = useUser();
-  const day = useAgentDayToday(refreshStats);
   const myUuid = String((user as any)?.uuid || (user as any)?.user_info?.uuid || '');
-  const today = myUuid ? day.byUser?.[myUuid] : null;
+  const campaignId = String(campaign?._id || '').trim();
+  const timeZone = browserTimeZone();
+  const today = todayIn(timeZone);
+  const day = useAgentDay(
+    'preview',
+    { date_from: today, date_to: today, timezone: timeZone, campaign_id: campaignId || undefined },
+    { enabled: Boolean(campaignId), refetchInterval: refreshStats ? 60 * 1000 : undefined },
+  );
+  /* One row per campaign and person; the server scopes an agent to their own
+     day, and the rows are summed for this person and this campaign only. */
+  const mine = day.rows.filter(
+    (row) =>
+      (!myUuid || !row?.user_uuid || String(row.user_uuid) === myUuid) &&
+      (!row?.campaign_id || String(row.campaign_id) === campaignId),
+  );
+  const sum = (key: string) => mine.reduce((total, row) => total + (Number(row?.[key]) || 0), 0);
 
   const name = String(campaign?.campaignName || campaign?.name || '').trim() || 'Campaign';
   const mode = dialModeOf(campaign?.dialMethod || campaign?.campaignType);
@@ -53,8 +73,39 @@ const DialpadCampaignCallHead = ({
      read by the same rule the dialler uses to decide whether it may call. */
   const hours = campaign ? campaignWindow(campaign).reason.replace(/\.$/, '') : '';
 
+  /* Nothing recorded today is a real zero once the answer is in; before it,
+     and when it could not be read, the figure says so in words. */
   const figure = (value: string) =>
-    today ? value : day.isError ? 'Not available' : day.isPending ? 'Loading' : 'None yet';
+    day.isError ? 'Not available' : day.isPending && !day.rows.length ? 'Loading' : value;
+  const stats: Array<{ label: string; value: string; title: string }> = [
+    ...(mode === 'Preview'
+      ? [
+          {
+            label: 'Skipped',
+            value: figure(String(sum('skipped_by_agent'))),
+            title: 'People you skipped today on this campaign',
+          },
+        ]
+      : []),
+    {
+      label: 'Handled',
+      value: figure(String(mode === 'Preview' ? sum('dialled') : sum('connected_calls'))),
+      title:
+        mode === 'Preview'
+          ? 'People you called today on this campaign'
+          : 'Calls put through to you today on this campaign',
+    },
+    {
+      label: 'Reached',
+      value: figure(String(sum('connected_calls'))),
+      title: 'Calls that connected today on this campaign',
+    },
+    {
+      label: 'Talk time',
+      value: figure(clockText(sum('talk_seconds'))),
+      title: 'Your talk time today on this campaign',
+    },
+  ];
 
   return (
     <div className="cx-dial-headrow">
@@ -66,7 +117,7 @@ const DialpadCampaignCallHead = ({
         title={backReason || 'Back to My campaigns'}
         aria-label="Back to My campaigns"
       >
-        <ArrowLeft aria-hidden="true" />
+        <ChevronLeft aria-hidden="true" />
         <span>My campaigns</span>
       </button>
 
@@ -83,19 +134,13 @@ const DialpadCampaignCallHead = ({
         </div>
       </div>
 
-      <div className="cx-dial-stats" aria-label="Your figures today">
-        <div>
-          <b>{figure(String(Number(today?.connected_calls) || 0))}</b>
-          <span>Reached today</span>
-        </div>
-        <div>
-          <b>{figure(clockText(today?.on_call_s))}</b>
-          <span>Talk time</span>
-        </div>
-        <div>
-          <b>{figure(clockText(today?.on_duty_s))}</b>
-          <span>On duty</span>
-        </div>
+      <div className="cx-dial-stats" aria-label="Your figures today on this campaign">
+        {stats.map((stat) => (
+          <div key={stat.label} title={stat.title}>
+            <b>{stat.value}</b>
+            <span>{stat.label}</span>
+          </div>
+        ))}
       </div>
     </div>
   );

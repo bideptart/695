@@ -30,6 +30,7 @@ import {
   LoaderCircle,
   LogOut,
   PauseCircle,
+  Phone,
   PhoneCall,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -38,6 +39,9 @@ import DialpadCampaignContactCard, {
   type CampaignSkipStatus,
 } from './dialpad-campaign-contact-card';
 import DialpadCountdownRingTimer from './dialpad-countdown-ring-timer';
+import DialpadCallTimer from './dialpad-call-timer';
+import DialpadCampaignStageHead, { stageInitials } from './dialpad-campaign-stage-head';
+import DialpadCampaignWaitDock from './dialpad-campaign-wait-dock';
 import { getHeaderFirstValue } from '../session-display';
 
 import { isServerDialed } from '@/lib/campaign-dial-mode';
@@ -1912,25 +1916,98 @@ const DialpadCampaignOverview = ({
 
     const agents = freshBoard?.agents || null;
     const leads = freshBoard?.leads || null;
-    const facts: Array<[string, string]> = [];
-    if (dialMode !== 'Preview') {
-      facts.push([
-        dialMode === 'Inbound' ? 'Calls in progress' : 'Lines in use',
-        freshBoard ? String(boardLines.length) : 'Not reported',
-      ]);
-    }
-    if (leads) {
-      facts.push(['Due now', String(Number(leads?.due) || 0)]);
-      if (Number(leads?.callbacks)) facts.push(['Callbacks due', String(Number(leads.callbacks))]);
-      if (Number(leads?.future)) facts.push(['Held for later', String(Number(leads.future))]);
-    }
-    if (agents && Number(agents?.total)) {
-      facts.push(['Agents free', `${Number(agents?.idle) || 0} of ${Number(agents.total)}`]);
-    }
+    const run: any = freshBoard?.run || null;
+    const pctText = (value: number) => `${value >= 10 ? Math.round(value) : Math.round(value * 10) / 10}%`;
+    const dialled = Number(run?.dialed) || 0;
+    const connectRate = run && dialled > 0 ? pctText(((Number(run?.answeredLive) || 0) / dialled) * 100) : '';
+    const abandonCap = Number((activeCampaign as any)?.dialerSetting?.target_abandon_rate);
+    const abandonText =
+      run && run?.abandonRate !== undefined && run?.abandonRate !== null
+        ? `${pctText((Number(run.abandonRate) || 0) * 100)}${Number.isFinite(abandonCap) && abandonCap > 0 ? ` · limit ${abandonCap}%` : ''}`
+        : '';
+    const agentsFree = agents && Number(agents?.total) ? `${Number(agents?.idle) || 0} of ${Number(agents.total)}` : '';
+    /* The prototype's box for each mode, in its order - Pacing (Predictive),
+       This campaign (the others) - with what the dialler's board really
+       reports, and a figure from the next line when one is missing. */
+    const candidates: Array<[string, string]> =
+      dialMode === 'Predictive'
+        ? [
+            ['Lines in use', freshBoard ? String(boardLines.length) : 'Not reported'],
+            ['Per ready agent', run && Number.isFinite(Number(run?.callsPerAgent)) && run?.callsPerAgent !== undefined ? String(Math.round(Number(run.callsPerAgent) * 10) / 10) : ''],
+            ['Connect rate', connectRate ? `${connectRate} · this run` : ''],
+            ['Abandoned', abandonText],
+            ['Agents free', agentsFree],
+            ['Due now', leads ? String(Number(leads?.due) || 0) : ''],
+          ]
+        : dialMode === 'Progressive'
+          ? [
+              ['Lines for the team', freshBoard ? String(boardLines.length) : 'Not reported'],
+              ['Connect rate', connectRate ? `${connectRate} · this run` : ''],
+              ['Agents free', agentsFree],
+              ['Due now', leads ? String(Number(leads?.due) || 0) : ''],
+            ]
+          : dialMode === 'Inbound'
+            ? [
+                ['Calls in progress', freshBoard ? String(boardLines.length) : 'Not reported'],
+                ['Agents free', agentsFree],
+              ]
+            : [
+                ['People due now', leads ? String(Number(leads?.due) || 0) : ''],
+                ['Callbacks due', leads && Number(leads?.callbacks) ? String(Number(leads.callbacks)) : ''],
+                ['Agents free', agentsFree],
+              ];
+    const cap = dialMode === 'Predictive' ? 4 : 3;
+    const facts: Array<[string, string]> = candidates.filter(([, value]) => Boolean(value)).slice(0, cap);
     /* The header already says the hours; repeated here only when there is
        little else to say, so the queue keeps its room on a short screen. */
     const hours = activeCampaign ? campaignWindow(activeCampaign).reason.replace(/\.$/, '') : '';
-    if (hours && facts.length < 3) facts.push(['Hours', hours]);
+    if (hours && facts.length < 2) facts.push(['Hours', hours]);
+    /* How this run's calls ended, from the dialler's own counts (prototype:
+       "Last 10 minutes" - the board counts the whole run, and says so). */
+    const results: Array<[string, number]> | null =
+      run && (dialMode === 'Predictive' || dialMode === 'Progressive')
+        ? [
+            ['answered', Number(run?.answeredLive) || 0],
+            ['machines', Number(run?.machine) || 0],
+            ['no answer', Number(run?.noAnswer) || 0],
+            ['busy', Number(run?.busy) || 0],
+          ]
+        : null;
+
+    /* The call that is this agent's, when the board has not said so itself:
+       offered to them, connected to them, or in their wrap-up. */
+    const mySessionRow = (() => {
+      if (dialMode === 'Preview') return null;
+      if (boardLines.some((row: any) => Boolean(myExtension) && String(row?.agentExtension || '') === myExtension)) return null;
+      const own = Object.values(sessions || {}).find((item: any) => {
+        const st = String(item?.status || '').toLowerCase();
+        return Boolean(st) && st !== 'failed';
+      }) as any;
+      if (!own) return null;
+      const st = String(own?.status || '').toLowerCase();
+      const info: any = own?.contactInfo || {};
+      const who =
+        String(own?.liveCallData?.contact_name || '').trim() ||
+        (typeof info?.name === 'string' ? info.name.trim() : '') ||
+        [info?.first_name, info?.last_name].filter(Boolean).join(' ').trim() ||
+        String(own?.remoteNumber || '').trim() ||
+        'Your caller';
+      const offered = ['incoming', 'ringing', 'connecting'].includes(st);
+      const ended = st === 'ended';
+      return (
+        <div className="cx-dial-ln mine" key="mine">
+          <div className="cx-dial-lnt">
+            <b>{who}</b>
+            <span className="cx-dial-stg ok">
+              {offered ? 'Being offered to you' : ended ? 'Your wrap-up' : 'Connected to you'}
+            </span>
+          </div>
+          <div className="cx-dial-lnm">
+            {offered ? 'Accept it in the middle' : ended ? 'Answered · in wrap-up' : 'Answered · talking now'}
+          </div>
+        </div>
+      );
+    })();
 
     return (
       <aside className="cx-dial-q" aria-label="Campaign queue">
@@ -1954,8 +2031,11 @@ const DialpadCampaignOverview = ({
                 <span>{waitReason || 'The next person appears here as soon as they are due.'}</span>
               </div>
             )
-          ) : lineRows.length ? (
-            lineRows
+          ) : lineRows.length || mySessionRow ? (
+            <>
+              {mySessionRow}
+              {lineRows}
+            </>
           ) : (
             <div className="cx-dial-qempty">
               <b>{freshBoard ? 'No line is out right now' : 'Live lines are not reported'}</b>
@@ -2005,6 +2085,21 @@ const DialpadCampaignOverview = ({
             <p className="cx-dial-qnote">No live figures for this campaign yet.</p>
           )}
         </div>
+        {results ? (
+          <div className="cx-dial-resbox">
+            <div className="cx-dial-qh">
+              <span>This run</span>
+            </div>
+            <div className="cx-dial-res">
+              {results.map(([label, value]) => (
+                <div key={label}>
+                  <b>{value}</b>
+                  <span>{label}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : null}
         <button type="button" className="cx-dial-leave" onClick={handleLeaveCampaign}>
           <LogOut aria-hidden="true" />
           Leave this campaign
@@ -2013,16 +2108,149 @@ const DialpadCampaignOverview = ({
     );
   })() : null;
 
+  /* The stage while nobody is on it (prototype: "Ready for the next call"):
+     the band with the state, the waiting picture in the middle, and the
+     dock with the agent's duty keys at the bottom. */
+  const stageIcon = notReady ? <PauseCircle /> : dialMode === 'Inbound' ? <Headphones /> : <Phone />;
+  const stageHead = (
+    <DialpadCampaignStageHead
+      icon={stageIcon}
+      title={notReady ? 'You’re not ready' : 'Ready for the next call'}
+      sub={[campaignName, `${dialMode} dialler`]}
+    />
+  );
   const waitingStage = (detail: string, extra?: string) => (
-    <div className="cx-dial-ov cx-dial-wait">
-      <div className={cn('cx-dial-pulse', notReady && 'off')} aria-hidden="true">
-        {notReady ? <PauseCircle /> : dialMode === 'Inbound' ? <Headphones /> : <PhoneCall />}
+    <div className="cx-dial-ov cx-dial-stage cx-dial-waitstage">
+      {stageHead}
+      <div className="cx-dial-wait">
+        <div className={cn('cx-dial-pulse', notReady && 'off')} aria-hidden="true">
+          {notReady ? <PauseCircle /> : dialMode === 'Inbound' ? <Headphones /> : <PhoneCall />}
+        </div>
+        <h3>{waitingTitle}</h3>
+        <p>
+          {notReady
+            ? 'Your place in the team is kept.'
+            : `Watch the lines on the left. Their details appear here the moment someone ${dialMode === 'Inbound' ? 'calls' : 'answers'}.`}
+        </p>
+        {detail ? <p className="cx-dial-wait-live">{detail}</p> : null}
+        {extra ? <p className="cx-dial-wait-hint">{extra}</p> : null}
       </div>
-      <h3>{waitingTitle}</h3>
-      {detail ? <p>{detail}</p> : null}
-      {extra ? <p className="cx-dial-wait-hint">{extra}</p> : null}
+      <DialpadCampaignWaitDock />
     </div>
   );
+
+  /* A call that is up, on a campaign whose lead card is not on screen (the
+     dialler placed it, or a customer rang in): the stage names the person
+     from the call itself, with the call's state on the right - the
+     prototype's stage head over the customer. */
+  const liveSession =
+    activeSession && ['accepted', 'confirmed'].includes(String(activeSession?.status || '').toLowerCase())
+      ? activeSession
+      : null;
+  const liveConnectedAt = Number(liveSession?.connectedAt || 0);
+  const [freshAnswer, setFreshAnswer] = useState(false);
+  useEffect(() => {
+    if (!liveConnectedAt) {
+      setFreshAnswer(false);
+      return;
+    }
+    const left = 6000 - (Date.now() - liveConnectedAt);
+    if (left <= 0) {
+      setFreshAnswer(false);
+      return;
+    }
+    setFreshAnswer(true);
+    const id = window.setTimeout(() => setFreshAnswer(false), left);
+    return () => window.clearTimeout(id);
+  }, [liveConnectedAt]);
+  const sessionStage = (() => {
+    if (!fullPage || !liveSession) return null;
+    const info: any = liveSession?.contactInfo || {};
+    const merged = [info?.first_name || info?.firstName || info?.name?.first, info?.last_name || info?.lastName || info?.name?.last]
+      .filter(Boolean)
+      .join(' ')
+      .trim();
+    const number = String(liveSession?.remoteNumber || '').trim();
+    const who =
+      String(liveSession?.liveCallData?.contact_name || '').trim() ||
+      merged ||
+      (typeof info?.name === 'string' ? info.name.trim() : '') ||
+      String((liveSession as any)?.remoteName || '').trim() ||
+      number ||
+      'The customer';
+    const first = who.split(/\s+/)[0];
+    const theirTime = number ? contactLocalTime(number) : '';
+    const onHold = Boolean(liveSession?.isOnHold);
+    return (
+      <div className="cx-dial-ov cx-dial-stage cx-dial-livestage">
+        <DialpadCampaignStageHead
+          name={who}
+          title={who}
+          sub={[
+            number && number !== who ? <span className="cx-dial-mono">{number}</span> : '',
+            campaignName,
+            theirTime ? `${theirTime} their time` : '',
+          ]}
+          right={
+            <>
+              {liveSession?.isRecording ? (
+                <span className="cx-dial-recchip" role="status">
+                  <span className="cx-dial-sdot" aria-hidden="true" />
+                  Recording
+                </span>
+              ) : null}
+              <span className={cn('cx-dial-state', onHold ? 'hold' : 'live')} role="status" title={onHold ? 'On hold' : 'Connected'}>
+                <span className="cx-dial-sdot" aria-hidden="true" />
+                {onHold ? 'On hold' : null}
+                <DialpadCallTimer connectedAt={liveSession?.connectedAt} />
+              </span>
+            </>
+          }
+        />
+        <div className="cx-dial-sbody">
+          {/* The first seconds of a call the dialler put through: the agent
+              heard the zip tone, and the customer is already there. */}
+          {freshAnswer && serverDialed ? (
+            <div className="cx-dial-ban ok" role="status">
+              <Phone aria-hidden="true" />
+              <span>
+                {dialMode === 'Predictive'
+                  ? `Connected — ${first} is already on the line. Say hello now.`
+                  : `You heard the tone — ${first} just answered.`}
+              </span>
+            </div>
+          ) : null}
+          <div className="cx-dial-card cx-dial-card-call">
+            <div className="cx-dial-cprof">
+              <span className="cx-dial-cpav" aria-hidden="true">
+                {stageInitials(who) || <Phone />}
+              </span>
+              <div className="min-w-0">
+                <p className="cx-dial-nm truncate">{who}</p>
+                <p className="cx-dial-co2">
+                  {dialMode === 'Inbound' ? 'Called the campaign' : 'Answered a call from the dialler'}
+                  {campaignName ? <> · on <b>{campaignName}</b></> : null}
+                </p>
+              </div>
+            </div>
+            <div className="cx-dial-cpchips">
+              {theirTime ? (
+                <span className="cx-dial-chipf">
+                  <Clock3 aria-hidden="true" />
+                  <b>{theirTime}</b> their time
+                </span>
+              ) : null}
+              {number ? <span className="cx-dial-chipf cx-dial-mono">{number}</span> : null}
+            </div>
+            <p className="cx-dial-cplast">
+              <Clock3 aria-hidden="true" />
+              <span>Their saved details, when there are any, are in the Contact tab on the right.</span>
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  })();
 
   if (isServerDialedCampaign && dialpadScreen === 'idle' && !hasAnyDialpadSession) {
     if (fullPage) {
@@ -2090,7 +2318,7 @@ const DialpadCampaignOverview = ({
   if (isServerDialedCampaign) {
     return fullPage ? (
       <>
-        {null}
+        {sessionStage}
         {queueColumn}
       </>
     ) : null;
@@ -2101,7 +2329,7 @@ const DialpadCampaignOverview = ({
       <>
         {dialpadScreen === 'idle' && !hasAnyDialpadSession
           ? waitingStage('The campaign brings you each person. The next one appears here as soon as it is ready.')
-          : null}
+          : sessionStage}
         {queueColumn}
       </>
     ) : null;
@@ -2136,40 +2364,67 @@ const DialpadCampaignOverview = ({
     if (fullPage) {
       return (
         <>
-          {/* During a call or its wrap-up the wait shrinks to one quiet line:
-              the call is what is on screen. The countdown stays mounted
-              either way, exactly as on the floating dialer. */}
-          <div className={cn('cx-dial-ov cx-dial-wait', hasAnyDialpadSession && 'is-quiet')}>
-            <div
-              className={cn('cx-dial-pulse', (notReady || isWaitTerminal) && 'off')}
-              aria-hidden="true"
-            >
-              {notReady || isWaitTerminal ? <PauseCircle /> : <PhoneCall />}
-            </div>
-            <h3>
-              {notReady
-                ? waitingTitle
-                : isWaitTerminal
-                  ? 'Nothing to call right now.'
-                  : dialMode === 'Inbound'
-                    ? 'Waiting for the next caller'
-                    : 'Waiting for another contact.'}
-            </h3>
-            {waitReason ? <p>{waitReason}</p> : null}
-            {waitSettingHint ? <p className="cx-dial-wait-hint">{waitSettingHint}</p> : null}
-            {shouldShowProcessingLoopTimer && !isWaitTerminal ? (
-              <div className="cx-dial-wait-timer">
-                <DialpadCountdownRingTimer
-                  key={`empty-queue-timer-${resolvedCampaignId || 'default'}-${emptyQueueTimerRunId}`}
-                  currentTimeSeconds={nextContactDelaySeconds}
-                  onTimeEnds={handleEmptyQueueTimerEnds}
-                  size={hasAnyDialpadSession ? 'compact' : 'default'}
-                />
-                <span>Asking for the next person when this runs out</span>
+          {/* During a call or its wrap-up the wait is not shown: the call is
+              what is on screen. The countdown stays mounted either way (it is
+              hidden, not removed), exactly as on the floating dialer. */}
+          <div className={cn('cx-dial-ov cx-dial-stage cx-dial-waitstage', hasAnyDialpadSession && 'is-quiet')}>
+            {stageHead}
+            <div className="cx-dial-wait">
+              <div
+                className={cn('cx-dial-pulse', (notReady || isWaitTerminal) && 'off')}
+                aria-hidden="true"
+              >
+                {notReady || isWaitTerminal ? <PauseCircle /> : dialMode === 'Inbound' ? <Headphones /> : <PhoneCall />}
               </div>
-            ) : null}
-            {leadValidationDialog}
+              <h3>
+                {notReady
+                  ? waitingTitle
+                  : isWaitTerminal
+                    ? 'Nothing to call right now.'
+                    : dialMode === 'Inbound'
+                      ? 'Waiting for the next caller'
+                      : 'Waiting for another contact.'}
+              </h3>
+              {waitReason ? (
+                <p>{waitReason}</p>
+              ) : (
+                <p>
+                  {notReady
+                    ? 'Your place in the team is kept.'
+                    : dialMode === 'Inbound'
+                      ? 'Their details appear here the moment someone calls.'
+                      : 'The next person appears on the left the moment they are due.'}
+                </p>
+              )}
+              {waitSettingHint ? <p className="cx-dial-wait-hint">{waitSettingHint}</p> : null}
+              {shouldShowProcessingLoopTimer && !isWaitTerminal ? (
+                <div className="cx-dial-wait-timer">
+                  <DialpadCountdownRingTimer
+                    key={`empty-queue-timer-${resolvedCampaignId || 'default'}-${emptyQueueTimerRunId}`}
+                    currentTimeSeconds={nextContactDelaySeconds}
+                    onTimeEnds={handleEmptyQueueTimerEnds}
+                    size="compact"
+                  />
+                  <span>Asking for the next person when this runs out</span>
+                </div>
+              ) : null}
+              {leadValidationDialog}
+            </div>
+            <DialpadCampaignWaitDock
+              onTakeNow={
+                /* Preview only: the agent asks for their next person a little
+                   early. An inbound caller arrives by phone, not on request. */
+                dialMode === 'Preview' &&
+                shouldShowProcessingLoopTimer &&
+                !isWaitTerminal &&
+                !hasAnyDialpadSession
+                  ? handleEmptyQueueTimerEnds
+                  : null
+              }
+              takeNowLabel="Ask for the next person now"
+            />
           </div>
+          {sessionStage}
           {queueColumn}
         </>
       );

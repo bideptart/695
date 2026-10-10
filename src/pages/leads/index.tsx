@@ -11,7 +11,7 @@
 import { FC, type ReactNode, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
-import { Download, FileClock, ListPlus, PencilLine, Upload, UserPlus } from 'lucide-react';
+import { Download, ListPlus, PencilLine, Upload, UserPlus } from 'lucide-react';
 import { handleAlert } from '@/lib/utils';
 import { deleteContact, deleteLeadGroup } from '@/services/api';
 import AlertConfirm from '@/components/custom/alert-confirm.tsx';
@@ -28,7 +28,9 @@ import {
   Denied,
   Kpis,
   PageHead,
+  SearchBox,
   Seg,
+  Soon,
   ViewOnly,
   fmtNum,
 } from '@/pages/auto-dialer/shared/cx';
@@ -40,7 +42,7 @@ import CreateContactNew from '../new-contact/create-new-contact.tsx';
 import LeadsLists from './leads-lists';
 import PeopleTable, { type PeopleGates } from './people-table';
 import PersonDrawer from './person-drawer';
-import { NOT_LIVE, activeUses, useLeadCount, useListUse } from './lead-people';
+import { NOT_LIVE, useLeadCount, useListUse } from './lead-people';
 import '@/components/mcm/mcm-page.css';
 import './leads.css';
 
@@ -73,6 +75,7 @@ const LeadsScreen: FC = () => {
   const [params, setParams] = useSearchParams();
   const tab: Tab = (['people', 'imports'].includes(params.get('tab') || '') ? params.get('tab') : 'lists') as Tab;
   const listId = params.get('list') || '';
+  const [listSearch, setListSearch] = useState('');
 
   /* ---- who may do what: the old campaign.action.* gate AND the tier ---- */
   const tierEdit = access.why('leadsEdit');
@@ -99,7 +102,6 @@ const LeadsScreen: FC = () => {
   };
   const listUse = useListUse(access.can('list'));
   const uses = listUse.known ? listUse.byList : null;
-  const peopleTotal = useLeadCount(undefined, 'all');
 
   const openList = lists.find((l) => String(l?._id) === listId) || null;
   const openName = openList?.groupName || openList?.name || '';
@@ -160,7 +162,6 @@ const LeadsScreen: FC = () => {
   /* ---- list detail ---- */
   const renderDetail = () => {
     const used = (uses && uses.get(listId)) || [];
-    const running = activeUses(used);
     const usedWords = uses ? (used.length ? used.map((u) => u.name).join(', ') : 'no campaign') : '';
     return (
       <ListDetail
@@ -168,8 +169,6 @@ const LeadsScreen: FC = () => {
         name={openName}
         found={Boolean(openList) || groups.isLoading}
         usedWords={usedWords}
-        usedCount={uses ? used.length : null}
-        runningCount={running.length}
         viewOnly={viewOnly}
         addReason={addReason}
         editReason={openList?.generatedBy === 'SYSTEM' ? 'Lists made by the system cannot be edited.' : editReason}
@@ -217,11 +216,14 @@ const LeadsScreen: FC = () => {
               value={tab}
               onChange={goTab}
               options={[
-                { value: 'lists', label: 'Lists', count: groups.isSuccess ? lists.length : undefined },
-                { value: 'people', label: 'All people', count: peopleTotal.data ?? undefined },
+                { value: 'lists', label: 'Lists' },
+                { value: 'people', label: 'All people' },
                 { value: 'imports', label: 'Imports' },
               ]}
             />
+            {tab === 'lists' ? (
+              <SearchBox value={listSearch} onChange={setListSearch} placeholder="Search lists" />
+            ) : null}
           </div>
 
           {tab === 'lists' ? (
@@ -231,6 +233,7 @@ const LeadsScreen: FC = () => {
               error={groups.isError}
               creatorOf={creatorOf}
               uses={uses}
+              search={listSearch}
               gates={{ add: addReason, edit: editReason, del: delReason }}
               onOpen={(l) => goList(String(l?._id))}
               onUpload={(l) => setUpload({ open: true, id: String(l?._id), name: l?.groupName || l?.name })}
@@ -251,20 +254,7 @@ const LeadsScreen: FC = () => {
             />
           ) : null}
 
-          {tab === 'imports' ? (
-            <Card>
-              <div className="cx-card-b">
-                <div className="cx-wempty">
-                  <FileClock aria-hidden="true" />
-                  <b>Import history is not recorded yet</b>
-                  <span>
-                    Each upload tells you how it went when it finishes, and rows that could not be read are listed
-                    there. A record of past imports — file, list, added, duplicates, do-not-call — needs the server.
-                  </span>
-                </div>
-              </div>
-            </Card>
-          ) : null}
+          {tab === 'imports' ? <ImportsTable /> : null}
         </>
       )}
 
@@ -361,14 +351,48 @@ const LeadsScreen: FC = () => {
   );
 };
 
+/* The prototype's Imports tab: one row per upload. The server keeps no record
+   of past uploads (each one answers in the dialog and is gone), so the table is
+   drawn with its columns and says so, rather than inventing rows. */
+const ImportsTable = () => (
+  <Card
+    foot={<span>Each upload answers in its own dialog when it finishes. A kept record of past uploads needs the server.</span>}
+  >
+    <div className="cx-tblwrap">
+      <table className="cx-tbl cx-lead-imports">
+        <thead>
+          <tr>
+            <th>File</th>
+            <th>Into</th>
+            <th>Added</th>
+            <th>Duplicates kept once</th>
+            <th>Do-not-call</th>
+            <th>Couldn't read</th>
+            <th>By</th>
+            <th>When</th>
+          </tr>
+        </thead>
+        <tbody />
+      </table>
+      <div className="cx-lead-impempty">
+        <b className="cx-lead-emptyh">
+          No uploads are recorded yet <Soon />
+        </b>
+        <span className="cx-lead-quiet">
+          When this is live, every upload lists here with how many were added, kept once as duplicates, put on
+          do-not-call, and the rows that could not be read, ready to download and fix.
+        </span>
+      </div>
+    </div>
+  </Card>
+);
+
 /* scrListDetail: one list, its figures, its people. */
 const ListDetail = ({
   listId,
   name,
   found,
   usedWords,
-  usedCount,
-  runningCount,
   viewOnly,
   addReason,
   editReason,
@@ -386,8 +410,6 @@ const ListDetail = ({
   name: string;
   found: boolean;
   usedWords: string;
-  usedCount: number | null;
-  runningCount: number;
   viewOnly: ReactNode;
   addReason: string;
   editReason: string;
@@ -448,24 +470,23 @@ const ListDetail = ({
         }
       />
       {viewOnly}
+      <div className="cx-lead-kpis">
       <Kpis
+        cols={5}
         items={[
-          { label: 'People', value: show(n, all.isLoading), sub: 'in this list' },
+          { label: 'Still callable', value: 'Not recorded', compact: true, sub: 'not shown on lists yet' },
+          { label: 'Callbacks booked', value: 'Not recorded', compact: true, sub: 'not shown on lists yet' },
+          { label: 'Attempts used up', value: 'Not recorded', compact: true, sub: 'not shown on lists yet' },
           {
             label: 'Do-not-call',
             value: show(dnc.data, dnc.isLoading),
             tone: dnc.data ? 'bad' : undefined,
-            sub: 'marked on their record',
+            sub: blocked.data ? `marked on their record · ${fmtNum(blocked.data)} blocked` : 'marked on their record',
           },
-          { label: 'Blocked', value: show(blocked.data, blocked.isLoading), sub: 'marked on their record' },
-          {
-            label: 'Used by',
-            value: usedCount == null ? 'Not known' : fmtNum(usedCount),
-            compact: usedCount == null,
-            sub: usedCount == null ? 'campaigns are not visible to your role' : `${runningCount} not finished`,
-          },
+          { label: 'Done', value: 'Not recorded', compact: true, sub: 'not shown on lists yet' },
         ]}
       />
+      </div>
       <PeopleTable
         groupId={listId}
         groupName={name}

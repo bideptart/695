@@ -17,6 +17,7 @@ import {
   Modal,
   PageHead,
   SearchBox,
+  Soon,
   Tag,
   fmtNum,
 } from '../shared/cx';
@@ -234,7 +235,7 @@ const DncScreen = () => {
       />
 
       <Kpis
-        cols={2}
+        cols={4}
         items={[
           {
             label: 'Numbers blocked',
@@ -248,11 +249,35 @@ const DncScreen = () => {
             compact: week.isError,
             sub: 'typed in or uploaded',
           },
+          {
+            label: 'Calls prevented today',
+            value: 'Not recorded yet',
+            compact: true,
+            sub: <Soon title="The dialler doesn't count the calls it holds back because of this list yet — needs the server." />,
+          },
+          {
+            label: 'Expiring in 30 days',
+            value: 'Not shown yet',
+            compact: true,
+            sub: <Soon title="The list doesn't send expiry dates yet — needs the server." />,
+          },
         ]}
       />
 
       <div className="cx-toolbar">
         <SearchBox value={typed} onChange={setTyped} placeholder="Search a number or name" />
+        {/* The prototype filters by how a number got here. The server keeps no
+            "how", so only All works; the others are drawn and switched off. */}
+        <div className="cx-seg" role="group" aria-label="How it was added">
+          <button type="button" aria-pressed="true">
+            All
+          </button>
+          {['Agents', 'Uploads', 'Registry', 'Texted STOP'].map((label) => (
+            <button key={label} type="button" aria-pressed="false" disabled title={NOT_LIVE}>
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
 
       <Card
@@ -266,15 +291,21 @@ const DncScreen = () => {
                 <th>Number</th>
                 <th>Name</th>
                 <th>How it was added</th>
+                <th>
+                  By <Soon title="The server doesn't record who added a number yet.">Not live yet</Soon>
+                </th>
                 <th>When</th>
                 <th>Expires</th>
+                <th>
+                  Reason <Soon title="The server has no reason field yet.">Not live yet</Soon>
+                </th>
                 <th aria-label="Actions" />
               </tr>
             </thead>
             <tbody>
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="empty">
+                  <td colSpan={8} className="empty">
                     {list.isPending ? (
                       'Loading…'
                     ) : list.isError ? (
@@ -299,8 +330,10 @@ const DncScreen = () => {
                       {row.email ? <span className="cx-dnc-email">{row.email}</span> : null}
                     </td>
                     <td>{howCell(row)}</td>
+                    <td className="cx-dnc-muted">Not recorded</td>
                     <td className="cx-dnc-muted">{whenText(row.createdAt)}</td>
                     <td>{expiresCell(row)}</td>
+                    <td className="cx-dnc-muted">Not recorded</td>
                     <td>
                       <div className="cx-acts">
                         <IconAction

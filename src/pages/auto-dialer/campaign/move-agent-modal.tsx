@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowRightLeft, Check, Clock, Megaphone, Power } from 'lucide-react';
+import { Check, Clock, Move, Power, Volume2 } from 'lucide-react';
 import { campaignState, dialModeOf } from '@/lib/campaign-role';
 import { Btn, KV, Modal, Notice, Soon, StatePill, Tag, initials } from '../shared/cx';
 import { DIAL_METHOD_LABEL } from './campaign-ui';
@@ -76,7 +76,7 @@ const MoveAgentModal = ({
       open
       onClose={onClose}
       title={`Move ${person.name}`}
-      icon={ArrowRightLeft}
+      icon={Move}
       width={560}
       foot={
         <>
@@ -126,7 +126,7 @@ const MoveAgentModal = ({
               onClick={() => setPick(id)}
             >
               <span className="cx-av">
-                <Megaphone className="cx-i" aria-hidden="true" />
+                <Volume2 className="cx-i" aria-hidden="true" />
               </span>
               <div>
                 <b>{c?.name || 'Unnamed campaign'}</b>

@@ -40,10 +40,10 @@ import { useAgentDuty } from '@/hooks/use-agent-duty';
 import { useCampaignAccess } from '@/hooks/use-campaign-access';
 import DutyControl from '@/components/custom/header/duty-control';
 import DialpadWorkList from '@/components/dialpad/components/dialpad-work-list';
-import CallParkBoard from '@/components/call-park-board';
 import { safeJSONParse } from '@/components/activity-list/constants';
 import QueueMemberModal from '@/pages/auto-dialer/campaign/modal/new-queue-member-modal';
 import CampaignLeaveDialog from './campaign-leave-dialog';
+import { ParkedCallsList, UpdatesFeed, useMyCampaignFigures, useParkedCalls } from './workspace-extras';
 import { decideRingClaim } from '@/lib/ring-claim';
 import { useUser } from '@/hooks/use-user';
 import { handleAlert } from '@/lib/utils';
@@ -223,12 +223,19 @@ const toCount = (value: any): number => {
 
 /** The campaign's analytics as the numbers a card shows. These are
     whole-campaign figures from /api/campaign/analytics, not this person's. */
-const campaignFigures = (analytics: any) => ({
-  leads: toCount(analytics?.assignedLeads),
-  answered: toCount(analytics?.answeredLeads ?? analytics?.connected),
-  noAnswer: toCount(analytics?.totalCallNotAnswered ?? analytics?.notAnswered ?? analytics?.noAnswer),
-  left: toCount(analytics?.pendingLeads),
-});
+const campaignFigures = (analytics: any) => {
+  const answered = toCount(analytics?.answeredLeads ?? analytics?.connected);
+  const noAnswer = toCount(analytics?.totalCallNotAnswered ?? analytics?.notAnswered ?? analytics?.noAnswer);
+  return {
+    leads: toCount(analytics?.assignedLeads),
+    answered,
+    noAnswer,
+    /* Calls made: the engine's own count when it has one, else what was and
+       was not answered. */
+    calls: toCount(analytics?.dialedLeads ?? analytics?.dialedCalls) || answered + noAnswer,
+    left: toCount(analytics?.pendingLeads),
+  };
+};
 
 /* One queue as a row: its name, who manages it, its members, and this
    person's own on/off for it. The write is CallQueueCard's, unchanged:
@@ -279,9 +286,22 @@ const WorkspaceQueueRow = ({ queue, refetch, duty }: { queue: any; refetch: () =
         <span>
           Queue{queue?.extension ? ` · ext ${queue.extension}` : ''}
           {manager?.name ? ` · managed by ${manager.name}` : ''}
+          {isAvailable ? ' · you are taking its calls' : ''}
         </span>
       </div>
       <div className="m">
+        <div>
+          <b className="soon" title="Not live yet — the live queue counts need the server">
+            Not live yet
+          </b>
+          <span>Waiting</span>
+        </div>
+        <div>
+          <b className="soon" title="Not live yet — the live queue counts need the server">
+            Not live yet
+          </b>
+          <span>Longest wait</span>
+        </div>
         <div>
           {members.length ? (
             <button
@@ -296,10 +316,6 @@ const WorkspaceQueueRow = ({ queue, refetch, duty }: { queue: any; refetch: () =
             <b>0</b>
           )}
           <span>Members</span>
-        </div>
-        <div>
-          <b className={isAvailable ? 'ok' : ''}>{isAvailable ? 'Taking calls' : 'Not taking'}</b>
-          <span>You</span>
         </div>
       </div>
       {isPending ? <Loader2 className="cx-ws-spin" aria-hidden="true" /> : null}
@@ -1580,6 +1596,10 @@ const MyCampaignListStandalone = () => {
       retry: 0,
     })),
   });
+  /* This person's own figures for today, per campaign (the "My results" source). */
+  const myFigures = useMyCampaignFigures(userDetailsPayload.user_uuid, true);
+  /* The park lot: the count on "Pick up a parked call", and the dialog's rows. */
+  const parked = useParkedCalls(parkOpen);
   const watchRefusal = access.can('monitor') && access.can('list') ? '' : access.why('monitor') || access.why('list');
 
   const figuresRow = (
@@ -1632,6 +1652,90 @@ const MyCampaignListStandalone = () => {
     );
   };
 
+  /* A card for a campaign this person is on: their OWN reached calls, talk
+     time and wrap-up today, with the whole campaign's remaining leads as a
+     quiet line under it. */
+  const myFiguresRow = (
+    campaignId: string,
+    analytics: any,
+    state: 'loading' | 'none' | 'ready',
+    refresh: { busy: boolean; onClick: () => void },
+  ) => {
+    if (myFigures.isError) return figuresRow(analytics, state, refresh);
+    if (myFigures.isPending) {
+      return (
+        <div className="cx-ws-figs-note">
+          <span>Reading your numbers…</span>
+        </div>
+      );
+    }
+    const mine = myFigures.byId.get(campaignId);
+    const f = analytics ? campaignFigures(analytics) : null;
+    return (
+      <>
+        <div className="mine">
+          <div>
+            <b>{fmtNum(mine?.reached ?? 0)}</b>
+            <span>Reached</span>
+          </div>
+          <div>
+            <b>{mine?.talkText ?? '0:00'}</b>
+            <span>Talk time</span>
+          </div>
+          <div>
+            <b>{mine?.wrapText ?? '0:00'}</b>
+            <span>Wrap-up</span>
+          </div>
+        </div>
+        <div className="cx-ws-figs-note">
+          <span>
+            Yours today
+            {f ? ` · whole campaign: ${fmtNum(f.left)} left of ${fmtNum(f.leads)}` : ''}
+          </span>
+          <button
+            type="button"
+            className="cx-ws-refresh"
+            disabled={refresh.busy}
+            onClick={refresh.onClick}
+            title="Read the numbers again"
+            aria-label="Read the numbers again"
+          >
+            {refresh.busy ? <Loader2 className="cx-ws-spin" aria-hidden="true" /> : <RefreshCcw aria-hidden="true" />}
+          </button>
+        </div>
+      </>
+    );
+  };
+
+  /* A running campaign this person watches but is not on: the campaign's
+     calls, how many reached someone, and what is left. */
+  const overseeFiguresRow = (analytics: any, state: 'loading' | 'none') => {
+    if (!analytics) {
+      return (
+        <div className="cx-ws-figs-note">
+          <span>{state === 'loading' ? 'Reading its numbers…' : 'No numbers recorded yet'}</span>
+        </div>
+      );
+    }
+    const f = campaignFigures(analytics);
+    return (
+      <div className="mine">
+        <div>
+          <b>{fmtNum(f.calls)}</b>
+          <span>Calls</span>
+        </div>
+        <div>
+          <b>{fmtNum(f.answered)}</b>
+          <span>Reached</span>
+        </div>
+        <div>
+          <b>{fmtNum(f.left)}</b>
+          <span>Left</span>
+        </div>
+      </div>
+    );
+  };
+
   const runningCard = (campaign: any) => {
     const id = String(campaign?._id || '');
     const join = joinById.get(id);
@@ -1672,7 +1776,7 @@ const MyCampaignListStandalone = () => {
             <small className="ok">Joined automatically — you are on duty</small>
           ) : null}
         </div>
-        {figuresRow(analytics, analytics ? 'ready' : busy || !analyticsTried[id] ? 'loading' : 'none', {
+        {myFiguresRow(id, analytics, analytics ? 'ready' : busy || !analyticsTried[id] ? 'loading' : 'none', {
           busy,
           onClick: () => refreshCampaignAnalytics(id),
         })}
@@ -1761,6 +1865,7 @@ const MyCampaignListStandalone = () => {
       <button type="button" className="cx-ws-lnk" onClick={() => setParkOpen(true)}>
         <Inbox aria-hidden="true" />
         Pick up a parked call
+        {parked.rows.length ? <span className="cx-ws-n2">{parked.rows.length}</span> : null}
       </button>
       {phonePill}
     </div>
@@ -1789,6 +1894,18 @@ const MyCampaignListStandalone = () => {
             ) : null}
             {joinedJoin.note ? <span className="cx-ws-warnline">{joinedJoin.note}</span> : null}
           </div>
+          {!myFigures.isPending && !myFigures.isError ? (
+            <div className="cx-ws-jstats" title="Your own figures for this campaign today">
+              <div>
+                <b>{fmtNum(myFigures.byId.get(String(joinedCampaign?._id || ''))?.reached ?? 0)}</b>
+                <span>Connects</span>
+              </div>
+              <div>
+                <b>{myFigures.byId.get(String(joinedCampaign?._id || ''))?.talkText ?? '0:00'}</b>
+                <span>Talk time</span>
+              </div>
+            </div>
+          ) : null}
           <div className="cx-ws-jact">
             {joinedJoin.action === 'ring_here' ? (
               <Btn icon={BellRing} disabled={hasActionPending} onClick={() => handleRingThisTab(joinedCampaign)}>
@@ -1827,7 +1944,7 @@ const MyCampaignListStandalone = () => {
 
   const dutyLine =
     myDutyNow === 'break' || myDutyNow === 'off' ? (
-      <Notice icon={myDutyNow === 'break' ? Coffee : Power} tone="warn">
+      <Notice icon={myDutyNow === 'break' ? Coffee : Power}>
         <b>
           {myDutyNow === 'break'
             ? `You're on a break${myDuty?.reason ? ` — ${myDuty.reason}` : ''}.`
@@ -1837,7 +1954,9 @@ const MyCampaignListStandalone = () => {
       </Notice>
     ) : null;
 
-  const notRunningOpen = showNotRunning ?? assignedNotRunning.length <= 4;
+  /* Closed, as the prototype has it, unless nothing is running - then the
+     assigned campaigns are all there is to show. */
+  const notRunningOpen = showNotRunning ?? !campaignList?.length;
 
   const runningBody = isCampaignListLoading ? (
     <div className="cx-ws-loading">
@@ -2019,15 +2138,12 @@ const MyCampaignListStandalone = () => {
                         <b className="cx-ws-cname" title={name}>
                           {name}
                         </b>
-                        <span>
-                          <ModeChip mode={mode} hi />
-                          {` · ${members} ${members === 1 ? 'agent' : 'agents'}`}
-                        </span>
+                        <span>{`${mode} · ${members} ${members === 1 ? 'agent' : 'agents'}`}</span>
                       </div>
                       <StatePill state="run" />
                     </div>
                     <div className="what">Running now. You are not on its team, so its calls don't reach you.</div>
-                    {figuresRow(q?.data, q?.data ? 'ready' : q?.isLoading ? 'loading' : 'none')}
+                    {overseeFiguresRow(q?.data, q?.isLoading ? 'loading' : 'none')}
                     <div className="open">
                       <Btn
                         icon={Eye}
@@ -2063,6 +2179,8 @@ const MyCampaignListStandalone = () => {
             ) : null}
           </>
         ) : null}
+
+        <UpdatesFeed />
       </CxPage>
 
       <Modal
@@ -2070,14 +2188,19 @@ const MyCampaignListStandalone = () => {
         onClose={() => setParkOpen(false)}
         title="Parked calls"
         icon={Pause}
-        width={760}
+        width={680}
         foot={<Btn onClick={() => setParkOpen(false)}>Close</Btn>}
       >
         <p className="cx-ws-mlead">
           These callers are holding on the system, not on anyone's phone. Picking one up brings them straight to you on
           the Phone screen.
         </p>
-        <CallParkBoard className="cx-ws-park" />
+        <ParkedCallsList
+          rows={parked.rows}
+          ready={parked.ready}
+          tick={parked.tick}
+          onPicked={() => setParkOpen(false)}
+        />
       </Modal>
 
       <Dialog

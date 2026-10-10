@@ -94,3 +94,91 @@
 .cx .cx-out-tbl td.cx-out-small {
   min-width: 150px;
 }
+
+/* Prototype columns the server has no field for: drawn, marked, never filled in. */
+.cx .cx-out-na {
+  font-size: 12px;
+  color: var(--cx-ink-4);
+  white-space: nowrap;
+}
+.cx .cx-out-tbl th .cx-soon {
+  text-transform: none;
+  letter-spacing: 0;
+  margin-left: 4px;
+}
+.cx .cx-out-tbl th.cx-out-nah {
+  opacity: 0.6;
+}
+
+/* New / Edit outcome dialog */
+.cx .cx-out-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.cx .cx-out-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.cx .cx-out-field > span {
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--cx-ink-3);
+  font-weight: 700;
+}
+.cx .cx-out-field textarea.cx-inp {
+  resize: none;
+}
+.cx .cx-out-err {
+  font-style: normal;
+  font-size: 12px;
+  color: var(--cx-bad);
+}
+.cx .cx-out-conseq {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cx .cx-out-conseq .cx-ruleh {
+  margin: 4px 0 0;
+}
+.cx .cx-out-check {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  font-size: 13px;
+  color: var(--cx-ink-3);
+}
+.cx .cx-out-check input {
+  margin-top: 3px;
+  accent-color: var(--cx-accent);
+}
+.cx .cx-out-check b {
+  color: var(--cx-ink);
+  font-weight: 650;
+}
+.cx .cx-out-retry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.cx .cx-out-retry b {
+  font-weight: 650;
+}
+.cx .cx-out-retry .cx-inp {
+  width: auto;
+  margin: 0;
+}
+.cx .cx-out-retry input.cx-inp {
+  width: 96px;
+}
+.cx .cx-out-note {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: var(--cx-ink-3);
+}

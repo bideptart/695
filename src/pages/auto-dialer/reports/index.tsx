@@ -110,6 +110,12 @@ const TeamReports = ({
       sub: 'share of calls placed',
     },
     {
+      label: 'Right person',
+      value: 'Not tracked',
+      compact: true,
+      sub: 'outcomes aren’t marked as right person yet',
+    },
+    {
       label: 'Success',
       value: 'Not tracked',
       compact: true,
@@ -192,6 +198,7 @@ const TeamReports = ({
                   <th>Calls</th>
                   <th>Reached</th>
                   <th>Reach rate</th>
+                  <th title="Outcomes don't carry a success flag on the server yet">Success</th>
                   <th title="Abandoned ÷ calls a person answered">Abandoned</th>
                   <th>Avg talk</th>
                 </tr>
@@ -199,7 +206,7 @@ const TeamReports = ({
               <tbody>
                 {figures.rows.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="empty">
+                    <td colSpan={7} className="empty">
                       {loading
                         ? 'Loading…'
                         : figures.isError
@@ -221,6 +228,9 @@ const TeamReports = ({
                         <td className="cx-num">{fmtNum(r.calls)}</td>
                         <td className="cx-num">{fmtNum(r.answeredLive)}</td>
                         <td className="cx-num">{pctText(share(r.answeredLive, r.calls))}</td>
+                        <td className="cx-num">
+                          <Muted title="Outcomes don't carry a success flag on the server yet">Not tracked</Muted>
+                        </td>
                         <td className={`cx-num ${abandon > ABANDON_CAP_PERCENT ? 'cx-rep-bad' : ''}`}>
                           {r.answeredLive ? `${abandon.toFixed(1)}%` : <Muted>No live answers</Muted>}
                         </td>
@@ -388,9 +398,21 @@ const MyResults = ({ range, setRange }: { range: RangeKey; setRange: (r: RangeKe
           <Kpis
             items={[
               {
+                label: 'My calls',
+                value: 'Not tracked',
+                compact: true,
+                sub: 'calls placed for you aren’t counted per agent yet',
+              },
+              {
                 label: 'Reached',
                 value: loading ? '…' : fmtNum(reached),
                 sub: 'campaign calls that connected to you',
+              },
+              {
+                label: 'Right person',
+                value: 'Not tracked',
+                compact: true,
+                sub: 'outcomes aren’t marked as right person yet',
               },
               { label: 'Talk time', value: loading ? '…' : clockText(talk) },
               {
@@ -414,6 +436,7 @@ const MyResults = ({ range, setRange }: { range: RangeKey; setRange: (r: RangeKe
                     <tr>
                       <th>Campaign</th>
                       <th>Reached</th>
+                      <th title="Outcomes don't carry a success flag on the server yet">Success</th>
                       <th>Talk time</th>
                       <th>Avg handle</th>
                       <th>Avg wrap-up</th>
@@ -422,7 +445,7 @@ const MyResults = ({ range, setRange }: { range: RangeKey; setRange: (r: RangeKe
                   <tbody>
                     {campaigns.length === 0 ? (
                       <tr>
-                        <td colSpan={5} className="empty">
+                        <td colSpan={6} className="empty">
                           {loading
                             ? 'Loading…'
                             : preview.isError
@@ -437,6 +460,9 @@ const MyResults = ({ range, setRange }: { range: RangeKey; setRange: (r: RangeKe
                             <b>{c.name}</b>
                           </td>
                           <td className="cx-num">{fmtNum(c.reached)}</td>
+                          <td className="cx-num">
+                            <Muted title="Outcomes don't carry a success flag on the server yet">Not tracked</Muted>
+                          </td>
                           <td className="cx-num">{clockText(c.talk)}</td>
                           <td className="cx-num">
                             {c.reached ? clockText((c.talk + c.wrapup) / c.reached) : <Muted>No calls</Muted>}

@@ -2,6 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { Clock3, Headphones, Coffee, PhoneCall, Info } from 'lucide-react';
 
 import DialpadWorkList from './dialpad-work-list';
+import DialpadMaxiScriptSidebar from './dialpad-maxi-script-sidebar';
+import { useCompanyFeatures } from '@/hooks/rbac';
+import { useDialpad } from '@/hooks/use-dialpad';
 import { useAgentDayToday } from '@/hooks/use-agent-day';
 import { useAgentDuty } from '@/hooks/use-agent-duty';
 import { DUTY_LABEL } from '@/lib/agent-duty';
@@ -9,6 +12,17 @@ import { useUser } from '@/hooks/use-user';
 import { cn } from '@/lib/utils';
 
 /**
+ * The right-hand panel of the campaign call screen while no call is on it
+ * (waiting, or a lead on screen in preview).
+ *
+ * It follows the prototype: the same tab row as during a call - Script,
+ * Copilot, Transcript, Notes, History, Contact - opening on the script, which
+ * lists the steps to read ahead. The tabs that only have something to say
+ * once a call is up say so in a line. "Your shift" (the last tab) keeps
+ * everything this pane used to show: duty, the day's figures, the caller ID
+ * and who is waiting for you.
+ *
+ * The shift tab, as it was:
  * What the agent looks at between calls on the full-page campaign dialer.
  *
  * The pane to the right of the dialer used to render the lead's tabs whatever
@@ -150,7 +164,61 @@ const DialpadCampaignIdleWorkspace = ({ campaign, className = '' }: IdleWorkspac
      that could be read as a status. */
   const pendingWord = day.isError ? 'Not available' : 'Loading';
 
-  return (
+  /* ── the tab row ── */
+  const { features } = useCompanyFeatures();
+  const access = (features as any)?.plan_features?.advance_call_management?.access || {};
+  const canTranscript = Boolean(access.TRANSCRIPTION);
+  const canCopilot = Boolean((features as any)?.plan_features?.ai?.IS_SHOW);
+  const { campaignContactCards } = useDialpad();
+  const lead: any = Array.isArray(campaignContactCards) && campaignContactCards.length ? campaignContactCards[0] : null;
+  const scriptId = String(
+    (campaign?.script && typeof campaign.script === 'object'
+      ? campaign.script.value || campaign.script._id || ''
+      : campaign?.script) || '',
+  ).trim();
+  type IdleTab = 'script' | 'copilot' | 'transcript' | 'notes' | 'history' | 'contact' | 'shift';
+  const tabs: Array<[IdleTab, string]> = [
+    ...(scriptId ? ([['script', 'Script']] as Array<[IdleTab, string]>) : []),
+    ...(canCopilot ? ([['copilot', 'Copilot']] as Array<[IdleTab, string]>) : []),
+    ...(canTranscript ? ([['transcript', 'Transcript']] as Array<[IdleTab, string]>) : []),
+    ['notes', 'Notes'],
+    ['history', 'History'],
+    ['contact', 'Contact'],
+    ['shift', 'Your shift'],
+  ];
+  const [tab, setTab] = useState<IdleTab>(scriptId ? 'script' : 'shift');
+  const shown: IdleTab = tabs.some(([key]) => key === tab) ? tab : tabs[0][0];
+  const firstName = String(lead?.contactName || '').trim().split(/\s+/)[0] || '';
+  const leadNotes: Array<{ body: string; who: string }> = Array.isArray(lead?.notes)
+    ? lead.notes
+        .map((entry: any) => ({
+          body: String(entry?.note ?? (typeof entry === 'string' ? entry : '') ?? '').trim(),
+          who: String(entry?.name || '').trim(),
+        }))
+        .filter((entry: { body: string }) => Boolean(entry.body))
+    : [];
+  const scriptCall = useMemo(
+    () => ({
+      customerName: lead?.contactName || 'the customer',
+      customerNumber: lead?.contactNumber || '',
+      customerEmail: lead?.contactEmail || '',
+      agentName: [(user as any)?.user_info?.first_name, (user as any)?.user_info?.last_name].filter(Boolean).join(' '),
+      agentExtension: (user as any)?.user_info?.extension || '',
+      agentEmail: (user as any)?.user_info?.email || '',
+      companyName: (user as any)?.company_info?.company_name || (user as any)?.company_info?.name || '',
+      campaignName,
+      queueName: '',
+    }),
+    [lead, user, campaignName],
+  );
+  const empty = (title: string, line?: string) => (
+    <div className="cx-dial-empty">
+      <b>{title}</b>
+      {line ? <span>{line}</span> : null}
+    </div>
+  );
+
+  const shiftPane = (
     <section className={cn('cx-dial-idle', className)} aria-label="Your shift">
       {/* Where the shift stands, in one line */}
       <header className="cx-dial-idle-h">
@@ -227,6 +295,119 @@ const DialpadCampaignIdleWorkspace = ({ campaign, className = '' }: IdleWorkspac
       {/* Who is actually waiting for this person right now */}
       <DialpadWorkList framed className="cx-dial-idle-work" />
     </section>
+  );
+
+  return (
+    <div className="cx-dial-rp cx-dial-rp-idle">
+      <div className="cx-dial-rtabs no-scrollbar" role="tablist" aria-label="Call panel">
+        {tabs.map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={shown === key}
+            className={cn('cx-dial-rtab', shown === key && 'is-on')}
+            onClick={() => setTab(key)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="cx-dial-rbody">
+        {shown === 'script' ? (
+          <DialpadMaxiScriptSidebar
+            scriptId={scriptId}
+            sessionId={null}
+            call={scriptCall}
+            fullPage
+            readAhead={lead ? 'preview' : mode === 'INBOUND' ? 'incoming' : 'waiting'}
+          />
+        ) : shown === 'copilot' ? (
+          empty('Suggestions appear during the call', 'Based on what’s said and this person’s history.')
+        ) : shown === 'transcript' ? (
+          empty('No transcript yet', 'It starts when the call connects.')
+        ) : shown === 'notes' ? (
+          <div className="cx-dial-notes">
+            <p className="cx-dial-ruleh">Note on this call</p>
+            <textarea
+              className="cx-dial-inp"
+              disabled
+              placeholder="Notes save with the call — this opens when the call starts"
+              aria-label="Note on this call"
+            />
+            {lead ? (
+              <>
+                <p className="cx-dial-ruleh">Notes on {firstName || 'this person'}</p>
+                {leadNotes.length ? (
+                  leadNotes.map((entry, index) => (
+                    <div key={index} className="cx-dial-sugg">
+                      {entry.body}
+                      {entry.who ? <small> — {entry.who}</small> : null}
+                    </div>
+                  ))
+                ) : (
+                  <p className="cx-dial-qnote">No notes on this person yet.</p>
+                )}
+              </>
+            ) : null}
+          </div>
+        ) : shown === 'history' ? (
+          lead ? (
+            <div className="cx-dial-tl">
+              {lead?.callEndTime && !Number.isNaN(new Date(lead.callEndTime).getTime()) ? (
+                <div className="cx-dial-tli">
+                  <b>Last called</b>
+                  <span>
+                    {new Date(lead.callEndTime).toLocaleString(undefined, {
+                      day: 'numeric',
+                      month: 'short',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </span>
+                </div>
+              ) : null}
+              {empty('The full history appears with the call', 'Earlier calls with this number open once you call.')}
+            </div>
+          ) : (
+            empty('History appears with the call')
+          )
+        ) : shown === 'contact' ? (
+          lead ? (
+            <div className="cx-dial-kvlist">
+              {[
+                ['Name', String(lead?.contactName || '').trim()],
+                ['Number', String(lead?.contactNumber || '').trim()],
+                ['Company', String(lead?.company || '').trim()],
+                ['Email', String(lead?.contactEmail || '').trim()],
+                ['Source', String(lead?.source || '').trim()],
+              ]
+                .filter(([, value]) => Boolean(value))
+                .map(([label, value]) => (
+                  <div key={label} className="cx-dial-kv">
+                    <span>{label}</span>
+                    <b>{value}</b>
+                  </div>
+                ))}
+            </div>
+          ) : (
+            empty('No one on the line yet')
+          )
+        ) : (
+          shiftPane
+        )}
+      </div>
+      {shown === 'copilot' ? (
+        <div className="cx-dial-rfoot">
+          <input
+            className="cx-dial-inp"
+            disabled
+            placeholder="Available once a call is connected"
+            aria-label="Ask Copilot"
+          />
+        </div>
+      ) : null}
+    </div>
   );
 };
 

@@ -21,7 +21,7 @@ import { useCompanyFeatures } from '@/hooks/rbac';
 import { useCampaignAccess } from '@/hooks/use-campaign-access';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import { PREVIW_INITIALS, RETRY_OUTCOMES } from '../campaign/add-edit-campaign/consts';
-import { Btn, Card, CxPage, Denied, IconAction, PageHead, Tag, ViewOnly } from '../shared/cx';
+import { Btn, Card, CxPage, Denied, IconAction, PageHead, Soon, Tag, ViewOnly } from '../shared/cx';
 import DispositionModal from './add-edit-dispositions';
 import '../campaign-admin-polish.css';
 import './outcomes.css';
@@ -37,6 +37,8 @@ const periodWords = (period: unknown, unit: unknown): string => {
   const [one, many] = UNIT_WORD[String(unit || 'hr')] || UNIT_WORD.hr;
   return `${n} ${n === 1 ? one : many}`;
 };
+
+const NOT_TRACKED = "Not live yet — an outcome doesn't carry this on the server.";
 
 const Yn = ({ on, label }: { on: boolean; label: string }) =>
   on ? (
@@ -204,22 +206,34 @@ const DispositionsList = () => {
               <tr>
                 <th>Outcome</th>
                 {hasParents ? <th>Belongs to</th> : null}
+                <th className="cx-out-nah" title={NOT_TRACKED}>
+                  Counts as
+                </th>
                 <th>Stop calling the person</th>
+                <th className="cx-out-nah" title={NOT_TRACKED}>
+                  Stop calling this number
+                </th>
+                <th className="cx-out-nah" title={NOT_TRACKED}>
+                  Right person reached
+                </th>
                 <th>Call again</th>
                 <th>Add to do-not-call</th>
+                <th className="cx-out-nah" title={NOT_TRACKED}>
+                  Note required
+                </th>
                 <th aria-label="Actions" />
               </tr>
             </thead>
             <tbody>
               {isLoading ? (
                 <tr>
-                  <td className="empty" colSpan={hasParents ? 6 : 5}>
+                  <td className="empty" colSpan={hasParents ? 10 : 9}>
                     Loading outcomes…
                   </td>
                 </tr>
               ) : !agentRows.length ? (
                 <tr>
-                  <td className="empty" colSpan={hasParents ? 6 : 5}>
+                  <td className="empty" colSpan={hasParents ? 10 : 9}>
                     No outcomes yet. Press <b>New outcome</b> to add the first one agents can pick.
                   </td>
                 </tr>
@@ -241,8 +255,17 @@ const DispositionsList = () => {
                       {hasParents ? (
                         <td className="cx-out-small">{parent || (row?.disposition?.parent ? 'A removed outcome' : 'Top level')}</td>
                       ) : null}
+                      <td className="cx-out-na" title={NOT_TRACKED}>
+                        Not tracked
+                      </td>
                       <td>
                         <Yn on={Boolean(o?.endsLead)} label="Stop calling the person" />
+                      </td>
+                      <td className="cx-out-na" title={NOT_TRACKED}>
+                        Not tracked
+                      </td>
+                      <td className="cx-out-na" title={NOT_TRACKED}>
+                        Not tracked
                       </td>
                       <td className="cx-out-small">
                         {again.text}
@@ -250,6 +273,9 @@ const DispositionsList = () => {
                       </td>
                       <td>
                         <Yn on={Boolean(o?.addsToDnc)} label="Add to do-not-call" />
+                      </td>
+                      <td className="cx-out-na" title={NOT_TRACKED}>
+                        Not tracked
                       </td>
                       <td>
                         <div className="cx-acts">
@@ -274,9 +300,14 @@ const DispositionsList = () => {
             </tbody>
           </table>
         </div>
-        {total > rows.length ? (
-          <div className="cx-foot">The first {rows.length} of {total} outcomes are shown.</div>
-        ) : null}
+        <div className="cx-foot">
+          <Soon title={NOT_TRACKED}>Not live yet</Soon>
+          <span>
+            The greyed columns are drawn from the design but an outcome doesn't keep them on the server yet, so they
+            are never filled in.
+          </span>
+          {total > rows.length ? <span>The first {rows.length} of {total} outcomes are shown.</span> : null}
+        </div>
       </Card>
 
       <Card

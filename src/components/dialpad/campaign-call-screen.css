@@ -1557,3 +1557,1294 @@
     animation: none;
   }
 }
+
+/* ============================================================
+   10 Oct 2026, round 4: every phase as the prototype draws it.
+   A stage head over the middle column in every phase (waiting, preview,
+   ringing, live, the incoming offer, wrap-up), the waiting dock with the
+   duty keys, the offer card, the wrap-up as stage + "What happened?" card +
+   dock, the script as numbered steps, and the right panel's tab row while
+   no call is up. Still all under .cx-dial: nothing here reaches the
+   floating dialer, /phone or an ordinary call.
+   ============================================================ */
+
+/* ---- the stage head (prototype .sh) ---- */
+.cx-dial .cx-dial-sh {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--cxd-line);
+  background: var(--cxd-surface);
+  flex: none;
+  min-width: 0;
+}
+.cx-dial .cx-dial-shav {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--cxd-accent-bg);
+  color: var(--cxd-accent-2);
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 16px;
+  flex: none;
+}
+.cx-dial .cx-dial-shav svg {
+  width: 20px;
+  height: 20px;
+}
+.cx-dial .cx-dial-shmain {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.cx-dial .cx-dial-shnm {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--cxd-ink);
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cx-dial .cx-dial-shsub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--cxd-ink-3);
+}
+.cx-dial .cx-dial-sh .cx-dial-shr {
+  margin-left: auto;
+}
+.cx-dial .cx-dial-shr .cx-dial-state,
+.cx-dial .cx-dial-shr .cx-dial-recchip {
+  margin: 0;
+}
+.cx-dial .cx-dial-state.live > span:last-child {
+  font-weight: 700;
+}
+
+/* ---- the stage boxes in the middle column ---- */
+.cx-dial .cx-dial-cols .cx-dial-pass > .cx-dial-stage,
+.cx-dial .cx-dial-cols.is-idle .cx-dial-pass > .cx-dial-stage {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--cxd-surface);
+}
+.cx-dial .cx-dial-stage.is-quiet {
+  display: none !important;
+}
+.cx-dial .cx-dial-stage > .cx-dial-wait {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 20px;
+}
+.cx-dial .cx-dial-wait .cx-dial-wait-live {
+  color: var(--cxd-ink-2);
+  font-size: 12.5px;
+}
+.cx-dial .cx-dial-stage > .cx-dial-dock {
+  margin-top: auto;
+}
+.cx-dial .cx-dial-sbody {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 12px;
+}
+.cx-dial .cx-dial-sbody > .cx-dial-ban {
+  margin-bottom: 10px;
+}
+.cx-dial .cx-dial-ban.ok {
+  background: var(--cxd-ok-bg);
+  color: var(--cxd-ok);
+}
+.cx-dial .cx-dial-card-call {
+  flex: none;
+}
+
+/* The customer card under the stage head (preview, ringing, live). */
+.cx-dial .cx-dial-cols .cx-dial-pass > .cx-dial-pv {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--cxd-surface);
+}
+.cx-dial .cx-dial-pv [data-slot='accordion-content'] {
+  margin-bottom: 0 !important;
+}
+.cx-dial .cx-dial-cols:has(.cx-dial-incall) .cx-dial-pv [data-slot='accordion'],
+.cx-dial .cx-dial-cols:has(.cx-dial-incall) .cx-dial-pv [data-slot='accordion-item'],
+.cx-dial .cx-dial-cols:has(.cx-dial-incall) .cx-dial-pv [data-slot='accordion-content'],
+.cx-dial .cx-dial-cols:has(.cx-dial-incall) .cx-dial-pv [data-slot='accordion-content'] > div {
+  flex: 1 1 auto;
+}
+.cx-dial .cx-dial-cols:has(.cx-dial-incall) .cx-dial-pass > .cx-dial-pv,
+.cx-dial .cx-dial-cols:has(.cx-dial-incall) .cx-dial-pass > .cx-dial-stage {
+  padding: 0;
+  overflow: hidden;
+}
+.cx-dial .cx-dial-pvstage {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.cx-dial .cx-dial-pvbody {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 12px;
+}
+.cx-dial .cx-dial-pvbody .cx-dial-card,
+.cx-dial .cx-dial-cols:has(.cx-dial-incall) .cx-dial-pvbody .cx-dial-card {
+  flex: none;
+  box-shadow: none;
+}
+.cx-dial .cx-dial-pvbody .cx-dial-cpfields {
+  flex: none;
+  overflow: visible;
+}
+.cx-dial .cx-dial-pvstage > .cx-dial-dock {
+  margin-top: auto;
+}
+/* the lead's stage head: avatar, name, number · company · their time */
+.cx-dial .cx-dial-sh-lead > div:first-child {
+  border-radius: 14px !important;
+  border: 0 !important;
+  overflow: hidden;
+}
+.cx-dial .cx-dial-sh-lead > div:first-child > div:not(.absolute) {
+  border-radius: 14px !important;
+  background: var(--cxd-accent-bg) !important;
+  color: var(--cxd-accent-2) !important;
+  font-weight: 800 !important;
+}
+.cx-dial .cx-dial-sh-lead > div:last-child {
+  align-items: center;
+}
+.cx-dial .cx-dial-sh-lead .cx-dial-nm {
+  font-size: 18px;
+  line-height: 1.25;
+}
+.cx-dial .cx-dial-sh-lead > div:last-child > div:first-child > div {
+  gap: 2px 10px;
+  margin-top: 2px;
+}
+.cx-dial .cx-dial-sh-lead > div:last-child > div:first-child > div > p {
+  font-family: var(--cxd-mono);
+  font-size: 12.5px;
+  color: var(--cxd-ink-3);
+}
+.cx-dial .cx-dial-sh-lead > div:last-child > div:first-child > div > span {
+  font-size: 12.5px !important;
+  color: var(--cxd-ink-3);
+}
+.cx-dial .cx-dial-sh-lead > div:last-child > div:first-child > div > span.text-amber-700 {
+  color: var(--cxd-warn);
+}
+.cx-dial .cx-dial-shco {
+  white-space: nowrap;
+}
+/* the preview countdown as the prototype's "Preview · 0:28" chip */
+.cx-dial .cx-dial-pvclock {
+  flex-direction: row;
+}
+.cx-dial .cx-dial-pvclock > div {
+  width: auto !important;
+  height: auto !important;
+  border-radius: 9px !important;
+  background: var(--cxd-accent-bg) !important;
+  color: var(--cxd-accent-2);
+  padding: 6px 10px;
+  gap: 5px;
+}
+.cx-dial .cx-dial-pvclock > div::before {
+  content: 'Preview ·';
+  font-weight: 700;
+  font-size: 13px;
+}
+.cx-dial .cx-dial-pvclock > div > div {
+  width: auto !important;
+  height: auto !important;
+  background: transparent !important;
+  color: inherit !important;
+}
+.cx-dial .cx-dial-pvclock > div > div > span {
+  font-family: var(--cxd-mono);
+  font-size: 13px !important;
+  font-weight: 700;
+}
+/* the card's own profile row */
+.cx-dial .cx-dial-card .cx-dial-cprof {
+  align-items: center;
+  padding: 12px 16px 8px;
+}
+.cx-dial .cx-dial-cpav {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: var(--cxd-accent-bg);
+  color: var(--cxd-accent-2);
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 15px;
+  flex: none;
+}
+.cx-dial .cx-dial-cpav svg {
+  width: 18px;
+  height: 18px;
+}
+.cx-dial .cx-dial-card .cx-dial-cprof .cx-dial-nm {
+  font-size: 17px;
+}
+.cx-dial .cx-dial-co2 {
+  font-size: 12.5px;
+  color: var(--cxd-ink-3);
+  margin: 1px 0 0;
+}
+.cx-dial .cx-dial-co2 b {
+  color: var(--cxd-ink-2);
+  font-weight: 700;
+}
+.cx-dial .cx-dial-card .cx-dial-cpchips {
+  padding: 0 16px 10px 74px;
+}
+.cx-dial .cx-dial-cplast {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 9px 16px;
+  border-top: 1px solid var(--cxd-line);
+  background: var(--cxd-surface-2);
+  font-size: 12.5px;
+  color: var(--cxd-ink-2);
+}
+.cx-dial .cx-dial-cplast svg {
+  width: 14px;
+  height: 14px;
+  color: var(--cxd-ink-4);
+  flex: none;
+}
+
+/* ---- the waiting dock: Ready / Break and a sentence ---- */
+.cx-dial .cx-dial-waitdock {
+  gap: 8px;
+}
+.cx-dial .cx-dial-waitdock > .cx-dial-dk,
+.cx-dial .cx-dial-waitdock .cx-dial-brk > .cx-dial-dk {
+  min-width: 62px;
+  padding: 8px 6px;
+  flex: none;
+}
+.cx-dial .cx-dial-waitdock .cx-dial-dtxt {
+  flex: 1 1 220px;
+  margin-left: 4px;
+}
+.cx-dial .cx-dial-waitdock .cx-dial-dbtn.ghost {
+  order: 0;
+  flex: 0 0 auto;
+}
+.cx-dial .cx-dial-brk {
+  position: relative;
+  flex: none;
+}
+.cx-dial .cx-dial-brkmenu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  z-index: 20;
+  min-width: 230px;
+  padding: 6px;
+  background: var(--cxd-surface);
+  border: 1px solid var(--cxd-line);
+  border-radius: 12px;
+  box-shadow: 0 18px 44px rgba(13, 21, 38, 0.18), 0 3px 10px rgba(13, 21, 38, 0.08);
+}
+.cx-dial .cx-dial-brkmenu p {
+  margin: 4px 8px 6px;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--cxd-ink-4);
+  font-weight: 800;
+}
+.cx-dial .cx-dial-brkmenu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--cxd-ink);
+  text-align: left;
+  cursor: pointer;
+}
+.cx-dial .cx-dial-brkmenu button::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--cxd-warn);
+  flex: none;
+}
+.cx-dial .cx-dial-brkmenu button > span {
+  flex: 1 1 auto;
+}
+.cx-dial .cx-dial-brkmenu button small {
+  font-size: 11.5px;
+  color: var(--cxd-ink-3);
+  font-weight: 500;
+}
+.cx-dial .cx-dial-brkmenu button:not(:disabled):hover {
+  background: var(--cxd-surface-2);
+}
+.cx-dial .cx-dial-brkmenu button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* ---- the incoming offer (prototype .offer) ---- */
+.cx-dial .cx-dial-body:has(> .cx-dial-offerstage) {
+  padding: 0;
+  overflow: hidden;
+}
+.cx-dial .cx-dial-body > .cx-dial-offerstage {
+  max-width: none;
+}
+.cx-dial .cx-dial-offerstage {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  background: var(--cxd-surface);
+}
+.cx-dial .cx-dial-offerwrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  place-items: center;
+  padding: 16px 20px;
+}
+.cx-dial .cx-dial-offer {
+  border: 1.5px solid var(--cxd-accent-edge);
+  background: var(--cxd-accent-bg);
+  border-radius: 18px;
+  padding: 22px 26px;
+  max-width: 420px;
+  width: 100%;
+  text-align: center;
+}
+.cx-dial .cx-dial-offerav {
+  width: 64px;
+  height: 64px;
+  border-radius: 20px;
+  background: var(--cxd-surface);
+  color: var(--cxd-accent-2);
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 20px;
+  margin: 0 auto 8px;
+}
+.cx-dial .cx-dial-offerav svg {
+  width: 24px;
+  height: 24px;
+}
+.cx-dial .cx-dial-offer h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--cxd-ink);
+}
+.cx-dial .cx-dial-offer p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--cxd-ink-2);
+}
+.cx-dial .cx-dial-offer .cx-dial-offernote {
+  font-size: 12px;
+  color: var(--cxd-ink-3);
+}
+.cx-dial .cx-dial-offerbtns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  margin-top: 14px;
+}
+.cx-dial .cx-dial-cols:has(.cx-dial-offerstage) .cx-dial-work {
+  display: none;
+}
+
+/* ---- the wrap-up: stage head, the "What happened?" card, the dock ---- */
+.cx-dial .cx-dial-body:has(> .cx-dial-ended) {
+  padding: 0;
+  overflow: hidden;
+}
+.cx-dial .cx-dial-body > .cx-dial-ended {
+  max-width: none;
+  min-height: 0;
+}
+.cx-dial .cx-dial-ended > div:first-child {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  border-radius: 0;
+}
+.cx-dial .cx-dial-ended > div:first-child > .cx-dial-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.cx-dial .cx-dial-wrap {
+  margin: 0;
+  padding: 0 0 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  overflow-y: auto;
+  background: var(--cxd-surface);
+}
+.cx-dial .cx-dial-wrap > .cx-dial-wraph {
+  order: 0;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 14px;
+}
+.cx-dial .cx-dial-wraph > div.min-w-0 {
+  flex: 1 1 auto;
+}
+.cx-dial .cx-dial-wraph > div.min-w-0 > p:first-child {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--cxd-ink);
+  line-height: 1.25;
+}
+.cx-dial .cx-dial-wraph > div.min-w-0 > p + p {
+  font-size: 12.5px;
+  color: var(--cxd-ink-3);
+  margin-top: 2px;
+}
+.cx-dial .cx-dial-wrapclock {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px !important;
+  margin-left: auto;
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: var(--cxd-warn-bg);
+  color: var(--cxd-warn) !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+}
+.cx-dial .cx-dial-wrapclock.is-note {
+  background: var(--cxd-sunken);
+  color: var(--cxd-ink-2) !important;
+  white-space: normal;
+  max-width: 260px;
+}
+.cx-dial .cx-dial-wrapclock > span {
+  color: inherit !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+}
+.cx-dial .cx-dial-wrapclock > span::after {
+  content: ' ·';
+}
+.cx-dial .cx-dial-wrapclock > div > div {
+  width: auto !important;
+  height: auto !important;
+  background: transparent !important;
+}
+.cx-dial .cx-dial-wrapclock > div > div > div {
+  width: auto !important;
+  height: auto !important;
+  background: transparent !important;
+  color: inherit !important;
+}
+.cx-dial .cx-dial-wrapclock > div > div > div > span {
+  font-family: var(--cxd-mono);
+  font-size: 13px !important;
+  font-weight: 700;
+}
+/* the card: out (top), note (middle), callback (bottom) read as one */
+.cx-dial .cx-dial-wrap > .cx-dial-wrap-out,
+.cx-dial .cx-dial-wrap > .cx-dial-wrap-note,
+.cx-dial .cx-dial-wrap > .cx-dial-wrap-cb {
+  margin: 0 12px;
+  background: var(--cxd-surface);
+  border: 1px solid var(--cxd-line);
+}
+.cx-dial .cx-dial-wrap > .cx-dial-wrap-out {
+  margin-top: 10px;
+  border-bottom: 0;
+  border-radius: 14px 14px 0 0;
+  padding: 0 0 4px;
+}
+.cx-dial .cx-dial-wrap > .cx-dial-wrap-note {
+  border-top: 0;
+  border-bottom: 0;
+  padding: 2px 14px 0;
+}
+.cx-dial .cx-dial-wrap > .cx-dial-wrap-cb {
+  border-top: 0;
+  border-radius: 0 0 14px 14px;
+  padding: 10px 14px 14px;
+  margin-bottom: 12px;
+}
+.cx-dial .cx-dial-wrap-outh {
+  justify-content: flex-start !important;
+  gap: 8px !important;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--cxd-line);
+}
+.cx-dial .cx-dial-wrap-outic {
+  width: 17px;
+  height: 17px;
+  color: var(--cxd-ink-2);
+  flex: none;
+}
+.cx-dial .cx-dial-wrap-out .cx-dial-wrap-outh > p {
+  font-size: 14px !important;
+  font-weight: 800 !important;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+  color: var(--cxd-ink) !important;
+}
+.cx-dial .cx-dial-req {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cxd-bad);
+}
+.cx-dial .cx-dial-wrap-out > :not(.cx-dial-wrap-outh) {
+  margin-left: 14px;
+  margin-right: 14px;
+}
+.cx-dial .cx-dial-wrap-out > div:nth-child(2) {
+  margin-top: 12px;
+  gap: 8px;
+}
+.cx-dial .cx-dial-wrap-out button[aria-pressed] {
+  border-color: var(--cxd-line-strong);
+  background: var(--cxd-surface);
+  color: var(--cxd-ink);
+  padding: 8px 12px;
+}
+.cx-dial .cx-dial-wrap-out button[aria-pressed='true'] {
+  border-color: var(--cxd-accent);
+  background: var(--cxd-accent-bg);
+  color: var(--cxd-accent-2);
+}
+.cx-dial .cx-dial-will {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+.cx-dial .cx-dial-will svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  margin-top: 2px;
+  color: var(--cxd-ink-2);
+}
+.cx-dial .cx-dial-wrap-note label {
+  font-size: 10.5px !important;
+  letter-spacing: 0.12em !important;
+  color: var(--cxd-ink-3) !important;
+  font-weight: 700 !important;
+}
+.cx-dial .cx-dial-wrap-note textarea {
+  min-height: 70px;
+  border-color: var(--cxd-line-strong);
+  border-radius: 9px;
+  font-size: 13px;
+}
+.cx-dial .cx-dial-wrap > .cx-dial-wrap-foot {
+  order: 4;
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: auto 0 0;
+  padding: 10px 12px;
+  background: var(--cxd-surface-2);
+  border-top: 1px solid var(--cxd-line);
+  border-radius: 0;
+}
+.cx-dial .cx-dial-wrap-foot > .cx-dial-dtxt {
+  order: -1;
+  flex: 1 1 200px;
+  font-size: 13px;
+  color: var(--cxd-ink-2);
+}
+.cx-dial .cx-dial-wrap-foot > .cx-dial-wbreak {
+  order: 0;
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border-color: var(--cxd-line-strong);
+  color: var(--cxd-ink-2);
+  font-size: 13px;
+}
+.cx-dial .cx-dial-wrap-foot > .cx-dial-wdone {
+  order: 1;
+  height: 44px;
+  padding: 0 18px;
+  border-radius: 12px;
+  background: var(--cxd-ok);
+  font-size: 14px;
+  font-weight: 800;
+}
+.cx-dial .cx-dial-wrap-foot > .cx-dial-wdone:not(:disabled):hover {
+  filter: brightness(0.94);
+}
+
+/* ---- the script as numbered steps (prototype .scr / .stp) ---- */
+.cx-dial .cx-dial-scrwrap {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.cx-dial .cx-dial-scrh {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+.cx-dial .cx-dial-scrh b {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--cxd-ink);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx-dial .cx-dial-scrh span {
+  font-size: 12px;
+  color: var(--cxd-ink-3);
+  white-space: nowrap;
+}
+.cx-dial .cx-dial-sprog {
+  height: 4px;
+  border-radius: 9px;
+  background: var(--cxd-sunken);
+  overflow: hidden;
+  margin-bottom: 6px;
+}
+.cx-dial .cx-dial-sprog i {
+  display: block;
+  height: 100%;
+  background: var(--cxd-accent);
+  border-radius: 9px;
+}
+.cx-dial .cx-dial-scrnote {
+  margin: 10px 0;
+  font-size: 12px;
+  color: var(--cxd-ink-3);
+}
+.cx-dial .cx-dial-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+}
+.cx-dial .cx-dial-stp {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 10px;
+  padding: 9px 6px;
+  border-radius: 10px;
+}
+.cx-dial .cx-dial-stp.on {
+  background: var(--cxd-accent-bg);
+}
+.cx-dial .cx-dial-stn {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--cxd-sunken);
+  display: grid;
+  place-items: center;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--cxd-ink-3);
+}
+.cx-dial .cx-dial-stp.on .cx-dial-stn {
+  background: var(--cxd-accent);
+  color: #fff;
+}
+.cx-dial .cx-dial-stp.done .cx-dial-stn {
+  background: var(--cxd-ok-bg);
+  color: var(--cxd-ok);
+}
+.cx-dial .cx-dial-stn svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 3;
+}
+.cx-dial .cx-dial-stb {
+  min-width: 0;
+}
+.cx-dial .cx-dial-stb small {
+  display: block;
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--cxd-ink-4);
+  font-weight: 700;
+}
+.cx-dial .cx-dial-stb > b {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--cxd-ink-3);
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.cx-dial .cx-dial-stp.done .cx-dial-stb > b {
+  color: var(--cxd-ink-2);
+}
+.cx-dial .cx-dial-stbody {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--cxd-ink);
+}
+.cx-dial .cx-dial-stbody p {
+  margin: 0;
+}
+.cx-dial .cx-dial-opts {
+  display: flex;
+  flex-wrap: wrap;
+}
+.cx-dial .cx-dial-chip2 {
+  border: 1.5px solid var(--cxd-line-strong);
+  background: var(--cxd-surface);
+  border-radius: 9px;
+  padding: 5px 10px;
+  font-weight: 700;
+  font-size: 12.5px;
+  margin: 6px 6px 0 0;
+  color: var(--cxd-ink);
+  cursor: pointer;
+}
+.cx-dial .cx-dial-chip2.on {
+  border-color: var(--cxd-accent);
+  background: var(--cxd-accent-bg);
+  color: var(--cxd-accent-2);
+}
+.cx-dial .cx-dial-stp.on .cx-dial-chip2.on {
+  background: var(--cxd-surface);
+}
+.cx-dial .cx-dial-stnav {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 0 0;
+  margin-top: 6px;
+  border-top: 1px solid var(--cxd-line);
+}
+.cx-dial .cx-dial-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--cxd-line-strong);
+  background: var(--cxd-surface);
+  color: var(--cxd-ink-2);
+  border-radius: 9px;
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.cx-dial .cx-dial-btn.primary {
+  background: var(--cxd-accent);
+  border-color: var(--cxd-accent);
+  color: #fff;
+}
+.cx-dial .cx-dial-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.cx-dial .cx-dial-scrdone {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  margin: 10px 0 0;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: var(--cxd-ok-bg);
+  color: var(--cxd-ok);
+  font-size: 12.5px;
+}
+.cx-dial .cx-dial-scrdone svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  margin-top: 2px;
+}
+
+/* ---- the right panel: prototype tab row (no icons), and its idle tabs ---- */
+.cx-dial .cx-dial-rtabs button svg {
+  display: none;
+}
+.cx-dial .cx-dial-rp-idle {
+  overflow: hidden;
+}
+.cx-dial .cx-dial-rp-idle > .cx-dial-rtabs {
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+}
+.cx-dial .cx-dial-rtab {
+  margin-bottom: -1px;
+  flex: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  padding: 12px 8px 10px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--cxd-ink-3);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cx-dial .cx-dial-rtab:hover {
+  color: var(--cxd-ink);
+}
+.cx-dial .cx-dial-rtab.is-on {
+  color: var(--cxd-accent-2);
+  border-bottom-color: var(--cxd-accent);
+}
+.cx-dial .cx-dial-rp-idle .cx-dial-idle {
+  padding: 0 0 12px;
+  overflow: visible;
+}
+.cx-dial .cx-dial-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 30px 10px;
+  text-align: center;
+  color: var(--cxd-ink-3);
+  font-size: 13px;
+}
+.cx-dial .cx-dial-empty b {
+  color: var(--cxd-ink);
+}
+.cx-dial .cx-dial-rfoot {
+  flex: none;
+  margin: 0 -14px -12px;
+  padding: 10px;
+  border-top: 1px solid var(--cxd-line);
+}
+.cx-dial .cx-dial-inp {
+  width: 100%;
+  border: 1px solid var(--cxd-line-strong);
+  border-radius: 9px;
+  padding: 7px 10px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--cxd-ink);
+  background: var(--cxd-surface);
+}
+.cx-dial textarea.cx-dial-inp {
+  min-height: 120px;
+  resize: vertical;
+}
+.cx-dial .cx-dial-inp:disabled {
+  background: var(--cxd-surface-2);
+  cursor: not-allowed;
+}
+.cx-dial .cx-dial-ruleh {
+  margin: 12px 0 6px;
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--cxd-ink-3);
+  font-weight: 700;
+}
+.cx-dial .cx-dial-notes > .cx-dial-ruleh:first-child {
+  margin-top: 0;
+}
+.cx-dial .cx-dial-sugg {
+  border: 1px solid var(--cxd-line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  background: var(--cxd-surface-2);
+  font-size: 13px;
+  color: var(--cxd-ink);
+}
+.cx-dial .cx-dial-sugg small {
+  color: var(--cxd-ink-3);
+}
+.cx-dial .cx-dial-tl {
+  border-left: 2px solid var(--cxd-line);
+  margin-left: 6px;
+  padding-left: 14px;
+}
+.cx-dial .cx-dial-tli {
+  position: relative;
+  padding: 0 0 12px;
+}
+.cx-dial .cx-dial-tli::before {
+  content: '';
+  position: absolute;
+  left: -20px;
+  top: 4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--cxd-surface);
+  border: 2px solid var(--cxd-accent);
+}
+.cx-dial .cx-dial-tli b {
+  display: block;
+  font-size: 13px;
+}
+.cx-dial .cx-dial-tli span {
+  font-size: 12px;
+  color: var(--cxd-ink-3);
+}
+.cx-dial .cx-dial-kvlist .cx-dial-kv {
+  font-size: 13px;
+  padding: 7px 4px;
+}
+
+/* ---- the queue column: how this run's calls ended ---- */
+.cx-dial .cx-dial-resbox {
+  flex: none;
+  margin-top: 12px;
+}
+.cx-dial .cx-dial-res {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.cx-dial .cx-dial-res div {
+  background: var(--cxd-surface-2);
+  border: 1px solid var(--cxd-line);
+  border-radius: 9px;
+  padding: 6px 4px;
+  text-align: center;
+  min-width: 0;
+}
+.cx-dial .cx-dial-res b {
+  display: block;
+  font-family: var(--cxd-mono);
+  font-size: 15px;
+  font-weight: 600;
+}
+.cx-dial .cx-dial-res span {
+  font-size: 10.5px;
+  color: var(--cxd-ink-3);
+}
+
+@media (max-width: 1100px) {
+  .cx-dial .cx-dial-cols .cx-dial-pass > .cx-dial-stage,
+  .cx-dial .cx-dial-cols .cx-dial-pass > .cx-dial-pv,
+  .cx-dial .cx-dial-pvbody,
+  .cx-dial .cx-dial-sbody,
+  .cx-dial .cx-dial-wrap,
+  .cx-dial .cx-dial-offerwrap {
+    overflow: visible;
+  }
+  .cx-dial .cx-dial-stage > .cx-dial-wait {
+    min-height: 260px;
+  }
+}
+@media (max-width: 640px) {
+  .cx-dial .cx-dial-sh {
+    flex-wrap: wrap;
+    padding: 12px;
+  }
+  .cx-dial .cx-dial-sh .cx-dial-shr {
+    margin-left: 0;
+    justify-content: flex-start;
+  }
+  .cx-dial .cx-dial-card .cx-dial-cpchips {
+    padding-left: 16px;
+  }
+}
+
+/* ---- the skip sheet as the prototype's "Skip <name>?" ---- */
+.cx-dial .cx-dial-skp {
+  padding: 14px 16px;
+}
+.cx-dial .cx-dial-skh {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--cxd-ink);
+}
+.cx-dial .cx-dial-skh svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.cx-dial .cx-dial-skn {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--cxd-ink-3);
+}
+.cx-dial .cx-dial-trows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 12px;
+}
+.cx-dial .cx-dial-trow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: none;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--cxd-ink);
+  cursor: pointer;
+}
+.cx-dial .cx-dial-trow:hover:not(:disabled) {
+  background: var(--cxd-surface-2);
+}
+.cx-dial .cx-dial-trow[aria-pressed='true'] {
+  background: var(--cxd-accent-bg);
+  border-color: var(--cxd-accent-edge);
+}
+.cx-dial .cx-dial-rdot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid var(--cxd-line-strong);
+  flex: none;
+}
+.cx-dial .cx-dial-trow[aria-pressed='true'] .cx-dial-rdot {
+  border: 5px solid var(--cxd-accent);
+}
+.cx-dial .cx-dial-skp textarea {
+  border-color: var(--cxd-line-strong);
+  border-radius: 9px;
+}
+.cx-dial .cx-dial-skp > div:last-child > button:last-child {
+  background: var(--cxd-accent);
+  border-radius: 9px;
+  padding: 8px 14px;
+  font-weight: 700;
+}
+.cx-dial .cx-dial-skp > div:last-child > button:first-child {
+  border-color: var(--cxd-line-strong);
+  border-radius: 9px;
+  padding: 8px 14px;
+  font-weight: 700;
+}
+
+/* Nothing of the call's own block shows while waiting or previewing (the
+   caller ID picker is not drawn here), so it takes no room either. */
+.cx-dial .cx-dial-cols.is-idle .cx-dial-pass > .cx-dial-body {
+  padding: 0;
+}
+.cx-dial .cx-dial-cols.is-idle .cx-dial-body .mb-2 {
+  margin: 8px 14px;
+}
+/* "ring" is also a Tailwind utility (a 1px box-shadow ring); the chip's
+   tone class must not pick it up. */
+.cx-dial .cx-dial-state.ring {
+  box-shadow: none;
+}
+
+/* ---- the keypad sheet (prototype .sh-key) ---- */
+.cx-dial .cx-dial-shh {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  color: var(--cxd-ink);
+}
+.cx-dial .cx-dial-shh > svg {
+  width: 16px;
+  height: 16px;
+}
+.cx-dial .cx-dial-shh b {
+  font-size: 15px;
+  font-weight: 800;
+}
+.cx-dial .cx-dial-ib {
+  margin-left: auto;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--cxd-line);
+  border-radius: 9px;
+  background: var(--cxd-surface);
+  color: var(--cxd-ink-2);
+  cursor: pointer;
+}
+.cx-dial .cx-dial-ib svg {
+  width: 15px;
+  height: 15px;
+}
+.cx-dial .cx-dial-shn {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--cxd-ink-3);
+}
+.cx-dial .cx-dial-kp > div:nth-of-type(3) {
+  margin-top: 0;
+}
+.cx-dial .cx-dial-kp > div:nth-of-type(3) > div:first-child {
+  min-height: 46px;
+  display: flex;
+  align-items: center;
+  border: 1.5px solid var(--cxd-line-strong);
+  border-radius: 12px;
+  padding: 8px 90px 8px 14px;
+  font-size: 18px;
+  letter-spacing: 0.14em;
+  font-family: var(--cxd-mono);
+  color: var(--cxd-ink);
+}
+.cx-dial .cx-dial-kp > div:nth-of-type(4) {
+  margin-top: 12px;
+  overflow: visible;
+  padding: 0;
+}
+.cx-dial .cx-dial-kp > div:nth-of-type(4) > div {
+  gap: 8px !important;
+  padding: 0 !important;
+  max-width: none !important;
+  margin: 0 !important;
+}
+.cx-dial .cx-dial-kp > div:nth-of-type(4) button {
+  max-width: none !important;
+  aspect-ratio: auto;
+  height: 52px;
+  border-radius: 14px;
+  border: 1px solid var(--cxd-line);
+  background: var(--cxd-surface);
+  color: var(--cxd-ink);
+  box-shadow: none;
+}
+.cx-dial .cx-dial-kp > div:nth-of-type(4) button:not(:disabled):hover {
+  background: var(--cxd-accent-bg);
+  border-color: var(--cxd-accent-edge);
+  color: var(--cxd-ink);
+}
+.cx-dial .cx-dial-kp > div:nth-of-type(4) button > span > span:first-child {
+  font-size: 20px !important;
+  font-weight: 700;
+}
+.cx-dial .cx-dial-kp > div:nth-of-type(4) button > span > span + span {
+  font-size: 9px !important;
+  letter-spacing: 0.14em;
+  color: var(--cxd-ink-4) !important;
+  font-weight: 700;
+}
+.cx-dial .cx-dial-sheet:has(.cx-dial-kp) {
+  max-height: min(470px, calc(100vh - 160px));
+}
+
+/* the waiting dock's "now" button on a row of its own, as in the prototype */
+.cx-dial .cx-dial-dockbreak {
+  flex-basis: 100%;
+  height: 0;
+}
+.cx-dial .cx-dial-waitdock .cx-dial-dbtn.ghost {
+  margin-right: auto;
+}
+/* The tabs sit flat on the panel, as the prototype's do: no card inside a
+   card. Their contents are unchanged. */
+.cx-dial .cx-dial-rbody > div {
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+.cx-dial .cx-dial-rp:not(.cx-dial-rp-idle) .cx-dial-rbody > div {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+
+/* ---- the callback sheet ---- */
+.cx-dial .cx-dial-cbsheet {
+  width: 420px;
+}
+.cx-dial .cx-dial-cbtext {
+  margin: 0;
+  font-size: 13px;
+  color: var(--cxd-ink-2);
+}
+.cx-dial .cx-dial-shf {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.cx-dial .cx-dial-btn svg {
+  width: 15px;
+  height: 15px;
+}
+.cx-dial .cx-dial-kp > div:nth-of-type(3) > div.cx-dial-kpdisp.is-ph {
+  font-family: inherit;
+  font-size: 13px;
+  letter-spacing: 0;
+  font-weight: 500;
+  color: var(--cxd-ink-3);
+}
+.cx-dial .cx-dial-res span {
+  display: block;
+  font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 1400px) {
+  .cx-dial .cx-dial-rtab,
+  .cx-dial .cx-dial-rtabs button {
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+}
+/* During the wrap-up the wrap-up is the stage: a lead card still held for
+   the ended call steps aside (hidden, not removed) so the stage head is not
+   drawn twice. */
+.cx-dial .cx-dial-cols:has(.cx-dial-wrap) .cx-dial-pass > .cx-dial-pv {
+  display: none;
+}

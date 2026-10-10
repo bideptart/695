@@ -10,11 +10,9 @@ import { addDncCampaign, updateLeadGroup } from '@/services/api';
 import { useGetGroupList } from '@/hooks/common';
 import useDebounce from '@/hooks/use-debounce';
 import { handleAlert, normalizeSearchText } from '@/lib/utils';
-import { Btn, Card, Empty, IconAction, Modal, SearchBox, Seg, Tag, fmtNum } from '@/pages/auto-dialer/shared/cx';
+import { Btn, Card, Empty, IconAction, Modal, SearchBox, Tag, fmtNum } from '@/pages/auto-dialer/shared/cx';
 import {
   NOT_LIVE,
-  consentWords,
-  fmtDay,
   personCompany,
   personLists,
   personName,
@@ -148,21 +146,42 @@ const PeopleTable = ({
     },
   });
 
-  const filters: Array<{ value: PeopleFilter; label: string; count?: number }> = [
+  /* The prototype's six filters. Only the ones the person's own record can
+     answer are live (all, do-not-call, blocked); the rest are kept per
+     campaign and are drawn, disabled, with the reason. */
+  const filters: Array<{ value: PeopleFilter | ''; label: string; count?: number }> = [
     { value: 'all', label: 'All', count: all.data ?? undefined },
+    { value: '', label: 'Callable' },
+    { value: '', label: 'Callback booked' },
+    { value: '', label: 'Attempts used up' },
+    { value: '', label: 'Outside hours' },
     { value: 'DNC', label: 'Do-not-call', count: dnc.data ?? undefined },
     { value: 'BLOCK', label: 'Blocked', count: blocked.data ?? undefined },
   ];
 
   const from = total ? (page - 1) * PAGE + 1 : 0;
   const to = Math.min(total, page * PAGE);
-  const cols = withList ? 9 : 8;
+  const cols = withList ? 10 : 9;
 
   return (
     <>
       <div className="cx-toolbar">
         <SearchBox value={search} onChange={setSearch} placeholder="Search name, number or email" />
-        <Seg options={filters} value={filter} onChange={setFilter} label="Show" />
+        <div className="cx-seg" role="group" aria-label="Show">
+          {filters.map((f) => (
+            <button
+              key={f.label}
+              type="button"
+              aria-pressed={f.value !== '' && filter === f.value}
+              disabled={f.value === ''}
+              title={f.value === '' ? `${NOT_LIVE} — this is kept per campaign, not on the person's record.` : undefined}
+              onClick={() => f.value !== '' && setFilter(f.value)}
+            >
+              {f.label}
+              {f.count != null ? <span className="n">{f.count}</span> : null}
+            </button>
+          ))}
+        </div>
       </div>
 
       {sel ? (
@@ -191,7 +210,7 @@ const PeopleTable = ({
                 : isLoading
                   ? 'Loading people…'
                   : 'No people to show'}
-              {' · '}attempts, last outcome and owner are kept per campaign and not shown on lists yet
+              {' · '}attempts, last outcome and owner are kept per campaign and not shown here yet
             </span>
             <span className="grow" />
             <Btn small icon={ChevronLeft} disabled={page <= 1 || isFetching} onClick={() => setPage((p) => p - 1)} aria-label="Previous page">
@@ -215,8 +234,9 @@ const PeopleTable = ({
                 <th>Number</th>
                 <th>Their time</th>
                 {withList ? <th>List</th> : null}
-                <th>Consent</th>
-                <th>Added</th>
+                <th title="Kept per campaign, not on the list yet">Attempts</th>
+                <th title="Kept per campaign, not on the list yet">Last outcome</th>
+                <th title="Kept per campaign, not on the list yet">Owner</th>
                 <th>Now</th>
                 <th style={{ textAlign: 'right' }}>Actions</th>
               </tr>
@@ -296,8 +316,9 @@ const PeopleTable = ({
                           )}
                         </td>
                       ) : null}
-                      <td className="cx-lead-small">{consentWords(p)}</td>
-                      <td className="cx-lead-small cx-lead-quiet">{fmtDay(p?.createdAt) || 'Not recorded'}</td>
+                      <td className="cx-lead-small cx-lead-quiet">Not recorded</td>
+                      <td className="cx-lead-small cx-lead-quiet">Not recorded</td>
+                      <td className="cx-lead-small cx-lead-quiet">Not recorded</td>
                       <td>
                         <Tag tone={st.tone} title={st.title}>
                           {st.label}

@@ -1,4 +1,6 @@
+import { useCallback, useState } from 'react';
 import { useDialpad } from '@/hooks/use-dialpad';
+import { stageInitials } from './dialpad-campaign-stage-head';
 
 import { contactLocalTime, isAwkwardHourForContact } from '@/lib/contact-local-time';
 import { isServerDialed } from '@/lib/campaign-dial-mode';
@@ -159,6 +161,22 @@ const DialpadCampaignContactCard = ({
   const hasAttemptFigures =
     Number.isFinite(leftAttempts) && Number.isFinite(totalAttempts) && totalAttempts > 0;
   const theirTime = contactLocalTime(contactNumber);
+  const company = String(
+    (firstCampaignCard as any)?.company ||
+      (firstCampaignCard as any)?.organisation ||
+      (firstCampaignCard as any)?.organization ||
+      '',
+  ).trim();
+  /* The preview countdown's seconds, read off its own tick for the dock's
+     sentence; the countdown itself stays where it is. */
+  const [previewLeft, setPreviewLeft] = useState<number | null>(null);
+  const handlePreviewTick = useCallback(
+    (remainingSeconds: number) => {
+      setPreviewLeft(remainingSeconds);
+      onTimerValueChange?.(remainingSeconds);
+    },
+    [onTimerValueChange],
+  );
   const fullPageChips = fullPage ? (
     <div className="cx-dial-cpchips">
       {theirTime ? (
@@ -170,7 +188,10 @@ const DialpadCampaignContactCard = ({
       {hasAttemptFigures ? (
         <span className={`cx-dial-chipf${leftAttempts <= 1 ? ' warn' : ''}`}>
           <RotateCcw aria-hidden="true" />
-          <b>{leftAttempts}</b> of {totalAttempts} attempts left
+          Attempt{' '}
+          <b>
+            {Math.max(1, Math.min(totalAttempts, totalAttempts - leftAttempts + 1))} of {totalAttempts}
+          </b>
           {leftAttempts <= 1 ? ' · last one' : ''}
         </span>
       ) : null}
@@ -199,14 +220,17 @@ const DialpadCampaignContactCard = ({
     <div
       className={
         fullPage
-          ? 'cx-dial-card'
+          ? 'cx-dial-pvstage'
           : 'overflow-hidden rounded-2xl border border-[#d6e5ff] bg-gradient-to-br from-[#f7fbff] via-white to-[#f3f8ff] p-3 shadow-[0_12px_24px_rgba(14,67,145,0.14)]'
       }
     >
-      <div className={fullPage ? 'cx-dial-cprof' : 'flex items-start gap-3'}>
+      {/* On the campaign call screen this first row is the stage head: the
+          person, their number and local time, and the call's state or the
+          preview countdown on the right (campaign-call-screen.css). */}
+      <div className={fullPage ? 'cx-dial-sh cx-dial-sh-lead' : 'flex items-start gap-3'}>
         <CustomAvatar
           name={contactName}
-          size="40"
+          size={fullPage ? '48' : '40'}
           showPresence={shouldShowPresence}
           extension={shouldShowPresence ? normalizedPresenceTarget : ''}
           isActivityInfo={false}
@@ -223,6 +247,7 @@ const DialpadCampaignContactCard = ({
             </p>
             <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
               <p className="truncate text-[12px] text-[#49668f]">{contactNumber}</p>
+              {fullPage && company ? <span className="cx-dial-shco">{company}</span> : null}
               {/* The agent has no other way to know it is six in the morning
                   where this person is. Shown only when the number itself fixes
                   the zone - a clock that is confidently an hour out is worse
@@ -263,11 +288,12 @@ const DialpadCampaignContactCard = ({
                 isSessionLive ? (currentSession?.isOnHold ? 'hold' : 'live') : isSessionOver ? 'over' : 'ring'
               }`}
               role="status"
+              title={isSessionLive ? (currentSession?.isOnHold ? 'On hold' : 'Connected') : undefined}
             >
               {isSessionLive ? (
                 <>
                   <span className="cx-dial-sdot" aria-hidden="true" />
-                  {currentSession?.isOnHold ? 'On hold' : 'Connected'}
+                  {currentSession?.isOnHold ? 'On hold' : null}
                   <DialpadCallTimer connectedAt={currentSession?.connectedAt} />
                 </>
               ) : isSessionOver ? (
@@ -290,23 +316,44 @@ const DialpadCampaignContactCard = ({
               currentTimeSeconds={previewTimeSeconds}
               referenceTimestampMs={timerReferenceTimestampMs}
               onTimeEnds={handleTimerEnds}
-              onTick={onTimerValueChange}
+              onTick={fullPage ? handlePreviewTick : onTimerValueChange}
               paused={pauseTimer}
               size="compact"
-              className="shrink-0"
+              className={fullPage ? 'shrink-0 cx-dial-pvclock' : 'shrink-0'}
             />
           ) : null}
         </div>
       </div>
 
-      {fullPageChips}
-
-      {/* The lead's stored record, read-only, under the card - the same reader
-          the Contact tab uses. On the campaign call screen it stays during the
-          call too, as the prototype's customer card does. */}
+      {/* The customer card under the stage head (prototype .cprof): the
+          person again with their company, the chips, and the lead's stored
+          record, read-only - the same reader the Contact tab uses. It stays
+          during the call too, as the prototype's card does. */}
       {fullPage ? (
-        <div className="cx-dial-cpfields">
-          <DialpadCampaignLeadDetails lead={firstCampaignCard} activeSession={null} />
+        <div className="cx-dial-pvbody">
+          <div className="cx-dial-card">
+            <div className="cx-dial-cprof">
+              <span className="cx-dial-cpav" aria-hidden="true">
+                {stageInitials(contactName) || <PhoneCall />}
+              </span>
+              <div className="min-w-0">
+                <p className="cx-dial-nm truncate">{contactName}</p>
+                <p className="cx-dial-co2">
+                  {company || 'No company on the record'}
+                  {firstCampaignCard?.campaignDetail?.campaignName ? (
+                    <>
+                      {' '}
+                      · on <b>{firstCampaignCard.campaignDetail.campaignName}</b>
+                    </>
+                  ) : null}
+                </p>
+              </div>
+            </div>
+            {fullPageChips}
+            <div className="cx-dial-cpfields">
+              <DialpadCampaignLeadDetails lead={firstCampaignCard} activeSession={null} />
+            </div>
+          </div>
         </div>
       ) : null}
 
@@ -320,9 +367,21 @@ const DialpadCampaignContactCard = ({
         >
           {fullPage ? (
             <span className="cx-dial-dtxt">
-              {previewTimeSeconds > 0
-                ? 'Goes back to the list when the timer runs out — call or skip before then.'
-                : 'You place this call.'}
+              {previewTimeSeconds > 0 ? (
+                previewLeft !== null ? (
+                  <>
+                    Goes back to the list in{' '}
+                    <b className="cx-dial-mono">
+                      {Math.floor(previewLeft / 60)}:{String(previewLeft % 60).padStart(2, '0')}
+                    </b>{' '}
+                    — call or skip before then.
+                  </>
+                ) : (
+                  'Goes back to the list when the timer runs out — call or skip before then.'
+                )
+              ) : (
+                'You place this call.'
+              )}
             </span>
           ) : null}
           {hasCallAction ? (

@@ -1,21 +1,18 @@
-import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { FC, useEffect } from 'react';
-import { Button } from '@/components/ui/button';
-
-import { CloseIcon } from '@/assets/icons';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { Tag as TagIcon } from 'lucide-react';
 import * as yup from 'yup';
 import { requiredString } from '@/lib/schema';
 import { useForm } from 'react-hook-form';
 import { yupResolver } from '@hookform/resolvers/yup';
-import ErrorTooltip from '@/components/custom/error-tooltip';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { handleAlert } from '@/lib/utils';
 import { getDispositions, upsertDispositions } from '@/services/api';
 import { useQuery } from '@tanstack/react-query';
-/* Also opened from the call-queue form, so the dialog brings its own styles. */
-import '../../campaign-admin-polish.css';
+/* Also opened from the call-queue form and the campaign form, so the dialog
+   brings its own styles. */
+import { Btn, Modal } from '../../shared/cx';
+import '../../shared/cx.css';
+import '../outcomes.css';
 
 const DispositionSchema = yup.object().shape({
   name: requiredString('Name', 2, 50),
@@ -111,147 +108,105 @@ const DispositionModal: FC<DispositionProps> = ({ modalState, setModalState, edi
     return () => {};
   }, []);
 
+  const close = () => setModalState(false);
+  const descError = (errors?.description as any)?.message as string | undefined;
+  const nameError = (errors?.name as any)?.message as string | undefined;
+
   return (
-    <Dialog open={modalState} onOpenChange={(val) => setModalState(val)}>
-      <DialogContent
-        className="mcm-campaign-admin-dialog sm:w-1/2  md:w-1/4 w-full p-3 max-h-[99%] overflow-y-auto"
-        showCloseButton={false}
-      >
-        <form
-          onSubmit={handleSubmit(onSubmit)}
-          className="w-full flex flex-col gap-3 justify-between h-full"
-        >
-          <div className="flex flex-col gap-1.5  text-900/80">
-            <div className="mcm-cadm-dialog-title font-semibold truncate text-md flex items-center justify-between">
-              {editdata ? 'Edit outcome' : 'New outcome'}
-              <div
-                onClick={() => setModalState(false)}
-                className="cursor-pointer text-gray-500 ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none"
-              >
-                <CloseIcon className="w-3 h-3" />
-              </div>
-            </div>
+    <Modal
+      open={modalState}
+      onClose={close}
+      icon={TagIcon}
+      title={editdata ? 'Edit outcome' : 'New outcome'}
+      sub="What an agent picks at the end of a call, and what it does."
+      width={560}
+      foot={
+        <>
+          <Btn onClick={close}>Cancel</Btn>
+          <Btn tone="primary" disabled={isPendingAddDisposition} onClick={handleSubmit(onSubmit)}>
+            {isPendingAddDisposition ? 'Saving…' : editdata ? 'Save outcome' : 'Add outcome'}
+          </Btn>
+        </>
+      }
+    >
+      <form className="cx-out-form" onSubmit={handleSubmit(onSubmit)}>
+        <label className="cx-out-field">
+          <span>Name</span>
+          <input className="cx-inp" type="text" placeholder="Enter name" maxLength={50} {...register('name')} />
+          {nameError ? <em className="cx-out-err">{nameError}</em> : null}
+        </label>
+        {/* Two-level outcomes: "Not interested > Price" reads better in a
+            report than forty flat labels. Only top-level outcomes are
+            offered as a parent, and an outcome can never sit under itself. */}
+        <label className="cx-out-field">
+          <span>Belongs to (optional)</span>
+          <select className="cx-inp" {...register('parent')}>
+            <option value="">— top-level outcome —</option>
+            {parentOptions.map((row: any) => (
+              <option key={row._id} value={row._id}>
+                {row?.disposition?.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="cx-out-field">
+          <span>Description</span>
+          <textarea
+            rows={3}
+            className="cx-inp"
+            placeholder="Enter description"
+            maxLength={501}
+            {...register('description')}
+          />
+          {descError ? <em className="cx-out-err">{descError}</em> : null}
+        </label>
+        {/* The consequences. Each is off unless the admin turns it on, so
+            nothing changes for an outcome created before this existed. */}
+        <div className="cx-out-conseq">
+          <p className="cx-ruleh">When an agent picks this outcome</p>
+          <label className="cx-out-check">
+            <input type="checkbox" {...register('endsLead')} />
+            <span>
+              <b>Finish with this person.</b> No more attempts, in this campaign or any other.
+            </span>
+          </label>
+          <label className="cx-out-check">
+            <input type="checkbox" {...register('addsToDnc')} />
+            <span>
+              <b>Add the number to the do-not-call list.</b> Picking this outcome makes "do not call again" true.
+            </span>
+          </label>
+          <label className="cx-out-check">
+            <input type="checkbox" {...register('schedulesCallback')} />
+            <span>
+              <b>A callback is owed.</b> The agent is asked when to ring back.
+            </span>
+          </label>
+          <div className="cx-out-retry">
+            <b>Try again after</b>
+            <input
+              type="number"
+              min={1}
+              max={10000}
+              placeholder="Not set"
+              className="cx-inp"
+              aria-label="Try again after"
+              {...register('retryPeriod')}
+            />
+            <select className="cx-inp" aria-label="Unit" {...register('retryUnit')}>
+              <option value="min">minutes</option>
+              <option value="hr">hours</option>
+              <option value="day">days</option>
+            </select>
+            <span className="cx-out-note">
+              Leave it empty to follow the campaign's own retry rules. Ignored when the outcome finishes with the
+              person.
+            </span>
           </div>
-          <div className="flex flex-col gap-6">
-            <div className="flex flex-col gap-1.5 w-full">
-              <Input
-                type="text"
-                placeholder="Enter name"
-                label="Name"
-                {...register('name')}
-                error={(errors?.name as any)?.message}
-                maxLength={50}
-              />
-            </div>
-            {/* Two-level outcomes: "Not interested > Price" reads better in a
-                report than forty flat labels. Only top-level outcomes are
-                offered as a parent, and an outcome can never sit under itself. */}
-            <div className="flex flex-col gap-1.5 w-full">
-              <Label>Belongs to (optional)</Label>
-              <select
-                className="border border-gray-300 rounded-xl text-sm p-3 focus-visible:outline-none hover:border-primary focus:border-primary bg-white"
-                {...register('parent')}
-              >
-                <option value="">— top-level outcome —</option>
-                {parentOptions.map((row: any) => (
-                  <option key={row._id} value={row._id}>
-                    {row?.disposition?.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="flex flex-col gap-4 w-full">
-              <div className="flex flex-col gap-1.5 w-full">
-                <div className="flex items-center justify-between">
-                  <Label>Description</Label>
-                  <div className="flex items-start ">
-                    {(errors?.description as any)?.message && (
-                      <ErrorTooltip text={(errors?.description as any)?.message} />
-                    )}
-                  </div>
-                </div>
-                <textarea
-                  rows={3}
-                  className={`border rounded-xl text-sm resize-none p-3 
-  ${
-    errors?.description?.message
-      ? 'border-red-300 hover:border-red-300 focus:border-red-300 focus-visible:border-red-300'
-      : 'border-gray-300 hover:border-primary focus:border-primary focus-visible:border-primary'
-  } 
-  focus-visible:outline-none`}
-                  placeholder="Enter description"
-                  {...register('description')}
-                  maxLength={501}
-                />
-              </div>
-            </div>
-            {/* The consequences. Each is off unless the admin turns it on, so
-                nothing changes for an outcome created before this existed. */}
-            <div className="flex flex-col gap-2 pt-1">
-              <Label className="text-sm font-medium text-gray-900">When an agent picks this outcome</Label>
-              <label className="flex items-start gap-2 text-sm text-gray-800">
-                <input type="checkbox" className="mt-0.5" {...register('endsLead')} />
-                <span>
-                  <span className="font-medium">Finish with this person.</span>{' '}
-                  <span className="text-gray-500">No more attempts, in this campaign or any other.</span>
-                </span>
-              </label>
-              <label className="flex items-start gap-2 text-sm text-gray-800">
-                <input type="checkbox" className="mt-0.5" {...register('addsToDnc')} />
-                <span>
-                  <span className="font-medium">Add the number to the do-not-call list.</span>{' '}
-                  <span className="text-gray-500">Picking this outcome makes "do not call again" true.</span>
-                </span>
-              </label>
-              <label className="flex items-start gap-2 text-sm text-gray-800">
-                <input type="checkbox" className="mt-0.5" {...register('schedulesCallback')} />
-                <span>
-                  <span className="font-medium">A callback is owed.</span>{' '}
-                  <span className="text-gray-500">The agent is asked when to ring back.</span>
-                </span>
-              </label>
-              <div className="flex items-center gap-2 text-sm text-gray-800 flex-wrap">
-                <span className="font-medium">Try again after</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={10000}
-                  placeholder="—"
-                  className="h-8 w-20 rounded-md border border-gray-300 px-2 text-sm"
-                  {...register('retryPeriod')}
-                />
-                <select className="h-8 rounded-md border border-gray-300 px-2 text-sm" {...register('retryUnit')}>
-                  <option value="min">minutes</option>
-                  <option value="hr">hours</option>
-                  <option value="day">days</option>
-                </select>
-                <span className="text-gray-500">
-                  Leave it empty to follow the campaign's own retry rules. Ignored when the outcome finishes with the person.
-                </span>
-              </div>
-            </div>
-          </div>
-          <div className="justify-end flex gap-2">
-            <Button variant={'transparent'} type="button" onClick={() => setModalState(false)}>
-              Cancel
-            </Button>
-            <Button variant={'primary'} type="submit" disabled={isPendingAddDisposition}>
-              {isPendingAddDisposition ? 'Saving…' : editdata ? 'Save outcome' : 'Add outcome'}
-            </Button>
-          </div>
-        </form>
-        {/* <DialogFooter>
-            <div className="justify-end flex gap-2">
-              <Button variant={'transparent'} type="button" onClick={() => setModalState(false)}>
-                Cancel
-              </Button>
-              <Button variant={'primary'} type="submit" disabled={isPendingAddDisposition}>
-                {isPendingAddDisposition ? 'Submitting...' : 'Submit'}
-              </Button>
-            </div>
-          </DialogFooter> */}
-      </DialogContent>
-    </Dialog>
+        </div>
+        <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
+      </form>
+    </Modal>
   );
 };
 

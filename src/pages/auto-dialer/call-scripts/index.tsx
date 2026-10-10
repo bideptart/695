@@ -8,7 +8,7 @@
  * Publish / Unpublish on the same save route, and Delete on the same delete
  * route. Scripts have no versions on the server - a saved change reaches
  * agents on their next call - so the screen never shows one. */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BarChart3, Copy, Eye, FileText, Info, Layers, Pencil, Plus, Trash2, Undo2, Upload } from 'lucide-react';
@@ -18,14 +18,13 @@ import { sampleScriptValues } from '@/lib/script-variables';
 import { convertDateFormateApis, getObjectLength, handleAlert } from '@/lib/utils';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { useCampaignAccess } from '@/hooks/use-campaign-access';
-import SideDrawer from '@/components/custom/side-drawer';
 import ScriptPagesViewer from '@/components/custom/script-pages-viewer';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import { Btn, Card, CxPage, Denied, Notice, PageHead, Seg, Tag, ViewOnly } from '../shared/cx';
 import ScriptForm from './add-edit-script';
 import StartFrom from './start-from';
 import ScriptPreviewModal from './script-preview-modal';
-import { embedHost, kindLabel, questionCount, summarisePages, tokensAsWords } from './script-outline';
+import { embedHost, kindLabel, summarisePages, tokensAsWords, walkScript } from './script-outline';
 import '../campaign-admin-polish.css';
 import './call-scripts.css';
 
@@ -55,10 +54,26 @@ const CallScripts = () => {
   const [pretendOutcome, setPretendOutcome] = useState('');
   const [previewOpen, setPreviewOpen] = useState(false);
   const [showDeleteConfirmation, setShowDeleteConfirmation] = useState<any>(null);
-  const [drawerState, setDrawerState] = useState<{ isModalOpen: boolean; selectedCampaign: any }>({
-    isModalOpen: false,
-    selectedCampaign: null,
-  });
+  /* The editor opens in the right-hand card, in place of the read view. `row`
+     is the script being changed, or null for a new one (then `starter` says
+     what it begins from). */
+  const [editing, setEditing] = useState<{ row: any } | null>(null);
+  const editRef = useRef<HTMLDivElement | null>(null);
+  /* Bring the editor into view whole, so its Save / Publish row is on screen. */
+  useEffect(() => {
+    if (!editing) return;
+    const align = () => {
+      const card = editRef.current;
+      const scroller = card?.closest('.cx-scr-page') as HTMLElement | null;
+      if (!card || !scroller) return;
+      /* Only the page scrolls - scrollIntoView would drag the whole app shell. */
+      scroller.scrollTop += card.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 12;
+    };
+    align();
+    /* The text editor remounts about half a second in and may move focus. */
+    const timer = window.setTimeout(align, 700);
+    return () => window.clearTimeout(timer);
+  }, [editing]);
   const [startFromOpen, setStartFromOpen] = useState(false);
   /* A new script begins from something: the form opens with this filled in. */
   const [starter, setStarter] = useState<any>(null);
@@ -117,6 +132,7 @@ const CallScripts = () => {
   const selected = rows.find((r) => idOf(r) === selectedId) || null;
   const pages = useMemo(() => pagesOf(selected), [selected]);
   const summaries = useMemo(() => summarisePages(pages), [pages]);
+  const stepCount = useMemo(() => walkScript(pages, {}, {}).steps.length, [pages]);
   const sampleValues = useMemo(() => sampleScriptValues(), []);
   const isQueueScript = String(selected?.dialMethod || '').toUpperCase() === 'QUEUE';
   const isTemplate = Boolean(selected?.isTemplate);
@@ -186,8 +202,14 @@ const CallScripts = () => {
     access.why('scriptsEdit') ||
     (selectedUse.length ? `In use by ${selectedUse.join(', ')} — take it off them first.` : '');
 
-  const closeDrawer = () => setDrawerState({ isModalOpen: false, selectedCampaign: null });
-  const openEditor = (row: any) => setDrawerState({ isModalOpen: true, selectedCampaign: row });
+  const closeEditor = () => {
+    setEditing(null);
+    setStarter(null);
+  };
+  const openEditor = (row: any) => {
+    setStarter(null);
+    setEditing({ row });
+  };
   /* Duplicate opens the editor on an unsaved copy, the same way "Start from"
      a saved template does. Nothing exists until it is saved. */
   const duplicate = (row: any) => {
@@ -205,11 +227,10 @@ const CallScripts = () => {
       script: JSON.parse(JSON.stringify(row?.script || [])),
       ...(Array.isArray(row?.pages) && row.pages.length ? { pages: JSON.parse(JSON.stringify(row.pages)) } : {}),
     });
-    setDrawerState({ isModalOpen: true, selectedCampaign: null });
+    setEditing({ row: null });
   };
 
   const publishedCount = rows.filter((r) => isPublished(r)).length;
-  const qCount = questionCount(pages);
   const edited = selected?.updatedAt || selected?.createdAt;
   const editedBy = selected?.updatedByName || selected?.createdByName;
   const pageName = (id: string) => {
@@ -341,17 +362,56 @@ const CallScripts = () => {
     </div>
   );
 
-  const right = selected ? (
+  /* The editor, in the card where the script was read. */
+  const editRow = editing?.row || null;
+  const editIsLive = Boolean(editRow) && !editRow?.isTemplate && isPublished(editRow);
+  const editCard = editing ? (
+    <div className="cx-card cx-scr-right cx-scr-editing" ref={editRef}>
+      <div className="cx-card-h cx-scr-head">
+        <Pencil className="cx-i" aria-hidden="true" />
+        <h3 className="cx-scr-name">
+          {editRow ? editRow?.name || 'Untitled script' : view === 'templates' ? 'New template' : 'New script'}
+        </h3>
+        {editRow ? statusTag(editRow) : <Tag>Draft</Tag>}
+        <span className="r">
+          Editing{editRow?.isTemplate || (!editRow && view === 'templates') ? ' a template' : ''}
+        </span>
+      </div>
+      <div className="cx-scr-edbanner">
+        <Notice icon={Pencil} tone="edit">
+          {editIsLive ? (
+            <>
+              <b>You're editing a live script.</b> Saving keeps it published: agents see the change on their next
+              call, running campaigns included. Press <b>Unpublish</b> to take it off the call screen.
+            </>
+          ) : (
+            <>
+              <b>{editRow ? "You're editing a draft." : "You're writing a new script."}</b> Nothing changes for agents
+              until you press <b>Publish</b>.
+            </>
+          )}
+        </Notice>
+      </div>
+      <ScriptForm
+        inline
+        isEdit={getObjectLength(editRow)}
+        data={editRow || starter}
+        startAsTemplate={view === 'templates'}
+        handleClose={closeEditor}
+      />
+    </div>
+  ) : null;
+
+  const right = editCard ? editCard : selected ? (
     <div className="cx-card cx-scr-right">
       <div className="cx-card-h cx-scr-head">
         <FileText className="cx-i" aria-hidden="true" />
         <h3 className="cx-scr-name">{selected?.name || 'Untitled script'}</h3>
         {statusTag(selected)}
         <span className="r">
-          {pages.length === 1 ? '1 page' : `${pages.length} pages`} ·{' '}
-          {qCount === 1 ? '1 question' : `${qCount} questions`}
-          {edited ? ` · edited ${convertDateFormateApis(edited, 'D MMM YYYY')}` : ''}
-          {editedBy ? ` by ${editedBy}` : ''}
+          {stepCount === 1 ? '1 step' : `${stepCount} steps`}
+          {editedBy ? ` · ${editedBy}` : ''}
+          {edited ? ` · ${convertDateFormateApis(edited, 'D MMM')}` : ''}
         </span>
       </div>
       <div className="cx-scr-body">
@@ -456,6 +516,8 @@ const CallScripts = () => {
             role="option"
             aria-selected={idOf(row) === selectedId}
             className={`cx-scr-srow${idOf(row) === selectedId ? ' on' : ''}`}
+            disabled={Boolean(editing)}
+            title={editing ? 'Save or throw away the change first.' : undefined}
             onClick={() => setSelectedId(idOf(row))}
           >
             <b>{row?.name || 'Untitled script'}</b>
@@ -494,6 +556,7 @@ const CallScripts = () => {
           onChange={(v) => {
             setView(v);
             setSelectedId('');
+            closeEditor();
           }}
           options={[
             { value: 'scripts', label: 'Scripts' },
@@ -506,7 +569,7 @@ const CallScripts = () => {
         <Card>
           <div className="cx-card-b cx-scr-wait">Loading {view === 'templates' ? 'templates' : 'scripts'}…</div>
         </Card>
-      ) : !rows.length ? (
+      ) : !rows.length && !editing ? (
         <Card>
           <div className="cx-wempty">
             <Layers aria-hidden="true" />
@@ -519,36 +582,10 @@ const CallScripts = () => {
           </div>
         </Card>
       ) : (
-        <div className="cx-split cx-scr-split">
+        <div className={`cx-split cx-scr-split${editing ? ' is-editing' : ''}`}>
           {left}
           {right}
         </div>
-      )}
-
-      {drawerState?.isModalOpen && (
-        <SideDrawer
-          width="min(760px, 96vw)"
-          isOpen={drawerState.isModalOpen}
-          title={
-            getObjectLength(drawerState.selectedCampaign)
-              ? `Edit ${drawerState.selectedCampaign?.isTemplate ? 'template' : 'script'} · ${drawerState.selectedCampaign?.name || ''}`
-              : view === 'templates'
-                ? 'New template'
-                : 'New script'
-          }
-          handleClose={closeDrawer}
-          isTab={false}
-          content={
-            <div className="cx-scr-editor mx-auto h-full w-full max-w-full">
-              <ScriptForm
-                isEdit={getObjectLength(drawerState.selectedCampaign)}
-                data={drawerState.selectedCampaign || starter}
-                startAsTemplate={view === 'templates'}
-                handleClose={closeDrawer}
-              />
-            </div>
-          }
-        />
       )}
 
       <StartFrom
@@ -557,12 +594,17 @@ const CallScripts = () => {
         onPick={(start) => {
           setStarter(start);
           setStartFromOpen(false);
-          setDrawerState({ isModalOpen: true, selectedCampaign: null });
+          setEditing({ row: null });
         }}
       />
 
       {selected ? (
-        <ScriptPreviewModal script={selected} open={previewOpen} onClose={() => setPreviewOpen(false)} />
+        <ScriptPreviewModal
+          script={selected}
+          open={previewOpen}
+          onClose={() => setPreviewOpen(false)}
+          campaign={selectedUse[0]}
+        />
       ) : null}
 
       {!!showDeleteConfirmation && (

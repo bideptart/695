@@ -342,3 +342,27 @@
     max-width: 180px;
   }
 }
+
+/* ---- round 2: as the prototype draws the figures ---- */
+/* Calls and Reached are plain bold figures in the prototype; here they also
+   open the call list, which a hover underline says without colouring them. */
+.cx .cx-cl-tbl .cx-cl-lnk.cx-num {
+  color: var(--cx-ink);
+  font-weight: 600;
+}
+.cx .cx-cl-tbl .cx-cl-lnk.cx-num:hover {
+  color: var(--cx-accent-2);
+}
+.cx .cx-mv-who b {
+  font-weight: 800;
+}
+
+/* Bold names, as the prototype's <b> draws them (the app's reset flattens b). */
+.cx.cx-cl .cx-cname b,
+.cx.cx-cb .cx-row .t b,
+.cx.cx-cb .cx-health-card b {
+  font-weight: 700;
+}
+.cx.cx-cl .cx-cl-team {
+  font-weight: 600;
+}

@@ -110,7 +110,7 @@ const CampaignLeaveDialog = ({ campaignName, open, onConfirm, onCancel }: Props)
       onClose={() => (!saving ? onCancel() : undefined)}
       title={`Leaving ${name}`}
       icon={Power}
-      width={480}
+      width={680}
       label="Leaving this campaign"
       foot={
         <>

@@ -224,6 +224,20 @@ const DialpadMaxiSidePanel = ({
     ? campaignScriptId || queueScriptId || fallbackScriptId
     : queueScriptId || campaignScriptId || fallbackScriptId;
   const hasScript = Boolean(scriptId);
+  /* Campaign call screen: before the call connects the script is listed to
+     read ahead (prototype), and opens step by step once it does. */
+  const sessionStatusKey = String(activeSession?.status || '').toLowerCase();
+  const scriptReadAhead: 'incoming' | 'preview' | null = [
+    'incoming',
+    'ringing',
+    'connecting',
+    'calling',
+    'progress',
+  ].includes(sessionStatusKey)
+    ? String(activeSession?.direction || '').toLowerCase() === 'incoming'
+      ? 'incoming'
+      : 'preview'
+    : null;
 
   /* What this call can fill a script's placeholders with. The lead's name and
      number on a campaign call, the caller's number on a queue call, and the
@@ -233,7 +247,19 @@ const DialpadMaxiSidePanel = ({
     const campaign: any = activeSession?.campaignMetaData?.response || activeSession?.campaignMetaData;
     const queue: any = activeSession?.queueMetaData?.response || activeSession?.queueMetaData;
     return {
-      customerName: card?.contactName || (activeSession as any)?.remoteName || '',
+      /* The campaign call screen also reads the name the call itself
+         carries, so a script still greets the person once the lead card has
+         gone (a call the dialler put through, a wrap-up). */
+      customerName:
+        card?.contactName ||
+        (fullPage
+          ? activeSession?.liveCallData?.contact_name ||
+            [activeSession?.contactInfo?.name?.first, activeSession?.contactInfo?.name?.last]
+              .filter(Boolean)
+              .join(' ')
+          : '') ||
+        (activeSession as any)?.remoteName ||
+        '',
       customerNumber: card?.contactNumber || activeSession?.remoteNumber || '',
       customerEmail: card?.contactEmail || '',
       agentName: [user?.user_info?.first_name, user?.user_info?.last_name].filter(Boolean).join(' '),
@@ -243,7 +269,7 @@ const DialpadMaxiSidePanel = ({
       campaignName: campaign?.name || card?.campaignDetail?.campaignName || activeCampaign?.name || '',
       queueName: queue?.name || '',
     };
-  }, [activeSession, campaignContactCards, activeCampaign, user]);
+  }, [activeSession, campaignContactCards, activeCampaign, user, fullPage]);
   const advanceCallManagementAccess =
     features?.plan_features?.advance_call_management?.access || {};
   const canAccessTranscription = Boolean(advanceCallManagementAccess.TRANSCRIPTION);
@@ -478,6 +504,8 @@ const DialpadMaxiSidePanel = ({
               sessionId={activeSession?.id}
               call={scriptCallValues}
               disposition={activeSession?.dispositionName || null}
+              fullPage={fullPage}
+              readAhead={fullPage ? scriptReadAhead : null}
             />
           </div>
         ) : null}

@@ -440,7 +440,7 @@ const MoveCallbackModal = ({
       onClose={() => (!isPending ? onClose() : undefined)}
       title={`Move ${row.name}'s callback`}
       icon={CalendarClock}
-      width={520}
+      width={680}
       label="Reschedule callback"
       foot={
         <>
@@ -525,7 +525,7 @@ const PassCallbackModal = ({ row, now, onClose }: { row: CallbackRow | null; now
       onClose={onClose}
       title={`Pass ${row.name}'s callback on`}
       icon={ArrowRightLeft}
-      width={500}
+      width={680}
       label="Pass the callback on"
       foot={
         <>

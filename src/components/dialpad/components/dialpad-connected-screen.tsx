@@ -19,6 +19,7 @@ import {
   UserPlus,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import type { DialpadMaxiTab } from './dialpad-maxi-side-panel';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -197,7 +198,7 @@ const DialpadConnectedScreen = ({
   // const canShowAiAssistAction = HIDE_AI_ASSIST || Boolean(features?.plan_features?.ai?.IS_SHOW);
 
   const [activePanel, setActivePanel] = useState<
-    'transfer' | 'merge' | 'conference-members' | 'add-user' | 'dtmf' | null
+    'transfer' | 'merge' | 'conference-members' | 'add-user' | 'dtmf' | 'callback' | null
   >(null);
   const [recordingOverrideBySession, setRecordingOverrideBySession] = useState<
     Record<string, boolean>
@@ -543,30 +544,22 @@ const DialpadConnectedScreen = ({
             <DockAction
               label={session?.callbackRequested ? 'Callback ✓' : 'Callback'}
               icon={<CalendarClock />}
-              pressed={Boolean(session?.callbackRequested)}
+              pressed={Boolean(session?.callbackRequested) || activePanel === 'callback'}
               reason={lockedReason}
               onClick={() => {
                 if (!session?.id) return;
+                /* The campaign call screen asks first, in the prototype's
+                   sheet; the floating dialer has no dock and never gets here. */
+                if (fullPage) {
+                  setActivePanel(activePanel === 'callback' ? null : 'callback');
+                  return;
+                }
                 patchSession(session.id, { callbackRequested: !session.callbackRequested });
               }}
             />
           ) : null}
-          {!isExtensionCallSession ? (
-            <DockAction
-              label="Notes"
-              icon={<NotebookPen />}
-              reason={liveReason}
-              onClick={() => onOpenMaxiTab('notes')}
-            />
-          ) : null}
-          {canShowTranscriptionAction && !isConferenceSession && !isExtensionCallSession ? (
-            <DockAction
-              label="Transcript"
-              icon={<FileText />}
-              reason={liveReason}
-              onClick={() => onOpenMaxiTab('transcript')}
-            />
-          ) : null}
+          {/* Notes and Transcript are tabs on the right of this screen, one
+              press away, so the dock keeps to the prototype's keys. */}
           <span className="cx-dial-grow" />
           <button type="button" className="cx-dial-dbtn end" onClick={onEndCall}>
             <FaPhone className="-rotate-[135deg] h-4 w-4" />
@@ -581,7 +574,7 @@ const DialpadConnectedScreen = ({
     <div
       className={
         fullPage
-          ? `cx-dial-incall flex h-full min-h-0 flex-col w-full${activePanel && activePanel !== 'dtmf' ? ' has-panel' : ''}`
+          ? `cx-dial-incall flex h-full min-h-0 flex-col w-full${activePanel && activePanel !== 'dtmf' && activePanel !== 'callback' ? ' has-panel' : ''}`
           : 'flex h-full min-h-0 flex-col w-full'
       }
     >
@@ -653,6 +646,7 @@ const DialpadConnectedScreen = ({
           {fullPage && activePanel === 'dtmf' ? (
             <div className="cx-dial-sheet" role="dialog" aria-label="Keypad">
               <DialpadDTMFPanel
+                fullPage
                 session={sessionForStatus}
                 onBack={closeActivePanel}
                 onSendDtmf={(value) => {
@@ -660,6 +654,59 @@ const DialpadConnectedScreen = ({
                   sendDtmf(sessionForStatus.id, value);
                 }}
               />
+            </div>
+          ) : null}
+          {/* The prototype's "Book a callback" sheet. The booking is made in
+              the wrap-up and saved with the outcome (so a dropped call cannot
+              lose it); this marks the call so the wrap-up opens with it up. */}
+          {fullPage && activePanel === 'callback' ? (
+            <div className="cx-dial-sheet cx-dial-cbsheet" role="dialog" aria-label="Book a callback">
+              <div className="cx-dial-shh">
+                <CalendarClock aria-hidden="true" />
+                <b>Book a callback</b>
+                <button
+                  type="button"
+                  className="cx-dial-ib"
+                  aria-label="Close"
+                  onClick={closeActivePanel}
+                >
+                  <X />
+                </button>
+              </div>
+              <p className="cx-dial-cbtext">
+                {session?.callbackRequested
+                  ? 'A callback is marked for this call. Your wrap-up opens with the booking up: pick the day and time there, and it is saved with the outcome.'
+                  : 'Pick the day, the time and who calls back in your wrap-up — it is saved with the outcome, so it cannot be lost if the call drops. Mark it now and the wrap-up opens with it up.'}
+              </p>
+              <div className="cx-dial-shf">
+                {session?.callbackRequested ? (
+                  <button
+                    type="button"
+                    className="cx-dial-btn"
+                    onClick={() => {
+                      if (session?.id) patchSession(session.id, { callbackRequested: false });
+                      closeActivePanel();
+                    }}
+                  >
+                    Don’t book one
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="cx-dial-btn primary"
+                    onClick={() => {
+                      if (session?.id) patchSession(session.id, { callbackRequested: true });
+                      closeActivePanel();
+                    }}
+                  >
+                    <CalendarClock aria-hidden="true" />
+                    Book it in the wrap-up
+                  </button>
+                )}
+                <button type="button" className="cx-dial-btn" onClick={closeActivePanel}>
+                  Close
+                </button>
+              </div>
             </div>
           ) : null}
           {fullPage ? dock : null}

@@ -975,7 +975,7 @@ const Dialpad = ({
                     rendered in exactly one place either way. */}
                 {isFullPageCampaign && !hasAnySession && campaignSkipRequest ? (
                   <div className="cx-dial-skipsheet" role="dialog" aria-label="Skip this person">
-                    <DialpadCampaignSkipPanel request={campaignSkipRequest} />
+                    <DialpadCampaignSkipPanel request={campaignSkipRequest} fullPage />
                   </div>
                 ) : null}
                 {isMaxiMode ? (

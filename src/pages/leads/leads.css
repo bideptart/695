@@ -3,11 +3,50 @@
 
 .cx .cx-lead-tabs {
   display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
   margin-bottom: 12px;
 }
 .cx .cx-lead-tabs .cx-seg {
   width: max-content;
   max-width: 100%;
+}
+/* the page head: title block gives way so the buttons stay beside it */
+.cx.cx-lead .cx-ph > div:first-child {
+  flex: 1 1 320px;
+}
+.cx.cx-lead .cx-ph p.cx-desc {
+  max-width: 62ch;
+}
+.cx.cx-lead .cx-ph .cx-act {
+  align-self: flex-end;
+}
+.cx .cx-seg button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.cx .cx-lead-emptyh {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--cx-ink);
+}
+.cx .cx-lead-impempty {
+  text-align: center;
+  padding: 26px 20px;
+  border-top: 1px solid var(--cx-line);
+  font-size: 13px;
+}
+.cx .cx-lead-impempty .cx-soon {
+  margin-left: 6px;
+}
+.cx .cx-lead-kpis .cx-kpi .v.sm {
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--cx-ink-3);
+  margin: 8px 0 4px;
 }
 
 .cx .cx-lead-quiet {
@@ -45,10 +84,18 @@
   white-space: nowrap;
 }
 .cx .cx-lead-ppl td.cx-lead-small {
-  white-space: nowrap;
-  max-width: 200px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  max-width: 170px;
+}
+.cx .cx-lead-ppl th,
+.cx .cx-lead-ppl td {
+  padding-left: 10px;
+  padding-right: 10px;
+}
+.cx .cx-lead-ppl td.cx-lead-mono {
+  white-space: normal;
+  min-width: 104px;
+  max-width: 130px;
+  overflow-wrap: anywhere;
 }
 .cx .cx-lead-used {
   display: flex;
@@ -109,7 +156,7 @@
   padding: 8px 10px;
 }
 .cx .cx-lead-notes .cx-lead-notes-box {
-  height: 340px;
+  height: 300px;
   background: transparent;
 }
 .cx .cx-lead-notes .cx-lead-notes-box ul,
@@ -166,4 +213,70 @@
   margin: 0;
   color: var(--cx-ink-3);
   font-size: 13px;
+}
+
+/* ---- upload dialog, prototype order: drop zone first, where it goes second ---- */
+.cx-lead-upload .cx-lead-uptitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--cx-ink);
+}
+.cx-lead-upload .cx-lead-upbody .cx-lead-updrop {
+  order: -1;
+}
+.cx-lead-upload .cx-lead-dz {
+  min-height: 112px;
+  padding: 16px;
+  text-align: center;
+  background: var(--cx-sunken) !important;
+  border-color: var(--cx-line) !important;
+}
+.cx-lead-upload .cx-lead-dz .mcm-ld-drop-title {
+  font-weight: 700;
+  font-size: 14px;
+  margin: 0;
+  color: var(--cx-ink);
+}
+.cx-lead-upload .cx-lead-dz .mcm-ld-drop-hint {
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--cx-ink-3);
+}
+.cx-lead-upload .cx-lead-upto p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--cx-ink-3);
+}
+.cx-lead-upload .cx-lead-upto b {
+  color: var(--cx-ink);
+}
+.cx-lead-upload .cx-lead-colhelp {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--cx-ink-3);
+}
+.cx-lead-upload .cx-lead-colhelp summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--cx-accent-2);
+  width: max-content;
+}
+.cx-lead-upload .cx-lead-colhelp p {
+  margin: 6px 0 0;
+}
+.cx-lead-upload .cx-lead-checking {
+  margin: 0;
+  font-size: 13px;
+  color: var(--cx-ink-3);
+}
+.cx-lead-upload .cx-lead-upfoot {
+  border-top: 1px solid var(--cx-line);
+  padding-top: 12px;
+  margin-top: 4px;
+}
+.cx .cx-lead-ppl td.cx-lead-quiet {
+  white-space: nowrap;
 }

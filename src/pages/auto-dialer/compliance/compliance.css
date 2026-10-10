@@ -16,6 +16,7 @@
 }
 .cx .cx-comp-card .cx-foot {
   padding: 10px 16px;
+  justify-content: flex-end;
 }
 .cx .cx-comp-muted {
   color: var(--cx-ink-3);

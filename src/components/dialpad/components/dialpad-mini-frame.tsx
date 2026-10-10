@@ -146,6 +146,12 @@ const DialpadMiniFrame = ({
   const shouldShowDialpadContactLink =
     isCallConnected && contactDialTargetDigitsCount > 4 && !hasSessionContactId && isUnknownContact;
   const idleCanCall = canCall && !isManualDialDisabled;
+  /* The banners name the person, as the prototype's do, when the call
+     knows who it is. */
+  const bannerName =
+    !isConferenceSession && !monitoringCallLabel && !isUnknownContact
+      ? resolvedContactName.split(/\s+/)[0]
+      : '';
   /* Full-page campaign dialer, sitting idle, with manual dialling switched
      off — the one case where the keypad cannot do anything at all. */
   const isCampaignStandby = fullPage && isManualDialDisabled;
@@ -201,7 +207,9 @@ const DialpadMiniFrame = ({
             {isMuted ? (
               <div className="cx-dial-ban info" role="status">
                 <MicOff aria-hidden="true" />
-                <span>You&rsquo;re muted — the customer can&rsquo;t hear you.</span>
+                <span>
+                  You&rsquo;re muted — {bannerName || 'the customer'} can&rsquo;t hear you.
+                </span>
                 <button type="button" onClick={onMuteToggle}>
                   Unmute
                 </button>
@@ -210,7 +218,7 @@ const DialpadMiniFrame = ({
             {isHold ? (
               <div className="cx-dial-ban hold" role="status">
                 <PauseCircle aria-hidden="true" />
-                <span>The customer is on hold.</span>
+                <span>{bannerName || 'The customer'} is on hold.</span>
                 <button type="button" onClick={onHoldToggle}>
                   Resume
                 </button>
@@ -222,14 +230,30 @@ const DialpadMiniFrame = ({
           <div className="flex h-full min-h-0 w-full flex-col">
             {/* <DialpadBalance /> */}
 
-            <DialpadCallerId
-              options={callerIdOptions}
-              selectedOption={selectedCallerId}
-              isOpen={isCallerIdOpen}
-              onToggle={onToggleCallerId}
-              onSelect={onSelectCallerId}
-              onOpenGuide={onOpenGuide}
-            />
+            {/* A campaign's calls go out on the campaign's own number, so the
+                full-page campaign screen has no caller-ID picker (the shift
+                tab on the right says which number the customer sees). */}
+            {fullPage ? (
+              <div className="cx-dial-hide">
+                <DialpadCallerId
+                  options={callerIdOptions}
+                  selectedOption={selectedCallerId}
+                  isOpen={isCallerIdOpen}
+                  onToggle={onToggleCallerId}
+                  onSelect={onSelectCallerId}
+                  onOpenGuide={onOpenGuide}
+                />
+              </div>
+            ) : (
+              <DialpadCallerId
+                options={callerIdOptions}
+                selectedOption={selectedCallerId}
+                isOpen={isCallerIdOpen}
+                onToggle={onToggleCallerId}
+                onSelect={onSelectCallerId}
+                onOpenGuide={onOpenGuide}
+              />
+            )}
 
             {!isSipRegistered ? (
               <div className="mb-2 flex items-center gap-2 rounded-lg border border-[#ffd8b4] bg-[#fff8ef] px-2.5 py-2 text-[11px] font-medium text-[#9a4f00] sm:text-xs">
@@ -293,6 +317,7 @@ const DialpadMiniFrame = ({
             session={ringingSession}
             onAccept={onAcceptRinging}
             onReject={onRejectRinging}
+            fullPage={fullPage}
           />
         ) : dialpadScreen === 'ended' ? (
           <DialpadEndedScreen

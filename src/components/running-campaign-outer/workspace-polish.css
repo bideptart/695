@@ -83,7 +83,7 @@
 }
 .cx .cx-ws-jtx {
   min-width: 0;
-  flex: 1 1 320px;
+  flex: 1 1 240px;
 }
 .cx .cx-ws-eb {
   font-size: 10px;
@@ -615,4 +615,166 @@
 }
 .cx .cx-leave-chips .cx-chip {
   margin: 0;
+}
+
+/* ---- round 2: prototype fidelity ---- */
+
+/* The joined card's own figures (prototype .jstats). */
+.cx .cx-ws-jstats {
+  display: flex;
+  gap: 18px;
+  text-align: center;
+  flex: none;
+  margin-right: 4px;
+}
+.cx .cx-ws-jstats b {
+  display: block;
+  font-size: 19px;
+  font-weight: 800;
+}
+.cx .cx-ws-jstats span {
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--cx-ink-4);
+}
+
+/* The parked-call count on the link (prototype .lnk .n2). */
+.cx .cx-ws-n2 {
+  background: var(--cx-accent);
+  color: #fff;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  margin-left: 2px;
+}
+
+/* Queue cells the server cannot fill yet. */
+.cx .cx-ws-q .m b.soon {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--cx-warn);
+  background: var(--cx-warn-bg);
+  border-radius: 999px;
+  padding: 2px 8px;
+  margin-top: 2px;
+  white-space: nowrap;
+}
+
+/* Parked calls dialog rows (prototype .pkrow). */
+.cx .cx-ws-pks {
+  display: grid;
+  gap: 8px;
+}
+.cx .cx-ws-pk {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--cx-line);
+  border-radius: 12px;
+  padding: 11px 13px;
+  background: var(--cx-surface);
+}
+.cx .cx-ws-pkslot {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--cx-accent-bg);
+  color: var(--cx-accent-2);
+  display: grid;
+  place-items: center;
+  font-family: var(--cx-mono);
+  font-weight: 700;
+  font-size: 14px;
+  flex: none;
+}
+.cx .cx-ws-pkm {
+  min-width: 0;
+  flex: 1;
+}
+.cx .cx-ws-pkm b {
+  font-size: 13.5px;
+}
+.cx .cx-ws-pkm small {
+  color: var(--cx-ink-4);
+  font-size: 11.5px;
+  margin-left: 4px;
+}
+.cx .cx-ws-pknum {
+  font-family: var(--cx-mono);
+  font-size: 12.5px;
+  color: var(--cx-ink-2);
+  font-weight: 600;
+  margin-top: 2px;
+}
+.cx .cx-ws-pktags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 5px 0 2px;
+}
+.cx .cx-ws-pkr {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+.cx .cx-ws-pkt {
+  font-family: var(--cx-mono);
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--cx-warn);
+}
+
+/* Updates for you (prototype .feed). */
+.cx .cx-ws-feed .cx-row {
+  padding: 9px 16px;
+}
+.cx .cx-ws-feedic {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: var(--cx-accent-bg);
+  color: var(--cx-accent-2);
+}
+.cx .cx-ws-feedic.ok {
+  background: var(--cx-ok-bg);
+  color: var(--cx-ok);
+}
+.cx .cx-ws-feedic.warn {
+  background: var(--cx-warn-bg);
+  color: var(--cx-warn);
+}
+.cx .cx-ws-feedic svg {
+  width: 16px;
+  height: 16px;
+}
+.cx .cx-ws-feedt {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+}
+.cx .cx-ws-feedw {
+  font-size: 12px;
+  color: var(--cx-ink-3);
+  flex: none;
+}
+@media (max-width: 520px) {
+  .cx .cx-ws-pk {
+    flex-wrap: wrap;
+  }
+  .cx .cx-ws-pkr {
+    width: 100%;
+    margin-left: 0;
+    justify-content: space-between;
+  }
+  .cx .cx-ws-jstats {
+    width: 100%;
+    justify-content: flex-start;
+  }
 }

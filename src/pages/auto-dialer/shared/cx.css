@@ -1331,3 +1331,19 @@ textarea.cx-inp {
   --shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
   --shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.6);
 }
+
+/* Names and card titles are bold, as in the prototype (the app's base styles
+   reset <b> weight inside some containers). */
+.cx .cx-cname b,
+.cx .cx-row .t b,
+.cx .cx-health-card b,
+.cx .cx-cc .top b,
+.cx .cx-prow b,
+.cx .cx-tli b,
+.cx .cx-kpi > b {
+  font-weight: 700;
+}
+.cx .cx-cname b,
+.cx .cx-cc .top b {
+  font-weight: 800;
+}

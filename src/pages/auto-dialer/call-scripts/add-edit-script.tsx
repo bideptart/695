@@ -34,12 +34,16 @@ const ScriptForm = ({
   data,
   handleClose,
   startAsTemplate = false,
+  inline = false,
 }: {
   isEdit: boolean;
   data: any;
   handleClose: any;
   /* Opened from the Templates view: the new script is a template by default. */
   startAsTemplate?: boolean;
+  /* Hosted in the Call scripts card instead of a drawer: same form and same
+     save calls, laid out as the card's body with its own foot. */
+  inline?: boolean;
 }) => {
   const queryClient = useQueryClient();
   const [editorKey, setEditorKey] = useState(0);
@@ -185,16 +189,23 @@ const ScriptForm = ({
   const published = isEdit && isPublished(data);
 
   return (
-    <div className="mcm-cadm-drawer flex h-full min-h-0 w-full flex-col overflow-auto xl:overflow-hidden">
-      <div className="h-full min-h-0">
-        <div className="flex h-full min-h-0 w-full flex-col gap-4 rounded-xl bg-white">
+    <div
+      className={
+        inline
+          ? 'mcm-cadm mcm-cadm-drawer cx-scr-ed'
+          : 'mcm-cadm-drawer flex h-full min-h-0 w-full flex-col overflow-auto xl:overflow-hidden'
+      }
+    >
+      <div className={inline ? 'cx-scr-ed-wrap' : 'h-full min-h-0'}>
+        <div className={inline ? 'cx-scr-ed-wrap' : 'flex h-full min-h-0 w-full flex-col gap-4 rounded-xl bg-white'}>
           <form
-            className="flex h-full min-h-0 flex-col gap-3"
+            className={inline ? 'cx-scr-ed-form' : 'flex h-full min-h-0 flex-col gap-3'}
             onSubmit={(event) => {
               event.preventDefault();
               submitAs('keep');
             }}
           >
+            <div className={inline ? 'cx-scr-ed-body' : 'contents'}>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <Controller
                 control={control}
@@ -486,9 +497,27 @@ const ScriptForm = ({
                 </label>
               )}
             />
+            </div>
 
-            <div className="mcm-cadm-formfoot flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 pt-2">
+            <div
+              className={
+                inline
+                  ? 'mcm-cadm-formfoot cx-foot cx-scr-ed-foot'
+                  : 'mcm-cadm-formfoot flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 pt-2'
+              }
+            >
               <div className="flex items-center gap-2">
+                {inline ? (
+                  <Button
+                    type="button"
+                    variant={'outline'}
+                    className="min-h-9"
+                    disabled={isPending}
+                    onClick={() => handleClose(false)}
+                  >
+                    Throw the changes away
+                  </Button>
+                ) : null}
                 <Button
                   type="button"
                   variant={'outline'}
@@ -497,7 +526,7 @@ const ScriptForm = ({
                 >
                   <Eye className="mr-1 h-4 w-4" /> Preview
                 </Button>
-                <span className="text-xs text-gray-500">
+                <span className="cx-scr-ed-state text-xs text-gray-500">
                   {published
                     ? 'Published. Saving keeps it published; agents see the change on their next call.'
                     : status === 'draft'
@@ -530,7 +559,7 @@ const ScriptForm = ({
                       onClick={() => submitAs('draft')}
                       className="min-w-24"
                     >
-                      Save draft
+                      {inline ? 'Save as a draft' : 'Save draft'}
                     </Button>
                     <Button
                       type="button"

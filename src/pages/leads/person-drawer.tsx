@@ -86,6 +86,14 @@ const PersonDrawer = ({
     },
   });
 
+  const agentOf = (h: any): string => {
+    const direct = String(h?.agentName ?? h?.userName ?? '').trim();
+    if (direct) return direct;
+    const uid = h?.agentUuid ?? h?.user_uuid ?? h?.userUuid ?? h?.agent_uuid;
+    const ext = uid ? (extensions as any[]).find((e) => e?.uuid === uid) : null;
+    return ext ? `${ext?.first_name || ''} ${ext?.last_name || ''}`.trim() : '';
+  };
+
   if (!person) return null;
 
   const name = personName(person) || 'No name';
@@ -184,7 +192,8 @@ const PersonDrawer = ({
               k="Last changed"
               v={[fmtWhen(person?.updatedAt, true), lastBy ? `by ${lastBy}` : ''].filter(Boolean).join(' ') || 'Not recorded'}
             />
-            <KV tight k="Attempts · owner" v="Kept per campaign, not shown here yet" />
+            <KV tight k="Attempts" v={<span className="cx-lead-quiet">Not recorded yet</span>} />
+            <KV tight k="Owner" v={<span className="cx-lead-quiet">Not recorded yet</span>} />
           </div>
 
           <div>
@@ -202,11 +211,11 @@ const PersonDrawer = ({
                   return (
                     <div className="cx-tli" key={h?._id || h?.sipcallID || i}>
                       <b>
-                        {outcomeOf(h)}
+                        Called — {outcomeOf(h).replace(/^./, (c) => c.toLowerCase())}
                         {talk > 0 ? ` · talked ${SecondsTohhmmss(talk)}` : ''}
                       </b>
                       <span>
-                        {[fmtWhen(h?.callEndTime || h?.createdAt, true), h?.campaignDetail?.campaignName].filter(Boolean).join(' · ') ||
+                        {[fmtWhen(h?.callEndTime || h?.createdAt, true), h?.campaignDetail?.campaignName, agentOf(h)].filter(Boolean).join(' · ') ||
                           'Time not recorded'}
                       </span>
                     </div>

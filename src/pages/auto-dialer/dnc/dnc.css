@@ -105,3 +105,14 @@
 .cx .cx-dnc-confirm p {
   margin: 0 0 8px;
 }
+
+/* Source filter: only "All" is live (the server keeps no "how"). */
+.cx .cx-seg button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.cx .cx-dnc-tbl th .cx-soon {
+  text-transform: none;
+  letter-spacing: 0;
+  margin-left: 4px;
+}

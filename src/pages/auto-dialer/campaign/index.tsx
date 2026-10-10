@@ -8,7 +8,7 @@ import {
   ChevronRight,
   Copy,
   Eye,
-  Megaphone,
+  Volume2,
   Pause,
   Pencil,
   Play,
@@ -823,8 +823,6 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
     },
   ];
 
-  const segCounts = (value: Filter) =>
-    value === 'all' ? matches.length : matches.filter((r) => stateById[String(r?._id)] === value).length;
   const truncated = num(listResult?.total) > allCampaigns.length;
 
   return (
@@ -860,7 +858,7 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
           label="Campaign state"
           value={filter}
           onChange={setFilter}
-          options={FILTERS.map(([value, label]) => ({ value, label, count: segCounts(value) }))}
+          options={FILTERS.map(([value, label]) => ({ value, label }))}
         />
       </div>
 
@@ -954,7 +952,7 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
                       'No campaigns in this view.'
                     ) : (
                       <span className="cx-cl-first">
-                        <Megaphone className="cx-i" aria-hidden="true" />
+                        <Volume2 className="cx-i" aria-hidden="true" />
                         No campaigns yet. Create one to start dialling.
                       </span>
                     )}
