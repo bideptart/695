@@ -1,4 +1,3 @@
-import { SearchLine } from '@/assets/icons';
 import { isServerDialed } from '@/lib/campaign-dial-mode';
 import { sipContactField } from '@/lib/ring-contact-payload';
 import {
@@ -30,27 +29,45 @@ import {
 } from '@/lib/campaign-auto-join';
 import { describeCampaignActivity } from '@/lib/campaign-live-activity';
 import { emitWithAck } from '@/lib/socket-ack';
-import { Icon } from '@/assets/icons/icon';
 import Loader from '@/components/custom/loader';
 import type { DialpadSession } from '@/context/dialpad-context';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import useDebounce from '@/hooks/use-debounce';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { useAgentDuty } from '@/hooks/use-agent-duty';
+import { useCampaignAccess } from '@/hooks/use-campaign-access';
 import DutyControl from '@/components/custom/header/duty-control';
 import DialpadWorkList from '@/components/dialpad/components/dialpad-work-list';
+import { safeJSONParse } from '@/components/activity-list/constants';
+import QueueMemberModal from '@/pages/auto-dialer/campaign/modal/new-queue-member-modal';
 import CampaignLeaveDialog from './campaign-leave-dialog';
+import { ParkedCallsList, UpdatesFeed, useMyCampaignFigures, useParkedCalls } from './workspace-extras';
 import { decideRingClaim } from '@/lib/ring-claim';
 import { useUser } from '@/hooks/use-user';
 import { handleAlert } from '@/lib/utils';
-import { CAMPAIGN_STATUS_CONST, CAMPAIGN_TYPE_NAME } from '@/pages/auto-dialer/campaign/const';
-import CallQueueCard from '@/pages/dashboard/call-dashboard/Call-queue-content/call-queue-card';
-import NotFound from '@/assets/images/not-found-img.svg';
+import { CAMPAIGN_STATUS_CONST } from '@/pages/auto-dialer/campaign/const';
+import {
+  MODE_HOW,
+  MODE_VERB,
+  campaignState,
+  dialModeOf,
+  type CampaignState,
+  type DialMode,
+} from '@/lib/campaign-role';
+import {
+  Btn,
+  CxPage,
+  ModeChip,
+  Modal,
+  Notice,
+  PageHead,
+  SearchBox,
+  StatePill,
+  fmtNum,
+  modeIcon,
+} from '@/pages/auto-dialer/shared/cx';
 import {
   campaignAnalytics,
   /* Aliased: `campaignList` is already the name of this screen's running list. */
@@ -59,9 +76,31 @@ import {
   getRunningCampaigns,
   makeCallQueueAvailable,
 } from '@/services/api';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ChevronDown, Info, Loader2, Mic, RefreshCcw, X } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import {
+  AlertTriangle,
+  ArrowLeftRight,
+  BellRing,
+  Check,
+  ChevronDown,
+  Coffee,
+  Eye,
+  Inbox,
+  Info,
+  LayoutGrid,
+  ListOrdered,
+  Loader2,
+  Lock,
+  Mic,
+  Pause,
+  Phone,
+  Power,
+  RefreshCcw,
+  Users,
+  X,
+} from 'lucide-react';
 import './workspace-polish.css';
 
 type TabKey = 'running-campaign' | 'assigned-queues';
@@ -138,6 +177,170 @@ const getSessionCampaignId = (session: DialpadSession | null | undefined): strin
   return String(session?.campaignMetaData?.id || liveCampaignId || headerCampaignId || '').trim();
 };
 
+/* ── the owner's campaigns-role prototype, as this screen draws it ─────────
+   Presentation helpers only. Every join, leave, switch and queue write below
+   is the same call the workspace made before the redesign. */
+
+/** The kind of dialler. A campaign with no dial method has always been shown
+    as Preview on this screen, so it still is. */
+const modeOf = (campaign: any): DialMode =>
+  campaign?.dialMethod ? dialModeOf(campaign.dialMethod) : 'Preview';
+
+type DutyNow = 'on' | 'break' | 'off' | 'unknown';
+
+const OFF_DUTY_REASON = 'Go on duty first — you can only be on a campaign while you are on duty.';
+
+/** What a running campaign means for this person right now. */
+const runningSentence = (mode: DialMode, duty: DutyNow): string => {
+  if (duty === 'break' || duty === 'off') return 'Running — go on duty to get its calls.';
+  if (mode === 'Preview') return 'You see each person before the call and decide.';
+  if (mode === 'Inbound') return 'Callers to its number are offered to you when you are free.';
+  return 'Calls connect to you automatically when someone answers.';
+};
+
+/** A campaign the person is on that is not running, in the prototype's words. */
+const restingWords = (state: CampaignState): { what: string; lock: string; why: string } => {
+  if (state === 'pause')
+    return {
+      what: 'Paused. Nothing to do — it opens again when a supervisor resumes it.',
+      lock: 'Dialler paused',
+      why: 'Paused — it opens again when a supervisor resumes it',
+    };
+  if (state === 'done') return { what: 'Finished.', lock: 'Dialler closed', why: 'This campaign has finished' };
+  if (state === 'sched')
+    return {
+      what: 'Not started yet. Its dialler opens here when it starts.',
+      lock: 'Dialler opens when it starts',
+      why: 'Opens when it starts',
+    };
+  return { what: 'Being set up — not ready to run yet.', lock: 'Dialler not ready', why: 'Not ready to run yet' };
+};
+
+const toCount = (value: any): number => {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+
+/** The campaign's analytics as the numbers a card shows. These are
+    whole-campaign figures from /api/campaign/analytics, not this person's. */
+const campaignFigures = (analytics: any) => {
+  const answered = toCount(analytics?.answeredLeads ?? analytics?.connected);
+  const noAnswer = toCount(analytics?.totalCallNotAnswered ?? analytics?.notAnswered ?? analytics?.noAnswer);
+  return {
+    leads: toCount(analytics?.assignedLeads),
+    answered,
+    noAnswer,
+    /* Calls made: the engine's own count when it has one, else what was and
+       was not answered. */
+    calls: toCount(analytics?.dialedLeads ?? analytics?.dialedCalls) || answered + noAnswer,
+    left: toCount(analytics?.pendingLeads),
+  };
+};
+
+/* One queue as a row: its name, who manages it, its members, and this
+   person's own on/off for it. The write is CallQueueCard's, unchanged:
+   Available + Waiting to take its calls, On Break + Idle to stop - for this
+   queue only. */
+type QueueMembersModal = { open: boolean; data: any[]; type: string | null };
+
+const WorkspaceQueueRow = ({ queue, refetch, duty }: { queue: any; refetch: () => void; duty: DutyNow }) => {
+  const { setActiveQueueData } = useDialpad();
+  const [membersModal, setMembersModal] = useState<QueueMembersModal>({ open: false, data: [], type: null });
+  const uuid = String(queue?.uuid || '');
+  const manager: any = safeJSONParse(queue?.manager, {}) || {};
+  const members: any[] = useMemo(() => {
+    try {
+      const raw = queue?.members
+        ? typeof queue.members === 'string'
+          ? JSON.parse(queue.members || '[]')
+          : queue.members
+        : [];
+      return Array.isArray(raw)
+        ? Array.from(new Map(raw.map((item: any) => [item?.user_uuid, item])).values())
+        : [];
+    } catch {
+      return [];
+    }
+  }, [queue?.members]);
+
+  const { mutate, isPending } = useMutation({
+    mutationFn: makeCallQueueAvailable,
+    onSuccess: (_response, variables: any) => {
+      if (variables?.status === 'Available') setActiveQueueData(queue);
+      if (variables?.status === 'On Break') {
+        setActiveQueueData((previous: any) => (previous?.uuid === uuid ? null : previous));
+      }
+      refetch();
+    },
+  });
+
+  const isAvailable = queue?.agent?.[0]?.status === 'Available';
+  /* Turning a queue off is always allowed; turning one on needs duty. */
+  const refusal = !isAvailable && (duty === 'break' || duty === 'off') ? 'Go on duty first' : '';
+  const name = String(queue?.name || 'Untitled queue');
+
+  return (
+    <div className={`cx-ws-q${isAvailable ? ' on' : ''}`}>
+      <div className="n">
+        <b title={name}>{name}</b>
+        <span>
+          Queue{queue?.extension ? ` · ext ${queue.extension}` : ''}
+          {manager?.name ? ` · managed by ${manager.name}` : ''}
+          {isAvailable ? ' · you are taking its calls' : ''}
+        </span>
+      </div>
+      <div className="m">
+        <div>
+          <b className="soon" title="Not live yet — the live queue counts need the server">
+            Not live yet
+          </b>
+          <span>Waiting</span>
+        </div>
+        <div>
+          <b className="soon" title="Not live yet — the live queue counts need the server">
+            Not live yet
+          </b>
+          <span>Longest wait</span>
+        </div>
+        <div>
+          {members.length ? (
+            <button
+              type="button"
+              className="cx-ws-qmem"
+              onClick={() => setMembersModal({ open: true, data: members, type: 'Total Members' })}
+              title="See who is on this queue"
+            >
+              {members.length}
+            </button>
+          ) : (
+            <b>0</b>
+          )}
+          <span>Members</span>
+        </div>
+      </div>
+      {isPending ? <Loader2 className="cx-ws-spin" aria-hidden="true" /> : null}
+      <button
+        type="button"
+        className="cx-tog"
+        aria-pressed={isAvailable}
+        aria-label={`Take calls from ${name}`}
+        disabled={isPending || Boolean(refusal)}
+        title={refusal || (isAvailable ? `Stop taking calls from ${name}` : `Take calls from ${name}`)}
+        onClick={() =>
+          mutate({
+            queue_uuid: uuid,
+            status: isAvailable ? 'On Break' : 'Available',
+            state: isAvailable ? 'Idle' : 'Waiting',
+          })
+        }
+      />
+      {membersModal.open ? (
+        <QueueMemberModal modalState={membersModal as any} setModalState={setMembersModal as any} />
+      ) : null}
+    </div>
+  );
+};
+
 const MyCampaignListStandalone = () => {
   const { socketEventsManager } = useSocketEvents();
   const {
@@ -158,6 +361,10 @@ const MyCampaignListStandalone = () => {
      so "on duty" can never mean two things. The query is the one the header
      already runs - react-query shares it by key, so this adds no polling. */
   const { mine: myDuty, setDuty } = useAgentDuty();
+  /* The Campaign area's role layer: an agent reads "My campaigns", everybody
+     else "Campaign workspace" plus the running campaigns they are not on. */
+  const access = useCampaignAccess();
+  const navigate = useNavigate();
 
   const userDetailsPayload = useMemo(
     () => ({
@@ -210,7 +417,14 @@ const MyCampaignListStandalone = () => {
      to re-assert it on every render, and dialpad-context already re-sends the
      contact when the softphone re-registers. */
   const autoJoinAttemptedRef = useRef<Set<string>>(new Set());
-  const [showNotRunning, setShowNotRunning] = useState(false);
+  /* null = not touched yet: open when there are few enough not to bury the
+     running ones (the rule this section has always had). */
+  const [showNotRunning, setShowNotRunning] = useState<boolean | null>(null);
+  /* The company park lot, opened from "Pick up a parked call". */
+  const [parkOpen, setParkOpen] = useState(false);
+  /* Which campaigns' analytics have been asked for at least once, so a card
+     can tell "still reading" from "the server had nothing". */
+  const [analyticsTried, setAnalyticsTried] = useState<Record<string, boolean>>({});
   /* Leave asks why before it acts: a break, away from the desk, the end of the
      shift, or simply moving to another campaign. See campaign-leave-dialog. */
   const [leaveRequest, setLeaveRequest] = useState<any>(null);
@@ -550,50 +764,6 @@ const MyCampaignListStandalone = () => {
     queryClient.invalidateQueries({ queryKey: ['assignedCampaignsNotRunning'] });
   }, [isCampaignListLoaded, isCampaignListLoading, queryClient, runningIdsKey]);
 
-  const toNumber = (value: any) => {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : 0;
-  };
-
-  const getCampaignMemberAnalytics = (campaign: any) => campaignAnalyticsMap[campaign?._id] || {};
-
-  const getPercentage = (rawPercentage: any, value: number, total: number) => {
-    const parsed = Number(rawPercentage);
-    if (Number.isFinite(parsed)) return Number(parsed.toFixed(2));
-    if (!total) return 0;
-    return Number(((value / total) * 100).toFixed(2));
-  };
-
-  const getStatusBadgeConfig = (status: string) => {
-    const statusMap: Record<string, { label: string; className: string }> = {
-      PROCESSING: {
-        label: 'Processing',
-        className: 'bg-orange-50 border border-orange-200 text-orange-500',
-      },
-      COMPLETED: {
-        label: 'Completed',
-        className: 'bg-emerald-50 border border-emerald-200 text-emerald-600',
-      },
-      PAUSE: {
-        label: 'Pause',
-        className: 'bg-rose-50 border border-rose-200 text-rose-600',
-      },
-      NEW: {
-        label: 'New',
-        className: 'bg-sky-50 border border-sky-200 text-sky-600',
-      },
-    };
-
-    return (
-      statusMap[status] || {
-        label: String(status || 'Unknown')
-          .toLowerCase()
-          .replace(/\b\w/g, (char) => char.toUpperCase()),
-        className: 'bg-slate-50 border border-slate-200 text-slate-600',
-      }
-    );
-  };
-
   const { mutateAsync: mutateCampaignAnalytics } = useMutation({
     mutationFn: campaignAnalytics,
   });
@@ -614,6 +784,7 @@ const MyCampaignListStandalone = () => {
         delete next[campaignId];
         return next;
       });
+      setAnalyticsTried((prev) => (prev[campaignId] ? prev : { ...prev, [campaignId]: true }));
     }
   };
 
@@ -1339,622 +1510,698 @@ const MyCampaignListStandalone = () => {
        one thing changing, the duty. */
   }, [myDuty?.duty]);
 
-  return (
-    <>
-      <section className="mcm-workspace w-full bg-[#F7F9FC] flex flex-col overflow-x-auto overflow-y-hidden h-full">
-        <div className="mcm-ws-head flex items-center justify-between gap-3 p-4 border-b border-gray-200/90 min-h-[68px] bg-white">
-          <div className="flex min-w-0 flex-col">
-            <p className="mcm-ws-title text-gray-900 font-semibold text-lg leading-tight">Campaign Workspace</p>
-            <p className="mcm-ws-sub text-xs text-gray-500">
-              The campaigns you are assigned to, and your queues. You are joined to a
-              running campaign automatically while you are on duty.
-            </p>
-          </div>
-          {/* Duty, where the work is. The same control as the header's, at the
-              size a page header wants: this is the screen an agent sits on all
-              day, so "am I taking calls" is the first thing they need to see
-              and the thing they change most often. `announce={false}` because
-              the header's copy owns the missed-calls dialog; two mounted
-              copies would ask the same question twice. */}
-          <DutyControl variant="page" announce={false} />
+  /* ── what the screen draws ─────────────────────────────────────────────── */
+
+  const isAgent = access.isAgent;
+  const myDutyNow: DutyNow =
+    myDuty?.duty === 'on_duty'
+      ? 'on'
+      : myDuty?.duty === 'on_break'
+        ? 'break'
+        : myDuty?.duty === 'off_duty'
+          ? 'off'
+          : 'unknown';
+  /* Only a duty the server has actually reported refuses a join; a person
+     with no duty row (no queue membership yet) keeps the Join they had. */
+  const dutyRefusal = myDutyNow === 'break' || myDutyNow === 'off' ? OFF_DUTY_REASON : '';
+  const hasActionPending = Boolean(campaignActionPendingId);
+
+  /* ringRecordVersion and boardClock are read so the cards re-render when
+     another tab takes the ring and when the live board ages; their values
+     are not used. */
+  void ringRecordVersion;
+  void boardClock;
+  const heldCampaignName = (campaignList as any[]).find(
+    (row: any) =>
+      String(row?._id || '').trim() === String(joinedCampaignId || browserRing.campaignId || '').trim(),
+  )?.name;
+  const joinById = new Map<string, ReturnType<typeof describeCampaignJoin>>();
+  (campaignList as any[]).forEach((campaign: any) => {
+    joinById.set(
+      String(campaign?._id || ''),
+      describeCampaignJoin({
+        campaignId: campaign?._id,
+        joinedCampaignId,
+        rosterCampaignId: rosterCampaignId || browserRing.campaignId,
+        lastJoinedContact: readCampaignRingContact(campaign?._id),
+        myContact: sipContact,
+        isPending: campaignActionPendingId === campaign?._id,
+        otherCampaignName: heldCampaignName,
+      }),
+    );
+  });
+  const joinedCampaign: any =
+    (campaignList as any[]).find((campaign: any) => joinById.get(String(campaign?._id || ''))?.isJoined) ||
+    null;
+  const joinedJoin = joinedCampaign ? joinById.get(String(joinedCampaign._id || '')) : null;
+  const activityFor = (campaign: any) =>
+    describeCampaignActivity({
+      live: liveStats,
+      campaignId: campaign?._id,
+      myExtension: userDetailsPayload.extension,
+    });
+
+  /* Opening the dialer has to say WHICH campaign. "Joined" can come from the
+     roster while this tab's own campaign state is empty - after a reload, or
+     a second window - so the session is restored from the card's own
+     campaign, exactly as joining does, before the dialer opens. */
+  const openDialerFor = (campaign: any) => {
+    const id = String(campaign?._id || '').trim();
+    if (id) setJoinedCampaignId(id);
+    setActiveCampaign({ ...campaign, selectedCallerId: getRandomCallerId(campaign) });
+    openDialpad('maxi');
+  };
+
+  /* Running campaigns this person can see but is not on: the owner sees
+     every one, a supervisor the ones the company list returns to them. */
+  const overseeRows: any[] = useMemo(() => {
+    if (isAgent) return [];
+    const mine = new Set(workableCampaignIds);
+    return (companyCampaigns.rows || []).filter(
+      (row: any) =>
+        campaignState(row?.campaignStatus) === 'run' &&
+        !mine.has(String(row?._id || '').trim()) &&
+        !isCampaignMember(row, userDetailsPayload.user_uuid),
+    );
+  }, [companyCampaigns, isAgent, userDetailsPayload.user_uuid, workableCampaignIds]);
+  const OVERSEE_SHOWN = 12;
+  const overseeShown = overseeRows.slice(0, OVERSEE_SHOWN);
+  const overseeAnalytics = useQueries({
+    queries: overseeShown.map((row: any) => ({
+      queryKey: ['workspaceOverseeAnalytics', String(row?._id || '')],
+      queryFn: () => campaignAnalytics({ campaignId: String(row?._id || '') }),
+      select: (res: any) => res?.data?.data?.result ?? null,
+      staleTime: 60 * 1000,
+      refetchInterval: 60 * 1000,
+      retry: 0,
+    })),
+  });
+  /* This person's own figures for today, per campaign (the "My results" source). */
+  const myFigures = useMyCampaignFigures(userDetailsPayload.user_uuid, true);
+  /* The park lot: the count on "Pick up a parked call", and the dialog's rows. */
+  const parked = useParkedCalls(parkOpen);
+  const watchRefusal = access.can('monitor') && access.can('list') ? '' : access.why('monitor') || access.why('list');
+
+  const figuresRow = (
+    analytics: any,
+    state: 'loading' | 'none' | 'ready',
+    refresh?: { busy: boolean; onClick: () => void },
+  ) => {
+    const refreshBtn = refresh ? (
+      <button
+        type="button"
+        className="cx-ws-refresh"
+        disabled={refresh.busy}
+        onClick={refresh.onClick}
+        title="Read the numbers again"
+        aria-label="Read the numbers again"
+      >
+        {refresh.busy ? <Loader2 className="cx-ws-spin" aria-hidden="true" /> : <RefreshCcw aria-hidden="true" />}
+      </button>
+    ) : null;
+    if (state !== 'ready' || !analytics) {
+      return (
+        <div className="cx-ws-figs-note">
+          <span>{state === 'loading' ? 'Reading its numbers…' : 'No numbers recorded yet'}</span>
+          {refreshBtn}
         </div>
+      );
+    }
+    const f = campaignFigures(analytics);
+    return (
+      <>
+        <div className="mine">
+          <div>
+            <b>{fmtNum(f.answered)}</b>
+            <span>Answered</span>
+          </div>
+          <div>
+            <b>{fmtNum(f.noAnswer)}</b>
+            <span>No answer</span>
+          </div>
+          <div>
+            <b>{fmtNum(f.left)}</b>
+            <span>Left</span>
+          </div>
+        </div>
+        <div className="cx-ws-figs-note">
+          <span>Whole campaign · {fmtNum(f.leads)} leads</span>
+          {refreshBtn}
+        </div>
+      </>
+    );
+  };
 
-        <div className="mcm-ws-body p-3 w-full h-full gap-2 flex flex-col">
-          {/* What the agent is meant to look at while waiting. Every call that
-              is waiting for them right now, with who it is, which queue or
-              campaign, and how long it has been waiting - and, on the rows this
-              browser can act on, the button that takes it. */}
-          <DialpadWorkList framed className="mcm-ws-waiting" />
-          <div className="mcm-ws-panel bg-white w-full rounded-2xl border border-gray-200/90 flex-1 min-h-0 overflow-hidden flex flex-col">
-            <div className="mcm-ws-tabbar border-b border-gray-200 bg-gradient-to-r from-slate-50 via-white to-slate-50 w-full">
-              <div className="sm:px-3 sm:pt-3 sm:pb-2 flex-col sm:flex items-center justify-between gap-3 w-full ">
-                <div className="mcm-ws-seg inline-flex items-center sm:rounded-xl bg-gray-100 p-1 gap-1 w-full">
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('running-campaign')}
-                    className={`mcm-ws-seg-btn relative flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-semibold ${
-                      activeTab === 'running-campaign'
-                        ? 'is-active bg-white text-slate-900'
-                        : 'text-slate-500 hover:text-slate-700'
-                    }`}
-                  >
-                    <Icon name="Grid2" className="w-4 h-4" />
-                    <span>Running Campaign</span>
-                  </button>
+  /* A card for a campaign this person is on: their OWN reached calls, talk
+     time and wrap-up today, with the whole campaign's remaining leads as a
+     quiet line under it. */
+  const myFiguresRow = (
+    campaignId: string,
+    analytics: any,
+    state: 'loading' | 'none' | 'ready',
+    refresh: { busy: boolean; onClick: () => void },
+  ) => {
+    if (myFigures.isError) return figuresRow(analytics, state, refresh);
+    if (myFigures.isPending) {
+      return (
+        <div className="cx-ws-figs-note">
+          <span>Reading your numbers…</span>
+        </div>
+      );
+    }
+    const mine = myFigures.byId.get(campaignId);
+    const f = analytics ? campaignFigures(analytics) : null;
+    return (
+      <>
+        <div className="mine">
+          <div>
+            <b>{fmtNum(mine?.reached ?? 0)}</b>
+            <span>Reached</span>
+          </div>
+          <div>
+            <b>{mine?.talkText ?? '0:00'}</b>
+            <span>Talk time</span>
+          </div>
+          <div>
+            <b>{mine?.wrapText ?? '0:00'}</b>
+            <span>Wrap-up</span>
+          </div>
+        </div>
+        <div className="cx-ws-figs-note">
+          <span>
+            Yours today
+            {f ? ` · whole campaign: ${fmtNum(f.left)} left of ${fmtNum(f.leads)}` : ''}
+          </span>
+          <button
+            type="button"
+            className="cx-ws-refresh"
+            disabled={refresh.busy}
+            onClick={refresh.onClick}
+            title="Read the numbers again"
+            aria-label="Read the numbers again"
+          >
+            {refresh.busy ? <Loader2 className="cx-ws-spin" aria-hidden="true" /> : <RefreshCcw aria-hidden="true" />}
+          </button>
+        </div>
+      </>
+    );
+  };
 
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('assigned-queues')}
-                    className={`mcm-ws-seg-btn relative flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-semibold ${
-                      activeTab === 'assigned-queues'
-                        ? 'is-active bg-white text-slate-900'
-                        : 'text-slate-500 hover:text-slate-700'
-                    }`}
-                  >
-                    <Icon name="CallQueue" className="w-4 h-4" />
-                    <span>Assigned Queues</span>
-                  </button>
-                </div>
+  /* A running campaign this person watches but is not on: the campaign's
+     calls, how many reached someone, and what is left. */
+  const overseeFiguresRow = (analytics: any, state: 'loading' | 'none') => {
+    if (!analytics) {
+      return (
+        <div className="cx-ws-figs-note">
+          <span>{state === 'loading' ? 'Reading its numbers…' : 'No numbers recorded yet'}</span>
+        </div>
+      );
+    }
+    const f = campaignFigures(analytics);
+    return (
+      <div className="mine">
+        <div>
+          <b>{fmtNum(f.calls)}</b>
+          <span>Calls</span>
+        </div>
+        <div>
+          <b>{fmtNum(f.answered)}</b>
+          <span>Reached</span>
+        </div>
+        <div>
+          <b>{fmtNum(f.left)}</b>
+          <span>Left</span>
+        </div>
+      </div>
+    );
+  };
 
-                <div />
+  const runningCard = (campaign: any) => {
+    const id = String(campaign?._id || '');
+    const join = joinById.get(id);
+    if (!join) return null;
+    const mode = modeOf(campaign);
+    const name = String(campaign?.name || 'Untitled campaign');
+    const isActionPending = campaignActionPendingId === campaign?._id;
+    const activity = join.isJoined ? activityFor(campaign) : null;
+    const members = Array.isArray(campaign?.members) ? campaign.members.length : 0;
+    const busy = Boolean(refreshingCampaignIds[id]);
+    const analytics = campaignAnalyticsMap[id];
+    return (
+      <div key={id} className={`cx-cc cx-ws-cc${join.isJoined ? ' is-here' : ''}`}>
+        <div className="top">
+          <div style={{ minWidth: 0 }}>
+            <b className="cx-ws-cname" title={name}>
+              {name}
+            </b>
+            <span>
+              <ModeChip mode={mode} hi />
+              {members ? ` · ${members} on its team` : ''}
+            </span>
+          </div>
+          <StatePill state="run" />
+        </div>
+        <div className="what">
+          {activity?.headline ? (
+            <span className={`cx-ws-live ${activity.tone}`}>
+              {activity.tone === 'idle' ? null : <i aria-hidden="true" />}
+              {activity.headline}
+            </span>
+          ) : (
+            runningSentence(mode, myDutyNow)
+          )}
+          {activity?.detail ? <small>{activity.detail}</small> : null}
+          {join.note ? <small className="warn">{join.note}</small> : null}
+          {autoJoinedCampaignId === campaign?._id && join.ringsHere ? (
+            <small className="ok">Joined automatically — you are on duty</small>
+          ) : null}
+        </div>
+        {myFiguresRow(id, analytics, analytics ? 'ready' : busy || !analyticsTried[id] ? 'loading' : 'none', {
+          busy,
+          onClick: () => refreshCampaignAnalytics(id),
+        })}
+        <div className="open">
+          {join.isJoined ? (
+            <>
+              {join.action === 'ring_here' ? (
+                <Btn small icon={BellRing} disabled={hasActionPending} onClick={() => handleRingThisTab(campaign)}>
+                  {isActionPending ? 'Moving the ring…' : 'Ring this tab instead'}
+                </Btn>
+              ) : (
+                <span className="cx-ws-here">
+                  <Check aria-hidden="true" />
+                  You are here
+                </span>
+              )}
+              <Btn small disabled={hasActionPending} onClick={() => setLeaveRequest(campaign)}>
+                {isActionPending ? 'Leaving…' : 'Leave…'}
+              </Btn>
+            </>
+          ) : join.state === 'joined_other_campaign' ? (
+            <Btn
+              icon={ArrowLeftRight}
+              reason={dutyRefusal}
+              disabled={hasActionPending}
+              title={`Leave ${heldCampaignName || 'your campaign'} and come here instead`}
+              onClick={() => handleSwitchCampaign(campaign)}
+            >
+              {isActionPending ? 'Switching…' : 'Switch here'}
+            </Btn>
+          ) : (
+            <Btn
+              tone="primary"
+              icon={Phone}
+              reason={dutyRefusal}
+              disabled={hasActionPending || join.action !== 'join'}
+              onClick={() => handleJoinCampaign(campaign)}
+            >
+              {join.action === 'join' ? 'Join' : join.buttonLabel}
+            </Btn>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const restingCard = (row: { campaign: any; state: string; label: string }) => {
+    const campaign: any = row.campaign;
+    const mode = modeOf(campaign);
+    const state = campaignState(campaign?.campaignStatus, { isInbound: mode === 'Inbound' });
+    const words = restingWords(state);
+    const name = String(campaign?.name || 'Untitled campaign');
+    const members = Array.isArray(campaign?.members) ? campaign.members.length : 0;
+    return (
+      <div key={String(campaign?._id || name)} className="cx-cc cx-ws-cc is-resting">
+        <div className="top">
+          <div style={{ minWidth: 0 }}>
+            <b className="cx-ws-cname" title={name}>
+              {name}
+            </b>
+            <span>
+              <ModeChip mode={mode} hi />
+              {members ? ` · ${members} on its team` : ''}
+            </span>
+          </div>
+          <StatePill state={state} />
+        </div>
+        <div className="what">{words.what}</div>
+        <div className="open">
+          <Btn icon={Lock} reason={words.why}>
+            {words.lock}
+          </Btn>
+        </div>
+      </div>
+    );
+  };
+
+  const phonePill = (
+    <span className={`cx-ws-phone ${isRegistered ? 'ok' : 'warn'}`}>
+      <Phone aria-hidden="true" />
+      {isRegistered ? 'Your phone is connected' : 'Your phone is not connected yet'}
+    </span>
+  );
+  const joinFoot = (
+    <div className="cx-ws-jfoot">
+      <button type="button" className="cx-ws-lnk" onClick={() => setParkOpen(true)}>
+        <Inbox aria-hidden="true" />
+        Pick up a parked call
+        {parked.rows.length ? <span className="cx-ws-n2">{parked.rows.length}</span> : null}
+      </button>
+      {phonePill}
+    </div>
+  );
+
+  const joinedMode = joinedCampaign ? modeOf(joinedCampaign) : null;
+  const JoinedIcon = joinedMode ? modeIcon(joinedMode) : LayoutGrid;
+  const joinedActivity = joinedCampaign ? activityFor(joinedCampaign) : null;
+  const joinCard =
+    joinedCampaign && joinedMode && joinedJoin ? (
+      <div className="cx-card cx-ws-join on">
+        <div className="cx-ws-jrow">
+          <span className="cx-ws-jic">
+            <JoinedIcon aria-hidden="true" />
+          </span>
+          <div className="cx-ws-jtx">
+            <p className="cx-ws-eb">You are working on</p>
+            <b title={String(joinedCampaign?.name || '')}>{joinedCampaign?.name || 'Untitled campaign'}</b>
+            <span>{MODE_HOW[joinedMode]}</span>
+            {joinedActivity?.headline ? (
+              <span className={`cx-ws-live ${joinedActivity.tone}`}>
+                {joinedActivity.tone === 'idle' ? null : <i aria-hidden="true" />}
+                {joinedActivity.headline}
+                {joinedActivity.detail ? ` — ${joinedActivity.detail}` : ''}
+              </span>
+            ) : null}
+            {joinedJoin.note ? <span className="cx-ws-warnline">{joinedJoin.note}</span> : null}
+          </div>
+          {!myFigures.isPending && !myFigures.isError ? (
+            <div className="cx-ws-jstats" title="Your own figures for this campaign today">
+              <div>
+                <b>{fmtNum(myFigures.byId.get(String(joinedCampaign?._id || ''))?.reached ?? 0)}</b>
+                <span>Connects</span>
+              </div>
+              <div>
+                <b>{myFigures.byId.get(String(joinedCampaign?._id || ''))?.talkText ?? '0:00'}</b>
+                <span>Talk time</span>
               </div>
             </div>
-
-            <div className="mcm-ws-content flex-1 p-3 overflow-hidden">
-              {activeTab === 'running-campaign' ? (
-                <div className="mcm-ws-scroll w-full h-full overflow-y-auto">
-                  {isCampaignListLoading ? (
-                    <div className="w-full h-full flex items-center justify-center">
-                      <Loader variant="blue" />
-                    </div>
-                  ) : (
-                    <>
-                    {campaignList?.length ? (
-                    <div className="mcm-ws-grid w-full grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                      {campaignList.map((campaign: any) => {
-                        const isRefreshingAnalytics = !!refreshingCampaignIds[campaign?._id];
-                        const isActionPending = campaignActionPendingId === campaign?._id;
-                        const hasActionPending = Boolean(campaignActionPendingId);
-                        /* ringRecordVersion is read so the card re-renders when
-                           another tab takes the ring; its value is not used. */
-                        void ringRecordVersion;
-                        const join = describeCampaignJoin({
-                          campaignId: campaign?._id,
-                          joinedCampaignId,
-                          rosterCampaignId: rosterCampaignId || browserRing.campaignId,
-                          lastJoinedContact: readCampaignRingContact(campaign?._id),
-                          myContact: sipContact,
-                          isPending: isActionPending,
-                          otherCampaignName: campaignList.find(
-                            (row: any) =>
-                              String(row?._id || '').trim() ===
-                              String(joinedCampaignId || browserRing.campaignId || '').trim(),
-                          )?.name,
-                        });
-                        const isJoined = join.isJoined;
-                        const hasJoinedAnotherCampaign = join.state === 'joined_other_campaign';
-                        /* What the campaign is doing this second, for the
-                           campaign this person is actually on. boardClock is
-                           read only to re-judge the board's age. */
-                        void boardClock;
-                        const activity = isJoined
-                          ? describeCampaignActivity({
-                              live: liveStats,
-                              campaignId: campaign?._id,
-                              myExtension: userDetailsPayload.extension,
-                            })
-                          : null;
-                        const hasAnalytics = Boolean(campaignAnalyticsMap[campaign?._id]);
-                        const analytics = getCampaignMemberAnalytics(campaign);
-                        const assignedLeads = toNumber(analytics?.assignedLeads ?? 0);
-                        const connected = toNumber(
-                          analytics?.answeredLeads ?? analytics?.connected ?? 0,
-                        );
-                        const notAnswered = toNumber(
-                          analytics?.totalCallNotAnswered ??
-                            analytics?.notAnswered ??
-                            analytics?.noAnswer ??
-                            0,
-                        );
-                        const pending = toNumber(analytics?.pendingLeads ?? 0);
-                        const pendingPercentage = getPercentage(
-                          analytics?.pendingPercentage,
-                          pending,
-                          assignedLeads,
-                        );
-                        const connectedPercentage = getPercentage(
-                          analytics?.answeredPercentage,
-                          connected,
-                          assignedLeads,
-                        );
-                        const notAnsweredPercentage = getPercentage(
-                          analytics?.notAnsweredPercentage,
-                          notAnswered,
-                          assignedLeads,
-                        );
-                        const statusBadge = getStatusBadgeConfig(campaign?.campaignStatus);
-                        return (
-                          <div
-                            key={campaign?._id}
-                            className={`mcm-ws-card ${isJoined ? 'is-joined' : ''} flex flex-col justify-between min-h-32 group rounded-xl border border-slate-200 bg-white px-4 py-3 hover:border-slate-300`}
-                          >
-                            {/* One column, always. The old row put up to three
-                                buttons beside the name with shrink-0, and the
-                                cards are only ~480px wide at two and three
-                                columns: the name was squeezed under the
-                                badges until it could not be read and the
-                                "joined in another tab" sentence came out one
-                                word per line. The name and the message get
-                                the full width of the card; the actions wrap
-                                underneath. */}
-                            <div className="flex flex-col gap-2">
-                              <div className="min-w-0">
-                                <div className="mcm-ws-card-top mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-                                  <p className="mcm-ws-card-name min-w-0 max-w-full truncate text-base font-semibold text-slate-900">
-                                    {campaign?.name || 'Untitled Campaign'}
-                                  </p>
-                                  <div
-                                    className={`mcm-ws-status mcm-ws-status--${String(campaign?.campaignStatus || 'unknown').toLowerCase()} shrink-0 px-3 py-1 w-fit whitespace-nowrap text-center rounded-md text-xs font-medium ${statusBadge.className}`}
-                                  >
-                                    {statusBadge.label}
-                                  </div>
-                                  {isJoined && (
-                                    <span
-                                      className={`mcm-ws-chip shrink-0 text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
-                                        join.ringsHere
-                                          ? 'is-here bg-ucass-active-bg text-ucass-active border-ucass-active-bg'
-                                          : 'is-elsewhere bg-amber-50 text-amber-700 border-amber-200'
-                                      }`}
-                                    >
-                                      {join.ringsHere ? 'Joined' : 'Joined elsewhere'}
-                                    </span>
-                                  )}
-                                </div>
-
-                                <p className="mcm-ws-card-meta text-xs text-slate-500">
-                                  {CAMPAIGN_TYPE_NAME[campaign?.dialMethod] ||
-                                    campaign?.dialMethod ||
-                                    'Preview'}
-                                </p>
-
-                                {/* Joining is per tab and the button never used
-                                    to say so, so the same person joined from
-                                    three windows and only the last one was
-                                    rung. Say which window holds the call. */}
-                                {join.note ? (
-                                  <p className="mcm-ws-note mt-1 text-[11px] font-medium text-amber-700 break-words">
-                                    {join.note}
-                                  </p>
-                                ) : null}
-
-                                {/* Said once, quietly, with Leave beside it.
-                                    An agent who is put on a campaign without
-                                    touching anything is owed an explanation,
-                                    but not a dialog and not a toast for every
-                                    campaign at the start of a shift. */}
-                                {autoJoinedCampaignId === campaign?._id && join.ringsHere ? (
-                                  <p className="mcm-ws-auto mt-1 text-[11px] font-medium text-emerald-700 break-words">
-                                    Joined automatically — you are on duty
-                                  </p>
-                                ) : null}
-
-                                {/* What the campaign is doing right now, the
-                                    same states the supervisor's dial log
-                                    shows. Without it a joined agent saw only
-                                    "waiting" while calls were being placed. */}
-                                {activity && activity.headline ? (
-                                  <p
-                                    className={`mcm-ws-activity mcm-ws-activity--${activity.tone} mt-1 flex items-center gap-1.5 text-[11px] font-semibold ${
-                                      activity.tone === 'live'
-                                        ? 'text-emerald-700'
-                                        : activity.tone === 'warn'
-                                          ? 'text-amber-700'
-                                          : 'text-slate-500'
-                                    }`}
-                                  >
-                                    {activity.tone === 'idle' ? null : (
-                                      <span className="inline-block h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-current" />
-                                    )}
-                                    <span className="truncate">{activity.headline}</span>
-                                  </p>
-                                ) : null}
-                                {activity && activity.detail ? (
-                                  <p className="mcm-ws-activity-detail text-[11px] leading-snug text-slate-500">
-                                    {activity.detail}
-                                  </p>
-                                ) : null}
-                              </div>
-
-                              {isJoined ? (
-                                <div className="mcm-ws-actions flex flex-wrap items-center gap-2">
-                                  {/* Leaving is not the only thing you might
-                                      want to do to a campaign you are in. An
-                                      agent who closed the dialer had no way
-                                      back to it from here - the only button on
-                                      a joined campaign was the one that quits
-                                      it. */}
-                                  {join.action === 'ring_here' ? (
-                                    <button
-                                      onClick={() => handleRingThisTab(campaign)}
-                                      disabled={hasActionPending}
-                                      className="mcm-ws-btn mcm-ws-btn--warn cursor-pointer whitespace-nowrap rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
-                                    >
-                                      {isActionPending ? 'Moving the ring...' : 'Ring this tab instead'}
-                                    </button>
-                                  ) : null}
-                                  <button
-                                    onClick={() => {
-                                      /* Opening the dialer has to say WHICH campaign.
-                                         This button only opened the window, so the
-                                         dialer came up with no campaign in hand: it
-                                         showed a manual keypad instead of the contact
-                                         card and never asked the server for a lead.
-                                         "Joined" on this card can come from the roster
-                                         while this tab's own campaign state is empty -
-                                         after a reload, or a second window - so the
-                                         session is restored here from the card's own
-                                         campaign, exactly as joining does. */
-                                      const id = String(campaign?._id || '').trim();
-                                      if (id) setJoinedCampaignId(id);
-                                      setActiveCampaign({
-                                        ...campaign,
-                                        selectedCallerId: getRandomCallerId(campaign),
-                                      });
-                                      openDialpad('maxi');
-                                    }}
-                                    className="mcm-ws-btn mcm-ws-btn--open cursor-pointer whitespace-nowrap rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-100"
-                                  >
-                                    Open dialer
-                                  </button>
-                                  <button
-                                    onClick={() => setLeaveRequest(campaign)}
-                                    disabled={hasActionPending}
-                                    className="mcm-ws-btn mcm-ws-btn--leave whitespace-nowrap px-3 py-2 rounded-lg border text-sm font-semibold cursor-pointer bg-rose-50 text-rose-700 border-rose-200 disabled:opacity-60 disabled:cursor-not-allowed"
-                                  >
-                                    {isActionPending ? 'Leaving...' : 'Leave'}
-                                  </button>
-                                </div>
-                              ) : hasJoinedAnotherCampaign ? (
-                                <button
-                                  onClick={() => handleSwitchCampaign(campaign)}
-                                  disabled={hasActionPending}
-                                  className="mcm-ws-btn mcm-ws-btn--warn w-fit whitespace-nowrap rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-800 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
-                                >
-                                  {isActionPending ? 'Switching...' : join.buttonLabel}
-                                </button>
-                              ) : (
-                                <button
-                                  onClick={() => handleJoinCampaign(campaign)}
-                                  disabled={hasActionPending || join.action !== 'join'}
-                                  className="mcm-ws-btn mcm-ws-btn--join w-fit whitespace-nowrap px-4 py-2 rounded-lg border text-sm font-semibold cursor-pointer bg-emerald-600 text-white border-emerald-600 disabled:opacity-60 disabled:cursor-not-allowed"
-                                >
-                                  {join.buttonLabel}
-                                </button>
-                              )}
-                            </div>
-
-                            <div className="mcm-ws-progress mt-3 flex flex-col gap-1">
-                              <div className="mcm-ws-progress-row flex items-center min-w-[160px] w-full gap-2">
-                                {!hasAnalytics ? (
-                                  <div className="flex-1 min-w-[120px]">
-                                    <div className="mcm-ws-bar-skel w-full bg-stone-200 rounded-xs h-4 animate-pulse" />
-                                  </div>
-                                ) : (
-                                  <Popover>
-                                    <PopoverTrigger asChild>
-                                      <div className="flex-1 min-w-[120px] cursor-pointer">
-                                        <div className="mcm-ws-bar w-full bg-stone-300/50 rounded-xs h-3 relative overflow-hidden flex">
-                                          {pendingPercentage > 0 && (
-                                            <Tooltip>
-                                              <TooltipTrigger asChild>
-                                                <div
-                                                  className="mcm-ws-bar-pending h-full bg-slate-400 transition-all duration-300"
-                                                  style={{ width: `${pendingPercentage}%` }}
-                                                />
-                                              </TooltipTrigger>
-                                              <TooltipContent side="top">
-                                                Pending: {pendingPercentage}%
-                                              </TooltipContent>
-                                            </Tooltip>
-                                          )}
-                                          {connectedPercentage > 0 && (
-                                            <Tooltip>
-                                              <TooltipTrigger asChild>
-                                                <div
-                                                  className="mcm-ws-bar-connected h-full bg-green-400 transition-all duration-300"
-                                                  style={{ width: `${connectedPercentage}%` }}
-                                                />
-                                              </TooltipTrigger>
-                                              <TooltipContent side="top">
-                                                Connected: {connectedPercentage}%
-                                              </TooltipContent>
-                                            </Tooltip>
-                                          )}
-                                          {notAnsweredPercentage > 0 && (
-                                            <Tooltip>
-                                              <TooltipTrigger asChild>
-                                                <div
-                                                  className="mcm-ws-bar-noanswer h-full bg-orange-300 transition-all duration-300"
-                                                  style={{ width: `${notAnsweredPercentage}%` }}
-                                                />
-                                              </TooltipTrigger>
-                                              <TooltipContent side="top">
-                                                No Answer: {notAnsweredPercentage}%
-                                              </TooltipContent>
-                                            </Tooltip>
-                                          )}
-                                        </div>
-                                      </div>
-                                    </PopoverTrigger>
-                                    <PopoverContent className="mcm-ws-pop w-80 p-3">
-                                      <div className="flex flex-col gap-1">
-                                        <div className="flex items-center gap-2">
-                                          <div className="mcm-ws-pop-title text-sm text-gray-900 font-semibold capitalize">
-                                            Dialed In Total
-                                          </div>
-                                          <div className="mcm-ws-pop-count min-w-5 min-h-5 px-1.5 py-0.5 text-xs font-medium border border-300/50 bg-stone-100 hover:bg-stone-50 text-slate-500 rounded-sm">
-                                            {assignedLeads || 0}
-                                          </div>
-                                        </div>
-                                        <div className="border-t border-stone-300/50 flex flex-col gap-2 pt-2">
-                                          <div className="flex flex-col gap-0.5">
-                                            <div className="flex items-center gap-1 justify-between">
-                                              <span className="text-xs text-slate-500">
-                                                Pending
-                                              </span>
-                                              <div className="flex items-center gap-2 min-w-10">
-                                                <span className="text-xs text-slate-500 whitespace-nowrap font-medium text-start">
-                                                  {pendingPercentage}%
-                                                </span>
-                                                <span className="text-xs text-slate-500 whitespace-nowrap">
-                                                  |
-                                                </span>
-                                                <span className="text-xs text-slate-500 whitespace-nowrap font-medium text-start">
-                                                  {pending} of {assignedLeads}
-                                                </span>
-                                              </div>
-                                            </div>
-                                            <div className="flex gap-2">
-                                              <div className="flex-1 min-w-[100px]">
-                                                <div className="w-full bg-slate-100 rounded-xs h-4 relative overflow-hidden">
-                                                  <div
-                                                    className="h-full bg-slate-400 rounded-xs transition-all duration-300 flex items-center justify-center"
-                                                    style={{ width: `${pendingPercentage}%` }}
-                                                  />
-                                                </div>
-                                              </div>
-                                            </div>
-                                          </div>
-
-                                          <div className="flex flex-col gap-0.5">
-                                            <div className="flex items-center gap-1 justify-between">
-                                              <span className="text-xs text-slate-500">
-                                                Answered
-                                              </span>
-                                              <div className="flex items-center gap-2 min-w-10">
-                                                <span className="text-xs text-slate-500 whitespace-nowrap font-medium text-start">
-                                                  {connectedPercentage}%
-                                                </span>
-                                                <span className="text-xs text-slate-500 whitespace-nowrap">
-                                                  |
-                                                </span>
-                                                <span className="text-xs text-slate-500 whitespace-nowrap font-medium text-start">
-                                                  {connected} of {assignedLeads}
-                                                </span>
-                                              </div>
-                                            </div>
-                                            <div className="flex gap-2">
-                                              <div className="flex-1 min-w-[100px]">
-                                                <div className="w-full bg-green-100 rounded-xs h-4 relative overflow-hidden">
-                                                  <div
-                                                    className="h-full bg-green-400 rounded-xs transition-all duration-300 flex items-center justify-center"
-                                                    style={{ width: `${connectedPercentage}%` }}
-                                                  />
-                                                </div>
-                                              </div>
-                                            </div>
-                                          </div>
-
-                                          <div className="flex flex-col gap-0.5">
-                                            <div className="flex items-center gap-1 justify-between">
-                                              <span className="text-xs text-slate-500">
-                                                No Answer
-                                              </span>
-                                              <div className="flex items-center gap-2 min-w-10">
-                                                <span className="text-xs text-slate-500 whitespace-nowrap font-medium text-start">
-                                                  {notAnsweredPercentage}%
-                                                </span>
-                                                <span className="text-xs text-slate-500 whitespace-nowrap">
-                                                  |
-                                                </span>
-                                                <span className="text-xs text-slate-500 whitespace-nowrap font-medium text-start">
-                                                  {notAnswered} of {assignedLeads}
-                                                </span>
-                                              </div>
-                                            </div>
-                                            <div className="flex gap-2">
-                                              <div className="flex-1 min-w-[100px]">
-                                                <div className="w-full bg-orange-100 rounded-xs h-4 relative overflow-hidden">
-                                                  <div
-                                                    className="h-full bg-orange-300 rounded-xs transition-all duration-300 flex items-center justify-center"
-                                                    style={{ width: `${notAnsweredPercentage}%` }}
-                                                  />
-                                                </div>
-                                              </div>
-                                            </div>
-                                          </div>
-                                        </div>
-                                      </div>
-                                    </PopoverContent>
-                                  </Popover>
-                                )}
-                                <button
-                                  type="button"
-                                  className="mcm-ws-refresh w-6 h-6 rounded-full flex items-center justify-center text-slate-500 hover:text-primary hover:bg-slate-100 disabled:opacity-50 disabled:cursor-not-allowed"
-                                  disabled={!campaign?._id || isRefreshingAnalytics}
-                                  onClick={() => {
-                                    if (!campaign?._id || isRefreshingAnalytics) return;
-                                    refreshCampaignAnalytics(campaign._id);
-                                  }}
-                                  title="Refresh analytics"
-                                >
-                                  {isRefreshingAnalytics ? (
-                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                  ) : (
-                                    <RefreshCcw className="w-3.5 h-3.5" />
-                                  )}
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ) : assignedNotRunning.length ? (
-                    /* Not "no campaigns found": this person has campaigns,
-                       none of them are running, and saying so is the whole
-                       point of the section below. */
-                    <div className="mcm-ws-quiet w-full rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-5 text-center">
-                      <p className="mcm-ws-quiet-title text-sm font-semibold text-slate-700">
-                        Nothing is running for you right now
-                      </p>
-                      <p className="mcm-ws-quiet-sub mt-1 text-xs text-slate-500">
-                        The campaigns you are assigned to are listed below, with the state each
-                        one is in.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="mcm-ws-empty w-full h-full flex justify-center flex-col gap-2 items-center py-10 text-gray-500">
-                      <img src={NotFound} alt="BusyImage" className="min-w-36 max-w-36" />
-                      <p className="mcm-ws-empty-title text-gray-900 text-sm whitespace-normal text-center">
-                        No campaigns found
-                      </p>
-                    </div>
-                  )}
-
-                  {/* Assigned, but not something the agent can work yet.
-                      These were hidden entirely - the list asked the server
-                      only for PROCESSING campaigns - so an owner who assigned
-                      himself to a campaign he had not started saw an empty
-                      workspace and reported it as a bug. They are shown
-                      plainly, with no Join button to mislead anybody, and
-                      collapsed when there are enough of them to bury the
-                      running ones. */}
-                  {assignedNotRunning.length ? (
-                    <div className="mcm-ws-assigned mt-4 rounded-xl border border-slate-200 bg-slate-50/60">
-                      <button
-                        type="button"
-                        onClick={() => setShowNotRunning((open) => !open)}
-                        className="mcm-ws-assigned-toggle flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-3 text-left"
-                      >
-                        <span className="mcm-ws-assigned-title text-sm font-semibold text-slate-700">
-                          Assigned, not running ({assignedNotRunning.length})
-                        </span>
-                        <ChevronDown
-                          className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${
-                            showNotRunning || assignedNotRunning.length <= 4 ? 'rotate-180' : ''
-                          }`}
-                        />
-                      </button>
-
-                      {showNotRunning || assignedNotRunning.length <= 4 ? (
-                        <ul className="mcm-ws-assigned-list border-t border-slate-200 divide-y divide-slate-200">
-                          {assignedNotRunning.map((row) => {
-                            const assigned: any = row.campaign;
-                            return (
-                              <li
-                                key={assigned?._id}
-                                className="mcm-ws-assigned-row flex flex-wrap items-center justify-between gap-2 px-4 py-2.5"
-                              >
-                                <div className="min-w-0">
-                                  <p className="mcm-ws-assigned-name truncate text-sm font-medium text-slate-800">
-                                    {assigned?.name || 'Untitled Campaign'}
-                                  </p>
-                                  <p className="mcm-ws-assigned-meta text-[11px] text-slate-500">
-                                    {CAMPAIGN_TYPE_NAME[assigned?.dialMethod] ||
-                                      assigned?.dialMethod ||
-                                      'Preview'}
-                                  </p>
-                                </div>
-                                <span
-                                  className={`mcm-ws-state whitespace-nowrap rounded-md border px-2.5 py-1 text-[11px] font-medium ${
-                                    row.state === 'paused'
-                                      ? 'is-paused border-rose-200 bg-rose-50 text-rose-600'
-                                      : 'is-waiting border-sky-200 bg-sky-50 text-sky-600'
-                                  }`}
-                                >
-                                  {row.label}
-                                </span>
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      ) : null}
-
-                      {assignedListIsPartial ? (
-                        <p className="mcm-ws-assigned-note border-t border-slate-200 px-4 py-2 text-[11px] text-slate-500">
-                          This company has more campaigns than one page holds, so an older
-                          assignment may not be listed here.
-                        </p>
-                      ) : null}
-                    </div>
-                  ) : null}
-                    </>
-                  )}
-                </div>
-              ) : (
-                <div className="mcm-ws-queues w-full h-full flex flex-col gap-3 relative">
-                  <div className="mcm-ws-search relative w-full">
-                    <Input
-                      placeholder="Search assigned queue"
-                      className="pl-10 w-full bg-slate-50 border-slate-200 focus-visible:bg-white"
-                      IconPosition="left-0 pl-2 inset-y-0"
-                      value={queueSearch}
-                      onChange={(e) => {
-                        const value = e.target.value;
-                        if (value.startsWith(' ')) return;
-                        setQueueSearch(value);
-                      }}
-                      Icon={<SearchLine className="text-gray-700" />}
-                    />
-                    {isQueueLoading && (
-                      <div className="absolute right-3 top-1/2 -translate-y-1/2">
-                        <Loader variant="blue" size="sm" />
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="w-full flex-1 overflow-y-auto pr-1">
-                    {isQueueError ? (
-                      <div className="mcm-ws-error w-full flex justify-center items-center py-10 text-gray-500">
-                        Failed to load call queue data.
-                      </div>
-                    ) : isQueueLoading ? null : callQueueData?.length ? (
-                      <div className="mcm-ws-queue-grid w-full grid gap-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3">
-                        {callQueueData?.map((queue: any, index: number) => (
-                          <div key={queue?.uuid || index} className="mcm-ws-queue">
-                            <CallQueueCard queue={queue} refetch={refetchCallQueue} />
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="mcm-ws-empty w-full h-full flex justify-center flex-col gap-2 items-center py-10 text-gray-500">
-                        <img src={NotFound} alt="BusyImage" className="min-w-36 max-w-36" />
-                        <p className="mcm-ws-empty-title flex items-center justify-center text-gray-900">
-                          No call queue found.
-                        </p>
-                        <p className="mcm-ws-empty-sub text-sm text-gray-700">
-                          Call queues assigned to you will appear here.
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
+          ) : null}
+          <div className="cx-ws-jact">
+            {joinedJoin.action === 'ring_here' ? (
+              <Btn icon={BellRing} disabled={hasActionPending} onClick={() => handleRingThisTab(joinedCampaign)}>
+                {campaignActionPendingId === joinedCampaign?._id ? 'Moving the ring…' : 'Ring this tab instead'}
+              </Btn>
+            ) : null}
+            <Btn tone="primary" icon={JoinedIcon} onClick={() => openDialerFor(joinedCampaign)}>
+              Continue {MODE_VERB[joinedMode]}
+            </Btn>
+            <Btn disabled={hasActionPending} onClick={() => setLeaveRequest(joinedCampaign)}>
+              {campaignActionPendingId === joinedCampaign?._id ? 'Leaving…' : 'Leave…'}
+            </Btn>
           </div>
         </div>
-      </section>
+        {joinFoot}
+      </div>
+    ) : (
+      <div className="cx-card cx-ws-join">
+        <div className="cx-ws-jrow">
+          <span className="cx-ws-jic">
+            <LayoutGrid aria-hidden="true" />
+          </span>
+          <div className="cx-ws-jtx">
+            <p className="cx-ws-eb">Not on a campaign</p>
+            <b>Pick a campaign to start</b>
+            <span>
+              {dutyRefusal
+                ? 'Go on duty first, then join one of your campaigns below.'
+                : 'Join one of your campaigns below. You work one campaign at a time.'}
+            </span>
+          </div>
+        </div>
+        {joinFoot}
+      </div>
+    );
+
+  const dutyLine =
+    myDutyNow === 'break' || myDutyNow === 'off' ? (
+      <Notice icon={myDutyNow === 'break' ? Coffee : Power}>
+        <b>
+          {myDutyNow === 'break'
+            ? `You're on a break${myDuty?.reason ? ` — ${myDuty.reason}` : ''}.`
+            : "You're off duty."}
+        </b>{' '}
+        No campaign calls reach you until you go back on duty — use the duty button at the top of this page.
+      </Notice>
+    ) : null;
+
+  /* Closed, as the prototype has it, unless nothing is running - then the
+     assigned campaigns are all there is to show. */
+  const notRunningOpen = showNotRunning ?? !campaignList?.length;
+
+  const runningBody = isCampaignListLoading ? (
+    <div className="cx-ws-loading">
+      <Loader variant="blue" />
+    </div>
+  ) : (
+    <>
+      <p className="cx-ws-wnote">One of each kind · you work one at a time</p>
+      {campaignList?.length ? (
+        <div className="cx-cards">{(campaignList as any[]).map(runningCard)}</div>
+      ) : (
+        <div className="cx-wempty">
+          <Pause aria-hidden="true" />
+          <b>Nothing is running for you right now</b>
+          <span>
+            {assignedNotRunning.length
+              ? 'The campaigns you are assigned to are listed below, with the state each one is in.'
+              : "You aren't on any campaign's team yet. When a supervisor adds you, the campaign appears here."}
+          </span>
+        </div>
+      )}
+
+      {/* Assigned, but not something the agent can work yet. These were once
+          hidden entirely - the list asked the server only for PROCESSING
+          campaigns - so an owner who assigned himself to a campaign he had
+          not started saw an empty workspace and reported it as a bug. They
+          are shown plainly, with a locked button that says why. */}
+      {assignedNotRunning.length ? (
+        <>
+          <button
+            type="button"
+            className="cx-ws-acc"
+            aria-expanded={notRunningOpen}
+            onClick={() => setShowNotRunning(!notRunningOpen)}
+          >
+            Assigned, not running ({assignedNotRunning.length})
+            <ChevronDown className={notRunningOpen ? 'up' : ''} aria-hidden="true" />
+          </button>
+          {notRunningOpen ? (
+            <div className="cx-cards cx-ws-rest">{assignedNotRunning.map(restingCard)}</div>
+          ) : null}
+          {assignedListIsPartial ? (
+            <p className="cx-ws-qnote">
+              This company has more campaigns than one page holds, so an older assignment may not be listed here.
+            </p>
+          ) : null}
+        </>
+      ) : null}
+    </>
+  );
+
+  const queueBody = (
+    <>
+      <div className="cx-ws-qtools">
+        <SearchBox
+          value={queueSearch}
+          onChange={(value) => {
+            if (value.startsWith(' ')) return;
+            setQueueSearch(value);
+          }}
+          placeholder="Search your queues"
+        />
+        {isQueueLoading ? <Loader2 className="cx-ws-spin" aria-label="Loading your queues" /> : null}
+      </div>
+      {isQueueError ? (
+        <Notice
+          icon={AlertTriangle}
+          tone="warn"
+          action={
+            <Btn small onClick={() => void refetchCallQueue()}>
+              Try again
+            </Btn>
+          }
+        >
+          Your queues could not be loaded.
+        </Notice>
+      ) : isQueueLoading ? null : callQueueData?.length ? (
+        <>
+          <div className="cx-ws-qs">
+            {callQueueData.map((queue: any, index: number) => (
+              <WorkspaceQueueRow
+                key={queue?.uuid || index}
+                queue={queue}
+                refetch={() => void refetchCallQueue()}
+                duty={myDutyNow}
+              />
+            ))}
+          </div>
+          <p className="cx-ws-qnote">
+            Turning a queue off here stops only that queue — the others keep reaching you.
+          </p>
+        </>
+      ) : (
+        <div className="cx-wempty">
+          <Inbox aria-hidden="true" />
+          <b>{debouncedQueueSearch ? 'No queue matches that search' : "You aren't in any queue"}</b>
+          <span>Queues are set up by your supervisor.</span>
+        </div>
+      )}
+    </>
+  );
+
+  return (
+    <>
+      <CxPage className="cx-ws">
+        <PageHead
+          eyebrow={isAgent ? 'Campaign · my work' : 'Campaign · your own calls'}
+          title={isAgent ? 'My campaigns' : 'Campaign workspace'}
+          desc={
+            isAgent
+              ? "The campaigns you're on, and what each one means for you right now."
+              : "The campaigns you take calls on yourself. To run or watch a team's campaigns, use Campaigns."
+          }
+          /* Duty, where the work is: the header's control at page size.
+             `announce={false}` because the header's copy owns the
+             missed-calls dialog; two mounted copies would ask twice. */
+          actions={<DutyControl variant="page" announce={false} />}
+        />
+
+        {joinCard}
+
+        {/* Every call waiting for this person right now - ringing here, on
+            hold, parked, or holding in one of their queues - with the button
+            that takes it where this browser can. It draws nothing when there
+            is nothing waiting, and the wrapper collapses with it. */}
+        <div className="cx-ws-calls">
+          <DialpadWorkList className="cx-ws-worklist" />
+        </div>
+
+        <div className="cx-card cx-ws-tabs">
+          <div className="cx-ws-seg" role="tablist" aria-label="Your work">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'running-campaign'}
+              aria-pressed={activeTab === 'running-campaign'}
+              onClick={() => setActiveTab('running-campaign')}
+            >
+              <LayoutGrid aria-hidden="true" />
+              Running Campaign
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'assigned-queues'}
+              aria-pressed={activeTab === 'assigned-queues'}
+              onClick={() => setActiveTab('assigned-queues')}
+            >
+              <ListOrdered aria-hidden="true" />
+              Assigned Queues
+            </button>
+          </div>
+          <div className="cx-ws-body">
+            {dutyLine}
+            {activeTab === 'running-campaign' ? runningBody : queueBody}
+          </div>
+        </div>
+
+        {overseeShown.length ? (
+          <>
+            <div className="cx-section-h">
+              <h3>Running now</h3>
+              <span>
+                {access.isOwner ? 'every running campaign' : 'running campaigns you can see'} · you're not on these
+                teams
+              </span>
+            </div>
+            <div className="cx-cards">
+              {overseeShown.map((row: any, index: number) => {
+                const id = String(row?._id || '');
+                const mode = modeOf(row);
+                const name = String(row?.name || 'Untitled campaign');
+                const members = Array.isArray(row?.members) ? row.members.length : 0;
+                const q = overseeAnalytics[index];
+                return (
+                  <div key={id} className="cx-cc cx-ws-cc">
+                    <div className="top">
+                      <div style={{ minWidth: 0 }}>
+                        <b className="cx-ws-cname" title={name}>
+                          {name}
+                        </b>
+                        <span>{`${mode} · ${members} ${members === 1 ? 'agent' : 'agents'}`}</span>
+                      </div>
+                      <StatePill state="run" />
+                    </div>
+                    <div className="what">Running now. You are not on its team, so its calls don't reach you.</div>
+                    {overseeFiguresRow(q?.data, q?.isLoading ? 'loading' : 'none')}
+                    <div className="open">
+                      <Btn
+                        icon={Eye}
+                        reason={watchRefusal}
+                        onClick={() =>
+                          navigate(`/campaign/all-campaigns/compaign-record?campaignId=${encodeURIComponent(id)}`, {
+                            state: { campaignDetails: row, campaignId: id },
+                          })
+                        }
+                      >
+                        Watch live
+                      </Btn>
+                      <Btn
+                        tone="primary"
+                        icon={Users}
+                        reason="Not live yet — ask to be added to the team. Joining a team from here needs the server."
+                      >
+                        Take calls here
+                      </Btn>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            {overseeRows.length > OVERSEE_SHOWN ? (
+              <p className="cx-ws-qnote">
+                {overseeRows.length - OVERSEE_SHOWN} more running — see them all in{' '}
+                <button type="button" className="cx-link" onClick={() => navigate('/campaign/all-campaigns')}>
+                  Campaigns
+                </button>
+                .
+              </p>
+            ) : null}
+          </>
+        ) : null}
+
+        <UpdatesFeed />
+      </CxPage>
+
+      <Modal
+        open={parkOpen}
+        onClose={() => setParkOpen(false)}
+        title="Parked calls"
+        icon={Pause}
+        width={680}
+        foot={<Btn onClick={() => setParkOpen(false)}>Close</Btn>}
+      >
+        <p className="cx-ws-mlead">
+          These callers are holding on the system, not on anyone's phone. Picking one up brings them straight to you on
+          the Phone screen.
+        </p>
+        <ParkedCallsList
+          rows={parked.rows}
+          ready={parked.ready}
+          tick={parked.tick}
+          onPicked={() => setParkOpen(false)}
+        />
+      </Modal>
 
       <Dialog
         open={micPermissionDialogOpen}

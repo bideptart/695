@@ -617,6 +617,11 @@ export type MockOptions = {
    * as it was.
    */
   planFeatures?: Record<string, Json>;
+  /**
+   * The signed-in person's own `call_forwarding` and `settings` on GET
+   * /api/user/info, in place of the defaults below. Unset, they are as they were.
+   */
+  myRecord?: { call_forwarding?: Json; settings?: Json };
   /** Paths (suffix match on the URL) that must be refused, and with what. */
   refuse?: Record<string, Refusal>;
   /** Make a company setting locked, so a personal control cannot be edited. */
@@ -973,6 +978,7 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
           },
           call_forwarding: { busy_action: 'voicemail', outgoing_calls: { enabled: true, default_caller_id: '', ring_out: false, region: 'GB' } },
           settings: {},
+          ...(options.myRecord || {}),
         }));
 
       case pathname.endsWith('/api/main-site-info'):

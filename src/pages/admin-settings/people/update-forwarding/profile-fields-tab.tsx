@@ -5,7 +5,6 @@ import { Link } from 'react-router-dom';
 
 import CustomSelect from '@/components/custom/custom-select';
 import Loader from '@/components/custom/loader';
-import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { COMPANY_DEFAULTS_QUERY_KEY, fetchCompanyDefaults } from '@/lib/company-defaults';
@@ -114,23 +113,31 @@ const ProfileFieldsTab = ({ person, personName, onDirtyChange }: ProfileFieldsTa
      empty panel that looks broken. */
   if (!definitions.length) {
     return (
-      <div className="mcm-empty flex flex-col items-start gap-2 p-6">
-        <IdCard className="h-5 w-5 opacity-60" />
-        <p className="text-sm font-semibold">No profile fields have been set up yet.</p>
-        <p className="mcm-field-note">
-          Extra details like Employee ID or Start date are defined once for the whole company,
-          then filled in here for each person.
-        </p>
-        <Link className="mcm-link text-sm" to="/admin-settings/company/profile-fields">
-          Set them up in Company &rsaquo; Profile fields
-        </Link>
-      </div>
+      <section className="pep-sec">
+        <h3>Profile fields</h3>
+        <div className="pep-empty">
+          <IdCard className="h-5 w-5 opacity-60" aria-hidden="true" />
+          <p>
+            <b>No profile fields have been set up yet.</b>
+          </p>
+          <p className="pep-note">
+            Extra details like Employee ID or Start date are defined once for the whole company,
+            then filled in here for each person.
+          </p>
+          <Link className="mcm-link text-sm" to="/admin-settings/company/profile-fields">
+            Set them up in Company &rsaquo; Profile fields
+          </Link>
+        </div>
+      </section>
     );
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto p-1 pr-2">
-      <p className="mcm-field-note">
+    <section className="pep-sec">
+      <h3>
+        Profile fields <span className="pk-ro">Saves on its own</span>
+      </h3>
+      <p className="pep-sec-d">
         Extra details kept on {personName || 'this person'}&rsquo;s record. The list is defined in{' '}
         <Link className="mcm-link" to="/admin-settings/company/profile-fields">
           Company &rsaquo; Profile fields
@@ -138,59 +145,64 @@ const ProfileFieldsTab = ({ person, personName, onDirtyChange }: ProfileFieldsTa
         . These are visible to administrators here; they do not appear in the company directory.
       </p>
 
-      {definitions.map((field) => {
-        const value = values[field.id] ?? '';
-        const isMissing = field.required && !value.trim();
+      <div className="pep-pfields">
+        {definitions.map((field) => {
+          const value = values[field.id] ?? '';
+          const isMissing = field.required && !value.trim();
 
-        return (
-          <div key={field.id} className="flex flex-col gap-1">
-            <Label htmlFor={`pf-${field.id}`}>
-              {field.label || 'Untitled field'}
-              {field.required ? <span className="text-red-600"> *</span> : null}
-            </Label>
+          return (
+            <div key={field.id} className="pep-field">
+              <Label htmlFor={`pf-${field.id}`}>
+                {field.label || 'Untitled field'}
+                {field.required ? <span className="pep-req"> *</span> : null}
+              </Label>
 
-            {field.type === 'choice' ? (
-              <CustomSelect
-                placeholder="Select"
-                options={field.choices.map((choice) => ({ label: choice, value: choice }))}
-                value={value ? { label: value, value } : null}
-                handleChange={(option: any) => {
-                  setValues((prev) => ({ ...prev, [field.id]: option?.value || '' }));
-                  setTouched(true);
-                }}
-              />
-            ) : (
-              <Input
-                id={`pf-${field.id}`}
-                type={field.type === 'number' ? 'number' : field.type === 'date' ? 'date' : 'text'}
-                value={value}
-                onChange={(event) => {
-                  setValues((prev) => ({ ...prev, [field.id]: event.target.value }));
-                  setTouched(true);
-                }}
-              />
-            )}
+              {field.type === 'choice' ? (
+                <CustomSelect
+                  placeholder="Select"
+                  options={field.choices.map((choice) => ({ label: choice, value: choice }))}
+                  value={value ? { label: value, value } : null}
+                  handleChange={(option: any) => {
+                    setValues((prev) => ({ ...prev, [field.id]: option?.value || '' }));
+                    setTouched(true);
+                  }}
+                />
+              ) : (
+                <Input
+                  id={`pf-${field.id}`}
+                  type={field.type === 'number' ? 'number' : field.type === 'date' ? 'date' : 'text'}
+                  value={value}
+                  onChange={(event) => {
+                    setValues((prev) => ({ ...prev, [field.id]: event.target.value }));
+                    setTouched(true);
+                  }}
+                />
+              )}
 
-            {isMissing ? (
-              <span className="text-xs text-red-600">This one is required.</span>
-            ) : null}
-          </div>
-        );
-      })}
+              {isMissing ? <span className="pep-note is-bad">This one is required.</span> : null}
+            </div>
+          );
+        })}
+      </div>
 
-      <div className="flex items-center gap-3 pt-2">
-        <Button type="button" onClick={onSave} disabled={isPending || !touched || !person?.uuid}>
+      <div className="pep-pfsave">
+        <button
+          type="button"
+          className="pk-btn sm primary"
+          onClick={onSave}
+          disabled={isPending || !touched || !person?.uuid}
+        >
           {isPending ? 'Saving…' : 'Save profile fields'}
-        </Button>
+        </button>
         {touched ? (
-          <span className="mcm-field-note">Not saved yet.</span>
+          <span className="pep-note">Not saved yet.</span>
         ) : (
-          <span className="mcm-field-note">
+          <span className="pep-note">
             Saved straight away with this button; Save changes does not save these.
           </span>
         )}
       </div>
-    </div>
+    </section>
   );
 };
 

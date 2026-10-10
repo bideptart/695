@@ -226,6 +226,8 @@ const IdentitiesAndAddressesPageLayout = lazy(
 const Reseller = lazy(() => import('@/pages/admin-settings/compliance/reseller'));
 const DLCBrands = lazy(() => import('@/pages/admin-settings/compliance/10DLC-brands'));
 const DNC = lazy(() => import('@/pages/auto-dialer/dnc'));
+const CampaignCallbacks = lazy(() => import('@/pages/auto-dialer/callbacks'));
+const CampaignReports = lazy(() => import('@/pages/auto-dialer/reports'));
 const AdminHome = lazy(() => import('@/pages/admin-settings/admin-home'));
 const CallCoverage = lazy(() => import('@/pages/admin-settings/call-coverage'));
 const FaxTestRun = lazy(() => import('@/pages/admin-settings/fax-test-run'));
@@ -262,6 +264,10 @@ const AdminPeople = lazy(() => import('@/pages/admin-settings/people'));
 const DeskPhones = lazy(() => import('@/pages/admin-settings/people/desk-phones'));
 const DirectoryGroups = lazy(() => import('@/pages/directory/groups'));
 const DirectoryRoles = lazy(() => import('@/pages/directory/roles'));
+const RoleEditor = lazy(() => import('@/pages/admin-settings/roles/editor'));
+const CompareRoles = lazy(() => import('@/pages/admin-settings/roles/compare'));
+const CheckAccess = lazy(() => import('@/pages/admin-settings/roles/check-access'));
+const RoleChangeHistory = lazy(() => import('@/pages/admin-settings/roles/history'));
 const AdminScope = lazy(() => import('@/pages/admin-settings/roles/admin-scope'));
 const Authentication = lazy(() => import('@/pages/admin-settings/people/authentication'));
 const DefaultPermissions = lazy(() => import('@/pages/admin-settings/roles/default-permissions'));
@@ -1379,6 +1385,35 @@ export const router = createBrowserRouter([
             element: <ProtectedRoute element={<DirectoryRoles />} guard={{ adminOnly: true }} />,
           },
           {
+            /* The rest of the Roles area (the owner's prototype, 9 Oct 2026):
+               the role editor and new-role wizard as full pages, Compare
+               roles, Check access and Change history. Same guard as the list:
+               roles management has no tree key of its own yet. */
+            path: 'roles/new',
+            id: 'roles-new',
+            element: <ProtectedRoute element={<RoleEditor />} guard={{ adminOnly: true }} />,
+          },
+          {
+            path: 'roles/compare',
+            id: 'roles-compare',
+            element: <ProtectedRoute element={<CompareRoles />} guard={{ adminOnly: true }} />,
+          },
+          {
+            path: 'roles/check',
+            id: 'roles-check',
+            element: <ProtectedRoute element={<CheckAccess />} guard={{ adminOnly: true }} />,
+          },
+          {
+            path: 'roles/history',
+            id: 'roles-history',
+            element: <ProtectedRoute element={<RoleChangeHistory />} guard={{ adminOnly: true }} />,
+          },
+          {
+            path: 'roles/:roleId',
+            id: 'roles-edit',
+            element: <ProtectedRoute element={<RoleEditor />} guard={{ adminOnly: true }} />,
+          },
+          {
             /* Saved replies agents reuse. Came back from Captain on 30 Sep: the
                screen was removed with AI Tools on 19 Sep but the feature is a
                messaging one, not an AI one. */
@@ -2182,6 +2217,28 @@ export const router = createBrowserRouter([
                navigate straight to it (leaving a campaign, global search). */
             path: 'my-campaigns',
             element: <MyCampaignListStandalone />,
+          },
+          {
+            /* The owner's campaigns-role prototype: callbacks are campaign
+               work, so they have their own page in this rail. Like the
+               workspace above, an agent's own work is not behind the view
+               permission. */
+            path: 'callbacks',
+            element: <CampaignCallbacks />,
+          },
+          {
+            /* "Reports" (an agent sees "My results"). The old Statistics log
+               stays at /campaign/logs and is linked from here. */
+            path: 'reports',
+            element: (
+              <ProtectedRoute
+                element={<CampaignReports />}
+                guard={{
+                  feature: 'campaign.IS_SHOW',
+                  permission: 'campaign.action.view',
+                }}
+              />
+            ),
           },
         ],
       },

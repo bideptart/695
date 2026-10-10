@@ -49,7 +49,8 @@ async function choose(page: Page, scope: Locator, label: string, typed: string, 
 const countValue = (dialog: Locator) => dialog.getByRole('spinbutton', { name: 'Number of people' });
 
 async function goToPerson(dialog: Locator, n: number) {
-  await dialog.locator('.mcm-pager-chip').nth(n - 1).click();
+  /* One pill per person now (the prototype's), each a "Go to <name>" button. */
+  await dialog.getByRole('button', { name: /^Go to / }).nth(n - 1).click();
 }
 
 async function twoPeople(page: Page, dialog: Locator) {

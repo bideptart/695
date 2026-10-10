@@ -29,7 +29,6 @@ import { COMPANY_DEFAULTS_QUERY_KEY, fetchCompanyDefaults } from '@/lib/company-
 import { ringSeconds, seedDeviceRingTime } from '@/lib/company-ring-time';
 import { getCompanyNewUserDefaults } from '@/lib/company-new-user-defaults';
 import { readRuleFlags, ruleNodePath } from '@/lib/company-rule-flags';
-import ErrorTooltip from '@/components/custom/error-tooltip';
 import { CUSTOM_HOURS_SCHEDULE_OPTIONS } from '@/pages/admin-settings/numbers/set-number-forwarding/constants';
 import Loader from '@/components/custom/loader';
 import CustomAvatar from '@/components/custom/custom-avatar';
@@ -44,6 +43,9 @@ import {
   type StarterTemplate,
 } from '@/lib/role-templates';
 import { templateList } from '@/services/api';
+import { AlertTriangle, ArrowLeft, Check } from 'lucide-react';
+import '@/components/mcm/people-kit/people-kit.css';
+import './edit-person.css';
 import { listDeskPhones } from '@/pages/admin-settings/people/desk-phones/desk-phones-api';
 import { deskRowPayload, isDeskRowKey, mergeDeskPhoneRows, outsideNumberDigits, storedRowKey } from '@/lib/desk-phone-device-rows';
 
@@ -115,6 +117,15 @@ const TABS_ORDER = [
 
 const UpdateForwarding: FC<UpdateForwardingProps> = ({ drawerState, setDrawerState, data, setTabData }) => {
   const [activeTab, setActiveTab] = useState<string>(FORWARDING_TAB_CONSTANT.BASIC_INFORMATION);
+  /* Which steps have been opened, so the tab row can mark each one done (✓)
+     or needing a fix (!) the way the prototype does - a step nobody has looked
+     at keeps its number. */
+  const [visited, setVisited] = useState<Set<string>>(
+    () => new Set([FORWARDING_TAB_CONSTANT.BASIC_INFORMATION]),
+  );
+  useEffect(() => {
+    setVisited((prev) => (prev.has(activeTab) ? prev : new Set(prev).add(activeTab)));
+  }, [activeTab]);
   const queryClient: any = useQueryClient();
   const [chooseTemplate, setChooseTemplate] = useState<{
     isChooseTemplate: 'Yes' | 'No';
@@ -419,6 +430,7 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ drawerState, setDrawerSta
     setStarterSettings(null);
     setStepError(null);
     setActiveTab(FORWARDING_TAB_CONSTANT.BASIC_INFORMATION);
+    setVisited(new Set([FORWARDING_TAB_CONSTANT.BASIC_INFORMATION]));
   }, [drawerState]);
 
   const handlePrev = () => {
@@ -1183,6 +1195,10 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ drawerState, setDrawerSta
     }
   };
 
+  const personName = `${data?.first_name || ''} ${data?.last_name || ''}`.trim();
+  const roleName = data?.custom_role_data?.name || data?.role_data?.name || data?.role;
+  const activeIndex = TABS_ORDER.indexOf(activeTab);
+
   return (
     <FormProvider {...formInstance}>
       <form
@@ -1192,7 +1208,7 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ drawerState, setDrawerSta
         onChangeCapture={markUserEdit}
         onPointerDownCapture={markUserEdit}
         onKeyDownCapture={markUserEdit}
-        className="mcm-page mcm-userform h-full"
+        className="mcm-page mcm-userform pep-panel h-full"
       >
         {isFetched ? (
           <>
@@ -1202,48 +1218,40 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ drawerState, setDrawerSta
               className="flex min-h-0 w-full flex-1 flex-col overflow-hidden"
             >
               {/* Who you are editing, held above the steps so it stays visible
-                  while you move through them. */}
-              <div className="mcm-personhead">
-                <CustomAvatar
-                  name={`${data?.first_name || ''} ${data?.last_name || ''}`.trim()}
-                  image={data?.profile}
-                  size="42"
-                />
-                <div style={{ minWidth: 0 }}>
-                  <div className="mcm-personhead-name">
-                    {`${data?.first_name || ''} ${data?.last_name || ''}`.trim() || 'Person'}
-                  </div>
-                  <div className="mcm-personhead-meta">
-                    {currentExtension ? <span className="tag neu">Ext {currentExtension}</span> : null}
-                    {data?.custom_role_data?.name || data?.role_data?.name || data?.role ? (
-                      <span className="tag acc">
-                        {roleDisplayName(
-                          data?.custom_role_data?.name || data?.role_data?.name || data?.role,
-                        )}
-                      </span>
-                    ) : null}
-                    {data?.email ? <span className="mcm-field-note">{data.email}</span> : null}
+                  while you move through them. The drawer's own close button
+                  sits at this card's right end. */}
+              <div className="pep-pro">
+                <CustomAvatar name={personName} image={data?.profile} size="44" />
+                <div className="pep-pro-id">
+                  <b className="pep-pro-name">{personName || 'Person'}</b>
+                  <div className="mcm-personhead-meta pep-pro-badges">
+                    {currentExtension ? <span className="pk-tag">Ext {currentExtension}</span> : null}
+                    {roleName ? <span className="pk-tag acc">{roleDisplayName(roleName)}</span> : null}
+                    <span className="pep-pro-em">{data?.email || 'No email on file'}</span>
                   </div>
                 </div>
               </div>
 
-              <TabsList className="mcm-steps" asChild>
+              <TabsList className="pep-tabs" asChild>
                 <div>
                   {TABS_ORDER.map((value, index) => {
                     const hasError = Boolean((errors as any)[ERROR_TYPES[value]]);
-                    const isDone = index < TABS_ORDER.indexOf(activeTab);
+                    const isOn = value === activeTab;
+                    /* Opened and fine: ✓. Opened with a problem: !. Never
+                       opened, or the one on screen: its number. */
+                    const state = isOn || !visited.has(value) ? 'num' : hasError ? 'err' : 'ok';
                     return (
                       <TabsTrigger
                         key={value}
                         value={value}
                         aria-label={`Step ${index + 1} of ${TABS_ORDER.length}: ${value}${hasError ? ' (needs attention)' : ''}`}
-                        className={`mcm-step${value === activeTab ? ' on' : ''}${
-                          isDone ? ' done' : ''
-                        }${hasError ? ' err' : ''}`}
+                        title={hasError ? ERROR_TYPES_MESSAGES[value] : undefined}
+                        className={`pep-tab${isOn ? ' on' : ''}${hasError ? ' err' : ''}`}
                       >
-                        <span className="mcm-step-n">{isDone && !hasError ? '✓' : index + 1}</span>
-                        <span className="mcm-step-label">{value}</span>
-                        {hasError && <ErrorTooltip text={ERROR_TYPES_MESSAGES[value]} />}
+                        <span className={`pep-tab-n${state === 'ok' ? ' ok' : state === 'err' ? ' err' : ''}`} aria-hidden="true">
+                          {state === 'ok' ? <Check /> : state === 'err' ? <AlertTriangle /> : index + 1}
+                        </span>
+                        <span className="pep-tab-label">{value}</span>
                       </TabsTrigger>
                     );
                   })}
@@ -1251,42 +1259,40 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ drawerState, setDrawerSta
               </TabsList>
 
               {stepError && stepError.tab === activeTab ? (
-                <div className="mcm-steperr" role="alert">
-                  <strong>{stepError.tab}:</strong> {stepError.messages.join('. ')}.
+                <div className="mcm-steperr pep-steperr" role="alert">
+                  <AlertTriangle aria-hidden="true" />
+                  <span>
+                    <strong>{stepError.tab}:</strong> {stepError.messages.join('. ')}.
+                  </span>
                 </div>
               ) : null}
 
               <TabsContent
                 value={FORWARDING_TAB_CONSTANT.BASIC_INFORMATION}
-                className="mcm-userform-body"
+                className="mcm-userform-body pep-body"
               >
                 <BasicInformation
                   {...{ chooseTemplate, setChooseTemplate }}
-                  customClass="h-full"
+                  customClass=""
                   person={data}
                   onImmediateSave={acceptSaved}
                 />
               </TabsContent>
               <TabsContent
                 value={FORWARDING_TAB_CONSTANT.SETTING_PERMISSIONS}
-                className="mcm-userform-body"
+                className="mcm-userform-body pep-body"
               >
                 {/* The role's starter template, offered on a role CHANGE.
                     Explicit: nothing is applied until this button is pressed.
                     Previewed: every setting it would add is named. And it never
-                    replaces a value this person chose — those are counted, not
-                    overwritten. Laid out to wrap at 375px: no fixed widths, the
-                    button drops below the text. */}
+                    replaces a value this person chose. */}
                 {starterOffer?.template ? (
-                  <div className="mx-4 mt-3 rounded-lg border border-gray-200 bg-gray-50 p-3">
-                    <p className="text-sm text-gray-900">{describeStarterOffer(starterOffer)}</p>
+                  <div className="pep-sec pep-starter">
+                    <p>{describeStarterOffer(starterOffer)}</p>
                     {starterOffer.adds.length > 0 ? (
-                      <ul className="mt-1.5 flex flex-wrap gap-1.5">
+                      <ul className="pep-starter-adds">
                         {starterOffer.adds.map((change) => (
-                          <li
-                            key={change.key}
-                            className="rounded-full border border-gray-300 bg-white px-2 py-0.5 text-[11px] leading-none text-gray-700"
-                          >
+                          <li key={change.key} className="pk-tag">
                             {change.label}
                           </li>
                         ))}
@@ -1295,7 +1301,7 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ drawerState, setDrawerSta
                     {starterOffer.adds.length > 0 ? (
                       <button
                         type="button"
-                        className="mt-2.5 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-900 disabled:opacity-60"
+                        className="pk-btn sm"
                         disabled={starterSettings !== null}
                         onClick={() => setStarterSettings(starterOffer.settings)}
                       >
@@ -1306,6 +1312,9 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ drawerState, setDrawerSta
                     ) : null}
                   </div>
                 ) : null}
+                {/* The shared settings editor in its one-card "panel" layout:
+                    the prototype's rows (label, value, control) with a line
+                    between them. Same rows, same dialogs as before. */}
                 <CommonSettingPermission
                   {...{
                     chooseTemplate,
@@ -1315,7 +1324,6 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ drawerState, setDrawerSta
                     origin: 'user_extension',
                     company_info,
                     isShowRole: true,
-                    // isShowVoicemail: true,
                     /* Only here. This editor is shared with numbers, departments,
                        phone menus and queues, and "may this person call abroad"
                        is a question only a person can answer. The answer is
@@ -1324,16 +1332,17 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ drawerState, setDrawerSta
                     isShowInternationalCalling: true,
                     isAdminAccount,
                   }}
-                  customClass="h-full mcm-settings"
+                  variant="panel"
+                  customClass="pep-settings"
                 />
               </TabsContent>
               <TabsContent
                 value={FORWARDING_TAB_CONSTANT.GREETING_NOTIFICATION}
-                className="mcm-userform-body"
+                className="mcm-userform-body pep-body"
               >
-                <GreetingNotification customClass="h-full" />
+                <GreetingNotification customClass="pep-media" />
               </TabsContent>
-              <TabsContent value={FORWARDING_TAB_CONSTANT.SKILLS} className="mcm-userform-body">
+              <TabsContent value={FORWARDING_TAB_CONSTANT.SKILLS} className="mcm-userform-body pep-body">
                 <SkillsTab
                   userUuid={data?.uuid}
                   personName={[data?.first_name, data?.last_name].filter(Boolean).join(' ')}
@@ -1342,7 +1351,7 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ drawerState, setDrawerSta
               </TabsContent>
               <TabsContent
                 value={FORWARDING_TAB_CONSTANT.PROFILE_FIELDS}
-                className="mcm-userform-body"
+                className="mcm-userform-body pep-body"
               >
                 <ProfileFieldsTab
                   person={data}
@@ -1350,45 +1359,51 @@ const UpdateForwarding: FC<UpdateForwardingProps> = ({ drawerState, setDrawerSta
                   onDirtyChange={setProfileFieldsDirty}
                 />
               </TabsContent>
-              <TabsContent value={FORWARDING_TAB_CONSTANT.CALL_RULES} className="mcm-userform-body">
-                <CallRules {...{ UUID: data?.uuid, userData: data }} customClass="h-full" />
+              <TabsContent value={FORWARDING_TAB_CONSTANT.CALL_RULES} className="mcm-userform-body pep-body">
+                <CallRules {...{ UUID: data?.uuid, userData: data }} customClass="" />
               </TabsContent>
             </Tabs>
-            <div className="mcm-formfoot">
-              <span className="mcm-formfoot-hint">
-                Step {TABS_ORDER.indexOf(activeTab) + 1} of {TABS_ORDER.length} · {activeTab}
+            <div className="mcm-formfoot pep-foot">
+              <span className="pep-foot-hint">
+                Step {activeIndex + 1} of {TABS_ORDER.length} · {activeTab}
                 {hasChanges ? ' · Unsaved changes' : ''}
               </span>
-              <button type="button" className="btn ghost" onClick={attemptClose}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn"
-                onClick={handlePrev}
-                disabled={activeTab === TABS_ORDER[0]}
-              >
-                Back
-              </button>
-              {activeTab !== TABS_ORDER[TABS_ORDER.length - 1] && (
-                <button type="button" className="btn" onClick={handleNext}>
+              <div className="pep-foot-btns">
+                <button type="button" className="pk-btn" onClick={attemptClose}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="pk-btn"
+                  onClick={handlePrev}
+                  disabled={activeTab === TABS_ORDER[0]}
+                >
+                  <ArrowLeft aria-hidden="true" />
+                  Back
+                </button>
+                <button
+                  type="button"
+                  className="pk-btn"
+                  onClick={handleNext}
+                  disabled={activeIndex === TABS_ORDER.length - 1}
+                >
                   Next
                 </button>
-              )}
-              {/* Saving is reachable from every step, not just the last one:
-                  most edits touch one step, and walking the whole wizard to
-                  commit them was the slow part. `handleSaveNow` validates the
-                  steps you haven't visited before committing, so an early save
-                  can't push through data a later step would have rejected. */}
-              <button
-                type="button"
-                className="btn primary"
-                onClick={handleSaveNow}
-                disabled={isPendingUpdateMember || !hasChanges}
-                title={hasChanges ? undefined : 'Nothing has changed yet'}
-              >
-                {isPendingUpdateMember ? 'Saving…' : 'Save changes'}
-              </button>
+                {/* Saving is reachable from every step, not just the last one:
+                    most edits touch one step. `handleSaveNow` validates the
+                    steps you haven't visited before committing, so an early
+                    save can't push through data a later step would reject. */}
+                <button
+                  type="button"
+                  className="pk-btn primary pep-save"
+                  onClick={handleSaveNow}
+                  disabled={isPendingUpdateMember || !hasChanges}
+                  title={hasChanges ? undefined : 'Nothing has changed yet'}
+                >
+                  <Check aria-hidden="true" />
+                  {isPendingUpdateMember ? 'Saving…' : 'Save changes'}
+                </button>
+              </div>
             </div>
             <AlertConfirm {...discardConfirmProps} />
           </>

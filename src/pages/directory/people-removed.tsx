@@ -78,7 +78,19 @@ export const timeLeft = (until: Date | null, now: Date = new Date()): string => 
 const when = (date: Date | null) =>
   date ? date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—';
 
-const RemovedPeople = ({ canRestore }: { canRestore: boolean }) => {
+/** `kit` is Admin › People's look (the owner's prototype, 9 Oct 2026):
+    Person / Had role / Removed / Restore in the People kit's card. Directory ›
+    People leaves it unset and keeps the table it always had. Data, actions
+    and dialogs are the same in both. */
+export type RemovedPeopleVariant = 'directory' | 'kit';
+
+const RemovedPeople = ({
+  canRestore,
+  variant = 'directory',
+}: {
+  canRestore: boolean;
+  variant?: RemovedPeopleVariant;
+}) => {
   const queryClient = useQueryClient();
   const [restoring, setRestoring] = useState<RemovedPerson | null>(null);
   /* The server's offer of a different extension, when it has made one. The
@@ -145,83 +157,193 @@ const RemovedPeople = ({ canRestore }: { canRestore: boolean }) => {
     },
   });
 
+  /* The server refuses once the window has passed, so the button says so
+     instead of offering it. Shared by both layouts. */
+  const restoreButton = (row: RemovedPerson) => {
+    const passed = Boolean(row.restoreUntil && row.restoreUntil.getTime() <= Date.now());
+    return (
+      <Button
+        type="button"
+        size="sm"
+        variant="primary"
+        disabled={passed}
+        title={passed ? 'Restore window has passed' : `Restore ${row.name}`}
+        aria-label={
+          passed ? `Restore ${row.name}: restore window has passed` : `Restore ${row.name}`
+        }
+        onClick={() => setRestoring(row)}
+      >
+        <Ic n="refresh" size={12} />
+        {passed ? 'Window passed' : 'Restore'}
+      </Button>
+    );
+  };
+
+  const intro = `People removed in the last ${windowHours} hours. Restore brings back their extension, e-mail and role. Call routing that pointed at them is not put back.`;
+
+  const kitTable = (
+    <>
+      <p className="ppl-hint">{intro}</p>
+      <div className="pk-card ppl-listcard">
+        <div className="pk-tblwrap" data-people-scroll>
+          <table className="pk-tbl ppl-tbl">
+            <thead>
+              <tr>
+                <th>Person</th>
+                <th>Had role</th>
+                <th className="ppl-hide-sm">Removed</th>
+                <th className="ppl-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {isLoading ? (
+                <tr>
+                  <td colSpan={4} className="ppl-msg">
+                    Loading removed people…
+                  </td>
+                </tr>
+              ) : isError ? (
+                <tr>
+                  <td colSpan={4} className="ppl-msg">
+                    Could not load removed people. Only an administrator can see this list.
+                  </td>
+                </tr>
+              ) : rows.length ? (
+                rows.map((row) => {
+                  const sub = [row.extension ? `Ext ${row.extension}` : '', row.email]
+                    .filter(Boolean)
+                    .join(' · ');
+                  return (
+                    <tr key={row.uuid}>
+                      <td>
+                        <div className="pk-who">
+                          <span className="pk-av" aria-hidden="true">
+                            {row.name
+                              .split(/\s+/)
+                              .filter(Boolean)
+                              .slice(0, 2)
+                              .map((part) => part[0]?.toUpperCase() || '')
+                              .join('')}
+                          </span>
+                          <div className="ppl-whotext">
+                            <b className="ppl-name">{row.name}</b>
+                            {sub ? (
+                              <span className="ppl-sub" title={sub}>
+                                {sub}
+                              </span>
+                            ) : null}
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <span className="pk-tag">{row.roleLabel}</span>
+                      </td>
+                      <td className="ppl-hide-sm">
+                        <span className="ppl-cell2">
+                          <span>{when(row.removedAt)}</span>
+                          <span
+                            className="ppl-sub"
+                            title={row.restoreUntil ? `Until ${when(row.restoreUntil)}` : undefined}
+                          >
+                            {timeLeft(row.restoreUntil) === 'expired'
+                              ? 'Restore window has passed'
+                              : `Restore within ${timeLeft(row.restoreUntil)}`}
+                          </span>
+                        </span>
+                      </td>
+                      <td className="ppl-right">{canRestore ? restoreButton(row) : null}</td>
+                    </tr>
+                  );
+                })
+              ) : (
+                <tr>
+                  <td colSpan={4}>
+                    <div className="pk-empty">
+                      <Ic n="users" size={28} />
+                      <b>Nobody removed</b>
+                      <span>
+                        Nobody has been removed in the last {windowHours} hours. Removed people
+                        appear here, and can be restored.
+                      </span>
+                    </div>
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </>
+  );
+
   return (
     <>
-      <p style={{ fontSize: 12, color: 'var(--ink-3)', padding: '10px 12px 0' }}>
-        People removed in the last {windowHours} hours. Restore brings back their extension,
-        e-mail and role. Call routing that pointed at them is not put back.
-      </p>
-      <table>
-        <thead>
-          <tr>
-            <th>Person</th>
-            <th>Role</th>
-            <th>Extension</th>
-            <th>Removed</th>
-            <th>Restore within</th>
-            <th>Action</th>
-          </tr>
-        </thead>
-        <tbody>
-          {isLoading ? (
-            <EmptyRow span={6} message="Loading removed people…" />
-          ) : isError ? (
-            <EmptyRow
-              span={6}
-              message="Could not load removed people. Only an administrator can see this list."
-            />
-          ) : rows.length ? (
-            rows.map((row) => (
-              <tr key={row.uuid}>
-                <td>
-                  <span className="flex items-center gap-2.5">
-                    <CustomAvatar name={row.name} size="30" />
-                    <span style={{ minWidth: 0 }}>
-                      <span style={{ fontWeight: 700, display: 'block' }}>{row.name}</span>
-                      {row.email ? (
-                        <span style={{ fontSize: 11, color: 'var(--ink-4)' }}>{row.email}</span>
-                      ) : null}
-                    </span>
-                  </span>
-                </td>
-                <td>{row.roleLabel}</td>
-                <td className="num">{row.extension || '—'}</td>
-                <td>{when(row.removedAt)}</td>
-                <td title={row.restoreUntil ? `Until ${when(row.restoreUntil)}` : undefined}>
-                  {timeLeft(row.restoreUntil)}
-                </td>
-                <td>
-                  {canRestore ? (
-                    (() => {
-                      /* The server refuses once the window has passed, so the
-                         button says so instead of offering it. */
-                      const passed = Boolean(row.restoreUntil && row.restoreUntil.getTime() <= Date.now());
-                      return (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="primary"
-                          disabled={passed}
-                          title={passed ? 'Restore window has passed' : `Restore ${row.name}`}
-                          aria-label={passed ? `Restore ${row.name}: restore window has passed` : `Restore ${row.name}`}
-                          onClick={() => setRestoring(row)}
-                        >
-                          <Ic n="refresh" size={12} />
-                          {passed ? 'Window passed' : 'Restore'}
-                        </Button>
-                      );
-                    })()
-                  ) : (
-                    <span style={{ color: 'var(--ink-4)' }}>—</span>
-                  )}
-                </td>
+      {variant === 'kit' ? (
+        kitTable
+      ) : (
+        <>
+          <p style={{ fontSize: 12, color: 'var(--ink-3)', padding: '10px 12px 0' }}>
+            People removed in the last {windowHours} hours. Restore brings back their extension,
+            e-mail and role. Call routing that pointed at them is not put back.
+          </p>
+          <table>
+            <thead>
+              <tr>
+                <th>Person</th>
+                <th>Role</th>
+                <th>Extension</th>
+                <th>Removed</th>
+                <th>Restore within</th>
+                <th>Action</th>
               </tr>
-            ))
-          ) : (
-            <EmptyRow span={6} message={`Nobody has been removed in the last ${windowHours} hours.`} />
-          )}
-        </tbody>
-      </table>
+            </thead>
+            <tbody>
+              {isLoading ? (
+                <EmptyRow span={6} message="Loading removed people…" />
+              ) : isError ? (
+                <EmptyRow
+                  span={6}
+                  message="Could not load removed people. Only an administrator can see this list."
+                />
+              ) : rows.length ? (
+                rows.map((row) => (
+                  <tr key={row.uuid}>
+                    <td>
+                      <span className="flex items-center gap-2.5">
+                        <CustomAvatar name={row.name} size="30" />
+                        <span style={{ minWidth: 0 }}>
+                          <span style={{ fontWeight: 700, display: 'block' }}>{row.name}</span>
+                          {row.email ? (
+                            <span style={{ fontSize: 11, color: 'var(--ink-4)' }}>{row.email}</span>
+                          ) : null}
+                        </span>
+                      </span>
+                    </td>
+                    <td>{row.roleLabel}</td>
+                    <td className="num">{row.extension || '—'}</td>
+                    <td>{when(row.removedAt)}</td>
+                    <td title={row.restoreUntil ? `Until ${when(row.restoreUntil)}` : undefined}>
+                      {timeLeft(row.restoreUntil)}
+                    </td>
+                    <td>
+                      {canRestore ? (
+                        restoreButton(row)
+                      ) : (
+                        <span style={{ color: 'var(--ink-4)' }}>—</span>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                <EmptyRow
+                  span={6}
+                  message={`Nobody has been removed in the last ${windowHours} hours.`}
+                />
+              )}
+            </tbody>
+          </table>
+        </>
+      )}
 
       <AlertConfirm
         {...{

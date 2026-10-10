@@ -35,15 +35,13 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { KeyRound, LayoutTemplate, ShieldCheck, UserPlus } from 'lucide-react';
+import { AlertTriangle, KeyRound, LayoutGrid, ShieldCheck, User } from 'lucide-react';
 
-import CustomSelect from '@/components/custom/custom-select';
 import Loader from '@/components/custom/loader';
-import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
+import { PkHead, PkNote, PkPage } from '@/components/mcm/people-kit';
 import { PERMISSIONS_ARE_CHECKED_NOTE } from '@/lib/server-enforcement-truth';
-import { Button } from '@/components/ui/button';
-import { AdminPage } from '@/pages/admin-settings/page-shell';
 import { AreaNav } from '@/pages/admin-settings/roles/area-nav';
+import { EnforcementNote, PaxCard, PaxRow } from '@/pages/admin-settings/roles/access-control/access-parts';
 import { extractPlanFeatures, useCompanyFeatures } from '@/hooks/rbac';
 import { handleAlert } from '@/lib/utils';
 import {
@@ -271,141 +269,165 @@ const DefaultPermissionsPage = () => {
 
   const loading = rolesLoading || storedLoading;
 
+  /* The line under the picker: what the chosen role is for. Taken from the
+     kind of person its name means where it means one, otherwise from the
+     role's own description; nothing is said about a role we cannot read. */
+  const chosenPlatformRole = (roles as PlatformRole[]).find((role) => roleIdOf(role) === chosenRole) || null;
+  const chosenTier = chosenPlatformRole ? tierForRoleName(chosenPlatformRole.name) : null;
+  const chosenReason = chosenTier
+    ? `${tierInfo(chosenTier).label}: ${tierInfo(chosenTier).description}`
+    : String(chosenPlatformRole?.description || '').trim();
+
   return (
-    <AdminPage
-      section="People"
-      title="Default permissions"
-      description="Step 3 of three. What each kind of person should be able to do on their first day, and why. Write a recommendation down as a role, then pick it when adding people."
-      actions={<AreaNav current="/admin-settings/default-permissions" />}
-    >
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3">
-        {loading ? (
+    <PkPage testId="default-permissions-page">
+      <PkHead
+        eyebrow="People"
+        title="Default permissions"
+        sub="Step 3 of three. What each kind of person should be able to do on their first day, and why. Write a recommendation down as a role, then pick it when adding people."
+        actions={<AreaNav current="/admin-settings/default-permissions" />}
+      />
+
+      {loading ? (
+        <div className="pax-loading">
           <Loader />
-        ) : (
-          <>
-            {/* Said outright rather than left to the greyed-out buttons. With
-                the read failed, both pickers below are showing their empty
-                defaults — no role chosen, no templates — and an admin who
-                cannot tell that from "nothing is set up yet" would reasonably
-                set them again. */}
-            {storedFailed ? (
-              <SettingCard
-                title="Your company settings could not be loaded"
-                description="Nothing has been changed or lost. Reload the page and your choices will appear."
+        </div>
+      ) : (
+        <>
+          {/* Said outright rather than left to the greyed-out buttons. With
+              the read failed, both pickers below are showing their empty
+              defaults — no role chosen, no templates — and an admin who
+              cannot tell that from "nothing is set up yet" would reasonably
+              set them again. */}
+          {storedFailed ? (
+            <PkNote tone="bad" testId="default-permissions-load-failed">
+              <b>Your company settings could not be loaded.</b> Nothing has been changed or lost.
+              Reload the page and your choices will appear. Saving is switched off until it loads
+              {gate.reason ? <> — {gate.reason}</> : '.'}
+            </PkNote>
+          ) : null}
+
+          <PaxCard
+            icon={<User aria-hidden="true" />}
+            title="Which role a new person starts on"
+            sub="Choose one here and it is filled in on the Add person form, with your reason shown beside it. Leave it empty and the form falls back to the narrowest role on the account rather than to nothing — but a fallback is a guess, and this is the answer."
+            aside={
+              <button
+                type="button"
+                className="pk-btn primary sm"
+                disabled={gate.disabled}
+                title={gate.reason ?? undefined}
+                onClick={() => persistChosenRole(chosenRole)}
               >
-                <SettingRow
-                  label="Saving is switched off until it loads"
-                  description={gate.reason ?? undefined}
-                />
-              </SettingCard>
-            ) : null}
-
-            <SettingCard
-              title="Which role a new person starts on"
-              icon={<UserPlus className="h-4 w-4" />}
-              description="Choose one here and it is filled in on the Add person form, with your reason shown beside it. Leave it empty and the form falls back to the narrowest role on the account rather than to nothing — but a fallback is a guess, and this is the answer."
-              aside={
-                <Button
-                  type="button"
-                  variant="primary"
-                  disabled={gate.disabled}
-                  title={gate.reason ?? undefined}
-                  onClick={() => persistChosenRole(chosenRole)}
-                >
-                  {savingCompany ? 'Saving…' : 'Save'}
-                </Button>
-              }
-            >
-              <SettingRow
-                label="Role for a new person"
-                description="Filled in on the Add person form, along with a line saying what that role allows and a caution when it reaches past the person holding it. Whoever is adding somebody can still change it before saving, so this is a starting point rather than a restriction. An administrator is never filled in automatically — that is always a decision somebody makes on purpose."
+                {savingCompany ? 'Saving…' : 'Save'}
+              </button>
+            }
+          >
+            <div className="pax-row">
+              <label className="pax-label" htmlFor="pax-new-person-role">
+                Role for a new person
+              </label>
+              <p className="pax-hint pax-hint-above">
+                Filled in on the Add person form, along with a line saying what that role allows and a
+                caution when it reaches past the person holding it. Whoever is adding somebody can still
+                change it before saving, so this is a starting point rather than a restriction. An
+                administrator is never filled in automatically — that is always a decision somebody
+                makes on purpose.
+              </p>
+              <select
+                id="pax-new-person-role"
+                className="pax-inp"
+                value={chosen ? chosenRole : ''}
+                onChange={(event) => setChosenRole(event.target.value)}
               >
-                <CustomSelect
-                  options={roleOptions}
-                  value={chosen}
-                  isClearable
-                  placeholder="Not chosen — the form falls back to the narrowest role"
-                  handleChange={(option: any) => setChosenRole(String(option?.value || ''))}
-                />
-              </SettingRow>
-            </SettingCard>
+                <option value="">Not chosen — the form falls back to the narrowest role</option>
+                {roleOptions.map((option) => (
+                  <option key={option.value || option.label} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              {chosen && chosenReason ? <p className="pax-hint">{chosenReason}</p> : null}
+            </div>
+          </PaxCard>
 
-            <SettingCard
-              title="Which settings template a role starts with"
-              icon={<LayoutTemplate className="h-4 w-4" />}
-              description="Pick a template for a role and every person added on that role starts with its settings — call recording, hours, display number and the rest — instead of the platform defaults. Templates are made under People › User settings templates. A person's own settings can still be changed afterwards."
-              aside={
-                <Button
-                  type="button"
-                  variant="primary"
-                  disabled={gate.disabled}
-                  title={gate.reason ?? undefined}
-                  onClick={persistRoleTemplates}
-                >
-                  {savingCompany ? 'Saving…' : 'Save templates'}
-                </Button>
-              }
-            >
-              {templateOptions.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  No templates yet. Make one under People › User settings templates and it can be chosen here.
-                </p>
-              ) : (
-                (roles as PlatformRole[]).map((role) => {
-                  const id = roleIdOf(role);
-                  const current = templateOptions.find((option) => option.value === roleTemplates[id]) || null;
-                  return (
-                    <SettingRow
-                      key={id}
-                      label={`${role?.name || 'Unnamed role'}${isSystemRole(role) ? ' (system)' : ''}`}
-                      description={current ? `New people on this role start with "${current.label}".` : 'No template: new people on this role get the platform defaults.'}
-                    >
-                      <CustomSelect
-                        options={templateOptions}
-                        value={current}
-                        isClearable
-                        placeholder="No template"
-                        handleChange={(option: any) =>
-                          setRoleTemplates((prev) => setRoleTemplate(prev, id, option?.value ? String(option.value) : ''))
-                        }
-                      />
-                    </SettingRow>
-                  );
-                })
-              )}
-            </SettingCard>
-
-            <SettingCard
-              title="What each kind of person should get"
-              icon={<ShieldCheck className="h-4 w-4" />}
-              description="Six kinds of person, worked out from your plan. Each one lists what it is given and what is deliberately held back, with the reason."
-              status="active"
-              note={
-                <>
-                  {PERMISSIONS_ARE_CHECKED_NOTE} A permission still applies to the whole company:
-                  there is no column here for which office or team somebody looks after, so a
-                  manager&rsquo;s permissions reach every team. Admin scope, next door, is where
-                  that half lives.
-                </>
-              }
-            >
-              {defaults.map(({ tier, info, result }) => {
-                const existing = roleForTier.get(tier);
-                const differences = existing
-                  ? comparePermissions(extractPlanFeatures(existing.permission), result.permission)
-                  : [];
-                const extra = differences.filter((item) => item.kind === 'extra').length;
-                const missing = differences.filter((item) => item.kind === 'missing').length;
-                const isOpen = openTier === tier;
-
+          <PaxCard
+            icon={<LayoutGrid aria-hidden="true" />}
+            title="Which settings template a role starts with"
+            sub="Pick a template for a role and every person added on that role starts with its settings — call recording, hours, display number and the rest — instead of the platform defaults. Templates are made under People › User settings templates. A person's own settings can still be changed afterwards."
+            aside={
+              <button
+                type="button"
+                className="pk-btn primary sm"
+                disabled={gate.disabled}
+                title={gate.reason ?? undefined}
+                onClick={persistRoleTemplates}
+              >
+                {savingCompany ? 'Saving…' : 'Save templates'}
+              </button>
+            }
+          >
+            {templateOptions.length === 0 ? (
+              <PkNote tone="warn" icon={<AlertTriangle aria-hidden="true" />}>
+                No templates yet. Make one under People › User settings templates and it can be chosen here.
+              </PkNote>
+            ) : (
+              (roles as PlatformRole[]).map((role) => {
+                const id = roleIdOf(role);
+                const name = `${role?.name || 'Unnamed role'}${isSystemRole(role) ? ' (system)' : ''}`;
+                const current = templateOptions.find((option) => option.value === roleTemplates[id]) || null;
                 return (
-                  <SettingRow
-                    key={tier}
-                    label={info.label}
-                    description={
-                      <>
+                  <PaxRow
+                    key={id}
+                    label={name}
+                    desc={current ? `New people on this role start with "${current.label}".` : 'No template: new people on this role get the platform defaults.'}
+                    control={
+                      <select
+                        className="pax-inp pax-tpl"
+                        aria-label={`Settings template for ${name}`}
+                        value={current ? current.value : ''}
+                        onChange={(event) =>
+                          setRoleTemplates((prev) => setRoleTemplate(prev, id, event.target.value ? String(event.target.value) : ''))
+                        }
+                      >
+                        <option value="">No template</option>
+                        {templateOptions.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    }
+                  />
+                );
+              })
+            )}
+          </PaxCard>
+
+          <PaxCard
+            icon={<ShieldCheck aria-hidden="true" />}
+            title="What each kind of person should get"
+            badge="active"
+            sub="Six kinds of person, worked out from your plan. Each one lists what it is given and what is deliberately held back, with the reason."
+          >
+            {defaults.map(({ tier, info, result }) => {
+              const existing = roleForTier.get(tier);
+              const differences = existing
+                ? comparePermissions(extractPlanFeatures(existing.permission), result.permission)
+                : [];
+              const extra = differences.filter((item) => item.kind === 'extra').length;
+              const missing = differences.filter((item) => item.kind === 'missing').length;
+              const isOpen = openTier === tier;
+
+              return (
+                <PaxRow
+                  key={tier}
+                  label={info.label}
+                  desc={
+                    <>
+                      <p>
                         {info.description} <strong>{info.boundary}</strong>
-                        <br />
+                      </p>
+                      <p>
                         {result.granted} of {result.total} things your plan offers.{' '}
                         {existing ? (
                           differences.length === 0 ? (
@@ -423,96 +445,99 @@ const DefaultPermissionsPage = () => {
                         ) : (
                           <>You have no role for this kind of person yet.</>
                         )}
-                      </>
-                    }
-                    control={
-                      <div className="flex flex-col gap-2 sm:flex-row">
-                        <Button
-                          type="button"
-                          variant="transparent"
-                          onClick={() => setOpenTier(isOpen ? null : tier)}
-                        >
-                          {isOpen ? 'Hide the reasons' : 'Why this split'}
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="primary"
-                          disabled={writingRole || result.total === 0}
-                          onClick={() => applyDefault(tier)}
-                        >
-                          {existing && !isSystemRole(existing) ? 'Update this role' : 'Create role'}
-                        </Button>
+                      </p>
+                    </>
+                  }
+                  control={
+                    <>
+                      <button
+                        type="button"
+                        className="pk-btn sm"
+                        aria-expanded={isOpen}
+                        onClick={() => setOpenTier(isOpen ? null : tier)}
+                      >
+                        {isOpen ? 'Hide the reasons' : 'Why this split'}
+                      </button>
+                      <button
+                        type="button"
+                        className="pk-btn primary sm"
+                        disabled={writingRole || result.total === 0}
+                        onClick={() => applyDefault(tier)}
+                      >
+                        {existing && !isSystemRole(existing) ? 'Update this role' : 'Create role'}
+                      </button>
+                    </>
+                  }
+                >
+                  {isOpen ? (
+                    <div className="pax-reasons">
+                      <div>
+                        <h4>What they are given</h4>
+                        {result.allowed.map((rule) => (
+                          <p key={rule.id}>
+                            <b>{rule.title}.</b> {rule.why}
+                          </p>
+                        ))}
                       </div>
-                    }
-                  >
-                    {isOpen ? (
-                      <div className="flex flex-col gap-4 text-sm">
-                        <div className="flex flex-col gap-2">
-                          <p className="font-semibold text-gray-900">What they are given</p>
-                          {result.allowed.map((rule) => (
-                            <p key={rule.id} className="text-gray-700">
-                              <span className="font-medium text-gray-900">{rule.title}.</span>{' '}
-                              {rule.why}
+
+                      {result.withheld.length > 0 ? (
+                        <div>
+                          <h4>What is held back, and why</h4>
+                          {result.withheld.map((rule) => (
+                            <p key={rule.id}>
+                              <b>{rule.title}.</b> {rule.why}
                             </p>
                           ))}
                         </div>
+                      ) : null}
 
-                        {result.withheld.length > 0 ? (
-                          <div className="flex flex-col gap-2">
-                            <p className="font-semibold text-gray-900">
-                              What is held back, and why
-                            </p>
-                            {result.withheld.map((rule) => (
-                              <p key={rule.id} className="text-gray-700">
-                                <span className="font-medium text-gray-900">{rule.title}.</span>{' '}
-                                {rule.why}
-                              </p>
-                            ))}
-                          </div>
-                        ) : null}
+                      {result.undecided.length > 0 ? (
+                        <div>
+                          <h4>Not decided here</h4>
+                          <p>
+                            Your plan includes {result.undecided.length} thing
+                            {result.undecided.length === 1 ? '' : 's'} these rules do not
+                            recognise, so {result.undecided.length === 1 ? 'it is' : 'they are'}{' '}
+                            switched off rather than guessed at. Turn{' '}
+                            {result.undecided.length === 1 ? 'it' : 'them'} on by hand on the
+                            Roles screen if this kind of person needs{' '}
+                            {result.undecided.length === 1 ? 'it' : 'them'}:{' '}
+                            {result.undecided.join(', ')}.
+                          </p>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </PaxRow>
+              );
+            })}
+          </PaxCard>
 
-                        {result.undecided.length > 0 ? (
-                          <div className="flex flex-col gap-2">
-                            <p className="font-semibold text-gray-900">Not decided here</p>
-                            <p className="text-gray-700">
-                              Your plan includes {result.undecided.length} thing
-                              {result.undecided.length === 1 ? '' : 's'} these rules do not
-                              recognise, so {result.undecided.length === 1 ? 'it is' : 'they are'}{' '}
-                              switched off rather than guessed at. Turn{' '}
-                              {result.undecided.length === 1 ? 'it' : 'them'} on by hand on the
-                              Roles screen if this kind of person needs{' '}
-                              {result.undecided.length === 1 ? 'it' : 'them'}:{' '}
-                              {result.undecided.join(', ')}.
-                            </p>
-                          </div>
-                        ) : null}
-                      </div>
-                    ) : null}
-                  </SettingRow>
-                );
-              })}
-            </SettingCard>
+          <EnforcementNote
+            note={PERMISSIONS_ARE_CHECKED_NOTE}
+            tail={
+              <>
+                A permission still applies to the whole company: there is no column here for which
+                office or team somebody looks after, so a manager&rsquo;s permissions reach every team.
+                Admin scope, next door, is where that half lives.
+              </>
+            }
+          />
 
-            <SettingCard
-              title="What a role cannot say here"
-              icon={<KeyRound className="h-4 w-4" />}
-              description="Some things belong to one named person rather than to their role, because one person needs them and the rest of the team does not. A person record here has nowhere to keep them."
-              status="coming-soon"
-              note="Coming soon. They are listed here so nobody spends an afternoon looking for a switch that is not there. Each one needs a place on the person record before it can be set at all."
-            >
-              {PER_PERSON_GAPS.map((gap) => (
-                <SettingRow
-                  key={gap.id}
-                  label={gap.label}
-                  description={gap.why}
-                  status="coming-soon"
-                />
-              ))}
-            </SettingCard>
-          </>
-        )}
-      </div>
-    </AdminPage>
+          <PaxCard
+            icon={<KeyRound aria-hidden="true" />}
+            title="What a role cannot say here"
+            badge="soon"
+            sub="Some things belong to one named person rather than to their role, because one person needs them and the rest of the team does not. A person record here has nowhere to keep them."
+            foot="Coming soon. They are listed here so nobody spends an afternoon looking for a switch that is not there. Each one needs a place on the person record before it can be set at all."
+          >
+            {PER_PERSON_GAPS.map((gap) => (
+              <PaxRow key={gap.id} label={gap.label} badge="soon" desc={gap.why} />
+            ))}
+          </PaxCard>
+        </>
+      )}
+    </PkPage>
   );
 };
 

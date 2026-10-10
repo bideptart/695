@@ -214,6 +214,9 @@ export type DialpadSession = {
       without one, or the lead is simply retried by the campaign's ordinary
       rule and the promise is lost (src/lib/campaign-callback.ts). */
   callbackScheduledAt?: string | null;
+  /** The agent pressed Callback during the call (the campaign call screen's
+      dock): the wrap-up opens with the callback booking already open. */
+  callbackRequested?: boolean;
   /** Who the booked callback belongs to: the agent who booked it, or anyone
       on the team. Recorded on the reminder task. */
   callbackOwner?: 'ME' | 'ANYONE';

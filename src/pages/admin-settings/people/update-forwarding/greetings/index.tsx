@@ -54,14 +54,12 @@ const GreetingNotification = ({ customClass }: any) => {
   }[];
 
   return (
-    <section className="mcm-fsec">
-      <div className="mcm-fsec-h">
-        <div className="mcm-fsec-t">Media</div>
-        <div className="mcm-fsec-d">
-          The audio callers hear on this extension. Anything left unset falls back to the account
-          default.
-        </div>
-      </div>
+    <section className="pep-sec">
+      <h3>Media</h3>
+      <p className="pep-sec-d">
+        The audio callers hear on this extension. Anything left unset falls back to the account
+        default.
+      </p>
       <CommonGreetingNotification
         {...{ mediaOptionsGreetingNotifications, optionsData }}
         customClass={customClass}

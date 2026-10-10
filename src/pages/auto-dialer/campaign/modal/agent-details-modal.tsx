@@ -56,7 +56,7 @@ const AgentDetailsModal = ({
   const handleClose = () => setModalState({ open: false, data: [], type: null });
   return (
     <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className="w-1/2 p-3 max-h-[99%] overflow-y-auto" showCloseButton={false}>
+      <DialogContent className="w-[min(640px,calc(100vw-32px))] p-3 max-h-[99%] overflow-y-auto" showCloseButton={false}>
         <div className="flex flex-col gap-1.5  text-900/80">
           <div className="font-semibold truncate text-md flex items-center justify-between">
             {type || 'Total Members'}

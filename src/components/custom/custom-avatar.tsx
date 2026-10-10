@@ -3,7 +3,6 @@ import { darkenColor, getEnv, lightenColorWithAlpha, stringToColour } from '@/li
 import { useEffect, useMemo, useState } from 'react';
 import { useUser } from '@/hooks/use-user';
 import BusyImage from '@/assets/images/status/busy.png';
-import DNDImage from '@/assets/images/status/do-not-disturb.png';
 import CustomTooltip from './custom-tooltip';
 import UserLoginActivityModal from './userLoginActivityModal';
 import LightBoxPreview from '@/pages/messenger/chat/message-item/lightbox-preview';
@@ -58,9 +57,28 @@ const getCachedAvatarObjectUrl = async (apiMediaUrl: string) => {
   return request;
 };
 
+/* Do Not Disturb: a red disc with a white bar - the sign people know from
+   Teams and Slack. The old orange-to-yellow icon read as a small orange dot at
+   this size, next to the green of Available (owner, 9 Oct 2026). The bar is
+   what tells it apart from the plain red dot of a call in progress. */
+export const DndDot = ({ size = 10 }: { size?: number }) => (
+  <span
+    role="img"
+    aria-label="Do not disturb"
+    data-status="dnd"
+    className="relative inline-flex shrink-0 items-center justify-center rounded-full bg-red-600 ring-1 ring-white"
+    style={{ width: size, height: size }}
+  >
+    <span
+      className="block rounded-full bg-white"
+      style={{ width: Math.max(4, Math.round(size * 0.55)), height: Math.max(1.5, size * 0.16) }}
+    />
+  </span>
+);
+
 export const statusImageLookup: any = {
   busy: <img src={BusyImage} alt="BusyImage" className="w-2.5 h-2.5" />,
-  dnd: <img src={DNDImage} alt="DNDImage" className="w-2.5 h-2.5" />,
+  dnd: <DndDot size={10} />,
   online: <div className="w-2 h-2 rounded-full bg-green-500" />,
   offline: <div className="w-2 h-2 rounded-full bg-gray-500" />,
   call: <div className="w-2 h-2 rounded-full bg-red-500" />,
@@ -81,6 +99,11 @@ interface AvatarProps {
      details got a full-screen photo and had to dismiss it and click again. */
   disablePreview?: boolean;
   textClass?: string;
+  /* Your own avatar only: Do Not Disturb that the presence broadcast does not
+     carry - the My Phone switch or the schedule in force (hooks/use-my-dnd).
+     When set, the dot reads Do Not Disturb and this is its tooltip. A call in
+     progress still shows as a call. */
+  dndNote?: string | null;
 }
 const CustomAvatar = ({
   name = '',
@@ -93,6 +116,7 @@ const CustomAvatar = ({
   isActivityInfo = true,
   disablePreview = false,
   textClass,
+  dndNote = null,
 }: AvatarProps) => {
   const { usersOnlineStatus, liveCalls, eventLiveCallsData } = useSocketEvents();
   const liveCallsData = getMonitoringLiveCalls(liveCalls, eventLiveCallsData);
@@ -184,7 +208,13 @@ const CustomAvatar = ({
 
   const isOnline = Boolean(activeUser?.online);
   const userStatus = String(activeUser?.status || '').toLowerCase();
-  const status = isOnCall ? 'call' : isOnline ? userStatus || 'online' : 'offline';
+  const status = isOnCall
+    ? 'call'
+    : isOnline
+      ? dndNote
+        ? 'dnd'
+        : userStatus || 'online'
+      : 'offline';
 
   const NAME = name;
   const nameColour = stringToColour(NAME);
@@ -256,7 +286,7 @@ const CustomAvatar = ({
             <CustomTooltip
               text={
                 <div className={status === 'dnd' ? '' : 'capitalize'}>
-                  {status === 'dnd' ? 'DND' : status}
+                  {status === 'dnd' ? dndNote || 'DND' : status}
                 </div>
               }
             >

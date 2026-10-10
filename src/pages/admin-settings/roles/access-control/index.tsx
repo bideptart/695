@@ -25,13 +25,14 @@
 
 import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Compass, Layers, Users } from 'lucide-react';
+import { AlertTriangle, ChevronRight, Compass, Layers, Users } from 'lucide-react';
 
-import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
-import { Button } from '@/components/ui/button';
-import { AdminPage } from '@/pages/admin-settings/page-shell';
+import { PkHead, PkNote, PkPage } from '@/components/mcm/people-kit';
 import { ACCESS_STEPS, AreaNav, MATRIX_PATH } from '@/pages/admin-settings/roles/area-nav';
+import { PaxCard, PaxRow } from '@/pages/admin-settings/roles/access-control/access-parts';
 import { SCOPE_LABEL, TIER_ORDER, tierInfo } from '@/lib/role-permission-defaults';
+
+const HERE = '/admin-settings/access-control';
 
 /** What each step decides, and what goes wrong when it is skipped. */
 const STEP_NOTES: Record<string, { decides: string; ifSkipped: string }> = {
@@ -62,108 +63,114 @@ const AccessControlPage = () => {
   const tiers = useMemo(() => TIER_ORDER.map((tier) => tierInfo(tier)), []);
 
   return (
-    <AdminPage
-      section="People"
-      title="How access works"
-      description="Who can do what, in three steps. Start here, then work down: the later steps assume the earlier ones have been answered."
-      actions={<AreaNav current="/admin-settings/access-control" />}
-    >
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3">
-        <SettingCard
-          title="The three steps, in order"
-          icon={<Compass className="h-4 w-4" />}
-          description="Access is one decision made in three places. Doing them out of order still works, but each one is easier once the one above it is settled. Only Roles is in the sidebar; the strip at the top of each step leads to the others."
-        >
-          {ACCESS_STEPS.map((item) => {
-            const note = STEP_NOTES[item.path];
-            const here = item.path === '/admin-settings/access-control';
-            return (
-              <SettingRow
-                key={item.path}
-                label={`Step ${item.step} — ${item.title}`}
-                description={
-                  <>
-                    <strong>Decides:</strong> {note.decides} <br />
-                    <strong>If it is skipped:</strong> {note.ifSkipped}
-                  </>
-                }
-                control={
-                  here ? (
-                    <span className="text-xs font-semibold text-primary">You are here</span>
-                  ) : (
-                    <Button type="button" variant="transparent" onClick={() => navigate(item.path)}>
-                      Open <ArrowRight className="ml-1 h-3.5 w-3.5" />
-                    </Button>
-                  )
-                }
-              />
-            );
-          })}
-        </SettingCard>
+    <PkPage testId="access-control-page">
+      <PkHead
+        eyebrow="People"
+        title="How access works"
+        sub="Who can do what, in three steps. Start here, then work down: the later steps assume the earlier ones have been answered."
+        actions={<AreaNav current={HERE} />}
+      />
 
-        <SettingCard
-          title="Step 1 — the kinds of person"
-          icon={<Users className="h-4 w-4" />}
-          description="Each name says how far that kind of person reaches, not how senior they are. Somebody who runs two groups and somebody who runs the company do the same sorts of thing to different sets of people."
-          status="coming-soon"
-          note={
-            <>
-              <strong>Reach is worked out but not yet enforced.</strong> The server derives it from
-              the role on every request that acts on a person — a Location admin reaches their
-              locations, a Group admin the groups they manage, a Supervisor the groups they belong
-              to — and then, today, lets the request through anyway and only writes down what it
-              would have refused. Measured on the live API server on 21 September 2026. The Admin
-              scope screen shows each administrator&rsquo;s reach and lets the owner narrow it or
-              widen it to every office. The permissions themselves decide what a person sees inside
-              this app, and there the server does check.
-            </>
-          }
-          aside={
-            <Button type="button" variant="primary" onClick={() => navigate(MATRIX_PATH)}>
-              See the full table
-            </Button>
-          }
-        >
-          {tiers.map((tier) => (
-            <SettingRow
-              key={tier.tier}
-              label={tier.label}
-              description={
+      <PaxCard
+        icon={<Compass aria-hidden="true" />}
+        title="The three steps, in order"
+        sub="Access is one decision made in three places. Doing them out of order still works, but each one is easier once the one above it is settled. Only Roles is in the sidebar; the strip at the top of each step leads to the others."
+      >
+        {ACCESS_STEPS.map((item) => {
+          const note = STEP_NOTES[item.path];
+          const here = item.path === HERE;
+          return (
+            <PaxRow
+              key={item.path}
+              label={`Step ${item.step} — ${item.title}`}
+              desc={
                 <>
-                  <strong>Reaches: {SCOPE_LABEL[tier.scope].toLowerCase()}.</strong>{' '}
-                  {tier.description}
+                  <p className="pax-lead">
+                    <b>Decides:</b> {note.decides}
+                  </p>
+                  <p>
+                    <b>If it is skipped:</b> {note.ifSkipped}
+                  </p>
                 </>
               }
               control={
-                <span className="rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-gray-600">
-                  {SCOPE_LABEL[tier.scope]}
-                </span>
+                here ? (
+                  <span className="pax-here" aria-current="step">
+                    You are here
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className="pk-btn sm"
+                    aria-label={`Open step ${item.step}, ${item.title}`}
+                    onClick={() => navigate(item.path)}
+                  >
+                    Open <ChevronRight aria-hidden="true" />
+                  </button>
+                )
               }
             />
-          ))}
-        </SettingCard>
+          );
+        })}
+      </PaxCard>
 
-        <SettingCard
-          title="Where a person’s access actually comes from"
-          icon={<Layers className="h-4 w-4" />}
-          description="Three things stack up. Knowing which one to change saves opening all four screens to find out why somebody cannot see a button."
-        >
-          <SettingRow
-            label="1. The company’s plan"
-            description="The ceiling. Nothing can be granted that the company has not bought, so a tick box missing here is missing for everybody, administrators included."
+      <PaxCard
+        icon={<Users aria-hidden="true" />}
+        title="Step 1 — the kinds of person"
+        badge="soon"
+        sub="Each name says how far that kind of person reaches, not how senior they are. Somebody who runs two groups and somebody who runs the company do the same sorts of thing to different sets of people."
+        aside={
+          <button type="button" className="pk-btn primary sm" onClick={() => navigate(MATRIX_PATH)}>
+            See the full table
+          </button>
+        }
+      />
+
+      <PaxCard testId="access-kinds">
+        {tiers.map((tier) => (
+          <PaxRow
+            key={tier.tier}
+            label={tier.label}
+            desc={
+              <>
+                <strong>Reaches: {SCOPE_LABEL[tier.scope].toLowerCase()}.</strong> {tier.description}
+              </>
+            }
+            control={<span className="pk-tag pax-reach">{SCOPE_LABEL[tier.scope]}</span>}
           />
-          <SettingRow
-            label="2. The role on the person’s record"
-            description="What that person may do, within the ceiling. Set on the Roles screen, chosen when somebody is added, and changeable afterwards from the People list."
-          />
-          <SettingRow
-            label="3. How far the role reaches"
-            description="Which locations or groups it applies to. Written down on the Admin scope screen, and nothing acts on it yet, so today every role reaches the whole company."
-            status="coming-soon"
-          />
-        </SettingCard>
-      </div>
-    </AdminPage>
+        ))}
+      </PaxCard>
+
+      <PkNote tone="warn" icon={<AlertTriangle aria-hidden="true" />}>
+        <b>Reach is worked out but not yet enforced.</b> The server derives it from the role on
+        every request that acts on a person — a Location admin reaches their locations, a Group
+        admin the groups they manage, a Supervisor the groups they belong to — and then, today, lets
+        the request through anyway and only writes down what it would have refused. Measured on the
+        live API server on 21 September 2026. The Admin scope screen shows each administrator&rsquo;s
+        reach and lets the owner narrow it or widen it to every office. The permissions themselves
+        decide what a person sees inside this app, and there the server does check.
+      </PkNote>
+
+      <PaxCard
+        icon={<Layers aria-hidden="true" />}
+        title="Where a person’s access actually comes from"
+        sub="Three things stack up. Knowing which one to change saves opening all four screens to find out why somebody cannot see a button."
+      >
+        <PaxRow
+          label="1. The company’s plan"
+          desc="The ceiling. Nothing can be granted that the company has not bought, so a tick box missing here is missing for everybody, administrators included."
+        />
+        <PaxRow
+          label="2. The role on the person’s record"
+          desc="What that person may do, within the ceiling. Set on the Roles screen, chosen when somebody is added, and changeable afterwards from the People list."
+        />
+        <PaxRow
+          label="3. How far the role reaches"
+          badge="soon"
+          desc="Which locations or groups it applies to. Written down on the Admin scope screen, and nothing acts on it yet, so today every role reaches the whole company."
+        />
+      </PaxCard>
+    </PkPage>
   );
 };
 

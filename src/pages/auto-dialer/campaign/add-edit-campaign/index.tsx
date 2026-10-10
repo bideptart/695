@@ -45,6 +45,26 @@ const TABS_ORDER = [
 ];
 const LAST_TAB = TABS_ORDER[TABS_ORDER.length - 1];
 
+/* The step strip is drawn as in the owner's prototype ("1 · Basics" ...). The
+   steps themselves, their order and their keys are unchanged; only the words
+   on the strip are the prototype's. Who to call (the contact list) is chosen
+   on the first step here, so it has no step of its own; the strip says so in
+   its tooltip. The full names stay in the tooltip too. */
+const STEP_STRIP: Record<string, { label: string; hint: string }> = {
+  [CAMPAIGN_UPSERT_TAB_CONSTANT.BASIC_INFORMATION]: {
+    label: 'Basics',
+    hint: 'Campaign — name, location, outgoing number and who to call',
+  },
+  [CAMPAIGN_UPSERT_TAB_CONSTANT.AGENTS]: { label: 'Team', hint: 'Team' },
+  [CAMPAIGN_UPSERT_TAB_CONSTANT.SETTING]: { label: 'Rules', hint: 'Calling rules' },
+  [CAMPAIGN_UPSERT_TAB_CONSTANT.SETTING_PERMISSION]: {
+    label: 'Schedule',
+    hint: 'Hours & recording',
+  },
+  [CAMPAIGN_UPSERT_TAB_CONSTANT.INBOUND]: { label: 'Inbound', hint: 'Inbound & callbacks' },
+  [CAMPAIGN_UPSERT_TAB_CONSTANT.REVIEW]: { label: 'Review', hint: 'Review & launch' },
+};
+
 const collectFormErrorMessages = (errorNode: any): string[] => {
   if (!errorNode) return [];
   if (typeof errorNode === 'string') return [errorNode];
@@ -649,6 +669,21 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
                 ? ' The mode is set when a campaign is created and cannot be changed afterwards.'
                 : ''}
             </p>
+            {!isEditMode ? (
+              /* The prototype's "Start from". Templates and copies need the
+                 server (there is no template or copy request yet), so only
+                 Blank is real; the control says so rather than pretend. */
+              <label
+                className="mcm-cw-startfrom"
+                title="Not live yet — starting from a template or a copy needs the server"
+              >
+                <span>Start from</span>
+                <select disabled aria-label="Start from" defaultValue="blank">
+                  <option value="blank">Blank</option>
+                </select>
+                <em>Not live yet</em>
+              </label>
+            ) : null}
           </div>
 
           {campaignStatus === 'PROCESSING' && dialMethod !== DIALER_TYPE.INBOUND ? (
@@ -675,7 +710,7 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
           <Tabs value={activeTab} onValueChange={handleTabChange} className="flex w-full">
             <div className="mcm-cw-steps w-full overflow-x-auto border-b border-gray-200">
               <TabsList className="mcm-cw-steplist flex min-h-10 min-w-max rounded-none bg-transparent p-0 text-center text-sm font-semibold sm:min-w-full">
-                {Object.entries(CAMPAIGN_UPSERT_TAB_CONSTANT).map(([key, value]) => (
+                {Object.entries(CAMPAIGN_UPSERT_TAB_CONSTANT).map(([key, value], stepIndex) => (
                   <TabsTrigger
                     className="mcm-cw-step relative flex h-full flex-none gap-1 rounded-none border-b-2 bg-transparent px-4 text-xs font-semibold text-gray-700 data-[state=active]:border-b-2 data-[state=active]:border-b-primary data-[state=active]:text-primary data-[state=active]:shadow-2xs sm:flex-1 sm:justify-center sm:px-6 sm:text-sm"
                     key={key}
@@ -683,10 +718,10 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
                     title={
                       tabsHoldingErrors.includes(key as CampaignTabKey)
                         ? 'This step has something to fix'
-                        : undefined
+                        : STEP_STRIP[value]?.hint
                     }
                   >
-                    {value}{' '}
+                    {stepIndex + 1} · {STEP_STRIP[value]?.label || value}{' '}
                     {/* A blocked step used to write its errors onto fields the
                         person was not looking at and say so only in a corner
                         toast. The strip now shows which step holds them. */}
@@ -707,6 +742,14 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
               className="mcm-cw-form flex h-full w-full flex-col gap-4 justify-between"
             >
               {stepLookUp?.[activeTab]}
+              {/* The prototype's reassurance, in words that hold here: a save
+                  makes the campaign, it never starts it. */}
+              {activeTab === LAST_TAB && !isEditMode ? (
+                <p className="mcm-cw-savenote">
+                  <b>Saving never starts the campaign.</b> It is saved as Scheduled and nothing is
+                  dialled until you press Start on its page.
+                </p>
+              ) : null}
               <div className="mcm-cw-footer flex flex-row items-center justify-between gap-2">
                 <Button
                   className="mcm-cw-btn mcm-cw-btn--cancel"
@@ -747,7 +790,7 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
                           delivered a saved campaign on a page whose only
                           primary button is "Start campaign". Say what the
                           button does. */}
-                      {isPendingAddCampaign ? 'Saving...' : isEditMode ? 'Save changes' : 'Create campaign'}
+                      {isPendingAddCampaign ? 'Saving...' : isEditMode ? 'Save changes' : 'Save as scheduled'}
                     </Button>
                   )}
                 </div>

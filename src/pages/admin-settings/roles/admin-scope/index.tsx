@@ -31,16 +31,15 @@
  * part somebody touches.
  */
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Building2, ShieldCheck, Users } from 'lucide-react';
 
 import Loader from '@/components/custom/loader';
-import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
-import { Button } from '@/components/ui/button';
+import { PkHead, PkNote, PkPage } from '@/components/mcm/people-kit';
 import { Checkbox } from '@/components/ui/checkbox';
-import { AdminPage } from '@/pages/admin-settings/page-shell';
 import { AreaNav } from '@/pages/admin-settings/roles/area-nav';
+import { PaxCard, PaxRow } from '@/pages/admin-settings/roles/access-control/access-parts';
 import { roleDisplayName } from '@/pages/admin-settings/roles/role-names';
 import { handleAlert } from '@/lib/utils';
 import { ADMIN_SCOPE_RECORDED_NOTE } from '@/lib/server-enforcement-truth';
@@ -333,177 +332,200 @@ const AdminScopePage = () => {
   const setLevel = (level: ScopeLevel) =>
     setDraft((current) => (current ? { ...current, level } : current));
 
+  /* On a short laptop screen the editor opens below the fold; bring it, and
+     its Save, into view rather than leaving the click looking dead. */
+  const editorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (chosen) editorRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  }, [chosen]);
+
+  const canEditAny = Boolean(me.role) && (me.role === 'ADMIN' || me.role === 'MANAGER');
+
   return (
-    <AdminPage
-      section="People"
-      title="Admin scope"
-      description="A role says what an administrator may do. This says who they may do it to: a location, the whole company, or chosen groups."
-      actions={<AreaNav current="/admin-settings/admin-scope" />}
-    >
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3">
-        {scopesLoading || peopleLoading ? (
+    <PkPage testId="admin-scope-page">
+      <PkHead
+        eyebrow="People"
+        title="Admin scope"
+        sub="A role says what an administrator may do. This says who they may do it to: a location, the whole company, or chosen groups."
+        actions={<AreaNav current="/admin-settings/admin-scope" />}
+      />
+
+      {scopesLoading || peopleLoading ? (
+        <div className="pax-loading">
           <Loader />
-        ) : (
-          <>
-            <SettingCard
-              title="Who administers what"
-              icon={<ShieldCheck className="h-4 w-4" />}
-              description={
-                admins.length
-                  ? 'Every administrator except the account owner, and every supervisor. Without a saved scope, a location admin reaches their own location and a group admin the groups they run. A supervisor always reaches the groups they belong to.'
-                  : 'Nobody holds an admin or supervisor role yet, apart from the account owner. Give somebody one under Roles first.'
-              }
-              /* PE-7. This card said "a request outside somebody's scope is
-                 refused". On 181 the refusal switch is set to record, so it
-                 was not. The measurement, and why every sentence about it
-                 carries its date, are in lib/server-enforcement-truth.ts. */
-              status="coming-soon"
-              note={ADMIN_SCOPE_RECORDED_NOTE}
-            >
-              {!me.role || (me.role !== 'ADMIN' && me.role !== 'MANAGER') ? (
-                <SettingRow
-                  label="Read only for you"
-                  description="Only the account owner or an account admin can change a scope."
-                />
-              ) : null}
+        </div>
+      ) : (
+        <>
+          <PaxCard
+            icon={<ShieldCheck aria-hidden="true" />}
+            title="Who administers what"
+            badge="soon"
+            testId="admin-scope-who"
+            sub={
+              admins.length
+                ? 'Every administrator except the account owner, and every supervisor. Without a saved scope, a location admin reaches their own location and a group admin the groups they run. A supervisor always reaches the groups they belong to.'
+                : 'Nobody holds an admin or supervisor role yet, apart from the account owner. Give somebody one under Roles first.'
+            }
+            /* PE-7. This card said "a request outside somebody's scope is
+               refused". On 181 the refusal switch is set to record, so it
+               was not. The measurement, and why every sentence about it
+               carries its date, are in lib/server-enforcement-truth.ts. */
+            foot={ADMIN_SCOPE_RECORDED_NOTE}
+          >
+            {!canEditAny ? (
+              <PaxRow
+                label="Read only for you"
+                desc="Only the account owner or an account admin can change a scope."
+              />
+            ) : null}
 
-              {admins.map((admin) => (
-                <SettingRow
-                  key={admin.uuid}
-                  label={admin.name}
-                  description={
-                    <>
-                      {roleDisplayName(admin.system_role || '')} · {describeScope(admin.effective, directory)}
-                      {/* A supervisor's row is read-only by design, not refused:
-                          the reason lives on the button, not after the reach. */}
-                      {admin.decision.allowed || admin.supervisor ? null : <> — {admin.decision.reason}</>}
-                    </>
-                  }
-                  control={
-                    <Button
-                      type="button"
-                      variant={chosen === admin.uuid ? 'primary' : 'outline'}
-                      disabled={!admin.decision.allowed}
-                      title={admin.supervisor ? SUPERVISOR_REACH_REASON : undefined}
-                      onClick={() => startEditing(admin.uuid)}
-                    >
-                      {chosen === admin.uuid ? 'Editing' : 'Change'}
-                    </Button>
-                  }
-                />
-              ))}
-            </SettingCard>
+            {admins.map((admin) => (
+              <PaxRow
+                key={admin.uuid}
+                label={admin.name}
+                desc={
+                  <>
+                    {roleDisplayName(admin.system_role || '')} ·{' '}
+                    {describeScope(admin.effective, directory)}
+                    {/* A supervisor's row is read-only by design, not refused:
+                        the reason lives on the button, not after the reach. */}
+                    {admin.decision.allowed || admin.supervisor ? null : (
+                      <> — {admin.decision.reason}</>
+                    )}
+                  </>
+                }
+                control={
+                  <button
+                    type="button"
+                    className={`pk-btn sm${chosen === admin.uuid ? ' primary' : ''}`}
+                    disabled={!admin.decision.allowed}
+                    title={admin.supervisor ? SUPERVISOR_REACH_REASON : undefined}
+                    aria-label={`Change how far ${admin.name} reaches`}
+                    aria-pressed={chosen === admin.uuid}
+                    onClick={() => startEditing(admin.uuid)}
+                  >
+                    {chosen === admin.uuid ? 'Editing' : 'Change'}
+                  </button>
+                }
+              />
+            ))}
+          </PaxCard>
 
-            <OfficeScopeCard
-              people={officeAdmins}
-              offices={directory.locations.map((location) => ({
-                uuid: location.uuid,
-                name: location.name || 'Unnamed office',
-                people: roster.filter((person) => person.locationUuid === location.uuid).length,
-              }))}
-              peopleWithNoOffice={peopleWithNoOffice}
-              me={myAxes}
-              loading={scopesLoading || peopleLoading}
-              error={peopleFailed || sitesFailed}
-              onRetry={() => {
-                refetchPeople();
-                refetchSites();
-              }}
-            />
-
-            {draft && chosen ? (
-              <SettingCard
+          {/* The editor opens straight under the card it was opened from, so
+              the Save is beside the list rather than below the office card. */}
+          {draft && chosen ? (
+            <div ref={editorRef}>
+              <PaxCard
+                icon={<Users aria-hidden="true" />}
                 title={`How far ${personName(chosen)} reaches`}
-                icon={<Users className="h-4 w-4" />}
-                description="A group admin reaches the groups they run. A location admin reaches a location, or the whole company if the owner says so. Everything inside the scope is theirs to administer; everything outside it is not."
+                testId="admin-scope-editor"
+                sub="A group admin reaches the groups they run. A location admin reaches a location, or the whole company if the owner says so. Everything inside the scope is theirs to administer; everything outside it is not."
               >
-                {offeredLevels.map((item) => (
-                  <SettingRow
-                    key={item.level}
-                    label={item.label}
-                    description={item.description}
-                    control={
-                      <input
-                        type="radio"
-                        name="admin-scope-level"
-                        aria-label={item.label}
-                        checked={draft.level === item.level}
-                        onChange={() => setLevel(item.level)}
-                      />
-                    }
-                  />
-                ))}
+                <PaxRow
+                  label="Reach"
+                  desc={
+                    <div className="pax-choices" role="radiogroup" aria-label="Reach">
+                      {offeredLevels.map((item) => (
+                        <label key={item.level} className="pax-choice">
+                          <input
+                            type="radio"
+                            name="admin-scope-level"
+                            aria-label={item.label}
+                            checked={draft.level === item.level}
+                            onChange={() => setLevel(item.level)}
+                          />
+                          <span>
+                            <b>{item.label}</b> — {item.description}
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  }
+                />
 
                 {draft.level === 'location' ? (
-                  <SettingRow
+                  <PaxRow
                     label="Locations they manage"
-                    description="One for a location admin, several for somebody who covers a region."
-                  >
-                    <div className="flex flex-col gap-2">
-                      {directory.locations.length === 0 ? (
-                        <p className="text-sm text-gray-600">
-                          No locations yet. Add one under Company before using this scope.
-                        </p>
-                      ) : (
-                        directory.locations.map((location) => (
-                          <label key={location.uuid} className="flex items-center gap-3 text-sm">
-                            <Checkbox
-                              checked={draft.location_uuids.includes(location.uuid)}
-                              onCheckedChange={() =>
-                                setDraft((current) =>
-                                  current
-                                    ? {
-                                        ...current,
-                                        location_uuids: toggleIn(current.location_uuids, location.uuid),
-                                      }
-                                    : current,
-                                )
-                              }
-                            />
-                            <Building2 className="h-3.5 w-3.5 text-gray-500" />
-                            {location.name}
-                          </label>
-                        ))
-                      )}
-                    </div>
-                  </SettingRow>
+                    desc={
+                      <>
+                        <p>One for a location admin, several for somebody who covers a region.</p>
+                        <div className="pax-choices pax-spaced">
+                          {directory.locations.length === 0 ? (
+                            <p>No locations yet. Add one under Company before using this scope.</p>
+                          ) : (
+                            directory.locations.map((location) => (
+                              <label key={location.uuid} className="pax-choice">
+                                <Checkbox
+                                  checked={draft.location_uuids.includes(location.uuid)}
+                                  onCheckedChange={() =>
+                                    setDraft((current) =>
+                                      current
+                                        ? {
+                                            ...current,
+                                            location_uuids: toggleIn(
+                                              current.location_uuids,
+                                              location.uuid,
+                                            ),
+                                          }
+                                        : current,
+                                    )
+                                  }
+                                />
+                                <Building2 aria-hidden="true" />
+                                {location.name}
+                              </label>
+                            ))
+                          )}
+                        </div>
+                      </>
+                    }
+                  />
                 ) : null}
 
                 {draft.level === 'group' ? (
-                  <SettingRow
+                  <PaxRow
                     label="Groups they manage"
-                    description="They reach the people in these groups, wherever those people sit. Groups they are the manager of are ticked already."
-                  >
-                    <div className="flex flex-col gap-2">
-                      {directory.groups.length === 0 ? (
-                        <p className="text-sm text-gray-600">
-                          No groups yet. Add one under Phone System before using this scope.
+                    desc={
+                      <>
+                        <p>
+                          They reach the people in these groups, wherever those people sit. Groups
+                          they are the manager of are ticked already.
                         </p>
-                      ) : (
-                        directory.groups.map((group) => (
-                          <label key={group.uuid} className="flex items-center gap-3 text-sm">
-                            <Checkbox
-                              checked={draft.group_uuids.includes(group.uuid)}
-                              onCheckedChange={() =>
-                                setDraft((current) =>
-                                  current
-                                    ? { ...current, group_uuids: toggleIn(current.group_uuids, group.uuid) }
-                                    : current,
-                                )
-                              }
-                            />
-                            {group.name}
-                          </label>
-                        ))
-                      )}
-                    </div>
-                  </SettingRow>
+                        <div className="pax-choices pax-spaced">
+                          {directory.groups.length === 0 ? (
+                            <p>
+                              No groups yet. Add one under Phone System before using this scope.
+                            </p>
+                          ) : (
+                            directory.groups.map((group) => (
+                              <label key={group.uuid} className="pax-choice">
+                                <Checkbox
+                                  checked={draft.group_uuids.includes(group.uuid)}
+                                  onCheckedChange={() =>
+                                    setDraft((current) =>
+                                      current
+                                        ? {
+                                            ...current,
+                                            group_uuids: toggleIn(current.group_uuids, group.uuid),
+                                          }
+                                        : current,
+                                    )
+                                  }
+                                />
+                                {group.name}
+                              </label>
+                            ))
+                          )}
+                        </div>
+                      </>
+                    }
+                  />
                 ) : null}
 
                 {reach ? (
-                  <SettingRow
+                  <PaxRow
                     label="What this reaches"
-                    description={
+                    desc={
                       draft.level === 'company'
                         ? `Everybody — all ${reach.totalPeople} people.`
                         : `${reach.people} of ${reach.totalPeople} people${
@@ -520,39 +542,57 @@ const AdminScopePage = () => {
                 ) : null}
 
                 {problems.map((problem, index) => (
-                  <SettingRow
-                    key={`${problem.field}-${index}`}
-                    label={problem.blocking ? 'Needs fixing' : 'Worth knowing'}
-                    description={problem.message}
-                  />
+                  <div key={`${problem.field}-${index}`} className="pax-row">
+                    <PkNote tone={problem.blocking ? 'bad' : 'warn'}>
+                      <b>{problem.blocking ? 'Needs fixing' : 'Worth knowing'}.</b>{' '}
+                      {problem.message}
+                    </PkNote>
+                  </div>
                 ))}
 
-                <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
-                  <Button
+                <div className="pax-actions">
+                  <button
                     type="button"
-                    variant="transparent"
+                    className="pk-btn sm"
                     onClick={() => {
                       setChosen('');
                       setDraft(null);
                     }}
                   >
                     Cancel
-                  </Button>
-                  <Button
+                  </button>
+                  <button
                     type="button"
-                    variant="primary"
+                    className="pk-btn primary sm"
                     disabled={!canSave || isPending}
                     onClick={() => draft && save({ uuid: chosen, scope: draft })}
                   >
                     {isPending ? 'Saving…' : 'Save scope'}
-                  </Button>
+                  </button>
                 </div>
-              </SettingCard>
-            ) : null}
-          </>
-        )}
-      </div>
-    </AdminPage>
+              </PaxCard>
+            </div>
+          ) : null}
+
+          <OfficeScopeCard
+            people={officeAdmins}
+            offices={directory.locations.map((location) => ({
+              uuid: location.uuid,
+              name: location.name || 'Unnamed office',
+              people: roster.filter((person) => person.locationUuid === location.uuid).length,
+            }))}
+            peopleWithNoOffice={peopleWithNoOffice}
+            me={myAxes}
+            loading={scopesLoading || peopleLoading}
+            error={peopleFailed || sitesFailed}
+            onRetry={() => {
+              refetchPeople();
+              refetchSites();
+            }}
+          />
+        </>
+      )}
+    </PkPage>
   );
 };
 
