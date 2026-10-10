@@ -8,6 +8,7 @@ import { contactLocalTime } from '@/lib/contact-local-time';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { sipContactField } from '@/lib/ring-contact-payload';
 import {
+  getCampaignActivtyLogs,
   getCampaignDetail,
   getDispositions,
   makeCallQueueAvailable,
@@ -1815,6 +1816,37 @@ const DialpadCampaignOverview = ({
      times anything. The queue column is rendered AFTER the card's own
      element, so the card keeps its place in the tree on every screen size. */
   const dialMode = dialModeOf(campaignTypeValue);
+  /* Preview: the campaign's leads still waiting to be called (requestStatus
+     SCHEDULED), oldest first - the prototype's "Up next" list, read-only. The
+     server hands each agent ONE lead at a time (campaign-api reserves it so no
+     two agents preview the same person), so these are shown, not picked: each
+     comes to this agent or a teammate when it is due. Quiet on failure - the
+     column simply shows only the agent's own lead, as before. */
+  const waitingLeads = useQuery({
+    queryKey: ['campaignWaitingLeads', String(campaignId || '')],
+    queryFn: () =>
+      getCampaignActivtyLogs(
+        {
+          page: 1,
+          limit: 25,
+          sort: { key: 'createdAt', desc: false },
+          filters: [
+            { key: 'campaign_uuid', value: campaignId },
+            { key: 'PendingCall', value: true },
+          ],
+        },
+        { hideToastOnError: true },
+      ),
+    select: (response: any) => ({
+      rows: (response?.data?.data?.result?.rows || []) as any[],
+      total: Number(response?.data?.data?.result?.total) || 0,
+    }),
+    enabled: fullPage && dialMode === 'Preview' && Boolean(campaignId),
+    refetchInterval: 30 * 1000,
+    staleTime: 15 * 1000,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
   const freshBoard =
     liveStats &&
     String(liveStats?.campaignId || '') === String(resolvedCampaignId || '') &&
@@ -1910,6 +1942,47 @@ const DialpadCampaignOverview = ({
                   : ''}
             </div>
           ) : null}
+        </div>
+      );
+    });
+
+    /* The rest of the campaign's waiting leads, read-only (see waitingLeads).
+       The lead already on this agent's screen is left out. */
+    const onScreenNumbers = new Set(
+      cards.map((card: any) => String(card?.contactNumber || '').replace(/\D/g, '')).filter(Boolean),
+    );
+    const waitingList = (waitingLeads.data?.rows || []).filter(
+      (row: any) => !onScreenNumbers.has(String(row?.contactNumber || '').replace(/\D/g, '')),
+    );
+    const waitingTotal = Math.max(
+      0,
+      (waitingLeads.data?.total || 0) - ((waitingLeads.data?.rows || []).length - waitingList.length),
+    );
+    const waitingRows = waitingList.map((row: any, index: number) => {
+      const made = Number(row?.totalCallAttempts) || 0;
+      const lastCall = row?.callEndTime ? new Date(row.callEndTime) : null;
+      return (
+        <div
+          key={`${String(row?.contactNumber || '')}-${index}`}
+          className="cx-dial-ln dim cx-dial-ln-wait"
+          title="Waiting in the list - the dialler hands it to the next free agent when it is due"
+        >
+          <div className="cx-dial-lnt">
+            <b>{String(row?.contactName || '').trim() || 'Unnamed lead'}</b>
+            {row?.contactNumber && contactLocalTime(String(row.contactNumber)) ? (
+              <span className="cx-dial-lnw">{contactLocalTime(String(row.contactNumber))}</span>
+            ) : null}
+          </div>
+          {row?.contactNumber ? <div className="cx-dial-lnnum">{String(row.contactNumber)}</div> : null}
+          <div className="cx-dial-lnm">
+            {made
+              ? `Called ${made} time${made === 1 ? '' : 's'}${
+                  lastCall && !Number.isNaN(lastCall.getTime())
+                    ? ` · last ${lastCall.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`
+                    : ''
+                }`
+              : 'Not called yet'}
+          </div>
         </div>
       );
     });
@@ -2019,18 +2092,45 @@ const DialpadCampaignOverview = ({
                 ? 'Callers waiting'
                 : 'Being dialled for the team'}
           </span>
-          <span>{dialMode === 'Preview' ? cards.length : freshBoard ? boardLines.length : ''}</span>
+          <span>
+            {dialMode === 'Preview'
+              ? waitingTotal
+                ? `${cards.length + waitingTotal} left`
+                : cards.length
+              : freshBoard
+                ? boardLines.length
+                : ''}
+          </span>
         </div>
         <div className="cx-dial-qscroll">
           {dialMode === 'Preview' ? (
-            leadRows.length ? (
-              leadRows
-            ) : (
-              <div className="cx-dial-qempty">
-                <b>Nobody is lined up for you yet</b>
-                <span>{waitReason || 'The next person appears here as soon as they are due.'}</span>
-              </div>
-            )
+            <>
+              {leadRows.length ? (
+                leadRows
+              ) : (
+                <div className="cx-dial-qempty">
+                  <b>Nobody is lined up for you yet</b>
+                  <span>{waitReason || 'The next person appears here as soon as they are due.'}</span>
+                </div>
+              )}
+              {waitingRows.length ? (
+                <>
+                  <div className="cx-dial-qh cx-dial-qh-sub">
+                    <span>Waiting in the list</span>
+                    <span>{waitingTotal}</span>
+                  </div>
+                  <p className="cx-dial-qhint">
+                    Handed out one at a time, to you or a teammate, as each one is due.
+                  </p>
+                  {waitingRows}
+                  {waitingTotal > waitingRows.length ? (
+                    <p className="cx-dial-qhint">
+                      and {waitingTotal - waitingRows.length} more after these
+                    </p>
+                  ) : null}
+                </>
+              ) : null}
+            </>
           ) : lineRows.length || mySessionRow ? (
             <>
               {mySessionRow}
