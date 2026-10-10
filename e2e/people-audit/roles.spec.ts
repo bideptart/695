@@ -352,18 +352,50 @@ test('R18 at 1366x625 Save role stays in view after scrolling the editor', async
   await expect.poll(() => inViewport(page.getByRole('button', { name: 'Save role' }))).toBe(true);
 });
 
-test('R18b at 1366x625 the wizard’s Continue is in view on every step', async ({ page }) => {
+/* Changed 10 Oct 2026: the step footers no longer pin to the bottom (they
+   covered the step's content); Back and Next live in the top bar instead. */
+test('R18b at 1366x625 the wizard’s Next is in view on every step, and no footer covers the step', async ({ page }) => {
   await open(page, '/admin-settings/roles/new');
-  await expect.poll(() => inViewport(page.getByRole('button', { name: 'Continue to permissions' }))).toBe(true);
+  const next = page.getByRole('button', { name: /^Next step:/ });
+  await expect.poll(() => inViewport(next)).toBe(true);
   await page.getByLabel('Role name').fill('Desk lead');
   await page.getByLabel('Description').fill('Front desk.');
-  await page.getByRole('button', { name: 'Continue to permissions' }).click();
+  await next.click();
   await page.getByRole('button', { name: 'Open all' }).click();
-  await expect.poll(() => inViewport(page.getByRole('button', { name: 'Continue to assign users' }))).toBe(true);
+  await page.evaluate(() => document.querySelector('.prl-editing')?.scrollBy(0, 900));
+  await expect.poll(() => inViewport(next)).toBe(true);
+  for (const footer of await page.locator('.prl-stepcard-f, .prl-wizf').all()) {
+    expect(await footer.evaluate((el) => getComputedStyle(el).position)).not.toBe('sticky');
+  }
+  await next.click();
+  await expect.poll(() => inViewport(next)).toBe(true);
+  await page.getByRole('button', { name: 'Continue to summary' }).scrollIntoViewIfNeeded();
+  await expect(page.getByRole('button', { name: 'Continue to summary' })).toBeInViewport();
+  await next.click();
+  await expect.poll(() => inViewport(page.getByRole('button', { name: 'Create this role' }))).toBe(true);
+});
+
+/* The prototype's reach list: choosing a reach chooses the built-in role the new
+   role is saved under; the two the server has no parent for can't be picked. */
+test('R18c the wizard’s Reach picks the parent role, and unavailable reaches say why', async ({ page }) => {
+  const mock = await open(page, '/admin-settings/roles/new');
+  const reach = page.getByRole('radiogroup', { name: 'Reach' });
+  await expect(reach.getByRole('radio', { name: /^Only themselves/ })).toHaveAttribute('aria-checked', 'true');
+  await expect(reach.getByRole('radio', { name: /^Whole company/ })).toHaveAttribute('aria-disabled', 'true');
+  await expect(reach.getByRole('radio', { name: /^Contact centres/ })).toHaveAttribute('aria-disabled', 'true');
+  await reach.getByRole('radio', { name: /^Whole company/ }).click({ force: true });
+  await expect(reach.getByRole('radio', { name: /^Only themselves/ })).toHaveAttribute('aria-checked', 'true');
+  await reach.getByRole('radio', { name: /^Locations/ }).click();
+  await expect(reach.getByRole('radio', { name: /^Locations/ })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByText(/Behaves as\s*MANAGER/)).toBeVisible();
+  await page.getByLabel('Role name').fill('Regional lead');
+  await page.getByLabel('Description').fill('Runs two offices.');
+  await page.getByRole('button', { name: 'Continue to permissions' }).click();
   await page.getByRole('button', { name: 'Continue to assign users' }).click();
-  await expect.poll(() => inViewport(page.getByRole('button', { name: 'Continue to summary' }))).toBe(true);
   await page.getByRole('button', { name: 'Continue to summary' }).click();
-  await expect.poll(() => inViewport(page.getByRole('button', { name: 'Create role' }))).toBe(true);
+  await page.getByRole('button', { name: 'Create role' }).click();
+  await expect.poll(() => callsTo(mock, 'role/custom/upsert').length).toBe(1);
+  expect(callsTo(mock, 'role/custom/upsert')[0].body!.role_uuid).toBe(MANAGER_ROLE_UUID);
 });
 
 for (const path of ['/admin-settings/roles', `/admin-settings/roles/${CUSTOM_ROLE_UUID}`, '/admin-settings/roles/new', '/admin-settings/roles/compare', '/admin-settings/roles/check', '/admin-settings/roles/history']) {
