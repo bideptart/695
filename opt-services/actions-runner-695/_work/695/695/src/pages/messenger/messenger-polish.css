@@ -1,0 +1,1009 @@
+/* ==================================================================
+   Chat page polish (/messenger)
+
+   Visual layer only. Every rule hangs off `.mcm-page.mcm-messenger`, the
+   wrapper on the Messenger root, so the chat components this page shares
+   with meetings, recordings and the floating chat windows keep their own
+   look everywhere else.
+
+   The hook classes (`msgr-*`) were added to the markup purely as styling
+   targets; nothing reads them.
+
+   Two classes on the root on purpose: `mcm-page.css` retints Tailwind greys
+   and radii with two-class rules (`.mcm-page .bg-gray-100`,
+   `.mcm-admin .rounded-full`), and those load in a different chunk, so file
+   order cannot be relied on. Three classes wins regardless of order.
+
+   Unlayered rules beat Tailwind v4 utilities (they live in @layer
+   utilities), so no !important is needed anywhere in this file.
+
+   Light theme only.
+   ================================================================== */
+
+.mcm-page.mcm-messenger {
+  --msgr-primary: #2563eb;
+  --msgr-primary-hover: #1d4ed8;
+  --msgr-wash: #e8efff;
+  --msgr-edge: #c3d6ff;
+  --msgr-ink: #0d1526;
+  --msgr-ink-2: #3d4a63;
+  --msgr-ink-3: #6b7891;
+  --msgr-ink-4: #93a0b8;
+  --msgr-line: #dfe5f0;
+  --msgr-line-2: #eaeef6;
+  --msgr-line-hover: #cdd6e5;
+  --msgr-surface: #ffffff;
+  --msgr-surface-2: #f6f8fc;
+  --msgr-surface-3: #eaeef7;
+  --msgr-warn: #c2670a;
+  --msgr-shadow-sm: 0 1px 2px rgba(13, 21, 38, 0.06);
+  --msgr-shadow-pop: 0 14px 32px -18px rgba(13, 21, 38, 0.18);
+  --msgr-ring: 0 0 0 3px rgba(37, 99, 235, 0.18);
+  --msgr-ring-strong: 0 0 0 2px #ffffff, 0 0 0 4px #2563eb;
+
+  /* The compat layer in mcm-page.css maps text-gray-* onto these, so
+     restating them here moves every grey on the page onto this palette. */
+  --ink: #0d1526;
+  --ink-2: #3d4a63;
+  --sans:
+    'Plus Jakarta Sans', 'Twemoji Country Flags', ui-sans-serif, system-ui, -apple-system,
+    'Segoe UI', sans-serif;
+
+  font-family: var(--sans);
+  color: var(--msgr-ink);
+}
+
+/* ------------------------------------------------------------------
+   Conversation list column
+   ------------------------------------------------------------------ */
+
+.mcm-page.mcm-messenger .msgr-list-col {
+  background: var(--msgr-surface);
+  border-right: 1px solid var(--msgr-line);
+}
+
+.mcm-page.mcm-messenger .msgr-sidebar {
+  background: var(--msgr-surface);
+}
+
+.mcm-page.mcm-messenger .msgr-sidebar-head {
+  min-height: 64px;
+  padding: 0 16px;
+  border-bottom-color: transparent;
+}
+
+.mcm-page.mcm-messenger .msgr-sidebar-title {
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  color: var(--msgr-ink);
+}
+
+/* Title-bar buttons: "new chat" is the primary action, the channel filter a
+   quiet outlined square beside it. */
+.mcm-page.mcm-messenger .msgr-head-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid var(--msgr-line);
+  background: var(--msgr-surface);
+  color: var(--msgr-ink-2);
+  box-shadow: var(--msgr-shadow-sm);
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.mcm-page.mcm-messenger .msgr-head-btn svg {
+  width: 17px;
+  height: 17px;
+}
+.mcm-page.mcm-messenger .msgr-head-btn:hover {
+  background: var(--msgr-surface-2);
+  border-color: var(--msgr-line-hover);
+  color: var(--msgr-ink);
+}
+.mcm-page.mcm-messenger .msgr-head-trigger {
+  display: inline-flex;
+  border-radius: 10px;
+}
+.mcm-page.mcm-messenger .msgr-head-trigger[data-state='open'] .msgr-head-btn {
+  background: var(--msgr-wash);
+  border-color: var(--msgr-edge);
+  color: var(--msgr-primary-hover);
+}
+.mcm-page.mcm-messenger .msgr-head-btn--add {
+  background: var(--msgr-primary);
+  border-color: var(--msgr-primary);
+  color: #ffffff;
+  box-shadow:
+    0 1px 2px rgba(37, 99, 235, 0.28),
+    0 4px 10px -6px rgba(37, 99, 235, 0.5);
+}
+.mcm-page.mcm-messenger .msgr-head-btn--add:hover,
+.mcm-page.mcm-messenger .msgr-head-btn--add[data-state='open'] {
+  background: var(--msgr-primary-hover);
+  border-color: var(--msgr-primary-hover);
+  color: #ffffff;
+}
+.mcm-page.mcm-messenger .msgr-head-btn:focus-visible,
+.mcm-page.mcm-messenger .msgr-head-trigger:focus-visible {
+  outline: none;
+  box-shadow: var(--msgr-ring-strong);
+}
+
+/* Tabs: a segmented control. The active segment lifts onto white. */
+.mcm-page.mcm-messenger .msgr-tabs {
+  padding: 0 16px 2px;
+  border-bottom-color: transparent;
+}
+.mcm-page.mcm-messenger .msgr-tabs-track {
+  min-height: 0;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 11px;
+  border: 1px solid var(--msgr-line-2);
+  background: var(--msgr-surface-2);
+  scrollbar-width: none;
+}
+.mcm-page.mcm-messenger .msgr-tabs-track::-webkit-scrollbar {
+  display: none;
+}
+.mcm-page.mcm-messenger .msgr-tab {
+  flex: 1 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  /* Same dark text on every tab; the white pill marks the selected one. */
+  color: var(--msgr-ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.mcm-page.mcm-messenger .msgr-tab:hover {
+  color: var(--msgr-ink);
+  background: rgba(255, 255, 255, 0.7);
+}
+.mcm-page.mcm-messenger .msgr-tab.is-active {
+  background: var(--msgr-surface);
+  color: var(--msgr-ink);
+  box-shadow:
+    0 1px 2px rgba(13, 21, 38, 0.08),
+    0 0 0 1px rgba(13, 21, 38, 0.04);
+}
+.mcm-page.mcm-messenger .msgr-tab:focus-visible {
+  outline: 2px solid var(--msgr-primary);
+  outline-offset: -2px;
+}
+
+/* Search + status filter: one 36px control height, one focus treatment. */
+.mcm-page.mcm-messenger .msgr-filterbar {
+  gap: 8px;
+  padding: 10px 16px 12px;
+  border-bottom: 1px solid var(--msgr-line-2);
+}
+.mcm-page.mcm-messenger .msgr-filterbar input[data-slot='input'] {
+  height: 36px;
+  min-height: 36px;
+  padding-left: 34px;
+  padding-right: 12px;
+  border: 1px solid var(--msgr-line);
+  border-radius: 10px;
+  background: var(--msgr-surface-2);
+  box-shadow: none;
+  color: var(--msgr-ink);
+  font-size: 13px;
+  font-weight: 500;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.mcm-page.mcm-messenger .msgr-filterbar input[data-slot='input']::placeholder {
+  color: var(--msgr-ink-4);
+  font-weight: 500;
+}
+.mcm-page.mcm-messenger .msgr-filterbar input[data-slot='input']:hover {
+  border-color: var(--msgr-line-hover);
+}
+.mcm-page.mcm-messenger .msgr-filterbar input[data-slot='input']:focus,
+.mcm-page.mcm-messenger .msgr-filterbar input[data-slot='input']:focus-visible {
+  outline: none;
+  border-color: var(--msgr-primary);
+  background: var(--msgr-surface);
+  box-shadow: var(--msgr-ring);
+}
+/* The magnifier sits in an absolutely positioned span before the input. */
+.mcm-page.mcm-messenger .msgr-filterbar .relative > span {
+  z-index: 1;
+  color: var(--msgr-ink-4);
+  pointer-events: none;
+}
+.mcm-page.mcm-messenger .msgr-filterbar .relative > span svg {
+  width: 16px;
+  height: 16px;
+}
+
+.mcm-page.mcm-messenger .msgr-select {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 30px 0 12px;
+  border: 1px solid var(--msgr-line);
+  border-radius: 10px;
+  background-color: var(--msgr-surface-2);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%236b7891' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 14px 14px;
+  color: var(--msgr-ink-2);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.mcm-page.mcm-messenger .msgr-select:hover {
+  border-color: var(--msgr-line-hover);
+}
+.mcm-page.mcm-messenger .msgr-select:focus,
+.mcm-page.mcm-messenger .msgr-select:focus-visible {
+  outline: none;
+  border-color: var(--msgr-primary);
+  background-color: var(--msgr-surface);
+  box-shadow: var(--msgr-ring);
+}
+
+/* Section labels (Favorites / Team / Chats). */
+.mcm-page.mcm-messenger .msgr-groups {
+  gap: 8px;
+  padding-left: 8px;
+  padding-right: 8px;
+  padding-top: 6px;
+}
+.mcm-page.mcm-messenger .msgr-group-label {
+  min-height: 30px;
+  max-height: 30px;
+  padding: 0 10px;
+  color: var(--msgr-ink-4);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+}
+
+/* Rows: rounded hit area, a tinted hover, and a wash plus accent bar for the
+   open conversation. The hairline between rows goes; spacing separates them. */
+.mcm-page.mcm-messenger .msgr-row {
+  position: relative;
+  margin: 1px 0;
+  border-radius: 12px;
+  border-bottom-color: transparent;
+  background: transparent;
+  transition: background-color 0.12s ease;
+}
+.mcm-page.mcm-messenger .msgr-row:hover {
+  background: var(--msgr-surface-2);
+}
+.mcm-page.mcm-messenger .msgr-row.is-selected {
+  background: var(--msgr-wash);
+}
+.mcm-page.mcm-messenger .msgr-row.is-selected:hover {
+  background: #e0e9ff;
+}
+.mcm-page.mcm-messenger .msgr-row.is-selected::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 3px;
+  height: 26px;
+  border-radius: 0 3px 3px 0;
+  background: var(--msgr-primary);
+  transform: translateY(-50%);
+}
+
+.mcm-page.mcm-messenger .msgr-row-name {
+  color: var(--msgr-ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+.mcm-page.mcm-messenger .msgr-row-preview {
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+.mcm-page.mcm-messenger .msgr-row-preview.text-gray-500 {
+  color: var(--msgr-ink-3);
+}
+.mcm-page.mcm-messenger .msgr-row-time {
+  color: var(--msgr-ink-4);
+  font-size: 11px;
+  font-weight: 500;
+  /* The preview truncates right up to the date, so "what did you guys thi…"
+     and "Sep 17" ran into one another with nothing between them. */
+  flex: none;
+  margin-left: 10px;
+  align-self: flex-start;
+}
+.mcm-page.mcm-messenger .msgr-row-preview {
+  min-width: 0;
+}
+
+/* Unread: heavier name, darker preview, accent timestamp. */
+.mcm-page.mcm-messenger .msgr-row.is-unread .msgr-row-name {
+  font-weight: 700;
+}
+.mcm-page.mcm-messenger .msgr-row.is-unread .msgr-row-preview.text-gray-500 {
+  color: var(--msgr-ink-2);
+  font-weight: 500;
+}
+.mcm-page.mcm-messenger .msgr-row.is-unread .msgr-row-time {
+  color: var(--msgr-primary-hover);
+  font-weight: 700;
+}
+.mcm-page.mcm-messenger .msgr-unread-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--msgr-primary);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* The row menu is revealed on hover; also reveal it while it holds focus so
+   a keyboard user can see what they are on. */
+.mcm-page.mcm-messenger .msgr-row:focus-within .invisible {
+  visibility: visible;
+}
+.mcm-page.mcm-messenger .msgr-row [data-slot='dropdown-menu-trigger'] {
+  border-radius: 6px;
+}
+.mcm-page.mcm-messenger .msgr-row [data-slot='dropdown-menu-trigger'] > div:hover {
+  color: var(--msgr-ink);
+}
+
+/* People you have not messaged yet: a quieter secondary line, not a link. */
+.mcm-page.mcm-messenger .msgr-row--new > div {
+  height: 58px;
+}
+.mcm-page.mcm-messenger .msgr-row--new .msgr-row-name {
+  color: var(--msgr-ink-2);
+  font-weight: 600;
+}
+.mcm-page.mcm-messenger .msgr-row-person-icon {
+  width: 13px;
+  min-width: 13px;
+  height: 13px;
+  color: var(--msgr-ink-4);
+}
+.mcm-page.mcm-messenger .msgr-row-hint {
+  color: var(--msgr-ink-4);
+  font-size: 12px;
+  font-weight: 500;
+}
+.mcm-page.mcm-messenger .msgr-row--new:hover .msgr-row-hint {
+  color: var(--msgr-ink-3);
+}
+
+/* ------------------------------------------------------------------
+   Conversation header
+   ------------------------------------------------------------------ */
+
+/* Positioned with a z-index so its soft shadow is not painted over by the
+   message canvas, which is itself positioned. */
+.mcm-page.mcm-messenger .msgr-chat-head {
+  position: relative;
+  z-index: 3;
+  min-height: 64px;
+  padding: 0 20px;
+  background: var(--msgr-surface);
+  border-bottom: 1px solid var(--msgr-line-2);
+  box-shadow: 0 1px 2px rgba(13, 21, 38, 0.04);
+}
+.mcm-page.mcm-messenger .msgr-chat-title {
+  color: var(--msgr-ink);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+.mcm-page.mcm-messenger .msgr-chat-sub {
+  margin-top: 1px;
+  color: var(--msgr-ink-3);
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+/* Padding keeps focus rings from being clipped where the row scrolls
+   sideways on narrow screens. */
+.mcm-page.mcm-messenger .msgr-head-actions {
+  gap: 4px;
+  padding: 4px 2px;
+}
+
+.mcm-page.mcm-messenger .msgr-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  max-width: none;
+  max-height: none;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--msgr-ink-3);
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.mcm-page.mcm-messenger .msgr-icon-btn svg {
+  width: 17px;
+  height: 17px;
+}
+.mcm-page.mcm-messenger .msgr-icon-btn:hover:not(:disabled) {
+  background: var(--msgr-surface-2);
+  border-color: var(--msgr-line);
+  color: var(--msgr-ink);
+}
+.mcm-page.mcm-messenger .msgr-icon-btn.is-active,
+.mcm-page.mcm-messenger .msgr-icon-btn[data-state='open'] {
+  background: var(--msgr-wash);
+  border-color: var(--msgr-edge);
+  color: var(--msgr-primary-hover);
+}
+.mcm-page.mcm-messenger .msgr-icon-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--msgr-ring-strong);
+}
+.mcm-page.mcm-messenger .msgr-icon-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* A hairline between the call control and the icon group, so the icons
+   read as one toolbar. */
+.mcm-page.mcm-messenger .msgr-head-actions > :not(.msgr-icon-btn) + .msgr-icon-btn {
+  position: relative;
+  margin-left: 9px;
+}
+.mcm-page.mcm-messenger .msgr-head-actions > :not(.msgr-icon-btn) + .msgr-icon-btn::before {
+  content: '';
+  position: absolute;
+  left: -8px;
+  top: 7px;
+  bottom: 7px;
+  width: 1px;
+  background: var(--msgr-line);
+  pointer-events: none;
+}
+
+/* Presence where a call cannot be started: a dot and a label, not a button.
+   When the control is disabled, index.css forces a grey fill onto every
+   disabled button with a layered !important, which nothing unlayered can
+   override - so the padding here is sized to read as a soft chip in that
+   case and as plain dot + text when it is not disabled ("On Call"). */
+.mcm-page.mcm-messenger .msgr-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 11px 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--msgr-ink-3);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: default;
+}
+.mcm-page.mcm-messenger .msgr-status-pill svg {
+  display: none;
+}
+.mcm-page.mcm-messenger .msgr-status-pill::before {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--msgr-ink-4);
+  box-shadow: 0 0 0 3px rgba(147, 160, 184, 0.2);
+}
+.mcm-page.mcm-messenger .msgr-status-pill.is-busy::before {
+  background: var(--msgr-warn);
+  box-shadow: 0 0 0 3px rgba(194, 103, 10, 0.16);
+}
+
+.mcm-page.mcm-messenger .msgr-call-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--msgr-edge);
+  border-radius: 10px;
+  background: var(--msgr-surface);
+  box-shadow: var(--msgr-shadow-sm);
+  color: var(--msgr-primary-hover);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.mcm-page.mcm-messenger .msgr-call-btn:hover:not(:disabled),
+.mcm-page.mcm-messenger .group:hover > .msgr-call-btn {
+  background: var(--msgr-wash);
+  border-color: #a9c4ff;
+}
+.mcm-page.mcm-messenger .msgr-call-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--msgr-ring-strong);
+}
+.mcm-page.mcm-messenger .msgr-call-btn:disabled {
+  border-color: var(--msgr-line);
+  background: var(--msgr-surface-2);
+  box-shadow: none;
+  color: var(--msgr-ink-4);
+  cursor: not-allowed;
+}
+.mcm-page.mcm-messenger .msgr-call-menu {
+  padding: 6px;
+  border-color: var(--msgr-line);
+  border-radius: 12px;
+  box-shadow: var(--msgr-shadow-sm), var(--msgr-shadow-pop);
+}
+
+/* ------------------------------------------------------------------
+   Message canvas
+   ------------------------------------------------------------------ */
+
+/* A faint dot grid over a soft vertical wash. Longhands, so they win over
+   the compat layer's `background` shorthand on .bg-gray-100. */
+.mcm-page.mcm-messenger .msgr-canvas,
+.mcm-page.mcm-messenger .msgr-empty {
+  background-color: #f4f6fb;
+  background-image:
+    radial-gradient(rgba(61, 74, 99, 0.08) 1px, transparent 1.3px),
+    linear-gradient(180deg, #f8f9fd 0%, #f1f4fa 100%);
+  background-size:
+    20px 20px,
+    100% 100%;
+}
+
+.mcm-page.mcm-messenger .msgr-canvas-inner {
+  gap: 2px;
+  padding: 12px 24px 20px;
+}
+
+/* Date divider: a centred pill with a hairline either side. */
+.mcm-page.mcm-messenger .msgr-date-divider {
+  width: 100%;
+  gap: 12px;
+  margin: 18px 0 10px;
+}
+.mcm-page.mcm-messenger .msgr-date-divider::before,
+.mcm-page.mcm-messenger .msgr-date-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+}
+.mcm-page.mcm-messenger .msgr-date-divider::before {
+  background: linear-gradient(90deg, rgba(223, 229, 240, 0), var(--msgr-line) 45%);
+}
+.mcm-page.mcm-messenger .msgr-date-divider::after {
+  background: linear-gradient(270deg, rgba(223, 229, 240, 0), var(--msgr-line) 45%);
+}
+.mcm-page.mcm-messenger .msgr-date-pill {
+  margin: 0;
+  padding: 3px 12px;
+  border: 1px solid var(--msgr-line);
+  border-radius: 999px;
+  background: var(--msgr-surface);
+  box-shadow: var(--msgr-shadow-sm);
+  color: var(--msgr-ink-3);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 18px;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+/* System lines (chat started, member added, call ended): a small grey pill. */
+.mcm-page.mcm-messenger .msgr-system {
+  gap: 6px;
+  max-width: min(85%, 560px);
+  padding: 4px 12px;
+  border: 1px solid var(--msgr-line);
+  border-radius: 14px;
+  background: var(--msgr-surface-3);
+  color: var(--msgr-ink-3);
+  font-size: 12px;
+  line-height: 18px;
+}
+.mcm-page.mcm-messenger .msgr-system-text {
+  color: var(--msgr-ink-2);
+  font-weight: 500;
+}
+.mcm-page.mcm-messenger .msgr-system-time {
+  color: var(--msgr-ink-4);
+  opacity: 1;
+}
+
+/* Message rows and bubbles. */
+.mcm-page.mcm-messenger .msgr-msg-row {
+  border-radius: 12px;
+  transition: background-color 0.15s ease;
+}
+.mcm-page.mcm-messenger .msgr-msg-row:hover:not([class*='bg-amber-50']) {
+  background: rgba(255, 255, 255, 0.55);
+}
+
+.mcm-page.mcm-messenger .msgr-meta {
+  gap: 6px;
+  margin-bottom: 3px;
+  color: var(--msgr-ink-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.mcm-page.mcm-messenger .msgr-time {
+  color: var(--msgr-ink-4);
+  font-size: 11px;
+  font-weight: 500;
+}
+.mcm-page.mcm-messenger .msgr-meta-name {
+  margin-right: 4px;
+  color: var(--msgr-ink-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.mcm-page.mcm-messenger .msgr-bubble {
+  border: 1px solid transparent;
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(13, 21, 38, 0.05);
+  color: var(--msgr-ink);
+}
+.mcm-page.mcm-messenger .msgr-bubble.is-theirs {
+  border-color: #e3e8f1;
+  background: var(--msgr-surface);
+}
+/* Setting the variable on the bubble also recolours the "show more" fade
+   inside it, which is drawn from the same token. */
+.mcm-page.mcm-messenger .msgr-bubble.is-mine {
+  --color-ucass-primary-200: #e8efff;
+  border-color: #d3e0ff;
+  background: #e8efff;
+}
+.mcm-page.mcm-messenger .msgr-bubble.is-first.is-theirs {
+  border-top-left-radius: 4px;
+}
+.mcm-page.mcm-messenger .msgr-bubble.is-first.is-mine {
+  border-top-right-radius: 4px;
+}
+.mcm-page.mcm-messenger .msgr-bubble [data-slate-editor] {
+  color: var(--msgr-ink);
+}
+
+.mcm-page.mcm-messenger .msgr-reaction {
+  height: 24px;
+  padding: 0 8px 0 5px;
+  border-color: var(--msgr-line);
+  border-radius: 999px;
+  background: var(--msgr-surface);
+  box-shadow: var(--msgr-shadow-sm);
+}
+.mcm-page.mcm-messenger .msgr-reaction:hover {
+  background: var(--msgr-surface-2);
+}
+.mcm-page.mcm-messenger .msgr-reaction.is-yours {
+  border-color: var(--msgr-edge);
+  background: var(--msgr-wash);
+}
+.mcm-page.mcm-messenger .msgr-reaction .text-xs {
+  color: var(--msgr-ink-2);
+  font-weight: 600;
+}
+
+/* ------------------------------------------------------------------
+   Composer
+   ------------------------------------------------------------------ */
+
+.mcm-page.mcm-messenger .msgr-composer-wrap {
+  padding: 10px 20px 16px;
+  border-top: 1px solid var(--msgr-line-2);
+  background-color: var(--msgr-surface);
+}
+/* Keep the drop-target tint while files are dragged over. */
+.mcm-page.mcm-messenger .msgr-composer-wrap.bg-ucass-active-bg {
+  background-color: var(--msgr-wash);
+}
+
+.mcm-page.mcm-messenger .msgr-composer {
+  min-height: 112px;
+  padding-bottom: 44px;
+  border: 1px solid var(--msgr-line);
+  border-radius: 14px;
+  background: var(--msgr-surface);
+  box-shadow: var(--msgr-shadow-sm);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.mcm-page.mcm-messenger .msgr-composer:hover {
+  border-color: var(--msgr-line-hover);
+}
+.mcm-page.mcm-messenger .msgr-composer:focus-within {
+  border-color: var(--msgr-primary);
+  box-shadow: var(--msgr-ring), var(--msgr-shadow-sm);
+}
+
+/* Formatting toolbar */
+.mcm-page.mcm-messenger .msgr-composer [data-test-id='menu'] {
+  gap: 2px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--msgr-line-2);
+  border-radius: 13px 13px 0 0;
+  background: transparent;
+}
+.mcm-page.mcm-messenger .msgr-composer [data-test-id='menu'] > span,
+.mcm-page.mcm-messenger .msgr-composer [data-test-id='menu'] > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--msgr-ink-3);
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+.mcm-page.mcm-messenger .msgr-composer [data-test-id='menu'] > span:hover,
+.mcm-page.mcm-messenger .msgr-composer [data-test-id='menu'] > button:hover {
+  background: var(--msgr-surface-2);
+  color: var(--msgr-ink);
+}
+.mcm-page.mcm-messenger .msgr-composer [data-test-id='menu'] > span.bg-gray-300 {
+  background: var(--msgr-wash);
+  color: var(--msgr-primary-hover);
+}
+/* Hairline between the text marks and the list buttons. */
+.mcm-page.mcm-messenger .msgr-composer [data-test-id='menu'] > span:nth-child(5) {
+  position: relative;
+  margin-left: 9px;
+}
+.mcm-page.mcm-messenger .msgr-composer [data-test-id='menu'] > span:nth-child(5)::before {
+  content: '';
+  position: absolute;
+  left: -6px;
+  top: 6px;
+  bottom: 6px;
+  width: 1px;
+  background: var(--msgr-line);
+}
+
+.mcm-page.mcm-messenger .msgr-composer [data-slate-editor] {
+  padding: 8px 14px 4px;
+  color: var(--msgr-ink);
+  font-size: 14px;
+  line-height: 22px;
+}
+/* The card already shows focus (above). Without this the page-wide
+   :focus-visible outline in mcm-page.css draws a second rectangle around
+   the text area inside it, because an editable region always matches
+   :focus-visible. */
+.mcm-page.mcm-messenger .msgr-composer [data-slate-editor]:focus-visible {
+  outline: none;
+}
+
+/* Tool buttons along the bottom edge of the composer. Child combinators on
+   purpose: the emoji picker renders inside this bar when open, and its own
+   buttons must not pick these styles up. */
+.mcm-page.mcm-messenger .msgr-composer-actions {
+  right: 8px;
+  bottom: 7px;
+}
+.mcm-page.mcm-messenger .msgr-composer-actions > div {
+  gap: 2px;
+  padding: 0;
+}
+.mcm-page.mcm-messenger .msgr-composer-actions > div > label,
+.mcm-page.mcm-messenger .msgr-composer-actions > div > div[title],
+.mcm-page.mcm-messenger .msgr-composer-actions > div > button:not(.msgr-send-btn),
+.mcm-page.mcm-messenger .msgr-composer-actions > div > div > button[aria-label='Emoji'] {
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  min-height: 30px;
+  max-width: none;
+  max-height: none;
+  border-radius: 8px;
+  color: var(--msgr-ink-3);
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.mcm-page.mcm-messenger .msgr-composer-actions > div > label:hover,
+.mcm-page.mcm-messenger .msgr-composer-actions > div > div[title]:hover,
+.mcm-page.mcm-messenger .msgr-composer-actions > div > button:not(.msgr-send-btn):hover:not(:disabled),
+.mcm-page.mcm-messenger .msgr-composer-actions > div > div > button[aria-label='Emoji']:hover {
+  background: var(--msgr-surface-2);
+  color: var(--msgr-primary-hover);
+}
+.mcm-page.mcm-messenger .msgr-composer-actions > div > button:not(.msgr-send-btn):focus-visible,
+.mcm-page.mcm-messenger .msgr-composer-actions > div > div > button[aria-label='Emoji']:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--msgr-primary);
+}
+.mcm-page.mcm-messenger .msgr-composer-actions > div > label svg,
+.mcm-page.mcm-messenger .msgr-composer-actions > div > div[title] svg,
+.mcm-page.mcm-messenger .msgr-composer-actions > div > button:not(.msgr-send-btn) svg,
+.mcm-page.mcm-messenger .msgr-composer-actions > div > div > button[aria-label='Emoji'] svg {
+  width: 17px;
+  height: 17px;
+}
+
+.mcm-page.mcm-messenger .msgr-send-btn {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  max-width: none;
+  max-height: none;
+  margin-left: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--msgr-primary);
+  box-shadow:
+    0 1px 2px rgba(37, 99, 235, 0.3),
+    0 4px 10px -4px rgba(37, 99, 235, 0.45);
+  color: #ffffff;
+  opacity: 1;
+  transition:
+    background-color 0.15s ease,
+    box-shadow 0.15s ease,
+    color 0.15s ease;
+}
+.mcm-page.mcm-messenger .msgr-send-btn svg {
+  width: 17px;
+  height: 17px;
+}
+.mcm-page.mcm-messenger .msgr-send-btn:hover:not(:disabled) {
+  background: var(--msgr-primary-hover);
+  color: #ffffff;
+}
+.mcm-page.mcm-messenger .msgr-send-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--msgr-ring-strong);
+}
+.mcm-page.mcm-messenger .msgr-send-btn:disabled {
+  background: var(--msgr-surface-3);
+  box-shadow: none;
+  color: var(--msgr-ink-4);
+}
+
+/* ------------------------------------------------------------------
+   Narrow screens
+   ------------------------------------------------------------------ */
+
+@media (max-width: 640px) {
+  .mcm-page.mcm-messenger .msgr-sidebar-head,
+  .mcm-page.mcm-messenger .msgr-filterbar {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .mcm-page.mcm-messenger .msgr-tabs {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .mcm-page.mcm-messenger .msgr-chat-head {
+    padding: 0 12px;
+  }
+  .mcm-page.mcm-messenger .msgr-canvas-inner {
+    padding: 10px 10px 16px;
+  }
+  .mcm-page.mcm-messenger .msgr-composer-wrap {
+    padding: 8px 10px 12px;
+  }
+}
+
+/* Chat list filter: the app's dropdown in place of the browser's select. */
+.mcm-page.mcm-messenger .msgr-filter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 112px;
+  height: 36px;
+  padding: 0 10px 0 12px;
+  border: 1px solid var(--msgr-line);
+  border-radius: 10px;
+  background: var(--msgr-surface-2);
+  color: var(--msgr-ink);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+@media (min-width: 640px) {
+  .mcm-page.mcm-messenger .msgr-filter {
+    width: 118px;
+  }
+}
+.mcm-page.mcm-messenger .msgr-filter svg {
+  flex: none;
+  color: var(--msgr-ink-3);
+}
+.mcm-page.mcm-messenger .msgr-filter:hover {
+  border-color: var(--msgr-line-hover);
+  background: var(--msgr-surface);
+}
+.mcm-page.mcm-messenger .msgr-filter[data-state='open'],
+.mcm-page.mcm-messenger .msgr-filter:focus-visible {
+  outline: none;
+  border-color: var(--msgr-primary);
+  background: var(--msgr-surface);
+  box-shadow: var(--msgr-ring);
+}
+.msgr-filter-menu {
+  min-width: 180px;
+  padding: 6px;
+  border: 1px solid #dfe5f0;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 12px 32px -8px rgba(15, 23, 42, 0.25);
+}
+.msgr-filter-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: #3d4a63;
+  font-size: 13px;
+  cursor: pointer;
+}
+.msgr-filter-item:hover,
+.msgr-filter-item[data-highlighted] {
+  background: #f1f4fa;
+  color: #0d1526;
+}
+.msgr-filter-item.is-on {
+  background: #dde7fb;
+  color: #1d4ed8;
+  font-weight: 600;
+}

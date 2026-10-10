@@ -1,0 +1,891 @@
+/* ------------------------------------------------- in-call control bar ----
+   Rebuilt 21 Sep 2026. The bar was eleven equal tiles in a four-column grid,
+   so it wrapped to three ragged rows and re-flowed as controls appeared and
+   disappeared with the call state. It is now six controls in two even rows of
+   three - the same six, in the same places, for the whole call - with
+   everything occasional moved into the More sheet below it.
+
+   In its own file because console-polish.css is owned by root and cannot be
+   written by the build user. Imported after both of the others so it wins. */
+.mcm-console .controls.controls-primary {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+/* Two separate calls that cannot hear each other yet. Announced rather than
+   left for the agent to deduce from a greyed-out Merge control. */
+.mcm-console .console-two-call-prompt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  border-color: var(--accent-edge);
+  background: var(--accent-wash);
+}
+
+/* The More sheet. Rows, each with a sentence, because these are the controls
+   nobody uses often enough to remember from an icon alone. */
+.mcm-console .console-more-sheet {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+}
+.mcm-console .more-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: var(--r);
+  border: 1px solid transparent;
+  background: transparent;
+  text-align: left;
+  transition: all 0.12s;
+}
+.mcm-console .more-row:hover:not(:disabled) {
+  border-color: var(--accent-edge);
+  background: var(--accent-wash);
+}
+.mcm-console .more-row:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.mcm-console .more-row-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+.mcm-console .more-row.on .more-row-ic {
+  background: var(--crit);
+  border-color: var(--crit);
+  color: #fff;
+}
+.mcm-console .more-row-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+.mcm-console .more-row-label {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink-1);
+}
+.mcm-console .more-row-hint {
+  font-size: 11px;
+  color: var(--ink-4);
+  line-height: 1.35;
+}
+
+/* ---------------------------------------------------- conference roster ----
+   Who is on a merged call, shown on the stage rather than behind a menu. Rows,
+   because each person carries a name, a number, how long they have been on and
+   their own actions - none of which fits a tile. */
+.mcm-console .console-participants {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mcm-console .console-participants-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.mcm-console .console-participants-count {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-4);
+}
+.mcm-console .console-participant {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 4px;
+  border-top: 1px solid var(--line);
+}
+.mcm-console .console-participant:first-of-type {
+  border-top: 0;
+}
+.mcm-console .console-participant-av {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  border-radius: 50%;
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+  font-size: 11px;
+  font-weight: 700;
+}
+.mcm-console .console-participant-id {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  gap: 1px;
+}
+.mcm-console .console-participant-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mcm-console .console-participant-tag {
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-4);
+}
+.mcm-console .console-participant-meta {
+  font-size: 11px;
+  color: var(--ink-4);
+}
+.mcm-console .console-participant-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.mcm-console .console-participant-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 11px;
+  font-weight: 700;
+  transition: all 0.12s;
+}
+.mcm-console .console-participant-btn:hover:not(:disabled) {
+  border-color: var(--accent-edge);
+  color: var(--accent-ink);
+  background: var(--accent-wash);
+}
+.mcm-console .console-participant-btn.muted,
+.mcm-console .console-participant-btn.held {
+  border-color: #b8caff;
+  background: #eef3ff;
+  color: #245ad5;
+}
+.mcm-console .console-participant-btn.danger:hover:not(:disabled) {
+  border-color: var(--crit);
+  background: var(--crit);
+  color: #fff;
+}
+.mcm-console .console-participant-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.mcm-console .console-participants-note {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: var(--ink-4);
+  line-height: 1.4;
+}
+
+/* ------------------------------------------------------ add a participant ----
+   Adding somebody to a live call. A stage card rather than a sub-panel behind a
+   back button, because it changes the call it sits next to. */
+.mcm-console .console-add {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mcm-console .console-add-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mcm-console .console-add-count {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-4);
+}
+.mcm-console .console-add-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 6px;
+  border-top: 1px solid var(--line);
+}
+.mcm-console .console-add-row:first-of-type {
+  border-top: 0;
+}
+.mcm-console .console-add-id {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  gap: 1px;
+}
+.mcm-console .console-add-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+.mcm-console .console-add-btn {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 11px;
+}
+.mcm-console .console-add-empty {
+  padding: 10px;
+  font-size: 12px;
+  color: var(--ink-4);
+}
+.mcm-console .console-add-note {
+  margin: 0;
+  font-size: 11px;
+  color: var(--ink-4);
+  line-height: 1.45;
+}
+.mcm-console .console-add-fail {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--r);
+  background: var(--crit-wash, rgba(220, 38, 38, 0.08));
+  color: var(--crit);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.mcm-console .console-add-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--r);
+  background: var(--accent-wash);
+  font-size: 12.5px;
+  color: var(--ink-1);
+}
+
+/* Number entry on the add screen: the idle dialler's own shape - flag, big
+   display, keypad - so the two places you type a number look the same. */
+.mcm-console .console-add-entry {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surface-2);
+  padding: 4px 6px;
+}
+.mcm-console .console-add-display {
+  flex: 1;
+  min-width: 0;
+  font-size: 22px;
+  text-align: left;
+  padding: 6px 4px;
+}
+.mcm-console .console-add-keypad-toggle.on {
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+  border-color: var(--accent-edge);
+}
+.mcm-console .console-add-match {
+  margin: -2px 0 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent-ink);
+}
+.mcm-console .console-add-keypad .key {
+  height: 46px;
+}
+.mcm-console .console-add-keypad .key:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.mcm-console .console-add-dial-actions {
+  display: flex;
+  gap: 8px;
+}
+.mcm-console .console-add-dial-actions .btn {
+  flex: 1;
+  height: 42px;
+}
+/* The one green thing on the screen: the button that dials. */
+.mcm-console .console-add-call {
+  background: var(--ok, #16a34a);
+  border-color: var(--ok, #16a34a);
+  color: #fff;
+  font-weight: 700;
+}
+.mcm-console .console-add-call:hover:not(:disabled) {
+  filter: brightness(0.94);
+}
+.mcm-console .console-add-call:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.mcm-console .console-add-group {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-4);
+  padding: 8px 6px 2px;
+}
+.mcm-console .console-add-results {
+  max-height: 260px;
+  overflow: auto;
+}
+
+/* The add screen lent to the overlay dialler. The root rule assumes it owns a
+   whole page; inside the overlay's panel it must not. */
+.mcm-console.mcm-console-embed {
+  background: transparent;
+  height: auto;
+  min-height: 0;
+  overflow: auto;
+}
+.mcm-console.mcm-console-embed .console-add {
+  margin-top: 0;
+}
+
+/* Approved central phone workspace: keep the controls beside the call, then
+   show each separate leg and its own actions. The surrounding Unified shell is
+   styled by the existing console and application styles. */
+.mcm-console .console-live-bar {
+  position: sticky;
+  top: 0;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid #263b62;
+  border-radius: 15px;
+  background: #172747;
+  box-shadow: 0 10px 28px rgba(22, 46, 92, 0.22);
+}
+.mcm-console .console-live-bar-label {
+  display: flex;
+  flex: 0 0 112px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  color: #fff;
+  font-size: 12px;
+}
+.mcm-console .console-recording-pill {
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: #dc2f3a;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.mcm-console .console-live-bar-label small {
+  width: 100%;
+  overflow: hidden;
+  color: #b8caed;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mcm-console .console-live-bar-actions {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.mcm-console .console-live-bar-actions button {
+  min-height: 32px;
+  padding: 6px 9px;
+  border: 1px solid #4e638a;
+  border-radius: 8px;
+  background: #2b3e62;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.mcm-console .console-live-bar-actions button:hover:not(:disabled),
+.mcm-console .console-live-bar-actions button.on {
+  border-color: #779ffb;
+  background: #375baf;
+  color: #fff;
+}
+.mcm-console .console-live-bar-actions button.recording {
+  border-color: #ef5963;
+  background: #b92531;
+}
+.mcm-console .console-live-bar-actions button.merge {
+  border-color: #34bd94;
+  background: #16886b;
+  color: #fff;
+}
+.mcm-console .console-live-bar-actions button.merge:hover:not(:disabled) {
+  background: #10785e;
+}
+.mcm-console .console-live-bar-actions button.transfer-complete {
+  border-color: #8eaeff;
+  background: #315ed0;
+  color: #fff;
+}
+.mcm-console .console-live-bar-actions button.danger {
+  border-color: #d9343f;
+  background: #d9343f;
+  color: #fff;
+}
+.mcm-console .console-live-bar-actions button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.mcm-console .console-merge-unconfirmed {
+  border-color: #eec886;
+  background: #fff8eb;
+  color: #80521e;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.mcm-console .console-active-flow {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.mcm-console .console-active-flow > .card,
+.mcm-console .console-active-flow > .console-embed-panel {
+  margin: 0;
+}
+.mcm-console .console-live-calls-head {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.mcm-console .console-live-calls-head span {
+  color: var(--ink-4);
+  font-size: 11px;
+}
+.mcm-console .console-live-leg {
+  margin-top: 9px;
+  padding: 12px;
+  border: 1px solid #dfe7f4;
+  border-radius: 12px;
+  background: #fbfcff;
+}
+.mcm-console .console-live-leg.selected {
+  border-color: #79a2ff;
+  box-shadow: 0 0 0 3px #e8efff;
+}
+.mcm-console .console-live-leg-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mcm-console .console-live-leg-avatar {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex: none;
+  place-items: center;
+  border-radius: 11px;
+  background: #485ed6;
+  color: #fff;
+  font-weight: 800;
+}
+.mcm-console .console-live-leg-name {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+.mcm-console .console-live-leg-name strong,
+.mcm-console .console-live-leg-name small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mcm-console .console-live-leg-name small {
+  color: var(--ink-4);
+  font-size: 11px;
+}
+.mcm-console .console-live-leg-status {
+  padding: 6px 9px;
+  border-radius: 999px;
+  background: #eef3ff;
+  color: #3262d8;
+  font-size: 10px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.mcm-console .console-live-leg-status.held {
+  background: #fff5e6;
+  color: #a9620e;
+}
+.mcm-console .console-live-leg-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 10px 0 0 48px;
+}
+.mcm-console .console-live-leg-actions button,
+.mcm-console .console-call-keypad-actions button {
+  padding: 7px 10px;
+  border: 1px solid #d6e1f1;
+  border-radius: 8px;
+  background: #fff;
+  color: #2c446e;
+  font-size: 11px;
+  font-weight: 700;
+}
+.mcm-console .console-live-leg-actions button.muted {
+  border-color: #b8caff;
+  background: #eef3ff;
+  color: #245ad5;
+}
+.mcm-console .console-live-leg-actions button:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+.mcm-console .console-live-leg-actions button.danger {
+  border-color: #f1bcc0;
+  background: #fff9f9;
+  color: #b32d3d;
+}
+.mcm-console .console-call-keypad-head,
+.mcm-console .console-call-keypad-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.mcm-console .console-call-keypad-head span {
+  color: var(--ink-4);
+  font-size: 11px;
+}
+.mcm-console .console-call-keypad-actions {
+  margin-top: 10px;
+}
+.mcm-console .console-call-keypad .keypad {
+  margin-top: 12px;
+}
+.mcm-console .console-wrapup-heading {
+  margin-bottom: 14px;
+}
+.mcm-console .console-wrapup-heading h2,
+.mcm-console .console-call-done h2 {
+  margin: 0 0 4px;
+  font-size: 20px;
+}
+.mcm-console .console-wrapup-heading p,
+.mcm-console .console-call-done p {
+  margin: 0;
+  color: var(--ink-4);
+  font-size: 12px;
+}
+.mcm-console .console-call-done {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 44px 24px 40px;
+  text-align: center;
+}
+.mcm-console .console-call-done h2 {
+  margin: 0 0 6px;
+  color: var(--ink);
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+.mcm-console .console-call-done p {
+  max-width: 300px;
+  color: var(--ink-3);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.mcm-console .console-call-done .btn {
+  min-width: 200px;
+  height: 44px;
+  margin-top: 26px;
+  padding: 0 22px;
+  font-size: 14px;
+}
+.mcm-console .console-call-done .btn:focus-visible {
+  outline: 2px solid var(--accent-edge);
+  outline-offset: 2px;
+}
+.mcm-console .console-done-mark {
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  margin-bottom: 18px;
+  border-radius: 50%;
+  background: var(--live-wash);
+  box-shadow: 0 0 0 8px color-mix(in srgb, var(--live-wash) 45%, transparent);
+  color: var(--live);
+}
+.mcm-console .console-done-mark .ic {
+  stroke-width: 2.4;
+}
+/* Match the existing Unified blue used by the approved dialer reference. */
+.mcm-console .dial-actions > .btn.primary,
+.mcm-console .console-add-call {
+  border-color: #2863e7;
+  background: #2863e7;
+  color: #fff;
+}
+.mcm-console .dial-actions > .btn.primary:hover:not(:disabled),
+.mcm-console .console-add-call:hover:not(:disabled) {
+  background: #1f56ce;
+}
+@media (max-width: 1320px) {
+  .mcm-console .console-live-bar { align-items: flex-start; flex-direction: column; }
+  .mcm-console .console-live-bar-actions { justify-content: flex-start; }
+}
+@media (max-width: 640px) {
+  .mcm-console .console-live-leg-identity { flex-wrap: wrap; }
+  .mcm-console .console-live-leg-actions { margin-left: 0; }
+}
+
+/* ------------------------------------------------------- call park panel ----
+   Opens from Park on a live call and sits over the right-hand column, so the
+   call controls and the call itself stay visible while a slot is chosen. */
+.mcm-console .console-park-panel {
+  position: fixed;
+  top: 76px;
+  right: 16px;
+  z-index: 60;
+  width: min(380px, calc(100vw - 32px));
+  max-height: calc(100vh - 92px);
+  overflow-y: auto;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  color: var(--ink);
+  animation: console-park-in 0.16s ease-out;
+}
+@keyframes console-park-in {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mcm-console .console-park-panel { animation: none; }
+}
+.mcm-console .console-park-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mcm-console .console-park-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.mcm-console .console-park-badge {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 800;
+}
+.mcm-console .console-park-who {
+  margin: 12px 0 16px;
+  color: var(--ink-2);
+  font-size: 13.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.mcm-console .console-park-label {
+  display: block;
+  margin: 0 0 8px;
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.mcm-console .console-park-input {
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 14.5px;
+}
+.mcm-console .console-park-input::placeholder {
+  color: var(--ink-4);
+}
+.mcm-console .console-park-input:focus-visible {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent-edge);
+  outline-offset: 1px;
+}
+.mcm-console .console-park-input[aria-invalid='true'] {
+  border-color: var(--crit);
+}
+.mcm-console .console-park-hint {
+  margin: 8px 0 0;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.mcm-console .console-park-hint.is-error,
+.mcm-console .console-park-error {
+  color: var(--crit);
+}
+.mcm-console .console-park-error {
+  margin: 14px 0 0;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.mcm-console .console-park-divider {
+  height: 1px;
+  margin: 18px 0 16px;
+  background: var(--line);
+}
+.mcm-console .console-park-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.mcm-console .console-park-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 10px 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
+}
+.mcm-console .console-park-slot strong {
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 700;
+}
+.mcm-console .console-park-slot span {
+  color: var(--live);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.mcm-console .console-park-slot:hover:not(:disabled) {
+  border-color: var(--accent-edge);
+  background: var(--accent-wash);
+}
+.mcm-console .console-park-slot.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-wash);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.mcm-console .console-park-slot:focus-visible {
+  outline: 2px solid var(--accent-edge);
+  outline-offset: 2px;
+}
+.mcm-console .console-park-slot:disabled {
+  cursor: not-allowed;
+}
+.mcm-console .console-park-slot.is-taken {
+  background: var(--surface-2);
+}
+.mcm-console .console-park-slot.is-taken strong {
+  color: var(--ink-4);
+}
+.mcm-console .console-park-slot.is-taken span {
+  color: var(--warn);
+}
+.mcm-console .console-park-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 20px;
+}
+.mcm-console .console-park-cancel,
+.mcm-console .console-park-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 46px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: filter 0.12s, background 0.12s;
+}
+.mcm-console .console-park-cancel {
+  border-color: var(--line);
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+.mcm-console .console-park-cancel:hover:not(:disabled) {
+  border-color: var(--accent-edge);
+}
+.mcm-console .console-park-submit {
+  background: var(--live);
+  color: #fff;
+}
+.mcm-console .console-park-submit:hover:not(:disabled) {
+  filter: brightness(0.93);
+}
+.mcm-console .console-park-cancel:focus-visible,
+.mcm-console .console-park-submit:focus-visible {
+  outline: 2px solid var(--accent-edge);
+  outline-offset: 2px;
+}
+.mcm-console .console-park-cancel:disabled,
+.mcm-console .console-park-submit:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.mcm-console .console-park-submit-mark {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid currentColor;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 800;
+}

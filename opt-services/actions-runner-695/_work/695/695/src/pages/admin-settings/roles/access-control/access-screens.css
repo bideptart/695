@@ -1,0 +1,555 @@
+/* The access screens (How access works, Admin scope, the reference table,
+ * Authentication, Default permissions) and the step strip above them, in the
+ * look of the owner's prototype (9 Oct 2026). Built on the People area kit
+ * (people-kit.css); only what the kit does not have lives here, every rule
+ * scoped under `.mcm-page` and prefixed `pax-`.
+ */
+
+/* ---------- the step strip ---------- */
+.mcm-page .pax-steps > button {
+  white-space: nowrap;
+}
+.mcm-page .pax-steps > button:not([aria-current='page']):hover {
+  border-color: var(--accent-edge);
+  color: var(--accent-ink);
+}
+.mcm-page .pax-steps > button[aria-current='page'] {
+  cursor: default;
+}
+
+/* ---------- cards ---------- */
+.mcm-page .pax-card {
+  margin-bottom: 14px;
+}
+.mcm-page .pk-card + .pax-card {
+  margin-top: 0;
+}
+.mcm-page .pax-card-body {
+  padding: 16px;
+}
+.mcm-page .pax-card-h {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+.mcm-page .pax-card-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.mcm-page .pax-card-title > svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  color: var(--ink-3);
+}
+.mcm-page .pax-card-title h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.35;
+  color: var(--ink);
+}
+.mcm-page .pax-card-title h3 .pk-ro,
+.mcm-page .pax-card-title h3 .pax-active {
+  margin-left: 8px;
+  vertical-align: 2px;
+}
+.mcm-page .pax-card-aside {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: none;
+}
+.mcm-page .pax-card-sub {
+  max-width: 110ch;
+  margin: 10px 0 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ink-3);
+}
+.mcm-page .pax-rows {
+  margin-top: 12px;
+}
+.mcm-page .pax-card-sub + .pax-rows {
+  margin-top: 14px;
+}
+.mcm-page .pax-foot {
+  padding: 13px 16px;
+  border-top: 1px solid var(--line);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.mcm-page .pax-foot.warn {
+  background: var(--warn-wash);
+  border-top-color: color-mix(in srgb, var(--warn) 30%, transparent);
+  color: color-mix(in srgb, var(--warn) 75%, var(--ink));
+}
+.mcm-page .pax-foot.plain {
+  background: var(--surface-2);
+  color: var(--ink-3);
+}
+.mcm-page .pax-foot b,
+.mcm-page .pax-foot strong {
+  color: inherit;
+}
+
+/* ---------- rows ---------- */
+.mcm-page .pax-row {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.mcm-page .pax-rows > .pax-row:first-child {
+  border-top: 0;
+  padding-top: 2px;
+}
+.mcm-page .pax-card-sub + .pax-rows > .pax-row:first-child {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.mcm-page .pax-row-main {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.mcm-page .pax-row-text {
+  flex: 1;
+  min-width: 0;
+}
+.mcm-page .pax-row-text > b {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.mcm-page .pax-row-d {
+  margin-top: 3px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ink-3);
+  overflow-wrap: anywhere;
+}
+.mcm-page .pax-row-d p {
+  margin: 0;
+}
+.mcm-page .pax-row-d p + p {
+  margin-top: 3px;
+}
+.mcm-page .pax-row-d b,
+.mcm-page .pax-row-d strong {
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.mcm-page .pax-row-d .pax-lead {
+  color: var(--ink-2);
+}
+.mcm-page .pax-row-ctl {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  max-width: 100%;
+}
+.mcm-page .pax-row-more {
+  padding-top: 12px;
+}
+.mcm-page .pax-here {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--accent-ink);
+  white-space: nowrap;
+}
+.mcm-page .pax-reach {
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+.mcm-page .pax-mono {
+  max-width: 440px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ink-2);
+  text-align: right;
+  word-break: break-all;
+}
+@media (max-width: 640px) {
+  .mcm-page .pax-row-main {
+    flex-wrap: wrap;
+    gap: 10px 16px;
+  }
+  /* The text keeps a readable width; a wide control drops underneath it. */
+  .mcm-page .pax-row-text {
+    flex: 1 1 200px;
+  }
+  .mcm-page .pax-row-ctl {
+    justify-content: flex-start;
+  }
+  .mcm-page .pax-mono {
+    text-align: left;
+  }
+}
+
+/* ---------- inputs ---------- */
+.mcm-page .pax-inp {
+  min-height: 36px;
+  width: 100%;
+  padding: 0 11px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13.5px;
+}
+.mcm-page .pax-inp:disabled {
+  background: var(--surface-2);
+  color: var(--ink-3);
+  cursor: not-allowed;
+}
+.mcm-page .pax-inp[aria-invalid='true'] {
+  border-color: var(--crit);
+}
+.mcm-page .pax-inp.short {
+  width: 76px;
+  text-align: center;
+}
+.mcm-page select.pax-inp {
+  max-width: 460px;
+}
+.mcm-page .pax-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.mcm-page .pax-hint {
+  margin: 5px 0 0;
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+.mcm-page .pax-err {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  color: var(--crit);
+}
+.mcm-page .pax-unit {
+  font-size: 12.5px;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.mcm-page .pax-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+.mcm-page .pax-reveal {
+  margin: 4px 0 12px;
+  padding: 11px 14px;
+  background: var(--warn-wash);
+  border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent);
+  border-radius: 10px;
+  color: color-mix(in srgb, var(--warn) 75%, var(--ink));
+  font-size: 12.5px;
+}
+.mcm-page .pax-reveal b {
+  display: block;
+  margin-bottom: 4px;
+  color: inherit;
+}
+.mcm-page .pax-reveal code {
+  display: block;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  word-break: break-all;
+  color: var(--ink);
+}
+
+/* ---------- admin scope editor ---------- */
+.mcm-page .pax-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mcm-page .pax-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--ink);
+}
+.mcm-page .pax-choice svg {
+  width: 14px;
+  height: 14px;
+  color: var(--ink-3);
+}
+.mcm-page .pax-choice input[type='radio'] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+.mcm-page .pax-problem {
+  font-size: 12.5px;
+}
+
+/* ---------- the capability table ---------- */
+.mcm-page .pax-matrix {
+  width: 100%;
+  min-width: 780px;
+  border-collapse: collapse;
+}
+.mcm-page .pax-matrix th {
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line);
+  text-align: center;
+  vertical-align: bottom;
+}
+.mcm-page .pax-matrix th:first-child {
+  text-align: left;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.mcm-page .pax-matrix .pax-rname {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.mcm-page .pax-matrix .pax-rkey {
+  display: block;
+  margin-top: 2px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.mcm-page .pax-matrix td {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--ink);
+  text-align: center;
+}
+.mcm-page .pax-matrix td:first-child {
+  text-align: left;
+  cursor: help;
+}
+.mcm-page .pax-matrix tr.pax-grp td {
+  padding: 9px 12px;
+  background: var(--surface-3);
+  color: var(--ink-2);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.mcm-page .pax-matrix tbody tr:not(.pax-grp):hover td {
+  background: var(--surface-2);
+}
+.mcm-page .pax-yes,
+.mcm-page .pax-no {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  font-weight: 800;
+}
+.mcm-page .pax-yes {
+  background: var(--live-wash);
+  color: var(--live);
+}
+.mcm-page .pax-no {
+  color: var(--ink-4);
+}
+.mcm-page .pax-yes svg,
+.mcm-page .pax-no svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* ---------- the enforcement note ---------- */
+.mcm-page .pax-enforce {
+  margin: 0 0 14px;
+}
+.mcm-page .pax-enforce p {
+  margin: 0;
+}
+.mcm-page .pax-enforce p + p,
+.mcm-page .pax-enforce p + .pax-enforce-list,
+.mcm-page .pax-enforce .pax-enforce-list + p {
+  margin-top: 10px;
+}
+.mcm-page .pax-enforce-list p + p {
+  margin-top: 3px;
+}
+
+/* ---------- reasons opened under a kind (Default permissions) ---------- */
+.mcm-page .pax-reasons {
+  display: grid;
+  gap: 14px;
+  padding: 12px 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+.mcm-page .pax-reasons h4 {
+  margin: 0 0 4px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--ink);
+}
+.mcm-page .pax-reasons p {
+  margin: 0;
+}
+.mcm-page .pax-reasons p + p {
+  margin-top: 4px;
+}
+.mcm-page .pax-reasons b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.mcm-page .pax-loading {
+  display: flex;
+  justify-content: center;
+  padding: 40px 0;
+}
+.mcm-page .pax-card-body > .pax-rows:first-child {
+  margin-top: 0;
+}
+.mcm-page .pax-matrix-sub {
+  margin: 0;
+  padding: 12px 16px 0;
+}
+.mcm-page .pax-matrix-wrap {
+  /* Positioned so the screen-reader-only text in the cells (absolutely
+     placed) is clipped by this scroller instead of widening the page on a
+     phone. */
+  position: relative;
+  margin-top: 10px;
+}
+.mcm-page .pax-matrix tbody th.pax-cap {
+  padding: 9px 12px 9px 16px;
+  background: none;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-align: left;
+  text-transform: none;
+  vertical-align: middle;
+  cursor: help;
+}
+.mcm-page .pax-matrix thead th:first-child,
+.mcm-page .pax-matrix tr.pax-grp td {
+  padding-left: 16px;
+}
+.mcm-page .pax-matrix tbody tr:not(.pax-grp):hover th {
+  background: var(--surface-2);
+}
+.mcm-page .pax-matrix tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.mcm-page a.pk-btn {
+  text-decoration: none;
+}
+.mcm-page .pax-spaced {
+  margin-top: 8px;
+}
+.mcm-page .pax-choice b {
+  font-weight: 600;
+  color: var(--ink);
+}
+.mcm-page .pax-row .pk-note {
+  margin-bottom: 0;
+}
+.mcm-page .pax-hint-above {
+  margin: 0 0 10px;
+  max-width: 110ch;
+  line-height: 1.55;
+}
+.mcm-page select.pax-inp.pax-tpl {
+  width: 260px;
+  max-width: 100%;
+}
+/* The admin area styles every table head in capitals; here only the reach
+   line under each kind is, as in the prototype. */
+.mcm-page .pax-matrix thead th {
+  padding: 10px 8px;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: normal;
+}
+.mcm-page .pax-matrix thead th:first-child {
+  padding-left: 16px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.mcm-page .pax-matrix .pax-rkey {
+  white-space: normal;
+}
+.mcm-page .pax-matrix td {
+  padding-left: 8px;
+  padding-right: 8px;
+}
+.mcm-page .pax-rows > .pk-note:last-child {
+  margin-bottom: 0;
+}
+
+/* Capability name: a button that shows the reason (see CapabilityName). */
+.mcm-page .pax-matrix .pax-cap-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.mcm-page .pax-matrix .pax-cap-btn svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  color: var(--ink-4);
+  transition: transform 0.15s;
+}
+.mcm-page .pax-matrix .pax-cap-btn svg.is-open {
+  transform: rotate(90deg);
+}
+.mcm-page .pax-matrix .pax-cap-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.mcm-page .pax-matrix .pax-cap-why {
+  display: block;
+  max-width: 52ch;
+  margin: 4px 0 0 17px;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.45;
+  white-space: normal;
+  color: var(--ink-3);
+}

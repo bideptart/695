@@ -1,0 +1,256 @@
+name: CI
+
+# The project had NO automatic checks at all before 18 Sep 2026. This is the
+# first gate. It deliberately starts small and honest: it runs what genuinely
+# exists today rather than pretending to a coverage we do not have.
+#
+# Since 1 Oct 2026 it is also what the branch flow rests on:
+#
+#   feature/* -> develop -> staging -> main
+#
+# Every step is a pull request, and these jobs are the checks a pull request
+# has to pass. See docs/DEPLOYMENT.md.
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    branches: [develop, staging, main]
+
+# A workflow here only ever reads the repository. Nothing in it can push, tag
+# or publish, so a compromised dependency in a build step cannot either.
+permissions:
+  contents: read
+
+# A newer push to the same branch makes the older run pointless.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: [self-hosted, linux, x64, 695-ci]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Core regression tests
+        run: npm run test:core
+
+      # Verified locally 18 Sep: passes, exit 0, ~3m46s on this codebase.
+      - name: Types
+        run: npx tsc -b
+
+      # Lint is REPORT-ONLY, deliberately, and this is not permanent.
+      # Measured 18 Sep 2026: 88 errors — but 82 of them are a config gap (test
+      # and config files are not covered by any tsconfig project, so the parser
+      # refuses them). Only SIX are real rule violations: no-empty x2,
+      # no-unused-expressions x2, rules-of-hooks x1, no-constant-condition x1.
+      # Blocking on this today would make the very first CI run red for reasons
+      # nobody introduced. Board row CI-1 tracks getting it to zero and flipping
+      # this to blocking.
+      - name: Lint (report-only — see CI-1)
+        continue-on-error: true
+        run: npx eslint .
+
+      # This proves the code compiles and bundles. It is NOT a deployable build.
+      # vite.config.ts refuses to build without an API origin (the guard that
+      # stops an empty bundle being shipped), and the runner has no env file, so
+      # it is given a stand-in that could never be mistaken for a real one. The
+      # build that reaches a site is made by scripts/deploy-release.sh on the
+      # server, from the same commit, with the real env file.
+      - name: Build
+        run: |
+          mkdir -p "$RUNNER_TEMP/ci-env"
+          echo 'VITE_API_BASE_URL=https://ci.invalid' > "$RUNNER_TEMP/ci-env/.env"
+          MCM_ENV_DIR="$RUNNER_TEMP/ci-env" npx vite build
+
+  # A pull request may only move work one step along the line. Without this, a
+  # feature branch can be opened straight against main and the only thing
+  # between it and customers is somebody noticing.
+  promotion-guard:
+    if: github.event_name == 'pull_request'
+    runs-on: [self-hosted, linux, x64, 695-ci]
+    timeout-minutes: 5
+    steps:
+      - name: Is this pull request coming from the right branch?
+        env:
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
+        run: |
+          set -e
+          echo "pull request: $HEAD -> $BASE"
+          case "$BASE" in
+            main)
+              # staging is the only road in. hotfix/* is the documented
+              # exception, and a hotfix still has to be merged back down.
+              case "$HEAD" in
+                staging|hotfix/*) echo "ok" ;;
+                *) echo "::error::Only 'staging' (or a 'hotfix/*' branch) may be merged into main. Merge into develop, promote develop to staging, prove it on 695, then promote staging to main."; exit 1 ;;
+              esac ;;
+            staging)
+              # develop promotes up; main comes back down after a hotfix.
+              case "$HEAD" in
+                develop|hotfix/*|main) echo "ok" ;;
+                *) echo "::error::Only 'develop' (or 'hotfix/*', or 'main' coming back down after a hotfix) may be merged into staging."; exit 1 ;;
+              esac ;;
+            develop)
+              echo "ok - any branch may be proposed for develop" ;;
+          esac
+
+  # The release script is the last thing between a commit and a live site, so
+  # it is tested like code: 40 checks in a throwaway directory, most of them
+  # refusals.
+  deploy-scripts:
+    runs-on: [self-hosted, linux, x64, 695-ci]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Shell syntax
+        run: |
+          set -e
+          for f in scripts/*.sh scripts/github/*.sh tests/*.sh .husky/pre-push; do
+            [ -f "$f" ] || continue
+            bash -n "$f"
+            echo "  parses: $f"
+          done
+
+      - name: shellcheck (errors only)
+        run: shellcheck --severity=error scripts/deploy-release.sh tests/deploy-release-sandbox-test.sh
+
+      - name: Release script sandbox test
+        run: bash tests/deploy-release-sandbox-test.sh
+
+      # The rules the backend patches install, which need no database: who may
+      # buy a fax number and what, how a fax moves, is refunded and is threaded,
+      # what a fax ends up costing and which carrier a fax number goes back to,
+      # what the request log may not hold, and how fax is sold as a licence -
+      # what a licence is after a plan's override, licences held against lines
+      # in use, the pages a line includes, what a first purchase costs against
+      # a renewal, and what the two licence scripts would write. And the third
+      # round's: what a call number is charged and what its row keeps, when a
+      # released number may come back and how the nightly job gives one up,
+      # what a person is told when a fax arrives (and that no document goes
+      # with it), what a fax history may ask for and what its rows may carry,
+      # that a plan-renewal session can sign out only itself, and that the
+      # carrier's key travels in a header and is masked wherever a log might
+      # hold it - in both services, by rules that are checked to agree. And
+      # the plans-and-add-ons wiring: that a plan is not changed without a
+      # payment, which price a plan renews at and what the next bill is made
+      # of, the switches a company's held add-ons keep through a change of
+      # plan, and how one plan sells one add-on in the plan list. The
+      # tests that need the services themselves run inside the install
+      # scripts, on the server, before anything is changed.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fax rules
+        run: |
+          node --test server/services-104/fax-purchase-rules/test/rules.test.cjs
+          node --test server/services-104/fax-settlement/test/settlement.test.cjs
+          node --test server/services-104/fax-settlement/test/redaction.test.cjs
+          node --test server/services-104/fax-licence/test/licence.test.cjs
+          node --test server/services-104/fax-licence/test/scripts.test.cjs
+          node --experimental-strip-types server/services-104/sms-api-fax/src/helpers/fax.test.ts
+          node --test server/services-104/numbers-round-3/test/rules.test.cjs
+          node --test server/services-104/numbers-round-3/test/exposure-rules.test.cjs
+          node --test server/services-104/numbers-round-3/test/retire-stock.test.cjs
+          node --test server/services-104/plan-id-fix/test/plan-id.test.cjs
+          node --test server/services-104/plan-wiring/test/rules.test.cjs
+          node --experimental-strip-types server/services-104/sms-api-fax/src/helpers/requestLogRedaction.test.ts
+
+      # What the back office's read-only API says, which needs no database:
+      # that a plan is "on the pricing page" exactly when the signed-out plan
+      # list's own conditions hold, that the companies on a page of plans are
+      # counted in one statement, which add-ons do anything at all - with the
+      # switches the tenant portal reads scanned out of src/ again and compared
+      # with the list the server is given - what a company's overview and a fax
+      # line's row are made of (named fields only: nothing of a document), and
+      # that a carrier that cannot be asked is never answered for. The tests
+      # that need default-api itself run inside apply-back-office-api.sh, on
+      # the server, before anything is changed.
+      - name: Back-office API rules
+        run: |
+          bash -n server/services-104/apply-back-office-api.sh
+          bash -n server/services-104/back-office-api/test/patch-tree.test.sh
+          python3 -m py_compile server/services-104/back-office-api/patch_dist.py
+          node --test server/services-104/back-office-api/test/rules.test.cjs
+
+      # The log rotation, the owner-only modes and the request-log scrub, run
+      # for real in a throwaway directory tree: the bare run changes nothing,
+      # a wrong argument is refused, --apply writes exactly what it says, a
+      # second --apply changes nothing, and - with a writer holding a log open
+      # throughout - no line is lost to a rotation.
+      - name: Log rotation and request-log scrub (sandbox)
+        run: |
+          bash -n server/services-104/install-log-rotation.sh
+          bash -n server/services-104/log-rotation/sweep-service-logs.sh
+          bash -n server/services-104/log-rotation/test/install-log-rotation.test.sh
+          bash -n server/services-104/apply-numbers-round-3.sh
+          bash -n server/services-104/numbers-round-3/patch-tree.sh
+          bash -n server/services-104/numbers-round-3/test/patch-tree.test.sh
+          bash -n server/services-104/install-sms-api-fax.sh
+          bash -n server/services-104/retire-released-stock.sh
+          bash -n server/services-104/apply-plan-id-fix.sh
+          bash -n server/services-104/numbers-round-3/test/retire-released-stock.test.sh
+          python3 -c "import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]" server/services-104/numbers-round-3/patch_dist.py server/services-104/numbers-round-3/test/dying_patcher.py server/services-104/plan-id-fix/patch_dist.py
+          shellcheck --severity=error server/services-104/install-log-rotation.sh server/services-104/log-rotation/sweep-service-logs.sh server/services-104/log-rotation/test/install-log-rotation.test.sh
+          command -v logrotate >/dev/null || [ -x /usr/sbin/logrotate ] || sudo apt-get install -y --no-install-recommends logrotate
+          REQUIRE_LOGROTATE=1 REQUIRE_NODE=1 bash server/services-104/log-rotation/test/install-log-rotation.test.sh
+          bash server/services-104/numbers-round-3/test/retire-released-stock.test.sh
+
+      # main stays undeployable until the owner lifts the freeze. This does not
+      # fail the build - the change that lifts it has to travel up through
+      # develop and staging like any other - but it puts a warning on every
+      # run of a commit that has, so it cannot happen quietly.
+      - name: Is production still frozen?
+        run: |
+          if grep -qE '^DEPLOY_FROZEN="[^"]+' ops/deploy/production.conf; then
+            echo "  production is frozen, as intended"
+          else
+            echo "::warning file=ops/deploy/production.conf::The production freeze has been lifted in this commit. That needs the owner's explicit approval on the pull request."
+          fi
+
+  secrets-scan:
+    runs-on: [self-hosted, linux, x64, 695-ci]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Refuse obvious secrets and build artifacts
+        run: |
+          set -e
+          echo "--- private keys ---"
+          if git grep -nE 'BEGIN (RSA|OPENSSH|DSA|EC|PGP) PRIVATE KEY' -- . ; then
+            echo "::error::A private key is committed."; exit 1
+          fi
+          echo "  none"
+
+          echo "--- .env files ---"
+          if git ls-files | grep -E '(^|/)\.env$' ; then
+            echo "::error::A .env file is committed."; exit 1
+          fi
+          echo "  none"
+
+          echo "--- build artifacts that must never be committed ---"
+          if git ls-files | grep -E '/(web-dist|web-backup[^/]*|preimages)/' ; then
+            echo "::error::Build artifacts committed. These are 195MB of reproducible output."; exit 1
+          fi
+          echo "  none"
+
+          echo "--- macOS resource forks ---"
+          if git ls-files | grep -E '(^|/)\._' ; then
+            echo "::error::macOS ._ resource forks committed."; exit 1
+          fi
+          echo "  none"

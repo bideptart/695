@@ -1,0 +1,14 @@
+[Unit]
+Description=GitHub Actions Runner (bideptart-695.695-server)
+After=network-online.target
+
+[Service]
+ExecStart=/opt/actions-runner-695/runsvc.sh
+User=ghrunner
+WorkingDirectory=/opt/actions-runner-695
+KillMode=process
+KillSignal=SIGTERM
+TimeoutStopSec=5min
+
+[Install]
+WantedBy=multi-user.target

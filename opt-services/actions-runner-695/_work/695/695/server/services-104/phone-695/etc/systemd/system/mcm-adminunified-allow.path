@@ -1,0 +1,12 @@
+[Unit]
+Description=Watch the admin portal IP allowlist that default-api writes (Security -> Master OTP)
+
+[Path]
+# default-api replaces this file atomically (write a temp file, rename it over) when an
+# admin saves the list. The service it triggers validates, writes the nginx geo block, tests
+# the whole config, reloads, and rolls back on failure.
+PathChanged=/var/lib/mcm-admin-access/desired.json
+Unit=mcm-adminunified-allow.service
+
+[Install]
+WantedBy=multi-user.target

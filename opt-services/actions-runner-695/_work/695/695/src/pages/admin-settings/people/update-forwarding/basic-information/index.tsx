@@ -1,0 +1,566 @@
+import CustomSelect from '@/components/custom/custom-select';
+import { Input } from '@/components/ui/input';
+import { useGetSite } from '@/hooks/common';
+import { ISELECTVALUE } from '@/interfaces/api-interfaces';
+import { Label } from '@/components/ui/label';
+
+import { useFormContext } from 'react-hook-form';
+import PhoneInput from 'react-phone-input-2';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { FC, useEffect, useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
+import { getTemplateList } from '@/services/api';
+import useDebounce from '@/hooks/use-debounce';
+import { usePaginatedUsers } from '@/hooks/use-paginated-users';
+import { handleAlert } from '@/lib/utils';
+import ManagerPicker from '@/components/custom/manager-picker';
+import LocationField from './move-location';
+import {
+  C12_AVAILABILITY_QUERY_KEY,
+  NOT_YET_LABEL,
+  c12RefusalHolder,
+  checkExtension,
+  describeC12Error,
+  probeC12,
+  readNextFreeExtension,
+  writePersonExtension,
+} from '@/lib/c12-api';
+
+/* The Manager note in both states. The read-only one is the wording this screen
+   has carried since the service half was written, and it does not soften while
+   the endpoint is missing. */
+const MANAGER_NOTE_NO_API =
+  'Who this person reports to. Nobody can be given a manager from this screen yet — '
+  + 'the part of the server that stores it has been written and has not been installed, '
+  + 'and this form has no list of people to choose from.';
+
+const MANAGER_NOTE_LIVE =
+  'Who this person reports to. Saved as soon as you choose, and the list only offers '
+  + 'people the save will accept. It sets the reporting line and nothing else: it does '
+  + 'not change what this person can do, or where their calls go.';
+
+const MANAGER_NOTE_NO_PERSON =
+  'Who this person reports to. This form could not tell which record on the server is '
+  + 'this person, so the manager cannot be changed from here. Nothing has been changed.';
+
+const EXTENSION_NOTE_LIVE =
+  'The number people dial to reach this person inside the company. Changing it moves '
+  + 'the person only: their desk phone or app keeps its old sign-in name until it is '
+  + 'set up again, and any ring group, queue or rule that names the old number still '
+  + 'names the old number.';
+
+/* The extension field once the C12 routes answer: a suggestion, an advisory
+   check while typing, and a save the server decides. */
+const PersonExtensionField: FC<{
+  personUuid: string;
+  siteUuid: string;
+  saved: string;
+  onSaved: (extension: string) => void;
+}> = ({ personUuid, siteUuid, saved, onSaved }) => {
+  const queryClient = useQueryClient();
+  const [draft, setDraft] = useState(saved);
+  const debouncedDraft = useDebounce(draft, 400);
+  const [refusal, setRefusal] = useState('');
+
+  useEffect(() => {
+    setDraft(saved);
+  }, [saved]);
+
+  const nextFree = useQuery({
+    queryKey: ['c12NextFreeExtension', siteUuid],
+    queryFn: () => readNextFreeExtension(siteUuid || null),
+    staleTime: 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+
+  const typed = debouncedDraft.trim();
+  const check = useQuery({
+    queryKey: ['c12ExtensionCheck', personUuid, siteUuid, typed],
+    queryFn: () =>
+      checkExtension({ extension: typed, site_uuid: siteUuid || null, ignore_uuid: personUuid }),
+    enabled: Boolean(typed) && typed !== saved.trim(),
+    staleTime: 15 * 1000,
+    refetchOnWindowFocus: false,
+  });
+
+  const { mutate: save, isPending } = useMutation<unknown, any, string>({
+    mutationFn: (extension) => writePersonExtension(personUuid, extension, siteUuid || null),
+    onSuccess: (_result, extension) => {
+      setRefusal('');
+      onSaved(extension);
+      /* The list row and every directory copy still show the old number. */
+      queryClient.invalidateQueries({ queryKey: ['fetchUsersList'] });
+      invalidateGlobalUsersDirectory(queryClient);
+      queryClient.invalidateQueries({ queryKey: ['c12NextFreeExtension'] });
+      handleAlert({ type: 'success', text: `Extension saved as ${extension}.` });
+    },
+    onError: (error) => {
+      const message = describeC12Error(
+        error,
+        'The extension could not be saved. Nothing was changed.',
+      );
+      const holder = c12RefusalHolder(error);
+      setRefusal(
+        holder?.name && !message.includes(holder.name)
+          ? `${message} ${holder.extension} is held by ${holder.name}.`
+          : message,
+      );
+    },
+  });
+
+  const changed = draft.trim() !== saved.trim();
+  /* The cached answer for a number that is now theirs would otherwise still be
+     read out as advice about a number they could take. */
+  const verdict = changed ? check.data : undefined;
+
+  return (
+    <div className="flex w-full min-w-0 flex-col gap-1.5">
+      <Input
+        id="person-extension"
+        type="number"
+        placeholder="—"
+        value={draft}
+        aria-describedby="person-extension-note"
+        onChange={(event) => {
+          setDraft(event.target.value);
+          setRefusal('');
+        }}
+      />
+
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          className="pk-btn sm primary"
+          disabled={!changed || !draft.trim() || isPending}
+          onClick={() => save(draft.trim())}
+        >
+          {isPending ? 'Saving…' : 'Save extension'}
+        </button>
+        {nextFree.data ? (
+          <button
+            type="button"
+            className="pk-btn sm"
+            onClick={() => {
+              setDraft(String(nextFree.data));
+              setRefusal('');
+            }}
+          >
+            Use next free ({nextFree.data})
+          </button>
+        ) : null}
+        {changed ? (
+          <button
+            type="button"
+            className="pk-btn sm"
+            disabled={isPending}
+            onClick={() => {
+              setDraft(saved);
+              setRefusal('');
+            }}
+          >
+            Cancel
+          </button>
+        ) : null}
+      </div>
+
+      {!nextFree.isLoading && !nextFree.data ? (
+        <span className="pep-note">
+          No free number could be suggested for this location. Widen its range, or free one up.
+        </span>
+      ) : null}
+
+      {refusal ? (
+        <div className="pk-note bad pep-refusal" role="alert">
+          {refusal}
+        </div>
+      ) : null}
+
+      {check.isFetching ? <span className="pep-note">Checking…</span> : null}
+
+      {!check.isFetching && verdict && !verdict.ok && verdict.message ? (
+        <span className="pep-note is-bad" role="alert">
+          {verdict.message}
+        </span>
+      ) : null}
+
+      {!check.isFetching && verdict?.ok ? (
+        <span className="pep-note">{draft.trim()} is free. Save to give it to them.</span>
+      ) : null}
+
+      {verdict?.partial ? (
+        <span className="pep-note">
+          Some of the numbers already in use could not be read just now, so this check is not a
+          promise. The save is what decides.
+        </span>
+      ) : null}
+
+      <span id="person-extension-note" className="pep-note">
+        {EXTENSION_NOTE_LIVE}
+      </span>
+    </div>
+  );
+};
+
+const BasicInformation: FC<any> = ({
+  isChooseTemplate = true,
+  chooseTemplate,
+  setChooseTemplate,
+  customClass = 'xxl:max-h-[calc(100vh-450px)] xxl:h-[calc(100vh_-_21rem)]',
+  /* Optional: the person's own record, when a caller has it to hand. */
+  person = null,
+  /* Optional: told when a part that saves on its own button has saved, so the
+     drawer does not count it as an unsaved change. */
+  onImmediateSave = null,
+}: any) => {
+  const savedNow = (path: string, value: unknown) =>
+    onImmediateSave ? onImmediateSave(path, value) : setValue(path, value);
+  const { data: dataSiteList = [], isLoading } = useGetSite();
+
+  const { data: templatesList = [] } = useQuery({
+    queryKey: ['templateListQuery'],
+    queryFn: () => getTemplateList({ page: 1, limit: 1000, filters: [], search: '' }),
+    select: (data) => data?.data?.data?.result?.rows || [],
+    enabled: isChooseTemplate,
+  });
+  const {
+    register,
+    formState: { errors },
+    watch,
+    setValue,
+    clearErrors,
+  } = useFormContext();
+
+  /* Asked once per page load: are the C12 routes on the server this screen is
+     talking to? Absent, the two fields below keep today's read-only labels. */
+  const availability = useQuery({
+    queryKey: C12_AVAILABILITY_QUERY_KEY,
+    queryFn: probeC12,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  });
+  const hasApi = availability.data?.present === true;
+
+  /* This form is handed the person's fields, never their uuid, and both C12
+     writes need one. The sign-in address is what identifies the record; an
+     ambiguous match resolves to nothing rather than to the wrong person. */
+  const personEmail = String(watch('basic.email') || '').trim();
+  const { users: emailMatches = [] } = usePaginatedUsers({
+    search: personEmail,
+    enabled: hasApi && !person?.uuid && personEmail.length > 0,
+    queryKey: ['personRecordByEmail'],
+  });
+  const personUuid = useMemo(() => {
+    if (person?.uuid) return String(person.uuid);
+    if (!personEmail) return '';
+    const exact = emailMatches.filter(
+      (row: any) => String(row?.email || '').trim().toLowerCase() === personEmail.toLowerCase(),
+    );
+    return exact.length === 1 ? String(exact[0]?.uuid || exact[0]?.user_uuid || '') : '';
+  }, [person?.uuid, emailMatches, personEmail]);
+
+  /* Repair a site that arrived with a name but no uuid: match it against the
+     site list so the select holds a real value. Without this the field looks
+     correct but saves as empty, silently clearing the person's location.
+     Also fill from the person record when the form still shows the empty
+     "Select." placeholder (list/detail responses sometimes omit site_uuid). */
+  const site = watch('basic.site');
+  useEffect(() => {
+    if (!dataSiteList?.length) return;
+    if (site?.value) return;
+    const byUuid = String(person?.site_uuid || person?.site?.uuid || '').trim();
+    if (byUuid) {
+      const match = dataSiteList.find((entry: { uuid: string; name: string }) => entry?.uuid === byUuid);
+      if (match?.uuid) {
+        setValue('basic.site', { label: match.name, value: match.uuid });
+        return;
+      }
+    }
+    const label = String(site?.label || person?.site?.name || '').trim();
+    if (!label) return;
+    const match = dataSiteList.find(
+      (entry: { name: string; uuid: string }) => entry?.name === label,
+    );
+    if (match?.uuid) {
+      setValue('basic.site', { label: match.name, value: match.uuid });
+    }
+  }, [site?.label, site?.value, dataSiteList, person?.site_uuid, person?.site?.uuid, person?.site?.name, setValue]);
+
+  const currentSiteUuid = String(site?.value || person?.site_uuid || person?.site?.uuid || '').trim();
+  const currentSiteLabel = String(
+    site?.label ||
+      person?.site?.name ||
+      dataSiteList.find((entry: { uuid: string; name: string }) => entry?.uuid === currentSiteUuid)?.name ||
+      '',
+  ).trim();
+
+  /* A location sets the clock for the people at it.
+     
+     Established systems work this way — the office or site timezone is what
+     opening hours are read in — and our own Company & Locations screen tells
+     customers a location decides "the clock". It did not: a location's timezone
+     was stored, shown, and never used, while opening hours were read from each
+     person's own regional setting. A London queue could run on Mumbai time.
+     
+     So choosing a location now fills in that person's timezone from it. Only
+     when the person has none: a timezone somebody deliberately set is theirs,
+     and someone who genuinely sits in a different zone from their office must
+     keep it. Country is filled the same way when blank, since the timezone list
+     is derived from it. */
+  const siteValue = site?.value;
+  useEffect(() => {
+    if (!siteValue || !dataSiteList?.length) return;
+
+    const chosen = dataSiteList.find((entry: any) => entry?.uuid === siteValue);
+    const zone = `${chosen?.timezone || ''}`.trim();
+    if (!zone) return;
+
+    if (!watch('settings.operational_hours.regional.timezone')?.value) {
+      setValue('settings.operational_hours.regional.timezone', { label: zone, value: zone });
+    }
+
+    const country = `${chosen?.country || ''}`.trim();
+    if (country && !watch('settings.operational_hours.regional.country')?.value) {
+      setValue('settings.operational_hours.regional.country', { label: country, value: country });
+    }
+  }, [siteValue, dataSiteList]);
+
+  const handleTemplateChange = (e: ISELECTVALUE | null) => {
+    const tempIndex = templatesList.findIndex((item: { uuid: string }) => item.uuid === e?.value);
+    if (tempIndex != -1) {
+      setChooseTemplate((prev: typeof chooseTemplate) => ({
+        ...prev,
+        selectedTemplate: templatesList[tempIndex],
+      }));
+      clearErrors('basic.selectedTemplate');
+    }
+  };
+
+  return (
+    <div className={`pep-basic flex flex-col ${customClass}`}>
+      {/* Identity is the only part of this step the platform lets you change;
+          everything below it is provisioned elsewhere. Splitting them makes
+          that obvious instead of leaving three greyed boxes unexplained. */}
+      <section className="pep-sec">
+        <h3>Identity</h3>
+        <p className="pep-sec-d">The name shown across the console, directory and caller ID.</p>
+        <div className="pep-grid">
+          <div className="pep-field">
+            <Input
+              label="First Name"
+              placeholder="Enter first name"
+              {...register('basic.first_name')}
+              error={(errors.basic as any)?.first_name?.message}
+              maxLength={50}
+            />
+          </div>
+          <div className="pep-field">
+            <Input
+              label="Last Name"
+              placeholder="Enter last name"
+              {...register('basic.last_name')}
+              error={(errors.basic as any)?.last_name?.message}
+              maxLength={50}
+            />
+          </div>
+          {/* The save payload has always carried job_title and the server
+              returns it, but no screen ever offered a way to set it. */}
+          <div className="pep-field wide">
+            <Input
+              label="Job Title"
+              placeholder="e.g. Support Team Lead"
+              {...register('basic.job_title')}
+              error={(errors.basic as any)?.job_title?.message}
+              maxLength={80}
+            />
+          </div>
+        </div>
+      </section>
+
+      <section className="pep-sec">
+        <h3>Workplace</h3>
+        <p className="pep-sec-d">Where they work and how callers reach them.</p>
+        <div className="pep-grid">
+          <LocationField
+            personUuid={String(personUuid || person?.user_uuid || '').trim() || null}
+            personName={[watch('basic.first_name') || person?.first_name, watch('basic.last_name') || person?.last_name]
+              .map((part) => String(part || '').trim())
+              .filter(Boolean)
+              .join(' ')}
+            currentSiteUuid={currentSiteUuid}
+            currentSiteLabel={currentSiteLabel}
+            sites={dataSiteList}
+            isLoading={isLoading}
+            onMoved={(destination) => {
+              savedNow('basic.site', { label: destination.name, value: destination.uuid });
+            }}
+          />
+          <div className="pep-field">
+            <div className="pep-lbl">
+              <Label htmlFor="person-extension">Extension</Label>
+              {/* C12. Editable only where PUT /api/c12/extension/:user_uuid
+                  answers; everywhere else it keeps the old read-only label. */}
+              {!hasApi || !personUuid ? (
+                <span className="pk-ro">Read only</span>
+              ) : (
+                <span className="pk-ro">Saves on its own</span>
+              )}
+            </div>
+            {hasApi && personUuid ? (
+              <PersonExtensionField
+                personUuid={personUuid}
+                siteUuid={String(watch('basic.site')?.value || '')}
+                saved={String(watch('basic.extension') || '')}
+                onSaved={(extension) => savedNow('basic.extension', extension)}
+              />
+            ) : (
+              <>
+                <Input
+                  id="person-extension"
+                  placeholder="—"
+                  type="number"
+                  disabled
+                  value={watch('basic.extension')}
+                />
+                <span className="pep-note">Set when the person was added.</span>
+                {hasApi && !personUuid ? (
+                  <span className="pep-note">
+                    This form could not tell which record on the server is this person, so the
+                    extension cannot be changed from here.
+                  </span>
+                ) : null}
+              </>
+            )}
+          </div>
+          <div className="pep-field">
+            <div className="pep-lbl">
+              <Label id="person-manager-label" htmlFor="person-manager">
+                Manager
+              </Label>
+              {/* C12. PUT /api/user/:uuid/manager is one field on its own route:
+                  /api/user/update replaces the record and eight callers share it. */}
+              {!hasApi || !personUuid ? (
+                <span className="pk-ro">Read only</span>
+              ) : (
+                <span className="pk-ro">Saves on its own</span>
+              )}
+            </div>
+            {hasApi && personUuid ? (
+              <ManagerPicker
+                personUuid={personUuid}
+                currentManagerName={String(watch('basic.manager_name') || '')}
+                labelledBy="person-manager-label"
+                describedBy="person-manager-note"
+                onSaved={(managerName) => savedNow('basic.manager_name', managerName)}
+              />
+            ) : (
+              <Input
+                id="person-manager"
+                placeholder="—"
+                disabled
+                value={watch('basic.manager_name') || ''}
+                aria-describedby="person-manager-note"
+              />
+            )}
+            <span id="person-manager-note" className="pep-note">
+              {hasApi && personUuid
+                ? MANAGER_NOTE_LIVE
+                : hasApi
+                  ? MANAGER_NOTE_NO_PERSON
+                  : MANAGER_NOTE_NO_API}
+            </span>
+            {!hasApi ? (
+              <p className="pk-note warn pep-notyet">{NOT_YET_LABEL}</p>
+            ) : null}
+          </div>
+        </div>
+      </section>
+
+      <section className="pep-sec">
+        <h3>Contact</h3>
+        <p className="pep-sec-d">How this person is reached. Both are managed on the person&rsquo;s own account and are shown here for reference.</p>
+        <div className="pep-grid">
+          <div className="pep-field">
+            <div className="pep-lbl">
+              <Label>Phone</Label>
+              <span className="pk-ro">Read only</span>
+            </div>
+            <PhoneInput country={'us'} value={watch(`basic.phone`)} disabled />
+          </div>
+          <div className="pep-field">
+            <div className="pep-lbl">
+              <Label>Email</Label>
+              <span className="pk-ro">Read only</span>
+            </div>
+            <Input placeholder="—" disabled value={watch('basic.email')} />
+            <span className="pep-note">Also the sign-in address.</span>
+          </div>
+        </div>
+      </section>
+
+      {isChooseTemplate && (
+        <section className="pep-sec">
+        <h3>Provisioning</h3>
+        <p className="pep-sec-d">Apply a saved template to fill the remaining steps, or configure them yourself.</p>
+          <div className="pep-grid">
+            <div className="pep-field pep-tplcard">
+              <span className="pep-tplcard-t" id="pep-tpl-q">
+                Use an existing template?
+              </span>
+              <RadioGroup
+                aria-labelledby="pep-tpl-q"
+                className="flex flex-wrap items-center gap-5"
+                value={chooseTemplate?.isChooseTemplate}
+                onValueChange={(value) => {
+                  setChooseTemplate((prev: any) => ({
+                    ...prev,
+                    isChooseTemplate: value,
+                    selectedTemplate: null,
+                  }));
+                  clearErrors('basic.selectedTemplate');
+                }}
+                style={{ minHeight: 38 }}
+              >
+                <div className="flex items-center gap-2">
+                  <RadioGroupItem value="Yes" id="yes" className="cursor-pointer" />
+                  <Label htmlFor="yes" className="cursor-pointer">
+                    Yes
+                  </Label>
+                </div>
+                <div className="flex items-center gap-2">
+                  <RadioGroupItem value="No" id="no" className="cursor-pointer" />
+                  <Label htmlFor="no" className="cursor-pointer">
+                    No
+                  </Label>
+                </div>
+              </RadioGroup>
+            </div>
+            {chooseTemplate?.isChooseTemplate === 'Yes' && (
+              <div className="pep-field">
+                <div className="pep-lbl">
+                  <Label>Template</Label>
+                </div>
+                <CustomSelect
+                  options={templatesList.map((site: { name: string; uuid: string }) => ({
+                    label: site?.name,
+                    value: site?.uuid,
+                  }))}
+                  handleChange={(e: ISELECTVALUE | null) => {
+                    handleTemplateChange(e);
+                  }}
+                  value={{
+                    label: chooseTemplate?.selectedTemplate?.name || '',
+                    value: chooseTemplate?.selectedTemplate?.uuid || '',
+                  }}
+                  error={(errors.basic as any)?.selectedTemplate?.message}
+                />
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+};
+
+export default BasicInformation;

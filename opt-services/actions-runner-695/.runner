@@ -1,0 +1,11 @@
+﻿{
+  "agentId": 21,
+  "agentName": "695-server",
+  "poolId": 1,
+  "poolName": "Default",
+  "serverUrl": "https://pipelinesghubeus26.actions.githubusercontent.com/R0VCntXkbPK3P4uECFvwEYsQJTr0FtM7clJlE2hrrq6qFklloK/",
+  "gitHubUrl": "https://github.com/bideptart/695",
+  "workFolder": "_work",
+  "useV2Flow": true,
+  "serverUrlV2": "https://broker.actions.githubusercontent.com/"
+}
