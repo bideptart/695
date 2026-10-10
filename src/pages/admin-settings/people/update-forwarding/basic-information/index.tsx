@@ -1,6 +1,5 @@
 import CustomSelect from '@/components/custom/custom-select';
 import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
 import { useGetSite } from '@/hooks/common';
 import { ISELECTVALUE } from '@/interfaces/api-interfaces';
 import { Label } from '@/components/ui/label';
@@ -130,35 +129,30 @@ const PersonExtensionField: FC<{
       />
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button
+        <button
           type="button"
-          size="sm"
-          className="min-h-11"
+          className="pk-btn sm primary"
           disabled={!changed || !draft.trim() || isPending}
           onClick={() => save(draft.trim())}
         >
           {isPending ? 'Saving…' : 'Save extension'}
-        </Button>
+        </button>
         {nextFree.data ? (
-          <Button
+          <button
             type="button"
-            size="sm"
-            variant="outline"
-            className="min-h-11"
+            className="pk-btn sm"
             onClick={() => {
               setDraft(String(nextFree.data));
               setRefusal('');
             }}
           >
             Use next free ({nextFree.data})
-          </Button>
+          </button>
         ) : null}
         {changed ? (
-          <Button
+          <button
             type="button"
-            size="sm"
-            variant="transparent"
-            className="min-h-11"
+            className="pk-btn sm"
             disabled={isPending}
             onClick={() => {
               setDraft(saved);
@@ -166,45 +160,42 @@ const PersonExtensionField: FC<{
             }}
           >
             Cancel
-          </Button>
+          </button>
         ) : null}
       </div>
 
       {!nextFree.isLoading && !nextFree.data ? (
-        <span className="mcm-field-note">
+        <span className="pep-note">
           No free number could be suggested for this location. Widen its range, or free one up.
         </span>
       ) : null}
 
       {refusal ? (
-        <div
-          className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
-          role="alert"
-        >
+        <div className="pk-note bad pep-refusal" role="alert">
           {refusal}
         </div>
       ) : null}
 
-      {check.isFetching ? <span className="mcm-field-note">Checking…</span> : null}
+      {check.isFetching ? <span className="pep-note">Checking…</span> : null}
 
       {!check.isFetching && verdict && !verdict.ok && verdict.message ? (
-        <span className="mcm-field-note text-red-600" role="alert">
+        <span className="pep-note is-bad" role="alert">
           {verdict.message}
         </span>
       ) : null}
 
       {!check.isFetching && verdict?.ok ? (
-        <span className="mcm-field-note">{draft.trim()} is free. Save to give it to them.</span>
+        <span className="pep-note">{draft.trim()} is free. Save to give it to them.</span>
       ) : null}
 
       {verdict?.partial ? (
-        <span className="mcm-field-note">
+        <span className="pep-note">
           Some of the numbers already in use could not be read just now, so this check is not a
           promise. The save is what decides.
         </span>
       ) : null}
 
-      <span id="person-extension-note" className="mcm-field-note">
+      <span id="person-extension-note" className="pep-note">
         {EXTENSION_NOTE_LIVE}
       </span>
     </div>
@@ -346,19 +337,15 @@ const BasicInformation: FC<any> = ({
   };
 
   return (
-    <div className={`flex flex-col overflow-y-auto pr-1 pt-1 ${customClass}`}>
+    <div className={`pep-basic flex flex-col ${customClass}`}>
       {/* Identity is the only part of this step the platform lets you change;
           everything below it is provisioned elsewhere. Splitting them makes
           that obvious instead of leaving three greyed boxes unexplained. */}
-      <section className="mcm-fsec">
-        <div className="mcm-fsec-h">
-          <div className="mcm-fsec-t">Identity</div>
-          <div className="mcm-fsec-d">
-            The name shown across the console, directory and caller ID.
-          </div>
-        </div>
-        <div className="mcm-fgrid">
-          <div className="mcm-field">
+      <section className="pep-sec">
+        <h3>Identity</h3>
+        <p className="pep-sec-d">The name shown across the console, directory and caller ID.</p>
+        <div className="pep-grid">
+          <div className="pep-field">
             <Input
               label="First Name"
               placeholder="Enter first name"
@@ -367,7 +354,7 @@ const BasicInformation: FC<any> = ({
               maxLength={50}
             />
           </div>
-          <div className="mcm-field">
+          <div className="pep-field">
             <Input
               label="Last Name"
               placeholder="Enter last name"
@@ -378,7 +365,7 @@ const BasicInformation: FC<any> = ({
           </div>
           {/* The save payload has always carried job_title and the server
               returns it, but no screen ever offered a way to set it. */}
-          <div className="mcm-field wide">
+          <div className="pep-field wide">
             <Input
               label="Job Title"
               placeholder="e.g. Support Team Lead"
@@ -390,12 +377,10 @@ const BasicInformation: FC<any> = ({
         </div>
       </section>
 
-      <section className="mcm-fsec">
-        <div className="mcm-fsec-h">
-          <div className="mcm-fsec-t">Workplace</div>
-          <div className="mcm-fsec-d">Where they work and how callers reach them.</div>
-        </div>
-        <div className="mcm-fgrid">
+      <section className="pep-sec">
+        <h3>Workplace</h3>
+        <p className="pep-sec-d">Where they work and how callers reach them.</p>
+        <div className="pep-grid">
           <LocationField
             personUuid={String(personUuid || person?.user_uuid || '').trim() || null}
             personName={[watch('basic.first_name') || person?.first_name, watch('basic.last_name') || person?.last_name]
@@ -410,15 +395,15 @@ const BasicInformation: FC<any> = ({
               savedNow('basic.site', { label: destination.name, value: destination.uuid });
             }}
           />
-          <div className="mcm-field">
-            <div className="mcm-field-h">
+          <div className="pep-field">
+            <div className="pep-lbl">
               <Label htmlFor="person-extension">Extension</Label>
               {/* C12. Editable only where PUT /api/c12/extension/:user_uuid
                   answers; everywhere else it keeps the old read-only label. */}
               {!hasApi || !personUuid ? (
-                <span className="mcm-lock">Read only</span>
+                <span className="pk-ro">Read only</span>
               ) : (
-                <span className="mcm-lock">Saves on its own</span>
+                <span className="pk-ro">Saves on its own</span>
               )}
             </div>
             {hasApi && personUuid ? (
@@ -437,9 +422,9 @@ const BasicInformation: FC<any> = ({
                   disabled
                   value={watch('basic.extension')}
                 />
-                <span className="mcm-field-note">Set when the person was added.</span>
+                <span className="pep-note">Set when the person was added.</span>
                 {hasApi && !personUuid ? (
-                  <span className="mcm-field-note">
+                  <span className="pep-note">
                     This form could not tell which record on the server is this person, so the
                     extension cannot be changed from here.
                   </span>
@@ -447,17 +432,17 @@ const BasicInformation: FC<any> = ({
               </>
             )}
           </div>
-          <div className="mcm-field">
-            <div className="mcm-field-h">
+          <div className="pep-field">
+            <div className="pep-lbl">
               <Label id="person-manager-label" htmlFor="person-manager">
                 Manager
               </Label>
               {/* C12. PUT /api/user/:uuid/manager is one field on its own route:
                   /api/user/update replaces the record and eight callers share it. */}
               {!hasApi || !personUuid ? (
-                <span className="mcm-lock">Read only</span>
+                <span className="pk-ro">Read only</span>
               ) : (
-                <span className="mcm-lock">Saves on its own</span>
+                <span className="pk-ro">Saves on its own</span>
               )}
             </div>
             {hasApi && personUuid ? (
@@ -477,7 +462,7 @@ const BasicInformation: FC<any> = ({
                 aria-describedby="person-manager-note"
               />
             )}
-            <span id="person-manager-note" className="mcm-field-note">
+            <span id="person-manager-note" className="pep-note">
               {hasApi && personUuid
                 ? MANAGER_NOTE_LIVE
                 : hasApi
@@ -485,55 +470,45 @@ const BasicInformation: FC<any> = ({
                   : MANAGER_NOTE_NO_API}
             </span>
             {!hasApi ? (
-              <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-2.5">
-                <p className="text-xs text-amber-900">{NOT_YET_LABEL}</p>
-              </div>
+              <p className="pk-note warn pep-notyet">{NOT_YET_LABEL}</p>
             ) : null}
           </div>
         </div>
       </section>
 
-      <section className="mcm-fsec">
-        <div className="mcm-fsec-h">
-          <div className="mcm-fsec-t">Contact</div>
-          <div className="mcm-fsec-d">
-            How this person is reached. Both are managed on the person&rsquo;s own account and are
-            shown here for reference.
-          </div>
-        </div>
-        <div className="mcm-fgrid">
-          <div className="mcm-field">
-            <div className="mcm-field-h">
+      <section className="pep-sec">
+        <h3>Contact</h3>
+        <p className="pep-sec-d">How this person is reached. Both are managed on the person&rsquo;s own account and are shown here for reference.</p>
+        <div className="pep-grid">
+          <div className="pep-field">
+            <div className="pep-lbl">
               <Label>Phone</Label>
-              <span className="mcm-lock">Read only</span>
+              <span className="pk-ro">Read only</span>
             </div>
             <PhoneInput country={'us'} value={watch(`basic.phone`)} disabled />
           </div>
-          <div className="mcm-field">
-            <div className="mcm-field-h">
+          <div className="pep-field">
+            <div className="pep-lbl">
               <Label>Email</Label>
-              <span className="mcm-lock">Read only</span>
+              <span className="pk-ro">Read only</span>
             </div>
             <Input placeholder="—" disabled value={watch('basic.email')} />
-            <span className="mcm-field-note">Also the sign-in address.</span>
+            <span className="pep-note">Also the sign-in address.</span>
           </div>
         </div>
       </section>
 
       {isChooseTemplate && (
-        <section className="mcm-fsec">
-          <div className="mcm-fsec-h">
-            <div className="mcm-fsec-t">Provisioning</div>
-            <div className="mcm-fsec-d">
-              Apply a saved template to fill the remaining steps, or configure them yourself.
-            </div>
-          </div>
-          <div className="mcm-fgrid">
-            <div className="mcm-field">
-              <div className="mcm-field-h">
-                <span className="mcm-field-l">Use an existing template?</span>
-              </div>
+        <section className="pep-sec">
+        <h3>Provisioning</h3>
+        <p className="pep-sec-d">Apply a saved template to fill the remaining steps, or configure them yourself.</p>
+          <div className="pep-grid">
+            <div className="pep-field pep-tplcard">
+              <span className="pep-tplcard-t" id="pep-tpl-q">
+                Use an existing template?
+              </span>
               <RadioGroup
+                aria-labelledby="pep-tpl-q"
                 className="flex flex-wrap items-center gap-5"
                 value={chooseTemplate?.isChooseTemplate}
                 onValueChange={(value) => {
@@ -561,8 +536,8 @@ const BasicInformation: FC<any> = ({
               </RadioGroup>
             </div>
             {chooseTemplate?.isChooseTemplate === 'Yes' && (
-              <div className="mcm-field">
-                <div className="mcm-field-h">
+              <div className="pep-field">
+                <div className="pep-lbl">
                   <Label>Template</Label>
                 </div>
                 <CustomSelect

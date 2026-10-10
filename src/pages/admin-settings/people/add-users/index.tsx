@@ -4,7 +4,7 @@ import { formInitialState } from '../../constants';
 import AddUserInfo, { type ValidationErrorMap } from './add-user-info';
 import { inviteBlockedReason } from './invite-limits';
 import SetupOption from './setup-options';
-import { ChevronRight, Info } from 'lucide-react';
+import { ArrowLeft, Check, Info } from 'lucide-react';
 import CustomTooltip from '@/components/custom/custom-tooltip';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { addMember, templateList } from '@/services/api';
@@ -30,6 +30,8 @@ import { useGetMyPlanDetails } from '@/hooks/common';
 import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
 import { ADMIN_BY_DEFAULT_WARNING, willBecomeAdminByDefault } from '@/lib/invite-role';
 import { handleAlert } from '@/lib/utils';
+import '@/components/mcm/people-kit/people-kit.css';
+import './add-people.css';
 
 interface AddUsersProps {
   setDrawerState: (state: boolean) => void;
@@ -74,7 +76,14 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
   const [validationErrors, setValidationErrors] = useState<ValidationErrorMap>({});
   /* Once people exist nothing on this form is unsaved any more. */
   const [created, setCreated] = useState(false);
+  /* The finished screen after a free add: a big tick, who was added, and the
+     choice to give them numbers now. It used to be a confirm dialog stacked on
+     top of this one. */
   const [alertAssignNumber, setAlertAssignNumber] = useState(false);
+  const [addedCount, setAddedCount] = useState(0);
+  /* How they were told to sign in, kept from the moment of the add so the
+     finished screen describes what was actually sent. */
+  const [addedMode, setAddedMode] = useState<string>('email');
   const [newUsers, setNewUsers] = useState([]);
   /* The last step, after any invite: give the new people numbers, the
      company's own first, in this window. */
@@ -177,12 +186,17 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
     /* Bottom-right: top-centre sits over the dialog's close button. */
     notify(addedMessage(users?.length || watchUsers?.length || 0, data?.data?.message));
 
+    setAddedCount(users?.length || watchUsers?.length || 0);
+    setAddedMode(watchPasswordType || 'email');
     if (users?.length > 0) {
       setNewUsers(users);
       /* A paid invite goes straight on to the assignment step. An invite that
          needed no payment asks first; "now" opens the same step. */
       if (isPaymentRequired) setAssignStep(true);
       else setAlertAssignNumber(true);
+    } else {
+      /* Nobody came back to give a number to, but the add itself worked. */
+      setAlertAssignNumber(true);
     }
   };
 
@@ -430,119 +444,197 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
       />
     ),
   };
+
+  const peopleCount = watchUsers?.length || 0;
+  const peopleWord = `${peopleCount} ${peopleCount === 1 ? 'person' : 'people'}`;
+  /* What the add will cost, said beside the button that commits to it. */
+  const costLine =
+    orderSummary?.totalPayableUnit > 0 ? (
+      <span className="pad-foot-buy">
+        {orderSummary.totalPayableUnit} seat
+        {orderSummary.totalPayableUnit === 1 ? '' : 's'} to buy
+        {/* The amount, now that step 2 works it out before payment. */}
+        {paymentCalculation?.total_amount
+          ? ` — $${Number(paymentCalculation.total_amount).toFixed(2)} ${dueCurrency} due today`
+          : ''}
+      </span>
+    ) : (
+      <span>no extra charge</span>
+    );
+
+  const goBack = () => {
+    if (status === 'show_payment') {
+      /* Back from the payment form goes to the sign-in options it came from.
+         The payment view is still step 2, so a plain "step - 1" sent people all
+         the way to step 1, past the choice they had just made. */
+      paymentRef.current?.resetPaymentState?.();
+    } else {
+      setCurrentStep((prev) => prev - 1);
+    }
+    setStatus('');
+  };
+
+  /* Nothing typed yet: close outright. Something typed: check first, so a
+     stray click on Cancel can't silently throw away a filled-in form. */
+  const cancel = () => {
+    if (hasUnsavedInput && !created) {
+      setShowDiscardConfirm(true);
+      return;
+    }
+    setDrawerState(false);
+  };
+
+  /* The finished screen's sentence, one per way of signing in. Every option
+     sends the invite e-mail; nobody is Active until they accept it. */
+  const doneSentence =
+    addedMode === 'common'
+      ? 'Invite e-mails are on their way. Once they accept the invite, everyone can sign in with the password you set.'
+      : addedMode === 'individual'
+        ? 'Invite e-mails are on their way. Once they accept the invite, each person can sign in with the password you set for them.'
+        : 'Invite e-mails are on their way. They can sign in once they accept the invite.';
+
   return (
     <>
       <FormProvider {...formInstance}>
-        <div className="mcm-page mcm-invite w-full h-full min-h-0 overflow-hidden flex flex-col justify-between">
-          {/* Where you are, and what it will cost, on one line. A two-step
-              stepper centred across a 1180px drawer spent the whole top of the
-              screen saying "1 — 2"; a breadcrumb says the same thing in the
-              corner and gives the finished step back as a way to return. */}
-          <div className="mcm-invite-head">
+        <div className="mcm-page mcm-invite pad-wiz w-full h-full min-h-0 overflow-hidden flex flex-col justify-between">
+          {alertAssignNumber && !assignStep ? (
+            /* After a free add: the prototype's finished screen. Two real
+               choices, as the old confirm dialog had - give them numbers now
+               (the same reserveDid / assignNumber step the main Add number
+               screen uses) or finish. Without a number, calls to these people
+               do not connect, and the screen says so. */
+            <>
+              <div className="pad-scroll min-h-0 flex-1 overflow-y-auto">
+                <div className="pad-done" role="status">
+                  <div className="pad-done-tick" aria-hidden="true">
+                    <Check />
+                  </div>
+                  <h2>
+                    {addedCount} {addedCount === 1 ? 'person' : 'people'} added successfully!
+                  </h2>
+                  <p>{doneSentence}</p>
+                  {newUsers?.length ? (
+                    <p className="pad-done-warn">
+                      {newUsers.length === 1
+                        ? 'They have no phone number yet, so calls to them will not connect until one is assigned.'
+                        : 'They have no phone numbers yet, so calls to them will not connect until each has one assigned.'}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+              <div className="pad-foot">
+                <div className="pad-foot-row is-end">
+                  <button type="button" className="pk-btn" onClick={() => setDrawerState(false)}>
+                    Done
+                  </button>
+                  {newUsers?.length ? (
+                    <button
+                      type="button"
+                      className="pk-btn primary"
+                      onClick={() => {
+                        setAlertAssignNumber(false);
+                        setAssignStep(true);
+                      }}
+                    >
+                      {newUsers.length === 1 ? 'Assign a number now' : 'Assign numbers now'}
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+          {/* Where you are, and what it will cost, on one line: the
+              prototype's stepper with the seat readings on the right. */}
+          <div className="pad-head">
             {/* On a phone the step names do not fit in a row; say where you are instead. */}
-            <p className="text-xs font-semibold text-gray-700 sm:hidden" data-testid="step-of">
+            <p className="pad-stepof" data-testid="step-of">
               Step {shownStep} of {StepContent.length} · {shownTitle}
             </p>
-            <div className="hidden sm:block">
-            <nav className="mcm-crumbs" aria-label="Progress">
+            <ol className="pad-stepper" aria-label="Progress">
               {StepContent.map((step, index) => {
                 const done = shownStep > step.number;
                 const current = shownStep === step.number;
+                const num = (
+                  <span className="pad-step-n" aria-hidden="true">
+                    {done ? <Check /> : step.number}
+                  </span>
+                );
 
                 return (
-                  <span key={step.number} className="mcm-crumb-wrap">
-                    {index > 0 ? (
-                      <ChevronRight className="mcm-crumb-sep" aria-hidden="true" />
-                    ) : null}
-                    {/* Only a step you can actually go back to is a button. A
-                        crumb you cannot click was a `disabled` one, and
-                        index.css paints every disabled control grey with
-                        `!important` — which is where the chip behind these came
-                        from. Plain text also reads correctly to a screen
-                        reader, where a disabled button does not. */}
-                    {/* Both directions work now. Going back was a button; going
-                        forward was plain text, so clicking "Setup options" did
-                        nothing. The next step is a submit button for this
-                        form, so it runs exactly what "Save & Continue" runs -
-                        the same checks, and it stops on the same errors. */}
-                    {/* Once people have been created (step 4) the earlier steps
-                        are finished for good, so they are no longer buttons. */}
+                  <li key={step.number} className="pad-step-li">
+                    {index > 0 ? <span className="pad-step-bar" aria-hidden="true" /> : null}
+                    {/* Only a step you can actually go back to is a button.
+                        Forward works too: the next step is a submit button for
+                        this form, so it runs exactly what "Save & Continue"
+                        runs - the same checks, stopping on the same errors.
+                        Once people have been created the earlier steps are
+                        finished for good, so they are no longer buttons. */}
                     {done && assignStep ? (
-                      <span className="mcm-crumb is-done">
-                        <span className="mcm-crumb-num" aria-hidden="true">
-                          {step.number}
-                        </span>
+                      <span className="pad-step is-done">
+                        {num}
                         {step.title}
                       </span>
                     ) : done ? (
                       <button
                         type="button"
-                        className="mcm-crumb is-done"
+                        className="pad-step is-done"
                         onClick={() => {
                           if (status === 'show_payment') paymentRef.current?.resetPaymentState?.();
                           setCurrentStep(step.number);
                           setStatus('');
                         }}
                       >
-                        <span className="mcm-crumb-num" aria-hidden="true">
-                          {step.number}
-                        </span>
+                        {num}
                         {step.title}
                       </button>
                     ) : current ? (
-                      <span aria-current="step" className="mcm-crumb is-current">
-                        <span className="mcm-crumb-num" aria-hidden="true">
-                          {step.number}
-                        </span>
+                      <span aria-current="step" className="pad-step is-current">
+                        {num}
                         {step.title}
                       </span>
                     ) : step.number === shownStep + 1 &&
                       !isPendingAddMember &&
                       step.number !== assignStepNumber ? (
-                      <button type="submit" form="mcm-invite-form" className="mcm-crumb is-next">
-                        <span className="mcm-crumb-num" aria-hidden="true">
-                          {step.number}
-                        </span>
+                      <button type="submit" form="mcm-invite-form" className="pad-step is-next">
+                        {num}
                         {step.title}
                       </button>
                     ) : (
-                      <span className="mcm-crumb">
-                        <span className="mcm-crumb-num" aria-hidden="true">
-                          {step.number}
-                        </span>
+                      <span className="pad-step">
+                        {num}
                         {step.title}
                       </span>
                     )}
-                  </span>
+                  </li>
                 );
               })}
-            </nav>
-            </div>
+            </ol>
 
             {seatLine ? (
-              <div className="mcm-seatline">
-                <span className="mcm-seatstat">
-                  <i className="is-free" aria-hidden="true" />
+              <div className="pad-badges">
+                <span className="pad-badge ok">
+                  <i aria-hidden="true" />
                   {seatLine.free} free
                 </span>
-                <span className="mcm-seatstat">
-                  <i className="is-add" aria-hidden="true" />
+                <span className="pad-badge acc">
+                  <i aria-hidden="true" />
                   {seatLine.adding} adding
                 </span>
                 {seatLine.toBuy > 0 ? (
-                  <span className="mcm-seatstat is-buy">
-                    <i className="is-buy" aria-hidden="true" />
+                  <span className="pad-badge warn">
+                    <i aria-hidden="true" />
                     {seatLine.toBuy} to buy
                   </span>
                 ) : null}
                 <CustomTooltip
                   text="Free = unused licenses your plan already has. Adding = everyone on this form. To buy = how many of them need a new license because free doesn't cover them all."
                   side="bottom"
-                  /* A dark tip of readable width. Unstyled it ran one line
-                     across the whole window. */
                   className="mcm-infotip"
                 >
-                  <Info className="h-3.5 w-3.5 shrink-0 text-gray-400" aria-label="What free, adding and to buy mean" />
+                  <span className="pad-badge-i" tabIndex={0} aria-label="What free, adding and to buy mean">
+                    <Info aria-hidden="true" />
+                  </span>
                 </CustomTooltip>
               </div>
             ) : null}
@@ -557,172 +649,95 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
             onSubmit={handleSubmit(onSubmit)}
             className="h-full min-h-0 w-full flex flex-1 flex-col overflow-hidden"
           >
-            {/* The fields scroll; the footer stays put under them. In the
-                centred window a long list pushed Back / Continue a whole
-                scroll away, and the cost line with them. The scroll area ends
-                above the footer, so nothing sits underneath it. */}
-            <div className="mcm-invite-scroll min-h-0 flex-1 overflow-y-auto pr-1">
+            {/* The fields scroll; the footer stays put under them, with the
+                cost line beside the button that commits to it. */}
+            <div className="pad-scroll mcm-invite-scroll min-h-0 flex-1 overflow-y-auto">
               {stepLookUp?.[currentStep]}
             </div>
-              <div className="mcm-invite-foot">
-                {/* What is about to happen, next to the button that does it. */}
-              <div className="flex min-w-0 flex-col gap-0.5">
-              <p className="mcm-invite-foot-summary">
-                <strong>
-                  {watchUsers?.length || 0} {watchUsers?.length === 1 ? 'person' : 'people'}
-                </strong>
-                {orderSummary?.totalPayableUnit > 0 ? (
-                  <span className="is-buy">
-                    {orderSummary.totalPayableUnit} seat
-                    {orderSummary.totalPayableUnit === 1 ? '' : 's'} to buy
-                    {/* The amount, now that step 2 works it out before payment. */}
-                    {paymentCalculation?.total_amount
-                      ? ` — $${Number(paymentCalculation.total_amount).toFixed(2)} ${dueCurrency} due today`
-                      : ''}
-                  </span>
+            <div className="pad-foot">
+              <div className="pad-foot-row">
+                {currentStep === 1 ? (
+                  <p className="pad-foot-sum">
+                    <strong>{peopleWord}</strong>
+                    <span aria-hidden="true">·</span>
+                    {costLine}
+                  </p>
                 ) : (
-                  <span>no extra charge</span>
+                  <button type="button" className="pk-btn" onClick={goBack}>
+                    <ArrowLeft aria-hidden="true" />
+                    Back
+                  </button>
                 )}
-              </p>
-              {/* What happens after the last click, said before it. The lede
-                  above covers signing in; nothing said the account exists
-                  straight away or that it has no phone number until one is
-                  assigned - that only surfaced in the success dialog, after
-                  the fact. */}
-              {currentStep === 2 && status !== 'show_payment' ? (
-                <p className="text-xs text-gray-500">
-                  They can sign in once they accept the invite. Phone numbers are assigned after this.
+                <div className="pad-foot-btns">
+                  <button type="button" className="pk-btn" onClick={cancel}>
+                    Cancel
+                  </button>
+                  {/* On the payment view the button that charges the card is
+                      here, beside Back, rather than below the card form where
+                      it sat under the fold. */}
+                  {status === 'show_payment' ? (
+                    <button
+                      type="button"
+                      className="pk-btn primary"
+                      disabled={payState.disabled}
+                      title={payState.disabled && !payState.loading ? 'Enter the card details above first' : undefined}
+                      onClick={() => paymentRef.current?.pay?.()}
+                    >
+                      {payState.loading ? <Loader variant="white" /> : payState.label}
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      disabled={isPendingAddMember || isUserValidatorError}
+                      className="pk-btn primary"
+                    >
+                      {isPendingAddMember ? (
+                        /* white: this button is filled with the accent, and a
+                           brand-coloured spinner can vanish into it. */
+                        <Loader variant="white" />
+                      ) : currentStep === 2 ? (
+                        /* When a seat has to be bought this creates nobody - it
+                           opens the payment form. Say which of the two it does. */
+                        isPaymentRequired ? (
+                          'Continue to payment'
+                        ) : peopleCount === 1 ? (
+                          'Add 1 person'
+                        ) : (
+                          `Add ${peopleCount} people`
+                        )
+                      ) : paymentCalculation?.total_amount ? (
+                        /* The amount due today, on the button that leads to
+                           charging it - the same number the order summary
+                           computed. On a phone it is only in the line beside it. */
+                        <>
+                          Save &amp; Continue
+                          <span className="pad-hide-phone">
+                            {` — $${Number(paymentCalculation.total_amount).toFixed(2)} ${dueCurrency} due today`}
+                          </span>
+                        </>
+                      ) : (
+                        'Save & Continue'
+                      )}
+                    </button>
+                  )}
+                </div>
+              </div>
+              {/* What happens after the last click, said before it: the
+                  account exists straight away, nobody signs in until the
+                  invite is accepted, and numbers come after. */}
+              {currentStep === 2 ? (
+                <p className="pad-foot-hint">
+                  <strong>{peopleWord}</strong> · {costLine}.{' '}
+                  {status !== 'show_payment'
+                    ? 'They can sign in once they accept the invite. Phone numbers are assigned after this.'
+                    : null}
                 </p>
               ) : null}
-              </div>
-              <div className="ml-auto flex flex-wrap justify-end gap-2">
-                {/* On every other view the forward button is here, bottom right.
-                    On the payment view it sits inside the card form instead,
-                    so the only button in this corner was Back - exactly where
-                    somebody who had clicked forward twice would click again. */}
-
-                <button
-                  onClick={() => {
-                    if (currentStep === 1) {
-                      /* Nothing typed yet: close outright, same as before.
-                         Something typed: check first, so a stray click on
-                         Cancel can't silently throw away a filled-in form. */
-                      if (hasUnsavedInput) {
-                        setShowDiscardConfirm(true);
-                        return;
-                      }
-                      setDrawerState(false);
-                    } else if (status === 'show_payment') {
-                      /* Back from the payment form goes to the sign-in options
-                         it came from. The payment view is still step 2, so the
-                         plain "step - 1" below sent people all the way to step 1,
-                         past the choice they had just made, and closed the card
-                         form without a word. */
-                      paymentRef.current?.resetPaymentState?.();
-                    } else {
-                      setCurrentStep((prev) => prev - 1);
-                    }
-                    setStatus('');
-                  }}
-                  type="button"
-                  className="btn ghost shrink-0"
-                >
-                  {currentStep === 1 ? 'Cancel' : 'Back'}
-                </button>
-                {status === 'show_payment' ? (
-                  <button
-                    type="button"
-                    className="btn primary shrink-0"
-                    disabled={payState.disabled}
-                    title={payState.disabled && !payState.loading ? 'Enter the card details above first' : undefined}
-                    onClick={() => paymentRef.current?.pay?.()}
-                  >
-                    {payState.loading ? <Loader variant="white" /> : payState.label}
-                  </button>
-                ) : null}
-                {status !== 'show_payment' && (
-                  <button
-                    type="submit"
-                    disabled={isPendingAddMember || isUserValidatorError}
-                    className="btn primary shrink-0"
-                  >
-                    {isPendingAddMember ? (
-                      /* white, not `blue`: this button is filled with the
-                         accent now, and a --primary spinner can vanish into it
-                         on tenants whose brand colour is close to it. */
-                      <Loader variant="white" />
-                    ) : currentStep === 2 ? (
-                      /* "Submit" read as the final click, but when a seat has to
-                         be bought it creates nobody - it swaps this panel for
-                         the payment form. Say which of the two it does. */
-                      isPaymentRequired ? (
-                        'Continue to payment'
-                      ) : (watchUsers?.length || 0) === 1 ? (
-                        'Add 1 person'
-                      ) : (
-                        `Add ${watchUsers?.length || 0} people`
-                      )
-                    ) : paymentCalculation?.total_amount ? (
-                      /* The amount due today, on the button that charges it —
-                         the order summary above already computed it, so this
-                         is the same number, not a second guess at it. On a
-                         phone it is only in the line beside the button. */
-                      <>
-                        Save &amp; Continue
-                        <span className="hidden sm:inline">
-                          {` — $${Number(paymentCalculation.total_amount).toFixed(2)} ${dueCurrency} due today`}
-                        </span>
-                      </>
-                    ) : (
-                      'Save & Continue'
-                    )}
-                  </button>
-                )}
-                </div>
-              </div>
+            </div>
           </form>
           )}
-
-          {/* Two real choices, not one button that goes nowhere.
-              This had `singleButton: true`, and AlertConfirm then draws ONLY the
-              single button - whose handler just closed the drawer. So the dialog
-              said "go to Extensions to assign the DID number", offered "Go Now",
-              and pressing it went nowhere; `onConfirm` below, which opens the
-              number-assignment dialog, could never be reached, and "Assign Now"
-              / "Assign Later" were never drawn.
-              The assignment dialog uses the same reserveDid / assignNumber calls
-              as the main Add number screen and sign-up, so it is no more fragile
-              than those.
-              The wording drops "Extensions" (a screen name) and "DID" (carrier
-              jargon) and says the one thing an admin needs to know: without a
-              number, calls to these people do not connect. */}
-          <AlertConfirm
-            {...{
-              apiLoading: false,
-              headerText: newUsers?.length === 1 ? 'Person added' : 'People added',
-              onConfirm: () => {
-                setAlertAssignNumber(false);
-                setAssignStep(true);
-              },
-              onCancel: () => {
-                setDrawerState(false);
-              },
-              onClose: () => {
-                setDrawerState(false);
-              },
-              open: alertAssignNumber,
-              setOpen: setAlertAssignNumber,
-              descriptionTextComp: (
-                <div className="text-md">
-                  {newUsers?.length === 1
-                    ? 'They can sign in once they accept the invite. They have no phone number yet, so calls to them will not connect until one is assigned.'
-                    : 'They can sign in once they accept the invite. They have no phone numbers yet, so calls to them will not connect until each has one assigned.'}
-                </div>
-              ),
-              closeBtnText: 'Do it later',
-              confirmBtnText: newUsers?.length === 1 ? 'Assign a number now' : 'Assign numbers now',
-            }}
-          />
+            </>
+          )}
 
           <AlertConfirm
             open={showDiscardConfirm}

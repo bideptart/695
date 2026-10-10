@@ -13,12 +13,12 @@
  * page merges into it and never replaces it (lib/authentication-settings). */
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { KeyRound, ShieldCheck, Timer, Mail } from 'lucide-react';
-import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
+import { Link } from 'react-router-dom';
+import { Clock, Mail, Plug, ShieldCheck } from 'lucide-react';
 import Loader from '@/components/custom/loader';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { PkHead, PkNote, PkPage } from '@/components/mcm/people-kit';
 import { Switch } from '@/components/ui/switch';
+import { PaxCard, PaxRow } from '@/pages/admin-settings/roles/access-control/access-parts';
 import { getEnv, handleAlert } from '@/lib/utils';
 import { useUser } from '@/hooks/use-user';
 import { COMPANY_DEFAULTS_QUERY_KEY, fetchCompanyDefaults, saveCompanyDefaults } from '@/lib/company-defaults';
@@ -38,6 +38,10 @@ import {
 } from '@/lib/authentication-settings';
 
 const SECURITY_KEY = 'company_security';
+
+/* Where the provider details are really kept and changed. This page only shows
+   whether single sign-on is on; it never switches it. */
+const COMPANY_SECURITY_PATH = '/admin-settings/company/security';
 
 const toGreetingsObject = (raw: any): Record<string, any> => {
   if (!raw) return {};
@@ -126,61 +130,96 @@ const AuthenticationPage = () => {
 
   if (isLoading) {
     return (
-      <div className="flex h-full w-full items-center justify-center py-10">
-        <Loader />
-      </div>
+      <PkPage testId="authentication-page">
+        <div className="pax-loading">
+          <Loader />
+        </div>
+      </PkPage>
     );
   }
-  if (isError) return <p className="p-4 text-destructive">Could not load the company settings. Try again.</p>;
+  if (isError) {
+    return (
+      <PkPage testId="authentication-page">
+        <PkNote tone="bad">Could not load the company settings. Try again.</PkNote>
+      </PkPage>
+    );
+  }
+
+  const metadataUrl = `${apiBase.replace(/\/+$/, '')}/api/auth/sso/saml/${companyUuid}/metadata`;
 
   return (
-    <div className="flex flex-col gap-4 p-3">
-      <div>
-        <h2 className="text-xl font-semibold">Authentication</h2>
-        <p className="text-sm text-muted-foreground max-w-[80ch]">
-          How people sign in and how they are provisioned. Every rule here applies to the whole company.
-        </p>
-      </div>
+    <PkPage testId="authentication-page">
+      <PkHead
+        eyebrow="People"
+        title="Authentication"
+        sub="How people sign in and how they are provisioned. Every rule here applies to the whole company."
+      />
 
-      <SettingCard
+      <PaxCard
+        icon={<ShieldCheck aria-hidden="true" />}
         title="Single sign-on"
-        icon={<ShieldCheck className="w-4 h-4" />}
-        description="Sign in through your identity provider. The provider details (entity id, sign-in URL, certificate) are on Company › Security; the sign-in code reads them from there."
+        sub="Sign in through your identity provider. The provider details (entity id, sign-in URL, certificate) are on Company › Security; the sign-in code reads them from there."
       >
-        <SettingRow
+        {/* A status, not a switch: the prototype draws a switch here, but SSO is
+            turned on and off on Company › Security, and a switch on this page
+            that did nothing would be a fake save. */}
+        <PaxRow
           label="Status"
-          description={current.ssoEnabled ? 'On. People can sign in with the provider; passwords still work unless you also require SSO there.' : 'Off. People sign in with a password and a code.'}
-          control={<span className={`rounded-full px-2 py-0.5 text-xs ${current.ssoEnabled ? 'bg-emerald-100 text-emerald-800' : 'bg-muted'}`}>{current.ssoEnabled ? 'On' : 'Off'}</span>}
-        />
-        <SettingRow
-          label="Metadata for your provider"
-          description="Give this to the identity provider when you set the application up."
-          control={<code className="text-xs break-all">{`${apiBase.replace(/\/+$/, '')}/api/auth/sso/saml/${companyUuid}/metadata`}</code>}
-        />
-      </SettingCard>
-
-      <SettingCard
-        title="Sessions"
-        icon={<Timer className="w-4 h-4" />}
-        description="How long a signed-in session may sit idle. The gateway now enforces this on every request (a tab left open elsewhere is signed out too); the browser also warns before it happens."
-      >
-        <SettingRow
-          label="Inactivity timeout"
-          description={`Between ${IDLE_MIN_MINUTES} minutes and ${IDLE_MAX_MINUTES / 60} hours. Background requests count as activity, the way established platforms count them.`}
+          desc={current.ssoEnabled ? 'On. People can sign in with the provider; passwords still work unless you also require SSO there.' : 'Off. People sign in with a password and a code.'}
           control={
-            <div className="flex items-center gap-2">
-              <Switch checked={idleEnabled} onCheckedChange={(v) => setIdleEnabled(Boolean(v))} aria-label="Inactivity timeout" />
-              <Input className="w-24" inputMode="numeric" value={idleMinutes} disabled={!idleEnabled} onChange={(e) => setIdleMinutes(e.target.value)} aria-label="Minutes" />
-              <span className="text-sm text-muted-foreground">minutes</span>
-            </div>
+            <>
+              <span className={`pk-tag${current.ssoEnabled ? ' ok' : ''}`}>{current.ssoEnabled ? 'On' : 'Off'}</span>
+              <Link className="pk-btn sm" to={COMPANY_SECURITY_PATH}>
+                Change on Company › Security
+              </Link>
+            </>
           }
         />
-        {!idleValid && <p className="text-sm text-destructive">Enter a whole number of minutes between {IDLE_MIN_MINUTES} and {IDLE_MAX_MINUTES}.</p>}
-        <SettingRow
-          label="Sign out everywhere"
-          description="An administrator can end every session of one person from Admin › People (row menu). Suspending or removing a person does the same automatically."
+        <PaxRow
+          label="Metadata for your provider"
+          desc="Give this to the identity provider when you set the application up."
+          control={<code className="pax-mono">{metadataUrl}</code>}
         />
-      </SettingCard>
+      </PaxCard>
+
+      <PaxCard
+        icon={<Clock aria-hidden="true" />}
+        title="Sessions"
+        sub="How long a signed-in session may sit idle. The gateway now enforces this on every request (a tab left open elsewhere is signed out too); the browser also warns before it happens."
+      >
+        <PaxRow
+          label="Inactivity timeout"
+          desc={
+            <>
+              <p>{`Between ${IDLE_MIN_MINUTES} minutes and ${IDLE_MAX_MINUTES / 60} hours. Background requests count as activity, the way established platforms count them.`}</p>
+              {!idleValid && (
+                <p className="pax-err" role="alert">
+                  Enter a whole number of minutes between {IDLE_MIN_MINUTES} and {IDLE_MAX_MINUTES}.
+                </p>
+              )}
+            </>
+          }
+          control={
+            <>
+              <Switch checked={idleEnabled} onCheckedChange={(v) => setIdleEnabled(Boolean(v))} aria-label="Inactivity timeout" />
+              <input
+                className="pax-inp short"
+                inputMode="numeric"
+                value={idleMinutes}
+                disabled={!idleEnabled}
+                aria-invalid={!idleValid}
+                onChange={(e) => setIdleMinutes(e.target.value)}
+                aria-label="Minutes"
+              />
+              <span className="pax-unit">minutes</span>
+            </>
+          }
+        />
+        <PaxRow
+          label="Sign out everywhere"
+          desc="An administrator can end every session of one person from Admin › People (row menu). Suspending or removing a person does the same automatically."
+        />
+      </PaxCard>
 
       {/* Corrected 20 Sep 2026 against the running default-api on 181
           (104.194.8.181). This card said the rule applied to people added by
@@ -193,52 +232,92 @@ const AuthenticationPage = () => {
           invented marker finds nothing in any of them. In this app,
           `isAllowedEmail` in lib/authentication-settings.ts is exported and
           called by no screen, while `normaliseDomains` from the same file is
-          called on line 102 below.
+          called by the save above.
           So the words are narrowed to what is true, rather than the field being
           hidden: the rule is real, it works, and it covers one of the three
           ways a person arrives. Widening it to the other two is a server change
           and is on the board as its own row. */}
-      <SettingCard
+      <PaxCard
+        icon={<Mail aria-hidden="true" />}
         title="Allowed e-mail domains"
-        icon={<Mail className="w-4 h-4" />}
-        description="A person created by your identity provider must have an e-mail address on one of these domains. Leave empty to allow any address. It does not yet stop an administrator adding somebody by hand or by CSV with an address outside the list."
+        sub="A person created by your identity provider must have an e-mail address on one of these domains. Leave empty to allow any address. It does not yet stop an administrator adding somebody by hand or by CSV with an address outside the list."
       >
-        <SettingRow
-          label="Domains"
-          description="Comma or space separated, e.g. mycompany.com, mycompany.co.uk"
-          control={<Input className="w-80" value={domainsText} onChange={(e) => setDomainsText(e.target.value)} placeholder="mycompany.com" aria-label="Allowed domains" />}
-        />
-        {badDomains.length > 0 && <p className="text-sm text-destructive">Not a domain: {badDomains.join(', ')}</p>}
-        <div className="flex justify-end pt-2">
-          <Button onClick={saveSessionsAndDomains} disabled={isSaving || !idleValid || badDomains.length > 0}>Save sessions and domains</Button>
-        </div>
-      </SettingCard>
-
-      <SettingCard
-        title="Provisioning (SCIM 2.0)"
-        icon={<KeyRound className="w-4 h-4" />}
-        description="Let your identity provider create, update and deactivate people automatically. Works with any provider that speaks SCIM 2.0 (Okta, Entra ID, JumpCloud, OneLogin). A person created this way gets an invite and the Agent role unless the provider sends another; the owner role can never be provisioned."
-      >
-        <SettingRow label="Base URL" description="Enter this in the provider's provisioning settings." control={<code className="text-xs">{scimBaseUrl(apiBase)}</code>} />
-        <SettingRow
-          label="Token"
-          description={current.scimEnabled ? `Issued ${current.scimCreatedAt ? current.scimCreatedAt.slice(0, 10) : ''} · ends in …${current.scimTokenHint}. Issuing a new one replaces it.` : 'No token issued. Provisioning is off until one is.'}
-          control={
-            <div className="flex items-center gap-2">
-              <Button variant="outline" size="sm" onClick={issueToken} disabled={isSaving || !companyUuid}>{current.scimEnabled ? 'Issue a new token' : 'Issue a token'}</Button>
-              {current.scimEnabled && <Button variant="outline" size="sm" className="text-destructive" onClick={revokeToken} disabled={isSaving}>Switch off</Button>}
-            </div>
-          }
-        />
-        {freshToken && (
-          <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm">
-            <div className="font-medium text-amber-900">Copy this token now. It is shown once and stored only as a hash.</div>
-            <code className="block break-all mt-1 text-xs">{freshToken}</code>
+        <div className="pax-row">
+          <label className="pax-label" htmlFor="pax-auth-domains">
+            Domains
+          </label>
+          <input
+            id="pax-auth-domains"
+            className="pax-inp"
+            value={domainsText}
+            onChange={(e) => setDomainsText(e.target.value)}
+            placeholder="mycompany.com"
+            aria-label="Allowed domains"
+            aria-invalid={badDomains.length > 0}
+            aria-describedby="pax-auth-domains-hint"
+          />
+          <p className="pax-hint" id="pax-auth-domains-hint">
+            Comma or space separated, e.g. mycompany.com, mycompany.co.uk
+          </p>
+          {badDomains.length > 0 && (
+            <p className="pax-err" role="alert">
+              Not a domain: {badDomains.join(', ')}
+            </p>
+          )}
+          {/* One save for this card and the Sessions card above, as today: both
+              live in the same company_security section. */}
+          <div className="pax-actions">
+            <button
+              type="button"
+              className="pk-btn primary sm"
+              onClick={saveSessionsAndDomains}
+              disabled={isSaving || !idleValid || badDomains.length > 0}
+            >
+              Save sessions and domains
+            </button>
           </div>
-        )}
-        <SettingRow label="What the provider may do" description="Create a person (invite sent, next free extension picked), change name or e-mail, deactivate (suspend: sessions ended, queues left) and reactivate, remove (72-hour restore applies). Everything goes through the same checks as Admin › People." />
-      </SettingCard>
-    </div>
+        </div>
+      </PaxCard>
+
+      <PaxCard
+        icon={<Plug aria-hidden="true" />}
+        title="Provisioning (SCIM 2.0)"
+        sub="Let your identity provider create, update and deactivate people automatically. Works with any provider that speaks SCIM 2.0 (Okta, Entra ID, JumpCloud, OneLogin). A person created this way gets an invite and the Agent role unless the provider sends another; the owner role can never be provisioned."
+      >
+        <PaxRow
+          label="Base URL"
+          desc="Enter this in the provider's provisioning settings."
+          control={<code className="pax-mono">{scimBaseUrl(apiBase)}</code>}
+        />
+        <PaxRow
+          label="Token"
+          desc={current.scimEnabled ? `Issued ${current.scimCreatedAt ? current.scimCreatedAt.slice(0, 10) : ''} · ends in …${current.scimTokenHint}. Issuing a new one replaces it.` : 'No token issued. Provisioning is off until one is.'}
+          control={
+            <>
+              <button type="button" className="pk-btn sm" onClick={issueToken} disabled={isSaving || !companyUuid}>
+                {current.scimEnabled ? 'Issue a new token' : 'Issue a token'}
+              </button>
+              {current.scimEnabled && (
+                <button type="button" className="pk-btn sm danger" onClick={revokeToken} disabled={isSaving}>
+                  Switch off
+                </button>
+              )}
+            </>
+          }
+        >
+          {freshToken && (
+            <div className="pax-reveal" role="status">
+              <b>Copy this token now. It is shown once and stored only as a hash.</b>
+              <code>{freshToken}</code>
+            </div>
+          )}
+        </PaxRow>
+        <PaxRow
+          label="What the provider may do"
+          desc="Create a person (invite sent, next free extension picked), change name or e-mail, deactivate (suspend: sessions ended, queues left) and reactivate, remove (72-hour restore applies). Everything goes through the same checks as Admin › People."
+        />
+      </PaxCard>
+    </PkPage>
   );
 };
 

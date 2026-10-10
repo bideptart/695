@@ -1,7 +1,6 @@
 import { useFieldArray, useFormContext } from 'react-hook-form';
 import CustomSelect from '@/components/custom/custom-select';
 import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
 import { useUser } from '@/hooks/use-user';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { userInitialState } from '../../../constants';
@@ -15,7 +14,7 @@ import { Label } from '@/components/ui/label';
 import ErrorTooltip from '@/components/custom/error-tooltip';
 import { generateRandomExtension, handleAlert } from '@/lib/utils';
 import CustomTooltip from '@/components/custom/custom-tooltip';
-import { AlertTriangle, Info, Minus, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { AlertTriangle, Info, Minus, Plus, RefreshCw, X } from 'lucide-react';
 import { COMPANY_DEFAULTS_QUERY_KEY, fetchCompanyDefaults } from '@/lib/company-defaults';
 import { NEW_PERSON_ROLE_KEY, readNewPersonRole } from '@/lib/role-permission-defaults';
 import { ROLE_TEMPLATES_KEY, describeStarter, readRoleTemplates, type StarterTemplate } from '@/lib/role-templates';
@@ -50,21 +49,6 @@ type ValidationErrorMap = {
     extension?: string;
   };
 };
-/* Solid triangles rather than chevrons: at 12px a stroked chevron in a 26px
-   circle reads as a hairline, and these two are the whole way through the
-   list. */
-const TriangleLeft = ({ className = '' }: { className?: string }) => (
-  <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-    <path d="M15 4.5 7.5 12l7.5 7.5z" />
-  </svg>
-);
-
-const TriangleRight = ({ className = '' }: { className?: string }) => (
-  <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-    <path d="M9 4.5 16.5 12 9 19.5z" />
-  </svg>
-);
-
 /* Exported for the parent form, which holds the server's answers so they
    survive going to step 2 and Back. */
 export type { ValidationErrorMap };
@@ -395,14 +379,6 @@ const AddUserInfo = ({
     return full || `Person ${index + 1}`;
   };
 
-  const rowInitials = (index: number) => {
-    const row: any = (users as any[])?.[index] || {};
-    const first = String(row?.first_name || '').trim().charAt(0);
-    const last = String(row?.last_name || '').trim().charAt(0);
-    const initials = `${first}${last}`.toUpperCase();
-    return initials || String(index + 1);
-  };
-
   /* CSV import fills the same cards a person would type into, so seats,
      payment and the server's checks all still apply. Nothing is saved here. */
   const csvInput = useRef<HTMLInputElement>(null);
@@ -607,21 +583,14 @@ const AddUserInfo = ({
   }, [submitCount]);
 
   return (
-    <div className="mcm-invite-step flex min-h-0 flex-col gap-4 overflow-y-auto pb-1 pr-0.5">
-      {/* Where these people work, and how many of them there are. Both are
-          true of the whole form, so they sit on one line above the list rather
-          than being repeated per person. The count is the control: it adds and
-          removes the cards below it, which is what the unlabelled "Enter no."
-          box and its Add button used to do in two steps. */}
-      <section className="mcm-invite-bar">
-        <div className="mcm-invite-loc">
-          {/* Marked required, like the five fields below it. The shared Label
-              carries the asterisk so every form marks a mandatory field the
-              same way (see ui/label.tsx) - this form passed it nowhere, while
-              explicitly marking Phone "optional", so the six fields the schema
-              actually demands said nothing until a submit was refused.
-              `aria-required` goes with it because the asterisk is deliberately
-              `aria-hidden`, and on its own tells a screen reader nothing. */}
+    <div className="pad-step1 flex min-h-0 flex-col">
+      {/* Where these people work, how many of them there are, and the CSV
+          route in - all true of the whole form, so they sit on one row above
+          the people rather than being repeated per person. */}
+      <section className="pad-ctrl">
+        <div className="pad-loc mcm-invite-loc">
+          {/* Marked required like the fields below it; the shared Label carries
+              the asterisk, `aria-required` says it to a screen reader. */}
           <CustomSelect
             required
             label="Location"
@@ -639,18 +608,24 @@ const AddUserInfo = ({
           />
         </div>
 
-        <div className="mcm-count">
-          <span className="mcm-count-label">People</span>
-          <div className="mcm-count-ctrl">
+        <div className="pad-count">
+          <span className="pad-label" id="pad-count-label">
+            People
+          </span>
+          {/* The count is the control: it adds and removes people. A number
+              you can type or step with the keyboard, not plain text between two
+              buttons. Adding goes through handleAddUser, so the plan and
+              10-person limits and their messages are the same everywhere. */}
+          <div className="pad-ctr">
             <button
               type="button"
-              className="mcm-count-btn"
+              className="pad-ctr-btn"
               aria-label="Remove the last person"
               title="Remove the last person"
               disabled={fields.length <= 1}
               onClick={removeLastRow}
             >
-              <Minus className="h-4 w-4" />
+              <Minus aria-hidden="true" />
             </button>
             <input
               type="text"
@@ -660,7 +635,7 @@ const AddUserInfo = ({
               aria-valuemin={1}
               aria-valuemax={Math.max(1, maxPeople)}
               aria-valuenow={fields.length}
-              className="mcm-count-value"
+              className="pad-ctr-val"
               value={countDraft ?? String(fields.length)}
               onFocus={(e) => e.currentTarget.select()}
               onChange={(e) => setCountDraft(e.target.value.replace(/[^0-9]/g, '').slice(0, 2))}
@@ -687,82 +662,82 @@ const AddUserInfo = ({
             />
             <button
               type="button"
-              className="mcm-count-btn"
+              className="pad-ctr-btn"
               aria-label="Add another person"
               title="Add another person"
               disabled={fields.length >= maxPeople || Boolean(blockedReason)}
               onClick={() => handleAddUser(1)}
             >
-              <Plus className="h-4 w-4" />
+              <Plus aria-hidden="true" />
             </button>
-          </div>
-          <CustomTooltip
-            text={
-              purchasableSeats === 'Unlimited'
-                ? 'Your plan has no cap on the number of seats you can buy.'
-                : `Your plan will sell you up to ${purchasableSeats} more seat${purchasableSeats === 1 ? '' : 's'}.`
-            }
-            side="top"
-            className="mcm-infotip"
-          >
-            {/* Above the icon, not to its left: on the left it covered the
-                count it is explaining. */}
-            <Info className="mcm-count-info" />
-          </CustomTooltip>
-        </div>
-          <div className="mcm-import-row">
-            <input
-              ref={csvInput}
-              type="file"
-              accept=".csv,text/csv"
-              className="hidden"
-              aria-label="Import people from a CSV file"
-              onChange={(e) => {
-                void importCsvFile(e.target.files?.[0]);
-                e.target.value = '';
-              }}
-            />
-            <Button type="button" variant="outline" size="sm" onClick={() => csvInput.current?.click()}>
-              Import CSV
-            </Button>
-            <Button type="button" variant="ghost" size="sm" onClick={downloadCsvTemplate}>
-              Template
-            </Button>
-          </div>
-          {importReport ? (
-            <div className="mcm-note is-warn" role="status">
-              <span>
-                {importReport.people.length} added
-                {importReport.errors.length ? `, ${importReport.errors.length} skipped` : ''}.
-                {[...importReport.errors, ...importReport.warnings].slice(0, 6).map((issue, i) => (
-                  <span key={i} className="block">
-                    {issue.line ? `Line ${issue.line}: ` : ''}
-                    {issue.message}
-                  </span>
-                ))}
+            <CustomTooltip
+              text={
+                purchasableSeats === 'Unlimited'
+                  ? `Add up to ${MAX_USERS} people at once. Your plan has no cap on the number of seats you can buy.`
+                  : `Add up to ${Math.min(MAX_USERS, Math.max(1, maxPeople))} people at once. Your plan will sell you up to ${purchasableSeats} more seat${purchasableSeats === 1 ? '' : 's'}.`
+              }
+              side="top"
+              className="mcm-infotip"
+            >
+              <span className="pad-ctr-i" tabIndex={0} aria-label="How many people you can add">
+                <Info aria-hidden="true" />
               </span>
-            </div>
-          ) : null}
+            </CustomTooltip>
+          </div>
+        </div>
+
+        <div className="pad-imp">
+          <input
+            ref={csvInput}
+            type="file"
+            accept=".csv,text/csv"
+            className="hidden"
+            aria-label="Import people from a CSV file"
+            onChange={(e) => {
+              void importCsvFile(e.target.files?.[0]);
+              e.target.value = '';
+            }}
+          />
+          <button type="button" className="pk-btn" onClick={() => csvInput.current?.click()}>
+            Import CSV
+          </button>
+          <button type="button" className="pk-btn" onClick={downloadCsvTemplate}>
+            Template
+          </button>
+        </div>
       </section>
 
+      {importReport ? (
+        <div className="pk-note warn pad-note" role="status">
+          <AlertTriangle aria-hidden="true" />
+          <span>
+            {importReport.people.length} added
+            {importReport.errors.length ? `, ${importReport.errors.length} skipped` : ''}.
+            {[...importReport.errors, ...importReport.warnings].slice(0, 6).map((issue, i) => (
+              <span key={i} className="block">
+                {issue.line ? `Line ${issue.line}: ` : ''}
+                {issue.message}
+              </span>
+            ))}
+          </span>
+        </div>
+      ) : null}
+
       {limitReason ? (
-        <p role="alert" className="mcm-note is-warn is-block" data-testid="invite-limit">
-          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+        <p role="alert" className="pk-note warn pad-note" data-testid="invite-limit">
+          <AlertTriangle aria-hidden="true" />
           <span>{limitReason}</span>
         </p>
       ) : null}
-      {roleDecision.reason ? (
-        <p className="mcm-invite-rolenote">{roleDecision.reason}</p>
-      ) : null}
       {roleDecision.warning ? (
-        <p className="mcm-note is-warn">
-          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+        <p className="pk-note warn pad-note">
+          <AlertTriangle aria-hidden="true" />
           <span>{roleDecision.warning}</span>
         </p>
       ) : null}
       {licenseInfo?.hasLicenseMismatch ? (
-        <p className="mcm-note is-warn">
-          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+        <p className="pk-note warn pad-note">
+          <AlertTriangle aria-hidden="true" />
           <span>
             Your plan lists {licenseInfo?.reportedFree} unused licence
             {licenseInfo?.reportedFree === 1 ? '' : 's'}, but billing can only confirm{' '}
@@ -771,305 +746,246 @@ const AddUserInfo = ({
         </p>
       ) : null}
 
-      {/* One line saying what is wrong with the list as a whole, so somebody
-          scrolling ten rows knows there is something to find. */}
+      {/* One line saying what is wrong with the list as a whole, so the person
+          with the problem is findable without opening each pill. */}
       {clashes.length ? (
-        <p role="status" className="mcm-note is-warn is-block">
-          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+        <p role="status" className="pk-note warn pad-note">
+          <AlertTriangle aria-hidden="true" />
           <span>{summariseClashes(clashes)}</span>
         </p>
       ) : null}
 
-      {/* ----------------------------------------------------------------
-          The people. A card each, headed by who they are rather than by
-          nothing: the initials, the name as it is typed, the role and
-          extension underneath, and the remove button on that person's own
-          header instead of loose in the field grid.
-          ---------------------------------------------------------------- */}
-      {/* One page per person. The dots are the reason this is safe: with the
-          others off screen there would otherwise be nothing to say that
-          person three is the one still missing an e-mail address. */}
-      {/* Always on screen, even for one person. Appearing only at two moved
-          everything below it down the moment somebody pressed the plus, and
-          the row you were reading jumped as you added to it. */}
-      <div className="mcm-pager">
-        <span className="mcm-pager-count">
-          Person {page + 1} of {fields.length}
-        </span>
-
-          <div className="mcm-pager-nav">
-            <button
-              type="button"
-              className="mcm-pager-btn"
-              aria-label="Previous person"
-              title="Previous person"
-              disabled={page === 0}
-              onClick={() => setPage((current) => Math.max(0, current - 1))}
-            >
-              <TriangleLeft className="mcm-pager-tri" />
-            </button>
-
-            {/* Numbered, not dots. Seven identical 7px circles said nothing
-                about what they were or what clicking one would do; the number
-                is the person's position, which is the same thing the card
-                header and the count already say. */}
-            <div className="mcm-pager-chips">
-              {fields.map((field: any, index: number) => {
-                const bad = rowProblem(index);
-                return (
-                  <button
-                    key={field?.id || index}
-                    type="button"
-                    aria-label={`Go to ${rowName(index)}${bad ? ', needs a fix' : ''}`}
-                    aria-current={index === page ? 'true' : undefined}
-                    title={`${rowName(index)}${bad ? ' — needs a fix' : ''}`}
-                    className={`mcm-pager-chip ${index === page ? 'is-current' : ''} ${
-                      bad ? 'is-bad' : ''
-                    }`}
-                    onClick={() => setPage(index)}
-                  >
-                    {index + 1}
-                  </button>
-                );
-              })}
+      {/* One pill per person: who they are as typed, a red mark when something
+          on them needs a fix, and their own remove button. Clicking a pill
+          shows that person's fields. Always drawn, even for one person, so the
+          form does not jump the moment somebody presses the plus. */}
+      <div className="pad-pills" role="group" aria-label="People being added">
+        {fields.map((field: any, index: number) => {
+          const bad = rowProblem(index);
+          const current = index === page;
+          return (
+            <div key={field?.id || index} className={`pad-pill${current ? ' is-on' : ''}${bad ? ' is-bad' : ''}`}>
+              <button
+                type="button"
+                className="pad-pill-main"
+                aria-label={`Go to ${rowName(index)}${bad ? ', needs a fix' : ''}`}
+                aria-pressed={current}
+                title={`${rowName(index)}${bad ? ' — needs a fix' : ''}`}
+                onClick={() => setPage(index)}
+              >
+                <span className="pad-pill-n" aria-hidden="true">
+                  {index + 1}
+                </span>
+                <span className="pad-pill-name">{rowName(index)}</span>
+                {bad ? <AlertTriangle className="pad-pill-bad" aria-hidden="true" /> : null}
+              </button>
+              {fields.length > 1 ? (
+                <button
+                  type="button"
+                  className="pad-pill-x"
+                  aria-label={`Remove ${rowName(index)}`}
+                  title={`Remove ${rowName(index)}`}
+                  onClick={() => removeRow(index)}
+                >
+                  <X aria-hidden="true" />
+                </button>
+              ) : null}
             </div>
-
-            <button
-              type="button"
-              className="mcm-pager-btn"
-              aria-label="Next person"
-              title="Next person"
-              disabled={page >= fields.length - 1}
-              onClick={() => setPage((current) => Math.min(fields.length - 1, current + 1))}
-            >
-              <TriangleRight className="mcm-pager-tri" />
-            </button>
-          </div>
+          );
+        })}
       </div>
 
-      <ol className="mcm-invitee-list">
-        {fields?.map((field: any, index: number) => {
-          const chosen = chosenRoleOf(index);
-          const caution = roleWarning(chosen);
-          const extension = watch(`users.[${index}].extension`);
-          const flagged = rowProblem(index);
+      {fields?.map((field: any, index: number) => {
+        const chosen = chosenRoleOf(index);
+        const caution = roleWarning(chosen);
+        const extension = watch(`users.[${index}].extension`);
+        const flagged = rowProblem(index);
+        const starter = describeStarter(
+          roleTemplates,
+          (users as any[])?.[index]?.role?.value,
+          starterTemplates as StarterTemplate[],
+        );
 
-          return (
-            /* Hidden rather than unmounted. Every person stays registered with
-               the form, so their answers and their errors survive being paged
-               away from — unmounting them would quietly drop both. */
-            <li
-              key={field?.id || index}
-              hidden={index !== page}
-              style={{ display: index === page ? undefined : 'none' }}
-              className={`mcm-invitee ${flagged ? 'is-flagged' : ''}`}
-            >
-              <header className="mcm-invitee-head">
-                <span className="mcm-invitee-avatar" aria-hidden="true">
-                  {rowInitials(index)}
-                </span>
-                <div className="mcm-invitee-id">
-                  <p className="mcm-invitee-name">{rowName(index)}</p>
-                  <p className="mcm-invitee-meta">
-                    <span>{roleDisplayName(chosen?.name || (users as any[])?.[index]?.role?.label) || 'No role yet'}</span>
-                    {extension ? (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span>Ext {extension}</span>
-                      </>
-                    ) : null}
-                  </p>
+        return (
+          /* Hidden rather than unmounted. Every person stays registered with
+             the form, so their answers and their errors survive switching to
+             another pill - unmounting would quietly drop both. */
+          <div
+            key={field?.id || index}
+            hidden={index !== page}
+            style={{ display: index === page ? undefined : 'none' }}
+            className={`pad-grid3${flagged ? ' is-flagged' : ''}`}
+            role="group"
+            aria-label={rowName(index)}
+          >
+            <Input
+              required
+              aria-required="true"
+              label="First name"
+              type="text"
+              placeholder="First name"
+              {...register(`users.${index}.first_name`)}
+              error={errors?.users?.[index]?.first_name?.message}
+              maxLength={NAME_MAX}
+            />
+
+            <Input
+              required
+              aria-required="true"
+              label="Last name"
+              type="text"
+              placeholder="Last name"
+              {...register(`users.${index}.last_name`)}
+              error={errors?.users?.[index]?.last_name?.message}
+              maxLength={NAME_MAX}
+            />
+
+            <Input
+              required
+              aria-required="true"
+              label="Email"
+              type="email"
+              placeholder="name@company.com"
+              maxLength={EMAIL_MAX}
+              {...register(`users.${index}.email`)}
+              error={emailProblem(index)}
+              onChange={(e) => {
+                const value = e.target.value;
+                setValue(`users.[${index}].email`, value, {
+                  shouldValidate: true,
+                });
+                handleValidateUser({ value, type: 'email' }, index);
+              }}
+            />
+
+            <div className="pad-field">
+              <div className="flex items-center justify-between">
+                <Label>
+                  Phone <span className="pad-opt">(optional)</span>
+                </Label>
+                <div className="flex items-start">
+                  {phoneProblem(index) ? <ErrorTooltip text={phoneProblem(index)} /> : null}
                 </div>
+              </div>
+              <PhoneInput
+                country={phoneCountry}
+                value={watch(`users.${index}.phone`)}
+                onChange={(value) => {
+                  setValue(`users.[${index}].phone`, value, {
+                    shouldValidate: true,
+                  });
+                  /* An empty box is a valid answer, and must not be sent to be
+                     checked for duplicates: every blank row would clash with
+                     every other blank row. */
+                  if (String(value || '').replace(/\D/g, '').length >= 9)
+                    handleValidateUser({ value, type: 'phone' }, index);
+                }}
+                containerClass={`w-full ${phoneProblem(index) ? 'phone-error' : ''}`}
+                enableSearch={true}
+              />
+              {phoneProblem(index) ? <p className="text-xs leading-snug text-red-600">{phoneProblem(index)}</p> : null}
+            </div>
 
+            <div className="pad-field">
+              <CustomSelect
+                required
+                label="Role"
+                value={displayedRoleSelection(watch(`users.${index}.role`))}
+                options={roleList.map(
+                  (role: { name: string; role_uuid: string; type: string; uuid: string }) => ({
+                    /* The same friendly name every other People screen shows
+                       ("Location admin", not MANAGER). A custom role keeps the
+                       name the company gave it. */
+                    label: roleDisplayName(role?.name),
+                    value: role?.type === 'custom' ? role?.uuid : role?.role_uuid,
+                  }),
+                )}
+                handleChange={(e: ISELECTVALUE | null) => {
+                  /* Branch on the role's `type`, not its display name: a custom
+                     role may legitimately be called "ADMIN". Both ids are set
+                     every time - one to the id, the other cleared - because the
+                     backend checks custom_role_uuid first, and leaving the old
+                     one behind silently kept the custom role. */
+                  const picked = roleList.find(
+                    (item: any) =>
+                      (item?.type === 'custom' ? item?.uuid : item?.role_uuid) === e?.value,
+                  );
+                  setValue(`users.${index}.role`, storedRoleSelection(picked), {
+                    shouldValidate: true,
+                  });
+                  const isCustomRole = picked?.type === 'custom';
+                  setValue(`users.${index}.role_uuid`, isCustomRole ? '' : e?.value || '', {
+                    shouldValidate: true,
+                  });
+                  setValue(`users.${index}.custom_role_uuid`, isCustomRole ? e?.value || '' : '', {
+                    shouldValidate: true,
+                  });
+                }}
+                error={errors?.users?.[index]?.role?.value?.message}
+                isLoading={isPending}
+              />
+            </div>
+
+            {/* Extension, with its regenerate button next to it - the button
+                acts on this field and nothing else. */}
+            <div className="pad-ext">
+              <Input
+                required
+                aria-required="true"
+                label="Extension"
+                type="text"
+                placeholder="Extension"
+                inputMode="numeric"
+                value={extension}
+                error={extensionProblem(index)}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setValue(`users.[${index}].extension`, value, {
+                    shouldValidate: true,
+                  });
+                  handleValidateUser({ value, type: 'extension' }, index);
+                }}
+                maxLength={4}
+              />
+              <button
+                type="button"
+                className="pk-ib pad-ext-regen"
+                aria-label="Pick a different extension"
+                title="Pick a different extension"
+                onClick={() => generateNewExtension(index)}
+              >
+                <RefreshCw aria-hidden="true" />
+              </button>
+            </div>
+
+            {/* What the chosen role actually allows. The names alone do not
+                say; the words come from the same place the Default
+                permissions screen reads them, so both describe a role alike. */}
+            {chosen || flagged ? (
+              <div className="pad-roledesc">
+                {chosen ? <span>{describeRole(chosen)}</span> : null}
+                {chosen && starter ? <span className="block">{starter}</span> : null}
+                {chosen && caution ? <span className="pad-roledesc-warn">{caution}</span> : null}
                 {flagged ? (
-                  <span className="mcm-invitee-flag">
-                    <AlertTriangle className="h-3.5 w-3.5" />
+                  <span className="pk-tag bad pad-roledesc-tag">
+                    <AlertTriangle aria-hidden="true" />
                     Needs a fix
                   </span>
                 ) : null}
-
-                {fields.length > 1 && (
-                  <button
-                    type="button"
-                    aria-label={`Remove ${rowName(index)}`}
-                    title="Remove this person"
-                    className="mcm-invitee-remove"
-                    onClick={() => removeRow(index)}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                )}
-              </header>
-
-              <div className="mcm-invitee-body">
-                <Input
-                  required
-                  aria-required="true"
-                  label="First name"
-                  type="text"
-                  placeholder="First name"
-                  {...register(`users.${index}.first_name`)}
-                  error={errors?.users?.[index]?.first_name?.message}
-                  maxLength={NAME_MAX}
-                />
-
-                <Input
-                  required
-                  aria-required="true"
-                  label="Last name"
-                  type="text"
-                  placeholder="Last name"
-                  {...register(`users.${index}.last_name`)}
-                  error={errors?.users?.[index]?.last_name?.message}
-                  maxLength={NAME_MAX}
-                />
-
-                <Input
-                  required
-                  aria-required="true"
-                  label="Email"
-                  type="email"
-                  placeholder="name@company.com"
-                  maxLength={EMAIL_MAX}
-                  {...register(`users.${index}.email`)}
-                  error={emailProblem(index)}
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    setValue(`users.[${index}].email`, value, {
-                      shouldValidate: true,
-                    });
-                    handleValidateUser({ value, type: 'email' }, index);
-                  }}
-                />
-
-                <div className="flex w-full flex-col gap-1.5">
-                  <div className="flex items-center justify-between">
-                    <Label>
-                      Phone <span className="text-[10.5px] font-normal text-gray-400">optional</span>
-                    </Label>
-                    <div className="flex items-start">
-                      {phoneProblem(index) ? <ErrorTooltip text={phoneProblem(index)} /> : null}
-                    </div>
-                  </div>
-                  <PhoneInput
-                    country={phoneCountry}
-                    value={watch(`users.${index}.phone`)}
-                    onChange={(value) => {
-                      setValue(`users.[${index}].phone`, value, {
-                        shouldValidate: true,
-                      });
-                      /* An empty box is a valid answer now, and must not be
-                         sent to be checked for duplicates: every blank row
-                         would clash with every other blank row. */
-                      if (String(value || '').replace(/\D/g, '').length >= 9)
-                        handleValidateUser({ value, type: 'phone' }, index);
-                    }}
-                    containerClass={`w-full ${phoneProblem(index) ? 'phone-error' : ''}`}
-                    enableSearch={true}
-                  />
-                </div>
-
-                <div className="w-full">
-                  <CustomSelect
-                    required
-                    label="Role"
-                    value={displayedRoleSelection(watch(`users.${index}.role`))}
-                    options={roleList.map(
-                      (role: { name: string; role_uuid: string; type: string; uuid: string }) => ({
-                        /* The same friendly name every other People screen shows
-                           ("Location admin", not MANAGER). A custom role keeps
-                           the name the company gave it. */
-                        label: roleDisplayName(role?.name),
-                        value: role?.type === 'custom' ? role?.uuid : role?.role_uuid,
-                      }),
-                    )}
-                    handleChange={(e: ISELECTVALUE | null) => {
-                      /* Branch on the role's `type`, not on its display name: a custom
-                         role may legitimately be called "ADMIN", and the old test
-                         would then have written it into role_uuid. Both fields are
-                         set every time — one to the id, the other cleared — because
-                         leaving the previous one behind meant switching from a custom
-                         role back to a system role silently kept the custom role, the
-                         backend checking custom_role_uuid first. */
-                      const picked = roleList.find(
-                        (item: any) =>
-                          (item?.type === 'custom' ? item?.uuid : item?.role_uuid) === e?.value,
-                      );
-                      setValue(`users.${index}.role`, storedRoleSelection(picked), {
-                        shouldValidate: true,
-                      });
-                      const isCustomRole = picked?.type === 'custom';
-                      setValue(`users.${index}.role_uuid`, isCustomRole ? '' : e?.value || '', {
-                        shouldValidate: true,
-                      });
-                      setValue(
-                        `users.${index}.custom_role_uuid`,
-                        isCustomRole ? e?.value || '' : '',
-                        {
-                          shouldValidate: true,
-                        },
-                      );
-                    }}
-                    error={errors?.users?.[index]?.role?.value?.message}
-                    isLoading={isPending}
-                  />
-                  {/* What that role actually allows. The names the platform ships
-                      with — AGENT, MANAGER, SUB-ADMIN — do not say, and the
-                      permissions behind them barely differ, so the box on its own is
-                      a guess dressed up as a decision. The words come from the same
-                      place the Default permissions screen reads them, so the two
-                      screens describe a role identically. */}
-                  {chosen ? (
-                    <>
-                      <p className="mcm-role-hint">{describeRole(chosen)}</p>
-                      {describeStarter(roleTemplates, (users as any[])?.[index]?.role?.value, starterTemplates as StarterTemplate[]) ? (
-                        <p className="mcm-role-hint">
-                          {describeStarter(roleTemplates, (users as any[])?.[index]?.role?.value, starterTemplates as StarterTemplate[])}
-                        </p>
-                      ) : null}
-                    </>
-                  ) : null}
-                  {chosen && caution ? (
-                    <p className="mcm-role-hint is-warn">{caution}</p>
-                  ) : null}
-                </div>
-
-                {/* Extension, with its dice next to it rather than adrift in the
-                    grid — the button acts on this field and nothing else. */}
-                <div className="mcm-ext-field">
-                  <Input
-                    required
-                    aria-required="true"
-                    label="Extension"
-                    type="text"
-                    placeholder="Extension"
-                    inputMode="numeric"
-                    value={extension}
-                    error={extensionProblem(index)}
-                    onChange={(e) => {
-                      const value = e.target.value;
-                      setValue(`users.[${index}].extension`, value, {
-                        shouldValidate: true,
-                      });
-                      handleValidateUser({ value, type: 'extension' }, index);
-                    }}
-                    maxLength={4}
-                  />
-                  <button
-                    type="button"
-                    className="mcm-ext-regen"
-                    aria-label="Pick a different extension"
-                    title="Pick a different extension"
-                    onClick={() => generateNewExtension(index)}
-                  >
-                    <RefreshCw className="h-4 w-4" />
-                  </button>
-                </div>
               </div>
-            </li>
-          );
-        })}
-      </ol>
+            ) : null}
+          </div>
+        );
+      })}
+
+      {/* Which role new people start on, and why that one - the company's own
+          default, or the narrowest role when nobody has chosen one. */}
+      {roleDecision.reason ? (
+        <div className="pad-infostrip">
+          <Info aria-hidden="true" />
+          <p>{roleDecision.reason}</p>
+        </div>
+      ) : null}
 
       {licenseInfo.extraCharge ? (
         <OrderSummary

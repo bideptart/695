@@ -193,7 +193,10 @@ test('L15 changing one person\'s role refreshes the list', async ({ page }) => {
   const dialog = page.getByRole('dialog').filter({ hasText: 'Change role' });
   await dialog.getByText('Supervisor', { exact: true }).first().click();
   const before = mock.count('/api/user/list');
-  await dialog.getByRole('button', { name: 'Save' }).click();
+  /* The prototype's dialog asks once more before it sends ("Change role", then
+     "Yes, change role"); the request and the refresh are the same. */
+  await dialog.getByRole('button', { name: 'Change role', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Yes, change role' }).click();
   await expect.poll(() => mock.count('/api/user/list') - before, { timeout: 4000 }).toBeGreaterThan(0);
 });
 
@@ -464,7 +467,9 @@ for (const vp of [{ w: 1366, h: 625 }, { w: 1280, h: 600 }]) {
     await dialog.getByText('Read-only auditor').waitFor();
     await page.waitForTimeout(500);
     if (vp.w === 1366) await shot(page, 'U10');
-    const save = dialog.getByRole('button', { name: 'Save' });
+    /* The dialog's primary button reads "Change role" now (the prototype's
+       wording); it is the one that must stay in view. */
+    const save = dialog.getByRole('button', { name: 'Change role', exact: true });
     expect(await inViewport(save)).toBe(true);
     expect(await inViewport(dialog.getByRole('button', { name: 'Cancel' }))).toBe(true);
   });

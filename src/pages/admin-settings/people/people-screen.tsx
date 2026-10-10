@@ -12,14 +12,18 @@
  * Tabs: Active · Pending (invites, with expiry) · Removed (72-hour restore) ·
  * Reserved numbers (unassigned and released numbers, so a leaver's number is
  * visible instead of lost). New columns: last signed in. New verbs: sign out
- * everywhere, bulk suspend / remove / sign-out. */
-import { FC, useCallback, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+ * everywhere, bulk suspend / remove / sign-out.
+ *
+ * LOOK (9 Oct 2026): the owner's "Roles & Permissions" prototype — scrPeople
+ * and scrPeopleAux — in the People kit: header, four-up stat strip, boxed tabs
+ * with counts, the toolbar, and a table with Person / Role / Reach / Groups /
+ * Last signed in / Status. The role tag opens the change-role dialog; the eye
+ * asks Check access what the person can do. Every request, guard and honest
+ * note of the screen before it is unchanged. */
+import { FC, type MouseEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, SearchLine } from '@/assets/icons';
-import { Pencil } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { ChevronDown, Download, Eye, Pencil, Plus, Search, Users } from 'lucide-react';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import {
   DropdownMenu,
@@ -32,6 +36,7 @@ import SideDrawer from '@/components/custom/side-drawer';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import CustomAvatar from '@/components/custom/custom-avatar';
 import CustomTooltip from '@/components/custom/custom-tooltip';
+import { PkHead, PkKpis, PkNote, PkPage, PkTh, type PkKpi } from '@/components/mcm/people-kit';
 import useDebounce from '@/hooks/use-debounce';
 import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 import { useUser } from '@/hooks/use-user';
@@ -57,11 +62,10 @@ import {
   suspendMember,
 } from '@/services/api';
 import usePeopleRows, { PERSON_STATE_LABEL, PersonRow } from '@/pages/directory/people-rows';
-import { roleDisplayName } from '@/pages/admin-settings/roles/role-names';
+import { isBuiltInRole, isOwnerRole, roleDisplayName } from '@/pages/admin-settings/roles/role-names';
 import RemovedPeople from '@/pages/directory/people-removed';
 import AddUsers from './add-users';
 import UpdateForwarding from './update-forwarding';
-import RoleChangeModal from './role-change-modal';
 import AssignCallerIdModal from './add-users/assign-caller-id-modal';
 import MultipleAssignNumber from './add-users/multiple-assign-number';
 import AddFaxLineDialog from '@/pages/directory/add-fax-line-dialog';
@@ -73,24 +77,33 @@ import {
   lastSeenText,
   lastSignInMap,
   matchesLastSeen,
-  nextSort,
   pendingInviteMap,
-  PeopleSort,
-  PeopleSortKey,
   personTab,
   PersonTab,
   planOffLabel,
-  sortPeople,
 } from '@/lib/people-screen';
 import { INVITE_REVOKE_LIVE, REVOKE_NOT_LIVE_NOTE, revokeInvite } from '@/lib/invite-revoke';
 import {
   C12_AVAILABILITY_QUERY_KEY,
-  describeC12Error,
   probeC12,
   readPeopleByManager,
 } from '@/lib/c12-api';
+import ChangeRoleDialog from './list/change-role-dialog';
+import SetManagerDialog from './list/set-manager-dialog';
+import ManagerView from './list/manager-view';
+import ReservedNumbers, { type ReservedNumber } from './list/reserved-numbers';
+import {
+  groupNames,
+  initialsFor,
+  nextListSort,
+  reachWords,
+  sortList,
+  type ListSort,
+  type ListSortKey,
+} from './list/list-helpers';
+import './people-list.css';
 
-type BulkAction = 'role' | 'suspend' | 'remove' | 'signout';
+type BulkAction = 'role' | 'suspend' | 'remove' | 'signout' | 'revoke';
 
 const TABS: Array<{ key: PersonTab; label: string }> = [
   { key: 'active', label: 'Active' },
@@ -103,33 +116,18 @@ const TABS: Array<{ key: PersonTab; label: string }> = [
    this screen changes. It used to ride the 2-second live clock. */
 const PEOPLE_REFRESH_MS = 60_000;
 const QUIET = { hideToastOnError: true } as const;
-const FILTER_SELECT = 'h-9 w-full sm:w-auto sm:max-w-[11rem] rounded-md border bg-background px-2 text-sm';
+
+/** Where Check access lives (Admin › People › Roles). */
+const checkAccessPath = (uuid: string) => `/admin-settings/roles/check?person=${encodeURIComponent(uuid)}`;
 
 const errorText = (error: any, fallback: string) =>
   String(error?.response?.data?.message || error?.message || fallback);
 
-const SortHeader = ({
-  sortKey,
-  label,
-  sort,
-  onSort,
-  className = '',
-}: {
-  sortKey: PeopleSortKey;
-  label: string;
-  sort: PeopleSort;
-  onSort: (key: PeopleSortKey) => void;
-  className?: string;
-}) => {
-  const active = sort?.key === sortKey;
-  return (
-    <th className={className} aria-sort={active ? (sort?.desc ? 'descending' : 'ascending') : 'none'}>
-      <button type="button" className="mcm-sort" onClick={() => onSort(sortKey)}>
-        {label}
-        <span className="mcm-sort-mark" aria-hidden>{active ? (sort?.desc ? '\u25BC' : '\u25B2') : '\u21C5'}</span>
-      </button>
-    </th>
-  );
+const BULK_QUESTION: Record<Exclude<BulkAction, 'role'>, { ask: string; yes: string }> = {
+  remove: { ask: 'Remove these people (restorable for 72 hours)?', yes: 'Yes, remove' },
+  suspend: { ask: 'Suspend these people and end their sessions?', yes: 'Yes, suspend' },
+  signout: { ask: 'Sign these people out on every device?', yes: 'Yes, sign out' },
+  revoke: { ask: 'Take these invites back? Their links stop working.', yes: 'Yes, revoke' },
 };
 
 const PeopleScreen: FC = () => {
@@ -151,12 +149,16 @@ const PeopleScreen: FC = () => {
   const [group, setGroup] = useState('All');
   const [roleFilter, setRoleFilter] = useState('All');
   const [lastSeen, setLastSeen] = useState<LastSeenFilter>('any');
-  const [sort, setSort] = useState<PeopleSort>(null);
+  const [sort, setSort] = useState<ListSort>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkAction, setBulkAction] = useState<BulkAction | null>(null);
   const [bulkRole, setBulkRole] = useState('');
   const [bulkBusy, setBulkBusy] = useState(false);
+  /* The prototype's change-role dialog (list/change-role-dialog.tsx), and the
+     By manager view's Set manager dialog. */
+  const [roleFor, setRoleFor] = useState<PersonRow | null>(null);
+  const [managerFor, setManagerFor] = useState<{ uuid: string; name: string; current: string } | null>(null);
   const [reinviting, setReinviting] = useState(false);
 
   /* Drawers and modals, exactly as the old Admin screen wired them. */
@@ -369,8 +371,13 @@ const PeopleScreen: FC = () => {
       if (signInKnown && !matchesLastSeen(lastSeenOf(row), lastSeen)) return false;
       return true;
     });
-    return sortPeople(filtered, sort, lastSeenOf);
-  }, [rows, tab, invites, location, group, roleFilter, lastSeen, sort, signInKnown, lastSeenOf]);
+    return sortList(filtered, sort, {
+      lastSeen: lastSeenOf,
+      reach: (row) => (row.scopeKnown ? reachWords(row, locations, groups).text : ''),
+      groups: groupNames,
+      expires: (row) => invites.get(row.uuid)?.expiresAt?.getTime() ?? null,
+    });
+  }, [rows, tab, invites, location, group, roleFilter, lastSeen, sort, signInKnown, lastSeenOf, locations, groups]);
 
   const counts = useMemo(() => {
     let active = 0; let pending = 0; let never = 0; let suspended = 0; let expired = 0;
@@ -463,6 +470,15 @@ const PeopleScreen: FC = () => {
           failed.push(named(culprit, error));
           remaining = remaining.filter((r) => r.uuid !== refused);
         }
+      }
+    } else if (bulkAction === 'revoke') {
+      /* Never reached while INVITE_REVOKE_LIVE is false: the button refuses
+         first. Written so that turning revoke on is one constant. */
+      for (const row of selectedRows) {
+        try {
+          await revokeInvite({ user_uuid: row.uuid });
+          done += 1;
+        } catch (error) { failed.push(named(row, error)); }
       }
     } else {
       const targets = bulkAction === 'signout' ? selectedRows : selectedRows.filter((r) => canChangeIdentity(r));
@@ -559,113 +575,487 @@ const PeopleScreen: FC = () => {
     if (row && canEdit(row)) openFor(row, 'updateForwarding');
   }, [personParam, dismissedPerson, rowByUuid, drawerState.updateForwarding]);
 
-  const changeTab = (key: PersonTab) => { setTab(key); setSelected(new Set()); };
-  const onSort = (key: PeopleSortKey) => setSort((current) => nextSort(current, key));
+  /* A sort carries over to the other tab only when that tab has the column. */
+  const SORTABLE: Partial<Record<PersonTab, ListSortKey[]>> = {
+    active: ['name', 'role', 'reach', 'groups', 'lastSeen'],
+    pending: ['name', 'role', 'location', 'ext', 'expires'],
+  };
+  const changeTab = (key: PersonTab) => {
+    setTab(key);
+    setSelected(new Set());
+    setBulkAction(null);
+    setSort((current) => (current && SORTABLE[key]?.includes(current.key) ? current : null));
+  };
+  const onSort = (key: ListSortKey) => setSort((current) => nextListSort(current, key));
   const isDefaultFilters = location === 'All' && group === 'All' && roleFilter === 'All' && lastSeen === 'any';
 
-  const summary: Array<[string, string]> = [
-    ['People', `${counts.active}${counts.suspended ? ` · ${counts.suspended} suspended` : ''}`],
-    ['Pending invites', `${counts.pending}${counts.expired ? ` · ${counts.expired} expired` : ''}`],
-    ...(signInKnown ? [['Never signed in', String(counts.never)] as [string, string]] : []),
-    ...(flatTab ? [['Showing', `${visible.length} of ${rows.length}`] as [string, string]] : []),
+  /* The four-up strip. The numbers are the ones the header always showed;
+     "Showing" means the table in view, so on Removed and Reserved numbers the
+     last box counts what those tabs list instead. */
+  const kpis: PkKpi[] = [
+    { label: 'People', value: counts.active, note: `${counts.suspended} suspended`, testId: 'kpi-people' },
+    {
+      label: 'Pending invites',
+      value: counts.pending,
+      note: counts.expired ? `${counts.expired} expired` : 'none expired',
+      testId: 'kpi-pending',
+    },
+    signInKnown
+      ? { label: 'Never signed in', value: counts.never, note: 'active people with no sign-in yet', testId: 'kpi-never' }
+      : {
+          label: 'Never signed in',
+          value: <small>{isLoading || lastSignIn.isPending ? '…' : 'Not known'}</small>,
+          note: isLoading || lastSignIn.isPending ? '' : 'Last sign-in is not available yet.',
+          testId: 'kpi-never',
+        },
+    flatTab
+      ? { label: 'Showing', value: visible.length, note: `of ${rows.length} loaded`, testId: 'kpi-showing' }
+      : tab === 'removed'
+        ? { label: 'Removed', value: removedCount, note: 'restorable for 72 hours', testId: 'kpi-removed' }
+        : {
+            label: 'Free numbers',
+            value: isReservedLoading ? <small>…</small> : reserved.length,
+            note: 'unassigned or released',
+            testId: 'kpi-reserved',
+          },
   ];
+
+
+  const active = tab === 'active';
+  const pending = tab === 'pending';
+  const sortOf = (key: ListSortKey) => ({
+    active: sort?.key === key,
+    desc: Boolean(sort?.desc),
+    onSort: () => onSort(key),
+  });
+  const allTicked = visible.length > 0 && visible.filter((r) => canActOn(r)).every((r) => selected.has(r.uuid));
+  const tickAll = (on: boolean) => setSelected(on ? new Set(visible.filter((r) => canActOn(r)).map((r) => r.uuid)) : new Set());
+  const colCount = (isAdministrator ? 1 : 0) + 7;
+  const firstName = (row: PersonRow) => row.name.split(/\s+/)[0] || row.name;
+
+  /* The avatar square: their photo where they have one, else their initials. */
+  const avatarOf = (row: PersonRow) =>
+    row.image ? (
+      <span className="pk-av" aria-hidden="true"><CustomAvatar name={row.name} image={row.image} size="32" /></span>
+    ) : (
+      <span className="pk-av" aria-hidden="true">{initialsFor(row.name)}</span>
+    );
+
+  /* Name, then the "You" tag beside it - outside the name, so the name reads alone. */
+  const nameLine = (row: PersonRow, editable: boolean) => (
+    <span className="ppl-nameline">
+      {editable ? (
+        <button type="button" className="font-medium ppl-name" title={row.name} onClick={() => openPerson(row)}>{row.name}</button>
+      ) : (
+        <span className="font-medium ppl-name" title={row.name}>{row.name}</span>
+      )}
+      {row.uuid === myUuid ? <span className="pk-tag acc">You</span> : null}
+    </span>
+  );
+
+  const openRow = (row: PersonRow, editable: boolean) => (e: MouseEvent) => {
+    if (!editable) return;
+    if ((e.target as HTMLElement).closest('button, a, input, select, label, [role="menu"], [role="menuitem"], [data-no-open]')) return;
+    openPerson(row);
+  };
+
+  /* Today's row menu, unchanged: every verb that was here still is. */
+  const moreMenu = (row: PersonRow, identity: boolean, roleChange: { allowed: boolean; reason: string }, planOff: string | null) => (
+    /* This was a <details> holding an absolutely positioned box. The table
+       sits inside a scroll box, which clips its other axis too, so the box
+       was cut off at the container edge. The menu portals out and picks its
+       own side. "More" on its own is the same name on every row, so the
+       trigger and the menu are named after the person. */
+    <DropdownMenu>
+      <DropdownMenuTrigger aria-label={`Actions for ${row.name}`} className="pk-btn sm ppl-more">
+        More <ChevronDown aria-hidden="true" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56 text-left">
+        {/* PE-4. A role is written into the account the invited person is
+            about to create, so changing it now is a change that vanishes when
+            they accept. Disabled with the reason under it rather than hidden.
+            The server refuses it too from the next release
+            (backend-patches/account-people-truth/, step `pending`). */}
+        {identity && (roleChange.allowed ? (
+          <DropdownMenuItem onSelect={() => setRoleFor(row)}>Change role</DropdownMenuItem>
+        ) : (
+          <div className="rounded px-2 py-1.5">
+            <span className="block text-muted-foreground">Change role</span>
+            <span className="mt-0.5 block text-[11px] leading-snug text-muted-foreground">{roleChange.reason}</span>
+          </div>
+        ))}
+        {virtualNumbersAccess?.assign_number && <DropdownMenuItem onSelect={() => openFor(row, 'assignUser')}>Assign a number</DropdownMenuItem>}
+        {/* Fax attaches to a person, so a line is added from their row. Both
+            permissions, because `POST /api/fax/assign-line` asks for both: it
+            orders a number and gives it to this person. It uses a fax licence;
+            with none spare the dialog sells one first (docs/FAX-LICENCE-MODEL.md). */}
+        {virtualNumbersAccess?.assign_number && virtualNumbersAccess?.buy && <DropdownMenuItem onSelect={() => setAddingFaxLine(row)}>Add a fax line</DropdownMenuItem>}
+        {(identity || virtualNumbersAccess?.assign_number) && <DropdownMenuSeparator />}
+        <DropdownMenuItem onSelect={() => setConfirm({ kind: 'signout', row })}>Sign out everywhere</DropdownMenuItem>
+        {identity && !planOff && (row.state === 'SUSPENDED'
+          ? <DropdownMenuItem onSelect={() => doReactivate(row.uuid)}>Reactivate</DropdownMenuItem>
+          : <DropdownMenuItem onSelect={() => setConfirm({ kind: 'suspend', row })}>Suspend</DropdownMenuItem>)}
+        {identity && <DropdownMenuItem className="text-destructive" onSelect={() => setConfirm({ kind: 'remove', row })}>Remove (restorable 72 h)</DropdownMenuItem>}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+
+  const editButton = (row: PersonRow, title = 'Edit') => (
+    <button type="button" className="pk-ib" title={title} aria-label={`Edit ${row.name}`} onClick={() => openPerson(row)}>
+      <Pencil aria-hidden="true" />
+    </button>
+  );
+
+  const statusChip = (row: PersonRow) => {
+    const state = row.state ? PERSON_STATE_LABEL[row.state] : null;
+    const planOff = planOffLabel(row.raw?.status);
+    if (planOff) {
+      return <span className="pk-tag" title="The company's plan turned this person off. They come back when the plan is active again.">{planOff}</span>;
+    }
+    if (state) {
+      return <span className={`pk-tag${row.state === 'ACTIVE' ? ' ok' : row.state === 'SUSPENDED' ? ' bad' : row.state === 'PENDING' ? ' warn' : ''}`} title={state.note}>{state.label}</span>;
+    }
+    return (
+      <button type="button" className="pk-tag"
+        title={isStatesError ? "This person's status could not be loaded. Click to try again." : "This person's status is not known yet. Click to ask again."}
+        onClick={() => refetchStates()}>Status unknown</button>
+    );
+  };
+
+  /* The role tag. A button that opens the change-role dialog when the viewer
+     may change this person's role; a plain tag when they may not. The owner
+     reads dark, a built-in role plain, a custom role in the accent, as in
+     the prototype. */
+  const roleTag = (row: PersonRow, clickable: boolean) => {
+    const tone = isOwnerRole(row.role) ? ' sys' : isBuiltInRole(row.role) ? '' : ' acc';
+    return clickable ? (
+      <button type="button" className={`pk-tag${tone}`} aria-haspopup="dialog" title={`Change role for ${row.name}`} onClick={() => setRoleFor(row)}>
+        <span className="ppl-tagtxt" title={row.roleLabel}>{row.roleLabel}</span>
+      </button>
+    ) : (
+      <span className={`pk-tag${tone}`} title={row.roleLabel}><span className="ppl-tagtxt">{row.roleLabel}</span></span>
+    );
+  };
+
+  const loadingRows = isLoading ? (
+    <tr><td className="ppl-msg" colSpan={colCount}>Loading people…</td></tr>
+  ) : isRosterError ? (
+    <tr><td className="ppl-msg" colSpan={colCount}>
+      <div className="flex flex-wrap items-center gap-2" role="alert">
+        <span>Couldn&rsquo;t load people.</span>
+        <button type="button" className="pk-btn sm" disabled={isFetching} onClick={() => refetchRoster()}>Try again</button>
+      </div>
+    </td></tr>
+  ) : visible.length === 0 ? (
+    <tr><td colSpan={colCount}>
+      <div className="pk-empty">
+        <Users aria-hidden="true" />
+        <b>{pending ? 'No pending invites' : 'Nobody matches'}</b>
+        <span>{pending ? 'Nobody is waiting on an invite.' : 'Nobody matches these filters.'}</span>
+      </div>
+    </td></tr>
+  ) : null;
+
+  const tickHeader = isAdministrator ? (
+    <th className="ppl-cb">
+      <input type="checkbox" aria-label={pending ? 'Select everyone pending' : 'Select everyone shown'} checked={allTicked} disabled={!visible.some((r) => canActOn(r))} onChange={(e) => tickAll(e.target.checked)} />
+    </th>
+  ) : null;
+  const tickCell = (row: PersonRow, actionable: boolean) => isAdministrator ? (
+    <td className="ppl-cb" data-no-open>
+      <input type="checkbox" aria-label={`Select ${row.name}`} disabled={!actionable} checked={selected.has(row.uuid)} onChange={() => toggleRow(row.uuid)} />
+    </td>
+  ) : null;
+
+  const activeTable = (
+    <table className="pk-tbl ppl-tbl">
+      <thead>
+        <tr>
+          {tickHeader}
+          <PkTh label="Person" {...sortOf('name')} />
+          <PkTh label="Role" className="ppl-col-role" {...sortOf('role')} />
+          <PkTh label="Reach" className="ppl-col-reach" {...sortOf('reach')} />
+          <PkTh label="Groups" className="ppl-col-groups" {...sortOf('groups')} />
+          <PkTh label="Last signed in" className="ppl-col-seen" {...sortOf('lastSeen')} />
+          <th className="ppl-col-status">Status</th>
+          <th className="ppl-right">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {loadingRows ?? visible.map((row) => {
+          const planOff = planOffLabel(row.raw?.status);
+          const actionable = canActOn(row);
+          const identity = canChangeIdentity(row);
+          const editable = canEdit(row);
+          const roleChange = canChangeRole(row, invites);
+          const seen = lastSeenOf(row);
+          const groupText = groupNames(row);
+          const place = row.location && row.location !== '—' ? row.location : '';
+          const sub = [row.extension ? `Ext ${row.extension}` : '', place, row.email].filter(Boolean).join(' · ');
+          const reach = reachWords(row, locations, groups);
+          return (
+            <tr key={row.uuid} className={editable ? 'click' : ''} onClick={openRow(row, editable)}>
+              {tickCell(row, actionable)}
+              <td className="ppl-person">
+                <div className="pk-who">
+                  {avatarOf(row)}
+                  <div className="ppl-whotext">
+                    {nameLine(row, editable)}
+                    <span className="ppl-sub" title={sub}>{sub || 'No extension or location yet'}</span>
+                    <span className="ppl-sub ppl-only-narrow">{row.roleLabel}</span>
+                    {/* On a phone the Status column folds into the person. */}
+                    <span className="ppl-only-phone">{statusChip(row)}</span>
+                  </div>
+                </div>
+              </td>
+              <td className="ppl-col-role">{roleTag(row, identity && roleChange.allowed)}</td>
+              <td className="ppl-col-reach"><div className="ppl-trunc" title={reach.title}>{reach.text}</div></td>
+              <td className="ppl-col-groups"><div className="ppl-trunc ppl-dim" title={groupText || undefined}>{groupText || 'No group'}</div></td>
+              <td className="ppl-col-seen ppl-dim" style={{ whiteSpace: 'nowrap' }}>
+                {seen ? lastSeenText(seen)
+                  : !signInKnown ? (lastSignIn.isPending ? '…' : 'Not available yet')
+                  : <span className="pk-tag warn">Never</span>}
+              </td>
+              <td className="ppl-col-status">{statusChip(row)}</td>
+              <td data-no-open>
+                <div className="pk-acts">
+                  {editable && editButton(row)}
+                  {(isAdministrator || row.uuid === myUuid) && (
+                    <Link className="pk-ib" to={checkAccessPath(row.uuid)} title={`Check what ${firstName(row)} can do`} aria-label={`Check what ${firstName(row)} can do`}>
+                      <Eye aria-hidden="true" />
+                    </Link>
+                  )}
+                  {actionable && moreMenu(row, identity, roleChange, planOff)}
+                </div>
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+
+  const pendingTable = (
+    <table className="pk-tbl ppl-tbl">
+      <thead>
+        <tr>
+          {tickHeader}
+          <PkTh label="Person" {...sortOf('name')} />
+          <PkTh label="Role" className="ppl-col-role" {...sortOf('role')} />
+          <PkTh label="Location" className="ppl-col-loc" {...sortOf('location')} />
+          <PkTh label="Ext" className="ppl-col-ext" {...sortOf('ext')} />
+          <PkTh label="Invite expires" className="ppl-col-seen" {...sortOf('expires')} />
+          <th className="ppl-col-status">Status</th>
+          <th className="ppl-right">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {loadingRows ?? visible.map((row) => {
+          const inv = invites.get(row.uuid);
+          const planOff = planOffLabel(row.raw?.status);
+          const actionable = canActOn(row);
+          const identity = canChangeIdentity(row);
+          const editable = canEdit(row);
+          const roleChange = canChangeRole(row, invites);
+          const groupText = groupNames(row);
+          const place = row.location && row.location !== '—' ? row.location : '';
+          return (
+            <tr key={row.uuid} className={editable ? 'click' : ''} onClick={openRow(row, editable)}>
+              {tickCell(row, actionable)}
+              <td className="ppl-person">
+                <div className="pk-who">
+                  {avatarOf(row)}
+                  <div className="ppl-whotext">
+                    {nameLine(row, editable)}
+                    <span className="ppl-sub" title={row.email}>{row.email}</span>
+                    <span className="ppl-sub ppl-only-narrow">{[row.roleLabel, place, row.extension ? `ext ${row.extension}` : ''].filter(Boolean).join(' · ')}</span>
+                    <span className="ppl-only-phone"><span className={`pk-tag ${inv?.expired ? 'bad' : 'warn'}`}>{inviteBadgeText(inv)}</span></span>
+                  </div>
+                </div>
+              </td>
+              <td className="ppl-col-role">{roleTag(row, false)}</td>
+              <td className="ppl-col-loc">
+                <span className="ppl-cell2">
+                  <span className="ppl-trunc" title={place || undefined}>{place || 'No location'}</span>
+                  {groupText ? <span className="ppl-sub" title={groupText}>{groupText}</span> : null}
+                </span>
+              </td>
+              <td className="ppl-col-ext pk-num">{row.extension || <span className="ppl-dim">None</span>}</td>
+              <td className="ppl-col-seen">
+                {inv?.expired
+                  ? <span className="pk-tag bad">Expired {inv.expiresText}</span>
+                  : inv?.expiresText ? <span className="pk-tag">Expires {inv.expiresText}</span> : null}
+              </td>
+              {/* PE-4. "Invited 3 Sep" says what was done and when, so an
+                  administrator can see at a glance who needs chasing. */}
+              <td className="ppl-col-status"><span className={`pk-tag ${inv?.expired ? 'bad' : 'warn'}`}>{inviteBadgeText(inv)}</span></td>
+              <td data-no-open>
+                <div className="pk-acts">
+                  {actionable && (
+                    <>
+                      <button type="button" className="pk-btn sm" disabled={isResending} onClick={() => doResend({ user_uuid: row.uuid })}>{inv?.expired ? 'Re-invite' : 'Resend'}</button>
+                      {/* Drawn and disabled, with the reason on it and in the
+                          note above the table. The endpoint is built and not
+                          installed; a live-looking button that does nothing
+                          is worse than either. aria-disabled, not disabled, so
+                          a keyboard user still reaches it and hears why. */}
+                      <CustomTooltip text={INVITE_REVOKE_LIVE ? 'Cancel this invite' : REVOKE_NOT_LIVE_NOTE}>
+                        <span>
+                          <button
+                            type="button"
+                            className="pk-btn sm danger"
+                            aria-disabled={!INVITE_REVOKE_LIVE || isRevoking || undefined}
+                            aria-describedby={INVITE_REVOKE_LIVE ? undefined : 'revoke-not-live'}
+                            onClick={() => {
+                              if (!INVITE_REVOKE_LIVE || isRevoking) return;
+                              setConfirm({ kind: 'revoke', row });
+                            }}
+                          >
+                            Revoke
+                          </button>
+                        </span>
+                      </CustomTooltip>
+                    </>
+                  )}
+                  {editable && editButton(row, 'Edit invite')}
+                  {actionable && moreMenu(row, identity, roleChange, planOff)}
+                </div>
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+
+  /* The bulk bar: today's verbs, in the prototype's bar. On Pending, Revoke
+     joins them and Change role leaves (an invited person's role cannot change). */
+  const bulkBar = selectedRows.length > 0 ? (
+    <div className="pk-bulk ppl-bulk" role="group" aria-label="Bulk actions">
+      <b className="pk-num">{selectedRows.length} selected</b>
+      {bulkAction === 'role' ? (
+        <>
+          <select className="pk-select" value={bulkRole} onChange={(e) => setBulkRole(e.target.value)} aria-label="New role">
+            <option value="">Choose a role</option>
+            {roleOptions.map((r: any) => <option key={r.value} value={r.value}>{r.name}</option>)}
+          </select>
+          <button type="button" className="pk-btn primary sm" onClick={runBulk} disabled={!bulkRole || bulkBusy}>Apply</button>
+          <button type="button" className="pk-btn sm" onClick={() => setBulkAction(null)}>Cancel</button>
+        </>
+      ) : bulkAction ? (
+        <>
+          <span className="ppl-bulk-q">{BULK_QUESTION[bulkAction].ask}</span>
+          <button type="button" className={`pk-btn sm ${bulkAction === 'remove' || bulkAction === 'revoke' ? 'dangerfill' : 'primary'}`} onClick={runBulk} disabled={bulkBusy}>
+            {BULK_QUESTION[bulkAction].yes}
+          </button>
+          <button type="button" className="pk-btn sm" onClick={() => setBulkAction(null)}>Cancel</button>
+        </>
+      ) : (
+        <>
+          {active && !identityLockedForMe && <button type="button" className="pk-btn primary sm" onClick={() => setBulkAction('role')}>Change role</button>}
+          {pending && (
+            <button
+              type="button"
+              className="pk-btn sm danger"
+              aria-disabled={!INVITE_REVOKE_LIVE || undefined}
+              aria-describedby={INVITE_REVOKE_LIVE ? undefined : 'revoke-not-live'}
+              title={INVITE_REVOKE_LIVE ? undefined : REVOKE_NOT_LIVE_NOTE}
+              onClick={() => { if (INVITE_REVOKE_LIVE) setBulkAction('revoke'); }}
+            >
+              Revoke
+            </button>
+          )}
+          {!identityLockedForMe && <button type="button" className="pk-btn sm" onClick={() => setBulkAction('suspend')}>Suspend</button>}
+          <button type="button" className="pk-btn sm" onClick={() => setBulkAction('signout')}>Sign out everywhere</button>
+          {!identityLockedForMe && <button type="button" className="pk-btn sm danger" onClick={() => setBulkAction('remove')}>Remove</button>}
+          <button type="button" className="pk-btn sm" onClick={() => setSelected(new Set())}>Clear</button>
+        </>
+      )}
+    </div>
+  ) : null;
 
   return (
     <>
-      <section className="flex w-full min-w-0 flex-col sm:h-full sm:min-h-0">
-        <div className="flex flex-none items-start justify-between gap-4 px-3 pt-3">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5">
-              <h2 className="text-xl font-semibold">People</h2>
-              <dl className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 text-xs text-muted-foreground" aria-label="Summary">
-                {summary.map(([label, value]) => (
-                  <div key={label} className="flex items-baseline gap-1.5">
-                    <dt>{label}</dt>
-                    <dd className="font-semibold tabular-nums text-foreground">{value}</dd>
-                  </div>
-                ))}
-                {!signInKnown && !isLoading && !lastSignIn.isPending && (
-                  <div>Last sign-in is not available yet.</div>
-                )}
-              </dl>
-            </div>
-            <p className="hidden text-sm text-muted-foreground sm:block">Everyone in the company. Add, invite, edit, suspend, remove and restore people here; the Directory only looks them up.</p>
-          </div>
-          {isAdministrator && (
-            <Button variant="primary" className="gap-2" onClick={() => setDrawerState({ addUser: true })}><Plus className="w-4 h-4" /> Add people</Button>
-          )}
-        </div>
+      <PkPage className="ppl-page" testId="people-screen">
+        <PkHead
+          eyebrow="Admin Hub · People"
+          title="People"
+          sub="Everyone in the company. Add, invite, edit, suspend, remove and restore people here; the Directory and the role screens only look them up."
+          actions={isAdministrator ? (
+            <button type="button" className="pk-btn primary" onClick={() => setDrawerState({ addUser: true })}>
+              <Plus aria-hidden="true" /> Add people
+            </button>
+          ) : null}
+        />
 
-        <div className="mt-2 flex flex-none flex-wrap items-end justify-between gap-x-2 border-b px-3">
-          <div className="-mb-px flex min-w-0 max-w-full gap-1 overflow-x-auto" role="tablist">
+        <PkKpis items={kpis} />
+
+        <div className="ppl-tabrow">
+          <div className="pk-seg big ppl-tabs" role="tablist" aria-label="Who is listed">
             {TABS.map((t) => (
-              <button key={t.key} role="tab" aria-selected={tab === t.key} onClick={() => changeTab(t.key)}
-                className={`shrink-0 whitespace-nowrap px-3 py-2 text-sm border-b-2 ${tab === t.key ? 'border-primary text-primary font-semibold' : 'border-transparent text-muted-foreground'}`}>
+              <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} onClick={() => changeTab(t.key)}>
                 {t.label}
-                {t.key === 'active' && <span className="ml-1.5 rounded-full bg-muted px-1.5 text-xs tabular-nums">{counts.active}</span>}
-                {t.key === 'pending' && <span className="ml-1.5 rounded-full bg-muted px-1.5 text-xs tabular-nums">{counts.pending}</span>}
-                {t.key === 'removed' && <span className="ml-1.5 rounded-full bg-muted px-1.5 text-xs tabular-nums">{removedCount}</span>}
+                {t.key === 'active' && <span className="pk-count">{counts.active}</span>}
+                {t.key === 'pending' && <span className="pk-count">{counts.pending}</span>}
+                {t.key === 'removed' && <span className="pk-count">{removedCount}</span>}
               </button>
             ))}
           </div>
-          {flatTab && (
-            <div className="flex flex-wrap items-center gap-2 pb-1.5">
-              {hasManagerApi && (
-                <div className="inline-flex rounded-md border" role="group" aria-label="How the list is arranged">
-                  <button type="button" aria-pressed={!grouped} onClick={() => setGrouped(false)}
-                    className={`min-h-8 rounded-l-md px-3 text-sm ${grouped ? 'text-muted-foreground' : 'bg-primary/10 font-semibold text-primary'}`}>
-                    Flat list
-                  </button>
-                  <button type="button" aria-pressed={grouped} onClick={() => setGrouped(true)}
-                    className={`min-h-8 rounded-r-md border-l px-3 text-sm ${grouped ? 'bg-primary/10 font-semibold text-primary' : 'text-muted-foreground'}`}>
-                    By manager
-                  </button>
-                </div>
-              )}
-              {tab === 'pending' && isAdministrator && expiredToResend.length > 0 && (
-                <Button variant="outline" size="sm" onClick={reinviteAllExpired} disabled={reinviting}>
-                  {reinviting ? 'Sending…' : `Re-invite all expired (${expiredToResend.length})`}
-                </Button>
-              )}
-              {isAdministrator && (
-                <Button variant="outline" size="sm" onClick={exportRoster} disabled={!visible.length}>Export CSV</Button>
-              )}
+          {flatTab && !showGrouped && isAdministrator
+            ? bulkBar ?? (active && !identityLockedForMe ? <span className="ppl-tabhint">Tick people to change their role in bulk</span> : null)
+            : null}
+          <span className="ppl-grow" />
+          {flatTab && hasManagerApi && (
+            <div className="pk-seg" role="group" aria-label="How the list is arranged">
+              <button type="button" aria-pressed={!grouped} onClick={() => setGrouped(false)}>Flat list</button>
+              <button type="button" aria-pressed={grouped} onClick={() => setGrouped(true)}>By manager</button>
             </div>
+          )}
+          {pending && isAdministrator && expiredToResend.length > 0 && (
+            <button type="button" className="pk-btn" onClick={reinviteAllExpired} disabled={reinviting}>
+              {reinviting ? 'Sending…' : `Re-invite all expired (${expiredToResend.length})`}
+            </button>
+          )}
+          {flatTab && isAdministrator && (
+            <button type="button" className="pk-btn" onClick={exportRoster} disabled={!visible.length}>
+              <Download aria-hidden="true" /> Export CSV
+            </button>
           )}
         </div>
 
-        {flatTab && (
-          <div className="flex flex-none flex-wrap items-center gap-2 px-3 py-2">
-            <div className="w-full sm:w-64">
-              <Input
-                className="pl-9"
-                IconPosition="left-0 pl-2.5 inset-y-0 pointer-events-none"
-                Icon={<SearchLine className="w-4 h-4 text-muted-foreground" />}
+        {/* The grouping is the server's whole answer and these filters do not
+            reach it, so they are not offered over it. */}
+        {flatTab && !showGrouped && (
+          <div className="pk-toolbar ppl-toolbar">
+            <div className="pk-sbox">
+              <Search aria-hidden="true" />
+              <input
+                aria-label="Search people"
                 placeholder="Search name, e-mail, extension"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
-            <Button variant="outline" size="sm" className="sm:hidden" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((open) => !open)}>
+            <button type="button" className="pk-btn sm ppl-filters-toggle" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((open) => !open)}>
               Filters{isDefaultFilters ? '' : ' (on)'}
-            </Button>
-            <div className={`${filtersOpen ? 'flex' : 'hidden'} w-full flex-col gap-2 sm:flex sm:w-auto sm:flex-row sm:items-center`}>
-              <select className={FILTER_SELECT} value={location} onChange={(e) => setLocation(e.target.value)} aria-label="Location">
+            </button>
+            <div className={`ppl-filters${filtersOpen ? ' open' : ''}`}>
+              <select className="pk-select" value={location} onChange={(e) => setLocation(e.target.value)} aria-label="Location">
                 <option value="All">Location: All</option>
                 {locations.map((site) => <option key={site.uuid} value={site.uuid}>{site.name}</option>)}
               </select>
               {groups.length > 0 && (
-                <select className={FILTER_SELECT} value={group} onChange={(e) => setGroup(e.target.value)} aria-label="Group">
+                <select className="pk-select" value={group} onChange={(e) => setGroup(e.target.value)} aria-label="Group">
                   <option value="All">Group: All</option>
                   {groups.map((entry) => <option key={entry.uuid} value={entry.uuid}>{entry.name}</option>)}
                 </select>
               )}
-              <select className={FILTER_SELECT} value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} aria-label="Role">
+              <select className="pk-select" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} aria-label="Role">
                 <option value="All">Role: All</option>
                 {roleLabels.map((n) => <option key={n} value={n}>{n}</option>)}
               </select>
               {signInKnown && (
-                <select className={FILTER_SELECT} value={lastSeen} onChange={(e) => setLastSeen(e.target.value as LastSeenFilter)} aria-label="Last signed in">
+                <select className="pk-select" value={lastSeen} onChange={(e) => setLastSeen(e.target.value as LastSeenFilter)} aria-label="Last signed in">
                   {lastSeenFilters.map((f) => <option key={f.key} value={f.key}>Last signed in: {f.label}</option>)}
                 </select>
               )}
@@ -673,308 +1063,45 @@ const PeopleScreen: FC = () => {
           </div>
         )}
 
-        {flatTab && selectedRows.length > 0 && (
-          <div className="mx-3 mb-2 flex flex-none flex-wrap items-center gap-2 rounded-lg border border-primary/40 bg-primary/5 px-3 py-2 text-sm">
-            <b className="tabular-nums">{selectedRows.length} selected</b>
-            {bulkAction === 'role' ? (
-              <>
-                <select className="h-8 rounded-md border bg-background px-2 text-sm" value={bulkRole} onChange={(e) => setBulkRole(e.target.value)} aria-label="New role">
-                  <option value="">Choose a role</option>
-                  {roleOptions.map((r: any) => <option key={r.value} value={r.value}>{r.name}</option>)}
-                </select>
-                <Button size="sm" onClick={runBulk} disabled={!bulkRole || bulkBusy}>Apply</Button>
-                <Button size="sm" variant="ghost" onClick={() => setBulkAction(null)}>Cancel</Button>
-              </>
-            ) : bulkAction ? (
-              <>
-                <span>{bulkAction === 'remove' ? 'Remove these people (restorable for 72 hours)?' : bulkAction === 'suspend' ? 'Suspend these people and end their sessions?' : 'Sign these people out on every device?'}</span>
-                <Button size="sm" variant={bulkAction === 'remove' ? 'destructive' : 'default'} onClick={runBulk} disabled={bulkBusy}>Yes, {bulkAction === 'remove' ? 'remove' : bulkAction === 'suspend' ? 'suspend' : 'sign out'}</Button>
-                <Button size="sm" variant="ghost" onClick={() => setBulkAction(null)}>Cancel</Button>
-              </>
-            ) : (
-              <>
-                {!identityLockedForMe && <Button size="sm" variant="outline" onClick={() => setBulkAction('role')}>Change role</Button>}
-                {!identityLockedForMe && <Button size="sm" variant="outline" onClick={() => setBulkAction('suspend')}>Suspend</Button>}
-                <Button size="sm" variant="outline" onClick={() => setBulkAction('signout')}>Sign out everywhere</Button>
-                {!identityLockedForMe && <Button size="sm" variant="outline" className="text-destructive" onClick={() => setBulkAction('remove')}>Remove</Button>}
-              </>
-            )}
-          </div>
-        )}
-
         {/* On screen, not only in the Revoke button's tooltip. A tooltip is not
             a label: it needs a pointer, it is gone on a phone, and somebody
             reading down the page never meets it. */}
-        {tab === 'pending' && !INVITE_REVOKE_LIVE && isAdministrator && (
-          <p
-            id="revoke-not-live"
-            className="mx-3 mb-2 flex-none rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900"
-          >
-            {REVOKE_NOT_LIVE_NOTE}
-          </p>
+        {pending && !INVITE_REVOKE_LIVE && isAdministrator && (
+          <div id="revoke-not-live">
+            <PkNote tone="warn">{REVOKE_NOT_LIVE_NOTE}</PkNote>
+          </div>
         )}
 
-        {/* The list scrolls inside its own box, so the header row, the filters
-            and the Admin hub menu stay put; sideways too, for narrow screens. */}
-        <div className="overflow-x-auto px-3 pb-6 sm:min-h-0 sm:flex-1 sm:overflow-y-auto" data-people-scroll>
-          {tab === 'removed' ? (
-            <RemovedPeople canRestore={isAdministrator && !identityLockedForMe} />
-          ) : tab === 'reserved' ? (
-            <table className="w-full text-sm">
-              <thead><tr className="text-left text-xs uppercase text-muted-foreground"><th className="py-2">Number</th><th>Why it is free</th><th>Since</th><th>Note</th></tr></thead>
-              <tbody>
-                {isReservedLoading ? <tr><td className="py-6 text-muted-foreground" colSpan={4}>Loading…</td></tr>
-                  : reserved.length === 0 ? <tr><td className="py-6 text-muted-foreground" colSpan={4}>No unassigned or released numbers. A number freed by removing a person appears here.</td></tr>
-                  : reserved.map((n: any) => (
-                    <tr key={`${n.kind}-${n.number}`} className="border-t">
-                      <td className="py-2 font-mono">{n.number}</td>
-                      <td>{n.kind === 'released' ? 'Released: in ageing, not for sale yet' : 'Unassigned: free to give to someone'}</td>
-                      <td className="tabular-nums">{n.since ? String(n.since).slice(0, 10) : <span className="text-muted-foreground">Not reported</span>}</td>
-                      <td className="text-muted-foreground">{n.note || ''}</td>
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
-          ) : showGrouped ? (
-            <div className="flex flex-col gap-3">
-              <p className="text-xs text-muted-foreground">
-                Grouped by who each person reports to. Everybody with no manager is listed under &ldquo;{managerView.label}&rdquo;.
-              </p>
-              {byManager.isLoading ? (
-                <p className="py-6 text-muted-foreground">Loading the reporting lines…</p>
-              ) : byManager.isError ? (
-                <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
-                  {describeC12Error(byManager.error, 'The reporting lines could not be loaded.')}{' '}
-                  <button type="button" className="underline" onClick={() => byManager.refetch()}>Try again</button>
-                </div>
-              ) : (
-                <>
-                  {managerView.missing > 0 && (
-                    <div className="rounded-md border border-amber-200 bg-amber-50 p-2.5">
-                      <p className="text-xs text-amber-900">
-                        {managerView.missing} of {managerView.total} people are not in any group below, so this view is not showing everybody. Use the flat list until that is put right.
-                      </p>
-                    </div>
-                  )}
-                  {[...managerView.named, ...(managerView.unassigned?.people?.length ? [managerView.unassigned] : [])].map((entry) => (
-                    <section key={entry.manager_uuid || 'unassigned'} className="rounded-lg border">
-                      <h3 className="flex items-center gap-2 border-b px-3 py-2 text-sm font-semibold">
-                        {entry.manager_uuid ? entry.label : managerView.label}
-                        <span className="rounded-full bg-muted px-1.5 text-xs tabular-nums">{entry.people?.length || 0}</span>
-                      </h3>
-                      <ul className="divide-y">
-                        {(entry.people || []).map((member) => {
-                          const row = rowByUuid.get(member.uuid);
-                          return (
-                            <li key={member.uuid} className="flex items-center justify-between gap-2 px-3 py-2">
-                              <div className="min-w-0">
-                                <div className="truncate font-medium">{member.name}</div>
-                                <div className="truncate text-xs text-muted-foreground">
-                                  {row?.email || ''}{row?.extension ? ` · ext ${row.extension}` : ''}
-                                </div>
-                              </div>
-                              {row && canEdit(row) && (
-                                <CustomTooltip text="Edit"><button aria-label={`Edit ${member.name}`} className="p-1 rounded hover:bg-muted" onClick={() => openPerson(row)}><Pencil className="w-4 h-4" /></button></CustomTooltip>
-                              )}
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </section>
-                  ))}
-                  {!managerView.named.length && !managerView.unassigned?.people?.length && (
-                    <p className="py-6 text-muted-foreground">Nobody to group yet.</p>
-                  )}
-                </>
-              )}
+        {tab === 'removed' ? (
+          <RemovedPeople variant="kit" canRestore={isAdministrator && !identityLockedForMe} />
+        ) : tab === 'reserved' ? (
+          <ReservedNumbers rows={reserved as ReservedNumber[]} loading={isReservedLoading} />
+        ) : showGrouped ? (
+          <ManagerView
+            loading={byManager.isLoading}
+            error={byManager.isError ? byManager.error : null}
+            onRetry={() => byManager.refetch()}
+            named={managerView.named}
+            unassigned={managerView.unassigned}
+            unassignedLabel={managerView.label}
+            missing={managerView.missing}
+            total={managerView.total}
+            myUuid={myUuid}
+            rowByUuid={rowByUuid}
+            canEdit={canEdit}
+            onOpen={openPerson}
+            onSetManager={(person, current) => setManagerFor({ ...person, current })}
+          />
+        ) : (
+          /* The list scrolls inside its own box on a laptop, so the heading
+             row, the filters and the Admin hub menu stay put. */
+          <div className="pk-card ppl-listcard">
+            <div className="pk-tblwrap" data-people-scroll>
+              {pending ? pendingTable : activeTable}
             </div>
-          ) : (
-            <table className="w-full text-sm [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:px-2! [&_td]:px-2! [&_td]:py-1.5!">
-              <thead>
-                <tr className="text-left text-xs uppercase text-muted-foreground">
-                  {isAdministrator && <th className="py-2 w-8"><input type="checkbox" aria-label="Select everyone shown" checked={visible.length > 0 && visible.every((r) => selected.has(r.uuid))} onChange={(e) => setSelected(e.target.checked ? new Set(visible.filter((r) => canActOn(r)).map((r) => r.uuid)) : new Set())} /></th>}
-                  <SortHeader sortKey="name" label="Person" sort={sort} onSort={onSort} className="min-w-[11rem]" />
-                  <SortHeader sortKey="role" label="Role" sort={sort} onSort={onSort} className="hidden md:table-cell" />
-                  <SortHeader sortKey="location" label="Location" sort={sort} onSort={onSort} className="hidden md:table-cell" />
-                  <th className="hidden md:table-cell">Ext</th>
-                  {tab === 'pending'
-                    ? <th className="hidden sm:table-cell">Invite expires</th>
-                    : <SortHeader sortKey="lastSeen" label="Last signed in" sort={sort} onSort={onSort} className="hidden sm:table-cell" />}
-                  <th>Status</th><th className="text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {isLoading ? <tr><td className="py-6 text-muted-foreground" colSpan={8}>Loading people…</td></tr>
-                  : isRosterError ? (
-                    <tr><td className="py-6" colSpan={8}>
-                      <div className="flex flex-wrap items-center gap-2 text-sm" role="alert">
-                        <span>Couldn&rsquo;t load people.</span>
-                        <Button size="sm" variant="outline" disabled={isFetching} onClick={() => refetchRoster()}>Try again</Button>
-                      </div>
-                    </td></tr>
-                  )
-                  : visible.length === 0 ? <tr><td className="py-6 text-muted-foreground" colSpan={8}>{tab === 'pending' ? 'Nobody is waiting on an invite.' : 'Nobody matches these filters.'}</td></tr>
-                  : visible.map((row) => {
-                    const inv = invites.get(row.uuid);
-                    const state = row.state ? PERSON_STATE_LABEL[row.state] : null;
-                    const planOff = planOffLabel(row.raw?.status);
-                    const actionable = canActOn(row);
-                    const identity = canChangeIdentity(row);
-                    const editable = canEdit(row);
-                    const roleChange = canChangeRole(row, invites);
-                    const seen = lastSeenOf(row);
-                    const department = row.department && row.department !== '—' ? row.department : '';
-                    const location = row.location && row.location !== '—' ? row.location : '';
-                    return (
-                      <tr key={row.uuid} className={`border-t hover:bg-muted/40 ${editable ? 'cursor-pointer' : ''}`}
-                        onClick={(e) => {
-                          if (!editable) return;
-                          if ((e.target as HTMLElement).closest('button, a, input, select, label, [role="menu"], [role="menuitem"], [data-no-open]')) return;
-                          openPerson(row);
-                        }}>
-                        {isAdministrator && <td data-no-open><input type="checkbox" aria-label={`Select ${row.name}`} disabled={!actionable} checked={selected.has(row.uuid)} onChange={() => toggleRow(row.uuid)} /></td>}
-                        <td className="max-w-[16rem]">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <CustomAvatar name={row.name} image={row.image} size="32" />
-                            <div className="min-w-0">
-                              {editable
-                                ? <button type="button" className="block max-w-full truncate text-left font-medium hover:underline" title={row.name} onClick={() => openPerson(row)}>{row.name}</button>
-                                : <div className="truncate font-medium" title={row.name}>{row.name}</div>}
-                              <div className="truncate text-xs text-muted-foreground" title={row.email}>{row.email}</div>
-                              <div className="truncate text-xs text-muted-foreground md:hidden">{[row.roleLabel, location, row.extension ? `ext ${row.extension}` : ''].filter(Boolean).join(' · ')}</div>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="hidden md:table-cell">
-                          <span className="inline-block max-w-[10rem] truncate align-middle rounded-full bg-muted px-2 py-0.5 text-xs" title={row.roleLabel}>{row.roleLabel}</span>
-                          {row.scopeSuffix ? <div className="max-w-[10rem] truncate text-xs text-muted-foreground" title={row.scopeSuffix}>{row.scopeSuffix}</div> : null}
-                        </td>
-                        <td className="hidden md:table-cell max-w-[10rem]">
-                          <div className="truncate" title={location || undefined}>{location || <span className="text-muted-foreground">No location</span>}</div>
-                          {department ? <div className="truncate text-xs text-muted-foreground" title={department}>{department}</div> : null}
-                        </td>
-                        <td className="hidden md:table-cell font-mono">{row.extension || <span className="text-muted-foreground">None</span>}</td>
-                        {tab === 'pending'
-                          ? <td className="hidden sm:table-cell tabular-nums">{inv?.expired ? <span className="rounded-full bg-destructive/10 text-destructive px-2 py-0.5 text-xs">Expired {inv.expiresText}</span> : <span>{inv?.expiresText || ''}</span>}</td>
-                          : <td className="hidden sm:table-cell tabular-nums whitespace-nowrap">
-                            {seen ? lastSeenText(seen)
-                              : !signInKnown ? <span className="text-xs text-muted-foreground">{lastSignIn.isPending ? '…' : 'Not available yet'}</span>
-                              : <span className="rounded-full bg-amber-100 text-amber-800 px-2 py-0.5 text-xs">Never</span>}
-                          </td>}
-                        <td>{tab === 'pending'
-                          /* PE-4. This said "Pending", which describes our
-                             database rather than what happened to the person.
-                             "Invited 3 Sep" says what was done and when, so an
-                             administrator can see at a glance who needs
-                             chasing. Wraps rather than truncates at 375px. */
-                          ? <span className={`inline-block rounded-full px-2 py-0.5 text-xs ${inv?.expired ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800'}`}>{inviteBadgeText(inv)}</span>
-                          : planOff ? <span className="whitespace-nowrap rounded-full bg-muted px-2 py-0.5 text-xs" title="The company's plan turned this person off. They come back when the plan is active again.">{planOff}</span>
-                          : state ? <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs ${row.state === 'ACTIVE' ? 'bg-emerald-100 text-emerald-800' : row.state === 'SUSPENDED' ? 'bg-red-100 text-red-800' : 'bg-muted'}`}>{state.label}</span>
-                          : <button type="button" className="whitespace-nowrap rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground hover:underline"
-                              title={isStatesError ? "This person's status could not be loaded. Click to try again." : "This person's status is not known yet. Click to ask again."}
-                              onClick={() => refetchStates()}>Status unknown</button>}</td>
-                        <td className="text-right" data-no-open>
-                          <div className="inline-flex flex-nowrap items-center justify-end gap-1 whitespace-nowrap">
-                            {tab === 'pending' && actionable && (
-                              <>
-                                <Button size="sm" variant="outline" disabled={isResending} onClick={() => doResend({ user_uuid: row.uuid })}>{inv?.expired ? 'Re-invite' : 'Resend'}</Button>
-                                {/* Drawn and disabled, with the reason on it.
-                                    The endpoint is built and not installed;
-                                    hiding the button would leave an
-                                    administrator who invited the wrong person
-                                    hunting for something that is not there,
-                                    and a live-looking button that does nothing
-                                    is worse than either. */}
-                                <CustomTooltip text={INVITE_REVOKE_LIVE ? 'Cancel this invite' : REVOKE_NOT_LIVE_NOTE}>
-                                  <span>
-                                    {/* `disabled` takes a button out of the tab
-                                        order, so a keyboard user never reached
-                                        this one and never heard the note saying
-                                        why it cannot act. aria-disabled keeps
-                                        it focusable and announced; the handler
-                                        below is what actually refuses, so it
-                                        still cannot revoke anything. */}
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      className="text-destructive aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-                                      aria-disabled={!INVITE_REVOKE_LIVE || isRevoking || undefined}
-                                      aria-describedby={INVITE_REVOKE_LIVE ? undefined : 'revoke-not-live'}
-                                      onClick={() => {
-                                        if (!INVITE_REVOKE_LIVE || isRevoking) return;
-                                        setConfirm({ kind: 'revoke', row });
-                                      }}
-                                    >
-                                      Revoke
-                                    </Button>
-                                  </span>
-                                </CustomTooltip>
-                              </>
-                            )}
-                            {editable && (
-                              <CustomTooltip text="Edit"><button aria-label={`Edit ${row.name}`} className="p-1 rounded hover:bg-muted" onClick={() => openPerson(row)}><Pencil className="w-4 h-4" /></button></CustomTooltip>
-                            )}
-                            {actionable && (
-                              /* This was a <details> holding an absolutely
-                                 positioned box. The table sits inside
-                                 `overflow-x-auto`, which clips its
-                                 other axis too, so the box was cut off at the
-                                 container edge and the toolbar above took the
-                                 clicks meant for its top items — Change role
-                                 among them. The menu now portals out of the
-                                 scroll box and picks its own side. */
-                              <DropdownMenu>
-                                {/* "More" on its own is the same name on every
-                                    row. The menu takes its name from here too. */}
-                                <DropdownMenuTrigger
-                                  aria-label={`Actions for ${row.name}`}
-                                  className="list-none cursor-pointer whitespace-nowrap rounded border px-2 py-0.5 text-xs"
-                                >
-                                  More ▾
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align="end" className="w-56 text-left">
-                                  {/* PE-4. A role is written into the account
-                                      the invited person is about to create, so
-                                      changing it now is a change that vanishes
-                                      when they accept. Disabled with the reason
-                                      under it rather than hidden — an absent
-                                      menu item teaches nobody anything. The
-                                      server refuses it too from the next
-                                      release (backend-patches/account-people-truth/, step `pending`). */}
-                                  {identity && (roleChange.allowed ? (
-                                    <DropdownMenuItem onSelect={() => openFor(row, 'changeRole')}>Change role</DropdownMenuItem>
-                                  ) : (
-                                    <div className="rounded px-2 py-1.5">
-                                      <span className="block text-muted-foreground">Change role</span>
-                                      <span className="mt-0.5 block text-[11px] leading-snug text-muted-foreground">{roleChange.reason}</span>
-                                    </div>
-                                  ))}
-                                  {virtualNumbersAccess?.assign_number && <DropdownMenuItem onSelect={() => openFor(row, 'assignUser')}>Assign a number</DropdownMenuItem>}
-                                  {/* Fax attaches to a person, so a line is added from their row.
-                                      Both permissions, because `POST /api/fax/assign-line` asks
-                                      for both: it orders a number and gives it to this person.
-                                      It uses a fax licence; with none spare the dialog sells one
-                                      first (docs/FAX-LICENCE-MODEL.md). */}
-                                  {virtualNumbersAccess?.assign_number && virtualNumbersAccess?.buy && <DropdownMenuItem onSelect={() => setAddingFaxLine(row)}>Add a fax line</DropdownMenuItem>}
-                                  {(identity || virtualNumbersAccess?.assign_number) && <DropdownMenuSeparator />}
-                                  <DropdownMenuItem onSelect={() => setConfirm({ kind: 'signout', row })}>Sign out everywhere</DropdownMenuItem>
-                                  {identity && !planOff && (row.state === 'SUSPENDED'
-                                    ? <DropdownMenuItem onSelect={() => doReactivate(row.uuid)}>Reactivate</DropdownMenuItem>
-                                    : <DropdownMenuItem onSelect={() => setConfirm({ kind: 'suspend', row })}>Suspend</DropdownMenuItem>)}
-                                  {identity && <DropdownMenuItem className="text-destructive" onSelect={() => setConfirm({ kind: 'remove', row })}>Remove (restorable 72 h)</DropdownMenuItem>}
-                                </DropdownMenuContent>
-                              </DropdownMenu>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-              </tbody>
-            </table>
-          )}
-        </div>
-      </section>
+          </div>
+        )}
+      </PkPage>
 
       {drawerState.addUser && (
         <Dialog open={drawerState.addUser} onOpenChange={(val) => !val && attemptCloseAddUserDialog()}>
@@ -1008,7 +1135,17 @@ const PeopleScreen: FC = () => {
           </DialogContent>
         </Dialog>
       )}
-      <RoleChangeModal open={Boolean(drawerState.changeRole)} userData={selectedUser} setOpen={(val) => { setDrawerState((prev: any) => ({ ...prev, changeRole: val })); if (!val) setSelectedUser(null); }} />
+      <ChangeRoleDialog
+        open={Boolean(roleFor)}
+        person={roleFor ? { uuid: roleFor.uuid, name: roleFor.name, role: roleFor.role } : null}
+        viewerIsOwner={isOwner}
+        onClose={() => setRoleFor(null)}
+      />
+      <SetManagerDialog
+        person={managerFor ? { uuid: managerFor.uuid, name: managerFor.name } : null}
+        currentManagerName={managerFor?.current}
+        onClose={() => setManagerFor(null)}
+      />
 
       <AddFaxLineDialog
         open={Boolean(addingFaxLine)}

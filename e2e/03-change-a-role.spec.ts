@@ -27,7 +27,9 @@ test('changes a role and sends what the screen showed', async ({ page }) => {
 
   await page.getByRole('radiogroup').getByText('ACCOUNT_OWNER', { exact: true }).click();
   await expect(page.getByText('Selected:')).toContainText('ACCOUNT_OWNER');
-  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  /* Admin › People's dialog confirms before it sends (the owner's prototype). */
+  await page.getByRole('dialog').getByRole('button', { name: 'Change role', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Yes, change role' }).click();
 
   await expect.poll(() => api.count('/api/user/assign-role-bulk-users')).toBe(1);
   expect(api.lastBody('/api/user/assign-role-bulk-users')).toEqual({
@@ -47,7 +49,8 @@ test('shows the server refusal when a role change is not allowed', async ({ page
   await openChangeRole(page);
 
   await page.getByRole('radiogroup').getByText('ACCOUNT_OWNER', { exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Change role', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Yes, change role' }).click();
 
   // The request WAS made - the refusal is the server's, not a greyed-out button.
   await expect.poll(() => api.count('/api/user/assign-role-bulk-users')).toBe(1);
