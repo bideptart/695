@@ -727,257 +727,165 @@ const CallRules: FC<CallRulesProps> = ({
     );
   }
 
-  return (
-    <div className={`flex flex-col gap-4 overflow-y-auto pr-1 pt-2 ${customClass}`}>
-      <div className="flex flex-col gap-3">
-        <div className="mcm-fsec-h">
-          <div className="flex items-center gap-1.5">
-            <div className="mcm-fsec-t">Call Rules</div>
-            {/* The blue paragraph that used to sit under the summary is in here.
-                It is reference material - read once, then in the way every day
-                after - so it hangs off the section title rather than occupying
-                the page above the first control. */}
-            {rulesTooltip}
-          </div>
-          <div className="mcm-fsec-d">
-            {RULE_ORDER_HELP}
-          </div>
-        </div>
+  /* The admin drawer's layout (9 Oct 2026): the owner's prototype - one card
+     per rule, a row each with its title, a one-line state chip and the switch,
+     and the action underneath only while the rule is on. Every control is one
+     of the elements above, shared with My Phone's layout, so only the frame
+     differs. */
+  const forwardOnAdmin = Boolean(watch('callRules.forwardCall.enabled'));
+  const busyOnAdmin = Boolean(watch('callRules.busyAction.enabled'));
+  const toggleIncomingAdmin = () =>
+    setCollapse((prev) => ({ ...prev, incomingCall: !prev.incomingCall }));
+  const toggleOutgoingAdmin = () =>
+    setCollapse((prev) => ({ ...prev, outgoingCall: !prev.outgoingCall }));
 
-        <div className={`mcm-callsummary ${summaryTone}`} role="status">
-          <span className="mcm-callsummary-l">When someone calls you now</span>
+  return (
+    <div className={`pep-rules ${customClass}`}>
+      <section className="pep-sec">
+        <h3 className="pep-sec-h">
+          Call Rules
+          {/* Reference material - read once - hangs off the title rather than
+              occupying the page above the first control. */}
+          {rulesTooltip}
+        </h3>
+        <p className="pep-sec-d">{RULE_ORDER_HELP}</p>
+
+        <div className={`pep-callsum ${summaryTone}`} role="status">
+          <b>When someone calls {String(userData?.first_name || '').trim() || 'them'} now</b>
           <p>{summary}</p>
         </div>
-        {/* <div className="border border-gray-200 rounded-xl flex flex-col"> */}
-        {/* <div className="divide-y divide-gray-200"> */}
-        {/* Said once, above the whole list. Nothing in the call path reads these
-            rules - the service that decides which device to ring dials whatever
-            is registered, with no rule evaluation at all - so the order below
-            describes an intention, not what happens to a caller today. Saying
-            "checked first" without this reads as a working precedence order.
-            Delete this in the same change that makes the rules real. */}
-        {/* The two-line note that stood here is now behind the mark beside the
-            "Call Rules" title above. It is the same words; it simply no longer
-            sits between the summary and the first control. */}
-        <div className="mcm-rule">
-          <span className="block">
-            <div className="mcm-rule-h">
-              <div className="mcm-rule-t">
-                <span className="mcm-dot ok" />
-                {/* <CallForward className="w-6 h-6 text-green-400" /> */}
-                <label htmlFor="forwardCall" className="cursor-pointer truncate">
-                  Forward All Calls
-                </label>
-                <span className="mcm-rule-rank">Checked first</span>
-                {forwardError}
+
+        <div className="pep-rows">
+          <div className="pep-rule">
+            <div className="pep-row">
+              <div>
+                <div className="pep-row-t">
+                  <label htmlFor="forwardCall" className="cursor-pointer">
+                    Forward All Calls
+                  </label>
+                  <span className="pk-tag">Checked first</span>
+                  {forwardError}
+                </div>
+                {forwardOnAdmin ? null : (
+                  <span className="pep-row-d">
+                    Sends every call straight to the action below — devices never ring.
+                  </span>
+                )}
               </div>
-              <div className="flex items-center gap-3">
-                {forwardSwitch}
+              {forwardSwitch}
+            </div>
+            {forwardOnAdmin ? <div className="mcm-rule-b pep-rule-b">{forwardActions}</div> : null}
+          </div>
+
+          {/* Do Not Disturb (`call_forwarding.dnd`). The switch sends direct
+              calls to the person's own voicemail; Forward All Calls, when on,
+              is checked before it. */}
+          <div className="pep-rule">
+            <div className="pep-row">
+              <div>
+                <div className="pep-row-t">
+                  <label htmlFor="doNotDisturb" className="cursor-pointer">
+                    Do Not Disturb
+                  </label>
+                  <span className={`pk-tag${dndOn ? ' bad' : ''}`}>
+                    {dndOn ? 'On · straight to voicemail' : 'Off'}
+                  </span>
+                </div>
+                <span className="pep-row-d">
+                  {dndOn
+                    ? 'Direct calls go to voicemail without ringing any device. Forward All Calls, when it is on, still takes the call first.'
+                    : 'Sends direct calls to their own voicemail without ringing any device.'}
+                </span>
               </div>
+              <Switch
+                id="doNotDisturb"
+                className="cursor-pointer"
+                checked={dndOn}
+                onCheckedChange={(checked) => setValue('callRules.doNotDisturb', checked === true)}
+              />
             </div>
-          </span>
-          {watch('callRules.forwardCall.enabled') && (
-            <div className="mcm-rule-b">
-              {forwardActions}
-            </div>
-          )}
+          </div>
         </div>
+      </section>
 
-        {/* Do Not Disturb (`call_forwarding.dnd`). The switch sends direct
-            calls to the person's own voicemail; Forward All Calls, when on,
-            is checked before it. */}
-        <div className="mcm-rule">
-          <span className="block">
-            <div className="mcm-rule-h">
-              <div className="mcm-rule-t">
-                <span className={`mcm-dot${dndOn ? ' bad' : ''}`} />
-                <label htmlFor="doNotDisturb" className="cursor-pointer truncate">
-                  Do Not Disturb
-                </label>
-                <span className="mcm-rule-rank">{dndOn ? 'On · straight to voicemail' : 'Off'}</span>
-              </div>
-              <div className="flex items-center gap-3">
-                <Switch
-                  id="doNotDisturb"
-                  className="cursor-pointer"
-                  checked={dndOn}
-                  onCheckedChange={(checked) => setValue('callRules.doNotDisturb', checked === true)}
-                />
-              </div>
-            </div>
-          </span>
-          {dndOn ? (
-            <div className="mcm-rule-b">
-              <p className="text-sm leading-relaxed text-gray-700">
-                Direct calls go to voicemail without ringing any device. Forward All Calls, when
-                it is on, still takes the call first.
-              </p>
-            </div>
-          ) : null}
-        </div>
-
-        {/* <div className="border border-gray-200 bg-white rounded-xl p-3">
-          <span className="block max-h-14 overflow-hidden transition-all duration-300 peer-checked/showLabel:max-h-fit">
-            <div className="flex items-center justify-between gap-2 h-14 px-3">
-              <div className="flex gap-3 items-center">
-                <span className="block w-4 h-4 border border-red-500 rounded-full"></span>
-                <label htmlFor='busy' className="cursor-pointer font-semibold truncate text-md text-gray-900 ">Busy</label>
-              </div>
-              <div className="flex items-center gap-3">
-                <Switch
-                id='busy'
-                  className="cursor-pointer"
-                  checked={watch('callRules.busy')}
-                  onCheckedChange={(checked) => {
-                    setValue('callRules.busy', checked);
-
-                    if (checked) {
-                      setValue('callRules.doNotDisturb', false);
-                    }
-                  }}
-                />
-              </div>
-            </div>
-          </span>
-        </div> */}
-        {/* Call waiting (10 Sep 2026). Off: a second call rings this person's
-            devices as a second call, the way every device here always did. On:
-            the switch checks its live channels when a call reaches this person
-            and, if they are already talking on any device, sends it to the
-            chosen destination instead (rule 3.5 in person_call_plan). Do not
-            disturb and Forward All Calls are judged before it; the after-ring
-            rule below is not involved, because the call never rings. */}
-        <div className="mcm-rule">
-          <span className="block">
-            <div className="mcm-rule-h">
-              <div className="mcm-rule-t">
-                <span className="mcm-dot acc" />
-                <label htmlFor="busyAction" className="cursor-pointer truncate">
+      {/* Call waiting (10 Sep 2026). Off: a second call rings as a second
+          call. On: if they are already talking on any device, the switch sends
+          it to the chosen destination instead (rule 3.5 in person_call_plan). */}
+      <section className="pep-sec">
+        <div className="pep-rule">
+          <div className="pep-row">
+            <div>
+              <div className="pep-row-t">
+                <label htmlFor="busyAction" className="cursor-pointer">
                   When Already On A Call
                 </label>
-                <span className="mcm-rule-rank">
-                  {watch('callRules.busyAction.enabled') ? 'Second calls sent away' : 'Call waiting'}
-                </span>
+                <span className="pk-tag">{busyOnAdmin ? 'Second calls sent away' : 'Call waiting'}</span>
                 {busyError}
               </div>
-              <div className="flex items-center gap-3">
-                {busySwitch}
-              </div>
-            </div>
-          </span>
-          {watch('callRules.busyAction.enabled') ? (
-            <div className="mcm-rule-b">
-              {busyActions}
-            </div>
-          ) : null}
-          {/* Switched off, this card used to carry three lines explaining call
-              waiting - while the four cards around it show nothing at all when
-              they are off. The chip on its own title line already reads "Call
-              waiting", which is the same answer in two words and consistent
-              with how every other rule states its state. */}
-        </div>
-        <div className="mcm-rule">
-          <span className="block">
-            <div
-              onClick={() =>
-                setCollapse((prev) => ({
-                  ...prev,
-                  incomingCall: !prev.incomingCall,
-                }))
-              }
-              className="mcm-rule-h tap"
-            >
-              <div className="mcm-rule-t">
-                <span className="mcm-dot acc" />
-                {/* <CallIncoming className="w-6 h-6 text-primary" /> */}
-                <span className={`truncate${errors?.callRules ? ' text-red' : ''}`}>
-                  Incoming Calls
+              {busyOnAdmin ? null : (
+                <span className="pep-row-d">
+                  A second call rings them as call waiting while on a call. Switch this on to send
+                  other calls straight to a destination instead.
                 </span>
-                {/* These used to read "Bypassed by Do Not Disturb" / "Bypassed by
-                    Forward All Calls" / "Used when nothing above applies" — a
-                    precedence order that does not exist. The call path reads none
-                    of these rules: the directory service returns a dial-string
-                    that rings whatever device is registered, and inbound calls
-                    take their route from the number rather than from the person.
-                    So nothing is bypassed, because nothing is applied.
-                    Restore the three labels when the rules are honoured. */}
-                <span className="mcm-rule-rank">Live for direct calls</span>
-                {failureError}
-                {/* {errors.callRules && <ErrorTooltip text="Failure actions are required" />} */}
-              </div>
+              )}
+            </div>
+            {busySwitch}
+          </div>
+          {busyOnAdmin ? <div className="mcm-rule-b pep-rule-b">{busyActions}</div> : null}
+        </div>
+      </section>
 
-              <div className="flex items-center gap-3">
-                <div
-                  role="button"
-                  className="mcm-chev"
-                  style={{ transform: `rotate(${collapse?.incomingCall ? 0 : -90}deg)` }}
-                >
-                  <ChevronIcon className="w-5 h-5" />
-                </div>
-              </div>
+      <section className="pep-sec pep-fold">
+        <button
+          type="button"
+          className="pep-fold-h"
+          aria-expanded={Boolean(collapse?.incomingCall)}
+          onClick={toggleIncomingAdmin}
+        >
+          <span className="pep-dot" aria-hidden="true" />
+          {/* These read "Bypassed by Do Not Disturb" etc. once - a precedence
+              the call path did not honour. The device list is live for direct
+              calls since 8 Sep 2026, which is what the chip says. */}
+          <b className={errors?.callRules ? 'is-bad' : undefined}>Incoming Calls</b>
+          <span className="pk-tag">Live for direct calls</span>
+          {failureError}
+          <span className={`pep-chev${collapse?.incomingCall ? ' open' : ''}`} aria-hidden="true">
+            <ChevronIcon className="w-5 h-5" />
+          </span>
+        </button>
+        {collapse?.incomingCall ? (
+          <div className="pep-fold-b">
+            <div className="pep-ringmode">
+              <p>
+                Which of their devices ring, in what order, and for how long before the call is
+                treated as missed.
+              </p>
+              <div className="pep-ringmode-sel">{ringModeSelect}</div>
             </div>
 
-            {collapse?.incomingCall && (
-              <div className="flex flex-col gap-4">
-                <div className="flex flex-col items-start gap-5 px-3 sm:flex-row sm:items-center">
-                  <p className="text-gray-800 text-sm w-full">
-                    Which of your devices ring, in what order, and for how long before the call is
-                    treated as missed.{' '}
-                  </p>
-                  <div className="pl-1 w-full max-w-60">
-                    {ringModeSelect}
-                  </div>
-                </div>
+            {incomingCall?.deviceOptionValue?.value === 'simultaneously' && simultaneousTable}
+            {incomingCall?.deviceOptionValue?.value === 'sequential' && sequentialTable}
 
-                {incomingCall?.deviceOptionValue?.value === 'simultaneously' && simultaneousTable}
-                {incomingCall?.deviceOptionValue?.value === 'sequential' && sequentialTable}
+            <div className="pep-failure">{failureActions}</div>
+          </div>
+        ) : null}
+      </section>
 
-                <div>
-                  <div className="p-3">
-                    {failureActions}
-                  </div>
-                </div>
-              </div>
-            )}
+      <section className="pep-sec pep-fold">
+        <button
+          type="button"
+          className="pep-fold-h"
+          aria-expanded={Boolean(collapse?.outgoingCall)}
+          onClick={toggleOutgoingAdmin}
+        >
+          <span className="pep-dot" aria-hidden="true" />
+          <b>Outgoing Calls</b>
+          <span className={`pep-chev${collapse?.outgoingCall ? ' open' : ''}`} aria-hidden="true">
+            <ChevronIcon className="w-5 h-5" />
           </span>
-        </div>
-        <div className="border border-gray-200 bg-white rounded-xl p-3">
-          <span className={`block transition-all duration-300 `}>
-            <div
-              className="flex items-center justify-between gap-2 h-14 cursor-pointer px-3"
-              onClick={() =>
-                setCollapse((prev) => ({
-                  ...prev,
-                  outgoingCall: !prev.outgoingCall,
-                }))
-              }
-            >
-              <div className="mcm-rule-t">
-                <span className="mcm-dot acc" />
-                <span className="truncate">Outgoing Calls</span>
-              </div>
-              <div className="flex items-center gap-3">
-                <div
-                  className="mcm-chev"
-                  style={{ transform: `rotate(${collapse?.outgoingCall ? 0 : -90}deg)` }}
-                >
-                  <ChevronIcon className="w-5 h-5" />
-                </div>
-              </div>
-            </div>
-
-            {collapse?.outgoingCall && (
-              <div className="flex flex-col gap-5 px-3 pb-3">
-                <div className="border border-gray-200 rounded-xl">
-                  <div className="flex flex-col divide-gray-200">
-                    {callerIdRow}
-                  </div>
-                </div>
-              </div>
-            )}
-          </span>
-        </div>
-      </div>
+        </button>
+        {collapse?.outgoingCall ? <div className="pep-fold-b pep-callerid">{callerIdRow}</div> : null}
+      </section>
     </div>
   );
 };
