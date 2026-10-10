@@ -20,7 +20,25 @@ import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { useBlocker, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import * as yup from 'yup';
-import { AlertTriangle, Check, ChevronLeft, ChevronRight, Copy, Eye, Info, Lock, Search, Settings, Trash2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  Building2,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Eye,
+  Headset,
+  Info,
+  Layers,
+  Lock,
+  Search,
+  Settings,
+  Trash2,
+  User,
+  Users,
+  type LucideIcon,
+} from 'lucide-react';
 import { assignRoleBulkUsers, upsertCustomRole, userRolesList } from '@/services/api';
 import { handleAlert } from '@/lib/utils';
 import { invalidateRoleLists } from '@/lib/role-list-cache';
@@ -52,6 +70,40 @@ import { PermissionBoard } from './permission-board';
 /* The built-in roles offered as starting points, most access first. The owner
    is never one: copying its parent would make a second account owner. */
 const START_FROM_ORDER = ['MANAGER', 'SUB-ADMIN', 'AGENT'] as const;
+
+/* The prototype's "Reach — whose records this role covers", made real. A
+   role's reach is not stored on the role: it follows the built-in role it is
+   saved under (lib/role-model ROLE_REACH), so choosing a reach chooses that
+   parent. The two reaches the server has no parent for are shown, and say
+   why they can't be picked, rather than quietly saving something else. */
+interface ReachChoice {
+  id: string;
+  label: string;
+  icon: LucideIcon;
+  /** The built-in role this reach is saved under; null when none exists. */
+  key: string | null;
+  /** Why it can't be chosen, when key is null. */
+  why?: string;
+}
+const REACH_CHOICES: ReachChoice[] = [
+  { id: 'own', label: 'Only themselves', icon: User, key: 'AGENT' },
+  {
+    id: 'cc',
+    label: 'Contact centres',
+    icon: Headset,
+    key: null,
+    why: 'Coming soon. The server has no contact-centre reach yet; choose Groups for the groups they look after.',
+  },
+  { id: 'group', label: 'Groups', icon: Users, key: 'SUB-ADMIN' },
+  { id: 'location', label: 'Locations', icon: Building2, key: 'MANAGER' },
+  {
+    id: 'company',
+    label: 'Whole company',
+    icon: Layers,
+    key: null,
+    why: 'Only the Account owner reaches the whole company. Choose Locations, then widen a person to every office on Admin scope.',
+  },
+];
 const BLANK = '__blank__';
 
 type Values = { name: string; description: string };
@@ -697,6 +749,14 @@ const RoleWizard = ({ source, data }: { source: Role | null; data: RolesData }) 
   );
   const [from, setFrom] = useState(initialFrom);
   const [tree, setTree] = useState<Tree>(() => treeForFrom(initialFrom));
+  const keyForFrom = (value: string): string => {
+    const row = value === BLANK ? null : roles.find((r) => roleIdOf(r) === value) || null;
+    return row ? parentKeyOf(row, roles) : BLANK_PARENT;
+  };
+  const initialReachKey = keyForFrom(initialFrom);
+  const [reachKey, setReachKey] = useState<string>(initialReachKey);
+  /* Once somebody picks a reach, changing the starting point no longer moves it. */
+  const [reachPicked, setReachPicked] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
   const [presetAsk, setPresetAsk] = useState<string | null>(null);
   const [assignIds, setAssignIds] = useState<Set<string>>(new Set());
@@ -704,7 +764,7 @@ const RoleWizard = ({ source, data }: { source: Role | null; data: RolesData }) 
   const [creating, setCreating] = useState(false);
 
   const fromRow = from === BLANK ? null : roles.find((r) => roleIdOf(r) === from) || null;
-  const gate = fromRow ? parentKeyOf(fromRow, roles) : BLANK_PARENT;
+  const gate = reachKey || (fromRow ? parentKeyOf(fromRow, roles) : BLANK_PARENT);
   const reach = reachOfKey(gate);
   const set = useMemo(() => onSet(model, tree), [model, tree]);
   const fromSet = useMemo(() => onSet(model, treeForFrom(from)), [model, from, roles]);
@@ -713,6 +773,7 @@ const RoleWizard = ({ source, data }: { source: Role | null; data: RolesData }) 
     Boolean(name.trim() && name !== copyName) ||
     Boolean(!source && description.trim()) ||
     from !== initialFrom ||
+    reachKey !== initialReachKey ||
     switchesChanged.added.length + switchesChanged.removed.length > 0 ||
     assignIds.size > 0;
   const { blocker, release } = useLeaveGuard(dirty && !creating);
@@ -724,10 +785,24 @@ const RoleWizard = ({ source, data }: { source: Role | null; data: RolesData }) 
     (p) => !needle || `${p.name} ${p.email} ${p.extension} ${p.roleLabel}`.toLowerCase().includes(needle),
   );
 
+  /* The parent is the built-in role of the chosen reach. A copied role whose
+     parent this screen can't name keeps the parent it has. */
   const parentUuid = (): string => {
+    const chosen = reachKey ? systemRoleUuid(roles as any, reachKey as any) : '';
+    if (chosen) return chosen;
     if (fromRow?.role_uuid) return String(fromRow.role_uuid);
     return systemRoleUuid(roles as any, BLANK_PARENT);
   };
+  const builtInName = (key: string): string => {
+    const row = roles.find((r) => isSystemRow(r) && normaliseRoleKey(r.name) === key);
+    return row ? roleName(row) : key;
+  };
+  /* A reach this list doesn't offer (a copy saved under Supervisor, say) is
+     shown as its own first choice, so the screen never claims a different one. */
+  const reachChoices: ReachChoice[] =
+    reachKey && !REACH_CHOICES.some((c) => c.key === reachKey)
+      ? [{ id: 'kept', label: reachOfKey(reachKey)?.n || 'As the copied role', icon: Lock, key: reachKey }, ...REACH_CHOICES]
+      : REACH_CHOICES;
 
   const goTo = async (n: number) => {
     if (n > 1) {
@@ -751,6 +826,7 @@ const RoleWizard = ({ source, data }: { source: Role | null; data: RolesData }) 
     }
     setFrom(value);
     setTree(treeForFrom(value));
+    if (!reachPicked) setReachKey(keyForFrom(value));
   };
 
   const create = async () => {
@@ -854,10 +930,34 @@ const RoleWizard = ({ source, data }: { source: Role | null; data: RolesData }) 
           ];
         })}
       </ol>
+      {/* Back and Next in the bar that stays at the top, so they are always in
+          reach without a footer pinned over the step's own content. */}
       <div className="prl-edact">
         <button type="button" className="pk-btn" onClick={() => navigate(ROLES_PATH)}>
           Cancel
         </button>
+        {step > 1 ? (
+          <button type="button" className="pk-btn" aria-label="Previous step" onClick={() => goTo(step - 1)}>
+            <ChevronLeft aria-hidden="true" />
+            Back
+          </button>
+        ) : null}
+        {step < 4 ? (
+          <button
+            type="button"
+            className="pk-btn primary"
+            aria-label={`Next step: ${STEPS[step][1]}`}
+            onClick={() => goTo(step + 1)}
+          >
+            Next
+            <ChevronRight aria-hidden="true" />
+          </button>
+        ) : (
+          <button type="button" className="pk-btn primary" aria-label="Create this role" disabled={creating} onClick={create}>
+            <Check aria-hidden="true" />
+            {creating ? 'Creating…' : 'Create'}
+          </button>
+        )}
       </div>
     </div>
   );
@@ -927,34 +1027,54 @@ const RoleWizard = ({ source, data }: { source: Role | null; data: RolesData }) 
               </Field>
             </div>
             <div>
-              <h3>How the server treats it</h3>
-              <div className="prl-behaves">
-                <span className="prl-ri">
-                  <Lock aria-hidden="true" />
-                </span>
-                <div>
-                  <b>
-                    Behaves as <span className="prl-mono">{gate}</span>
-                  </b>
-                  <span>
-                    Every custom role is saved under a built-in one. Wherever the server checks the stored word
-                    rather than the switches, this role is treated as {gate}.
-                  </span>
-                </div>
+              <h3>Reach — whose records this role covers</h3>
+              <div className="prl-rlist" role="radiogroup" aria-label="Reach">
+                {reachChoices.map((choice) => {
+                  const Icon = choice.icon;
+                  const available = Boolean(choice.key && systemRoleUuid(roles as any, choice.key as any));
+                  const selected = Boolean(choice.key) && choice.key === reachKey;
+                  const words = choice.key ? reachOfKey(choice.key) : null;
+                  const why = choice.key
+                    ? available
+                      ? ''
+                      : `This plan has no ${builtInName(choice.key)} role to save it under.`
+                    : choice.why || '';
+                  return (
+                    <button
+                      key={choice.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      aria-disabled={!available || undefined}
+                      className={`prl-rchoice${selected ? ' on' : ''}${available ? '' : ' off'}`}
+                      onClick={() => {
+                        if (!available || !choice.key) return;
+                        setReachKey(choice.key);
+                        setReachPicked(true);
+                      }}
+                    >
+                      <span className="prl-ri">
+                        <Icon aria-hidden="true" />
+                      </span>
+                      <span className="prl-rt2">
+                        <b>
+                          {choice.label}
+                          {choice.id === 'company' ? <span className="pk-tag warn">Widest reach</span> : null}
+                          {!available ? <span className="pk-ro soon">{choice.key ? 'Not on this plan' : 'Not available'}</span> : null}
+                        </b>
+                        <span className="prl-rd2">
+                          {available && words ? `${words.d}. Saved under ${builtInName(choice.key!)}.` : why}
+                        </span>
+                      </span>
+                      <span className="prl-rdot" aria-hidden="true" />
+                    </button>
+                  );
+                })}
               </div>
-              {reach ? (
-                <div className="prl-behaves">
-                  <span className="prl-ri">
-                    <Search aria-hidden="true" />
-                  </span>
-                  <div>
-                    <b>Reach: {reach.n}</b>
-                    <span>{reach.d}. Which locations or groups is set per person on Admin scope.</span>
-                  </div>
-                </div>
-              ) : null}
               <p className="prl-hint">
-                “Nothing — start empty” is saved under Agent: their own calls and numbers only.
+                Which locations or groups is chosen <b>per person</b> on Admin scope. Behaves as{' '}
+                <span className="prl-mono">{gate}</span> on the server: wherever it checks the stored word rather
+                than the switches, this role is treated as {gate}.
               </p>
             </div>
           </div>
@@ -1225,6 +1345,7 @@ const RoleWizard = ({ source, data }: { source: Role | null; data: RolesData }) 
                 if (presetAsk) {
                   setFrom(presetAsk);
                   setTree(treeForFrom(presetAsk));
+                  if (!reachPicked) setReachKey(keyForFrom(presetAsk));
                 }
                 setPresetAsk(null);
               }}

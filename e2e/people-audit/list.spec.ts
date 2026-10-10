@@ -401,16 +401,22 @@ test('U4 no bare "—" for a missing group or an unknown status', async ({ page 
 });
 
 /* ---------------------------------------------------------------- U5 */
-test('U5 a long role, name and e-mail stay on one line with the full text on hover', async ({ page }) => {
+/* Changed 10 Oct 2026 at the owner's request: long values used to be cut to
+   one line with the rest on hover; now they wrap and show in full. */
+test('U5 a long role, name and e-mail show in full, wrapping instead of being cut short', async ({ page }) => {
   await openPeople(page);
   const row = rowOf(page, 'Konstantinopoulou');
   const chip = row.locator('td').nth(2).locator('span').first();
-  await expect(chip).toContainText('Sales team lead');
-  expect((await chip.boundingBox())!.height).toBeLessThanOrEqual(26);
+  await expect(chip).toContainText('Sales team lead (EMEA night shift, weekend cover)');
   await expect(chip).toHaveAttribute('title', 'Sales team lead (EMEA night shift, weekend cover)');
+  const clipped = (loc: ReturnType<typeof row.locator>) =>
+    loc.evaluate((el) => el.scrollWidth > el.clientWidth + 1 || getComputedStyle(el).textOverflow === 'ellipsis');
+  expect(await clipped(chip)).toBe(false);
   const email = row.getByText(/maximiliana\.konstantinopoulou/).first();
-  expect((await email.boundingBox())!.height).toBeLessThanOrEqual(20);
-  await expect(email).toHaveAttribute('title', /maximiliana/);
+  await expect(email).toContainText('maximiliana.konstantinopoulou-vanderbilt@international-subsidiary-holdings.example.invalid');
+  expect(await clipped(email)).toBe(false);
+  const name = row.getByText('Maximiliana-Alexandrovna Konstantinopoulou-Vanderbilt').first();
+  expect(await clipped(name)).toBe(false);
 });
 
 /* ---------------------------------------------------------------- U6 */

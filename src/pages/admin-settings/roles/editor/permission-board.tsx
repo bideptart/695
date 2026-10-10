@@ -403,7 +403,10 @@ export const PermissionBoard = ({
             {sections.map((section) => {
               const leavesOn = section.leaves.filter((l) => set.has(l.path)).length;
               const son = leavesOn > 0;
-              const showChips = son || (Boolean(needle) && !readOnly);
+              /* Always listed, greyed while the section is off: a row with only a
+                 switch and "0/6" said nothing about what it would turn on, and
+                 ticking one of them turns the section on by itself. */
+              const showChips = true;
               const allOn = leavesOn === section.leaves.length;
               return (
                 <div key={section.id} className={`prl-sm${son ? ' on' : ''}`}>
