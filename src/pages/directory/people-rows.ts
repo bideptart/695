@@ -136,6 +136,9 @@ export type PersonRow = {
       the reach is not known, which is not the same as "reaches nobody". */
   scopeKnown?: boolean;
   department: string;
+  /** The same groups as a list, for a screen that shows each one (Admin ›
+      People's Groups column). A name with a comma in it stays whole. */
+  departmentNames?: string[];
   /** Where the person sits, for the caller's reach check: their location's
       uuid and the uuids of the groups they belong to. */
   locationUuid: string;
@@ -503,6 +506,7 @@ export const usePeopleRows = (query?: PeopleQuery, options: PeopleRowsOptions = 
           reach,
           scopeKnown: Boolean(scopeRow),
           department: (departmentByUser.names.get(personUuid) || []).join(', ') || '—',
+          departmentNames: departmentByUser.names.get(personUuid) || [],
           locationUuid: String(person?.site_uuid || ''),
           groupUuids,
           extension,
