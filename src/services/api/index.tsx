@@ -2958,12 +2958,13 @@ export const getCampaignSummary = (data: any) => {
     data,
   });
 };
-export const getContactCampaignActivty = (data: any) => {
+export const getContactCampaignActivty = (data: any, options?: QuietOption) => {
   return apiClient({
     method: routes.CONATCT_CAMPAIGN_ACTIVITY_LIST.METHOD,
     url: routes.CONATCT_CAMPAIGN_ACTIVITY_LIST.URL,
     data,
-  });
+    ...(options?.hideToastOnError ? { hideToastOnError: true } : {}),
+  } as CustomAxiosRequestConfig);
 };
 export const getCampaignActivtyLogs = (data: any) => {
   return apiClient({

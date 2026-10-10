@@ -67,7 +67,12 @@ const PersonDrawer = ({
   const { data: extensions = [] } = useGetExtensions(EXT_PARAMS);
   const history = useQuery({
     queryKey: ['leadContactActivityLists', 'cx-person', id],
-    queryFn: () => getContactCampaignActivty({ page: 1, limit: 20, contact_id: id }),
+    /* Quiet on failure: the drawer says so in its History section. On 10 Oct
+       2026 the server's contact service had no campaign-activity route, so
+       this request is refused every time - a red toast on every opening of
+       the drawer would only repeat that. */
+    queryFn: () =>
+      getContactCampaignActivty({ page: 1, limit: 20, contact_id: id }, { hideToastOnError: true }),
     select: (r: any) => (r?.data?.data?.result?.rows || []) as any[],
     enabled: open && !!id,
     refetchOnWindowFocus: false,
@@ -203,7 +208,9 @@ const PersonDrawer = ({
             {history.isLoading ? (
               <p className="cx-lead-p cx-lead-quiet">Loading…</p>
             ) : history.isError ? (
-              <p className="cx-lead-p cx-lead-quiet">Their call history could not be loaded.</p>
+              <p className="cx-lead-p cx-lead-quiet">
+                Their call history isn&rsquo;t available yet — the server does not return it.
+              </p>
             ) : (
               <div className="cx-tl">
                 {(history.data || []).map((h: any, i: number) => {
