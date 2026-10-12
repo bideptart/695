@@ -47,7 +47,8 @@ const {
 } = require('./people-screen.build.cjs');
 
 const {
-  ADMIN_SCOPE_RECORDED_NOTE,
+  ADMIN_SCOPE_ENFORCED_NOTE,
+  SCOPE_READ_ON,
   GUARD_ROWS_ENFORCE,
   GUARD_ROWS_REPORT,
   GUARD_ROWS_TOTAL,
@@ -230,21 +231,23 @@ const invites = pendingInviteMap(PENDING_ROWS, NOW);
   ok('PE-7.9c CONTROL something IS still refused, so 9b is not vacuous',
     permissionAreaRows().some((r) => r.status === 'refused'));
 
-  /* Admin scope said the opposite fault: it claimed a refusal that does not
-     happen. ADMIN_SCOPE_ENFORCE=report on 181. */
-  is('PE-7.10 admin scope no longer claims a request is refused', adminScope.includes('is refused'), false);
-  ok('PE-7.11 it carries the measured sentence instead', adminScope.includes('ADMIN_SCOPE_RECORDED_NOTE'));
-  ok('PE-7.12 which says it is written down', ADMIN_SCOPE_RECORDED_NOTE.includes('written down'));
-  ok('PE-7.13 and that it is not refused yet', ADMIN_SCOPE_RECORDED_NOTE.includes('not refused yet'));
-  ok('PE-7.14 and that lists do not filter either', ADMIN_SCOPE_RECORDED_NOTE.includes('do not filter by scope'));
+  /* Admin scope on 695 (read 12 Oct 2026): PERMISSION_ENFORCE=enforce, so the
+     person routes refuse out-of-scope requests; the extension and manager
+     routes pass mode "report" and only write them down. The sentence must say
+     both halves, and must not make a flat undated claim either way. */
+  is('PE-7.10 admin scope makes no flat "is refused" claim', adminScope.includes('is refused'), false);
+  ok('PE-7.11 it carries the measured sentence instead', adminScope.includes('ADMIN_SCOPE_ENFORCED_NOTE'));
+  ok('PE-7.12 which names what is refused', ADMIN_SCOPE_ENFORCED_NOTE.includes('set to refuse') && ADMIN_SCOPE_ENFORCED_NOTE.includes('remove, restore, edit'));
+  ok('PE-7.13 and what is only written down', ADMIN_SCOPE_ENFORCED_NOTE.includes('extension or manager is still only written down'));
+  ok('PE-7.14 and that lists do not filter either', ADMIN_SCOPE_ENFORCED_NOTE.includes('do not filter by scope'));
 
   /* Both sentences are server settings that can move without a website
      release, so both must be written as a dated reading rather than a flat
      "is" — otherwise they go stale silently the day somebody flips the env. */
   ok('PE-7.15 the permission sentence is dated', PERMISSIONS_ARE_CHECKED_NOTE.includes(ENFORCEMENT_READ_ON));
-  ok('PE-7.16 the scope sentence is dated', ADMIN_SCOPE_RECORDED_NOTE.includes(ENFORCEMENT_READ_ON));
+  ok('PE-7.16 the scope sentence is dated', ADMIN_SCOPE_ENFORCED_NOTE.includes(SCOPE_READ_ON));
   ok('PE-7.17 the permission sentence says it is a server setting', PERMISSIONS_ARE_CHECKED_NOTE.includes('server setting'));
-  ok('PE-7.18 the scope sentence says the same', ADMIN_SCOPE_RECORDED_NOTE.includes('server setting'));
+  ok('PE-7.18 the scope sentence says the same', ADMIN_SCOPE_ENFORCED_NOTE.includes('server setting'));
 
   /* The invite blurb promised a button that did not exist. */
   ok('PE-7.19 the invite blurb points at where the button really is', inviteOptions.includes('INVITE_RESEND_WHERE'));

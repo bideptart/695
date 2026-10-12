@@ -10,7 +10,7 @@
 import { useState } from 'react';
 import { Shield } from 'lucide-react';
 import {
-  ADMIN_SCOPE_RECORDED_NOTE,
+  ADMIN_SCOPE_ENFORCED_NOTE,
   ENFORCEMENT_READ_ON,
   PERMISSIONS_ARE_CHECKED_NOTE,
   permissionAreaRows,
@@ -263,7 +263,7 @@ export const RoleRulesDrawer = ({
             </tbody>
           </table>
           <p className="prl-ruleh">Reach</p>
-          <p className="prl-p">{ADMIN_SCOPE_RECORDED_NOTE}</p>
+          <p className="prl-p">{ADMIN_SCOPE_ENFORCED_NOTE}</p>
           <p className="prl-ruleh">Change history</p>
           <p className="prl-p">
             Change history lists what the server’s audit log returns for roles and people. Whether a refused
