@@ -2921,3 +2921,142 @@
 .cx-dial .cx-dial-ln.cx-dial-ln-wait .cx-dial-lnt b {
   color: var(--cxd-ink-2);
 }
+
+/* ---- wrap-up: the prototype's "Put this number on do-not-call" box ---- */
+/* a segment of the wrap-up card, between the outcomes and the note */
+.cx-dial .cx-dial-wrap-dnc {
+  order: 1;
+  flex: none;
+}
+.cx-dial .cx-dial-wrap > .cx-dial-wrap-dnc {
+  margin: 0 12px;
+  padding: 0 14px 4px;
+  background: var(--cxd-surface);
+  border-left: 1px solid var(--cxd-line);
+  border-right: 1px solid var(--cxd-line);
+}
+.cx-dial .cx-dial-dncbox {
+  margin: 4px 0;
+  border: 1px solid var(--cxd-line);
+  border-radius: 12px;
+  background: var(--cxd-surface-2);
+  overflow: hidden;
+}
+.cx-dial .cx-dial-dncbox.on {
+  border-color: #f3c9c9;
+  background: var(--cxd-bad-bg);
+}
+.cx-dial .cx-dial-dnch {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 12px;
+}
+.cx-dial .cx-dial-dncic {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: var(--cxd-surface);
+  color: var(--cxd-ink-3);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.cx-dial .cx-dial-dncic svg {
+  width: 16px;
+  height: 16px;
+}
+.cx-dial .cx-dial-dncbox.on .cx-dial-dncic {
+  color: var(--cxd-bad);
+}
+.cx-dial .cx-dial-dnch b {
+  display: block;
+  font-size: 13.5px;
+  color: var(--cxd-ink);
+}
+.cx-dial .cx-dial-dnch span {
+  font-size: 12px;
+  color: var(--cxd-ink-3);
+}
+.cx-dial .cx-dial-tog {
+  width: 44px;
+  height: 25px;
+  border-radius: 99px;
+  background: var(--cxd-line-strong);
+  border: 0;
+  position: relative;
+  flex: none;
+  cursor: pointer;
+}
+.cx-dial .cx-dial-tog::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  background: #fff;
+  transition: left 0.15s;
+}
+.cx-dial .cx-dial-tog[aria-pressed='true'] {
+  background: var(--cxd-bad);
+}
+.cx-dial .cx-dial-tog[aria-pressed='true']::after {
+  left: 22px;
+}
+.cx-dial .cx-dial-tog:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.cx-dial .cx-dial-dncbody {
+  border-top: 1px solid #f3c9c9;
+  padding: 10px 12px;
+}
+.cx-dial .cx-dial-dncwhyh {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--cxd-ink-3);
+}
+.cx-dial .cx-dial-dncwhyh span {
+  color: var(--cxd-bad);
+  text-transform: none;
+  letter-spacing: 0;
+}
+.cx-dial .cx-dial-dncwhy {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.cx-dial .cx-dial-dncwhy button {
+  border: 1.5px solid var(--cxd-line-strong);
+  border-radius: 9px;
+  background: var(--cxd-surface);
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cxd-ink-2);
+}
+.cx-dial .cx-dial-dncwhy button[aria-pressed='true'] {
+  border-color: var(--cxd-bad);
+  color: var(--cxd-bad);
+}
+.cx-dial .cx-dial-dncnote {
+  margin: 0;
+  font-size: 12px;
+  color: var(--cxd-ink-3);
+}
+.cx-dial .cx-dial-dncnote b {
+  color: var(--cxd-ink-2);
+  font-family: var(--cxd-mono);
+}
+.cx-dial .cx-dial-dncerr {
+  margin: 6px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cxd-bad);
+}

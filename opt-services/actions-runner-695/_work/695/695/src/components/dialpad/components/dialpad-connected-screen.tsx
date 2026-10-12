@@ -544,8 +544,9 @@ const DialpadConnectedScreen = ({
             <DockAction
               label="Transfer"
               icon={<ArrowRightLeft />}
+              pressed={activePanel === 'transfer'}
               reason={transferReason}
-              onClick={() => setActivePanel('transfer')}
+              onClick={() => setActivePanel(activePanel === 'transfer' ? null : 'transfer')}
             />
           )}
           {/* With two separate calls up, Merge takes Add's place, as the
@@ -554,16 +555,18 @@ const DialpadConnectedScreen = ({
             <DockAction
               label="Add"
               icon={<UserPlus />}
+              pressed={activePanel === 'add-user'}
               reason={isPlainQueueCall ? queueOnlyReason : liveReason}
-              onClick={() => openAddUserPanel()}
+              onClick={() => (activePanel === 'add-user' ? setActivePanel(null) : openAddUserPanel())}
             />
           ) : null}
           {shouldShowMergeAction && !isPlainQueueCall ? (
             <DockAction
               label="Merge"
               icon={<MergeIcon />}
+              pressed={activePanel === 'merge'}
               reason={!canOpenMergePanel ? 'Both calls must be connected' : lockedReason}
-              onClick={() => setActivePanel('merge')}
+              onClick={() => setActivePanel(activePanel === 'merge' ? null : 'merge')}
             />
           ) : null}
           <DockAction
@@ -985,6 +988,17 @@ const DialpadConnectedScreen = ({
           )}
         </div>
       )}
+      {/* With Transfer, Add, Merge or the people on a conference open, the
+          campaign call screen keeps its dock under the panel, as the
+          prototype's sheet sits above the dock: the agent can still mute,
+          hold, end the call or switch to another action (12 Oct 2026). */}
+      {fullPage &&
+      (activePanel === 'transfer' ||
+        activePanel === 'add-user' ||
+        activePanel === 'merge' ||
+        activePanel === 'conference-members')
+        ? dock
+        : null}
     </div>
   );
 };
