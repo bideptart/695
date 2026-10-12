@@ -57,6 +57,21 @@
   color: #101728;
   box-shadow: 0 1px 3px rgba(16, 23, 40, 0.12);
 }
+.call-park-tabs a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 0 16px;
+  border-radius: 9px;
+  color: #49536b;
+  font: 600 13.5px 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+  text-decoration: none;
+}
+.call-park-tabs a:hover {
+  background: #fff;
+  color: #101728;
+}
+.call-park-tabs a:focus-visible,
 .call-park-tabs button:focus-visible,
 .park-report-range button:focus-visible {
   outline: 2px solid #2b59f5;
@@ -64,8 +79,10 @@
 }
 .dark .call-park-tabs,
 .dark .park-report-range { background: #1a2335; }
+.dark .call-park-tabs a,
 .dark .call-park-tabs button,
 .dark .park-report-range button { color: #a6b1c7; }
+.dark .call-park-tabs a:hover { background: #26324a; color: #eef2f9; }
 .dark .call-park-tabs button.is-on,
 .dark .park-report-range button.is-on { background: #26324a; color: #eef2f9; }
 

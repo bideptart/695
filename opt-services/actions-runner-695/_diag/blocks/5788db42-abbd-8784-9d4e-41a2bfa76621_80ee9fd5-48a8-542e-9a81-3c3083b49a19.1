@@ -1,0 +1,1013 @@
+﻿2026-10-12T13:56:06.3544950Z Current runner version: '2.338.0'
+2026-10-12T13:56:06.3554554Z Runner name: '695-server'
+2026-10-12T13:56:06.3555704Z Runner group name: 'Default'
+2026-10-12T13:56:06.3557164Z Machine name: 'server'
+2026-10-12T13:56:06.3561271Z ##[group]GITHUB_TOKEN Permissions
+2026-10-12T13:56:06.3564877Z Contents: read
+2026-10-12T13:56:06.3565842Z Metadata: read
+2026-10-12T13:56:06.3566788Z ##[endgroup]
+2026-10-12T13:56:06.3569971Z Secret source: Actions
+2026-10-12T13:56:06.3571461Z Cache mode: write
+2026-10-12T13:56:06.3572803Z Prepare workflow directory
+2026-10-12T13:56:06.4195625Z Prepare all required actions
+2026-10-12T13:56:06.4270329Z Getting action download info
+2026-10-12T13:56:06.7152278Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-10-12T13:56:06.9696288Z Download action repository 'actions/setup-node@v4' (SHA:49933ea5288caeca8642d1e84afbd3f7d6820020)
+2026-10-12T13:56:07.4776774Z Complete job name: build-and-test
+2026-10-12T13:56:07.7721126Z ##[group]Run actions/checkout@v4
+2026-10-12T13:56:07.7722825Z with:
+2026-10-12T13:56:07.7723551Z   repository: bideptart/695
+2026-10-12T13:56:07.7729439Z   token: ***
+2026-10-12T13:56:07.7730111Z   ssh-strict: true
+2026-10-12T13:56:07.7730958Z   ssh-user: git
+2026-10-12T13:56:07.7731866Z   persist-credentials: true
+2026-10-12T13:56:07.7732834Z   clean: true
+2026-10-12T13:56:07.7733550Z   sparse-checkout-cone-mode: true
+2026-10-12T13:56:07.7734398Z   fetch-depth: 1
+2026-10-12T13:56:07.7735099Z   fetch-tags: false
+2026-10-12T13:56:07.7735813Z   show-progress: true
+2026-10-12T13:56:07.7736664Z   lfs: false
+2026-10-12T13:56:07.7737308Z   submodules: false
+2026-10-12T13:56:07.7738023Z   set-safe-directory: true
+2026-10-12T13:56:07.7738783Z   allow-unsafe-pr-checkout: false
+2026-10-12T13:56:07.7740226Z ##[endgroup]
+2026-10-12T13:56:07.9559217Z Syncing repository: bideptart/695
+2026-10-12T13:56:07.9562357Z ##[group]Getting Git version info
+2026-10-12T13:56:07.9564016Z Working directory is '/opt/actions-runner-695/_work/695/695'
+2026-10-12T13:56:07.9565673Z [command]/usr/bin/git version
+2026-10-12T13:56:07.9566534Z git version 2.43.0
+2026-10-12T13:56:07.9569561Z ##[endgroup]
+2026-10-12T13:56:07.9576839Z Temporarily overriding HOME='/opt/actions-runner-695/_work/_temp/9abb41ca-a483-4ae5-8008-5a04ff8cf281' before making global git config changes
+2026-10-12T13:56:07.9579014Z Adding repository directory to the temporary git global config as a safe directory
+2026-10-12T13:56:07.9580857Z [command]/usr/bin/git config --global --add safe.directory /opt/actions-runner-695/_work/695/695
+2026-10-12T13:56:07.9608128Z [command]/usr/bin/git config --local --get remote.origin.url
+2026-10-12T13:56:07.9638961Z https://github.com/bideptart/695
+2026-10-12T13:56:07.9658508Z ##[group]Removing previously created refs, to avoid conflicts
+2026-10-12T13:56:07.9662453Z [command]/usr/bin/git rev-parse --symbolic-full-name --verify --quiet HEAD
+2026-10-12T13:56:07.9693236Z refs/heads/feature/company-rules-prototype
+2026-10-12T13:56:07.9707016Z [command]/usr/bin/git checkout --detach
+2026-10-12T13:56:07.9840034Z HEAD is now at c95dcfba4 Company Rules: check every section at phone width and the Save button at 1366x615
+2026-10-12T13:56:07.9904896Z [command]/usr/bin/git branch --delete --force feature/company-rules-prototype
+2026-10-12T13:56:07.9950551Z Deleted branch feature/company-rules-prototype (was c95dcfba4).
+2026-10-12T13:56:08.0020576Z ##[endgroup]
+2026-10-12T13:56:08.0022895Z [command]/usr/bin/git submodule status
+2026-10-12T13:56:08.0369109Z ##[group]Cleaning the repository
+2026-10-12T13:56:08.0379968Z [command]/usr/bin/git clean -ffdx
+2026-10-12T13:56:08.0513498Z Removing server/services-104/back-office-api/__pycache__/
+2026-10-12T13:56:08.0527060Z [command]/usr/bin/git reset --hard HEAD
+2026-10-12T13:56:08.0711558Z HEAD is now at c95dcfba4 Company Rules: check every section at phone width and the Save button at 1366x615
+2026-10-12T13:56:08.0719048Z ##[endgroup]
+2026-10-12T13:56:08.0721929Z ##[group]Disabling automatic garbage collection
+2026-10-12T13:56:08.0725563Z [command]/usr/bin/git config --local gc.auto 0
+2026-10-12T13:56:08.0766278Z ##[endgroup]
+2026-10-12T13:56:08.0768584Z ##[group]Setting up auth
+2026-10-12T13:56:08.0778133Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-10-12T13:56:08.0817869Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-10-12T13:56:08.1223601Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-10-12T13:56:08.1271156Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-10-12T13:56:08.1632476Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-10-12T13:56:08.1685308Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-10-12T13:56:08.2047217Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-10-12T13:56:08.2093623Z ##[endgroup]
+2026-10-12T13:56:08.2095249Z ##[group]Fetching the repository
+2026-10-12T13:56:08.2108433Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +fdef77eea92567c6352d5766d491905f1600347e:refs/remotes/origin/develop
+2026-10-12T13:56:08.5778597Z ##[endgroup]
+2026-10-12T13:56:08.5784066Z ##[group]Determining the checkout info
+2026-10-12T13:56:08.5790149Z ##[endgroup]
+2026-10-12T13:56:08.5803283Z [command]/usr/bin/git sparse-checkout disable
+2026-10-12T13:56:08.5941502Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-10-12T13:56:08.6018659Z ##[group]Checking out the ref
+2026-10-12T13:56:08.6027933Z [command]/usr/bin/git checkout --progress --force -B develop refs/remotes/origin/develop
+2026-10-12T13:56:08.6368918Z Previous HEAD position was c95dcfba4 Company Rules: check every section at phone width and the Save button at 1366x615
+2026-10-12T13:56:08.6376599Z Switched to a new branch 'develop'
+2026-10-12T13:56:08.6381020Z branch 'develop' set up to track 'origin/develop'.
+2026-10-12T13:56:08.6395280Z ##[endgroup]
+2026-10-12T13:56:08.6474936Z [command]/usr/bin/git log -1 --format=%H
+2026-10-12T13:56:08.6527736Z fdef77eea92567c6352d5766d491905f1600347e
+2026-10-12T13:56:08.7516825Z ##[group]Run actions/setup-node@v4
+2026-10-12T13:56:08.7519040Z with:
+2026-10-12T13:56:08.7520734Z   node-version: 22
+2026-10-12T13:56:08.7522717Z   cache: npm
+2026-10-12T13:56:08.7524473Z   always-auth: false
+2026-10-12T13:56:08.7526256Z   check-latest: false
+2026-10-12T13:56:08.7544494Z   token: ***
+2026-10-12T13:56:08.7546108Z ##[endgroup]
+2026-10-12T13:56:09.0055598Z Found in cache @ /opt/actions-runner-695/_work/_tool/node/22.23.3/x64
+2026-10-12T13:56:09.0064604Z (node:294768) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-10-12T13:56:09.0073844Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-10-12T13:56:09.0081140Z ##[group]Environment details
+2026-10-12T13:56:09.1745706Z node: v22.23.3
+2026-10-12T13:56:09.1748424Z npm: 10.9.9
+2026-10-12T13:56:09.1750911Z yarn: 
+2026-10-12T13:56:09.1755963Z ##[endgroup]
+2026-10-12T13:56:09.1774706Z [command]/opt/actions-runner-695/_work/_tool/node/22.23.3/x64/bin/npm config get cache
+2026-10-12T13:56:09.3480471Z /home/ghrunner/.npm
+2026-10-12T13:56:09.4838338Z Cache hit for: node-cache-Linux-x64-npm-3b884c46a15078b4a9396be2f71032b27c48d54acfbc85d9a8f94bc351c652e5
+2026-10-12T13:56:09.4997053Z (node:294768) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-10-12T13:56:10.5820478Z Received 79691776 of 130201443 (61.2%), 76.0 MBs/sec
+2026-10-12T13:56:11.3408525Z Received 130201443 of 130201443 (100.0%), 70.6 MBs/sec
+2026-10-12T13:56:11.3411210Z Cache Size: ~124 MB (130201443 B)
+2026-10-12T13:56:11.3453911Z [command]/usr/bin/tar -xf /opt/actions-runner-695/_work/_temp/bb5a2d3e-2ae9-4401-8e90-cadfa40f8636/cache.tzst -P -C /opt/actions-runner-695/_work/695/695 --use-compress-program unzstd
+2026-10-12T13:56:11.7167384Z Cache restored successfully
+2026-10-12T13:56:11.7703407Z Cache restored from key: node-cache-Linux-x64-npm-3b884c46a15078b4a9396be2f71032b27c48d54acfbc85d9a8f94bc351c652e5
+2026-10-12T13:56:11.8406536Z ##[group]Run npm ci
+2026-10-12T13:56:11.8407464Z [36;1mnpm ci[0m
+2026-10-12T13:56:11.8460542Z shell: /usr/bin/bash -e {0}
+2026-10-12T13:56:11.8461419Z ##[endgroup]
+2026-10-12T13:56:12.6946461Z npm warn EBADENGINE Unsupported engine {
+2026-10-12T13:56:12.6947399Z npm warn EBADENGINE   package: 'my-country-mobile@1.3.4',
+2026-10-12T13:56:12.6948352Z npm warn EBADENGINE   required: { node: '>=22.16.0', npm: '>=11.4.1' },
+2026-10-12T13:56:12.6949306Z npm warn EBADENGINE   current: { node: 'v22.23.3', npm: '10.9.9' }
+2026-10-12T13:56:12.6950063Z npm warn EBADENGINE }
+2026-10-12T13:56:27.9429704Z npm warn deprecated eslint@9.39.5: This version is no longer supported. Please see https://eslint.org/version-support for other options.
+2026-10-12T13:56:31.7374554Z 
+2026-10-12T13:56:31.7375868Z > my-country-mobile@1.3.4 prepare
+2026-10-12T13:56:31.7376921Z > husky
+2026-10-12T13:56:31.7377310Z 
+2026-10-12T13:56:31.8554509Z 
+2026-10-12T13:56:31.8555891Z added 568 packages, and audited 569 packages in 20s
+2026-10-12T13:56:31.8556793Z 
+2026-10-12T13:56:31.8557438Z 165 packages are looking for funding
+2026-10-12T13:56:31.8558470Z   run `npm fund` for details
+2026-10-12T13:56:31.9580443Z 
+2026-10-12T13:56:31.9582073Z 9 vulnerabilities (3 moderate, 6 high)
+2026-10-12T13:56:31.9583283Z 
+2026-10-12T13:56:31.9584052Z To address issues that do not require attention, run:
+2026-10-12T13:56:31.9585295Z   npm audit fix
+2026-10-12T13:56:31.9585859Z 
+2026-10-12T13:56:31.9586647Z To address all issues (including breaking changes), run:
+2026-10-12T13:56:31.9587825Z   npm audit fix --force
+2026-10-12T13:56:31.9588378Z 
+2026-10-12T13:56:31.9588804Z Run `npm audit` for details.
+2026-10-12T13:56:32.1755998Z ##[group]Run npm run test:core
+2026-10-12T13:56:32.1757322Z [36;1mnpm run test:core[0m
+2026-10-12T13:56:32.1983678Z shell: /usr/bin/bash -e {0}
+2026-10-12T13:56:32.1984774Z ##[endgroup]
+2026-10-12T13:56:32.3825906Z 
+2026-10-12T13:56:32.3827209Z > my-country-mobile@1.3.4 test:core
+2026-10-12T13:56:32.3828562Z > node scripts/test-core-regressions.mjs
+2026-10-12T13:56:32.3829347Z 
+2026-10-12T13:56:32.4512888Z 
+2026-10-12T13:56:32.4516896Z   ...tmp/unified-core-regressions-mRjtDT/tests/product-plans.build.cjs  15.0kb
+2026-10-12T13:56:32.4517971Z 
+2026-10-12T13:56:32.4519731Z ⚡ Done in 4ms
+2026-10-12T13:56:32.4631075Z 
+2026-10-12T13:56:32.4632494Z   ...nified-core-regressions-mRjtDT/tests/product-plans-live.build.cjs  31.1kb
+2026-10-12T13:56:32.4633699Z 
+2026-10-12T13:56:32.4634429Z ⚡ Done in 7ms
+2026-10-12T13:56:32.4733944Z 
+2026-10-12T13:56:32.4734969Z   ...tmp/unified-core-regressions-mRjtDT/tests/plan-catalogue.build.cjs  3.5kb
+2026-10-12T13:56:32.4735660Z 
+2026-10-12T13:56:32.4736398Z ⚡ Done in 4ms
+2026-10-12T13:56:32.4870267Z 
+2026-10-12T13:56:32.4871524Z   .../tmp/unified-core-regressions-mRjtDT/tests/plan-compare.build.cjs  16.1kb
+2026-10-12T13:56:32.4872596Z 
+2026-10-12T13:56:32.4873252Z ⚡ Done in 8ms
+2026-10-12T13:56:32.5032791Z 
+2026-10-12T13:56:32.5034286Z   ..../tmp/unified-core-regressions-mRjtDT/tests/plan-parity.build.cjs  29.6kb
+2026-10-12T13:56:32.5035335Z 
+2026-10-12T13:56:32.5168318Z ⚡ Done in 9ms
+2026-10-12T13:56:32.5169519Z 
+2026-10-12T13:56:32.5171003Z   ...tmp/unified-core-regressions-mRjtDT/tests/pricing-cards.build.cjs  20.8kb
+2026-10-12T13:56:32.5173078Z 
+2026-10-12T13:56:32.5174050Z ⚡ Done in 7ms
+2026-10-12T13:56:32.5292313Z 
+2026-10-12T13:56:32.5295025Z   ...unified-core-regressions-mRjtDT/tests/save-confirmed-dnd.build.cjs  3.7kb
+2026-10-12T13:56:32.5398554Z 
+2026-10-12T13:56:32.5399299Z ⚡ Done in 5ms
+2026-10-12T13:56:32.5399636Z 
+2026-10-12T13:56:32.5400264Z   ...-core-regressions-mRjtDT/tests/incoming-alert-visibility.build.cjs  1.3kb
+2026-10-12T13:56:32.5401045Z 
+2026-10-12T13:56:32.5401513Z ⚡ Done in 4ms
+2026-10-12T13:56:32.5503445Z 
+2026-10-12T13:56:32.5504476Z   ...fied-core-regressions-mRjtDT/tests/person-profile-fields.build.cjs  4.2kb
+2026-10-12T13:56:32.5505343Z 
+2026-10-12T13:56:32.5505845Z ⚡ Done in 5ms
+2026-10-12T13:56:32.5608326Z 
+2026-10-12T13:56:32.5609791Z   ...p/unified-core-regressions-mRjtDT/tests/recording-policy.build.cjs  5.8kb
+2026-10-12T13:56:32.5611196Z 
+2026-10-12T13:56:32.5612056Z ⚡ Done in 5ms
+2026-10-12T13:56:32.5713287Z 
+2026-10-12T13:56:32.5715619Z   ...ied-core-regressions-mRjtDT/tests/conference-association.build.cjs  2.4kb
+2026-10-12T13:56:32.5718120Z 
+2026-10-12T13:56:32.5718791Z ⚡ Done in 5ms
+2026-10-12T13:56:32.5829014Z 
+2026-10-12T13:56:32.5830643Z   ...ed-core-regressions-mRjtDT/tests/console-wrapup-sessions.build.cjs  3.1kb
+2026-10-12T13:56:32.5831854Z 
+2026-10-12T13:56:32.5832388Z ⚡ Done in 5ms
+2026-10-12T13:56:32.5941518Z 
+2026-10-12T13:56:32.5944155Z   ...ore-regressions-mRjtDT/tests/console-live-session-groups.build.cjs  1.7kb
+2026-10-12T13:56:32.5945626Z 
+2026-10-12T13:56:32.5946835Z ⚡ Done in 5ms
+2026-10-12T13:56:32.6060532Z 
+2026-10-12T13:56:32.6062011Z   ...p/unified-core-regressions-mRjtDT/tests/office-contacts.build.cjs  16.0kb
+2026-10-12T13:56:32.6063162Z 
+2026-10-12T13:56:32.6063698Z ⚡ Done in 5ms
+2026-10-12T13:56:32.6647060Z   --- the bundles under test ---
+2026-10-12T13:56:32.6650846Z     PASS  both bundles are newer than their sources (if this fails, rerun the two esbuild lines at the top of this file)
+2026-10-12T13:56:32.6653335Z   --- the ladder these cases are built on ---
+2026-10-12T13:56:32.6655066Z     PASS  the catalogue still has business-phone: Standard, Pro, Enterprise
+2026-10-12T13:56:32.6657127Z     PASS  the catalogue still has contact-centre: Essentials, Advanced, Premium
+2026-10-12T13:56:32.6659286Z     PASS  the catalogue still has dialer: Essentials, Advanced, Premium
+2026-10-12T13:56:32.6661183Z     PASS  the catalogue still has ai-agent: AI voice agent, AI chat agent
+2026-10-12T13:56:32.6663695Z   --- the products, and their order ---
+2026-10-12T13:56:32.6665185Z     PASS  four products, in the contract's order
+2026-10-12T13:56:32.6666648Z     PASS  the customer-facing names are ours
+2026-10-12T13:56:32.6668064Z     PASS  a product with no visible plan disappears
+2026-10-12T13:56:32.6669903Z     PASS  a product whose every plan is switched off the page disappears too
+2026-10-12T13:56:32.6671803Z     PASS  no records at all means no products, not a crash
+2026-10-12T13:56:32.6673245Z     PASS  tiers come out in ladder order
+2026-10-12T13:56:32.6674910Z     PASS  the rung name is the tier, and the card is keyed on the record
+2026-10-12T13:56:32.6924158Z     PASS  a record with no tier name falls back to the plan name
+2026-10-12T13:56:32.6926929Z   --- prices come from the record ---
+2026-10-12T13:56:32.6929182Z     PASS  the monthly price is the record's
+2026-10-12T13:56:32.6932101Z     PASS  a free plan is zero, which is a fact, not a missing answer
+2026-10-12T13:56:32.6935225Z     PASS  a QUOTE tier has no price, whatever its cost rows still say
+2026-10-12T13:56:32.6937709Z     PASS  the minimum comes from min_seats
+2026-10-12T13:56:32.6939992Z     PASS  recommended follows is_popular, and only that
+2026-10-12T13:56:32.6942690Z     PASS  nothing is badged when no record is flagged
+2026-10-12T13:56:32.6945261Z   --- the year is the record's own figure, not a multiplier ---
+2026-10-12T13:56:32.6947773Z     PASS  the annual price is read off the record
+2026-10-12T13:56:32.6950869Z     PASS  and it is NOT a flat 15% off twelve months, which is what the file used to assume
+2026-10-12T13:56:32.6954240Z     PASS  a record whose year is discounted prints that year
+2026-10-12T13:56:32.6956970Z     PASS  the saving on the control is worked out from the records
+2026-10-12T13:56:32.6960276Z     PASS  the best saving in the product wins
+2026-10-12T13:56:32.6962765Z     PASS  a product with nothing to save promises nothing
+2026-10-12T13:56:32.6965598Z     PASS  a year that is twelve months is a real price with no saving
+2026-10-12T13:56:32.6969226Z     PASS  a record with no yearly row says so with null, not with a guess
+2026-10-12T13:56:32.6974063Z     PASS  there is no flat discount left to price a year with: the file exports none, and neither does this one
+2026-10-12T13:56:32.6978124Z     PASS  and the writing carries no price of its own
+2026-10-12T13:56:32.6980799Z   --- the editorial writing survives ---
+2026-10-12T13:56:32.6983967Z     PASS  business phone: who and features are the file's, word for word
+2026-10-12T13:56:32.6987299Z     PASS  contact centre: the same, matched on the rung name
+2026-10-12T13:56:32.6990280Z     PASS  the dialer and the AI agent keep theirs too
+2026-10-12T13:56:32.6993470Z     PASS  every line still being built keeps its "Coming" mark
+2026-10-12T13:56:32.6996708Z     PASS  a detail under a line survives as well
+2026-10-12T13:56:32.6999492Z     PASS  "everything in X" names a rung this page shows
+2026-10-12T13:56:32.7002415Z     PASS  the product summary and note are the file's
+2026-10-12T13:56:32.7005369Z     PASS  the dialer's per-minute rates ride along with it
+2026-10-12T13:56:32.7008250Z     PASS  one piece of prose is never used on two cards
+2026-10-12T13:56:32.7011206Z   --- a rung nobody has written about reads off the record ---
+2026-10-12T13:56:32.7013144Z     PASS  its sentence is the record's own description
+2026-10-12T13:56:32.7014963Z     PASS  its lines are the record's, through the same reader the public cards use
+2026-10-12T13:56:32.7016951Z     PASS  and nothing read off a record ever claims to be coming
+2026-10-12T13:56:32.7018674Z     PASS  an unknown rung gets no prose rather than the wrong prose
+2026-10-12T13:56:32.7020226Z   --- a conversation pool is not a seat ---
+2026-10-12T13:56:32.7021761Z     PASS  the pool size rides on the tier
+2026-10-12T13:56:32.7023435Z     PASS  a per-seat tier carries no pool size
+2026-10-12T13:56:32.7024940Z     PASS  a minimum number of seats means nothing on a pool
+2026-10-12T13:56:32.7027318Z     PASS  the price is the pool's, and no line on it says "per seat"
+2026-10-12T13:56:32.7029128Z     PASS  with no description of its own it says what it includes
+2026-10-12T13:56:32.7030677Z     PASS  a product sold only as pools says so
+2026-10-12T13:56:32.7032443Z   --- against the live records, whatever is seeded today ---
+2026-10-12T13:56:32.7033991Z     PASS  the live response builds without a crash
+2026-10-12T13:56:32.7036248Z     PASS  the live products are a prefix-preserving subset of the contract, in order
+2026-10-12T13:56:32.7038418Z     PASS  every live tier has a name, a sentence and at least one line
+2026-10-12T13:56:32.7040148Z     PASS  every live price is a number or an honest null
+2026-10-12T13:56:32.7042138Z     PASS  every live tier states its year, or states that there is none
+2026-10-12T13:56:32.7044156Z     PASS  no live tier invents a "Coming" line that the file did not write
+2026-10-12T13:56:32.7046117Z     PASS  wherever a live rung matches the file, the file's words are used whole
+2026-10-12T13:56:32.7048276Z     PASS  the saving shown on each live product is a whole percent below 100
+2026-10-12T13:56:32.7050110Z   --- with no price list there is a sentence, and no price ---
+2026-10-12T13:56:32.7051876Z     PASS  plans to show: nothing is said in their place
+2026-10-12T13:56:32.7053360Z     PASS  on its way: says so
+2026-10-12T13:56:32.7054821Z     PASS  not sent: says so, and that nothing about the plan has changed
+2026-10-12T13:56:32.7056641Z     PASS  sent, and nothing on it: a different sentence from "not sent"
+2026-10-12T13:56:32.7058534Z     PASS  no list at all builds no product, so there is nothing to price
+2026-10-12T13:56:32.7060156Z     PASS  none of those sentences carries a figure
+2026-10-12T13:56:32.7062427Z     PASS  the Plans & pricing screen does not import the typed catalogue, its flat discount or its prices
+2026-10-12T13:56:32.7064851Z     PASS  and it asks for the sentence
+2026-10-12T13:56:32.7065532Z 
+2026-10-12T13:56:32.7066005Z   64 passed, 0 failed
+2026-10-12T13:56:32.7719489Z 
+2026-10-12T13:56:32.7720658Z 15 passed, 0 failed
+2026-10-12T13:56:32.8463245Z   --- built from the live records ---
+2026-10-12T13:56:32.8465278Z     PASS  one column per visible plan, in card order
+2026-10-12T13:56:32.8466852Z     PASS  the popular plan is flagged on its column
+2026-10-12T13:56:32.8468334Z     PASS  the column head carries the price
+2026-10-12T13:56:32.8469549Z     PASS  annual heads say so
+2026-10-12T13:56:32.8470707Z     PASS  the spec group comes first
+2026-10-12T13:56:32.8472373Z     PASS  seats, minutes and texts are read off the record
+2026-10-12T13:56:32.8474193Z     PASS  a large number means unlimited, a zero means nothing
+2026-10-12T13:56:32.8475864Z     PASS  storage, credit and the AI allowances have rows
+2026-10-12T13:56:32.8477641Z     PASS  the trial rows say the length and whether a card is needed
+2026-10-12T13:56:32.8479299Z     PASS  no pool row when no plan is a pool
+2026-10-12T13:56:32.8480656Z     PASS  feature groups are named in our words
+2026-10-12T13:56:32.8482434Z     PASS  a module becomes a group with its access flags as rows
+2026-10-12T13:56:32.8484570Z     PASS  call recording follows the record: on for Ultimate, off for Professional
+2026-10-12T13:56:32.8486471Z     PASS  a module with no access flags becomes one row
+2026-10-12T13:56:32.8488121Z     PASS  operator permission surfaces are not on a price list
+2026-10-12T13:56:32.8489835Z     PASS  a plan with no features blob is all dashes, not a crash
+2026-10-12T13:56:32.8491732Z     PASS  the same flag name reads differently in different modules
+2026-10-12T13:56:32.8493246Z   --- rows nobody has are dropped ---
+2026-10-12T13:56:32.8494621Z     PASS  a module false in every column is not a group
+2026-10-12T13:56:32.8496092Z     PASS  a flag one plan has still shows
+2026-10-12T13:56:32.8497345Z   --- only the differences ---
+2026-10-12T13:56:32.8500996Z     PASS  rows that are identical everywhere go
+2026-10-12T13:56:32.8502577Z     PASS  a row that differs stays
+2026-10-12T13:56:32.8503831Z     PASS  a row that is a tick everywhere goes
+2026-10-12T13:56:32.8505704Z     PASS  a group left with no rows goes too
+2026-10-12T13:56:32.8507320Z     PASS  a row that differs only by its text stays
+2026-10-12T13:56:32.8513558Z     PASS  with one column there is nothing to compare, so the table stays whole
+2026-10-12T13:56:32.8515193Z   --- the three billing models ---
+2026-10-12T13:56:32.8516935Z     PASS  a quoted column prints no price
+2026-10-12T13:56:32.8518250Z     PASS  a pool column is not priced per seat
+2026-10-12T13:56:32.8520011Z     PASS  the column head omits a tier already present at the end of the plan name
+2026-10-12T13:56:32.8522293Z     PASS  omitting a duplicate tier badge does not remove the complete plan name
+2026-10-12T13:56:32.8524217Z     PASS  a distinct tier remains visible on the comparison column
+2026-10-12T13:56:32.8525884Z     PASS  the pool row says what it includes
+2026-10-12T13:56:32.8527213Z     PASS  seats: a minimum, everyone, as agreed
+2026-10-12T13:56:32.8528501Z   --- the enterprise column ---
+2026-10-12T13:56:32.8529907Z     PASS  the quoted plan is a column like any other
+2026-10-12T13:56:32.8531348Z     PASS  only the quoted column is flagged quoted
+2026-10-12T13:56:32.8532830Z     PASS  the quoted column prints no price
+2026-10-12T13:56:32.8534463Z     PASS  an unconfigured enterprise column is not a wall of dashes
+2026-10-12T13:56:32.8536187Z     PASS  it inherits every priced plan below it, tick for tick
+2026-10-12T13:56:32.8537729Z     PASS  it is the fullest column, as Dialpad's is
+2026-10-12T13:56:32.8539386Z     PASS  it never invents a capability no priced plan sells
+2026-10-12T13:56:32.8541083Z     PASS  inheriting adds no rows the records did not already carry
+2026-10-12T13:56:32.8543045Z     PASS  the priced columns are untouched by the quoted one beside them
+2026-10-12T13:56:32.8545264Z     PASS  the priced column heads are untouched too
+2026-10-12T13:56:32.8546827Z   --- a quoted record that IS configured still decides ---
+2026-10-12T13:56:32.8548338Z     PASS  a flag its own record switches on stays on
+2026-10-12T13:56:32.8549899Z     PASS  a configured record keeps every tick it had
+2026-10-12T13:56:32.8551529Z     PASS  inheritance only ever fills blanks, never removes a tick
+2026-10-12T13:56:32.8553423Z   --- what a quoted column says where a number is missing ---
+2026-10-12T13:56:32.8555197Z     PASS  an allowance nobody typed in is negotiated, not absent
+2026-10-12T13:56:32.8556809Z     PASS  the same for texts, numbers, storage and credit
+2026-10-12T13:56:32.8558626Z     PASS  an allowance the record DOES carry is printed, not overwritten
+2026-10-12T13:56:32.8560674Z     PASS  the trial rows are not allowances, so a dash there stays a dash
+2026-10-12T13:56:32.8562478Z     PASS  a row every plan leaves blank is still dropped
+2026-10-12T13:56:32.8564080Z   --- inheritance has to have something to inherit from ---
+2026-10-12T13:56:32.8565921Z     PASS  a quoted plan with no priced plan below it inherits nothing
+2026-10-12T13:56:32.8567903Z     PASS  inheritSources points each quoted column at every priced plan below it
+2026-10-12T13:56:32.8570067Z     PASS  a quoted plan is never behind a cheaper one on a ladder that is not cumulative
+2026-10-12T13:56:32.8572147Z     PASS  it carries what EITHER priced plan below it carries
+2026-10-12T13:56:32.8573780Z   --- only the differences, with an enterprise column ---
+2026-10-12T13:56:32.8575543Z     PASS  an inherited column matches Pro, so the shared rows drop out
+2026-10-12T13:56:32.8577399Z     PASS  a row where the enterprise column still differs stays
+2026-10-12T13:56:32.8578722Z   --- labels ---
+2026-10-12T13:56:32.8579964Z     PASS  an unknown key is tidied rather than dropped
+2026-10-12T13:56:32.8581465Z     PASS  an unknown module keeps its own name
+2026-10-12T13:56:32.8583109Z     PASS  a flag group counts as on when anything inside it is on
+2026-10-12T13:56:32.8584138Z 
+2026-10-12T13:56:32.8584604Z   59 passed, 0 failed
+2026-10-12T13:56:32.9106125Z   --- which rows a tab answers with ---
+2026-10-12T13:56:32.9108472Z     PASS  the AI tab has AI rows of its own
+2026-10-12T13:56:32.9110133Z     PASS  the contact centre keeps its own rows
+2026-10-12T13:56:32.9111500Z     PASS  business phone is unchanged, and is still the fallback
+2026-10-12T13:56:32.9112817Z     PASS  Sell answers with the dialer rows, not the business-phone ones
+2026-10-12T13:56:32.9115410Z     PASS  no AI row asks about fax, whiteboards, hold queues or meeting length
+2026-10-12T13:56:32.9117347Z     PASS  every AI row label is used once
+2026-10-12T13:56:32.9118962Z     PASS  the five AI sections are in a readable order
+2026-10-12T13:56:32.9120815Z   --- the two AI flags are two rows, not a ladder ---
+2026-10-12T13:56:32.9402918Z     PASS  the voice plan answers calls and not chat
+2026-10-12T13:56:32.9404637Z     PASS  the chat plan answers chat and not calls
+2026-10-12T13:56:32.9406164Z   --- allowances and rates, read off the record ---
+2026-10-12T13:56:32.9407558Z     PASS  the included minutes are printed
+2026-10-12T13:56:32.9409274Z     PASS  an allowance of nothing on a priced plan is a dash, not a zero
+2026-10-12T13:56:32.9410866Z     PASS  the included replies are printed
+2026-10-12T13:56:32.9412402Z     PASS  the overage rate is money plus its unit
+2026-10-12T13:56:32.9413961Z     PASS  a very large allowance reads as unlimited
+2026-10-12T13:56:32.9415525Z     PASS  a missing column is a dash rather than a zero or a NaN
+2026-10-12T13:56:32.9417371Z     PASS  no seat row on this tab, because the AI agent is not sold by the seat
+2026-10-12T13:56:32.9418986Z   --- the quoted column ---
+2026-10-12T13:56:32.9420730Z     PASS  a blank allowance on a quoted plan that HAS the capability is negotiated, not absent
+2026-10-12T13:56:32.9423358Z     PASS  an allowance for something the plan does not carry is a dash, not an offer to negotiate it
+2026-10-12T13:56:32.9426381Z     PASS  a record with nothing switched on offers to negotiate nothing at all
+2026-10-12T13:56:32.9428542Z     PASS  the guard is the flag on the record, so switching voice on is one flag and no code
+2026-10-12T13:56:32.9430782Z     PASS  a quoted plan with its own numbers prints them instead of "As agreed"
+2026-10-12T13:56:32.9432677Z     PASS  a rate finer than a cent is not rounded up to one
+2026-10-12T13:56:32.9434231Z     PASS  a quoted plan alone still shows its own flags
+2026-10-12T13:56:32.9436216Z     PASS  an unconfigured quoted plan standing alone has nothing to inherit and says so
+2026-10-12T13:56:32.9437990Z   --- a quoted column beside priced ones ---
+2026-10-12T13:56:32.9439643Z     PASS  the quoted column inherits every tick the priced plans have
+2026-10-12T13:56:32.9441947Z     PASS  it inherits from every plan below it, not only the one directly beneath
+2026-10-12T13:56:32.9443671Z     PASS  the quoted column is the fullest column
+2026-10-12T13:56:32.9445456Z     PASS  inheriting never takes a tick away from a priced column, nor adds one to it
+2026-10-12T13:56:32.9447506Z     PASS  a priced plan below a quoted one still inherits nothing
+2026-10-12T13:56:32.9448886Z   --- a gap stays a gap ---
+2026-10-12T13:56:32.9450263Z     PASS  all eight gaps are listed rather than quietly dropped
+2026-10-12T13:56:32.9452130Z     PASS  a gap is a dash in every column, the quoted one included
+2026-10-12T13:56:32.9454458Z     PASS  the omni-channel flags on the record cannot turn an AI gap into a tick
+2026-10-12T13:56:32.9456606Z     PASS  nothing on the AI tab claims a recording or a transcript of an AI call
+2026-10-12T13:56:32.9458215Z   --- what the section headers count ---
+2026-10-12T13:56:32.9460188Z     PASS  "have" counts the rows with something in them, "total" counts them all
+2026-10-12T13:56:32.9462032Z     PASS  a section that is mostly gaps says so honestly
+2026-10-12T13:56:32.9463313Z   --- the column heads ---
+2026-10-12T13:56:32.9464745Z     PASS  the quoted column is marked quoted and prints no price
+2026-10-12T13:56:32.9466608Z   --- what a plan sells as an add-on is the plan row's own list ---
+2026-10-12T13:56:32.9478138Z     PASS  the add-ons are a section of their own, last, named from the server's rows
+2026-10-12T13:56:32.9480559Z     PASS  a plan that includes it says Included
+2026-10-12T13:56:32.9482696Z     PASS  a plan that sells it prints that plan's price and unit, and the one-off fee under it
+2026-10-12T13:56:32.9485451Z     PASS  a plan that does not sell it gets a dash, explained by the plan - signed out, the server's sentence is not shown
+2026-10-12T13:56:32.9487802Z     PASS  signed in, the server's sentence follows the plan's wording
+2026-10-12T13:56:32.9489852Z     PASS  a NOT_AVAILABLE cell prints no price, though its entry carries the catalogue's
+2026-10-12T13:56:32.9492401Z     PASS  something not sold from the Add-ons screen says "Sold separately" and prints no price
+2026-10-12T13:56:32.9494412Z     PASS  a price that is not set says so, and prints no figure
+2026-10-12T13:56:32.9496121Z     PASS  a plan whose list leaves an add-on out does not offer it
+2026-10-12T13:56:32.9497815Z     PASS  the section counts its rows like any other
+2026-10-12T13:56:32.9499647Z     PASS  no add-on cell is a tick: a quoted column inherits capabilities, never a price
+2026-10-12T13:56:32.9501981Z     PASS  fax included by the provider is Included though the plan's FAX flag is off
+2026-10-12T13:56:32.9504146Z     PASS  fax taken off a plan is a dash though the plan's FAX flag is on
+2026-10-12T13:56:32.9506155Z     PASS  plan rows with no `addons`: no add-on section, and a sentence in its place
+2026-10-12T13:56:32.9508190Z     PASS  and no cell anywhere says "Add-on" from a list of the portal's
+2026-10-12T13:56:32.9510138Z     PASS  the rows that were only ever add-ons are gone from the feature sections
+2026-10-12T13:56:32.9511996Z     PASS  no feature row names an add-on any more
+2026-10-12T13:56:32.9513619Z     PASS  a feature row still ticks where the plan carries it
+2026-10-12T13:56:32.9515420Z     PASS  and is a dash where it does not
+2026-10-12T13:56:32.9517041Z     PASS  a quoted column with no list says "As agreed", like its other blanks
+2026-10-12T13:56:32.9518215Z 
+2026-10-12T13:56:32.9518672Z   56 passed, 0 failed
+2026-10-12T13:56:33.0041025Z   --- prices ---
+2026-10-12T13:56:33.0045680Z     PASS  monthly is the list price
+2026-10-12T13:56:33.0047122Z     PASS  annual is the discounted year per month
+2026-10-12T13:56:33.0048457Z     PASS  starter annual
+2026-10-12T13:56:33.0049455Z     PASS  basic is free
+2026-10-12T13:56:33.0050800Z     PASS  the broken ultimate record becomes a quote, both cycles
+2026-10-12T13:56:33.0052635Z     PASS  a year cheaper than a month is a quote
+2026-10-12T13:56:33.0054191Z     PASS  a DISCOUNTED year cheaper than a month is a quote too
+2026-10-12T13:56:33.0055744Z     PASS  a plain discounted year is still a price
+2026-10-12T13:56:33.0057152Z     PASS  no record at all is a quote
+2026-10-12T13:56:33.0058689Z     PASS  annual without a yearly price falls back to monthly billing
+2026-10-12T13:56:33.0060152Z     PASS  save up to 25%
+2026-10-12T13:56:33.0305772Z     PASS  money prints cents only when needed
+2026-10-12T13:56:33.0307089Z   --- words ---
+2026-10-12T13:56:33.0308004Z     PASS  seats
+2026-10-12T13:56:33.0309785Z     PASS  pro bullets say unlimited calling
+2026-10-12T13:56:33.0312619Z     PASS  starter bullets say the minutes and the number types
+2026-10-12T13:56:33.0315487Z     PASS  basic bullets say pay as you go
+2026-10-12T13:56:33.0318242Z     PASS  ultimate bullets say numbers and credit
+2026-10-12T13:56:33.0320584Z   --- order and badge ---
+2026-10-12T13:56:33.0322956Z     PASS  cheapest first, quote last
+2026-10-12T13:56:33.0324529Z     PASS  the trial plan is the popular one
+2026-10-12T13:56:33.0326028Z     PASS  without a trial the dearest priced plan is popular
+2026-10-12T13:56:33.0327920Z   --- the admin controls ---
+2026-10-12T13:56:33.0330503Z     PASS  a plan switched off the page is not listed
+2026-10-12T13:56:33.0333481Z     PASS  missing flag means shown
+2026-10-12T13:56:33.0336626Z     PASS  admin position wins, unpositioned go after, cheapest first among them
+2026-10-12T13:56:33.0339642Z     PASS  the admin badge beats the trial heuristic
+2026-10-12T13:56:33.0341965Z     PASS  admin bullets replace the written ones
+2026-10-12T13:56:33.0343929Z     PASS  the rung badge is dropped when the name already ends with it
+2026-10-12T13:56:33.0346875Z   --- buttons ---
+2026-10-12T13:56:33.0348748Z     PASS  new flow by default
+2026-10-12T13:56:33.0350848Z     PASS  old flow stays a backup
+2026-10-12T13:56:33.0352458Z     PASS  pro: buy now + 14 day trial into the new flow
+2026-10-12T13:56:33.0353861Z     PASS  starter: buy now, no trial, says so
+2026-10-12T13:56:33.0355106Z     PASS  basic: get started
+2026-10-12T13:56:33.0357591Z     PASS  quote: talk to sales through the older form
+2026-10-12T13:56:33.0360013Z     PASS  uuid is url-encoded
+2026-10-12T13:56:33.0362245Z   --- product lines ---
+2026-10-12T13:56:33.0364747Z     PASS  the four products keep our words
+2026-10-12T13:56:33.0367619Z     PASS  an unlabelled record is a business phone plan
+2026-10-12T13:56:33.0370268Z     PASS  the record's product wins
+2026-10-12T13:56:33.0373061Z     PASS  a slug opens a tab, in either spelling
+2026-10-12T13:56:33.0374699Z     PASS  only products with a visible plan get a tab
+2026-10-12T13:56:33.0376849Z     PASS  Contact centre is never a tab on the public page - existing companies keep it, new ones buy Support
+2026-10-12T13:56:33.0379519Z     PASS  once Support has a plan it takes the slot, and Contact centre leaves the page
+2026-10-12T13:56:33.0383032Z     PASS  a Support plan the admin hid does not make a tab
+2026-10-12T13:56:33.0386063Z     PASS  plans are grouped by product, rung first
+2026-10-12T13:56:33.0388889Z     PASS  one product at a time, in card order
+2026-10-12T13:56:33.0391479Z     PASS  the tab in the url wins
+2026-10-12T13:56:33.0393885Z     PASS  a planId deep link opens that plan's tab
+2026-10-12T13:56:33.0395942Z     PASS  a Contact centre link, by slug or by planId, lands on Support when Support is there
+2026-10-12T13:56:33.0401889Z     PASS  business phone by default, and the first tab there is one when there is no business plan
+2026-10-12T13:56:33.0405821Z     PASS  a tab asked for but empty falls back
+2026-10-12T13:56:33.0408705Z     PASS  the grid is as wide as the plans need, no wider
+2026-10-12T13:56:33.0411577Z     PASS  five plans go three and two, not four and one
+2026-10-12T13:56:33.0413494Z     PASS  a narrow screen is capped at two
+2026-10-12T13:56:33.0414760Z   --- the three billing models ---
+2026-10-12T13:56:33.0415950Z     PASS  per seat is the default
+2026-10-12T13:56:33.0418241Z     PASS  a quoted plan prints no price on either cycle
+2026-10-12T13:56:33.0421212Z     PASS  a quoted plan goes to the sales form
+2026-10-12T13:56:33.0423966Z     PASS  a pool plan buys like any other plan
+2026-10-12T13:56:33.0425668Z     PASS  a pool price is the pool, not a seat
+2026-10-12T13:56:33.0427069Z     PASS  a per-seat price says per seat
+2026-10-12T13:56:33.0428609Z     PASS  a quoted plan has no cadence to print
+2026-10-12T13:56:33.0431057Z     PASS  a pool says what it includes
+2026-10-12T13:56:33.0433883Z     PASS  the seat line never claims seats for a pool
+2026-10-12T13:56:33.0436817Z     PASS  a minimum only shows when it is more than one
+2026-10-12T13:56:33.0439531Z     PASS  the tier name comes off the record
+2026-10-12T13:56:33.0442747Z     PASS  the rung label is dropped when the name already carries it
+2026-10-12T13:56:33.0444853Z     PASS  a pool bullet is the company's, not per seat
+2026-10-12T13:56:33.0446501Z     PASS  a quoted card stays quiet and promises no ticks
+2026-10-12T13:56:33.0448093Z     PASS  a quoted plan is left out of the saving pill
+2026-10-12T13:56:33.0449423Z   --- the AI agent category ---
+2026-10-12T13:56:33.0451467Z     PASS  a quoted AI plan prints no price on either cycle
+2026-10-12T13:56:33.0455321Z     PASS  its only button is Talk to sales, and there is no trial beside it
+2026-10-12T13:56:33.0458612Z     PASS  it is sized rather than seat-capped
+2026-10-12T13:56:33.0462561Z     PASS  a lone quoted card gets no "Most popular" badge, because nothing is priced to compare it with
+2026-10-12T13:56:33.0465846Z     PASS  the category still opens from its own slug and its own tab
+2026-10-12T13:56:33.0468789Z     PASS  hiding the two priced AI plans leaves the quoted one as the whole category
+2026-10-12T13:56:33.0473413Z   --- the billing switch has to have something to switch ---
+2026-10-12T13:56:33.0476782Z     PASS  a tab with a priced plan keeps the switch
+2026-10-12T13:56:33.0479764Z     PASS  a tab of nothing but quoted cards does not draw one
+2026-10-12T13:56:33.0483103Z     PASS  nor does a tab of nothing at all, or one that is free either way
+2026-10-12T13:56:33.0484752Z     PASS  and the saving pill has nothing to be a saving on
+2026-10-12T13:56:33.0486164Z   --- what a quoted AI card says ---
+2026-10-12T13:56:33.0488719Z     PASS  the AI category has lines of its own, not the enterprise ones
+2026-10-12T13:56:33.0492135Z     PASS  a quoted plan in any other line keeps the three it had
+2026-10-12T13:56:33.0494678Z     PASS  no bullet promises a capability the runtime cannot honour today
+2026-10-12T13:56:33.0496579Z     PASS  no bullet prints a price, because the card has none
+2026-10-12T13:56:33.0499279Z     PASS  the metering is the promise, and it is the one we can keep
+2026-10-12T13:56:33.0502625Z     PASS  the admin can still overrule every line from the record
+2026-10-12T13:56:33.0505455Z   --- the copy under the tab strip ---
+2026-10-12T13:56:33.0507977Z     PASS  the AI blurb no longer says the agent answers calls
+2026-10-12T13:56:33.0510732Z     PASS  the other three blurbs are untouched
+2026-10-12T13:56:33.0512524Z     PASS  only the quoted category explains what replaces a price
+2026-10-12T13:56:33.0513529Z 
+2026-10-12T13:56:33.0513977Z   85 passed, 0 failed
+2026-10-12T13:56:33.0913401Z   --- the bundles under test ---
+2026-10-12T13:56:33.0921070Z     PASS  every bundle is newer than its source (if this fails, rerun the esbuild lines at the top of this file)
+2026-10-12T13:56:33.0924021Z   --- the rungs are commercial, not modes ---
+2026-10-12T13:56:33.0925406Z     PASS  the line exists and has three rungs
+2026-10-12T13:56:33.0927072Z     PASS  they are Essentials, Advanced, Premium, in that order
+2026-10-12T13:56:33.0928644Z     PASS  no rung is named after a dialling mode
+2026-10-12T13:56:33.0930827Z     PASS  the rungs match the contact centre ladder, so a visitor comparing the two lines compares like with like
+2026-10-12T13:56:33.0933640Z     PASS  the product is called Sales dialer, the same words the pricing page uses for the line
+2026-10-12T13:56:33.0935597Z   --- the modes survive as features inside the rungs ---
+2026-10-12T13:56:33.0937210Z     PASS  preview dialling is in Essentials
+2026-10-12T13:56:33.0938539Z     PASS  progressive dialling is in Advanced
+2026-10-12T13:56:33.0939859Z     PASS  predictive dialling is in Premium
+2026-10-12T13:56:33.0941874Z     PASS  each mode is named on exactly one rung, so nobody has to guess where it starts
+2026-10-12T13:56:33.0944119Z     PASS  the note tells a visitor the mode is a campaign setting rather than a plan
+2026-10-12T13:56:33.0945780Z   --- the rungs ladder upwards ---
+2026-10-12T13:56:33.0947218Z     PASS  Essentials sits on a Business phone Pro seat
+2026-10-12T13:56:33.0948833Z     PASS  Advanced builds on Essentials and Premium on Advanced
+2026-10-12T13:56:33.0950380Z     PASS  exactly one rung is the recommended one
+2026-10-12T13:56:33.0952111Z     PASS  the writing carries no seat floor: that is the record's
+2026-10-12T13:56:33.0953648Z   --- the commercial wording ---
+2026-10-12T13:56:33.0955233Z     PASS  this file invents no dialer price: no rung of the writing carries one
+2026-10-12T13:56:33.0957081Z     PASS  the note says the price is quoted, and on what
+2026-10-12T13:56:33.0958755Z     PASS  the note says a dialer seat carries a Business phone Pro seat
+2026-10-12T13:56:33.0960915Z     PASS  the note says the minutes are pooled, and the figure agrees with the line that prints it
+2026-10-12T13:56:33.0963560Z     PASS  the note keeps inbound answering on a Contact centre seat, not this one
+2026-10-12T13:56:33.0966024Z     PASS  the per-minute rates are outbound and inbound, and outbound is the dearer
+2026-10-12T13:56:33.0967844Z     PASS  an unanswered ring is stated to be free
+2026-10-12T13:56:33.0969190Z   --- readiness is honest ---
+2026-10-12T13:56:33.0970543Z     PASS  only voicemail drop is marked as still being built
+2026-10-12T13:56:33.0972125Z     PASS  every other line claims to work today
+2026-10-12T13:56:33.0973653Z   --- a record still carrying the old rung name ---
+2026-10-12T13:56:33.0975231Z     PASS  the catalogue records what each rung used to be called
+2026-10-12T13:56:33.0977268Z     PASS  the card keeps the name the record gives it, which is the name on the invoice
+2026-10-12T13:56:33.0979261Z     PASS  a "Preview" record gets the Essentials writing, word for word
+2026-10-12T13:56:33.0980699Z     PASS  so do the other two
+2026-10-12T13:56:33.0982321Z     PASS  the card is still keyed on the record, not on the catalogue
+2026-10-12T13:56:33.0984305Z     PASS  apart from its heading, an unrenamed ladder reads exactly like a renamed one
+2026-10-12T13:56:33.0986472Z     PASS  "everything in X" names the rung as this page has it, not as the file has it
+2026-10-12T13:56:33.0988397Z   --- an old name never outranks a name still in use ---
+2026-10-12T13:56:33.0990211Z     PASS  the record that says "Advanced" is the one that gets the Advanced writing
+2026-10-12T13:56:33.0992272Z     PASS  and the one still saying "Progressive" does not take it as well
+2026-10-12T13:56:33.0994380Z     PASS  no retired name anywhere in the catalogue collides with a name still in use
+2026-10-12T13:56:33.0996331Z     PASS  and no two rungs of one product claim the same retired name
+2026-10-12T13:56:33.0997997Z   --- ready whichever way the owner sets the switches ---
+2026-10-12T13:56:33.0999542Z     PASS  quoted records print no price at all
+2026-10-12T13:56:33.1001584Z     PASS  a quoted rung still states its seat floor, because a quote has one
+2026-10-12T13:56:33.1003874Z     PASS  switching a rung to per-seat prints the record's own figures, with no catalogue change
+2026-10-12T13:56:33.1006148Z     PASS  the writing on a priced rung is the same writing as on a quoted one
+2026-10-12T13:56:33.1007869Z     PASS  a mixed ladder keeps the quoted rung quoted
+2026-10-12T13:56:33.1009723Z     PASS  the yearly saving is worked out from the records, not from a flat guess
+2026-10-12T13:56:33.1011680Z   --- the launch switch is show_on_pricing, and nothing else ---
+2026-10-12T13:56:33.1013462Z     PASS  with the line switched off the pricing page has no dialer tab
+2026-10-12T13:56:33.1015391Z     PASS  with it switched on the tab appears, with all three rungs
+2026-10-12T13:56:33.1017407Z     PASS  switching on one rung shows that rung alone rather than a half-empty ladder
+2026-10-12T13:56:33.1019357Z     PASS  a quoted card sends the visitor to sales, not to checkout
+2026-10-12T13:56:33.1021175Z     PASS  and the line under the price says it is sized with you
+2026-10-12T13:56:33.1022159Z 
+2026-10-12T13:56:33.1022633Z   46 passed, 0 failed
+2026-10-12T13:56:33.1532339Z   --- the catalogue ladder ---
+2026-10-12T13:56:33.1535284Z     PASS  three rungs, in order
+2026-10-12T13:56:33.1537391Z     PASS  the rung names are bare rungs, not qualified plan names
+2026-10-12T13:56:33.1539425Z     PASS  Pro is the badged rung
+2026-10-12T13:56:33.1541520Z     PASS  each rung above the first names the one beneath it
+2026-10-12T13:56:33.1544113Z     PASS  the product keeps no note, so the pool fallback stays reachable
+2026-10-12T13:56:33.1548131Z     PASS  the quoted rung leads with how it is priced
+2026-10-12T13:56:33.1551926Z   --- the quoted rung ---
+2026-10-12T13:56:33.1555028Z     PASS  the writing carries no price, for this rung or any other
+2026-10-12T13:56:33.1558251Z     PASS  nor a seat floor
+2026-10-12T13:56:33.1561937Z     PASS  and the file keeps no flat annual discount to price a year with
+2026-10-12T13:56:33.1566579Z     PASS  Enterprise says what it adds, and repeats nothing from Pro
+2026-10-12T13:56:33.1570577Z     PASS  no rung repeats a feature label within itself
+2026-10-12T13:56:33.1576108Z     PASS  every Enterprise line is live or says it is coming
+2026-10-12T13:56:33.1579801Z     PASS  no Enterprise line quotes a figure
+2026-10-12T13:56:33.1583934Z     PASS  Enterprise adds identity, governance and paperwork over Pro
+2026-10-12T13:56:33.1588475Z   --- today: Enterprise is hidden ---
+2026-10-12T13:56:33.1591524Z     PASS  only the two shown rungs are drawn
+2026-10-12T13:56:33.1594759Z     PASS  both keep their written lines
+2026-10-12T13:56:33.1598205Z     PASS  Pro still names Standard beneath it
+2026-10-12T13:56:33.1601334Z   --- the moment Enterprise is revealed ---
+2026-10-12T13:56:33.1603482Z     PASS  three rungs, Enterprise last
+2026-10-12T13:56:33.1605638Z     PASS  the zero-cost record still prints no price
+2026-10-12T13:56:33.1607516Z     PASS  it picks up its written description
+2026-10-12T13:56:33.1609360Z     PASS  it picks up every written line
+2026-10-12T13:56:33.1611273Z     PASS  it names Pro beneath it
+2026-10-12T13:56:33.1613317Z     PASS  its seat floor comes off the record, not the file
+2026-10-12T13:56:33.1615383Z     PASS  a quoted rung is left out of the yearly saving
+2026-10-12T13:56:33.1617908Z   --- a blank tier column must not strip the editorial ---
+2026-10-12T13:56:33.1620003Z     PASS  the rung is still found from "product name + rung"
+2026-10-12T13:56:33.1622263Z     PASS  and every rung keeps its written lines
+2026-10-12T13:56:33.1624452Z     PASS  one piece of prose is never used on two rungs
+2026-10-12T13:56:33.1626366Z   --- the rung-3 collision ---
+2026-10-12T13:56:33.1628117Z     PASS  no collision while Professional is hidden
+2026-10-12T13:56:33.1630138Z     PASS  revealing both fires it
+2026-10-12T13:56:33.1631795Z     PASS  it names both plans
+2026-10-12T13:56:33.1633424Z     PASS  it says how to fix it
+2026-10-12T13:56:33.1636104Z     PASS  a retired plan is not on the ladder at all
+2026-10-12T13:56:33.1638347Z     PASS  a record with no show_on_pricing column counts, because a visitor sees it
+2026-10-12T13:56:33.1640788Z     PASS  the same rank in two different lines is not a collision
+2026-10-12T13:56:33.1643288Z     PASS  missing status means live
+2026-10-12T13:56:33.1645367Z     PASS  the whole legacy ladder revealed at once reports every clash
+2026-10-12T13:56:33.1646936Z 
+2026-10-12T13:56:33.1647577Z   36 passed, 0 failed
+2026-10-12T13:56:33.2305200Z TAP version 13
+2026-10-12T13:56:33.2325846Z # Subtest: DND true: persist and read back; keep unrelated rules
+2026-10-12T13:56:33.2333455Z ok 1 - DND true: persist and read back; keep unrelated rules
+2026-10-12T13:56:33.2337037Z   ---
+2026-10-12T13:56:33.2339396Z   duration_ms: 2.899947
+2026-10-12T13:56:33.2341919Z   type: 'test'
+2026-10-12T13:56:33.2344507Z   ...
+2026-10-12T13:56:33.2347800Z # Subtest: DND false: persist and read back; keep unrelated rules
+2026-10-12T13:56:33.2352727Z ok 2 - DND false: persist and read back; keep unrelated rules
+2026-10-12T13:56:33.2356160Z   ---
+2026-10-12T13:56:33.2358510Z   duration_ms: 0.401552
+2026-10-12T13:56:33.2361127Z   type: 'test'
+2026-10-12T13:56:33.2364104Z   ...
+2026-10-12T13:56:33.2366970Z # Subtest: failed write never reports success
+2026-10-12T13:56:33.2370670Z ok 3 - failed write never reports success
+2026-10-12T13:56:33.2373743Z   ---
+2026-10-12T13:56:33.2376340Z   duration_ms: 0.827723
+2026-10-12T13:56:33.2378967Z   type: 'test'
+2026-10-12T13:56:33.2381179Z   ...
+2026-10-12T13:56:33.2384559Z # Subtest: read-back mismatch never reports success
+2026-10-12T13:56:33.2388288Z ok 4 - read-back mismatch never reports success
+2026-10-12T13:56:33.2391452Z   ---
+2026-10-12T13:56:33.2394446Z   duration_ms: 0.440953
+2026-10-12T13:56:33.2396858Z   type: 'test'
+2026-10-12T13:56:33.2399322Z   ...
+2026-10-12T13:56:33.2402625Z # Subtest: missing user record cannot be overwritten
+2026-10-12T13:56:33.2406733Z ok 5 - missing user record cannot be overwritten
+2026-10-12T13:56:33.2409596Z   ---
+2026-10-12T13:56:33.2411908Z   duration_ms: 0.449127
+2026-10-12T13:56:33.2414686Z   type: 'test'
+2026-10-12T13:56:33.2416888Z   ...
+2026-10-12T13:56:33.2421345Z # Subtest: open dialer hides duplicate active call but retains waiting call
+2026-10-12T13:56:33.2426863Z ok 6 - open dialer hides duplicate active call but retains waiting call
+2026-10-12T13:56:33.2430249Z   ---
+2026-10-12T13:56:33.2432736Z   duration_ms: 0.264204
+2026-10-12T13:56:33.2435475Z   type: 'test'
+2026-10-12T13:56:33.2437774Z   ...
+2026-10-12T13:56:33.2440813Z # Subtest: closed dialer retains incoming answer banner
+2026-10-12T13:56:33.2445869Z ok 7 - closed dialer retains incoming answer banner
+2026-10-12T13:56:33.2448812Z   ---
+2026-10-12T13:56:33.2450982Z   duration_ms: 0.310578
+2026-10-12T13:56:33.2453512Z   type: 'test'
+2026-10-12T13:56:33.2456221Z   ...
+2026-10-12T13:56:33.2459600Z # Subtest: open dialer with unrelated active call keeps waiting alerts
+2026-10-12T13:56:33.2464469Z ok 8 - open dialer with unrelated active call keeps waiting alerts
+2026-10-12T13:56:33.2468169Z   ---
+2026-10-12T13:56:33.2470431Z   duration_ms: 0.288045
+2026-10-12T13:56:33.2473266Z   type: 'test'
+2026-10-12T13:56:33.2475921Z   ...
+2026-10-12T13:56:33.2478645Z # Subtest: no ringing sessions means no alert
+2026-10-12T13:56:33.2482230Z ok 9 - no ringing sessions means no alert
+2026-10-12T13:56:33.2485043Z   ---
+2026-10-12T13:56:33.2487738Z   duration_ms: 0.515012
+2026-10-12T13:56:33.2490233Z   type: 'test'
+2026-10-12T13:56:33.2492689Z   ...
+2026-10-12T13:56:33.2495165Z 1..9
+2026-10-12T13:56:33.2497220Z # tests 9
+2026-10-12T13:56:33.2499398Z # suites 0
+2026-10-12T13:56:33.2501547Z # pass 9
+2026-10-12T13:56:33.2504220Z # fail 0
+2026-10-12T13:56:33.2506491Z # cancelled 0
+2026-10-12T13:56:33.2508659Z # skipped 0
+2026-10-12T13:56:33.2511157Z # todo 0
+2026-10-12T13:56:33.2513559Z # duration_ms 25.794217
+2026-10-12T13:56:33.2996275Z person-profile-fields: 39 passed, 0 failed
+2026-10-12T13:56:33.3514259Z recording-policy: 35 passed, 0 failed
+2026-10-12T13:56:33.4050889Z conference-association: 5 passed, 0 failed
+2026-10-12T13:56:33.4668778Z console-wrapup-sessions: 9 passed, 0 failed
+2026-10-12T13:56:33.5207987Z console-live-session-groups: 6 passed, 0 failed
+2026-10-12T13:56:33.5776340Z office-contacts: 108 passed, 0 failed
+2026-10-12T13:56:33.5988206Z 
+2026-10-12T13:56:33.5990326Z   ...e-regressions-mRjtDT/tests/supervision-recording-policy.build.cjs  33.6kb
+2026-10-12T13:56:33.5991810Z 
+2026-10-12T13:56:33.5992828Z ⚡ Done in 10ms
+2026-10-12T13:56:33.6522631Z supervision-recording-policy: 72 passed, 0 failed
+2026-10-12T13:56:33.6678317Z 
+2026-10-12T13:56:33.6680879Z   ...mp/unified-core-regressions-mRjtDT/tests/fax-idempotency.build.cjs  3.2kb
+2026-10-12T13:56:33.6682974Z 
+2026-10-12T13:56:33.6683866Z ⚡ Done in 5ms
+2026-10-12T13:56:33.7223562Z fax-idempotency: 31 passed, 0 failed
+2026-10-12T13:56:33.7394925Z 
+2026-10-12T13:56:33.7514581Z   ...../tmp/unified-core-regressions-mRjtDT/tests/fax-thread.build.cjs  11.5kb
+2026-10-12T13:56:33.7516350Z 
+2026-10-12T13:56:33.7517444Z ⚡ Done in 5ms
+2026-10-12T13:56:33.7926072Z fax-thread: 107 passed, 0 failed
+2026-10-12T13:56:33.8082366Z 
+2026-10-12T13:56:33.8084282Z   ...core-regressions-mRjtDT/tests/conference-member-identity.build.cjs  2.1kb
+2026-10-12T13:56:33.8085820Z 
+2026-10-12T13:56:33.8753973Z ⚡ Done in 6ms
+2026-10-12T13:56:33.8756486Z Conference member names: directory, contacts, browser-phone legs and fallbacks pass.
+2026-10-12T13:56:33.8921047Z 
+2026-10-12T13:56:33.8922399Z   ...p/unified-core-regressions-mRjtDT/tests/phone-dnd-extras.build.cjs  7.5kb
+2026-10-12T13:56:33.8923157Z 
+2026-10-12T13:56:33.8923681Z ⚡ Done in 5ms
+2026-10-12T13:56:33.9441430Z phone-dnd-extras: 15 passed, 0 failed
+2026-10-12T13:56:33.9591162Z 
+2026-10-12T13:56:33.9593092Z   ..../tmp/unified-core-regressions-mRjtDT/tests/my-dnd-state.build.cjs  5.0kb
+2026-10-12T13:56:33.9594331Z 
+2026-10-12T13:56:33.9595208Z ⚡ Done in 6ms
+2026-10-12T13:56:34.0399418Z my-dnd-state: 17 passed, 0 failed
+2026-10-12T13:56:35.7951098Z TAP version 13
+2026-10-12T13:56:35.7982416Z # Subtest: the business phone tab shows its plans as cards and as columns
+2026-10-12T13:56:35.7988521Z ok 1 - the business phone tab shows its plans as cards and as columns
+2026-10-12T13:56:35.7991207Z   ---
+2026-10-12T13:56:35.7992680Z   duration_ms: 121.72918
+2026-10-12T13:56:35.7994118Z   type: 'test'
+2026-10-12T13:56:35.7994771Z   ...
+2026-10-12T13:56:35.7996072Z # Subtest: the tab a visitor lands on with no query string is business phone
+2026-10-12T13:56:35.7997927Z ok 2 - the tab a visitor lands on with no query string is business phone
+2026-10-12T13:56:35.7999106Z   ---
+2026-10-12T13:56:35.7999744Z   duration_ms: 126.019991
+2026-10-12T13:56:35.8000508Z   type: 'test'
+2026-10-12T13:56:35.8001179Z   ...
+2026-10-12T13:56:35.8002729Z # Subtest: every merchandised product line gets a tab that shows its own plans
+2026-10-12T13:56:35.8004695Z ok 3 - every merchandised product line gets a tab that shows its own plans
+2026-10-12T13:56:35.8005966Z   ---
+2026-10-12T13:56:35.8006634Z   duration_ms: 102.203463
+2026-10-12T13:56:35.8007384Z   type: 'test'
+2026-10-12T13:56:35.8008029Z   ...
+2026-10-12T13:56:35.8009459Z # Subtest: Contact centre is on no tab of the public page, with or without Support records
+2026-10-12T13:56:35.8011708Z ok 4 - Contact centre is on no tab of the public page, with or without Support records
+2026-10-12T13:56:35.8013054Z   ---
+2026-10-12T13:56:35.8013706Z   duration_ms: 64.955045
+2026-10-12T13:56:35.8014466Z   type: 'test'
+2026-10-12T13:56:35.8015151Z   ...
+2026-10-12T13:56:35.8016517Z # Subtest: once Support has a plan, it takes the slot and Contact centre is on no tab
+2026-10-12T13:56:35.8018559Z ok 5 - once Support has a plan, it takes the slot and Contact centre is on no tab
+2026-10-12T13:56:35.8019826Z   ---
+2026-10-12T13:56:35.8020500Z   duration_ms: 85.955975
+2026-10-12T13:56:35.8021261Z   type: 'test'
+2026-10-12T13:56:35.8022212Z   ...
+2026-10-12T13:56:35.8023409Z # Subtest: a deep link to one plan opens the tab that plan lives in
+2026-10-12T13:56:35.8025549Z ok 6 - a deep link to one plan opens the tab that plan lives in
+2026-10-12T13:56:35.8026633Z   ---
+2026-10-12T13:56:35.8027293Z   duration_ms: 6.83207
+2026-10-12T13:56:35.8028024Z   type: 'test'
+2026-10-12T13:56:35.8028659Z   ...
+2026-10-12T13:56:35.8029577Z # Subtest: a plan the admin hid is on no tab
+2026-10-12T13:56:35.8030738Z ok 7 - a plan the admin hid is on no tab
+2026-10-12T13:56:35.8031704Z   ---
+2026-10-12T13:56:35.8032379Z   duration_ms: 13.602665
+2026-10-12T13:56:35.8033137Z   type: 'test'
+2026-10-12T13:56:35.8033781Z   ...
+2026-10-12T13:56:35.8035045Z # Subtest: the quoted column head carries the action that replaces its price
+2026-10-12T13:56:35.8036945Z ok 8 - the quoted column head carries the action that replaces its price
+2026-10-12T13:56:35.8038140Z   ---
+2026-10-12T13:56:35.8038780Z   duration_ms: 10.926288
+2026-10-12T13:56:35.8039571Z   type: 'test'
+2026-10-12T13:56:35.8040220Z   ...
+2026-10-12T13:56:35.8041359Z # Subtest: an unconfigured quoted record is not a column of dashes
+2026-10-12T13:56:35.8043134Z ok 9 - an unconfigured quoted record is not a column of dashes
+2026-10-12T13:56:35.8044221Z   ---
+2026-10-12T13:56:35.8044856Z   duration_ms: 12.147398
+2026-10-12T13:56:35.8045610Z   type: 'test'
+2026-10-12T13:56:35.8046286Z   ...
+2026-10-12T13:56:35.8047588Z # Subtest: the quoted column never invents a capability no priced plan sells
+2026-10-12T13:56:35.8049480Z ok 10 - the quoted column never invents a capability no priced plan sells
+2026-10-12T13:56:35.8050715Z   ---
+2026-10-12T13:56:35.8051346Z   duration_ms: 13.652751
+2026-10-12T13:56:35.8052173Z   type: 'test'
+2026-10-12T13:56:35.8052838Z   ...
+2026-10-12T13:56:35.8054149Z # Subtest: a quoted plan inherits from the plans below it, never from one above
+2026-10-12T13:56:35.8056077Z ok 11 - a quoted plan inherits from the plans below it, never from one above
+2026-10-12T13:56:35.8057328Z   ---
+2026-10-12T13:56:35.8057959Z   duration_ms: 11.147543
+2026-10-12T13:56:35.8058708Z   type: 'test'
+2026-10-12T13:56:35.8059360Z   ...
+2026-10-12T13:56:35.8060683Z # Subtest: a seat minimum nobody has typed in says so rather than promising one
+2026-10-12T13:56:35.8062687Z ok 12 - a seat minimum nobody has typed in says so rather than promising one
+2026-10-12T13:56:35.8064243Z   ---
+2026-10-12T13:56:35.8064942Z   duration_ms: 10.916806
+2026-10-12T13:56:35.8065697Z   type: 'test'
+2026-10-12T13:56:35.8066336Z   ...
+2026-10-12T13:56:35.8067578Z # Subtest: a quoted record that does carry a seat minimum prints it
+2026-10-12T13:56:35.8069222Z ok 13 - a quoted record that does carry a seat minimum prints it
+2026-10-12T13:56:35.8070349Z   ---
+2026-10-12T13:56:35.8070987Z   duration_ms: 12.675343
+2026-10-12T13:56:35.8071807Z   type: 'test'
+2026-10-12T13:56:35.8072460Z   ...
+2026-10-12T13:56:35.8073871Z # Subtest: the priced columns are the same whether or not a quoted plan is beside them
+2026-10-12T13:56:35.8075970Z ok 14 - the priced columns are the same whether or not a quoted plan is beside them
+2026-10-12T13:56:35.8077271Z   ---
+2026-10-12T13:56:35.8077951Z   duration_ms: 21.063313
+2026-10-12T13:56:35.8078707Z   type: 'test'
+2026-10-12T13:56:35.8079346Z   ...
+2026-10-12T13:56:35.8081037Z # Subtest: a priced ladder with no quoted record still ends on an Enterprise rung, as a card and a column
+2026-10-12T13:56:35.8083673Z ok 15 - a priced ladder with no quoted record still ends on an Enterprise rung, as a card and a column
+2026-10-12T13:56:35.8085158Z   ---
+2026-10-12T13:56:35.8085821Z   duration_ms: 12.527882
+2026-10-12T13:56:35.8086577Z   type: 'test'
+2026-10-12T13:56:35.8087210Z   ...
+2026-10-12T13:56:35.8088929Z # Subtest: Enterprise is a Business phone rung only: Sell and Support stop at Premium, as the reference does
+2026-10-12T13:56:35.8091663Z ok 16 - Enterprise is a Business phone rung only: Sell and Support stop at Premium, as the reference does
+2026-10-12T13:56:35.8093193Z   ---
+2026-10-12T13:56:35.8093828Z   duration_ms: 32.266473
+2026-10-12T13:56:35.8094609Z   type: 'test'
+2026-10-12T13:56:35.8095236Z   ...
+2026-10-12T13:56:35.8097109Z # Subtest: the AI tab sells on a conversation: no plan cards, no price, and a way to talk to sales
+2026-10-12T13:56:35.8099456Z ok 17 - the AI tab sells on a conversation: no plan cards, no price, and a way to talk to sales
+2026-10-12T13:56:35.8100860Z   ---
+2026-10-12T13:56:35.8101489Z   duration_ms: 2.851469
+2026-10-12T13:56:35.8102353Z   type: 'test'
+2026-10-12T13:56:35.8102993Z   ...
+2026-10-12T13:56:35.8103993Z # Subtest: every class the AI band uses has a style rule
+2026-10-12T13:56:35.8105378Z ok 18 - every class the AI band uses has a style rule
+2026-10-12T13:56:35.8106384Z   ---
+2026-10-12T13:56:35.8107021Z   duration_ms: 1.357502
+2026-10-12T13:56:35.8107754Z   type: 'test'
+2026-10-12T13:56:35.8108431Z   ...
+2026-10-12T13:56:35.8109590Z # Subtest: the AI tab promises chat, never calls or live transcripts
+2026-10-12T13:56:35.8111258Z ok 19 - the AI tab promises chat, never calls or live transcripts
+2026-10-12T13:56:35.8112494Z   ---
+2026-10-12T13:56:35.8113131Z   duration_ms: 2.494238
+2026-10-12T13:56:35.8113886Z   type: 'test'
+2026-10-12T13:56:35.8114531Z   ...
+2026-10-12T13:56:35.8115753Z # Subtest: a quoted card asks for a conversation and a priced one sells
+2026-10-12T13:56:35.8117506Z ok 20 - a quoted card asks for a conversation and a priced one sells
+2026-10-12T13:56:35.8118648Z   ---
+2026-10-12T13:56:35.8119315Z   duration_ms: 10.106094
+2026-10-12T13:56:35.8120069Z   type: 'test'
+2026-10-12T13:56:35.8120708Z   ...
+2026-10-12T13:56:35.8122513Z # Subtest: four tabs, in order, when the list has a plan on each line: Business phone, Sell, Support, AI agents
+2026-10-12T13:56:35.8125117Z ok 21 - four tabs, in order, when the list has a plan on each line: Business phone, Sell, Support, AI agents
+2026-10-12T13:56:35.8126625Z   ---
+2026-10-12T13:56:35.8127291Z   duration_ms: 15.370948
+2026-10-12T13:56:35.8128047Z   type: 'test'
+2026-10-12T13:56:35.8128687Z   ...
+2026-10-12T13:56:35.8130170Z # Subtest: a line with no plan on the list has no tab, and the page prints no ladder of its own
+2026-10-12T13:56:35.8132520Z ok 22 - a line with no plan on the list has no tab, and the page prints no ladder of its own
+2026-10-12T13:56:35.8133880Z   ---
+2026-10-12T13:56:35.8134584Z   duration_ms: 106.564307
+2026-10-12T13:56:35.8135386Z   type: 'test'
+2026-10-12T13:56:35.8136378Z   ...
+2026-10-12T13:56:35.8137817Z # Subtest: hiding every plan of a line in the back office takes the line off the page
+2026-10-12T13:56:35.8139843Z ok 23 - hiding every plan of a line in the back office takes the line off the page
+2026-10-12T13:56:35.8141130Z   ---
+2026-10-12T13:56:35.8141818Z   duration_ms: 136.844991
+2026-10-12T13:56:35.8142566Z   type: 'test'
+2026-10-12T13:56:35.8143209Z   ...
+2026-10-12T13:56:35.8144308Z # Subtest: the source of the page holds no ladder to fall back on
+2026-10-12T13:56:35.8145883Z ok 24 - the source of the page holds no ladder to fall back on
+2026-10-12T13:56:35.8146960Z   ---
+2026-10-12T13:56:35.8147577Z   duration_ms: 1.294376
+2026-10-12T13:56:35.8148296Z   type: 'test'
+2026-10-12T13:56:35.8148937Z   ...
+2026-10-12T13:56:35.8150493Z # Subtest: the Sell comparison is the dialer's own rows, and climbs only where the records do
+2026-10-12T13:56:35.8152953Z ok 25 - the Sell comparison is the dialer's own rows, and climbs only where the records do
+2026-10-12T13:56:35.8154343Z   ---
+2026-10-12T13:56:35.8154968Z   duration_ms: 31.115245
+2026-10-12T13:56:35.8155708Z   type: 'test'
+2026-10-12T13:56:35.8156414Z   ...
+2026-10-12T13:56:35.8157554Z # Subtest: every Sell card promises only what its own column ticks
+2026-10-12T13:56:35.8159171Z ok 26 - every Sell card promises only what its own column ticks
+2026-10-12T13:56:35.8160269Z   ---
+2026-10-12T13:56:35.8160886Z   duration_ms: 30.248054
+2026-10-12T13:56:35.8161683Z   type: 'test'
+2026-10-12T13:56:35.8162312Z   ...
+2026-10-12T13:56:35.8163683Z # Subtest: a Sell record turns the campaign screens on for the team, not just the flag
+2026-10-12T13:56:35.8165792Z ok 27 - a Sell record turns the campaign screens on for the team, not just the flag
+2026-10-12T13:56:35.8167393Z   ---
+2026-10-12T13:56:35.8168039Z   duration_ms: 0.867989
+2026-10-12T13:56:35.8168753Z   type: 'test'
+2026-10-12T13:56:35.8169375Z   ...
+2026-10-12T13:56:35.8170589Z # Subtest: the page speaks our words: no retired names, no template copy
+2026-10-12T13:56:35.8172448Z ok 28 - the page speaks our words: no retired names, no template copy
+2026-10-12T13:56:35.8173589Z   ---
+2026-10-12T13:56:35.8174231Z   duration_ms: 141.282237
+2026-10-12T13:56:35.8174993Z   type: 'test'
+2026-10-12T13:56:35.8175620Z   ...
+2026-10-12T13:56:35.8177748Z # Subtest: once the records exist, placement is the reference's: Essentials self-serve, Advanced and Premium Talk to sales with the price
+2026-10-12T13:56:35.8181132Z ok 29 - once the records exist, placement is the reference's: Essentials self-serve, Advanced and Premium Talk to sales with the price
+2026-10-12T13:56:35.8183048Z   ---
+2026-10-12T13:56:35.8183671Z   duration_ms: 32.024564
+2026-10-12T13:56:35.8184431Z   type: 'test'
+2026-10-12T13:56:35.8185061Z   ...
+2026-10-12T13:56:35.8186504Z # Subtest: the Support description promises nothing its own comparison marks as missing
+2026-10-12T13:56:35.8188693Z ok 30 - the Support description promises nothing its own comparison marks as missing
+2026-10-12T13:56:35.8190030Z   ---
+2026-10-12T13:56:35.8190657Z   duration_ms: 9.780787
+2026-10-12T13:56:35.8191403Z   type: 'test'
+2026-10-12T13:56:35.8192106Z   ...
+2026-10-12T13:56:35.8193523Z # Subtest: the Support comparison is read from the flags the Support records carry
+2026-10-12T13:56:35.8195569Z ok 31 - the Support comparison is read from the flags the Support records carry
+2026-10-12T13:56:35.8196862Z   ---
+2026-10-12T13:56:35.8197482Z   duration_ms: 9.592621
+2026-10-12T13:56:35.8198201Z   type: 'test'
+2026-10-12T13:56:35.8198847Z   ...
+2026-10-12T13:56:35.8200083Z # Subtest: old ?product=contact-centre links still land on the Support tab
+2026-10-12T13:56:35.8202060Z ok 32 - old ?product=contact-centre links still land on the Support tab
+2026-10-12T13:56:35.8204223Z   ---
+2026-10-12T13:56:35.8205313Z   duration_ms: 24.691653
+2026-10-12T13:56:35.8206562Z   type: 'test'
+2026-10-12T13:56:35.8207569Z   ...
+2026-10-12T13:56:35.8209811Z # Subtest: the Sell tab shows the Sell plans on the list, whatever they are called
+2026-10-12T13:56:35.8213981Z ok 33 - the Sell tab shows the Sell plans on the list, whatever they are called
+2026-10-12T13:56:35.8216093Z   ---
+2026-10-12T13:56:35.8217171Z   duration_ms: 13.234872
+2026-10-12T13:56:35.8218436Z   type: 'test'
+2026-10-12T13:56:35.8219486Z   ...
+2026-10-12T13:56:35.8222163Z # Subtest: each plan column says how THAT plan is sold the add-on: included, its price, or not available
+2026-10-12T13:56:35.8226640Z ok 34 - each plan column says how THAT plan is sold the add-on: included, its price, or not available
+2026-10-12T13:56:35.8228286Z   ---
+2026-10-12T13:56:35.8228947Z   duration_ms: 14.140388
+2026-10-12T13:56:35.8229694Z   type: 'test'
+2026-10-12T13:56:35.8230320Z   ...
+2026-10-12T13:56:35.8231873Z # Subtest: `addons: null` on the plan rows is read like the old server: a sentence, no rows
+2026-10-12T13:56:35.8234047Z ok 35 - `addons: null` on the plan rows is read like the old server: a sentence, no rows
+2026-10-12T13:56:35.8235356Z   ---
+2026-10-12T13:56:35.8236001Z   duration_ms: 10.548594
+2026-10-12T13:56:35.8237245Z   type: 'test'
+2026-10-12T13:56:35.8238508Z   ...
+2026-10-12T13:56:35.8242254Z # Subtest: an add-on the plan rows do not list is not on the page, and nothing is called "Add-on" from a list of ours
+2026-10-12T13:56:35.8247962Z ok 36 - an add-on the plan rows do not list is not on the page, and nothing is called "Add-on" from a list of ours
+2026-10-12T13:56:35.8251078Z   ---
+2026-10-12T13:56:35.8252472Z   duration_ms: 11.313987
+2026-10-12T13:56:35.8253800Z   type: 'test'
+2026-10-12T13:56:35.8254685Z   ...
+2026-10-12T13:56:35.8257684Z # Subtest: plan rows with no add-on lists (the old server): a sentence, and no add-on row of ours
+2026-10-12T13:56:35.8262527Z ok 37 - plan rows with no add-on lists (the old server): a sentence, and no add-on row of ours
+2026-10-12T13:56:35.8265627Z   ---
+2026-10-12T13:56:35.8266385Z   duration_ms: 11.993064
+2026-10-12T13:56:35.8267169Z   type: 'test'
+2026-10-12T13:56:35.8267798Z   ...
+2026-10-12T13:56:35.8269499Z # Subtest: a quoted rung the page adds itself says "As agreed" for an add-on, not a price it was never given
+2026-10-12T13:56:35.8272231Z ok 38 - a quoted rung the page adds itself says "As agreed" for an add-on, not a price it was never given
+2026-10-12T13:56:35.8273721Z   ---
+2026-10-12T13:56:35.8274342Z   duration_ms: 11.430127
+2026-10-12T13:56:35.8275321Z   type: 'test'
+2026-10-12T13:56:35.8275976Z   ...
+2026-10-12T13:56:35.8277199Z # Subtest: a page with no plans says so instead of rendering an empty grid
+2026-10-12T13:56:35.8278989Z ok 39 - a page with no plans says so instead of rendering an empty grid
+2026-10-12T13:56:35.8280149Z   ---
+2026-10-12T13:56:35.8280765Z   duration_ms: 1.863979
+2026-10-12T13:56:35.8281485Z   type: 'test'
+2026-10-12T13:56:35.8282362Z   ...
+2026-10-12T13:56:35.8283003Z 1..39
+2026-10-12T13:56:35.8283575Z # tests 39
+2026-10-12T13:56:35.8284171Z # suites 0
+2026-10-12T13:56:35.8284926Z # pass 39
+2026-10-12T13:56:35.8285511Z # fail 0
+2026-10-12T13:56:35.8286369Z # cancelled 0
+2026-10-12T13:56:35.8287133Z # skipped 0
+2026-10-12T13:56:35.8288281Z # todo 0
+2026-10-12T13:56:35.8289514Z # duration_ms 1334.463991
+2026-10-12T13:56:35.9016360Z phone-panel-nonblocking: 30 passed, 0 failed
+2026-10-12T13:56:35.9521515Z phone-wrapup-notes-route: 9 passed, 0 failed
+2026-10-12T13:56:36.0035466Z phone-socket-control-confirmation: 17 passed, 0 failed
+2026-10-12T13:56:36.0580340Z Dialpad control failure and server hangup regression checks passed.
+2026-10-12T13:56:36.1432657Z intl-credit-message: 403 credit reason and unchanged codes all pass.
+2026-10-12T13:56:36.1629821Z 
+2026-10-12T13:56:36.1631363Z   ...d-core-regressions-mRjtDT/tests/pending-number-purchases.build.cjs  4.9kb
+2026-10-12T13:56:36.1632296Z 
+2026-10-12T13:56:36.1633198Z ⚡ Done in 6ms
+2026-10-12T13:56:36.2220428Z 44 passed, 0 failed
+2026-10-12T13:56:36.2371308Z 
+2026-10-12T13:56:36.2373085Z   ...../../tmp/unified-core-regressions-mRjtDT/tests/sign-out.build.cjs  2.0kb
+2026-10-12T13:56:36.2373864Z 
+2026-10-12T13:56:36.2374502Z ⚡ Done in 6ms
+2026-10-12T13:56:36.4748510Z sign-out: 19 passed, 0 failed
+2026-10-12T13:56:36.4947730Z 
+2026-10-12T13:56:36.4949638Z   .../../../tmp/unified-core-regressions-mRjtDT/tests/addons.build.cjs  20.3kb
+2026-10-12T13:56:36.4950835Z 
+2026-10-12T13:56:36.4951703Z ⚡ Done in 10ms
+2026-10-12T13:56:36.6070144Z 
+2026-10-12T13:56:36.6071446Z 162 passed, 0 failed
+2026-10-12T13:56:36.6208413Z 
+2026-10-12T13:56:36.6210315Z   ...tmp/unified-core-regressions-mRjtDT/tests/addon-purchase.build.cjs  7.5kb
+2026-10-12T13:56:36.6211162Z 
+2026-10-12T13:56:36.6211998Z ⚡ Done in 5ms
+2026-10-12T13:56:37.0209345Z 
+2026-10-12T13:56:37.0211170Z addon-purchase: 42 passed, 0 failed
+2026-10-12T13:56:37.0492098Z 
+2026-10-12T13:56:37.0495086Z   .../unified-core-regressions-mRjtDT/tests/fax-line-capacity.build.cjs  2.7kb
+2026-10-12T13:56:37.0496523Z 
+2026-10-12T13:56:37.0497290Z ⚡ Done in 5ms
+2026-10-12T13:56:37.1005789Z 23 passed, 0 failed
+2026-10-12T13:56:37.1160232Z 
+2026-10-12T13:56:37.1162815Z   ..../tmp/unified-core-regressions-mRjtDT/tests/fax-licence.build.cjs  10.8kb
+2026-10-12T13:56:37.1164777Z 
+2026-10-12T13:56:37.1165549Z ⚡ Done in 6ms
+2026-10-12T13:56:37.1935486Z 91 passed, 0 failed
+2026-10-12T13:56:37.2122607Z 
+2026-10-12T13:56:37.2124104Z   ..../tmp/unified-core-regressions-mRjtDT/tests/fax-billing.build.cjs  10.7kb
+2026-10-12T13:56:37.2125285Z 
+2026-10-12T13:56:37.2126190Z ⚡ Done in 7ms
+2026-10-12T13:56:37.2923360Z 87 passed, 0 failed
+2026-10-12T13:56:37.3103057Z 
+2026-10-12T13:56:37.3104450Z   ...../tmp/unified-core-regressions-mRjtDT/tests/fax-arrival.build.cjs  5.5kb
+2026-10-12T13:56:37.3105765Z 
+2026-10-12T13:56:37.3106474Z ⚡ Done in 8ms
+2026-10-12T13:56:37.3602944Z fax-arrival: 55 passed, 0 failed
+2026-10-12T13:56:37.3791469Z 

@@ -54,6 +54,13 @@ const greetingSidebarArr = (features: any): GreetingSidebarItem[] => {
       type: 'normal',
       icon: 'VoicemailborderIcon',
     },
+    {
+      title: 'Call Park',
+      path: '/reports/call-park',
+      value: 'call-park',
+      type: 'normal',
+      icon: 'ParkIcon',
+    },
     // {
     //   title: 'Call Recording',
     //   path: '/reports/call-recording',

@@ -3,6 +3,8 @@ import { useUser } from '@/hooks/use-user';
 import DialpadTranscriptManager from '@/components/dialpad/components/dialpad-transcript-manager';
 import { ConsoleIconSprite, Ic, type ConsoleIconName } from './icons';
 import CallListColumn, { type ConsoleCallRow, type ConsoleLogSource } from './call-list-column';
+import ParkedCallsList from './parked-calls-list';
+import { useSocketEvents } from '@/hooks/use-socket-events';
 import StageColumn from './stage-column';
 import PanelColumn from './panel-column';
 import CallRecord from './call-record';
@@ -19,14 +21,16 @@ import './console-redesign.css';
 
 /* The dialer card's tabs, after the phone prototype. Keypad and Active Call
    are two views of the one stage; History, Recordings and Voicemails are the
-   call log's three sources. */
-type LeftTab = 'keypad' | 'active' | 'history' | 'recordings' | 'voicemails';
+   call log's three sources. Parked is the company's park lot, kept with the
+   phone as in Dialpad's line inbox. */
+type LeftTab = 'keypad' | 'active' | 'history' | 'recordings' | 'voicemails' | 'parked';
 const LEFT_TABS: { id: LeftTab; label: string; icon: ConsoleIconName; source?: ConsoleLogSource }[] = [
   { id: 'keypad', label: 'Keypad', icon: 'grid' },
   { id: 'active', label: 'Active Call', icon: 'phone' },
   { id: 'history', label: 'History', icon: 'clock', source: 'call' },
   { id: 'recordings', label: 'Recordings', icon: 'rec', source: 'recording' },
   { id: 'voicemails', label: 'Voicemails', icon: 'vm', source: 'voicemail' },
+  { id: 'parked', label: 'Parked', icon: 'park' },
 ];
 const RECORD_LABEL: Record<ConsoleLogSource, string> = {
   call: 'Call details',
@@ -60,7 +64,14 @@ const PhoneConsole = () => {
      shows a leg from the group you just left. */
   const [selectedLeg, setSelectedLeg] = useState<any>(null);
   const [logSource, setLogSource] = useState<ConsoleLogSource>('call');
-  const [leftTab, setLeftTab] = useState<LeftTab>(() => (state === 'idle' ? 'keypad' : 'active'));
+  const [leftTab, setLeftTab] = useState<LeftTab>(() =>
+    new URLSearchParams(window.location.search).get('view') === 'parked'
+      ? 'parked'
+      : state === 'idle'
+        ? 'keypad'
+        : 'active',
+  );
+  const { socketEventsManager } = useSocketEvents();
   /* Which of the stage's two views was last on screen. The stage stays
      mounted under every tab, so a park, merge or transfer in flight is not
      lost when the agent looks at History mid-call. */
@@ -142,6 +153,7 @@ const PhoneConsole = () => {
 
   const liveCall = state !== 'idle';
   const listTab = leftTab === 'history' || leftTab === 'recordings' || leftTab === 'voicemails';
+  const parkedTab = leftTab === 'parked';
   const tabs = LEFT_TABS.filter((t) => t.id !== 'recordings' || canSeeRecordings);
 
   return (
@@ -172,8 +184,8 @@ const PhoneConsole = () => {
               </button>
             ))}
           </div>
-          <div className={`pc-tabbody${listTab ? ' is-list' : ''}`}>
-            <div className="pc-pane" hidden={listTab}>
+          <div className={`pc-tabbody${listTab || parkedTab ? ' is-list' : ''}`}>
+            <div className="pc-pane" hidden={listTab || parkedTab}>
               <StageColumn
                 state={state}
                 session={session}
@@ -188,6 +200,14 @@ const PhoneConsole = () => {
                 onShowKeypad={() => setLeftTab('keypad')}
                 onShowActive={() => setLeftTab('active')}
               />
+            </div>
+            <div className="pc-pane" hidden={!parkedTab}>
+              {parkedTab ? (
+                <ParkedCallsList
+                  socketEventsManager={socketEventsManager}
+                  ownExtension={String(user?.user_info?.extension || '').trim()}
+                />
+              ) : null}
             </div>
             <div className="pc-pane" hidden={!listTab}>
               <CallListColumn

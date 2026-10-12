@@ -114,10 +114,11 @@ test.describe('Admin › People › access screens', () => {
     await expect.poll(() => toasts(page)).toContain('Admin scope saved.');
     await expect(page.getByTestId('admin-scope-editor')).toHaveCount(0);
 
-    /* The office list is not stored by the live server: shown, never saved. */
-    const offices = page.getByTestId('office-scope-card');
-    await expect(offices.getByText(/does not store or read it yet/)).toBeVisible();
-    await expect(offices.getByRole('button', { name: 'Change which offices Ken Thompson covers' })).toBeDisabled();
+    /* The office view is read from the same saved scopes: no "soon", and its
+       Change opens the editor that saves. */
+    const offices = page.getByTestId('office-coverage-card');
+    await expect(offices).toBeVisible();
+    await expect(offices.getByRole('button', { name: 'Change which offices Ken Thompson covers' })).toBeEnabled();
   });
 
   test('authentication: domains are checked, saved into the security section, and a token is shown once', async ({ page }) => {

@@ -499,14 +499,6 @@
 .cx-dial .cx-dial-chipf.warn svg {
   color: var(--cxd-warn);
 }
-.cx-dial .cx-dial-chipf.ok {
-  background: var(--cxd-ok-bg);
-  border-color: transparent;
-  color: var(--cxd-ok);
-}
-.cx-dial .cx-dial-chipf.ok svg {
-  color: var(--cxd-ok);
-}
 .cx-dial .cx-dial-cpfields {
   flex: 1 1 auto;
   min-height: 0;
@@ -1148,12 +1140,8 @@
 .cx-dial .cx-dial-cols:has(.cx-dial-incall) {
   grid-template-rows: auto auto minmax(0, 1fr) auto auto;
 }
-/* 12 Oct 2026: the panel keeps at least 300px and the customer card gives up
-   the rest (it scrolls), so Transfer and Add are not squeezed down to their
-   Back button on a 1366x615 laptop. Where there is room the card keeps its
-   full height, as before. */
 .cx-dial .cx-dial-cols:has(.cx-dial-incall.has-panel) {
-  grid-template-rows: auto auto minmax(0, max-content) minmax(300px, 1fr) auto;
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
 }
 .cx-dial .cx-dial-cols:has(.cx-dial-incall) .cx-dial-ov {
   display: flex;
@@ -1423,40 +1411,6 @@
   }
 }
 
-/* ---- 12 Oct 2026: Park, and two calls at once ---- */
-
-/* The Call Park panel (the console's, lent to the dock's Park key) floats
-   over the right-hand column as it does on /phone, kept inside that column's
-   edges so it never covers End call. */
-.cx-dial .cx-dial-park .console-park-panel {
-  top: 66px;
-  right: 8px;
-  width: 404px;
-  max-height: calc(100vh - 82px);
-}
-@media (min-width: 1600px) {
-  .cx-dial .cx-dial-park .console-park-panel {
-    width: 420px;
-  }
-}
-@media (max-width: 1320px) {
-  .cx-dial .cx-dial-park .console-park-panel {
-    width: 344px;
-  }
-}
-@media (max-width: 1100px) {
-  .cx-dial .cx-dial-park .console-park-panel {
-    right: 16px;
-    width: min(420px, calc(100vw - 32px));
-  }
-}
-/* With two calls up, the list under the stage (both calls, swap, hang up
-   one, merge) says everything the session picker above it said, so the
-   picker steps aside and the customer card keeps some room. */
-.cx-dial .cx-dial-cols:has(.cx-dial-cip > *) .cx-dial-pass > .cx-dial-switch {
-  display: none;
-}
-
 /* ---- 9 Oct 2026, round 2: the stage as the prototype draws it ---- */
 
 /* During a call the customer card is as tall as what it says - the stage
@@ -1498,10 +1452,6 @@
 }
 .cx-dial .cx-dial-cpfields > div > section > div > div > p:first-child {
   width: 96px;
-}
-/* A note is a sentence, not a label: it takes the row's whole width. */
-.cx-dial .cx-dial-cpfields > div > section.cx-dial-notes > div > div > p:first-child {
-  width: auto;
 }
 @media (max-width: 1320px) {
   .cx-dial .cx-dial-cpfields > div {
@@ -1880,10 +1830,6 @@
   background: var(--cxd-surface-2);
   font-size: 12.5px;
   color: var(--cxd-ink-2);
-}
-.cx-dial .cx-dial-cplast b {
-  font-weight: 700;
-  color: var(--cxd-ink);
 }
 .cx-dial .cx-dial-cplast svg {
   width: 14px;
@@ -2901,162 +2847,4 @@
    drawn twice. */
 .cx-dial .cx-dial-cols:has(.cx-dial-wrap) .cx-dial-pass > .cx-dial-pv {
   display: none;
-}
-
-/* Preview: the campaign's other waiting leads under the agent's own, read-only
-   (the prototype's "Up next" list; the server hands them out one at a time). */
-.cx-dial .cx-dial-qh.cx-dial-qh-sub {
-  margin-top: 14px;
-}
-.cx-dial .cx-dial-qhint {
-  font-size: 11.5px;
-  color: var(--cxd-ink-4);
-  margin: -2px 4px 9px;
-}
-.cx-dial .cx-dial-ln.cx-dial-ln-wait {
-  opacity: 1;
-  background: var(--cxd-surface-2);
-  cursor: default;
-}
-.cx-dial .cx-dial-ln.cx-dial-ln-wait .cx-dial-lnt b {
-  color: var(--cxd-ink-2);
-}
-
-/* ---- wrap-up: the prototype's "Put this number on do-not-call" box ---- */
-/* a segment of the wrap-up card, between the outcomes and the note */
-.cx-dial .cx-dial-wrap-dnc {
-  order: 1;
-  flex: none;
-}
-.cx-dial .cx-dial-wrap > .cx-dial-wrap-dnc {
-  margin: 0 12px;
-  padding: 0 14px 4px;
-  background: var(--cxd-surface);
-  border-left: 1px solid var(--cxd-line);
-  border-right: 1px solid var(--cxd-line);
-}
-.cx-dial .cx-dial-dncbox {
-  margin: 4px 0;
-  border: 1px solid var(--cxd-line);
-  border-radius: 12px;
-  background: var(--cxd-surface-2);
-  overflow: hidden;
-}
-.cx-dial .cx-dial-dncbox.on {
-  border-color: #f3c9c9;
-  background: var(--cxd-bad-bg);
-}
-.cx-dial .cx-dial-dnch {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  padding: 10px 12px;
-}
-.cx-dial .cx-dial-dncic {
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
-  background: var(--cxd-surface);
-  color: var(--cxd-ink-3);
-  display: grid;
-  place-items: center;
-  flex: none;
-}
-.cx-dial .cx-dial-dncic svg {
-  width: 16px;
-  height: 16px;
-}
-.cx-dial .cx-dial-dncbox.on .cx-dial-dncic {
-  color: var(--cxd-bad);
-}
-.cx-dial .cx-dial-dnch b {
-  display: block;
-  font-size: 13.5px;
-  color: var(--cxd-ink);
-}
-.cx-dial .cx-dial-dnch span {
-  font-size: 12px;
-  color: var(--cxd-ink-3);
-}
-.cx-dial .cx-dial-tog {
-  width: 44px;
-  height: 25px;
-  border-radius: 99px;
-  background: var(--cxd-line-strong);
-  border: 0;
-  position: relative;
-  flex: none;
-  cursor: pointer;
-}
-.cx-dial .cx-dial-tog::after {
-  content: '';
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 19px;
-  height: 19px;
-  border-radius: 50%;
-  background: #fff;
-  transition: left 0.15s;
-}
-.cx-dial .cx-dial-tog[aria-pressed='true'] {
-  background: var(--cxd-bad);
-}
-.cx-dial .cx-dial-tog[aria-pressed='true']::after {
-  left: 22px;
-}
-.cx-dial .cx-dial-tog:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-.cx-dial .cx-dial-dncbody {
-  border-top: 1px solid #f3c9c9;
-  padding: 10px 12px;
-}
-.cx-dial .cx-dial-dncwhyh {
-  margin: 0 0 6px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--cxd-ink-3);
-}
-.cx-dial .cx-dial-dncwhyh span {
-  color: var(--cxd-bad);
-  text-transform: none;
-  letter-spacing: 0;
-}
-.cx-dial .cx-dial-dncwhy {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 8px;
-}
-.cx-dial .cx-dial-dncwhy button {
-  border: 1.5px solid var(--cxd-line-strong);
-  border-radius: 9px;
-  background: var(--cxd-surface);
-  padding: 5px 10px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--cxd-ink-2);
-}
-.cx-dial .cx-dial-dncwhy button[aria-pressed='true'] {
-  border-color: var(--cxd-bad);
-  color: var(--cxd-bad);
-}
-.cx-dial .cx-dial-dncnote {
-  margin: 0;
-  font-size: 12px;
-  color: var(--cxd-ink-3);
-}
-.cx-dial .cx-dial-dncnote b {
-  color: var(--cxd-ink-2);
-  font-family: var(--cxd-mono);
-}
-.cx-dial .cx-dial-dncerr {
-  margin: 6px 0 0;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--cxd-bad);
 }
