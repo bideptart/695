@@ -1851,10 +1851,11 @@ export const getRoleModelCapability = () => {
   } as CustomAxiosRequestConfig);
 };
 
-export const listDeletedMembers = () => {
+export const listDeletedMembers = (body?: { admin_view?: boolean }) => {
   return apiClient({
     method: routes.LIST_DELETED_MEMBERS.METHOD,
     url: routes.LIST_DELETED_MEMBERS.URL,
+    ...(body ? { data: body } : {}),
   });
 };
 

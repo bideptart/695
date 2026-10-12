@@ -74,7 +74,7 @@ test('neither card says "soon", and the note says what the server refuses', asyn
   await expect(offices).toBeVisible();
   await expect(page.getByText(/coming soon/i)).toHaveCount(0);
   await expect(who.getByText(/set to refuse/)).toBeVisible();
-  await expect(who.getByText(/extension or manager is still only written down/)).toBeVisible();
+  await expect(who.getByText(/People screen lists only the people they cover/)).toBeVisible();
   await shot(page, 'admin-scope-page');
 });
 
