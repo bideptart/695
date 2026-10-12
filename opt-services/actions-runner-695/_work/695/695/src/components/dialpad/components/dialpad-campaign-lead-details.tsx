@@ -26,6 +26,10 @@ type LeadLike = Record<string, any> | null | undefined;
 type DialpadCampaignLeadDetailsProps = {
   lead: LeadLike;
   activeSession: DialpadSession | null;
+  /* The contact the lead was made from (use-campaign-lead-contact), when it
+     has been read: the person's title, company, every number, website,
+     address and handles live there, not on the lead row. */
+  contact?: Record<string, any> | null;
 };
 
 /**
@@ -76,6 +80,15 @@ const readableDate = (value: any) => {
   });
 };
 
+/** A stored day (a birthday) as "12 Mar 1990", or nothing. */
+const readableDay = (value: any) => {
+  const raw = text(value);
+  if (!raw) return '';
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) return '';
+  return parsed.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+};
+
 /** Seconds as m:ss. The campaign record stores talk time as a plain number. */
 const readableDuration = (value: any) => {
   const seconds = Number(text(value));
@@ -115,6 +128,50 @@ const readableStatus = (value: any) => {
   return raw.replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase());
 };
 
+/* "Mobile" from "mobile"; nothing from nothing. */
+const labelWord = (value: any) => {
+  const raw = text(value);
+  return raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : '';
+};
+
+/* The address as one line, in the order it is written on an envelope. The
+   country is stored either as a bare name or as an object with one. */
+const addressLine = (address: any): string => {
+  if (!address || typeof address !== 'object') return text(address);
+  const one = Array.isArray(address) ? address[0] : address;
+  if (!one || typeof one !== 'object') return '';
+  const country = typeof one.country === 'object' && one.country
+    ? text(one.country.name) || text(one.country.label) || text(one.country.value)
+    : text(one.country);
+  return [one.street, one.line1, one.line2, one.city, one.state, one.zipcode || one.zip, country]
+    .map(text)
+    .filter(Boolean)
+    .join(', ');
+};
+
+/* Every number on the contact, the dialled one first, each with its label. */
+const contactNumbers = (contact: Record<string, any> | null | undefined, dialled: string) => {
+  const out: Array<{ label: string; value: string }> = [];
+  const seen = new Set<string>();
+  const add = (number: any, label: string) => {
+    const raw = text(number);
+    const key = raw.replace(/\D/g, '');
+    if (!raw || !key || seen.has(key)) return;
+    seen.add(key);
+    out.push({ label, value: formatPhoneNumber(raw) || raw });
+  };
+  const dialledKey = String(dialled || '').replace(/\D/g, '');
+  add(dialled, 'Calling');
+  add(contact?.contact?.phone ?? contact?.phone, 'Main');
+  const extras = Array.isArray(contact?.contact?.phones) ? contact?.contact?.phones : [];
+  for (const extra of extras) {
+    add(extra?.number, labelWord(extra?.label) || labelWord(extra?.type) || 'Other');
+  }
+  /* Only one number in all: it is the one being called, and the stage head
+     already shows it - a lone "Calling" row would say it twice. */
+  return out.length > 1 || !dialledKey ? out : [];
+};
+
 /* The file's other columns (fields), shown as they were imported. */
 const ImportedFields = ({ fields }: { fields: Record<string, unknown> | null | undefined }) => {
   const entries = Object.entries(fields || {}).filter(([k, v]) => k && String(v ?? '').trim());
@@ -138,8 +195,16 @@ const Row = ({ label, value }: { label: string; value: string }) => (
   </div>
 );
 
-const Section = ({ title, children }: { title: string; children: React.ReactNode }) => (
-  <section className="mt-3 first:mt-0">
+const Section = ({
+  title,
+  children,
+  className = '',
+}: {
+  title: string;
+  children: React.ReactNode;
+  className?: string;
+}) => (
+  <section className={`mt-3 first:mt-0${className ? ` ${className}` : ''}`}>
     <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#5a7396]">{title}</p>
     <div className="mt-1 rounded-xl border border-ucass-active-bg bg-white px-3 py-1">
       {children}
@@ -147,7 +212,7 @@ const Section = ({ title, children }: { title: string; children: React.ReactNode
   </section>
 );
 
-const DialpadCampaignLeadDetails = ({ lead, activeSession }: DialpadCampaignLeadDetailsProps) => {
+const DialpadCampaignLeadDetails = ({ lead, activeSession, contact = null }: DialpadCampaignLeadDetailsProps) => {
   const record: Record<string, any> = useMemo(() => (lead && typeof lead === 'object' ? lead : {}), [lead]);
 
   const name = text(record.contactName) || text(record.name);
@@ -160,13 +225,33 @@ const DialpadCampaignLeadDetails = ({ lead, activeSession }: DialpadCampaignLead
     const push = (label: string, value: string) => {
       if (value) rows.push({ label, value });
     };
-    push('Email', text(record.contactEmail));
+    const profile = (contact?.profile && typeof contact.profile === 'object' ? contact.profile : {}) as Record<string, any>;
+    push('Title', text(profile.title) || text(contact?.title));
+    push(
+      'Company',
+      text(record.company) ||
+        text(record.organisation) ||
+        text(record.organization) ||
+        text(profile.company) ||
+        text(contact?.company),
+    );
+    for (const n of contactNumbers(contact, rawNumber)) push(n.label, n.value);
+    push('Email', text(record.contactEmail) || text(contact?.contact?.email) || text(contact?.email));
     push('Number type', text(record.contactNumberType));
-    push('Company', text(record.company) || text(record.organisation) || text(record.organization));
-    push('Source', text(record.source));
+    push('Website', text(profile.webpage) || text(contact?.contact?.webpage));
+    push('Address', addressLine(contact?.address));
+    push('Born', readableDay(profile.dob));
+    const social = contact?.social && typeof contact.social === 'object' && !Array.isArray(contact.social)
+      ? (contact.social as Record<string, any>)
+      : {};
+    for (const [site, handle] of Object.entries(social)) push(labelWord(site), text(handle));
+    const tag = text(contact?.tag).toUpperCase();
+    push('Tag', contact?.is_vip || tag === 'VIP' ? 'VIP' : contact?.is_blocked || tag === 'BLOCK' ? 'Blocked' : '');
+    push('Source', text(record.source) || text(contact?.source));
+    push('Owner', text(record.ownerExtension) ? `Extension ${text(record.ownerExtension)}` : '');
     push('Called from', text(record.didNumber) ? formatPhoneNumber(text(record.didNumber)) || text(record.didNumber) : '');
     return rows;
-  }, [record]);
+  }, [contact, rawNumber, record]);
 
   const progress = useMemo(() => {
     const rows: Array<{ label: string; value: string }> = [];
@@ -223,7 +308,11 @@ const DialpadCampaignLeadDetails = ({ lead, activeSession }: DialpadCampaignLead
       .filter((entry: { body: string }) => Boolean(entry.body));
   }, [record.notes]);
   const singleNote = text(record.note);
-  const isDnc = record.isDnc === true || text(record.isDnc) === '1';
+  const isDnc =
+    record.isDnc === true ||
+    text(record.isDnc) === '1' ||
+    contact?.is_dnc === true ||
+    text(contact?.tag).toUpperCase() === 'DNC';
 
   /* What earlier calls filled into the script's questions, kept on the lead.
      Read-only here: answers are given on a call, in the script itself. */
@@ -289,7 +378,7 @@ const DialpadCampaignLeadDetails = ({ lead, activeSession }: DialpadCampaignLead
       <ImportedFields fields={(lead as any)?.fields} />
 
       {noteEntries.length || singleNote ? (
-        <Section title="Notes">
+        <Section title="Notes" className="cx-dial-notes">
           {noteEntries.map((entry, index) => (
             <div
               key={`${entry.who}-${index}`}

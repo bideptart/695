@@ -16,6 +16,7 @@ import {
   PauseCircle,
   PlayCircle,
   Sparkles,
+  SquareParking,
   UserPlus,
   Volume2,
   VolumeX,
@@ -28,6 +29,9 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNo
    same on every page as it does on /phone. Lazy, so its stylesheet is fetched
    the first time Add is pressed rather than on every page the overlay sits on. */
 const AddParticipantEmbed = lazy(() => import('@/pages/phone/console/add-participant-embed'));
+/* The console's Call Park panel, lent the same way for the campaign call
+   screen's Park key; it parks exactly as /phone does. */
+const CallParkEmbed = lazy(() => import('@/pages/phone/console/call-park-embed'));
 import DialpadConferenceMembersList from './dialpad-conference-members-list';
 import DialpadDTMFPanel from './dialpad-dtmf-panel';
 import DialpadMergeList from './dialpad-merge-list';
@@ -187,7 +191,7 @@ const DialpadConnectedScreen = ({
 }: DialpadConnectedScreenProps) => {
   const { user } = useUser();
   const { features } = useCompanyFeatures();
-  const { sentimentData = {} } = useSocketEvents();
+  const { sentimentData = {}, socketEventsManager } = useSocketEvents();
   const { sessions, sendDtmf, activeCampaign, activeSpeakFirstTarget, handleTransfer, patchSession } =
     useDialpad();
   const advanceCallManagementAccess =
@@ -198,7 +202,7 @@ const DialpadConnectedScreen = ({
   // const canShowAiAssistAction = HIDE_AI_ASSIST || Boolean(features?.plan_features?.ai?.IS_SHOW);
 
   const [activePanel, setActivePanel] = useState<
-    'transfer' | 'merge' | 'conference-members' | 'add-user' | 'dtmf' | 'callback' | null
+    'transfer' | 'merge' | 'conference-members' | 'add-user' | 'dtmf' | 'callback' | 'park' | null
   >(null);
   const [recordingOverrideBySession, setRecordingOverrideBySession] = useState<
     Record<string, boolean>
@@ -257,6 +261,10 @@ const DialpadConnectedScreen = ({
         liveCampaignType,
       );
   const isCampaignOrQueueCall = isQueueCallSession || isCampaignCallSession;
+  /* Transfer, Add and Merge were held back on campaign and queue calls alike.
+     A campaign call now has them exactly as any other call does (12 Oct
+     2026); a plain queue call keeps the old rule. */
+  const isPlainQueueCall = isQueueCallSession && !isCampaignCallSession;
   const activeCampaignId = String(activeCampaign?._id || '').trim();
   const shouldUseActiveCampaignRecordingSettings =
     isCampaignCallSession &&
@@ -437,16 +445,38 @@ const DialpadConnectedScreen = ({
   const canTransferNow = Boolean(transferNowTarget && canOpenMergePanel);
   /* The campaign call screen's dock - the same actions as the round keys
      below, with the same rules, laid out as the prototype's bar. Transfer,
-     Add and Keypad stay unavailable on campaign and queue calls, exactly as
-     the round keys hide them; here they say so instead of vanishing. */
+     Add and Merge stay unavailable on plain queue calls, exactly as the round
+     keys hide them; here they say so instead of vanishing. With a second call
+     up, Transfer becomes the round keys' Transfer Now. */
   const isRingingOut = ['connecting', 'ringing', 'calling', 'progress'].includes(sessionStatus);
   const lockedReason = shouldLockConnectedActions ? 'Not available while monitoring a call' : '';
   const liveReason = !isSessionConnected ? 'Available once the call connects' : lockedReason;
-  const campaignOnlyReason = isCampaignOrQueueCall
-    ? 'Not available on campaign calls yet'
-    : shouldShowMergeAction
-      ? 'Finish or merge the other call first'
-      : liveReason;
+  const queueOnlyReason = 'Not available on queue calls yet';
+  /* A conference is not transferred: the round keys offer only Add on one,
+     and /phone disables Transfer. */
+  const transferReason = isPlainQueueCall
+    ? queueOnlyReason
+    : isConferenceSession
+      ? 'A conference cannot be transferred. Add someone, or leave the call.'
+      : shouldShowMergeAction
+        ? 'Finish or merge the other call first'
+        : liveReason;
+  const transferNowReason = !canTransferNow
+    ? transferNowTarget
+      ? 'Both calls must be connected'
+      : 'Finish or merge the other call first'
+    : lockedReason;
+  /* Park, as on /phone: one connected call, not a conference. The panel
+     itself checks the rest (the lot, the call ID) when Park is pressed. */
+  const parkReason =
+    liveReason ||
+    (isConferenceSession
+      ? 'A conference cannot be parked. Park a caller before merging, or hang up the others first.'
+      : hasMultipleLiveSessions
+        ? 'Park works on one call at a time. End or merge the other call first.'
+        : !socketEventsManager?.connected
+          ? 'The call service is unavailable. Try Park again when it reconnects.'
+          : '');
   const recordReason = liveReason || (!canToggleRecording ? (isRecordingVisible ? 'Recorded by the campaign — it can’t be paused here' : 'Recording isn’t switched on for this call') : '');
   const dialedNumber = String(sessionForStatus?.remoteNumber || sessionForStatus?.extension || '').trim();
   const dock = (
@@ -498,19 +528,37 @@ const DialpadConnectedScreen = ({
             onClick={() => setActivePanel(activePanel === 'dtmf' ? null : 'dtmf')}
           />
           <span className="cx-dial-dksep" aria-hidden="true" />
-          <DockAction
-            label="Transfer"
-            icon={<ArrowRightLeft />}
-            reason={campaignOnlyReason}
-            onClick={() => setActivePanel('transfer')}
-          />
-          <DockAction
-            label="Add"
-            icon={<UserPlus />}
-            reason={isCampaignOrQueueCall ? 'Not available on campaign calls yet' : liveReason}
-            onClick={() => openAddUserPanel()}
-          />
-          {shouldShowMergeAction && !isCampaignOrQueueCall ? (
+          {shouldShowMergeAction && !isPlainQueueCall ? (
+            /* The round keys' Transfer Now: hands the first call to the
+               person you asked first (a speak-first consult). */
+            <DockAction
+              label="Transfer now"
+              icon={<ArrowRightLeft />}
+              reason={transferNowReason}
+              onClick={() => {
+                if (!transferNowTarget) return;
+                handleTransfer('transfer_now', transferNowTarget);
+              }}
+            />
+          ) : (
+            <DockAction
+              label="Transfer"
+              icon={<ArrowRightLeft />}
+              reason={transferReason}
+              onClick={() => setActivePanel('transfer')}
+            />
+          )}
+          {/* With two separate calls up, Merge takes Add's place, as the
+              round keys swap Add Call for Merge and /phone holds Add back. */}
+          {!(shouldShowMergeAction && !isPlainQueueCall) ? (
+            <DockAction
+              label="Add"
+              icon={<UserPlus />}
+              reason={isPlainQueueCall ? queueOnlyReason : liveReason}
+              onClick={() => openAddUserPanel()}
+            />
+          ) : null}
+          {shouldShowMergeAction && !isPlainQueueCall ? (
             <DockAction
               label="Merge"
               icon={<MergeIcon />}
@@ -518,6 +566,13 @@ const DialpadConnectedScreen = ({
               onClick={() => setActivePanel('merge')}
             />
           ) : null}
+          <DockAction
+            label="Park"
+            icon={<SquareParking />}
+            pressed={activePanel === 'park'}
+            reason={parkReason}
+            onClick={() => setActivePanel(activePanel === 'park' ? null : 'park')}
+          />
           <span className="cx-dial-dksep" aria-hidden="true" />
           {shouldShowRecordAction && canShowRecordingAction ? (
             <DockAction
@@ -574,7 +629,7 @@ const DialpadConnectedScreen = ({
     <div
       className={
         fullPage
-          ? `cx-dial-incall flex h-full min-h-0 flex-col w-full${activePanel && activePanel !== 'dtmf' && activePanel !== 'callback' ? ' has-panel' : ''}`
+          ? `cx-dial-incall flex h-full min-h-0 flex-col w-full${activePanel && activePanel !== 'dtmf' && activePanel !== 'callback' && activePanel !== 'park' ? ' has-panel' : ''}`
           : 'flex h-full min-h-0 flex-col w-full'
       }
     >
@@ -595,11 +650,19 @@ const DialpadConnectedScreen = ({
       ) : null}
 
       {activePanel === 'transfer' ? (
-        <div className="min-h-0 flex-1 overflow-hidden pr-1">
+        <div className={`min-h-0 flex-1 overflow-hidden pr-1${fullPage ? ' flex flex-col' : ''}`}>
           <DialpadTransferList
             onBack={closeActivePanel}
             onOpenMerge={() => setActivePanel('merge')}
           />
+          {/* The prototype's transfer sheet says what a transfer does to the
+              agent's own call; the campaign call screen says it too. */}
+          {fullPage ? (
+            <p className="cx-dial-shn shrink-0">
+              Transfer now ends your part and starts your wrap-up. If a transfer is refused, the
+              customer stays with you.
+            </p>
+          ) : null}
         </div>
       ) : activePanel === 'add-user' ? (
         <div className="min-h-0 flex-1 overflow-auto pr-1">
@@ -634,7 +697,7 @@ const DialpadConnectedScreen = ({
           {/* Both calls on screen, with swap, hang-up-one and merge on the row
               itself (20 Sep 2026). The small phone gets the same rows as the
               full console so the two look like one product. */}
-          <div className="px-0.5 sm:px-2 md:px-3">
+          <div className={`px-0.5 sm:px-2 md:px-3${fullPage ? ' cx-dial-cip' : ''}`}>
             <DialpadCallsInProgress
               session={sessionForStatus}
               compact
@@ -709,6 +772,17 @@ const DialpadConnectedScreen = ({
               </div>
             </div>
           ) : null}
+          {/* The Call Park panel floats over the right-hand column, as it does
+              on /phone, so the call and the dock stay in view. */}
+          {fullPage && activePanel === 'park' ? (
+            <Suspense fallback={null}>
+              <CallParkEmbed
+                className="cx-dial-park"
+                session={sessionForStatus}
+                onClose={closeActivePanel}
+              />
+            </Suspense>
+          ) : null}
           {fullPage ? dock : null}
           <div
             /* The campaign call screen draws these as its dock (above). */
@@ -747,7 +821,7 @@ const DialpadConnectedScreen = ({
               <ConnectedAction
                 label="Add User"
                 active={false}
-                className={isCampaignOrQueueCall ? 'hidden' : ''}
+                className={isPlainQueueCall ? 'hidden' : ''}
                 disabled={!isSessionConnected || shouldLockConnectedActions}
                 onClick={() => openAddUserPanel()}
                 icon={<UserPlus className="h-5 w-5" />}
@@ -757,7 +831,7 @@ const DialpadConnectedScreen = ({
                 <ConnectedAction
                   label="Transfer"
                   active={false}
-                  className={isCampaignOrQueueCall || shouldShowMergeAction ? 'hidden' : ''}
+                  className={isPlainQueueCall || shouldShowMergeAction ? 'hidden' : ''}
                   disabled={!isSessionConnected || shouldLockConnectedActions}
                   onClick={() => setActivePanel('transfer')}
                   icon={<ArrowRightLeft className="h-5 w-5" />}
@@ -765,7 +839,7 @@ const DialpadConnectedScreen = ({
                 <ConnectedAction
                   label="Add Call"
                   active={false}
-                  className={isCampaignOrQueueCall || shouldShowMergeAction ? 'hidden' : ''}
+                  className={isPlainQueueCall || shouldShowMergeAction ? 'hidden' : ''}
                   disabled={!isSessionConnected || shouldLockConnectedActions}
                   onClick={() => openAddUserPanel()}
                   icon={<UserPlus className="h-5 w-5" />}
@@ -802,7 +876,7 @@ const DialpadConnectedScreen = ({
                 <ConnectedAction
                   label="Transfer Now"
                   active={false}
-                  className={isCampaignOrQueueCall ? 'hidden' : ''}
+                  className={isPlainQueueCall ? 'hidden' : ''}
                   disabled={!canTransferNow || shouldLockConnectedActions}
                   onClick={() => {
                     if (!transferNowTarget) return;
@@ -813,7 +887,7 @@ const DialpadConnectedScreen = ({
                 <ConnectedAction
                   label="Merge"
                   active={false}
-                  className={isCampaignOrQueueCall ? 'hidden' : ''}
+                  className={isPlainQueueCall ? 'hidden' : ''}
                   disabled={!canOpenMergePanel || shouldLockConnectedActions}
                   onClick={() => setActivePanel('merge')}
                   icon={<MergeIcon className="h-5 w-5" />}

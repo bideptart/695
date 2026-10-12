@@ -662,6 +662,12 @@ const DialpadEndedScreen = ({
   }, [clearSession, fetchCampaignPreviewContacts, patchSession, saveDisposition, session]);
 
   const handleWrapupTimeEnds = useCallback(() => {
+    /* A wrap-up belongs to a call that has ended. When a colleague's ended
+       call is cleared while the customer's call is still up, this screen can
+       stand for one render over that LIVE call; its clock, read off the
+       call's start, has already run out and used to settle the lead and fetch
+       the next one with the customer on hold (12 Oct 2026). */
+    if (!['ended', 'failed', 'terminated'].includes(String(session?.status || '').toLowerCase())) return;
     /* Whatever was typed goes with the call, even if the clock beat the agent
        to the Save button. The wrap-up rules themselves are untouched: this
        posts the note and lets the same handlers run exactly as before. */
@@ -674,7 +680,7 @@ const DialpadEndedScreen = ({
     if (wrapupTimerSource === 'campaign') {
       void handleCampaignWrapupTimeEnds();
     }
-  }, [handleCampaignWrapupTimeEnds, handleQueueWrapupTimeEnds, wrapupTimerSource]);
+  }, [handleCampaignWrapupTimeEnds, handleQueueWrapupTimeEnds, session?.status, wrapupTimerSource]);
 
   /**
    * Post the wrap-up note against this call.
