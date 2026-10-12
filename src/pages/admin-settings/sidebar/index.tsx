@@ -232,19 +232,6 @@ export const adminSettingArr = (
           icon: 'ExtensionIcon',
           path: '/admin-settings/people',
         },
-        /* Access is one decision made in four steps, so the four screens are
-           listed in the order they should be used rather than alphabetically or
-           in the order they happened to be built. The reference table sits last:
-           it explains the model but decides nothing. */
-        {
-          /* The front door: what the four screens below are for and the order to
-             use them in. Decides nothing itself. */
-          title: 'How access works',
-          icon: 'RoleIcon',
-          path: '/admin-settings/access-control',
-          enabled: IS_ADMIN,
-          visible: IS_ADMIN,
-        },
         {
           /* What a role can do. */
           title: 'Roles',
@@ -273,14 +260,6 @@ export const adminSettingArr = (
           title: 'Authentication',
           icon: 'RoleIcon',
           path: '/admin-settings/authentication',
-          enabled: IS_ADMIN,
-          visible: IS_ADMIN,
-        },
-        {
-          /* What a brand new person gets before anybody edits them. */
-          title: 'Default permissions',
-          icon: 'RoleIcon',
-          path: '/admin-settings/default-permissions',
           enabled: IS_ADMIN,
           visible: IS_ADMIN,
         },
