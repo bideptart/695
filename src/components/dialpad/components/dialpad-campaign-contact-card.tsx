@@ -184,6 +184,16 @@ const DialpadCampaignContactCard = ({
   ).toUpperCase();
   const consentWord =
     consentStatus === 'GIVEN' ? 'given' : consentStatus === 'REFUSED' ? 'refused' : 'not recorded';
+  /* Where and when, as the prototype's chip says it: "web form 3 Aug". */
+  const consentRecord = (leadRecord?.consent?.status ? leadRecord?.consent : leadContact?.consent) || {};
+  const consentDay = (() => {
+    const d = new Date(String(consentRecord?.date || consentRecord?.givenAt || consentRecord?.updatedAt || ''));
+    return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  })();
+  const consentDetail =
+    consentStatus === 'GIVEN' || consentStatus === 'REFUSED'
+      ? [String(consentRecord?.source || '').trim().toLowerCase(), consentDay].filter(Boolean).join(' ')
+      : '';
   /* The prototype's "Last time:" line under the card: when the lead was last
      called and how it went, or that it never has been. */
   const lastTime = (() => {
@@ -253,6 +263,7 @@ const DialpadCampaignContactCard = ({
       <span className={`cx-dial-chipf${consentStatus === 'GIVEN' ? ' ok' : ' warn'}`}>
         <ShieldCheck aria-hidden="true" />
         Consent {consentWord}
+        {consentDetail ? ` · ${consentDetail}` : ''}
       </span>
       {firstCampaignCard?.previewOnly ? (
         <span className="cx-dial-chipf">
@@ -410,7 +421,18 @@ const DialpadCampaignContactCard = ({
             </div>
             {fullPageChips}
             <div className="cx-dial-cpfields">
-              <DialpadCampaignLeadDetails lead={firstCampaignCard} activeSession={null} contact={leadContact} />
+              {/* While this lead's call is up the stored row still says
+                  "waiting to be called" (it was read before the call); the
+                  card says what is true now. */}
+              <DialpadCampaignLeadDetails
+                lead={
+                  hasSessionStatus && !isSessionOver
+                    ? { ...firstCampaignCard, requestStatus: 'IN_PROCESS' }
+                    : firstCampaignCard
+                }
+                activeSession={null}
+                contact={leadContact}
+              />
             </div>
             <p className="cx-dial-cplast">
               <Clock3 aria-hidden="true" />

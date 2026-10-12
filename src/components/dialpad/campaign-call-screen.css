@@ -3060,3 +3060,184 @@
   font-weight: 600;
   color: var(--cxd-bad);
 }
+
+/* ============================================================
+   12 Oct 2026: the Transfer / Add sheet (prototype .dsheet.sh-xfer and
+   .sh-add), and Merge / People on this call in the same frame. It floats
+   over the middle column above the dock, the whole column wide less 12px
+   each side; the customer card behind keeps its size. Its height is set in
+   dialpad-campaign-call-sheet.tsx from the room above the dock; the list
+   scrolls inside so the buttons below it are always in view.
+   ============================================================ */
+.cx-dial .cx-dial-sheet.cx-dial-xsheet {
+  right: 12px;
+  width: auto;
+  max-width: none;
+  max-height: calc(100vh - 300px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 14px 16px;
+  box-shadow: 0 24px 60px rgba(13, 21, 38, 0.2), 0 4px 14px rgba(13, 21, 38, 0.08);
+}
+.cx-dial .cx-dial-xsheet > * {
+  flex: none;
+}
+.cx-dial .cx-dial-xsheet .cx-dial-shh > svg {
+  color: var(--cxd-ink-2);
+}
+.cx-dial .cx-dial-sbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 8px 11px;
+  border: 1px solid var(--cxd-line);
+  border-radius: 10px;
+  background: var(--cxd-surface);
+  color: var(--cxd-ink-3);
+  cursor: text;
+}
+.cx-dial .cx-dial-sbox:focus-within {
+  border-color: var(--cxd-accent-edge);
+  box-shadow: 0 0 0 3px var(--cxd-accent-bg);
+}
+.cx-dial .cx-dial-sbox svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.cx-dial .cx-dial-sbox input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 13.5px;
+  color: var(--cxd-ink);
+  padding: 0;
+}
+.cx-dial .cx-dial-sbox input::placeholder {
+  color: var(--cxd-ink-3);
+}
+.cx-dial .cx-dial-xsheet > .cx-dial-tlist,
+.cx-dial .cx-dial-xsheet > .cx-dial-xembody {
+  flex: 1 1 auto;
+  min-height: 64px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.cx-dial .cx-dial-tlist {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cx-dial .cx-dial-trow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 7px 8px;
+  background: none;
+  text-align: left;
+  color: var(--cxd-ink);
+  cursor: pointer;
+  flex: none;
+}
+.cx-dial .cx-dial-trow:hover:not(:disabled) {
+  background: var(--cxd-surface-2);
+}
+.cx-dial .cx-dial-trow[aria-pressed='true'] {
+  background: var(--cxd-accent-bg);
+  border-color: var(--cxd-accent-edge);
+}
+.cx-dial .cx-dial-trow:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.cx-dial .cx-dial-trow:focus-visible {
+  outline: 2px solid var(--cxd-accent);
+  outline-offset: 1px;
+}
+.cx-dial .cx-dial-tav {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--cxd-sunken);
+  color: var(--cxd-ink-2);
+}
+.cx-dial .cx-dial-tav:has(> div) {
+  background: transparent;
+}
+.cx-dial .cx-dial-tav > svg {
+  width: 16px;
+  height: 16px;
+}
+.cx-dial .cx-dial-trowtx {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.cx-dial .cx-dial-trowtx b {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cx-dial .cx-dial-trowtx small {
+  display: block;
+  font-size: 11.5px;
+  color: var(--cxd-ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cx-dial .cx-dial-trowtx small.is-blocked {
+  color: var(--cxd-bad);
+  white-space: normal;
+}
+.cx-dial .cx-dial-tchk {
+  width: 18px;
+  height: 18px;
+  margin-left: auto;
+  flex: none;
+  color: var(--cxd-accent-2);
+}
+.cx-dial .cx-dial-tempty {
+  margin: 0;
+  padding: 14px 8px;
+  font-size: 12.5px;
+  color: var(--cxd-ink-3);
+}
+.cx-dial .cx-dial-xerr {
+  margin: 8px 0 0;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: var(--cxd-bad-bg);
+  color: var(--cxd-bad);
+  font-size: 12px;
+  font-weight: 600;
+}
+.cx-dial .cx-dial-xsheet .cx-dial-shf {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--cxd-line);
+}
+.cx-dial .cx-dial-xsheet .cx-dial-shn {
+  margin-top: 8px;
+}
+/* Merge and People on this call: their own lists, in this frame. The ×
+   above replaces their Back row. */
+.cx-dial .cx-dial-xembody > div > div:first-child:has(> button:only-child) {
+  display: none;
+}
+.cx-dial .cx-dial-xembody > div {
+  height: auto;
+}

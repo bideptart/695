@@ -143,8 +143,14 @@ const DialpadMiniFrame = ({
     ? 'Conference Call'
     : monitoringCallLabel || mergedName || directName || 'Unknown Contact';
   const isUnknownContact = resolvedContactName === 'Unknown Contact';
+  /* Not on the campaign call screen: the person is a lead the campaign
+     already holds (their card is on screen), and the prototype has no link. */
   const shouldShowDialpadContactLink =
-    isCallConnected && contactDialTargetDigitsCount > 4 && !hasSessionContactId && isUnknownContact;
+    !fullPage &&
+    isCallConnected &&
+    contactDialTargetDigitsCount > 4 &&
+    !hasSessionContactId &&
+    isUnknownContact;
   const idleCanCall = canCall && !isManualDialDisabled;
   /* The banners name the person, as the prototype's do, when the call
      knows who it is. */

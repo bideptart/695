@@ -733,7 +733,15 @@ const DialpadCampaignOverview = ({
       };
     }
     if (statsReason) return { message: statsReason, terminal: !/free|line limit/i.test(statsReason) };
-    if (offerReason) return { message: offerReason, terminal: !/comes back|free/i.test(offerReason) };
+    /* What the server said when it handed back nothing is a snapshot, and
+       most of it changes by itself: a teammate's hold on a lead lapses, a
+       lead falls due, presence catches up with the duty chip. Treating those
+       as final stopped the asking for good - on 12 Oct an agent sat on
+       "Nothing to call" with a lead about to come free, and a teammate took
+       it. Only "everything has been worked" and the consent rule cannot
+       change without somebody acting; everything else keeps asking. */
+    if (offerReason)
+      return { message: offerReason, terminal: /has been worked|consent/i.test(offerReason) };
     const explained = explainEmptyOffer({
       campaign: campaignDetailForWait || activeCampaign,
       lastSkipAt: lastSkipAtRef.current,

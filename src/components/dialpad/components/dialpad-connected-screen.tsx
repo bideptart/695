@@ -38,6 +38,8 @@ import DialpadMergeList from './dialpad-merge-list';
 import DialpadCallsInProgress from './dialpad-calls-in-progress';
 import DialpadSessionSummaryCard from './dialpad-session-summary-card';
 import DialpadTransferList from './dialpad-transfer-list';
+import DialpadCampaignCallSheet from './dialpad-campaign-call-sheet';
+import { useCampaignAutoMerge } from '../utils/campaign-auto-merge';
 import { useUser } from '@/hooks/use-user';
 import { isExtensionDialTarget } from '@/lib/extension-utility';
 import { getHeaderFirstValue, getMonitoringCallLabel } from '../session-display';
@@ -192,8 +194,28 @@ const DialpadConnectedScreen = ({
   const { user } = useUser();
   const { features } = useCompanyFeatures();
   const { sentimentData = {}, socketEventsManager } = useSocketEvents();
-  const { sessions, sendDtmf, activeCampaign, activeSpeakFirstTarget, handleTransfer, patchSession } =
-    useDialpad();
+  const {
+    sessions,
+    sendDtmf,
+    activeCampaign,
+    activeSpeakFirstTarget,
+    handleTransfer,
+    patchSession,
+    activeSessionId,
+    expectConference,
+  } = useDialpad();
+  /* "Add straight in" (the campaign call screen's Add sheet) merges the new
+     call when it is answered. The job is held outside this screen so it
+     survives the sheet closing; this only feeds it the latest calls. */
+  useCampaignAutoMerge({
+    sessions,
+    activeSessionId,
+    socketEventsManager,
+    conferenceOwner: String(
+      user?.user_info?.extension || user?.sip_credentials?.extension || user?.extension || '',
+    ).trim(),
+    expectConference,
+  });
   const advanceCallManagementAccess =
     features?.plan_features?.advance_call_management?.access || {};
   const canShowRecordingAction = Boolean(advanceCallManagementAccess.RECORDING);
@@ -632,7 +654,10 @@ const DialpadConnectedScreen = ({
     <div
       className={
         fullPage
-          ? `cx-dial-incall flex h-full min-h-0 flex-col w-full${activePanel && activePanel !== 'dtmf' && activePanel !== 'callback' && activePanel !== 'park' ? ' has-panel' : ''}`
+          ? /* Transfer, Add, Merge and the people on a conference open as the
+               prototype's sheet over the stage (12 Oct 2026), so nothing here
+               takes the customer card's height any more: no has-panel. */
+            'cx-dial-incall flex h-full min-h-0 flex-col w-full'
           : 'flex h-full min-h-0 flex-col w-full'
       }
     >
@@ -652,22 +677,15 @@ const DialpadConnectedScreen = ({
         </div>
       ) : null}
 
-      {activePanel === 'transfer' ? (
-        <div className={`min-h-0 flex-1 overflow-hidden pr-1${fullPage ? ' flex flex-col' : ''}`}>
+      {/* The campaign call screen draws these four as its sheet (below). */}
+      {activePanel === 'transfer' && !fullPage ? (
+        <div className="min-h-0 flex-1 overflow-hidden pr-1">
           <DialpadTransferList
             onBack={closeActivePanel}
             onOpenMerge={() => setActivePanel('merge')}
           />
-          {/* The prototype's transfer sheet says what a transfer does to the
-              agent's own call; the campaign call screen says it too. */}
-          {fullPage ? (
-            <p className="cx-dial-shn shrink-0">
-              Transfer now ends your part and starts your wrap-up. If a transfer is refused, the
-              customer stays with you.
-            </p>
-          ) : null}
         </div>
-      ) : activePanel === 'add-user' ? (
+      ) : activePanel === 'add-user' && !fullPage ? (
         <div className="min-h-0 flex-1 overflow-auto pr-1">
           {/* The screen works out for itself whether this is already a
               conference, so the old pre-conference / conference mode is no
@@ -676,11 +694,11 @@ const DialpadConnectedScreen = ({
             <AddParticipantEmbed session={sessionForStatus} onClose={closeActivePanel} />
           </Suspense>
         </div>
-      ) : activePanel === 'merge' ? (
+      ) : activePanel === 'merge' && !fullPage ? (
         <div className="min-h-0 flex-1 overflow-hidden pr-1">
           <DialpadMergeList session={sessionForStatus} onBack={closeActivePanel} />
         </div>
-      ) : activePanel === 'conference-members' ? (
+      ) : activePanel === 'conference-members' && !fullPage ? (
         <div className="min-h-0 flex-1 overflow-hidden pr-1">
           <DialpadConferenceMembersList session={sessionForStatus} onBack={closeActivePanel} />
         </div>
@@ -774,6 +792,21 @@ const DialpadConnectedScreen = ({
                 </button>
               </div>
             </div>
+          ) : null}
+          {/* The prototype's Transfer / Add sheet (and Merge and the people on
+              a conference in the same frame): it floats over the stage above
+              the dock, the customer card keeps its size, and the dock key
+              that opened it stays lit; ×, Escape or that key again closes it. */}
+          {fullPage &&
+          (activePanel === 'transfer' ||
+            activePanel === 'add-user' ||
+            activePanel === 'merge' ||
+            activePanel === 'conference-members') ? (
+            <DialpadCampaignCallSheet
+              mode={activePanel}
+              session={sessionForStatus}
+              onClose={closeActivePanel}
+            />
           ) : null}
           {/* The Call Park panel floats over the right-hand column, as it does
               on /phone, so the call and the dock stay in view. */}
@@ -988,17 +1021,6 @@ const DialpadConnectedScreen = ({
           )}
         </div>
       )}
-      {/* With Transfer, Add, Merge or the people on a conference open, the
-          campaign call screen keeps its dock under the panel, as the
-          prototype's sheet sits above the dock: the agent can still mute,
-          hold, end the call or switch to another action (12 Oct 2026). */}
-      {fullPage &&
-      (activePanel === 'transfer' ||
-        activePanel === 'add-user' ||
-        activePanel === 'merge' ||
-        activePanel === 'conference-members')
-        ? dock
-        : null}
     </div>
   );
 };
