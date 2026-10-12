@@ -4141,12 +4141,15 @@ export const getTaxesAndFees = (data?: object) => {
   });
 };
 
-export const addDncCampaign = (data?: object) => {
+/* `hideToastOnError` for the wrap-up's do-not-call box, which answers a
+   number that is already blocked (409) itself rather than as a red toast. */
+export const addDncCampaign = (data?: object, options?: QuietOption) => {
   return apiClient({
     method: routes.ADD_DNC_CAMPAIGN.METHOD,
     url: routes.ADD_DNC_CAMPAIGN.URL,
     data,
-  });
+    ...(options?.hideToastOnError ? { hideToastOnError: true } : {}),
+  } as CustomAxiosRequestConfig);
 };
 
 export const getDncCampaign = (data?: object) => {

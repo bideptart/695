@@ -1746,25 +1746,46 @@ const DialpadCampaignOverview = ({
           '',
       ).trim();
 
-      if (normalizedStatus === 'connecting') {
-        const eventKey = `CONNECTING:${campaignNumberId || sipcallID}`;
+      /* "This lead is being called": campaign-api then locks the lead to this
+         agent for the whole call (and RINGING marks it IN_PROCESS, so it
+         leaves everyone's waiting list). Two things kept it from ever
+         working (12 Oct 2026): the server reads the request from `body`, and
+         this went without one - so the user could not be read and it was
+         dropped; and it was sent only in the instant the call is
+         'connecting', which a fast call can skip. Without the lock the lead
+         read "Not called yet" mid-call and its two-minute hold lapsed, free
+         for the next agent. Only for calls the browser places (Preview and
+         browser-dialled Progressive); the dialler's own calls are its
+         business. */
+      const leadWrapType =
+        isServerDialedCampaign || session?.direction === 'incoming'
+          ? ''
+          : normalizedStatus === 'connecting'
+            ? 'CONNECTING'
+            : ['ringing', 'accepted', 'confirmed'].includes(normalizedStatus)
+              ? 'RINGING'
+              : '';
+      if (leadWrapType && campaignNumberId) {
+        const eventKey = `${leadWrapType}:${campaignNumberId}:${session?.id || sipcallID}`;
         if (!emittedCallEventKeysRef.current.has(eventKey)) {
           emittedCallEventKeysRef.current.add(eventKey);
           socketEventsManager.emit('campaign-lead-wrap', {
-            type: 'CONNECTING',
-            campaignId: resolvedCampaignId,
-            campaignNumberId,
-            status: 'CONNECTING',
-            sipcallID,
-            direction: session?.direction,
-            phone: firstCampaignCard?.contactNumber || session?.remoteNumber,
-            didNumber:
-              getHeaderFirstValue(session?.headers, 'x-callerid') ||
-              activeCampaign?.selectedCallerId ||
-              (Array.isArray(activeCampaign?.callerId)
-                ? activeCampaign.callerId[0]
-                : activeCampaign?.callerId),
-            userDetail: userDetailsPayload,
+            body: {
+              type: leadWrapType,
+              campaignId: resolvedCampaignId,
+              campaignNumberId,
+              status: leadWrapType,
+              sipcallID,
+              direction: session?.direction,
+              phone: firstCampaignCard?.contactNumber || session?.remoteNumber,
+              didNumber:
+                getHeaderFirstValue(session?.headers, 'x-callerid') ||
+                activeCampaign?.selectedCallerId ||
+                (Array.isArray(activeCampaign?.callerId)
+                  ? activeCampaign.callerId[0]
+                  : activeCampaign?.callerId),
+              userDetail: userDetailsPayload,
+            },
           });
         }
       }
@@ -1797,6 +1818,7 @@ const DialpadCampaignOverview = ({
     activeCampaign?.queue,
     firstCampaignCard?._id,
     firstCampaignCard?.contactNumber,
+    isServerDialedCampaign,
     resolvedCampaignId,
     sessions,
     socketEventsManager,
