@@ -1,13 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp, IdCard, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, IdCard, List, Plus, Trash2 } from 'lucide-react';
 
-import CustomSelect from '@/components/custom/custom-select';
 import Loader from '@/components/custom/loader';
-import { Button } from '@/components/ui/button';
-import { SectionActions } from './section-actions';
-import { Input } from '@/components/ui/input';
-import { Switch } from '@/components/ui/switch';
 import { handleAlert } from '@/lib/utils';
 import {
   COMPANY_DEFAULTS_QUERY_KEY,
@@ -15,6 +10,20 @@ import {
   saveCompanyDefaults,
 } from '@/lib/company-defaults';
 import { companySaveGate } from '@/lib/company-settings-save';
+import {
+  CrBanner,
+  CrCard,
+  CrEmpty,
+  CrField,
+  CrRow,
+  CrSection,
+  CrStatus,
+  CrToggle,
+  sameValue,
+  useSaveUnit,
+  type UnitChange,
+} from './rules-kit';
+import './crd-admin.css';
 
 /**
  * Extra details on a person's record — the ones every company keeps and no
@@ -38,6 +47,11 @@ import { companySaveGate } from '@/lib/company-settings-save';
  * anywhere else, and a person cannot edit their own. That is the owner's
  * decision of 19 Sep, not an oversight — admin-only avoids publishing staff
  * data. Keep this note accurate if that changes.
+ *
+ * The owner's Company Rules prototype (12 Oct 2026) draws this tab as "coming
+ * soon, no backend". It has had one since 19 Sep, so the prototype's look is
+ * used and the screen keeps saving; the badge says "In this app only", which
+ * is what it is - nothing on a call reads these.
  *
  * Why an id and not the label: values recorded against a field must survive the
  * label being reworded. An id minted once at creation and never regenerated is
@@ -186,13 +200,17 @@ const validateFields = (fields: FieldForm[]): Record<string, string> => {
   return errors;
 };
 
-const selectedType = (value: FieldType) =>
-  TYPE_OPTIONS.find((option) => option.value === value) || null;
+const typeLabel = (value: FieldType) =>
+  TYPE_OPTIONS.find((option) => option.value === value)?.label || 'Text';
+
+const describeField = (field: FieldForm) =>
+  `${field.label.trim() || 'Unnamed'} · ${typeLabel(field.type)}${field.required ? ' · required' : ''}${
+    field.type === 'choice' ? ` (${parseChoices(field.choicesText).join(', ')})` : ''
+  }`;
 
 const CompanyProfileFields = () => {
   const queryClient = useQueryClient();
   const [fields, setFields] = useState<FieldForm[]>([]);
-  const [errors, setErrors] = useState<Record<string, string>>({});
   const [confirmingDelete, setConfirmingDelete] = useState<string | null>(null);
 
   const {
@@ -213,12 +231,10 @@ const CompanyProfileFields = () => {
 
   useEffect(() => {
     setFields(savedFields);
-    setErrors({});
     setConfirmingDelete(null);
   }, [savedFields]);
 
-
-  const { mutate: saveFields, isPending: isSaving } = useMutation({
+  const { mutateAsync: saveFields, isPending: isSaving } = useMutation({
     mutationFn: saveCompanyDefaults,
     onSuccess: (response: any) => {
       handleAlert({
@@ -263,41 +279,77 @@ const CompanyProfileFields = () => {
     setConfirmingDelete(null);
   };
 
-  /* Saving is refused while the company record is still loading, already
-     saving, or - the one that loses data - failed to load. With the read
-     failed the form below holds this screen's built-in defaults rather than
-     the company's saved values, and `only` does not help: it protects every
-     OTHER section and writes the defaults straight over this one. The banner
-     further down already said as much and the button stayed live anyway. */
+  /* Saving is refused while the company record is still loading or - the one
+     that loses data - failed to load. With the read failed the form below
+     holds this screen's built-in defaults rather than the company's saved
+     values, and `only` does not help: it protects every OTHER section and
+     writes the defaults straight over this one. */
   const gate = companySaveGate({ loading: isLoading, loadFailed: isError, saving: isSaving });
 
-  const handleSave = () => {
-    if (!gate.canSave) {
-      handleAlert({ text: gate.reason as string, type: 'error' });
-      return;
-    }
+  /* Checked live; the header refuses to save while any is set, and each
+     message stands under its own field. */
+  const errors = validateFields(fields);
+  const firstError = Object.values(errors)[0] ?? null;
+  const dirty = !sameValue(fields, savedFields);
 
-    const nextErrors = validateFields(fields);
-    setErrors(nextErrors);
-    if (Object.keys(nextErrors).length) {
-      handleAlert({ text: 'Please fix the highlighted fields', type: 'error' });
-      return;
-    }
-
-    // Merge, never replace: the Company Default row also carries holidays,
-    // policies and phone rules, and other screens write into the same blob.
-    const nextSettings = {
-      ...savedSettings,
-      [PROFILE_FIELDS_KEY]: buildPayload(fields, new Date().toISOString()),
-    };
-
-    saveFields({
-      uuid: companyDefaultTemplate?.uuid,
-      settings: nextSettings,
-      greetings: toGreetingsObject(companyDefaultTemplate?.greetings),
-      only: [PROFILE_FIELDS_KEY],
+  const changes = (): UnitChange[] => {
+    const out: UnitChange[] = [];
+    const before = new Map(savedFields.map((f) => [f.id, f]));
+    const after = new Map(fields.map((f) => [f.id, f]));
+    fields.forEach((field) => {
+      const old = before.get(field.id);
+      if (!old) out.push({ label: 'Field added', from: 'None', to: describeField(field), anchor: 'profile-fields' });
+      else if (describeField(old) !== describeField(field))
+        out.push({ label: `Field “${old.label.trim() || 'Unnamed'}”`, from: describeField(old), to: describeField(field), anchor: 'profile-fields' });
     });
+    savedFields.forEach((field) => {
+      if (!after.has(field.id))
+        out.push({ label: 'Field removed', from: describeField(field), to: 'Removed', anchor: 'profile-fields' });
+    });
+    const order = (list: FieldForm[]) => list.filter((f) => before.has(f.id) && after.has(f.id)).map((f) => f.id).join();
+    if (order(savedFields) !== order(fields))
+      out.push({ label: 'Field order', from: 'As saved', to: 'Reordered', anchor: 'profile-fields' });
+    return out;
   };
+
+  /* Saved by the header's Save settings (rules-kit/save-registry.tsx). */
+  useSaveUnit({
+    id: 'company-profile-fields',
+    label: 'Profile fields',
+    anchor: 'profile-fields',
+    dirty,
+    saving: isSaving,
+    blockedReason: isLoading || isError ? gate.reason : null,
+    invalid: firstError,
+    save: async () => {
+      if (!gate.canSave) {
+        handleAlert({ text: gate.reason as string, type: 'error' });
+        return false;
+      }
+      // Merge, never replace: the Company Default row also carries holidays,
+      // policies and phone rules, and other screens write into the same blob.
+      const nextSettings = {
+        ...savedSettings,
+        [PROFILE_FIELDS_KEY]: buildPayload(fields, new Date().toISOString()),
+      };
+      try {
+        await saveFields({
+          uuid: companyDefaultTemplate?.uuid,
+          settings: nextSettings,
+          greetings: toGreetingsObject(companyDefaultTemplate?.greetings),
+          only: [PROFILE_FIELDS_KEY],
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    discard: () => {
+      setFields(savedFields);
+      setConfirmingDelete(null);
+    },
+    changes,
+  });
 
   if (isLoading) {
     return (
@@ -307,215 +359,197 @@ const CompanyProfileFields = () => {
     );
   }
 
+  const addButton = (
+    <button
+      type="button"
+      className="cr-btn sm"
+      onClick={addField}
+      disabled={fields.length >= MAX_FIELDS}
+      title={fields.length >= MAX_FIELDS ? `You can have up to ${MAX_FIELDS} fields` : undefined}
+    >
+      <Plus size={14} aria-hidden />
+      Add a field
+    </button>
+  );
+
   return (
-    <section className="cs-section flex w-full flex-col gap-4">
-      <div className="cs-block">
-        <p className="text-lg font-semibold text-gray-900">Profile fields</p>
-        <p className="text-xs text-gray-500">Extra details kept on each person.</p>
-      </div>
+    <div className="cr-stack">
+      {isError ? (
+        <CrBanner tone="danger" title="We could not load your saved fields">
+          Saving is off until they load. Reload the page.
+        </CrBanner>
+      ) : null}
 
-      <div className="w-full">
-        <div className="flex w-full flex-col gap-4">
-          {isError && (
-            <div className="rounded-xl border border-dashed border-gray-300 bg-white px-4 py-6 text-center">
-              <p className="text-sm font-semibold text-gray-900">
-                We could not load your saved fields
-              </p>
-              <p className="text-xs text-gray-500">Saving is off until they load. Reload the page.</p>
-            </div>
-          )}
+      {/* The honest bit changed on 19 Sep: there IS now somewhere to fill
+          these in. What remains true is that they are administrator-only. */}
+      <CrBanner tone="info" title="Where these appear">
+        An admin fills them in on each person, under People › the person › Profile fields. No
+        directory column shows them and people cannot edit their own.
+      </CrBanner>
 
-          <div className="rounded-xl border border-gray-200 bg-white shadow-sm">
-            <div className="flex flex-wrap items-start gap-3 border-b border-gray-200 p-4">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-ucass-primary-200 text-primary">
-                <IdCard className="h-5 w-5" />
-              </div>
-              <div className="flex min-w-[220px] flex-1 flex-col gap-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="text-base font-semibold text-gray-900">Your fields</p>
-                  <span className="rounded-sm bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-700">
-                    Coming soon
-                  </span>
-                </div>
-              </div>
-              <Button type="button" variant="outline" onClick={addField}>
-                <Plus className="h-3.5 w-3.5" />
-                Add a field
-              </Button>
-            </div>
+      <CrSection
+        id="profile-fields"
+        icon={<IdCard />}
+        title="Your fields"
+        badges={<CrStatus kind="app" />}
+        desc={`Up to ${MAX_FIELDS} fields. Renaming a field keeps the answers already recorded against it.`}
+        actions={fields.length ? addButton : undefined}
+      >
+        {!fields.length ? (
+          <CrCard>
+            <CrEmpty
+              icon={<List size={20} />}
+              title="No extra fields yet"
+              body="Custom fields let a company store extra facts on each person — for example an employee ID."
+              actions={addButton}
+            />
+          </CrCard>
+        ) : (
+          <div className="cr-stack" style={{ gap: 12 }}>
+            {fields.map((field, index) => {
+              const labelError = errors[`${field.id}:label`];
+              const choicesError = errors[`${field.id}:choices`];
+              const isConfirming = confirmingDelete === field.id;
+              const isSaved = savedFields.some((saved) => saved.id === field.id);
+              const name = field.label.trim() || 'this field';
 
-            <div className="flex flex-col gap-4 p-4">
-              {/* Still the honest bit, but the honest thing changed on 19 Sep:
-                  there IS now somewhere to fill these in. What remains true is
-                  that they are administrator-only — no directory column, and a
-                  person cannot edit their own. An admin who sets a field up
-                  should know exactly where it turns up, and where it does not. */}
-              {!fields.length ? (
-                <div className="rounded-lg border border-dashed border-gray-300 px-4 py-8 text-center">
-                  <p className="text-sm font-semibold text-gray-900">No extra fields yet</p>
-                </div>
-              ) : (
-                fields.map((field, index) => {
-                  const labelError = errors[`${field.id}:label`];
-                  const choicesError = errors[`${field.id}:choices`];
-                  const isConfirming = confirmingDelete === field.id;
-                  const isSaved = savedFields.some((saved) => saved.id === field.id);
-
-                  return (
-                    <div
-                      key={field.id}
-                      className="flex flex-col gap-3 rounded-lg border border-gray-200 p-3"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-xs font-semibold text-gray-500">
-                          Field {index + 1} of {fields.length}
-                        </p>
-                        <div className="flex items-center gap-1">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() => moveField(index, -1)}
-                            disabled={index === 0}
-                            aria-label={`Move ${field.label || 'this field'} up`}
-                          >
-                            <ArrowUp className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() => moveField(index, 1)}
-                            disabled={index === fields.length - 1}
-                            aria-label={`Move ${field.label || 'this field'} down`}
-                          >
-                            <ArrowDown className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() =>
-                              isSaved ? setConfirmingDelete(field.id) : removeField(field.id)
-                            }
-                            aria-label={`Remove ${field.label || 'this field'}`}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
-                        </div>
-                      </div>
-
-                      <div className="grid gap-3 sm:grid-cols-2">
-                        <div className="flex flex-col gap-1">
-                          <Input
-                            label="What to call it"
-                            placeholder="Employee number"
-                            maxLength={LABEL_MAX}
-                            value={field.label}
-                            error={labelError}
-                            onChange={(event) =>
-                              updateField(field.id, { label: event.target.value })
-                            }
-                          />
-                        </div>
-
-                        <div className="flex flex-col gap-1">
-                          <CustomSelect
-                            label="Kind of answer"
-                            options={TYPE_OPTIONS}
-                            value={selectedType(field.type)}
-                            handleChange={(option: any) =>
-                              updateField(field.id, { type: toFieldType(option?.value) })
-                            }
-                          />
-                        </div>
-                      </div>
-
-                      {field.type === 'choice' && (
-                        <div className="flex flex-col gap-1">
-                          <p className="text-sm font-medium text-gray-700">The options</p>
-                          <textarea
-                            rows={4}
-                            value={field.choicesText}
-                            placeholder={'Full time\nPart time\nContractor'}
-                            onChange={(event) =>
-                              updateField(field.id, { choicesText: event.target.value })
-                            }
-                            className={`w-full rounded-xl border bg-white px-3 py-2 text-sm text-gray-700 shadow-sm outline-none ${
-                              choicesError
-                                ? 'border-red-500'
-                                : 'border-gray-300 hover:border-primary focus:border-primary'
-                            }`}
-                          />
-                          <p
-                            className={`text-xs ${choicesError ? 'text-red-600' : 'text-gray-500'}`}
-                          >
-                            {choicesError || 'One option per line.'}
-                          </p>
-                        </div>
-                      )}
-
-                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-gray-50 px-3 py-2">
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium text-gray-900">Must be filled in</p>
-                        </div>
-                        <Switch
-                          checked={field.required}
-                          onCheckedChange={(checked) =>
-                            updateField(field.id, { required: Boolean(checked) })
-                          }
-                          aria-label={`Make ${field.label || 'this field'} required`}
-                        />
-                      </div>
-
-                      {isConfirming && (
-                        <div className="flex flex-col gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2">
-                          <p className="text-xs font-semibold text-gray-900">
-                            Remove &quot;{field.label.trim() || 'this field'}&quot;?
-                          </p>
-                          <p className="text-xs text-gray-700">
-                            Existing answers become unreachable. To reword it, rename instead.
-                          </p>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <Button
-                              type="button"
-                              variant="outline"
-                              onClick={() => setConfirmingDelete(null)}
-                            >
-                              Keep it
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="primary"
-                              onClick={() => removeField(field.id)}
-                            >
-                              Remove it
-                            </Button>
-                          </div>
-                        </div>
-                      )}
+              return (
+                <div key={field.id} className="crd-pf">
+                  <div className="crd-pf-h">
+                    <small>
+                      Field {index + 1} of {fields.length}
+                    </small>
+                    <div className="cr-acts">
+                      <button
+                        type="button"
+                        className="cr-btn ghost sq sm"
+                        onClick={() => moveField(index, -1)}
+                        disabled={index === 0}
+                        aria-label={`Move ${name} up`}
+                      >
+                        <ArrowUp size={14} aria-hidden />
+                      </button>
+                      <button
+                        type="button"
+                        className="cr-btn ghost sq sm"
+                        onClick={() => moveField(index, 1)}
+                        disabled={index === fields.length - 1}
+                        aria-label={`Move ${name} down`}
+                      >
+                        <ArrowDown size={14} aria-hidden />
+                      </button>
+                      <button
+                        type="button"
+                        className="cr-btn ghost sq sm"
+                        onClick={() =>
+                          isSaved ? setConfirmingDelete(field.id) : removeField(field.id)
+                        }
+                        aria-label={`Remove ${name}`}
+                      >
+                        <Trash2 size={14} aria-hidden />
+                      </button>
                     </div>
-                  );
-                })
-              )}
-            </div>
-          </div>
+                  </div>
 
-          <div className="cs-savebar">
-            <SectionActions>
-              <Button
-                type="button"
-                variant="primary"
-                size="sm"
-                className="cs-save"
-                onClick={handleSave}
-                disabled={gate.disabled}
-                title={gate.reason ?? undefined}
-              >
-                {isSaving ? 'Saving...' : 'Save settings'}
-              </Button>
-            </SectionActions>
+                  <div className="cr-grid2">
+                    <CrField
+                      label="What to call it"
+                      htmlFor={`pf-label-${field.id}`}
+                      required
+                      hint={`Up to ${LABEL_MAX} characters.`}
+                      error={labelError}
+                    >
+                      <input
+                        id={`pf-label-${field.id}`}
+                        className="cr-inp"
+                        placeholder="Employee number"
+                        maxLength={LABEL_MAX}
+                        value={field.label}
+                        aria-invalid={labelError ? true : undefined}
+                        onChange={(event) => updateField(field.id, { label: event.target.value })}
+                      />
+                    </CrField>
+                    <CrField label="Kind of answer" htmlFor={`pf-type-${field.id}`}>
+                      <select
+                        id={`pf-type-${field.id}`}
+                        className="cr-sel"
+                        value={field.type}
+                        onChange={(event) =>
+                          updateField(field.id, { type: toFieldType(event.target.value) })
+                        }
+                      >
+                        {TYPE_OPTIONS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </CrField>
+                  </div>
+
+                  {field.type === 'choice' ? (
+                    <CrField
+                      label="The options"
+                      htmlFor={`pf-choices-${field.id}`}
+                      hint={`One option per line, up to ${MAX_CHOICES}.`}
+                      error={choicesError}
+                    >
+                      <textarea
+                        id={`pf-choices-${field.id}`}
+                        className="cr-inp"
+                        rows={4}
+                        value={field.choicesText}
+                        placeholder={'Full time\nPart time\nContractor'}
+                        aria-invalid={choicesError ? true : undefined}
+                        onChange={(event) =>
+                          updateField(field.id, { choicesText: event.target.value })
+                        }
+                      />
+                    </CrField>
+                  ) : null}
+
+                  <CrRow
+                    title="Must be filled in"
+                    titleId={`pf-req-${field.id}`}
+                    desc="Marked as required on each person’s record."
+                    control={
+                      <CrToggle
+                        label={`Make ${name} required`}
+                        checked={field.required}
+                        onChange={(checked) => updateField(field.id, { required: checked })}
+                      />
+                    }
+                  />
+
+                  {isConfirming ? (
+                    <div className="crd-pf-confirm" role="alertdialog" aria-label={`Remove ${name}?`}>
+                      <b>Remove “{name}”?</b>
+                      <span>Existing answers become unreachable. To reword it, rename instead.</span>
+                      <div className="crd-acts">
+                        <button
+                          type="button"
+                          className="cr-btn sm"
+                          onClick={() => setConfirmingDelete(null)}
+                        >
+                          Keep it
+                        </button>
+                        <button
+                          type="button"
+                          className="cr-btn danger sm"
+                          onClick={() => removeField(field.id)}
+                        >
+                          Remove it
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
           </div>
-        </div>
-      </div>
-    </section>
+        )}
+      </CrSection>
+    </div>
   );
 };
 
