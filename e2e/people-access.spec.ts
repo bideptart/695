@@ -98,7 +98,7 @@ test.describe('Admin › People › access screens', () => {
     const { saved } = await open(page, '/admin-settings/admin-scope');
     const who = page.getByTestId('admin-scope-who');
     await expect(who.getByText('Ken Thompson')).toBeVisible();
-    await expect(who.getByText(/written down/)).toBeVisible();
+    await expect(who.getByText(/set to refuse/)).toBeVisible();
     await expect(who.getByRole('button', { name: 'Change how far Dennis Ritchie reaches' })).toBeDisabled();
 
     await who.getByRole('button', { name: 'Change how far Ken Thompson reaches' }).click();

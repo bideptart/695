@@ -103,8 +103,9 @@ const RemovedPeople = ({
   const [offeredExtension, setOfferedExtension] = useState('');
 
   const { data, isLoading, isError } = useQuery({
-    queryKey: ['directoryRemovedPeople'],
-    queryFn: listDeletedMembers,
+    queryKey: ['directoryRemovedPeople', variant],
+    /* The admin People screen ('kit') asks for the scope-filtered list. */
+    queryFn: () => listDeletedMembers(variant === 'kit' ? { admin_view: true } : undefined),
     select: (res: any) => {
       const result = res?.data?.data?.result || {};
       const rows = Array.isArray(result?.rows) ? result.rows : [];

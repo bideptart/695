@@ -199,7 +199,7 @@ const PeopleScreen: FC = () => {
     groups,
     myScope,
   } = usePeopleRows(
-    { page: 1, limit: 200, search: debouncedSearch || undefined, loadAll: true },
+    { page: 1, limit: 200, search: debouncedSearch || undefined, loadAll: true, adminView: true },
     { refetchInterval: PEOPLE_REFRESH_MS, lite: true, quiet: true },
   );
 
@@ -273,8 +273,9 @@ const PeopleScreen: FC = () => {
   });
 
   const { data: removedCount = 0 } = useQuery({
-    queryKey: ['directoryRemovedPeople'],
-    queryFn: listDeletedMembers,
+    /* Same key and request as the Removed tab, so the count matches its rows. */
+    queryKey: ['directoryRemovedPeople', 'kit'],
+    queryFn: () => listDeletedMembers({ admin_view: true }),
     select: (res: any) => {
       const result = res?.data?.data?.result || {};
       return Array.isArray(result?.rows) ? result.rows.length : 0;
