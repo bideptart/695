@@ -3241,3 +3241,59 @@
 .cx-dial .cx-dial-xembody > div {
   height: auto;
 }
+
+/* ---- the call sheet: group headings, the keypad toggle and its keys ---- */
+.cx-dial .cx-dial-tgrp {
+  margin: 8px 8px 2px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--cxd-ink-4);
+}
+.cx-dial .cx-dial-tgrp:first-child {
+  margin-top: 2px;
+}
+.cx-dial .cx-dial-sbox-kp {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin: -4px -6px -4px 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--cxd-ink-3);
+  cursor: pointer;
+}
+.cx-dial .cx-dial-sbox-kp svg {
+  width: 17px;
+  height: 17px;
+}
+.cx-dial .cx-dial-sbox-kp[aria-pressed='true'],
+.cx-dial .cx-dial-sbox-kp:hover {
+  background: var(--cxd-accent-bg);
+  color: var(--cxd-accent);
+}
+.cx-dial .cx-dial-sh-kpad {
+  display: grid;
+  grid-template-columns: repeat(13, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0 0 8px;
+  flex: none;
+}
+.cx-dial .cx-dial-sh-kpad button {
+  height: 34px;
+  border: 1px solid var(--cxd-line);
+  border-radius: 9px;
+  background: var(--cxd-surface-2);
+  font-family: var(--cxd-mono);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--cxd-ink);
+  cursor: pointer;
+}
+.cx-dial .cx-dial-sh-kpad button:hover {
+  background: var(--cxd-accent-bg);
+}

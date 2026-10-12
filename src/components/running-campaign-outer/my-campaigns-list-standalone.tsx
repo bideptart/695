@@ -38,7 +38,6 @@ import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { useAgentDuty } from '@/hooks/use-agent-duty';
 import { useCampaignAccess } from '@/hooks/use-campaign-access';
-import DutyControl from '@/components/custom/header/duty-control';
 import DialpadWorkList from '@/components/dialpad/components/dialpad-work-list';
 import { safeJSONParse } from '@/components/activity-list/constants';
 import QueueMemberModal from '@/pages/auto-dialer/campaign/modal/new-queue-member-modal';
@@ -2070,10 +2069,9 @@ const MyCampaignListStandalone = () => {
               ? "The campaigns you're on, and what each one means for you right now."
               : "The campaigns you take calls on yourself. To run or watch a team's campaigns, use Campaigns."
           }
-          /* Duty, where the work is: the header's control at page size.
-             `announce={false}` because the header's copy owns the
-             missed-calls dialog; two mounted copies would ask twice. */
-          actions={<DutyControl variant="page" announce={false} />}
+          /* No duty control here: the same On duty control sits in the top
+             bar on every page, and the owner asked for one, not two
+             (12 Oct 2026). */
         />
 
         {joinCard}

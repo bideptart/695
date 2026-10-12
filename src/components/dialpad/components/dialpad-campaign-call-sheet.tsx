@@ -21,9 +21,12 @@ import {
   ArrowRightLeft,
   Check,
   Headset,
+  History,
+  Keyboard,
   MergeIcon,
   Phone,
   Search,
+  BookUser,
   UserPlus,
   Users,
   Voicemail,
@@ -39,6 +42,8 @@ import {
   type ReactNode,
 } from 'react';
 import { MAX_DIAL_LENGTH } from '../constants';
+import { useContactSuggestions } from '@/hooks/use-contact-suggestions';
+import { useRecentCallNumbers } from '@/pages/phone/console/recent-call-numbers';
 import {
   participantKey,
   startAutoMerge,
@@ -93,7 +98,9 @@ type DirectoryUser = {
 
 type Target = {
   key: string;
-  kind: 'person' | 'queue' | 'number';
+  kind: 'person' | 'queue' | 'number' | 'recent' | 'contact';
+  /* The heading the row sits under, as the old Add panel grouped them. */
+  group?: string;
   name: string;
   dial: string;
   status: string;
@@ -236,6 +243,8 @@ const PickSheet = ({ mode, session, onClose }: { mode: 'transfer' | 'add-user'; 
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  /* The old panels' keypad, for a number typed key by key. */
+  const [keypadOpen, setKeypadOpen] = useState(false);
 
   useEffect(() => {
     inputRef.current?.focus({ preventScroll: true });
@@ -341,6 +350,12 @@ const PickSheet = ({ mode, session, onClose }: { mode: 'transfer' | 'add-user'; 
   const typedIsNumber = !/[a-z]/i.test(query) && /^[+0-9*#]{3,}$/.test(typed);
   const search = query.trim().toLowerCase();
   const searchDigits = search.replace(/\D/g, '');
+  /* The old panels' other places to find someone: the numbers this agent
+     called or was called from lately, and the saved contact book (matched as
+     the agent types, by name or by number). */
+  const onCallList = useMemo(() => Array.from(onCallKeys), [onCallKeys]);
+  const { numbers: recentNumbers } = useRecentCallNumbers(query, onCallList);
+  const { matches: contactHits } = useContactSuggestions(query);
 
   const targets = useMemo<Target[]>(() => {
     const firstUserByExtension = new Map<string, string>();
@@ -360,6 +375,7 @@ const PickSheet = ({ mode, session, onClose }: { mode: 'transfer' | 'add-user'; 
         return {
           key: `person-${row.uuid}`,
           kind: 'person' as const,
+          group: 'People',
           name,
           dial: extension,
           status: presenceOf(extension),
@@ -378,6 +394,7 @@ const PickSheet = ({ mode, session, onClose }: { mode: 'transfer' | 'add-user'; 
           .map((row: any) => ({
             key: `queue-${String(row?.uuid || row?.id || row?.extension || '')}`,
             kind: 'queue' as const,
+            group: 'Queues',
             name: String(row?.name || '').trim(),
             dial: normalizeTarget(String(row?.extension ?? '')),
             status: `Queue · Ext. ${String(row?.extension ?? '').trim()}`,
@@ -387,13 +404,51 @@ const PickSheet = ({ mode, session, onClose }: { mode: 'transfer' | 'add-user'; 
             search ? `${row.name} ${row.dial}`.toLowerCase().includes(search) : true,
           );
 
-    const rows = [...people, ...teamRows];
+    const recentRows: Target[] = recentNumbers
+      .filter((recent) => recent?.number && !onCallKeys.has(matchKey(recent.number)))
+      .slice(0, search ? 5 : 4)
+      .map((recent) => ({
+        key: `recent-${recent.number}`,
+        kind: 'recent' as const,
+        group: 'Recent numbers',
+        name:
+          String(recent.name || '').trim() && recent.name !== recent.number
+            ? String(recent.name).trim()
+            : formatNumber(recent.number),
+        dial: normalizeTarget(recent.number),
+        /* The number again only when the title is a name. */
+        status: [
+          String(recent.name || '').trim() && recent.name !== recent.number ? formatNumber(recent.number) : '',
+          recent.time,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      }));
+    const seenContact = new Set<string>();
+    const contactRows: Target[] = contactHits
+      .map((contact) => {
+        const phone = (contact.phones || []).find((ph) => !onCallKeys.has(matchKey(ph))) || contact.phone;
+        return { contact, phone: normalizeTarget(phone) };
+      })
+      .filter(({ phone }) => phone && !seenContact.has(matchKey(phone)) && seenContact.add(matchKey(phone)))
+      .slice(0, 5)
+      .map(({ contact, phone }) => ({
+        key: `contact-${contact.id}-${phone}`,
+        kind: 'contact' as const,
+        group: 'Contacts',
+        name: contact.name || formatNumber(phone),
+        dial: phone,
+        status: [contact.company, formatNumber(phone)].filter(Boolean).join(' · '),
+      }));
+
+    const rows = [...recentRows, ...contactRows, ...people, ...teamRows];
     const typedKey = matchKey(typed);
     if (typedIsNumber && !rows.some((row) => matchKey(row.dial) === typedKey)) {
       const external = !isExtensionDialTarget(typed) && !isFeatureCode(typed);
       rows.unshift({
         key: `number-${typed}`,
         kind: 'number',
+        group: 'The number you typed',
         name: `Call ${formatNumber(typed)}`,
         dial: typed,
         status: external ? 'A number outside the company' : 'An extension',
@@ -410,8 +465,10 @@ const PickSheet = ({ mode, session, onClose }: { mode: 'transfer' | 'add-user'; 
     });
   }, [
     callDirection,
+    contactHits,
     isAdd,
     onCallKeys,
+    recentNumbers,
     ownExtension,
     presenceOf,
     queues,
@@ -541,16 +598,60 @@ const PickSheet = ({ mode, session, onClose }: { mode: 'transfer' | 'add-user'; 
             if (event.key === 'Enter' && typedIsNumber) setSelectedKey(`number-${typed}`);
           }}
         />
+        <button
+          type="button"
+          className="cx-dial-sbox-kp"
+          aria-pressed={keypadOpen}
+          aria-label={keypadOpen ? 'Hide keypad' : 'Show keypad'}
+          title={keypadOpen ? 'Hide keypad' : 'Show keypad'}
+          onClick={(event) => {
+            event.preventDefault();
+            setKeypadOpen((open) => !open);
+          }}
+        >
+          <Keyboard aria-hidden="true" />
+        </button>
       </label>
+      {keypadOpen ? (
+        <div className="cx-dial-sh-kpad" aria-label="Keypad">
+          {['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'].map((key) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => {
+                setFailed(null);
+                setQuery((current) => sanitizeNumber(`${current}${key}`).slice(0, MAX_DIAL_LENGTH));
+              }}
+            >
+              {key}
+            </button>
+          ))}
+          <button
+            type="button"
+            className="cx-dial-sh-kpdel"
+            aria-label="Delete the last digit"
+            onClick={() => setQuery((current) => current.slice(0, -1))}
+          >
+            ⌫
+          </button>
+        </div>
+      ) : null}
       {isFull ? (
         <p className="cx-dial-xerr" style={{ margin: '0 0 8px' }}>
           This call is full at {MAX_CONFERENCE_MEMBERS} people. Somebody has to leave before another can join.
         </p>
       ) : null}
       <div className="cx-dial-tlist" role="listbox" aria-label={isAdd ? 'People to add' : 'Where to transfer'}>
-        {targets.map((row) => {
+        {targets.map((row, index) => {
           const isSelected = row.key === selected?.key;
-          return (
+          const heading =
+            row.group && row.group !== targets[index - 1]?.group ? (
+              <p className="cx-dial-tgrp" key={`g-${row.group}`}>
+                {row.group}
+              </p>
+            ) : null;
+          return [
+            heading,
             <button
               key={row.key}
               type="button"
@@ -578,6 +679,10 @@ const PickSheet = ({ mode, session, onClose }: { mode: 'transfer' | 'add-user'; 
                   />
                 ) : row.kind === 'queue' ? (
                   <Headset aria-hidden="true" />
+                ) : row.kind === 'recent' ? (
+                  <History aria-hidden="true" />
+                ) : row.kind === 'contact' ? (
+                  <BookUser aria-hidden="true" />
                 ) : (
                   <Phone aria-hidden="true" />
                 )}
@@ -587,8 +692,8 @@ const PickSheet = ({ mode, session, onClose }: { mode: 'transfer' | 'add-user'; 
                 <small className={row.blocked ? 'is-blocked' : undefined}>{row.blocked || row.status}</small>
               </span>
               {isSelected ? <Check className="cx-dial-tchk" aria-hidden="true" /> : null}
-            </button>
-          );
+            </button>,
+          ];
         })}
         {!targets.length ? (
           <p className="cx-dial-tempty">
