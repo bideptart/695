@@ -17,8 +17,16 @@ const DENNIS = 'p005-0000-0000-0000-000000000000'; // supervisor
 const scopesWith = (radia: unknown) => [
   { uuid: ME_UUID, system_role: 'ADMIN' },
   { uuid: OTHER_UUID, system_role: 'AGENT' },
-  { uuid: KEN, system_role: 'MANAGER', admin_scope: { level: 'location', location_uuids: ['site-2'], group_uuids: [] } },
-  { uuid: SOPHIE, system_role: 'SUB-ADMIN', admin_scope: { level: 'group', location_uuids: [], group_uuids: ['g-support'] } },
+  {
+    uuid: KEN,
+    system_role: 'MANAGER',
+    admin_scope: { level: 'location', location_uuids: ['site-2'], group_uuids: [] },
+  },
+  {
+    uuid: SOPHIE,
+    system_role: 'SUB-ADMIN',
+    admin_scope: { level: 'group', location_uuids: [], group_uuids: ['g-support'] },
+  },
   ...(radia ? [{ uuid: RADIA, system_role: 'MANAGER', admin_scope: radia }] : []),
   { uuid: DENNIS, system_role: 'SUPERVISOR' },
 ];
@@ -31,11 +39,22 @@ async function open(page: Page, radia: unknown = null): Promise<Saved[]> {
   const saved: Saved[] = [];
   const rows = scopesWith(radia);
   await page.route('**/api/person/scope', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: { result: { rows, total: rows.length } } }) }),
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: true, data: { result: { rows, total: rows.length } } }),
+    }),
   );
   await page.route('**/api/person/scope/*', (route) => {
-    saved.push({ url: new URL(route.request().url()).pathname, body: route.request().postDataJSON() });
-    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, message: 'Saved', data: { result: {} } }) });
+    saved.push({
+      url: new URL(route.request().url()).pathname,
+      body: route.request().postDataJSON(),
+    });
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: true, message: 'Saved', data: { result: {} } }),
+    });
   });
   await signedIn(page);
   await page.goto('/admin-settings/admin-scope');
@@ -43,7 +62,8 @@ async function open(page: Page, radia: unknown = null): Promise<Saved[]> {
 }
 
 const shot = async (page: Page, name: string) => {
-  if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/${name}.png`, fullPage: true });
+  if (process.env.SHOTS_DIR)
+    await page.screenshot({ path: `${process.env.SHOTS_DIR}/${name}.png`, fullPage: true });
 };
 
 test('neither card says "soon", and the note says what the server refuses', async ({ page }) => {
@@ -65,10 +85,14 @@ test('each administrator is shown with the offices they actually cover', async (
   await expect(ken).toContainText('One office: Manchester contact centre - second floor annex');
   const sophie = offices.locator('.pax-row', { hasText: 'Sophie Wilson' });
   await expect(sophie).toContainText('The people in Support, not an office of their own');
-  await expect(offices.getByRole('button', { name: 'Change which offices Dennis Ritchie covers' })).toHaveCount(0);
+  await expect(
+    offices.getByRole('button', { name: 'Change which offices Dennis Ritchie covers' }),
+  ).toHaveCount(0);
 });
 
-test('offices that only the owner covers are named, and disappear once covered', async ({ page }) => {
+test('offices that only the owner covers are named, and disappear once covered', async ({
+  page,
+}) => {
   await open(page);
   const offices = page.getByTestId('office-coverage-card');
   const gap = offices.locator('.pax-row', { hasText: 'Offices only the account owner covers' });
@@ -80,13 +104,18 @@ test('offices that only the owner covers are named, and disappear once covered',
 test('a company-wide administrator covers every office', async ({ page }) => {
   await open(page, { level: 'company', location_uuids: [], group_uuids: [] });
   const offices = page.getByTestId('office-coverage-card');
-  await expect(offices.locator('.pax-row', { hasText: 'Radia Perlman' })).toContainText('Every office (3)');
+  await expect(offices.locator('.pax-row', { hasText: 'Radia Perlman' })).toContainText(
+    'Every office (3)',
+  );
   await expect(offices.getByText('Every office has an administrator')).toBeVisible();
 });
 
 test('Change in the office card opens the real editor and saves the offices', async ({ page }) => {
   const saved = await open(page);
-  await page.getByTestId('office-coverage-card').getByRole('button', { name: 'Change which offices Ken Thompson covers' }).click();
+  await page
+    .getByTestId('office-coverage-card')
+    .getByRole('button', { name: 'Change which offices Ken Thompson covers' })
+    .click();
   const editor = page.getByTestId('admin-scope-editor');
   await expect(editor.getByRole('heading', { name: 'How far Ken Thompson reaches' })).toBeVisible();
   await editor.getByRole('checkbox').first().click();

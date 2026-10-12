@@ -51,7 +51,9 @@ export const coveredOffices = (
   if (scope.level === 'company') return 'all';
   if (scope.level === 'location') return [...new Set(scope.location_uuids)];
   const offices = roster
-    .filter((person) => (person.groupUuids || []).some((group) => scope.group_uuids.includes(group)))
+    .filter((person) =>
+      (person.groupUuids || []).some((group) => scope.group_uuids.includes(group)),
+    )
     .map((person) => person.locationUuid)
     .filter((uuid): uuid is string => Boolean(uuid));
   return [...new Set(offices)];
@@ -67,12 +69,15 @@ export const officesWithoutAdmin = (admins: CoverageAdmin[], directory: Director
     if (scope.level === 'company') return [];
     if (scope.level === 'location') scope.location_uuids.forEach((uuid) => covered.add(uuid));
   }
-  return directory.locations.filter((office) => !covered.has(office.uuid)).map((office) => office.uuid);
+  return directory.locations
+    .filter((office) => !covered.has(office.uuid))
+    .map((office) => office.uuid);
 };
 
 const OfficeCoverageCard = ({ admins, directory, roster, editing, onChange }: Props) => {
   const officeName = (uuid: string) =>
-    directory.locations.find((office) => office.uuid === uuid)?.name || 'an office that no longer exists';
+    directory.locations.find((office) => office.uuid === uuid)?.name ||
+    'an office that no longer exists';
 
   const describe = (admin: CoverageAdmin): string => {
     const covered = coveredOffices(admin.effective, roster);
@@ -90,7 +95,9 @@ const OfficeCoverageCard = ({ admins, directory, roster, editing, onChange }: Pr
       .map((uuid) => directory.groups.find((group) => group.uuid === uuid)?.name)
       .filter((name): name is string => Boolean(name));
     if (!groups.length) {
-      return admin.supervisor ? 'In no group yet, so they reach nobody.' : 'Runs no group yet, so they reach nobody.';
+      return admin.supervisor
+        ? 'In no group yet, so they reach nobody.'
+        : 'Runs no group yet, so they reach nobody.';
     }
     const where = covered.length
       ? ` Those people sit in ${list(covered.map(officeName))}.`
@@ -142,7 +149,11 @@ const OfficeCoverageCard = ({ admins, directory, roster, editing, onChange }: Pr
 
       {directory.locations.length ? (
         <PaxRow
-          label={uncovered.length ? 'Offices only the account owner covers' : 'Every office has an administrator'}
+          label={
+            uncovered.length
+              ? 'Offices only the account owner covers'
+              : 'Every office has an administrator'
+          }
           desc={
             uncovered.length
               ? `${list(uncovered.map(officeName))}. Give a location admin these offices if somebody besides the owner should look after them.`
