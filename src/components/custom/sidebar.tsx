@@ -45,14 +45,6 @@ export const navList = (features: any, IS_ADMIN: boolean, hasFaxLine = false): N
       icon: 'PhoneIcon',
     },
     {
-      /* The company's park lot. Ungated, like Phone: whoever can take a call
-         can take a parked one, agent or admin. */
-      id: 17,
-      name: 'Call Park',
-      link: '/call-park',
-      icon: 'ParkIcon',
-    },
-    {
       id: 8,
       name: 'Chat',
       link: '/messenger',
@@ -227,7 +219,8 @@ const Sidebar = () => {
                 const activeLink = viewKey && link.includes('?')
                   ? pathname?.startsWith(link.split('?')[0]) && currentView === viewKey
                   : pathname?.startsWith(link) ||
-                    (!!pathname && section(pathname) === section(link));
+                    (!!pathname && section(pathname) === section(link)) ||
+                    (link === '/phone' && !!pathname?.startsWith('/call-park'));
                 const isEnabled = enabled !== false;
 
                 return (

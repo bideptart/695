@@ -7,6 +7,7 @@
 import { useEffect, useState } from 'react';
 import { getEnv, SESSION_NAME } from '@/lib/utils';
 import { mmss } from '@/pages/phone/console/use-console-call';
+import './call-park-page.css';
 
 interface Totals {
   parked: number;

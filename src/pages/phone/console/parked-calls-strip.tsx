@@ -101,6 +101,8 @@ interface Props {
   onTaken?: (ok: boolean, error?: string) => void;
   /** Fresh switch rows let the stage confirm a fire-and-forget Park request. */
   onRowsChange?: (rows: ParkedCall[]) => void;
+  /** Shown instead of nothing when no call is parked or held (Phone › Parked tab). */
+  emptyText?: string;
 }
 
 const ParkedCallsStrip = ({
@@ -109,6 +111,7 @@ const ParkedCallsStrip = ({
   ownExtension = '',
   onTaken,
   onRowsChange,
+  emptyText,
 }: Props) => {
   const [rows, setRows] = useState<ParkedCall[]>([]);
   const [held, setHeld] = useState<HeldCall[]>([]);
@@ -184,7 +187,19 @@ const ParkedCallsStrip = ({
     }
   };
 
-  if (rows.length === 0 && held.length === 0) return null;
+  if (rows.length === 0 && held.length === 0) {
+    if (!emptyText) return null;
+    return (
+      <section className="pc-parked is-empty" role="status" aria-label="Parked and held calls">
+        <div className="pc-parked-head">
+          <Ic n="park" size={14} />
+          <span>Parked calls</span>
+          <span className="pc-parked-n">0</span>
+        </div>
+        <p className="pc-parked-empty">{emptyText}</p>
+      </section>
+    );
+  }
 
   const count = rows.length + held.length;
   return (
