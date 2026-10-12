@@ -190,7 +190,7 @@ export const faxArrives = (page: Page, conversation = 0, faxes = 1): string[] =>
    notification of type T reaches the person's tabs as an event named T
    carrying the notification's `payload`, then `notification-unread`, after
    which the app asks for `notification-list` and is answered in its ack. */
-type SocketState = { queue: string[]; waiting: ((packets: string) => void) | null; notifications: Json[]; connected: boolean };
+type SocketState = { queue: string[]; waiting: ((packets: string) => void) | null; notifications: Json[]; connected: boolean; acks: Record<string, unknown> };
 const socketStates = new WeakMap<Page, SocketState>();
 const socketState = (page: Page): SocketState => {
   const state = socketStates.get(page);
@@ -534,7 +534,7 @@ export type MockOptions = {
    * socket.io is cut off as before. `notifications` is what the bell's list
    * holds when the page opens.
    */
-  socket?: { notifications?: Json[] };
+  socket?: { notifications?: Json[]; /** Fixed ack answers by event name, e.g. `park-lots`. */ acks?: Record<string, unknown> };
   /**
    * The numbers each person holds, by their uuid, as the `assigned_did` a
    * person record carries on POST /api/user/list. Unset, the rows carry none,
@@ -721,7 +721,7 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
   await page.route(/socket\.io|\/ws(\?|$)/, (route) => route.abort());
 
   if (options.socket) {
-    const state: SocketState = { queue: [], waiting: null, notifications: [...(options.socket.notifications || [])], connected: false };
+    const state: SocketState = { queue: [], waiting: null, notifications: [...(options.socket.notifications || [])], connected: false, acks: { ...(options.socket.acks || {}) } };
     socketStates.set(page, state);
     /* Registered after the rule above, so for this page it is the one that runs. */
     await page.route(/\/socket\.io\//, async (route) => {
@@ -757,6 +757,7 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
               event = '';
             }
             if (event === 'notification-list') state.queue.push(`43${emitted[1]}${JSON.stringify([{ data: state.notifications }])}`);
+            else if (event in state.acks) state.queue.push(`43${emitted[1]}${JSON.stringify([state.acks[event]])}`);
           }
         }
         flushSocket(state);

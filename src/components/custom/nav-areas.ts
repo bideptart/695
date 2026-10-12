@@ -54,7 +54,7 @@ export const NAV_AREAS: NavArea[] = [
     // menu — they are the agent's own work, the same as Phone/Chat/Campaign,
     // not a queue-facing channel, so they land at the end rather than among
     // those.
-    items: ['Phone', 'Call Park', 'Chat', 'Agent Chat', 'Video', 'Campaign', 'Inbox', 'Tasks', 'Calendar'],
+    items: ['Phone', 'Chat', 'Agent Chat', 'Video', 'Campaign', 'Inbox', 'Tasks', 'Calendar'],
   },
   {
     id: 'performance',
@@ -214,7 +214,8 @@ export const AREA_EXTRA_PATHS: Partial<Record<AreaId, string[]>> = {
   /* /video-meet is the meeting itself, reached from the Video rail item but
      routed outside /video, so without this the top nav reads "Dashboard" and
      the Interactions rail disappears on the one page you got to from it. */
-  activity: ['/calendar', '/my-campaigns', '/video-meet'],
+  /* /call-park is the full park board, reached from Phone's Parked tab; it is part of Phone, not a channel of its own. */
+  activity: ['/calendar', '/my-campaigns', '/video-meet', '/call-park'],
   /* Opening a contact from the Directory lands on /contact-activity, which is
      routed outside /directory - so without this the top nav reads "Dashboard"
      and the Directory rail vanishes on a page you reached from it. Same reason
