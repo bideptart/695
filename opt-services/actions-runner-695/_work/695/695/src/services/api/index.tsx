@@ -1851,10 +1851,11 @@ export const getRoleModelCapability = () => {
   } as CustomAxiosRequestConfig);
 };
 
-export const listDeletedMembers = () => {
+export const listDeletedMembers = (body?: { admin_view?: boolean }) => {
   return apiClient({
     method: routes.LIST_DELETED_MEMBERS.METHOD,
     url: routes.LIST_DELETED_MEMBERS.URL,
+    ...(body ? { data: body } : {}),
   });
 };
 
@@ -2966,12 +2967,13 @@ export const getContactCampaignActivty = (data: any, options?: QuietOption) => {
     ...(options?.hideToastOnError ? { hideToastOnError: true } : {}),
   } as CustomAxiosRequestConfig);
 };
-export const getCampaignActivtyLogs = (data: any) => {
+export const getCampaignActivtyLogs = (data: any, options?: QuietOption) => {
   return apiClient({
     method: routes.CAMPAIGN_CALL_LOGS.METHOD,
     url: routes.CAMPAIGN_CALL_LOGS.URL,
     data,
-  });
+    ...(options?.hideToastOnError ? { hideToastOnError: true } : {}),
+  } as CustomAxiosRequestConfig);
 };
 
 export const getCampaignRetryCallLogs = (data?: object) => {
@@ -4140,12 +4142,15 @@ export const getTaxesAndFees = (data?: object) => {
   });
 };
 
-export const addDncCampaign = (data?: object) => {
+/* `hideToastOnError` for the wrap-up's do-not-call box, which answers a
+   number that is already blocked (409) itself rather than as a red toast. */
+export const addDncCampaign = (data?: object, options?: QuietOption) => {
   return apiClient({
     method: routes.ADD_DNC_CAMPAIGN.METHOD,
     url: routes.ADD_DNC_CAMPAIGN.URL,
     data,
-  });
+    ...(options?.hideToastOnError ? { hideToastOnError: true } : {}),
+  } as CustomAxiosRequestConfig);
 };
 
 export const getDncCampaign = (data?: object) => {

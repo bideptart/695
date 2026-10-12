@@ -18,6 +18,8 @@ const wwConfig_1 = require("../config/wwConfig");
 const companySection_1 = require("../lib/companySection");
 const CustomRole_1 = __importDefault(require("../models/CustomRole"));
 const CommonHelper_1 = __importDefault(require("../helpers/CommonHelper"));
+/* MCM_ADMIN_SCOPE_HARDENING_V1 */
+const settingsPrivilege695_1 = require("../helpers/settingsPrivilege695");
 const didHelper_1 = require("../helpers/didHelper");
 const stripeHelper_1 = require("../helpers/stripeHelper");
 const stunHelper_1 = require("../helpers/stunHelper");
@@ -3932,6 +3934,11 @@ class AuthController extends BaseController_1.default {
                             uuid: user === null || user === void 0 ? void 0 : user.uuid,
                         },
                     });
+                }
+                /* MCM_ADMIN_SCOPE_HARDENING_V1: a whole-blob settings save keeps the stored privileged keys. */
+                if (key === "settings") {
+                    const kept695 = (0, settingsPrivilege695_1.keepStoredPrivileged)(checkUserExist === null || checkUserExist === void 0 ? void 0 : checkUserExist.settings, requestData.value);
+                    requestData.value = typeof requestData.value === "string" ? JSON.stringify(kept695) : kept695;
                 }
                 yield User_1.default.update({
                     [key]: requestData.value,

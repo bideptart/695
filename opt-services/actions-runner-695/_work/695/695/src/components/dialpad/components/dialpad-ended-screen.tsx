@@ -15,7 +15,9 @@ import {
 import { WRAPUP_NOTE_MAX_LENGTH, buildWrapupNotePayload } from '@/lib/wrapup-note';
 import { mayAdvanceWithoutWrapup, wrapupClockNote } from '@/lib/wrapup-presence';
 import moment from 'moment';
+import { addDncCampaign } from '@/services/api';
 import {
+  Ban,
   CalendarClock,
   Check,
   Clock3,
@@ -53,6 +55,19 @@ import { isExtensionDialTarget } from '@/lib/extension-utility';
 import { getMonitoringCallLabel } from '../session-display';
 import { isInsufficientInternationalCredit } from '../session-status';
 import DialpadCreditNotice from './dialpad-credit-notice';
+
+/* The prototype's do-not-call reasons, asked when the agent blocks a number. */
+const DNC_REASONS = [
+  'Asked not to be called',
+  'Wrong number',
+  'Complaint',
+  'Number belongs to a child or a hospital',
+  'Other',
+];
+/* An outcome whose name says the person must not be called again blocks the
+   number whatever the box says, as the prototype's outcomes do. */
+const outcomeBlocksNumber = (name: string) =>
+  /do[\s-]*not[\s-]*call|don'?t\s+call|not\s+to\s+be\s+called|\bdnc\b/i.test(String(name || ''));
 
 /* The wrap-up's seconds left, for the campaign call screen's dock sentence.
    Read from the same reference the wrap-up countdown uses; it decides
@@ -190,6 +205,11 @@ const DialpadEndedScreen = ({
      the wrap-up timer all see the same choice. */
   const [selectedDispositionId, setSelectedDispositionId] = useState('');
   const [showAllDispositions, setShowAllDispositions] = useState(false);
+  /* The prototype's "Put this number on do-not-call" box (campaign call
+     screen): on, why, and anything that went wrong saving it. */
+  const [dncOn, setDncOn] = useState(false);
+  const [dncReason, setDncReason] = useState('');
+  const [dncProblem, setDncProblem] = useState('');
   const [isFinishingWrapup, setIsFinishingWrapup] = useState(false);
   const [isScheduleCallbackOpen, setIsScheduleCallbackOpen] = useState(false);
   const [noAnswerCountdown, setNoAnswerCountdown] = useState<number | null>(null);
@@ -394,8 +414,10 @@ const DialpadEndedScreen = ({
   /* Six on the row, the rest behind "More": enough for the common outcomes
      without turning the panel into a wall of chips. */
   const VISIBLE_DISPOSITION_COUNT = 6;
+  /* The campaign call screen shows every outcome at once, as the prototype
+     does: the agent should not have to open "More" to find the right one. */
   const visibleDispositions =
-    showAllDispositions || wrapupDispositions.length <= VISIBLE_DISPOSITION_COUNT
+    showAllDispositions || fullPage || wrapupDispositions.length <= VISIBLE_DISPOSITION_COUNT
       ? wrapupDispositions
       : wrapupDispositions.slice(0, VISIBLE_DISPOSITION_COUNT);
   const hiddenDispositionCount = wrapupDispositions.length - visibleDispositions.length;
@@ -662,6 +684,12 @@ const DialpadEndedScreen = ({
   }, [clearSession, fetchCampaignPreviewContacts, patchSession, saveDisposition, session]);
 
   const handleWrapupTimeEnds = useCallback(() => {
+    /* A wrap-up belongs to a call that has ended. When a colleague's ended
+       call is cleared while the customer's call is still up, this screen can
+       stand for one render over that LIVE call; its clock, read off the
+       call's start, has already run out and used to settle the lead and fetch
+       the next one with the customer on hold (12 Oct 2026). */
+    if (!['ended', 'failed', 'terminated'].includes(String(session?.status || '').toLowerCase())) return;
     /* Whatever was typed goes with the call, even if the clock beat the agent
        to the Save button. The wrap-up rules themselves are untouched: this
        posts the note and lets the same handlers run exactly as before. */
@@ -674,7 +702,7 @@ const DialpadEndedScreen = ({
     if (wrapupTimerSource === 'campaign') {
       void handleCampaignWrapupTimeEnds();
     }
-  }, [handleCampaignWrapupTimeEnds, handleQueueWrapupTimeEnds, wrapupTimerSource]);
+  }, [handleCampaignWrapupTimeEnds, handleQueueWrapupTimeEnds, session?.status, wrapupTimerSource]);
 
   /**
    * Post the wrap-up note against this call.
@@ -779,12 +807,56 @@ const DialpadEndedScreen = ({
       if (!session || isFinishingWrapup) return;
       setIsFinishingWrapup(true);
       try {
-        await saveWrapupNoteRef.current?.();
-
         const chosen =
           wrapupDispositions.find(
             (item, index) => String(item?._id || `disposition-${index}`) === selectedDispositionId,
           ) || null;
+
+        /* Do-not-call first: if the number cannot be blocked the agent is
+           told and stays here, rather than the call settling without it. */
+        const blocksNumber =
+          fullPage &&
+          Boolean(wrapupContactNumber) &&
+          (dncOn || outcomeBlocksNumber(chosen?.disposition?.name || ''));
+        if (blocksNumber) {
+          if (!dncReason) {
+            setDncProblem('Say why the number goes on do-not-call.');
+            return;
+          }
+          setDncProblem('');
+          try {
+            await addDncCampaign(
+              {
+                name:
+                  wrapupContactName && wrapupContactName !== 'This contact'
+                    ? wrapupContactName
+                    : wrapupContactNumber,
+                phone: wrapupContactNumber,
+              },
+              { hideToastOnError: true },
+            );
+            handleAlert({ text: `${wrapupContactNumber} is on do-not-call now.`, type: 'success' });
+          } catch (error: any) {
+            /* 409: it was blocked already, which is what the agent wanted. */
+            if (error?.response?.status !== 409) {
+              setDncProblem(
+                error?.response?.data?.error?.message ||
+                  error?.response?.data?.message ||
+                  'Could not put the number on do-not-call. Try again.',
+              );
+              return;
+            }
+          }
+          /* The list keeps no reason, so the call's note does. */
+          const dncLine = `Put on do-not-call — ${dncReason}`;
+          if (!wrapupNoteRef.current.includes(dncLine)) {
+            wrapupNoteRef.current = [wrapupNoteRef.current.trim(), dncLine]
+              .filter(Boolean)
+              .join('\n');
+          }
+        }
+
+        await saveWrapupNoteRef.current?.();
 
         if (chosen) {
           const saved = await saveDisposition(session, chosen);
@@ -811,8 +883,13 @@ const DialpadEndedScreen = ({
     },
     [
       breakReasons,
+      dncOn,
+      dncReason,
+      fullPage,
       isFinishingWrapup,
       onClose,
+      wrapupContactName,
+      wrapupContactNumber,
       outcomeIsRequired,
       saveDisposition,
       selectedDispositionId,
@@ -1240,6 +1317,9 @@ const DialpadEndedScreen = ({
   const outcomeConsequence = pickedOutcomeName
     ? [
         `save “${pickedOutcomeName}” on this call`,
+        fullPage && (dncOn || outcomeBlocksNumber(pickedOutcomeName))
+          ? 'put the number on do-not-call for every campaign'
+          : '',
         pendingCallback.required
           ? pendingCallback.satisfied
             ? 'call them back at the booked time'
@@ -1534,6 +1614,75 @@ const DialpadEndedScreen = ({
                 ) : null}
               </div>
             ) : null}
+
+            {/* The prototype's do-not-call box: block this number for every
+                campaign, with a reason. An outcome that means "never call
+                again" turns it on and keeps it on. */}
+            {fullPage && !isExtensionCallSession && wrapupContactNumber
+              ? (() => {
+                  const forced = outcomeBlocksNumber(pickedOutcomeName);
+                  const on = dncOn || forced;
+                  return (
+                    <div className="cx-dial-wrap-dnc">
+                      <div className={cn('cx-dial-dncbox', on && 'on')}>
+                        <div className="cx-dial-dnch">
+                          <span className="cx-dial-dncic" aria-hidden="true">
+                            <Ban />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <b>Put this number on do-not-call</b>
+                            <span>
+                              {forced
+                                ? `“${pickedOutcomeName}” always does this — it can’t be turned off.`
+                                : 'No campaign in the company will ever ring it again.'}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            className="cx-dial-tog"
+                            aria-pressed={on}
+                            aria-label="Put this number on do-not-call"
+                            disabled={forced}
+                            title={forced ? 'This outcome always blocks the number' : undefined}
+                            onClick={() => {
+                              setDncOn((value) => !value);
+                              setDncProblem('');
+                            }}
+                          />
+                        </div>
+                        {on ? (
+                          <div className="cx-dial-dncbody">
+                            <p className="cx-dial-dncwhyh">
+                              Why <span>· required</span>
+                            </p>
+                            <div className="cx-dial-dncwhy">
+                              {DNC_REASONS.map((reason) => (
+                                <button
+                                  key={reason}
+                                  type="button"
+                                  aria-pressed={dncReason === reason}
+                                  onClick={() => {
+                                    setDncReason(reason);
+                                    setDncProblem('');
+                                  }}
+                                >
+                                  {reason}
+                                </button>
+                              ))}
+                            </div>
+                            <p className="cx-dial-dncnote">
+                              Blocks <b>{wrapupContactNumber}</b> for every campaign, from now on.
+                              It is checked again just before every call. Only an owner or a
+                              supervisor can take it off.
+                            </p>
+                            {dncProblem ? <p className="cx-dial-dncerr">{dncProblem}</p> : null}
+                          </div>
+                        ) : null}
+                      </div>
+                    </div>
+                  );
+                })()
+              : null}
 
             {/* The callback lives here too, collapsed until it is wanted. */}
             {!isExtensionCallSession ? (

@@ -183,6 +183,9 @@ export type PeopleQuery = {
   search?: string;
   /** A location name; the server matches the site's name. 'All' means no filter. */
   location?: string;
+  /** The admin People screen: the server then lists only the people a scoped
+      administrator covers. The Directory leaves it off and lists everybody. */
+  adminView?: boolean;
   /**
    * Load every page instead of one.
    *
@@ -256,6 +259,7 @@ const listPayload = (query?: PeopleQuery) => {
     ...(location && location !== 'All'
       ? { filter: [{ key: 'site_name', value: location }] }
       : {}),
+    ...(query.adminView ? { admin_view: true } : {}),
   };
 };
 
@@ -268,7 +272,7 @@ export const usePeopleRows = (query?: PeopleQuery, options: PeopleRowsOptions = 
 
   const payload = useMemo(
     () => listPayload(query),
-    [query?.page, query?.limit, query?.search, query?.location, query?.loadAll, Boolean(query)],
+    [query?.page, query?.limit, query?.search, query?.location, query?.loadAll, query?.adminView, Boolean(query)],
   );
 
   const loadAll = Boolean(query?.loadAll);

@@ -107,7 +107,8 @@ const blockReachFor = (auth) => __awaiter(void 0, void 0, void 0, function* () {
     try {
         const row = yield User_1.default.findOne({ where: { uuid: own_uuid, company_uuid }, attributes: ["site_uuid", "settings"], paranoid: false, raw: true });
         const settings = parseJson(row === null || row === void 0 ? void 0 : row.settings);
-        stored_scope = (settings === null || settings === void 0 ? void 0 : settings.admin_scope) && typeof settings.admin_scope === "object" ? settings.admin_scope : null;
+        /* MCM_ADMIN_SCOPE_HARDENING_V1: the same trusted reading as every other scope check. */
+        stored_scope = require("../helpers/adminScope").scopeFromSettings(settings);
         if (row === null || row === void 0 ? void 0 : row.site_uuid)
             site_uuid = String(row.site_uuid);
     }

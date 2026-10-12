@@ -1,0 +1,1 @@
+import{a as i,lo as o}from"./index-CfOyyTyg.js";const t=["userInfo"],r=e=>{var s,a;return(a=(s=e==null?void 0:e.data)==null?void 0:s.data)==null?void 0:a.result},l=()=>i({queryKey:t,queryFn:o,select:r,staleTime:6e4}),U=e=>{e!=null&&e.invalidateQueries&&(e.invalidateQueries({queryKey:t}),e.invalidateQueries({queryKey:["getUsersDetails"]}))};export{t as U,U as i,l as u};

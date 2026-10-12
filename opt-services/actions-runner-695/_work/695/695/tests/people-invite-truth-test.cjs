@@ -238,8 +238,8 @@ const invites = pendingInviteMap(PENDING_ROWS, NOW);
   is('PE-7.10 admin scope makes no flat "is refused" claim', adminScope.includes('is refused'), false);
   ok('PE-7.11 it carries the measured sentence instead', adminScope.includes('ADMIN_SCOPE_ENFORCED_NOTE'));
   ok('PE-7.12 which names what is refused', ADMIN_SCOPE_ENFORCED_NOTE.includes('set to refuse') && ADMIN_SCOPE_ENFORCED_NOTE.includes('remove, restore, edit'));
-  ok('PE-7.13 and what is only written down', ADMIN_SCOPE_ENFORCED_NOTE.includes('extension or manager is still only written down'));
-  ok('PE-7.14 and that lists do not filter either', ADMIN_SCOPE_ENFORCED_NOTE.includes('do not filter by scope'));
+  ok('PE-7.13 and that extension and manager changes are refused too', ADMIN_SCOPE_ENFORCED_NOTE.includes('extension or manager of'));
+  ok('PE-7.14 and that People narrows while reports do not', ADMIN_SCOPE_ENFORCED_NOTE.includes('People screen lists only the people they cover') && ADMIN_SCOPE_ENFORCED_NOTE.includes('not filtered by scope'));
 
   /* Both sentences are server settings that can move without a website
      release, so both must be written as a dated reading rather than a flat

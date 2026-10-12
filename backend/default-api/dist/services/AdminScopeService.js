@@ -343,7 +343,8 @@ class AdminScopeService {
                 return { ok: false, status: 422, message: (_e = (_d = problems[0]) === null || _d === void 0 ? void 0 : _d.message) !== null && _e !== void 0 ? _e : "That scope is not valid.", problems };
             }
             /* Merge into the existing settings blob: never replace the rest of it. */
-            const settings = Object.assign(Object.assign({}, ((_f = target.settings) !== null && _f !== void 0 ? _f : {})), { admin_scope: scope });
+            /* MCM_ADMIN_SCOPE_HARDENING_V1: who granted it and when, stamped here and nowhere else. */
+            const settings = Object.assign(Object.assign({}, ((_f = target.settings) !== null && _f !== void 0 ? _f : {})), { admin_scope: Object.assign(Object.assign({}, scope), { granted_by: callerUuid, granted_at: new Date().toISOString() }) });
             yield User_1.default.update({ settings }, { where: { uuid: target.uuid, company_uuid } });
             companyCache(company_uuid).delete(`person:${target.uuid}`);
             console.log(`AdminScopeService: ${auth.uuid} set scope of ${target.uuid} (company ${company_uuid}) to ${JSON.stringify(scope)}`);
