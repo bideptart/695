@@ -277,6 +277,15 @@ try {
   }
   copyFileSync(join(root, 'tests', 'notification-prefs-test.cjs'), join(tests, 'notification-prefs-test.cjs'));
   run(process.execPath, [join(tests, 'notification-prefs-test.cjs')]);
+  /* Company Rules › Holidays: the countries added from the owner's prototype
+     (Australia, Germany, France, Singapore, UAE). A block of its own so it
+     merges cleanly. */
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/lib/holiday-presets-world.ts', '--bundle', '--platform=node', '--format=cjs',
+    `--outfile=${join(tests, 'holiday-presets-world.build.cjs')}`,
+  ]);
+  copyFileSync(join(root, 'tests', 'holiday-presets-world-test.cjs'), join(tests, 'holiday-presets-world-test.cjs'));
+  run(process.execPath, [join(tests, 'holiday-presets-world-test.cjs')]);
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);

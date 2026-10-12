@@ -1,16 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, Flag, Globe, Headphones, Mic, PhoneOutgoing, ScrollText, Voicemail } from 'lucide-react';
+import { Clock, Eye, Globe, Mail, Mic, Play } from 'lucide-react';
 
-import CustomSelect from '@/components/custom/custom-select';
 import Loader from '@/components/custom/loader';
-import { Button } from '@/components/ui/button';
-import { SectionHeading } from './section-heading';
-import { SectionActions } from './section-actions';
-import { Input } from '@/components/ui/input';
-import { Switch } from '@/components/ui/switch';
 import { handleAlert } from '@/lib/utils';
 import { COUNTRY_OPTIONS } from '@/lib/company-default-country';
 import { describeRecording } from '@/lib/recording-description';
@@ -28,10 +21,21 @@ import {
 } from '@/lib/company-defaults';
 import { companySaveGate } from '@/lib/company-settings-save';
 import { legalHoldNote, readLegalHoldCapability } from '@/lib/voicemail-retention';
+import { OFFICE_POLICY_CATALOG_QUERY_KEY, fetchOfficePolicyCatalog } from '@/lib/site-policy-api';
 import {
-  OFFICE_POLICY_CATALOG_QUERY_KEY,
-  fetchOfficePolicyCatalog,
-} from '@/lib/site-policy-api';
+  CrBanner,
+  CrCard,
+  CrField,
+  CrGlance,
+  CrRadioCards,
+  CrRow,
+  CrSection,
+  CrStatus,
+  CrToggle,
+  useSaveUnit,
+  type UnitChange,
+} from './rules-kit';
+import { CrcNumber, onOff, useCrcConfirm, useDraft } from './crc-shared';
 
 /**
  * Company policies
@@ -109,7 +113,9 @@ const PIN_MAX = 10;
 const MESSAGE_MIN_MINUTES = 3;
 const MESSAGE_MAX_MINUTES = 15;
 const RETENTION_MIN_DAYS = 1;
-const RETENTION_MAX_DAYS = 100;
+/* The nightly sweep (default-api RetentionSweepService) keeps 1 to 3650 days;
+   this screen used to stop at 100 from before the sweep existed. */
+const RETENTION_MAX_DAYS = 3650;
 
 type RetentionMode = 'indefinite' | 'days' | 'immediate';
 
@@ -354,19 +360,31 @@ const validateForm = (form: PoliciesForm): Record<string, string> => {
   return errors;
 };
 
-const selectedOption = (options: { label: string; value: string }[], value: string) =>
-  options.find((option) => option.value === value) || null;
+const labelOf = (options: { label: string; value: string }[], value: string, empty = '') =>
+  options.find((option) => option.value === value)?.label || empty || value;
 
-/**
- * A per-setting honesty badge. `enforced` is only ever passed `true` once the
- * backend genuinely acts on that key — today nothing does.
- */
+const describeRetention = (r: RetentionForm) =>
+  r.mode === 'indefinite'
+    ? 'Kept indefinitely'
+    : r.mode === 'immediate'
+      ? 'Deleted on the next sweep'
+      : `Kept for ${r.days} days`;
+
+/* Did the retention get shorter? Then the nightly sweep deletes more. */
+const retentionShortened = (before: RetentionForm, after: RetentionForm) =>
+  (before.mode !== 'immediate' && after.mode === 'immediate') ||
+  (before.mode === 'indefinite' && after.mode === 'days') ||
+  (before.mode === 'days' && after.mode === 'days' && Number(after.days) < Number(before.days));
+
+const STOCK_NOTICE_HINT = 'Leave empty to use the stock notice, or type your own.';
+
+/* Company › Policies, laid out as the owner's prototype (12 Oct 2026): glance
+   tiles, then one block per policy. Saved by the header's Save settings. */
 const CompanyPolicies = () => {
   const queryClient = useQueryClient();
   const { user } = useUser();
-  const [form, setForm] = useState<PoliciesForm>(DEFAULT_FORM);
-  const [errors, setErrors] = useState<Record<string, string>>({});
   const [makingAudio, setMakingAudio] = useState(false);
+  const [confirm, confirmElement] = useCrcConfirm();
 
   /* AUDIT D-3. Whether a legal hold can be RECORDED at all. False while the
      catalogue is loading and false if the request fails, because the safe
@@ -394,6 +412,14 @@ const CompanyPolicies = () => {
   );
 
   const savedForm = useMemo(() => buildFormFromSettings(savedSettings), [savedSettings]);
+  const {
+    draft: form,
+    setDraft: setForm,
+    baseline,
+    dirty,
+    markSaved,
+    discard,
+  } = useDraft<PoliciesForm>(savedForm);
 
   /* What the switch actually records from: the Phone rules `recording` section.
      Read here so the card can say it, never written from here. */
@@ -408,13 +434,7 @@ const CompanyPolicies = () => {
     });
   }, [savedSettings]);
 
-  useEffect(() => {
-    setForm(savedForm);
-    setErrors({});
-  }, [savedForm]);
-
-
-  const { mutate: savePolicies, isPending: isSaving } = useMutation({
+  const { mutateAsync: savePolicies, isPending: isSaving } = useMutation({
     mutationFn: saveCompanyDefaults,
     onSuccess: (response: any) => {
       handleAlert({
@@ -432,47 +452,187 @@ const CompanyPolicies = () => {
 
   const updateForm = (patch: Partial<PoliciesForm>) => setForm((prev) => ({ ...prev, ...patch }));
 
-  /* Saving is refused while the company record is still loading, already
-     saving, or - the one that loses data - failed to load. With the read
-     failed the form below holds this screen's built-in defaults rather than
-     the company's saved values, and `only` does not help: it protects every
-     OTHER section and writes the defaults straight over this one. The banner
-     further down already said as much and the button stayed live anyway. */
-  const gate = companySaveGate({ loading: isLoading, loadFailed: isError, saving: isSaving });
+  /* Checked as the admin types; the header's Save stops on the first one. */
+  const errors = useMemo(() => validateForm(form), [form]);
 
-  const handleSave = () => {
-    if (!gate.canSave) {
-      handleAlert({ text: gate.reason as string, type: 'error' });
-      return;
+  /* Saving is refused while the company record is still loading or - the one
+     that loses data - failed to load. With the read failed the form holds this
+     screen's built-in defaults rather than the company's saved values, and
+     `only` does not help: it protects every OTHER section and writes the
+     defaults straight over this one. */
+  const gate = companySaveGate({ loading: isLoading, loadFailed: isError, saving: false });
+
+  /* The prototype's warnings before saving: each one is a change that is easy
+     to make and hard to take back. */
+  const risks = () => {
+    const out: string[] = [];
+    if (baseline.recording_announcement && !form.recording_announcement)
+      out.push('Recording announcement turned off. Many countries require telling callers.');
+    if (retentionShortened(baseline.retention_recordings, form.retention_recordings))
+      out.push(
+        'Shorter recording retention. Recordings past the new limit are deleted by the nightly clean-up and cannot be restored.',
+      );
+    if (retentionShortened(baseline.retention_voicemails, form.retention_voicemails))
+      out.push(
+        'Shorter voicemail retention. Voicemails past the new limit are deleted by the nightly clean-up and cannot be restored.',
+      );
+    if (baseline.recording_access_admins_all && !form.recording_access_admins_all)
+      out.push('Admins can no longer play other people’s calls. Tell your team first.');
+    return out;
+  };
+
+  const save = async () => {
+    const warnings = risks();
+    if (warnings.length) {
+      const ok = await confirm({
+        title: 'Check before you save',
+        confirmLabel: 'Save anyway',
+        message: (
+          <ul className="list-disc pl-4">
+            {warnings.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+        ),
+      });
+      if (!ok) return false;
     }
-
-    const nextErrors = validateForm(form);
-    setErrors(nextErrors);
-    if (Object.keys(nextErrors).length) {
-      handleAlert({ text: 'Please fix the highlighted fields', type: 'error' });
-      return;
-    }
-
     // Merge, never replace: the Company Default row also carries the rest of the
     // company defaults blob, and other screens write into it.
     const nextSettings = {
       ...savedSettings,
       [POLICIES_KEY]: buildPoliciesPayload(form, toSettingsObject(savedSettings?.[POLICIES_KEY])),
     };
-
-    savePolicies({
-      uuid: companyDefaultTemplate?.uuid,
-      settings: nextSettings,
-      greetings: toGreetingsObject(companyDefaultTemplate?.greetings),
-      only: [POLICIES_KEY],
-    });
+    try {
+      await savePolicies({
+        uuid: companyDefaultTemplate?.uuid,
+        settings: nextSettings,
+        greetings: toGreetingsObject(companyDefaultTemplate?.greetings),
+        only: [POLICIES_KEY],
+      });
+      markSaved(form);
+      return true;
+    } catch {
+      return false;
+    }
   };
+
+  const changes = (): UnitChange[] => {
+    const a = baseline;
+    const b = form;
+    const out: UnitChange[] = [];
+    const add = (label: string, from: string, to: string, anchor: string) => {
+      if (from !== to) out.push({ label, from, to, anchor });
+    };
+    add(
+      'Prompt language',
+      labelOf(LANGUAGE_OPTIONS, a.default_language),
+      labelOf(LANGUAGE_OPTIONS, b.default_language),
+      'pol-language',
+    );
+    add(
+      'Default country',
+      labelOf(COUNTRY_OPTIONS, a.default_country, 'No default'),
+      labelOf(COUNTRY_OPTIONS, b.default_country, 'No default'),
+      'pol-language',
+    );
+    add(
+      'People can play their own calls',
+      onOff(a.recording_access_own),
+      onOff(b.recording_access_own),
+      'pol-access',
+    );
+    add(
+      'Admins can play anyone’s calls',
+      onOff(a.recording_access_admins_all),
+      onOff(b.recording_access_admins_all),
+      'pol-access',
+    );
+    add(
+      'Minimum voicemail PIN length',
+      `${a.voicemail_min_pin_length} digits`,
+      `${b.voicemail_min_pin_length} digits`,
+      'pol-voicemail',
+    );
+    add(
+      'Maximum voicemail length',
+      `${a.voicemail_max_message_minutes} minutes`,
+      `${b.voicemail_max_message_minutes} minutes`,
+      'pol-voicemail',
+    );
+    add(
+      'New people start with voicemail-to-text',
+      onOff(a.voicemail_transcription_default),
+      onOff(b.voicemail_transcription_default),
+      'pol-voicemail',
+    );
+    add(
+      'Announce recording to callers',
+      onOff(a.recording_announcement),
+      onOff(b.recording_announcement),
+      'pol-notice',
+    );
+    const scope = (v: string) =>
+      v === 'all' ? 'All callers' : 'All except one-party-consent states';
+    add(
+      'Recording notice played for',
+      scope(a.recording_announcement_scope),
+      scope(b.recording_announcement_scope),
+      'pol-notice',
+    );
+    const wording = (v: string) => v.trim() || 'Stock notice';
+    add(
+      'Announcement wording',
+      wording(a.recording_announcement_text),
+      wording(b.recording_announcement_text),
+      'pol-notice',
+    );
+    if (a.recording_announcement_file !== b.recording_announcement_file)
+      out.push({
+        label: 'Announcement audio',
+        from: a.recording_announcement_file || 'None',
+        to: b.recording_announcement_file || 'None',
+        anchor: 'pol-notice',
+      });
+    add(
+      'Recording retention',
+      describeRetention(a.retention_recordings),
+      describeRetention(b.retention_recordings),
+      'pol-retention',
+    );
+    add(
+      'Voicemail retention',
+      describeRetention(a.retention_voicemails),
+      describeRetention(b.retention_voicemails),
+      'pol-retention',
+    );
+    add(
+      'International calling for new users',
+      labelOf(INTERNATIONAL_OPTIONS, a.international_new_user_default),
+      labelOf(INTERNATIONAL_OPTIONS, b.international_new_user_default),
+      'pol-intl',
+    );
+    return out;
+  };
+
+  const firstError = Object.values(errors)[0] || null;
+  useSaveUnit({
+    id: 'policies',
+    label: 'Policies',
+    anchor: 'pol-language',
+    dirty,
+    saving: isSaving,
+    blockedReason: gate.canSave ? null : gate.reason,
+    invalid: firstError,
+    save,
+    discard,
+    changes,
+  });
 
   const handleMakeAudio = async () => {
     const text = form.recording_announcement_text.trim();
     const check = validateRecordingAnnouncement(text);
     if (!text || !check.valid) {
-      setErrors((prev) => ({ ...prev, recording_announcement_text: check.reason }));
       handleAlert({ text: 'Fix the wording first.', type: 'error' });
       return;
     }
@@ -501,55 +661,6 @@ const CompanyPolicies = () => {
     }
   };
 
-  const renderRetention = (
-    key: 'retention_recordings' | 'retention_voicemails',
-    label: string,
-  ) => {
-    const value = form[key];
-    const error = errors[key];
-    return (
-      <div className="flex flex-col gap-2">
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="flex flex-col gap-1">
-            <CustomSelect
-              label={label}
-              options={RETENTION_MODE_OPTIONS}
-              value={selectedOption(RETENTION_MODE_OPTIONS, value.mode)}
-              handleChange={(option: any) =>
-                updateForm({
-                  [key]: {
-                    ...value,
-                    mode: (option?.value || 'indefinite') as RetentionMode,
-                  },
-                } as Partial<PoliciesForm>)
-              }
-            />
-          </div>
-          {value.mode === 'days' && (
-            <div className="flex flex-col gap-1">
-              <Input
-                type="number"
-                min={RETENTION_MIN_DAYS}
-                max={RETENTION_MAX_DAYS}
-                label="Days to keep"
-                value={value.days}
-                error={error}
-                onChange={(event) =>
-                  updateForm({
-                    [key]: { ...value, days: event.target.value },
-                  } as Partial<PoliciesForm>)
-                }
-              />
-              <p className="text-xs text-gray-500">
-                {RETENTION_MIN_DAYS} to {RETENTION_MAX_DAYS} days. Deletion is permanent.
-              </p>
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  };
-
   if (isLoading) {
     return (
       <div className="flex h-full w-full items-center justify-center py-10">
@@ -558,366 +669,462 @@ const CompanyPolicies = () => {
     );
   }
 
-  return (
-    <section className="cs-section flex w-full flex-col gap-4">
-      <div className="cs-block">
-        <SectionHeading
-          icon={<ScrollText className="h-[18px] w-[18px]" />}
-          title="Policies"
-          description="Company-wide language, voicemail, recording, retention and dialing rules."
+  const wordingText = form.recording_announcement_text;
+  const wordingCheck = wordingText.trim() ? validateRecordingAnnouncement(wordingText) : null;
+  const audioCurrent = announcementAudioCurrent(form);
+
+  const toggleRow = (
+    id: string,
+    title: string,
+    desc: string,
+    key:
+      | 'recording_access_own'
+      | 'recording_access_admins_all'
+      | 'voicemail_transcription_default'
+      | 'recording_announcement',
+  ) => (
+    <CrRow
+      title={title}
+      titleId={`${id}-t`}
+      desc={desc}
+      control={
+        <CrToggle
+          labelledby={`${id}-t`}
+          checked={form[key]}
+          onChange={(checked) => updateForm({ [key]: checked } as Partial<PoliciesForm>)}
         />
+      }
+    />
+  );
+
+  const retentionField = (key: 'retention_recordings' | 'retention_voicemails', title: string) => {
+    const value = form[key];
+    const id = `pol-${key}`;
+    return (
+      <div className="crc-ret">
+        <CrField label={title} htmlFor={`${id}-mode`}>
+          <select
+            id={`${id}-mode`}
+            className="cr-sel"
+            value={value.mode}
+            onChange={(e) =>
+              updateForm({
+                [key]: { ...value, mode: e.target.value as RetentionMode },
+              } as Partial<PoliciesForm>)
+            }
+          >
+            {RETENTION_MODE_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </CrField>
+        {value.mode === 'days' ? (
+          <CrField
+            label="Keep for (days)"
+            htmlFor={`${id}-days`}
+            hint={`${RETENTION_MIN_DAYS} to ${RETENTION_MAX_DAYS} days. Deletion is permanent.`}
+            error={errors[key]}
+          >
+            <CrcNumber
+              id={`${id}-days`}
+              value={value.days}
+              min={RETENTION_MIN_DAYS}
+              max={RETENTION_MAX_DAYS}
+              suffix="days"
+              invalid={!!errors[key]}
+              onChange={(days) =>
+                updateForm({ [key]: { ...value, days } } as Partial<PoliciesForm>)
+              }
+            />
+          </CrField>
+        ) : null}
       </div>
+    );
+  };
 
-      <div className="w-full">
-        <div className="flex w-full flex-col gap-4">
-          {isError && (
-            <div className="rounded-xl border border-dashed border-gray-300 bg-white px-4 py-6 text-center">
-              <p className="text-sm font-semibold text-gray-900">
-                We could not load the saved policies
-              </p>
-              <p className="text-xs text-gray-500">Saving is off until they load. Reload the page.</p>
-            </div>
-          )}
+  return (
+    <div className="cr-stack">
+      {isError ? (
+        <CrBanner tone="danger" title="We could not load the saved policies">
+          Saving is off until they load. Reload the page.
+        </CrBanner>
+      ) : null}
 
-          <SettingCard
-            icon={<Globe className="h-5 w-5" />}
-            title="Default language"
-            description="Language for voicemail prompts and IVR menus."
-            status="active"
-          >
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="flex flex-col gap-1">
-                <CustomSelect
-                  label="Prompt language"
-                  options={LANGUAGE_OPTIONS}
-                  value={selectedOption(LANGUAGE_OPTIONS, form.default_language)}
-                  handleChange={(option: any) =>
-                    updateForm({ default_language: option?.value || DEFAULT_FORM.default_language })
-                  }
-                />
-              </div>
-            </div>
-          </SettingCard>
+      <CrGlance
+        items={[
+          {
+            icon: <Mic />,
+            label: 'Recording notice',
+            value: form.recording_announcement ? 'Announced' : 'Not announced',
+            sub: form.recording_announcement
+              ? form.recording_announcement_scope === 'all'
+                ? 'To all callers'
+                : 'Except one-party-consent states'
+              : 'Check local rules',
+            tone: form.recording_announcement ? 'ok' : 'warn',
+          },
+          {
+            icon: <Clock />,
+            label: 'Recording retention',
+            value: describeRetention(form.retention_recordings),
+            sub: `Voicemail: ${describeRetention(form.retention_voicemails).toLowerCase()}`,
+            tone:
+              form.retention_recordings.mode === 'indefinite'
+                ? 'neutral'
+                : form.retention_recordings.mode === 'immediate'
+                  ? 'warn'
+                  : 'info',
+          },
+          {
+            icon: <Eye />,
+            label: 'Who may listen',
+            value: form.recording_access_admins_all ? 'Admins hear all' : 'Admins: own calls',
+            sub: form.recording_access_own
+              ? 'People hear their own calls'
+              : 'People cannot play their own',
+          },
+          {
+            icon: <Globe />,
+            label: 'New users abroad',
+            value: form.international_new_user_default === 'blocked' ? 'Blocked' : 'Allowed',
+            sub: 'Default for people added later',
+            tone: form.international_new_user_default === 'blocked' ? 'ok' : 'warn',
+          },
+        ]}
+      />
 
-          <SettingCard
-            icon={<Flag className="h-5 w-5" />}
-            title="Default country"
-            description="The country your number search opens on."
-            status="active"
-          >
-            <CustomSelect
-              label="Default country"
-              options={COUNTRY_OPTIONS}
-              value={selectedOption(COUNTRY_OPTIONS, form.default_country)}
-              placeholder="No default chosen"
-              handleChange={(option: any) => updateForm({ default_country: option?.value || '' })}
-            />
-          </SettingCard>
-
-          <SettingCard
-            icon={<Headphones className="h-5 w-5" />}
-            title="Who may listen to call recordings"
-            description="Who can play recorded calls back."
-            status="active"
-          >
-            <SettingRow
-              label="People can play their own calls"
-              description="Off: nobody hears their own calls."
-              control={
-                <Switch
-                  checked={form.recording_access_own}
-                  onCheckedChange={(checked) => updateForm({ recording_access_own: checked })}
-                />
-              }
-            />
-            <SettingRow
-              label="Admins can play anyone's calls"
-              description="Off: admins see only their own. Tell your team before changing."
-              control={
-                <Switch
-                  checked={form.recording_access_admins_all}
-                  onCheckedChange={(checked) =>
-                    updateForm({ recording_access_admins_all: checked })
-                  }
-                />
-              }
-            />
-          </SettingCard>
-
-          <SettingCard
-            icon={<Voicemail className="h-5 w-5" />}
-            title="Voicemail policy"
-            description="PIN strength and how long a caller may talk."
-            status="active"
-          >
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="flex flex-col gap-1">
-                <Input
-                  type="number"
-                  min={PIN_MIN}
-                  max={PIN_MAX}
-                  label="Minimum PIN length"
-                  value={form.voicemail_min_pin_length}
-                  error={errors.voicemail_min_pin_length}
-                  onChange={(event) => updateForm({ voicemail_min_pin_length: event.target.value })}
-                />
-                <p className="text-xs text-gray-500">
-                  {PIN_MIN} to {PIN_MAX} digits.
-                </p>
-              </div>
-              <div className="flex flex-col gap-1">
-                <Input
-                  type="number"
-                  min={MESSAGE_MIN_MINUTES}
-                  max={MESSAGE_MAX_MINUTES}
-                  label="Maximum message length (minutes)"
-                  value={form.voicemail_max_message_minutes}
-                  error={errors.voicemail_max_message_minutes}
-                  onChange={(event) =>
-                    updateForm({ voicemail_max_message_minutes: event.target.value })
-                  }
-                />
-                <p className="text-xs text-gray-500">
-                  {MESSAGE_MIN_MINUTES} to {MESSAGE_MAX_MINUTES} minutes.
-                </p>
-              </div>
-            </div>
-            <SettingRow
-              label="New people start with voicemail-to-text on"
-              description="Applies to people added from now on."
-              control={
-                <Switch
-                  checked={form.voicemail_transcription_default}
-                  onCheckedChange={(checked) =>
-                    updateForm({ voicemail_transcription_default: checked })
-                  }
-                />
-              }
-            />
-          </SettingCard>
-
-          <SettingCard
-            icon={<Mic className="h-5 w-5" />}
-            title="Call recording notice"
-            description="What callers hear when a call is recorded."
-            status="active"
-          >
-            {/* Read-only on purpose. There used to be a "Recording mode" box here
-                that the switch never read, next to the Phone rule it does read -
-                two answers to one question. One source of truth: the Phone rule. */}
-            <div className="mb-3 rounded-lg border border-gray-200 bg-gray-50 p-3">
-              <p className="text-xs font-semibold text-gray-900">What is recorded today</p>
-              <p className="mt-0.5 text-xs text-gray-700">{recordingRule}</p>
-              <p className="mt-1 text-xs text-gray-500">
-                Change this under{' '}
-                <Link
-                  to={`${COMPANY_ROOT}/phone-rules`}
-                  className="font-semibold text-primary underline-offset-2 hover:underline"
-                >
-                  Phone rules › Call recording
-                </Link>
-                .
-              </p>
-            </div>
-            <SettingRow
-              label="Announce recording to callers"
-              description="Many countries require it. Check local rules before turning off."
-              control={
-                <Switch
-                  checked={form.recording_announcement}
-                  onCheckedChange={(checked) => updateForm({ recording_announcement: checked })}
-                />
-              }
-            />
-
-            {/* The two-party-consent choice the reference products offer: play
-                the notice to everyone, or skip it for US callers whose state
-                needs only one party's consent. The switch decides by area
-                code (consent_notice.py), inbound only; a blocked, unknown or
-                non-US caller always hears it. The list is a convenience, not
-                legal advice - the wording says so. */}
-            {form.recording_announcement && (
-              <div className="mt-3 flex flex-col gap-2 border-t border-gray-100 pt-3">
-                <p className="text-sm font-semibold text-gray-900">Play the notice for</p>
-                {(
-                  [
-                    ['all', 'All callers', 'Every recorded call. The safe choice.'],
-                    [
-                      'two_party_only',
-                      'All except one-party-consent states',
-                      'Skips US one-party-consent states by area code. Incoming calls only.',
-                    ],
-                  ] as const
-                ).map(([value, title, text]) => (
-                  <label key={value} className="flex cursor-pointer items-start gap-3 rounded-lg border border-gray-200 p-3 hover:border-gray-300 has-[:checked]:border-primary has-[:checked]:bg-primary/5">
-                    <input
-                      type="radio"
-                      name="recording_announcement_scope"
-                      className="mt-1"
-                      checked={form.recording_announcement_scope === value}
-                      onChange={() => updateForm({ recording_announcement_scope: value })}
-                    />
-                    <span className="flex flex-col">
-                      <span className="text-sm font-medium text-gray-900">{title}</span>
-                      <span className="text-xs text-gray-500">{text}</span>
-                    </span>
-                  </label>
+      <CrSection
+        id="pol-language"
+        icon={<Globe />}
+        title="Defaults"
+        badges={<CrStatus kind="active" />}
+      >
+        <CrCard>
+          <div className="cr-grid2">
+            <CrField
+              label="Default language"
+              htmlFor="pol-language-sel"
+              hint="Used for voicemail prompts and phone-menu (IVR) voices."
+            >
+              <select
+                id="pol-language-sel"
+                className="cr-sel"
+                value={form.default_language}
+                onChange={(e) => updateForm({ default_language: e.target.value })}
+              >
+                {LANGUAGE_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
                 ))}
-                <p className="text-xs text-gray-500">Not legal advice. Check your local rules.</p>
-              </div>
-            )}
+              </select>
+            </CrField>
+            <CrField
+              label="Default country"
+              htmlFor="pol-country-sel"
+              hint="The country your number search opens on."
+            >
+              <select
+                id="pol-country-sel"
+                className="cr-sel"
+                value={form.default_country}
+                onChange={(e) => updateForm({ default_country: e.target.value })}
+              >
+                <option value="">No default chosen</option>
+                {COUNTRY_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </CrField>
+          </div>
+        </CrCard>
+      </CrSection>
 
-            {/* Compliance guidance rejects wording that mentions recording but not that a
-                third party may be doing it — "this call may be recorded for
-                quality purposes" is their own example of a FAILING announcement.
-                The check runs as you type so the wording is fixed here rather
-                than coming back as a compliance problem later. */}
-            {form.recording_announcement && (
-              <div className="mt-3 flex flex-col gap-2 border-t border-gray-100 pt-3">
-                <div className="flex flex-col gap-1">
-                  <p className="text-sm font-semibold text-gray-900">Announcement wording</p>
-                  <p className="text-xs text-gray-500">
-                    Say the call is recorded and that a third party may be doing it.
-                  </p>
-                </div>
+      <CrSection
+        id="pol-access"
+        icon={<Eye />}
+        title="Who may listen to call recordings"
+        badges={<CrStatus kind="active" />}
+      >
+        <CrCard>
+          {toggleRow(
+            'pol-own',
+            'People can play their own calls',
+            'Off: nobody hears their own calls.',
+            'recording_access_own',
+          )}
+          {toggleRow(
+            'pol-admins',
+            'Admins can play anyone’s calls',
+            'Off: admins see only their own. Tell your team before changing.',
+            'recording_access_admins_all',
+          )}
+        </CrCard>
+      </CrSection>
 
-                <textarea
-                  rows={3}
-                  value={form.recording_announcement_text}
-                  onChange={(event) =>
-                    updateForm({ recording_announcement_text: event.target.value })
-                  }
-                  placeholder="This call may be recorded or transcribed by us, or by a third party acting on our behalf."
-                  className="w-full rounded-lg border border-gray-200 p-2 text-sm text-gray-900 focus:border-primary focus:outline-none"
+      <CrSection
+        id="pol-voicemail"
+        icon={<Mail />}
+        title="Voicemail policy"
+        badges={<CrStatus kind="active" />}
+      >
+        <CrCard>
+          <div className="cr-grid2">
+            <CrField
+              label="Minimum PIN length"
+              htmlFor="pol-pin"
+              hint={`${PIN_MIN} to ${PIN_MAX} digits. Checked when a person sets a new PIN.`}
+              error={errors.voicemail_min_pin_length}
+            >
+              <CrcNumber
+                id="pol-pin"
+                value={form.voicemail_min_pin_length}
+                min={PIN_MIN}
+                max={PIN_MAX}
+                suffix="digits"
+                invalid={!!errors.voicemail_min_pin_length}
+                onChange={(v) => updateForm({ voicemail_min_pin_length: v })}
+              />
+            </CrField>
+            <CrField
+              label="Maximum message length"
+              htmlFor="pol-maxmin"
+              hint={`${MESSAGE_MIN_MINUTES} to ${MESSAGE_MAX_MINUTES} minutes. The system stops the recording at this length.`}
+              error={errors.voicemail_max_message_minutes}
+            >
+              <CrcNumber
+                id="pol-maxmin"
+                value={form.voicemail_max_message_minutes}
+                min={MESSAGE_MIN_MINUTES}
+                max={MESSAGE_MAX_MINUTES}
+                suffix="minutes"
+                invalid={!!errors.voicemail_max_message_minutes}
+                onChange={(v) => updateForm({ voicemail_max_message_minutes: v })}
+              />
+            </CrField>
+          </div>
+          {toggleRow(
+            'pol-totext',
+            'New people start with voicemail-to-text on',
+            'Applies to people added from now on; it is applied once, when each person is created.',
+            'voicemail_transcription_default',
+          )}
+        </CrCard>
+      </CrSection>
+
+      <CrSection
+        id="pol-notice"
+        icon={<Mic />}
+        title="Call recording notice"
+        badges={<CrStatus kind="active" />}
+        desc="What callers are told about recording. This is not legal advice — check local rules."
+      >
+        <CrCard>
+          {/* Read-only on purpose. There used to be a "Recording mode" box here
+              that the switch never read, next to the Phone rule it does read -
+              two answers to one question. One source of truth: the Phone rule. */}
+          <dl className="crc-kvrow">
+            <dt>What is recorded today</dt>
+            <dd>
+              {recordingRule}{' '}
+              <Link to={`${COMPANY_ROOT}/phone-rules`} className="cr-link">
+                Phone rules › Call recording
+              </Link>
+            </dd>
+          </dl>
+          {toggleRow(
+            'pol-announce',
+            'Announce recording to callers',
+            'Many countries require it. Check local rules before turning it off.',
+            'recording_announcement',
+          )}
+          {!form.recording_announcement ? (
+            <CrBanner tone="warn" compact title="Callers will not be told">
+              Turning the announcement off is not allowed in many places. Check local rules.
+            </CrBanner>
+          ) : (
+            <div className="cr-stack">
+              {/* The two-party-consent choice: play the notice to everyone, or
+                  skip it for US callers whose state needs only one party's
+                  consent. The switch decides by area code (consent_notice.py),
+                  inbound only; a blocked, unknown or non-US caller always hears
+                  it. */}
+              <CrField label="Play the notice for">
+                <CrRadioCards
+                  label="Play the notice for"
+                  value={form.recording_announcement_scope}
+                  onChange={(v) => updateForm({ recording_announcement_scope: v })}
+                  options={[
+                    {
+                      value: 'all',
+                      title: 'All callers',
+                      desc: 'Every recorded call. The safe choice.',
+                    },
+                    {
+                      value: 'two_party_only',
+                      title: 'All except one-party-consent states',
+                      desc: 'Skips US one-party-consent states by area code. Incoming calls only.',
+                    },
+                  ]}
                 />
+              </CrField>
 
-                {form.recording_announcement_text.trim() && (
-                  <p
-                    role="status"
-                    className={`text-xs ${
-                      validateRecordingAnnouncement(form.recording_announcement_text).valid
-                        ? 'text-green-700'
-                        : 'text-red-600'
-                    }`}
-                  >
-                    {validateRecordingAnnouncement(form.recording_announcement_text).reason}
-                  </p>
-                )}
-
-                {/* The wording only reaches a caller as audio. The switch plays the
-                    file named here; wording without a file plays the stock notice. */}
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-200 p-2">
-                  <p className="text-xs text-gray-700">
-                    {!form.recording_announcement_text.trim() ? (
-                      'No wording: callers hear the stock notice.'
-                    ) : announcementAudioCurrent(form) ? (
-                      <>
-                        <span className="font-semibold text-green-700">Audio ready.</span> Callers
-                        hear this wording ({form.recording_announcement_file}).
-                      </>
-                    ) : form.recording_announcement_file ? (
-                      <>
-                        <span className="font-semibold text-amber-700">Wording changed.</span> Make
-                        the audio again, or callers hear the stock notice.
-                      </>
-                    ) : (
-                      <>
-                        <span className="font-semibold text-amber-700">No audio yet.</span> Callers
-                        hear the stock notice.
-                      </>
-                    )}
-                  </p>
-                  {form.recording_announcement_text.trim() && !announcementAudioCurrent(form) && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={makingAudio || isSaving}
-                      onClick={handleMakeAudio}
-                    >
-                      {makingAudio ? 'Making the audio…' : 'Make the audio'}
-                    </Button>
-                  )}
-                </div>
-
-                <div className="flex flex-col gap-1">
-                  <p className="text-[11px] font-semibold text-gray-500">Wording you can use</p>
-                  {COMPLIANT_RECORDING_ANNOUNCEMENTS.map((example) => (
+              {/* Compliance guidance rejects wording that mentions recording but
+                  not that a third party may be doing it. The check runs as you
+                  type, and the header's Save stops on wording that fails it. */}
+              <div className="cr-fld">
+                <label className="cr-fld-l" htmlFor="pol-wording">
+                  Announcement wording
+                </label>
+                <div className="crc-wording-chips">
+                  <span className="cr-mut">Ready-made:</span>
+                  {COMPLIANT_RECORDING_ANNOUNCEMENTS.map((example, i) => (
                     <button
                       key={example.id}
                       type="button"
+                      className="crc-chip-btn"
+                      title={example.text}
+                      aria-label={`Option ${i + 1}: ${example.label}`}
+                      aria-pressed={wordingText.trim() === example.text}
                       onClick={() => updateForm({ recording_announcement_text: example.text })}
-                      className="cursor-pointer rounded-md border border-gray-200 p-2 text-left text-xs text-gray-700 hover:border-primary hover:bg-ucass-primary-200/30"
                     >
-                      {example.text}
+                      Option {i + 1}
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    className="crc-chip-btn"
+                    aria-pressed={!wordingText.trim()}
+                    onClick={() => updateForm({ recording_announcement_text: '' })}
+                  >
+                    Use stock notice
+                  </button>
+                </div>
+                <textarea
+                  id="pol-wording"
+                  className="cr-inp"
+                  rows={3}
+                  value={wordingText}
+                  placeholder="Empty — callers hear the stock notice"
+                  aria-invalid={!!errors.recording_announcement_text || undefined}
+                  aria-describedby="pol-wording-h"
+                  onChange={(e) => updateForm({ recording_announcement_text: e.target.value })}
+                />
+                <div className="cr-fld-h" id="pol-wording-h">
+                  {STOCK_NOTICE_HINT} Say the call is recorded and that a third party may be doing
+                  it.
+                </div>
+                {wordingCheck ? (
+                  <div className={`crc-check ${wordingCheck.valid ? 'ok' : 'bad'}`} role="status">
+                    {wordingCheck.reason}
+                  </div>
+                ) : null}
+              </div>
+
+              {/* The wording only reaches a caller as audio. The switch plays the
+                  file named here; wording without a file plays the stock notice. */}
+              <div className="crc-audio">
+                <span>
+                  {!wordingText.trim() ? (
+                    'No wording: callers hear the stock notice.'
+                  ) : audioCurrent ? (
+                    <>
+                      <span className="ok">Audio ready.</span> Callers hear this wording (
+                      {form.recording_announcement_file}).
+                    </>
+                  ) : form.recording_announcement_file ? (
+                    <>
+                      <span className="warn">Wording changed.</span> Make the audio again, or
+                      callers hear the stock notice.
+                    </>
+                  ) : (
+                    <>
+                      <span className="warn">No audio yet.</span> Callers hear the stock notice.
+                    </>
+                  )}
+                </span>
+                {wordingText.trim() && !audioCurrent ? (
+                  <button
+                    type="button"
+                    className="cr-btn sm"
+                    disabled={makingAudio || isSaving}
+                    onClick={handleMakeAudio}
+                  >
+                    {makingAudio ? 'Making the audio…' : 'Make the audio'}
+                  </button>
+                ) : null}
+              </div>
+
+              <div className="crc-preview">
+                <Play size={14} aria-hidden />
+                <div>
+                  <small>What callers hear before the call connects</small>
+                  <p>
+                    {audioCurrent && wordingText.trim()
+                      ? `“${wordingText.trim()}”`
+                      : 'The stock recording notice.'}
+                  </p>
                 </div>
               </div>
-            )}
-          </SettingCard>
-
-          <SettingCard
-            icon={<Archive className="h-5 w-5" />}
-            title="Data retention"
-            description="How long recordings and voicemails are kept."
-            status="active"
-            /* AUDIT D-3: the last sentence used to say a legal hold stops a
-               deletion. No hold table exists on this platform, so it stopped
-               nothing. Feature-detected, absent means not available. */
-            note={`Deleted audio and transcripts cannot be restored. ${legalHoldNote(legalHoldAvailable)}`}
-          >
-            {renderRetention(
-              'retention_recordings',
-              'Call recordings',
-            )}
-            {renderRetention(
-              'retention_voicemails',
-              'Voicemail messages',
-            )}
-          </SettingCard>
-
-          <SettingCard
-            icon={<PhoneOutgoing className="h-5 w-5" />}
-            title="International calling"
-            description="Whether new users may dial abroad by default."
-            status="active"
-          >
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="flex flex-col gap-1">
-                <CustomSelect
-                  label="Default for new users"
-                  options={INTERNATIONAL_OPTIONS}
-                  value={selectedOption(INTERNATIONAL_OPTIONS, form.international_new_user_default)}
-                  handleChange={(option: any) =>
-                    updateForm({
-                      international_new_user_default:
-                        option?.value || DEFAULT_FORM.international_new_user_default,
-                    })
-                  }
-                />
-              </div>
             </div>
-          </SettingCard>
+          )}
+        </CrCard>
+      </CrSection>
 
-          <div className="cs-savebar">
-            <SectionActions>
-              <Button
-                type="button"
-                variant="primary"
-                size="sm"
-                className="cs-save"
-                onClick={handleSave}
-                disabled={gate.disabled}
-                title={gate.reason ?? undefined}
-              >
-                {isSaving ? 'Saving...' : 'Save settings'}
-              </Button>
-            </SectionActions>
+      <CrSection
+        id="pol-retention"
+        icon={<Clock />}
+        title="Data retention"
+        badges={<CrStatus kind="active" />}
+      >
+        {/* AUDIT D-3: this used to say a legal hold stops a deletion. No hold
+            table exists on this platform, so it stopped nothing. Feature-
+            detected, absent means not available. */}
+        <CrBanner tone="warn" title="Deleted audio and transcripts cannot be restored">
+          {legalHoldNote(legalHoldAvailable)}
+        </CrBanner>
+        <CrCard>
+          <div className="cr-grid2">
+            {retentionField('retention_recordings', 'Call recordings')}
+            {retentionField('retention_voicemails', 'Voicemail messages')}
           </div>
-        </div>
-      </div>
-    </section>
+        </CrCard>
+      </CrSection>
+
+      <CrSection
+        id="pol-intl"
+        icon={<Globe />}
+        title="International calling"
+        badges={<CrStatus kind="active" />}
+      >
+        <CrCard>
+          <CrRow
+            title="Default for new users"
+            titleId="pol-intl-t"
+            desc="Whether newly created users may dial abroad. Blocked is recommended."
+            control={
+              <select
+                className="cr-sel w"
+                aria-labelledby="pol-intl-t"
+                value={form.international_new_user_default}
+                onChange={(e) => updateForm({ international_new_user_default: e.target.value })}
+              >
+                {INTERNATIONAL_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            }
+          />
+        </CrCard>
+      </CrSection>
+      {confirmElement}
+    </div>
   );
 };
 
