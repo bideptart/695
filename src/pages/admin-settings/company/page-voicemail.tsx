@@ -2,15 +2,17 @@
    lands when nobody picks up. Splitting them made an admin set half a rule. */
 import CompanyRingTime from './company-ring-time';
 import CompanyVoicemail from './company-voicemail';
-import CompanyRingAndVoicemailSummary from './ring-and-voicemail-summary';
+import './cra-calls.css';
 
 const CompanyVoicemailPage = () => (
-  <div className="flex flex-col gap-4">
-    {/* The whole rule in one sentence, above the two cards that each own half
-        of it. C10, §6.1 rule 1. */}
-    <CompanyRingAndVoicemailSummary />
+  <div className="cr-stack">
+    {/* The one-line summary sits inside CompanyRingTime, which owns the
+        seconds it shows while they are being edited. */}
     <CompanyRingTime />
-    <CompanyVoicemail />
+    <CompanyVoicemail
+      sectionId="ring-voicemail"
+      desc="The same voicemail settings as on Phone rules — changing them here changes them there."
+    />
   </div>
 );
 

@@ -1,14 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
-import { SettingCard, SettingNest, SettingRow } from '@/components/mcm/setting-card';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Mail, ScrollText, Voicemail } from 'lucide-react';
+import { Mail } from 'lucide-react';
 
-import Loader from '@/components/custom/loader';
-import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
-import { SectionHeading } from './section-heading';
-import { SectionActions } from './section-actions';
-import { Switch } from '@/components/ui/switch';
 import { handleAlert } from '@/lib/utils';
 import {
   COMPANY_DEFAULTS_QUERY_KEY,
@@ -16,6 +9,20 @@ import {
   saveCompanyDefaults,
 } from '@/lib/company-defaults';
 import { companySaveGate } from '@/lib/company-settings-save';
+import {
+  CrBanner,
+  CrCard,
+  CrField,
+  CrIndent,
+  CrRow,
+  CrSection,
+  CrSkeleton,
+  CrStatus,
+  CrToggle,
+  sameValue,
+  useSaveUnit,
+  type UnitChange,
+} from './rules-kit';
 
 /**
  * Company voicemail
@@ -209,13 +216,26 @@ const validateForm = (form: VoicemailForm): Record<string, string> => {
 };
 
 /**
- * The honesty badge. A card is only ever marked 'active' or 'app-only' for a key
- * something in this product genuinely reads today.
+ * The honesty badge. A row is only ever marked 'active' or 'In this app only'
+ * for a key something in this product genuinely reads today.
+ *
+ * Rendered on Phone rules and on Ringing & voicemail (owner's prototype,
+ * 12 Oct 2026: "the same voicemail settings as on Phone rules — changing them
+ * here changes them there"). Only one of the two is ever on screen, so the
+ * save unit's id is the same on both. Saved by the header's Save settings.
  */
-const CompanyVoicemail = () => {
+const CompanyVoicemail = ({
+  sectionId = 'voicemail',
+  desc = 'Company-wide voicemail behaviour.',
+  children,
+}: {
+  sectionId?: string;
+  desc?: ReactNode;
+  /** More blocks for the same section (Phone rules adds the read-only rules table). */
+  children?: ReactNode;
+}) => {
   const queryClient = useQueryClient();
   const [form, setForm] = useState<VoicemailForm>(DEFAULT_FORM);
-  const [errors, setErrors] = useState<Record<string, string>>({});
 
   const {
     data: companyDefaultTemplate = null,
@@ -235,11 +255,9 @@ const CompanyVoicemail = () => {
 
   useEffect(() => {
     setForm(savedForm);
-    setErrors({});
   }, [savedForm]);
 
-
-  const { mutate: saveVoicemail, isPending: isSaving } = useMutation({
+  const { mutateAsync: saveVoicemail, isPending: isSaving } = useMutation({
     mutationFn: saveCompanyDefaults,
     onSuccess: (response: any) => {
       handleAlert({
@@ -258,39 +276,35 @@ const CompanyVoicemail = () => {
 
   const updateForm = (patch: Partial<VoicemailForm>) => setForm((prev) => ({ ...prev, ...patch }));
 
-  /* Saving is refused while the company record is still loading, already
-     saving, or - the one that loses data - failed to load. With the read
-     failed the form below holds this screen's built-in defaults rather than
-     the company's saved values, and `only` does not help: it protects every
-     OTHER section and writes the defaults straight over this one. The banner
-     further down already said as much and the button stayed live anyway. */
-  const gate = companySaveGate({ loading: isLoading, loadFailed: isError, saving: isSaving });
+  /* Saving is refused while the company record is still loading or - the one
+     that loses data - failed to load. With the read failed the form holds this
+     screen's built-in defaults rather than the company's saved values, and
+     `only` does not help: it protects every OTHER section and writes the
+     defaults straight over this one. */
+  const blockedReason = companySaveGate({ loading: isLoading, loadFailed: isError, saving: false })
+    .reason;
 
-  const handleSave = () => {
-    if (!gate.canSave) {
-      handleAlert({ text: gate.reason as string, type: 'error' });
-      return;
-    }
+  const errors = validateForm(form);
+  const dirty = !sameValue(form, savedForm);
 
-    const nextErrors = validateForm(form);
-    setErrors(nextErrors);
-    if (Object.keys(nextErrors).length) {
-      handleAlert({ text: 'Please fix the highlighted fields', type: 'error' });
-      return;
+  const save = async (): Promise<boolean> => {
+    if (blockedReason) {
+      handleAlert({ text: blockedReason, type: 'error' });
+      return false;
     }
+    if (Object.keys(validateForm(form)).length) return false;
 
     /* Merge at both levels, never replace. The outer spread keeps the other
        company cards' keys; the inner spread keeps `users` and anything else
        already inside voicemail_pin, so the stored shape is unchanged and only
-       the three fields on this page move. */
+       the fields on this page move. */
     const nextSettings = {
       ...savedSettings,
       [VOICEMAIL_KEY]: {
-        /* `value` holds the company PIN. It is deliberately NOT written here
-           any more: the PIN control has been removed from this screen, and
-           writing the field from a form that no longer edits it would blank
-           whatever an admin had already saved. The spread above carries it
-           through untouched. */
+        /* `value` holds the company PIN. It is deliberately NOT written here:
+           the PIN control has been removed from this screen, and writing the
+           field from a form that no longer edits it would blank whatever an
+           admin had already saved. The spread carries it through untouched. */
         ...(savedSettings?.[VOICEMAIL_KEY] || {}),
         voicemail_to_text: form.voicemail_to_text ? 'YES' : 'NO',
         override: form.override,
@@ -309,182 +323,166 @@ const CompanyVoicemail = () => {
       },
     };
 
-    saveVoicemail({
-      uuid: companyDefaultTemplate?.uuid,
-      settings: nextSettings,
-      greetings: toGreetingsObject(companyDefaultTemplate?.greetings),
-      only: [VOICEMAIL_KEY, NOTIFY_KEY],
-    });
+    try {
+      await saveVoicemail({
+        uuid: companyDefaultTemplate?.uuid,
+        settings: nextSettings,
+        greetings: toGreetingsObject(companyDefaultTemplate?.greetings),
+        only: [VOICEMAIL_KEY, NOTIFY_KEY],
+      });
+      return true;
+    } catch {
+      return false;
+    }
   };
 
-  if (isLoading) {
+  const onOff = (v: boolean) => (v ? 'On' : 'Off');
+  const ROWS: [keyof VoicemailForm, string][] = [
+    ['override', 'People may change their own voicemail settings'],
+    ['notify_enabled', 'Email a copy of new voicemail'],
+    ['notify_attach_audio', 'Attach the recording to the email'],
+    ['notify_override', 'People may change the email copy'],
+    ['voicemail_to_text', 'Voicemail to text'],
+  ];
+
+  useSaveUnit({
+    id: 'voicemail',
+    label: 'Voicemail',
+    anchor: sectionId,
+    dirty,
+    saving: isSaving,
+    blockedReason,
+    invalid: errors.notify_address ? `Voicemail email: ${errors.notify_address}.` : null,
+    save,
+    discard: () => setForm(savedForm),
+    changes: () => {
+      const out: UnitChange[] = [];
+      ROWS.forEach(([key, label]) => {
+        if (form[key] !== savedForm[key]) {
+          out.push({ label, from: onOff(!!savedForm[key]), to: onOff(!!form[key]), anchor: sectionId });
+        }
+      });
+      if (form.notify_target !== savedForm.notify_target || form.notify_address !== savedForm.notify_address) {
+        const say = (f: VoicemailForm) =>
+          f.notify_target === 'person' ? 'The mailbox owner' : f.notify_address || 'One fixed inbox';
+        out.push({ label: 'Voicemail email goes to', from: say(savedForm), to: say(form), anchor: sectionId });
+      }
+      return out;
+    },
+  });
+
+  const toggleRow = (
+    key: 'override' | 'notify_enabled' | 'notify_attach_audio' | 'notify_override' | 'voicemail_to_text',
+    title: string,
+    desc: string,
+    badges?: ReactNode,
+  ) => {
+    const titleId = `cra-${sectionId}-${key}`;
     return (
-      <div className="flex h-full w-full items-center justify-center py-10">
-        <Loader />
-      </div>
+      <CrRow
+        title={title}
+        titleId={titleId}
+        desc={desc}
+        badges={badges}
+        control={
+          <CrToggle
+            labelledby={titleId}
+            checked={!!form[key]}
+            onChange={(v) => updateForm({ [key]: v } as Partial<VoicemailForm>)}
+          />
+        }
+      />
     );
-  }
+  };
 
   return (
-    <section className="cs-section flex w-full flex-col gap-4">
-      <div className="cs-block">
-        <SectionHeading
-          icon={<Voicemail className="h-[18px] w-[18px]" />}
-          title="Voicemail"
-          description="Company voicemail defaults and personal overrides."
-        />
-      </div>
+    <CrSection id={sectionId} icon={<Mail />} title="Voicemail" desc={desc}>
+      {isLoading ? (
+        <CrSkeleton lines={4} />
+      ) : (
+        <CrCard>
+          {isError ? (
+            <CrBanner tone="danger" title="We could not load the saved settings">
+              Showing defaults, not saved values. Saving is off. Reload the page.
+            </CrBanner>
+          ) : null}
+          {!companyDefaultTemplate && !isError ? (
+            <CrBanner tone="neutral" compact title="No company voicemail saved yet" />
+          ) : null}
 
-      <div className="w-full">
-        <div className="flex w-full flex-col gap-4">
-          {isError && (
-            <div className="rounded-xl border border-dashed border-gray-300 bg-white px-4 py-6 text-center">
-              <p className="text-sm font-semibold text-gray-900">
-                We could not load the saved settings
-              </p>
-              <p className="text-xs text-gray-500">
-                Showing defaults, not saved values. Saving is off. Reload the page.
-              </p>
-            </div>
+          {toggleRow(
+            'override',
+            'Who may change voicemail settings',
+            'Off: only an admin can change voicemail settings. On: people may change their own.',
+            <CrStatus kind="app" />,
           )}
-
-          {!companyDefaultTemplate && !isError && (
-            <div className="rounded-xl border border-dashed border-gray-300 bg-white px-4 py-4">
-              <p className="text-sm font-semibold text-gray-900">No company voicemail saved yet</p>
-            </div>
-          )}
-
-          <SettingCard
-            icon={<Voicemail className="h-5 w-5" />}
-            title="Who may change voicemail settings"
-            description="Lock voicemail settings to admins."
-            status="app-only"
-          >
-            <SettingRow
-              label="Let people change their own voicemail settings"
-              description="Off means only an admin can change them."
-              control={
-                <Switch
-                  checked={form.override}
-                  onCheckedChange={(checked: boolean) => updateForm({ override: checked })}
-                />
-              }
-            />
-          </SettingCard>
 
           {/* Before "Voicemail to text" on purpose: getting the message is the
               first thing an admin wants; having it written out is a refinement
               of a message they are already receiving. */}
-          <SettingCard
-            icon={<Mail className="h-5 w-5" />}
-            title="Email a copy of new voicemail"
-            description="Email each new message as it arrives."
-            note="Saved only. No email is sent yet."
-          >
-            <SettingRow
-              label="Send an email for every new message"
-              description="One email per message."
-              control={
-                <Switch
-                  checked={form.notify_enabled}
-                  onCheckedChange={(checked: boolean) => updateForm({ notify_enabled: checked })}
-                />
-              }
-            />
-
-            <SettingNest when={form.notify_enabled}>
-              <SettingRow
-                label="Send it to the person whose mailbox it is"
-                description="Off sends everything to one fixed inbox."
+          {toggleRow(
+            'notify_enabled',
+            'Email a copy of new voicemail',
+            'Sends one email per new message, as it arrives. Saved only: no email is sent yet.',
+          )}
+          {form.notify_enabled ? (
+            <CrIndent>
+              <CrRow
+                title="Send it to the person whose mailbox it is"
+                titleId={`cra-${sectionId}-target`}
+                desc="Off sends everything to one fixed inbox."
                 control={
-                  <Switch
+                  <CrToggle
+                    labelledby={`cra-${sectionId}-target`}
                     checked={form.notify_target === 'person'}
-                    onCheckedChange={(checked: boolean) =>
-                      updateForm({ notify_target: checked ? 'person' : 'address' })
-                    }
+                    onChange={(v) => updateForm({ notify_target: v ? 'person' : 'address' })}
                   />
                 }
               />
-
-              <SettingNest when={form.notify_target === 'address'}>
-                <div className="flex flex-col gap-1">
-                  <Input
-                    label="Send every message to"
+              {form.notify_target === 'address' ? (
+                <CrField
+                  label="Send every message to"
+                  htmlFor={`cra-${sectionId}-addr`}
+                  required
+                  hint="Use a shared inbox, not a person’s."
+                  error={errors.notify_address}
+                >
+                  <input
+                    id={`cra-${sectionId}-addr`}
+                    className="cr-inp"
                     type="email"
                     inputMode="email"
                     autoComplete="off"
                     placeholder="reception@yourcompany.com"
                     value={form.notify_address}
-                    error={errors.notify_address}
+                    aria-invalid={errors.notify_address ? true : undefined}
                     onChange={(event) => updateForm({ notify_address: event.target.value })}
                   />
-                  <p className="text-xs text-gray-500">Use a shared inbox, not a person&apos;s.</p>
-                </div>
-              </SettingNest>
+                </CrField>
+              ) : null}
+              {toggleRow(
+                'notify_attach_audio',
+                'Attach the recording to the email',
+                'On sends the audio outside this system. Leave off if unsure.',
+              )}
+              {toggleRow(
+                'notify_override',
+                'Let people change this for themselves',
+                'Off means only an admin can change it.',
+              )}
+            </CrIndent>
+          ) : null}
 
-              <SettingRow
-                label="Attach the recording to the email"
-                description="On sends the audio outside this system. Leave off if unsure."
-                control={
-                  <Switch
-                    checked={form.notify_attach_audio}
-                    onCheckedChange={(checked: boolean) =>
-                      updateForm({ notify_attach_audio: checked })
-                    }
-                  />
-                }
-              />
-
-              <SettingRow
-                label="Let people change this for themselves"
-                description="Off means only an admin can change it."
-                control={
-                  <Switch
-                    checked={form.notify_override}
-                    onCheckedChange={(checked: boolean) => updateForm({ notify_override: checked })}
-                  />
-                }
-              />
-            </SettingNest>
-          </SettingCard>
-
-          <SettingCard
-            icon={<ScrollText className="h-5 w-5" />}
-            title="Voicemail to text"
-            description="Transcribe messages as well as keeping audio."
-            status="active"
-          >
-            <SettingRow
-              label="Write messages out as text"
-              description="Off keeps audio only."
-              control={
-                <Switch
-                  checked={form.voicemail_to_text}
-                  onCheckedChange={(checked) => updateForm({ voicemail_to_text: checked })}
-                />
-              }
-            />
-          </SettingCard>
-
-          <div className="cs-savebar">
-            <p className="text-xs text-gray-500">Applies to the whole company.</p>
-            <SectionActions>
-              <Button
-                type="button"
-                variant="primary"
-                size="sm"
-                className="cs-save"
-                onClick={handleSave}
-                disabled={gate.disabled}
-                title={gate.reason ?? undefined}
-              >
-                {isSaving ? 'Saving...' : 'Save settings'}
-              </Button>
-            </SectionActions>
-          </div>
-        </div>
-      </div>
-    </section>
+          {toggleRow(
+            'voicemail_to_text',
+            'Voicemail to text',
+            'Transcribes messages as well as keeping the audio. Company-wide.',
+            <CrStatus kind="active" />,
+          )}
+        </CrCard>
+      )}
+      {children}
+    </CrSection>
   );
 };
 

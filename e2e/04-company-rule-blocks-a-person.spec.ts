@@ -18,8 +18,16 @@ test('an admin saves the company greeting rule', async ({ page }) => {
   await signedIn(page);
   await page.goto('/admin-settings/company/greetings');
 
-  await expect(page.getByRole('heading', { name: 'Company Phone Preferences' })).toBeVisible();
-  await page.getByRole('button', { name: /Save settings|Create defaults/ }).click();
+  /* Company Rules prototype (12 Oct 2026): one "Save settings" in the page
+     header, enabled once something has changed. The edit: switch the voicemail
+     message on (the recording chooser opens; closed unused) and off again,
+     which clears its recording exactly as the old switch did. */
+  await expect(page.getByRole('heading', { name: 'Greetings', level: 2 })).toBeVisible();
+  const vm = page.getByRole('switch', { name: 'Voicemail message on or off' });
+  await vm.click();
+  await page.getByRole('dialog', { name: /Choose recording/ }).getByRole('button', { name: 'Cancel' }).click();
+  await vm.click();
+  await page.getByRole('button', { name: 'Save settings', exact: true }).click();
 
   await expect.poll(() => api.count('/api/tenant/user/company-settings/save'), { timeout: 20_000 }).toBeGreaterThan(0);
   const body = api.lastBody('/api/tenant/user/company-settings/save');
