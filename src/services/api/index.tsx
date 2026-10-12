@@ -2926,6 +2926,16 @@ export const addDispositionInLeadContatc = (data: any) => {
     data,
   });
 };
+/* The same request without the error toast, for the wrap-up save that
+   reports a failure itself (src/lib/script-answers-save.ts). */
+export const addDispositionInLeadContatcQuietly = (data: any) => {
+  return apiClient({
+    method: routes.ADD_DISPOSITION_FOR_LEAD.METHOD,
+    url: routes.ADD_DISPOSITION_FOR_LEAD.URL,
+    data,
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
+};
 
 export const saveNoteInLeadContact = (data: any) => {
   return apiClient({
@@ -4231,6 +4241,16 @@ export const queueDisposition = (data: any) => {
     url: routes.CALL_QUEUE_DISPOSITION.URL,
     data,
   });
+};
+/* The same request without the error toast, for the wrap-up save that
+   reports a failure itself (src/lib/script-answers-save.ts). */
+export const queueDispositionQuietly = (data: any) => {
+  return apiClient({
+    method: routes.CALL_QUEUE_DISPOSITION.METHOD,
+    url: routes.CALL_QUEUE_DISPOSITION.URL,
+    data,
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
 };
 
 export const facebookAuthStart = (channel: string, tenantId?: string) => {

@@ -421,6 +421,17 @@ const DialpadEndedScreen = ({
       ? wrapupDispositions
       : wrapupDispositions.slice(0, VISIBLE_DISPOSITION_COUNT);
   const hiddenDispositionCount = wrapupDispositions.length - visibleDispositions.length;
+  /* A question script's answers can point to an outcome ("Interested? Yes"
+     suggests Sale). Offered in one tap, only when this call can use it and
+     nothing has been picked yet; the agent still decides. */
+  const scriptSuggestion = useMemo(() => {
+    const name = String(session?.scriptSuggestedOutcome || '').trim().toLowerCase();
+    if (!name) return null;
+    const index = wrapupDispositions.findIndex(
+      (item) => String(item?.disposition?.name || '').trim().toLowerCase() === name,
+    );
+    return index >= 0 ? { item: wrapupDispositions[index], index } : null;
+  }, [session?.scriptSuggestedOutcome, wrapupDispositions]);
   const outcomeIsRequired =
     wrapupDispositions.length > 0 && !hasDispositionForRule && holdsForLabel(wrapupMode);
   const finishButtonLabel = wrapupRule.mayLeave ? 'Save' : 'Save and take the next call';
@@ -1562,6 +1573,21 @@ const DialpadEndedScreen = ({
                     </span>
                   ) : null}
                 </div>
+                {scriptSuggestion && !selectedDispositionId ? (
+                  <p className="cx-dial-qsuggest">
+                    <Check aria-hidden="true" />
+                    <span>
+                      From the script answers, this looks like{' '}
+                      <b>{scriptSuggestion.item?.disposition?.name}</b>.{' '}
+                      <button
+                        type="button"
+                        onClick={() => handlePickDisposition(scriptSuggestion.item, scriptSuggestion.index)}
+                      >
+                        Use it
+                      </button>
+                    </span>
+                  </p>
+                ) : null}
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
                   {visibleDispositions.map((item, index) => {
                     const dispositionId = String(item?._id || `disposition-${index}`);
