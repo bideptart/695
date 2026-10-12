@@ -235,6 +235,17 @@ const DialpadCampaignOverview = ({
     [user],
   );
   const [isSkipLoading, setIsSkipLoading] = useState(false);
+  /* The lead whose Call now was pressed, from the press until its call is on
+     screen (or the attempt fails). The press first asks the server whether the
+     lead is still this agent's, and the countdown kept running through that
+     second: on 12 Oct it ran out between the press and the ring, the "not
+     dialled" it sends put the lead back in the list while the agent was
+     talking to them, and a teammate was handed the same person. */
+  const [placingCallCardId, setPlacingCallCardId] = useState('');
+  const placingCallCardIdRef = useRef('');
+  /* The calls already on screen when Call now was pressed: only a new one is
+     the call the press placed. */
+  const placingBaselineSessionIdsRef = useRef<string[]>([]);
   const [accordionValue, setAccordionValue] = useState('');
   const [emptyQueueTimerRunId, setEmptyQueueTimerRunId] = useState(0);
   const lastCampaignIdRef = useRef('');
@@ -883,11 +894,20 @@ const DialpadCampaignOverview = ({
     setAccordionValue(isServerDialedCampaign ? '' : CAMPAIGN_OVERVIEW_ACCORDION_VALUE);
   }, [accordionBehaviorKey, isServerDialedCampaign]);
 
+  const previousDialpadScreenRef = useRef(dialpadScreen);
   useEffect(() => {
+    const previous = previousDialpadScreenRef.current;
+    previousDialpadScreenRef.current = dialpadScreen;
     if (dialpadScreen === 'ended') {
       setAccordionValue('');
+      return;
     }
-  }, [dialpadScreen]);
+    /* A colleague's ended call was cleared and the customer's call is still
+       up (after a consult, 12 Oct 2026): their card comes back with it. */
+    if (previous === 'ended' && dialpadScreen === 'connected' && !isServerDialedCampaign) {
+      setAccordionValue(CAMPAIGN_OVERVIEW_ACCORDION_VALUE);
+    }
+  }, [dialpadScreen, isServerDialedCampaign]);
 
   const handleAccordionValueChange = useCallback((value: string) => {
     setAccordionValue(value);
@@ -988,21 +1008,54 @@ const DialpadCampaignOverview = ({
     emitPreviewEvent('preview_offered', 0, firstCampaignCard);
   }, [emitPreviewEvent, firstCampaignCard, isPreviewDialMethod]);
 
+  /* The placing hold ends when its job is done: the call is on screen (from
+     then on the session itself stops the countdown and blocks "not dialled"),
+     another lead is on screen, or nothing came of the press within 15 s - then
+     the countdown carries on as before. */
+  const sessionIdsKey = Object.keys(sessions || {}).sort().join('|');
+  useEffect(() => {
+    if (!placingCallCardId) return;
+    const stop = () => {
+      placingCallCardIdRef.current = '';
+      setPlacingCallCardId('');
+    };
+    const baseline = new Set(placingBaselineSessionIdsRef.current);
+    const newCallOnScreen = sessionIdsKey.split('|').some((id) => id && !baseline.has(id));
+    if (newCallOnScreen || placingCallCardId !== String(firstCampaignCard?._id || '').trim()) {
+      stop();
+      return;
+    }
+    const timer = window.setTimeout(stop, 15000);
+    return () => window.clearTimeout(timer);
+  }, [firstCampaignCard?._id, placingCallCardId, sessionIdsKey]);
+
   const handleCall = useCallback(async () => {
     if (!isRegistered) return;
     if (!normalizedContactNumber) return;
+
+    /* Hold the countdown from the press on (see placingCallCardId). */
+    const placingCardId = String(firstCampaignCard?._id || '').trim();
+    const stopPlacing = () => {
+      placingCallCardIdRef.current = '';
+      setPlacingCallCardId('');
+    };
+    placingBaselineSessionIdsRef.current = Object.keys(sessions || {});
+    placingCallCardIdRef.current = placingCardId;
+    setPlacingCallCardId(placingCardId);
 
     /* Preview dials from the browser, so the calling hours are held here as
        well as on the server: a call outside them is refused with the same
        popup the engine's stop produces. */
     const hoursCampaign = campaignDetailForWait || activeCampaign;
     if (hoursCampaign && !campaignWindow(hoursCampaign).open) {
+      stopPlacing();
       window.dispatchEvent(new CustomEvent('mcm:campaign-hours-closed', { detail: hoursCampaign }));
       return;
     }
 
     const validationResult = await validateLeadBeforeCall(firstCampaignCard);
     if (!validationResult.valid) {
+      stopPlacing();
       if (validationResult.shouldRefresh) {
         showLeadValidationRefreshAlert(validationResult.message);
       }
@@ -1036,7 +1089,7 @@ const DialpadCampaignOverview = ({
     ];
 
     if (isPreviewDialMethod) emitPreviewEvent('preview_dialled', previewSecondsUsed(), firstCampaignCard);
-    makeCall(normalizedContactNumber, { extraHeaders });
+    if (!makeCall(normalizedContactNumber, { extraHeaders })) stopPlacing();
   }, [
     emitPreviewEvent,
     isPreviewDialMethod,
@@ -1059,6 +1112,7 @@ const DialpadCampaignOverview = ({
     validateLeadBeforeCall,
     campaignDetailForWait,
     activeCampaign,
+    sessions,
   ]);
 
   useEffect(() => {
@@ -1184,6 +1238,14 @@ const DialpadCampaignOverview = ({
       if (isSkipLoading) return;
       if (!socketEventsManager || !resolvedCampaignId || !currentUserUuid || !currentCompanyUuid)
         return;
+      /* "Not dialled" is only ever the countdown running out. Once Call now
+         was pressed for this lead, or any call is up, it is not true - and the
+         server takes it at its word: the lead goes back to the list with its
+         lock dropped, mid-call, for the next agent to be handed. */
+      if (status === 'NOT_DIALED') {
+        const cardId = String(firstCampaignCard?._id || '').trim();
+        if ((cardId && placingCallCardIdRef.current === cardId) || hasLiveDialpadSession) return;
+      }
 
       /* How long the agent looked at the record. The ring timer reports the
          seconds LEFT, and that number used to be sent as the dwell time - so a
@@ -1288,6 +1350,7 @@ const DialpadCampaignOverview = ({
       currentCompanyUuid,
       currentUserUuid,
       firstCampaignCard,
+      hasLiveDialpadSession,
       isDialpadOpen,
       isBrowserDialedProgressive,
       isPreviewDialMethod,
@@ -2120,7 +2183,7 @@ const DialpadCampaignOverview = ({
                     <span>{waitingTotal}</span>
                   </div>
                   <p className="cx-dial-qhint">
-                    Handed out one at a time, to you or a teammate, as each one is due.
+                    Read-only. Each is handed to one agent at a time as it falls due — a name here may already be on a teammate&rsquo;s screen.
                   </p>
                   {waitingRows}
                   {waitingTotal > waitingRows.length ? (
@@ -2609,7 +2672,10 @@ const DialpadCampaignOverview = ({
               onTimerValueChange={handlePreviewTimerValueChange}
               skipReasons={skipReasons}
               agentDispositions={agentDispositions}
-              pauseTimer={interruptedByAnotherCall}
+              pauseTimer={
+                interruptedByAnotherCall ||
+                Boolean(placingCallCardId && placingCallCardId === String(firstCampaignCard?._id || '').trim())
+              }
               fullPage={fullPage}
             />
           </AccordionContent>
