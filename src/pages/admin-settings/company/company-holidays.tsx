@@ -64,6 +64,7 @@ import {
   CrSkeleton,
   CrToggle,
   sameValue,
+  scrollInPanel,
   useSaveUnit,
 } from './rules-kit';
 import './crb-calls2.css';
@@ -230,7 +231,8 @@ const listProblem = (items: CompanyHoliday[]): string | null => {
   for (const item of items) {
     const key = `${item.title.trim().toLowerCase()}|${item.from}`;
     if (!item.title.trim()) return 'Every holiday needs a name.';
-    if (seen.has(key)) return `Two holidays are both called “${item.title}” on ${prettyDate(item.from)}.`;
+    if (seen.has(key))
+      return `Two holidays are both called “${item.title}” on ${prettyDate(item.from)}.`;
     if (item.to && item.to < item.from) return `“${item.title}” ends before it starts.`;
     seen.add(key);
   }
@@ -313,7 +315,13 @@ const HolidayDialog = ({
     }
     setErrors(next);
     if (Object.keys(next).length) {
-      const first = next.title ? 'hf-name' : next.from ? 'hf-from' : next.to ? 'hf-to' : 'hf-closes';
+      const first = next.title
+        ? 'hf-name'
+        : next.from
+          ? 'hf-from'
+          : next.to
+            ? 'hf-to'
+            : 'hf-closes';
       document.getElementById(first)?.focus();
       return;
     }
@@ -603,7 +611,7 @@ const CompanyHolidays = ({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) =
         .map((id) => listRef.current?.querySelector<HTMLElement>(`[data-id="${id}"]`))
         .filter((row): row is HTMLElement => !!row);
       if (!rows.length) return;
-      rows[rows.length - 1].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      scrollInPanel(rows[rows.length - 1], { block: 'nearest' });
       rows.forEach((row) => {
         row.classList.add('flash');
         window.setTimeout(() => row.classList.remove('flash'), 1800);
@@ -685,7 +693,8 @@ const CompanyHolidays = ({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) =
       open_until: item.open_until || '13:00',
     });
 
-  const removeItem = (id: string) => setItems((previous) => previous.filter((item) => item.id !== id));
+  const removeItem = (id: string) =>
+    setItems((previous) => previous.filter((item) => item.id !== id));
 
   const setRepeat = (id: string, repeats: boolean) =>
     setItems((previous) =>
@@ -730,10 +739,7 @@ const CompanyHolidays = ({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) =
      own. */
   const gate = companySaveGate({ loading: isLoading, loadFailed: isError, saving: isPending });
 
-  const baselineById = useMemo(
-    () => new Map(baseline.map((item) => [item.id, item])),
-    [baseline],
-  );
+  const baselineById = useMemo(() => new Map(baseline.map((item) => [item.id, item])), [baseline]);
 
   /* Saved by the header's Save settings (rules-kit/save-registry.tsx). */
   useSaveUnit({
@@ -765,7 +771,12 @@ const CompanyHolidays = ({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) =
       for (const item of items) {
         const before = baselineById.get(item.id);
         if (!before)
-          out.push({ label: item.title, from: 'Not on the list', to: prettyRange(item), anchor: 'holidays' });
+          out.push({
+            label: item.title,
+            from: 'Not on the list',
+            to: prettyRange(item),
+            anchor: 'holidays',
+          });
         else if (!sameValue(before, item))
           out.push({
             label: item.title,
@@ -776,7 +787,12 @@ const CompanyHolidays = ({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) =
       }
       for (const item of baseline)
         if (!ids.has(item.id))
-          out.push({ label: item.title, from: prettyRange(item), to: 'Removed', anchor: 'holidays' });
+          out.push({
+            label: item.title,
+            from: prettyRange(item),
+            to: 'Removed',
+            anchor: 'holidays',
+          });
       return out;
     },
   });
@@ -923,7 +939,11 @@ const CompanyHolidays = ({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) =
               }
             />
           ) : !rows.length ? (
-            <CrEmpty icon={<Search size={20} />} title="No holidays match" body="Try a different search." />
+            <CrEmpty
+              icon={<Search size={20} />}
+              title="No holidays match"
+              body="Try a different search."
+            />
           ) : (
             rows.map((item) => {
               const before = baselineById.get(item.id);
