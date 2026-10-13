@@ -319,10 +319,15 @@ const CallbacksPage = () => {
     return row.stale ? '' : NEEDS_SERVER;
   };
 
-  /* Prototype: a callback that is with the team, or given to someone, offers
-     its passer "Take it back"; an owner or supervisor always passes it on. */
+  /* Prototype (scrCallbacks): a callback its passer gave to someone, or left
+     with the team, offers that person "Take it back" instead of "Pass it on" -
+     whatever their role (13 Oct 2026: an owner who had passed one on saw only
+     Pass it on). Anyone else's, or one of their own, is passed on. */
   const offersTakeBack = (row: CallbackRow) =>
-    row.kind === 'lead' && reach !== 'company' && row.owner !== 'me' && !changeRefusal(row, reach);
+    row.kind === 'lead' &&
+    row.owner !== 'me' &&
+    (row.passedByMe || (row.owner === 'team' && row.bookedByMe)) &&
+    !changeRefusal(row, reach);
 
   const takeBackRefusal = (row: CallbackRow): string => {
     if (!row.onTeam) return `You're not on ${row.campaign?.name || 'this campaign'}'s team.`;
