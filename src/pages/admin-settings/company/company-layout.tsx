@@ -36,7 +36,7 @@ import {
   type CompanyArea,
   type CompanySection,
 } from './company-sections';
-import { CompanySaveProvider, CrSeg, CrStatus, useCompanySave } from './rules-kit';
+import { CompanySaveProvider, CrSeg, CrStatus, scrollInPanel, useCompanySave } from './rules-kit';
 import { ReviewDrawer, UnsavedDialog } from './rules-kit/frame-overlays';
 
 import '@/components/mcm/mcm-page.css';
@@ -69,7 +69,7 @@ const focusSetting = (root: HTMLElement | null, id: string) => {
   const seek = () => {
     const node = root?.querySelector<HTMLElement>(`[data-setting="${CSS.escape(id)}"]`);
     if (node) {
-      node.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      scrollInPanel(node);
       node.classList.remove('cr-flash');
       void node.offsetWidth;
       node.classList.add('cr-flash');
@@ -589,9 +589,9 @@ const CompanyFrame = () => {
                     onClick={(e) => {
                       e.preventDefault();
                       rail.select(i);
-                      panelRef.current
-                        ?.querySelector(`[data-setting="${CSS.escape(item.id)}"]`)
-                        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      scrollInPanel(
+                        panelRef.current?.querySelector(`[data-setting="${CSS.escape(item.id)}"]`),
+                      );
                     }}
                   >
                     {item.label}
