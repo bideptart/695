@@ -10,26 +10,22 @@
    an enterprise buyer is shown, and it was answering "no" to a question the
    platform answers "yes". */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  KeyRound,
-  ShieldCheck,
-  Timer,
-  Network,
-  UserMinus,
+  CheckCircle2,
+  Clock,
+  Globe,
   History,
-  Unlock,
-  AlertTriangle,
+  Info,
+  KeyRound,
+  Lock,
+  TriangleAlert,
+  Users,
+  X,
+  Zap,
 } from 'lucide-react';
 
 import Loader from '@/components/custom/loader';
-import { Button } from '@/components/ui/button';
-import { SectionHeading } from './section-heading';
-import { SectionActions } from './section-actions';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Input } from '@/components/ui/input';
-import { Switch } from '@/components/ui/switch';
 import { getEnv, handleAlert } from '@/lib/utils';
 import { getUserList } from '@/services/api';
 import { useUser } from '@/hooks/use-user';
@@ -39,6 +35,7 @@ import {
   type AllowlistKind,
   type BreakGlassWindow,
   appendAudit,
+  matches as ipMatchesCidr,
   migrateLegacyAllowlist,
 } from '@/lib/ip-allowlist';
 import { resolvedRoleKey } from '@/pages/admin-settings/roles/role-names';
@@ -50,6 +47,20 @@ import {
 } from '@/lib/company-defaults';
 import { companySaveGate } from '@/lib/company-settings-save';
 import { fetchAllPages, PEOPLE_MAX_PAGES } from '@/lib/fetch-all-pages';
+import {
+  CrBanner,
+  CrField,
+  CrGlance,
+  CrLive,
+  CrPill,
+  CrSeg,
+  CrStatus,
+  CrToggle,
+  sameValue,
+  useSaveUnit,
+  type UnitChange,
+} from './rules-kit';
+import { CrdDrawer, CrdModal, SecCard, Timeline, useRiskConfirm, type Risk } from './crd-parts';
 
 /**
  * Company security
@@ -339,12 +350,48 @@ const toRosterPerson = (person: any): RosterPerson | null => {
   };
 };
 
-/**
- * The honesty badge. `enforced` is only ever passed `true` once the auth layer
- * genuinely acts on that key. Today every card passes `false`.
- */
-const textareaClass =
-  'w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 shadow-sm outline-none placeholder:text-gray-400 hover:border-primary focus:border-primary disabled:bg-gray-100 disabled:text-slate-500';
+/* How long a trusted device may skip the emailed code. Fixed by the sign-in
+   server (sendOtp's 30-day skip); shown read-only because nothing here can
+   change it. The prototype offers a choice the server does not store. */
+const TRUSTED_DEVICE_DAYS = 30;
+
+const AUDIT_ACTION_LABEL: Record<AllowlistAuditEntry['action'], string> = {
+  add: 'Network added',
+  remove: 'Network removed',
+  enable: 'List switched on',
+  disable: 'List switched off',
+  break_glass_armed: 'Emergency bypass armed',
+  break_glass_cleared: 'Emergency bypass disarmed',
+};
+
+/* Which block holds a validation error, so the header scrolls to it. */
+const ERROR_ANCHOR: Record<string, string> = {
+  mfa_exempt_user_uuids: 'sec-mfa',
+  idle_timeout_minutes: 'sec-idle',
+  ip_allow_entries: 'sec-ip',
+  ip_allow_ack: 'sec-ip',
+  ip_block_entries: 'sec-ip',
+  ip_block_ack: 'sec-ip',
+  sso_idp_entity_id: 'sec-sso',
+  sso_idp_sso_url: 'sec-sso',
+  sso_idp_certificate: 'sec-sso',
+  sso_single_logout_uri: 'sec-sso',
+};
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+
+/* Ticks on its own so the whole page does not re-render every second. */
+const BypassCountdown = ({ until }: { until: string }) => {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, []);
+  const s = Math.max(0, Math.round((Date.parse(until) - now) / 1000));
+  return <>{`${Math.floor(s / 3600)}h ${pad2(Math.floor((s % 3600) / 60))}m ${pad2(s % 60)}s`}</>;
+};
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 const CompanySecurity = () => {
   const queryClient = useQueryClient();
@@ -366,7 +413,6 @@ const CompanySecurity = () => {
     : '';
 
   const [form, setForm] = useState<SecurityForm>(DEFAULT_FORM);
-  const [errors, setErrors] = useState<Record<string, string>>({});
   const [peopleSearch, setPeopleSearch] = useState('');
   /* The lockout acknowledgement is deliberately not stored, and deliberately
      kept as two independent booleans: the allow list and the block list are
@@ -378,10 +424,9 @@ const CompanySecurity = () => {
 
   /* ------------------------------------------------------- the allowlist UI */
 
-  /* Which list's table is currently on screen. The two lists are independent
-     data - own toggle, own entries - but only one is shown at a time, so a
-     save-time error routes here too (switch to the tab with the problem)
-     rather than leaving the admin to go hunting for it. */
+  /* Which list is on screen. The two lists are independent data - own
+     switch, own entries - but only one is shown at a time; the switcher
+     marks the one holding a problem. */
   const [activeListTab, setActiveListTab] = useState<AllowlistKind>('allow');
   const allowPanelRef = useRef<IpListPanelHandle | null>(null);
   const blockPanelRef = useRef<IpListPanelHandle | null>(null);
@@ -404,8 +449,12 @@ const CompanySecurity = () => {
       .finally(() => setMyIpLoading(false));
   }, []);
 
-  const [showAuditLog, setShowAuditLog] = useState(false);
-  const [breakGlassReason, setBreakGlassReason] = useState('');
+  const [activityOpen, setActivityOpen] = useState(false);
+  const [armOpen, setArmOpen] = useState(false);
+  const [armReason, setArmReason] = useState('');
+  const [armAck, setArmAck] = useState(false);
+  const [armError, setArmError] = useState('');
+  const { ask: askRisks, dialog: riskDialog } = useRiskConfirm();
 
   const {
     data: companyDefaultTemplate = null,
@@ -437,12 +486,11 @@ const CompanySecurity = () => {
 
   useEffect(() => {
     setForm(savedForm);
-    setErrors({});
     setAllowLockoutAcknowledged(false);
     setBlockLockoutAcknowledged(false);
   }, [savedForm]);
 
-  const { mutate: saveSecurity, isPending: isSaving } = useMutation({
+  const { mutateAsync: saveSecurity, isPending: isSaving } = useMutation({
     mutationFn: saveCompanyDefaults,
     onSuccess: (response: any) => {
       handleAlert({
@@ -510,11 +558,10 @@ const CompanySecurity = () => {
     );
   };
 
-  /* Turning a list on reveals its own panel below - it does not, on its own,
-     restrict anything yet. Nothing is enforced until the whole page is
-     saved, and `validateForm` refuses that save while a list is on and empty
-     (allow list only - an empty block list is a normal, harmless state), or
-     its own lockout checkbox is unticked. */
+  /* Turning a list on does not, on its own, restrict anything yet. Nothing is
+     enforced until the page is saved, and the validation below refuses that
+     save while a list is on and empty (allow list only - an empty block list
+     is a normal, harmless state), or its own lockout checkbox is unticked. */
   const toggleAllow = (enabled: boolean) => {
     updateForm({ ip_allow_enabled: enabled });
     logAllowlistAction(enabled ? 'enable' : 'disable', 'Allow list');
@@ -525,18 +572,20 @@ const CompanySecurity = () => {
     logAllowlistAction(enabled ? 'enable' : 'disable', 'Block list');
   };
 
-  const armBreakGlass = () => {
+  /* Arming writes the window into the form like every other control here; it
+     reaches the sign-in server with the next Save settings, as it always has.
+     The two hours count from the moment it is armed. */
+  const armBreakGlass = (reason: string) => {
     const expires = new Date(Date.now() + BREAK_GLASS_HOURS * 60 * 60 * 1000).toISOString();
     const window: BreakGlassWindow = {
       active: true,
       expires_at: expires,
       created_by_uuid: actorUuid || undefined,
       created_by_name: actorName,
-      reason: breakGlassReason.trim() || 'No reason given',
+      reason: reason.trim() || 'No reason given',
     };
     updateForm({ ip_allowlist_break_glass: window });
     logAllowlistAction('break_glass_armed', `${BREAK_GLASS_HOURS}h window - ${window.reason}`);
-    setBreakGlassReason('');
   };
 
   const clearBreakGlass = () => {
@@ -544,11 +593,10 @@ const CompanySecurity = () => {
     logAllowlistAction('break_glass_cleared', 'Cleared before it expired');
   };
 
-  const activeBreakGlass =
-    form.ip_allowlist_break_glass?.active &&
-    Date.parse(form.ip_allowlist_break_glass.expires_at) > Date.now()
-      ? form.ip_allowlist_break_glass
-      : null;
+  const liveWindow = (w: BreakGlassWindow | null) =>
+    w?.active && Date.parse(w.expires_at) > Date.now() ? w : null;
+  const activeBreakGlass = liveWindow(form.ip_allowlist_break_glass);
+  const bypassUnsaved = !sameValue(form.ip_allowlist_break_glass, savedForm.ip_allowlist_break_glass);
 
   const rosterByUuid = useMemo(() => {
     const map = new Map<string, RosterPerson>();
@@ -622,7 +670,7 @@ const CompanySecurity = () => {
         nextErrors.ip_allow_entries =
           'Add at least one address or block, or turn the allow list off. An empty allow list that is switched on would mean nobody.';
       } else if (!allowLockoutAcknowledged) {
-        nextErrors.ip_allow_entries =
+        nextErrors.ip_allow_ack =
           'Confirm you have checked that your own public IP falls inside one of these blocks.';
       }
     }
@@ -634,7 +682,7 @@ const CompanySecurity = () => {
         /* An empty, enabled block list blocks nobody yet - nothing to
            acknowledge. Only entries that could actually match something,
            including the admin's own address, need confirming. */
-        nextErrors.ip_block_entries =
+        nextErrors.ip_block_ack =
           'Confirm you have checked that your own public IP is not matched by any of these blocks.';
       }
     }
@@ -662,36 +710,57 @@ const CompanySecurity = () => {
     return nextErrors;
   };
 
-  /* Saving is refused while the company record is still loading, already
-     saving, or - the one that loses data - failed to load. With the read
-     failed the form below holds this screen's built-in defaults rather than
-     the company's saved values, and `only` does not help: it protects every
-     OTHER section and writes the defaults straight over this one. The banner
-     further down already said as much and the button stayed live anyway. */
+  /* Checked live: the header's Save settings refuses while any is set and
+     scrolls to its block, and each message also stands under its field. */
+  const errors = validateForm();
+  const firstErrorKey = Object.keys(errors)[0];
+
+  /* Saving is refused while the company record is still loading or - the one
+     that loses data - failed to load. With the read failed the form below
+     holds this screen's built-in defaults rather than the company's saved
+     values, and `only` does not help: it protects every OTHER section and
+     writes the defaults straight over this one. */
   const gate = companySaveGate({ loading: isLoading, loadFailed: isError, saving: isSaving });
 
-  const handleSave = () => {
+  const dirty = !sameValue(form, savedForm);
+
+  const myIpCoveredBy = (entries: AllowlistEntry[]) =>
+    !!myIp && entries.some((entry) => ipMatchesCidr(myIp, entry.cidr));
+
+  /* The prototype's warnings before saving. The lockout checkboxes stay as
+     they were; these add a last look at what the save changes for everyone. */
+  const risks = (): Risk[] => {
+    const out: Risk[] = [];
+    if (form.ip_allow_enabled && myIp && !myIpCoveredBy(form.ip_allow_entries))
+      out.push({
+        title: 'You could lock yourself out',
+        message: `The allowlist does not include your current network (${myIp}). Arm the emergency bypass first, or add your network.`,
+      });
+    if (form.ip_block_enabled && myIpCoveredBy(form.ip_block_entries))
+      out.push({
+        title: 'Your own network is blocked',
+        message: `The blocklist covers your current network (${myIp}).`,
+      });
+    if (savedForm.mfa_required && !form.mfa_required)
+      out.push({
+        title: 'MFA turned off',
+        message: 'Everyone signing in with a password will no longer need the emailed code.',
+      });
+    if (form.sso_enabled && !savedForm.sso_enabled)
+      out.push({
+        title: 'Sign-in through your identity provider',
+        message:
+          'People with your work email can sign in with “Continue with SSO”. Make sure the provider works and an admin can still sign in.',
+      });
+    return out;
+  };
+
+  const save = async (): Promise<boolean> => {
     if (!gate.canSave) {
       handleAlert({ text: gate.reason as string, type: 'error' });
-      return;
+      return false;
     }
-
-    const nextErrors = validateForm();
-    setErrors(nextErrors);
-    if (Object.keys(nextErrors).length) {
-      handleAlert({ text: 'Please fix the highlighted fields', type: 'error' });
-      /* Whichever list is the reason, switch to its tab and focus the field -
-         scrolled to rather than left for the admin to go hunting for among
-         five other cards on this page. */
-      if (nextErrors.ip_allow_entries) {
-        setActiveListTab('allow');
-        window.setTimeout(() => allowPanelRef.current?.focusNewEntry(), 0);
-      } else if (nextErrors.ip_block_entries) {
-        setActiveListTab('block');
-        window.setTimeout(() => blockPanelRef.current?.focusNewEntry(), 0);
-      }
-      return;
-    }
+    if (!(await askRisks(risks()))) return false;
 
     // Merge, never replace: the Company Default row carries the rest of the
     // company defaults blob, and other screens write into it.
@@ -702,13 +771,96 @@ const CompanySecurity = () => {
       [SECURITY_KEY]: { ...(savedSettings?.[SECURITY_KEY] || {}), ...buildSecurityPayload(form) },
     };
 
-    saveSecurity({
-      uuid: companyDefaultTemplate?.uuid,
-      settings: nextSettings,
-      greetings: toGreetingsObject(companyDefaultTemplate?.greetings),
-      only: [SECURITY_KEY],
-    });
+    try {
+      await saveSecurity({
+        uuid: companyDefaultTemplate?.uuid,
+        settings: nextSettings,
+        greetings: toGreetingsObject(companyDefaultTemplate?.greetings),
+        only: [SECURITY_KEY],
+      });
+      return true;
+    } catch {
+      return false;
+    }
   };
+
+  const onOff = (v: boolean) => (v ? 'On' : 'Off');
+  const listWords = (on: boolean, entries: AllowlistEntry[]) =>
+    `${onOff(on)} · ${plural(entries.length, 'network')}`;
+  const bypassWords = (w: BreakGlassWindow | null) =>
+    liveWindow(w) ? `Armed until ${new Date((w as BreakGlassWindow).expires_at).toLocaleString()}` : 'Not armed';
+
+  const changes = (): UnitChange[] => {
+    const a = savedForm;
+    const b = form;
+    const out: UnitChange[] = [];
+    const push = (label: string, from: string, to: string, anchor: string) => {
+      if (from !== to) out.push({ label, from, to, anchor });
+    };
+    push('Require MFA for password sign-in', onOff(a.mfa_required), onOff(b.mfa_required), 'sec-mfa');
+    if (!sameValue(a.mfa_exempt_user_uuids, b.mfa_exempt_user_uuids))
+      out.push({
+        label: 'MFA exception list',
+        from: plural(a.mfa_exempt_user_uuids.length, 'person', 'people'),
+        to: plural(b.mfa_exempt_user_uuids.length, 'person', 'people'),
+        anchor: 'sec-mfa',
+      });
+    push(
+      'Sign people out when idle',
+      a.idle_timeout_enabled ? `After ${a.idle_timeout_minutes} minutes` : 'Off',
+      b.idle_timeout_enabled ? `After ${b.idle_timeout_minutes} minutes` : 'Off',
+      'sec-idle',
+    );
+    if (!sameValue([a.ip_allow_enabled, a.ip_allow_entries], [b.ip_allow_enabled, b.ip_allow_entries]))
+      out.push({
+        label: 'Only allow these networks',
+        from: listWords(a.ip_allow_enabled, a.ip_allow_entries),
+        to: listWords(b.ip_allow_enabled, b.ip_allow_entries),
+        anchor: 'sec-ip',
+      });
+    if (!sameValue([a.ip_block_enabled, a.ip_block_entries], [b.ip_block_enabled, b.ip_block_entries]))
+      out.push({
+        label: 'Block these networks',
+        from: listWords(a.ip_block_enabled, a.ip_block_entries),
+        to: listWords(b.ip_block_enabled, b.ip_block_entries),
+        anchor: 'sec-ip',
+      });
+    if (bypassUnsaved)
+      out.push({
+        label: 'Emergency bypass',
+        from: bypassWords(a.ip_allowlist_break_glass),
+        to: bypassWords(b.ip_allowlist_break_glass),
+        anchor: 'sec-ip',
+      });
+    push('Single sign-on (SAML)', onOff(a.sso_enabled), onOff(b.sso_enabled), 'sec-sso');
+    const ssoFields = (f: SecurityForm) => [
+      f.sso_idp_entity_id,
+      f.sso_idp_sso_url,
+      f.sso_idp_certificate,
+      f.sso_single_logout_uri,
+    ];
+    if (!sameValue(ssoFields(a), ssoFields(b)))
+      out.push({ label: 'SAML configuration', from: 'As saved', to: 'Edited', anchor: 'sec-sso' });
+    return out;
+  };
+
+  /* Saved by the header's Save settings (rules-kit/save-registry.tsx). */
+  useSaveUnit({
+    id: 'company-security',
+    label: 'Security',
+    anchor: firstErrorKey ? ERROR_ANCHOR[firstErrorKey] : 'sec-mfa',
+    dirty,
+    saving: isSaving,
+    blockedReason: isLoading || isError ? gate.reason : null,
+    invalid: firstErrorKey ? errors[firstErrorKey] : null,
+    save,
+    discard: () => {
+      setForm(savedForm);
+      setAllowLockoutAcknowledged(false);
+      setBlockLockoutAcknowledged(false);
+    },
+    changes,
+  });
 
   if (isLoading) {
     return (
@@ -718,440 +870,628 @@ const CompanySecurity = () => {
     );
   }
 
-  return (
-    <section className="cs-section flex w-full flex-col gap-4">
-      <div className="cs-block">
-        <SectionHeading
-          icon={<ShieldCheck className="h-[18px] w-[18px]" />}
-          title="Security"
-          description="Sign-in rules for everyone in the company."
+  const mfaBadge = <CrStatus kind={MFA_ENFORCEMENT_LIVE ? 'active' : 'soon'} />;
+  const networksOn = form.ip_allow_enabled || form.ip_block_enabled;
+  const ssoComplete = Boolean(
+    form.sso_idp_entity_id.trim() && form.sso_idp_sso_url.trim() && form.sso_idp_certificate.trim(),
+  );
+  /* The lockout tick is asked again on every save, so an untouched page with
+     a saved list is not shown as wrong until something is edited. */
+  const listHasError = (kind: AllowlistKind) =>
+    Boolean(errors[`ip_${kind}_entries`] || (dirty && errors[`ip_${kind}_ack`]));
+  const segLabel = (kind: AllowlistKind, text: string) => {
+    const on = kind === 'allow' ? form.ip_allow_enabled : form.ip_block_enabled;
+    return (
+      <>
+        <span
+          className={`crd-seg-dot${listHasError(kind) ? ' bad' : on ? ' on' : ''}`}
+          aria-hidden
         />
-      </div>
+        {text}
+        <span className="sr-only">{listHasError(kind) ? ' (needs attention)' : on ? ' (on)' : ' (off)'}</span>
+      </>
+    );
+  };
 
-      <div className="w-full">
-        <div className="flex w-full flex-col gap-4">
-          {isError && (
-            <div className="rounded-xl border border-dashed border-gray-300 bg-white px-4 py-6 text-center">
-              <p className="text-sm font-semibold text-gray-900">
-                We could not load the saved security settings
-              </p>
-              <p className="text-xs text-gray-500">Saving is off until they load. Reload the page.</p>
+  return (
+    <div className="cr-stack">
+      {isError ? (
+        <CrBanner tone="danger" title="We could not load the saved security settings">
+          Saving is off until they load. Reload the page.
+        </CrBanner>
+      ) : null}
+
+      <CrGlance
+        items={[
+          {
+            icon: <KeyRound size={16} />,
+            label: 'Multi-factor sign-in',
+            value: form.mfa_required ? 'Required' : 'Not required',
+            sub: form.mfa_required
+              ? plural(form.mfa_exempt_user_uuids.length, 'exception')
+              : 'Password only',
+            tone: form.mfa_required ? 'ok' : 'warn',
+          },
+          {
+            icon: <Clock size={16} />,
+            label: 'Idle timeout',
+            value: form.idle_timeout_enabled ? `${form.idle_timeout_minutes} minutes` : 'Off',
+            sub: form.idle_timeout_enabled ? 'Signs people out when idle' : 'People stay signed in',
+            tone: form.idle_timeout_enabled ? 'ok' : 'neutral',
+          },
+          {
+            icon: <Globe size={16} />,
+            label: 'Network rules',
+            value:
+              form.ip_allow_enabled && form.ip_block_enabled
+                ? 'Allowlist and blocklist'
+                : form.ip_allow_enabled
+                  ? 'Allowlist'
+                  : form.ip_block_enabled
+                    ? 'Blocklist'
+                    : 'Off',
+            sub: `${plural(form.ip_allow_entries.length + form.ip_block_entries.length, 'network')}${
+              activeBreakGlass ? ' · bypass armed' : ''
+            }`,
+            tone: activeBreakGlass ? 'warn' : networksOn ? 'ok' : 'neutral',
+          },
+          {
+            icon: <Users size={16} />,
+            label: 'Single sign-on',
+            value: form.sso_enabled ? 'SAML on' : 'Off',
+            sub: form.sso_enabled ? 'Identity provider' : 'Password sign-in',
+            tone: form.sso_enabled ? 'ok' : 'neutral',
+          },
+        ]}
+      />
+
+      <CrLive>
+        Security rules apply to everyone from their next sign-in. The network lists and the idle
+        timeout are also checked on every request.
+      </CrLive>
+
+      {/* ---------- MFA ---------- */}
+      <SecCard
+        id="sec-mfa"
+        icon={<KeyRound size={16} />}
+        title="Require multi-factor authentication"
+        badges={mfaBadge}
+        desc={
+          MFA_ENFORCEMENT_LIVE
+            ? 'Everyone signing in with a password must enter the emailed code.'
+            : 'Everyone signing in with a password must enter the emailed code. Not enforced on this server yet.'
+        }
+        status={
+          <CrToggle
+            label="Require MFA for password sign-in"
+            checked={form.mfa_required}
+            onChange={(checked) => updateForm({ mfa_required: checked })}
+          />
+        }
+      >
+        {form.mfa_required ? (
+          <CrField
+            label="Trusted-device behaviour"
+            hint="Set by the sign-in server; it cannot be changed here."
+          >
+            <div className="crd-static">
+              People on the exception list may skip the code on a trusted device for{' '}
+              {TRUSTED_DEVICE_DAYS} days.
+            </div>
+          </CrField>
+        ) : null}
+
+        <div className="cr-fld">
+          <label className="cr-fld-l" htmlFor="sec-mfa-search">
+            MFA exception list
+          </label>
+          {form.mfa_required ? (
+            <div className="crd-picker">
+              <div className="crd-picker-top">
+                {form.mfa_exempt_user_uuids.map((uuid) => {
+                  const person = rosterByUuid.get(uuid);
+                  const name = person?.name || 'Unknown person';
+                  return (
+                    <span key={uuid} className="cr-chip">
+                      {name}
+                      <button
+                        type="button"
+                        className="crd-chip-x"
+                        aria-label={`Remove ${name} from the exception list`}
+                        onClick={() =>
+                          updateForm({
+                            mfa_exempt_user_uuids: form.mfa_exempt_user_uuids.filter(
+                              (item) => item !== uuid,
+                            ),
+                          })
+                        }
+                      >
+                        <X size={12} aria-hidden />
+                      </button>
+                    </span>
+                  );
+                })}
+                <input
+                  id="sec-mfa-search"
+                  placeholder="Search by name, extension, email or role…"
+                  value={peopleSearch}
+                  onChange={(event) => setPeopleSearch(event.target.value)}
+                />
+              </div>
+              <ul className="crd-people" aria-label="People who may be exempted">
+                {isRosterLoading ? <li className="crd-people-empty">Loading people…</li> : null}
+                {!isRosterLoading && !filteredRoster.length ? (
+                  <li className="crd-people-empty">
+                    {roster.length
+                      ? 'No person matches your search.'
+                      : 'No people were returned for this account.'}
+                  </li>
+                ) : null}
+                {filteredRoster.map((person) => {
+                  const isChecked = form.mfa_exempt_user_uuids.includes(person.uuid);
+                  const locked = person.isAdmin && !isChecked;
+                  return (
+                    <li key={person.uuid}>
+                      <label className={`crd-person${locked ? ' dis' : ''}`}>
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          disabled={locked}
+                          onChange={(event) => toggleExempt(person, event.target.checked)}
+                        />
+                        <span className="crd-person-b">
+                          <b>{person.name}</b>
+                          <small>
+                            {person.extension ? `ext ${person.extension} · ` : ''}
+                            {person.roleName}
+                          </small>
+                        </span>
+                        {person.isAdmin ? (
+                          <CrPill tone="neutral" icon={<Lock size={12} aria-hidden />}>
+                            Admin — cannot be exempted
+                          </CrPill>
+                        ) : null}
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ) : (
+            <div className="crd-note">
+              <Lock size={14} aria-hidden />
+              Turn on the MFA requirement above to edit this list.
             </div>
           )}
-
-          <SettingCard
-            icon={<ShieldCheck className="h-5 w-5" />}
-            title="Require multi-factor authentication"
-            description="Everyone signing in with a password must enter the emailed code."
-            status={MFA_ENFORCEMENT_LIVE ? 'active' : 'coming-soon'}
-            note={MFA_ENFORCEMENT_LIVE ? undefined : 'Not enforced on this server yet.'}
-          >
-            <SettingRow
-              label="Require MFA for password sign-in"
-              control={
-                <Switch
-                  checked={form.mfa_required}
-                  onCheckedChange={(checked) => updateForm({ mfa_required: checked })}
-                />
-              }
-            />
-          </SettingCard>
-
-          <SettingCard
-            icon={<UserMinus className="h-5 w-5" />}
-            title="MFA exception list"
-            description="People who may still skip the emailed code on a trusted device."
-            status={MFA_ENFORCEMENT_LIVE ? 'active' : 'coming-soon'}
-            note={MFA_ENFORCEMENT_LIVE ? undefined : 'Not enforced on this server yet.'}
-          >
-            {!form.mfa_required && (
-              <p className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600">
-                Turn on the MFA requirement above to edit this list.
-              </p>
-            )}
-
-            <p className="text-xs text-gray-500">Admins cannot be added to this list.</p>
-
-            {Boolean(exemptAdmins.length) && (
-              <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
-                {exemptAdmins.map((person) => person.name).join(', ')}{' '}
-                {exemptAdmins.length === 1 ? 'is' : 'are'} on this list but now hold an admin role —
-                most likely promoted after being added. Untick{' '}
-                {exemptAdmins.length === 1 ? 'them' : 'those names'} before saving.
-              </p>
-            )}
-
-            <Input
-              placeholder="Search people by name, extension, email or role"
-              value={peopleSearch}
-              disabled={!form.mfa_required}
-              onChange={(event) => setPeopleSearch(event.target.value)}
-            />
-
-            {errors.mfa_exempt_user_uuids && (
-              <p className="text-xs font-semibold text-red-600">{errors.mfa_exempt_user_uuids}</p>
-            )}
-
-            <div className="max-h-[320px] overflow-y-auto rounded-lg border border-gray-200">
-              {isRosterLoading && (
-                <p className="px-3 py-4 text-xs text-gray-500">Loading people…</p>
-              )}
-              {!isRosterLoading && !filteredRoster.length && (
-                <p className="px-3 py-4 text-xs text-gray-500">
-                  {roster.length
-                    ? 'Nobody matches that search.'
-                    : 'No people were returned for this account.'}
-                </p>
-              )}
-              {filteredRoster.map((person) => {
-                const isChecked = form.mfa_exempt_user_uuids.includes(person.uuid);
-                const isLocked = person.isAdmin || !form.mfa_required;
-                return (
-                  <div
-                    key={person.uuid}
-                    className="flex items-center gap-3 border-b border-gray-100 px-3 py-2 last:border-b-0"
-                  >
-                    <Checkbox
-                      checked={isChecked}
-                      disabled={isLocked && !isChecked}
-                      onCheckedChange={(checked) => toggleExempt(person, checked === true)}
-                    />
-                    <div className="flex min-w-0 flex-1 flex-col">
-                      <p className="truncate text-sm text-gray-900">
-                        {person.name}
-                        {person.extension ? (
-                          <span className="text-gray-500"> · ext {person.extension}</span>
-                        ) : null}
-                      </p>
-                      <p className="truncate text-xs text-gray-500">{person.roleName}</p>
-                    </div>
-                    {person.isAdmin && (
-                      <span className="shrink-0 rounded-sm bg-gray-100 px-2 py-1 text-[11px] font-semibold text-gray-600">
-                        Admin — cannot be exempted
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
+          <div className="cr-fld-h">
+            Search finds people by name, extension, email or role. Admins cannot be added: the list
+            shows “Admin — cannot be exempted”.
+          </div>
+          {form.mfa_required && exemptAdmins.length ? (
+            <CrBanner tone="danger" compact>
+              {exemptAdmins.map((person) => person.name).join(', ')}{' '}
+              {exemptAdmins.length === 1 ? 'is' : 'are'} on this list but now hold an admin role,
+              most likely promoted after being added. Remove{' '}
+              {exemptAdmins.length === 1 ? 'them' : 'those names'} before saving.
+            </CrBanner>
+          ) : null}
+          {errors.mfa_exempt_user_uuids ? (
+            <div className="cr-fld-e" role="alert">
+              {errors.mfa_exempt_user_uuids}
             </div>
-          </SettingCard>
+          ) : null}
+        </div>
+      </SecCard>
 
-          <SettingCard
-            icon={<Timer className="h-5 w-5" />}
-            title="Idle timeout"
-            description="Sign people out after a period of inactivity."
-            status="active"
+      {/* ---------- idle ---------- */}
+      <SecCard
+        id="sec-idle"
+        icon={<Clock size={16} />}
+        title="Idle timeout"
+        badges={<CrStatus kind="active" />}
+        desc="Signs people out after a period of inactivity."
+        status={
+          <CrToggle
+            label="Sign people out when idle"
+            checked={form.idle_timeout_enabled}
+            onChange={(checked) => updateForm({ idle_timeout_enabled: checked })}
+          />
+        }
+      >
+        {form.idle_timeout_enabled ? (
+          <CrField
+            label="Sign out after (minutes)"
+            htmlFor="sec-idle-minutes"
+            hint={`${IDLE_MIN_MINUTES} to ${IDLE_MAX_MINUTES} minutes (8 hours). The server checks it on every request.`}
+            error={errors.idle_timeout_minutes}
           >
-            <SettingRow
-              label="Sign people out when idle"
-              control={
-                <Switch
-                  checked={form.idle_timeout_enabled}
-                  onCheckedChange={(checked) => updateForm({ idle_timeout_enabled: checked })}
-                />
-              }
+            <input
+              id="sec-idle-minutes"
+              className="cr-inp cr-inp-num"
+              type="number"
+              inputMode="numeric"
+              min={IDLE_MIN_MINUTES}
+              max={IDLE_MAX_MINUTES}
+              step={1}
+              value={form.idle_timeout_minutes}
+              aria-invalid={errors.idle_timeout_minutes ? true : undefined}
+              onChange={(event) => updateForm({ idle_timeout_minutes: event.target.value })}
             />
+          </CrField>
+        ) : (
+          <div className="cr-mut">Off — people stay signed in until they sign out.</div>
+        )}
+      </SecCard>
 
-            {form.idle_timeout_enabled && (
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="flex flex-col gap-1">
-                  <Input
-                    type="number"
-                    min={IDLE_MIN_MINUTES}
-                    max={IDLE_MAX_MINUTES}
-                    label="Idle timeout (minutes)"
-                    value={form.idle_timeout_minutes}
-                    error={errors.idle_timeout_minutes}
-                    onChange={(event) => updateForm({ idle_timeout_minutes: event.target.value })}
-                  />
-                  <p className="text-xs text-gray-500">
-                    {IDLE_MIN_MINUTES} to {IDLE_MAX_MINUTES} minutes.
-                  </p>
-                </div>
-              </div>
-            )}
-          </SettingCard>
+      {/* ---------- IP ---------- */}
+      <SecCard
+        id="sec-ip"
+        icon={<Globe size={16} />}
+        title="IP allowlist / blocklist"
+        badges={<CrStatus kind="active" />}
+        desc="Networks people may or may not sign in from. Two separate lists, each with its own switch; a network on the blocklist is always refused."
+      >
+        <CrSeg
+          label="Which list"
+          className="crd-seg-full"
+          value={activeListTab}
+          onChange={setActiveListTab}
+          options={[
+            { value: 'allow', label: segLabel('allow', 'Only allow these') },
+            { value: 'block', label: segLabel('block', 'Block these') },
+          ]}
+        />
 
-          <SettingCard
-            icon={<Network className="h-5 w-5" />}
-            title="IP allowlist / blocklist"
-            description="Networks people may or may not sign in from."
-          >
-            {/* Two independent lists - own toggle, own entries, own table -
-                shown one at a time. Switching tabs never mixes the two
-                tables together; only the selected list's panel is mounted
-                below. */}
-            <div className="inline-flex w-fit overflow-hidden rounded-lg border border-gray-300">
-              {(['allow', 'block'] as const).map((kind) => (
-                <button
-                  key={kind}
-                  type="button"
-                  onClick={() => setActiveListTab(kind)}
-                  className={`px-3 py-1.5 text-xs font-semibold transition-colors ${
-                    activeListTab === kind
-                      ? 'bg-primary text-white'
-                      : 'bg-white text-gray-600 hover:bg-gray-50'
-                  }`}
-                >
-                  {kind === 'block' ? 'Block these' : 'Only allow these'}
-                </button>
-              ))}
-            </div>
+        {activeListTab === 'allow' ? (
+          <IpListPanel
+            ref={allowPanelRef}
+            kind="allow"
+            enabled={form.ip_allow_enabled}
+            entries={form.ip_allow_entries}
+            onToggle={toggleAllow}
+            onAddEntry={(entry) => addEntry('allow', entry)}
+            onRemoveEntry={(entry) => removeEntry('allow', entry)}
+            myIp={myIp || ''}
+            myIpLoading={myIpLoading}
+            actorUuid={actorUuid}
+            actorName={actorName}
+            lockoutAcknowledged={allowLockoutAcknowledged}
+            onLockoutAcknowledgedChange={setAllowLockoutAcknowledged}
+            saveError={errors.ip_allow_entries}
+            ackError={dirty ? errors.ip_allow_ack : undefined}
+          />
+        ) : (
+          <IpListPanel
+            ref={blockPanelRef}
+            kind="block"
+            enabled={form.ip_block_enabled}
+            entries={form.ip_block_entries}
+            onToggle={toggleBlock}
+            onAddEntry={(entry) => addEntry('block', entry)}
+            onRemoveEntry={(entry) => removeEntry('block', entry)}
+            myIp={myIp || ''}
+            myIpLoading={myIpLoading}
+            actorUuid={actorUuid}
+            actorName={actorName}
+            lockoutAcknowledged={blockLockoutAcknowledged}
+            onLockoutAcknowledgedChange={setBlockLockoutAcknowledged}
+            saveError={errors.ip_block_entries}
+            ackError={dirty ? errors.ip_block_ack : undefined}
+          />
+        )}
 
-            {activeListTab === 'allow' ? (
-              <IpListPanel
-                ref={allowPanelRef}
-                kind="allow"
-                enabled={form.ip_allow_enabled}
-                entries={form.ip_allow_entries}
-                onToggle={toggleAllow}
-                onAddEntry={(entry) => addEntry('allow', entry)}
-                onRemoveEntry={(entry) => removeEntry('allow', entry)}
-                myIp={myIp || ''}
-                myIpLoading={myIpLoading}
-                actorUuid={actorUuid}
-                actorName={actorName}
-                lockoutAcknowledged={allowLockoutAcknowledged}
-                onLockoutAcknowledgedChange={setAllowLockoutAcknowledged}
-                saveError={errors.ip_allow_entries}
-              />
-            ) : (
-              <IpListPanel
-                ref={blockPanelRef}
-                kind="block"
-                enabled={form.ip_block_enabled}
-                entries={form.ip_block_entries}
-                onToggle={toggleBlock}
-                onAddEntry={(entry) => addEntry('block', entry)}
-                onRemoveEntry={(entry) => removeEntry('block', entry)}
-                myIp={myIp || ''}
-                myIpLoading={myIpLoading}
-                actorUuid={actorUuid}
-                actorName={actorName}
-                lockoutAcknowledged={blockLockoutAcknowledged}
-                onLockoutAcknowledgedChange={setBlockLockoutAcknowledged}
-                saveError={errors.ip_block_entries}
-              />
-            )}
-
-            {/* Break-glass: armed while you can still get in, in case your own
-              address changes before you are back to fix a list. Shared by
-              both tabs - not something a locked-out admin can reach for -
-              the escape route for that case is the operations runbook in
-              backend-patches/default-api/, not a button on this screen. */}
-            <div className="rounded-lg border border-gray-200 p-3">
-              <p className="flex items-center gap-1.5 text-xs font-semibold text-gray-900">
-                <Unlock className="h-3.5 w-3.5" />
-                Emergency bypass
-              </p>
-              {activeBreakGlass ? (
-                <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs text-amber-800">
-                    <AlertTriangle className="mr-1 inline h-3 w-3" />
-                    Open until {new Date(activeBreakGlass.expires_at).toLocaleString()} — every
-                    network is allowed through until then, regardless of either list. Armed by{' '}
-                    {activeBreakGlass.created_by_name || 'an admin'}
-                    {activeBreakGlass.reason ? `: “${activeBreakGlass.reason}”` : '.'}
-                  </p>
-                  <Button
-                    type="button"
-                    variant="destructiveOutline"
-                    size="sm"
-                    onClick={clearBreakGlass}
-                  >
-                    Close it now
-                  </Button>
-                </div>
-              ) : (
-                <>
-                  <p className="mt-1 text-xs text-gray-600">
-                    Allow every network for {BREAK_GLASS_HOURS} hours. Arm it before you need it.
-                  </p>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <div className="min-w-[14rem] flex-1">
-                      <Input
-                        placeholder="Reason — e.g. travelling next week"
-                        value={breakGlassReason}
-                        onChange={(event) => setBreakGlassReason(event.target.value)}
-                      />
-                    </div>
-                    <Button type="button" variant="outline" size="sm" onClick={armBreakGlass}>
-                      Arm {BREAK_GLASS_HOURS}h window
-                    </Button>
-                  </div>
-                </>
-              )}
-            </div>
-
-            {/* Recorded here on every add, remove, enable and disable, across
-              both lists — the quick view. The durable, tamper-evident record
-              is the server table, written to once enforcement is deployed. */}
+        {/* Break-glass: armed while you can still get in, in case your own
+            address changes before you are back to fix a list. Shared by both
+            lists - not something a locked-out admin can reach for - the escape
+            route for that case is the operations runbook in
+            backend-patches/default-api/, not a button on this screen. */}
+        {activeBreakGlass ? (
+          <div className="crd-bypass armed">
             <div>
+              <b>
+                <TriangleAlert size={14} aria-hidden />
+                Emergency bypass is armed
+              </b>
+              <p>
+                Every network may sign in until{' '}
+                {new Date(activeBreakGlass.expires_at).toLocaleString()} (
+                <BypassCountdown until={activeBreakGlass.expires_at} /> left), whatever either list
+                says. Armed by {activeBreakGlass.created_by_name || 'an admin'}
+                {activeBreakGlass.reason ? `: “${activeBreakGlass.reason}”` : '.'}
+              </p>
+            </div>
+            <div className="crd-acts">
+              <button type="button" className="cr-btn ghost sm" onClick={() => setActivityOpen(true)}>
+                <History size={14} aria-hidden />
+                Show recent activity
+              </button>
+              <button type="button" className="cr-btn sm" onClick={clearBreakGlass}>
+                Disarm now
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="crd-bypass">
+            <div>
+              <b>Emergency bypass</b>
+              <p>
+                Not armed. Allows every network for {BREAK_GLASS_HOURS} hours. Arm it before you
+                need it, for example before changing a network list.
+              </p>
+            </div>
+            <div className="crd-acts">
+              <button type="button" className="cr-btn ghost sm" onClick={() => setActivityOpen(true)}>
+                <History size={14} aria-hidden />
+                Show recent activity ({form.ip_allowlist_audit.length})
+              </button>
               <button
                 type="button"
-                className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-gray-600 hover:text-gray-900"
-                onClick={() => setShowAuditLog((prev) => !prev)}
+                className="cr-btn sm"
+                onClick={() => {
+                  setArmReason('');
+                  setArmAck(false);
+                  setArmError('');
+                  setArmOpen(true);
+                }}
               >
-                <History className="h-3.5 w-3.5" />
-                {showAuditLog ? 'Hide' : 'Show'} recent activity ({form.ip_allowlist_audit.length}
-                )
+                <Zap size={14} aria-hidden />
+                Arm {BREAK_GLASS_HOURS}h window
               </button>
-              {showAuditLog && (
-                <div className="mt-2 flex max-h-56 flex-col gap-1 overflow-y-auto rounded-lg border border-gray-200 p-2">
-                  {form.ip_allowlist_audit.length === 0 ? (
-                    <p className="px-1 py-2 text-xs text-gray-500">Nothing recorded yet.</p>
-                  ) : (
-                    form.ip_allowlist_audit.map((entry, index) => (
-                      <div
-                        key={`${entry.at}-${index}`}
-                        className="flex flex-wrap items-baseline gap-x-2 rounded px-2 py-1 text-xs odd:bg-gray-50"
-                      >
-                        <span className="font-medium text-gray-900">
-                          {entry.actor_name || 'Someone'}
-                        </span>
-                        <span className="text-gray-500">{entry.action.replace(/_/g, ' ')}</span>
-                        <span className="text-gray-700">{entry.detail}</span>
-                        <span className="ml-auto text-gray-400">
-                          {new Date(entry.at).toLocaleString()}
-                        </span>
-                      </div>
-                    ))
-                  )}
-                </div>
-              )}
             </div>
-          </SettingCard>
-
-          <SettingCard
-            icon={<KeyRound className="h-5 w-5" />}
-            title="Single sign-on (SAML)"
-            description="Hand sign-in over to your identity provider."
-            status="active"
-          >
-            <SettingRow
-              label="Use SAML single sign-on"
-              control={
-                <Switch
-                  checked={form.sso_enabled}
-                  onCheckedChange={(checked) => updateForm({ sso_enabled: checked })}
-                />
-              }
-            />
-
-            {form.sso_enabled && (
-              <>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="flex flex-col gap-1">
-                    <Input
-                      label="IdP Entity ID (Issuer)"
-                      placeholder="https://idp.example.com/saml/metadata"
-                      value={form.sso_idp_entity_id}
-                      error={errors.sso_idp_entity_id}
-                      onChange={(event) => updateForm({ sso_idp_entity_id: event.target.value })}
-                    />
-
-                  </div>
-                  <div className="flex flex-col gap-1">
-                    <Input
-                      label="IdP SSO URL"
-                      placeholder="https://idp.example.com/saml/sso"
-                      value={form.sso_idp_sso_url}
-                      error={errors.sso_idp_sso_url}
-                      onChange={(event) => updateForm({ sso_idp_sso_url: event.target.value })}
-                    />
-
-                  </div>
-                </div>
-
-                <div className="flex flex-col gap-1">
-                  <label className="text-sm font-medium text-gray-700" htmlFor="sso-certificate">
-                    IdP signing certificate (PEM)
-                  </label>
-                  <textarea
-                    id="sso-certificate"
-                    rows={6}
-                    spellCheck={false}
-                    className={`${textareaClass} font-mono ${
-                      errors.sso_idp_certificate ? 'border-red-500' : ''
-                    }`}
-                    placeholder={'-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----'}
-                    value={form.sso_idp_certificate}
-                    onChange={(event) => updateForm({ sso_idp_certificate: event.target.value })}
-                  />
-                  <p className="text-xs text-gray-500">Include the BEGIN and END lines.</p>
-                  {errors.sso_idp_certificate && (
-                    <p className="text-xs font-semibold text-red-600">
-                      {errors.sso_idp_certificate}
-                    </p>
-                  )}
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="flex flex-col gap-1">
-                    <Input
-                      label="Single Logout URI (optional)"
-                      placeholder="https://idp.example.com/saml/slo"
-                      value={form.sso_single_logout_uri}
-                      error={errors.sso_single_logout_uri}
-                      onChange={(event) =>
-                        updateForm({ sso_single_logout_uri: event.target.value })
-                      }
-                    />
-                    <p className="text-xs text-gray-500">Recorded only; not used yet.</p>
-                  </div>
-                </div>
-
-                <div className="rounded-lg border border-gray-200 bg-gray-50 p-3">
-                  <p className="text-xs font-semibold text-gray-900">
-                    What to give your identity provider
-                  </p>
-
-                  {samlSpBase ? (
-                    <dl className="mt-2 grid gap-1 text-xs sm:grid-cols-[9rem_1fr]">
-                      <dt className="font-medium text-gray-700">SP Entity ID</dt>
-                      <dd className="break-all font-mono text-gray-800">{samlSpBase}/metadata</dd>
-                      <dt className="font-medium text-gray-700">ACS (reply) URL</dt>
-                      <dd className="break-all font-mono text-gray-800">{samlSpBase}/acs</dd>
-                      <dt className="font-medium text-gray-700">SP metadata</dt>
-                      <dd className="break-all font-mono text-gray-800">
-                        <a
-                          className="text-primary underline"
-                          href={`${samlSpBase}/metadata`}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          {samlSpBase}/metadata
-                        </a>
-                      </dd>
-                      <dt className="font-medium text-gray-700">Name ID / attribute</dt>
-                      <dd className="text-gray-800">Work email</dd>
-                    </dl>
-                  ) : (
-                    <p className="mt-2 text-xs text-gray-500">Reload the page to see the addresses.</p>
-                  )}
-                </div>
-              </>
-            )}
-          </SettingCard>
-
-          <div className="cs-savebar">
-            <SectionActions>
-              <Button
-                type="button"
-                variant="primary"
-                size="sm"
-                className="cs-save"
-                onClick={handleSave}
-                disabled={gate.disabled}
-                title={gate.reason ?? undefined}
-              >
-                {isSaving ? 'Saving...' : 'Save settings'}
-              </Button>
-            </SectionActions>
           </div>
+        )}
+        {bypassUnsaved ? (
+          <div className="cr-row-n" role="status">
+            <Info size={13} aria-hidden />
+            The emergency bypass change reaches the sign-in server when you save settings.
+          </div>
+        ) : null}
+      </SecCard>
+
+      {/* ---------- SSO ---------- */}
+      <SecCard
+        id="sec-sso"
+        icon={<Users size={16} />}
+        title="Single sign-on (SAML)"
+        badges={<CrStatus kind="active" />}
+        desc="Hands sign-in over to your identity provider."
+        status={
+          <CrToggle
+            label="Use SAML single sign-on"
+            checked={form.sso_enabled}
+            onChange={(checked) => updateForm({ sso_enabled: checked })}
+          />
+        }
+      >
+        <div className="crd-pills">
+          {form.sso_enabled ? (
+            <CrPill tone="ok" icon={<CheckCircle2 size={12} aria-hidden />}>
+              Enabled
+            </CrPill>
+          ) : (
+            <CrPill tone="neutral">Disabled</CrPill>
+          )}
+          {ssoComplete ? (
+            <CrPill tone="ok" icon={<CheckCircle2 size={12} aria-hidden />}>
+              Configuration complete
+            </CrPill>
+          ) : (
+            <CrPill tone="warn" icon={<TriangleAlert size={12} aria-hidden />}>
+              Configuration incomplete
+            </CrPill>
+          )}
         </div>
-      </div>
-    </section>
+        {!form.sso_enabled ? (
+          <div className="cr-mut">
+            Off — people sign in with their password
+            {form.mfa_required ? ' and the emailed code.' : '.'}
+          </div>
+        ) : (
+          <>
+            {form.mfa_required ? (
+              <CrBanner tone="info" compact>
+                MFA applies to password sign-in only. People signing in through SSO use your
+                provider’s own checks.
+              </CrBanner>
+            ) : null}
+            <div className="cr-grid2">
+              <CrField
+                label="Entity ID (issuer)"
+                htmlFor="sso-entity"
+                required
+                error={errors.sso_idp_entity_id}
+              >
+                <input
+                  id="sso-entity"
+                  className="cr-inp"
+                  placeholder="https://idp.example.com/saml/metadata"
+                  spellCheck={false}
+                  value={form.sso_idp_entity_id}
+                  aria-invalid={errors.sso_idp_entity_id ? true : undefined}
+                  onChange={(event) => updateForm({ sso_idp_entity_id: event.target.value })}
+                />
+              </CrField>
+              <CrField
+                label="Single sign-on URL"
+                htmlFor="sso-url"
+                required
+                error={errors.sso_idp_sso_url}
+              >
+                <input
+                  id="sso-url"
+                  className="cr-inp"
+                  inputMode="url"
+                  placeholder="https://idp.example.com/saml/sso"
+                  spellCheck={false}
+                  value={form.sso_idp_sso_url}
+                  aria-invalid={errors.sso_idp_sso_url ? true : undefined}
+                  onChange={(event) => updateForm({ sso_idp_sso_url: event.target.value })}
+                />
+              </CrField>
+            </div>
+            <CrField
+              label="Signing certificate (PEM)"
+              htmlFor="sso-certificate"
+              required
+              hint="Include the BEGIN and END lines."
+              error={errors.sso_idp_certificate}
+            >
+              <textarea
+                id="sso-certificate"
+                className="cr-inp"
+                rows={6}
+                spellCheck={false}
+                style={{ fontFamily: 'var(--mono, ui-monospace, monospace)' }}
+                placeholder={'-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----'}
+                value={form.sso_idp_certificate}
+                aria-invalid={errors.sso_idp_certificate ? true : undefined}
+                onChange={(event) => updateForm({ sso_idp_certificate: event.target.value })}
+              />
+            </CrField>
+            <div className="cr-grid2">
+              <CrField
+                label="Single logout URL (optional)"
+                htmlFor="sso-slo"
+                hint="Recorded only; not used yet."
+                error={errors.sso_single_logout_uri}
+              >
+                <input
+                  id="sso-slo"
+                  className="cr-inp"
+                  placeholder="https://idp.example.com/saml/slo"
+                  spellCheck={false}
+                  value={form.sso_single_logout_uri}
+                  aria-invalid={errors.sso_single_logout_uri ? true : undefined}
+                  onChange={(event) => updateForm({ sso_single_logout_uri: event.target.value })}
+                />
+              </CrField>
+            </div>
+            <div className="cr-card">
+              <div className="cr-card-b">
+                <div className="cr-fld-l">What to give your identity provider</div>
+                {samlSpBase ? (
+                  <dl className="cr-kv">
+                    <dt>SP Entity ID</dt>
+                    <dd className="crd-mono">{samlSpBase}/metadata</dd>
+                    <dt>ACS (reply) URL</dt>
+                    <dd className="crd-mono">{samlSpBase}/acs</dd>
+                    <dt>SP metadata</dt>
+                    <dd className="crd-mono">
+                      <a
+                        className="cr-link"
+                        href={`${samlSpBase}/metadata`}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        {samlSpBase}/metadata
+                      </a>
+                    </dd>
+                    <dt>Name ID / attribute</dt>
+                    <dd>Work email</dd>
+                  </dl>
+                ) : (
+                  <p className="cr-mut">Reload the page to see the addresses.</p>
+                )}
+              </div>
+            </div>
+          </>
+        )}
+      </SecCard>
+
+      <CrdModal
+        open={armOpen}
+        onOpenChange={setArmOpen}
+        title="Arm emergency bypass"
+        desc={`Allows sign-in from every network for ${BREAK_GLASS_HOURS} hours, ignoring the allowlist and the blocklist.`}
+        footer={
+          <>
+            <button type="button" className="cr-btn" onClick={() => setArmOpen(false)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="cr-btn danger"
+              onClick={() => {
+                if (armReason.trim().length < 5) {
+                  setArmError('Enter a reason of at least 5 characters.');
+                  return;
+                }
+                if (!armAck) {
+                  setArmError('Confirm that you understand before arming.');
+                  return;
+                }
+                armBreakGlass(armReason);
+                setArmOpen(false);
+              }}
+            >
+              Arm {BREAK_GLASS_HOURS}h window
+            </button>
+          </>
+        }
+      >
+        <div className="crd-form">
+          <CrBanner tone="warn" compact title="This weakens your network protection">
+            Anyone with valid credentials can sign in from anywhere until the window ends. It is
+            recorded in this page’s recent activity. The {BREAK_GLASS_HOURS} hours count from now
+            and the window opens when you save settings.
+          </CrBanner>
+          <CrField label="Reason" htmlFor="sec-bypass-reason" required>
+            <input
+              id="sec-bypass-reason"
+              className="cr-inp"
+              maxLength={120}
+              placeholder="e.g. travelling next week"
+              value={armReason}
+              onChange={(event) => {
+                setArmReason(event.target.value);
+                setArmError('');
+              }}
+            />
+          </CrField>
+          <CrField label="Duration">
+            <div className="crd-static">{BREAK_GLASS_HOURS} hours (fixed)</div>
+          </CrField>
+          <label className="crd-check">
+            <input
+              type="checkbox"
+              checked={armAck}
+              onChange={(event) => {
+                setArmAck(event.target.checked);
+                setArmError('');
+              }}
+            />
+            <span>I understand every network will be allowed for {BREAK_GLASS_HOURS} hours.</span>
+          </label>
+          {armError ? (
+            <div className="cr-fld-e" role="alert">
+              {armError}
+            </div>
+          ) : null}
+        </div>
+      </CrdModal>
+
+      <CrdDrawer
+        open={activityOpen}
+        onOpenChange={setActivityOpen}
+        title="Recent security activity"
+        desc="Every change to the network lists and the emergency bypass, newest first. The last 30 are kept with these settings; changes not yet saved are included."
+      >
+        {form.ip_allowlist_audit.length ? (
+          <Timeline
+            items={form.ip_allowlist_audit.map((entry) => ({
+              title: AUDIT_ACTION_LABEL[entry.action] ?? entry.action.replace(/_/g, ' '),
+              meta: `${entry.actor_name || 'Someone'} · ${new Date(entry.at).toLocaleString()}`,
+              body: entry.detail,
+              tone: entry.action === 'break_glass_armed' ? 'warn' : 'neutral',
+            }))}
+          />
+        ) : (
+          <p className="cr-mut">Nothing recorded yet.</p>
+        )}
+      </CrdDrawer>
+
+      {riskDialog}
+    </div>
   );
 };
 

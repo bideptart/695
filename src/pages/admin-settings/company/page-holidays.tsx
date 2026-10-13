@@ -1,38 +1,26 @@
 /* Declaring the dates and putting them on lines are two halves of one job, so
-   they sit together rather than in separate sections. */
-import CompanyHolidays from './company-holidays';
-import { useRef } from 'react';
+   they sit together rather than in separate sections. The list saves with the
+   header's Save settings; copying onto lines is its own action and runs as
+   soon as it is asked for. */
+import { useState } from 'react';
 
-import { Button } from '@/components/ui/button';
+import CompanyHolidays from './company-holidays';
 import CompanyHolidayApply from './company-holiday-apply';
-import { SectionActions } from './section-actions';
-import type { CompanyHolidaysHandle } from './company-holidays';
+import { CrBanner } from './rules-kit';
 
 const CompanyHolidaysPage = () => {
-  /* The save belongs to the holiday list, which is where the draft and the
-     mutation live. The page holds the handle so the row that closes every other
-     settings tab can close this one too, rather than this being the one screen
-     whose only save is tucked into a panel header. */
-  const list = useRef<CompanyHolidaysHandle>(null);
+  /* The copy-to-lines run reads the SAVED list, so it says so while the list
+     on screen holds edits. */
+  const [listDirty, setListDirty] = useState(false);
 
   return (
-    <div className="cs-section flex flex-col gap-4">
-      <CompanyHolidays ref={list} />
-      <CompanyHolidayApply />
-      <div className="cs-savebar">
-        <p>Applies to the whole company.</p>
-        <SectionActions>
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            className="cs-save"
-            onClick={() => list.current?.save()}
-          >
-            Save settings
-          </Button>
-        </SectionActions>
-      </div>
+    <div className="cr-stack">
+      <CrBanner tone="info" compact title="Judged in the company time zone">
+        On a holiday the company is treated as closed. Holidays use the time zone set in Phone
+        rules.
+      </CrBanner>
+      <CompanyHolidays onDirtyChange={setListDirty} />
+      <CompanyHolidayApply listDirty={listDirty} />
     </div>
   );
 };

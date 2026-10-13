@@ -5,16 +5,8 @@ import * as yup from 'yup';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { City, Country, State } from 'country-state-city';
 import { postcodeValidator, postcodeValidatorExistsForCountry } from 'postcode-validator';
-import { AlertTriangle, MapPinIcon, PhoneCall } from 'lucide-react';
+import { CheckCircle2, MapPin, X } from 'lucide-react';
 
-import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
-import { SectionHeading } from './section-heading';
-import { BackButton } from './section-actions';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Label } from '@/components/ui/label';
-import CustomSelect from '@/components/custom/custom-select';
-import Loader from '@/components/custom/loader';
 import { handleAlert } from '@/lib/utils';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import {
@@ -22,6 +14,19 @@ import {
   fetchCompanyDefaults,
   saveCompanyDefaults,
 } from '@/lib/company-defaults';
+import {
+  CrBanner,
+  CrCard,
+  CrEmpty,
+  CrField,
+  CrPill,
+  CrSection,
+  CrSkeleton,
+  sameValue,
+  useCompanySave,
+  useSaveUnit,
+} from './rules-kit';
+import './crb-calls2.css';
 
 /**
  * Emergency address (E911) panel.
@@ -174,14 +179,62 @@ const EMERGENCY_ADDRESS_SCHEMA = yup.object({
     ),
 });
 
+/* Labels for the review drawer, in the order the form asks. */
+const FIELD_LABELS: [keyof IEmergencyAddressForm, string][] = [
+  ['address_line_1', 'Street address'],
+  ['address_line_2', 'Suite / floor / building'],
+  ['country', 'Country'],
+  ['state', 'State / province'],
+  ['city', 'City'],
+  ['postal_code', 'Postal code'],
+  ['callback_number', 'Emergency callback number'],
+];
+
+/* What a field holds, as a string: select options compare by their value, so a
+   re-hydrated option object is not mistaken for an edit. */
+const fieldText = (value: unknown, key: keyof IEmergencyAddressForm) => {
+  if (value && typeof value === 'object') {
+    const option = value as ISelectOption;
+    return key === 'country' || key === 'state' ? option.label || option.value : option.value;
+  }
+  return String(value ?? '').trim();
+};
+
+const comparable = (values: IEmergencyAddressForm) =>
+  Object.fromEntries(
+    FIELD_LABELS.map(([key]) => {
+      const v = values?.[key] as unknown;
+      return [key, v && typeof v === 'object' ? (v as ISelectOption).value : String(v ?? '')];
+    }),
+  );
+
+const firstSchemaError = (values: IEmergencyAddressForm): string | null => {
+  try {
+    EMERGENCY_ADDRESS_SCHEMA.validateSync(values, { abortEarly: true });
+    return null;
+  } catch (error: any) {
+    return error?.message || 'Check the emergency address.';
+  }
+};
+
+const ACK_MESSAGE = 'Tick the box to confirm you understand before saving.';
+const UNIT_ID = 'e911-address';
+
 const CompanyEmergencyAddress = () => {
   const queryClient = useQueryClient();
   const { features, IS_ADMIN } = useCompanyFeatures();
   const siteAccess = features?.plan_features?.account_setting?.access?.SITE?.action;
   const canView = Boolean(siteAccess?.view) || IS_ADMIN;
   const canEdit = Boolean(siteAccess?.edit) || IS_ADMIN;
+  const { problem } = useCompanySave();
 
   const [acknowledged, setAcknowledged] = useState(false);
+  /* What the form was last filled with from the server. Dirty means "differs
+     from this", not react-hook-form's isDirty, which hydration confuses. */
+  const [loaded, setLoaded] = useState<IEmergencyAddressForm>(DEFAULT_FORM_VALUES);
+  /* Set once the header has tried to save and stopped here, so the box's own
+     message shows rather than only the header's. */
+  const [attempted, setAttempted] = useState(false);
 
   const formInstance = useForm<any>({
     defaultValues: DEFAULT_FORM_VALUES,
@@ -195,11 +248,14 @@ const CompanyEmergencyAddress = () => {
     reset,
     setValue,
     watch,
-    handleSubmit,
+    trigger,
+    getValues,
     formState: { errors },
   } = formInstance;
 
-  const [watchedCountry, watchedState] = watch(['country', 'state']);
+  const values = watch() as IEmergencyAddressForm;
+  const watchedCountry = values?.country;
+  const watchedState = values?.state;
 
   // Reserved company-wide settings row. There is no company-settings endpoint;
   // the "Company Default" user_template row is the agreed home for these.
@@ -207,6 +263,7 @@ const CompanyEmergencyAddress = () => {
     data: companyDefaultRow,
     isLoading,
     isError,
+    refetch,
   } = useQuery({
     queryKey: COMPANY_DEFAULTS_QUERY_KEY,
     enabled: canView,
@@ -241,18 +298,17 @@ const CompanyEmergencyAddress = () => {
     }));
   }, [watchedCountry?.value]);
 
+  /* Offered as suggestions under a typed city rather than a fixed list: the
+     prototype asks for the city as text, and what is saved is the name either
+     way. */
   const cityOptions = useMemo(() => {
     const countryCode = watchedCountry?.value;
     const stateCode = watchedState?.value;
     if (!countryCode || !stateCode) return [];
-    return (City.getCitiesOfState(countryCode, stateCode) || []).map((cityItem) => ({
-      label: cityItem.name,
-      value: cityItem.name,
-    }));
+    return (City.getCitiesOfState(countryCode, stateCode) || []).map((cityItem) => cityItem.name);
   }, [watchedCountry?.value, watchedState?.value]);
 
   const hasStates = stateOptions.length > 0;
-  const hasCities = cityOptions.length > 0;
 
   // Hydrate the form once the reserved row has loaded.
   useEffect(() => {
@@ -270,7 +326,7 @@ const CompanyEmergencyAddress = () => {
 
     const cityName = String(storedAddress?.city || '');
 
-    reset({
+    const next: IEmergencyAddressForm = {
       address_line_1: storedAddress?.address_line_1 || '',
       address_line_2: storedAddress?.address_line_2 || '',
       city: cityName ? { label: cityName, value: cityName } : null,
@@ -278,11 +334,14 @@ const CompanyEmergencyAddress = () => {
       postal_code: storedAddress?.postal_code || '',
       country: countryOption,
       callback_number: storedAddress?.callback_number || '',
-    });
+    };
+    reset(next);
+    setLoaded(next);
     setAcknowledged(false);
+    setAttempted(false);
   }, [isLoading, storedAddress, countryOptions, reset]);
 
-  const { mutate: saveEmergencyAddress, isPending: isSaving } = useMutation({
+  const { mutateAsync: saveEmergencyAddress, isPending: isSaving } = useMutation({
     mutationFn: saveCompanyDefaults,
     onSuccess: (response: any) => {
       handleAlert({
@@ -303,29 +362,32 @@ const CompanyEmergencyAddress = () => {
     },
   });
 
-  const onSubmit = (values: IEmergencyAddressForm) => {
+  const submit = async (formValues: IEmergencyAddressForm): Promise<boolean> => {
     if (!canEdit) {
-      return handleAlert({
+      handleAlert({
         text: 'You do not have permission to change the emergency address',
         type: 'error',
       });
+      return false;
     }
     if (!acknowledged) {
-      return handleAlert({
+      setAttempted(true);
+      handleAlert({
         text: 'Please confirm you understand this address does not route emergency calls',
         type: 'error',
       });
+      return false;
     }
 
     const emergencyAddress = {
       schema_version: EMERGENCY_ADDRESS_SCHEMA_VERSION,
-      address_line_1: String(values.address_line_1 || '').trim(),
-      address_line_2: String(values.address_line_2 || '').trim(),
-      city: String(values.city?.value || '').trim(),
-      state: String(values.state?.value || '').trim(),
-      postal_code: String(values.postal_code || '').trim(),
-      country: String(values.country?.value || '').trim(),
-      callback_number: String(values.callback_number || '').replace(/[\s()-]/g, ''),
+      address_line_1: String(formValues.address_line_1 || '').trim(),
+      address_line_2: String(formValues.address_line_2 || '').trim(),
+      city: String(formValues.city?.value || '').trim(),
+      state: String(formValues.state?.value || '').trim(),
+      postal_code: String(formValues.postal_code || '').trim(),
+      country: String(formValues.country?.value || '').trim(),
+      callback_number: String(formValues.callback_number || '').replace(/[\s()-]/g, ''),
       // Nothing in the call path reads this yet. Keep it false until the
       // carrier / switch work lands and something actually routes on it.
       routed: false,
@@ -341,251 +403,393 @@ const CompanyEmergencyAddress = () => {
 
     const storedGreetings = parseJsonBlob(companyDefaultRow?.greetings);
 
-    saveEmergencyAddress({
-      uuid: companyDefaultRow?.uuid,
-      settings: nextSettings,
-      greetings: storedGreetings,
-      only: [EMERGENCY_ADDRESS_KEY],
-    });
+    try {
+      await saveEmergencyAddress({
+        uuid: companyDefaultRow?.uuid,
+        settings: nextSettings,
+        greetings: storedGreetings,
+        only: [EMERGENCY_ADDRESS_KEY],
+      });
+    } catch {
+      return false;
+    }
+    /* Settled at once, rather than when the re-read lands, so the header does
+       not show the address as unsaved for the moment in between. */
+    const saved = getValues() as IEmergencyAddressForm;
+    reset(saved);
+    setLoaded(saved);
+    setAcknowledged(false);
+    setAttempted(false);
+    return true;
   };
+
+  const dirty = !isLoading && !isError && !sameValue(comparable(values), comparable(loaded));
+  const schemaError = dirty ? firstSchemaError(values) : null;
+
+  /* The header stopped on this section: show every field's message, not just
+     the ones already typed in. */
+  useEffect(() => {
+    if (problem?.unit.id === UNIT_ID) {
+      setAttempted(true);
+      trigger();
+    }
+  }, [problem, trigger]);
+
+  /* Saved by the header's Save settings (rules-kit/save-registry.tsx). */
+  useSaveUnit({
+    id: UNIT_ID,
+    label: 'Emergency address',
+    anchor: 'e911-address',
+    dirty,
+    saving: isSaving,
+    blockedReason: isLoading
+      ? 'Still loading the saved emergency address.'
+      : isError
+        ? 'The saved emergency address could not be loaded. Reload the page first.'
+        : !canEdit
+          ? 'You do not have permission to change the emergency address.'
+          : null,
+    invalid: schemaError || (!acknowledged ? ACK_MESSAGE : null),
+    save: async () => {
+      const ok = await trigger();
+      if (!ok) return false;
+      return submit(getValues() as IEmergencyAddressForm);
+    },
+    discard: () => {
+      reset(loaded);
+      setAcknowledged(false);
+      setAttempted(false);
+    },
+    changes: () =>
+      FIELD_LABELS.filter(
+        ([key]) => fieldText(values?.[key], key) !== fieldText(loaded?.[key], key),
+      ).map(([key, label]) => ({
+        label,
+        from: fieldText(loaded?.[key], key) || 'Empty',
+        to: fieldText(values?.[key], key) || 'Empty',
+        anchor: 'e911-address',
+      })),
+  });
 
   const savedAt = storedAddress?.updated_at ? new Date(storedAddress.updated_at) : null;
   const hasSavedAddress = Boolean(storedAddress?.address_line_1);
+  const savedCountry = storedAddress?.country
+    ? Country.getCountryByCode(String(storedAddress.country))?.name || String(storedAddress.country)
+    : '';
+  const savedState =
+    storedAddress?.country && storedAddress?.state
+      ? State.getStateByCodeAndCountry(String(storedAddress.state), String(storedAddress.country))
+          ?.name || String(storedAddress.state)
+      : '';
 
   if (!canView) {
     return (
-      <div className="rounded-xl border border-gray-200 bg-white px-4 py-8 text-center">
-        <p className="text-sm font-semibold text-gray-900">
-          You do not have permission to view the emergency address
-        </p>
-      </div>
+      <CrEmpty
+        icon={<MapPin size={20} />}
+        title="You do not have permission to view the emergency address"
+      />
     );
   }
 
+  const fieldError = (name: keyof IEmergencyAddressForm) =>
+    (errors?.[name]?.message as string | undefined) || undefined;
+  const ackError = attempted && dirty && !acknowledged ? ACK_MESSAGE : undefined;
+
   return (
-    <section className="cs-section flex w-full flex-col gap-4">
-      {/* On a panel, like the heading block every other section opens with. It
-          was the one section whose title sat bare on the page ground. */}
-      <div className="cs-block">
-        <SectionHeading
-          icon={<MapPinIcon className="h-[18px] w-[18px]" />}
-          title="Emergency address (E911)"
-          description="Street address and callback number for emergency responders."
-        />
-      </div>
+    <div className="cr-stack crb-e911">
+      {/* Red, and first. Everywhere else a "recorded, not yet used" note costs
+          somebody a setting that does not apply; here it is whether an
+          ambulance arrives. */}
+      <CrBanner tone="danger" title="Recorded only. 911 and 999 calls do not use this address.">
+        Keep another phone available for emergencies, and make sure staff know. Storing an address
+        here does <b>not</b> route or locate emergency calls.
+      </CrBanner>
 
-      {/* Small, but still a warning and still amber - not the plain grey note
-          the other screens use for "saved, nothing reads it yet". Everywhere
-          else that pattern costs somebody a setting that does not apply; here it
-          is whether an ambulance arrives. Shortened to the three things a reader
-          has to leave with: it is not used, keep another phone, and saving does
-          not make you compliant. The detail that used to be here - which part of
-          the system does not read it, and what building it needs - is in the
-          file header, where the next engineer will look for it. */}
-      <div
-        role="alert"
-        className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3"
-      >
-        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-        <p className="text-xs text-gray-800">
-          <span className="font-semibold text-gray-900">Recorded only.</span> 911 and 999 calls do
-          not use it. Keep another phone available for emergencies.
-        </p>
-      </div>
-
-      {isLoading ? (
-        <div className="rounded-xl border border-gray-200 bg-white px-4 py-10">
-          <div className="flex items-center justify-center">
-            <Loader variant="blue" size="md" />
-          </div>
+      <div className="crb-e9-compare">
+        <div className="crb-e9-c">
+          <b>
+            <CheckCircle2 size={14} aria-hidden />
+            What this stores
+          </b>
+          <p>The street address and callback number kept on record for your company.</p>
         </div>
-      ) : isError ? (
-        <div className="rounded-xl border border-gray-200 bg-white px-4 py-8 text-center">
-          <p className="text-sm font-semibold text-gray-900">
-            Could not load the saved emergency address
+        <div className="crb-e9-c no">
+          <b>
+            <X size={14} aria-hidden />
+            What it does not do
+          </b>
+          <p>
+            It does not route emergency calls, tell responders where a caller is, or replace a
+            dedicated emergency phone.
           </p>
-          <p className="text-xs text-gray-600">Refresh the page and try again.</p>
         </div>
-      ) : (
-        <form
-          onSubmit={handleSubmit(onSubmit as any)}
-          className="flex flex-col gap-5 rounded-xl bg-white p-4 shadow-sm"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 pb-3">
-            <p className="text-sm font-semibold text-gray-900">Emergency address</p>
-            <p className="text-xs text-gray-500">
-              {hasSavedAddress && savedAt
-                ? `Last saved ${savedAt.toLocaleString()}`
-                : 'Nothing saved yet'}
-            </p>
-          </div>
+      </div>
 
-          <Input
-            label="Street address (line 1)"
-            placeholder="e.g. 100 Market Street"
-            maxLength={120}
-            disabled={!canEdit}
-            error={errors?.address_line_1?.message}
-            {...register('address_line_1')}
-          />
-
-          <Input
-            label="Suite / floor / building (line 2, optional)"
-            placeholder="e.g. Suite 400, 4th floor"
-            maxLength={120}
-            disabled={!canEdit}
-            error={errors?.address_line_2?.message}
-            {...register('address_line_2')}
-          />
-
-          <div className="flex w-full flex-col gap-4 md:flex-row">
-            <div className={`relative flex w-full gap-1 ${hasStates ? 'md:w-1/2' : 'md:w-full'}`}>
-              <Controller
-                control={control}
-                name="country"
-                render={({ field }) => (
-                  <CustomSelect
-                    label="Country"
-                    placeholder="Select country"
-                    options={countryOptions}
-                    value={field.value}
-                    isDisabled={!canEdit}
-                    handleChange={(option) => {
-                      field.onChange(option);
-                      setValue('state', null, { shouldValidate: true, shouldDirty: true });
-                      setValue('city', null, { shouldValidate: true, shouldDirty: true });
-                    }}
-                    error={errors?.country?.message}
-                  />
-                )}
-              />
-            </div>
-            {hasStates && (
-              <div className="relative flex w-full gap-1 md:w-1/2">
-                <Controller
-                  control={control}
-                  name="state"
-                  render={({ field }) => (
-                    <CustomSelect
-                      label="State / province"
-                      placeholder="Select state"
-                      options={stateOptions}
-                      value={field.value}
-                      isDisabled={!canEdit}
-                      handleChange={(option) => {
-                        field.onChange(option);
-                        setValue('city', null, { shouldValidate: true, shouldDirty: true });
-                      }}
-                      error={errors?.state?.message}
-                    />
-                  )}
-                />
-              </div>
-            )}
-          </div>
-
-          <div className="flex w-full flex-col gap-4 md:flex-row">
-            {hasCities ? (
-              <div className="relative flex w-full gap-1 md:w-1/2">
-                <Controller
-                  control={control}
-                  name="city"
-                  render={({ field }) => (
-                    <CustomSelect
-                      label="City"
-                      placeholder="Select city"
-                      options={cityOptions}
-                      value={field.value}
-                      isDisabled={!canEdit}
-                      handleChange={(option) => field.onChange(option)}
-                      error={errors?.city?.message}
-                      menuPlacement="top"
-                    />
-                  )}
-                />
+      <CrCard>
+        <div className="crb-e9-head">
+          <span className="crb-e9-i" aria-hidden>
+            <MapPin size={18} />
+          </span>
+          <div className="crb-e9-body">
+            <div className="crb-e9-t">Stored company emergency address</div>
+            {isLoading ? (
+              <div className="cr-mut">Loading…</div>
+            ) : hasSavedAddress ? (
+              <div className="crb-e9-a">
+                {[
+                  storedAddress.address_line_1,
+                  storedAddress.address_line_2,
+                  [storedAddress.city, savedState, storedAddress.postal_code]
+                    .filter(Boolean)
+                    .join(' '),
+                  savedCountry,
+                ]
+                  .filter(Boolean)
+                  .join(', ')}
+                <br />
+                Callback {storedAddress.callback_number}
+                {savedAt ? (
+                  <span className="crb-e9-when"> · Last saved {savedAt.toLocaleString()}</span>
+                ) : null}
               </div>
             ) : (
-              <div className="relative flex w-full gap-1 md:w-1/2">
+              <div className="cr-mut">Nothing saved yet</div>
+            )}
+          </div>
+          {hasSavedAddress ? (
+            <CrPill tone="ok" icon={<CheckCircle2 size={12} aria-hidden />}>
+              On record
+            </CrPill>
+          ) : (
+            <CrPill>Nothing saved yet</CrPill>
+          )}
+        </div>
+      </CrCard>
+
+      <CrSection
+        id="e911-address"
+        icon={<MapPin />}
+        title="Emergency address"
+        desc="Required to save once you start entering an address."
+      >
+        <CrCard>
+          {isLoading ? (
+            <CrSkeleton lines={6} />
+          ) : isError ? (
+            <CrEmpty
+              title="Could not load the saved emergency address"
+              body="Nothing has been changed. Saving is off until it loads."
+              actions={
+                <button type="button" className="cr-btn sm" onClick={() => refetch()}>
+                  Try again
+                </button>
+              }
+            />
+          ) : (
+            <form
+              className="crb-form"
+              noValidate
+              onSubmit={(event) => event.preventDefault()}
+              aria-label="Emergency address"
+            >
+              <CrField
+                label="Street address"
+                htmlFor="e911-line1"
+                required
+                error={fieldError('address_line_1')}
+              >
+                <input
+                  id="e911-line1"
+                  className="cr-inp"
+                  placeholder="100 Market Street"
+                  maxLength={120}
+                  disabled={!canEdit}
+                  aria-invalid={!!fieldError('address_line_1') || undefined}
+                  {...register('address_line_1')}
+                />
+              </CrField>
+
+              <CrField
+                label="Suite / floor / building (optional)"
+                htmlFor="e911-line2"
+                error={fieldError('address_line_2')}
+              >
+                <input
+                  id="e911-line2"
+                  className="cr-inp"
+                  placeholder="Suite 400, 4th floor"
+                  maxLength={120}
+                  disabled={!canEdit}
+                  aria-invalid={!!fieldError('address_line_2') || undefined}
+                  {...register('address_line_2')}
+                />
+              </CrField>
+
+              <div className={hasStates ? 'cr-grid2' : undefined}>
+                <Controller
+                  control={control}
+                  name="country"
+                  render={({ field }) => (
+                    <CrField
+                      label="Country"
+                      htmlFor="e911-country"
+                      required
+                      error={fieldError('country')}
+                    >
+                      <select
+                        id="e911-country"
+                        className="cr-sel"
+                        disabled={!canEdit}
+                        value={field.value?.value || ''}
+                        aria-invalid={!!fieldError('country') || undefined}
+                        onChange={(event) => {
+                          const option =
+                            countryOptions.find((o) => o.value === event.target.value) || null;
+                          field.onChange(option);
+                          setValue('state', null, { shouldValidate: true, shouldDirty: true });
+                          setValue('city', null, { shouldValidate: true, shouldDirty: true });
+                        }}
+                      >
+                        <option value="">Select country…</option>
+                        {countryOptions.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </CrField>
+                  )}
+                />
+                {hasStates ? (
+                  <Controller
+                    control={control}
+                    name="state"
+                    render={({ field }) => (
+                      <CrField
+                        label="State / province"
+                        htmlFor="e911-state"
+                        required
+                        error={fieldError('state')}
+                      >
+                        <select
+                          id="e911-state"
+                          className="cr-sel"
+                          disabled={!canEdit}
+                          value={field.value?.value || ''}
+                          aria-invalid={!!fieldError('state') || undefined}
+                          onChange={(event) => {
+                            const option =
+                              stateOptions.find((o) => o.value === event.target.value) || null;
+                            field.onChange(option);
+                            setValue('city', null, { shouldValidate: true, shouldDirty: true });
+                          }}
+                        >
+                          <option value="">Select state…</option>
+                          {stateOptions.map((option) => (
+                            <option key={option.value} value={option.value}>
+                              {option.label}
+                            </option>
+                          ))}
+                        </select>
+                      </CrField>
+                    )}
+                  />
+                ) : null}
+              </div>
+
+              <div className="cr-grid2">
                 <Controller
                   control={control}
                   name="city"
                   render={({ field }) => (
-                    <Input
-                      label="City"
-                      placeholder="Enter city"
-                      maxLength={60}
-                      disabled={!canEdit}
-                      value={field.value?.value || ''}
-                      onChange={(event) => {
-                        const cityName = event.target.value;
-                        field.onChange(cityName ? { label: cityName, value: cityName } : null);
-                      }}
-                      error={errors?.city?.message}
-                    />
+                    <CrField label="City" htmlFor="e911-city" required error={fieldError('city')}>
+                      <input
+                        id="e911-city"
+                        className="cr-inp"
+                        maxLength={60}
+                        disabled={!canEdit}
+                        list={cityOptions.length ? 'e911-city-list' : undefined}
+                        autoComplete="off"
+                        value={field.value?.value || ''}
+                        aria-invalid={!!fieldError('city') || undefined}
+                        onChange={(event) => {
+                          const cityName = event.target.value;
+                          field.onChange(cityName ? { label: cityName, value: cityName } : null);
+                        }}
+                      />
+                      {cityOptions.length ? (
+                        <datalist id="e911-city-list">
+                          {cityOptions.map((name) => (
+                            <option key={name} value={name} />
+                          ))}
+                        </datalist>
+                      ) : null}
+                    </CrField>
                   )}
                 />
+                <CrField
+                  label="Postal code"
+                  htmlFor="e911-postal"
+                  required
+                  error={fieldError('postal_code')}
+                >
+                  <input
+                    id="e911-postal"
+                    className="cr-inp"
+                    maxLength={12}
+                    disabled={!canEdit}
+                    aria-invalid={!!fieldError('postal_code') || undefined}
+                    {...register('postal_code')}
+                  />
+                </CrField>
               </div>
-            )}
-            <div className="relative flex w-full gap-1 md:w-1/2">
-              <Input
-                label="Postal code"
-                placeholder="Enter postal code"
-                maxLength={12}
-                disabled={!canEdit}
-                error={errors?.postal_code?.message}
-                {...register('postal_code')}
-              />
-            </div>
-          </div>
 
-          <div className="flex w-full flex-col gap-4 md:flex-row">
-            <div className="relative flex w-full gap-1 md:w-1/2">
-              <Input
+              <CrField
                 label="Emergency callback number"
-                placeholder="e.g. +14155550123"
-                maxLength={16}
-                disabled={!canEdit}
-                Icon={<PhoneCall className="h-4 w-4 text-gray-500" />}
-                error={errors?.callback_number?.message}
-                {...register('callback_number')}
-              />
-            </div>
-          </div>
-
-          <div className="flex items-start gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3">
-            <Checkbox
-              id="emergency-address-acknowledgement"
-              checked={acknowledged}
-              disabled={!canEdit}
-              onCheckedChange={(checked) => setAcknowledged(checked === true)}
-              className="mt-0.5"
-            />
-            <Label
-              htmlFor="emergency-address-acknowledgement"
-              className="cursor-pointer items-start text-xs font-medium leading-5 text-gray-800"
-            >
-              I understand this address does not route emergency calls.
-            </Label>
-          </div>
-
-          {canEdit && (
-            <div className="cs-savebar">
-              <BackButton />
-              <Button
-                type="submit"
-                variant="primary"
-                size="sm"
-                className="cs-save"
-                disabled={isSaving}
+                htmlFor="e911-callback"
+                required
+                hint="International format."
+                error={fieldError('callback_number')}
               >
-                {isSaving ? <Loader variant="white" size="xs" /> : null}
-                Save settings
-              </Button>
-            </div>
+                <input
+                  id="e911-callback"
+                  className="cr-inp"
+                  placeholder="+14155550123"
+                  inputMode="tel"
+                  maxLength={20}
+                  disabled={!canEdit}
+                  aria-invalid={!!fieldError('callback_number') || undefined}
+                  {...register('callback_number')}
+                />
+              </CrField>
+
+              <div className={ackError ? 'crb-ack has-error' : 'crb-ack'}>
+                <label className="crb-ack-l">
+                  <input
+                    type="checkbox"
+                    className="crb-chk"
+                    checked={acknowledged}
+                    disabled={!canEdit}
+                    aria-invalid={!!ackError || undefined}
+                    aria-describedby="e911-ack-h"
+                    onChange={(event) => setAcknowledged(event.target.checked)}
+                  />
+                  <span>
+                    <b>I understand this address does not route emergency calls.</b>
+                    <small id="e911-ack-h">Required to save.</small>
+                  </span>
+                </label>
+                {ackError ? (
+                  <div className="cr-fld-e" role="alert">
+                    {ackError}
+                  </div>
+                ) : null}
+              </div>
+            </form>
           )}
-        </form>
-      )}
-    </section>
+        </CrCard>
+      </CrSection>
+    </div>
   );
 };
 
