@@ -5,6 +5,7 @@ import { FaPhone } from '@/assets/icons';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { contactLocalTime } from '@/lib/contact-local-time';
 import DialpadSessionSummaryCard from './dialpad-session-summary-card';
+import { campaignLeadOfSession } from '../campaign-lead-identity';
 import DialpadCampaignStageHead, { stageInitials } from './dialpad-campaign-stage-head';
 
 /* A call is "in progress" once the far end has answered; anything earlier is
@@ -44,12 +45,16 @@ const CampaignOffer = ({
     return () => window.clearInterval(id);
   }, []);
   const info: any = session?.contactInfo || {};
-  const number = String(session?.remoteNumber || session?.extension || '').trim();
+  /* A call the dialler delivers comes FROM the campaign's number; the person
+     being offered is the lead (campaign-lead-identity.ts). */
+  const lead = campaignLeadOfSession(session);
+  const number = String(lead.number || session?.remoteNumber || session?.extension || '').trim();
   const merged = [info?.first_name || info?.firstName || info?.name?.first, info?.last_name || info?.lastName || info?.name?.last]
     .filter(Boolean)
     .join(' ')
     .trim();
   const who =
+    lead.name ||
     String(session?.liveCallData?.contact_name || '').trim() ||
     merged ||
     (typeof info?.name === 'string' ? info.name.trim() : '') ||

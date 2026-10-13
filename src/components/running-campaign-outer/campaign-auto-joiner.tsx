@@ -25,6 +25,7 @@ import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
 import { handleAlert } from '@/lib/utils';
 import { decideRingClaim } from '@/lib/ring-claim';
+import { statusKeepingDuty } from '@/lib/ring-contact-payload';
 import { getRunningCampaigns, makeCallQueueAvailable } from '@/services/api';
 
 /* The campaigns workspace (`/my-campaigns`) joins an assigned agent to a
@@ -281,6 +282,16 @@ const CampaignAutoJoiner = () => {
       hasLiveCall,
     });
     if (!decision.claim || claimingRef.current) return;
+    /* Moving the ring is not a duty claim. This write used to send
+       status 'Available' unconditionally, which put an off-duty or on-break
+       person's campaign row back on duty with nobody pressing anything (one
+       source of the "[duty] rows disagree" warnings). campaign-api's Joi rule
+       for this route requires `status` and `state` (13 Oct 2026: a body
+       without them is refused 422), so the status sent is the one that keeps
+       the person's duty as it is. Until their duty has been read, nothing is
+       written: the heartbeat re-runs this every few seconds. */
+    if (!myDuty) return;
+    const statusForDuty = statusKeepingDuty(myDuty);
     const campaign = (campaignList as any[]).find((row: any) => String(row?._id || '') === decision.campaignId);
     claimingRef.current = true;
     (async () => {
@@ -288,7 +299,7 @@ const CampaignAutoJoiner = () => {
         if (!campaign || isServerDialed(campaign?.dialMethod)) {
           await makeCallQueueAvailable({
             campaign_uuid: decision.campaignId,
-            status: 'Available',
+            status: statusForDuty,
             state: 'Waiting',
             sip_contact: sipContact,
           });
@@ -309,7 +320,7 @@ const CampaignAutoJoiner = () => {
     /* tabsVersion ticks every 5 s with the heartbeat, which is what re-runs
        this once the settle time has passed. */
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, ownsRing, tabsVersion, browserRing.campaignId, browserRing.contact, sipContact, isRegistered, sessions]);
+  }, [enabled, ownsRing, tabsVersion, browserRing.campaignId, browserRing.contact, sipContact, isRegistered, sessions, myDuty]);
 
   useEffect(() => {
     if (!enabled || !ownsRing || isCampaignListLoading || pending) return;

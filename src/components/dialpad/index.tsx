@@ -25,6 +25,7 @@ import { getDialpadSessionDisplayInfo, getHeaderFirstValue } from './session-dis
 import { autoAnswerPlan } from '@/lib/campaign-timers';
 import { playZipTone } from '@/lib/zip-tone';
 import { pickDialpadScreen } from '@/lib/dialpad-screen';
+import { isCampaignCallSession } from './campaign-lead-identity';
 import DialpadAudioSettings from './components/dialpad-audio-settings';
 import DialpadCampaignCallHead from './components/dialpad-campaign-call-head';
 import './campaign-call-screen.css';
@@ -74,6 +75,7 @@ const Dialpad = ({
     modalSize,
     setModalSize,
     isDialpadOpen,
+    openDialpad,
     closeDialpad,
     // setCampaignContactCards,
     makeCall,
@@ -745,6 +747,36 @@ const Dialpad = ({
     if (modalSize !== 'micro') return;
     setModalSize('mini');
   }, [hasAnySession, modalSize, mode, setModalSize]);
+
+  /* A campaign call is never left in the small dialer. The context opens
+     the full page when the campaign's leg arrives; this is the same rule
+     read from the screen's side, so a leg that came in while the dialer was
+     micro or mini (another call's bar, a page that shrank it) is still
+     surfaced the moment it rings or is answered. Once per call: an agent who
+     then makes it small themselves is left alone. */
+  const surfacedCampaignSessionsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (mode !== 'overlay' || !isCampaignInProgress) return;
+    if (isMiniOnlyForActiveSession || isMaxiRestrictedForActiveSession) return;
+    const session = activeSession;
+    if (!session?.id || !isCampaignCallSession(session)) return;
+    const status = String(session.status || '').toLowerCase();
+    if (!['incoming', 'ringing', 'connecting', 'accepted', 'confirmed'].includes(status)) return;
+    if (surfacedCampaignSessionsRef.current.has(session.id)) return;
+    surfacedCampaignSessionsRef.current.add(session.id);
+    if (!isDialpadOpen) openDialpad('maxi');
+    else if (modalSize !== 'maxi') setModalSize('maxi');
+  }, [
+    activeSession,
+    isCampaignInProgress,
+    isDialpadOpen,
+    isMaxiRestrictedForActiveSession,
+    isMiniOnlyForActiveSession,
+    modalSize,
+    mode,
+    openDialpad,
+    setModalSize,
+  ]);
 
   useEffect(() => {
     if (mode !== 'overlay') return;
