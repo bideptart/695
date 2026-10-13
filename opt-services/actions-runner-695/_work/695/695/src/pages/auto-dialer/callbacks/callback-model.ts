@@ -1,27 +1,98 @@
 /* ============================================================
-   My callbacks — what a callback row is, read from the calendar task the
-   wrap-up screen books.
+   My callbacks — what a callback row is.
 
-   Where callbacks live today: booking a callback at wrap-up
-   (components/dialpad/components/dialpad-ended-screen.tsx) does two things.
-   It writes a calendar TASK (`/api/calendar/event-task/save`, mode CALL, with
-   `details.contactName` / `details.contactPhone`) - the reminder - and, on a
-   campaign call, it also sets the LEAD to CALLBACK_SCHEDULED with
-   `callback_scheduled_date`, which is what makes the dialler offer it again.
-   The task is the only one of the two a browser can list
-   (`/api/calendar/event-task/list` returns the tasks this person made or is
-   assigned to), so this page is built from the tasks. The task does not
-   record the campaign, the contact list or the attempt number, so those are
-   not shown.
+   Two records stand behind a callback booked at wrap-up
+   (components/dialpad/components/dialpad-ended-screen.tsx):
+
+   - the LEAD (campaign-api `campaign_number`), on a campaign call only:
+     `requestStatus: CALLBACK_SCHEDULED`, `startExecutionDate` (when the
+     dialler offers it again) and `ownerExtension` (who gets it; empty = the
+     team). This is what the dialler reads.
+   - a calendar TASK (`/api/calendar/event-task/save`, mode CALL), the
+     reminder: `details.contactName` / `details.contactPhone`, the booking's
+     `sipCallId`. It does not carry the lead's id.
+
+   With campaign-api's callbacks routes (server/services-104/
+   apply-campaign-callbacks.sh, `callbacks/list | reschedule | pass`) a
+   campaign callback is read from, moved on and handed on through the LEAD;
+   the reminder is matched to it by phone number and time and moved along
+   with it. Without them (a server that has not had the update) the page
+   falls back to the reminders alone, and says so.
 
    Pure: rows in, words out. No React, no API.
    ============================================================ */
 
 export type CallbackState = 'due' | 'over' | 'up' | 'done';
 
-export type CallbackRow = {
+/** One campaign callback as campaign-api's `callbacks/list` returns it. */
+export type LeadCallback = {
   id: string;
+  campaignId: string;
+  contactName: string;
+  contactNumber: string;
+  at: string | null;
+  ownerExtension: string | null;
+  ownerName: string | null;
+  ownerUuid: string | null;
+  bookedBy: string | null;
+  bookedByName: string | null;
+  passedBy: string | null;
+  passedByName: string | null;
+  attempts: number;
+  attemptsLeft: number;
+  note: string;
+  heldBy: string | null;
+  lastChange: {
+    at: string | null;
+    by: string | null;
+    byName: string | null;
+    action: 'moved' | 'team' | 'given' | string | null;
+    text: string | null;
+  } | null;
+};
+
+export type CallbackMember = { user_uuid: string; name: string; extension: string | null };
+
+export type CallbackCampaign = {
+  id: string;
+  name: string;
+  dialMethod: string | null;
+  timezone: string | null;
+  agentOwnedRecords: boolean;
+  members: CallbackMember[];
+};
+
+export type CallbackList = {
+  scope: 'mine' | 'team';
+  reach: 'company' | 'own';
+  me: { user_uuid: string; extension: string };
+  rows: LeadCallback[];
+  campaigns: CallbackCampaign[];
+  truncated?: boolean;
+};
+
+export type CallbackMe = { uuid: string; extension: string };
+
+export type CallbackRow = {
+  /** Unique in the list: the lead's id for a campaign callback, else the task's. */
+  id: string;
+  /** The calendar reminder (the task), when there is one. */
   raw: any;
+  /** 'lead' = read from the dialler's lead; 'task' = the reminder alone. */
+  kind: 'lead' | 'task';
+  /** The task's id, when there is a reminder. */
+  taskId: string | null;
+  lead: LeadCallback | null;
+  campaign: CallbackCampaign | null;
+  /** Whose it is, for a lead: me, the team (no owner), or someone else. */
+  owner: 'me' | 'team' | 'other' | null;
+  ownerName: string;
+  passedByMe: boolean;
+  bookedByMe: boolean;
+  /** I am on its campaign's team. */
+  onTeam: boolean;
+  /** A campaign reminder whose lead is no longer waiting for me in the dialler. */
+  stale: boolean;
   name: string;
   phone: string;
   /** When it is due, or null when the task carries no readable time. */
@@ -64,6 +135,16 @@ export const callbackRowOf = (task: any, now: Date): CallbackRow => {
   return {
     id: clean(task?._id),
     raw: task,
+    kind: 'task',
+    taskId: clean(task?._id) || null,
+    lead: null,
+    campaign: null,
+    owner: null,
+    ownerName: '',
+    passedByMe: false,
+    bookedByMe: false,
+    onTeam: false,
+    stale: false,
     name,
     phone: clean(task?.details?.contactPhone),
     at,
@@ -195,3 +276,128 @@ export const quickTimes = (now: Date): Array<{ key: string; label: string; at: D
 };
 
 export const MAX_AHEAD_MS = 30 * 24 * HOUR;
+
+/* ---- campaign callbacks, read from the lead ------------------------------ */
+
+const stateAt = (at: Date | null, now: Date): CallbackState => {
+  const diff = at ? at.getTime() - now.getTime() : Infinity;
+  return diff < 0 ? 'over' : diff <= HOUR ? 'due' : 'up';
+};
+
+/** The last nine digits, so "+91 98200 12345" and "09820012345" agree. */
+export const phoneKey = (value: unknown): string => {
+  const digits = clean(value).replace(/\D/g, '');
+  return digits.length > 9 ? digits.slice(-9) : digits;
+};
+
+export const leadRowOf = (
+  lead: LeadCallback,
+  campaign: CallbackCampaign | null,
+  me: CallbackMe,
+  now: Date,
+  task: any = null,
+): CallbackRow => {
+  const at = asDate(lead.at);
+  const ownerExt = clean(lead.ownerExtension);
+  const owner: CallbackRow['owner'] = !ownerExt ? 'team' : me.extension && ownerExt === me.extension ? 'me' : 'other';
+  const onTeam = Boolean(campaign?.members?.some((m) => clean(m.user_uuid) === me.uuid));
+  const name = clean(lead.contactName) || clean(lead.contactNumber) || 'Unnamed contact';
+  return {
+    id: lead.id,
+    raw: task,
+    kind: 'lead',
+    taskId: task ? clean(task._id) || null : null,
+    lead,
+    campaign,
+    owner,
+    ownerName: owner === 'team' ? '' : clean(lead.ownerName) || `Extension ${ownerExt}`,
+    passedByMe: Boolean(me.uuid && clean(lead.passedBy) === me.uuid),
+    bookedByMe: Boolean(me.uuid && clean(lead.bookedBy) === me.uuid),
+    onTeam,
+    stale: false,
+    name,
+    phone: clean(lead.contactNumber),
+    at,
+    zone: clean(campaign?.timezone) || clean(task?.timezone),
+    state: stateAt(at, now),
+    source: 'LEAD',
+    team: owner === 'team',
+    note: clean(lead.note) || clean(task?.description),
+    closedAt: null,
+  };
+};
+
+/**
+ * The page's rows. With the dialler's list (`list`, null when the server
+ * has not had the update) campaign callbacks come from the leads, each
+ * carrying its matching reminder; open campaign reminders with no lead left
+ * are marked stale. Queue and direct-call callbacks, and every closed
+ * reminder, come from the tasks. Without the list it is the tasks alone.
+ * The Team scope lists leads only.
+ */
+export const mergeCallbacks = (
+  tasks: any[],
+  list: CallbackList | null,
+  me: CallbackMe,
+  now: Date,
+  scope: 'mine' | 'team' = 'mine',
+): CallbackRow[] => {
+  const taskRows = tasks.filter(isCallbackTask).map((t) => callbackRowOf(t, now));
+  if (!list) return scope === 'team' ? [] : taskRows;
+  const campaigns = new Map(list.campaigns.map((c) => [c.id, c]));
+  const openLeadTasks = taskRows.filter((r) => r.source === 'LEAD' && r.state !== 'done');
+  const used = new Set<string>();
+  const leadRows = list.rows.map((lead) => {
+    const key = phoneKey(lead.contactNumber);
+    const at = asDate(lead.at)?.getTime() ?? 0;
+    let best: CallbackRow | null = null;
+    if (key) {
+      openLeadTasks.forEach((r) => {
+        if (used.has(r.id) || phoneKey(r.phone) !== key) return;
+        if (!best || Math.abs((r.at?.getTime() ?? 0) - at) < Math.abs((best.at?.getTime() ?? 0) - at)) best = r;
+      });
+    }
+    const matched = best as CallbackRow | null;
+    if (matched) used.add(matched.id);
+    return leadRowOf(lead, campaigns.get(lead.campaignId) || null, me, now, matched ? matched.raw : null);
+  });
+  if (scope === 'team') return leadRows;
+  const rest = taskRows
+    .filter((r) => !used.has(r.id))
+    .map((r) => (r.source === 'LEAD' && r.state !== 'done' ? { ...r, stale: true } : r));
+  return [...leadRows, ...rest];
+};
+
+/** Who may move it or hand it on, as campaign-api decides: '' when allowed. */
+export const changeRefusal = (row: CallbackRow, reach: 'company' | 'own'): string => {
+  if (row.kind !== 'lead') return '';
+  if (reach === 'company') return '';
+  if (row.owner === 'me' || row.passedByMe || (row.owner === 'team' && row.bookedByMe)) return '';
+  return 'Only its owner, or a supervisor, can change this callback.';
+};
+
+/** "attempt 2 of 3" - calls made, of all it may have. */
+export const attemptWords = (lead: LeadCallback | null): string => {
+  if (!lead) return '';
+  const made = Number(lead.attempts) || 0;
+  const all = made + (Number(lead.attemptsLeft) || 0);
+  if (!all) return '';
+  return `attempt ${made} of ${all}`;
+};
+
+/** The last change, in the row's words. */
+export const lastChangeWords = (row: CallbackRow, now: Date): string => {
+  const c = row.lead?.lastChange;
+  if (!c || !c.action) return '';
+  const by = clean(c.byName) || 'someone';
+  if (c.action === 'moved') return `Moved to ${whenWords(row.at, now)} by ${by}`;
+  if (c.action === 'team') return `Passed to the ${row.campaign?.name || 'campaign'} team by ${by}`;
+  if (c.action === 'given') return `Given to ${row.ownerName || 'a teammate'} by ${by}`;
+  return '';
+};
+
+/** Whether the campaign's dialler rings by itself (Progressive / Predictive). */
+export const serverDials = (campaign: CallbackCampaign | null): boolean => {
+  const m = clean(campaign?.dialMethod).toUpperCase();
+  return m === 'PROGRESSIVE' || m === 'PREDICTIVE';
+};

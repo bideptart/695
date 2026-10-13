@@ -124,4 +124,23 @@ campaignRoute.post("/live/snapshot", AuthMiddleware_1.default, (0, responseHelpe
         }));
     }
 }));
+/* MCM_CAMPAIGN_CALLBACKS_V1 - My callbacks: list, move and pass on campaign callbacks.
+   campaign-api decides who may (its own Auth, company and role); the gateway only forwards. */
+const McmCallbacksApi = require("../services/CampaignApiService");
+const McmCallbacksResponse = require("../base/ResponseModel");
+["list", "reschedule", "pass"].forEach((name) => {
+    campaignRoute.post("/callbacks/" + name, AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(async (request, response) => {
+        try {
+            const apiResponse = await McmCallbacksApi.CampaignApiService.callCampaignApi("callbacks/" + name, "POST", request.body, request.auth);
+            return response.status(200).json(apiResponse.data);
+        }
+        catch (error) {
+            const isApiError = error instanceof McmCallbacksApi.CampaignApiError;
+            return response.status(isApiError ? error.statusCode : 500).send(new McmCallbacksResponse.ResponseModel({
+                success: false,
+                error: { message: error && error.message ? error.message : "Unknown error occurred", service: isApiError ? error.service : undefined },
+            }));
+        }
+    }));
+});
 exports.default = campaignRoute;

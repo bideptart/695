@@ -277,6 +277,17 @@ try {
   }
   copyFileSync(join(root, 'tests', 'notification-prefs-test.cjs'), join(tests, 'notification-prefs-test.cjs'));
   run(process.execPath, [join(tests, 'notification-prefs-test.cjs')]);
+  /* Question scripts: stored inside `script`, answers keyed for the save,
+     the outcome suggestion, and the save that survives a server refusing
+     `script_answers`. A block of its own so it merges cleanly. */
+  for (const name of ['question-script', 'script-answers-save']) {
+    run(join(root, 'node_modules/.bin/esbuild'), [
+      `src/lib/${name}.ts`, '--bundle', '--platform=node', '--format=cjs',
+      '--alias:@=./src', `--outfile=${join(tests, `${name}.build.cjs`)}`,
+    ]);
+  }
+  copyFileSync(join(root, 'tests', 'question-script-test.cjs'), join(tests, 'question-script-test.cjs'));
+  run(process.execPath, [join(tests, 'question-script-test.cjs')]);
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);

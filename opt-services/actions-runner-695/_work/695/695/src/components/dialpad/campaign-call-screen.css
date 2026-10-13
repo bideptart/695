@@ -3297,3 +3297,47 @@
 .cx-dial .cx-dial-sh-kpad button:hover {
   background: var(--cxd-accent-bg);
 }
+
+/* ---- question scripts (src/components/custom/question-steps.tsx) ----
+   The steps scroll inside the Script tab; Back / Skip step / Done — next
+   stay pinned to its foot on a short laptop screen. And the wrap-up's
+   "From the script answers, this looks like…" line (prototype .lock.ai). */
+.cx-dial .cx-dial-qs {
+  --qsx-nav-bg: var(--cxd-surface);
+}
+.cx-dial .cx-dial-qs .qsx-nav {
+  padding-bottom: 4px;
+}
+.cx-dial-qsuggest {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0 2px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--cxd-accent-bg, #eef4ff);
+  color: var(--cxd-ink-2, #334155);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.cx-dial-qsuggest > svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  margin-top: 2px;
+  color: var(--cxd-accent-2, #1d4ed8);
+}
+.cx-dial-qsuggest b {
+  color: var(--cxd-ink, #0f172a);
+}
+.cx-dial-qsuggest button {
+  margin-left: 4px;
+  border: 1.5px solid var(--cxd-accent, #2563eb);
+  background: var(--cxd-surface, #fff);
+  color: var(--cxd-accent-2, #1d4ed8);
+  border-radius: 8px;
+  padding: 1px 9px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}

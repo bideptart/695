@@ -2,23 +2,29 @@
    My callbacks (/campaign/callbacks) — the owner's campaigns-role prototype
    (scrCallbacks, cbResModal, cbPassModal).
 
-   Read from the calendar tasks the wrap-up screen books (see
-   ./callback-model.ts for why the task, and what it does not record).
+   Where the rows come from (see ./callback-model.ts):
+   - a CAMPAIGN callback is read from its lead, through campaign-api's
+     `callbacks/list` (./callbacks-api.ts); the calendar reminder booked with
+     it is matched to it and carried along;
+   - a queue or direct-call callback is its calendar reminder
+     (`calendarMeetingList`, category TASK), as before.
 
-   What is wired:
-   - the list: `calendarMeetingList` (category TASK), the same read the
-     Performance › Callbacks tab makes;
-   - Call now: exactly the callback reminder's path
-     (components/custom/callback-reminder/global-callback-reminder.tsx) -
-     mark the task COMPLETED, then dial the saved number from this phone;
-   - Reschedule, for a callback booked on a queue or direct call: the
-     calendar's own save with `eventTaskId`, which moves the task's time.
+   What each control does:
+   - Mine | Team (owners and supervisors): `callbacks/list` with scope team -
+     every open campaign callback in the company. An agent sees only their
+     own; the server refuses them the team list.
+   - Reschedule, campaign callback: `callbacks/reschedule` moves the lead's
+     `startExecutionDate` - when the dialler offers it - and the reminder is
+     moved with it. Queue / direct call: the calendar's own save, as before.
+   - Pass it on: `callbacks/pass` sets the lead's `ownerExtension` - nobody
+     (anyone on the team) or one person on the campaign's team - and turns
+     the passer's own reminder off. "Take it back" is the same call to oneself.
+   - Call now: the callback reminder's path - mark the reminder done, then
+     dial the number from this phone.
 
-   What is not live, and says so:
-   - Reschedule for a CAMPAIGN callback. The dialler's due time sits on the
-     lead (`callback_scheduled_date`), and the task does not carry the lead or
-     the campaign, so moving the task would move only the reminder.
-   - Pass it on, Book another, and the Team view.
+   On a server without the callbacks update the list answers 404; the page
+   then shows the reminders alone and says what is missing, instead of
+   calling routes that are not there.
    ============================================================ */
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -37,46 +43,47 @@ import { calendarMeetingList, createEventAndTask, updateEventTaskStatus } from '
 import { useDialpad } from '@/hooks/use-dialpad';
 import { useAgentDuty } from '@/hooks/use-agent-duty';
 import { useCampaignAccess } from '@/hooks/use-campaign-access';
+import { DUTY_LABEL, type AgentDuty } from '@/lib/agent-duty';
 import { handleAlert } from '@/lib/utils';
-import {
-  Btn,
-  Card,
-  CxPage,
-  Empty,
-  KV,
-  Kpis,
-  Modal,
-  Notice,
-  PageHead,
-  Seg,
-  Soon,
-  Tag,
-  initials,
-} from '../shared/cx';
+import { Btn, Card, CxPage, Empty, KV, Kpis, Modal, Notice, PageHead, Seg, Tag, initials } from '../shared/cx';
 import {
   MAX_AHEAD_MS,
   SOURCE_WORDS,
   STATE_PILL,
+  attemptWords,
   bookedZoneWords,
-  callbackRowOf,
+  changeRefusal,
   dueWords,
-  isCallbackTask,
+  lastChangeWords,
+  mergeCallbacks,
   quickTimes,
+  serverDials,
   startOfWeek,
   wallTimeIn,
   whenWords,
+  type CallbackList,
+  type CallbackMe,
   type CallbackRow,
 } from './callback-model';
+import {
+  isMissingRoute,
+  listCampaignCallbacks,
+  passCampaignCallback,
+  rescheduleCampaignCallback,
+  serverMessage,
+} from './callbacks-api';
 import './callbacks.css';
 
 type Filter = 'due' | 'up' | 'done' | 'all';
+type Scope = 'mine' | 'team';
 
-const CAMPAIGN_MOVE_REFUSAL =
-  "Not live yet — a campaign callback's time is kept on the lead, which this list can't reach. Moving it here would move only the reminder, not when the dialler offers it.";
-const PASS_REFUSAL =
-  'Not live yet — needs the server. A callback stays with whoever booked it; at wrap-up, “Anyone on the team” leaves it to whoever is free.';
-const REBOOK_REFUSAL = 'Not live yet — needs the server. Book a new callback from the wrap-up screen on a call.';
-const TEAM_REFUSAL = 'Not live yet — needs the server. It lists only the callbacks you booked or were given.';
+const NEEDS_SERVER =
+  'Needs the callbacks update on the server (apply-campaign-callbacks.sh), which is not installed yet.';
+const STALE_WHY =
+  'No longer waiting in the dialler for you — it has been called, closed or given to someone else. This is only your reminder.';
+const NOT_CAMPAIGN_PASS = 'A queue or direct-call callback is your own reminder; there is no campaign team to hand it to.';
+const REBOOK_REFUSAL = 'Book a new callback from the wrap-up screen on a call to them.';
+const HELD = 'Somebody has this contact on screen right now.';
 
 const SOURCE_ICON: Record<CallbackRow['source'], LucideIcon> = {
   LEAD: Megaphone,
@@ -96,13 +103,56 @@ const browserZone = (() => {
 const bookedFor = (row: CallbackRow, now: Date) =>
   `${whenWords(row.at, now)}${row.at ? ` · ${bookedZoneWords(row.at, row.zone, browserZone)}` : ''}`;
 
+const hhmm = (d: Date | null) =>
+  d ? `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : 'its time';
+
+const invalidateAll = (queryClient: ReturnType<typeof useQueryClient>) => {
+  queryClient.invalidateQueries({ queryKey: ['campaignCallbacks'] });
+  queryClient.invalidateQueries({ queryKey: ['calendarMeetingList'] });
+  queryClient.invalidateQueries({ queryKey: ['calendarMeetingListTodayEvents'] });
+  queryClient.invalidateQueries({ queryKey: ['calendarMeetingListTaskList'] });
+};
+
+/* The calendar's own edit of a reminder: `eventTaskId` makes the save an
+   update. What the task already carries is sent back unchanged except what
+   is overridden. `members` is left out on purpose: without it the server
+   keeps the task's people as they are. */
+const saveReminder = (task: any, over: { at?: Date; description?: string; reminder?: boolean }) => {
+  const zone = String(task?.timezone || '') || browserZone;
+  const at = over.at || new Date(task?.startTime);
+  const reminder = over.reminder ?? Boolean(task?.reminder);
+  return createEventAndTask({
+    eventTaskId: String(task?._id || ''),
+    name: task?.name,
+    startTime: wallTimeIn(at, zone),
+    timezone: zone,
+    description: over.description ?? task?.description,
+    category: 'TASK',
+    mode: task?.mode || 'CALL',
+    reminder,
+    reminderMode: reminder
+      ? Array.isArray(task?.reminderMode) && task.reminderMode.length
+        ? task.reminderMode
+        : ['EMAIL', 'NOTIFICATION']
+      : [],
+    /* So the reminder fires again at the (new) time. */
+    ...(reminder ? { reminderStatus: 'PENDING' } : {}),
+    requestStatus: 'CALLBACK_SCHEDULED',
+    source: task?.source,
+    sipCallId: task?.sipCallId ?? null,
+    didNumber: task?.didNumber || '',
+    details: task?.details,
+  });
+};
+
 const CallbacksPage = () => {
   const access = useCampaignAccess();
   const queryClient = useQueryClient();
   const { makeCall, isRegistered } = useDialpad();
-  const { mine: myDuty } = useAgentDuty();
+  const { mine: myDuty, byUser: dutyByUser } = useAgentDuty();
 
   const [filter, setFilter] = useState<Filter>('due');
+  const [scopeChoice, setScopeChoice] = useState<Scope>('mine');
   const [moving, setMoving] = useState<CallbackRow | null>(null);
   const [passing, setPassing] = useState<CallbackRow | null>(null);
 
@@ -114,35 +164,65 @@ const CallbacksPage = () => {
   }, []);
   const now = useMemo(() => new Date(nowMs), [nowMs]);
 
-  /* Keyed under 'calendarMeetingList' so the reminder's and the calendar's
-     own invalidations refresh this list too. The server returns every task
-     this person made or was given, unpaged. */
-  const {
-    data: tasks = [],
-    isLoading,
-    isError,
-    refetch,
-  } = useQuery({
+  /* The reminders. Keyed under 'calendarMeetingList' so the reminder's and
+     the calendar's own invalidations refresh this list too. */
+  const tasksQuery = useQuery({
     queryKey: ['calendarMeetingList', 'campaign-callbacks'],
     queryFn: () => calendarMeetingList({ page: 1, limit: 500, filters: [{ key: 'category', value: 'TASK' }] }),
     select: (res: any) => (res?.data?.data?.result?.rows || []) as any[],
     refetchInterval: 30 * 1000,
   });
 
+  /* The dialler's own callbacks. A 404 means the server has not had the
+     update: no retry, no polling, the page falls back to the reminders. */
+  const mineQuery = useQuery({
+    queryKey: ['campaignCallbacks', 'mine'],
+    queryFn: () => listCampaignCallbacks('mine'),
+    retry: (count, error) => !isMissingRoute(error) && count < 1,
+    refetchInterval: (q) => (q.state.error && isMissingRoute(q.state.error) ? false : 30 * 1000),
+  });
+  const missing = mineQuery.isError && isMissingRoute(mineQuery.error);
+  const live = mineQuery.isSuccess;
+  const reach: 'company' | 'own' = mineQuery.data?.reach || (access.isAgent ? 'own' : 'company');
+  const canTeam = !access.isAgent && reach === 'company';
+  const scope: Scope = canTeam && live ? scopeChoice : 'mine';
+  const team = scope === 'team';
+
+  const teamQuery = useQuery({
+    queryKey: ['campaignCallbacks', 'team'],
+    queryFn: () => listCampaignCallbacks('team'),
+    enabled: team,
+    retry: 1,
+    refetchInterval: 30 * 1000,
+  });
+
+  const meUuid = mineQuery.data?.me.user_uuid || access.me.uuid;
+  const meExt = mineQuery.data?.me.extension || access.me.extension;
+  const me: CallbackMe = useMemo(() => ({ uuid: meUuid, extension: meExt }), [meUuid, meExt]);
+  const tasks = tasksQuery.data;
+  const list: CallbackList | null = team ? teamQuery.data || null : live ? mineQuery.data || null : null;
+
   const rows = useMemo(
     () =>
-      tasks
-        .filter(isCallbackTask)
-        .map((task) => callbackRowOf(task, now))
-        .sort((a, b) => {
-          const order = { over: 0, due: 1, up: 2, done: 3 } as const;
-          if (order[a.state] !== order[b.state]) return order[a.state] - order[b.state];
-          const at = a.at?.getTime() ?? 0;
-          const bt = b.at?.getTime() ?? 0;
-          return a.state === 'done' ? bt - at : at - bt;
-        }),
-    [tasks, now],
+      mergeCallbacks(tasks || [], list, me, now, scope).sort((a, b) => {
+        const order = { over: 0, due: 1, up: 2, done: 3 } as const;
+        if (order[a.state] !== order[b.state]) return order[a.state] - order[b.state];
+        const at = a.at?.getTime() ?? 0;
+        const bt = b.at?.getTime() ?? 0;
+        return a.state === 'done' ? bt - at : at - bt;
+      }),
+    [tasks, list, me, now, scope],
   );
+
+  const isLoading = team ? teamQuery.isLoading : tasksQuery.isLoading || (mineQuery.isLoading && !missing);
+  const isError = team ? teamQuery.isError : tasksQuery.isError;
+  const refetch = () => {
+    void tasksQuery.refetch();
+    void mineQuery.refetch();
+    if (team) void teamQuery.refetch();
+  };
+  /* The leads could not be read for a reason other than "not installed". */
+  const leadReadFailed = !team && mineQuery.isError && !missing;
 
   const weekStart = startOfWeek(now).getTime();
   const counts = {
@@ -151,20 +231,39 @@ const CallbacksPage = () => {
     up: rows.filter((r) => r.state === 'up').length,
     done: rows.filter((r) => r.state === 'done').length,
     doneWeek: rows.filter((r) => r.state === 'done' && (r.closedAt?.getTime() ?? 0) >= weekStart).length,
+    pool: rows.filter((r) => r.owner === 'team').length,
   };
+  const activeFilter: Filter = team && filter === 'done' ? 'due' : filter;
   const shown = rows.filter((r) =>
-    filter === 'all' ? true : filter === 'due' ? r.state === 'due' || r.state === 'over' : r.state === filter,
+    activeFilter === 'all'
+      ? true
+      : activeFilter === 'due'
+        ? r.state === 'due' || r.state === 'over'
+        : r.state === activeFilter,
   );
 
   const { mutate: markDone } = useMutation({
     mutationFn: updateEventTaskStatus,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['calendarMeetingList'] });
-      queryClient.invalidateQueries({ queryKey: ['calendarMeetingListTodayEvents'] });
-      queryClient.invalidateQueries({ queryKey: ['calendarMeetingListTaskList'] });
-    },
+    onSuccess: () => invalidateAll(queryClient),
     onError: () =>
       handleAlert({ text: 'The call was started, but the callback could not be marked done.', type: 'error' }),
+  });
+
+  const { mutate: takeBack, isPending: taking } = useMutation({
+    mutationFn: async (row: CallbackRow) => {
+      await passCampaignCallback({ id: row.id, to: me.uuid });
+      if (row.raw) await saveReminder(row.raw, { reminder: true }).catch(() => undefined);
+    },
+    onSuccess: (_d, row) => {
+      handleAlert({
+        text: serverDials(row.campaign)
+          ? `It's yours again. ${row.campaign?.name || 'This campaign'} dials by itself, so at its time it rings whoever is free.`
+          : "It's yours again — at its time you'll be the one offered it.",
+        type: 'success',
+      });
+      invalidateAll(queryClient);
+    },
+    onError: (error) => handleAlert({ text: `Could not take it back: ${serverMessage(error)}.`, type: 'error' }),
   });
 
   /* Duty, as the workspace reads it: only a duty the server has reported
@@ -174,8 +273,11 @@ const CallbacksPage = () => {
       ? 'Go on duty first — campaign callbacks are taken while you are on duty.'
       : '';
 
+  const heldByOther = (row: CallbackRow) => Boolean(row.lead?.heldBy && row.lead.heldBy !== me.uuid);
+
   const callRefusal = (row: CallbackRow): string => {
     if (!row.phone) return 'No number was saved with this callback.';
+    if (row.kind === 'lead' && !row.onTeam) return `You're not on ${row.campaign?.name || 'this campaign'}'s team.`;
     if (!isRegistered) return 'Your phone is not connected yet. Open Phone and wait for it to connect.';
     return dutyRefusal;
   };
@@ -183,35 +285,101 @@ const CallbacksPage = () => {
   /* The callback reminder's own path, step for step. */
   const callNow = (row: CallbackRow) => {
     if (callRefusal(row)) return;
-    markDone({ eventTaskId: row.id, status: 'COMPLETED' });
+    if (row.taskId) markDone({ eventTaskId: row.taskId, status: 'COMPLETED' });
     const started = makeCall(row.phone, {
       extraHeaders: [
-        `X-ContactName: ${row.raw?.details?.contactName || ' '}`,
+        `X-ContactName: ${row.raw?.details?.contactName || row.name || ' '}`,
         `X-CallerId: ${row.raw?.didNumber || ''}`,
       ],
     });
     if (!started) handleAlert({ text: `Could not call ${row.phone}.`, type: 'error' });
   };
 
+  const moveRefusal = (row: CallbackRow): string => {
+    if (row.kind === 'lead') return changeRefusal(row, reach) || (heldByOther(row) ? HELD : '');
+    if (row.source !== 'LEAD') return '';
+    return row.stale ? STALE_WHY : NEEDS_SERVER;
+  };
+
+  const passRefusal = (row: CallbackRow): string => {
+    if (row.kind === 'lead') {
+      if (changeRefusal(row, reach)) return 'Only its owner can pass it on.';
+      return heldByOther(row) ? HELD : '';
+    }
+    if (row.source !== 'LEAD') return NOT_CAMPAIGN_PASS;
+    return row.stale ? STALE_WHY : NEEDS_SERVER;
+  };
+
+  /* Prototype: a callback that is with the team, or given to someone, offers
+     its passer "Take it back"; an owner or supervisor always passes it on. */
+  const offersTakeBack = (row: CallbackRow) =>
+    row.kind === 'lead' && reach !== 'company' && row.owner !== 'me' && !changeRefusal(row, reach);
+
+  const takeBackRefusal = (row: CallbackRow): string => {
+    if (!row.onTeam) return `You're not on ${row.campaign?.name || 'this campaign'}'s team.`;
+    if (!me.extension) return "You have no extension, so the dialler can't offer it to you.";
+    return heldByOther(row) ? HELD : '';
+  };
+
   return (
     <CxPage className="cx-cb">
       <PageHead
-        eyebrow="Campaign · your work"
-        title="My callbacks"
-        desc="People who asked to be called back, booked at wrap-up. At its time a campaign callback comes due in the dialler again; this list is your reminder for each one."
+        eyebrow={team ? 'Campaign · your teams' : 'Campaign · your work'}
+        title={team ? 'Team callbacks' : 'My callbacks'}
+        desc="People who asked to be called back, booked at wrap-up. At its time a campaign callback comes due in the dialler again — in Preview only its owner is offered it, and one left with the team goes to whoever is free first."
         actions={
           !access.isAgent ? (
             <div className="cx-seg" role="group" aria-label="Whose callbacks">
-              <button type="button" aria-pressed="true">
+              <button type="button" aria-pressed={!team} onClick={() => setScopeChoice('mine')}>
                 Mine
               </button>
-              <button type="button" aria-pressed="false" disabled title={TEAM_REFUSAL}>
-                Team <Soon title={TEAM_REFUSAL} />
+              <button
+                type="button"
+                aria-pressed={team}
+                disabled={!live || !canTeam}
+                title={
+                  missing
+                    ? NEEDS_SERVER
+                    : live && !canTeam
+                      ? 'Only owners and supervisors see the team.'
+                      : !live
+                        ? 'Reading the dialler…'
+                        : undefined
+                }
+                onClick={() => setScopeChoice('team')}
+              >
+                Team
               </button>
             </div>
           ) : null
         }
       />
+
+      {missing ? (
+        <Notice tone="warn">
+          <span>
+            <b>This list shows your reminders only.</b> The callbacks update is not on this server yet, so a campaign
+            callback can't be moved or passed on here{access.isAgent ? '' : ' and there is no Team view'}.{' '}
+            {access.isAgent
+              ? 'Ask your account owner to install it.'
+              : 'It is installed with server/services-104/apply-campaign-callbacks.sh.'}
+          </span>
+        </Notice>
+      ) : leadReadFailed ? (
+        <Notice
+          tone="warn"
+          action={
+            <Btn small onClick={refetch}>
+              Try again
+            </Btn>
+          }
+        >
+          <span>
+            Your campaign callbacks could not be read from the dialler ({serverMessage(mineQuery.error)}). Showing your
+            reminders meanwhile.
+          </span>
+        </Notice>
+      ) : null}
 
       <Kpis
         cols={4}
@@ -219,19 +387,21 @@ const CallbacksPage = () => {
           { label: 'Due soon', value: counts.due, tone: 'acc', sub: 'in the next hour' },
           { label: 'Overdue', value: counts.over, tone: 'bad', sub: 'past their time, not done' },
           { label: 'Upcoming', value: counts.up, sub: 'later than the next hour' },
-          { label: 'Done this week', value: counts.doneWeek, tone: 'ok', sub: 'since Monday' },
+          team
+            ? { label: 'With the team', value: counts.pool, tone: 'acc', sub: 'no owner — first one free takes it' }
+            : { label: 'Done this week', value: counts.doneWeek, tone: 'ok', sub: 'since Monday' },
         ]}
       />
 
       <div className="cx-toolbar">
         <Seg<Filter>
           label="Show"
-          value={filter}
+          value={activeFilter}
           onChange={setFilter}
           options={[
             { value: 'due', label: 'Due now', count: counts.due + counts.over },
             { value: 'up', label: 'Upcoming', count: counts.up },
-            { value: 'done', label: 'Done', count: counts.done },
+            ...(team ? [] : [{ value: 'done' as Filter, label: 'Done', count: counts.done }]),
             { value: 'all', label: 'All', count: rows.length },
           ]}
         />
@@ -239,19 +409,21 @@ const CallbacksPage = () => {
 
       <Card>
         {isLoading ? (
-          <Empty title="Reading your callbacks…" />
+          <Empty title={team ? "Reading the team's callbacks…" : 'Reading your callbacks…'} />
         ) : isError ? (
           <div className="cx-card-b">
             <Notice
               tone="warn"
               style={{ marginBottom: 0 }}
               action={
-                <Btn small onClick={() => void refetch()}>
+                <Btn small onClick={refetch}>
                   Try again
                 </Btn>
               }
             >
-              Your callbacks could not be loaded.
+              {team
+                ? `The team's callbacks could not be loaded (${serverMessage(teamQuery.error)}).`
+                : 'Your callbacks could not be loaded.'}
             </Notice>
           </div>
         ) : shown.length ? (
@@ -259,11 +431,15 @@ const CallbacksPage = () => {
             {shown.map((row) => {
               const pill = STATE_PILL[row.state];
               const SourceIcon = SOURCE_ICON[row.source];
+              const pool = row.kind === 'lead' ? row.owner === 'team' : row.team;
+              const given = row.kind === 'lead' && row.owner === 'other';
+              const log = lastChangeWords(row, now);
+              const attempts = attemptWords(row.lead);
               return (
                 <div
-                  key={row.id}
+                  key={`${row.kind}-${row.id}`}
                   className={`cx-cb-row${row.state === 'over' ? ' over' : ''}${
-                    row.team && row.state !== 'done' ? ' pool' : ''
+                    pool && row.state !== 'done' ? ' pool' : ''
                   }`}
                 >
                   <div className="cx-av cx-cb-av">{initials(row.name)}</div>
@@ -271,24 +447,36 @@ const CallbacksPage = () => {
                     <div className="cx-cb-head">
                       <b>{row.name}</b>
                       <Tag tone={pill.tone}>{pill.label}</Tag>
-                      {row.team ? (
-                        <Tag tone="warn" icon={Users} title="Booked as “Anyone on the team”">
-                          Anyone on the team
+                      {pool ? (
+                        <Tag tone="warn" icon={Users} title="No owner: at its time whoever is free gets it">
+                          {row.campaign ? `With the ${row.campaign.name} team` : 'Anyone on the team'}
+                        </Tag>
+                      ) : given && !team ? (
+                        <Tag tone="warn">Given to {row.ownerName}</Tag>
+                      ) : null}
+                      {row.stale ? (
+                        <Tag tone="hold" title={STALE_WHY}>
+                          Reminder only
                         </Tag>
                       ) : null}
                     </div>
                     <div className="cx-cb-tags">
                       <Tag tone={row.source === 'LEAD' ? 'acc' : undefined} icon={SourceIcon}>
-                        {SOURCE_WORDS[row.source]}
+                        {row.campaign?.name || SOURCE_WORDS[row.source]}
                       </Tag>
                       {row.phone ? (
                         <Tag icon={Phone}>
                           <span className="mono">{row.phone}</span>
                         </Tag>
                       ) : null}
+                      {attempts ? <Tag>{attempts}</Tag> : null}
                     </div>
-                    <span>{bookedFor(row, now)}</span>
+                    <span>
+                      {bookedFor(row, now)}
+                      {team && row.kind === 'lead' && !pool ? ` · owner ${row.owner === 'me' ? 'you' : row.ownerName}` : ''}
+                    </span>
                     {row.note ? <span className="q">{row.note}</span> : null}
+                    {log ? <span className="log">{log}</span> : null}
                   </div>
                   <div className="cx-cb-r">
                     <span className={`due${row.state === 'over' ? ' bad' : ''}`}>{dueWords(row, now)}</span>
@@ -298,17 +486,27 @@ const CallbacksPage = () => {
                       </Btn>
                     ) : (
                       <>
-                        <Btn icon={CalendarClock} onClick={() => setMoving(row)}>
+                        <Btn icon={CalendarClock} reason={moveRefusal(row)} onClick={() => setMoving(row)}>
                           Reschedule
                         </Btn>
-                        <Btn icon={ArrowRightLeft} onClick={() => setPassing(row)}>
-                          Pass it on
-                        </Btn>
+                        {offersTakeBack(row) ? (
+                          <Btn icon={Users} reason={takeBackRefusal(row)} disabled={taking} onClick={() => takeBack(row)}>
+                            Take it back
+                          </Btn>
+                        ) : (
+                          <Btn icon={ArrowRightLeft} reason={passRefusal(row)} onClick={() => setPassing(row)}>
+                            Pass it on
+                          </Btn>
+                        )}
                         <Btn
                           tone="good"
                           icon={Phone}
                           reason={callRefusal(row)}
-                          title="Calls them now from your phone and marks this callback done"
+                          title={
+                            row.kind === 'lead'
+                              ? 'Calls them now from your phone. The dialler still offers it at its time unless you move it.'
+                              : 'Calls them now from your phone and marks this callback done'
+                          }
                           onClick={() => callNow(row)}
                         >
                           Call now
@@ -325,7 +523,13 @@ const CallbacksPage = () => {
             icon={Check}
             title="Nothing here"
             text={
-              rows.length ? 'No callbacks in this view. Try another one above.' : 'Callbacks you book at wrap-up appear here.'
+              rows.length
+                ? 'No callbacks in this view. Try another one above.'
+                : team
+                  ? 'No campaign callbacks are waiting in the dialler.'
+                  : live && !access.isAgent
+                    ? "You don't own any callbacks. Switch to Team to see your teams'."
+                    : 'Callbacks you book at wrap-up appear here.'
             }
           />
         )}
@@ -334,14 +538,24 @@ const CallbacksPage = () => {
       <MoveCallbackModal
         row={moving}
         now={now}
+        meUuid={me.uuid}
         onClose={() => setMoving(null)}
         onMoved={() => {
           setMoving(null);
-          queryClient.invalidateQueries({ queryKey: ['calendarMeetingList'] });
-          queryClient.invalidateQueries({ queryKey: ['calendarMeetingListTodayEvents'] });
+          invalidateAll(queryClient);
         }}
       />
-      <PassCallbackModal row={passing} now={now} onClose={() => setPassing(null)} />
+      <PassCallbackModal
+        row={passing}
+        now={now}
+        me={me}
+        duty={dutyByUser}
+        onClose={() => setPassing(null)}
+        onPassed={() => {
+          setPassing(null);
+          invalidateAll(queryClient);
+        }}
+      />
     </CxPage>
   );
 };
@@ -350,11 +564,13 @@ const CallbacksPage = () => {
 const MoveCallbackModal = ({
   row,
   now,
+  meUuid,
   onClose,
   onMoved,
 }: {
   row: CallbackRow | null;
   now: Date;
+  meUuid: string;
   onClose: () => void;
   onMoved: () => void;
 }) => {
@@ -362,6 +578,7 @@ const MoveCallbackModal = ({
   const [date, setDate] = useState('');
   const [time, setTime] = useState('10:00');
   const [why, setWhy] = useState('');
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!row) return;
@@ -373,8 +590,6 @@ const MoveCallbackModal = ({
 
   const choices = useMemo(() => quickTimes(now), [now]);
 
-  const { mutateAsync, isPending } = useMutation({ mutationFn: createEventAndTask });
-
   if (!row) return null;
 
   const target: Date | null =
@@ -383,7 +598,7 @@ const MoveCallbackModal = ({
         ? new Date(`${date}T${time || '10:00'}`)
         : null
       : choices.find((c) => c.key === pick)?.at || null;
-  const targetProblem = !target
+  const refusal = !target
     ? 'Pick a date first.'
     : Number.isNaN(target.getTime())
       ? 'That date cannot be read.'
@@ -392,52 +607,54 @@ const MoveCallbackModal = ({
         : target.getTime() - Date.now() > MAX_AHEAD_MS
           ? 'Up to 30 days ahead.'
           : '';
-  const isCampaign = row.source === 'LEAD';
-  const refusal = isCampaign ? CAMPAIGN_MOVE_REFUSAL : targetProblem;
+  const isLead = row.kind === 'lead';
   const zone = row.zone || browserZone;
+  const toMe = row.owner === 'me' || (row.lead?.ownerUuid && row.lead.ownerUuid === meUuid);
 
   const save = async () => {
-    if (refusal || !target) return;
-    const task = row.raw || {};
-    /* The calendar's own edit: `eventTaskId` makes the save an update of
-       that task. What the task already carries is sent back unchanged except
-       the time (and the note, when one is given). `members` is left out on
-       purpose: without it the server keeps the task's people as they are. */
+    if (refusal || !target || saving) return;
+    const note = why.trim();
+    setSaving(true);
     try {
-      await mutateAsync({
-        eventTaskId: row.id,
-        name: task.name,
-        startTime: wallTimeIn(target, zone),
-        timezone: zone,
-        description: why.trim() ? why.trim() : task.description,
-        category: 'TASK',
-        mode: task.mode || 'CALL',
-        reminder: task.reminder,
-        reminderMode: Array.isArray(task.reminderMode) ? task.reminderMode : [],
-        /* So the reminder fires again at the new time. */
-        ...(task.reminder ? { reminderStatus: 'PENDING' } : {}),
-        requestStatus: 'CALLBACK_SCHEDULED',
-        source: task.source,
-        sipCallId: task.sipCallId ?? null,
-        didNumber: task.didNumber || '',
-        details: task.details,
-      });
-      handleAlert({ text: `Moved to ${whenWords(target, new Date())}. You will be reminded then.`, type: 'success' });
+      if (isLead) {
+        /* The dialler's time, on the lead. */
+        await rescheduleCampaignCallback({ id: row.id, at: target.toISOString(), ...(note ? { note } : {}) });
+        /* Then the reminder, so it fires at the new time too. */
+        let reminderMoved = true;
+        if (row.raw) {
+          reminderMoved = await saveReminder(row.raw, { at: target, ...(note ? { description: note } : {}) })
+            .then(() => true)
+            .catch(() => false);
+        }
+        const offered = serverDials(row.campaign)
+          ? 'The dialler rings it then.'
+          : row.owner === 'team'
+            ? 'The first one free on the team is offered it then.'
+            : toMe
+              ? `${row.name} will be offered to you then.`
+              : `${row.name} will be offered to ${row.ownerName} then.`;
+        handleAlert({
+          text: `Moved to ${whenWords(target, new Date())}. ${offered}${
+            reminderMoved ? '' : ' Your reminder could not be moved — it still shows the old time.'
+          }`,
+          type: reminderMoved ? 'success' : 'warning',
+        });
+      } else {
+        await saveReminder(row.raw, { at: target, ...(note ? { description: note } : {}) });
+        handleAlert({ text: `Moved to ${whenWords(target, new Date())}. You will be reminded then.`, type: 'success' });
+      }
       onMoved();
     } catch (error: any) {
-      handleAlert({
-        text: `Could not move the callback: ${
-          error?.response?.data?.error?.message || error?.message || 'the server refused'
-        }.`,
-        type: 'error',
-      });
+      handleAlert({ text: `Could not move the callback: ${serverMessage(error)}.`, type: 'error' });
+    } finally {
+      setSaving(false);
     }
   };
 
   return (
     <Modal
       open={Boolean(row)}
-      onClose={() => (!isPending ? onClose() : undefined)}
+      onClose={() => (!saving ? onClose() : undefined)}
       title={`Move ${row.name}'s callback`}
       icon={CalendarClock}
       width={680}
@@ -445,27 +662,27 @@ const MoveCallbackModal = ({
       foot={
         <>
           <span className="grow" />
-          <Btn disabled={isPending} onClick={onClose}>
+          <Btn disabled={saving} onClick={onClose}>
             Cancel
           </Btn>
-          <Btn tone="primary" icon={Check} reason={refusal} disabled={isPending} onClick={() => void save()}>
-            {isPending ? 'Moving…' : 'Move the callback'}
+          <Btn tone="primary" icon={Check} reason={refusal} disabled={saving} onClick={() => void save()}>
+            {saving ? 'Moving…' : 'Move the callback'}
           </Btn>
         </>
       }
     >
-      <KV k="Contact" v={row.phone ? `${row.name} · ${row.phone}` : row.name} />
-      <KV k="Booked on" v={SOURCE_WORDS[row.source]} />
+      {isLead ? (
+        <>
+          <KV k="Campaign" v={row.campaign?.name || 'Campaign'} />
+          <KV k="Contact" v={row.phone ? `${row.name} · ${row.phone}` : row.name} />
+        </>
+      ) : (
+        <>
+          <KV k="Contact" v={row.phone ? `${row.name} · ${row.phone}` : row.name} />
+          <KV k="Booked on" v={SOURCE_WORDS[row.source]} />
+        </>
+      )}
       <KV k="Booked for" v={bookedFor(row, now)} />
-
-      {isCampaign ? (
-        <Notice tone="warn" style={{ marginTop: 12 }}>
-          <span>
-            <b>Not live yet for campaign callbacks.</b> Its time in the dialler is kept on the lead, which this list
-            can't reach — moving it here would move only your reminder. <Soon />
-          </span>
-        </Notice>
-      ) : null}
 
       <p className="cx-ruleh">When should they come back?</p>
       <div className="cx-cb-q">
@@ -475,7 +692,6 @@ const MoveCallbackModal = ({
             type="button"
             className={`cx-chip big${pick === c.key ? ' on' : ''}`}
             aria-pressed={pick === c.key}
-            disabled={isCampaign}
             onClick={() => setPick(c.key)}
           >
             {c.label}
@@ -486,87 +702,222 @@ const MoveCallbackModal = ({
           type="button"
           className={`cx-chip big${pick === 'custom' ? ' on' : ''}`}
           aria-pressed={pick === 'custom'}
-          disabled={isCampaign}
           onClick={() => setPick('custom')}
         >
           Pick a date
         </button>
       </div>
-      {pick === 'custom' && !isCampaign ? (
+      {pick === 'custom' ? (
         <div className="cx-cb-dt">
           <input className="cx-inp" type="date" aria-label="Date" value={date} onChange={(e) => setDate(e.target.value)} />
           <input className="cx-inp" type="time" aria-label="Time" value={time} onChange={(e) => setTime(e.target.value)} />
         </div>
       ) : null}
 
-      <p className="cx-ruleh">Why (saved on the callback — the customer sees nothing)</p>
+      <p className="cx-ruleh">
+        {isLead
+          ? 'Why (the customer sees nothing, your supervisor does)'
+          : 'Why (saved on the reminder — the customer sees nothing)'}
+      </p>
       <input
         className="cx-inp"
         placeholder="Asked for a later time"
         value={why}
-        disabled={isCampaign}
+        maxLength={500}
         onChange={(e) => setWhy(e.target.value)}
       />
 
       <Notice icon={Shield} style={{ marginTop: 12, marginBottom: 0 }}>
         Up to 30 days ahead. The time you pick is your own time{browserZone ? ` (${browserZone})` : ''}
-        {zone && zone !== browserZone ? `; it is saved in ${zone}, the zone it was booked in` : ''}.
+        {zone && zone !== browserZone ? `; the booking's zone is ${zone}` : ''}.
+        {isLead
+          ? " This moves when the dialler offers it; outside the campaign's calling hours it waits for the next opening."
+          : ''}
       </Notice>
     </Modal>
   );
 };
 
 /* ---- Pass it on (cbPassModal) ---- */
-const PassCallbackModal = ({ row, now, onClose }: { row: CallbackRow | null; now: Date; onClose: () => void }) => {
-  if (!row) return null;
+const dutyWords = (d: AgentDuty | undefined): { label: string; tone: string } | null => {
+  if (!d) return null;
+  if (d.duty === 'on_break') return { label: d.reason ? `On a break · ${d.reason}` : DUTY_LABEL.on_break, tone: 'brk' };
+  return { label: DUTY_LABEL[d.duty] || '', tone: d.duty === 'on_duty' ? 'on' : 'off' };
+};
+
+const PassCallbackModal = ({
+  row,
+  now,
+  me,
+  duty,
+  onClose,
+  onPassed,
+}: {
+  row: CallbackRow | null;
+  now: Date;
+  me: CallbackMe;
+  duty: Record<string, AgentDuty>;
+  onClose: () => void;
+  onPassed: () => void;
+}) => {
+  const [pick, setPick] = useState<string>('TEAM');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!row) return;
+    setPick(row.owner === 'team' ? '' : 'TEAM');
+  }, [row]);
+
+  if (!row || row.kind !== 'lead') return null;
+
+  const campaign = row.campaign;
+  const campaignName = campaign?.name || 'this campaign';
+  const members = campaign?.members || [];
+  const ownerExt = String(row.lead?.ownerExtension || '');
+  const alreadyTeam = row.owner === 'team';
+  const dials = serverDials(campaign);
+
+  const memberRefusal = (m: { user_uuid: string; extension: string | null }) => {
+    if (!m.extension) return "No extension — the dialler can't offer it to them.";
+    if (ownerExt && m.extension === ownerExt)
+      return m.user_uuid === me.uuid ? 'It is already yours.' : 'It is already theirs.';
+    return '';
+  };
+  const chosen = members.find((m) => m.user_uuid === pick);
+  const refusal = !pick
+    ? 'Pick who should take it.'
+    : pick === 'TEAM' && alreadyTeam
+      ? 'It is already with the team.'
+      : '';
+
+  const save = async () => {
+    if (refusal || saving) return;
+    setSaving(true);
+    try {
+      await passCampaignCallback({ id: row.id, to: pick });
+      /* The passer's own reminder: off when it leaves them, on when they take it. */
+      if (row.raw) await saveReminder(row.raw, { reminder: pick === me.uuid }).catch(() => undefined);
+      const who = chosen?.user_uuid === me.uuid ? 'You are' : `${chosen?.name || 'They'} is`;
+      handleAlert({
+        text:
+          pick === 'TEAM'
+            ? `Passed to the ${campaignName} team — at its time the first free agent gets it.`
+            : dials
+              ? `${who} now its owner. ${campaignName} dials by itself, so at its time it rings whoever is free.`
+              : `${who} now its owner and offered it at ${whenWords(row.at, new Date())}.`,
+        type: 'success',
+      });
+      onPassed();
+    } catch (error: any) {
+      handleAlert({ text: `Could not pass it on: ${serverMessage(error)}.`, type: 'error' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <Modal
       open={Boolean(row)}
-      onClose={onClose}
+      onClose={() => (!saving ? onClose() : undefined)}
       title={`Pass ${row.name}'s callback on`}
       icon={ArrowRightLeft}
       width={680}
       label="Pass the callback on"
       foot={
         <>
-          <Soon />
           <span className="grow" />
-          <Btn onClick={onClose}>Cancel</Btn>
-          <Btn tone="primary" icon={Check} reason={PASS_REFUSAL}>
-            Pass it on
+          <Btn disabled={saving} onClick={onClose}>
+            Cancel
+          </Btn>
+          <Btn tone="primary" icon={Check} reason={refusal} disabled={saving} onClick={() => void save()}>
+            {saving ? 'Passing…' : 'Pass it on'}
           </Btn>
         </>
       }
     >
+      <KV k="Campaign" v={campaignName} />
       <KV k="Contact" v={row.phone ? `${row.name} · ${row.phone}` : row.name} />
-      <KV k="Booked on" v={SOURCE_WORDS[row.source]} />
       <KV k="Due" v={bookedFor(row, now)} />
+      {row.owner !== 'team' ? <KV k="With" v={row.owner === 'me' ? 'You' : row.ownerName} /> : null}
 
       <p className="cx-ruleh">Who should take it?</p>
-      <button type="button" className="cx-prow" disabled title={PASS_REFUSAL}>
+      <button
+        type="button"
+        className={`cx-prow${pick === 'TEAM' ? ' on' : ''}`}
+        aria-pressed={pick === 'TEAM'}
+        disabled={alreadyTeam}
+        title={alreadyTeam ? 'It is already with the team.' : undefined}
+        onClick={() => setPick('TEAM')}
+      >
         <span className="cx-av">
           <Users aria-hidden="true" width={16} height={16} />
         </span>
         <div>
-          <b>Anyone on the team</b>
-          <span>The first one free at its time gets it</span>
+          <b>Anyone on the {campaignName} team</b>
+          <span>
+            {members.length} {members.length === 1 ? 'person' : 'people'} · the first one free at {hhmm(row.at)} gets it
+          </span>
         </div>
-      </button>
-      <button type="button" className="cx-prow dashed" disabled title={PASS_REFUSAL}>
-        <span className="cx-av">
-          <Phone aria-hidden="true" width={16} height={16} />
-        </span>
-        <div>
-          <b>One person on the team</b>
-          <span>The callback doesn't record its campaign's team, so nobody can be listed here yet</span>
-        </div>
+        {pick === 'TEAM' ? (
+          <span className="end">
+            <Tag tone="acc">Chosen</Tag>
+          </span>
+        ) : alreadyTeam ? (
+          <span className="end">
+            <Tag>With the team now</Tag>
+          </span>
+        ) : null}
       </button>
 
-      <Notice tone="warn" style={{ marginTop: 6, marginBottom: 0 }}>
-        <span>
-          <b>Not live yet.</b> A callback stays with whoever booked it. To leave one to the team, choose “Anyone on
-          the team” when you book it at wrap-up.
-        </span>
+      <p className="cx-ruleh">Or one person on {campaignName}</p>
+      {members.length ? (
+        members.map((m) => {
+          const why = memberRefusal(m);
+          const d = dutyWords(duty[m.user_uuid]);
+          return (
+            <button
+              key={m.user_uuid}
+              type="button"
+              className={`cx-prow${pick === m.user_uuid ? ' on' : ''}`}
+              aria-pressed={pick === m.user_uuid}
+              disabled={Boolean(why)}
+              title={why || undefined}
+              onClick={() => setPick(m.user_uuid)}
+            >
+              <span className="cx-av">{initials(m.name)}</span>
+              <div>
+                <b>
+                  {m.name}
+                  {m.user_uuid === me.uuid ? ' (you)' : ''}
+                </b>
+                <span>{m.extension ? `${campaignName} team · ext ${m.extension}` : 'No extension'}</span>
+              </div>
+              {pick === m.user_uuid ? (
+                <span className="end">
+                  <Tag tone="acc">Chosen</Tag>
+                </span>
+              ) : d ? (
+                <span className={`end cx-cb-duty ${d.tone}`}>{d.label}</span>
+              ) : null}
+            </button>
+          );
+        })
+      ) : (
+        <p className="cx-cb-none">Nobody is on this campaign's team yet.</p>
+      )}
+
+      <Notice icon={Shield} style={{ marginTop: 6, marginBottom: 0 }}>
+        {dials ? (
+          <span>
+            {campaignName} dials by itself: at its time the dialler rings this callback to whoever on the team is free.
+            The owner is who has it in My callbacks and gets its reminder.
+          </span>
+        ) : (
+          <span>
+            Whoever you pick is the only one offered it at its time — if they are away, it waits for them. Left with
+            the team, the first one free gets it.
+          </span>
+        )}
       </Notice>
     </Modal>
   );
