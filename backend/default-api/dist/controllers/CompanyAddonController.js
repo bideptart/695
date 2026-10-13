@@ -209,7 +209,8 @@ class CompanyAddonController extends BaseController_1.default {
                 return (0, responseHelper_1.sendSuccess)(res, "This add-on is included in your plan. It has been added at no charge.", { requires_action: false, payment_intent: null, payment_verified: true, free: true, addon: granted });
             }
             let payment_method;
-            const customer_id = company.stripe_token;
+            /*MCM_PAYMENT_CUSTOMER_V1*/ /* let: replaced below by the customer saveCard returns */
+            let customer_id = company.stripe_token;
             if ((payment === null || payment === void 0 ? void 0 : payment.type) == "saved-card") {
                 /* The card must belong to THIS company; the seat flow looks a card
                    up by uuid alone, which is one uuid away from charging somebody
@@ -223,7 +224,14 @@ class CompanyAddonController extends BaseController_1.default {
                 payment_method = payment === null || payment === void 0 ? void 0 : payment.payment_method_id;
                 if (!payment_method)
                     return (0, responseHelper_1.sendError)(res, "A payment method is required.");
-                yield CommonHelper_1.default.saveCard({ company_uuid, uuid }, payment_method, true);
+                /*MCM_PAYMENT_CUSTOMER_V1*/
+                /* saveCard creates the company's Stripe customer when there is
+                   none and returns it; charging the value read before it was
+                   made sends customer "" and Stripe refuses the payment. */
+                const savedCard = yield CommonHelper_1.default.saveCard({ company_uuid, uuid }, payment_method, true);
+                if (!(savedCard === null || savedCard === void 0 ? void 0 : savedCard.success))
+                    return (0, responseHelper_1.sendError)(res, (savedCard === null || savedCard === void 0 ? void 0 : savedCard.message) || "The card could not be saved.");
+                customer_id = savedCard.customer_id || customer_id;
             }
             /* Tax on the figure THIS server worked out. getCalculatedTaxDetail
                multiplies actual_cost by the count and refuses if the Stripe

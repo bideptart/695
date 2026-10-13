@@ -2676,10 +2676,17 @@ class UserController extends BaseController_1.default {
                 }
                 else {
                     payment_method = payment === null || payment === void 0 ? void 0 : payment.payment_method_id;
-                    yield CommonHelper_1.default.saveCard({
+                    /*MCM_PAYMENT_CUSTOMER_V1*/
+                    /* saveCard creates the company's Stripe customer when there
+                       is none and returns it; customer_id was read before that. */
+                    const savedCard = yield CommonHelper_1.default.saveCard({
                         company_uuid,
                         uuid,
                     }, payment.payment_method_id, true);
+                    if (!(savedCard === null || savedCard === void 0 ? void 0 : savedCard.success)) {
+                        return _super.sendError.call(this, res, (savedCard === null || savedCard === void 0 ? void 0 : savedCard.message) || "The card could not be saved.");
+                    }
+                    customer_id = savedCard.customer_id || customer_id;
                 }
                 let { remainingDays, planDays } = yield CommonHelper_1.default.calculateRemainingAndPlanDays(getCompanyDetail === null || getCompanyDetail === void 0 ? void 0 : getCompanyDetail.plan_expiration_date, getCompanyDetail === null || getCompanyDetail === void 0 ? void 0 : getCompanyDetail.plan_duration);
                 let cost = typeof (getCompanyDetail === null || getCompanyDetail === void 0 ? void 0 : getCompanyDetail.purchase_plan_detail) === "string"
