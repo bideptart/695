@@ -9,7 +9,8 @@ const mysql = require(path.join(root, "node_modules/mysql2/promise"));
 const Stripe = require(path.join(root, "node_modules/stripe"));
 const CommonHelper = require(path.join(root, "dist/helpers/CommonHelper")).default;
 const [ORG, COMPANY] = process.argv.slice(2);
-const URL_695 = "https://695api.mycountrymobile.com/api/payment/webhook/payment-status";
+// The API's webhook address; set WEBHOOK_URL for a server other than 695.
+const URL_695 = process.env.WEBHOOK_URL || "https://695api.mycountrymobile.com/api/payment/webhook/payment-status";
 const h = (s) => crypto.createHash("sha256").update(String(s)).digest("hex").slice(0, 12);
 
 (async () => {

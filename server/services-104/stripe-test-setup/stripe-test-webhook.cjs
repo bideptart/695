@@ -10,7 +10,8 @@ const mysql = require(path.join(root, "node_modules/mysql2/promise"));
 const Stripe = require(path.join(root, "node_modules/stripe"));
 const CommonHelper = require(path.join(root, "dist/helpers/CommonHelper")).default;
 const ORG = process.argv[2];
-const URL_695 = "https://695api.mycountrymobile.com/api/payment/webhook/payment-status";
+// The API's webhook address; set WEBHOOK_URL for a server other than 695.
+const URL_695 = process.env.WEBHOOK_URL || "https://695api.mycountrymobile.com/api/payment/webhook/payment-status";
 const EVENTS = [
   "payment_intent.succeeded", "payment_intent.payment_failed", "payment_intent.amount_capturable_updated",
   "checkout.session.completed", "checkout.session.async_payment_succeeded", "checkout.session.async_payment_failed",
