@@ -465,6 +465,10 @@ const CompanyFrame = () => {
     <section className="cr-frame">
       <header className={scrolled ? 'cr-head scrolled' : 'cr-head'}>
         <div className="cr-head-in">
+          {/* Three tight rows (owner's UI round, 13 Oct 2026): the trail with
+              search and saving; the title with the area switcher beside it;
+              the area's tabs. The header used to take five rows, which left
+              too little of the settings in view on a laptop. */}
           <div className="cr-top">
             <Crumbs
               items={[
@@ -474,35 +478,36 @@ const CompanyFrame = () => {
                 ...trail,
               ]}
             />
-            <SettingsSearch onPick={(hit) => goTo(hit.path, hit.id)} />
+            <div className="cr-top-r">
+              <SettingsSearch onPick={(hit) => goTo(hit.path, hit.id)} />
+              <div className="cr-actions">
+                <div className="cr-status" role="status" aria-live="polite">
+                  {statusNode}
+                </div>
+                {anyDirty && status !== 'saving' ? (
+                  <button type="button" className="cr-btn ghost sm" onClick={discardAll}>
+                    Discard
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="cr-btn primary sm"
+                  disabled={!anyDirty || status === 'saving'}
+                  onClick={() => void doSave()}
+                >
+                  {status === 'saving' ? 'Saving…' : 'Save settings'}
+                </button>
+              </div>
+            </div>
           </div>
 
           <div className="cr-bar">
-            <div className="cr-title">
-              <h1>Company Rules</h1>
-              <p>Company-wide calling, communication, security and operational policies.</p>
-            </div>
-            <div className="cr-actions">
-              <div className="cr-status" role="status" aria-live="polite">
-                {statusNode}
-              </div>
-              {anyDirty && status !== 'saving' ? (
-                <button type="button" className="cr-btn ghost" onClick={discardAll}>
-                  Discard
-                </button>
-              ) : null}
-              <button
-                type="button"
-                className="cr-btn primary"
-                disabled={!anyDirty || status === 'saving'}
-                onClick={() => void doSave()}
-              >
-                {status === 'saving' ? 'Saving…' : 'Save settings'}
-              </button>
-            </div>
-          </div>
-
-          <div className="cr-nav">
+            <h1
+              className="cr-title"
+              title="Company-wide calling, communication, security and operational policies."
+            >
+              Company Rules
+            </h1>
             <div className="cr-areas">
               <CrSeg<CompanyArea>
                 label="Settings areas"
@@ -524,31 +529,32 @@ const CompanyFrame = () => {
                 }}
               />
             </div>
-            <nav className="cr-tabs" aria-label="Company Rules sections">
-              {areaTabs.map((s) => {
-                const on = s.path === section?.path;
-                return (
-                  <Link
-                    key={s.path}
-                    to={`${COMPANY_ROOT}/${s.path}`}
-                    className={on ? 'cr-tab on' : 'cr-tab'}
-                    aria-current={on ? 'page' : undefined}
-                  >
-                    <span>{s.short}</span>
-                    {s.soon ? <span className="cr-tab-soon">Soon</span> : null}
-                    {on && anyDirty ? (
-                      <span
-                        className={dirtyUnits.some((u) => u.invalid) ? 'cr-dot bad' : 'cr-dot'}
-                        role="img"
-                        aria-label="Unsaved changes"
-                        title="Unsaved changes"
-                      />
-                    ) : null}
-                  </Link>
-                );
-              })}
-            </nav>
           </div>
+
+          <nav className="cr-tabs" aria-label="Company Rules sections">
+            {areaTabs.map((s) => {
+              const on = s.path === section?.path;
+              return (
+                <Link
+                  key={s.path}
+                  to={`${COMPANY_ROOT}/${s.path}`}
+                  className={on ? 'cr-tab on' : 'cr-tab'}
+                  aria-current={on ? 'page' : undefined}
+                >
+                  <span>{s.short}</span>
+                  {s.soon ? <span className="cr-tab-soon">Soon</span> : null}
+                  {on && anyDirty ? (
+                    <span
+                      className={dirtyUnits.some((u) => u.invalid) ? 'cr-dot bad' : 'cr-dot'}
+                      role="img"
+                      aria-label="Unsaved changes"
+                      title="Unsaved changes"
+                    />
+                  ) : null}
+                </Link>
+              );
+            })}
+          </nav>
         </div>
       </header>
 
