@@ -22,6 +22,7 @@ import DialpadMaxiTabContactInfo from './dialpad-maxi-tab-contact-info';
 import DialpadMaxiTabDispositions from './dialpad-maxi-tab-dispositions';
 import DialpadMaxiTabNotes from './dialpad-maxi-tab-notes';
 import DialpadMaxiTabTranscript from './dialpad-maxi-tab-transcript';
+import { campaignLeadOfSession, sessionPartyNumber } from '../campaign-lead-identity';
 
 type DialpadMaxiSidePanelProps = {
   sessions: DialpadSession[];
@@ -253,14 +254,15 @@ const DialpadMaxiSidePanel = ({
       customerName:
         card?.contactName ||
         (fullPage
-          ? activeSession?.liveCallData?.contact_name ||
+          ? campaignLeadOfSession(activeSession).name ||
+            activeSession?.liveCallData?.contact_name ||
             [activeSession?.contactInfo?.name?.first, activeSession?.contactInfo?.name?.last]
               .filter(Boolean)
               .join(' ')
           : '') ||
         (activeSession as any)?.remoteName ||
         '',
-      customerNumber: card?.contactNumber || activeSession?.remoteNumber || '',
+      customerNumber: card?.contactNumber || sessionPartyNumber(activeSession) || '',
       customerEmail: card?.contactEmail || '',
       agentName: [user?.user_info?.first_name, user?.user_info?.last_name].filter(Boolean).join(' '),
       agentExtension: user?.user_info?.extension || '',

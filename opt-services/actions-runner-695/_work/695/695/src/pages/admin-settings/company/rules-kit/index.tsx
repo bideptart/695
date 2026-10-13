@@ -672,3 +672,33 @@ export const CrSkeleton = ({ lines = 4 }: { lines?: number }) => (
     ))}
   </div>
 );
+
+/**
+ * Scrolls the Company Rules panel (`.cr-scroll`) so `node` is in view — and
+ * nothing else. `Element.scrollIntoView` also scrolls every ancestor that can
+ * scroll, including the app shell whose overflow is hidden, which pushed the
+ * whole page up and left a blank band under it (owner, 13 Oct 2026).
+ */
+export const scrollInPanel = (
+  node: Element | null | undefined,
+  {
+    block = 'start',
+    smooth = true,
+  }: { block?: 'start' | 'center' | 'nearest'; smooth?: boolean } = {},
+) => {
+  if (!node) return;
+  const panel = node.closest<HTMLElement>('.cr-scroll');
+  if (!panel) return;
+  const box = panel.getBoundingClientRect();
+  const r = node.getBoundingClientRect();
+  const margin = 16;
+  let top: number | null;
+  if (block === 'center') top = panel.scrollTop + r.top - box.top - (box.height - r.height) / 2;
+  else if (block === 'nearest') {
+    if (r.top < box.top + margin) top = panel.scrollTop + r.top - box.top - margin;
+    else if (r.bottom > box.bottom - margin) top = panel.scrollTop + r.bottom - box.bottom + margin;
+    else top = null;
+  } else top = panel.scrollTop + r.top - box.top - margin;
+  if (top === null) return;
+  panel.scrollTo({ top: Math.max(0, top), behavior: smooth ? 'smooth' : 'auto' });
+};

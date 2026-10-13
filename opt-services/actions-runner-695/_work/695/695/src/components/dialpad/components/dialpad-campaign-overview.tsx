@@ -41,8 +41,11 @@ import DialpadCampaignContactCard, {
 } from './dialpad-campaign-contact-card';
 import DialpadCountdownRingTimer from './dialpad-countdown-ring-timer';
 import DialpadCallTimer from './dialpad-call-timer';
-import DialpadCampaignStageHead, { stageInitials } from './dialpad-campaign-stage-head';
+import DialpadCampaignStageHead from './dialpad-campaign-stage-head';
 import DialpadCampaignWaitDock from './dialpad-campaign-wait-dock';
+import DialpadCampaignCustomerCard from './dialpad-campaign-customer-card';
+import { useCampaignLeadContact } from './use-campaign-lead-contact';
+import { campaignLeadOfSession, leadRowFromLiveCalls } from '../campaign-lead-identity';
 import { getHeaderFirstValue } from '../session-display';
 
 import { isServerDialed } from '@/lib/campaign-dial-mode';
@@ -217,8 +220,12 @@ const DialpadCampaignOverview = ({
     startCampaignClearingTimer,
     setJoinedCampaignId,
   } = useDialpad();
-  const { socketEventsManager, ongoingCampaignActivity, setOngoingCampaignActivity } =
-    useSocketEvents();
+  const {
+    socketEventsManager,
+    ongoingCampaignActivity,
+    setOngoingCampaignActivity,
+    liveCalls,
+  } = useSocketEvents();
   const { user } = useUser();
   const userDetailsPayload = useMemo(
     () => ({
@@ -1702,7 +1709,7 @@ const DialpadCampaignOverview = ({
         campaignId: resolvedCampaignId,
         contactId: String(getHeaderFirstValue(live?.headers, 'x-contactuuid') || live?.liveCallData?.contact_uuid || '').trim(),
         contactName: decode(getHeaderFirstValue(live?.headers, 'x-contactname') || live?.liveCallData?.contact_name || live?.remoteName) || 'Unknown Contact',
-        contactNumber: String(getHeaderFirstValue(live?.headers, 'x-contactnumber') || live?.remoteNumber || '').trim(),
+        contactNumber: String(campaignLeadOfSession(live).number || live?.remoteNumber || '').trim(),
         campaignDetail: {
           campaignName: activeCampaignName || firstCampaignCard?.campaignDetail?.campaignName,
           campaignType: activeCampaignDialMethod || firstCampaignCard?.campaignDetail?.campaignType,
@@ -2152,10 +2159,14 @@ const DialpadCampaignOverview = ({
       if (!own) return null;
       const st = String(own?.status || '').toLowerCase();
       const info: any = own?.contactInfo || {};
+      /* The lead, not the campaign number the dialler's call comes from. */
+      const ownLead = campaignLeadOfSession(own);
       const who =
+        ownLead.name ||
         String(own?.liveCallData?.contact_name || '').trim() ||
         (typeof info?.name === 'string' ? info.name.trim() : '') ||
         [info?.first_name, info?.last_name].filter(Boolean).join(' ').trim() ||
+        ownLead.number ||
         String(own?.remoteNumber || '').trim() ||
         'Your caller';
       const offered = ['incoming', 'ringing', 'connecting'].includes(st);
@@ -2356,6 +2367,30 @@ const DialpadCampaignOverview = ({
     const id = window.setTimeout(() => setFreshAnswer(false), left);
     return () => window.clearTimeout(id);
   }, [liveConnectedAt]);
+  /* Who the person on this call is. On a call the dialler put through, the
+     session's remote party is the CAMPAIGN's number (the switch rang the lead
+     from it and bridged this agent in), so the lead is read off the call -
+     its X-CampaignNumberUuid / X-ContactNumber headers, the call's live row,
+     or the domain feed - and its full record asked for exactly as the
+     Preview card does (campaign-lead-identity.ts, use-campaign-lead-contact). */
+  const liveLeadRow = useMemo(
+    () =>
+      liveSession
+        ? leadRowFromLiveCalls(liveCalls, {
+            campaignId: String(liveSession?.campaignMetaData?.id || activeCampaign?._id || ''),
+            sipContact,
+            extension: String(user?.user_info?.extension || ''),
+          })
+        : null,
+    [activeCampaign?._id, liveCalls, liveSession, sipContact, user?.user_info?.extension],
+  );
+  const liveLead = useMemo(
+    () => campaignLeadOfSession(liveSession, liveLeadRow),
+    [liveLeadRow, liveSession],
+  );
+  const { contact: liveLeadContact, lead: liveLeadRecord } = useCampaignLeadContact(
+    fullPage && liveSession ? liveLead.leadId : null,
+  );
   const sessionStage = (() => {
     if (!fullPage || !liveSession) return null;
     const info: any = liveSession?.contactInfo || {};
@@ -2363,8 +2398,13 @@ const DialpadCampaignOverview = ({
       .filter(Boolean)
       .join(' ')
       .trim();
-    const number = String(liveSession?.remoteNumber || '').trim();
+    const leadRecord: Record<string, any> | null = liveLeadRecord || null;
+    const number = String(
+      liveLead.number || leadRecord?.contactNumber || liveSession?.remoteNumber || '',
+    ).trim();
     const who =
+      liveLead.name ||
+      String(leadRecord?.contactName || '').trim() ||
       String(liveSession?.liveCallData?.contact_name || '').trim() ||
       merged ||
       (typeof info?.name === 'string' ? info.name.trim() : '') ||
@@ -2413,33 +2453,22 @@ const DialpadCampaignOverview = ({
               </span>
             </div>
           ) : null}
-          <div className="cx-dial-card cx-dial-card-call">
-            <div className="cx-dial-cprof">
-              <span className="cx-dial-cpav" aria-hidden="true">
-                {stageInitials(who) || <Phone />}
-              </span>
-              <div className="min-w-0">
-                <p className="cx-dial-nm truncate">{who}</p>
-                <p className="cx-dial-co2">
-                  {dialMode === 'Inbound' ? 'Called the campaign' : 'Answered a call from the dialler'}
-                  {campaignName ? <> · on <b>{campaignName}</b></> : null}
-                </p>
-              </div>
-            </div>
-            <div className="cx-dial-cpchips">
-              {theirTime ? (
-                <span className="cx-dial-chipf">
-                  <Clock3 aria-hidden="true" />
-                  <b>{theirTime}</b> their time
-                </span>
-              ) : null}
-              {number ? <span className="cx-dial-chipf cx-dial-mono">{number}</span> : null}
-            </div>
-            <p className="cx-dial-cplast">
-              <Clock3 aria-hidden="true" />
-              <span>Their saved details, when there are any, are in the Contact tab on the right.</span>
-            </p>
-          </div>
+          {/* The same customer card a Preview call shows: the person, their
+              company, the chips, the lead's stored record and "Last time". */}
+          <DialpadCampaignCustomerCard
+            lead={
+              leadRecord || {
+                contactName: who,
+                contactNumber: number,
+                ...(liveLead.leadId ? { _id: liveLead.leadId } : {}),
+              }
+            }
+            contact={liveLeadContact}
+            contactName={who}
+            contactNumber={number}
+            campaignName={campaignName}
+            inCall
+          />
         </div>
       </div>
     );

@@ -22,7 +22,8 @@ import { isServerDialed } from '@/lib/campaign-dial-mode';
 import { sameSipContact, writeCampaignRingContact } from '@/lib/campaign-join-state';
 import { decideRingRefresh } from '@/lib/ring-contact-refresh';
 import { sipContactField } from '@/lib/ring-contact-payload';
-import { attributeCampaignCall, attributionNote } from '@/lib/campaign-call-identity';
+import { attributeCampaignCall, attributionNote, saysCampaign } from '@/lib/campaign-call-identity';
+import { campaignLeadOfSession } from '@/components/dialpad/campaign-lead-identity';
 import { getEnv, handleAlert, makeAISocketConnection, SESSION_NAME } from '@/lib/utils';
 import { queueIdFromHeaders } from '@/lib/queue-session';
 import JsSIP from 'jssip';
@@ -1448,7 +1449,16 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
         return resolvedSession.contactInfo ?? null;
       }
 
+      /* A call the dialler put through arrives FROM the campaign's number,
+         so looking that up named whoever owns the campaign's number ("Saved
+         as Loopback Test IVR", 13 Oct 2026). The lead's own number, read off
+         the call, is the person on the line. */
+      const leadLookupNumber =
+        resolvedSession?.direction === 'incoming'
+          ? campaignLeadOfSession(resolvedSession).number
+          : '';
       const lookupNumber =
+        toNullableString(normalizeDialTarget(leadLookupNumber)) ??
         toNullableString(getHeaderFirstValue(resolvedSession?.headers, 'x-originalnumber')) ??
         normalizeDialTarget(resolvedSession?.remoteNumber || '') ??
         normalizeDialTarget(resolvedSession?.extension || '');
@@ -1462,7 +1472,9 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
       const lookupType = isExtensionLookup ? 'extension' : 'phone';
       const lookupKey = `${lookupType}:${lookupNumber}`;
       const rawLookupValue =
-        getHeaderFirstValue(resolvedSession?.headers, 'x-originalnumber') || lookupNumber;
+        leadLookupNumber ||
+        getHeaderFirstValue(resolvedSession?.headers, 'x-originalnumber') ||
+        lookupNumber;
       // SIP delivers the remote number as plain digits (no leading "+"), but
       // contacts are stored/matched E.164-style — the create-contact form
       // already prefixes "+" before saving. Looking up without the same
@@ -1522,7 +1534,10 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
   const refreshSessionContactInfo = useCallback(
     (sessionId: string, contactInfo: any) => {
       const session = sessions[sessionId];
+      const leadLookupNumber =
+        session?.direction === 'incoming' ? campaignLeadOfSession(session).number : '';
       const lookupNumber =
+        toNullableString(normalizeDialTarget(leadLookupNumber)) ??
         toNullableString(getHeaderFirstValue(session?.headers, 'x-originalnumber')) ??
         normalizeDialTarget(session?.remoteNumber || '') ??
         normalizeDialTarget(session?.extension || '');
@@ -2482,7 +2497,18 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
 
           if (originator === 'remote') {
             setIsDialpadOpen(true);
-            setModalSize('micro');
+            /* A call a campaign delivers to an agent who has joined it opens
+               the campaign's full-page call screen, as a Preview call does,
+               whatever page they are on. It used to arrive in the micro bar
+               like any other incoming call and stay in the floating dialer
+               once auto-answered (13 Oct 2026, Progressive). */
+            const inviteHeaders = extractSessionHeaders(request);
+            const inviteSaysCampaign =
+              saysCampaign(inviteHeaders) ||
+              Boolean(getHeaderValueFromHeaders(inviteHeaders, 'x-campaignuuid'));
+            const isJoinedCampaignLeg =
+              inviteSaysCampaign && Boolean(String(joinedCampaignIdRef.current || '').trim());
+            setModalSize(isJoinedCampaignLeg ? 'maxi' : 'micro');
             playIncomingRingtone(sessionId);
           }
 

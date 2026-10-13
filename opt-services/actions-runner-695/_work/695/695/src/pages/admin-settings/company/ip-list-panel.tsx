@@ -28,7 +28,7 @@ import {
   canonicalizeCidr,
   matches as ipMatchesCidr,
 } from '@/lib/ip-allowlist';
-import { CrBanner, CrEmpty, CrPill, CrRow, CrToggle } from './rules-kit';
+import { CrBanner, CrEmpty, CrPill, CrRow, CrToggle, scrollInPanel } from './rules-kit';
 
 export const IP_LIST_MAX_ENTRIES = 150;
 
@@ -89,7 +89,7 @@ const IpListPanel = forwardRef<IpListPanelHandle, IpListPanelProps>(function IpL
 
   useImperativeHandle(forwardedRef, () => ({
     focusNewEntry: () => {
-      newCidrRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      scrollInPanel(newCidrRef.current, { block: 'center' });
       window.setTimeout(() => newCidrRef.current?.focus(), 250);
     },
   }));
@@ -199,8 +199,8 @@ const IpListPanel = forwardRef<IpListPanelHandle, IpListPanelProps>(function IpL
           </>
         ) : (
           <span>
-            Could not detect your public IP automatically. A browser extension or network policy
-            may be blocking it. Look it up yourself before relying on this list.
+            Could not detect your public IP automatically. A browser extension or network policy may
+            be blocking it. Look it up yourself before relying on this list.
           </span>
         )}
       </div>

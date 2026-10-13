@@ -143,4 +143,21 @@ const McmCallbacksResponse = require("../base/ResponseModel");
         }
     }));
 });
+/* MCM_SCRIPT_ANSWERS_REPORT_V1 - Call scripts › Answers and the Leads drawer read the saved script answers.
+   campaign-api decides who may read what (its own Auth, company and role); the gateway only forwards. */
+const McmScriptAnswersApi = require("../services/CampaignApiService");
+const McmScriptAnswersResponse = require("../base/ResponseModel");
+campaignRoute.post("/call-script/answers", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(async (request, response) => {
+    try {
+        const apiResponse = await McmScriptAnswersApi.CampaignApiService.callCampaignApi("call-script/answers", "POST", request.body, request.auth);
+        return response.status(200).json(apiResponse.data);
+    }
+    catch (error) {
+        const isApiError = error instanceof McmScriptAnswersApi.CampaignApiError;
+        return response.status(isApiError ? error.statusCode : 500).send(new McmScriptAnswersResponse.ResponseModel({
+            success: false,
+            error: { message: error && error.message ? error.message : "Unknown error occurred", service: isApiError ? error.service : undefined },
+        }));
+    }
+}));
 exports.default = campaignRoute;
