@@ -587,3 +587,28 @@
   color: var(--cx-ink-3);
   overflow-wrap: anywhere;
 }
+
+/* "Open →" on each starting point: pressing it opens the builder. */
+.cx .cx-scr-start {
+  cursor: pointer;
+}
+.cx .cx-scr-start-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: center;
+  flex: none;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--cx-accent-2);
+}
+.cx .cx-scr-start-go svg {
+  width: 14px;
+  height: 14px;
+}
+.cx .cx-scr-ruleh-sub {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 500;
+  color: var(--cx-ink-3);
+}

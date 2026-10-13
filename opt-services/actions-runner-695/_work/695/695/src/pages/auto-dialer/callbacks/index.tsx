@@ -22,6 +22,11 @@
    - Call now: the callback reminder's path - mark the reminder done, then
      dial the number from this phone.
 
+   A reminder whose lead is no longer waiting (stale: called, closed, out of
+   attempts) can be booked back in: the dialog finds the lead by the
+   reminder's number (`callbacks/list {phone}`) and Reschedule / Pass it on
+   re-book it as a callback (server V2).
+
    On a server without the callbacks update the list answers 404; the page
    then shows the reminders alone and says what is missing, instead of
    calling routes that are not there.
@@ -52,9 +57,12 @@ import {
   STATE_PILL,
   attemptWords,
   bookedZoneWords,
+  campaignNotRunningWords,
   changeRefusal,
   dueWords,
   lastChangeWords,
+  leadRowOf,
+  leadStatusWords,
   mergeCallbacks,
   quickTimes,
   serverDials,
@@ -68,6 +76,7 @@ import {
 import {
   isMissingRoute,
   listCampaignCallbacks,
+  lookupCampaignCallbacks,
   passCampaignCallback,
   rescheduleCampaignCallback,
   serverMessage,
@@ -80,7 +89,7 @@ type Scope = 'mine' | 'team';
 const NEEDS_SERVER =
   'Needs the callbacks update on the server (apply-campaign-callbacks.sh), which is not installed yet.';
 const STALE_WHY =
-  'No longer waiting in the dialler for you — it has been called, closed or given to someone else. This is only your reminder.';
+  'No longer waiting in the dialler for you — it has been called, closed or given to someone else. Reschedule or Pass it on books them back in.';
 const NOT_CAMPAIGN_PASS = 'A queue or direct-call callback is your own reminder; there is no campaign team to hand it to.';
 const REBOOK_REFUSAL = 'Book a new callback from the wrap-up screen on a call to them.';
 const HELD = 'Somebody has this contact on screen right now.';
@@ -298,7 +307,7 @@ const CallbacksPage = () => {
   const moveRefusal = (row: CallbackRow): string => {
     if (row.kind === 'lead') return changeRefusal(row, reach) || (heldByOther(row) ? HELD : '');
     if (row.source !== 'LEAD') return '';
-    return row.stale ? STALE_WHY : NEEDS_SERVER;
+    return row.stale ? '' : NEEDS_SERVER;
   };
 
   const passRefusal = (row: CallbackRow): string => {
@@ -307,7 +316,7 @@ const CallbacksPage = () => {
       return heldByOther(row) ? HELD : '';
     }
     if (row.source !== 'LEAD') return NOT_CAMPAIGN_PASS;
-    return row.stale ? STALE_WHY : NEEDS_SERVER;
+    return row.stale ? '' : NEEDS_SERVER;
   };
 
   /* Prototype: a callback that is with the team, or given to someone, offers
@@ -538,7 +547,8 @@ const CallbacksPage = () => {
       <MoveCallbackModal
         row={moving}
         now={now}
-        meUuid={me.uuid}
+        me={me}
+        reach={reach}
         onClose={() => setMoving(null)}
         onMoved={() => {
           setMoving(null);
@@ -549,6 +559,7 @@ const CallbacksPage = () => {
         row={passing}
         now={now}
         me={me}
+        reach={reach}
         duty={dutyByUser}
         onClose={() => setPassing(null)}
         onPassed={() => {
@@ -560,17 +571,147 @@ const CallbacksPage = () => {
   );
 };
 
+/* ---- A reminder that outlived its callback: find its lead to book it back in ---- */
+const NO_LEAD = 'No campaign lead has this number any more — Call now, or book a new callback from a call.';
+const OLD_SERVER =
+  'Booking a callback back in needs the newer callbacks update on the server (apply-campaign-callbacks.sh --apply).';
+
+/** For a stale reminder: its lead, found by number. For any other row: the row itself. */
+type LeadChoice = { id: string; label: string };
+
+const useResolvedLead = (
+  row: CallbackRow | null,
+  me: CallbackMe,
+  now: Date,
+): {
+  stale: boolean;
+  resolved: CallbackRow | null;
+  why: string;
+  leads: LeadChoice[];
+  pickId: string;
+  setPickId: (id: string) => void;
+  loading: boolean;
+} => {
+  const stale = Boolean(row && row.kind === 'task' && row.stale);
+  const phone = row?.phone || '';
+  const query = useQuery({
+    queryKey: ['campaignCallbacks', 'phone', phone],
+    queryFn: () => lookupCampaignCallbacks(phone),
+    enabled: stale && Boolean(phone),
+    retry: false,
+    staleTime: 0,
+  });
+  const [pickId, setPickId] = useState('');
+  useEffect(() => setPickId(''), [row]);
+
+  if (!row || !stale) return { stale: false, resolved: row, why: '', leads: [], pickId: '', setPickId, loading: false };
+  if (!phone) return { stale, resolved: null, why: 'No number was saved with this reminder.', leads: [], pickId: '', setPickId, loading: false };
+  if (query.isLoading) return { stale, resolved: null, why: 'Finding the lead…', leads: [], pickId: '', setPickId, loading: true };
+  if (query.isError) {
+    return {
+      stale,
+      resolved: null,
+      why: `The lead could not be found: ${serverMessage(query.error)}.`,
+      leads: [],
+      pickId: '',
+      setPickId,
+      loading: false,
+    };
+  }
+  const data = query.data;
+  /* A V1 server ignores `phone` and answers with the person's own list. */
+  if (!data || data.scope !== 'phone') return { stale, resolved: null, why: OLD_SERVER, leads: [], pickId: '', setPickId, loading: false };
+  const leads = data.rows;
+  if (!leads.length) {
+    return {
+      stale,
+      resolved: null,
+      why: data.elsewhere
+        ? "This number's lead is on a campaign you're not on, so you can't book them back in. Ask your supervisor."
+        : NO_LEAD,
+      leads: [],
+      pickId: '',
+      setPickId,
+      loading: false,
+    };
+  }
+  const lead = leads.find((l) => l.id === pickId) || leads[0];
+  const campaign = data.campaigns.find((c) => c.id === lead.campaignId) || null;
+  const resolved = leadRowOf(lead, campaign, me, now, row.raw);
+  return {
+    stale,
+    resolved,
+    why: '',
+    leads: leads.map((l) => ({ id: l.id, label: `${data.campaigns.find((c) => c.id === l.campaignId)?.name || 'Campaign'} · ${leadStatusWords(l.requestStatus)}` })),
+    pickId: lead.id,
+    setPickId,
+    loading: false,
+  };
+};
+
+/** What a stale reminder's dialog shows about the lead it found. */
+const StaleLeadPart = ({
+  found,
+  verb,
+}: {
+  found: ReturnType<typeof useResolvedLead>;
+  verb: 'move' | 'pass';
+}) => {
+  if (!found.stale) return null;
+  const r = found.resolved;
+  return (
+    <>
+      {found.leads.length > 1 ? (
+        <>
+          <p className="cx-ruleh">Which lead?</p>
+          <div className="cx-cb-q">
+            {found.leads.map((l) => (
+              <button
+                key={l.id}
+                type="button"
+                className={`cx-chip${found.pickId === l.id ? ' on' : ''}`}
+                aria-pressed={found.pickId === l.id}
+                onClick={() => found.setPickId(l.id)}
+              >
+                {l.label}
+              </button>
+            ))}
+          </div>
+        </>
+      ) : null}
+      {r?.lead ? <KV k="In the dialler now" v={leadStatusWords(r.lead.requestStatus)} /> : null}
+      {found.why ? (
+        <Notice tone="warn" style={{ marginTop: 12 }}>
+          <span>{found.why}</span>
+        </Notice>
+      ) : r?.lead?.closed ? (
+        <Notice tone="edit" icon={Redo2} style={{ marginTop: 12 }}>
+          <span>
+            <b>This books them back into the dialler.</b>{' '}
+            {verb === 'move'
+              ? 'The reminder had outlived its callback; moving it makes it a callback again — yours, at the time you pick.'
+              : 'The reminder had outlived its callback; passing it on makes it a callback again for whoever you pick — at its time, or now if that has passed.'}
+            {campaignNotRunningWords(r.campaign) ? ` ${campaignNotRunningWords(r.campaign)}` : ''}
+          </span>
+        </Notice>
+      ) : null}
+    </>
+  );
+};
+
 /* ---- Reschedule (cbResModal) ---- */
 const MoveCallbackModal = ({
   row,
   now,
-  meUuid,
+  me,
+  reach,
   onClose,
   onMoved,
 }: {
   row: CallbackRow | null;
   now: Date;
-  meUuid: string;
+  me: CallbackMe;
+  reach: 'company' | 'own';
   onClose: () => void;
   onMoved: () => void;
 }) => {
@@ -579,6 +720,7 @@ const MoveCallbackModal = ({
   const [time, setTime] = useState('10:00');
   const [why, setWhy] = useState('');
   const [saving, setSaving] = useState(false);
+  const found = useResolvedLead(row, me, now);
 
   useEffect(() => {
     if (!row) return;
@@ -592,13 +734,16 @@ const MoveCallbackModal = ({
 
   if (!row) return null;
 
+  /* The row the action is about: a stale reminder's lead once found. */
+  const subjectRow = found.resolved;
+  const rebook = Boolean(found.stale && subjectRow?.lead?.closed);
   const target: Date | null =
     pick === 'custom'
       ? date
         ? new Date(`${date}T${time || '10:00'}`)
         : null
       : choices.find((c) => c.key === pick)?.at || null;
-  const refusal = !target
+  const timeRefusal = !target
     ? 'Pick a date first.'
     : Number.isNaN(target.getTime())
       ? 'That date cannot be read.'
@@ -607,18 +752,26 @@ const MoveCallbackModal = ({
         : target.getTime() - Date.now() > MAX_AHEAD_MS
           ? 'Up to 30 days ahead.'
           : '';
-  const isLead = row.kind === 'lead';
+  const leadRefusal = !subjectRow
+    ? found.why
+    : found.stale && subjectRow.kind === 'lead' && !rebook
+      ? changeRefusal(subjectRow, reach) ||
+        (subjectRow.lead?.heldBy && subjectRow.lead.heldBy !== me.uuid ? HELD : '')
+      : '';
+  const refusal = leadRefusal || timeRefusal;
+  const isLead = Boolean(subjectRow && subjectRow.kind === 'lead');
+  const shown = subjectRow || row;
   const zone = row.zone || browserZone;
-  const toMe = row.owner === 'me' || (row.lead?.ownerUuid && row.lead.ownerUuid === meUuid);
+  const toMe = rebook || shown.owner === 'me' || (shown.lead?.ownerUuid && shown.lead.ownerUuid === me.uuid);
 
   const save = async () => {
-    if (refusal || !target || saving) return;
+    if (refusal || !target || saving || !subjectRow) return;
     const note = why.trim();
     setSaving(true);
     try {
       if (isLead) {
-        /* The dialler's time, on the lead. */
-        await rescheduleCampaignCallback({ id: row.id, at: target.toISOString(), ...(note ? { note } : {}) });
+        /* The dialler's time, on the lead (booking it back in when it had closed). */
+        await rescheduleCampaignCallback({ id: subjectRow.id, at: target.toISOString(), ...(note ? { note } : {}) });
         /* Then the reminder, so it fires at the new time too. */
         let reminderMoved = true;
         if (row.raw) {
@@ -626,15 +779,15 @@ const MoveCallbackModal = ({
             .then(() => true)
             .catch(() => false);
         }
-        const offered = serverDials(row.campaign)
+        const offered = serverDials(subjectRow.campaign)
           ? 'The dialler rings it then.'
-          : row.owner === 'team'
+          : subjectRow.owner === 'team' && !rebook
             ? 'The first one free on the team is offered it then.'
             : toMe
               ? `${row.name} will be offered to you then.`
-              : `${row.name} will be offered to ${row.ownerName} then.`;
+              : `${row.name} will be offered to ${subjectRow.ownerName} then.`;
         handleAlert({
-          text: `Moved to ${whenWords(target, new Date())}. ${offered}${
+          text: `${rebook ? 'Booked back into the dialler for' : 'Moved to'} ${whenWords(target, new Date())}. ${offered}${
             reminderMoved ? '' : ' Your reminder could not be moved — it still shows the old time.'
           }`,
           type: reminderMoved ? 'success' : 'warning',
@@ -666,14 +819,14 @@ const MoveCallbackModal = ({
             Cancel
           </Btn>
           <Btn tone="primary" icon={Check} reason={refusal} disabled={saving} onClick={() => void save()}>
-            {saving ? 'Moving…' : 'Move the callback'}
+            {saving ? 'Moving…' : rebook ? 'Book them back in' : 'Move the callback'}
           </Btn>
         </>
       }
     >
-      {isLead ? (
+      {isLead || found.stale ? (
         <>
-          <KV k="Campaign" v={row.campaign?.name || 'Campaign'} />
+          <KV k="Campaign" v={shown.campaign?.name || (found.loading ? 'Finding…' : 'No campaign lead')} />
           <KV k="Contact" v={row.phone ? `${row.name} · ${row.phone}` : row.name} />
         </>
       ) : (
@@ -683,6 +836,7 @@ const MoveCallbackModal = ({
         </>
       )}
       <KV k="Booked for" v={bookedFor(row, now)} />
+      <StaleLeadPart found={found} verb="move" />
 
       <p className="cx-ruleh">When should they come back?</p>
       <div className="cx-cb-q">
@@ -715,7 +869,7 @@ const MoveCallbackModal = ({
       ) : null}
 
       <p className="cx-ruleh">
-        {isLead
+        {isLead || found.stale
           ? 'Why (the customer sees nothing, your supervisor does)'
           : 'Why (saved on the reminder — the customer sees nothing)'}
       </p>
@@ -730,7 +884,7 @@ const MoveCallbackModal = ({
       <Notice icon={Shield} style={{ marginTop: 12, marginBottom: 0 }}>
         Up to 30 days ahead. The time you pick is your own time{browserZone ? ` (${browserZone})` : ''}
         {zone && zone !== browserZone ? `; the booking's zone is ${zone}` : ''}.
-        {isLead
+        {isLead || found.stale
           ? " This moves when the dialler offers it; outside the campaign's calling hours it waits for the next opening."
           : ''}
       </Notice>
@@ -749,6 +903,7 @@ const PassCallbackModal = ({
   row,
   now,
   me,
+  reach,
   duty,
   onClose,
   onPassed,
@@ -756,55 +911,68 @@ const PassCallbackModal = ({
   row: CallbackRow | null;
   now: Date;
   me: CallbackMe;
+  reach: 'company' | 'own';
   duty: Record<string, AgentDuty>;
   onClose: () => void;
   onPassed: () => void;
 }) => {
   const [pick, setPick] = useState<string>('TEAM');
   const [saving, setSaving] = useState(false);
+  const found = useResolvedLead(row, me, now);
+  const subject = found.resolved;
+  const rebook = Boolean(found.stale && subject?.lead?.closed);
 
   useEffect(() => {
-    if (!row) return;
-    setPick(row.owner === 'team' ? '' : 'TEAM');
-  }, [row]);
+    if (!subject) return;
+    setPick(subject.owner === 'team' && !rebook ? '' : 'TEAM');
+  }, [subject?.id, subject?.owner, rebook]);
 
-  if (!row || row.kind !== 'lead') return null;
+  if (!row || (row.kind !== 'lead' && !found.stale)) return null;
 
-  const campaign = row.campaign;
+  const lead = subject && subject.kind === 'lead' ? subject : null;
+  const campaign = lead?.campaign || null;
   const campaignName = campaign?.name || 'this campaign';
   const members = campaign?.members || [];
-  const ownerExt = String(row.lead?.ownerExtension || '');
-  const alreadyTeam = row.owner === 'team';
+  const ownerExt = String(lead?.lead?.ownerExtension || '');
+  const alreadyTeam = Boolean(lead && lead.owner === 'team' && !rebook);
   const dials = serverDials(campaign);
 
   const memberRefusal = (m: { user_uuid: string; extension: string | null }) => {
     if (!m.extension) return "No extension — the dialler can't offer it to them.";
-    if (ownerExt && m.extension === ownerExt)
+    if (!rebook && ownerExt && m.extension === ownerExt)
       return m.user_uuid === me.uuid ? 'It is already yours.' : 'It is already theirs.';
     return '';
   };
   const chosen = members.find((m) => m.user_uuid === pick);
-  const refusal = !pick
-    ? 'Pick who should take it.'
-    : pick === 'TEAM' && alreadyTeam
-      ? 'It is already with the team.'
+  /* An open callback found for a stale reminder keeps the open-callback rules. */
+  const leadRefusal = !lead
+    ? found.why
+    : found.stale && !rebook
+      ? (changeRefusal(lead, reach) ? 'Only its owner can pass it on.' : '') ||
+        (lead.lead?.heldBy && lead.lead.heldBy !== me.uuid ? HELD : '')
       : '';
+  const refusal =
+    leadRefusal ||
+    (!pick ? 'Pick who should take it.' : pick === 'TEAM' && alreadyTeam ? 'It is already with the team.' : '');
+  const dueAt = lead?.at && lead.at.getTime() > Date.now() ? lead.at : null;
 
   const save = async () => {
-    if (refusal || saving) return;
+    if (refusal || saving || !lead) return;
     setSaving(true);
     try {
-      await passCampaignCallback({ id: row.id, to: pick });
+      await passCampaignCallback({ id: lead.id, to: pick });
       /* The passer's own reminder: off when it leaves them, on when they take it. */
       if (row.raw) await saveReminder(row.raw, { reminder: pick === me.uuid }).catch(() => undefined);
       const who = chosen?.user_uuid === me.uuid ? 'You are' : `${chosen?.name || 'They'} is`;
+      const when = rebook && !dueAt ? 'now' : `at ${whenWords(rebook ? dueAt : lead.at, new Date())}`;
       handleAlert({
         text:
-          pick === 'TEAM'
-            ? `Passed to the ${campaignName} team — at its time the first free agent gets it.`
+          (rebook ? 'Booked back into the dialler. ' : '') +
+          (pick === 'TEAM'
+            ? `${rebook ? 'With' : 'Passed to'} the ${campaignName} team — ${when} the first free agent gets it.`
             : dials
-              ? `${who} now its owner. ${campaignName} dials by itself, so at its time it rings whoever is free.`
-              : `${who} now its owner and offered it at ${whenWords(row.at, new Date())}.`,
+              ? `${who} now its owner. ${campaignName} dials by itself, so ${when} it rings whoever is free.`
+              : `${who} now its owner and offered it ${when}.`),
         type: 'success',
       });
       onPassed();
@@ -830,95 +998,103 @@ const PassCallbackModal = ({
             Cancel
           </Btn>
           <Btn tone="primary" icon={Check} reason={refusal} disabled={saving} onClick={() => void save()}>
-            {saving ? 'Passing…' : 'Pass it on'}
+            {saving ? 'Passing…' : rebook ? 'Book them back in' : 'Pass it on'}
           </Btn>
         </>
       }
     >
-      <KV k="Campaign" v={campaignName} />
+      <KV k="Campaign" v={campaign?.name || (found.loading ? 'Finding…' : 'No campaign lead')} />
       <KV k="Contact" v={row.phone ? `${row.name} · ${row.phone}` : row.name} />
-      <KV k="Due" v={bookedFor(row, now)} />
-      {row.owner !== 'team' ? <KV k="With" v={row.owner === 'me' ? 'You' : row.ownerName} /> : null}
+      <KV k="Due" v={found.stale ? (dueAt ? bookedFor(lead!, now) : `Now — ${whenWords(row.at, now)} has passed`) : bookedFor(row, now)} />
+      {lead && !found.stale && lead.owner !== 'team' ? (
+        <KV k="With" v={lead.owner === 'me' ? 'You' : lead.ownerName} />
+      ) : null}
+      <StaleLeadPart found={found} verb="pass" />
 
-      <p className="cx-ruleh">Who should take it?</p>
-      <button
-        type="button"
-        className={`cx-prow${pick === 'TEAM' ? ' on' : ''}`}
-        aria-pressed={pick === 'TEAM'}
-        disabled={alreadyTeam}
-        title={alreadyTeam ? 'It is already with the team.' : undefined}
-        onClick={() => setPick('TEAM')}
-      >
-        <span className="cx-av">
-          <Users aria-hidden="true" width={16} height={16} />
-        </span>
-        <div>
-          <b>Anyone on the {campaignName} team</b>
-          <span>
-            {members.length} {members.length === 1 ? 'person' : 'people'} · the first one free at {hhmm(row.at)} gets it
-          </span>
-        </div>
-        {pick === 'TEAM' ? (
-          <span className="end">
-            <Tag tone="acc">Chosen</Tag>
-          </span>
-        ) : alreadyTeam ? (
-          <span className="end">
-            <Tag>With the team now</Tag>
-          </span>
-        ) : null}
-      </button>
+      {lead ? (
+        <>
+          <p className="cx-ruleh">Who should take it?</p>
+          <button
+            type="button"
+            className={`cx-prow${pick === 'TEAM' ? ' on' : ''}`}
+            aria-pressed={pick === 'TEAM'}
+            disabled={alreadyTeam}
+            title={alreadyTeam ? 'It is already with the team.' : undefined}
+            onClick={() => setPick('TEAM')}
+          >
+            <span className="cx-av">
+              <Users aria-hidden="true" width={16} height={16} />
+            </span>
+            <div>
+              <b>Anyone on the {campaignName} team</b>
+              <span>
+                {members.length} {members.length === 1 ? 'person' : 'people'} · the first one free{' '}
+                {found.stale && !dueAt ? 'now' : `at ${hhmm(lead.at)}`} gets it
+              </span>
+            </div>
+            {pick === 'TEAM' ? (
+              <span className="end">
+                <Tag tone="acc">Chosen</Tag>
+              </span>
+            ) : alreadyTeam ? (
+              <span className="end">
+                <Tag>With the team now</Tag>
+              </span>
+            ) : null}
+          </button>
 
-      <p className="cx-ruleh">Or one person on {campaignName}</p>
-      {members.length ? (
-        members.map((m) => {
-          const why = memberRefusal(m);
-          const d = dutyWords(duty[m.user_uuid]);
-          return (
-            <button
-              key={m.user_uuid}
-              type="button"
-              className={`cx-prow${pick === m.user_uuid ? ' on' : ''}`}
-              aria-pressed={pick === m.user_uuid}
-              disabled={Boolean(why)}
-              title={why || undefined}
-              onClick={() => setPick(m.user_uuid)}
-            >
-              <span className="cx-av">{initials(m.name)}</span>
-              <div>
-                <b>
-                  {m.name}
-                  {m.user_uuid === me.uuid ? ' (you)' : ''}
-                </b>
-                <span>{m.extension ? `${campaignName} team · ext ${m.extension}` : 'No extension'}</span>
-              </div>
-              {pick === m.user_uuid ? (
-                <span className="end">
-                  <Tag tone="acc">Chosen</Tag>
-                </span>
-              ) : d ? (
-                <span className={`end cx-cb-duty ${d.tone}`}>{d.label}</span>
-              ) : null}
-            </button>
-          );
-        })
-      ) : (
-        <p className="cx-cb-none">Nobody is on this campaign's team yet.</p>
-      )}
+          <p className="cx-ruleh">Or one person on {campaignName}</p>
+          {members.length ? (
+            members.map((m) => {
+              const why = memberRefusal(m);
+              const d = dutyWords(duty[m.user_uuid]);
+              return (
+                <button
+                  key={m.user_uuid}
+                  type="button"
+                  className={`cx-prow${pick === m.user_uuid ? ' on' : ''}`}
+                  aria-pressed={pick === m.user_uuid}
+                  disabled={Boolean(why)}
+                  title={why || undefined}
+                  onClick={() => setPick(m.user_uuid)}
+                >
+                  <span className="cx-av">{initials(m.name)}</span>
+                  <div>
+                    <b>
+                      {m.name}
+                      {m.user_uuid === me.uuid ? ' (you)' : ''}
+                    </b>
+                    <span>{m.extension ? `${campaignName} team · ext ${m.extension}` : 'No extension'}</span>
+                  </div>
+                  {pick === m.user_uuid ? (
+                    <span className="end">
+                      <Tag tone="acc">Chosen</Tag>
+                    </span>
+                  ) : d ? (
+                    <span className={`end cx-cb-duty ${d.tone}`}>{d.label}</span>
+                  ) : null}
+                </button>
+              );
+            })
+          ) : (
+            <p className="cx-cb-none">Nobody is on this campaign's team yet.</p>
+          )}
 
-      <Notice icon={Shield} style={{ marginTop: 6, marginBottom: 0 }}>
-        {dials ? (
-          <span>
-            {campaignName} dials by itself: at its time the dialler rings this callback to whoever on the team is free.
-            The owner is who has it in My callbacks and gets its reminder.
-          </span>
-        ) : (
-          <span>
-            Whoever you pick is the only one offered it at its time — if they are away, it waits for them. Left with
-            the team, the first one free gets it.
-          </span>
-        )}
-      </Notice>
+          <Notice icon={Shield} style={{ marginTop: 6, marginBottom: 0 }}>
+            {dials ? (
+              <span>
+                {campaignName} dials by itself: at its time the dialler rings this callback to whoever on the team is
+                free. The owner is who has it in My callbacks and gets its reminder.
+              </span>
+            ) : (
+              <span>
+                Whoever you pick is the only one offered it at its time — if they are away, it waits for them. Left
+                with the team, the first one free gets it.
+              </span>
+            )}
+          </Notice>
+        </>
+      ) : null}
     </Modal>
   );
 };
