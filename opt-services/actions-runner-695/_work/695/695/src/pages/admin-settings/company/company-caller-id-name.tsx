@@ -1,11 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BadgeInfo } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { Clock, Phone, PhoneOff } from 'lucide-react';
 import Loader from '@/components/custom/loader';
-import { SectionHeading } from './section-heading';
 import { handleAlert } from '@/lib/utils';
 import { getSection, saveSection } from '@/lib/company-settings-api';
 import {
@@ -23,6 +19,8 @@ import {
   readCompanyCallerIdName,
   writeCompanyCallerIdName,
 } from '@/lib/c12-api';
+import { CrBanner, CrCard, CrField, CrPill, CrSection, useSaveUnit } from './rules-kit';
+import './crd-admin.css';
 
 /* Company › Caller ID name.
  *
@@ -64,6 +62,14 @@ const NOT_LIVE_NO_API = 'Saved here, not on calls yet.';
 
 const NOT_LIVE_NO_SWITCH = 'Saved, but not on calls yet.';
 
+/* The one caveat sentence (src/lib/caller-id-name.ts), shown as the
+   prototype splits it: what we send on top, the US and Canada part below.
+   Cut from the constant rather than retyped, so neither half can soften. */
+const US_CA_AT = CALLER_ID_DISPLAY_CAVEAT.indexOf('In the United States');
+const CAVEAT_GENERAL =
+  US_CA_AT > 0 ? CALLER_ID_DISPLAY_CAVEAT.slice(0, US_CA_AT).trim() : CALLER_ID_DISPLAY_CAVEAT;
+const CAVEAT_US_CA = US_CA_AT > 0 ? CALLER_ID_DISPLAY_CAVEAT.slice(US_CA_AT).trim() : '';
+
 const CompanyCallerIdName = () => {
   const queryClient: any = useQueryClient();
 
@@ -104,16 +110,20 @@ const CompanyCallerIdName = () => {
     [query.data],
   );
   const [name, setName] = useState('');
-  const [dirty, setDirty] = useState(false);
+  /* True once the admin has typed, so a refetch does not overwrite them. */
+  const [editing, setEditing] = useState(false);
 
   useEffect(() => {
-    if (!dirty) setName(saved.name);
-  }, [saved.name, dirty]);
+    if (!editing) setName(saved.name);
+  }, [saved.name, editing]);
 
   const verdict = checkCallerIdName(name);
   const trimmed = normaliseCallerIdName(name);
+  /* Compared with what was loaded, so typing a name and deleting it again
+     leaves nothing unsaved. Spaces the save would trim do not count. */
+  const dirty = trimmed !== saved.name;
 
-  const { mutate: save, isPending } = useMutation<unknown, any, void>({
+  const { mutateAsync: save, isPending } = useMutation<unknown, any, void>({
     mutationFn: async () => {
       if (hasApi) return writeCompanyCallerIdName(trimmed);
       return saveSection({
@@ -124,7 +134,6 @@ const CompanyCallerIdName = () => {
     },
     onSuccess: () => {
       handleAlert({ type: 'success', text: 'Caller ID name saved' });
-      setDirty(false);
       queryClient.invalidateQueries({ queryKey: CALLER_ID_NAME_QUERY_KEY });
     },
     onError: (error: any) => {
@@ -140,95 +149,149 @@ const CompanyCallerIdName = () => {
     },
   });
 
+  /* Saved by the header's Save settings (rules-kit/save-registry.tsx). A
+     failed load is not a state this screen may save from: the field would be
+     showing its own empty default, and one save would write that over the
+     real name. */
+  useSaveUnit({
+    id: 'company-caller-id-name',
+    label: 'Caller ID name',
+    anchor: 'cid-name',
+    dirty,
+    saving: isPending,
+    blockedReason:
+      availability.isLoading || query.isLoading
+        ? 'Still loading the caller ID name.'
+        : query.isError
+          ? 'The caller ID name could not be loaded. Reload the page first.'
+          : null,
+    invalid: verdict.ok ? null : (verdict.message ?? 'Check the caller ID name.'),
+    save: async () => {
+      try {
+        await save();
+        setEditing(false);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    discard: () => {
+      setName(saved.name);
+      setEditing(false);
+    },
+    changes: () => [
+      {
+        label: 'Caller ID name',
+        from: saved.name || 'Not set',
+        to: trimmed || 'Not set',
+        anchor: 'cid-name',
+      },
+    ],
+  });
+
   if (availability.isLoading || query.isLoading) return <Loader />;
 
-  /* A failed load is not a state this screen may save from: the field would be
-     showing its own empty default, and one click would write that over the real
-     name. The same rule the other company sections follow. */
   if (query.isError) {
     return (
-      <div className="p-4 text-sm text-red-600">
-        Could not load the caller ID name.{' '}
-        <button type="button" className="underline" onClick={() => query.refetch()}>
-          Try again
-        </button>
-      </div>
+      <CrBanner
+        tone="danger"
+        title="Could not load the caller ID name"
+        actions={
+          <button type="button" className="cr-btn sm" onClick={() => query.refetch()}>
+            Try again
+          </button>
+        }
+      />
     );
   }
 
+  const length = name.trim().length;
+  const shown = verdict.ok && trimmed ? trimmed : 'Unknown caller';
+
   return (
-    <div className="flex flex-col gap-4">
-      <SectionHeading
-        icon={<BadgeInfo size={20} />}
-        title="Caller ID name"
-        description="The business name sent on outbound calls."
-      />
+    <div className="cr-stack">
+      <CrBanner tone="soon" title={hasApi ? NOT_LIVE_NO_SWITCH : NOT_LIVE_NO_API}>
+        {CAVEAT_GENERAL}
+        {!hasApi ? <div>{NOT_YET_LABEL}</div> : null}
+      </CrBanner>
 
-      <div className="rounded-xl border border-gray-200 bg-white p-4 max-w-xl">
-        <div className="mcm-field-h">
-          <Label htmlFor="company-caller-id-name">Name to send</Label>
-          <span className="text-[11px] text-gray-500">
-            {trimmed.length}/{CALLER_ID_NAME_MAX}
-          </span>
-        </div>
-        <Input
-          id="company-caller-id-name"
-          type="text"
-          value={name}
-          maxLength={CALLER_ID_NAME_MAX + 5}
-          placeholder="Acme Ltd"
-          aria-describedby="company-caller-id-name-help company-caller-id-name-caveat"
-          aria-invalid={!verdict.ok}
-          onChange={(event) => {
-            setName(event.target.value);
-            setDirty(true);
-          }}
-        />
-        {verdict.ok ? null : (
-          <span id="company-caller-id-name-help" role="alert" className="mcm-field-note text-red-600">
-            {verdict.message}
-          </span>
-        )}
-
-        <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-2.5">
-          <p className="text-xs text-amber-900">
-            <strong>{hasApi ? NOT_LIVE_NO_SWITCH : NOT_LIVE_NO_API}</strong>
-          </p>
-          {!hasApi ? (
-            <p className="mt-1 text-[11px] text-amber-800">{NOT_YET_LABEL}</p>
-          ) : null}
-        </div>
-
-        <div
-          id="company-caller-id-name-caveat"
-          className="mt-2 rounded-md border border-gray-200 bg-gray-50 p-2.5"
-        >
-          <p className="text-xs text-gray-700">{CALLER_ID_DISPLAY_CAVEAT}</p>
-        </div>
-
-        <div className="mt-4 flex items-center gap-2">
-          <Button
-            type="button"
-            disabled={!dirty || !verdict.ok || isPending}
-            onClick={() => save()}
-          >
-            {isPending ? 'Saving…' : 'Save'}
-          </Button>
-          {dirty ? (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={isPending}
-              onClick={() => {
-                setName(saved.name);
-                setDirty(false);
-              }}
+      <CrSection
+        id="cid-name"
+        icon={<Phone />}
+        title="Name to send"
+        badges={
+          <CrPill tone="soon" icon={<Clock size={12} aria-hidden />}>
+            Not on calls yet
+          </CrPill>
+        }
+      >
+        <CrCard>
+          <div className="cr-grid2">
+            <CrField
+              label="Name to send"
+              htmlFor="company-caller-id-name"
+              hint={`Maximum ${CALLER_ID_NAME_MAX} characters, e.g. “Acme Ltd”.`}
+              error={verdict.ok ? undefined : verdict.message}
             >
-              Cancel
-            </Button>
-          ) : null}
-        </div>
-      </div>
+              <div className="crd-inpcount">
+                <input
+                  id="company-caller-id-name"
+                  className="cr-inp"
+                  type="text"
+                  value={name}
+                  maxLength={CALLER_ID_NAME_MAX + 5}
+                  placeholder="Acme Ltd"
+                  spellCheck={false}
+                  aria-describedby="company-caller-id-name-count"
+                  aria-invalid={!verdict.ok}
+                  onChange={(event) => {
+                    setName(event.target.value);
+                    setEditing(true);
+                  }}
+                />
+                <span
+                  id="company-caller-id-name-count"
+                  className={`crd-counter${
+                    length > CALLER_ID_NAME_MAX
+                      ? ' over'
+                      : length >= CALLER_ID_NAME_MAX - 2
+                        ? ' near'
+                        : ''
+                  }`}
+                  aria-live="polite"
+                >
+                  {length}/{CALLER_ID_NAME_MAX}
+                </span>
+              </div>
+            </CrField>
+            <div className="crd-phone-pre">
+              <small>Preview — incoming call</small>
+              <div className="crd-phone" aria-label={`Preview: ${shown}`}>
+                <div className="crd-phone-n">{shown}</div>
+                <div className="crd-phone-s">Your outbound number</div>
+                <div className="crd-phone-b" aria-hidden>
+                  <span className="x">
+                    <PhoneOff size={14} />
+                  </span>
+                  <span className="ok">
+                    <Phone size={14} />
+                  </span>
+                </div>
+              </div>
+              <small className="after">
+                How it might look. Your name is only sent; whether it is shown is up to the other
+                person’s phone company.
+              </small>
+            </div>
+          </div>
+        </CrCard>
+      </CrSection>
+
+      {CAVEAT_US_CA ? (
+        <CrBanner tone="info" compact title="US and Canada">
+          {CAVEAT_US_CA}
+        </CrBanner>
+      ) : null}
     </div>
   );
 };

@@ -43,20 +43,8 @@
 import { useMemo, useRef, useState } from 'react';
 import { isFaxLine } from '@/lib/number-labels';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  AlertTriangle,
-  CalendarCheck2,
-  CheckCircle2,
-  ChevronDown,
-  ChevronUp,
-  MinusCircle,
-  XCircle,
-} from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, MinusCircle, XCircle } from 'lucide-react';
 
-import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Switch } from '@/components/ui/switch';
-import Loader from '@/components/custom/loader';
 import { getHolidaysPayload, handleAlert } from '@/lib/utils';
 import { fetchAllPages } from '@/lib/fetch-all-pages';
 import { parseForwardActions } from '@/lib/call-standard';
@@ -84,6 +72,8 @@ import {
 } from '@/services/api';
 import { invalidateNumberLists } from '@/lib/number-list-cache';
 import { preserveUnrelatedFields } from '@/lib/person-record-echo';
+import { CrBanner, CrCard, CrPill, CrSkeleton, CrToggle } from './rules-kit';
+import './crb-calls2.css';
 
 /* The same cap the business-hours dialog enforces. It is a local constant there
    too, so this is a second copy rather than a shared one — worth knowing if the
@@ -183,23 +173,16 @@ const toStoredHolidays = (toAppend: any[]) =>
     to: toDayString(toAppend[index]?.to),
   }));
 
-const outcomeStyle: Record<Outcome, string> = {
-  added: 'text-emerald-700',
-  unchanged: 'text-gray-500',
-  skipped: 'text-amber-700',
-  failed: 'text-red-600',
-};
-
 const OutcomeIcon = ({ outcome }: { outcome: Outcome }) => {
-  if (outcome === 'added') return <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />;
-  if (outcome === 'failed') return <XCircle className="h-3.5 w-3.5 shrink-0" />;
-  if (outcome === 'skipped') return <AlertTriangle className="h-3.5 w-3.5 shrink-0" />;
-  return <MinusCircle className="h-3.5 w-3.5 shrink-0" />;
+  if (outcome === 'added') return <CheckCircle2 size={14} aria-hidden />;
+  if (outcome === 'failed') return <XCircle size={14} aria-hidden />;
+  if (outcome === 'skipped') return <AlertTriangle size={14} aria-hidden />;
+  return <MinusCircle size={14} aria-hidden />;
 };
 
 /* ------------------------------------------------------------------- the UI */
 
-const CompanyHolidayApply = () => {
+const CompanyHolidayApply = ({ listDirty = false }: { listDirty?: boolean }) => {
   const queryClient = useQueryClient();
 
   const [open, setOpen] = useState(false);
@@ -687,187 +670,183 @@ const CompanyHolidayApply = () => {
     run(selectedLines);
   };
 
+  const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+  const copyNote =
+    !loadingCompany && companyHolidays.length === 0
+      ? 'Save company holidays first'
+      : progress
+        ? `${progress.done} of ${progress.total} done${running ? '…' : ''}`
+        : '';
+
   return (
-    <div className="cs-block">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-ucass-primary-200 text-primary">
-            <CalendarCheck2 className="h-5 w-5" />
-          </div>
-          <div className="min-w-0">
-            <p className="text-base font-semibold text-gray-900">
-              Copy these holidays onto your lines{' '}
-              <span className="text-xs font-normal text-gray-500">— optional</span>
-            </p>
-            <p className="mt-0.5 text-xs text-gray-600">Show these dates on each line&apos;s own screen.</p>
-          </div>
-        </div>
-
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => setOpen((previous) => !previous)}
-          disabled={running}
-        >
-          {open ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-          {open ? 'Hide lines' : 'Choose lines'}
-        </Button>
-      </div>
-
-      {!loadingCompany && companyHolidays.length === 0 && (
-        <div className="mt-3 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-          <p className="text-xs text-gray-700">
-            Add and save company holidays first.
-          </p>
-        </div>
-      )}
-
-      {open && (
+    <CrCard
+      title={
         <>
-          <label className="mt-3 flex cursor-pointer items-start gap-2 rounded-lg border border-gray-200 p-3">
-            <Switch
+          Copy these holidays onto your lines
+          <span className="crb-opt-t">optional</span>
+        </>
+      }
+      desc="Optional. Show these dates on each line’s own screen."
+      actions={
+        <>
+          {copyNote ? <span className="cr-mut crb-copy-note">{copyNote}</span> : null}
+          <button
+            type="button"
+            className="cr-btn sm"
+            aria-expanded={open}
+            onClick={() => setOpen((previous) => !previous)}
+            disabled={running}
+          >
+            {open ? 'Hide lines' : 'Choose lines'}
+            {open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
+          </button>
+        </>
+      }
+    >
+      {open ? (
+        <div className="crb-lp">
+          {listDirty ? (
+            <CrBanner tone="warn" compact title="Copies the saved list">
+              The holidays above have changes that are not saved yet. Lines get the list as it was
+              last saved — save first to copy your changes.
+            </CrBanner>
+          ) : null}
+          <div className="crb-lp-sw">
+            <CrToggle
+              labelledby="lp-vm-t"
               checked={personalFallback}
-              onCheckedChange={(checked) => setPersonalFallback(!!checked)}
               disabled={running}
+              onChange={setPersonalFallback}
             />
-            <span className="min-w-0">
-              <span className="block text-xs font-semibold text-gray-900">
-                For people with no closed-hours action, use their own voicemail
-              </span>
-              <span className="mt-0.5 block text-xs text-gray-600">
-                Off by default. A person&apos;s own mailbox is the one fallback that means what it
-                says; queues, menus and numbers are always skipped instead, because choosing what
-                they do on a holiday is a routing decision, not a default.
-              </span>
-            </span>
-          </label>
+            <div>
+              <b id="lp-vm-t">For people with no closed-hours action, use their own voicemail</b>
+              <p>
+                Off by default. A person’s own mailbox is the one fallback that means what it says;
+                queues, menus and numbers are always skipped instead, because choosing what they do
+                on a holiday is a routing decision, not a default.
+              </p>
+            </div>
+          </div>
 
           {loadingLines ? (
-            <div className="mt-3">
-              <Loader />
-            </div>
+            <CrSkeleton lines={5} />
           ) : (
-            <div className="mt-3 flex flex-col gap-3">
-              {GROUPS.map((group) => {
-                const groupLines = lines[group.type];
-                const chosen = groupLines.filter((line) => selected[line.key]).length;
-                const allOn = groupLines.length > 0 && chosen === groupLines.length;
+            GROUPS.map((group) => {
+              const groupLines = lines[group.type];
+              const chosen = groupLines.filter((line) => selected[line.key]).length;
+              const allOn = groupLines.length > 0 && chosen === groupLines.length;
 
-                return (
-                  <div key={group.type} className="rounded-lg border border-gray-200">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 bg-gray-50 p-3">
-                      <label className="flex cursor-pointer items-center gap-2">
-                        <Checkbox
-                          checked={allOn}
-                          onCheckedChange={() => toggleGroup(group.type)}
-                          disabled={running || groupLines.length === 0}
-                          aria-label={`Select all ${group.label}`}
-                        />
-                        <span className="text-sm font-semibold text-gray-900">
-                          {group.label}{' '}
-                          <span className="font-normal text-gray-500">({groupLines.length})</span>
-                        </span>
-                      </label>
-                      <span className="text-xs text-gray-600">
-                        {chosen > 0 ? `${chosen} selected · ` : ''}
-                        {group.blurb}
-                      </span>
-                    </div>
-
-                    {groupLines.length === 0 ? (
-                      <p className="p-3 text-xs text-gray-500">None on this account.</p>
-                    ) : (
-                      <div className="flex max-h-72 flex-col overflow-y-auto">
-                        {groupLines.map((line) => {
-                          const result = results[line.key];
-                          const hint = result ? '' : preflight(line);
-                          return (
-                            <label
-                              key={line.key}
-                              className="flex cursor-pointer items-center justify-between gap-3 border-b border-gray-100 p-2.5 last:border-b-0 hover:bg-gray-50"
-                            >
-                              <span className="flex min-w-0 items-center gap-2">
-                                <Checkbox
-                                  checked={!!selected[line.key]}
-                                  onCheckedChange={() => toggleLine(line.key)}
-                                  disabled={running}
-                                  aria-label={`Select ${line.name}`}
-                                />
-                                <span className="min-w-0">
-                                  <span className="block truncate text-sm text-gray-900">
-                                    {line.name}
-                                  </span>
-                                  {line.detail && (
-                                    <span className="block truncate text-xs text-gray-500">
-                                      {line.detail}
-                                    </span>
-                                  )}
-                                </span>
-                              </span>
-
-                              {result ? (
-                                <span
-                                  className={`flex shrink-0 items-center gap-1.5 text-xs ${outcomeStyle[result.outcome]}`}
-                                >
-                                  <OutcomeIcon outcome={result.outcome} />
-                                  <span className="max-w-[22rem] text-right">{result.text}</span>
-                                </span>
-                              ) : hint ? (
-                                <span className="shrink-0 text-xs text-gray-500">{hint}</span>
-                              ) : null}
-                            </label>
-                          );
-                        })}
-                      </div>
-                    )}
+              return (
+                <section key={group.type} className="crb-lp-g" aria-label={group.label}>
+                  <div className="crb-lp-gh">
+                    <label className="crb-lp-gt">
+                      <input
+                        type="checkbox"
+                        className="crb-chk"
+                        checked={allOn}
+                        ref={(el) => {
+                          if (el) el.indeterminate = chosen > 0 && !allOn;
+                        }}
+                        onChange={() => toggleGroup(group.type)}
+                        disabled={running || groupLines.length === 0}
+                        aria-label={`Select all ${group.label}`}
+                      />
+                      <b>{group.label}</b>
+                      <span className="cr-mut">({groupLines.length})</span>
+                    </label>
+                    <span className="crb-lp-gd">
+                      {chosen > 0 ? `${chosen} selected · ` : ''}
+                      {group.blurb}
+                    </span>
                   </div>
-                );
-              })}
-            </div>
+
+                  {groupLines.length === 0 ? (
+                    <div className="crb-lp-none">None on this account.</div>
+                  ) : (
+                    <div
+                      className="crb-lp-rows"
+                      role="group"
+                      aria-label={group.label}
+                      tabIndex={groupLines.length > 4 ? 0 : undefined}
+                    >
+                      {groupLines.map((line) => {
+                        const result = results[line.key];
+                        const hint = result ? '' : preflight(line);
+                        return (
+                          <label key={line.key} className="crb-lp-r">
+                            <input
+                              type="checkbox"
+                              className="crb-chk"
+                              checked={!!selected[line.key]}
+                              onChange={() => toggleLine(line.key)}
+                              disabled={running}
+                              aria-label={`Select ${line.name}`}
+                            />
+                            <span className="crb-lp-n">
+                              <b>{line.name}</b>
+                              {line.detail ? <small>{line.detail}</small> : null}
+                            </span>
+                            {result ? (
+                              <span className={`crb-lp-res ${result.outcome}`}>
+                                <OutcomeIcon outcome={result.outcome} />
+                                <span>{result.text}</span>
+                              </span>
+                            ) : hint ? (
+                              <span className="crb-lp-f">{hint}</span>
+                            ) : null}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              );
+            })
           )}
 
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs text-gray-600">
+          <div className="crb-lp-foot">
+            <span>
               {progress
                 ? `${progress.done} of ${progress.total} done${running ? '…' : ''}`
-                : `${selectedLines.length} line${selectedLines.length === 1 ? '' : 's'} selected`}
-            </p>
-            <div className="flex items-center gap-2">
-              {running && (
-                <Button
+                : `${plural(selectedLines.length, 'line')} selected`}
+            </span>
+            <span className="crb-acts">
+              {running ? (
+                <button
                   type="button"
-                  variant="outline"
-                  size="sm"
+                  className="cr-btn sm"
                   onClick={() => {
                     stopped.current = true;
                   }}
                 >
                   Stop after this line
-                </Button>
-              )}
-              <Button
+                </button>
+              ) : null}
+              <button
                 type="button"
-                variant="primary"
-                size="sm"
+                className="cr-btn primary sm"
                 onClick={start}
-                disabled={running || loadingLines || !companyHolidays.length}
+                disabled={running || loadingLines || !companyHolidays.length || !selectedLines.length}
               >
-                {running
-                  ? 'Applying…'
-                  : `Apply to ${selectedLines.length} line${selectedLines.length === 1 ? '' : 's'}`}
-              </Button>
-            </div>
+                {running ? 'Applying…' : `Apply to ${plural(selectedLines.length, 'line')}`}
+              </button>
+            </span>
           </div>
 
-          <p className="mt-2 text-xs text-gray-500">
-            Lines are saved one at a time, not all at once, so a big run does not hit the switch in
-            one burst. You can stop part-way — the lines already saved keep their holidays.
+          <p className="cr-fld-h">
+            {companyHolidays.length
+              ? 'Lines are saved one at a time, not all at once, so a big run does not hit the switch in one burst. You can stop part-way — the lines already saved keep their holidays.'
+              : 'Add and save company holidays first; there is nothing to copy yet.'}
           </p>
-        </>
-      )}
-    </div>
+          <div className="crb-lp-legend">
+            <CrPill tone="info">Runs straight away</CrPill>
+            <span className="cr-mut">
+              Applying writes each chosen line now. It is not part of Save settings.
+            </span>
+          </div>
+        </div>
+      ) : null}
+    </CrCard>
   );
 };
 
