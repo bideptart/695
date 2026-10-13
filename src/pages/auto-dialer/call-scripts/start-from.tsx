@@ -1,10 +1,19 @@
-import { FileText } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { FileText, ListChecks } from 'lucide-react';
 import { getCallScript } from '@/services/api';
 import { useQuery } from '@tanstack/react-query';
+import {
+  blankQuestionScript,
+  exampleQuestionScript,
+  isQuestionScriptRow,
+  surveyQuestionScript,
+  toStoredScript,
+} from '@/lib/question-script';
 import { STARTING_TEMPLATES, type StartingTemplate } from './starting-templates';
 import { dailMethodsArr } from './constants';
 import { Modal, Tag } from '../shared/cx';
 import './call-scripts.css';
+import './question-builder.css';
 
 interface StartFromProps {
   open: boolean;
@@ -20,16 +29,64 @@ interface StartFromProps {
   }) => void;
 }
 
-/* Where a new script begins. The four starting points ship with the
-   platform; below them, whatever this company has saved as a template. */
+/* The two kinds of script, chosen first. */
+const KINDS: Array<{ kind: 'questions' | 'pages'; title: string; text: string; icon: typeof FileText }> = [
+  {
+    kind: 'questions',
+    title: 'Questions (step by step)',
+    text: 'The agent is walked through one step at a time and taps or types each answer. Best when you need answers recorded.',
+    icon: ListChecks,
+  },
+  {
+    kind: 'pages',
+    title: 'Pages of text',
+    text: 'Pages of words to read, with details and questions dropped into the text. Best for a pitch read word for word.',
+    icon: FileText,
+  },
+];
+
+/* Built-in starting points for a question script. */
+const QUESTION_STARTS = [
+  {
+    key: 'q-blank',
+    name: 'Blank',
+    dialMethod: 'PREVIEW',
+    description: 'Start empty — the builder shows you how, step by step.',
+    make: blankQuestionScript,
+  },
+  {
+    key: 'q-renewal',
+    name: 'Renewal — standard',
+    dialMethod: 'PROGRESSIVE',
+    description: 'Open, offer and close, with a choice that suggests the outcome and a detail to check.',
+    make: exampleQuestionScript,
+  },
+  {
+    key: 'q-survey',
+    name: 'Customer survey',
+    dialMethod: 'PREVIEW',
+    description: 'A score from 1 to 5, a yes or no and a typed note, each saved to the record.',
+    make: surveyQuestionScript,
+  },
+];
+
+/* Where a new script begins: first which kind, then a starting point. The
+   built-in starting points ship with the platform; below them, whatever this
+   company has saved as a template of that kind. */
 const StartFrom = ({ open, onClose, onPick }: StartFromProps) => {
+  const [kind, setKind] = useState<'questions' | 'pages'>('questions');
+  useEffect(() => {
+    if (open) setKind('questions');
+  }, [open]);
   const { data, isLoading } = useQuery({
     queryKey: ['getCallScript', 'templates'],
     queryFn: () => getCallScript({ page: 1, limit: 100, filters: [{ key: 'isTemplate', value: true }] }),
     enabled: open,
     refetchOnWindowFocus: false,
   });
-  const saved: any[] = data?.data?.data?.result?.rows || [];
+  const saved: any[] = (data?.data?.data?.result?.rows || []).filter(
+    (row: any) => isQuestionScriptRow(row) === (kind === 'questions'),
+  );
   const typeLabel = (value: string) => dailMethodsArr.find((d) => d.value === value)?.label || value;
 
   const pickBuiltIn = (template: StartingTemplate) =>
@@ -51,9 +108,21 @@ const StartFrom = ({ open, onClose, onPick }: StartFromProps) => {
         : {}),
     });
 
+  const pickQuestions = (start: (typeof QUESTION_STARTS)[number]) =>
+    onPick({
+      name: start.key === 'q-blank' ? '' : start.name,
+      dialMethod: start.key === 'q-blank' ? '' : start.dialMethod,
+      description: start.key === 'q-blank' ? '' : start.description,
+      script: toStoredScript(start.make()),
+    });
+
   const card = (key: string, name: string, mode: string, text: string, onClick: () => void) => (
     <button key={key} type="button" className="cx-scr-start" onClick={onClick}>
-      <FileText className="cx-i" aria-hidden="true" />
+      {kind === 'questions' ? (
+        <ListChecks className="cx-i" aria-hidden="true" />
+      ) : (
+        <FileText className="cx-i" aria-hidden="true" />
+      )}
       <span className="cx-scr-start-b">
         <span className="cx-scr-start-h">
           <b>{name}</b>
@@ -70,16 +139,41 @@ const StartFrom = ({ open, onClose, onPick }: StartFromProps) => {
       onClose={onClose}
       icon={FileText}
       title="Start a new script from"
-      sub="Every starting point already uses details that fill themselves in on each call, like the customer’s name. Change anything you like once it opens."
+      sub="Choose the kind of script, then where it starts. Change anything you like once it opens."
       width={720}
     >
       <p className="cx-ruleh" style={{ marginTop: 0 }}>
-        Built in
+        What kind of script?
       </p>
+      <div className="cx-scr-kinds" role="radiogroup" aria-label="What kind of script">
+        {KINDS.map((k) => (
+          <button
+            key={k.kind}
+            type="button"
+            role="radio"
+            aria-checked={kind === k.kind}
+            className={`cx-scr-kind${kind === k.kind ? ' on' : ''}`}
+            onClick={() => setKind(k.kind)}
+          >
+            <k.icon className="cx-i" aria-hidden="true" />
+            <span>
+              <b>{k.title}</b>
+              <span>{k.text}</span>
+            </span>
+          </button>
+        ))}
+      </div>
+      <p className="cx-ruleh">Start from</p>
       <div className="cx-scr-startgrid">
-        {STARTING_TEMPLATES.map((t) =>
-          card(t.key, t.name, typeLabel(t.dialMethod), t.description, () => pickBuiltIn(t)),
-        )}
+        {kind === 'questions'
+          ? QUESTION_STARTS.map((t) =>
+              card(t.key, t.name, t.key === 'q-blank' ? 'Any' : typeLabel(t.dialMethod), t.description, () =>
+                pickQuestions(t),
+              ),
+            )
+          : STARTING_TEMPLATES.map((t) =>
+              card(t.key, t.name, typeLabel(t.dialMethod), t.description, () => pickBuiltIn(t)),
+            )}
       </div>
 
       <p className="cx-ruleh">Your templates</p>

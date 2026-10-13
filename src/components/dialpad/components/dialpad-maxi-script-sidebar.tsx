@@ -13,6 +13,8 @@ import {
 import type { ScriptRun } from '@/components/custom/script-blocks';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { getCallScriptDetail } from '@/services/api';
+import QuestionSteps from '@/components/custom/question-steps';
+import { questionInputs, questionScriptOf, suggestOutcome } from '@/lib/question-script';
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
@@ -336,6 +338,9 @@ const DialpadMaxiScriptSidebar = ({
     () => pagesOf({ pages: scriptDetail?.pages, script: resolveScriptBlocks(scriptDetail ?? null) }),
     [scriptDetail],
   );
+  /* A question script (sections of questions, src/lib/question-script.ts)
+     is walked by QuestionSteps; every other script by the page reader. */
+  const questionScript = useMemo(() => questionScriptOf(scriptDetail), [scriptDetail]);
   /* Every block on every page, for the questions the script asks. */
   const scriptBlocks = useMemo(() => pages.flatMap((page) => page.body as any[]), [pages]);
   const hasScriptContent = useMemo(
@@ -363,7 +368,10 @@ const DialpadMaxiScriptSidebar = ({
      are kept here until one exists. */
   const { sessions, patchSession } = useDialpad();
   const session = sessionId ? sessions?.[sessionId] : null;
-  const scriptInputs = useMemo(() => scriptInputsIn(scriptBlocks), [scriptBlocks]);
+  const scriptInputs = useMemo(
+    () => (questionScript ? questionInputs(questionScript) : scriptInputsIn(scriptBlocks)),
+    [questionScript, scriptBlocks],
+  );
   const [localAnswers, setLocalAnswers] = useState<ScriptAnswers>({});
   const answers: ScriptAnswers = session?.scriptAnswers ?? localAnswers;
   const [touched, setTouched] = useState(false);
@@ -385,6 +393,57 @@ const DialpadMaxiScriptSidebar = ({
     },
     [answers, sessionId, session, patchSession],
   );
+
+  /* A question script's answers: the same store, and `undefined` takes an
+     answer back. */
+  const onQuestionAnswer = useCallback(
+    (key: string, value: ScriptAnswerValue | undefined) => {
+      const next: ScriptAnswers = { ...answers };
+      if (value === undefined) delete next[key];
+      else next[key] = value;
+      if (sessionId && session) patchSession(sessionId, { scriptAnswers: next });
+      else setLocalAnswers(next);
+    },
+    [answers, sessionId, session, patchSession],
+  );
+  /* The outcome the answers point to, for the wrap-up's "this looks like". */
+  const suggestedOutcome = questionScript ? suggestOutcome(questionScript, answers)?.outcome || '' : '';
+  useEffect(() => {
+    if (!sessionId || !session) return;
+    if ((session.scriptSuggestedOutcome || '') === suggestedOutcome) return;
+    patchSession(sessionId, { scriptSuggestedOutcome: suggestedOutcome || null });
+  }, [sessionId, session, suggestedOutcome, patchSession]);
+  const questionStepsFor = (compact: boolean) =>
+    questionScript ? (
+      questionScript.status === 'draft' ? (
+        <p className={compact ? 'mt-2 text-[13px] text-[#6c809e] sm:text-sm' : 'cx-dial-empty'}>
+          This script is still a draft. Ask a supervisor to publish it on the Call scripts page.
+        </p>
+      ) : (
+        <QuestionSteps
+          className={compact ? 'qsx-compact' : 'cx-dial-qs'}
+          title={scriptTitle}
+          qs={questionScript}
+          values={callValues}
+          answers={answers}
+          onAnswer={onQuestionAnswer}
+          mode={readAhead ? 'readahead' : 'live'}
+          readAheadNote={
+            readAhead === 'waiting'
+              ? 'Opens step by step when someone answers. Here’s what you’ll cover:'
+              : readAhead === 'incoming'
+                ? 'Opens step by step when someone calls. Here’s what you’ll cover:'
+                : 'Read ahead now — answers can be picked once the call connects.'
+          }
+          resetKey={`${sessionId || 'session'}-${normalizedScriptId}`}
+          completeNote={
+            <>
+              <b>Script complete.</b> The answers are saved with the outcome you pick.
+            </>
+          }
+        />
+      )
+    ) : null;
 
   /* Problems are shown only once the agent has started answering, so a
      fresh script is not covered in red before they have read it. */
@@ -411,6 +470,8 @@ const DialpadMaxiScriptSidebar = ({
           </div>
         ) : isScriptError ? (
           <p className="cx-dial-empty">{scriptErrorText}</p>
+        ) : questionScript ? (
+          questionStepsFor(false)
         ) : hasScriptContent ? (
           <ScriptSteps
             title={scriptTitle}
@@ -444,6 +505,8 @@ const DialpadMaxiScriptSidebar = ({
           </div>
         ) : isScriptError ? (
           <p className="mt-2 text-[13px] text-[#6c809e] sm:text-sm">{scriptErrorText}</p>
+        ) : questionScript ? (
+          <div className="mt-2 min-h-0 flex-1 overflow-y-auto">{questionStepsFor(true)}</div>
         ) : hasScriptContent ? (
           <div className="mt-2 min-h-0 flex-1">
             <ScriptPagesViewer

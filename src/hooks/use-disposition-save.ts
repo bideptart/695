@@ -1,6 +1,7 @@
 import type { DialpadSession } from '@/context/dialpad-context';
 import { isServerDialed } from '@/lib/campaign-dial-mode';
 import { hasAnyAnswer, validateScriptAnswers, type ScriptAnswerProblem } from '@/lib/script-inputs';
+import { answersNoteText, saveWithScriptAnswers } from '@/lib/script-answers-save';
 import { callbackRequirement } from '@/lib/campaign-callback';
 import { sipContactField, AUTOMATIC_AVAILABILITY_REFRESH } from '@/lib/ring-contact-payload';
 import { useDialpad } from '@/hooks/use-dialpad';
@@ -8,9 +9,12 @@ import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
 import {
   addDispositionInLeadContatc,
+  addDispositionInLeadContatcQuietly,
   makeCallQueueAvailable,
   queueDisposition,
+  queueDispositionQuietly,
 } from '@/services/api';
+import { handleAlert } from '@/lib/utils';
 import { useCallback, useMemo, useState } from 'react';
 
 /**
@@ -199,6 +203,28 @@ export const useDispositionSave = () => {
       const openScriptId = String(session.scriptId || '').trim();
       const scriptRef = /^[0-9a-fA-F]{24}$/.test(openScriptId) ? { scriptId: openScriptId } : {};
 
+      /* If the server refuses `script_answers` (see script-answers-save.ts),
+         the answers go on the call as a note instead. The note route checks
+         every field below as a non-empty string, so it is offered only when
+         all of them are there. */
+      const answerNoteText = scriptAnswers
+        ? answersNoteText(scriptAnswers, Array.isArray(session.scriptInputs) ? session.scriptInputs : [])
+        : '';
+      const noteAuthor = `${user?.user_info?.first_name || ''} ${user?.user_info?.last_name || ''}`.trim();
+      const noteExtension = String(user?.user_info?.extension || '').trim();
+      const noteUser = String(user?.uuid || '').trim();
+      const answersNote =
+        answerNoteText && noteAuthor && noteExtension && noteUser
+          ? {
+              note: answerNoteText,
+              name: noteAuthor,
+              extension: noteExtension,
+              user_uuid: noteUser,
+              createdAt: new Date().toISOString(),
+            }
+          : null;
+      const reportSaveError = (text: string) => handleAlert({ text, type: 'error' });
+
       const currentWrapupSnapshot = wrapupSecondsLeft(session);
       const dispositionName = disposition.disposition?.name || '';
       const userName =
@@ -244,7 +270,12 @@ export const useDispositionSave = () => {
             ...scriptRef,
           };
 
-          await queueDisposition(queuePayload);
+          await saveWithScriptAnswers(
+            (body, quiet) => (quiet ? queueDispositionQuietly(body) : queueDisposition(body)),
+            queuePayload,
+            answersNote,
+            reportSaveError,
+          );
           /* Labelled: wrap-up modes that let a labelled call be left early now can. */
           patchSession(sessionId, { dispositionSaved: true });
           await makeCallQueueAvailable({
@@ -305,7 +336,12 @@ export const useDispositionSave = () => {
             ...scriptRef,
           };
 
-          await addDispositionInLeadContatc(campaignPayload);
+          await saveWithScriptAnswers(
+            (body, quiet) => (quiet ? addDispositionInLeadContatcQuietly(body) : addDispositionInLeadContatc(body)),
+            campaignPayload,
+            answersNote,
+            reportSaveError,
+          );
           console.log('Campaign disposition saved', campaignPayload);
           patchSession(sessionId, { dispositionSaved: true });
 

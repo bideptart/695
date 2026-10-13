@@ -1,0 +1,563 @@
+/* The question-script builder (question-builder.tsx) and its outline and
+   preview (question-parts.tsx). Prototype `.sech .qedit .qe1 .qe2 .qacts`.
+   Every class is `qb-`, scoped under `.cx`; colours are the `--cx-*` tokens. */
+
+/* While a question script is being built the script list steps aside, so
+   the steps and the agent's preview sit side by side. */
+.cx .cx-scr-split.is-qs {
+  grid-template-columns: minmax(0, 1fr);
+}
+.cx .cx-scr-split.is-qs > .cx-scr-left {
+  display: none;
+}
+
+.cx .qb {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+}
+.cx .qb-switch {
+  flex: none;
+  padding: 10px 16px 0;
+}
+.cx .qb-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.cx .qb-build,
+.cx .qb-preview {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 16px 16px;
+}
+.cx .qb-body.show-build .qb-preview,
+.cx .qb-body.show-preview .qb-build {
+  display: none;
+}
+@media (min-width: 1200px) {
+  .cx .qb-switch {
+    display: none;
+  }
+  .cx .qb-body {
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
+  }
+  .cx .qb-body.show-build .qb-preview,
+  .cx .qb-body.show-preview .qb-build {
+    display: block;
+  }
+  .cx .qb-preview {
+    border-left: 1px solid var(--cx-line);
+    background: var(--cx-surface-2);
+  }
+}
+@media (max-width: 1100px) {
+  .cx .qb-build,
+  .cx .qb-preview {
+    overflow: visible;
+  }
+}
+
+.cx .qb-build {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.cx .qb-build > * {
+  flex: none;
+}
+
+/* name / used for / description */
+.cx .qb-meta {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 10px;
+}
+.cx .qb-meta .wide {
+  grid-column: 1 / -1;
+}
+.cx .qb label {
+  display: block;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--cx-ink-2);
+}
+.cx .qb label.bad .cx-inp {
+  border-color: var(--cx-bad);
+}
+.cx .qb-opt-l {
+  font-weight: 500;
+  color: var(--cx-ink-4);
+}
+.cx .qb .cx-inp {
+  font-size: 13px;
+}
+.cx .qb select.cx-inp {
+  height: 34px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+/* the inline help */
+.cx .qb-help {
+  border: 1px solid var(--cx-line);
+  border-radius: 12px;
+  background: var(--cx-surface-2);
+}
+.cx .qb-help-h {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: none;
+  border: 0;
+  text-align: left;
+  font-size: 13px;
+  color: var(--cx-ink);
+  cursor: pointer;
+}
+.cx .qb-help-h svg {
+  width: 15px;
+  height: 15px;
+  color: var(--cx-accent-2);
+  flex: none;
+}
+.cx .qb-help-h b {
+  flex: 1 1 auto;
+}
+.cx .qb-help-b {
+  padding: 0 14px 10px;
+  font-size: 12.5px;
+  color: var(--cx-ink-2);
+  line-height: 1.45;
+}
+.cx .qb-help-b p {
+  margin: 6px 0;
+}
+.cx .qb-help-b ul {
+  margin: 4px 0 6px;
+  padding-left: 18px;
+  list-style: disc;
+}
+
+/* a part */
+.cx .qb-sec {
+  border: 1px solid var(--cx-line);
+  border-radius: 14px;
+  padding: 10px;
+  background: var(--cx-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cx .qb-sec.bad {
+  border-color: var(--cx-bad);
+}
+.cx .qb-sech {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cx .qb-secn {
+  flex: none;
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-weight: 800;
+  color: var(--cx-ink-3);
+}
+.cx .qb-secin {
+  margin-top: 0;
+  font-weight: 750;
+  text-transform: none;
+}
+.cx .qb-acts {
+  display: flex;
+  gap: 4px;
+  flex: none;
+}
+.cx .qb-acts .cx-ib {
+  width: 28px;
+  height: 28px;
+}
+.cx .qb-acts .cx-i {
+  width: 14px;
+  height: 14px;
+}
+.cx .qb-del:hover:not(:disabled) {
+  color: var(--cx-bad);
+  border-color: var(--cx-bad);
+  background: var(--cx-bad-bg);
+}
+
+/* a step */
+.cx .qb-q {
+  border: 1px solid var(--cx-line);
+  border-radius: 12px;
+  padding: 9px 10px;
+  background: var(--cx-surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  scroll-margin: 12px;
+}
+.cx .qb-q.bad {
+  border-color: var(--cx-bad);
+  background: var(--cx-bad-bg);
+}
+.cx .qb-q1 {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.cx .qb-qn {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: var(--cx-accent-bg);
+  color: var(--cx-accent-2);
+  margin-top: 2px;
+}
+.cx .qb-qn svg {
+  width: 15px;
+  height: 15px;
+}
+.cx .qb-text {
+  margin-top: 0;
+  min-height: 34px;
+  height: auto;
+  resize: vertical;
+  font-weight: 650;
+  field-sizing: content;
+}
+.cx .qb-q2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px;
+  padding-left: 36px;
+}
+.cx .qb-typehint {
+  margin: -2px 0 0 36px;
+  font-size: 11.5px;
+  color: var(--cx-ink-3);
+}
+.cx .qb-opts {
+  margin-left: 36px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cx .qb-mini {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--cx-ink-3);
+}
+.cx .qb-opt {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 30px;
+  gap: 6px;
+  align-items: center;
+}
+.cx .qb-opt .cx-inp {
+  margin-top: 0;
+}
+.cx .qb-optfixed {
+  font-size: 13px;
+  font-weight: 700;
+  padding: 0 4px;
+}
+.cx .qb-helpin {
+  margin-left: 36px;
+}
+.cx .qb-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.cx .qb-row .cx-ib {
+  margin-top: 5px;
+}
+.cx .qb-q3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding-left: 36px;
+}
+.cx .qb-q3 .grow {
+  flex: 1 1 auto;
+}
+.cx .qb .qb-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--cx-ink-2);
+  cursor: pointer;
+}
+.cx .qb-check input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--cx-accent);
+}
+.cx .qb-insert {
+  border: 1px solid var(--cx-line);
+  border-radius: 8px;
+  background: var(--cx-surface);
+  color: var(--cx-ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  height: 28px;
+  padding: 0 6px;
+}
+.cx .qb-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: none;
+  padding: 2px 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--cx-accent-2);
+  cursor: pointer;
+  align-self: flex-start;
+}
+.cx .qb-link svg {
+  width: 14px;
+  height: 14px;
+}
+.cx .qb-err {
+  margin: 0 0 0 36px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--cx-bad);
+}
+.cx .qb-sec > .qb-err {
+  margin-left: 0;
+}
+.cx .qb-adds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cx .qb-addsec {
+  align-self: flex-start;
+}
+.cx .qb-warn {
+  margin: 0;
+  font-size: 12px;
+  color: var(--cx-warn);
+}
+.cx .qb-tpl {
+  margin-top: 2px;
+}
+
+/* the empty state that teaches */
+.cx .qb-empty {
+  border: 1.5px dashed var(--cx-line-strong);
+  border-radius: 14px;
+  padding: 18px 18px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--cx-ink-2);
+  font-size: 13px;
+}
+.cx .qb-empty > svg {
+  width: 26px;
+  height: 26px;
+  color: var(--cx-accent-2);
+}
+.cx .qb-empty > b {
+  font-size: 15px;
+  color: var(--cx-ink);
+}
+.cx .qb-empty p {
+  margin: 0;
+  max-width: 62ch;
+}
+.cx .qb-empty ol {
+  margin: 4px 0 6px;
+  padding-left: 20px;
+  list-style: decimal;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 62ch;
+}
+.cx .qb-empty-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* the live preview */
+.cx .qb-preview-h {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 10px;
+  font-size: 13px;
+}
+.cx .qb-preview-h svg {
+  width: 15px;
+  height: 15px;
+  color: var(--cx-accent-2);
+}
+.cx .qb-preview-h span {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--cx-ink-3);
+}
+.cx .qb-preview-f {
+  margin: 10px 0 0;
+  font-size: 11.5px;
+  color: var(--cx-ink-3);
+}
+.cx .qb-preview .qsx {
+  --qsx-nav-bg: var(--cx-surface-2);
+}
+.cx .qb-pv .cx-scr-spnote {
+  margin-bottom: 12px;
+}
+.cx .qb-pv-suggest {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: var(--cx-ai-bg);
+  color: var(--cx-ai);
+  font-size: 12.5px;
+}
+.cx .qb-pv-suggest svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  margin-top: 1px;
+}
+.cx .qb-pv-again {
+  margin-top: 10px;
+}
+
+/* what stops a save, and the foot */
+.cx .qb-problems {
+  flex: none;
+  margin: 0;
+  padding: 8px 16px;
+  font-size: 12.5px;
+  color: var(--cx-bad);
+  background: var(--cx-bad-bg);
+  border-top: 1px solid var(--cx-line);
+}
+.cx .qb-foot {
+  align-items: center;
+}
+.cx .qb-foot .grow {
+  flex: 1 1 auto;
+}
+.cx .qb-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--cx-ink-3);
+}
+.cx .qb-state svg {
+  width: 13px;
+  height: 13px;
+}
+.cx .cx-scr-ed-foot.qb-foot .qb-state {
+  display: inline-flex;
+}
+@media (max-width: 760px) {
+  .cx .qb-meta {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cx .qb-q2,
+  .cx .qb-q3,
+  .cx .qb-typehint,
+  .cx .qb-opts,
+  .cx .qb-helpin,
+  .cx .qb-err {
+    padding-left: 0;
+    margin-left: 0;
+  }
+  .cx .qb-opt {
+    grid-template-columns: minmax(0, 1fr) 30px;
+  }
+  .cx .qb-opt .qb-out {
+    grid-column: 1 / 2;
+  }
+  .cx .qb-state {
+    display: none;
+  }
+}
+
+/* the read view's outline */
+.cx .qb-ol-help {
+  display: block;
+  margin-top: 2px;
+  font-style: italic;
+}
+
+/* "Start a new script from": the kind comes first */
+.cx .cx-scr-kinds {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (max-width: 640px) {
+  .cx .cx-scr-kinds {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.cx .cx-scr-kind {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  text-align: left;
+  padding: 11px 12px;
+  border: 1.5px solid var(--cx-line);
+  border-radius: 12px;
+  background: var(--cx-surface);
+  color: var(--cx-ink-2);
+  cursor: pointer;
+}
+.cx .cx-scr-kind:hover {
+  border-color: var(--cx-accent-edge);
+}
+.cx .cx-scr-kind.on {
+  border-color: var(--cx-accent);
+  background: var(--cx-accent-bg);
+}
+.cx .cx-scr-kind .cx-i {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin-top: 1px;
+  color: var(--cx-accent-2);
+}
+.cx .cx-scr-kind b {
+  display: block;
+  font-size: 13.5px;
+  color: var(--cx-ink);
+}
+.cx .cx-scr-kind span span {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--cx-ink-3);
+}
