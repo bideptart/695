@@ -33,5 +33,5 @@ const c12Permissions_1 = require("../constants/c12Permissions");
 const c12UserRoute = express_1.default.Router();
 c12UserRoute.use((0, AuditTrail_1.AuditTrail)(auditRules_1.C12_USER_RULES));
 const Main = new C12StructureController_1.default();
-c12UserRoute.put("/:uuid/manager", AuthMiddleware_1.default, RoleGuard_1.RequireAdminRole, (0, PermissionGuard_1.RequirePermission)(c12Permissions_1.C12_KEYS.manager_edit, { mode: "report" }), /* MCM_ADMIN_SCOPE_HARDENING_V1: the scope is refused, not recorded. */ (0, PermissionGuard_1.RequireInScope)(c12Permissions_1.C12_KEYS.manager_edit, (req) => { var _a; return (_a = req.params) === null || _a === void 0 ? void 0 : _a.uuid; }), (0, responseHelper_1.catchErrors)(Main.setManager));
+c12UserRoute.put("/:uuid/manager", AuthMiddleware_1.default, RoleGuard_1.RequireAdminRole, (0, PermissionGuard_1.RequirePermission)(c12Permissions_1.C12_KEYS.manager_edit, { mode: "report", target: (req) => { var _a; return (_a = req.params) === null || _a === void 0 ? void 0 : _a.uuid; } }), (0, responseHelper_1.catchErrors)(Main.setManager));
 exports.default = c12UserRoute;

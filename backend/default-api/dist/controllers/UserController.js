@@ -60,9 +60,6 @@ const stunHelper_1 = require("../helpers/stunHelper");
 const outsideNumberRows_1 = require("../helpers/outsideNumberRows");
 const Site_1 = __importDefault(require("../models/Site"));
 const sequelize_1 = require("sequelize");
-/* MCM_ADMIN_SCOPE_HARDENING_V1 */
-const AdminScopeService_695 = __importDefault(require("../services/AdminScopeService"));
-const settingsPrivilege695_1 = require("../helpers/settingsPrivilege695");
 const database_1 = require("../config/database");
 const DIDNumber_1 = __importDefault(require("../models/DIDNumber"));
 const RateCard_1 = __importDefault(require("../models/Admin/RateCard"));
@@ -662,14 +659,6 @@ class UserController extends BaseController_1.default {
                     }),
                 ];
             }
-            /* MCM_ADMIN_SCOPE_HARDENING_V1: the admin People screen asks with admin_view; a
-               scoped administrator then sees only the people they cover. */
-            if ((req.body === null || req.body === void 0 ? void 0 : req.body.admin_view) === true) {
-                const scoped = yield AdminScopeService_695.default.scopeFilterFor(req.auth);
-                if (scoped && scoped.where) {
-                    where[sequelize_1.Op.and] = [...(where[sequelize_1.Op.and] || []), scoped.where];
-                }
-            }
             if (displayType === "dropdown") {
                 const users = yield User_1.default.findAll({
                     attributes: [
@@ -1013,18 +1002,7 @@ class UserController extends BaseController_1.default {
         });
         return __awaiter(this, void 0, void 0, function* () {
             const { company_uuid } = req.auth;
-            let rows = yield DeletedUserService_1.default.listDeleted(company_uuid);
-            /* MCM_ADMIN_SCOPE_HARDENING_V1: the same scope filter for the Removed tab. */
-            if ((req.body === null || req.body === void 0 ? void 0 : req.body.admin_view) === true) {
-                const scoped = yield AdminScopeService_695.default.scopeFilterFor(req.auth);
-                const f = scoped && scoped.filter;
-                if (f && f.kind === "sites")
-                    rows = rows.filter((row) => f.site_uuids.includes(String((row && row.site_uuid) || "")));
-                else if (f && f.kind === "users")
-                    rows = rows.filter((row) => f.user_uuids.includes(String((row && row.uuid) || "")));
-                else if (f && f.kind === "none")
-                    rows = [];
-            }
+            const rows = yield DeletedUserService_1.default.listDeleted(company_uuid);
             return _super.sendSuccess.call(this, res, globalResponse_1.default.SUCCESS, { rows, restore_window_hours: 72 });
         });
     }
@@ -1407,11 +1385,8 @@ class UserController extends BaseController_1.default {
                             /* Company rules marked "apply" overwrite the generated
                                defaults; anything the caller sent for this person wins
                                over both. See services/CompanyPolicyService.ts. */
-                            const generatedSettings695 = defaultGeneralSetting;
                             defaultGeneralSetting = (yield CompanyPolicyService_1.default.seedNewUserSettings(userData, defaultGeneralSetting, (_j = users === null || users === void 0 ? void 0 : users.find((sent) => String((sent === null || sent === void 0 ? void 0 : sent.email) || "").trim().toLowerCase() ===
                                 String((user === null || user === void 0 ? void 0 : user.email) || "").trim().toLowerCase())) === null || _j === void 0 ? void 0 : _j.settings)).settings;
-                            /* MCM_ADMIN_SCOPE_HARDENING_V1: a new person's privileged keys are the generated ones. */
-                            defaultGeneralSetting = (0, settingsPrivilege695_1.keepStoredPrivileged)(generatedSettings695, defaultGeneralSetting);
                             yield User_1.default.update({
                                 settings: defaultGeneralSetting,
                             }, {
@@ -1603,12 +1578,6 @@ class UserController extends BaseController_1.default {
             });
             if (!getUser) {
                 return _super.sendError.call(this, res, "User not found");
-            }
-            /* MCM_ADMIN_SCOPE_HARDENING_V1: privileged settings keys (admin scope, role label,
-               identity bindings) come only from the stored record. */
-            if (settings && parsedSettings && typeof parsedSettings === "object") {
-                parsedSettings = (0, settingsPrivilege695_1.keepStoredPrivileged)(getUser.settings, parsedSettings);
-                obj["settings"] = typeof settings === "string" ? JSON.stringify(parsedSettings) : parsedSettings;
             }
             const callerIdentity = yield RoleResolverService_1.default.resolveCaller(userData);
             const targetIdentity = yield RoleResolverService_1.default.resolveIdentity(getUser, userData.company_uuid);

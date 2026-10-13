@@ -220,14 +220,7 @@ function normaliseAdminScope(raw) {
 /** The whole `settings` blob -> the scope on it, or null. */
 function scopeFromSettings(settings) {
     const source = asObject(settings);
-    if (!source)
-        return null;
-    /* MCM_ADMIN_SCOPE_HARDENING_V1: only a scope the scope route wrote counts; anything else
-       in the blob is ignored and the role default applies. */
-    const stored = asObject(source.admin_scope);
-    if (!stored || !stored.granted_by || !stored.granted_at)
-        return null;
-    return normaliseAdminScope(source.admin_scope);
+    return source ? normaliseAdminScope(source.admin_scope) : null;
 }
 /** Company-wide, whether written down or absent. Pure callers that hand a raw
     stored scope straight to decideScopeAccess keep the old reading (absent =
