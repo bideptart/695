@@ -232,6 +232,14 @@ class CommonHelper {
     static getStripeDetails() {
         return __awaiter(this, arguments, void 0, function* (company_uuid = null, website_uuid = null) {
             var _a, _b, _c, _d, _e;
+            /*MCM_STRIPE_MODES_V2*/
+            /* Stripe test / live per company (helpers/stripeModeStore): the keys
+               of the company's mode - or of the webhook event being handled.
+               null: this organisation has no modes yet, and what follows runs
+               exactly as before. */
+            const modeAwareDetails = yield require("./stripeModeStore").detailsFor(company_uuid, website_uuid);
+            if (modeAwareDetails)
+                return modeAwareDetails;
             const normalizedCompanyUuid = String(company_uuid !== null && company_uuid !== void 0 ? company_uuid : "").trim();
             const normalizedWebsiteUuid = String(website_uuid !== null && website_uuid !== void 0 ? website_uuid : "").trim();
             if (!normalizedCompanyUuid && !normalizedWebsiteUuid) {
@@ -3051,3 +3059,4 @@ CommonHelper.phoneUtil = google_libphonenumber_1.PhoneNumberUtil.getInstance();
 CommonHelper.breachedPasswordCache = new Map();
 exports.default = CommonHelper;
 /*MCM_NUMBERS_ROUND3_CUT ddf3913f18a2*/
+/*MCM_STRIPE_MODES_CUT 10525fd4a43f*/

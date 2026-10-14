@@ -1,0 +1,11 @@
+{
+ "cut": "023153d0f5a7",
+ "files": {
+  "controllers/Admin/OrgTelnyxController.js": "30212702b3b967a97fc8750b23dcde2078768e3455ee6628d9f4374007d4cba3",
+  "helpers/orgTelnyx.js": "34a2690a94b106fa3971bc2e4ce1f431902dc34e48944cc01570839ceb9238ab",
+  "middlewares/TelnyxWebhookAuth.js": "3b102aa9c5569896d7a049476aeb136165166e45b46d08c942836b668ecd5b68",
+  "routers/Admin/organisationRoute.js": "092130b242dcf1b743dc07373d71188bc9dc9ed10e4e1b29ecf9ea3f2715dd9b",
+  "validators/OrganisationValidator.js": "b2d73410205544d632adaf434f9cda0ff856f5afc4028f1d9427136256ba7467"
+ },
+ "marker": "MCM_ORG_TELNYX_V1"
+}

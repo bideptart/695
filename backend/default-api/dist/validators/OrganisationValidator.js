@@ -350,6 +350,14 @@ exports.addAzureValidator = joi_1.default.object({
         "any.required": "azure_details is required",
     }),
 });
+/*MCM_ORG_TELNYX_V1*/
+/* Any of the three may be sent; a value left out, or sent empty, keeps what is
+   stored (helpers/orgTelnyx.js decides what is valid and what must be there
+   after the save). clear_public_key removes the organisation's public key. */
+const telnyxText = (name) => joi_1.default.string().trim().allow("").max(4096).messages({
+    "string.base": `${name} should be of type string`,
+    "string.max": `${name} is too long`,
+});
 exports.addTelnyxValidator = joi_1.default.object({
     uuid: joi_1.default.string().trim().required().max(36).messages({
         "string.base": "uuid should be of type string",
@@ -358,21 +366,20 @@ exports.addTelnyxValidator = joi_1.default.object({
         "any.required": "uuid is required",
     }),
     telnyx_details: joi_1.default.object({
-        telnyx_api_key: joi_1.default.string().trim().required().max(255).messages({
-            "string.base": "telnyx_api_key should be of type string",
-            "string.empty": "telnyx_api_key can not be empty",
-            "string.max": "telnyx_api_key must be less than or equal to 255 characters long",
-            "any.required": "telnyx_api_key is required",
-        }),
-        telnyx_fax_connection_id: joi_1.default.string().trim().required().max(255).messages({
-            "string.base": "telnyx_fax_connection_id should be of type string",
-            "string.empty": "telnyx_fax_connection_id can not be empty",
-            "string.max": "telnyx_fax_connection_id must be less than or equal to 255 characters long",
-            "any.required": "telnyx_fax_connection_id is required",
-        }),
+        telnyx_api_key: telnyxText("telnyx_api_key"),
+        telnyx_fax_connection_id: telnyxText("telnyx_fax_connection_id"),
+        telnyx_public_key: telnyxText("telnyx_public_key"),
+        clear_public_key: joi_1.default.boolean(),
     }).required().messages({
         "object.base": "telnyx_details should be of type object",
         "any.required": "telnyx_details is required",
+    }),
+});
+exports.telnyxOrganisationValidator = joi_1.default.object({
+    uuid: joi_1.default.string().trim().required().max(36).messages({
+        "string.base": "uuid should be of type string",
+        "string.empty": "uuid can not be empty",
+        "any.required": "uuid is required",
     }),
 });
 exports.addHubspotValidator = joi_1.default.object({
@@ -568,3 +575,4 @@ exports.addSalesforceValidator = joi_1.default.object({
         "any.required": "salesforce_details is required",
     }),
 });
+/*MCM_ORG_TELNYX_CUT 023153d0f5a7*/

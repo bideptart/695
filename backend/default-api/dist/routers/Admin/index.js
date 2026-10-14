@@ -69,5 +69,8 @@ adminRoute.use("/ai", aiRoute_1.default);
 adminRoute.use("/alerts", alertRoute_1.default);
 adminRoute.use("/otp", otpRoute_1.default);
 adminRoute.use("/notifications", AdminMiddleware_1.default, notificationsRoute_1.default);
+/*MCM_STRIPE_MODES_V2*/
+adminRoute.use("/stripe-modes", AdminMiddleware_1.default, require("./stripeModesRoute").default);
 exports.default = adminRoute;
 /*MCM_BACK_OFFICE_API_CUT 22b8deea0512*/
+/*MCM_STRIPE_MODES_CUT 10525fd4a43f*/

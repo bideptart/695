@@ -181,6 +181,11 @@ class CompanyController extends BaseController_1.default {
                         sequelize_1.Sequelize.literal(`(SELECT COUNT(*) FROM users WHERE users.company_uuid = Company.uuid AND users.deleted_at IS NULL)`),
                         "members_count",
                     ],
+                    /*MCM_STRIPE_MODES_V2*/
+                    [
+                        sequelize_1.Sequelize.literal(`(SELECT COALESCE(Company.stripe_mode, ws.stripe_default_mode, CASE WHEN ws.stripe_publish_key LIKE 'pk_live_%' THEN 'live' WHEN ws.stripe_publish_key LIKE 'pk_test_%' THEN 'test' END) FROM website_settings AS ws WHERE ws.uuid = Company.website_uuid)`),
+                        "stripe_mode",
+                    ],
                     "uuid",
                     "name",
                     "plan_start_date",
@@ -1250,3 +1255,4 @@ class CompanyController extends BaseController_1.default {
 }
 exports.default = CompanyController;
 /*MCM_PLAN_ID_CUT d27a5cc6c46b*/
+/*MCM_STRIPE_MODES_CUT 10525fd4a43f*/

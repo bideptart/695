@@ -42,9 +42,13 @@ const renewalActionGuard = (0, SecurityActionGuard_1.createSecurityActionGuard)(
 PaymentRoute.post(`/plan-renew`, AuthMiddleware_1.default, renewalActionGuard, (0, validator_1.validate)(PlanValidator_1.planRenewValidation), (0, responseHelper_1.catchErrors)(Main.renewPlanPayment));
 PaymentRoute.post("/charge", AuthMiddleware_1.default, exposureStore.ownCompanyOnly, canChangePlan, paymentActionGuard, (0, responseHelper_1.catchErrors)(Main.charge));
 PaymentRoute.post("/add-fundV2", AuthMiddleware_1.default, paymentActionGuard, paymentAmountAlertGuardV2, (0, responseHelper_1.catchErrors)(Main.addFundV2));
-PaymentRoute.post(`/webhook/payment-status`, (0, responseHelper_1.catchErrors)(Main.paymentStatusWebhook));
+/*MCM_STRIPE_MODES_V2*/
+/* The event's own mode (livemode) chooses the keys: its signing secret, and
+   every Stripe call made while it is handled. */
+PaymentRoute.post(`/webhook/payment-status`, require("../middlewares/stripeWebhookMode").default, (0, responseHelper_1.catchErrors)(Main.paymentStatusWebhook));
 PaymentRoute.post(`/initial-plan-payment`, RateLimit_1.RateLimit, (0, responseHelper_1.catchErrors)(Main.initialPlanPayment));
 // Trial APIS
 PaymentRoute.post("/upgrade-trial-plan", AuthMiddleware_1.default, exposureStore.ownCompanyOnly, renewalActionGuard, (0, responseHelper_1.catchErrors)(Main.upgradeTrialPlan));
 exports.default = PaymentRoute;
 /*MCM_NUMBERS_ROUND3_CUT ddf3913f18a2*/
+/*MCM_STRIPE_MODES_CUT 10525fd4a43f*/

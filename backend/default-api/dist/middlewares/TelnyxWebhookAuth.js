@@ -49,54 +49,57 @@ const MODE = () => String(process.env.TELNYX_WEBHOOK_MODE || "observe").trim().t
     ? "enforce"
     : "observe";
 
+/*MCM_ORG_TELNYX_V1*/
 /* A webhook burst must not become a burst of identical queries. Short enough
-   that setting the key takes effect while somebody is still watching the log. */
+   that setting a key takes effect while somebody is still watching the log -
+   and a save in the back office forgets the cache at once (forgetCachedKeys). */
 const CACHE_MS = 60000;
-let cachedKey = "";
+let cachedKeys = null;
 let cachedAt = 0;
+const orgTelnyx_1 = require("../helpers/orgTelnyx");
 
-const publicKeyFromDb = () => __awaiter(void 0, void 0, void 0, function* () {
-    var _a;
-    if (cachedKey && Date.now() - cachedAt < CACHE_MS)
-        return cachedKey;
+/* Every public key saved on an organisation, in row order. */
+const publicKeysFromDb = () => __awaiter(void 0, void 0, void 0, function* () {
+    if (cachedKeys && Date.now() - cachedAt < CACHE_MS)
+        return cachedKeys;
     try {
         const rows = yield Organisation_1.default.findAll({ attributes: ["uuid", "telnyx_details"] });
-        for (const row of rows) {
-            const details = (row === null || row === void 0 ? void 0 : row.telnyx_details) || {};
-            const key = String((_a = details.telnyx_public_key) !== null && _a !== void 0 ? _a : "").trim();
-            if (key) {
-                cachedKey = key;
-                cachedAt = Date.now();
-                return key;
-            }
-        }
-        /* Remember the absence too, so a missing key does not mean a query per
-           webhook - it is the reason code that matters, not freshness. */
-        cachedKey = "";
+        cachedKeys = rows.map((row) => String(((row === null || row === void 0 ? void 0 : row.telnyx_details) || {}).telnyx_public_key || "").trim()).filter(Boolean);
         cachedAt = Date.now();
-        return "";
+        return cachedKeys;
     }
     catch (error) {
         /* The database being away is not a reason to throw out of a webhook.
-           No key means unverified, and the mode decides what that costs. */
-        return "";
+           The server's key is still tried; the mode decides what failing costs. */
+        return [];
     }
 });
+const forgetCachedKeys = () => { cachedKeys = null; cachedAt = 0; };
+exports.forgetCachedKeys = forgetCachedKeys;
 
 const telnyxWebhookAuth = (request, response, next) => __awaiter(void 0, void 0, void 0, function* () {
     const mode = MODE();
     let result;
     try {
-        const publicKey = String(process.env.TELNYX_PUBLIC_KEY || "").trim() || (yield publicKeyFromDb());
-        result = (0, TelnyxWebhookVerifier_1.verifyTelnyxSignature)({
-            publicKey,
-            signature: request.headers["telnyx-signature-ed25519"],
-            timestamp: request.headers["telnyx-timestamp"],
-            /* Set by the body parser in app.js. Absent means the raw body was
-               never kept and the check cannot work at all - which the reason
-               code says out loud rather than passing silently. */
-            rawBody: request.rawBody,
-        });
+        /*MCM_ORG_TELNYX_V1*/
+        /* The server's key first, then each organisation's: one that verifies
+           is enough. With none at all the verifier says missing_public_key. */
+        const keys = orgTelnyx_1.candidateKeys(process.env.TELNYX_PUBLIC_KEY, yield publicKeysFromDb());
+        for (const publicKey of (keys.length ? keys : [""])) {
+            const attempt = (0, TelnyxWebhookVerifier_1.verifyTelnyxSignature)({
+                publicKey,
+                signature: request.headers["telnyx-signature-ed25519"],
+                timestamp: request.headers["telnyx-timestamp"],
+                /* Set by the body parser in app.js. Absent means the raw body was
+                   never kept and the check cannot work at all - which the reason
+                   code says out loud rather than passing silently. */
+                rawBody: request.rawBody,
+            });
+            if (!result || attempt.valid)
+                result = attempt;
+            if (attempt.valid)
+                break;
+        }
     }
     catch (error) {
         /* Belt and braces: the verifier does not throw, but a middleware that
@@ -121,3 +124,4 @@ const telnyxWebhookAuth = (request, response, next) => __awaiter(void 0, void 0,
 });
 exports.telnyxWebhookAuth = telnyxWebhookAuth;
 exports.default = telnyxWebhookAuth;
+/*MCM_ORG_TELNYX_CUT 023153d0f5a7*/

@@ -294,6 +294,15 @@ class UserController extends BaseController_1.default {
             response["assigned_did"] = assigned_did.length > 0 ? assigned_did : null;
             response["company_info"].allow_country = response["company_info"].allow_country;
             response["device_token"] = current_device_uuid;
+            /*MCM_STRIPE_MODES_V2*/
+            /* The company's Stripe mode and its own publishable key, for the portal's
+               card fields and its TEST MODE banner. Never a secret. */
+            try {
+                response["stripe"] = yield require("../helpers/stripeModeStore").paymentFor(company_uuid);
+            }
+            catch (stripeModeError) {
+                response["stripe"] = null;
+            }
             // if (role === "ADMIN") {
             const fetchAvailableLicenses = yield User_1.default.count({
                 where: {
@@ -3241,3 +3250,4 @@ class UserController extends BaseController_1.default {
 exports.default = UserController;
 /*MCM_NUMBERS_ROUND3_CUT ddf3913f18a2*/
 /*MCM_LOG_REDACTION_CUT b06d44a05efd*/
+/*MCM_STRIPE_MODES_CUT 10525fd4a43f*/

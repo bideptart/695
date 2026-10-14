@@ -143,7 +143,11 @@ organisationRoutes.post("/toggle-status", (0, validator_1.validate)(Organisation
    real page loads refused on 28 Sep). Wording above is 104.194.8.181's. */
 organisationRoutes.post("/get-meta-data", (0, validator_1.validate)(OrganisationValidator_1.getMetaDataValidator), (0, responseHelper_1.catchErrors)(organisation.getMetaData));
 /** Stripe Details Routes **/
-organisationRoutes.post("/add-stripe-details", (0, validator_1.validate)(OrganisationValidator_1.addStripeValidator), AdminMiddleware_1.default, (0, responseHelper_1.catchErrors)(organisation.addStripeDetails));
+/*MCM_STRIPE_MODES_V2*/
+/* Signed-in check first; then the same checks as /api/admin/stripe-modes/keys:
+   the mode comes from the keys' own prefixes, and a mixed or foreign pair is refused. */
+const stripeModesLegacy = new (require("../../controllers/Admin/StripeModesController").StripeModesController)();
+organisationRoutes.post("/add-stripe-details", AdminMiddleware_1.default, (0, validator_1.validate)(OrganisationValidator_1.addStripeValidator), (0, responseHelper_1.catchErrors)(stripeModesLegacy.legacyStripeDetails));
 /** AI Details Routes **/
 organisationRoutes.post("/add-ai-details", (0, validator_1.validate)(OrganisationValidator_1.addAIValidator), AdminMiddleware_1.default, (0, responseHelper_1.catchErrors)(organisation.addAIDetails));
 /** Omni Details Routes **/
@@ -153,7 +157,13 @@ organisationRoutes.post("/add-google-details", (0, validator_1.validate)(Organis
 /** Azure Details Routes **/
 organisationRoutes.post("/add-azure-details", (0, validator_1.validate)(OrganisationValidator_1.addAzureValidator), AdminMiddleware_1.default, (0, responseHelper_1.catchErrors)(organisation.addAzureDetails));
 /** Telnyx Details Routes **/
-organisationRoutes.post("/add-telnyx-details", (0, validator_1.validate)(OrganisationValidator_1.addTelnyxValidator), AdminMiddleware_1.default, (0, responseHelper_1.catchErrors)(organisation.addTelnyxDetails));
+/*MCM_ORG_TELNYX_V1*/
+/* Fax settings: signed-in check first, then the form. A save keeps what is not
+   sent; status and check never answer with a secret. */
+const orgTelnyxController = new (require("../../controllers/Admin/OrgTelnyxController").OrgTelnyxController)();
+organisationRoutes.post("/add-telnyx-details", AdminMiddleware_1.default, (0, validator_1.validate)(OrganisationValidator_1.addTelnyxValidator), (0, responseHelper_1.catchErrors)(orgTelnyxController.save));
+organisationRoutes.post("/telnyx-status", AdminMiddleware_1.default, (0, validator_1.validate)(OrganisationValidator_1.telnyxOrganisationValidator), (0, responseHelper_1.catchErrors)(orgTelnyxController.status));
+organisationRoutes.post("/telnyx-check", AdminMiddleware_1.default, (0, validator_1.validate)(OrganisationValidator_1.telnyxOrganisationValidator), (0, responseHelper_1.catchErrors)(orgTelnyxController.check));
 /** HubSpot Details Routes **/
 organisationRoutes.post("/add-hubspot-details", (0, validator_1.validate)(OrganisationValidator_1.addHubspotValidator), AdminMiddleware_1.default, (0, responseHelper_1.catchErrors)(organisation.addHubspotDetails));
 /** Zoho Details Routes **/
@@ -167,3 +177,5 @@ organisationRoutes.post("/add-zenddesk-details", (0, validator_1.validate)(Organ
 /** Salesforce Details Routes **/
 organisationRoutes.post("/add-salesforce-details", (0, validator_1.validate)(OrganisationValidator_1.addSalesforceValidator), AdminMiddleware_1.default, (0, responseHelper_1.catchErrors)(organisation.addSalesforceDetails));
 exports.default = organisationRoutes;
+/*MCM_ORG_TELNYX_CUT 023153d0f5a7*/
+/*MCM_STRIPE_MODES_CUT 10525fd4a43f*/

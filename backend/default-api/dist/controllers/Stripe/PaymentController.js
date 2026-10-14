@@ -327,9 +327,8 @@ class PaymentController extends BaseController_1.default {
             const resolvedCustomerId = String(customerId !== null && customerId !== void 0 ? customerId : "").trim();
             if (!resolvedCustomerId)
                 return null;
-            return Company_1.default.findOne({
-                where: { stripe_token: resolvedCustomerId },
-            });
+            /*MCM_STRIPE_MODES_V2*/
+            return require("../../helpers/stripeModeStore").findCompanyByCustomer(Company_1.default, resolvedCustomerId);
         });
     }
     resolveStripePaymentContext(paymentIntentId) {
@@ -2323,9 +2322,7 @@ class PaymentController extends BaseController_1.default {
                                     console.error(`Unable to retrieve payment method for failed payment_intent ${String((_63 = paymentIntent === null || paymentIntent === void 0 ? void 0 : paymentIntent.id) !== null && _63 !== void 0 ? _63 : "").trim()}:`, error === null || error === void 0 ? void 0 : error.message);
                                 }
                             }
-                            const company = yield Company_1.default.findOne({
-                                where: { stripe_token: customerId }
-                            });
+                            const company = /*MCM_STRIPE_MODES_V2*/ yield require("../../helpers/stripeModeStore").findCompanyByCustomer(Company_1.default, customerId);
                             const user = yield User_1.default.findOne({
                                 where: { uuid: user_uuid }
                             });
@@ -2660,9 +2657,7 @@ class PaymentController extends BaseController_1.default {
                             const paymentMethodDetail = yield stripe.paymentMethods.retrieve(paymentMethodId);
                             const last4 = paymentMethodDetail.card.last4;
                             const brand = paymentMethodDetail.card.brand;
-                            const company = yield Company_1.default.findOne({
-                                where: { stripe_token: customerId }
-                            });
+                            const company = /*MCM_STRIPE_MODES_V2*/ yield require("../../helpers/stripeModeStore").findCompanyByCustomer(Company_1.default, customerId);
                             let user;
                             if (user_uuid) {
                                 user = yield User_1.default.findOne({
@@ -3473,7 +3468,7 @@ class PaymentController extends BaseController_1.default {
                             const paymentMethodDetail = yield stripe.paymentMethods.retrieve(paymentMethodId);
                             const last4 = paymentMethodDetail.card.last4;
                             const brand = paymentMethodDetail.card.brand;
-                            const company = yield Company_1.default.findOne({ where: { stripe_token: customerId } });
+                            const company = /*MCM_STRIPE_MODES_V2*/ yield require("../../helpers/stripeModeStore").findCompanyByCustomer(Company_1.default, customerId);
                             const user = yield User_1.default.findOne({ where: { company_uuid: company.uuid } });
                             yield Billing_1.default.create({
                                 bill_no: yield CommonHelper_1.default.generateUniqueTimeString(),
@@ -4028,3 +4023,4 @@ class PaymentController extends BaseController_1.default {
 }
 exports.default = PaymentController;
 /*MCM_NUMBERS_ROUND3_CUT ddf3913f18a2*/
+/*MCM_STRIPE_MODES_CUT 10525fd4a43f*/
