@@ -150,8 +150,7 @@ So:
 | | `stripe_test_keys`, `stripe_live_keys` TEXT | encrypted JSON `{account_name, publish_key, secret_key, webhook_secret, account_id, saved_at, saved_by}` |
 | `companies` | `stripe_mode` VARCHAR(4) | the company's mode; NULL follows the organisation's default |
 | | `stripe_customer_test`, `stripe_customer_live` VARCHAR(100) | the customer kept for the mode the company is NOT in |
-| `cards` | `stripe_mode` VARCHAR(4) | the mode the card was saved in |
-| `stripe_parked_cards` (new) | same columns as `cards` + `parked_mode`, `parked_at` | cards of the mode the company is not in |
+| `stripe_parked_cards` (new) | same columns as `cards` + `parked_mode`, `parked_at` | cards of the mode the company is not in; `cards` itself is not changed, so its 38 uses read only the company's current cards |
 | `stripe_mode_audit` (new) | | every key save, default change and company switch, and every refusal. Never a key value. |
 
 ## How a request gets the right keys
