@@ -1,0 +1,84 @@
+# 695.mycountrymobile.com - the React app, served as static files.
+server {
+    server_name 695.mycountrymobile.com;
+
+    root /home/695-web/dist;
+    index index.html;
+
+    # Cloudflare sits in front; use the real client IP for logs and any allowlist.
+    real_ip_header CF-Connecting-IP;
+
+    access_log /var/log/nginx/695-web.access.log;
+    error_log  /var/log/nginx/695-web.error.log;
+
+    # Hashed assets never change under the same name.
+    # Captain talks to its own backend over a same-origin path.
+    location = /captain-api/widget.html {
+        proxy_pass http://127.0.0.1:4502/widget.html;
+    }
+    location ^~ /captain-api/ {
+        proxy_pass http://127.0.0.1:4502/;
+        proxy_http_version 1.1;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 300s;
+    }
+
+    location /assets/ {
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+        try_files $uri =404;
+    }
+
+    # Private billing prototype (14 Oct 2026): owner's IP only, everyone else gets 404.
+    # File lives outside dist/ so release deploys don't remove it.
+    location = /billing-prototype.html {
+        allow 103.158.49.98;
+        deny  all;
+        error_page 403 =404 /__prototype_hidden;
+        root /var/www/prototypes;
+        add_header Cache-Control "no-store, private" always;
+        add_header X-Robots-Tag "noindex, nofollow" always;
+    }
+    location = /__prototype_hidden {
+        internal;
+        return 404;
+    }
+
+    # Single-page app: unknown paths are routes, not missing files.
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    location = /index.html {
+        add_header Cache-Control "no-store";
+    }
+
+    gzip on;
+    gzip_types text/css application/javascript application/json image/svg+xml;
+    gzip_min_length 1024;
+
+    listen [::]:443 ssl; # managed by Certbot
+    listen 443 ssl; # managed by Certbot
+    ssl_certificate /etc/letsencrypt/live/695.mycountrymobile.com/fullchain.pem; # managed by Certbot
+    ssl_certificate_key /etc/letsencrypt/live/695.mycountrymobile.com/privkey.pem; # managed by Certbot
+    include /etc/letsencrypt/options-ssl-nginx.conf; # managed by Certbot
+    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem; # managed by Certbot
+
+}
+
+server {
+    if ($host = 695.mycountrymobile.com) {
+        return 301 https://$host$request_uri;
+    } # managed by Certbot
+
+
+    listen 80;
+    listen [::]:80;
+    server_name 695.mycountrymobile.com;
+    return 404; # managed by Certbot
+
+
+}
