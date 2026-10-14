@@ -122,3 +122,85 @@ Nothing is deleted, so switching back restores the previous customers and cards 
 ## Webhook events to enable (both modes)
 
 `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_intent.amount_capturable_updated`, `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `charge.refunded`, `charge.dispute.created`, `charge.dispute.updated`, `charge.dispute.closed`, `charge.dispute.funds_withdrawn`, `charge.dispute.funds_reinstated`.
+
+---
+
+# Version 2, 14 Oct 2026: the mode is per COMPANY
+
+The owner's decision of 14 Oct 2026 replaces the per-organisation switch above:
+
+> The super admin shall be able to switch the domain to test/live, also select whether new users shall be moved to test or live or existing as well, but for clarity and control we can showcase tags to the companies, as well as a separated well named tab under Settings module, so that the super admin can check and control which companies shall be on test/live.
+
+So:
+
+- **The organisation keeps both key sets** (test and live) and a **default mode**, which is the mode a NEW company starts in.
+- **Each company has its own mode.** The super admin sets it company by company, or many at once, from a Settings tab named **Payment mode (Stripe)**. Every company carries a Test or Live tag on the Companies list.
+- **Changing the organisation's default** asks one question: new companies only, or existing companies as well.
+
+## What stays the same from version 1
+
+- The key checks on save (prefixes, same account, Stripe's own answer), the encrypted sets, the audit table, the password + typed confirmation + reason for anything that touches live money, and the webhook events list.
+- The four existing `website_settings` columns stay. They now always hold the DEFAULT mode's set, so `get-meta-data` (the sign-up page, which has no company yet) and anything not yet mode-aware keep working.
+
+## Storage (additive; nothing renamed or dropped)
+
+| Table | New column | Meaning |
+|---|---|---|
+| `website_settings` | `stripe_default_mode` VARCHAR(4) | `test`, `live` or NULL (NULL: read the mode from the active publishable key) |
+| | `stripe_test_keys`, `stripe_live_keys` TEXT | encrypted JSON `{account_name, publish_key, secret_key, webhook_secret, account_id, saved_at, saved_by}` |
+| `companies` | `stripe_mode` VARCHAR(4) | the company's mode; NULL follows the organisation's default |
+| | `stripe_customer_test`, `stripe_customer_live` VARCHAR(100) | the customer kept for the mode the company is NOT in |
+| `cards` | `stripe_mode` VARCHAR(4) | the mode the card was saved in |
+| `stripe_parked_cards` (new) | same columns as `cards` + `parked_mode`, `parked_at` | cards of the mode the company is not in |
+| `stripe_mode_audit` (new) | | every key save, default change and company switch, and every refusal. Never a key value. |
+
+## How a request gets the right keys
+
+`CommonHelper.getStripeDetails(company_uuid, website_uuid)` (24 call sites, plus 38 more through stripeHelper) picks the set by:
+
+1. the mode of the webhook event being handled (see below), if any;
+2. else the company's `stripe_mode`;
+3. else the organisation's `stripe_default_mode`;
+
+and returns that mode's set. When the organisation has no saved set for that mode yet, it returns the four active columns, but only if they are of that same mode; otherwise it returns nothing, so no request ever uses keys of the other mode. A company uuid now wins over a website uuid: the tax helpers pass both.
+
+## Switching a company
+
+The switch runs in one transaction per company:
+
+- `stripe_token` goes to `stripe_customer_<from>`, and `stripe_customer_<to>` comes back into `stripe_token` (empty: a customer is made on the next payment, as today);
+- its cards move to `stripe_parked_cards`, and that mode's parked cards come back;
+- `stripe_mode` is set and an audit row is written.
+
+Nothing is deleted. Switching back gives the company exactly the customer and cards it had.
+
+**Refused, with the reason:**
+
+- the target mode has no complete, checked key set;
+- Stripe reports a payment of the company's current customer still in progress: a PaymentIntent that is `processing`, `requires_action`, `requires_capture` or `requires_confirmation`, or an open Checkout session. The server's own billing table cannot say this (it records outcomes only), so the switch asks Stripe.
+
+**Warned, before the switch:**
+
+- users with automatic top-up on, whose company has no card in the target mode (the top-up job reports a failure until a card is added);
+- extra storage bought, with no card in the target mode (the storage job removes extra storage after its 7-day grace if no card is found).
+
+## The webhook, for both modes
+
+One URL is registered in each Stripe mode, each with its own signing secret, both stored. A small step in front of the handler reads `livemode` from the event and runs the handler with that mode's keys: the signature is checked against that mode's secret, and every Stripe call made while handling the event uses that mode. A test payment that completes after its company moved to live is recorded with the test keys.
+
+**The webhook's customer lookups** (by `stripe_token`) also look in `stripe_customer_test` and `stripe_customer_live`. A write of an event's customer into `stripe_token` for a company now in the other mode goes to `stripe_customer_<event mode>` instead (a model hook), so a late event can never put the wrong mode's customer back.
+
+## What the browser sees
+
+- The back office:
+  - Organisations › Stripe settings: both sets, each checked, with setup links, and the default mode with its question.
+  - Settings › Payment mode (Stripe): every company with its tag, filters, switch one or many, the warnings, and the history.
+  - Companies list: a Test or Live tag per row.
+- The customer portal: `GET /api/user/info` adds `company_info.stripe_mode` and the company's own `stripe_publish_key` (never a secret). The portal re-creates Stripe Elements with that key and shows a TEST MODE banner while the company is in test.
+
+## Delivery
+
+1. Fax settings (`apply-org-telnyx.sh`): done first.
+2. `apply-stripe-modes.sh` (marker `MCM_STRIPE_MODES_V2`). It adds the columns and tables, then the code. Report-only runs on a copy with tests; `--apply` puts everything back by itself if a check fails. Before switching anything to live, run the go-live checklist: https://docs.stripe.com/get-started/checklist/go-live
+3. The back-office screens.
+4. The customer portal: the company's own key and the TEST MODE banner.
