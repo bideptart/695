@@ -13,7 +13,9 @@ export const StatusCell = ({ row }: { row: Row }) => {
   const status = statusWords(row);
   const period = status.kind === "expired" ? periodOf(row) : null;
   const overdue = period && period.days !== null && period.days < 0 ? `, ${-period.days} ${period.days === -1 ? "day" : "days"} overdue` : "";
-  return (
+  /* The company's Stripe mode, when the server says it (apply-stripe-modes.sh): Test or Live. */
+  const mode = row.stripe_mode === "live" || row.stripe_mode === "test" ? row.stripe_mode : null;
+  const statusPill = (
     /* Below 1536 px a long word ("Registration pending") takes two lines in its pill, so the table fits a laptop. */
     <span
       className="inline-flex max-w-[6.75rem] min-[1536px]:max-w-full [&>span]:rounded-[10px] [&>span>span]:whitespace-normal [&>span>span]:leading-[14px] min-[1536px]:[&>span>span]:whitespace-nowrap"
@@ -23,6 +25,17 @@ export const StatusCell = ({ row }: { row: Row }) => {
       <Pill tone={status.tone} title={`${status.title}${overdue}`}>
         {status.word}
       </Pill>
+    </span>
+  );
+  if (!mode) return statusPill;
+  return (
+    <span className="inline-flex flex-col items-start gap-1">
+      {statusPill}
+      <span data-testid="company-stripe-mode" data-mode={mode}>
+        <Pill tone={mode === "live" ? "green" : "amber"} dense title={mode === "live" ? "Pays with Stripe live keys: real money" : "Pays with Stripe test keys: test cards, no real money"}>
+          {mode === "live" ? "Live" : "Test"}
+        </Pill>
+      </span>
     </span>
   );
 };

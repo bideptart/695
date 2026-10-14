@@ -28,18 +28,11 @@ import { RATE_CARD_FILTER_FIELDS } from "@/constants";
 import AddOrganisationDrawer from "./addOrganisation";
 import AddDomainDrawer from "./addDomainDrawer";
 import AddEmailDetailsDrawer from "./addEmailDetailsDrawer";
-import AddStripeDetailsDrawer from "./addStripeDetailsDrawer";
+import StripeSettingsDrawer from "../PaymentModes/StripeSettingsDrawer";
 import FaxSettingsDrawer from "./FaxSettingsDrawer";
 import { OrganisationList, toggleOrganisationStatus } from "./actions";
 import { Check, CreditCard, Eye, Printer } from "lucide-react";
 
-const hasStripeDetails = (props: any) =>
-    Boolean(
-        props?.stripe_publish_key?.toString()?.trim() ||
-        props?.stripe_secret_key?.toString()?.trim() ||
-        props?.stripe_webhook_secret?.toString()?.trim() ||
-        props?.stripe_account_name?.toString()?.trim()
-    );
 
 const OrganisationListing: FC = () => {
     const queryClient = useQueryClient();
@@ -134,8 +127,7 @@ const OrganisationListing: FC = () => {
         },
     });
 
-    const optionsAssigned = (props) => {
-        const isStripeDetailsAdded = hasStripeDetails(props);
+    const optionsAssigned = () => {
         const options = [
             {
                 id: 0,
@@ -169,12 +161,12 @@ const OrganisationListing: FC = () => {
                     handleAddDomain(props);
                 },
             },
-            /* The Stripe form only lived on /upsert-organisation-setting, which
-               no menu links to, so a site's payment keys could not be reached
-               from here. Same drawer, same save. */
+            /* Stripe: the test keys and the live keys, each checked with Stripe,
+               and the mode new companies start in. (On a server without the
+               update, the old single-set form.) */
             {
                 id: 7,
-                name: isStripeDetailsAdded ? "Update Stripe Details" : "Add Stripe Details",
+                name: "Stripe settings (test / live)",
                 value: "stripe-details",
                 icon: <CreditCard className="size-[19px]" />,
                 cb: (props) => {
@@ -280,10 +272,12 @@ const OrganisationListing: FC = () => {
         dispatch(
             setOpenDrawer({
                 content: (
-                    <AddStripeDetailsDrawer
+                    <StripeSettingsDrawer
+                        key={props?.uuid}
                         drawerConfig={{
-                            title: hasStripeDetails(props) ? "Update Stripe Details" : "Add Stripe Details",
-                            width: "30%",
+                            title: "Stripe settings (test and live)",
+                            width: "min(calc(100vw - 1rem), max(40%, 36rem))",
+                            closeOnEsc: true,
                         }}
                         initialData={props}
                     />
@@ -383,7 +377,7 @@ const OrganisationListing: FC = () => {
                                 icon={
                                     <Icon name="MenuDots" className="rotate-90 w-4 h-4 ml-auto" />
                                 }
-                                options={optionsAssigned(props)}
+                                options={optionsAssigned()}
                                 isActionDropdown={true}
                                 rowData={props}
                             />

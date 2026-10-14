@@ -1,5 +1,5 @@
 import type { Page, Route } from "@playwright/test";
-import { orgSettingsMock, type TelnyxCheckScenario } from "./org-settings-mock";
+import { orgSettingsMock, type StripeModeOptions, type TelnyxCheckScenario } from "./org-settings-mock";
 import { companyLogs, dashboardAnswer, type DashboardScenario } from "./dashboard-mock";
 import { COMPANY_EXTRAS, MEMBERS, memberPage } from "./company-mock";
 import { companyPagesAnswer } from "./company-pages-mock";
@@ -1089,6 +1089,10 @@ export type MockOptions = {
   telnyxCheck?: TelnyxCheckScenario;
   /** The server has no TELNYX_PUBLIC_KEY of its own. */
   noServerTelnyxKey?: boolean;
+  /** Stripe test / live (e2e/support/org-settings-mock.ts): companies with a payment in progress, live keys already saved. */
+  stripe?: StripeModeOptions;
+  /** The companies list carries each company's Stripe mode, as the patched server's does. */
+  stripeModeTags?: boolean;
   /** Decide a refusal request by request: answer one to refuse it. */
   refuseIf?: (call: { path: string; method: string; body: Json | null }) => Refusal | null | undefined;
 };
@@ -1161,7 +1165,7 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
     world.stock = [];
   }
   const bare = Boolean(options.serverWithoutAdditions);
-  const orgSettings = orgSettingsMock({ bare, telnyxCheck: options.telnyxCheck, serverPublicKey: !options.noServerTelnyxKey });
+  const orgSettings = orgSettingsMock({ bare, telnyxCheck: options.telnyxCheck, serverPublicKey: !options.noServerTelnyxKey, companies: () => world.companies, stripe: options.stripe });
   const unread = new Set<string>(options.couldNotRead || []);
 
   const planRow = (row: Json): Json => {
@@ -1363,6 +1367,7 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
         const { search, page: pageNo, limit } = asked(body, query);
         let rows = world.companies;
         if (search) rows = rows.filter((row) => String(row.name).toLowerCase().includes(search));
+        if (options.stripeModeTags) rows = rows.map((row) => ({ ...row, stripe_mode: orgSettings.stripeModeOf(String(row.uuid)) }));
         return json(
           listOf(paged(rows, pageNo, limit), {
             total: rows.length,

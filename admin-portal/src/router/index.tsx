@@ -41,6 +41,7 @@ import DIDPackage from "@/components/DIDNumber/DIDPackageList";
 import DIDInventory from "@/components/DIDInventory";
 /* Fax lines: every fax line on the platform, read-only (components/FaxLines). */
 import FaxLines from "@/components/FaxLines";
+import PaymentModes from "@/components/PaymentModes";
 import DIDCountry from "@/components/DIDCountry";
 import CustomPlanRequest from "@/components/CustomPlanRequest";
 import AiStatistics from "@/components/AiStatistics";
@@ -143,6 +144,11 @@ export const router = createBrowserRouter([
       {
         path: "/fax-lines",
         element: <FaxLines />,
+      },
+      /* Settings › Payment mode (Stripe): which companies pay in test, which in live. */
+      {
+        path: "/payment-modes",
+        element: <PaymentModes />,
       },
       {
         path: "/did-package-list",
