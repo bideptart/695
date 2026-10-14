@@ -1,4 +1,5 @@
 import type { Page, Route } from "@playwright/test";
+import { orgSettingsMock, type TelnyxCheckScenario } from "./org-settings-mock";
 import { companyLogs, dashboardAnswer, type DashboardScenario } from "./dashboard-mock";
 import { COMPANY_EXTRAS, MEMBERS, memberPage } from "./company-mock";
 import { companyPagesAnswer } from "./company-pages-mock";
@@ -85,8 +86,8 @@ const opsOk = (data: unknown, message = "Saved"): Json => ({ success: true, mess
 /* The organisation list masks the publishable key to its last 8 characters
    (OrganisationController); a site with no keys has them empty or null. */
 export const ORGANISATIONS: Json[] = [
-  { uuid: "e2e-org-with-stripe", created_at: "2026-09-01T10:00:00.000Z", domain: "mycountrymobile.com", sub_domain: "695.mycountrymobile.com", source_name: "695", status: 1, stripe_account_name: "695 Test", stripe_publish_key: "ab12cd34", stripe_secret_key: "ef56gh78", stripe_webhook_secret: "ij90kl12" },
-  { uuid: "e2e-org-no-stripe", created_at: "2026-09-02T10:00:00.000Z", domain: "example.test", sub_domain: "new.example.test", source_name: "new", status: 1, stripe_account_name: null, stripe_publish_key: "", stripe_secret_key: "", stripe_webhook_secret: "" },
+  { uuid: "e2e-org-with-stripe", created_at: "2026-09-01T10:00:00.000Z", domain: "mycountrymobile.com", sub_domain: "695.mycountrymobile.com", source_name: "695", status: 1, api_url: "https://695api.example.test", stripe_account_name: "695 Test", stripe_publish_key: "ab12cd34", stripe_secret_key: "ef56gh78", stripe_webhook_secret: "ij90kl12", telnyx_details: { telnyx_api_key: "***Key1234", telnyx_fax_connection_id: "1293384261075731499" } },
+  { uuid: "e2e-org-no-stripe", created_at: "2026-09-02T10:00:00.000Z", domain: "example.test", sub_domain: "new.example.test", source_name: "new", status: 1, api_url: "https://new-api.example.test", stripe_account_name: null, stripe_publish_key: "", stripe_secret_key: "", stripe_webhook_secret: "", telnyx_details: null },
 ];
 
 /* =============================================================================
@@ -1084,6 +1085,10 @@ export type MockOptions = {
   companyLogs?: "real";
   /** Replace a company's users (POST admin/company/member/list), by company uuid. */
   members?: Record<string, Json[]>;
+  /** What "Check with Telnyx" finds (e2e/support/org-settings-mock.ts). Default: everything matches. */
+  telnyxCheck?: TelnyxCheckScenario;
+  /** The server has no TELNYX_PUBLIC_KEY of its own. */
+  noServerTelnyxKey?: boolean;
   /** Decide a refusal request by request: answer one to refuse it. */
   refuseIf?: (call: { path: string; method: string; body: Json | null }) => Refusal | null | undefined;
 };
@@ -1156,6 +1161,7 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
     world.stock = [];
   }
   const bare = Boolean(options.serverWithoutAdditions);
+  const orgSettings = orgSettingsMock({ bare, telnyxCheck: options.telnyxCheck, serverPublicKey: !options.noServerTelnyxKey });
   const unread = new Set<string>(options.couldNotRead || []);
 
   const planRow = (row: Json): Json => {
@@ -1509,6 +1515,9 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
       }
 
       /* -------------------------------------------------------- organisations */
+      const orgSetting = orgSettings(method, path, body);
+      if (orgSetting === "not-found") return notFound();
+      if (orgSetting) return json(orgSetting.body, orgSetting.status);
       if (is("POST", "admin/organisation/list")) return json(listOf(clone(ORGANISATIONS)));
       if (is("POST", "admin/organisation/add-stripe-details")) return json({ success: true, data: { message: "Stripe details added successfully." } });
 

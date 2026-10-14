@@ -29,8 +29,9 @@ import AddOrganisationDrawer from "./addOrganisation";
 import AddDomainDrawer from "./addDomainDrawer";
 import AddEmailDetailsDrawer from "./addEmailDetailsDrawer";
 import AddStripeDetailsDrawer from "./addStripeDetailsDrawer";
+import FaxSettingsDrawer from "./FaxSettingsDrawer";
 import { OrganisationList, toggleOrganisationStatus } from "./actions";
-import { Check, CreditCard, Eye } from "lucide-react";
+import { Check, CreditCard, Eye, Printer } from "lucide-react";
 
 const hasStripeDetails = (props: any) =>
     Boolean(
@@ -180,6 +181,17 @@ const OrganisationListing: FC = () => {
                     handleOpenStripeDetails(props);
                 },
             },
+            /* Fax and fax numbers: the organisation's Telnyx key, Fax Application,
+               webhook public key and webhook addresses, with a check against Telnyx. */
+            {
+                id: 8,
+                name: "Fax settings (Telnyx)",
+                value: "fax-settings",
+                icon: <Printer className="size-[18px]" />,
+                cb: (props) => {
+                    handleOpenFaxSettings(props);
+                },
+            },
             // {
             //     id: 2,
             //     name: "Delete",
@@ -272,6 +284,25 @@ const OrganisationListing: FC = () => {
                         drawerConfig={{
                             title: hasStripeDetails(props) ? "Update Stripe Details" : "Add Stripe Details",
                             width: "30%",
+                        }}
+                        initialData={props}
+                    />
+                ),
+                header: true,
+            })
+        );
+    }
+
+    const handleOpenFaxSettings = (props: any) => {
+        dispatch(
+            setOpenDrawer({
+                content: (
+                    <FaxSettingsDrawer
+                        key={props?.uuid}
+                        drawerConfig={{
+                            title: "Fax settings (Telnyx)",
+                            width: "min(calc(100vw - 1rem), max(36%, 34rem))",
+                            closeOnEsc: true,
                         }}
                         initialData={props}
                     />
