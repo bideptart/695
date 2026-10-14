@@ -1,4 +1,4 @@
-import { createContext, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 // import { getEnv } from '@/lib/utils';
 import { getMainSiteInfo } from '@/services/api';
 import ServerMaintenance from '@/components/custom/server-maintenance';
@@ -6,6 +6,8 @@ import { getEnv } from '@/lib/utils';
 import FullPageLoader from '@/components/custom/full-page-loader';
 import { loadStripe } from '@stripe/stripe-js';
 import { Elements } from '@stripe/react-stripe-js';
+import { SESSION_NAME } from '@/lib/utils';
+import { chooseStripeKey, useCompanyStripe } from '@/lib/company-stripe';
 
 const NO_ORGANIZATION_PATH = '/no-organization';
 
@@ -103,13 +105,26 @@ export const OrganizationProvider = ({ children }: { children: ReactNode }) => {
   const [error, setError] = useState<Error | null>(null);
   const [isNoOrgPage, setIsNoOrgPage] = useState(false);
 
-  /* An unknown *.mycountrymobile.com host falls back to the live organisation,
-     so a missing dev-local row would hand localhost the live Stripe key and a
-     card add would be a real charge. Refuse it rather than fail quietly. */
-  const rawStripeKey =
+  /* The organisation's key, or - once the signed-in record has said so - the
+     company's own (per-company Stripe modes, lib/company-stripe). A signed-in
+     tab waits a moment for that record rather than loading the wrong mode. */
+  const orgStripeKey =
     typeof mainSiteInfo?.stripe_publish_key === 'string'
       ? mainSiteInfo.stripe_publish_key.trim()
       : '';
+  const companyStripe = useCompanyStripe();
+  const signedIn = typeof window !== 'undefined' && Boolean(window.localStorage.getItem(SESSION_NAME));
+  const [waitedTooLong, setWaitedTooLong] = useState(false);
+  useEffect(() => {
+    if (!signedIn || companyStripe.status === 'known') return undefined;
+    const timer = window.setTimeout(() => setWaitedTooLong(true), 8000);
+    return () => window.clearTimeout(timer);
+  }, [signedIn, companyStripe.status]);
+  const rawStripeKey = chooseStripeKey({ orgKey: orgStripeKey, company: companyStripe, signedIn, waitedTooLong }) ?? '';
+
+  /* An unknown *.mycountrymobile.com host falls back to the live organisation,
+     so a missing dev-local row would hand localhost the live Stripe key and a
+     card add would be a real charge. Refuse it rather than fail quietly. */
   const onLocalhost =
     typeof window !== 'undefined' &&
     ['localhost', '127.0.0.1', '0.0.0.0', '::1', '[::1]'].includes(window.location.hostname);
@@ -119,7 +134,14 @@ export const OrganizationProvider = ({ children }: { children: ReactNode }) => {
         'The dev-local organisation is missing, so the lookup fell back to production.',
     );
   }
-  const stripePublishableKey = onLocalhost && rawStripeKey.startsWith('pk_live_') ? '' : rawStripeKey;
+  const wantedStripeKey = onLocalhost && rawStripeKey.startsWith('pk_live_') ? '' : rawStripeKey;
+  /* Stripe's Elements takes its Stripe once (from nothing to one); changing it
+     afterwards would mean remounting the whole app, the phone included. So the
+     first key settles for this tab; a company moved between test and live
+     while the tab is open gets its new key at the next page load. */
+  const settledStripeKey = useRef('');
+  if (!settledStripeKey.current && wantedStripeKey) settledStripeKey.current = wantedStripeKey;
+  const stripePublishableKey = settledStripeKey.current;
   const stripePromise = useMemo(
     () => (stripePublishableKey ? loadStripe(stripePublishableKey) : null),
     [stripePublishableKey],
