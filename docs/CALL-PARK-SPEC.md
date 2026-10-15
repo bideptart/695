@@ -516,7 +516,6 @@ Logs: `~/.pm2/logs/socket-api-out.log-20261011`, `esl-manager-out.log-20261011` 
 3. **Park requests have no reply.** A refusal (slot taken, leg not found, owner mismatch, lot full) shows up only as a 12 s "did not confirm Park" in the browser. 5 Oct 10:30 is a real case: `Park: cannot resolve leg … leg=none`.
 4. **`held-calls` is unanswered on 695.** Nothing subscribes to `callcenter.held.calls`, so the Parked strip's held half is always empty. socket-api has logged about 10,000 TIMEOUTs since 11 Oct, roughly 2,000-3,000 a day (8 s each), and every open strip triggers one every 5 s.
 5. **`*70` parks have no timeout and no ring-back, and are not recorded.** A caller parked by feature code stays until someone picks up or they hang up. The lot shows `parked_by` empty, and the loader writes no `call_park_events` row (§h.3).
-13. **Calls the switch placed to the browser cannot be parked.** The leg resolver can only find calls the browser placed itself, or calls that carry an X-cid. Inbound DID calls, internal calls received and inbound queue calls fail with `cannot resolve leg` (§h.1).
 6. **Old pickup rows are still visible.** 20 `*7x` rows from before 2 Oct 13:00 still show in call lists, and a few early picked-up calls keep merged rows with destination `*71`. The `--backfill --apply` step appears not to have been run.
 7. **Slots are not configurable.** 71-79 and a single lot per tenant are fixed. There are no per-tenant settings, no per-slot announcement, and the hold music is the global default.
 8. **Polling, not push.** Each open strip, board or tab sends two NATS requests every 5 s.
@@ -524,6 +523,11 @@ Logs: `~/.pm2/logs/socket-api-out.log-20261011`, `esl-manager-out.log-20261011` 
 10. **Dead or misleading code:** `__nextParkSlot` in CallController.ts (L208-237) and the comment at L87-89 describe round-robin, but auto is lowest-free.
 11. **The source of truth is split.** socket-api's park lock exists only in the live bundle and the kit patch. `/root/UCAAS/mcm-repos/socket-api` does not contain it, so a rebuild from that source would drop the lock.
 12. **Hardcoded ESL credentials.** The dialplan helper's ESL connection details are hardcoded in `call_waiting.py` (stock defaults, localhost-only).
+13. **Calls the switch placed to the browser cannot be parked.** The leg resolver can only find calls the browser placed itself, or calls that carry an X-cid. Inbound DID calls, internal calls received and inbound queue calls fail with `cannot resolve leg` (§h.1).
+14. **The side test misses `_web` legs, and a blind fallback picks a side anyway** (§h.1b). `isLocalLeg` (`CallController.ts` L835-838) matches `/<ext>@` but not `/<ext>_web@`, `_hw` or `_pN`. When neither side matches, L850 returns `callerUniqueId || calledUniqueId`, which can be the other party's leg. On 695 browser legs are almost always named with the bare extension (`_web` in 7 of 879 CDRs), so this rarely triggers here. On a platform whose browser legs are `<ext>_web@`, it triggers on every park (Unified, 15 Oct: the other company's leg was picked and the tenant lock refused it).
+15. **The owner check can accept the wrong leg on an internal call** (§h.1b). It accepts the leg if `sip_from_user`, `dialed_user` or `presence_id` names the asker (L595-612). On an internal call, the caller's leg may carry the callee's `dialed_user` / presence, so a wrongly picked leg can still pass. The result could be a wrong-party park inside one company. Not proven on 695 (no extension-to-extension park was ever tried).
+16. **The owner check is optional.** It runs only when `token_stamped` is set (L595). A message published on `callfsevents` without the flag skips it. Make it mandatory.
+17. **Suffix handling is inconsistent.** `__normalizeUser` (L3020-3023) strips `_web` and `_hw` but not `_pN`; the owner check's `login()` (L599) strips all three. Normalise in one place.
 
 ---
 
@@ -570,12 +574,37 @@ Added 15 Oct 2026, from the same live files as above. `CC` means `/opt/esl-manag
 
 **Plainly:** 695 has the same weakness Unified hit. Park works on 695 only because every real park so far was a call the browser placed itself. A switch-placed browser leg without X-cid is never resolvable.
 
-**Fix** (do this in the port; 695 needs it too):
+**Fix** (do this in the port; 695 needs it too; see also §h.1b for the side test, the blind fallback and the owner check):
 1. On `CHANNEL_CREATE` for **every** leg, index `variable_sip_call_id` (with `@host` stripped) → `Unique-ID`, and also `variable_sip_h_X-cid` → every leg carrying it. Remove entries on `CHANNEL_DESTROY`.
 2. Resolve `sipCallId` against that index first. It gives the browser's own leg directly, with no bridge record or side-guessing needed.
 3. If the index misses (for example after a restart), ask the switch: from `show channels as json`, take rows whose `presence_id` is `<ext>@<domain>` or `<ext>_web@<domain>` (or whose `name` holds the user's contact), and keep the one where `uuid_getvar <uuid> sip_call_id` equals the sent ID.
 4. Keep the ownership check (`sip_from_user` / `dialed_user` / `presence_id`, `CC` L595-612) after resolution.
 5. Simplest browser-side rule: always send the session's **own `Call-ID`** header for park. An X-cid can be shared by the customer leg and the agent leg.
+
+### h.1b The side test, the blind fallback and the owner check (added after the Unified/Acepeak cross-check, 15 Oct)
+
+**Side test** (`CC` L835-838):
+
+```ts
+const isLocalLeg = (channelName) => name.includes(".invalid") || (!!owner && name.includes(`/${owner}@`));
+```
+
+`owner` is normalised by `__normalizeUser` (L3020-3023, strips `_web` and `_hw`, not `_pN`). A browser leg named `sofia/internal/<ext>_web@<domain>` therefore never matches `/<ext>@`. On 695, the browser's own outgoing leg is almost always `sofia/internal/<ext>@<domain>` (`_web` appears in 7 of 879 processed CDRs), so 695 rarely hits this. On Unified every browser leg is `<ext>_web@`.
+
+**Blind fallback** (`CC` L850): when neither side matches, the resolver returns `hit.callerUniqueId || hit.calledUniqueId`, effectively an arbitrary side of the bridge. This is how a park request can land on the other party's leg (on Unified, 15 Oct 11:41, the other company's leg; the tenant lock refused it). Inside one company the tenant lock cannot catch it.
+
+**Owner check caveat** (`CC` L595-612): the leg passes if any of `sip_from_user`, `dialed_user`, `presence_id` or the channel-name user equals the asker (all with `_web|_hw|_pN` stripped, L599). On an internal call the *caller's* leg may carry the callee's `dialed_user` and presence. So a wrongly picked leg can still pass, and the park would move the wrong party. Not proven on 695.
+
+**Owner check is optional:** it runs only `if (data?.token_stamped)` (L595).
+
+**Fix (for 695 and the ports):**
+1. Resolve with the h.1 leg index first.
+2. Then the side test with `/<ext>(_web|_hw|_p\d+)?@`.
+3. Then `.invalid`.
+4. Then **refuse**. Delete the blind fallback.
+5. Make `token_stamped` mandatory (refuse without it).
+6. Judge ownership from the leg's **own** identity: for a leg the browser opened, its `sip_from_user`; for a leg the switch opened towards the browser, its `dialed_user` / contact user. Not from variables that describe the other party.
+7. Normalise suffixes (`_web`, `_hw`, `_pN`) in one helper used everywhere.
 
 ### h.2 Tenant resolution and the tenant lock
 
