@@ -220,13 +220,16 @@ test("NEGATIVE CONTROL 1: counting one plan at a time hands the database seven s
     assert.throws(() => assert.deepEqual(kinds, { "plan counts": 1, "plan overrides": 1 }));
 });
 
-test("1: when the organisation the back office is open for is given, only its companies are counted", async () => {
+test("1: the companies on a plan are counted ACROSS THE PLATFORM - whichever organisation the back office is open for, and whatever its header says", async () => {
     startPlans();
-    const mine = await adminRows({ uuid: STAFF, org_id: ORG });
-    assert.deepEqual(mine.slice(0, 2).map((row) => [row.plan_name, row.companies_count, row.companies_active_count]), [["Standard", 2, 1], ["Pro", 0, 0]]);
-    assert.deepEqual(statements("plan counts").at(-1).replacements.org, ORG);
-    const other = await adminRows({ uuid: STAFF, org_id: OTHER_ORG });
-    assert.deepEqual(other.slice(0, 2).map((row) => [row.plan_name, row.companies_count]), [["Standard", 0], ["Pro", 1]]);
+    const everywhere = (await adminRows()).slice(0, 2).map((row) => [row.plan_name, row.companies_count, row.companies_active_count]);
+    assert.deepEqual(everywhere, [["Standard", 2, 1], ["Pro", 1, 1]]);
+    /* Cobalt, on Pro, is another organisation's company: it is counted for an administrator of either */
+    for (const org of [ORG, OTHER_ORG, "no-such-organisation", "a b", ""]) {
+        const rows = (await call(adminPlans.list, { body: {}, headers: { "x-org-id": org } }, { uuid: STAFF, org_id: org })).body.data.result.rows;
+        assert.deepEqual(rows.slice(0, 2).map((row) => [row.plan_name, row.companies_count, row.companies_active_count]), everywhere, JSON.stringify(org));
+        assert.equal("org" in statements("plan counts").at(-1).replacements, false, "the statement is not handed an organisation");
+    }
     /* a deleted company is on no plan */
     world.bo.companies[0].deleted_at = new Date();
     assert.equal((await adminRows())[0].companies_count, 1);
@@ -363,7 +366,8 @@ const startCompany = () => {
         action({ id: 5, company_uuid: OTHER_COMPANY, action: "funds:add", reason: "theirs" }),
     ];
 };
-const overview = (body = { company_uuid: COMPANY }, auth) => call((req, out) => office.overview(req, out), { body }, auth);
+const withOrg = (org) => (org === undefined ? {} : { "x-org-id": org });
+const overview = (body = { company_uuid: COMPANY }, org) => call((req, out) => office.overview(req, out), { body, headers: withOrg(org) });
 
 test("3: a company's plan at a glance - what it is on, what it holds, what it will be billed next, what is waiting and what administrators did", async () => {
     startCompany();
@@ -389,6 +393,8 @@ test("3: a company's plan at a glance - what it is on, what it holds, what it wi
                 { at: "2026-09-02T08:00:00.000Z", admin: "ops@example.com", action: "status:ACTIVE", detail: "Company activated" },
                 { at: "2026-09-01T08:00:00.000Z", admin: "ops@example.com", action: "status:SUSPENDED", detail: "Company suspended - unpaid" },
             ],
+            /* everything was read */
+            unread: [],
         },
     });
 });
@@ -502,6 +508,37 @@ test("3: a part that cannot be read is null and said in the log; the rest of the
     assert.equal(lines.some((line) => line === "BACK_OFFICE_UNREAD part=company overview: its history reason=gone away"), true);
     assert.equal(lines.some((line) => line === "BACK_OFFICE_UNREAD part=company overview: what it holds reason=held rows unreadable"), true);
     assert.equal(lines.some((line) => line === "BACK_OFFICE_UNREAD part=company overview: its seats reason=seats unreadable"), true);
+    /* AND THE ANSWER SAYS WHICH: the seats feed the plan's part of the bill; the held rows feed both the bill's add-ons and the list of them */
+    assert.deepEqual(out.body.data.unread, ["next_bill.plan_amount", "next_bill.addons", "addons", "history"]);
+});
+
+test("NEGATIVE CONTROL 3: a request that could not be read is not 'nothing is waiting' - `pending_request` is null either way, and `unread` tells them apart", async () => {
+    startCompany();
+    const none = (await overview()).body.data;
+    assert.deepEqual([none.pending_request, none.unread], [null, []], "nothing is waiting");
+    world.bo.requestFail = new Error("request_plans unreadable");
+    const { result: out, lines } = await quiet(() => overview());
+    assert.equal(out.statusCode, 200);
+    assert.deepEqual([out.body.data.pending_request, out.body.data.unread.includes("pending_request")], [null, true], "it is not known whether anything is waiting");
+    assert.equal(lines.some((line) => line === "BACK_OFFICE_UNREAD part=company overview: a request that is waiting reason=request_plans unreadable"), true);
+    /* (the next bill reads the same request, as the renewal does: it could not be worked out either, and says so in its own way) */
+    assert.deepEqual(out.body.data.unread.filter((name) => !name.startsWith("next_bill")), ["pending_request"]);
+    /* the name of the plan asked for, when the request was read and its plan could not be */
+    startCompany();
+    world.requests = [{ uuid: "r-1", company_uuid: COMPANY, plan_uuid: "no-such-plan", action_type: "UPGRADE", duration: "1", next_billing_date: new Date("2026-11-05T00:00:00Z") }];
+    assert.deepEqual((await quiet(() => overview())).result.body.data.pending_request, { type: "UPGRADE", plan_uuid: "no-such-plan", plan_name: null, effective_on: "2026-11-05" }, "a plan that is not there was read: it has no name");
+    /* the last status action unreadable: the status is the stored one, and is named as not fully read */
+    startCompany();
+    world.company.plan_status = "INACTIVE";
+    world.bo.historyFails = null;
+    const db = require(at("config/database.js")).sequelize;
+    const real = db.query;
+    db.query = async (sql, options) => { if (/action LIKE 'status:%'/.test(sql)) throw new Error("gone away"); return real(sql, options); };
+    try {
+        const { result } = await quiet(() => overview());
+        assert.deepEqual([result.body.data.company.status, result.body.data.unread], ["INACTIVE", ["company.status"]]);
+    }
+    finally { db.query = real; }
 });
 
 test("3: a company that is not there is 404, a request that names none is 422 - in the envelope of the company-ops routes", async () => {
@@ -512,10 +549,15 @@ test("3: a company that is not there is 404, a request that names none is 422 - 
     assert.deepEqual([out.statusCode, out.body], [422, { success: false, message: "Say which company: company_uuid." }]);
     assert.deepEqual(world.bo.statements, [], "nothing was read for either");
     /* a company outside the organisation the back office is open for is not found either */
-    out = await overview({ company_uuid: COMPANY }, { uuid: STAFF, org_id: OTHER_ORG });
+    out = await overview({ company_uuid: COMPANY }, OTHER_ORG);
     assert.equal(out.statusCode, 404);
-    out = await overview({ company_uuid: COMPANY }, { uuid: STAFF, org_id: ORG });
+    out = await overview({ company_uuid: COMPANY }, ORG);
     assert.equal(out.statusCode, 200);
+    /* an organisation that is named and cannot be read is refused, and nothing is read for it */
+    world.bo.statements = [];
+    out = await overview({ company_uuid: COMPANY }, "a b");
+    assert.deepEqual([out.statusCode, out.body], [422, { success: false, message: "The organisation named in X-ORG-ID is not an organisation's id." }]);
+    assert.deepEqual(world.bo.statements, []);
 });
 
 /* =============================================================================
@@ -597,16 +639,16 @@ const startLines = () => {
     const used = { [FAX_LINE]: { used: 12, faxes: 3, pages: 14, charged_pages: 2, cost: 0.014 }, [THIRD_LINE]: { used: 1000, faxes: 40, pages: 1300, charged_pages: 300, cost: 2.1 } };
     world.bo.usage = async (data, user) => smsEnvelope("Success", { period: "2026-10", lines: data.lines.map((line) => Object.assign({ line }, used[line] || { used: 0, faxes: 0, pages: 0, charged_pages: 0, cost: 0 }, world.bo.usageExtras || {})) });
 };
-const lines = (body = {}, auth) => call((req, out) => office.faxLines(req, out), { body }, auth);
+const lines = (body = {}, org) => call((req, out) => office.faxLines(req, out), { body, headers: withOrg(org) });
 const ROW_FIELDS = ["uuid", "did_number", "company_uuid", "company_name", "user_uuid", "user_name", "state", "added_on", "released_at", "release_on", "days_left", "licence",
-    "used", "remaining", "faxes", "charged_pages", "cost", "carrier_id_known"];
+    "used", "remaining", "faxes", "charged_pages", "cost", "carrier_id_known", "unread"];
 
 test("4: every fax line on the platform - who holds it, whose it is, the licence behind it, this month's pages, and whether it is live, released or gone", async () => {
     startLines();
     const out = await lines();
     assert.equal(out.statusCode, 200);
     const result = out.body.data.result;
-    assert.deepEqual([out.body.success, out.body.data.message, result.total, result.page, result.limit, result.included_pages], [true, "Success", 6, 1, 25, 1000]);
+    assert.deepEqual([out.body.success, out.body.data.message, result.total, result.page, result.limit, result.included_pages, result.unread], [true, "Success", 6, 1, 25, 1000, []]);
     assert.deepEqual(result.rows.map((row) => [row.did_number, row.company_name, row.user_name, row.state]), [
         [SECOND_LINE, "Acme", null, "live"], [THIRD_LINE, "Bolt", "Sam Stranger", "live"], [FAX_LINE, "Acme", "Ada Admin", "live"],
         ["+12125550103", "Bolt", "Sam Stranger", "released"],
@@ -616,12 +658,13 @@ test("4: every fax line on the platform - who holds it, whose it is, the licence
     assert.deepEqual(result.rows[2], {
         uuid: "did-1", did_number: FAX_LINE, company_uuid: COMPANY, company_name: "Acme", user_uuid: ADMIN, user_name: "Ada Admin",
         state: "live", added_on: "2026-09-01", released_at: null, release_on: null, days_left: null,
-        licence: { status: "ACTIVE", unit_price: 10, ends_at: null },
-        used: 12, remaining: 988, faxes: 3, charged_pages: 2, cost: 0.014, carrier_id_known: true,
+        licence: { status: "ACTIVE", unit_price: 10, ends_at: null, included: false },
+        used: 12, remaining: 988, faxes: 3, charged_pages: 2, cost: 0.014, carrier_id_known: true, unread: [],
     });
     /* the company's second line stands on the licence that has been stopped and is running out; nobody's line; no carrier id on its row */
     assert.deepEqual([result.rows[0].licence, result.rows[0].user_uuid, result.rows[0].carrier_id_known, result.rows[0].used, result.rows[0].remaining],
-        [{ status: "CANCELLED", unit_price: 7.5, ends_at: "2099-01-01" }, null, false, 0, 1000]);
+        [{ status: "CANCELLED", unit_price: 7.5, ends_at: "2099-01-01", included: false }, null, false, 0, 1000]);
+    assert.equal(result.rows.every((row) => row.unread.length === 0), true, "everything was read, for every line");
     /* a line of a company that holds no licence; all of its allowance used */
     assert.deepEqual([result.rows[1].licence, result.rows[1].used, result.rows[1].remaining, result.rows[1].charged_pages, result.rows[1].cost], [null, 1000, 0, 300, 2.1]);
     /* a released line: eleven days into its thirty */
@@ -649,7 +692,10 @@ test("4: the lines are ONE statement - company and person in it - and their numb
     assert.equal(asked.every((one) => one.user.uuid === STAFF), true, "and it is the administrator who asks");
     assert.equal(world.sms.calls.length, 3, "nothing else is asked of the SMS service");
     /* the licences of the companies with live lines, in one read; their live lines in order, in one read */
-    assert.deepEqual(world.bo.modelReads.map((read) => read.model).sort(), ["CompanyAddon", "DIDNumber"]);
+    assert.deepEqual(world.bo.modelReads.filter((read) => read.model !== "AddonPlanOverride").map((read) => read.model).sort(), ["CompanyAddon", "DIDNumber"]);
+    /* whether a plan includes the licence is asked once for each PLAN whose company holds one - Acme's - not once a company and not once a line */
+    const included = world.bo.modelReads.filter((read) => read.model === "AddonPlanOverride");
+    assert.deepEqual(included.map((read) => read.options.where), [{ plan_uuid: PLAN, state: "INCLUDED" }]);
     const held = world.bo.modelReads.find((read) => read.model === "CompanyAddon").options.where;
     assert.deepEqual([[...held.company_uuid].sort(), held.addon_id, held.status], [[COMPANY, OTHER_COMPANY].sort(), "fax", ["ACTIVE", "CANCELLED"]]);
 });
@@ -687,24 +733,29 @@ test("4: the filters and the page are handed to the database as values - a compa
     assert.deepEqual(statements("fax lines").at(-1).replacements, { limit: 2, offset: 2 });
     assert.equal(world.sms.calls.length, 2);
     /* the licence behind a line does not depend on which page it is seen on */
-    assert.deepEqual(out.body.data.result.rows[0].licence, { status: "ACTIVE", unit_price: 10, ends_at: null });
+    assert.deepEqual(out.body.data.result.rows[0].licence, { status: "ACTIVE", unit_price: 10, ends_at: null, included: false });
     out = await lines({ page: 9 });
     assert.deepEqual([out.body.data.result.total, out.body.data.result.rows], [6, []]);
     /* the organisation the back office is open for */
-    out = await lines({}, { uuid: STAFF, org_id: OTHER_ORG });
+    out = await lines({}, OTHER_ORG);
     assert.deepEqual(out.body.data.result.rows.map((row) => row.uuid), ["gone-3"]);
-    out = await lines({}, { uuid: STAFF, org_id: ORG });
+    out = await lines({}, ORG);
     assert.equal(out.body.data.result.total, 5);
 });
 
 test("4: a filter that cannot be read is refused with a sentence, and nothing is read", async () => {
     startLines();
-    for (const [body, message] of [[{ state: "sold" }, "The state must be live, released or gone."], [{ company_uuid: "a b" }, "That is not a company's id."], [{ page: 0 }, "The page and the limit must be whole numbers of 1 or more."], [{ limit: "many" }, "The page and the limit must be whole numbers of 1 or more."]]) {
+    for (const [body, message] of [[{ state: "sold" }, "The state must be live, released or gone."], [{ company_uuid: "a b" }, "That is not a company's id."], [{ page: 0 }, "The page and the limit must be whole numbers of 1 or more."], [{ limit: "many" }, "The page and the limit must be whole numbers of 1 or more."],
+        [{ page: 10001 }, "There is no page that far: the page must be no more than 10000."], [{ page: 1e18 }, "There is no page that far: the page must be no more than 10000."]]) {
         const out = await lines(body);
         assert.deepEqual([out.statusCode, out.body], [422, { success: false, message }], JSON.stringify(body));
     }
     assert.deepEqual(world.bo.statements, []);
     assert.equal(world.sms.calls.length, 0);
+    /* an organisation that is named and cannot be read is refused the same way */
+    const out = await lines({}, "");
+    assert.deepEqual([out.statusCode, out.body], [422, { success: false, message: "The organisation named in X-ORG-ID is not an organisation's id." }]);
+    assert.deepEqual(world.bo.statements, []);
 });
 
 test("4: when the SMS service cannot be asked the list is still answered - the figures null, not 0, everything else there, and one line in the log for each company", async () => {
@@ -715,7 +766,9 @@ test("4: when the SMS service cannot be asked the list is still answered - the f
     const rows = out.body.data.result.rows;
     assert.equal(rows.length, 6);
     for (const row of rows) assert.deepEqual([row.used, row.remaining, row.faxes, row.charged_pages, row.cost], [null, null, null, null, null], row.uuid);
-    assert.deepEqual([rows[2].company_name, rows[2].licence, rows[2].state, out.body.data.result.included_pages], ["Acme", { status: "ACTIVE", unit_price: 10, ends_at: null }, "live", 1000]);
+    assert.deepEqual([rows[2].company_name, rows[2].licence, rows[2].state, out.body.data.result.included_pages], ["Acme", { status: "ACTIVE", unit_price: 10, ends_at: null, included: false }, "live", 1000]);
+    for (const row of rows) assert.deepEqual(row.unread, ["usage"], `${row.uuid}: and the row says the usage was not read`);
+    assert.deepEqual(out.body.data.result.unread, [], "what a line includes WAS read");
     assert.equal(said.length, 3);
     assert.equal(said.every((line) => /^BACK_OFFICE_UNREAD part=fax lines: the usage of company \S+ reason=SMS API is temporarily unavailable #fax\/usage$/.test(line)), true);
 });
@@ -731,6 +784,7 @@ test("4: one company's usage failing does not take another's with it; an answer 
     const { result: out, lines: said } = await quiet(() => lines());
     const rows = out.body.data.result.rows;
     assert.deepEqual(rows.map((row) => [row.uuid, row.used]), [["did-2", null], ["did-3", 1000], ["did-1", null], ["did-4", 0], ["gone-1", null], ["gone-3", null]]);
+    assert.deepEqual(rows.map((row) => row.unread), [["usage"], [], ["usage"], [], ["usage"], ["usage"]]);
     assert.equal(said.length, 2);
     assert.equal(said.some((line) => line.endsWith("reason=the SMS service's answer could not be read")), true);
 });
@@ -752,20 +806,76 @@ test("4: an SMS service that does not answer is waited for no longer than the pa
     assert.equal(patience > 0 && patience <= 10000, true);
 });
 
-test("4: the licences or the allowance being unreadable leaves them null on the rows, and the list answered", async () => {
+test("NEGATIVE CONTROL 4: licences that could not be read are not 'holds none' - `licence` is null either way, and the row's `unread` tells them apart", async () => {
     startLines();
+    /* Bolt holds no fax licence: its live line's licence is null, and that was read */
+    const read = (await lines()).body.data.result.rows;
+    assert.deepEqual([read[1].uuid, read[1].licence, read[1].unread], ["did-3", null, []]);
+    /* the licence rows cannot be read: every LIVE line says so; a released or gone line has no licence to read */
     world.bo.heldFail = new Error("held rows unreadable");
     let { result: out, lines: said } = await quiet(() => lines());
     assert.equal(out.statusCode, 200);
-    assert.equal(out.body.data.result.rows.every((row) => row.licence === null), true);
+    assert.deepEqual(out.body.data.result.rows.map((row) => [row.uuid, row.state, row.licence, row.unread]), [
+        ["did-2", "live", null, ["licence"]], ["did-3", "live", null, ["licence"]], ["did-1", "live", null, ["licence"]],
+        ["did-4", "released", null, []], ["gone-1", "gone", null, []], ["gone-3", "gone", null, []],
+    ]);
     assert.equal(out.body.data.result.rows[2].used, 12);
     assert.deepEqual(said, ["BACK_OFFICE_UNREAD part=fax lines: the licences held reason=held rows unreadable"]);
-    /* an allowance that is not set is not 0: nothing is "remaining" of it */
+    /* the lines' order cannot be read: the same */
+    startLines();
+    world.bo.numbersFail = new Error("numbers unreadable");
+    ({ result: out, lines: said } = await quiet(() => lines()));
+    assert.deepEqual(out.body.data.result.rows.slice(0, 3).map((row) => row.unread), [["licence"], ["licence"], ["licence"]]);
+    /* whether the plan includes the licence cannot be read: the companies on that plan with a licence say so; a company that holds none was not asked about */
+    startLines();
+    world.bo.includedFail = new Error("overrides unreadable");
+    ({ result: out, lines: said } = await quiet(() => lines()));
+    assert.deepEqual(out.body.data.result.rows.slice(0, 3).map((row) => [row.uuid, row.licence, row.unread]), [["did-2", null, ["licence"]], ["did-3", null, []], ["did-1", null, ["licence"]]]);
+    assert.deepEqual(said, [`BACK_OFFICE_UNREAD part=fax lines: whether plan ${PLAN} includes the licence reason=overrides unreadable`]);
+});
+
+test("NEGATIVE CONTROL 4: an allowance that could not be read is not 'not set' - `included_pages` is null either way, and the answer's `unread` tells them apart", async () => {
     startLines();
     world.catalogue = [faxEntry({ grants: null }), otherEntry()];
-    out = await lines();
-    assert.equal(out.body.data.result.included_pages, null);
-    assert.deepEqual([out.body.data.result.rows[2].used, out.body.data.result.rows[2].remaining], [12, null]);
+    let out = await lines();
+    assert.deepEqual([out.body.data.result.included_pages, out.body.data.result.unread], [null, []], "not set: that was read");
+    assert.deepEqual([out.body.data.result.rows[2].used, out.body.data.result.rows[2].remaining], [12, null], "and nothing is 'remaining' of an allowance that is not set");
+    startLines();
+    world.bo.catalogueFail = new Error("catalogue unreadable");
+    const { result, lines: said } = await quiet(() => lines());
+    out = result;
+    assert.equal(out.statusCode, 200);
+    assert.deepEqual([out.body.data.result.included_pages, out.body.data.result.unread], [null, ["included_pages"]], "could not be read");
+    assert.deepEqual(said, ["BACK_OFFICE_UNREAD part=fax lines: the pages a line includes reason=catalogue unreadable"]);
+    assert.equal(out.body.data.result.rows.length, 6, "and the list is answered");
+});
+
+test("4: a licence the company's plan INCLUDES says so and keeps the price it is stored at - it is renewed at nothing, and without the word it read as a licence that costs", async () => {
+    startLines();
+    /* Standard includes fax: Acme's two licences are held at no charge */
+    world.overrides = [instance({ uuid: "o-1", addon_uuid: "addon-fax", plan_uuid: PLAN, state: "INCLUDED", override_price: null })];
+    /* Bolt, on the same plan, holds one too; Cobalt's plan does not include it */
+    world.held.push(heldRow({ uuid: "held-3", company_uuid: OTHER_COMPANY, qty: 1, unit_price: "10.0000", starts_at: "2026-09-10" }));
+    const rows = (await lines()).body.data.result.rows;
+    assert.deepEqual(rows.slice(0, 3).map((row) => [row.uuid, row.licence]), [
+        ["did-2", { status: "CANCELLED", unit_price: 7.5, ends_at: "2099-01-01", included: true }],
+        ["did-3", { status: "ACTIVE", unit_price: 10, ends_at: null, included: true }],
+        ["did-1", { status: "ACTIVE", unit_price: 10, ends_at: null, included: true }],
+    ]);
+    /* one question for the one plan the three lines' companies are on */
+    assert.equal(world.bo.modelReads.filter((read) => read.model === "AddonPlanOverride").length, 1);
+    /* it is the renewal's own answer: the same rows, asked of the renewal, are charged nothing */
+    const renewed = await require(at("helpers/faxLicenceStore.js")).rowsForRenewal(world.held.filter((row) => row.company_uuid === COMPANY).map((row) => row.get()), PLAN);
+    assert.deepEqual(renewed.map((row) => [row.unit_price, row.included_in_plan]), [[0, true], [0, true]]);
+    /* a plan that sells it as an add-on, at its own price or the catalogue's: not included */
+    world.overrides = [instance({ uuid: "o-1", addon_uuid: "addon-fax", plan_uuid: PLAN, state: "ADD_ON", override_price: "7.5000" })];
+    world.bo.modelReads = [];
+    assert.deepEqual((await lines()).body.data.result.rows.slice(0, 3).map((row) => row.licence.included), [false, false, false]);
+    /* a company on another plan is asked about its own plan */
+    world.overrides = [instance({ uuid: "o-2", addon_uuid: "addon-fax", plan_uuid: OTHER_PLAN, state: "INCLUDED", override_price: null })];
+    world.bo.companies[0].plan_uuid = OTHER_PLAN;
+    const mixed = (await lines()).body.data.result.rows;
+    assert.deepEqual(mixed.slice(0, 3).map((row) => [row.company_name, row.licence.included]), [["Acme", false], ["Bolt", true], ["Acme", false]]);
 });
 
 test("NEGATIVE CONTROL 4: whatever else the database's row or the SMS service's answer carries - a document's address, a file name, an address, what a fax said - none of it is in the answer", async () => {
@@ -779,7 +889,7 @@ test("NEGATIVE CONTROL 4: whatever else the database's row or the SMS service's 
     const rows = out.body.data.result.rows;
     assert.equal(rows.length, 6);
     for (const row of rows) assert.deepEqual(Object.keys(row), ROW_FIELDS, row.uuid);
-    assert.deepEqual(Object.keys(out.body.data.result), ["total", "page", "limit", "included_pages", "rows"]);
+    assert.deepEqual(Object.keys(out.body.data.result), ["total", "page", "limit", "included_pages", "rows", "unread"]);
     const said = JSON.stringify(out.body);
     for (const kept of ["pdf", "contract", "JVBERi", "Test St", "Columbus", "43004", "v-in-settings", "+14155550199", "carrier-said", "ada@example.com", "last-fax", "carrier.example", "+14155550188", "A Sender", "Dear Sir", "s3://", "3061122464919586658"]) {
         assert.equal(said.includes(kept), false, kept);
@@ -798,7 +908,7 @@ test("NEGATIVE CONTROL 4: whatever else the database's row or the SMS service's 
  * 5. POST /api/admin/fax/lines/carrier
  * ========================================================================== */
 
-const carrier = (body, auth) => call((req, out) => office.faxLineCarrier(req, out), { body }, auth);
+const carrier = (body, org) => call((req, out) => office.faxLineCarrier(req, out), { body, headers: withOrg(org) });
 const startCarrier = () => {
     startLines();
     world.telnyx.held = [
@@ -859,10 +969,12 @@ test("5: a line that is not there is 404, a request that names none is 422, and 
     assert.deepEqual([out.statusCode, out.body], [422, { success: false, message: "Say which fax line: uuid." }]);
     assert.deepEqual(world.telnyx.lookups, [], "the carrier was asked about none of them");
     /* a line of a company outside the organisation the back office is open for is not found */
-    out = await carrier({ uuid: "did-1" }, { uuid: STAFF, org_id: OTHER_ORG });
+    out = await carrier({ uuid: "did-1" }, OTHER_ORG);
     assert.equal(out.statusCode, 404);
-    out = await carrier({ uuid: "did-1" }, { uuid: STAFF, org_id: ORG });
+    out = await carrier({ uuid: "did-1" }, ORG);
     assert.equal(out.statusCode, 200);
+    out = await carrier({ uuid: "did-1" }, "A".repeat(65));
+    assert.equal(out.statusCode, 422);
 });
 
 /* =============================================================================
@@ -958,7 +1070,10 @@ test("the helpers on the tree are the files of this patch, and the files it edit
     for (const rel of ["routers/Admin/index.js", "controllers/PlanController.js", "controllers/Admin/PlansController.js", "controllers/Admin/AdminAddonController.js", "controllers/Admin/DidController.js"]) {
         const src = fs.readFileSync(at(rel), "utf8");
         assert.equal(src.includes("MCM_BACK_OFFICE_API_V1"), true, rel);
-        assert.match(src, /\/\*MCM_BACK_OFFICE_API_CUT [0-9a-f]{12}\*\/\n$/, rel);
+        /* the stamp, and after it only the stamps of patches that went on
+           later (the Stripe test/live switch, 14 Oct, stamps routers/Admin/
+           index.js under it: MCM_STRIPE_MODES_CUT) - nothing else */
+        assert.match(src, /\/\*MCM_BACK_OFFICE_API_CUT [0-9a-f]{12}\*\/\n(?:\/\*MCM_[A-Z0-9_]+_CUT [0-9a-f]{12}\*\/\n)*$/, rel);
     }
     /* the two files shared with the third round still carry its stamp, under this one */
     for (const rel of ["controllers/PlanController.js", "controllers/Admin/PlansController.js"]) {

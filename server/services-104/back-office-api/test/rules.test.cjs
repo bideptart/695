@@ -115,11 +115,9 @@ test("1: the companies on each plan are counted in ONE grouped statement for the
     const overrides = B.planOverridesStatement(plans);
     assert.match(overrides.sql, /FROM addon_plan_overrides o JOIN addon_catalogue a ON a\.uuid = o\.addon_uuid WHERE o\.plan_uuid IN \(:plans\)$/);
     assert.deepEqual(overrides.replacements, { plans });
-    /* the organisation the back office is open for narrows the count, as a value */
-    const scoped = B.planCountsStatement(plans, "org-1");
-    assert.match(scoped.sql, / AND c\.website_uuid = :org GROUP BY/);
-    assert.deepEqual(scoped.replacements, { plans, org: "org-1" });
-    assert.equal(B.planCountsStatement(plans, "org'; DROP TABLE companies; --").sql, counts.sql, "something that is not an id narrows nothing and is not written anywhere");
+    /* a plan is the platform's: its companies are counted across it, whichever organisation the back office is open for */
+    assert.deepEqual(B.planCountsStatement(plans, "org-1"), counts, "an organisation handed in is not used");
+    assert.equal(/website_uuid|:org/.test(counts.sql), false);
 });
 
 const CELL = { id: "fax", name: "Internet fax", per: "number", state: "ADD_ON", price: 10, setup_fee: 0.79, purchasable: true, reason: null };
@@ -390,7 +388,7 @@ const COMPANY = {
 };
 const NEXT_BILL = { plan_amount: 80, addons: [{ addon_id: "fax", name: "Internet fax", qty: 1, unit_price: 10, amount: 10, included: false }], addons_amount: 10, total: 90 };
 
-test("3: the overview's answer - exactly the six parts, each made of named fields", () => {
+test("3: the overview's answer - exactly the six parts, each made of named fields, and what could not be read", () => {
     const answer = B.overview({
         company: COMPANY, plan: { uuid: "plan-a", plan_name: "Standard", product_line: "BUSINESS", status: "A", features: { secret: true } }, lastStatusAction: null, nextBill: NEXT_BILL,
         held: [{ uuid: "held-1", addon_id: "fax", name: "Internet fax", qty: 1, unit_price: "10.0000", per: "number", status: "ACTIVE", starts_at: "2026-09-01", ends_at: null }],
@@ -403,12 +401,35 @@ test("3: the overview's answer - exactly the six parts, each made of named field
         addons: [{ uuid: "held-1", addon_id: "fax", name: "Internet fax", qty: 1, unit_price: 10, per: "number", status: "ACTIVE", starts_at: "2026-09-01", ends_at: null, included: false }],
         pending_request: null,
         history: [],
+        unread: [],
     });
     /* nothing of the company's row that was not asked for: no database name, no payment customer, no wallet */
     const said = JSON.stringify(answer);
     for (const kept of ["mcm_acme", "cus_x", "12.000", "secret"]) assert.equal(said.includes(kept), false, kept);
     /* the next bill is the tenant's own object, handed on whole */
     assert.equal(answer.next_bill, NEXT_BILL);
+});
+
+test("NEGATIVE CONTROL 3: 'nothing is waiting' and 'it is not known whether anything is waiting' are both null - and only the second is named in `unread`", () => {
+    const base = { company: COMPANY, plan: { uuid: "plan-a", plan_name: "Standard", product_line: "BUSINESS", status: "A" }, lastStatusAction: null, nextBill: NEXT_BILL, held: [], request: null, requestedPlan: null, history: [], seatCost };
+    const read = B.overview(base);
+    const notRead = B.overview(Object.assign({}, base, { failed: ["pending_request"] }));
+    assert.deepEqual([read.pending_request, read.unread], [null, []]);
+    assert.deepEqual([notRead.pending_request, notRead.unread], [null, ["pending_request"]]);
+    /* THE CONTROL: without `unread` the two answers are the same answer */
+    const { unread: a, ...first } = read;
+    const { unread: b, ...second } = notRead;
+    assert.deepEqual(first, second);
+    /* every part that can fail, named in one fixed order whatever order they failed in */
+    assert.deepEqual(B.overview(Object.assign({}, base, { failed: ["history", "pending_request.plan_name", "company.status", "plan", "next_bill.plan_amount", "pending_request"], held: null, history: null,
+        nextBill: { plan_amount: null, addons: null, addons_amount: null, total: null } })).unread, [...B.OVERVIEW_PARTS]);
+    assert.deepEqual([...B.OVERVIEW_PARTS], ["plan", "company.status", "next_bill.plan_amount", "next_bill.addons", "addons", "pending_request", "pending_request.plan_name", "history"]);
+    /* the next bill's add-ons are null ONLY when they could not be read (none held is an empty list): that is named without being told */
+    assert.deepEqual(B.overview(Object.assign({}, base, { nextBill: { plan_amount: 80, addons: null, addons_amount: null, total: null } })).unread, ["next_bill.addons"]);
+    /* a plan amount that is null because no price is set WAS read: there is none, and it is not named */
+    assert.deepEqual(B.overview(Object.assign({}, base, { nextBill: { plan_amount: null, addons: [], addons_amount: 0, total: null } })).unread, []);
+    /* a name that is not a part is not passed on */
+    assert.deepEqual(B.overview(Object.assign({}, base, { failed: ["stripe_token", "pending_request"] })).unread, ["pending_request"]);
 });
 
 test("3: a part that could not be worked out is null in the overview - never 0, never an empty list", () => {
@@ -419,6 +440,7 @@ test("3: a part that could not be worked out is null in the overview - never 0, 
     assert.equal(answer.next_bill, null);
     assert.equal(answer.addons, null);
     assert.equal(answer.history, null);
+    assert.deepEqual(answer.unread, ["next_bill.plan_amount", "next_bill.addons", "addons", "history"], "and each of them is named as not read");
     assert.equal(B.overview({ company: Object.assign({}, COMPANY, { plan_uuid: null }), history: [], held: [], nextBill: NEXT_BILL, seatCost }).plan, null, "a company on no plan");
     /* a company that is switched off, and why */
     assert.equal(B.overview({ company: Object.assign({}, COMPANY, { plan_status: "INACTIVE" }), lastStatusAction: "status:SUSPENDED", seatCost }).company.status, "SUSPENDED");
@@ -444,6 +466,33 @@ test("4: the list is asked with nothing, or with a company, a state, a search, a
         assert.equal(B.faxLinesAsk({ page }).ok, false, `page ${page}`);
         assert.equal(B.faxLinesAsk({ limit: page }).ok, false, `limit ${page}`);
     }
+});
+
+test("NEGATIVE CONTROL 4: a page beyond the ceiling is refused in a sentence - it never becomes an offset for the database to refuse in its own words", () => {
+    assert.equal(B.FAX_LINES_MAX_PAGE, 10000);
+    assert.equal(B.faxLinesAsk({ page: 10000 }).page, 10000, "the last page that is answered");
+    for (const page of [10001, "10001", 1e9, 9007199254740991, 1e21, "99999999999999999999"]) {
+        assert.deepEqual(B.faxLinesAsk({ page }), { ok: false, status: 422, message: "There is no page that far: the page must be no more than 10000." }, String(page));
+    }
+    /* the furthest offset there can be is a figure the database takes */
+    const furthest = B.faxLinesStatements(B.faxLinesAsk({ page: 10000, limit: 200 })).list.replacements;
+    assert.deepEqual([furthest.limit, furthest.offset], [200, 1999800]);
+    assert.equal(Number.isSafeInteger(furthest.offset), true);
+    /* (a limit is not refused for being large: it is cut to the most a page holds) */
+    assert.equal(B.faxLinesAsk({ limit: 1e9 }).limit, 200);
+});
+
+test("the organisation: no header narrows nothing, a key narrows to it, and a header that is there and cannot be read is REFUSED - it used to narrow nothing", () => {
+    assert.deepEqual(B.orgAsk(undefined), { ok: true, org: null });
+    assert.deepEqual(B.orgAsk(null), { ok: true, org: null });
+    assert.deepEqual(B.orgAsk("0rg00000-0000-4000-8000-000000000001"), { ok: true, org: "0rg00000-0000-4000-8000-000000000001" });
+    assert.deepEqual(B.orgAsk("  org_1  "), { ok: true, org: "org_1" });
+    for (const header of ["", "   ", "A".repeat(65), "a b", "a,b", "org-1, org-2", "x' OR '1'='1", "%", "*", ["org-1"], ["org-1", "org-2"], { $ne: null }, 7, true]) {
+        assert.deepEqual(B.orgAsk(header), { ok: false, status: 422, message: "The organisation named in X-ORG-ID is not an organisation's id." }, JSON.stringify(header));
+    }
+    /* THE CONTROL: read the old way, each of those was "no organisation" - and the answer was every organisation's */
+    for (const header of ["", "   ", "A".repeat(65), "a b", "%"]) assert.equal(B.orgOf(header), "", JSON.stringify(header));
+    assert.equal(B.faxLinesStatements(B.faxLinesAsk({}), B.orgOf("a b")).list.sql.includes(":org"), false);
 });
 
 test("4: the filters, the order and the page are the database's work - every value travels as a replacement, none as text in the statement", () => {
@@ -475,7 +524,7 @@ test("4: the filters, the order and the page are the database's work - every val
 test("4: nothing the list reads is a column that holds a document, a file name, an address or what a fax said", () => {
     const { list } = B.faxLinesStatements(B.faxLinesAsk({ search: "a" }));
     const selected = list.sql.slice("SELECT ".length, list.sql.indexOf(" FROM (")).split(",").map((column) => column.trim());
-    assert.deepEqual(selected, ["f.uuid", "f.did_number", "f.company_uuid", "c.name AS company_name", "f.user_uuid", "u.first_name", "u.last_name", "f.state", "f.added_at", "f.released_at", "f.carrier_id"]);
+    assert.deepEqual(selected, ["f.uuid", "f.did_number", "f.company_uuid", "c.name AS company_name", "c.plan_uuid AS company_plan_uuid", "f.user_uuid", "u.first_name", "u.last_name", "f.state", "f.added_at", "f.released_at", "f.carrier_id"]);
     assert.equal(/media|file|document|address|city|postal|settings|forward_call|did_status_response|email|password/i.test(list.sql), false);
 });
 
@@ -491,19 +540,23 @@ const licence = (extra = {}) => Object.assign({ uuid: "held-1", addon_id: "fax",
 test("4: a line's licence - the company's licences matched to its live lines in order, the ones that are staying first", () => {
     const today = "2026-10-02";
     const behind = (lines, rows) => Object.fromEntries(B.licencesFor(lines, rows, faxLicence.capacity, today));
-    assert.deepEqual(behind(["line-1"], [licence()]), { "line-1": { status: "ACTIVE", unit_price: 10, ends_at: null } });
+    assert.deepEqual(behind(["line-1"], [licence()]), { "line-1": { status: "ACTIVE", unit_price: 10, ends_at: null, included: false } });
     /* one row of two licences covers two lines; a third line has none */
     assert.deepEqual(behind(["line-1", "line-2", "line-3"], [licence({ qty: 2 })]), {
-        "line-1": { status: "ACTIVE", unit_price: 10, ends_at: null }, "line-2": { status: "ACTIVE", unit_price: 10, ends_at: null },
+        "line-1": { status: "ACTIVE", unit_price: 10, ends_at: null, included: false }, "line-2": { status: "ACTIVE", unit_price: 10, ends_at: null, included: false },
     });
+    /* A LICENCE THE PLAN INCLUDES says so - and keeps the price its row is stored with: it is renewed at nothing, and
+       without `included` it read as a licence that costs 10 */
+    assert.deepEqual(behind(["line-1"], [licence({ included_in_plan: true })]), { "line-1": { status: "ACTIVE", unit_price: 10, ends_at: null, included: true } });
+    for (const not of [undefined, false, 1, "true", null]) assert.equal(behind(["line-1"], [licence({ included_in_plan: not })])["line-1"].included, false, String(not));
     /* a stopped licence that is still running covers a line only after the staying ones are used up - whichever was bought first */
     assert.deepEqual(behind(["line-1", "line-2"], [licence({ uuid: "held-0", status: "CANCELLED", starts_at: "2026-08-01", ends_at: "2026-10-31", unit_price: "8" }), licence({ uuid: "held-1" })]), {
-        "line-1": { status: "ACTIVE", unit_price: 10, ends_at: null }, "line-2": { status: "CANCELLED", unit_price: 8, ends_at: "2026-10-31" },
+        "line-1": { status: "ACTIVE", unit_price: 10, ends_at: null, included: false }, "line-2": { status: "CANCELLED", unit_price: 8, ends_at: "2026-10-31", included: false },
     });
     /* a stopped licence whose time has run out, an ended one and another add-on's row cover nothing */
     assert.deepEqual(behind(["line-1"], [licence({ status: "CANCELLED", ends_at: "2026-10-01" }), licence({ uuid: "held-2", status: "ENDED" }), licence({ uuid: "held-3", addon_id: "ai-copilot" })]), {});
     /* the oldest licence first, among those that stay */
-    assert.deepEqual(behind(["line-1"], [licence({ uuid: "held-b", starts_at: "2026-09-10", unit_price: "12" }), licence({ uuid: "held-a", starts_at: "2026-09-01", unit_price: "10" })]), { "line-1": { status: "ACTIVE", unit_price: 10, ends_at: null } });
+    assert.deepEqual(behind(["line-1"], [licence({ uuid: "held-b", starts_at: "2026-09-10", unit_price: "12" }), licence({ uuid: "held-a", starts_at: "2026-09-01", unit_price: "10" })]), { "line-1": { status: "ACTIVE", unit_price: 10, ends_at: null, included: false } });
     assert.deepEqual(behind([], [licence()]), {});
     assert.deepEqual(behind(["line-1"], null), {});
 });
@@ -514,15 +567,19 @@ const RAW = {
 };
 const USAGE = { did_number: "+12125550100", user_uuid: "user-1", user_name: "Ada Admin", used: 12, remaining: 988, faxes: 3, pages: 14, charged_pages: 2, cost: 0.014 };
 const ROW_FIELDS = ["uuid", "did_number", "company_uuid", "company_name", "user_uuid", "user_name", "state", "added_on", "released_at", "release_on", "days_left", "licence",
-    "used", "remaining", "faxes", "charged_pages", "cost", "carrier_id_known"];
+    "used", "remaining", "faxes", "charged_pages", "cost", "carrier_id_known", "unread"];
+const LICENCE = { status: "ACTIVE", unit_price: 10, ends_at: null, included: false };
 
 test("4: a live line - who holds it, whose it is, when it was added, the licence behind it and this month's pages", () => {
-    assert.deepEqual(B.faxLineRow(RAW, { now: new Date("2026-10-02T09:00:00Z"), usage: USAGE, licence: { status: "ACTIVE", unit_price: 10, ends_at: null } }), {
+    assert.deepEqual(B.faxLineRow(RAW, { now: new Date("2026-10-02T09:00:00Z"), usage: USAGE, licence: LICENCE }), {
         uuid: "did-1", did_number: "+12125550100", company_uuid: "company-1", company_name: "Acme", user_uuid: "user-1", user_name: "Ada Admin",
         state: "live", added_on: "2026-10-01", released_at: null, release_on: null, days_left: null,
-        licence: { status: "ACTIVE", unit_price: 10, ends_at: null },
-        used: 12, remaining: 988, faxes: 3, charged_pages: 2, cost: 0.014, carrier_id_known: true,
+        licence: { status: "ACTIVE", unit_price: 10, ends_at: null, included: false },
+        used: 12, remaining: 988, faxes: 3, charged_pages: 2, cost: 0.014, carrier_id_known: true, unread: [],
     });
+    /* a licence the plan includes: the stored price, and the word that it is not charged */
+    assert.deepEqual(B.faxLineRow(RAW, { usage: USAGE, licence: Object.assign({}, LICENCE, { included: true }) }).licence, { status: "ACTIVE", unit_price: 10, ends_at: null, included: true });
+    assert.equal(B.faxLineRow(RAW, { usage: USAGE, licence: { status: "ACTIVE", unit_price: 10, ends_at: null } }).licence.included, false, "nothing said is not included");
     /* nobody's line, a company whose name could not be read, a line with no licence behind it */
     const bare = B.faxLineRow(Object.assign({}, RAW, { user_uuid: null, first_name: null, last_name: null, company_name: null, carrier_id: null }), { usage: USAGE });
     assert.deepEqual([bare.user_uuid, bare.user_name, bare.company_name, bare.licence, bare.carrier_id_known], [null, null, null, null, false]);
@@ -532,7 +589,7 @@ test("4: a live line - who holds it, whose it is, when it was added, the licence
 
 test("4: a released line says when it was released, the day it is given back and how many days are left; a gone line says only when it was released", () => {
     const released = Object.assign({}, RAW, { state: "released", released_at: new Date("2026-09-20T10:00:00Z") });
-    const at = (now) => B.faxLineRow(released, { now: new Date(now), usage: USAGE, licence: { status: "ACTIVE", unit_price: 10, ends_at: null } });
+    const at = (now) => B.faxLineRow(released, { now: new Date(now), usage: USAGE, licence: LICENCE });
     assert.equal(B.RELEASE_KEEP_DAYS, 30);
     assert.deepEqual([at("2026-10-02T09:00:00Z").released_at, at("2026-10-02T09:00:00Z").release_on, at("2026-10-02T09:00:00Z").days_left], ["2026-09-20T10:00:00.000Z", "2026-10-20", 19]);
     assert.equal(at("2026-09-20T10:00:00Z").days_left, 30, "the moment it was released");
@@ -546,15 +603,33 @@ test("4: a released line says when it was released, the day it is given back and
 });
 
 test("4: when the SMS service could not be asked, every figure of the line is null - not 0 - and the rest of the row is there", () => {
-    const row = B.faxLineRow(RAW, { now: new Date("2026-10-02T09:00:00Z"), usage: null, licence: { status: "ACTIVE", unit_price: 10, ends_at: null } });
+    const row = B.faxLineRow(RAW, { now: new Date("2026-10-02T09:00:00Z"), usage: null, licence: LICENCE });
     assert.deepEqual([row.used, row.remaining, row.faxes, row.charged_pages, row.cost], [null, null, null, null, null]);
+    assert.deepEqual(row.unread, ["usage"], "and the row says it is the usage that was not read");
     assert.deepEqual([row.uuid, row.state, row.company_name, row.licence.status], ["did-1", "live", "Acme", "ACTIVE"]);
     /* a line that has sent nothing is 0, which is a figure; a line with no allowance has no "remaining" */
     const quiet = B.faxLineRow(RAW, { usage: { used: 0, remaining: null, faxes: 0, charged_pages: 0, cost: 0 } });
     assert.deepEqual([quiet.used, quiet.remaining, quiet.faxes, quiet.charged_pages, quiet.cost], [0, null, 0, 0, 0]);
+    assert.deepEqual(quiet.unread, [], "that was read: there is nothing to name");
 });
 
-test("NEGATIVE CONTROL 4: a row handed a document, a file name, an address or a fax's content does not pass any of it on - it has exactly its eighteen fields", () => {
+test("NEGATIVE CONTROL 4: a licence that could not be read is not the same null as a company that holds none - the row names what was not read", () => {
+    const none = B.faxLineRow(RAW, { usage: USAGE, licence: undefined });
+    const notRead = B.faxLineRow(RAW, { usage: USAGE, licence: undefined, licenceUnread: true });
+    assert.deepEqual([none.licence, none.unread], [null, []], "the company holds no licence for this line");
+    assert.deepEqual([notRead.licence, notRead.unread], [null, ["licence"]], "its licences could not be read");
+    /* a licence worked out from rows that were then found unreadable is not answered either */
+    assert.equal(B.faxLineRow(RAW, { usage: USAGE, licence: LICENCE, licenceUnread: true }).licence, null);
+    /* both at once, in a fixed order; and a line that is not live has no licence to read */
+    assert.deepEqual(B.faxLineRow(RAW, { usage: null, licenceUnread: true }).unread, ["licence", "usage"]);
+    assert.deepEqual(B.faxLineRow(Object.assign({}, RAW, { state: "gone", released_at: new Date("2026-09-07T08:52:33Z") }), { usage: USAGE, licenceUnread: true }).unread, []);
+    /* THE CONTROL: without `unread` the two rows are the same row */
+    const { unread: a, ...first } = none;
+    const { unread: b, ...second } = notRead;
+    assert.deepEqual(first, second);
+});
+
+test("NEGATIVE CONTROL 4: a row handed a document, a file name, an address or a fax's content does not pass any of it on - it has exactly its nineteen fields", () => {
     const leaky = Object.assign({}, RAW, {
         mediaUrl: "https://api.example.com/api/media/direct/company-1/fax/inbound-77.pdf", storedMediaUrl: "s3://bucket/fax/77.pdf", originalMediaUrl: "https://carrier.example/fax/77",
         previewUrl: "https://carrier.example/preview/77", fileName: "contract-signed.pdf", file_name: "contract-signed.pdf", document: "JVBERi0xLjQK", content: "Dear Sir",
@@ -562,10 +637,10 @@ test("NEGATIVE CONTROL 4: a row handed a document, a file name, an address or a 
         settings: "{}", forward_call_actions: "{}", did_status_response: { secret: "x" }, carrier_id: "3061122464919586658", email: "ada@example.com",
     });
     const usage = Object.assign({}, USAGE, { fileName: "contract-signed.pdf", mediaUrl: "https://api.example.com/x.pdf", last_fax: { content: "Dear Sir" } });
-    const licenceRow = { status: "ACTIVE", unit_price: 10, ends_at: null, charge_token: "pi_secret_looking", user_uuid: "user-9" };
+    const licenceRow = { status: "ACTIVE", unit_price: 10, ends_at: null, included: false, charge_token: "pi_secret_looking", user_uuid: "user-9" };
     const row = B.faxLineRow(leaky, { now: new Date("2026-10-02T09:00:00Z"), usage, licence: licenceRow });
     assert.deepEqual(Object.keys(row), ROW_FIELDS);
-    assert.deepEqual(Object.keys(row.licence), ["status", "unit_price", "ends_at"]);
+    assert.deepEqual(Object.keys(row.licence), ["status", "unit_price", "ends_at", "included"]);
     const said = JSON.stringify(row);
     for (const kept of ["pdf", "contract", "JVBERi", "Dear Sir", "Test St", "Columbus", "43004", "+14155550199", "A Sender", "secret", "3061122464919586658", "ada@example.com", "pi_secret", "user-9", "s3://", "carrier.example"]) {
         assert.equal(said.includes(kept), false, kept);
@@ -574,12 +649,16 @@ test("NEGATIVE CONTROL 4: a row handed a document, a file name, an address or a 
     const copied = JSON.stringify(Object.assign({}, leaky, { used: usage.used }));
     for (const kept of ["contract-signed.pdf", "Dear Sir", "1 Test St", "3061122464919586658"]) assert.equal(copied.includes(kept), true, kept);
     /* and the same row with nothing extra is the same answer: the extras changed nothing */
-    assert.deepEqual(row, B.faxLineRow(RAW, { now: new Date("2026-10-02T09:00:00Z"), usage: USAGE, licence: { status: "ACTIVE", unit_price: 10, ends_at: null } }));
+    assert.deepEqual(row, B.faxLineRow(RAW, { now: new Date("2026-10-02T09:00:00Z"), usage: USAGE, licence: LICENCE }));
 });
 
 test("4: the list's answer - how many there are, the page, what a line includes, and the rows", () => {
     const ask = B.faxLinesAsk({ page: 2, limit: 10 });
-    assert.deepEqual(B.faxLinesAnswer({ ask, total: "37", includedPages: 1000, rows: [] }), { total: 37, page: 2, limit: 10, included_pages: 1000, rows: [] });
+    assert.deepEqual(B.faxLinesAnswer({ ask, total: "37", includedPages: 1000, rows: [] }), { total: 37, page: 2, limit: 10, included_pages: 1000, rows: [], unread: [] });
+    /* "not set" and "could not be read" are both null - and only one of them is named in `unread` */
+    assert.deepEqual(B.faxLinesAnswer({ ask, total: 1, includedPages: null, rows: [] }), { total: 1, page: 2, limit: 10, included_pages: null, rows: [], unread: [] });
+    assert.deepEqual(B.faxLinesAnswer({ ask, total: 1, includedPages: null, includedUnread: true, rows: [] }), { total: 1, page: 2, limit: 10, included_pages: null, rows: [], unread: ["included_pages"] });
+    assert.equal(B.faxLinesAnswer({ ask, total: 1, includedPages: 500, includedUnread: true, rows: [] }).included_pages, null, "a figure that was not read is not answered");
     assert.equal(B.faxLinesAnswer({ ask, total: 0, includedPages: null, rows: [] }).included_pages, null, "an allowance that is not set is not 0");
     assert.equal(B.faxLinesAnswer({ ask, total: null, includedPages: 0, rows: [] }).total, null);
     assert.equal(B.faxLinesAnswer({ ask, total: 1, includedPages: 0, rows: [] }).included_pages, 0, "an allowance set to 0 is 0");
@@ -654,8 +733,64 @@ test("6: when which numbers are fax lines could not be read, a row says null - n
     assert.deepEqual(B.stockAnswer({ message: "x" }, new Set()), { message: "x" });
 });
 
+/* =============================================================================
+ * 7. The company record the back office is given
+ * ========================================================================== */
+
+/* A company's row as the model answers it: every column, and the plan beside it. */
+const COMPANY_ROW = {
+    id: 412, uuid: "company-1", name: "Acme", db_name: "mcm_acme_4f2a", plan_uuid: "plan-a", plan_duration: 1, plan_start_date: "2026-09-05", plan_expiration_date: "2026-11-04",
+    is_trial: "N", plan_status: "ACTIVE", amount: "113.885", address: "1 Test St", city: "Columbus", state: "OH", country: "US", postal_code: "43004",
+    address_proofs: "[\"proofs/address-77.pdf\"]", identity_proofs: "[\"proofs/passport-77.jpg\"]", licenses: 4, call_duration: 100, call_duration_used: 3, extra_storage_space: 5, used_storage: 12,
+    credits: "0.0000", allow_country: [{ country_code_iso2: "US" }], purchase_plan_detail: { plan_uuid: "plan-a", original_price: 18 }, plan_features: { plan_features: { video: { IS_SHOW: true } } },
+    plan_features_temp: { plan_features: { video: { IS_SHOW: false } } }, stripe_token: "cus_Qx7LiveLooking", payment_status: 1, db_status: 1, email_verified: true, payment_verified: true, free_did: false,
+    website_uuid: "org-1", created_at: "2026-09-05T10:00:00.000Z", updated_at: "2026-10-02T12:43:44.000Z", deleted_at: null,
+    did_count: 3, members_count: 4, plan: { uuid: "plan-a", plan_name: "Standard", free_storage: 10, per_gb_price: "0.50", features: { secret: true } },
+};
+
+test("7: the company record is the fields the back office's screens read, by name - each as the row had it", () => {
+    assert.deepEqual(B.companyInfo(COMPANY_ROW), {
+        uuid: "company-1", name: "Acme", address: "1 Test St", city: "Columbus", state: "OH", country: "US", postal_code: "43004",
+        plan_uuid: "plan-a", plan_duration: 1, plan_start_date: "2026-09-05", plan_expiration_date: "2026-11-04", plan_status: "ACTIVE", is_trial: "N",
+        licenses: 4, amount: "113.885", extra_storage_space: 5, did_count: 3, members_count: 4,
+        created_at: "2026-09-05T10:00:00.000Z", email_verified: true, payment_verified: true, free_did: false,
+        plan: { uuid: "plan-a", plan_name: "Standard", free_storage: 10, per_gb_price: "0.50" },
+    });
+    /* a model's row, a row with no plan, a field the row does not have */
+    assert.deepEqual(B.companyInfo({ toJSON: () => COMPANY_ROW }), B.companyInfo(COMPANY_ROW));
+    assert.equal(B.companyInfo(Object.assign({}, COMPANY_ROW, { plan: null })).plan, null);
+    assert.equal(B.companyInfo({ uuid: "company-2" }).did_count, null);
+    assert.equal(B.companyInfo(null), null);
+    /* every field a screen reads off this answer is in it (the lists are in helpers/backOffice, beside the screens' names) */
+    for (const read of ["name", "uuid", "address", "city", "state", "country", "postal_code", "plan_start_date", "plan_expiration_date", "amount", "did_count", "members_count",
+        "plan_uuid", "plan_duration", "licenses", "extra_storage_space", "is_trial", "plan_status",
+        /* the company's header and the Manage drawer it opens: "customer since", the verified marks, "Registration pending" */
+        "created_at", "email_verified", "payment_verified", "free_did"]) assert.equal(B.COMPANY_INFO_FIELDS.includes(read), true, read);
+    for (const read of ["uuid", "plan_name", "free_storage", "per_gb_price"]) assert.equal(B.COMPANY_INFO_PLAN_FIELDS.includes(read), true, read);
+});
+
+test("NEGATIVE CONTROL 7: the payment provider's customer id, the name of the company's database, its internal id, its other feature tree and its proofs are not in the record - whatever the row carries", () => {
+    const said = JSON.stringify(B.companyInfo(COMPANY_ROW));
+    for (const kept of ["cus_Qx7LiveLooking", "stripe_token", "mcm_acme_4f2a", "db_name", "plan_features", "proofs", "passport", "\"id\"", "412", "website_uuid", "purchase_plan_detail", "secret", "payment_status"]) {
+        assert.equal(said.includes(kept), false, kept);
+    }
+    for (const field of ["stripe_token", "db_name", "plan_features_temp", "plan_features", "id", "address_proofs", "identity_proofs"]) assert.equal(B.COMPANY_INFO_FIELDS.includes(field), false, field);
+    /* a column added to the table tomorrow is not answered until somebody names it */
+    assert.deepEqual(Object.keys(B.companyInfo(Object.assign({}, COMPANY_ROW, { api_secret: "s3cr3t", plan: Object.assign({}, COMPANY_ROW.plan, { cost: "x" }) }))), [...B.COMPANY_INFO_FIELDS, "plan"]);
+    /* THE CONTROL: the whole row, which is what was answered, carries every one of them */
+    const whole = JSON.stringify(COMPANY_ROW);
+    for (const kept of ["cus_Qx7LiveLooking", "mcm_acme_4f2a", "plan_features_temp", "proofs/passport-77.jpg", "\"id\":412"]) assert.equal(whole.includes(kept), true, kept);
+});
+
+test("the carrier may be asked ten times a minute by one administrator, and what is said beyond that is a sentence", () => {
+    assert.equal(B.CARRIER_ASKS_A_MINUTE, 10);
+    assert.equal(B.CARRIER_TOO_MANY, "The carrier has been asked too many times in a minute. Please try again in a minute.");
+    assert.equal(B.NOT_READ_NOW, "That could not be read just now. Nothing was changed. Please try again in a moment.");
+});
+
 test("a part that could not be read is one line in the log, on one line", () => {
     assert.equal(B.unreadLine("plan list: the companies on each plan", new Error("Table 'x'\n doesn't exist")), "BACK_OFFICE_UNREAD part=plan list: the companies on each plan reason=Table 'x' doesn't exist");
     assert.equal(B.unreadLine(null, null), "BACK_OFFICE_UNREAD part=unknown reason=unknown");
     assert.equal(B.MARKER, "MCM_BACK_OFFICE_API_V1");
+    assert.equal(B.MARKER_2, "MCM_BACK_OFFICE_API_V2");
 });

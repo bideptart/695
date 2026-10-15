@@ -247,11 +247,15 @@ done
 # It must find its files up to date - this patch's stamp sits under the third
 # round's, and does not hide it.
 cp -a "$WORK/pristine" "$WORK/both" && python3 "$PATCHER" "$WORK/both" > /dev/null
+# Of its helpers it must say exactly what it said of the tree before this
+# patch: one of them may be a commit behind, waiting for the number-ageing
+# script - not this patch's doing, and not changed by it.
+python3 "$RULES/../numbers-round-3/patch_dist.py" "$WORK/pristine" --check > "$WORK/round3.before" 2>&1
 python3 "$RULES/../numbers-round-3/patch_dist.py" "$WORK/both" --check > "$WORK/out" 2> "$WORK/err"; rc=$?
-if [ "$rc" = 0 ] && ! grep -q would "$WORK/out" && grep -q 'already patched: controllers/PlanController.js' "$WORK/out" && grep -q 'already patched: controllers/Admin/PlansController.js' "$WORK/out"; then
-  ok "the third round's patcher finds the two shared files up to date on a tree that carries this patch, and nothing to do"
+if [ "$rc" = 0 ] && ! grep -q 'would patch' "$WORK/out" && diff "$WORK/round3.before" "$WORK/out" > /dev/null && grep -q 'already patched: controllers/PlanController.js' "$WORK/out" && grep -q 'already patched: controllers/Admin/PlansController.js' "$WORK/out"; then
+  ok "the third round's patcher finds the two shared files up to date on a tree that carries this patch, none of its edits to make, and says of it word for word what it said before"
 else
-  bad "the third round's patcher on a tree carrying this patch: rc=$rc" "$(grep would "$WORK/out"; tail -3 "$WORK/err")"
+  bad "the third round's patcher on a tree carrying this patch: rc=$rc" "$(diff "$WORK/round3.before" "$WORK/out" | head -5; tail -3 "$WORK/err")"
 fi
 
 # --- another patch in files this one does not touch: before it, and after it -------------------

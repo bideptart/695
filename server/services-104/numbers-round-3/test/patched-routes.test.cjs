@@ -37,7 +37,18 @@ const common = () => {
     stub("helpers/responseHelper.js", { catchErrors: (fn) => tag(`handler:${(fn && fn.method) || "?"}`) });
     for (const rel of ["controllers/DID/DidwwController.js", "controllers/DID/DidController.js", "controllers/DID/DidwwControllerOwn.js", "controllers/FaxController.js", "controllers/CompanyAddonController.js", "controllers/PlanController.js", "controllers/Stripe/PaymentController.js"]) stub(rel, asDefault(anything()));
     stub("controllers/DID/DidInventoryController.js", asDefault(new Proxy({}, { get: (_, name) => Object.assign(() => {}, { method: String(name) }) })));
+    /* Patches that went on after this round (14 Oct 2026): the Stripe
+       test/live switch (MCM_STRIPE_MODES_V2) puts its own middleware in front
+       of the payment webhook and hands /add-stripe-details to its controller;
+       the organisation's fax settings (MCM_ORG_TELNYX_V1) hand
+       /add-telnyx-details to theirs. Name tags here, as everything else - and
+       only where the tree has the file. */
+    try { stub("middlewares/stripeWebhookMode.js", asDefault(tag("stripe-mode"))); } catch (missing) { /* a tree without the Stripe switch */ }
+    try { stub("controllers/Admin/StripeModesController.js", { StripeModesController: anything() }); } catch (missing) { /* the same */ }
+    try { stub("controllers/Admin/OrgTelnyxController.js", { OrgTelnyxController: anything() }); } catch (missing) { /* a tree without the organisation's fax settings */ }
 };
+/* Whether a later patch has edited a router of this tree (its marker in the file). */
+const later = (rel, marker) => require("node:fs").readFileSync(at(rel), "utf8").includes(marker);
 /* The guards of helpers/exposureStore are the real ones. They carry no name
    tag, so they are named here by which of them they are; a retired route is
    named by what it answers (it reads nothing from the request). */
@@ -410,7 +421,8 @@ test("SR1: paying to change the plan, and ending a trial, are for the caller's o
         /* the rest are as they were */
         assert.deepEqual(routes["POST /plan-renew"], ["auth", "velocity:renewal_action_velocity", "validate", "handler:renewPlanPayment"]);
         assert.deepEqual(routes["POST /add-fundV2"], ["auth", "velocity:payment_action_velocity", "amount", "handler:addFundV2"]);
-        assert.deepEqual(routes["POST /webhook/payment-status"], ["handler:paymentStatusWebhook"]);
+        /* the Stripe switch (14 Oct) reads the event's own mode before the handler */
+        assert.deepEqual(routes["POST /webhook/payment-status"], later("routers/paymentRoute.js", "MCM_STRIPE_MODES_V2") ? ["stripe-mode", "handler:paymentStatusWebhook"] : ["handler:paymentStatusWebhook"]);
         assert.deepEqual(routes["POST /initial-plan-payment"], ["rate", "handler:initialPlanPayment"]);
         assert.equal(Object.keys(routes).length, 6, "no route was added or lost");
     });
@@ -493,7 +505,10 @@ test("Z2: every route under the six mounts carries the administrator's guard its
             "POST /dnc/upload": [A, "upload", "handler:uploadDnc"], "POST /dnc/add": [A, "handler:addNumberToDnc"], "POST /dnc/list": [A, "handler:dncNumberList"], "DELETE /dnc/remove": [A, "handler:removeDnc"],
         });
         const details = (name) => [V, A, `handler:${name}`];
-        assert.deepEqual(table.organisation, {
+        /* Two later patches (14 Oct) put the guard FIRST on the routes they took over, and the fax settings added two */
+        const stripeModes = later("routers/Admin/organisationRoute.js", "MCM_STRIPE_MODES_V2");
+        const orgTelnyx = later("routers/Admin/organisationRoute.js", "MCM_ORG_TELNYX_V1");
+        assert.deepEqual(table.organisation, Object.assign({
             "POST /list": details("listAllOrganisations"), "POST /add-domain-source": details("addDomainAndSourceName"), "PUT /update-domain-source/:uuid": details("updateDomainAndSourceName"),
             "GET /get/:uuid": [A, "handler:getOrganisation"], "PUT /update/:uuid": [A, "inline", V, "handler:updateOrganisation"], "PUT /add-email-preferences/:uuid": [A, "inline", V, "handler:addEmailPreferences"],
             "POST /toggle-status": details("toggleOrganisationStatus"),
@@ -502,7 +517,8 @@ test("Z2: every route under the six mounts carries the administrator's guard its
             "POST /add-stripe-details": details("addStripeDetails"), "POST /add-ai-details": details("addAIDetails"), "POST /add-omni-details": details("addOmniDetails"), "POST /add-google-details": details("addGoogleDetails"),
             "POST /add-azure-details": details("addAzureDetails"), "POST /add-telnyx-details": details("addTelnyxDetails"), "POST /add-hubspot-details": details("addHubspotDetails"), "POST /add-zoho-details": details("addZohoDetails"),
             "POST /add-monday-details": details("addMondayDetails"), "POST /add-pipedrive-details": details("addPipedriveDetails"), "POST /add-zenddesk-details": details("addZenddeskDetails"), "POST /add-salesforce-details": details("addSalesforceDetails"),
-        });
+        }, stripeModes ? { "POST /add-stripe-details": [A, V, "handler:legacyStripeDetails"] } : {},
+        orgTelnyx ? { "POST /add-telnyx-details": [A, V, "handler:save"], "POST /telnyx-status": [A, V, "handler:status"], "POST /telnyx-check": [A, V, "handler:check"] } : {}));
         assert.deepEqual(table.ai, {
             "POST /active-agents-list": details("getActiveAgents"), "POST /company-usages": [A, "handler:getAiUsages"], "POST /update-welcome-greeting": details("updateWelcomeGreeting"), "POST /update-voice-prompt": details("updateVoicePrompt"),
             "POST /update-chat-prompt": details("updateChatPrompt"), "POST /voice-list": details("aiVoiceList"), "POST /voice-preview": details("aiVoicePreview"), "POST /voice-enabled": details("aiVoiceEnabled"),
