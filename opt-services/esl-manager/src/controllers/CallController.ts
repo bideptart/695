@@ -1227,6 +1227,15 @@ const __setTransferVars = async (
   await setVar("sip_h_X-ForwardValue", options.value);
   await setVar("sip_h_X-ForwardName", options.name || options.value);
   await setVar("ai_agent_status", "Transferred");
+  /* MCM_CAMPAIGN_DELIVERY_V1: a transfer inside the company must not carry the
+     carrier flag. The dialer's and click-to-call legs are originated with
+     sip_h_X-Outbound; FreeSWITCH copies it onto the INVITE to the agent, and
+     Kamailio then takes its carrier branch, skips the browser alias and
+     answers 478 (14 Oct 2026, "Bring to my phone"). The queue script unsets
+     it before ringing an agent; a transfer must too. */
+  if (["EXTENSION", "QUEUE", "IVR", "DEPARTMENT", "GROUP", "VOICEMAIL", "VOICEMAILGROUP"].includes(String(options.type || "").toUpperCase())) {
+    await ESLController.api("uuid_setvar", `${uuid} sip_h_X-Outbound`, options.fsServer);
+  }
 };
 
 // Track processed queue call bridges to prevent duplicates

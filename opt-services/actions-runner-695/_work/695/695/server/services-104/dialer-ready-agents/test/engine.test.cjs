@@ -356,6 +356,9 @@ const run = async (which, opts, steps = 1) => {
   const b = bundles();
   const mods = b[which];
   require(LOCAL_HELPER)._reset();
+  /* MCM_CAMPAIGN_DELIVERY_V1: the queue service is a fake here; by default it
+     has no opinion (404), which is the rules exactly as before. */
+  require(LOCAL_HELPER)._setQueueViewReader(opts.queueView || (async () => ({ unsupported: true })));
   const w = world(opts);
   const e = boot(mods, w);
   const { lines } = await quiet(async () => {
@@ -478,4 +481,40 @@ test('the helper reads duty with the portal dutyOfRow (same answers as its local
   const statuses = ['Available', 'available (on demand)', 'Available On Demand', 'On Break', 'onbreak', 'Logged Out', 'loggedout', 'logged off', 'In a queue call', 'On queue call', 'On call', 'Receiving', 'Idle', ''];
   const states = ['Waiting', 'Logged Out', 'In a queue call', 'Receiving', 'Idle', ''];
   for (const status of statuses) for (const state of states) assert.equal(H.localDutyOfRow({ status, state }), Q.dutyOfRow({ status, state }), `${status}/${state}`);
+});
+
+/* ── MCM_CAMPAIGN_DELIVERY_V1: the engine dials only for people the queue would ring ── */
+const view = (states) => async (queueId) => ({
+  queue: queueId,
+  found: true,
+  agents: Object.entries(states).map(([ext, why]) => ({ name: `${ext}@${DOMAIN}`, deliverable: why === '', state: why === '' ? 'available' : why, why })),
+});
+
+test('14 Oct: both joined and Ready, the queue would ring neither (1000 second ring, 7242 on a call) -> nothing is dialled', { skip }, async () => {
+  const r = await run('patched', { joined: ['1000', '7242'], duty: { 1000: 'on', 7242: 'on' }, queueView: view({ 1000: 'not-in-first-ring', 7242: 'on-a-call' }) });
+  assert.equal(r.originates().length, 0);
+  assert.ok(r.lines.some((l) => /1000@.*the queue would not ring them first/.test(l)), 'the reason is logged');
+});
+
+test('delivery: the queue would ring 1000 only -> one lead, held for 1000', { skip }, async () => {
+  const r = await run('patched', { joined: ['1000', '7242'], duty: { 1000: 'on', 7242: 'on' }, queueView: view({ 1000: '', 7242: 'on-a-call' }) }, 2);
+  assert.equal(r.originates().length, 1);
+  const holds = r.w.reservations.docs.filter((d) => d.expires_at > Date.now() / 1000);
+  assert.deepEqual(holds.map((d) => d._id), [`1000@${DOMAIN}`]);
+});
+
+test('delivery: the queue would ring both -> two leads, as before', { skip }, async () => {
+  const r = await run('patched', { joined: ['1000', '7242'], duty: { 1000: 'on', 7242: 'on' }, queueView: view({ 1000: '', 7242: '' }) });
+  assert.equal(r.originates().length, 2);
+});
+
+test('delivery: the queue service is down -> nothing is dialled (the queue could not ring the lead either)', { skip }, async () => {
+  const r = await run('patched', { joined: ['1000', '7242'], duty: { 1000: 'on', 7242: 'on' }, queueView: async () => ({ error: 'connect ECONNREFUSED 127.0.0.1:9006' }) });
+  assert.equal(r.originates().length, 0);
+  assert.ok(r.lines.some((l) => /queue service .*nobody is dialled for this tick/.test(l)));
+});
+
+test('delivery: a queue service without the endpoint (404) -> the rules as before', { skip }, async () => {
+  const r = await run('patched', { joined: ['1000', '7242'], duty: { 1000: 'on', 7242: 'on' } });
+  assert.equal(r.originates().length, 2);
 });

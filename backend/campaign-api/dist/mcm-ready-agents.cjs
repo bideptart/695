@@ -40,9 +40,28 @@
  * Fail safe: if the roster or the duty rows cannot be read, nobody on that
  * campaign is counted free this tick (nothing is dialled for them). Inbound
  * and Preview campaigns are not touched (the engine does not dial for them).
+ *
+ * MCM_CAMPAIGN_DELIVERY_V1 (14 Oct 2026) - 5. the queue would ring them.
+ * The engine and the queue service (queue-agent-service, port 9006) decided
+ * "free" with two different rules. 14 Oct, campaign 6acf81c965cc48dbac6f0a79:
+ * the engine held ext 1000 and dialled three leads for them; every lead
+ * answered, went to the queue and heard hold music, because the queue only
+ * offered 1000 in its SECOND ring (tier level 1, opened after 15 s) and said
+ * "Nobody can take it right now - 1 on a call". Now, once a tick, the engine
+ * asks the queue service who it would ring for a caller arriving right now
+ * (GET /api/callcenter/queues/<queue>/deliverable, read only) and dials only
+ * for people on that list: one rule, read from one place. A service without
+ * that endpoint (404) is no opinion (the rules above stand alone); a service
+ * that cannot be asked means nobody is dialled this tick, because the queue
+ * could not ring the lead either.
  */
 
 const MARK = 'MCM_DIALER_READY_AGENTS_V1';
+const DELIVERY_MARK = 'MCM_CAMPAIGN_DELIVERY_V1';
+const http = require('http');
+const QUEUE_SERVICE_URL = String(process.env.MCM_QUEUE_AGENT_URL || 'http://127.0.0.1:9006').replace(/\/+$/, '');
+const QUEUE_SERVICE_TOKEN = String(process.env.MCM_QUEUE_AGENT_TOKEN || '').trim();
+const QUEUE_VIEW_TIMEOUT_MS = 1500;
 const SERVER_DIALLED = new Set(['PROGRESSIVE', 'PREDICTIVE']);
 
 /* Ringing / on-a-call words on a queue row: the engine's ON_CALL_STATES plus
@@ -180,6 +199,112 @@ function engineCallEnds(state) {
   return ends;
 }
 
+/* ── MCM_CAMPAIGN_DELIVERY_V1: what the queue service would do ─────────── */
+
+/* One GET to the queue service. Resolves (never rejects) with
+   { agents: [...] } | { unsupported: true } | { error: '...' }. */
+function httpQueueView(queueId) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (v) => {
+      if (!done) {
+        done = true;
+        resolve(v);
+      }
+    };
+    let req;
+    try {
+      const url = `${QUEUE_SERVICE_URL}/api/callcenter/queues/${encodeURIComponent(queueId)}/deliverable`;
+      const headers = QUEUE_SERVICE_TOKEN ? { Authorization: `Bearer ${QUEUE_SERVICE_TOKEN}` } : {};
+      req = http.get(url, { headers, timeout: QUEUE_VIEW_TIMEOUT_MS }, (res) => {
+        let body = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => {
+          body += chunk;
+          if (body.length > 2e6) req.destroy(new Error('answer too large'));
+        });
+        res.on('end', () => {
+          if (res.statusCode === 404) return finish({ unsupported: true });
+          if (res.statusCode !== 200) return finish({ error: `HTTP ${res.statusCode}` });
+          try {
+            const parsed = JSON.parse(body);
+            if (!parsed || !Array.isArray(parsed.agents)) return finish({ unsupported: true });
+            return finish(parsed);
+          } catch (error) {
+            return finish({ error: 'unreadable answer' });
+          }
+        });
+        res.on('error', (error) => finish({ error: error?.message || String(error) }));
+      });
+      req.on('timeout', () => req.destroy(new Error(`no answer in ${QUEUE_VIEW_TIMEOUT_MS} ms`)));
+      req.on('error', (error) => finish({ error: error?.message || String(error) }));
+    } catch (error) {
+      finish({ error: error?.message || String(error) });
+    }
+  });
+}
+
+let queueViewReader = httpQueueView;
+
+/* The queue's view as a lookup by login, or { unsupported } / { error }. */
+async function readQueueView(queueId) {
+  if (!queueId) return { error: 'the campaign has no queue' };
+  let view;
+  try {
+    view = await queueViewReader(String(queueId));
+  } catch (error) {
+    view = { error: error?.message || String(error) };
+  }
+  if (!view || view.unsupported) return { unsupported: true };
+  if (view.error) return { error: String(view.error) };
+  const byName = new Map();
+  for (const a of Array.isArray(view.agents) ? view.agents : []) {
+    const name = lower(a?.name);
+    if (name) byName.set(name, a);
+  }
+  return { byName, found: view.found !== false };
+}
+
+/* The queue's verdict on one person: null = it would ring them now (or it
+   has no opinion); else { duty, why, transient }. transient = a state that
+   passes by itself (on a call, ringing, held, wrap-up), reported as such and
+   not logged as a change of readiness. */
+function queueVerdict(ctx, row) {
+  const v = ctx?.queueView;
+  if (!v || v.unsupported) return null;
+  if (v.error) return { duty: 'offline', why: `the queue service could not be asked (${v.error})`, transient: false };
+  const a = v.byName.get(lower(row?.name));
+  if (!a) return { duty: 'offline', why: v.found ? 'the queue does not list them' : 'the queue service does not know this queue', transient: false };
+  if (a.deliverable === true) return null;
+  const why = lower(a.why) || lower(a.state);
+  switch (why) {
+    case 'on-a-call':
+      return { duty: 'on_call', why: 'on a call as the switch shows it', transient: true };
+    case 'offered':
+      return { duty: 'on_call', why: 'ringing for a queue call', transient: true };
+    case 'reserved':
+      return { duty: 'on_call', why: 'held for another queue call', transient: true };
+    case 'wrapping-up':
+      return { duty: 'wrap_up', why: 'in wrap-up as the queue counts it', transient: true };
+    case 'busy':
+      return { duty: 'break', why: "on a break on this campaign's queue", transient: false };
+    case 'off-duty':
+      return { duty: 'offline', why: "signed out on this campaign's queue", transient: false };
+    case 'disconnected':
+      return { duty: 'offline', why: 'their browser is disconnected', transient: false };
+    case 'suspended':
+      return { duty: 'offline', why: 'suspended on this queue', transient: false };
+    case 'no-contact':
+      return { duty: 'offline', why: 'the queue has no phone contact for them', transient: false };
+    case 'missed-calls':
+      return { duty: 'break', why: 'the queue stopped offering them calls after missed rings', transient: false };
+    case 'not-in-first-ring':
+      return { duty: 'break', why: 'the queue would not ring them first (tier, skill or rating rule)', transient: false };
+    default:
+      return { duty: 'break', why: `the queue would not ring them (${why || 'no reason given'})`, transient: false };
+  }
+}
+
 const errorLoggedAt = new Map();
 function logError(campaignId, what, error, nowMs) {
   const key = campaignId + '|' + what;
@@ -224,6 +349,9 @@ async function readyContext(input) {
   } catch (error) {
     logError(campaignId, 'duty', error, nowMs);
   }
+  /* MCM_CAMPAIGN_DELIVERY_V1: who the queue would ring right now. */
+  ctx.queueView = await readQueueView(input?.queue?._id || null);
+  if (ctx.queueView.error) logError(campaignId, 'the queue service (who it would ring)', ctx.queueView.error, nowMs);
   return ctx;
 }
 
@@ -261,6 +389,9 @@ function gate(ctx, row, busyNow) {
   if (d.pending && d.pending.duty !== 'on_duty') {
     return off('not dialled: going ' + (d.pending.duty === 'on_break' ? 'on a break' : 'off duty') + ' after this call', d.pending.duty === 'on_break' ? 'break' : 'offline');
   }
+  /* MCM_CAMPAIGN_DELIVERY_V1: never dial for somebody the queue will not ring. */
+  const q = queueVerdict(ctx, row);
+  if (q && !q.transient) return off(`not dialled: ${q.why} (${DELIVERY_MARK})`, q.duty);
   note(ctx, row, 'joined and Ready');
   if (busyNow || mine.some((r) => rowBusy(r, ctx.nowSec))) return { duty: 'on_call', why: 'on a call or ringing' };
   const ext = clean(row?.user_detail?.extension) || clean(row?.name).split('@')[0];
@@ -274,6 +405,7 @@ function gate(ctx, row, busyNow) {
   const ownWrap = Number(row?.wrap_up_time) || ctx.wrapDefault;
   if (engineEnd && ownWrap) freeAt = Math.max(freeAt, engineEnd + ownWrap);
   if (freeAt && ctx.nowSec < freeAt) return { duty: 'wrap_up', why: 'in wrap-up', freeInSec: freeAt - ctx.nowSec };
+  if (q) return { duty: q.duty, why: q.why };
   return null;
 }
 
@@ -295,12 +427,20 @@ function onePerPerson(rows) {
 
 module.exports = {
   MARK,
+  DELIVERY_MARK,
   readyContext,
   gate,
   onePerPerson,
   personDuty,
   localDutyOfRow,
   rowBusy,
+  queueVerdict,
+  readQueueView,
+  httpQueueView,
+  /* Tests: replace how the queue service is asked (null = the real HTTP call). */
+  _setQueueViewReader: (fn) => {
+    queueViewReader = typeof fn === 'function' ? fn : httpQueueView;
+  },
   _reset: () => {
     queueCache.clear();
     lastWhy.clear();

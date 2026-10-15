@@ -1672,6 +1672,70 @@ def queue_priority(queue):
     return max(1, min(10, _as_int(block.get("priority"), PRIORITY_DEFAULT)))
 
 
+# MCM_CAMPAIGN_DELIVERY_V1 (14 Oct 2026): a campaign's queue rings as one ring.
+# campaign-api writes each campaign member's tier with level = their place in
+# the member list (0, 1, 2 ...). Nobody chooses that - the campaign form has
+# no tier - but with widening on, member 2 was only offered after the customer
+# had waited ACD_STEP_SECONDS, member 3 after twice that, while the dialer had
+# dialled the lead FOR member 2. On a CAMPAIGN queue every level is the first;
+# the old level still orders people (position), so a one-at-a-time strategy
+# keeps the member order. Every other queue is untouched.
+CAMPAIGN_QUEUE_TYPES = ("CAMPAIGN",)
+
+
+def campaign_flat_tiers(queue, tiers):
+    if not isinstance(queue, dict) or not tiers:
+        return tiers
+    if str(queue.get("type") or "").strip().upper() not in CAMPAIGN_QUEUE_TYPES:
+        return tiers
+    flat = {}
+    for name, tier in tiers.items():
+        tier = dict(tier or {})
+        tier["position"] = _as_int(tier.get("level")) * 100000 + _as_int(tier.get("position"))
+        tier["level"] = 0
+        flat[name] = tier
+    return flat
+
+
+def deliverable_view(queue_key, now=None):
+    """Who this queue would ring for a caller arriving right now, and why not
+    the others. The dialer (campaign-api) asks this before it dials a lead for
+    somebody, so it can never dial for a person the queue will not ring: one
+    rule, read from one place. Read only - nothing is remembered or written."""
+    started = time.time() if now is None else float(now)
+    now_i = int(started)
+    rows, tiers, queue = cached_queue_agents(queue_key, load_queue_roster, started)
+    if not queue:
+        return {"queue": queue_key, "found": False, "mark": "MCM_CAMPAIGN_DELIVERY_V1",
+                "at": now_i, "agents": []}
+    plan = plan_for(queue, rows, tiers, queue_ring_strategy(queue), 0.0, (), now_i)
+    offered = {str(r.get("name") or "").strip() for r in (plan.get("agents") or [])}
+    for_queue = queue_identifiers(str(queue.get("_id") or queue_key), queue)
+    wrap_default = queue_wrap_seconds(queue)
+    agents = []
+    for row in rows or ():
+        name = str(row.get("name") or "").strip()
+        if not name:
+            continue
+        state = duty_state(row, now_i, wrap_default, for_queue)
+        ok = name in offered
+        why = ""
+        if not ok:
+            if row.get("suspended_member"):
+                why = "suspended"
+            elif not str(row.get("contact") or "").strip():
+                why = "no-contact"
+            elif missed_too_many(row, now_i):
+                why = "missed-calls"
+            elif state != AVAILABLE:
+                why = state
+            else:
+                why = "not-in-first-ring"
+        agents.append({"name": name, "deliverable": ok, "state": state, "why": why})
+    return {"queue": queue_key, "found": True, "mark": "MCM_CAMPAIGN_DELIVERY_V1",
+            "at": now_i, "agents": agents}
+
+
 def plan_for(queue, rows, tiers, strategy, waited, tried, now, caller_skills=()):
     """Who this caller's queue would ring right now. One place, so the handler
     and the priority check cannot drift apart on what a queue's rules mean."""
@@ -1682,6 +1746,7 @@ def plan_for(queue, rows, tiers, strategy, waited, tried, now, caller_skills=())
     # Every name this queue answers to. A person held for THIS queue is still
     # offered to it - the held call is coming here - and to nothing else.
     for_queue = queue_identifiers(str((queue or {}).get("_id") or ""), queue)
+    tiers = campaign_flat_tiers(queue, tiers)  # MCM_CAMPAIGN_DELIVERY_V1
     return decide_ring(
         rows, tiers, strategy, waited,
         already_tried=tried,
@@ -2699,6 +2764,12 @@ class QueueAgentHandler(BaseHTTPRequestHandler):
             match = re.match(r'^/api/callcenter/queues/(.+)/agents$', path)
             if match and method == "GET":
                 self._queue_agents(unquote(match.group(1)), query)
+                return
+
+            # MCM_CAMPAIGN_DELIVERY_V1: who this queue would ring right now (read only).
+            match = re.match(r'^/api/callcenter/queues/(.+)/deliverable$', path)
+            if match and method == "GET":
+                self._send(deliverable_view(unquote(match.group(1))))
                 return
 
             match = re.match(r'^/api/callcenter/queues/(.+)/callbacks$', path)
