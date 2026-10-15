@@ -1,6 +1,7 @@
 import type { DialpadSession } from '@/context/dialpad-context';
 import { isServerDialed } from '@/lib/campaign-dial-mode';
 import { callDisplayName } from '@/lib/campaign-call-display';
+import { campaignLeadOfSession } from './campaign-lead-identity';
 
 export const getMonitoringCallLabel = (numberValue: string): string | null => {
   const normalizedNumber = String(numberValue || '')
@@ -131,11 +132,15 @@ export const getDialpadSessionDisplayInfo = (session: DialpadSession | null | un
   const predictiveHeaderContactNumber = decodeHeaderValue(
     getSessionHeaderFirstValue(session, 'x-contactnumber'),
   );
+  /* A server-dialled leg with none of those headers still names its lead
+     on its live row (called_number); the campaign number it came from is
+     never the person (campaign-lead-identity.ts). */
+  const leadNumberFromCall = isPredictiveCampaignCall ? campaignLeadOfSession(session).number : '';
   const contactNumber =
     displayNumberFromHeader ||
     (isPredictiveCampaignCall && predictiveHeaderContactNumber
       ? predictiveHeaderContactNumber
-      : baseContactNumber);
+      : leadNumberFromCall || baseContactNumber);
 
   const sessionContactInfo = session?.contactInfo;
   const firstName =

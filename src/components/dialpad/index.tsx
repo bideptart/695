@@ -25,6 +25,10 @@ import { getDialpadSessionDisplayInfo, getHeaderFirstValue } from './session-dis
 import { autoAnswerPlan } from '@/lib/campaign-timers';
 import { playZipTone } from '@/lib/zip-tone';
 import { pickDialpadScreen } from '@/lib/dialpad-screen';
+import { campaignLeadOfSession, isCampaignCallSession } from './campaign-lead-identity';
+import { boardRowForCall, campaignLegNotMine } from '@/lib/campaign-lead-owner';
+import { useCampaignBoard } from '@/hooks/use-campaign-board';
+import { useUser } from '@/hooks/use-user';
 import DialpadAudioSettings from './components/dialpad-audio-settings';
 import DialpadCampaignCallHead from './components/dialpad-campaign-call-head';
 import './campaign-call-screen.css';
@@ -74,6 +78,7 @@ const Dialpad = ({
     modalSize,
     setModalSize,
     isDialpadOpen,
+    openDialpad,
     closeDialpad,
     // setCampaignContactCards,
     makeCall,
@@ -96,7 +101,9 @@ const Dialpad = ({
     isRegistered,
     uaStatus,
     campaignSkipRequest,
+    sipContact,
   } = useDialpad();
+  const { user } = useUser();
   /* Own numbers, or the company's spare ones for a person who has none - the
      hook decides, so this list matches what the console shows. */
   const { callerIdOptions, defaultCallerIdOption, updateCallerIdSelection } =
@@ -679,14 +686,55 @@ const Dialpad = ({
     clearSession(activeSession.id);
   }, [activeSession, allSessions, clearSession, isCampaignInProgress, mode]);
 
+  /* A campaign leg that ended without this agent ever being the one put
+     through - the board shows the lead talking to another agent - is not
+     theirs to wrap up (15 Oct 2026: 8706 got the wrap-up for the lead 1000
+     was talking to). The leg's own evidence (cancelled, "Call completed
+     elsewhere", an answer the switch never took) is handled where the leg
+     ends, in the dialpad context; this is the board's half. Such a leg is
+     never shown as the ended screen and is cleared at once: the agent is
+     back to "Ready for the next call". */
+  const campaignBoard = useCampaignBoard(joinedCampaignId || activeCampaign?._id);
+  const myCampaignExtension = String(user?.user_info?.extension || '').trim();
+  const notMineSessionIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (!campaignBoard) return ids;
+    const rows = campaignBoard?.calls?.rows;
+    for (const session of allSessions) {
+      if (!['ended', 'failed'].includes(String(session.status || '').toLowerCase())) continue;
+      if (session.direction !== 'incoming' || !isCampaignCallSession(session)) continue;
+      const row = boardRowForCall(rows, {
+        sipCallId:
+          getHeaderFirstValue(session.headers, 'x-cid') || String(session.liveCallData?.sip_call_id || ''),
+        leadId: campaignLeadOfSession(session).leadId,
+      });
+      if (!row) continue;
+      const reason = campaignLegNotMine(session, {
+        row,
+        me: { extension: myCampaignExtension, sipContact },
+        agents: campaignBoard?.agents?.rows,
+      });
+      if (reason) ids.add(session.id);
+    }
+    return ids;
+  }, [allSessions, campaignBoard, myCampaignExtension, sipContact]);
+  useEffect(() => {
+    notMineSessionIds.forEach((id) => clearSession(id));
+  }, [clearSession, notMineSessionIds]);
+
   /* One rule, tested in src/lib/dialpad-screen.ts. The change it carries: a
      SECOND call arriving no longer replaces a live conversation with a
      full-screen Accept/Reject - the agent keeps Hold, Mute and Hang up, and
      takes the waiting call from the work list underneath when they are ready.
      A first call behaves exactly as before. */
   useEffect(() => {
-    setDialpadScreen(pickDialpadScreen({ activeSession, ringingSession }));
-  }, [activeSession, ringingSession]);
+    setDialpadScreen(
+      pickDialpadScreen({
+        activeSession: activeSession && notMineSessionIds.has(activeSession.id) ? null : activeSession,
+        ringingSession,
+      }),
+    );
+  }, [activeSession, notMineSessionIds, ringingSession]);
 
   useEffect(() => {
     const previousSessionCount = previousSessionCountRef.current;
@@ -745,6 +793,36 @@ const Dialpad = ({
     if (modalSize !== 'micro') return;
     setModalSize('mini');
   }, [hasAnySession, modalSize, mode, setModalSize]);
+
+  /* A campaign call is never left in the small dialer. The context opens
+     the full page when the campaign's leg arrives; this is the same rule
+     read from the screen's side, so a leg that came in while the dialer was
+     micro or mini (another call's bar, a page that shrank it) is still
+     surfaced the moment it rings or is answered. Once per call: an agent who
+     then makes it small themselves is left alone. */
+  const surfacedCampaignSessionsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (mode !== 'overlay' || !isCampaignInProgress) return;
+    if (isMiniOnlyForActiveSession || isMaxiRestrictedForActiveSession) return;
+    const session = activeSession;
+    if (!session?.id || !isCampaignCallSession(session)) return;
+    const status = String(session.status || '').toLowerCase();
+    if (!['incoming', 'ringing', 'connecting', 'accepted', 'confirmed'].includes(status)) return;
+    if (surfacedCampaignSessionsRef.current.has(session.id)) return;
+    surfacedCampaignSessionsRef.current.add(session.id);
+    if (!isDialpadOpen) openDialpad('maxi');
+    else if (modalSize !== 'maxi') setModalSize('maxi');
+  }, [
+    activeSession,
+    isCampaignInProgress,
+    isDialpadOpen,
+    isMaxiRestrictedForActiveSession,
+    isMiniOnlyForActiveSession,
+    modalSize,
+    mode,
+    openDialpad,
+    setModalSize,
+  ]);
 
   useEffect(() => {
     if (mode !== 'overlay') return;

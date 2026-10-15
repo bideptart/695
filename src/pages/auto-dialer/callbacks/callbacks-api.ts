@@ -1,7 +1,7 @@
 /* ============================================================
    My callbacks — campaign-api's callbacks routes, through the gateway.
 
-     POST /api/campaign/callbacks/list        { scope: 'mine' | 'team' }
+     POST /api/campaign/callbacks/list        { scope: 'mine' | 'team' } or { phone }
      POST /api/campaign/callbacks/reschedule  { id, at, note? }
      POST /api/campaign/callbacks/pass        { id, to: 'TEAM' | user_uuid }
 
@@ -21,19 +21,27 @@ const quiet = (url: string, data: object): CustomAxiosRequestConfig => ({
   hideToastOnError: true,
 });
 
-export const listCampaignCallbacks = async (scope: 'mine' | 'team'): Promise<CallbackList> => {
-  const res: any = await apiClient(quiet('/api/campaign/callbacks/list', { scope }));
+const readList = (res: any, fallbackScope: CallbackList['scope']): CallbackList => {
   const result = res?.data?.data?.result;
   if (!result || !Array.isArray(result.rows)) throw new Error('The callbacks list came back empty.');
   return {
-    scope: result.scope === 'team' ? 'team' : 'mine',
+    scope: result.scope === 'team' || result.scope === 'phone' || result.scope === 'mine' ? result.scope : fallbackScope,
     reach: result.reach === 'company' ? 'company' : 'own',
     me: { user_uuid: String(result.me?.user_uuid || ''), extension: String(result.me?.extension || '') },
     rows: result.rows,
     campaigns: Array.isArray(result.campaigns) ? result.campaigns : [],
     truncated: Boolean(result.truncated),
+    elsewhere: Number(result.elsewhere) || 0,
   };
 };
+
+export const listCampaignCallbacks = async (scope: 'mine' | 'team'): Promise<CallbackList> =>
+  readList(await apiClient(quiet('/api/campaign/callbacks/list', { scope })), scope);
+
+/** One number's leads, whatever their status (server V2): what a reminder that
+    outlived its callback is booked back in with. */
+export const lookupCampaignCallbacks = async (phone: string): Promise<CallbackList> =>
+  readList(await apiClient(quiet('/api/campaign/callbacks/list', { phone })), 'phone');
 
 export const rescheduleCampaignCallback = (data: { id: string; at: string; note?: string }) =>
   apiClient(quiet('/api/campaign/callbacks/reschedule', data));

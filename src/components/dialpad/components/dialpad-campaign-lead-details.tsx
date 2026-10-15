@@ -102,6 +102,7 @@ const readableDuration = (value: any) => {
 const STATUS_WORDS: Record<string, string> = {
   SCHEDULED: 'Waiting to be called',
   IN_PROCESS: 'Being called now',
+  CALLED_IN: 'Called in — on the line now',
   COMPLETED: 'Call finished',
   CALLBACK_SCHEDULED: 'Callback arranged',
   ATTEMPT_LIMIT_EXHAUSTED: 'No attempts left',
