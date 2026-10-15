@@ -7,15 +7,12 @@
  * switch's own valet_info, read-only) and lists each parked call with who it
  * is, how long it has waited and a Pick up button that dials *<slot> (slots are 71-79).
  *
- * The bar was also meant to show calls that colleagues have ON HOLD
- * (`held-calls`) with a Take button. Nothing on 695's call manager answers that
- * request (`callcenter.held.calls` has no responder), so the held half was
- * always empty and every open strip sent a request every 5 s that timed out
- * after 8 s in socket-api (about 2,000-3,000 a day; Call Park spec, section g.4).
- * Until a responder exists the held feed is OFF: no request is sent, and the
- * held cards and their Take button are not shown (HELD_CALLS_FEED).
+ * The same bar shows calls that colleagues have ON HOLD (`held-calls`): hold is
+ * private to the phone that holds, so without this a waiting caller is invisible
+ * to everyone else. Take asks the call manager for a takeover with require_held,
+ * which it refuses unless the call really is on hold.
  *
- * Nothing is shown when nothing is parked, or the feed is unavailable: an
+ * Nothing is shown when nothing is parked or held, or the feed is unavailable: an
  * empty bar would be noise on every call. Polling stops when the strip unmounts. */
 import { useEffect, useMemo, useState } from 'react';
 import { useUsersDirectory } from '@/hooks/use-users-directory';
@@ -34,12 +31,6 @@ export interface ParkedCall {
 }
 
 export const PARK_POLL_MS = 5000;
-
-/** Whether the strip asks for colleagues' held calls (`held-calls`) and shows
- *  them with a Take button. Off: 695's call manager does not answer the
- *  request (no `callcenter.held.calls` responder), so it only ever timed out.
- *  Turn back on when the switch side exists. */
-export const HELD_CALLS_FEED = false as boolean;
 
 /** A call somebody in the company has on hold: the caller is invisible to
  *  everyone else until it shows here. Take moves the caller to whoever
@@ -156,11 +147,9 @@ const ParkedCallsStrip = ({
           setRows(nextRows);
           onRowsChange?.(nextRows);
         });
-        if (HELD_CALLS_FEED) {
-          socketEventsManager.emit('held-calls', { data: {} }, (resp: any) => {
-            if (alive) setHeld(heldRowsFrom(resp, ownExtension));
-          });
-        }
+        socketEventsManager.emit('held-calls', { data: {} }, (resp: any) => {
+          if (alive) setHeld(heldRowsFrom(resp, ownExtension));
+        });
       } catch {
         /* the hub is away; keep whatever we last knew */
       }
@@ -201,7 +190,7 @@ const ParkedCallsStrip = ({
   if (rows.length === 0 && held.length === 0) {
     if (!emptyText) return null;
     return (
-      <section className="pc-parked is-empty" role="status" aria-label={HELD_CALLS_FEED ? 'Parked and held calls' : 'Parked calls'}>
+      <section className="pc-parked is-empty" role="status" aria-label="Parked and held calls">
         <div className="pc-parked-head">
           <Ic n="park" size={14} />
           <span>Parked calls</span>
@@ -214,7 +203,7 @@ const ParkedCallsStrip = ({
 
   const count = rows.length + held.length;
   return (
-    <section className="pc-parked" role="status" aria-label={HELD_CALLS_FEED ? 'Parked and held calls' : 'Parked calls'}>
+    <section className="pc-parked" role="status" aria-label="Parked and held calls">
       <div className="pc-parked-head">
         <Ic n="park" size={14} />
         <span>{rows.length && held.length ? 'Parked and held calls' : rows.length ? 'Parked calls' : 'Calls on hold'}</span>
@@ -252,7 +241,7 @@ const ParkedCallsStrip = ({
             </button>
           </article>
         ))}
-        {(HELD_CALLS_FEED ? held : []).map((row) => (
+        {held.map((row) => (
           <article key={row.holder_uuid} className="pc-pk held">
             <div className="pc-pk-top">
               <div className="pc-pk-who">

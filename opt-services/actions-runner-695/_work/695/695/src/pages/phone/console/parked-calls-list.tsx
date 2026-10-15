@@ -1,7 +1,6 @@
-/* The Phone screen's Parked tab: the company's park lot, in the same cards the
- * stage shows (colleagues' held calls are off until the call manager answers
- * them; see HELD_CALLS_FEED in parked-calls-strip.tsx). The full nine-slot
- * board stays on /call-park. */
+/* The Phone screen's Parked tab: the company's park lot and colleagues' held
+ * calls, in the same cards the stage shows. The full nine-slot board stays on
+ * /call-park. */
 import { Link } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { useConsoleDialer } from './dial-number';

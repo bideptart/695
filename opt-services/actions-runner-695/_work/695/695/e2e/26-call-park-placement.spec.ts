@@ -86,36 +86,17 @@ test('the Interactions rail no longer lists Call Park as a channel of its own', 
   await expect(page.getByRole('link', { name: 'Call Park', exact: true })).toHaveCount(0);
 });
 
-/* What the page sends on its socket, by event name (long-polling POST bodies). */
-const countEmits = (page: Page) => {
-  const counts: Record<string, number> = {};
-  page.on('request', (request) => {
-    if (request.method() !== 'POST' || !/\/socket\.io\//.test(request.url())) return;
-    for (const match of (request.postData() || '').matchAll(/42\d*\["([^"]+)"/g))
-      counts[match[1]] = (counts[match[1]] || 0) + 1;
-  });
-  return counts;
-};
-
-test('the Phone screen has a Parked tab with every parked call', async ({ page }) => {
-  const emits = countEmits(page);
+test('the Phone screen has a Parked tab with every parked and held call', async ({ page }) => {
   await open(page, '/phone');
   await page.getByRole('tablist', { name: 'Phone' }).getByRole('tab', { name: 'Parked' }).click();
   const list = page.getByRole('region', { name: 'Parked calls' });
   await expect(list.getByText('Ana Lopez', { exact: true })).toBeVisible({ timeout: 15_000 });
   await expect(list.getByText(/Parked by: .*1002/)).toBeVisible();
   await expect(list.getByRole('button', { name: /Pick up/ })).toBeVisible();
+  await expect(list.getByText(/Held by: .*1005/)).toBeVisible();
+  await expect(list.getByRole('button', { name: 'Take' })).toBeVisible();
   await expect(page.getByPlaceholder('Search contacts & calls…')).toBeHidden();
   await shot(page, 'phone-parked-tab');
-  /* Held calls are off: 695's call manager never answers held-calls, so the
-     strip neither asks for them nor shows a held card or a Take button, even
-     when a held row would be offered. */
-  await expect.poll(() => emits['park-lots'] || 0, { timeout: 15_000 }).toBeGreaterThan(0);
-  await page.waitForTimeout(6_000); // past one more poll
-  expect(emits['held-calls'] || 0).toBe(0);
-  await expect(list.getByText(/Held by/)).toHaveCount(0);
-  await expect(list.getByRole('button', { name: 'Take' })).toHaveCount(0);
-  await expect(list.getByText('On hold', { exact: true })).toHaveCount(0);
 });
 
 test('the Parked tab says so when nothing is parked, and links to the full board', async ({
