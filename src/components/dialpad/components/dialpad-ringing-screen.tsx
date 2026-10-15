@@ -1,9 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Headphones, Phone } from 'lucide-react';
 import type { DialpadSession } from '@/context/dialpad-context';
 import { FaPhone } from '@/assets/icons';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { contactLocalTime } from '@/lib/contact-local-time';
+import {
+  callerKind,
+  inboundCampaignCallOfSession,
+  offerAutoAcceptSeconds,
+  waitedSeconds,
+} from '@/lib/inbound-campaign-call';
 import DialpadSessionSummaryCard from './dialpad-session-summary-card';
 import { campaignLeadOfSession } from '../campaign-lead-identity';
 import DialpadCampaignStageHead, { stageInitials } from './dialpad-campaign-stage-head';
@@ -73,6 +79,32 @@ const CampaignOffer = ({
   /* A campaign's or a queue's caller goes on to the next free agent when it
      is turned down; anybody else's goes to the person's after-ring rule. */
   const passesToTeam = !isCallWaiting && Boolean(session?.campaignMetaData || session?.queueMetaData);
+  /* A customer who called INTO the campaign (MCM_INBOUND_CAMPAIGN_V1): how
+     long they have waited in the queue, who they are to the campaign, and -
+     when the campaign's automatic answer is on - the offer's own countdown.
+     The switch marks these calls X-AutoAnswer: false, so nothing else picks
+     them up unseen; this countdown is the one place that accepts by itself. */
+  const inbound = inboundCampaignCallOfSession(session);
+  const waited = inbound.inbound ? waitedSeconds(inbound, now, Number(session?.startedAt || 0) || null) : 0;
+  const kind = callerKind(inbound, campaignName);
+  const autoAcceptSeconds =
+    inbound.inbound && !isCallWaiting
+      ? offerAutoAcceptSeconds(
+          session?.campaignMetaData?.response?.dialerSetting?.auto_answering ??
+            (activeCampaign as any)?.dialerSetting?.auto_answering,
+        )
+      : null;
+  const acceptLeft = autoAcceptSeconds !== null ? Math.max(0, autoAcceptSeconds - ringingFor) : null;
+  const acceptedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (acceptLeft === null || acceptLeft > 0 || !session?.id) return;
+    if (acceptedRef.current === session.id) return;
+    acceptedRef.current = session.id;
+    onAccept();
+  }, [acceptLeft, onAccept, session?.id]);
+  const detailLine = inbound.inbound
+    ? [`waited ${mmss(waited)}`, kind, theirTime ? `${theirTime} their time` : '']
+    : [`ringing ${mmss(ringingFor)}`, campaignName ? `on ${campaignName}` : '', theirTime ? `${theirTime} their time` : ''];
   return (
     <div className="cx-dial-offerstage">
       <DialpadCampaignStageHead
@@ -85,13 +117,16 @@ const CampaignOffer = ({
           <div className="cx-dial-offerav" aria-hidden="true">
             {stageInitials(who) || <Phone />}
           </div>
-          <h3>{who}</h3>
+          <h3>
+            {who}
+            {inbound.vip ? (
+              <span className="cx-dial-stg warn cx-dial-offervip" title="Marked VIP in Contacts">
+                VIP
+              </span>
+            ) : null}
+          </h3>
           {number && number !== who ? <p className="cx-dial-mono">{number}</p> : null}
-          <p>
-            {[`ringing ${mmss(ringingFor)}`, campaignName ? `on ${campaignName}` : '', theirTime ? `${theirTime} their time` : '']
-              .filter(Boolean)
-              .join(' · ')}
-          </p>
+          <p data-offer-detail>{detailLine.filter(Boolean).join(' · ')}</p>
           {isCallWaiting ? (
             <p className="cx-dial-offernote">
               Answering puts your current call on hold. Rejecting sends this caller to your after-ring
@@ -102,9 +137,15 @@ const CampaignOffer = ({
             <button type="button" className="cx-dial-dbtn ghost" onClick={onReject}>
               {passesToTeam ? 'Reject — next agent' : 'Reject'}
             </button>
-            <button type="button" className="cx-dial-dbtn go" onClick={onAccept}>
+            <button
+              type="button"
+              className="cx-dial-dbtn go"
+              onClick={onAccept}
+              data-offer-countdown={acceptLeft ?? undefined}
+              title={acceptLeft !== null ? 'Accepted for you when the countdown ends' : undefined}
+            >
               <Phone aria-hidden="true" />
-              Accept
+              {acceptLeft !== null ? `Accept · ${acceptLeft}s` : 'Accept'}
             </button>
           </div>
         </div>

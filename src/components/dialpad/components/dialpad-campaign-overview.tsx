@@ -2006,8 +2006,16 @@ const DialpadCampaignOverview = ({
           data-line-owner={owner.mine ? 'me' : owner.forSomeoneElse ? 'other' : 'team'}
         >
           <div className="cx-dial-lnt">
-            {/* Numbers stay hidden until a person answers and is put through. */}
-            <b>{String(row?.contactName || '').trim() || `Line ${index + 1}`}</b>
+            {/* Numbers stay hidden until a person answers and is put through.
+                An inbound caller is different: they rang us, and the agent
+                should see who is waiting (15 Oct 2026). */}
+            <b>
+              {String(row?.contactName || '').trim() ||
+                (dialMode === 'Inbound'
+                  ? String(row?.contactNumber || row?.callerNumber || row?.caller_number || row?.number || '').trim() ||
+                    `Caller ${index + 1}`
+                  : `Line ${index + 1}`)}
+            </b>
             <span className={cn('cx-dial-stg', tone)}>{owner.label}</span>
           </div>
           <div className={cn('cx-dial-lnbar', tone)}>
@@ -2527,6 +2535,7 @@ const DialpadCampaignOverview = ({
             contactNumber={number}
             campaignName={campaignName}
             inCall
+            inbound={dialMode === 'Inbound'}
           />
         </div>
       </div>
