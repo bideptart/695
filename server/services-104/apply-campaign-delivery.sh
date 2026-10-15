@@ -122,6 +122,9 @@ else: print('missing')"
 }
 log_size() { [ -n "$1" ] && [ -f "$1" ] && stat -c %s "$1" || echo 0; }
 new_lines() { [ -n "$1" ] && [ -f "$1" ] && tail -c +"$(( $2 + 1 ))" "$1" 2>/dev/null || true; }
+# real_errors LOG SIZE: true when the new log lines carry a Python exception
+# other than the KeyboardInterrupt pm2's restart causes in the old process.
+real_errors() { new_lines "$1" "$2" | grep -E "[A-Za-z_.]+(Error|Exception)(:|$)" | grep -vq "KeyboardInterrupt"; }
 
 # restart NAME SECONDS: restart, wait, and require online with no further restart.
 restart_ok() {
@@ -159,7 +162,11 @@ queue_apply() {
   cp -p "$QAS" "$QAS.bak-delivery-$STAMP"; echo "   backup: $QAS.bak-delivery-$STAMP"
   python3 "$KIT/patch_queue_service.py" "$QAS" --apply
   err=$(pm2_field queue-agent-service err); size=$(log_size "$err")
-  if restart_ok queue-agent-service 4 && queue_check_live && ! new_lines "$err" "$size" | grep -q "Traceback"; then
+  # A real failure is an exception from the new code (ImportError, NameError,
+  # OSError ...). pm2 stops the OLD process with SIGINT, which prints a
+  # "Traceback ... KeyboardInterrupt" on the way out - that is a clean stop,
+  # and treating it as a failure rolled back a working apply on 15 Oct.
+  if restart_ok queue-agent-service 4 && queue_check_live && ! real_errors "$err" "$size"; then
     return 0
   fi
   echo "   queue part failed - restoring"; new_lines "$err" "$size" | tail -5 | sed 's/^/     /'
