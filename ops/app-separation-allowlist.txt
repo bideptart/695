@@ -1,0 +1,7 @@
+# Hosts of another app (Unified, Acepeak) that the 695 bundle still refers to,
+# each with the plan to remove it. scripts/ci/check-app-separation.sh fails on
+# any host that is not listed here. Remove a line as soon as its fix is live;
+# never add one without the owner's approval.
+#
+# host                        reason / plan
+meet2.mycountrymobile.com     Meetings fall back to meet2 (104.131.68.96, Unified's) when VITE_JITSI_DOMAIN is unset (src/services/jitsi/config.ts). Fix: 695's own Jitsi host in VITE_JITSI_DOMAIN, then drop the fallback.
