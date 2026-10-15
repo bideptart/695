@@ -1,0 +1,1 @@
+const r=t=>{const e=Number(t);return Number.isFinite(e)&&e>=999999999},i=(t,e)=>{if(t==null||t==="")return"Not available yet";if(r(t))return`Unlimited ${e}`;const n=Number(t);return Number.isFinite(n)?`${n.toLocaleString()} ${e}`:"Not available yet"};export{i as d,r as s};
