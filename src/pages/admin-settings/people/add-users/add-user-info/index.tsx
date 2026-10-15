@@ -174,8 +174,9 @@ const AddUserInfo = ({
      ends; the server then refuses a new person with it. Same key and call as
      the Removed tab, so this costs nothing extra there. */
   const { data: removedPeople = [] } = useQuery({
-    queryKey: ['directoryRemovedPeople'],
-    queryFn: listDeletedMembers,
+    /* Every removed person in the company: a duplicate is a duplicate whoever covers them. */
+    queryKey: ['directoryRemovedPeople', 'all'],
+    queryFn: () => listDeletedMembers(),
     select: (res: any) => {
       const rows = res?.data?.data?.result?.rows;
       return Array.isArray(rows) ? rows : [];

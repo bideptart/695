@@ -136,6 +136,9 @@ export type PersonRow = {
       the reach is not known, which is not the same as "reaches nobody". */
   scopeKnown?: boolean;
   department: string;
+  /** The same groups as a list, for a screen that shows each one (Admin ›
+      People's Groups column). A name with a comma in it stays whole. */
+  departmentNames?: string[];
   /** Where the person sits, for the caller's reach check: their location's
       uuid and the uuids of the groups they belong to. */
   locationUuid: string;
@@ -180,6 +183,9 @@ export type PeopleQuery = {
   search?: string;
   /** A location name; the server matches the site's name. 'All' means no filter. */
   location?: string;
+  /** The admin People screen: the server then lists only the people a scoped
+      administrator covers. The Directory leaves it off and lists everybody. */
+  adminView?: boolean;
   /**
    * Load every page instead of one.
    *
@@ -253,6 +259,7 @@ const listPayload = (query?: PeopleQuery) => {
     ...(location && location !== 'All'
       ? { filter: [{ key: 'site_name', value: location }] }
       : {}),
+    ...(query.adminView ? { admin_view: true } : {}),
   };
 };
 
@@ -265,7 +272,7 @@ export const usePeopleRows = (query?: PeopleQuery, options: PeopleRowsOptions = 
 
   const payload = useMemo(
     () => listPayload(query),
-    [query?.page, query?.limit, query?.search, query?.location, query?.loadAll, Boolean(query)],
+    [query?.page, query?.limit, query?.search, query?.location, query?.loadAll, query?.adminView, Boolean(query)],
   );
 
   const loadAll = Boolean(query?.loadAll);
@@ -503,6 +510,7 @@ export const usePeopleRows = (query?: PeopleQuery, options: PeopleRowsOptions = 
           reach,
           scopeKnown: Boolean(scopeRow),
           department: (departmentByUser.names.get(personUuid) || []).join(', ') || '—',
+          departmentNames: departmentByUser.names.get(personUuid) || [],
           locationUuid: String(person?.site_uuid || ''),
           groupUuids,
           extension,

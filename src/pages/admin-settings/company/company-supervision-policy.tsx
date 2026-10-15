@@ -17,13 +17,9 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ShieldCheck } from 'lucide-react';
+import { Clock, Info, Users } from 'lucide-react';
 
-import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
 import { SettingSource } from '@/components/mcm/setting-source';
-import CustomSelect from '@/components/custom/custom-select';
-import { Switch } from '@/components/ui/switch';
-import { Button } from '@/components/ui/button';
 import { handleAlert } from '@/lib/utils';
 import {
   COMPANY_DEFAULTS_QUERY_KEY,
@@ -46,6 +42,8 @@ import {
   type SupervisionFieldKey,
   type SupervisionFieldValueTypes,
 } from '@/lib/supervision-recording-policy';
+
+import { CrBanner, CrCard, CrPill, CrRow, CrScope, CrSection, CrStatus, useSaveUnit } from './rules-kit';
 
 /* One line of plain English, and the option list, per visible field. Kept as
    data rather than a switch statement so a new field is one row here. */
@@ -127,7 +125,7 @@ const CompanySupervisionPolicy = () => {
     [settings],
   );
 
-  const { mutate: save, isPending } = useMutation({
+  const { mutateAsync: save, isPending } = useMutation({
     mutationFn: saveCompanyDefaults,
     onSuccess: (response: any) => {
       handleAlert({
@@ -138,7 +136,8 @@ const CompanySupervisionPolicy = () => {
     },
   });
 
-  const gate = companySaveGate({ loading: isLoading, loadFailed: isError, saving: isPending });
+  const blockedReason = companySaveGate({ loading: isLoading, loadFailed: isError, saving: false })
+    .reason;
 
   /* Which visible fields this admin has actually touched since load. Only
      these are ever sent, and only after every one of them passes the gate. */
@@ -151,16 +150,14 @@ const CompanySupervisionPolicy = () => {
       );
     });
 
-  const handleSave = () => {
-    if (!gate.canSave) {
-      handleAlert({ text: gate.reason as string, type: 'error' });
-      return;
+  /* What the old Save button did, for the header's Save settings. */
+  const handleSave = async (): Promise<boolean> => {
+    if (blockedReason) {
+      handleAlert({ text: blockedReason, type: 'error' });
+      return false;
     }
     const keys = changedKeys();
-    if (!keys.length) {
-      handleAlert({ text: 'Nothing has been changed.', type: 'info' });
-      return;
-    }
+    if (!keys.length) return true;
     /* The honesty gate, again, right before the network call. Every editable
        control is already disabled for a 'none' field, so this should never
        actually trip — it is defence in depth, not the only line of defence. */
@@ -170,102 +167,131 @@ const CompanySupervisionPolicy = () => {
         text: `${refusal.field} is not enforced yet and cannot be saved (${refusal.code}).`,
         type: 'error',
       });
-      return;
+      return false;
     }
     let nextSettings = { ...(settings || {}) };
     keys.forEach((key) => {
       nextSettings = writeSupervisionField(nextSettings, key, form[key] as any);
     });
-    save({
-      uuid: companyDefaultTemplate?.uuid,
-      settings: nextSettings,
-      greetings: companyDefaultTemplate?.greetings || {},
-      only: keys,
-    });
+    try {
+      await save({
+        uuid: companyDefaultTemplate?.uuid,
+        settings: nextSettings,
+        greetings: companyDefaultTemplate?.greetings || {},
+        only: keys,
+      });
+      return true;
+    } catch {
+      return false;
+    }
   };
 
   const setField = <K extends SupervisionFieldKey>(key: K, patch: Partial<FieldFormState>) =>
     setForm((prev) => ({ ...prev, [key]: { ...prev[key], ...patch } }));
 
+  const optionLabel = (key: SupervisionFieldKey, value: unknown) =>
+    FIELD_META[key].options.find((o) => o.value === String(value))?.label ?? String(value ?? '');
+
+  useSaveUnit({
+    id: 'supervision',
+    label: 'Call supervision policy',
+    anchor: 'supervision',
+    dirty: changedKeys().length > 0,
+    saving: isPending,
+    blockedReason,
+    save: handleSave,
+    discard: () => setForm(seedFromSettings(settings)),
+    changes: () =>
+      changedKeys().map((key) => ({
+        label: FIELD_META[key].label,
+        from: optionLabel(key, seedFromSettings(settings)[key].value),
+        to: optionLabel(key, form[key].value),
+        anchor: `sup-${key}`,
+      })),
+  });
+
   return (
-    <section className="cs-section flex w-full flex-col gap-4">
-      <SettingCard
-        icon={<ShieldCheck className="h-5 w-5" />}
-        title="Call supervision policy"
-        description="Supervisor barge announcement, recording behaviour and external-transfer scope — company-wide rules, resolved the same way every other governed setting is."
-        status="coming-soon"
-        note="Coming soon. Each rule below is saved and resolved the moment you set it, but nothing on a call reads it yet — see the note under each one for who will."
-      >
+    <CrSection
+      id="supervision"
+      icon={<Users />}
+      title="Call supervision policy"
+      badges={<CrStatus kind="soon" />}
+      desc="Company-wide rules for supervisors who listen in on calls: barge announcement, recording behaviour and external-transfer scope."
+    >
+      <CrCard tone="soon">
+        <CrBanner tone="soon" compact title="Not yet enforced">
+          Each rule below is resolved the moment you set it, but nothing on a call reads it yet —
+          see the note under each one for who will. Until then the controls are shown, not
+          editable.
+        </CrBanner>
         {SUPERVISION_VISIBLE_FIELD_KEYS.map((key) => {
           const meta = FIELD_META[key];
           const mode = supervisionFieldRenderMode(key);
           if (!mode.visible) return null;
           const resolution = resolutions[key];
           const current = form[key];
+          const selectId = `cra-sup-${key}`;
 
           return (
-            <SettingRow
-              key={key}
-              label={meta.label}
-              description={meta.description}
-              status="coming-soon"
-              control={
-                <div className="flex flex-col items-end gap-1">
-                  <CustomSelect
-                    options={meta.options}
-                    value={meta.options.find((option) => option.value === String(current.value)) || null}
-                    isDisabled={!mode.editable}
-                    handleChange={(option: any) =>
-                      setField(key, { value: option?.value as SupervisionFieldValueTypes[typeof key] })
+            <div key={key} className="cra-sup">
+              <CrRow
+                id={`sup-${key}`}
+                title={meta.label}
+                titleId={`${selectId}-t`}
+                desc={meta.description}
+                badges={
+                  <CrPill tone="soon" icon={<Clock size={11} aria-hidden />}>
+                    Not yet enforced
+                  </CrPill>
+                }
+                extra={
+                  <>
+                    <div className="cra-sup-src">
+                      <SettingSource resolved={resolution.resolved} />
+                    </div>
+                    {mode.note ? <div className="cr-row-n">{mode.note}</div> : null}
+                  </>
+                }
+                control={
+                  <select
+                    id={selectId}
+                    className="cr-sel w"
+                    aria-labelledby={`${selectId}-t`}
+                    value={String(current.value ?? '')}
+                    disabled={!mode.editable}
+                    onChange={(e) =>
+                      setField(key, {
+                        value: e.target.value as SupervisionFieldValueTypes[typeof key],
+                      })
                     }
-                  />
-                  <SettingSource resolved={resolution.resolved} />
-                </div>
-              }
-            >
-              <div className="flex flex-wrap items-center gap-4 text-xs text-gray-600">
-                <label className="flex items-center gap-2">
-                  <Switch
-                    checked={current.apply}
-                    disabled={!mode.editable}
-                    onCheckedChange={(checked: boolean) => setField(key, { apply: checked })}
-                  />
-                  Give this to everyone
-                </label>
-                <label className="flex items-center gap-2">
-                  <Switch
-                    checked={current.locked}
-                    disabled={!mode.editable}
-                    onCheckedChange={(checked: boolean) => setField(key, { locked: checked })}
-                  />
-                  Lock it
-                </label>
-              </div>
-              {mode.note ? <p className="mt-1 text-xs text-amber-700">{mode.note}</p> : null}
-            </SettingRow>
+                  >
+                    {meta.options.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                }
+              />
+              <CrScope
+                noun={meta.label.toLowerCase()}
+                give={current.apply}
+                lock={current.locked}
+                disabled={!mode.editable}
+                onGiveChange={(checked) => setField(key, { apply: checked })}
+                onLockChange={(checked) => setField(key, { locked: checked })}
+              />
+            </div>
           );
         })}
-      </SettingCard>
-
-      <div className="cs-savebar">
-        <p className="text-xs text-gray-500">
-          Saved for your whole company. Every rule above still resolves and applies its safe default
-          server-side; a company cannot set its own value here until the row above says it is
-          enforced.
-        </p>
-        <Button
-          type="button"
-          variant="primary"
-          size="sm"
-          className="cs-save"
-          onClick={handleSave}
-          disabled={gate.disabled}
-          title={gate.reason ?? undefined}
-        >
-          {isPending ? 'Saving...' : 'Save settings'}
-        </Button>
-      </div>
-    </section>
+        <div className="cra-note">
+          <Info size={13} aria-hidden />
+          Saved for your whole company. Every rule above still resolves and applies its safe
+          default server-side; a company cannot set its own value here until the row above says it
+          is enforced.
+        </div>
+      </CrCard>
+    </CrSection>
   );
 };
 

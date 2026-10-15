@@ -36,7 +36,7 @@ import SideDrawer from '@/components/custom/side-drawer';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import CustomAvatar from '@/components/custom/custom-avatar';
 import CustomTooltip from '@/components/custom/custom-tooltip';
-import { PkHead, PkKpis, PkNote, PkPage, PkTh, type PkKpi } from '@/components/mcm/people-kit';
+import { PkKpis, PkNote, PkPage, PkTh, type PkKpi } from '@/components/mcm/people-kit';
 import useDebounce from '@/hooks/use-debounce';
 import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 import { useUser } from '@/hooks/use-user';
@@ -199,7 +199,7 @@ const PeopleScreen: FC = () => {
     groups,
     myScope,
   } = usePeopleRows(
-    { page: 1, limit: 200, search: debouncedSearch || undefined, loadAll: true },
+    { page: 1, limit: 200, search: debouncedSearch || undefined, loadAll: true, adminView: true },
     { refetchInterval: PEOPLE_REFRESH_MS, lite: true, quiet: true },
   );
 
@@ -273,8 +273,9 @@ const PeopleScreen: FC = () => {
   });
 
   const { data: removedCount = 0 } = useQuery({
-    queryKey: ['directoryRemovedPeople'],
-    queryFn: listDeletedMembers,
+    /* Same key and request as the Removed tab, so the count matches its rows. */
+    queryKey: ['directoryRemovedPeople', 'kit'],
+    queryFn: () => listDeletedMembers({ admin_view: true }),
     select: (res: any) => {
       const result = res?.data?.data?.result || {};
       return Array.isArray(result?.rows) ? result.rows.length : 0;
@@ -630,7 +631,8 @@ const PeopleScreen: FC = () => {
   });
   const allTicked = visible.length > 0 && visible.filter((r) => canActOn(r)).every((r) => selected.has(r.uuid));
   const tickAll = (on: boolean) => setSelected(on ? new Set(visible.filter((r) => canActOn(r)).map((r) => r.uuid)) : new Set());
-  const colCount = (isAdministrator ? 1 : 0) + 7;
+  /* Active has one column more than Pending: Location (owner, 10 Oct 2026). */
+  const colCount = (isAdministrator ? 1 : 0) + (pending ? 7 : 8);
   const firstName = (row: PersonRow) => row.name.split(/\s+/)[0] || row.name;
 
   /* The avatar square: their photo where they have one, else their initials. */
@@ -774,6 +776,7 @@ const PeopleScreen: FC = () => {
           {tickHeader}
           <PkTh label="Person" {...sortOf('name')} />
           <PkTh label="Role" className="ppl-col-role" {...sortOf('role')} />
+          <PkTh label="Location" className="ppl-col-place" {...sortOf('location')} />
           <PkTh label="Reach" className="ppl-col-reach" {...sortOf('reach')} />
           <PkTh label="Groups" className="ppl-col-groups" {...sortOf('groups')} />
           <PkTh label="Last signed in" className="ppl-col-seen" {...sortOf('lastSeen')} />
@@ -791,7 +794,8 @@ const PeopleScreen: FC = () => {
           const seen = lastSeenOf(row);
           const groupText = groupNames(row);
           const place = row.location && row.location !== '—' ? row.location : '';
-          const sub = [row.extension ? `Ext ${row.extension}` : '', place, row.email].filter(Boolean).join(' · ');
+          const sub = row.extension ? `Ext ${row.extension}` : '';
+          const groupList = row.departmentNames?.length ? row.departmentNames : groupText ? [groupText] : [];
           const reach = reachWords(row, locations, groups);
           return (
             <tr key={row.uuid} className={editable ? 'click' : ''} onClick={openRow(row, editable)}>
@@ -801,7 +805,15 @@ const PeopleScreen: FC = () => {
                   {avatarOf(row)}
                   <div className="ppl-whotext">
                     {nameLine(row, editable)}
-                    <span className="ppl-sub" title={sub}>{sub || 'No extension or location yet'}</span>
+                    {/* Extension · location · e-mail, wrapping where it has to and
+                        never cut short (it used to end in "…"). The e-mail moves to
+                        the next line whole, and only breaks if it is wider than the
+                        column. */}
+                    <span className="ppl-sub">
+                      {sub || (row.email ? '' : 'No extension yet')}
+                      {sub && row.email ? ' · ' : ''}
+                      {row.email ? <span className="ppl-email">{row.email}</span> : null}
+                    </span>
                     <span className="ppl-sub ppl-only-narrow">{row.roleLabel}</span>
                     {/* On a phone the Status column folds into the person. */}
                     <span className="ppl-only-phone">{statusChip(row)}</span>
@@ -809,8 +821,20 @@ const PeopleScreen: FC = () => {
                 </div>
               </td>
               <td className="ppl-col-role">{roleTag(row, identity && roleChange.allowed)}</td>
-              <td className="ppl-col-reach"><div className="ppl-trunc" title={reach.title}>{reach.text}</div></td>
-              <td className="ppl-col-groups"><div className="ppl-trunc ppl-dim" title={groupText || undefined}>{groupText || 'No group'}</div></td>
+              <td className="ppl-col-place">
+                {place ? <div className="ppl-wrap">{place}</div> : <span className="ppl-dim">No location</span>}
+              </td>
+              <td className="ppl-col-reach"><div className="ppl-wrap" title={reach.title}>{reach.text}</div></td>
+              <td className="ppl-col-groups">
+                {/* Every group, each its own chip, wrapping onto more lines. */}
+                {groupList.length ? (
+                  <div className="ppl-chips">
+                    {groupList.map((name) => <span key={name} className="pk-tag">{name}</span>)}
+                  </div>
+                ) : (
+                  <span className="ppl-dim">No group</span>
+                )}
+              </td>
               <td className="ppl-col-seen ppl-dim" style={{ whiteSpace: 'nowrap' }}>
                 {seen ? lastSeenText(seen)
                   : !signInKnown ? (lastSignIn.isPending ? '…' : 'Not available yet')
@@ -867,7 +891,7 @@ const PeopleScreen: FC = () => {
                   {avatarOf(row)}
                   <div className="ppl-whotext">
                     {nameLine(row, editable)}
-                    <span className="ppl-sub" title={row.email}>{row.email}</span>
+                    <span className="ppl-sub ppl-email">{row.email}</span>
                     <span className="ppl-sub ppl-only-narrow">{[row.roleLabel, place, row.extension ? `ext ${row.extension}` : ''].filter(Boolean).join(' · ')}</span>
                     <span className="ppl-only-phone"><span className={`pk-tag ${inv?.expired ? 'bad' : 'warn'}`}>{inviteBadgeText(inv)}</span></span>
                   </div>
@@ -876,8 +900,8 @@ const PeopleScreen: FC = () => {
               <td className="ppl-col-role">{roleTag(row, false)}</td>
               <td className="ppl-col-loc">
                 <span className="ppl-cell2">
-                  <span className="ppl-trunc" title={place || undefined}>{place || 'No location'}</span>
-                  {groupText ? <span className="ppl-sub" title={groupText}>{groupText}</span> : null}
+                  <span className="ppl-wrap">{place || 'No location'}</span>
+                  {groupText ? <span className="ppl-sub ppl-wrapsub">{groupText}</span> : null}
                 </span>
               </td>
               <td className="ppl-col-ext pk-num">{row.extension || <span className="ppl-dim">None</span>}</td>
@@ -977,18 +1001,27 @@ const PeopleScreen: FC = () => {
   return (
     <>
       <PkPage className="ppl-page" testId="people-screen">
-        <PkHead
-          eyebrow="Admin Hub · People"
-          title="People"
-          sub="Everyone in the company. Add, invite, edit, suspend, remove and restore people here; the Directory and the role screens only look them up."
-          actions={isAdministrator ? (
-            <button type="button" className="pk-btn primary" onClick={() => setDrawerState({ addUser: true })}>
-              <Plus aria-hidden="true" /> Add people
-            </button>
+        {/* One row: the title, the stat strip and Add people (owner, 10 Oct
+            2026: the header took too much of the screen). The strip drops to
+            its own line where the row is too narrow; the description shows
+            only on a tall screen. */}
+        <div className="pk-head ppl-head">
+          <div className="pk-head-text">
+            <h1>People</h1>
+          </div>
+          <PkKpis items={kpis} />
+          {isAdministrator ? (
+            <div className="pk-head-actions">
+              <button type="button" className="pk-btn primary" onClick={() => setDrawerState({ addUser: true })}>
+                <Plus aria-hidden="true" /> Add people
+              </button>
+            </div>
           ) : null}
-        />
-
-        <PkKpis items={kpis} />
+        </div>
+        <p className="pk-sub ppl-desc">
+          Everyone in the company. Add, invite, edit, suspend, remove and restore people here; the Directory and the
+          role screens only look them up.
+        </p>
 
         <div className="ppl-tabrow">
           <div className="pk-seg big ppl-tabs" role="tablist" aria-label="Who is listed">

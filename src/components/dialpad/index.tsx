@@ -189,8 +189,15 @@ const Dialpad = ({
     isActiveSessionConnected && Boolean(activeSession?.conferenceData);
   const isActiveSessionMonitoringCall =
     getDialpadSessionDisplayInfo(activeSession).isMonitoringCall;
+  /* The campaign call screen stays the campaign call screen when the agent
+     consults a colleague (an extension) or merges into a conference: folding
+     it into the small dialer mid-transfer took away the customer card, the
+     dock and the place the wrap-up opens (12 Oct 2026). Elsewhere, and for a
+     monitoring call, the rule is unchanged. */
+  const keepsCampaignCallScreen = mode === 'overlay' && isCampaignInProgress;
   const isMaxiRestrictedForActiveSession =
-    isActiveSessionExtensionCall || isActiveSessionConferenceCall || isActiveSessionMonitoringCall;
+    isActiveSessionMonitoringCall ||
+    (!keepsCampaignCallScreen && (isActiveSessionExtensionCall || isActiveSessionConferenceCall));
   const isMiniOnlyForActiveSession = isActiveSessionMonitoringCall;
   const shouldUseMaxiInRouteMode =
     !isMaxiRestrictedForActiveSession &&
@@ -651,6 +658,26 @@ const Dialpad = ({
       closeDialpad();
     }
   }, [activeSession?.id, allSessions.length, clearSession, closeDialpad, resolvedModalSize]);
+
+  /* On a campaign, a colleague's call that has ended (the consult behind a
+     Transfer now, an Add, or a colleague who hung up) gives the screen back
+     to the customer's call: its wrap-up, or the call itself on hold. Left as
+     the active session it showed a plain "Call ended" page and hid the
+     wrap-up behind the Call sessions picker (12 Oct 2026). */
+  useEffect(() => {
+    if (mode !== 'overlay' || !isCampaignInProgress || !activeSession?.id) return;
+    if (!['ended', 'failed', 'terminated'].includes(String(activeSession.status || '').toLowerCase())) return;
+    const isCampaignCall = (session: any) =>
+      Boolean(
+        String(session?.campaignMetaData?.id || session?.liveCallData?.campaign_uuid || '').trim() ||
+          String(session?.liveCallData?.forward_type || '').toUpperCase() === 'CAMPAIGN' ||
+          String(getHeaderFirstValue(session?.headers, 'x-forwardtype') || '').toUpperCase() === 'CAMPAIGN' ||
+          String(getHeaderFirstValue(session?.headers, 'x-campaignuuid') || '').trim(),
+      );
+    if (isCampaignCall(activeSession)) return;
+    if (!allSessions.some((session) => session.id !== activeSession.id && isCampaignCall(session))) return;
+    clearSession(activeSession.id);
+  }, [activeSession, allSessions, clearSession, isCampaignInProgress, mode]);
 
   /* One rule, tested in src/lib/dialpad-screen.ts. The change it carries: a
      SECOND call arriving no longer replaces a live conversation with a

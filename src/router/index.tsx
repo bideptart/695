@@ -279,6 +279,7 @@ const LocalCallList = lazy(() => import('@/pages/reports/call-logs/local-call-li
 const CallRecording = lazy(() => import('@/pages/reports/call-logs/call-recording'));
 const Voicemail = lazy(() => import('@/pages/reports/call-logs/voicemail'));
 const CallVolume = lazy(() => import('@/pages/reports/call-logs/call-volumn'));
+const CallParkReport = lazy(() => import('@/pages/reports/call-logs/call-park'));
 const QueueCallLogs = lazy(() => import('@/pages/reports/call-logs/queue'));
 const Inbound = lazy(() => import('@/pages/reports/call-logs/inbound'));
 const Outbound = lazy(() => import('@/pages/reports/call-logs/outbound'));
@@ -2417,6 +2418,10 @@ export const router = createBrowserRouter([
           {
             path: 'voicemail',
             element: <Voicemail />,
+          },
+          {
+            path: 'call-park',
+            element: <CallParkReport />,
           },
           {
             path: 'call-volume',

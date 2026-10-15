@@ -15,7 +15,8 @@ import {
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { useCampaignAccess } from '@/hooks/use-campaign-access';
 import { calendarMeetingList, campaignList, getGroupList, getRunningCampaigns } from '@/services/api';
-import { callbackRowOf, isCallbackTask } from '../callbacks/callback-model';
+import { mergeCallbacks } from '../callbacks/callback-model';
+import { isMissingRoute, listCampaignCallbacks } from '../callbacks/callbacks-api';
 import { getRoutePrefetchHandlers } from '@/router/route-prefetch';
 import './sidebar-polish.css';
 
@@ -90,13 +91,24 @@ const CampaignSidebar: FC = () => {
     enabled: planOn && access.can('leadsView'),
     staleTime: 30 * 1000,
   });
+  /* The dialler's own campaign callbacks, the same request and key as My
+     callbacks; a server without the callbacks update answers 404 and the
+     count is the reminders alone, as the page shows them. */
+  const callbackLeads = useQuery({
+    queryKey: ['campaignCallbacks', 'mine'],
+    queryFn: () => listCampaignCallbacks('mine'),
+    retry: (count, error) => !isMissingRoute(error) && count < 1,
+    refetchInterval: (q) => (q.state.error && isMissingRoute(q.state.error) ? false : 30 * 1000),
+    staleTime: 15 * 1000,
+    enabled: planOn,
+  });
+  const leadList = callbackLeads.data || null;
+  const leadsSettled = callbackLeads.isSuccess || callbackLeads.isError;
   const openCallbacks = useMemo(() => {
-    if (!Array.isArray(callbackTasks)) return null;
-    const now = new Date();
-    return callbackTasks
-      .filter(isCallbackTask)
-      .filter((task) => callbackRowOf(task, now).state !== 'done').length;
-  }, [callbackTasks]);
+    if (!Array.isArray(callbackTasks) || !leadsSettled) return null;
+    const me = { uuid: leadList?.me.user_uuid || access.me.uuid, extension: leadList?.me.extension || access.me.extension };
+    return mergeCallbacks(callbackTasks, leadList, me, new Date()).filter((r) => r.state !== 'done').length;
+  }, [callbackTasks, leadList, leadsSettled, access.me.uuid, access.me.extension]);
 
   const { main, setup } = useMemo(() => {
     const ic = (C: typeof Volume2) => <C className="w-5 h-5" aria-hidden="true" />;

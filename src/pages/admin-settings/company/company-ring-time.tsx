@@ -1,15 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { SettingCard, SettingRow, type SettingStatus } from '@/components/mcm/setting-card';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Timer, Users } from 'lucide-react';
+import { Bell, Search, Users } from 'lucide-react';
 
-import CustomSelect from '@/components/custom/custom-select';
-import Loader from '@/components/custom/loader';
-import { Button } from '@/components/ui/button';
-import { SectionHeading } from './section-heading';
-import { SectionActions } from './section-actions';
-import { Switch } from '@/components/ui/switch';
 import { handleAlert } from '@/lib/utils';
 import {
   COMPANY_DEFAULTS_QUERY_KEY,
@@ -17,6 +10,20 @@ import {
   saveCompanyDefaults,
 } from '@/lib/company-defaults';
 import { companySaveGate } from '@/lib/company-settings-save';
+import {
+  CrBanner,
+  CrCard,
+  CrField,
+  CrLive,
+  CrRow,
+  CrSection,
+  CrSkeleton,
+  CrStatus,
+  CrToggle,
+  sameValue,
+  useSaveUnit,
+} from './rules-kit';
+import CompanyRingAndVoicemailSummary from './ring-and-voicemail-summary';
 
 /**
  * Company ring time
@@ -63,8 +70,9 @@ import { companySaveGate } from '@/lib/company-settings-save';
 const RING_TIME_KEY = 'company_ring_time';
 const RING_TIME_SCHEMA_VERSION = 1;
 
-/* Change this only if something outside this file stops reading the key. */
-const RING_TIME_STATUS: SettingStatus = 'active';
+/* Change this only if something outside this file stops reading the key: the
+   section's "Active" badge depends on it. */
+const RING_TIME_ACTIVE = true;
 
 /* the safe default ships 30 seconds. other established systems ships 12 and refuses anything above 60, so
    60 is the ceiling here too: offering 90 would let an admin save a number that
@@ -173,13 +181,6 @@ const buildRingTimePayload = (form: RingTimeForm) => ({
   apply_to_new_people: form.apply_to_new_people,
 });
 
-/**
- * The same honesty badge the other company cards carry. A card is only ever
- * marked 'active' once something outside this file genuinely acts on the value.
- */
-const selectedOption = (options: { label: string; value: string }[], value: string) =>
-  options.find((option) => option.value === value) || null;
-
 const CompanyRingTime = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -219,7 +220,7 @@ const CompanyRingTime = () => {
     );
   }, [form.seconds, currentSeconds]);
 
-  const { mutate: saveRingTime, isPending: isSaving } = useMutation({
+  const { mutateAsync: saveRingTime, isPending: isSaving } = useMutation({
     mutationFn: saveCompanyDefaults,
     onSuccess: (response: any) => {
       handleAlert({
@@ -237,18 +238,18 @@ const CompanyRingTime = () => {
 
   const updateForm = (patch: Partial<RingTimeForm>) => setForm((prev) => ({ ...prev, ...patch }));
 
-  /* Saving is refused while the company record is still loading, already
-     saving, or - the one that loses data - failed to load. With the read
-     failed the form below holds this screen's built-in defaults rather than
-     the company's saved values, and `only` does not help: it protects every
-     OTHER section and writes the defaults straight over this one. The banner
-     further down already said as much and the button stayed live anyway. */
-  const gate = companySaveGate({ loading: isLoading, loadFailed: isError, saving: isSaving });
+  /* Saving is refused while the company record is still loading or - the one
+     that loses data - failed to load. With the read failed the form below
+     holds this screen's built-in defaults rather than the company's saved
+     values, and `only` does not help: it protects every OTHER section and
+     writes the defaults straight over this one. */
+  const blockedReason = companySaveGate({ loading: isLoading, loadFailed: isError, saving: false })
+    .reason;
 
-  const handleSave = () => {
-    if (!gate.canSave) {
-      handleAlert({ text: gate.reason as string, type: 'error' });
-      return;
+  const handleSave = async (): Promise<boolean> => {
+    if (blockedReason) {
+      handleAlert({ text: blockedReason, type: 'error' });
+      return false;
     }
 
     // Merge, never replace: the Company Default row also carries the rest of the
@@ -258,118 +259,174 @@ const CompanyRingTime = () => {
       [RING_TIME_KEY]: buildRingTimePayload(form),
     };
 
-    saveRingTime({
-      uuid: companyDefaultTemplate?.uuid,
-      settings: nextSettings,
-      greetings: toGreetingsObject(companyDefaultTemplate?.greetings),
-      only: [RING_TIME_KEY],
-    });
+    try {
+      await saveRingTime({
+        uuid: companyDefaultTemplate?.uuid,
+        settings: nextSettings,
+        greetings: toGreetingsObject(companyDefaultTemplate?.greetings),
+        only: [RING_TIME_KEY],
+      });
+      return true;
+    } catch {
+      return false;
+    }
   };
 
-  if (isLoading) {
-    return (
-      <div className="flex h-full w-full items-center justify-center py-10">
-        <Loader />
-      </div>
-    );
-  }
+  const secondsText = (v: string) => `${v} seconds`;
+  useSaveUnit({
+    id: 'ring-time',
+    label: 'Ring time',
+    anchor: 'ring-time',
+    dirty: !sameValue(form, savedForm),
+    saving: isSaving,
+    blockedReason,
+    save: handleSave,
+    discard: () => setForm(savedForm),
+    changes: () => {
+      const out = [];
+      if (form.seconds !== savedForm.seconds)
+        out.push({
+          label: 'Default ring time',
+          from: secondsText(savedForm.seconds),
+          to: secondsText(form.seconds),
+          anchor: 'ring-time',
+        });
+      if (form.apply_to_new_people !== savedForm.apply_to_new_people)
+        out.push({
+          label: 'Use ring time for people added from now on',
+          from: savedForm.apply_to_new_people ? 'On' : 'Off',
+          to: form.apply_to_new_people ? 'On' : 'Off',
+          anchor: 'ring-apply',
+        });
+      return out;
+    },
+  });
+
+  if (isLoading) return <CrSkeleton lines={6} />;
+
+  const savedSeconds = Number(savedForm.seconds);
+  const pct = Math.max(0, Math.min(100, (currentSeconds / MAX_SECONDS) * 100));
+  const tooShort = currentSeconds < savedSeconds && currentSeconds < 15;
 
   return (
-    <section className="cs-section flex w-full flex-col gap-4">
-      <div className="cs-block">
-        <SectionHeading
-          icon={<Timer className="h-[18px] w-[18px]" />}
-          title="Ring time"
-          description="How long phones ring before the call moves on."
-        />
-      </div>
+    <div className="cr-stack">
+      {isError ? (
+        <CrBanner tone="danger" title="We could not load the saved ring time">
+          Showing the default, not the saved value. Saving is off. Reload the page.
+        </CrBanner>
+      ) : null}
+      {!companyDefaultTemplate && !isError ? (
+        <CrBanner tone="neutral" compact title="No ring time saved yet" />
+      ) : null}
 
-      <div className="w-full">
-        <div className="flex w-full flex-col gap-4">
-          {isError && (
-            <div className="rounded-xl border border-dashed border-gray-300 bg-white px-4 py-6 text-center">
-              <p className="text-sm font-semibold text-gray-900">
-                We could not load the saved ring time
-              </p>
-              <p className="text-xs text-gray-500">
-                Showing the default, not the saved value. Saving is off. Reload the page.
-              </p>
-            </div>
-          )}
+      {/* The whole rule in one line, above the cards that each own part of it. */}
+      <CompanyRingAndVoicemailSummary seconds={currentSeconds} />
 
-          {!companyDefaultTemplate && !isError && (
-            <div className="rounded-xl border border-dashed border-gray-300 bg-white px-4 py-4">
-              <p className="text-sm font-semibold text-gray-900">No ring time saved yet</p>
-            </div>
-          )}
-
-          <SettingCard
-            icon={<Timer className="h-5 w-5" />}
-            title="Default ring time"
-            description="Seconds a phone rings before the call moves on."
-            status={RING_TIME_STATUS}
-          >
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="flex flex-col gap-1">
-                <CustomSelect
-                  label="Ring for"
-                  options={options}
-                  value={selectedOption(options, form.seconds)}
-                  handleChange={(option: any) =>
-                    updateForm({ seconds: option?.value || DEFAULT_FORM.seconds })
-                  }
-                />
-                <p className="text-xs text-gray-500">
-                  {MIN_SECONDS} to {MAX_SECONDS} seconds.
-                </p>
+      <CrSection
+        id="ring-time"
+        icon={<Bell />}
+        title="Ring time"
+        badges={RING_TIME_ACTIVE ? <CrStatus kind="active" /> : null}
+        desc="Seconds a phone rings before the call moves on."
+      >
+        <CrCard>
+          <div className="cr-grid2">
+            <CrField
+              label="Default ring time"
+              htmlFor="cra-ring-seconds"
+              required
+              hint={`Allowed range: ${MIN_SECONDS} to ${MAX_SECONDS} seconds.`}
+            >
+              <select
+                id="cra-ring-seconds"
+                className="cr-sel"
+                value={form.seconds}
+                onChange={(e) => updateForm({ seconds: e.target.value || DEFAULT_FORM.seconds })}
+              >
+                {options.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </CrField>
+            <div className="cr-fld">
+              <div className="cr-fld-l">What this does to a call</div>
+              <div
+                className="cra-tl"
+                role="img"
+                aria-label={`Timeline: the phone rings for ${currentSeconds} seconds, then the call moves on`}
+              >
+                <div className="cra-tl-bar">
+                  <span className="cra-tl-ring" style={{ width: `${pct}%` }}>
+                    Rings
+                  </span>
+                  <span className="cra-tl-vm" style={{ width: `${100 - pct}%` }}>
+                    {currentSeconds < MAX_SECONDS ? 'Voicemail / next step' : ''}
+                  </span>
+                </div>
+                <div className="cra-tl-ax">
+                  <i>0 s</i>
+                  <i>15 s</i>
+                  <i>30 s</i>
+                  <i>45 s</i>
+                  <i>60 s</i>
+                </div>
               </div>
             </div>
-          </SettingCard>
-
-          <SettingCard
-            icon={<Users className="h-5 w-5" />}
-            title="Who it applies to"
-            description="Applies to people added from now on."
-            status={RING_TIME_STATUS}
-          >
-            <SettingRow
-              label="Use this for people added from now on"
-              description="Existing people keep their ring time."
-              control={
-                <Switch
-                  checked={form.apply_to_new_people}
-                  onCheckedChange={(checked) => updateForm({ apply_to_new_people: checked })}
-                />
-              }
-            />
-          </SettingCard>
-
-          <div>
-            <Button type="button" variant="outline" onClick={() => navigate(CALL_COVERAGE_PATH)}>
-              Show numbers that would drop a call
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Button>
           </div>
+          {tooShort ? (
+            <CrBanner tone="warn" compact title="Very short ring time">
+              Phones will ring under 15 seconds, so calls may skip people. Use “Show numbers that
+              would drop a call” first.
+            </CrBanner>
+          ) : (
+            <CrBanner tone="info" compact title="Too short or too long?">
+              Too short and calls skip people; too long and customers hang up before reaching
+              voicemail.
+            </CrBanner>
+          )}
+          <CrLive>
+            A device or queue member saved without its own ring time uses this one. Times already
+            set on a device or queue are kept.
+          </CrLive>
+        </CrCard>
+      </CrSection>
 
-          <div className="cs-savebar">
-            <p className="text-xs text-gray-500">Applies to the whole company.</p>
-            <SectionActions>
-              <Button
-                type="button"
-                variant="primary"
-                size="sm"
-                className="cs-save"
-                onClick={handleSave}
-                disabled={gate.disabled}
-                title={gate.reason ?? undefined}
-              >
-                {isSaving ? 'Saving...' : 'Save settings'}
-              </Button>
-            </SectionActions>
-          </div>
-        </div>
-      </div>
-    </section>
+      <CrSection
+        id="ring-apply"
+        icon={<Users />}
+        title="Who it applies to"
+        badges={RING_TIME_ACTIVE ? <CrStatus kind="active" /> : null}
+        desc="Existing people keep their own ring time."
+      >
+        <CrCard>
+          <CrRow
+            title="Use this for people added from now on"
+            titleId="cra-ring-new-t"
+            desc="New people start with this ring time. Existing people keep theirs; it is applied once, when each person is created."
+            control={
+              <CrToggle
+                labelledby="cra-ring-new-t"
+                checked={form.apply_to_new_people}
+                onChange={(checked) => updateForm({ apply_to_new_people: checked })}
+              />
+            }
+          />
+          <CrRow
+            id="ring-diagnostics"
+            title="Show numbers that would drop a call"
+            desc="Opens Call coverage, which lists the numbers where a call would end instead of reaching voicemail. Use it before shortening the ring time."
+            control={
+              <button type="button" className="cr-btn" onClick={() => navigate(CALL_COVERAGE_PATH)}>
+                <Search size={14} aria-hidden />
+                Show numbers
+              </button>
+            }
+          />
+        </CrCard>
+      </CrSection>
+    </div>
   );
 };
 

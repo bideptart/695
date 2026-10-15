@@ -567,15 +567,21 @@ export const WITHDRAWN_OVERSTATED_ENFORCEMENT_CLAIM =
 
 /* ---- Admin scope --------------------------------------------------------- */
 
+/** When the 695 server's scope switches were last read: default-api's
+ *  PERMISSION_ENFORCE=enforce, read by RequireInScope on every route that acts
+ *  on one person (extension and manager included since the hardening patch,
+ *  server/services-104/admin-scope-hardening), and the People list narrowed by
+ *  AdminScopeService.scopeFilterFor when the admin screen asks with admin_view. */
+export const SCOPE_READ_ON = '12 October 2026';
+
 /**
- * What a saved admin scope does, and what it does not do yet.
+ * What a saved admin scope does on 695, and what it does not do yet.
  *
- * "Written down" is not a euphemism: the guard genuinely runs, genuinely
- * decides, and genuinely records the decision. What it does not do is stop
- * anybody, and that is the sentence an administrator needs first.
+ * Dated, like the permission sentence, because each half is a server setting
+ * that can move without a website release.
  */
-export const ADMIN_SCOPE_RECORDED_NOTE =
-  `A scope is read by the server on every request that removes, edits, re-roles, restores or suspends a person, and an out-of-scope request is written down. It is not refused yet: on ${ENFORCEMENT_READ_ON} the refusal switch was set to record only, so an administrator is not stopped by their scope today. Lists and reports do not filter by scope at all, so they still see everybody. Turning refusal on is a server setting and takes effect without a website release. The account owner always covers the whole company.`;
+export const ADMIN_SCOPE_ENFORCED_NOTE =
+  `A saved scope is checked by the server. On ${SCOPE_READ_ON} the check was set to refuse: an administrator who tries to remove, restore, edit, change the role, extension or manager of, suspend, reactivate or sign out somebody outside their scope is turned away, and the People screen lists only the people they cover. Reports and the company directory are not filtered by scope, so they still show everybody. Both are server settings and can change without a website release. The account owner always covers the whole company.`;
 
 /** For a row or a button that only becomes real when the switch moves. */
 export const TAKES_EFFECT_AFTER_RELEASE =

@@ -24,6 +24,9 @@ import { Btn, Card, CxPage, Denied, Notice, PageHead, Seg, Tag, ViewOnly } from 
 import ScriptForm from './add-edit-script';
 import StartFrom from './start-from';
 import ScriptPreviewModal from './script-preview-modal';
+import QuestionBuilder from './question-builder';
+import { QuestionOutline, QuestionPreviewModal } from './question-parts';
+import { questionScriptOf, stepsOf, toStoredScript } from '@/lib/question-script';
 import { embedHost, kindLabel, summarisePages, tokensAsWords, walkScript } from './script-outline';
 import '../campaign-admin-polish.css';
 import './call-scripts.css';
@@ -37,6 +40,14 @@ const MODE_WORD: Record<string, string> = {
 const modeWord = (m: unknown) => MODE_WORD[String(m || '').toUpperCase()] || 'Campaign';
 
 const idOf = (row: any): string => String(row?._id || row?.uuid || '');
+
+/* A question script keeps its draft/published state inside its own content
+   (the save route refuses a top-level `status`); any other script says it on
+   `status`, as before. */
+const scriptIsPublished = (row: any): boolean => {
+  const qs = questionScriptOf(row);
+  return qs ? qs.status !== 'draft' : isPublished(row);
+};
 
 const CallScripts = () => {
   const access = useCampaignAccess();
@@ -130,9 +141,13 @@ const CallScripts = () => {
   }, [rows, selectedId]);
 
   const selected = rows.find((r) => idOf(r) === selectedId) || null;
+  const selectedQs = useMemo(() => questionScriptOf(selected), [selected]);
   const pages = useMemo(() => pagesOf(selected), [selected]);
   const summaries = useMemo(() => summarisePages(pages), [pages]);
-  const stepCount = useMemo(() => walkScript(pages, {}, {}).steps.length, [pages]);
+  const stepCount = useMemo(
+    () => (selectedQs ? stepsOf(selectedQs).length : walkScript(pages, {}, {}).steps.length),
+    [selectedQs, pages],
+  );
   const sampleValues = useMemo(() => sampleScriptValues(), []);
   const isQueueScript = String(selected?.dialMethod || '').toUpperCase() === 'QUEUE';
   const isTemplate = Boolean(selected?.isTemplate);
@@ -165,13 +180,28 @@ const CallScripts = () => {
     mutationFn: upsertCallScript,
     onSuccess: (_data, variables: any) => {
       handleAlert({
-        text: variables?.status === 'published' ? 'Script published.' : 'Script unpublished.',
+        text:
+          (questionScriptOf(variables)?.status ?? variables?.status) === 'published'
+            ? 'Script published.'
+            : 'Script unpublished.',
         type: 'success',
       });
       invalidate();
     },
   });
-  const setStatus = (row: any, status: 'draft' | 'published') =>
+  const setStatus = (row: any, status: 'draft' | 'published') => {
+    const qs = questionScriptOf(row);
+    if (qs) {
+      mutateStatus({
+        uuid: row?._id,
+        name: row?.name,
+        dialMethod: row?.dialMethod,
+        description: row?.description || '',
+        isTemplate: Boolean(row?.isTemplate),
+        script: toStoredScript({ ...qs, status }),
+      });
+      return;
+    }
     mutateStatus({
       uuid: row?._id,
       name: row?.name,
@@ -182,6 +212,7 @@ const CallScripts = () => {
       ...(Array.isArray(row?.pages) && row.pages.length ? { pages: row.pages } : {}),
       status,
     });
+  };
 
   if (!canView) {
     return (
@@ -230,7 +261,7 @@ const CallScripts = () => {
     setEditing({ row: null });
   };
 
-  const publishedCount = rows.filter((r) => isPublished(r)).length;
+  const publishedCount = rows.filter((r) => scriptIsPublished(r)).length;
   const edited = selected?.updatedAt || selected?.createdAt;
   const editedBy = selected?.updatedByName || selected?.createdByName;
   const pageName = (id: string) => {
@@ -241,7 +272,7 @@ const CallScripts = () => {
   const statusTag = (row: any) =>
     row?.isTemplate ? (
       <Tag tone="acc">Template</Tag>
-    ) : isPublished(row) ? (
+    ) : scriptIsPublished(row) ? (
       <Tag tone="ok">Published</Tag>
     ) : (
       <Tag>Draft</Tag>
@@ -264,7 +295,7 @@ const CallScripts = () => {
           campaign or a queue.
         </Notice>
       );
-    if (!isPublished(selected))
+    if (!scriptIsPublished(selected))
       return (
         <Notice icon={Info} tone="edit">
           <b>Draft.</b> No campaign, queue or agent sees it until you press <b>Publish</b>.
@@ -364,7 +395,10 @@ const CallScripts = () => {
 
   /* The editor, in the card where the script was read. */
   const editRow = editing?.row || null;
-  const editIsLive = Boolean(editRow) && !editRow?.isTemplate && isPublished(editRow);
+  const editIsLive = Boolean(editRow) && !editRow?.isTemplate && scriptIsPublished(editRow);
+  /* A question script opens in the question builder, a page script in the
+     page editor - for a stored row, a duplicate or a starting point alike. */
+  const editQs = editing ? questionScriptOf(editRow || starter) : null;
   const editCard = editing ? (
     <div className="cx-card cx-scr-right cx-scr-editing" ref={editRef}>
       <div className="cx-card-h cx-scr-head">
@@ -392,13 +426,22 @@ const CallScripts = () => {
           )}
         </Notice>
       </div>
-      <ScriptForm
-        inline
-        isEdit={getObjectLength(editRow)}
-        data={editRow || starter}
-        startAsTemplate={view === 'templates'}
-        handleClose={closeEditor}
-      />
+      {editQs ? (
+        <QuestionBuilder
+          isEdit={getObjectLength(editRow)}
+          data={editRow || starter}
+          startAsTemplate={view === 'templates'}
+          handleClose={closeEditor}
+        />
+      ) : (
+        <ScriptForm
+          inline
+          isEdit={getObjectLength(editRow)}
+          data={editRow || starter}
+          startAsTemplate={view === 'templates'}
+          handleClose={closeEditor}
+        />
+      )}
     </div>
   ) : null;
 
@@ -417,6 +460,10 @@ const CallScripts = () => {
       <div className="cx-scr-body">
         {banner()}
         {selected?.description ? <p className="cx-scr-desc">{selected.description}</p> : null}
+        {selectedQs ? (
+          <QuestionOutline qs={selectedQs} />
+        ) : (
+          <>
         <div className="cx-scr-readbar">
           <Seg
             label="How to read it"
@@ -457,6 +504,8 @@ const CallScripts = () => {
             </div>
           </div>
         )}
+          </>
+        )}
       </div>
       <div className="cx-foot cx-scr-foot">
         <Btn icon={Copy} reason={addReason} onClick={() => duplicate(selected)}>
@@ -481,12 +530,17 @@ const CallScripts = () => {
         <span className="grow" />
         {!isTemplate ? (
           <Btn
-            icon={isPublished(selected) ? Undo2 : Upload}
-            reason={editReason}
+            icon={scriptIsPublished(selected) ? Undo2 : Upload}
+            reason={
+              editReason ||
+              (selectedQs && !scriptIsPublished(selected) && !stepCount
+                ? 'Add at least one question first — press Edit this script.'
+                : '')
+            }
             disabled={isPendingStatus}
-            onClick={() => setStatus(selected, isPublished(selected) ? 'draft' : 'published')}
+            onClick={() => setStatus(selected, scriptIsPublished(selected) ? 'draft' : 'published')}
           >
-            {isPublished(selected) ? 'Unpublish' : 'Publish'}
+            {scriptIsPublished(selected) ? 'Unpublish' : 'Publish'}
           </Btn>
         ) : null}
         <Btn icon={Pencil} tone="primary" reason={editReason} onClick={() => openEditor(selected)}>
@@ -582,7 +636,7 @@ const CallScripts = () => {
           </div>
         </Card>
       ) : (
-        <div className={`cx-split cx-scr-split${editing ? ' is-editing' : ''}`}>
+        <div className={`cx-split cx-scr-split${editing ? ' is-editing' : ''}${editQs ? ' is-qs' : ''}`}>
           {left}
           {right}
         </div>
@@ -598,7 +652,16 @@ const CallScripts = () => {
         }}
       />
 
-      {selected ? (
+      {selected && selectedQs ? (
+        <QuestionPreviewModal
+          qs={selectedQs}
+          name={selected?.name || 'Script'}
+          statusText={scriptIsPublished(selected) ? 'Published' : 'Draft'}
+          open={previewOpen}
+          onClose={() => setPreviewOpen(false)}
+          campaign={selectedUse[0]}
+        />
+      ) : selected ? (
         <ScriptPreviewModal
           script={selected}
           open={previewOpen}

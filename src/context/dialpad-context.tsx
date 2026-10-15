@@ -230,6 +230,9 @@ export type DialpadSession = {
   /** The call script open on this call, so the saved disposition names it
       and the script answers report can find every call of a script. */
   scriptId?: string;
+  /** A question script's answers point to this outcome (by name); the
+      wrap-up offers it as "this looks like…". */
+  scriptSuggestedOutcome?: string | null;
   username?: string;
   email?: string;
   extension?: string;

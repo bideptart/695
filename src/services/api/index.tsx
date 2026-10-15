@@ -1851,10 +1851,11 @@ export const getRoleModelCapability = () => {
   } as CustomAxiosRequestConfig);
 };
 
-export const listDeletedMembers = () => {
+export const listDeletedMembers = (body?: { admin_view?: boolean }) => {
   return apiClient({
     method: routes.LIST_DELETED_MEMBERS.METHOD,
     url: routes.LIST_DELETED_MEMBERS.URL,
+    ...(body ? { data: body } : {}),
   });
 };
 
@@ -2925,6 +2926,16 @@ export const addDispositionInLeadContatc = (data: any) => {
     data,
   });
 };
+/* The same request without the error toast, for the wrap-up save that
+   reports a failure itself (src/lib/script-answers-save.ts). */
+export const addDispositionInLeadContatcQuietly = (data: any) => {
+  return apiClient({
+    method: routes.ADD_DISPOSITION_FOR_LEAD.METHOD,
+    url: routes.ADD_DISPOSITION_FOR_LEAD.URL,
+    data,
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
+};
 
 export const saveNoteInLeadContact = (data: any) => {
   return apiClient({
@@ -2966,12 +2977,13 @@ export const getContactCampaignActivty = (data: any, options?: QuietOption) => {
     ...(options?.hideToastOnError ? { hideToastOnError: true } : {}),
   } as CustomAxiosRequestConfig);
 };
-export const getCampaignActivtyLogs = (data: any) => {
+export const getCampaignActivtyLogs = (data: any, options?: QuietOption) => {
   return apiClient({
     method: routes.CAMPAIGN_CALL_LOGS.METHOD,
     url: routes.CAMPAIGN_CALL_LOGS.URL,
     data,
-  });
+    ...(options?.hideToastOnError ? { hideToastOnError: true } : {}),
+  } as CustomAxiosRequestConfig);
 };
 
 export const getCampaignRetryCallLogs = (data?: object) => {
@@ -4140,12 +4152,15 @@ export const getTaxesAndFees = (data?: object) => {
   });
 };
 
-export const addDncCampaign = (data?: object) => {
+/* `hideToastOnError` for the wrap-up's do-not-call box, which answers a
+   number that is already blocked (409) itself rather than as a red toast. */
+export const addDncCampaign = (data?: object, options?: QuietOption) => {
   return apiClient({
     method: routes.ADD_DNC_CAMPAIGN.METHOD,
     url: routes.ADD_DNC_CAMPAIGN.URL,
     data,
-  });
+    ...(options?.hideToastOnError ? { hideToastOnError: true } : {}),
+  } as CustomAxiosRequestConfig);
 };
 
 export const getDncCampaign = (data?: object) => {
@@ -4226,6 +4241,16 @@ export const queueDisposition = (data: any) => {
     url: routes.CALL_QUEUE_DISPOSITION.URL,
     data,
   });
+};
+/* The same request without the error toast, for the wrap-up save that
+   reports a failure itself (src/lib/script-answers-save.ts). */
+export const queueDispositionQuietly = (data: any) => {
+  return apiClient({
+    method: routes.CALL_QUEUE_DISPOSITION.METHOD,
+    url: routes.CALL_QUEUE_DISPOSITION.URL,
+    data,
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
 };
 
 export const facebookAuthStart = (channel: string, tenantId?: string) => {

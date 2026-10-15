@@ -24,7 +24,8 @@
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-gutter: stable;
-  padding: 22px 28px 44px;
+  /* Narrow side gaps (owner, 10 Oct 2026): the content uses the width. */
+  padding: 14px 16px 28px;
 }
 .mcm-page .pk-head {
   display: flex;
@@ -872,12 +873,12 @@
 
 @media (max-width: 880px) {
   .mcm-page .pk-scroll {
-    padding: 18px 18px 40px;
+    padding: 14px 14px 32px;
   }
 }
 @media (max-width: 608px) {
   .mcm-page .pk-scroll {
-    padding: 14px 14px 32px;
+    padding: 12px 12px 28px;
   }
   .mcm-page .pk-head h1 {
     font-size: 21px;

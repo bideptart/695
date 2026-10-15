@@ -1,14 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
-import { SettingCard, SettingRow } from '@/components/mcm/setting-card';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRightLeft, Globe2, PhoneForwarded, PhoneOutgoing, ShieldAlert } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  DollarSign,
+  ExternalLink,
+  Globe2,
+  List,
+  Search,
+  User,
+  X,
+} from 'lucide-react';
 
-import Loader from '@/components/custom/loader';
-import { Button } from '@/components/ui/button';
-import { SectionHeading } from './section-heading';
-import { SectionActions } from './section-actions';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Input } from '@/components/ui/input';
 import { handleAlert } from '@/lib/utils';
 import {
   COMPANY_DEFAULTS_QUERY_KEY,
@@ -27,6 +31,22 @@ import {
   readCompanyInternationalRule,
   toCountryList,
 } from '@/lib/international-calling';
+import {
+  CrBanner,
+  CrCard,
+  CrIndent,
+  CrLive,
+  CrPill,
+  CrRow,
+  CrSection,
+  CrSkeleton,
+  CrStatus,
+  CrToggle,
+  sameValue,
+  useSaveUnit,
+} from './rules-kit';
+import { useRiskConfirm, type Risk } from './crb-risk-confirm';
+import './crb-calls2.css';
 
 /**
  * Company calling permissions
@@ -221,82 +241,25 @@ const buildPermissionsPayload = (form: PermissionsForm) => ({
   }),
 });
 
-/* The line an admin reads under the country list. Kept out of the component so
-   the wording is next to the payload it describes. */
-/* The switch reads this now. It was stored-and-ignored until 30 August 2026,
+/* The line under the section title. The switch reads this now. It was stored-and-ignored until 30 August 2026,
    when the check went into the call path: the dialplan reads this company
    record and the person's own permission before it picks a carrier, and
    refuses the call if the country is not allowed.
 
-   The one thing worth saying on screen is the safety rule that makes it
-   harmless to leave alone: with no list chosen, every country is allowed, so
-   nothing changes for a company that never opens this. A restriction only
-   exists once somebody sets one. */
-const INTERNATIONAL_ACTIVE_NOTE =
-  'Refused by the switch itself. No list chosen means every country is allowed.';
-
-/**
- * A per-setting honesty badge. `enforced` is only ever passed `true` once
- * something in the call path genuinely acts on that key — today nothing does.
- */
-interface PermissionRowProps {
-  label: string;
-  description: React.ReactNode;
-  checked: boolean;
-  onCheckedChange: (checked: boolean) => void;
-  /* Whether anything in the product actually acts on this key today. */
-  enforced: boolean;
-  enforcementNote: string;
-  disabled?: boolean;
-  disabledNote?: string;
-  isChild?: boolean;
-}
-
-/* One checkbox, one honesty badge, one note about that key alone. Deliberately
-   not one disclaimer for the page: each of these settings has a different reader
-   that would have to honour it, so each gets its own answer. */
-const PermissionRow = ({
-  label,
-  description,
-  checked,
-  onCheckedChange,
-  enforced,
-  enforcementNote,
-  disabled = false,
-  disabledNote,
-  isChild = false,
-}: PermissionRowProps) => (
-  /* Renders through SettingRow so this looks like every other settings screen,
-     while keeping the two things a permission needs and a plain row does not:
-     a child row sits indented under the permission it depends on, and a row that
-     cannot be changed says why rather than just going grey. */
-  <div className={isChild ? 'sm:ml-6' : ''}>
-    <SettingRow
-      label={label}
-      description={description}
-      notActive={!enforced}
-      control={
-        <Checkbox
-          checked={checked}
-          disabled={disabled}
-          onCheckedChange={(value) => onCheckedChange(value === true)}
-        />
-      }
-    />
-    {disabled && disabledNote ? <p className="mcm-setrow-note">{disabledNote}</p> : null}
-    {enforcementNote ? (
-      <p className={`mcm-setrow-note${enforced ? ' is-on' : ''}`}>{enforcementNote}</p>
-    ) : null}
-  </div>
-);
+   The safety rule that makes it harmless to leave alone - with the switch
+   off, every country is allowed - is the warning inside the card. A
+   restriction only exists once somebody sets one; switched on with no
+   country chosen, every call abroad is refused (see
+   src/lib/international-calling.ts). */
+const INTERNATIONAL_ACTIVE_NOTE = 'Enforced by the phone system itself.';
 
 /**
  * The list of countries a company may call.
  *
- * Deliberately a searchable list of tick boxes rather than a drop-down. An admin
- * doing this job is answering "where does my business actually phone?", which
- * means seeing what is ticked and what is not at a glance — a drop-down hides
- * the answer behind a click, and the answer is the whole point.
+ * The prototype's picker — chips for what is chosen, a search over the rest —
+ * with the list kept open underneath rather than in a pop-up. An admin doing
+ * this job is answering "where does my business actually phone?", which means
+ * seeing what is ticked and what is not at a glance.
  *
  * The company's own country is always ticked and cannot be unticked. A call
  * inside your own country is not an international call, so removing it could
@@ -338,74 +301,134 @@ const CountryChooser = ({
   }, [options, query]);
 
   const chosen = new Set(selected);
+  const nameOf = (code: string) => options.find((o) => o.value === code)?.label || code;
 
   return (
-    <div className="flex w-full flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <Input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search countries"
-          className="h-9 max-w-[260px]"
-        />
-        <Button type="button" variant="outline" size="sm" onClick={onSelectAll}>
+    <div className="crb-mp">
+      {selected.length ? (
+        <div className="cr-chips crb-mp-chips" aria-label="Allowed countries">
+          {selected.map((code) =>
+            homeCountry && code === homeCountry ? (
+              <span key={code} className="cr-chip" title="Your own country — always allowed">
+                {nameOf(code)}
+              </span>
+            ) : (
+              <span key={code} className="cr-chip">
+                {nameOf(code)}
+                <button
+                  type="button"
+                  className="crb-chip-x"
+                  aria-label={`Remove ${nameOf(code)}`}
+                  onClick={() => onToggle(code, false)}
+                >
+                  <X size={12} aria-hidden />
+                </button>
+              </span>
+            ),
+          )}
+        </div>
+      ) : null}
+
+      <div className="crb-mp-bar">
+        <label className="cr-tb-s crb-mp-search">
+          <Search size={14} aria-hidden />
+          <input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search countries…"
+            aria-label="Search countries"
+          />
+        </label>
+        <button type="button" className="cr-btn sm" onClick={onSelectAll}>
           Select all
-        </Button>
-        <Button type="button" variant="outline" size="sm" onClick={onClearAll}>
+        </button>
+        <button type="button" className="cr-btn sm ghost" onClick={onClearAll}>
           Clear all
-        </Button>
-        <span className="text-xs text-gray-500">
+        </button>
+        <span className="cr-mut crb-mp-count">
           {selected.length} of {options.length} chosen
         </span>
       </div>
 
-      {isPlanLimited ? (
-        <p className="text-xs text-gray-500">Limited to the countries your plan covers.</p>
-      ) : null}
-
-      <div className="max-h-[280px] overflow-y-auto rounded-lg border border-gray-200 bg-white">
+      <ul className="crb-mp-list" aria-label="Countries">
         {visible.length === 0 ? (
-          <p className="px-3 py-4 text-xs text-gray-500">No country matches that search.</p>
+          <li className="crb-mp-none">No country matches your search.</li>
         ) : (
-          <ul className="divide-y divide-gray-100">
-            {visible.map((option) => {
-              const isHome = Boolean(homeCountry) && option.value === homeCountry;
-              return (
-                <li key={option.value} className="flex items-center gap-3 px-3 py-2">
-                  <Checkbox
-                    checked={isHome || chosen.has(option.value)}
+          visible.map((option) => {
+            const isHome = Boolean(homeCountry) && option.value === homeCountry;
+            const on = isHome || chosen.has(option.value);
+            return (
+              <li key={option.value}>
+                <label className={on ? 'crb-mp-o sel' : 'crb-mp-o'}>
+                  <input
+                    type="checkbox"
+                    className="crb-chk"
+                    checked={on}
                     disabled={isHome}
-                    onCheckedChange={(value) => onToggle(option.value, value === true)}
+                    onChange={(event) => onToggle(option.value, event.target.checked)}
                   />
-                  <span className="text-sm text-gray-900">{option.label}</span>
-                  {isHome ? (
-                    <span className="text-[11px] font-medium text-gray-500">
-                      Your own country — always allowed
-                    </span>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
+                  <span className="crb-mp-ol">{option.label}</span>
+                  {isHome ? <small>Your own country — always allowed</small> : null}
+                </label>
+              </li>
+            );
+          })
         )}
-      </div>
+      </ul>
 
+      {isPlanLimited ? (
+        <div className="cr-fld-h">Limited to the countries your plan covers.</div>
+      ) : null}
       {!homeCountry ? (
-        <p className="text-xs text-amber-700">
+        <div className="cr-fld-h crb-warn-t">
           Your country was not detected. Tick{' '}
           {homeCountryName === 'your country' ? 'your own country' : homeCountryName} before you
           save.
-        </p>
+        </div>
       ) : null}
     </div>
   );
 };
 
+/* The same pill on every choice that costs two call legs. */
+const BothLegs = () => (
+  <span className="cr-badge cr-badge-cost">
+    <DollarSign size={11} aria-hidden />
+    Billed for both legs
+  </span>
+);
+
+const NotActiveYet = () => (
+  <CrPill tone="soon" icon={<Clock size={11} aria-hidden />}>
+    Not active yet
+  </CrPill>
+);
+
+const onOff = (v: boolean) => (v ? 'On' : 'Off');
+
+/* Review-drawer rows: label and anchor per switch. */
+const SWITCH_ROWS: [keyof PermissionsForm, string, string][] = [
+  ['international_restricted', 'Only allow calls to chosen countries', 'calling-countries'],
+  ['allow_office_or_group_caller_id', 'Team may use office/group number as caller ID', 'calling-cid'],
+  ['allow_hidden_caller_id', 'Team may hide caller ID', 'calling-cid'],
+  ['allow_external_transfer', 'Transfer outside the company', 'calling-transfer'],
+  ['allow_international_transfer', 'Transfer to international numbers', 'calling-transfer'],
+  ['allow_outbound_call_external_transfer', 'Transfer a call the team made', 'calling-outbound-transfer'],
+  ['allow_ivr_external_forwarding', 'Menu keys may forward outside', 'calling-ivr'],
+  ['ivr_external_forwarding_domestic_only', 'Menu forwarding: own country only', 'calling-ivr'],
+];
+
 const CompanyCallingPermissions = () => {
   const queryClient = useQueryClient();
   const [form, setForm] = useState<PermissionsForm>(DEFAULT_FORM);
+  /* What the form is compared with: the loaded values, and the sent ones from
+     the moment a save succeeds, so the header settles without waiting for the
+     re-read. */
+  const [baseline, setBaseline] = useState<PermissionsForm>(DEFAULT_FORM);
   const { user } = useUser();
   const { homeCountry, homeCountryName } = useHomeCountry();
+  const { ask, dialog } = useRiskConfirm();
 
   /* Which countries an admin may even choose from.
 
@@ -453,10 +476,10 @@ const CompanyCallingPermissions = () => {
 
   useEffect(() => {
     setForm(savedForm);
+    setBaseline(savedForm);
   }, [savedForm]);
 
-
-  const { mutate: savePermissions, isPending: isSaving } = useMutation({
+  const { mutateAsync: savePermissions, isPending: isSaving } = useMutation({
     mutationFn: saveCompanyDefaults,
     onSuccess: (response: any) => {
       handleAlert({
@@ -475,9 +498,6 @@ const CompanyCallingPermissions = () => {
   const updateForm = (patch: Partial<PermissionsForm>) =>
     setForm((prev) => ({ ...prev, ...patch }));
 
-  /* Turning the parent off takes the child with it, in the form as well as in the
-     payload, so the screen never shows an international permission sitting under a
-     transfer permission that is switched off. */
   /* Turning the parent off clears the child, so a stored "domestic only" can
      never sit under a setting that is switched off. */
   const setIvrExternalForwarding = (checked: boolean) =>
@@ -486,6 +506,9 @@ const CompanyCallingPermissions = () => {
       ivr_external_forwarding_domestic_only: checked && form.ivr_external_forwarding_domestic_only,
     });
 
+  /* Turning the parent off takes the child with it, in the form as well as in the
+     payload, so the screen never shows an international permission sitting under a
+     transfer permission that is switched off. */
   const setExternalTransfer = (checked: boolean) =>
     updateForm({
       allow_external_transfer: checked,
@@ -496,11 +519,8 @@ const CompanyCallingPermissions = () => {
      An admin who restricts calling and forgets to tick their own country would
      otherwise store a rule that treats every local call as a call abroad — the
      one mistake on this screen that could stop a business answering its own
-     phones. */
-  /* Sorted on the way out as well, so that ticking a country and unticking it
-     again leaves the form exactly as it was found. Without that the Save button
-     stays lit after a change that undid itself, and an admin is invited to save
-     a rule identical to the one already stored. */
+     phones. Sorted on the way out as well, so that ticking a country and
+     unticking it again leaves the form exactly as it was found. */
   const withHomeCountry = (codes: string[]): string[] =>
     [...(homeCountry && !codes.includes(homeCountry) ? [...codes, homeCountry] : codes)].sort();
 
@@ -531,15 +551,39 @@ const CompanyCallingPermissions = () => {
      saving, or - the one that loses data - failed to load. With the read
      failed the form below holds this screen's built-in defaults rather than
      the company's saved values, and `only` does not help: it protects every
-     OTHER section and writes the defaults straight over this one. The banner
-     further down already said as much and the button stayed live anyway. */
+     OTHER section and writes the defaults straight over this one. */
   const gate = companySaveGate({ loading: isLoading, loadFailed: isError, saving: isSaving });
 
-  const handleSave = () => {
+  /* The prototype's warnings before saving, in this server's terms: a
+     restriction with nothing chosen refuses every call abroad (see
+     src/lib/international-calling.ts), it does not allow them all. */
+  const risks = (): Risk[] => {
+    const out: Risk[] = [];
+    if (form.international_restricted && !form.international_countries.length)
+      out.push({
+        title: 'Restriction with no countries',
+        message: 'With no country chosen, every call to another country is refused.',
+      });
+    if (baseline.allow_ivr_external_forwarding && !form.allow_ivr_external_forwarding)
+      out.push({
+        title: 'Phone-menu forwarding turned off',
+        message:
+          'Every menu key that forwards to an outside number is blocked, including menus that already exist.',
+      });
+    if (baseline.allow_external_transfer && !form.allow_external_transfer)
+      out.push({
+        title: 'Outside transfers turned off',
+        message: 'Team members will no longer be able to hand live calls to outside numbers.',
+      });
+    return out;
+  };
+
+  const handleSave = async (): Promise<boolean> => {
     if (!gate.canSave) {
       handleAlert({ text: gate.reason as string, type: 'error' });
-      return;
+      return false;
     }
+    if (!(await ask(risks()))) return false;
 
     // Merge, never replace: the Company Default row also carries the rest of the
     // company defaults blob, and other screens write into it.
@@ -548,220 +592,337 @@ const CompanyCallingPermissions = () => {
       [PERMISSIONS_KEY]: buildPermissionsPayload(form),
     };
 
-    savePermissions({
-      uuid: companyDefaultTemplate?.uuid,
-      settings: nextSettings,
-      greetings: toGreetingsObject(companyDefaultTemplate?.greetings),
-      only: [PERMISSIONS_KEY],
-    });
+    try {
+      await savePermissions({
+        uuid: companyDefaultTemplate?.uuid,
+        settings: nextSettings,
+        greetings: toGreetingsObject(companyDefaultTemplate?.greetings),
+        only: [PERMISSIONS_KEY],
+      });
+    } catch {
+      return false;
+    }
+    setBaseline(form);
+    return true;
   };
 
-  if (isLoading) {
-    return (
-      <div className="flex h-full w-full items-center justify-center py-10">
-        <Loader />
-      </div>
-    );
-  }
+  const dirty = !isLoading && !sameValue(form, baseline);
+
+  /* Saved by the header's Save settings (rules-kit/save-registry.tsx). */
+  useSaveUnit({
+    id: 'calling-permissions',
+    label: 'Calling',
+    anchor: 'calling-countries',
+    dirty,
+    saving: isSaving,
+    blockedReason: gate.canSave || isSaving ? null : gate.reason,
+    save: handleSave,
+    discard: () => setForm(baseline),
+    changes: () => {
+      const out = SWITCH_ROWS.filter(([key]) => form[key] !== baseline[key]).map(
+        ([key, label, anchor]) => ({
+          label,
+          from: onOff(baseline[key] as boolean),
+          to: onOff(form[key] as boolean),
+          anchor,
+        }),
+      );
+      if (
+        form.international_restricted &&
+        !sameValue(form.international_countries, baseline.international_countries)
+      ) {
+        const names = (codes: string[]) =>
+          codes.length
+            ? codes
+                .map((code) => COUNTRY_OPTIONS.find((o) => o.value === code)?.label || code)
+                .join(', ')
+            : 'None';
+        out.push({
+          label: 'Allowed countries',
+          from: names(baseline.international_countries),
+          to: names(form.international_countries),
+          anchor: 'calling-countries',
+        });
+      }
+      return out;
+    },
+  });
+
+  if (isLoading) return <CrSkeleton lines={8} />;
+
+  const restrictedNone = form.international_restricted && !form.international_countries.length;
+  const posture: [boolean, string][] = [
+    [
+      form.international_restricted,
+      !form.international_restricted
+        ? 'Every country can be called.'
+        : restrictedNone
+          ? 'No calls to other countries are allowed.'
+          : `Calls limited to ${form.international_countries.length} ${
+              form.international_countries.length === 1 ? 'country' : 'countries'
+            }.`,
+    ],
+    [
+      !form.allow_external_transfer || !form.allow_international_transfer,
+      !form.allow_external_transfer || !form.allow_international_transfer
+        ? 'Transfers to other countries are blocked.'
+        : 'Live calls can be handed to numbers abroad.',
+    ],
+    [
+      !form.allow_outbound_call_external_transfer,
+      !form.allow_outbound_call_external_transfer
+        ? 'Outbound calls cannot be passed to outside numbers.'
+        : 'Outbound calls can be passed on — you pay for both legs.',
+    ],
+    [
+      !form.allow_ivr_external_forwarding || form.ivr_external_forwarding_domestic_only,
+      !form.allow_ivr_external_forwarding
+        ? 'Menu keys cannot forward outside.'
+        : form.ivr_external_forwarding_domestic_only
+          ? 'Menus may forward only inside your own country.'
+          : 'Menu keys may forward abroad — billed for both legs.',
+    ],
+  ];
 
   return (
-    <section className="cs-section flex w-full flex-col gap-4">
-      <div className="cs-block">
-        <SectionHeading
-          icon={<Globe2 className="h-[18px] w-[18px]" />}
-          title="Calling permissions"
-          description="Countries your team can call, caller ID and call transfers."
-        />
-      </div>
+    <div className="cr-stack">
+      <CrBanner tone="info" compact title="Why this tab matters">
+        A transfer or menu forward to an outside number uses two call legs and you are billed for
+        both. These settings are your main protection against expensive or fraudulent calls abroad.
+      </CrBanner>
 
-      <div className="w-full">
-        <div className="flex w-full flex-col gap-4">
-          {/* Amber, not red. Nothing here is broken or urgent — it is a
-              standing caution about settings that are safe as they ship, and red
-              is the colour this console uses for things that are actually
-              wrong. */}
-          <div className="flex flex-wrap items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-700">
-              <ShieldAlert className="h-4 w-4" />
-            </div>
-            <div className="flex min-w-[220px] flex-1 flex-col gap-0.5">
-              <p className="text-xs font-semibold text-amber-900">
-                Every country is allowed until you pick a list.
-              </p>
-            </div>
-          </div>
+      {isError ? (
+        <CrBanner tone="danger" title="We could not load the saved permissions">
+          Showing defaults, not saved values. Saving is off until they load. Reload the page.
+        </CrBanner>
+      ) : null}
 
-          {isError && (
-            <div className="rounded-xl border border-dashed border-gray-300 bg-white px-4 py-6 text-center">
-              <p className="text-sm font-semibold text-gray-900">
-                We could not load the saved permissions
-              </p>
-              <p className="text-xs text-gray-500">Saving is off until they load. Reload the page.</p>
+      <CrCard title="Cost and fraud posture" desc="A quick read of the choices below.">
+        <ul className="crb-posture">
+          {posture.map(([good, text]) => (
+            <li key={text} className={good ? 'good' : 'warn'}>
+              {good ? (
+                <CheckCircle2 size={14} aria-hidden />
+              ) : (
+                <AlertTriangle size={14} aria-hidden />
+              )}
+              <span>{text}</span>
+            </li>
+          ))}
+        </ul>
+      </CrCard>
+
+      {/* First on the page on purpose. Every other control here limits what
+          happens to a call that already exists; this one limits what can be
+          dialled at all, and it is the only one where a mistake shows up as
+          money on an invoice. */}
+      <CrSection
+        id="calling-countries"
+        icon={<Globe2 />}
+        title="Calling other countries"
+        badges={<CrStatus kind="active" />}
+        desc={INTERNATIONAL_ACTIVE_NOTE}
+      >
+        <CrCard>
+          {!form.international_restricted ? (
+            <CrBanner tone="warn" compact title="Every country is allowed until you pick a list">
+              Calls can be made to any country. Nothing is restricted.
+            </CrBanner>
+          ) : null}
+          <CrRow
+            title="Only allow calls to the countries chosen below"
+            titleId="calling-restrict-t"
+            desc="Turn on and tick countries to restrict. Unticked countries are refused."
+            control={
+              <CrToggle
+                labelledby="calling-restrict-t"
+                checked={form.international_restricted}
+                onChange={setInternationalRestricted}
+              />
+            }
+          />
+          {form.international_restricted ? (
+            <div className="cr-fld">
+              <div className="cr-fld-l">Allowed countries</div>
+              <CountryChooser
+                options={countryOptions}
+                selected={form.international_countries}
+                homeCountry={homeCountry || ''}
+                homeCountryName={homeCountryName}
+                onToggle={toggleCountry}
+                onSelectAll={selectAllCountries}
+                onClearAll={clearAllCountries}
+                isPlanLimited={isPlanLimited}
+              />
+              <div className="cr-fld-h">
+                {describeCompanyRule({
+                  restricted: form.international_restricted,
+                  countries: form.international_countries,
+                })}
+              </div>
             </div>
+          ) : null}
+          {restrictedNone ? (
+            <CrBanner tone="warn" compact title="No countries chosen">
+              Until you choose at least one country, every call to another country is refused.
+            </CrBanner>
+          ) : null}
+        </CrCard>
+      </CrSection>
+
+      <CrSection
+        id="calling-cid"
+        icon={<User />}
+        title="Outbound caller ID"
+        badges={<CrStatus kind="soon" />}
+        desc="People can currently choose only the numbers assigned to them."
+      >
+        <CrCard tone="soon">
+          <CrRow
+            title="Allow team members to use the office number or group numbers they belong to as caller ID"
+            titleId="calling-cid-office-t"
+            badges={<NotActiveYet />}
+            desc="Would show the office or group number instead of their own."
+            control={
+              <CrToggle
+                labelledby="calling-cid-office-t"
+                checked={form.allow_office_or_group_caller_id}
+                onChange={(checked) => updateForm({ allow_office_or_group_caller_id: checked })}
+              />
+            }
+          />
+          <CrRow
+            title="Allow team members to hide their caller ID; calls appear as “unknown”"
+            titleId="calling-cid-hide-t"
+            badges={<NotActiveYet />}
+            desc="Your number still shows today. The person called would see no number."
+            control={
+              <CrToggle
+                labelledby="calling-cid-hide-t"
+                checked={form.allow_hidden_caller_id}
+                onChange={(checked) => updateForm({ allow_hidden_caller_id: checked })}
+              />
+            }
+          />
+        </CrCard>
+      </CrSection>
+
+      <CrSection
+        id="calling-transfer"
+        icon={<ExternalLink />}
+        title="Transferring calls"
+        badges={<CrStatus kind="active" />}
+        desc="Handing a live call to a number outside the company."
+      >
+        <CrCard title="Transferring a call outside the company" badges={<BothLegs />}>
+          <CrRow
+            title="Allow team members to transfer calls outside of the company"
+            titleId="calling-ext-t"
+            desc="Hands a live call to any outside number. Off stops transfers to outside numbers."
+            control={
+              <CrToggle
+                labelledby="calling-ext-t"
+                checked={form.allow_external_transfer}
+                onChange={setExternalTransfer}
+              />
+            }
+          />
+          {form.allow_external_transfer ? (
+            <CrIndent>
+              <CrRow
+                title="Allow transfers to international numbers"
+                titleId="calling-intl-t"
+                desc="Also allows numbers abroad. Off stops transfers to other countries."
+                control={
+                  <CrToggle
+                    labelledby="calling-intl-t"
+                    checked={form.allow_international_transfer}
+                    onChange={(checked) => updateForm({ allow_international_transfer: checked })}
+                  />
+                }
+              />
+            </CrIndent>
+          ) : (
+            <CrBanner tone="warn" compact title="Outside transfers are blocked">
+              Team members cannot hand live calls to outside numbers, at home or abroad.
+            </CrBanner>
           )}
+        </CrCard>
+        <CrCard
+          id="calling-outbound-transfer"
+          title="Transferring a call your team made"
+          badges={<BothLegs />}
+        >
+          <CrRow
+            title="Allow transferring an outbound call to an external number"
+            titleId="calling-out-t"
+            desc="Lets people pass on a call they placed themselves. You pay for both legs — leave off unless needed."
+            control={
+              <CrToggle
+                labelledby="calling-out-t"
+                checked={form.allow_outbound_call_external_transfer}
+                onChange={(checked) =>
+                  updateForm({ allow_outbound_call_external_transfer: checked })
+                }
+              />
+            }
+          />
+        </CrCard>
+      </CrSection>
 
-          {/* First on the page on purpose. Every other control here limits what
-              happens to a call that already exists; this one limits what can be
-              dialled at all, and it is the only one where a mistake shows up as
-              money on an invoice. */}
-          <SettingCard
-            icon={<Globe2 className="h-5 w-5" />}
-            title="Calling other countries"
-            description="Which countries your team can phone."
-            enforced
-            enforcementNote={INTERNATIONAL_ACTIVE_NOTE}
-          >
-            <SettingRow
-              label="Only allow calls to the countries chosen below"
-              description="Off: any country. On: only the ticked ones."
-              control={
-                <Checkbox
-                  checked={form.international_restricted}
-                  onCheckedChange={(value) => setInternationalRestricted(value === true)}
-                />
-              }
-            />
-            <p className="mcm-setrow-note">
-              {describeCompanyRule({
-                restricted: form.international_restricted,
-                countries: form.international_countries,
-              })}
-            </p>
+      <CrSection
+        id="calling-ivr"
+        icon={<List />}
+        title="Sending a caller out of a phone menu"
+        badges={<CrStatus kind="active" />}
+        desc="Forwarding from IVR menus to outside numbers."
+      >
+        <CrCard>
+          <CrRow
+            title="Let a menu key forward to an outside number"
+            titleId="calling-ivr-t"
+            badges={<BothLegs />}
+            desc="You are billed for both legs. Off blocks every menu key that forwards outside — existing menus included."
+            control={
+              <CrToggle
+                labelledby="calling-ivr-t"
+                checked={form.allow_ivr_external_forwarding}
+                onChange={setIvrExternalForwarding}
+              />
+            }
+          />
+          {form.allow_ivr_external_forwarding ? (
+            <CrIndent>
+              <CrRow
+                title="Only to numbers in your own country"
+                titleId="calling-ivr-dom-t"
+                desc="On keeps a menu from dialling abroad."
+                control={
+                  <CrToggle
+                    labelledby="calling-ivr-dom-t"
+                    checked={form.ivr_external_forwarding_domestic_only}
+                    onChange={(checked) =>
+                      updateForm({ ivr_external_forwarding_domestic_only: checked })
+                    }
+                  />
+                }
+              />
+            </CrIndent>
+          ) : (
+            <CrBanner tone="warn" compact title="All menu forwarding is blocked">
+              Every menu key that forwards to an outside number stops working, including menus that
+              already exist.
+            </CrBanner>
+          )}
+        </CrCard>
+      </CrSection>
 
-            {form.international_restricted ? (
-              <SettingRow
-                label="Countries your team can call"
-                description="Unticked countries are refused."
-              >
-                <CountryChooser
-                  options={countryOptions}
-                  selected={form.international_countries}
-                  homeCountry={homeCountry || ''}
-                  homeCountryName={homeCountryName}
-                  onToggle={toggleCountry}
-                  onSelectAll={selectAllCountries}
-                  onClearAll={clearAllCountries}
-                  isPlanLimited={isPlanLimited}
-                />
-              </SettingRow>
-            ) : null}
-
-          </SettingCard>
-
-          <SettingCard
-            icon={<PhoneOutgoing className="h-5 w-5" />}
-            title="Outbound caller ID"
-            description="Number shown when a team member dials out."
-          >
-            <PermissionRow
-              label="Allow team members to use the office number or group numbers for which they are a member as caller ID"
-              description="Show the office or group number instead of their own."
-              checked={form.allow_office_or_group_caller_id}
-              onCheckedChange={(checked) =>
-                updateForm({ allow_office_or_group_caller_id: checked })
-              }
-              enforced={false}
-              enforcementNote="Not active yet. People can currently choose only the numbers assigned to them."
-            />
-            <PermissionRow
-              label="Allow team members to hide their caller ID. Calls from them will appear as 'unknown'."
-              description="The person called sees no number."
-              checked={form.allow_hidden_caller_id}
-              onCheckedChange={(checked) => updateForm({ allow_hidden_caller_id: checked })}
-              enforced={false}
-              enforcementNote="Not active yet — your number still shows."
-            />
-          </SettingCard>
-
-          <SettingCard
-            icon={<ArrowRightLeft className="h-5 w-5" />}
-            title="Transferring a call outside the company"
-            description="Send a live call to an outside number."
-          >
-            <PermissionRow
-              label="Allow team members to transfer calls outside of the company"
-              description="Hand a live call to any outside number."
-              checked={form.allow_external_transfer}
-              onCheckedChange={setExternalTransfer}
-              enforced
-              enforcementNote="Active. Off stops transfers to outside numbers."
-            />
-            <PermissionRow
-              label="Allow transfers to international numbers"
-              description="Also allow numbers abroad."
-              checked={form.allow_international_transfer}
-              onCheckedChange={(checked) => updateForm({ allow_international_transfer: checked })}
-              enforced
-              enforcementNote="Active. Off stops transfers to other countries."
-              disabled={!form.allow_external_transfer}
-              disabledNote="Allow external transfers first."
-              isChild
-            />
-          </SettingCard>
-
-          <SettingCard
-            icon={<PhoneForwarded className="h-5 w-5" />}
-            title="Transferring a call your team made"
-            description="Send an outbound call on to another outside number."
-          >
-            <PermissionRow
-              label="Allow transferring an outbound call to an external number"
-              description="You pay for both legs. Leave off unless needed."
-              checked={form.allow_outbound_call_external_transfer}
-              onCheckedChange={(checked) =>
-                updateForm({ allow_outbound_call_external_transfer: checked })
-              }
-              enforced
-              enforcementNote="Active. Off stops people passing on a call they placed themselves."
-            />
-          </SettingCard>
-
-          <SettingCard
-            icon={<ShieldAlert className="h-5 w-5" />}
-            title="Sending a caller out of a phone menu"
-            description="Let a menu key reach an outside number."
-          >
-            <PermissionRow
-              label="Let a menu key forward to an outside number"
-              description="You are billed for both legs."
-              checked={form.allow_ivr_external_forwarding}
-              onCheckedChange={(checked) => setIvrExternalForwarding(checked)}
-              enforced
-              enforcementNote="Active. Off blocks every menu key, existing menus included."
-            />
-            <PermissionRow
-              isChild
-              label="Only to numbers in your own country"
-              description="On keeps a menu from dialling abroad."
-              checked={form.ivr_external_forwarding_domestic_only}
-              disabled={!form.allow_ivr_external_forwarding}
-              disabledNote="Turn the setting above on first."
-              onCheckedChange={(checked) =>
-                updateForm({ ivr_external_forwarding_domestic_only: checked })
-              }
-              enforced
-              enforcementNote="Active. Menu keys cannot reach numbers abroad."
-            />
-          </SettingCard>
-
-          <div className="cs-savebar">
-            <SectionActions>
-              <Button
-                type="button"
-                variant="primary"
-                size="sm"
-                className="cs-save"
-                onClick={handleSave}
-                disabled={gate.disabled}
-                title={gate.reason ?? undefined}
-              >
-                {isSaving ? 'Saving...' : 'Save settings'}
-              </Button>
-            </SectionActions>
-          </div>
-        </div>
-      </div>
-    </section>
+      <CrLive>
+        Country, transfer and menu rules are enforced by the switch and reach it within about a
+        minute.
+      </CrLive>
+      {dialog}
+    </div>
   );
 };
 

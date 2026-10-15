@@ -34,27 +34,20 @@
  * cannot wipe the company's business hours or voicemail rules.
  */
 
-import { useEffect, useMemo, useRef, useState, forwardRef, useImperativeHandle } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarDays, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { CalendarDays, Clock, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 
-import { Button } from '@/components/ui/button';
-import { SectionHeading } from './section-heading';
-import { Input } from '@/components/ui/input';
-import { Switch } from '@/components/ui/switch';
-import CustomSelect from '@/components/custom/custom-select';
-import { CustomDatePicker } from '@/components/custom/custom-datepicker';
 import { handleAlert } from '@/lib/utils';
-import AlertConfirm from '@/components/custom/alert-confirm';
-import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 /* The rules that turn "United States, 2026" into eleven dates live in their own
-   module so they can be run and checked without React - see
-   `scripts/verify-holiday-presets.mjs`. */
-import { buildPreset, COUNTRY_PRESETS } from '@/lib/holiday-presets';
+   modules so they can be run and checked without React - see
+   `scripts/verify-holiday-presets.mjs` and tests/holiday-presets-world-test.cjs. */
+import { HOLIDAY_COUNTRIES, publicHolidays } from '@/lib/holiday-presets-world';
+import { useHomeCountry } from '@/lib/home-country';
 /* One definition of "the company record", shared by every company-level screen.
-   This file originally carried a local copy of these helpers because it was
-   built on a branch that predated the shared module. Two definitions of where
-   the company rules live is how they start disagreeing. */
+   Two definitions of where the company rules live is how they start
+   disagreeing. */
 import {
   COMPANY_DEFAULTS_QUERY_KEY,
   fetchCompanyDefaults,
@@ -62,6 +55,19 @@ import {
   type CompanyDefaultTemplate,
 } from '@/lib/company-defaults';
 import { companySaveGate } from '@/lib/company-settings-save';
+import {
+  CrBanner,
+  CrCard,
+  CrEmpty,
+  CrPill,
+  CrSeg,
+  CrSkeleton,
+  CrToggle,
+  sameValue,
+  scrollInPanel,
+  useSaveUnit,
+} from './rules-kit';
+import './crb-calls2.css';
 
 /* --------------------------------------------------------------- the shape */
 
@@ -132,10 +138,7 @@ const readCalendar = (settings: any): CompanyHoliday[] => {
 
 /* ------------------------------------------------------------ date helpers */
 
-const pad = (value: number) => `${value}`.padStart(2, '0');
-
-const toIso = (date: Date) =>
-  `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /* Parsed into a local-noon Date so a browser west of UTC cannot render
    2026-12-25 as the 24th. */
@@ -145,16 +148,49 @@ const isoToDate = (iso: string): Date | null => {
   return new Date(parts[0], parts[1] - 1, parts[2], 12, 0, 0);
 };
 
-const prettyDate = (iso: string) => {
-  const date = isoToDate(iso);
-  if (!date) return iso || '—';
-  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+/* A real calendar day, compared part by part rather than through
+   toISOString, which shifts by the UTC offset. */
+const isRealDate = (iso: string) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!m) return false;
+  const date = new Date(+m[1], +m[2] - 1, +m[3]);
+  return date.getFullYear() === +m[1] && date.getMonth() === +m[2] - 1 && date.getDate() === +m[3];
 };
 
-const prettyRange = (item: CompanyHoliday) =>
-  item.to && item.to !== item.from
-    ? `${prettyDate(item.from)} – ${prettyDate(item.to)}`
-    : prettyDate(item.from);
+const prettyDate = (iso: string) => {
+  const date = isoToDate(iso);
+  if (!date) return iso || 'No date';
+  return `${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`;
+};
+
+/* "28–31 Dec 2026", "30 Dec 2026 – 2 Jan 2027": the prototype's short form. */
+const prettyRange = (item: Pick<CompanyHoliday, 'from' | 'to'>) => {
+  if (!item.to || item.to === item.from) return prettyDate(item.from);
+  const a = isoToDate(item.from);
+  const b = isoToDate(item.to);
+  if (!a || !b || a.getFullYear() !== b.getFullYear())
+    return `${prettyDate(item.from)} – ${prettyDate(item.to)}`;
+  if (a.getMonth() === b.getMonth())
+    return `${a.getDate()}–${b.getDate()} ${MONTHS[a.getMonth()]} ${a.getFullYear()}`;
+  return `${a.getDate()} ${MONTHS[a.getMonth()]} – ${b.getDate()} ${MONTHS[b.getMonth()]} ${a.getFullYear()}`;
+};
+
+/* '13:00' -> '1:00 PM' */
+const t12 = (hhmm?: string) => {
+  const m = /^(\d{2}):(\d{2})$/.exec(hhmm || '');
+  if (!m) return hhmm || '';
+  const hour = +m[1];
+  return `${hour % 12 || 12}:${m[2]} ${hour >= 12 ? 'PM' : 'AM'}`;
+};
+
+const minutesOf = (hhmm: string) => {
+  const m = /^(\d{2}):(\d{2})$/.exec(hhmm || '');
+  return m ? +m[1] * 60 + +m[2] : NaN;
+};
+
+const isReduced = (item: CompanyHoliday) => Boolean(item.open_from && item.open_until);
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /* ------------------------------------------------------------------ the UI */
 
@@ -172,26 +208,348 @@ interface Draft {
   open_until: string;
 }
 
-const EMPTY_DRAFT: Draft = { id: null, title: '', from: '', to: '', repeats_yearly: true, reduced: false, open_from: '09:00', open_until: '13:00' };
+const EMPTY_DRAFT: Draft = {
+  id: null,
+  title: '',
+  from: '',
+  to: '',
+  repeats_yearly: true,
+  reduced: false,
+  open_from: '09:00',
+  open_until: '13:00',
+};
 
 const YEAR_OPTIONS = (() => {
   const current = new Date().getFullYear();
-  return [current, current + 1, current + 2].map((year) => ({
-    label: `${year}`,
-    value: `${year}`,
-  }));
+  return [current, current + 1, current + 2];
 })();
 
-/* The list owns the save, but the page below it owns the row of buttons that
-   closes every settings tab. Rather than move the save up — it depends on this
-   screen's draft state, its dirty flag and its mutation — the screen hands the
-   page a handle to call. One save, reachable from either place. */
-export interface CompanyHolidaysHandle {
-  save: () => void;
-}
+/* What would stop the list saving. The add/edit form already refuses these
+   one holiday at a time; this catches the list as a whole. */
+const listProblem = (items: CompanyHoliday[]): string | null => {
+  const seen = new Set<string>();
+  for (const item of items) {
+    const key = `${item.title.trim().toLowerCase()}|${item.from}`;
+    if (!item.title.trim()) return 'Every holiday needs a name.';
+    if (seen.has(key))
+      return `Two holidays are both called “${item.title}” on ${prettyDate(item.from)}.`;
+    if (item.to && item.to < item.from) return `“${item.title}” ends before it starts.`;
+    seen.add(key);
+  }
+  return null;
+};
 
-const CompanyHolidays = forwardRef<CompanyHolidaysHandle>((_props, ref) => {
+/* --------------------------------------------------------- add / edit form */
+
+type DraftErrors = Partial<Record<'title' | 'from' | 'to' | 'time', string>>;
+
+const HolidayDialog = ({
+  initial,
+  items,
+  onSubmit,
+  onClose,
+}: {
+  /* null: closed. */
+  initial: Draft | null;
+  items: CompanyHoliday[];
+  onSubmit: (draft: Draft) => void;
+  onClose: () => void;
+}) => {
+  const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
+  const [errors, setErrors] = useState<DraftErrors>({});
+  const [askDiscard, setAskDiscard] = useState(false);
+
+  useEffect(() => {
+    if (initial) {
+      setDraft(initial);
+      setErrors({});
+      setAskDiscard(false);
+    }
+  }, [initial]);
+
+  const set = (patch: Partial<Draft>) => {
+    setDraft((prev) => ({ ...prev, ...patch }));
+    setErrors((prev) => {
+      const next = { ...prev };
+      Object.keys(patch).forEach((key) => {
+        if (key === 'title') delete next.title;
+        if (key === 'from') delete next.from;
+        if (key === 'to') delete next.to;
+        if (key === 'open_from' || key === 'open_until' || key === 'reduced') delete next.time;
+      });
+      return next;
+    });
+    setAskDiscard(false);
+  };
+
+  const changed = !!initial && !sameValue(draft, initial);
+  const tryClose = () => (changed && !askDiscard ? setAskDiscard(true) : onClose());
+
+  const submit = () => {
+    const next: DraftErrors = {};
+    const title = draft.title.trim();
+    if (!title) next.title = 'Enter a name for the holiday.';
+    if (!draft.from) next.from = 'Pick the first day.';
+    else if (!isRealDate(draft.from)) next.from = 'That is not a valid date.';
+    const to = draft.to || draft.from;
+    if (draft.to && !isRealDate(draft.to)) next.to = 'That is not a valid date.';
+    else if (draft.from && isRealDate(draft.from) && to < draft.from)
+      next.to = 'The last day cannot be before the first day.';
+    if (
+      !next.title &&
+      !next.from &&
+      items.some(
+        (item) =>
+          item.id !== draft.id &&
+          item.title.trim().toLowerCase() === title.toLowerCase() &&
+          item.from === draft.from,
+      )
+    )
+      next.title = 'There is already a holiday with this name on that day.';
+    if (draft.reduced) {
+      const opens = minutesOf(draft.open_from);
+      const closes = minutesOf(draft.open_until);
+      if (Number.isNaN(opens) || Number.isNaN(closes))
+        next.time = 'Set when you open and when you close.';
+      else if (closes <= opens) next.time = 'Closing time must be later than opening time.';
+    }
+    setErrors(next);
+    if (Object.keys(next).length) {
+      const first = next.title
+        ? 'hf-name'
+        : next.from
+          ? 'hf-from'
+          : next.to
+            ? 'hf-to'
+            : 'hf-closes';
+      document.getElementById(first)?.focus();
+      return;
+    }
+    onSubmit({ ...draft, title, to });
+  };
+
+  const editing = !!initial?.id;
+
+  return (
+    <DialogPrimitive.Root open={!!initial} onOpenChange={(o) => !o && tryClose()}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className="fixed inset-0 z-[99] bg-[#0f172a73]" />
+        <DialogPrimitive.Content
+          className="mcm-dialog crb-hdlg fixed top-1/2 left-1/2 z-[100] flex max-h-[calc(100dvh-32px)] w-[560px] max-w-[calc(100%-32px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] bg-[var(--surface)] shadow-[var(--shadow-lg)]"
+          aria-describedby="crb-hdlg-desc"
+          /* A stray click on the backdrop must not throw away what was typed. */
+          onInteractOutside={(e) => e.preventDefault()}
+          onOpenAutoFocus={(e) => {
+            e.preventDefault();
+            document.getElementById('hf-name')?.focus();
+          }}
+        >
+          <header className="cr-ov-head">
+            <div>
+              <DialogPrimitive.Title className="cr-ov-title">
+                {editing ? 'Edit holiday' : 'New holiday'}
+              </DialogPrimitive.Title>
+              <p className="cr-ov-desc" id="crb-hdlg-desc">
+                {editing
+                  ? 'Change the details, then save.'
+                  : 'A day (or run of days) your company is closed.'}
+              </p>
+            </div>
+            <button type="button" className="cr-btn ghost sq" aria-label="Close" onClick={tryClose}>
+              <X size={16} aria-hidden />
+            </button>
+          </header>
+          <form
+            className="cr-ov-body crb-hform"
+            aria-label={editing ? 'Edit holiday' : 'New holiday'}
+            noValidate
+            onSubmit={(event) => {
+              event.preventDefault();
+              submit();
+            }}
+          >
+            <div className="crb-hf-grid">
+              <div className={errors.title ? 'cr-fld crb-hf-name has-error' : 'cr-fld crb-hf-name'}>
+                <label className="cr-fld-l" htmlFor="hf-name">
+                  Name <span className="cr-req">*</span>
+                </label>
+                <input
+                  id="hf-name"
+                  className="cr-inp"
+                  maxLength={60}
+                  placeholder="e.g. Christmas Day"
+                  value={draft.title}
+                  aria-invalid={!!errors.title || undefined}
+                  onChange={(event) => set({ title: event.target.value })}
+                />
+                {errors.title ? (
+                  <div className="cr-fld-e" role="alert">
+                    {errors.title}
+                  </div>
+                ) : null}
+              </div>
+              <div className="cr-fld">
+                <label className="cr-fld-l" htmlFor="hf-from">
+                  First day <span className="cr-req">*</span>
+                </label>
+                <input
+                  id="hf-from"
+                  type="date"
+                  className="cr-inp"
+                  value={draft.from}
+                  aria-invalid={!!errors.from || undefined}
+                  onChange={(event) => {
+                    const iso = event.target.value;
+                    /* A one-day holiday is the common case, so the last day
+                       follows the first until it is set apart. */
+                    set({ from: iso, ...(draft.to && draft.to < iso ? { to: '' } : {}) });
+                  }}
+                />
+                {errors.from ? (
+                  <div className="cr-fld-e" role="alert">
+                    {errors.from}
+                  </div>
+                ) : null}
+              </div>
+              <div className="cr-fld">
+                <label className="cr-fld-l" htmlFor="hf-to">
+                  Last day <span className="cr-mut">(optional)</span>
+                </label>
+                <input
+                  id="hf-to"
+                  type="date"
+                  className="cr-inp"
+                  min={draft.from || undefined}
+                  value={draft.to}
+                  aria-invalid={!!errors.to || undefined}
+                  onChange={(event) => set({ to: event.target.value })}
+                />
+                {errors.to ? (
+                  <div className="cr-fld-e" role="alert">
+                    {errors.to}
+                  </div>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="crb-hf-opts">
+              <div className="crb-hf-tile">
+                <div className="crb-hf-tile-top">
+                  <div>
+                    <div className="crb-hf-tile-t">How often</div>
+                    <div className="crb-hf-tile-d">
+                      Once: this date only. Every year: applies again on the same date each year.
+                    </div>
+                  </div>
+                  <CrSeg
+                    pill
+                    label="How often this holiday applies"
+                    value={draft.repeats_yearly ? 'every' : 'once'}
+                    options={[
+                      { value: 'once', label: 'Once' },
+                      { value: 'every', label: 'Every year' },
+                    ]}
+                    onChange={(v) => set({ repeats_yearly: v === 'every' })}
+                  />
+                </div>
+              </div>
+              <div className={draft.reduced ? 'crb-hf-tile on' : 'crb-hf-tile'}>
+                <div className="crb-hf-tile-top">
+                  <div>
+                    <div className="crb-hf-tile-t" id="hf-reduced-t">
+                      Open with reduced hours
+                    </div>
+                    <div className="crb-hf-tile-d">
+                      Open for part of the day instead of shutting all day.
+                    </div>
+                  </div>
+                  <CrToggle
+                    labelledby="hf-reduced-t"
+                    checked={draft.reduced}
+                    onChange={(checked) => set({ reduced: checked })}
+                  />
+                </div>
+                {draft.reduced ? (
+                  <div className="crb-hf-times">
+                    <div className="cr-fld">
+                      <label className="cr-fld-l" htmlFor="hf-opens">
+                        Opens at
+                      </label>
+                      <input
+                        id="hf-opens"
+                        type="time"
+                        className="cr-inp"
+                        value={draft.open_from}
+                        onChange={(event) => set({ open_from: event.target.value })}
+                      />
+                    </div>
+                    <div className="cr-fld">
+                      <label className="cr-fld-l" htmlFor="hf-closes">
+                        Closes at
+                      </label>
+                      <input
+                        id="hf-closes"
+                        type="time"
+                        className="cr-inp"
+                        value={draft.open_until}
+                        aria-invalid={!!errors.time || undefined}
+                        onChange={(event) => set({ open_until: event.target.value })}
+                      />
+                    </div>
+                    {errors.time ? (
+                      <div className="cr-fld-e crb-hf-terr" role="alert">
+                        {errors.time}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            </div>
+
+            <p className="cr-fld-h">
+              Leave the last day empty for a single-day holiday. Choose “Once” for anything that
+              moves — Thanksgiving, Easter, Diwali, Eid — and add next year’s date when you know it.
+            </p>
+            {/* Lets Enter submit from any field. */}
+            <button type="submit" hidden tabIndex={-1} aria-hidden="true" />
+          </form>
+          <footer className={askDiscard ? 'cr-ov-foot split' : 'cr-ov-foot'}>
+            {askDiscard ? (
+              <>
+                <span className="crb-hf-ask" role="status">
+                  Discard this holiday? What you entered has not been added.
+                </span>
+                <span className="crb-acts">
+                  <button type="button" className="cr-btn" onClick={() => setAskDiscard(false)}>
+                    Keep editing
+                  </button>
+                  <button type="button" className="cr-btn danger" onClick={onClose}>
+                    Discard
+                  </button>
+                </span>
+              </>
+            ) : (
+              <>
+                <button type="button" className="cr-btn" onClick={tryClose}>
+                  Cancel
+                </button>
+                <button type="button" className="cr-btn primary" onClick={submit}>
+                  {editing ? 'Save changes' : 'Add holiday'}
+                </button>
+              </>
+            )}
+          </footer>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
+  );
+};
+
+/* ------------------------------------------------------------- the screen */
+
+const CompanyHolidays = ({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void }) => {
   const queryClient = useQueryClient();
+  const { homeCountry } = useHomeCountry();
 
   const { data, isLoading, isError } = useQuery<CompanyDefaultTemplate | null>({
     queryKey: COMPANY_DEFAULTS_QUERY_KEY,
@@ -200,71 +558,157 @@ const CompanyHolidays = forwardRef<CompanyHolidaysHandle>((_props, ref) => {
   });
 
   const [items, setItems] = useState<CompanyHoliday[]>([]);
-  const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
-  const [isAdding, setIsAdding] = useState(false);
-  /* The add/edit panel renders at the FOOT of this card, under the presets and
-     the whole holiday list, because the list it changes has to stay visible
-     while you type. On an account with a year of holidays saved that is a long
-     way below the button that opens it, so pressing Add appeared to do nothing
-     at all - the panel opened somewhere the admin could not see, and the button
-     greyed itself out, which read as broken rather than busy. */
-  const draftPanelRef = useRef<HTMLDivElement | null>(null);
-  const draftNameRef = useRef<HTMLInputElement | null>(null);
-  /* Bumped on every open, so pressing Add again while the panel is already open
-     scrolls back to it rather than doing nothing. */
-  const [draftOpenedAt, setDraftOpenedAt] = useState(0);
-  const [dirty, setDirty] = useState(false);
-  const [country, setCountry] = useState<{ label: string; value: string } | null>(null);
-  const [year, setYear] = useState<{ label: string; value: string }>(YEAR_OPTIONS[0]);
+  /* What the list is compared with: what was loaded, and what was sent from
+     the moment a save succeeds, so the header settles without waiting for the
+     re-read. */
+  const [baseline, setBaseline] = useState<CompanyHoliday[]>([]);
+  const [dialogDraft, setDialogDraft] = useState<Draft | null>(null);
+  const [query, setQuery] = useState('');
+  const [country, setCountry] = useState('');
+  const [year, setYear] = useState(YEAR_OPTIONS[0]);
+  const listRef = useRef<HTMLDivElement | null>(null);
+
+  const dirty = !sameValue(items, baseline);
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
 
   /* Re-seeded from the server only while there is nothing unsaved, so a refetch
      landing mid-edit cannot throw away typing. */
   useEffect(() => {
-    if (dirty) return;
-    setItems(readCalendar(data?.settings));
-  }, [data, dirty]);
+    if (dirtyRef.current) return;
+    const loaded = readCalendar(data?.settings);
+    setItems(loaded);
+    setBaseline(loaded);
+  }, [data]);
 
-  /* Runs after the panel is in the DOM, which is why this is an effect and not
-     part of the click handler. */
   useEffect(() => {
-    if (!isAdding) return;
-    draftPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    /* Focus follows the scroll rather than racing it: focusing first makes the
-       browser jump to the field, which fights the smooth scroll and lands in the
-       wrong place. */
-    const focus = window.setTimeout(() => draftNameRef.current?.focus(), 250);
-    return () => window.clearTimeout(focus);
-  }, [isAdding, draftOpenedAt]);
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
 
-  const sorted = useMemo(
-    () => [...items].sort((a, b) => a.from.localeCompare(b.from) || a.title.localeCompare(b.title)),
-    [items],
-  );
+  /* Starts on the company's own country when there is a list for it. */
+  useEffect(() => {
+    if (!country && homeCountry && HOLIDAY_COUNTRIES.some((c) => c.code === homeCountry)) {
+      setCountry(homeCountry);
+    }
+  }, [homeCountry, country]);
 
-  const repeatingCount = useMemo(() => items.filter((item) => item.repeats_yearly).length, [items]);
+  const selectedCountry = HOLIDAY_COUNTRIES.find((c) => c.code === country) || null;
 
-  const selectedPreset = useMemo(
-    () => COUNTRY_PRESETS.find((preset) => preset.code === country?.value) || null,
-    [country],
-  );
+  /* A year re-added, or added twice, must not double up. */
+  const fresh = useMemo(() => {
+    if (!country) return null;
+    const list = publicHolidays(country, year);
+    if (!list) return null;
+    const existing = new Set(items.map((item) => `${item.title.toLowerCase()}|${item.from}`));
+    return list.filter((entry) => !existing.has(`${entry.title.toLowerCase()}|${entry.iso}`));
+  }, [country, year, items]);
 
-  const presetPreview = useMemo(() => {
-    if (!selectedPreset) return [];
-    return buildPreset(selectedPreset, Number(year.value));
-  }, [selectedPreset, year]);
+  /* Scrolls to what was just added and flashes it - it always lands at the
+     bottom of a list that may be long. */
+  const reveal = (ids: string[]) => {
+    window.setTimeout(() => {
+      const rows = ids
+        .map((id) => listRef.current?.querySelector<HTMLElement>(`[data-id="${id}"]`))
+        .filter((row): row is HTMLElement => !!row);
+      if (!rows.length) return;
+      scrollInPanel(rows[rows.length - 1], { block: 'nearest' });
+      rows.forEach((row) => {
+        row.classList.add('flash');
+        window.setTimeout(() => row.classList.remove('flash'), 1800);
+      });
+    }, 60);
+  };
 
-  /* A preset re-added for a second year, or added twice, must not double up. */
-  const presetNewCount = useMemo(() => {
-    const existing = new Set(items.map((item) => `${item.title}|${item.from}`));
-    return presetPreview.filter((entry) => !existing.has(`${entry.title}|${entry.iso}`)).length;
-  }, [items, presetPreview]);
+  const addPreset = () => {
+    if (!selectedCountry || !fresh?.length) return;
+    const additions: CompanyHoliday[] = fresh.map((entry) => ({
+      id: makeId(),
+      title: entry.title,
+      from: entry.iso,
+      to: entry.iso,
+      repeats_yearly: entry.repeats_yearly,
+      source: 'preset' as const,
+      country: selectedCountry.code,
+      note: entry.note,
+    }));
+    setItems((previous) => [...previous, ...additions]);
+    setQuery('');
+    reveal(additions.map((item) => item.id));
+    handleAlert({
+      text: `Added ${plural(additions.length, 'public holiday')} for ${selectedCountry.label} ${year}. Not saved yet.`,
+      type: 'success',
+    });
+  };
 
-  const { mutate: save, isPending } = useMutation({
-    mutationFn: () => {
+  const commitDraft = (draft: Draft) => {
+    const open_from = draft.reduced ? draft.open_from : '';
+    const open_until = draft.reduced ? draft.open_until : '';
+    if (draft.id) {
+      setItems((previous) =>
+        previous.map((item) =>
+          item.id === draft.id
+            ? {
+                ...item,
+                title: draft.title,
+                from: draft.from,
+                to: draft.to,
+                repeats_yearly: draft.repeats_yearly,
+                open_from,
+                open_until,
+              }
+            : item,
+        ),
+      );
+    } else {
+      const id = makeId();
+      setItems((previous) => [
+        ...previous,
+        {
+          id,
+          title: draft.title,
+          from: draft.from,
+          to: draft.to,
+          open_from,
+          open_until,
+          repeats_yearly: draft.repeats_yearly,
+          source: 'manual' as const,
+        },
+      ]);
+      setQuery('');
+      reveal([id]);
+    }
+    setDialogDraft(null);
+  };
+
+  const openEdit = (item: CompanyHoliday) =>
+    setDialogDraft({
+      id: item.id,
+      title: item.title,
+      from: item.from,
+      /* Shown empty for a one-day holiday, so moving its first day moves it. */
+      to: item.to === item.from ? '' : item.to,
+      repeats_yearly: item.repeats_yearly,
+      reduced: isReduced(item),
+      open_from: item.open_from || '09:00',
+      open_until: item.open_until || '13:00',
+    });
+
+  const removeItem = (id: string) =>
+    setItems((previous) => previous.filter((item) => item.id !== id));
+
+  const setRepeat = (id: string, repeats: boolean) =>
+    setItems((previous) =>
+      previous.map((item) =>
+        item.id === id ? { ...item, repeats_yearly: repeats, note: undefined } : item,
+      ),
+    );
+
+  const { mutateAsync: save, isPending } = useMutation({
+    mutationFn: (list: CompanyHoliday[]) => {
       const calendar: CompanyHolidayCalendar = {
         version: 1,
         updated_at: new Date().toISOString(),
-        items,
+        items: list,
       };
       /* Everything else in the company record is carried through untouched.
          `settings` here is the whole blob, not just this key. */
@@ -280,7 +724,6 @@ const CompanyHolidays = forwardRef<CompanyHolidaysHandle>((_props, ref) => {
         text: response?.data?.data?.message || 'Company holidays saved.',
         type: 'success',
       });
-      setDirty(false);
       queryClient.invalidateQueries({ queryKey: COMPANY_DEFAULTS_QUERY_KEY });
     },
     onError: () => {
@@ -289,449 +732,302 @@ const CompanyHolidays = forwardRef<CompanyHolidaysHandle>((_props, ref) => {
   });
 
   /* Saving is refused while the record is still loading, already saving, or -
-     the one that loses data - failed to load. This screen had no load-failure
-     state at all: a failed read left `items` empty, which reads exactly like a
-     company that has no holidays. Add one holiday from there and Save appears,
-     and it writes a calendar of one over the year the company already had.
-     `only` does not help - the key being erased is this screen's own. */
+     the one that loses data - failed to load. A failed read leaves `items`
+     empty, which reads exactly like a company that has no holidays; adding one
+     and saving would write a calendar of one over the year the company
+     already had. `only` does not help - the key being erased is this screen's
+     own. */
   const gate = companySaveGate({ loading: isLoading, loadFailed: isError, saving: isPending });
 
-  /* Declared after the mutation above: `save` is a const, so reading it any
-     earlier in the body throws before the screen can render. */
-  /* The page's own save bar calls this. Gating only the button above would
-     leave the other door open, which is how a guard gets believed and is not
-     there. */
-  useImperativeHandle(
-    ref,
-    () => ({
-      save: () => {
-        if (!gate.canSave) {
-          handleAlert({ text: gate.reason as string, type: 'error' });
-          return;
-        }
-        save();
-      },
-    }),
-    [save, gate.canSave, gate.reason],
-  );
+  const baselineById = useMemo(() => new Map(baseline.map((item) => [item.id, item])), [baseline]);
 
-  /* What the panel opened with, captured the same moment `draft` is set. */
-  const openedDraftRef = useRef<Draft>(EMPTY_DRAFT);
-
-  const openAdd = () => {
-    setDraft(EMPTY_DRAFT);
-    openedDraftRef.current = EMPTY_DRAFT;
-    setIsAdding(true);
-    setDraftOpenedAt((count) => count + 1);
-  };
-
-  const openEdit = (item: CompanyHoliday) => {
-    const nextDraft: Draft = {
-      id: item.id,
-      title: item.title,
-      from: item.from,
-      to: item.to,
-      repeats_yearly: item.repeats_yearly,
-      reduced: Boolean(item.open_from && item.open_until),
-      open_from: item.open_from || '09:00',
-      open_until: item.open_until || '13:00',
-    };
-    setDraft(nextDraft);
-    openedDraftRef.current = nextDraft;
-    setIsAdding(true);
-    setDraftOpenedAt((count) => count + 1);
-  };
-
-  const closeDraft = () => {
-    setDraft(EMPTY_DRAFT);
-    setIsAdding(false);
-  };
-
-  const { attemptClose: attemptCloseDraft, discardConfirmProps: holidayDiscardConfirmProps } =
-    useDiscardConfirm({
-      isDirty: JSON.stringify(draft) !== JSON.stringify(openedDraftRef.current),
-      onClose: closeDraft,
-      headerText: 'Discard this holiday?',
-      message: "What you've entered hasn't been saved.",
-    });
-
-  const commitDraft = () => {
-    const title = draft.title.trim();
-    if (!title) {
-      handleAlert({ text: 'Give the holiday a name.', type: 'error' });
-      return;
-    }
-    if (!draft.from) {
-      handleAlert({ text: 'Pick the date the holiday starts.', type: 'error' });
-      return;
-    }
-    const to = draft.to || draft.from;
-    if (to < draft.from) {
-      handleAlert({ text: 'The last day cannot be before the first day.', type: 'error' });
-      return;
-    }
-    if (draft.reduced && (!draft.open_from || !draft.open_until || draft.open_from === draft.open_until)) {
-      handleAlert({ text: 'Give the reduced hours an opening and a closing time.', type: 'error' });
-      return;
-    }
-    const open_from = draft.reduced ? draft.open_from : '';
-    const open_until = draft.reduced ? draft.open_until : '';
-
-    setItems((previous) => {
-      if (draft.id) {
-        return previous.map((item) =>
-          item.id === draft.id
-            ? { ...item, title, from: draft.from, to, repeats_yearly: draft.repeats_yearly, open_from, open_until }
-            : item,
-        );
+  /* Saved by the header's Save settings (rules-kit/save-registry.tsx). */
+  useSaveUnit({
+    id: 'company-holidays',
+    label: 'Company holidays',
+    anchor: 'holidays',
+    dirty,
+    saving: isPending,
+    blockedReason: gate.canSave || isPending ? null : gate.reason,
+    invalid: dirty ? listProblem(items) : null,
+    save: async () => {
+      if (!gate.canSave) return false;
+      const sent = items;
+      try {
+        await save(sent);
+      } catch {
+        return false;
       }
-      return [
-        ...previous,
-        {
-          id: makeId(),
-          title,
-          from: draft.from,
-          to,
-          open_from,
-          open_until,
-          repeats_yearly: draft.repeats_yearly,
-          source: 'manual' as const,
-        },
-      ];
-    });
-    setDirty(true);
-    closeDraft();
-  };
+      setBaseline(sent);
+      return true;
+    },
+    discard: () => {
+      setItems(baseline);
+      setDialogDraft(null);
+    },
+    changes: () => {
+      const ids = new Set(items.map((item) => item.id));
+      const out = [];
+      for (const item of items) {
+        const before = baselineById.get(item.id);
+        if (!before)
+          out.push({
+            label: item.title,
+            from: 'Not on the list',
+            to: prettyRange(item),
+            anchor: 'holidays',
+          });
+        else if (!sameValue(before, item))
+          out.push({
+            label: item.title,
+            from: `${prettyRange(before)}, ${before.repeats_yearly ? 'every year' : 'once'}`,
+            to: `${prettyRange(item)}, ${item.repeats_yearly ? 'every year' : 'once'}`,
+            anchor: 'holidays',
+          });
+      }
+      for (const item of baseline)
+        if (!ids.has(item.id))
+          out.push({
+            label: item.title,
+            from: prettyRange(item),
+            to: 'Removed',
+            anchor: 'holidays',
+          });
+      return out;
+    },
+  });
 
-  const removeItem = (id: string) => {
-    setItems((previous) => previous.filter((item) => item.id !== id));
-    setDirty(true);
-  };
+  const needle = query.trim().toLowerCase();
+  const rows = needle
+    ? items.filter((item) => `${item.title} ${prettyRange(item)}`.toLowerCase().includes(needle))
+    : items;
 
-  const toggleRepeat = (id: string) => {
-    setItems((previous) =>
-      previous.map((item) =>
-        item.id === id ? { ...item, repeats_yearly: !item.repeats_yearly, note: undefined } : item,
-      ),
-    );
-    setDirty(true);
-  };
-
-  const addPreset = () => {
-    if (!selectedPreset) return;
-    const existing = new Set(items.map((item) => `${item.title}|${item.from}`));
-    const additions = presetPreview
-      .filter((entry) => !existing.has(`${entry.title}|${entry.iso}`))
-      .map((entry) => ({
-        id: makeId(),
-        title: entry.title,
-        from: entry.iso,
-        to: entry.iso,
-        repeats_yearly: entry.repeats_yearly,
-        source: 'preset' as const,
-        country: selectedPreset.code,
-        note: entry.note,
-      }));
-
-    if (!additions.length) {
-      handleAlert({ text: 'Those holidays are already on the list.', type: 'error' });
-      return;
-    }
-
-    setItems((previous) => [...previous, ...additions]);
-    setDirty(true);
-    handleAlert({
-      text: `Added ${additions.length} ${selectedPreset.label} holiday${additions.length === 1 ? '' : 's'} for ${year.value}. Not saved yet.`,
-      type: 'success',
-    });
-  };
+  const importLabel = !country
+    ? 'Add holidays'
+    : !fresh
+      ? 'No list yet'
+      : fresh.length
+        ? `Add ${plural(fresh.length, 'holiday')}`
+        : 'Already added';
 
   return (
-    <div className="cs-block">
-      <SectionHeading
-        icon={<CalendarDays className="h-[18px] w-[18px]" />}
-        title="Holidays"
-        description="Days your company is closed."
+    <>
+      <CrCard
+        title="Add a country’s public holidays"
+        desc="Fixed dates, moving ones (like Thanksgiving or Easter) and weekend shifts are worked out for the year you pick."
+      >
+        <div className="crb-hol-add">
+          <div className="cr-fld">
+            <label className="cr-fld-l" htmlFor="hol-country">
+              Country
+            </label>
+            <select
+              id="hol-country"
+              className="cr-sel"
+              aria-label="Holiday country"
+              value={country}
+              onChange={(event) => setCountry(event.target.value)}
+            >
+              <option value="">Select a country…</option>
+              {HOLIDAY_COUNTRIES.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="cr-fld crb-hol-year">
+            <label className="cr-fld-l" htmlFor="hol-year">
+              Year
+            </label>
+            <select
+              id="hol-year"
+              className="cr-sel"
+              aria-label="Holiday year"
+              value={year}
+              onChange={(event) => setYear(Number(event.target.value))}
+            >
+              {YEAR_OPTIONS.map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </select>
+          </div>
+          <button
+            type="button"
+            className="cr-btn primary"
+            onClick={addPreset}
+            disabled={!fresh?.length || isLoading || isError}
+          >
+            <Plus size={14} aria-hidden />
+            {importLabel}
+          </button>
+        </div>
+        <p className="crb-hol-cnote" aria-live="polite">
+          {selectedCountry ? (
+            <>
+              <b>{selectedCountry.label}: </b>
+              {selectedCountry.scope}
+            </>
+          ) : (
+            'Choose a country to see which public holidays are included.'
+          )}
+        </p>
+      </CrCard>
+
+      <CrCard
+        id="holidays"
+        title="Company holidays"
+        desc="Days your company is closed."
+        center={
+          items.length ? (
+            <label className="cr-tb-s crb-hol-search">
+              <Search size={14} aria-hidden />
+              <input
+                type="search"
+                placeholder="Search holidays…"
+                aria-label="Search holidays"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+            </label>
+          ) : undefined
+        }
         actions={
           <>
-          {/* Never disabled. While the panel is open this button is the way
-              back to it, and a greyed-out control is exactly what made this look
-              broken in the first place. */}
-          <Button type="button" variant="outline" size="sm" onClick={openAdd}>
-            <Plus className="h-3.5 w-3.5" />
-            Add holiday
-          </Button>
-          {/* Only there when there is something to save. Sitting greyed out with
-              nothing to do, it read as a broken control rather than a finished
-              one - the same complaint that got Add holiday fixed above.
-
-              NOT removed outright: it is the only way this list reaches the
-              server. Hidden while `dirty` is false and back the instant anything
-              changes, alongside the "Unsaved changes" flag over the list. */}
-          {dirty && (
-            <Button
-              type="button"
-              variant="primary"
-              size="sm"
-              onClick={() => save()}
-              disabled={gate.disabled}
-              title={gate.reason ?? undefined}
-            >
-              {isPending ? 'Saving…' : 'Save'}
-            </Button>
-          )}
-          </>
-        }
-      />
-
-      {/* Presets. The point of the panel: a year of holidays in one click rather
-          than twelve rows typed by hand. */}
-      <div className="mt-3 rounded-lg border border-ucass-primary-200 bg-ucass-primary-200/40 p-3">
-        <p className="text-xs font-semibold text-gray-900">Add a country&apos;s public holidays</p>
-
-        <div className="mt-2 flex flex-wrap items-end gap-2">
-          <div className="w-full sm:w-72">
-            <CustomSelect
-              label="Country"
-              placeholder="Select a country"
-              options={COUNTRY_PRESETS.map((preset) => ({
-                label: preset.label,
-                value: preset.code,
-              }))}
-              value={country}
-              handleChange={(option: any) => setCountry(option)}
-              isClearable
-            />
-          </div>
-          <div className="w-full sm:w-32">
-            <CustomSelect
-              label="Year"
-              options={YEAR_OPTIONS}
-              value={year}
-              handleChange={(option: any) => option && setYear(option)}
-            />
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={addPreset}
-            disabled={!selectedPreset || presetNewCount === 0}
-          >
-            <Plus className="h-3.5 w-3.5" />
-            {selectedPreset
-              ? presetNewCount === 0
-                ? 'Already added'
-                : `Add ${presetNewCount} holiday${presetNewCount === 1 ? '' : 's'}`
-              : 'Add holidays'}
-          </Button>
-        </div>
-
-        {selectedPreset && (
-          <p className="mt-2 text-xs text-gray-600">
-            <span className="font-semibold text-gray-900">{selectedPreset.label}:</span>{' '}
-            {selectedPreset.scope}
-          </p>
-        )}
-      </div>
-
-      {/* The list. */}
-      <div className="mt-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs font-semibold text-gray-500">
-            {items.length} holiday{items.length === 1 ? '' : 's'}
-            {items.length > 0 && (
-              <span className="font-normal text-gray-500">
-                {' '}
-                · {repeatingCount} repeat yearly
-              </span>
-            )}
-          </p>
-          {dirty && <span className="text-xs font-semibold text-amber-700">Unsaved changes</span>}
-        </div>
-
-        {isLoading ? (
-          <p className="mt-3 text-sm text-gray-500">Loading…</p>
-        ) : isError ? (
-          /* Said outright. An empty list after a failed read looks exactly
-             like a company with no holidays, which invites somebody to type
-             the year in again and save a calendar of one over the real one. */
-          <div className="mt-2 rounded-lg border border-dashed border-gray-300 p-4 text-center">
-            <p className="text-xs font-semibold text-gray-900">
-              Your holidays could not be loaded
-            </p>
-            <p className="mt-0.5 text-xs text-gray-600">
-              The list is empty because nothing could be read, not because you have no holidays.
-              Nothing has been changed or lost, and saving is switched off until they load.
-              Reload the page.
-            </p>
-          </div>
-        ) : sorted.length === 0 && !isAdding ? (
-          <div className="mt-2 rounded-lg border border-dashed border-gray-300 p-4 text-center">
-            <p className="text-xs font-semibold text-gray-900">No company holidays yet</p>
-            <p className="mt-0.5 text-xs text-gray-600">
-              Add a country&apos;s public holidays above, or add one by hand.
-            </p>
-          </div>
-        ) : (
-          <div className="mt-2 flex flex-col gap-2">
-            {sorted.map((item) => (
-              <div
-                key={item.id}
-                className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-gray-200 p-3"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-gray-900">{item.title}</p>
-                  <p className="mt-0.5 text-xs text-gray-600">{prettyRange(item)}</p>
-                  {item.note && <p className="mt-0.5 text-xs text-gray-500">{item.note}</p>}
-                </div>
-
-                <div className="flex items-center gap-3">
-                  <label className="flex cursor-pointer items-center gap-2">
-                    <Switch
-                      checked={item.repeats_yearly}
-                      onCheckedChange={() => toggleRepeat(item.id)}
-                    />
-                    <span className="text-xs text-gray-600">
-                      {item.repeats_yearly ? 'Every year' : 'This year only'}
-                      {item.open_from && item.open_until ? ` · Open ${item.open_from}–${item.open_until}` : ' · Shut all day'}
-                    </span>
-                  </label>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => openEdit(item)}
-                    aria-label={`Edit ${item.title}`}
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="destructiveOutline"
-                    size="sm"
-                    onClick={() => removeItem(item.id)}
-                    aria-label={`Remove ${item.title}`}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Add / edit row. Inline rather than a dialog: the list it changes stays
-          visible, so a duplicate is obvious before it is added. */}
-      {isAdding && (
-        <div
-          ref={draftPanelRef}
-          className="mt-3 rounded-lg border border-ucass-primary-200 bg-white p-3"
-        >
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold text-gray-900">
-              {draft.id ? 'Edit holiday' : 'New holiday'}
-            </p>
+            <span className="cr-mut crb-hol-count">{plural(items.length, 'holiday')}</span>
             <button
               type="button"
-              onClick={attemptCloseDraft}
-              aria-label="Cancel"
-              className="cursor-pointer rounded-md p-1 text-gray-500 hover:bg-gray-50"
+              className="cr-btn sm"
+              onClick={() => setDialogDraft({ ...EMPTY_DRAFT })}
+              disabled={isLoading || isError}
             >
-              <X className="h-3.5 w-3.5" />
+              <Plus size={14} aria-hidden />
+              Add holiday
             </button>
-          </div>
-
-          <div className="mt-2 flex flex-wrap items-end gap-2">
-            <div className="w-full sm:w-64">
-              <Input
-                ref={draftNameRef}
-                label="Name"
-                placeholder="Christmas Day"
-                value={draft.title}
-                onChange={(event) => setDraft({ ...draft, title: event.target.value })}
-              />
-            </div>
-            <div className="w-full sm:w-48">
-              <CustomDatePicker
-                label="First day"
-                placeholder="Pick a date"
-                value={draft.from ? isoToDate(draft.from) : null}
-                onChange={(date) => {
-                  if (!date) return;
-                  const iso = toIso(date);
-                  /* A one-day holiday is the common case, so the last day
-                     follows the first until it is set apart. */
-                  setDraft((previous) => ({
-                    ...previous,
-                    from: iso,
-                    to: !previous.to || previous.to < iso ? iso : previous.to,
-                  }));
-                }}
-              />
-            </div>
-            <div className="w-full sm:w-48">
-              <CustomDatePicker
-                label="Last day"
-                placeholder="Same day"
-                minDate={draft.from ? isoToDate(draft.from) || undefined : undefined}
-                value={draft.to ? isoToDate(draft.to) : null}
-                onChange={(date) =>
-                  date && setDraft((previous) => ({ ...previous, to: toIso(date) }))
-                }
-              />
-            </div>
-            <label className="flex h-10 cursor-pointer items-center gap-2">
-              <Switch
-                checked={draft.repeats_yearly}
-                onCheckedChange={(checked) => setDraft({ ...draft, repeats_yearly: !!checked })}
-              />
-              <span className="text-xs text-gray-600">Repeats every year</span>
-            </label>
-            <label className="flex h-10 cursor-pointer items-center gap-2">
-              <Switch
-                checked={draft.reduced}
-                onCheckedChange={(checked) => setDraft({ ...draft, reduced: !!checked })}
-              />
-              <span className="text-xs text-gray-600">Open with reduced hours</span>
-            </label>
-            {draft.reduced ? (
-              <>
-                <div className="w-full sm:w-32">
-                  <Input
-                    label="Opens"
-                    type="time"
-                    value={draft.open_from}
-                    onChange={(event) => setDraft({ ...draft, open_from: event.target.value })}
-                  />
+          </>
+        }
+      >
+        <div className="crb-hol-list" ref={listRef}>
+          {isLoading ? (
+            <CrSkeleton lines={4} />
+          ) : isError ? (
+            /* Said outright. An empty list after a failed read looks exactly
+               like a company with no holidays, which invites somebody to type
+               the year in again and save a calendar of one over the real one. */
+            <CrEmpty
+              icon={<CalendarDays size={20} />}
+              title="Your holidays could not be loaded"
+              body="The list is empty because nothing could be read, not because you have no holidays. Nothing has been changed or lost, and saving is switched off until they load. Reload the page."
+            />
+          ) : !items.length ? (
+            <CrEmpty
+              icon={<CalendarDays size={20} />}
+              title="No company holidays yet"
+              body="Holidays are days your company is closed; calls follow the closed-hours behaviour on those days."
+              why="Nothing has been added. Add a country’s public holidays above, or add one by hand."
+              actions={
+                <button
+                  type="button"
+                  className="cr-btn primary"
+                  onClick={() => setDialogDraft({ ...EMPTY_DRAFT })}
+                >
+                  <Plus size={14} aria-hidden />
+                  Add holiday
+                </button>
+              }
+            />
+          ) : !rows.length ? (
+            <CrEmpty
+              icon={<Search size={20} />}
+              title="No holidays match"
+              body="Try a different search."
+            />
+          ) : (
+            rows.map((item) => {
+              const before = baselineById.get(item.id);
+              return (
+                <div
+                  key={item.id}
+                  data-id={item.id}
+                  className={dialogDraft?.id === item.id ? 'crb-hol editing' : 'crb-hol'}
+                >
+                  <div className="crb-hol-l">
+                    <div className="crb-hol-n">
+                      <span>{item.title}</span>
+                      {!before ? (
+                        <CrPill tone="info">New</CrPill>
+                      ) : !sameValue(before, item) ? (
+                        <CrPill tone="warn">Edited</CrPill>
+                      ) : null}
+                    </div>
+                    <div className="crb-hol-d">
+                      {prettyRange(item)}
+                      <span className="crb-hol-sep" aria-hidden>
+                        {' · '}
+                      </span>
+                      {isReduced(item) ? (
+                        <span className="crb-hol-h part">
+                          <Clock size={12} aria-hidden />
+                          Open {t12(item.open_from)} – {t12(item.open_until)}
+                        </span>
+                      ) : (
+                        <span className="crb-hol-h">Shut all day</span>
+                      )}
+                    </div>
+                    {item.note ? <div className="crb-hol-note">{item.note}</div> : null}
+                  </div>
+                  <div className="crb-hol-r">
+                    <CrSeg
+                      pill
+                      label={`How often ${item.title} applies`}
+                      value={item.repeats_yearly ? 'every' : 'once'}
+                      options={[
+                        { value: 'once', label: 'Once' },
+                        { value: 'every', label: 'Every year' },
+                      ]}
+                      onChange={(v) => setRepeat(item.id, v === 'every')}
+                    />
+                    <button
+                      type="button"
+                      className="cr-btn ghost sq"
+                      aria-label={`Edit ${item.title}`}
+                      title="Edit"
+                      onClick={() => openEdit(item)}
+                    >
+                      <Pencil size={15} aria-hidden />
+                    </button>
+                    <button
+                      type="button"
+                      className="cr-btn ghost sq crb-del"
+                      aria-label={`Remove ${item.title}`}
+                      title="Remove"
+                      onClick={() => removeItem(item.id)}
+                    >
+                      <Trash2 size={15} aria-hidden />
+                    </button>
+                  </div>
                 </div>
-                <div className="w-full sm:w-32">
-                  <Input
-                    label="Closes"
-                    type="time"
-                    value={draft.open_until}
-                    onChange={(event) => setDraft({ ...draft, open_until: event.target.value })}
-                  />
-                </div>
-              </>
-            ) : null}
-            <Button type="button" variant="primary" onClick={commitDraft}>
-              {draft.id ? 'Update' : 'Add'}
-            </Button>
-          </div>
-
-          <p className="mt-2 text-xs text-gray-500">
-            Turn off &quot;repeats every year&quot; for anything that moves — Thanksgiving, Easter,
-            Diwali, Eid — and add next year&apos;s date when you know it.
-          </p>
+              );
+            })
+          )}
         </div>
-      )}
-      <AlertConfirm {...holidayDiscardConfirmProps} />
-    </div>
+        {dirty && listProblem(items) ? (
+          <CrBanner tone="danger" compact title="Fix this before saving">
+            {listProblem(items)}
+          </CrBanner>
+        ) : null}
+      </CrCard>
+
+      <HolidayDialog
+        initial={dialogDraft}
+        items={items}
+        onSubmit={commitDraft}
+        onClose={() => setDialogDraft(null)}
+      />
+    </>
   );
-});
-
-CompanyHolidays.displayName = 'CompanyHolidays';
-
+};
 
 export default CompanyHolidays;
