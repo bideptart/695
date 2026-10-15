@@ -77,7 +77,7 @@ The switch holds the slots. Neither esl-manager nor socket-api stores a park-lot
 
 ### a.3 Parking from the stage (`stage-column.tsx`)
 
-- **Call ID** (L45-53): `getSessionSipCallId` takes `liveCallData.sip_call_id`, falling back to the SIP header `x-cid`, then `call-id`. This is the only call identifier sent.
+- **Call ID** (L45-53): `getSessionSipCallId` takes `liveCallData.sip_call_id`, falling back to the SIP header `x-cid`, then `call-id`. This is the only call identifier sent. Which value that is for each call type, and why only browser-placed calls resolve on 695, is in §h.1.
 - **State** (L624-640): `parkPending {sessionId, caller, remoteNumberKey, slot, baselineRows[], expiresAt}`, `parkPanelOpen`, `parkError`, `observedParkedRows` and `parkRowsReady`. The strip fills them through `onRowsChange`.
 - **Park button** (L1751-1764) is disabled unless all of these hold:
   - the call is connected and the socket is connected;
@@ -246,7 +246,7 @@ common actions: set sip_h_X-Domain=<domain>; set company_uuid; set user_uuid;
 
 - `park_slot_state` and `parse_valet_slots` are at L5012-5052. The ESL client is `esl_api()` in `/opt/fs-xml-api-1.2.5/call_waiting.py` L40 (localhost:8021, 1.5 s timeout).
 - Empty slots get special handling because a bare `valet_park` on an empty slot would park the *dialler*.
-- `*70` is a code for desk phones and blind transfers. The portal UI never sends it.
+- `*70` is a code for desk phones and blind transfers. The portal UI never sends it. It stamps no park facts and no timeout, and the loader does not record it (§h.3).
 - Hold music: the switch default `hold_music=local_stream://moh` (container `vars.xml` L13). No valet-specific config file exists. `mod_valet_parking` is loaded (`autoload_configs/modules.conf.xml` L25).
 
 **Kamailio:** `/etc/kamailio` has no park or `*7` rules. `*7x` INVITEs are relayed to FreeSWITCH like any other internal dial.
@@ -255,7 +255,7 @@ common actions: set sip_h_X-Domain=<domain>; set company_uuid; set user_uuid;
 
 Steps, in order:
 
-1. **Find the agent's leg** (L559-572, resolver L829-859). Normalise `conferenceOwner` (strip `_web`/`_hw`). Find the `sipCallId` among tracked `bridgeCalls` (`sipCallId`, `xCid`, `callerUniqueId`, `calledUniqueId`). The local leg is the one whose channel name contains `.invalid` (a WebRTC leg) or `/<owner>@`. The fallback is `aLegMap`. If no leg is found, it logs `Park: cannot resolve leg or domain …` and **returns silently**.
+1. **Find the agent's leg** (L559-572, resolver L829-859). Normalise `conferenceOwner` (strip `_web`/`_hw`). Find the `sipCallId` among tracked `bridgeCalls` (`sipCallId`, `xCid`, `callerUniqueId`, `calledUniqueId`). The local leg is the one whose channel name contains `.invalid` (a WebRTC leg) or `/<owner>@`. The fallback is `aLegMap`. If no leg is found, it logs `Park: cannot resolve leg or domain …` and **returns silently**. This lookup only works for calls the browser placed itself (§h.1).
 2. **Tenant lock** (L582-590): `legDomain = uuid_getvar <leg> sip_h_X-Domain`. The lot is always `park-<legDomain>`. If the request's `domain` differs, the park is refused.
 3. **Owner lock** (L595-612; only when `token_stamped`): the leg's `sip_from_user`, `dialed_user`, `presence_id` or channel-name user (suffix stripped) must equal the token's extension. Otherwise the park is refused.
 4. **Partner**: `signal_bond`, falling back to `bridge_uuid` (L613-617). If there is none, the park is refused.
@@ -339,6 +339,8 @@ How the flow runs:
 | `callfsevents` | publish (fire-and-forget) | socket-api → esl-manager | `park-call` as in §b.2 (also carries the other call-control types) |
 | `callcenter.park.lots` | request/reply | socket-api → esl-manager | req `{type:'park-lots', domain, requested_by}`; reply `{response:{ok, lot, rows[], error?}}` |
 | `callcenter.held.calls` | request/reply | socket-api → (nobody on 695) | used by the same strip; times out (§g) |
+
+The full list of subjects, including the other unanswered ones, is in §h.4.
 
 NATS URL env name: `SERVER` in both esl-manager and socket-api.
 
@@ -496,7 +498,10 @@ Logs: `~/.pm2/logs/socket-api-out.log-20261011`, `esl-manager-out.log-20261011` 
 | **v3 ring-back** (originate + `uuid_bridge`, retries) | **Not proven** | zero `ring-back` log lines 3-15 Oct; no park since 3 Oct waited ≥ 120 s (longest 117 s) |
 | Recording carry-over | **Partly**: `uuid_record … start` returned `+OK Success` on 10 Oct 10:06 | resulting audio file not checked |
 | Park report endpoint | Service up; SQL verified on 3 Oct | no browser test in this pass |
-| Park of an inbound queue/IVR call | **Not proven** | all logged parks were the agent's own direct calls |
+| Park of a call the browser placed (PSTN) | **Proven** | all 16 successful parks |
+| Park of an extension-to-extension call | **Not proven** | never attempted |
+| Park of a call that rang the browser (inbound DID, queue, internal) | **Not proven; expected to fail** without X-cid | §h.1 |
+| Park of a campaign call | **Not proven**; expected to work through X-cid | §h.1 |
 
 ---
 
@@ -510,7 +515,8 @@ Logs: `~/.pm2/logs/socket-api-out.log-20261011`, `esl-manager-out.log-20261011` 
    - **Fix when porting:** read *all* `transfer_history` / `transfer_source` elements.
 3. **Park requests have no reply.** A refusal (slot taken, leg not found, owner mismatch, lot full) shows up only as a 12 s "did not confirm Park" in the browser. 5 Oct 10:30 is a real case: `Park: cannot resolve leg … leg=none`.
 4. **`held-calls` is unanswered on 695.** Nothing subscribes to `callcenter.held.calls`, so the Parked strip's held half is always empty. socket-api has logged about 10,000 TIMEOUTs since 11 Oct, roughly 2,000-3,000 a day (8 s each), and every open strip triggers one every 5 s.
-5. **`*70` parks have no timeout and no ring-back.** A caller parked by feature code stays until someone picks up or they hang up, and `parked_by` is empty.
+5. **`*70` parks have no timeout and no ring-back, and are not recorded.** A caller parked by feature code stays until someone picks up or they hang up. The lot shows `parked_by` empty, and the loader writes no `call_park_events` row (§h.3).
+13. **Calls the switch placed to the browser cannot be parked.** The leg resolver can only find calls the browser placed itself, or calls that carry an X-cid. Inbound DID calls, internal calls received and inbound queue calls fail with `cannot resolve leg` (§h.1).
 6. **Old pickup rows are still visible.** 20 `*7x` rows from before 2 Oct 13:00 still show in call lists, and a few early picked-up calls keep merged rows with destination `*71`. The `--backfill --apply` step appears not to have been run.
 7. **Slots are not configurable.** 71-79 and a single lot per tenant are fixed. There are no per-tenant settings, no per-slot announcement, and the hold music is the global default.
 8. **Polling, not push.** Each open strip, board or tab sends two NATS requests every 5 s.
@@ -518,6 +524,164 @@ Logs: `~/.pm2/logs/socket-api-out.log-20261011`, `esl-manager-out.log-20261011` 
 10. **Dead or misleading code:** `__nextParkSlot` in CallController.ts (L208-237) and the comment at L87-89 describe round-robin, but auto is lowest-free.
 11. **The source of truth is split.** socket-api's park lock exists only in the live bundle and the kit patch. `/root/UCAAS/mcm-repos/socket-api` does not contain it, so a rebuild from that source would drop the lock.
 12. **Hardcoded ESL credentials.** The dialplan helper's ESL connection details are hardcoded in `call_waiting.py` (stock defaults, localhost-only).
+
+---
+
+## h) Answers for porting teams
+
+Added 15 Oct 2026, from the same live files as above. `CC` means `/opt/esl-manager/src/controllers/CallController.ts`; `DP` means `/opt/fs-xml-api-1.2.5/dialplan_service.py`. CDR statistics come from the 874 parsed files in `/opt/call-recordings/cdr/processed/` on 15 Oct.
+
+### h.1 How the agent's leg is found from the browser's `sipCallId`
+
+**What esl-manager keeps.** There are two in-memory indexes. Neither one records the browser leg's own SIP Call-ID when the switch placed that leg.
+
+- **`store.bridgeCalls`** (`store.ts` L19, L44-56; also mirrored to a JSON file DB).
+  - One row is added on every `CHANNEL_BRIDGE` (`CC` L261-262 → `__onChannelBridge` L4014, `dispatch(addCalls)` L4381-4398). The row is removed on `CHANNEL_UNBRIDGE` (L4408-4417).
+  - Fields come from `__getEventInfo` (`CC` L5947-6001), reading the event of the channel that **executed** the bridge (the A-leg):
+    - `callerUniqueId` = `Unique-ID`, `callerchannelName` = `Channel-Name`
+    - `calledUniqueId` = `Other-Leg-Unique-ID`, `calledchannelName` = `Other-Leg-Channel-Name`
+    - `xCid` = `variable_sip_h_X-cid`
+    - `sipCallId` = `variable_sip_h_X-cid`, falling back to `variable_sip_call_id`, with any `@host` removed (L5971-5976, `__sipCallId` L6205-6215)
+    - `domain` = `__resolveEventDomain` (L1394-1408)
+- **`aLegMap`** (`CC` L1275). It is filled on `CHANNEL_CREATE` for **A-legs only**: carrier inbound (L3540-3566) and outbound/originated A-legs (L3925-3950). It stores `sipCallId` (X-cid preferred, else the A-leg's own Call-ID) and `xCid`. B-legs are tracked only under an X-cid key (e.g. L3737, L5309), never under their own Call-ID.
+
+**The resolver** (`CC` L829-859):
+1. It matches the sent ID against `bridgeCalls[].{sipCallId, xCid, callerUniqueId, calledUniqueId}`.
+2. On a hit, it picks the side whose channel name contains `.invalid` (a browser contact) or `/<owner>@`.
+3. On a miss, it tries `aLegMap[].{sipCallId, xCid}`.
+4. Otherwise it returns `""`, and `parkCall` logs `Park: cannot resolve leg or domain` (L569-571).
+
+**What the browser sends** (`stage-column.tsx` L45-53; the campaign screen uses the same order in `src/components/dialpad/utils/transcription-request.ts` L89-98):
+1. `liveCallData.sip_call_id`;
+2. otherwise the SIP header `X-CID` of the session;
+3. otherwise the `Call-ID` header.
+
+`liveCallData` is a row of the socket hub's live-calls feed (`useSocketEvents().liveCalls`). It is matched to the session in `src/context/dialpad-context.tsx` L3792-3816: incoming sessions by their **X-CID header**, outgoing sessions by **Call-ID**, and queue rows by `call_uuid`. An incoming session with no X-CID never gets `liveCallData`.
+
+**What a switch-placed browser leg looks like.** When FreeSWITCH calls the browser (a leg towards `…@<random>.invalid`), its Call-ID is generated by FreeSWITCH and is UUID-shaped. In 0 of 165 such CDRs did that Call-ID equal the leg's own UUID or the A-leg's UUID. So the resolver cannot reach it through `callerUniqueId`/`calledUniqueId`.
+
+| Case | Browser leg | Browser sends | Matching record field | 695 result |
+|---|---|---|---|---|
+| **(a)** browser-placed outbound (PSTN or extension) | A-leg (`sofia/internal/<ext>@<domain>`, JsSIP Call-ID) | its own Call-ID (or the identical `liveCallData.sip_call_id`) | `sipCallId` (the A-leg's Call-ID; no X-cid on these legs); local side = caller via `/<owner>@` | **Proven**: all 16 successful parks (2-13 Oct; 15 recorded events plus the one the loader missed) were this case. The 6 whose agent-leg CDR is still on disk were PSTN calls. Two requests of this shape still failed with `leg=none` (2 Oct 08:04:49, 5 Oct 10:30); cause not found. An extension-to-extension park was never tried. |
+| **(b)** inbound DID or internal call ringing the browser, no X-cid | B-leg, FreeSWITCH Call-ID | the FreeSWITCH Call-ID | none: the record holds the caller leg's Call-ID and the two UUIDs | **Not proven; expected to FAIL.** Never attempted: all 23 park requests in the logs (1-13 Oct) carried a 20-char browser Call-ID. 83 of the 165 switch-placed browser legs had no X-cid. |
+| **(c)** originate that calls the agent first (click-to-call) | A-leg created by `originate` | the FreeSWITCH Call-ID (or X-cid if set) | works **only if** the agent leg executes the bridge (dialplan `bridge` / `&bridge()`), because then the bridge event's `variable_sip_call_id` is that same Call-ID. It fails if the bridge is done from the other leg or by `uuid_bridge`. | **Not on 695.** `CampaignController.originateCallInternal` (L346-353) dials `group/user_<ext>@<domain>` but nothing calls it. NATS L271 only calls the campaign originate. |
+| **(d1)** campaign call (customer dialled first, then queue → agent) | B-leg | `liveCallData.sip_call_id` or the X-CID header = the campaign's call ID | `sipCallId` (X-cid preferred). The campaign originate sets `sip_h_X-cid` and `sip_call_id` (`CampaignController.ts` L50-56), and the X-cid reaches the agent's INVITE (61 of 66 queue browser legs had it). The local side is the `.invalid` leg. | **Not proven** (no campaign park logged); expected to work. |
+| **(d2)** inbound queue call (callcenter, no X-cid) | B-leg | FreeSWITCH Call-ID | none | **Not proven; expected to FAIL** (5 of 66 queue browser legs had no X-cid) |
+
+**Plainly:** 695 has the same weakness Unified hit. Park works on 695 only because every real park so far was a call the browser placed itself. A switch-placed browser leg without X-cid is never resolvable.
+
+**Fix** (do this in the port; 695 needs it too):
+1. On `CHANNEL_CREATE` for **every** leg, index `variable_sip_call_id` (with `@host` stripped) → `Unique-ID`, and also `variable_sip_h_X-cid` → every leg carrying it. Remove entries on `CHANNEL_DESTROY`.
+2. Resolve `sipCallId` against that index first. It gives the browser's own leg directly, with no bridge record or side-guessing needed.
+3. If the index misses (for example after a restart), ask the switch: from `show channels as json`, take rows whose `presence_id` is `<ext>@<domain>` or `<ext>_web@<domain>` (or whose `name` holds the user's contact), and keep the one where `uuid_getvar <uuid> sip_call_id` equals the sent ID.
+4. Keep the ownership check (`sip_from_user` / `dialed_user` / `presence_id`, `CC` L595-612) after resolution.
+5. Simplest browser-side rule: always send the session's **own `Call-ID`** header for park. An X-cid can be shared by the customer leg and the agent leg.
+
+### h.2 Tenant resolution and the tenant lock
+
+**Where `sip_h_X-Domain` comes from.**
+
+- **Kamailio** adds `X-Domain: $fd` (the From domain) to every out-of-dialog request from an authorised user device (`/etc/kamailio/include/routing.cfg` L139). So the A-leg a phone or browser opens always carries it.
+- **The dialplan sets it again on every route:**
+
+  | Route | Where | How |
+  |---|---|---|
+  | extension to extension | `DP` L4351 | `set` |
+  | park codes | L4214 | `set` |
+  | voicemail / special codes | L4176, L4259 | `set` |
+  | group / queue / room routes | L4320, L4415 | `set` |
+  | PSTN outbound | L4553 | `export`, but `set` when on-net |
+  | on-net loopback B-leg | L778 | stamped with the **destination** tenant's domain |
+  | inbound DIDs | L5803, L5866, L6021 (`export`), L6044 | |
+  | queue callback | L6311 | |
+  | campaign | L6493 | |
+
+  The campaign and park-ring-back originates set it themselves (`CampaignController.ts` L54; `CC` L177).
+- **Evidence:** every CDR in the sample has `sip_h_X-Domain`, including all switch-placed browser legs (B-legs created by `bridge`). So on 695 the agent leg always carries it.
+
+**What the lock compares** (`CC` L582-590):
+- `legDomain` = `uuid_getvar <agentLeg> sip_h_X-Domain`, falling back to the bridge record's `domain`. That fallback (`__resolveEventDomain` L1394-1408) is the bridging channel's `variable_sip_h_X-Domain`, then `variable_domain_name`, then the domain in `Channel-Name` / `Other-Leg-Channel-Name`, and must pass `__isAllowedTrackedDomain` (L1378).
+- It is compared, as an **exact string**, with `data.domain`. socket-api stamps that from the login token (`socket.user.domain`).
+- The lot is always `park-<legDomain>`, never taken from the request.
+
+**When the agent leg has no X-Domain.** The value falls back to the A-leg's domain from the bridge record. For an internal call that is the same tenant, so it passes.
+
+A refusal ("leg belongs to X, not Y") happens when either:
+- the fallback yields something that is not the token's domain string (an IP host, another tenant's domain on a cross-tenant on-net call, or a different spelling: case, port, trailing dot); or
+- the resolver picked the wrong leg (h.1), so the domain read is the other party's.
+
+695 never hit this in practice.
+
+**For the port:**
+- Normalise both sides (lower-case, strip `:port`) before comparing.
+- Read the tenant from the **agent's own leg** after the h.1 resolution, preferring that leg's `sip_h_X-Domain`, then `domain_name`, then `presence_id`'s host.
+- Make sure every B-leg towards a user gets the header (FreeSWITCH copies `sip_h_*` from the A-leg onto the B-leg's INVITE; `export` it if your legs lack it).
+
+### h.3 `*70` (feature-code park)
+
+**What it sets** (`DP` L4204-4224): `sip_h_X-Domain`, `company_uuid`, `user_uuid`, `local_call_flag=Y`, `valet_announce_slot=true`, then `answer` and `valet_park park-<domain> auto in 71 79`.
+
+It does **not** set:
+- `park_parked_by`, `park_log`, `park_caller_number`, `park_caller_name`, `park_origin_leg`;
+- `valet_parking_timeout`, or any `valet_parking_orbit_*`.
+
+No ring-back is scheduled, because esl-manager never hears of the park.
+
+**Timeout.** With `valet_parking_timeout` unset, mod_valet_parking puts **no time limit** on the slot (its timeout defaults to 0, meaning wait until retrieved or hung up). That reading comes from the module source; it was not tested on 695. The caller waits until someone dials `*7x` or hangs up.
+
+**Who is parked.** The channel that runs the route: the person who dialled `*70` themselves, or the transferee when a desk phone blind-transfers a caller to `*70`.
+
+**How it shows up:**
+- **Lot feed:** `parked_by` is `''`, the caller shown is the leg's own caller ID, and `seconds` counts from `created_time` (`ParkController.ts` L126-139).
+- **Loader:** **not recorded at all.** `park_facts()` keys on a `bl_xfer:valet_park:` transfer record (`cdr_park.py` L60, L114-116). A direct `*70` runs `valet_park` as a dialplan app with no transfer record, and a blind transfer leaves `bl_xfer:*70/…`. Either way there is no `call_park_events` row. This corrects §g.5, which said only that `parked_by` was empty.
+- **Usage:** no `*70` use appears in the dialplan logs since late September. Only two September `call_history` rows show `*70`.
+
+**Recommendation for the port:**
+1. In the `*70` route set:
+   - `park_parked_by` = the transferor (from `Referred-By` / `transfer_source`), or the dialler;
+   - `park_log` = `${strepoch}:auto:<ext>`;
+   - `park_caller_number` / `park_caller_name`;
+   - `valet_parking_timeout` = the same last-resort value as the console path;
+   - `valet_parking_orbit_exten=<parker ext>`, `valet_parking_orbit_context=extension`, `valet_parking_orbit_dialplan=XML`.
+2. Notify the call manager so it schedules the same ring-back.
+3. Make the loader also accept a `valet_park` `last_app` / `current_application` with no transfer record.
+4. If you cannot do 1-3, do not offer `*70`.
+
+### h.4 NATS subjects on the live 695 call manager
+
+Sources: `src/controllers/NatsController.ts` (L141-330, L373-519), the live `lib/index.js`, and the NATS monitor (`127.0.0.1:8222/subsz`, `/connz`) on 15 Oct.
+
+**esl-manager subscribes to exactly five subjects:**
+
+| Subject | Pattern | Socket-api events that feed it | What esl-manager does |
+|---|---|---|---|
+| `callfsevents` | publish, no reply | `add-call-conf`, `remove-call-conf`, `call-seperate`, `merge-call`, `presence`, `call-hangup`, `park-call`, `call-transfer`, `conf-member-control` (relay loop) | L145-180: dispatch by `type` |
+| `callcenter.park.lots` | request/reply, reply `{response}` | `park-lots` | L182-199 |
+| `cacheevents` | publish | queue add/update/remove (cache events) | L201-224 |
+| `transcript.request` | publish | transcription start/stop/restart | L226-255 |
+| `campaign-system-events-response` | request/reply | the campaign service's originate requests | L257-300 (replies; also skips its own published results) |
+
+**esl-manager publishes** (no subscriptions):
+- `fsevents` (L388);
+- `transcript.events`, `transcript.transcript-event`, `transcript.transcript-sentiment` (L395-407);
+- `transcript-upload` (L382);
+- `campaign-system-events-response` (originate results, L373);
+- `callcenter.*` events (L411-519), for example `callcenter.call-bridge`, `callcenter.queue-call-bridge`, `callcenter.call-hold` / `call-unhold`, `callcenter.call-ringing`, `callcenter.conference-update`, `callcenter.call-end`, `callcenter.conference-end`, `callcenter.events`.
+
+**Requests socket-api sends that nobody answers on 695** (live bundle; timeouts counted in `socket-api-error.log*`):
+
+| Subject | Socket event | Timeout | Answered? | Timeouts logged |
+|---|---|---|---|---|
+| `callcenter.held.calls` | `held-calls` (Parked strip, every 5 s) | 8 s | **No** | 23,346 (4-10 Oct log), 10,182 (11-15 Oct) |
+| `callcenter.live.snapshot` | live dashboard rows (`emitSwitchLiveCalls`) | 4 s | **No** | 1,092 and 649 |
+| `callcenter.monitor` | `call-monitor` (listen / whisper / barge / takeover; also the strip's "Take") | 10 s | **No** responder | 0, because nobody used it since 4 Oct |
+| `callcenter.park.lots` | `park-lots` | 8 s | **Yes**, esl-manager | 2 (5 and 9 Oct) |
+
+The only other subscriber under `callcenter.` is campaign-api, on the wildcard `callcenter.>`. It consumes the published events and never replies (no `held.calls`, `monitor` or `live.snapshot` handler in its bundle).
+
+The `callcampaign.*`, `user.*` and `chat.*` requests that socket-api sends are answered by other services and play no part in Park.
+
+**For the port:** answer `park.lots` (request/reply) and accept `park-call` (fire-and-forget today; better as request/reply with `{ok, slot, error}`). Only build `held.calls`, `monitor` and `live.snapshot` if you ship those features. Otherwise remove the `held-calls` poll from the strip.
 
 ---
 
@@ -531,7 +695,7 @@ Logs: `~/.pm2/logs/socket-api-out.log-20261011`, `esl-manager-out.log-20261011` 
 **Call manager (ESL + message bus)**
 - [ ] `park-lots(tenant)` → `valet_info`, then per slot `uuid_getvar` the caller and `park_*` vars. Reply `{ok, lot, rows:[{slot, uuid, caller_number, caller_name, seconds, pickup, parked_by}]}`.
 - [ ] `park-call(sipCallId, ext, tenant, slot?)`:
-  - find the agent's leg by SIP Call-ID;
+  - find the agent's own leg by **that leg's own SIP Call-ID**, indexed for every leg at CHANNEL_CREATE (§h.1), with a `show channels` fallback;
   - check `sip_h_X-Domain` against the tenant and the leg owner against the extension;
   - find the partner (`signal_bond`/`bridge_uuid`);
   - check the slot is free (never `valet_park` into an occupied slot);
@@ -561,6 +725,7 @@ Logs: `~/.pm2/logs/socket-api-out.log-20261011`, `esl-manager-out.log-20261011` 
 - [ ] Parked list (/phone `?view=parked`), full board and report page. Poll the lot every 5 s, or better, push changes. Pick up = dial `*7x` from the user's own phone, with a 4 s double-tap guard.
 
 **Test before calling it done**
+- [ ] Park of each call type: browser-placed PSTN, browser-placed extension, inbound DID ringing the browser, internal call received, inbound queue call, campaign call, click-to-call (§h.1).
 - [ ] Auto park, manual slot, occupied-slot refusal, pickup by a colleague, self pickup, and caller hang-up while parked.
 - [ ] Ring-back answered, ring-back unanswered (the caller stays parked), and the last-resort timeout.
 - [ ] A park after an earlier transfer (the case 695's loader misses).
