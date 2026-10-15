@@ -295,6 +295,10 @@ try {
       '--alias:@=./src', `--outfile=${join(tests, `${name}.build.cjs`)}`,
     ]);
   }
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/pages/auto-dialer/call-scripts/answers-model.ts', '--bundle', '--platform=node', '--format=cjs',
+    '--alias:@=./src', `--outfile=${join(tests, 'answers-model.build.cjs')}`,
+  ]);
   copyFileSync(join(root, 'tests', 'question-script-test.cjs'), join(tests, 'question-script-test.cjs'));
   run(process.execPath, [join(tests, 'question-script-test.cjs')]);
   console.log('Core regression gate passed against freshly compiled source.');

@@ -3,6 +3,7 @@ import type { DialpadSession } from '@/context/dialpad-context';
 import CreateContactNew from '@/pages/new-contact/create-new-contact';
 import DialpadCampaignLeadDetails from './dialpad-campaign-lead-details';
 import { useDialpad } from '@/hooks/use-dialpad';
+import { campaignLeadOfSession } from '../campaign-lead-identity';
 
 type DialpadMaxiTabContactInfoProps = {
   activeSession: DialpadSession | null;
@@ -94,7 +95,14 @@ const DialpadMaxiTabContactInfo = ({
        form is about. Falls back to whatever was typed, as before. */
     if (!activeSession) return previewLead?.number || normalizedTypedNumber;
     if (formContactData) return '';
-    return String(activeSession.remoteNumber || activeSession.extension || '').trim();
+    /* The lead's own number on a call the dialler delivered, not the
+       campaign number the call came from. */
+    return String(
+      campaignLeadOfSession(activeSession).number ||
+        activeSession.remoteNumber ||
+        activeSession.extension ||
+        '',
+    ).trim();
   }, [activeSession, formContactData, normalizedTypedNumber, previewLead]);
 
   return (

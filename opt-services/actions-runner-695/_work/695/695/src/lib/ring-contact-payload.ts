@@ -76,3 +76,37 @@ export function sipContactField(sipContact: string | null | undefined): { sip_co
  * that endpoint cannot currently tell the two apart.
  */
 export const AUTOMATIC_AVAILABILITY_REFRESH = { state: "Waiting" } as const;
+
+/**
+ * 13 Oct 2026: the shape above stopped being accepted. campaign-api's Joi
+ * rule for POST /api/call-queue/agent/status (`agentStatusValidation`) now
+ * has `status: Joi.string().required()`, so every post-call refresh came
+ * back 422 "Status is required" - the toast the owner saw on pressing Done
+ * after a Progressive call, and the agent's row was never put back to
+ * Waiting by that press.
+ *
+ * So a status has to be sent, and the 30 Sep lesson above still holds: it
+ * must not be a duty claim. The status sent is therefore the one that keeps
+ * the person's duty exactly where it is - "On Break" for someone on a break,
+ * "Logged Out" for someone off duty, "Available" for someone on duty. A
+ * change asked for during the call (`pending`) is what the queue service
+ * applies the moment the call ends, so it is the duty that counts by the
+ * time the wrap-up is done. When the duty is not known at all the refresh
+ * sends "Available", which is what every join and ring-here call sends and
+ * what these four sites sent before 30 Sep.
+ */
+export type DutyForRefresh =
+    | { duty?: string | null; pending?: { duty?: string | null } | null }
+    | null
+    | undefined;
+
+export function statusKeepingDuty(mine: DutyForRefresh): "Available" | "On Break" | "Logged Out" {
+    const duty = String(mine?.pending?.duty || mine?.duty || "").trim();
+    if (duty === "on_break") return "On Break";
+    if (duty === "off_duty") return "Logged Out";
+    return "Available";
+}
+
+export function automaticAvailabilityRefresh(mine: DutyForRefresh): { status: string; state: "Waiting" } {
+    return { status: statusKeepingDuty(mine), ...AUTOMATIC_AVAILABILITY_REFRESH };
+}

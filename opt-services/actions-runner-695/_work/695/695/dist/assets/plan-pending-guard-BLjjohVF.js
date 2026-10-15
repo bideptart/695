@@ -1,1 +1,0 @@
-import{a4 as c,r,bL as l,gN as i,gO as g,j as s}from"./index-B8cuO3WB.js";function f({children:n}){const t=c(),a=r.useRef(!1),o=localStorage.getItem(l),u=localStorage.getItem(i)==="true",e=!!(o&&u);return r.useEffect(()=>{e&&!a.current&&(a.current=!0,sessionStorage.setItem(g,"1"),t("/renew-plan",{replace:!0}))},[e,t]),e?null:s.jsx(s.Fragment,{children:n})}export{f as default};
