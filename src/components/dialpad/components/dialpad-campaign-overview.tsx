@@ -18,6 +18,7 @@ import { useQuery } from '@tanstack/react-query';
 import { campaignWindow, explainEmptyOffer } from '@/lib/campaign-window';
 import { hasReach, type SystemRole } from '@/lib/admin-scope';
 import { describeCampaignActivity } from '@/lib/campaign-live-activity';
+import { boardRowForCall, describeCampaignLine } from '@/lib/campaign-lead-owner';
 import { resolveCampaignDispositions, resolveSkipReasons } from '@/lib/campaign-skip-reasons';
 import { useAgentDuty } from '@/hooks/use-agent-duty';
 import { useDialpad } from '@/hooks/use-dialpad';
@@ -783,9 +784,10 @@ const DialpadCampaignOverview = ({
         live: liveStats,
         campaignId: resolvedCampaignId,
         myExtension: userDetailsPayload.extension,
+        mySipContact: sipContact,
         idleReason: waitReason,
       }),
-    [liveStats, resolvedCampaignId, userDetailsPayload.extension, waitReason, boardClock],
+    [liveStats, resolvedCampaignId, userDetailsPayload.extension, sipContact, waitReason, boardClock],
   );
 
   useEffect(() => {
@@ -1960,6 +1962,9 @@ const DialpadCampaignOverview = ({
           return Boolean(st) && st !== 'ended';
         })
       : [];
+  /* Who this agent is on the board: their extension, or this tab's SIP
+     contact when the switch named the leg rather than the person. */
+  const campaignMe = { extension: userDetailsPayload.extension, sipContact };
   const notReady = Boolean(myDuty && myDuty.duty !== 'on_duty');
   const waitingTitle = notReady
     ? 'No calls until you’re ready'
@@ -1971,41 +1976,44 @@ const DialpadCampaignOverview = ({
         'Dialling for your team — you’ll be connected when someone answers';
 
   const queueColumn = fullPage ? (() => {
-    const myExtension = String(userDetailsPayload.extension || '');
-    const STAGE: Record<string, [string, string, number]> = {
-      dialing: ['Dialling', 'dial', 20],
-      ringing: ['Ringing', 'rng', 55],
-      answered: ['Answered', 'ok', 80],
-      offering: ['Being offered', 'ok', 90],
-      talking: ['Talking', 'ok', 100],
+    const STAGE: Record<string, [string, number]> = {
+      dialing: ['dial', 20],
+      ringing: ['rng', 55],
+      answered: ['ok', 80],
+      offering: ['ok', 90],
+      talking: ['ok', 100],
     };
+    /* Whose each line is, from the dialler's board: who it was dialled for,
+       and who it is offered to or talking to now - "Connected to you", or
+       "Connected to Neel Sahani (ext 8706)" (15 Oct 2026: every agent saw
+       "Answered" and could not tell who had picked the lead up). */
     const lineRows = boardLines.map((row: any, index: number) => {
       const st = String(row?.status || '').toLowerCase();
-      const mine =
-        Boolean(myExtension) && String(row?.agentExtension || '') === myExtension;
-      const [label, tone, width] = STAGE[st] || ['In progress', 'dial', 40];
+      const owner = describeCampaignLine(row, campaignMe, freshBoard?.agents?.rows);
+      const [tone, width] = STAGE[st] || ['dial', 40];
       const attempt = Number(row?.attempt) || 0;
       const maxAttempts = Number(row?.maxAttempts) || 0;
+      const attemptText = attempt
+        ? maxAttempts
+          ? `Attempt ${attempt} of ${maxAttempts}`
+          : `Attempt ${attempt}`
+        : '';
+      const meta = [owner.detail, attemptText].filter(Boolean).join(' · ');
       return (
         <div
           key={String(row?.key || row?.uuid || row?.callId || index)}
-          className={cn('cx-dial-ln', mine && 'mine')}
+          className={cn('cx-dial-ln', (owner.mine || (owner.heldForMe && !owner.agent)) && 'mine', owner.forSomeoneElse && 'theirs')}
+          data-line-owner={owner.mine ? 'me' : owner.forSomeoneElse ? 'other' : 'team'}
         >
           <div className="cx-dial-lnt">
             {/* Numbers stay hidden until a person answers and is put through. */}
             <b>{String(row?.contactName || '').trim() || `Line ${index + 1}`}</b>
-            <span className={cn('cx-dial-stg', tone)}>
-              {mine ? (st === 'offering' ? 'Offered to you' : 'Connected to you') : label}
-            </span>
+            <span className={cn('cx-dial-stg', tone)}>{owner.label}</span>
           </div>
           <div className={cn('cx-dial-lnbar', tone)}>
             <i style={{ width: `${width}%` }} />
           </div>
-          {attempt ? (
-            <div className="cx-dial-lnm">
-              {maxAttempts ? `Attempt ${attempt} of ${maxAttempts}` : `Attempt ${attempt}`}
-            </div>
-          ) : null}
+          {meta ? <div className="cx-dial-lnm">{meta}</div> : null}
         </div>
       );
     });
@@ -2151,7 +2159,7 @@ const DialpadCampaignOverview = ({
        offered to them, connected to them, or in their wrap-up. */
     const mySessionRow = (() => {
       if (dialMode === 'Preview') return null;
-      if (boardLines.some((row: any) => Boolean(myExtension) && String(row?.agentExtension || '') === myExtension)) return null;
+      if (boardLines.some((row: any) => describeCampaignLine(row, campaignMe, freshBoard?.agents?.rows).mine)) return null;
       const own = Object.values(sessions || {}).find((item: any) => {
         const st = String(item?.status || '').toLowerCase();
         return Boolean(st) && st !== 'failed';
@@ -2171,16 +2179,42 @@ const DialpadCampaignOverview = ({
         'Your caller';
       const offered = ['incoming', 'ringing', 'connecting'].includes(st);
       const ended = st === 'ended';
+      /* Connected only while the switch has really put this leg through:
+         an answer still waiting for the switch is "Connecting", and a lead
+         the board shows talking to somebody else is theirs (15 Oct 2026). */
+      const connecting = st === 'accepted' && String(own?.direction || '') === 'incoming';
+      const ownRow = boardRowForCall(freshBoard?.calls?.rows, {
+        sipCallId: getHeaderFirstValue(own?.headers, 'x-cid') || String(own?.liveCallData?.sip_call_id || ''),
+        leadId: ownLead.leadId,
+      });
+      const ownOwner = ownRow ? describeCampaignLine(ownRow, campaignMe, freshBoard?.agents?.rows) : null;
+      const takenElsewhere = Boolean(ownOwner && ownOwner.stage === 'talking' && ownOwner.agent && !ownOwner.mine);
       return (
-        <div className="cx-dial-ln mine" key="mine">
+        <div className={cn('cx-dial-ln', !takenElsewhere && 'mine')} key="mine" data-line-owner={takenElsewhere ? 'other' : 'me'}>
           <div className="cx-dial-lnt">
             <b>{who}</b>
             <span className="cx-dial-stg ok">
-              {offered ? 'Being offered to you' : ended ? 'Your wrap-up' : 'Connected to you'}
+              {takenElsewhere
+                ? ownOwner?.label
+                : offered
+                  ? 'Being offered to you'
+                  : ended
+                    ? 'Your wrap-up'
+                    : connecting
+                      ? 'Connecting to you'
+                      : 'Connected to you'}
             </span>
           </div>
           <div className="cx-dial-lnm">
-            {offered ? 'Accept it in the middle' : ended ? 'Answered · in wrap-up' : 'Answered · talking now'}
+            {takenElsewhere
+              ? 'Answered elsewhere · this line is closing'
+              : offered
+                ? 'Accept it in the middle'
+                : ended
+                  ? 'Answered · in wrap-up'
+                  : connecting
+                    ? 'Answered · putting you through'
+                    : 'Answered · talking now'}
           </div>
         </div>
       );
@@ -2267,9 +2301,9 @@ const DialpadCampaignOverview = ({
                 </span>
               </div>
               <p className="cx-dial-qnote">
-                One line for each free agent on the team. Whoever answers goes to
-                one agent only — you, if you are the one free. Numbers are hidden
-                until then.
+                One line for each free agent on the team, each dialled for one
+                agent. Whoever answers goes to that agent only, and the line says
+                who. Numbers are hidden until then.
               </p>
             </>
           ) : null}
@@ -2414,6 +2448,19 @@ const DialpadCampaignOverview = ({
     const first = who.split(/\s+/)[0];
     const theirTime = number ? contactLocalTime(number) : '';
     const onHold = Boolean(liveSession?.isOnHold);
+    /* Connected only while really bridged: an incoming answer the switch has
+       not acknowledged yet is "Connecting", and a lead the dialler's board
+       shows talking to another agent is theirs - this leg is closing. */
+    const stageConnecting =
+      String(liveSession?.status || '').toLowerCase() === 'accepted' &&
+      String(liveSession?.direction || '') === 'incoming';
+    const stageRow = boardRowForCall(freshBoard?.calls?.rows, {
+      sipCallId:
+        getHeaderFirstValue(liveSession?.headers, 'x-cid') || String(liveSession?.liveCallData?.sip_call_id || ''),
+      leadId: liveLead.leadId,
+    });
+    const stageOwner = stageRow ? describeCampaignLine(stageRow, campaignMe, freshBoard?.agents?.rows) : null;
+    const stageElsewhere = Boolean(stageOwner && stageOwner.stage === 'talking' && stageOwner.agent && !stageOwner.mine);
     return (
       <div className="cx-dial-ov cx-dial-stage cx-dial-livestage">
         <DialpadCampaignStageHead
@@ -2432,11 +2479,23 @@ const DialpadCampaignOverview = ({
                   Recording
                 </span>
               ) : null}
-              <span className={cn('cx-dial-state', onHold ? 'hold' : 'live')} role="status" title={onHold ? 'On hold' : 'Connected'}>
-                <span className="cx-dial-sdot" aria-hidden="true" />
-                {onHold ? 'On hold' : null}
-                <DialpadCallTimer connectedAt={liveSession?.connectedAt} />
-              </span>
+              {stageElsewhere ? (
+                <span className="cx-dial-state hold" role="status" title={stageOwner?.label}>
+                  <span className="cx-dial-sdot" aria-hidden="true" />
+                  {stageOwner?.label}
+                </span>
+              ) : stageConnecting ? (
+                <span className="cx-dial-state hold" role="status" title="Connecting">
+                  <span className="cx-dial-sdot" aria-hidden="true" />
+                  Connecting…
+                </span>
+              ) : (
+                <span className={cn('cx-dial-state', onHold ? 'hold' : 'live')} role="status" title={onHold ? 'On hold' : 'Connected'}>
+                  <span className="cx-dial-sdot" aria-hidden="true" />
+                  {onHold ? 'On hold' : null}
+                  <DialpadCallTimer connectedAt={liveSession?.connectedAt} />
+                </span>
+              )}
             </>
           }
         />

@@ -23,7 +23,8 @@ import { sameSipContact, writeCampaignRingContact } from '@/lib/campaign-join-st
 import { decideRingRefresh } from '@/lib/ring-contact-refresh';
 import { sipContactField } from '@/lib/ring-contact-payload';
 import { attributeCampaignCall, attributionNote, saysCampaign } from '@/lib/campaign-call-identity';
-import { campaignLeadOfSession } from '@/components/dialpad/campaign-lead-identity';
+import { campaignLeadOfSession, isCampaignCallSession } from '@/components/dialpad/campaign-lead-identity';
+import { campaignLegNotMine } from '@/lib/campaign-lead-owner';
 import { getEnv, handleAlert, makeAISocketConnection, SESSION_NAME } from '@/lib/utils';
 import { queueIdFromHeaders } from '@/lib/queue-session';
 import JsSIP from 'jssip';
@@ -2184,11 +2185,14 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
         }, ICE_CANDIDATE_READY_DEBOUNCE_MS);
       });
 
-      const clearUnansweredIncomingSession = (wasActiveSession: boolean) => {
+      const clearUnansweredIncomingSession = (wasActiveSession: boolean, countAsMissed = true) => {
         clearIceCandidateReadyTimeout();
         /* Tell the duty hook: the queue engine counts this as a missed call
-           and, past its limit, stops offering calls without saying so. */
-        window.dispatchEvent(new CustomEvent(INCOMING_UNANSWERED_EVENT, { detail: { sessionId } }));
+           and, past its limit, stops offering calls without saying so. Not
+           for a campaign leg another phone won: that phone answered. */
+        if (countAsMissed) {
+          window.dispatchEvent(new CustomEvent(INCOMING_UNANSWERED_EVENT, { detail: { sessionId } }));
+        }
         removeSessionAudioResources(sessionId);
         delete sessionRef.current[sessionId];
         delete speakerStateRef.current[sessionId];
@@ -2267,10 +2271,35 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
           sessionDirection === 'incoming' &&
           !sessionState?.hasAnswered &&
           !answeredSessionIdsRef.current.has(sessionId);
+        /* A campaign leg this agent was never put through on - the switch
+           cancelled it because another phone won ("Call completed
+           elsewhere"), or never accepted the answer this browser started by
+           itself - leaves quietly: no wrap-up for a call they never had
+           (15 Oct 2026, Progressive: 8706 was handed a wrap-up for the lead
+           1000 was talking to). Back to "Ready for the next call". */
+        const notMineReason =
+          sessionDirection === 'incoming' && isCampaignCallSession(sessionState)
+            ? campaignLegNotMine({
+                status: 'ended',
+                direction: sessionDirection,
+                cause: event?.cause,
+                sipStatusCode: event?.message?.status_code,
+                sipReasonHeaderText: readReasonHeader(event?.message).text,
+                sipReasonPhrase: event?.message?.reason_phrase,
+                q850Cause: readReasonHeader(event?.message).code,
+                q850Protocol: readReasonHeader(event?.message).protocol,
+                connectedAt: sessionState?.connectedAt,
+              })
+            : '';
+        const neverPutThrough = !shouldClearUnansweredIncomingSession && Boolean(notMineReason);
 
         stopIncomingRingtone(sessionId);
-        if (shouldClearUnansweredIncomingSession) {
-          clearUnansweredIncomingSession(wasActiveSession);
+        if (shouldClearUnansweredIncomingSession || neverPutThrough) {
+          /* Another phone answering it is not a missed call either. */
+          clearUnansweredIncomingSession(
+            wasActiveSession,
+            !neverPutThrough && notMineReason !== 'answered elsewhere',
+          );
           return;
         }
 
@@ -2316,7 +2345,34 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
         clearIceCandidateReadyTimeout();
         const wasActiveSession = activeSessionIdRef.current === sessionId;
         const sessionState = sessionsStateRef.current[sessionId];
+        /* A campaign leg this agent was never put through on - the switch
+           cancelled it because another phone won ("Call completed
+           elsewhere"), or never accepted the answer this browser started by
+           itself - leaves quietly: no wrap-up for a call they never had
+           (15 Oct 2026, Progressive: 8706 was handed a wrap-up for the lead
+           1000 was talking to). Back to "Ready for the next call". */
+        const notMineReason =
+          sessionDirection === 'incoming' && isCampaignCallSession(sessionState)
+            ? campaignLegNotMine({
+                status: 'ended',
+                direction: sessionDirection,
+                cause: event?.cause,
+                sipStatusCode: event?.message?.status_code,
+                sipReasonHeaderText: readReasonHeader(event?.message).text,
+                sipReasonPhrase: event?.message?.reason_phrase,
+                q850Cause: readReasonHeader(event?.message).code,
+                q850Protocol: readReasonHeader(event?.message).protocol,
+                connectedAt: sessionState?.connectedAt,
+              })
+            : '';
+        /* The switch cancelled this leg because another phone won (or the
+           customer left first): the leg is already gone, and the channels
+           this session knows of are the CUSTOMER's - asking the server to
+           hang them up would end the lead's call with the agent who took it. */
+        const cancelledBySwitch =
+          notMineReason === 'answered elsewhere' || notMineReason === 'cancelled before it was put through';
         if (
+          !cancelledBySwitch &&
           (!sessionState || isLiveSessionStatus(sessionState.status)) &&
           shouldRequestServerHangupAfterFailure(event, sessionState)
         ) {
@@ -2328,10 +2384,15 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
           sessionDirection === 'incoming' &&
           !sessionState?.hasAnswered &&
           !answeredSessionIdsRef.current.has(sessionId);
+        const neverPutThrough = !shouldClearUnansweredIncomingSession && Boolean(notMineReason);
 
         stopIncomingRingtone(sessionId);
-        if (shouldClearUnansweredIncomingSession) {
-          clearUnansweredIncomingSession(wasActiveSession);
+        if (shouldClearUnansweredIncomingSession || neverPutThrough) {
+          /* Another phone answering it is not a missed call either. */
+          clearUnansweredIncomingSession(
+            wasActiveSession,
+            !neverPutThrough && notMineReason !== 'answered elsewhere',
+          );
           return;
         }
 

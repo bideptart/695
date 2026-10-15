@@ -251,6 +251,35 @@ test('a campaign customer who answered and is holding is listed with the campaig
   assert.equal(rows[0].callId, 'k1');
 });
 
+test('15 Oct: a campaign lead held for, offered to or talking to another agent is not waiting for this one', () => {
+  const D = '1788355756574.mycountrymobile.com';
+  const board = [
+    /* Neel Sahani (the lead), dialled for 1000, answered and holding. */
+    { state: 'answered', status: 'answered', sipCallId: 'b79', key: 'b79', callId: 'b79', contactName: 'Neel Sahani',
+      phone: '+919004583988', reservedAgent: `1000@${D}`, reservedAgentName: 'hamza user', answeredAt: NOW - 5_000 },
+    /* Offered to 1000 after a fallback. */
+    { state: 'offering', status: 'offering', callId: 'x2', contactName: 'Asha', phone: '+15550001', agentExtension: '1000',
+      reservedAgent: `8706@${D}` },
+    /* Dialled for 8706 and still waiting for them. */
+    { state: 'answered', status: 'answered', callId: 'b80', contactName: 'Umar Ansari', phone: '+15550002',
+      reservedAgent: `8706@${D}` },
+    /* Held for nobody (Predictive): anybody's. */
+    { state: 'answered', status: 'answered', callId: 'p1', contactName: 'Imran Ali', phone: '+15550003' },
+  ];
+  const rows = buildAgentWorkList({
+    ...emptyInput,
+    /* The same customer on the domain feed: the board decides for it. */
+    liveCalls: [{ status: 'waiting', forward_value: 'cq', sip_call_id: 'b79', contact_name: 'Neel Sahani' }],
+    myQueueIds: ['cq'],
+    campaignRows: board,
+    campaignName: 'Test Progressive Campaign 3',
+    campaignBoardAgeMs: 1_000,
+    me: { extension: '8706', sipContact: 'sip:6u3tr29a72@6u3tr29a72.invalid;transport=ws' },
+    campaignAgents: [{ name: 'hamza user', extension: '1000', login: `1000@${D}` }],
+  });
+  assert.deepEqual(rows.map((r) => r.who), ['Umar Ansari', 'Imran Ali']);
+});
+
 test('a stale board makes no claim about who is waiting now', () => {
   const rows = buildAgentWorkList({
     ...emptyInput,

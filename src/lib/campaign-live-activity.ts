@@ -13,6 +13,8 @@
  * when there is nothing to say (campaign-window.ts / campaign-skip-reasons.ts).
  */
 
+import { describeCampaignLine } from './campaign-lead-owner';
+
 export type CampaignActivityPhase =
   | 'offering_me'
   | 'talking'
@@ -58,6 +60,8 @@ export const describeCampaignActivity = (input: {
   campaignId: unknown;
   /** This agent's extension, to spot a call being offered to them. */
   myExtension?: unknown;
+  /** This tab's SIP contact: the board may name the leg rather than the person. */
+  mySipContact?: unknown;
   /** What the card already knows about why nothing is happening. */
   idleReason?: unknown;
   now?: number;
@@ -92,14 +96,12 @@ export const describeCampaignActivity = (input: {
   const rows: any[] = Array.isArray(live?.calls?.rows) ? live.calls.rows : [];
   const inFlight = rows.filter((row) => clean(row?.status) && clean(row?.status) !== 'ended');
 
-  const myExtension = clean(input.myExtension);
-  const mine =
-    myExtension &&
-    inFlight.find(
-      (row) =>
-        clean(row?.agentExtension) === myExtension &&
-        ['offering', 'talking'].includes(clean(row?.status)),
-    );
+  const me = { extension: clean(input.myExtension), sipContact: clean(input.mySipContact) };
+  const agents = live?.agents?.rows;
+  const ownerOf = (row: any) => describeCampaignLine(row, me, agents);
+  const mine = inFlight.find(
+    (row) => ['offering', 'talking'].includes(clean(row?.status)) && ownerOf(row).mine,
+  );
 
   if (mine && clean(mine.status) === 'offering') {
     return {
@@ -139,15 +141,22 @@ export const describeCampaignActivity = (input: {
     case 'talking':
       return {
         phase: 'talking',
-        headline: `${who(furthest)} is talking to an agent`,
-        detail: `You are next in line.${others}`,
+        headline: `${who(furthest)} is talking to ${ownerOf(furthest).agent?.display || 'an agent'}`,
+        /* Each line is dialled for one agent, so there is no "next in line":
+           say which line is this agent's, when one is out. */
+        detail: (() => {
+          const forMe = inFlight.find((row) => row !== furthest && ownerOf(row).heldForMe);
+          return forMe
+            ? `Your line: ${who(forMe)}, ${clean(forMe?.status) === 'answered' ? 'answered' : 'being dialled'}.${others}`
+            : others.trim();
+        })(),
         tone: 'live',
         fromLiveBoard: true,
       };
     case 'offering':
       return {
         phase: 'offering',
-        headline: `Offering ${who(furthest)} to an agent`,
+        headline: `Offering ${who(furthest)} to ${ownerOf(furthest).agent?.display || 'an agent'}`,
         detail: others.trim(),
         tone: 'warn',
         fromLiveBoard: true,
@@ -156,7 +165,13 @@ export const describeCampaignActivity = (input: {
       return {
         phase: 'answered',
         headline: `${who(furthest)} answered`,
-        detail: `Looking for a free agent.${others}`,
+        /* A lead dialled for one agent waits for that agent. */
+        detail: (() => {
+          const owner = ownerOf(furthest);
+          if (owner.heldForMe) return `Dialled for you — putting you through.${others}`;
+          if (owner.heldFor) return `Dialled for ${owner.heldFor.display}.${others}`;
+          return `Looking for a free agent.${others}`;
+        })(),
         tone: 'warn',
         fromLiveBoard: true,
       };
