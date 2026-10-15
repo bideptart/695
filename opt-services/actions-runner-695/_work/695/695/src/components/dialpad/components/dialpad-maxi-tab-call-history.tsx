@@ -1,18 +1,12 @@
 import ContactCallLogContent from '@/components/custom/contact-call-log-content';
 import type { DialpadSession } from '@/context/dialpad-context';
-import { campaignLeadOfSession } from '../campaign-lead-identity';
 
 type DialpadMaxiTabCallHistoryProps = {
   activeSession: DialpadSession | null;
 };
 
 const DialpadMaxiTabCallHistory = ({ activeSession }: DialpadMaxiTabCallHistoryProps) => {
-  /* The lead's number on a campaign call (the session's remote party is the
-     campaign's own number there). */
-  const contactPhone =
-    campaignLeadOfSession(activeSession).number ||
-    activeSession?.remoteNumber ||
-    activeSession?.liveCallData?.called_number;
+  const contactPhone = activeSession?.remoteNumber || activeSession?.liveCallData?.called_number;
 
   return activeSession ? (
     <div className="bg-white border border-gray-200 rounded-xl overflow-hidden flex-1 flex flex-col min-h-0">

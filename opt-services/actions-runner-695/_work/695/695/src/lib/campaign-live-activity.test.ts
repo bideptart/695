@@ -121,39 +121,3 @@ test('a contact with no name falls back to its number, never to "Unknown"', () =
   });
   assert.equal(result.headline, 'Ringing +919824540215…');
 });
-
-test('15 Oct: the board names who took a lead - "Connected" for them, the name for everyone else', () => {
-  const rows = [
-    {
-      status: 'talking',
-      contactName: 'Umar Ansari',
-      agentExtension: '8706',
-      agentName: 'Neel Sahani',
-      reservedAgent: '8706@1788355756574.mycountrymobile.com',
-    },
-  ];
-  const mine = describeCampaignActivity({ live: board(rows), campaignId: 'camp1', myExtension: '8706', now: NOW });
-  assert.equal(mine.phase, 'talking');
-  assert.equal(mine.headline, 'Connected — Umar Ansari');
-  const other = describeCampaignActivity({ live: board(rows), campaignId: 'camp1', myExtension: '1000', now: NOW });
-  assert.equal(other.headline, 'Umar Ansari is talking to Neel Sahani (ext 8706)');
-  /* The switch named the browser leg, not the person: still this tab's call. */
-  const byContact = describeCampaignActivity({
-    live: board([{ status: 'talking', contactName: 'Umar Ansari', agentExtension: 'j9lg1t16mp' }]),
-    campaignId: 'camp1',
-    myExtension: '1000',
-    mySipContact: 'sip:j9lg1t16mp@j9lg1t16mp.invalid;transport=ws',
-    now: NOW,
-  });
-  assert.equal(byContact.headline, 'Connected — Umar Ansari');
-});
-
-test('an answered lead dialled for one agent says so, instead of "looking for a free agent"', () => {
-  const rows = [{ status: 'answered', contactName: 'Neel Sahani', reservedAgent: '8706@d', reservedAgentName: 'Neel Sahani' }];
-  const other = describeCampaignActivity({ live: board(rows), campaignId: 'camp1', myExtension: '1000', now: NOW });
-  assert.equal(other.detail, 'Dialled for Neel Sahani (ext 8706).');
-  const mine = describeCampaignActivity({ live: board(rows), campaignId: 'camp1', myExtension: '8706', now: NOW });
-  assert.equal(mine.detail, 'Dialled for you — putting you through.');
-  const nobody = describeCampaignActivity({ live: board([{ status: 'answered', contactName: 'Imran' }]), campaignId: 'camp1', now: NOW });
-  assert.equal(nobody.detail, 'Looking for a free agent.');
-});

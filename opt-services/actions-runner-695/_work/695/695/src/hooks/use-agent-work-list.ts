@@ -3,7 +3,6 @@ import { useQuery } from '@tanstack/react-query';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useAgentDuty } from '@/hooks/use-agent-duty';
-import { useUser } from '@/hooks/use-user';
 import { getCallQueueInvolvements } from '@/services/api';
 import { getMonitoringLiveCalls } from '@/pages/monitoring/live-call-helpers';
 import { CAMPAIGN_RING_STORAGE_KEY, readCampaignRingContact, sameSipContact } from '@/lib/campaign-join-state';
@@ -40,8 +39,6 @@ export const useAgentWorkList = (): AgentWorkList => {
   const { sessions, isRegistered, sipContact, joinedCampaignId, activeCampaign } = useDialpad();
   const { liveCalls, eventLiveCallsData, socketEventsManager } = useSocketEvents();
   const { mine: myDuty } = useAgentDuty();
-  const { user } = useUser();
-  const myExtension = String(user?.user_info?.extension || '').trim();
 
   /* The campaign board, for customers who answered and are holding. The same
      payload the campaign card already listens to; a second listener on one
@@ -165,8 +162,6 @@ export const useAgentWorkList = (): AgentWorkList => {
         campaignRows,
         campaignName: String(activeCampaign?.name || '').trim(),
         campaignBoardAgeMs: board?.receivedAt ? nowMs - Number(board.receivedAt) : Number.MAX_SAFE_INTEGER,
-        me: { extension: myExtension, sipContact },
-        campaignAgents: Array.isArray(board?.agents?.rows) ? board.agents.rows : [],
         nowMs,
       }),
     [
@@ -175,12 +170,10 @@ export const useAgentWorkList = (): AgentWorkList => {
       campaignRows,
       eventLiveCallsData,
       liveCalls,
-      myExtension,
       myQueueIds,
       nowMs,
       queueNames,
       sessions,
-      sipContact,
     ],
   );
 

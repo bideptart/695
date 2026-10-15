@@ -9,9 +9,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Activity, CalendarClock, Phone, RotateCcw, ShieldBan } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import NotesWidget from '@/components/notes';
-import { getContactCampaignActivty, getScriptAnswers } from '@/services/api';
-import { answersToRows } from '@/lib/script-inputs';
-import '@/pages/auto-dialer/call-scripts/answers.css';
+import { getContactCampaignActivty } from '@/services/api';
 import { useGetExtensions } from '@/hooks/common';
 import { handleAlert, SecondsTohhmmss } from '@/lib/utils';
 import { REACH_WORDS, reachOf } from '@/lib/campaign-reach';
@@ -77,27 +75,6 @@ const PersonDrawer = ({
       getContactCampaignActivty({ page: 1, limit: 20, contact_id: id }, { hideToastOnError: true }),
     select: (r: any) => (r?.data?.data?.result?.rows || []) as any[],
     enabled: open && !!id,
-    refetchOnWindowFocus: false,
-    retry: false,
-  });
-
-  /* What agents answered on campaign scripts for this person, call by call:
-     the calls saved against this contact or any of their numbers. Read back
-     by campaign-api's call-script/answers; a server without that route
-     answers 404, which the section says in words. */
-  const answerPhones = personNumbers(person)
-    .map((n) => n.number)
-    .slice(0, 20);
-  const scriptAnswers = useQuery({
-    queryKey: ['scriptAnswers', 'person', id, answerPhones.join(',')],
-    queryFn: () =>
-      getScriptAnswers({
-        ...(/^[0-9a-fA-F]{24}$/.test(id) ? { contactIds: [id] } : {}),
-        ...(answerPhones.length ? { contactPhones: answerPhones } : {}),
-        max_rows: 50,
-      }),
-    select: (r: any) => (r?.data?.data?.result?.rows || []) as any[],
-    enabled: open && (/^[0-9a-fA-F]{24}$/.test(id) || answerPhones.length > 0),
     refetchOnWindowFocus: false,
     retry: false,
   });
@@ -265,42 +242,6 @@ const PersonDrawer = ({
             <Btn small icon={Activity} onClick={() => navigate(`/contact-activity?contactId=${id}&isLeadList=true`)}>
               All activity, recordings and notes
             </Btn>
-
-            <p className="cx-ruleh">Script answers</p>
-            {scriptAnswers.isLoading ? (
-              <p className="cx-lead-p cx-lead-quiet">Loading…</p>
-            ) : scriptAnswers.isError ? (
-              <p className="cx-lead-p cx-lead-quiet">
-                {Number((scriptAnswers.error as any)?.response?.status) === 404
-                  ? 'Saved with each call, but not readable here yet: the campaign service is missing its call-script/answers route (server update apply-script-answers-report.sh).'
-                  : 'Their script answers could not be read just now.'}
-              </p>
-            ) : (scriptAnswers.data || []).length ? (
-              <div className="sa-lead">
-                {(scriptAnswers.data || []).map((call: any) => {
-                  const rowsOf = answersToRows(call?.answers);
-                  return (
-                    <div className="sa-lead-call" key={call?.id}>
-                      <b>{call?.service?.name || 'Campaign call'}</b>
-                      <span>
-                        {[fmtWhen(call?.at, true), call?.agent?.name, call?.outcome].filter(Boolean).join(' · ') ||
-                          'Time not recorded'}
-                      </span>
-                      <dl className="sa-ans">
-                        {rowsOf.map((row) => (
-                          <div key={row.key}>
-                            <dt>{row.label}</dt>
-                            <dd>{row.text}</dd>
-                          </div>
-                        ))}
-                      </dl>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <p className="cx-lead-p cx-lead-quiet">No script answers saved for them yet.</p>
-            )}
 
             <p className="cx-ruleh">Note</p>
             <div className="cx-lead-notes">

@@ -106,8 +106,6 @@ const matches = (doc, filter) => Object.entries(filter).every(([k, cond]) => {
   const val = k === '_id' ? String(doc._id) : doc[k];
   if (cond && typeof cond === 'object' && !(cond instanceof FakeId) && !(cond instanceof Date)) {
     if ('$ne' in cond) return val !== cond.$ne;
-    if ('$regex' in cond) return cond.$regex.test(String(val || ''));
-    if ('$nin' in cond) return !cond.$nin.map(String).includes(String(val));
     if ('$in' in cond) return cond.$in.map(String).includes(String(val));
     if ('$lte' in cond) return val != null && new Date(val) <= cond.$lte;
     if ('$exists' in cond) return (val !== undefined) === cond.$exists;
@@ -133,31 +131,20 @@ const fakeModel = (docs) => ({
     const doc = docs.find((d) => matches(d, filter));
     if (!doc) return { matchedCount: 0 };
     Object.assign(doc, update.$set || {});
-    Object.entries(update.$max || {}).forEach(([k, v]) => { doc[k] = Math.max(Number(doc[k]) || 0, v); });
     return { matchedCount: 1 };
-  },
-  async countDocuments(filter) {
-    return docs.filter((d) => matches(d, filter)).length;
   },
 });
 
 const C1 = id('c1');
-const C2 = id('c2');
-const PAST = new Date(Date.now() - 29 * 864e5);
 const setup = () => {
   const campaigns = fakeModel([
     { _id: C1, company_uuid: COMPANY, name: 'Renewals Q4', dialMethod: 'PREVIEW', members: [AGENT, MATE, BOSS] },
-    { _id: C2, company_uuid: COMPANY, name: 'Loopback Test IVR', dialMethod: 'PREVIEW', campaignStatus: 'COMPLETED', members: [MATE, BOSS] },
   ]);
   const leads = fakeModel([
     { _id: id(1), campaignId: C1, company_uuid: COMPANY, requestStatus: 'CALLBACK_SCHEDULED', contactName: 'Mine', ownerExtension: '1001', assignedTo: 'u-ka' },
     { _id: id(2), campaignId: C1, company_uuid: COMPANY, requestStatus: 'CALLBACK_SCHEDULED', contactName: 'Theirs', ownerExtension: '1002', assignedTo: 'u-vg' },
-    { _id: id(3), campaignId: C1, company_uuid: COMPANY, requestStatus: 'COMPLETED', contactName: 'Done', ownerExtension: '1002', contactNumber: '+1 605-971-3935', startExecutionDate: PAST, remainingCallAttempts: 0, unreachedAttempts: 11, updatedAt: new Date(Date.now() - 864e5) },
+    { _id: id(3), campaignId: C1, company_uuid: COMPANY, requestStatus: 'COMPLETED', contactName: 'Done', ownerExtension: '1001' },
     { _id: id(4), campaignId: C1, company_uuid: 'other', requestStatus: 'CALLBACK_SCHEDULED', contactName: 'Other company', ownerExtension: '1001' },
-    { _id: id(6), campaignId: C2, company_uuid: COMPANY, requestStatus: 'ATTEMPT_LIMIT_EXHAUSTED', contactName: 'Elsewhere', contactNumber: '+16059713935', remainingCallAttempts: 0 },
-    { _id: id(7), campaignId: C1, company_uuid: COMPANY, requestStatus: 'IN_PROCESS', contactName: 'Ringing', contactNumber: '+15550107' },
-    { _id: id(8), campaignId: C1, company_uuid: COMPANY, requestStatus: 'COMPLETED', contactName: 'Blocked', contactNumber: '+15550108', isDnc: true },
-    { _id: id(9), campaignId: C1, company_uuid: COMPANY, requestStatus: 'NO_CONSENT', contactName: 'No consent', contactNumber: '+15550109' },
     { _id: id(5), campaignId: C1, company_uuid: COMPANY, requestStatus: 'CALLBACK_SCHEDULED', contactName: 'Held', ownerExtension: '1001', reservedTo: 'u-vg', reservationExpiresAt: new Date(Date.now() + 60e3) },
   ]);
   // the campaign find for "mine" filters on 'members.user_uuid'
@@ -168,7 +155,7 @@ const setup = () => {
       const q = { lean: async () => rows };
       return q;
     }
-    return origFind(filter);
+    return origFind({ ...filter, _id: { $in: filter._id.$in } });
   };
   const routes = {};
   const router = { post: (p, auth, handler) => { routes[p] = handler; } };
@@ -237,6 +224,7 @@ test("reschedule: an agent cannot move someone else's, a closed one, or another 
   const { call } = setup();
   const at = new Date(Date.now() + 3600e3).toISOString();
   assert.equal((await call('reschedule', AGENT, { id: id(2), at })).status, 403);
+  assert.equal((await call('reschedule', AGENT, { id: id(3), at })).status, 404);
   assert.equal((await call('reschedule', AGENT, { id: id(4), at })).status, 404);
   assert.equal((await call('reschedule', AGENT, { id: 'nope', at })).status, 422);
   assert.equal((await call('reschedule', AGENT, { id: id(1), at: '2020-01-01T00:00:00Z' })).status, 422);
@@ -274,89 +262,4 @@ test("pass: an agent cannot hand on someone else's; a supervisor can; outsiders 
   assert.equal((await call('pass', AGENT, { id: id(2), to: 'TEAM' })).status, 403);
   assert.equal((await call('pass', BOSS, { id: id(2), to: 'u-zz' })).status, 422);
   assert.equal((await call('pass', BOSS, { id: id(2), to: 'u-ka' })).status, 200);
-});
-
-/* ---- V2: re-booking a closed lead ---- */
-
-test('the helper says which version it is', () => {
-  assert.equal(H.VERSION, 'MCM_CAMPAIGN_CALLBACKS_V2');
-  assert.equal(H.MARK, 'MCM_CAMPAIGN_CALLBACKS_V1', 'the bundle and gateway marker does not change');
-});
-
-test('phone lookup: last ten digits, however the number is written; too short is refused', () => {
-  assert.equal(H.phoneDigits('+1 (605) 971-3935'), '6059713935');
-  assert.equal(H.phoneDigits('12345'), '');
-  const re = H.phonePattern('6059713935');
-  assert.ok(re.test('+16059713935'));
-  assert.ok(re.test('+1 605-971-3935'));
-  assert.ok(!re.test('+16059713936'));
-  assert.ok(!re.test('+160597139350'), 'anchored at the end');
-});
-
-test('list {phone}: an agent gets the leads on their campaigns, closed or not, and a count of the rest', async () => {
-  const { call } = setup();
-  const r = await call('list', AGENT, { phone: '6059713935' });
-  assert.equal(r.status, 200);
-  const res = r.payload.data.result;
-  assert.equal(res.scope, 'phone');
-  assert.deepEqual(res.rows.map((x) => x.contactName), ['Done']);
-  assert.equal(res.rows[0].closed, true);
-  assert.equal(res.rows[0].requestStatus, 'COMPLETED');
-  assert.equal(res.elsewhere, 1, 'the Loopback lead is on a campaign the agent is not on');
-  assert.equal(res.campaigns[0].members.length, 3);
-  const boss = await call('list', BOSS, { phone: '+1 605 971 3935' });
-  assert.deepEqual(boss.payload.data.result.rows.map((x) => x.contactName).sort(), ['Done', 'Elsewhere']);
-  assert.equal(boss.payload.data.result.campaigns.find((c) => c.name === 'Loopback Test IVR').campaignStatus, 'COMPLETED');
-  assert.equal((await call('list', AGENT, { phone: '123' })).status, 422);
-});
-
-test('reschedule a closed lead: booked back in as the caller\'s, with an attempt and a clean unreached count', async () => {
-  const { call, leads } = setup();
-  const at = new Date(Date.now() + 2 * 3600e3).toISOString();
-  const r = await call('reschedule', AGENT, { id: id(3), at, note: 'Asked again' });
-  assert.equal(r.status, 200);
-  assert.equal(r.payload.data.result.rebooked, true);
-  const lead = leads.docs.find((d) => d._id === id(3));
-  assert.equal(lead.requestStatus, 'CALLBACK_SCHEDULED');
-  assert.equal(new Date(lead.startExecutionDate).toISOString(), at);
-  assert.equal(lead.ownerExtension, '1001');
-  assert.equal(lead.assignedTo, 'u-ka');
-  assert.equal(lead.remainingCallAttempts, 1);
-  assert.equal(lead.unreachedAttempts, 0);
-  assert.equal(lead.callbackLastChange.action, 'rebooked');
-  const w = leads.writes.at(-1);
-  assert.equal(w.filter.requestStatus, 'COMPLETED', 'atomic on the status that was read');
-  assert.ok(w.filter.$or, 'and on nobody else holding it');
-  assert.match(w.update.$push.notes.note, /^Booked back into the dialler by Kamran Ansari: Asked again$/);
-});
-
-test('pass a closed lead: owner is the target; a past time becomes due now', async () => {
-  const { call, leads } = setup();
-  const before = Date.now();
-  const r = await call('pass', BOSS, { id: id(6), to: 'TEAM' });
-  assert.equal(r.status, 200);
-  const lead = leads.docs.find((d) => d._id === id(6));
-  assert.equal(lead.requestStatus, 'CALLBACK_SCHEDULED');
-  assert.equal(lead.ownerExtension, null);
-  assert.ok(new Date(lead.startExecutionDate).getTime() >= before);
-  assert.equal(lead.remainingCallAttempts, 1);
-  const to = await call('pass', AGENT, { id: id(3), to: 'u-vg' });
-  assert.equal(to.status, 200);
-  assert.equal(leads.docs.find((d) => d._id === id(3)).ownerExtension, '1002', 'a re-book may name the old owner');
-});
-
-test('re-book refusals: not on the team, being dialled, do-not-call, no consent', async () => {
-  const { call } = setup();
-  const at = new Date(Date.now() + 3600e3).toISOString();
-  const notMine = await call('reschedule', AGENT, { id: id(6), at });
-  assert.equal(notMine.status, 403);
-  assert.match(notMine.payload.error.message, /not on Loopback Test IVR's team/);
-  assert.equal((await call('reschedule', AGENT, { id: id(7), at })).status, 409);
-  assert.equal((await call('pass', BOSS, { id: id(8), to: 'TEAM' })).status, 409);
-  assert.equal((await call('reschedule', BOSS, { id: id(9), at })).status, 409);
-});
-
-test('an open callback keeps the V1 rules (an agent cannot move a teammate\'s)', async () => {
-  const { call } = setup();
-  assert.equal((await call('reschedule', AGENT, { id: id(2), at: new Date(Date.now() + 3600e3).toISOString() })).status, 403);
 });

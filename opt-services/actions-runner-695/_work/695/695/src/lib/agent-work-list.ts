@@ -41,8 +41,6 @@
  *                it.
  */
 
-import { describeCampaignLine, type CampaignMe } from './campaign-lead-owner';
-
 export type AgentWorkRowKind = 'ringing' | 'held' | 'parked' | 'waiting';
 
 /** Where a waiting row came from, so the screen can name it. */
@@ -275,11 +273,6 @@ export type BuildWorkListInput = {
   campaignName: string;
   /** The board's own age, so a stale board makes no claim about now. */
   campaignBoardAgeMs: number;
-  /** Who this agent is, so a campaign lead held for, offered to or talking
-      to somebody else is not listed as waiting for them (15 Oct 2026). */
-  me?: CampaignMe;
-  /** The board's `agents.rows`, to name the other agent. */
-  campaignAgents?: any[];
   nowMs: number;
 };
 
@@ -362,24 +355,11 @@ export const buildAgentWorkList = (input: BuildWorkListInput): AgentWorkRow[] =>
     }
   }
 
-  const boardFresh = input.campaignBoardAgeMs <= BOARD_MAX_AGE_MS;
-  /* The dialler's own ids for the leads on its board: a live-call row for one
-     of them is the same customer, and the board (which knows whose lead it
-     is) decides whether it is listed. */
-  const boardIds = new Set<string>(
-    boardFresh
-      ? (input.campaignRows || [])
-          .flatMap((row) => [row?.sipCallId, row?.key, row?.callId, row?.callUuid])
-          .map((value) => text(value))
-          .filter(Boolean)
-      : [],
-  );
   const myQueues = new Set(input.myQueueIds.map((id) => text(id)).filter(Boolean));
   for (const call of input.liveCalls || []) {
     const status = text(call?.status).toLowerCase();
     if (!WAITING_STATUSES.has(status)) continue;
     if (hasAgent(call)) continue;
-    if ([call?.sip_call_id, call?.call_uuid].some((value) => boardIds.has(text(value)))) continue;
 
     const queueId =
       [call?.queue_uuid, call?.queue_id, call?.forward_value]
@@ -403,14 +383,10 @@ export const buildAgentWorkList = (input: BuildWorkListInput): AgentWorkRow[] =>
      own vocabulary: `answered` (on the line, nobody offered yet) and
      `offering` (an agent is being rung). Anything terminal, and anything the
      board has not seen recently enough to vouch for, is not a claim about now. */
-  if (boardFresh) {
+  if (input.campaignBoardAgeMs <= BOARD_MAX_AGE_MS) {
     for (const row of input.campaignRows || []) {
       const state = text(row?.state).toLowerCase();
       if (state !== 'answered' && state !== 'offering') continue;
-      /* Held for, offered to or talking to another agent: their work, not a
-         call waiting for this one. A lead held for nobody (Predictive without
-         a hold, a customer ringing in) is anybody's. */
-      if (input.me && describeCampaignLine(row, input.me, input.campaignAgents).forSomeoneElse) continue;
       const callId = text(row?.callId || row?.sipCallId || row?.callUuid);
       rows.push({
         id: `waiting:campaign:${callId || text(row?.phone)}`,

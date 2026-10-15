@@ -73,6 +73,12 @@ jobs:
           echo 'VITE_API_BASE_URL=https://ci.invalid' > "$RUNNER_TEMP/ci-env/.env"
           MCM_ENV_DIR="$RUNNER_TEMP/ci-env" npx vite build
 
+      # 695 must not call Unified or Acepeak at runtime (owner, 15 Oct 2026):
+      # the built bundle may name none of their hosts beyond the listed,
+      # owner-approved exceptions in ops/app-separation-allowlist.txt.
+      - name: App separation (no Unified or Acepeak hosts in the bundle)
+        run: bash scripts/ci/check-app-separation.sh dist
+
   # A pull request may only move work one step along the line. Without this, a
   # feature branch can be opened straight against main and the only thing
   # between it and customers is somebody noticing.

@@ -1,5 +1,4 @@
 import { SESSION_NAME } from '@/lib/utils';
-import { companyStripeStore, readCompanyStripe } from '@/lib/company-stripe';
 import { DASHBOARDCONST } from '@/pages/dashboard/constant';
 import { getUserDetails } from '@/services/api';
 import { fetchSelfProfile, SELF_PROFILE_QUERY_KEY } from '@/services/profile-self';
@@ -64,13 +63,6 @@ export const UserProvider = ({ children }: { children: ReactNode }) => {
     refetchIntervalInBackground: true,
   });
 
-  /* The company's own Stripe mode and publishable key (server patch
-     apply-stripe-modes.sh), for the card forms. A
-     record without them leaves the organisation's key in use. */
-  useEffect(() => {
-    if (data) companyStripeStore.set(readCompanyStripe(data));
-  }, [data]);
-
   /* `getUserDetails` remains the broad session/bootstrap response, but it can
      lag behind a profile edit. Overlay the central self-profile so every UI
      consumer (including Jitsi) observes the authoritative name and version. */
@@ -105,7 +97,6 @@ export const UserProvider = ({ children }: { children: ReactNode }) => {
         localStorage.removeItem(DASHBOARDCONST?.dashboardType);
       }
       setCurrentUser(undefined);
-      companyStripeStore.reset();
       window.location.reload();
     } catch (error) {
       console.error('Error during user cleanup:', error);

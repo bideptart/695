@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, FileText, ListChecks } from 'lucide-react';
+import { FileText, ListChecks } from 'lucide-react';
 import { getCallScript } from '@/services/api';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -74,13 +74,9 @@ const QUESTION_STARTS = [
    built-in starting points ship with the platform; below them, whatever this
    company has saved as a template of that kind. */
 const StartFrom = ({ open, onClose, onPick }: StartFromProps) => {
-  /* Nothing is chosen when the dialog opens: with Questions already
-     selected, pressing it changed nothing on screen and read as "not
-     clickable" (13 Oct 2026). Choosing a kind now reveals its starting
-     points, and each of those opens the builder. */
-  const [kind, setKind] = useState<'questions' | 'pages' | null>(null);
+  const [kind, setKind] = useState<'questions' | 'pages'>('questions');
   useEffect(() => {
-    if (open) setKind(null);
+    if (open) setKind('questions');
   }, [open]);
   const { data, isLoading } = useQuery({
     queryKey: ['getCallScript', 'templates'],
@@ -134,9 +130,6 @@ const StartFrom = ({ open, onClose, onPick }: StartFromProps) => {
         </span>
         <span className="cx-scr-start-t">{text}</span>
       </span>
-      <span className="cx-scr-start-go" aria-hidden="true">
-        Open <ArrowRight />
-      </span>
     </button>
   );
 
@@ -170,40 +163,32 @@ const StartFrom = ({ open, onClose, onPick }: StartFromProps) => {
           </button>
         ))}
       </div>
-      {kind === null ? (
-        <p className="cx-scr-wait">Pick a kind above — its starting points appear here.</p>
-      ) : (
-        <>
-          <p className="cx-ruleh">
-            Then pick where it starts <span className="cx-scr-ruleh-sub">— it opens in the builder</span>
-          </p>
-          <div className="cx-scr-startgrid">
-            {kind === 'questions'
-              ? QUESTION_STARTS.map((t) =>
-                  card(t.key, t.name, t.key === 'q-blank' ? 'Any' : typeLabel(t.dialMethod), t.description, () =>
-                    pickQuestions(t),
-                  ),
-                )
-              : STARTING_TEMPLATES.map((t) =>
-                  card(t.key, t.name, typeLabel(t.dialMethod), t.description, () => pickBuiltIn(t)),
-                )}
-          </div>
+      <p className="cx-ruleh">Start from</p>
+      <div className="cx-scr-startgrid">
+        {kind === 'questions'
+          ? QUESTION_STARTS.map((t) =>
+              card(t.key, t.name, t.key === 'q-blank' ? 'Any' : typeLabel(t.dialMethod), t.description, () =>
+                pickQuestions(t),
+              ),
+            )
+          : STARTING_TEMPLATES.map((t) =>
+              card(t.key, t.name, typeLabel(t.dialMethod), t.description, () => pickBuiltIn(t)),
+            )}
+      </div>
 
-          <p className="cx-ruleh">Your templates</p>
-          {isLoading ? (
-            <p className="cx-scr-wait">Loading…</p>
-          ) : saved.length === 0 ? (
-            <p className="cx-scr-wait">None yet. Tick “Save as a template” on any script and it will appear here.</p>
-          ) : (
-            <div className="cx-scr-startgrid">
-              {saved.map((row) =>
-                card(String(row._id), row.name, typeLabel(row.dialMethod), row.description || 'No description', () =>
-                  pickSaved(row),
-                ),
-              )}
-            </div>
+      <p className="cx-ruleh">Your templates</p>
+      {isLoading ? (
+        <p className="cx-scr-wait">Loading…</p>
+      ) : saved.length === 0 ? (
+        <p className="cx-scr-wait">None yet. Tick “Save as a template” on any script and it will appear here.</p>
+      ) : (
+        <div className="cx-scr-startgrid">
+          {saved.map((row) =>
+            card(String(row._id), row.name, typeLabel(row.dialMethod), row.description || 'No description', () =>
+              pickSaved(row),
+            ),
           )}
-        </>
+        </div>
       )}
     </Modal>
   );

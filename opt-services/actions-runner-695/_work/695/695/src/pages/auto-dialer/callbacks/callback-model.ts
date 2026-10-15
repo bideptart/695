@@ -38,9 +38,6 @@ export type LeadCallback = {
   bookedByName: string | null;
   passedBy: string | null;
   passedByName: string | null;
-  /** The lead's status in the dialler; `closed` when it is not a waiting callback. */
-  requestStatus?: string | null;
-  closed?: boolean;
   attempts: number;
   attemptsLeft: number;
   note: string;
@@ -49,7 +46,7 @@ export type LeadCallback = {
     at: string | null;
     by: string | null;
     byName: string | null;
-    action: 'moved' | 'team' | 'given' | 'rebooked' | string | null;
+    action: 'moved' | 'team' | 'given' | string | null;
     text: string | null;
   } | null;
 };
@@ -60,21 +57,18 @@ export type CallbackCampaign = {
   id: string;
   name: string;
   dialMethod: string | null;
-  campaignStatus?: string | null;
   timezone: string | null;
   agentOwnedRecords: boolean;
   members: CallbackMember[];
 };
 
 export type CallbackList = {
-  scope: 'mine' | 'team' | 'phone';
+  scope: 'mine' | 'team';
   reach: 'company' | 'own';
   me: { user_uuid: string; extension: string };
   rows: LeadCallback[];
   campaigns: CallbackCampaign[];
   truncated?: boolean;
-  /** A number lookup: leads with this number on campaigns the caller is not on. */
-  elsewhere?: number;
 };
 
 export type CallbackMe = { uuid: string; extension: string };
@@ -399,7 +393,6 @@ export const lastChangeWords = (row: CallbackRow, now: Date): string => {
   if (c.action === 'moved') return `Moved to ${whenWords(row.at, now)} by ${by}`;
   if (c.action === 'team') return `Passed to the ${row.campaign?.name || 'campaign'} team by ${by}`;
   if (c.action === 'given') return `Given to ${row.ownerName || 'a teammate'} by ${by}`;
-  if (c.action === 'rebooked') return `Booked back into the dialler by ${by}`;
   return '';
 };
 
@@ -407,40 +400,4 @@ export const lastChangeWords = (row: CallbackRow, now: Date): string => {
 export const serverDials = (campaign: CallbackCampaign | null): boolean => {
   const m = clean(campaign?.dialMethod).toUpperCase();
   return m === 'PROGRESSIVE' || m === 'PREDICTIVE';
-};
-
-/** Where a lead stands in the dialler, in words (for a reminder that outlived it). */
-export const leadStatusWords = (status: unknown): string => {
-  switch (clean(status).toUpperCase()) {
-    case 'CALLBACK_SCHEDULED':
-      return 'Waiting as a callback';
-    case 'SCHEDULED':
-      return 'Waiting in the list';
-    case 'IN_PROCESS':
-      return 'Being called now';
-    case 'COMPLETED':
-      return 'Finished';
-    case 'ATTEMPT_LIMIT_EXHAUSTED':
-      return 'Out of attempts';
-    case 'ERROR':
-      return 'Parked after calls that did not get through';
-    case 'NO_CONSENT':
-      return 'Waiting for consent';
-    case 'PAUSED':
-      return 'Paused';
-    case 'CANCELLED':
-      return 'Cancelled';
-    default:
-      return clean(status) || 'Unknown';
-  }
-};
-
-/** Why a re-booked callback may still not ring soon: its campaign is not running. */
-export const campaignNotRunningWords = (campaign: CallbackCampaign | null): string => {
-  const s = clean(campaign?.campaignStatus).toUpperCase();
-  const name = campaign?.name || 'Its campaign';
-  if (s === 'COMPLETED' || s === 'COMPLETE') return `${name} has finished: the dialler offers it only once a supervisor starts the campaign again.`;
-  if (s === 'PAUSE' || s === 'PAUSED') return `${name} is paused: the dialler offers it when the campaign runs again.`;
-  if (s === 'NEW') return `${name} has not been started yet: the dialler offers it once it runs.`;
-  return '';
 };

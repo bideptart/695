@@ -1,12 +1,15 @@
 import { useCallback, useState } from 'react';
 import { useDialpad } from '@/hooks/use-dialpad';
+import { stageInitials } from './dialpad-campaign-stage-head';
+
 import { contactLocalTime, isAwkwardHourForContact } from '@/lib/contact-local-time';
 import { isServerDialed } from '@/lib/campaign-dial-mode';
 import CustomAvatar from '@/components/custom/custom-avatar';
 import { isExtensionDialTarget, normalizeDialTargetUserPart } from '@/lib/extension-utility';
-import { Loader2, PhoneCall, SkipForward } from 'lucide-react';
-import DialpadCampaignCustomerCard from './dialpad-campaign-customer-card';
+import { Ban, Clock3, Eye, Loader2, PhoneCall, RotateCcw, ShieldCheck, SkipForward } from 'lucide-react';
+import DialpadCampaignLeadDetails from './dialpad-campaign-lead-details';
 import { useCampaignLeadContact } from './use-campaign-lead-contact';
+import { REACH_WORDS, reachOf } from '@/lib/campaign-reach';
 import DialpadCountdownRingTimer from './dialpad-countdown-ring-timer';
 import DialpadCallTimer from './dialpad-call-timer';
 
@@ -155,16 +158,74 @@ const DialpadCampaignContactCard = ({
   /* The person behind the lead (their contact record), for the full card. */
   const { contact: leadContact } = useCampaignLeadContact(fullPage ? firstCampaignCard?._id : null);
   const leadRecord = firstCampaignCard as Record<string, any>;
-  /* The company beside the number in the stage head; the card below says it again. */
+
+  /* The customer card's chips on the campaign call screen: what the lead and
+     its contact say - their time, the attempt, do-not-call and consent, as
+     the prototype's card has them. */
+  const leftAttempts = Number(firstCampaignCard?.remainingCallAttempts);
+  const totalAttempts = Number(firstCampaignCard?.totalCallAttempts);
+  const hasAttemptFigures =
+    Number.isFinite(leftAttempts) && Number.isFinite(totalAttempts) && totalAttempts > 0;
+  const theirTime = contactLocalTime(contactNumber);
   const company = String(
-    leadRecord?.company ||
-      leadRecord?.organisation ||
-      leadRecord?.organization ||
+    (firstCampaignCard as any)?.company ||
+      (firstCampaignCard as any)?.organisation ||
+      (firstCampaignCard as any)?.organization ||
       leadContact?.profile?.company ||
       leadContact?.company ||
       '',
   ).trim();
-
+  const onDnc =
+    leadRecord?.isDnc === true ||
+    leadContact?.is_dnc === true ||
+    String(leadContact?.tag || '').toUpperCase() === 'DNC';
+  const consentStatus = String(
+    leadRecord?.consent?.status || leadContact?.consent?.status || '',
+  ).toUpperCase();
+  const consentWord =
+    consentStatus === 'GIVEN' ? 'given' : consentStatus === 'REFUSED' ? 'refused' : 'not recorded';
+  /* Where and when, as the prototype's chip says it: "web form 3 Aug". */
+  const consentRecord = (leadRecord?.consent?.status ? leadRecord?.consent : leadContact?.consent) || {};
+  const consentDay = (() => {
+    const d = new Date(String(consentRecord?.date || consentRecord?.givenAt || consentRecord?.updatedAt || ''));
+    return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  })();
+  const consentDetail =
+    consentStatus === 'GIVEN' || consentStatus === 'REFUSED'
+      ? [String(consentRecord?.source || '').trim().toLowerCase(), consentDay].filter(Boolean).join(' ')
+      : '';
+  /* The prototype's "Last time:" line under the card: when the lead was last
+     called and how it went, or that it never has been. */
+  const lastTime = (() => {
+    const ended = new Date(String(leadRecord?.callEndTime || ''));
+    if (!leadRecord?.callEndTime || Number.isNaN(ended.getTime())) return '';
+    const d = leadRecord?.disposition;
+    const label = String(
+      (typeof d === 'string' ? d : '') ||
+        (typeof d?.disposition === 'string' ? d.disposition : d?.disposition?.name) ||
+        d?.name ||
+        '',
+    ).trim();
+    const outcome =
+      label && label.toLowerCase() !== 'no disposition'
+        ? label
+        : leadRecord?.systemDisposition
+          ? (() => {
+              const reach = reachOf({ status: String(leadRecord.systemDisposition) });
+              return reach === 'unclear'
+                ? String(leadRecord.systemDisposition).replace(/_/g, ' ').toLowerCase()
+                : REACH_WORDS[reach].label;
+            })()
+          : '';
+    const talk = Number(leadRecord?.billSec) || 0;
+    return [
+      ended.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }),
+      outcome ? outcome.charAt(0).toLowerCase() + outcome.slice(1) : '',
+      talk > 0 ? `talked ${Math.floor(talk / 60)}:${String(talk % 60).padStart(2, '0')}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  })();
   /* The preview countdown's seconds, read off its own tick for the dock's
      sentence; the countdown itself stays where it is. */
   const [previewLeft, setPreviewLeft] = useState<number | null>(null);
@@ -175,6 +236,44 @@ const DialpadCampaignContactCard = ({
     },
     [onTimerValueChange],
   );
+  const fullPageChips = fullPage ? (
+    <div className="cx-dial-cpchips">
+      {theirTime ? (
+        <span className={`cx-dial-chipf${isAwkwardHourForContact(contactNumber) ? ' warn' : ''}`}>
+          <Clock3 aria-hidden="true" />
+          <b>{theirTime}</b> their time
+        </span>
+      ) : null}
+      {hasAttemptFigures ? (
+        <span className={`cx-dial-chipf${leftAttempts <= 1 ? ' warn' : ''}`}>
+          <RotateCcw aria-hidden="true" />
+          Attempt{' '}
+          <b>
+            {Math.max(1, Math.min(totalAttempts, totalAttempts - leftAttempts + 1))} of {totalAttempts}
+          </b>
+          {leftAttempts <= 1 ? ' · last one' : ''}
+        </span>
+      ) : null}
+      {onDnc ? (
+        <span className="cx-dial-chipf warn">
+          <Ban aria-hidden="true" />
+          On do-not-call
+        </span>
+      ) : null}
+      <span className={`cx-dial-chipf${consentStatus === 'GIVEN' ? ' ok' : ' warn'}`}>
+        <ShieldCheck aria-hidden="true" />
+        Consent {consentWord}
+        {consentDetail ? ` · ${consentDetail}` : ''}
+      </span>
+      {firstCampaignCard?.previewOnly ? (
+        <span className="cx-dial-chipf">
+          <Eye aria-hidden="true" />
+          Preview only — you place this call
+        </span>
+      ) : null}
+    </div>
+  ) : null;
+
   if (isServerDialedCampaign) {
     return (
       <div className="overflow-hidden rounded-2xl border border-[#d6e5ff] bg-gradient-to-br from-[#f7fbff] via-white to-[#f3f8ff] p-3 shadow-[0_12px_24px_rgba(14,67,145,0.14)]">
@@ -302,14 +401,46 @@ const DialpadCampaignContactCard = ({
           during the call too, as the prototype's card does. */}
       {fullPage ? (
         <div className="cx-dial-pvbody">
-          <DialpadCampaignCustomerCard
-            lead={leadRecord}
-            contact={leadContact}
-            contactName={contactName}
-            contactNumber={contactNumber}
-            campaignName={firstCampaignCard?.campaignDetail?.campaignName || ''}
-            inCall={hasSessionStatus && !isSessionOver}
-          />
+          <div className="cx-dial-card">
+            <div className="cx-dial-cprof">
+              <span className="cx-dial-cpav" aria-hidden="true">
+                {stageInitials(contactName) || <PhoneCall />}
+              </span>
+              <div className="min-w-0">
+                <p className="cx-dial-nm truncate">{contactName}</p>
+                <p className="cx-dial-co2">
+                  {company || 'No company on the record'}
+                  {firstCampaignCard?.campaignDetail?.campaignName ? (
+                    <>
+                      {' '}
+                      · on <b>{firstCampaignCard.campaignDetail.campaignName}</b>
+                    </>
+                  ) : null}
+                </p>
+              </div>
+            </div>
+            {fullPageChips}
+            <div className="cx-dial-cpfields">
+              {/* While this lead's call is up the stored row still says
+                  "waiting to be called" (it was read before the call); the
+                  card says what is true now. */}
+              <DialpadCampaignLeadDetails
+                lead={
+                  hasSessionStatus && !isSessionOver
+                    ? { ...firstCampaignCard, requestStatus: 'IN_PROCESS' }
+                    : firstCampaignCard
+                }
+                activeSession={null}
+                contact={leadContact}
+              />
+            </div>
+            <p className="cx-dial-cplast">
+              <Clock3 aria-hidden="true" />
+              <span>
+                <b>Last time:</b> {lastTime || 'never called'}
+              </span>
+            </p>
+          </div>
         </div>
       ) : null}
 

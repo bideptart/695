@@ -3,17 +3,7 @@ import { isServerDialed } from '@/lib/campaign-dial-mode';
 import { hasAnyAnswer, validateScriptAnswers, type ScriptAnswerProblem } from '@/lib/script-inputs';
 import { answersNoteText, saveWithScriptAnswers } from '@/lib/script-answers-save';
 import { callbackRequirement } from '@/lib/campaign-callback';
-import {
-  sipContactField,
-  automaticAvailabilityRefresh,
-  type DutyForRefresh,
-} from '@/lib/ring-contact-payload';
-import { AGENT_DUTY_QUERY_KEY } from '@/hooks/use-agent-duty';
-import {
-  campaignLeadOfSession,
-  leadRowFromLiveCalls,
-  sessionPartyNumber,
-} from '@/components/dialpad/campaign-lead-identity';
+import { sipContactField, AUTOMATIC_AVAILABILITY_REFRESH } from '@/lib/ring-contact-payload';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
@@ -25,8 +15,7 @@ import {
   queueDispositionQuietly,
 } from '@/services/api';
 import { handleAlert } from '@/lib/utils';
-import { QueryClientContext } from '@tanstack/react-query';
-import { useCallback, useContext, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 
 /**
  * Saving a call's label (disposition) and moving the agent on.
@@ -120,71 +109,10 @@ export const wrapupSecondsLeft = (
   return Math.max(0, total - elapsed);
 };
 
-/* The post-call availability refresh, once per call.
-
-   campaign-api requires `status` on POST /api/call-queue/agent/status
-   (13 Oct 2026: every refresh sent without it was refused 422 "Status is
-   required", shown to the agent as a toast on Done), so the body is built by
-   `automaticAvailabilityRefresh`, which sends the status that leaves the
-   person's duty where it is.
-
-   The same call's refresh can be asked for by the Done press (the save
-   hook) and, a moment later, by the wrap-up clock or a second mounted
-   wrap-up (nginx, 13 Oct: two refusals one second apart at 10:45:53-54 and
-   two at once at 10:12:08). One request per call is enough: a key is
-   remembered for a short while and a second ask inside it posts nothing. A
-   request that fails forgets its key, so a retry is still possible. */
-const AVAILABILITY_REFRESH_WINDOW_MS = 15_000;
-const availabilityRefreshedAt = new Map<string, number>();
-
-export const refreshAvailabilityOnce = async (
-  key: string,
-  body: Record<string, unknown>,
-): Promise<unknown> => {
-  const now = Date.now();
-  const last = availabilityRefreshedAt.get(key);
-  if (key && last && now - last < AVAILABILITY_REFRESH_WINDOW_MS) return null;
-  if (key) availabilityRefreshedAt.set(key, now);
-  try {
-    return await makeCallQueueAvailable(body);
-  } catch (error) {
-    if (key) availabilityRefreshedAt.delete(key);
-    throw error;
-  }
-};
-
-/** Test hook: forget every remembered refresh. */
-export const resetAvailabilityRefreshes = () => availabilityRefreshedAt.clear();
-
-/* This person's own duty row, as the header chip last read it, without
-   adding a request or a subscription of its own. `null` when it has not been
-   read (the refresh then sends "Available", as every join does). */
-export const myDutyFromCache = (queryClient: any, userUuid: string): DutyForRefresh => {
-  if (!queryClient || !userUuid) return null;
-  try {
-    const cached: any = queryClient.getQueryData(AGENT_DUTY_QUERY_KEY);
-    const rows: any[] = cached?.data?.data?.rows || [];
-    return rows.find((row) => String(row?.user_uuid || '') === userUuid) || null;
-  } catch {
-    return null;
-  }
-};
-
 /* Sessions a save is running for right now, across every mounted caller, so
    the ended screen's auto-save and a Save press in the same second cannot
    post the label twice. */
 const savingSessions = new Set<string>();
-/* Sessions whose label has been recorded, with the label, so the same label
-   for the same call is never posted twice. Bounded: only the latest few. */
-const savedDispositions = new Map<string, string>();
-const SAVED_DISPOSITIONS_KEPT = 50;
-const rememberSaved = () => {
-  while (savedDispositions.size > SAVED_DISPOSITIONS_KEPT) {
-    const oldest = savedDispositions.keys().next().value;
-    if (oldest === undefined) break;
-    savedDispositions.delete(oldest);
-  }
-};
 
 export const useDispositionSave = () => {
   const {
@@ -195,13 +123,9 @@ export const useDispositionSave = () => {
     setActiveCampaign,
     patchSession,
     sipContact,
-    activeCampaign,
-    joinedCampaignId,
   } = useDialpad();
-  const { socketEventsManager, liveCalls } = useSocketEvents();
+  const { socketEventsManager } = useSocketEvents();
   const { user } = useUser();
-  /* Read, never required: a screen rendered without the provider still saves. */
-  const queryClient = useContext(QueryClientContext);
   const userDetailsPayload = useMemo(
     () => ({
       first_name: String(user?.user_info?.first_name || user?.first_name || '').trim(),
@@ -244,53 +168,15 @@ export const useDispositionSave = () => {
       if (!sessionId || savingSessions.has(sessionId)) return false;
 
       const queueId = String(session.queueMetaData?.id || '').trim();
+      const campaignId = String(session.campaignMetaData?.id || '').trim();
       const forwardTypeFromHeader = getHeaderFirstValue(session.headers, 'x-forwardtype')
         .trim()
         .toUpperCase();
-      /* A call the dialler delivers comes through the campaign's own QUEUE
-         (X-ForwardType: CAMPAIGN, X-ForwardValue: the campaign's queue), so
-         it always has queue metadata. When the campaign was not also attached
-         to the session, it was saved as a queue call: on 13 Oct (ext 7242,
-         10:46:42) the outcome went to the campaign's queue with no
-         campaignNumberId and never reached the lead. A campaign leg is a
-         campaign call: the campaign is taken from the session, the call's
-         headers or live row, or - for a CAMPAIGN leg naming none - the
-         campaign this tab has joined (the only campaign that can ring it). */
-      /* Said by the switch or the dialer, not merely attached metadata: a queue
-         call that also carries campaign metadata keeps the queue path. */
-      const isCampaignLegCall =
-        forwardTypeFromHeader === 'CAMPAIGN' ||
-        Boolean(getHeaderFirstValue(session.headers, 'x-campaignuuid')) ||
-        String(session.liveCallData?.forward_type || '').toUpperCase() === 'CAMPAIGN';
-      const leadLiveRow = isCampaignLegCall
-        ? leadRowFromLiveCalls(liveCalls, {
-            campaignId: String(session.campaignMetaData?.id || joinedCampaignId || ''),
-            sipContact,
-            extension: String(user?.user_info?.extension || ''),
-          })
-        : null;
-      const campaignLead = campaignLeadOfSession(session, leadLiveRow);
-      const campaignId = String(
-        session.campaignMetaData?.id ||
-          getHeaderFirstValue(session.headers, 'x-campaignuuid') ||
-          session.liveCallData?.campaign_uuid ||
-          leadLiveRow?.campaign_uuid ||
-          (forwardTypeFromHeader === 'CAMPAIGN' ? joinedCampaignId : '') ||
-          '',
-      ).trim();
-      const isCampaignCallSession = Boolean(campaignId) && (isCampaignLegCall || !queueId);
-      const isQueueCallSession = !isCampaignCallSession && Boolean(queueId);
+      const shouldForceCampaignFromHeader =
+        Boolean(queueId && campaignId) && forwardTypeFromHeader === 'CAMPAIGN';
+      const isQueueCallSession = shouldForceCampaignFromHeader ? false : Boolean(queueId);
+      const isCampaignCallSession = shouldForceCampaignFromHeader ? true : Boolean(campaignId);
       if (!isQueueCallSession && !isCampaignCallSession) return false;
-
-      /* The same label for the same call is recorded once. A second press
-         after a save that went through (the availability refresh used to fail
-         with 422 and hold the screen, so the agent pressed Done again: two
-         saves 15 s apart, 13 Oct) moves on without posting it again. */
-      const dispositionKey = String(disposition?._id || disposition?.disposition?.name || '');
-      if (dispositionKey && savedDispositions.get(sessionId) === dispositionKey) {
-        clearSession(sessionId);
-        return true;
-      }
 
       /* What the agent filled into the script, cleaned against the questions
          it asked. A required question left blank stops the save here, with the
@@ -343,10 +229,11 @@ export const useDispositionSave = () => {
       const dispositionName = disposition.disposition?.name || '';
       const userName =
         `${user?.user_info?.first_name || ''} ${user?.user_info?.last_name || ''}`.trim();
-      /* The customer's number - on a call the dialler put through, the
-         session's remote party is the campaign's own number, so the lead's is
-         read off the call (campaign-lead-identity.ts). */
-      const contactPhone = sessionPartyNumber(session, leadLiveRow);
+      const contactPhone =
+        getHeaderFirstValue(session.headers, 'x-originalnumber') ||
+        session.remoteNumber ||
+        session.liveCallData?.called_number ||
+        '';
 
       savingSessions.add(sessionId);
       setIsSaving(true);
@@ -391,37 +278,29 @@ export const useDispositionSave = () => {
           );
           /* Labelled: wrap-up modes that let a labelled call be left early now can. */
           patchSession(sessionId, { dispositionSaved: true });
-          if (dispositionKey) {
-            savedDispositions.set(sessionId, dispositionKey);
-            rememberSaved();
-          }
-          /* The label is recorded; a refused availability refresh must not
-             report the save as failed and hold the screen for a second save. */
-          try {
-            await refreshAvailabilityOnce(`queue:${sessionId}:${queueId}`, {
-              queue_uuid: queueId,
-              ...automaticAvailabilityRefresh(myDutyFromCache(queryClient, String(user?.uuid || ''))),
-            });
-          } catch (error) {
-            console.error('Queue availability refresh after the label failed', error);
-          }
+          await makeCallQueueAvailable({
+            queue_uuid: queueId,
+            ...AUTOMATIC_AVAILABILITY_REFRESH,
+          });
           console.log('Queue disposition saved', queuePayload);
         } else if (isCampaignCallSession) {
-          const campaignNumberId = campaignLead.leadId;
-          const contactId = campaignLead.contactId;
+          const campaignNumberId = String(
+            session.liveCallData?.campaign_number_uuid ||
+              getHeaderFirstValue(session.headers, 'x-campaignnumberuuid') ||
+              '',
+          ).trim();
+          const contactId = String(
+            session.liveCallData?.contact_uuid ||
+              getHeaderFirstValue(session.headers, 'x-contactuuid') ||
+              '',
+          ).trim();
           const campaignName =
-            session.campaignMetaData?.response?.name ||
-            session.liveCallData?.campaign_name ||
-            (campaignId === String(activeCampaign?._id || '') ? activeCampaign?.name : '') ||
-            '';
+            session.campaignMetaData?.response?.name || session.liveCallData?.campaign_name || '';
           const campaignType =
             session.campaignMetaData?.response?.dialMethod ||
             session.liveCallData?.campaign_type ||
-            getHeaderFirstValue(session.headers, 'x-campaigntype') ||
-            (campaignId === String(activeCampaign?._id || '') ? activeCampaign?.dialMethod : '') ||
             'CAMPAIGN';
           const contactName =
-            campaignLead.name ||
             session.liveCallData?.contact_name ||
             `${session.contactInfo?.name?.first || ''} ${session.contactInfo?.name?.last || ''}`.trim() ||
             session.remoteName ||
@@ -465,10 +344,6 @@ export const useDispositionSave = () => {
           );
           console.log('Campaign disposition saved', campaignPayload);
           patchSession(sessionId, { dispositionSaved: true });
-          if (dispositionKey) {
-            savedDispositions.set(sessionId, dispositionKey);
-            rememberSaved();
-          }
 
           const campaignDialMethod = String(campaignType || '')
             .trim()
@@ -518,16 +393,11 @@ export const useDispositionSave = () => {
                   },
                 );
 
-                const availabilityResponse = await refreshAvailabilityOnce(
-                  `campaign:${sessionId}:${campaignId}`,
-                  {
-                    campaign_uuid: campaignId,
-                    ...automaticAvailabilityRefresh(
-                      myDutyFromCache(queryClient, String(user?.uuid || '')),
-                    ),
-                    ...sipContactField(sipContact),
-                  },
-                );
+                const availabilityResponse = await makeCallQueueAvailable({
+                  campaign_uuid: campaignId,
+                  ...AUTOMATIC_AVAILABILITY_REFRESH,
+                  ...sipContactField(sipContact),
+                });
                 console.log('makeCallQueueAvailable response:', availabilityResponse);
 
                 if (!isDialpadOpen) {
@@ -578,13 +448,8 @@ export const useDispositionSave = () => {
       isDialpadOpen,
       openDialpad,
       patchSession,
-      queryClient,
-      activeCampaign,
-      joinedCampaignId,
-      liveCalls,
       setActiveCampaign,
       setCampaignContactCards,
-      sipContact,
       socketEventsManager,
       user,
       userDetailsPayload,

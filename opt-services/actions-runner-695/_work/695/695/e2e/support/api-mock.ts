@@ -622,12 +622,6 @@ export type MockOptions = {
    * /api/user/info, in place of the defaults below. Unset, they are as they were.
    */
   myRecord?: { call_forwarding?: Json; settings?: Json };
-  /**
-   * `stripe` on GET /api/user/info: the signed-in company's own Stripe mode and
-   * publishable key (server patch apply-stripe-modes.sh). Unset, the answer
-   * carries none, as before that patch.
-   */
-  companyStripe?: { mode: string; publish_key: string } | null;
   /** Paths (suffix match on the URL) that must be refused, and with what. */
   refuse?: Record<string, Refusal>;
   /** Make a company setting locked, so a personal control cannot be edited. */
@@ -931,7 +925,6 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
              change or a cancellation waiting for the period to end). Sent only
              where a journey asks for it. */
           ...(options.planInfo ? { plan_info: options.planInfo } : {}),
-          ...(options.companyStripe ? { stripe: options.companyStripe } : {}),
           /* The uuid of THIS signed-in session. The real endpoint always sends
              it (default-api UserController.info: device_token = the session
              row AuthMiddleware matched the token to), and POST /api/logout

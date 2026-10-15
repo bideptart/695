@@ -1,11 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  sipContactField,
-  AUTOMATIC_AVAILABILITY_REFRESH,
-  automaticAvailabilityRefresh,
-  statusKeepingDuty,
-} from './ring-contact-payload';
+import { sipContactField, AUTOMATIC_AVAILABILITY_REFRESH } from './ring-contact-payload';
 
 /**
  * The old, unfixed behaviour every affected call site used to have:
@@ -74,18 +69,4 @@ test('CONTROL: the automatic post-call refresh never claims a status - this is t
 
 test('the refresh still sends state, so the server update is never empty (it 400s on an empty update)', () => {
   assert.equal(Object.keys(AUTOMATIC_AVAILABILITY_REFRESH).length > 0, true);
-});
-
-/* 13 Oct 2026: campaign-api now requires `status` on this route (422
-   "Status is required"), so the refresh sends the status that leaves the
-   person's duty where it is - never a flip to on duty. */
-test('the post-call refresh sends a status that keeps the duty: break stays break, off stays off', () => {
-  assert.equal(statusKeepingDuty({ duty: 'on_duty', pending: null }), 'Available');
-  assert.equal(statusKeepingDuty({ duty: 'on_break', pending: null }), 'On Break');
-  assert.equal(statusKeepingDuty({ duty: 'off_duty', pending: null }), 'Logged Out');
-  // A change asked for during the call is applied when the call ends.
-  assert.equal(statusKeepingDuty({ duty: 'on_duty', pending: { duty: 'on_break' } }), 'On Break');
-  // Unknown: what every join sends.
-  assert.equal(statusKeepingDuty(null), 'Available');
-  assert.deepEqual(automaticAvailabilityRefresh({ duty: 'on_duty' }), { status: 'Available', state: 'Waiting' });
 });

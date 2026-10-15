@@ -1473,7 +1473,7 @@ const MyCampaignListStandalone = () => {
     userDetailsPayload.user_uuid,
   ]);
 
-  /* Ending the shift leaves (a break does not); coming back on duty re-joins - including a
+  /* Going off duty leaves; coming back on duty re-joins - including a
      campaign the agent had deliberately left, because ending a shift is how
      a person says "start again tomorrow". Only what this screen joined by
      itself is dropped: a campaign the agent chose to join is theirs, and duty
@@ -1495,12 +1495,6 @@ const MyCampaignListStandalone = () => {
       return;
     }
 
-    /* A break is not a leave: the agent stays on the campaign screen, on
-       break, with their place in the team kept (prototype "You're on a
-       break"). Pressing Break used to run the leave below, which cleared the
-       joined campaign and dropped the agent onto the plain dialer. Only
-       ending the shift leaves. */
-    if (duty !== 'off_duty') return;
     if (!autoJoinedCampaignId || joinedCampaignId !== autoJoinedCampaignId) return;
     if (Object.keys(sessions || {}).length) return;
     const campaign =

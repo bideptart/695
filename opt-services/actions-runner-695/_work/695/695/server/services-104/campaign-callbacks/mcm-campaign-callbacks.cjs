@@ -28,30 +28,12 @@
  * extension. A lead somebody else holds on screen (Preview reservation) is
  * not moved under them.
  *
- * MCM_CAMPAIGN_CALLBACKS_V2 (13 Oct 2026) - RE-BOOKING. A reminder can outlive
- * its callback: the lead was called, closed or ran out of attempts. Then
- *   callbacks/list { phone }   finds the caller's lead(s) by number, whatever
- *                              their status (`closed: true` when not waiting)
- * and reschedule / pass accept such a lead and book it back in
- * (requestStatus CALLBACK_SCHEDULED) - unless it is on the do-not-call list,
- * being dialled right now (IN_PROCESS), waiting for consent (NO_CONSENT) or on
- * somebody's Preview screen. Who may: owners and supervisors, or a member of
- * the lead's campaign (a closed lead's owner may be stale). Besides the status
- * a re-book sets only what the dialler needs to offer it again: at least one
- * attempt left (remainingCallAttempts; at 0 an unanswered call would leave it
- * neither retried nor closed) and a clean unreached count (an ERROR lead
- * parked after ten unreached calls would otherwise park again at once).
- *
  * Nothing about how the dialler picks leads changes. This file is required by
  * the routes module of the bundle (see patch_bundle.py), which passes in the
  * bundle's own Auth, mongoose and database handles.
  */
 
 const MARK = 'MCM_CAMPAIGN_CALLBACKS_V1';
-/* The helper's own version; the bundle and gateway patches keep MARK. */
-const VERSION = 'MCM_CAMPAIGN_CALLBACKS_V2';
-const OPEN = 'CALLBACK_SCHEDULED';
-const PHONE_LIMIT = 20;
 const MAX_AHEAD_MS = 30 * 24 * 60 * 60 * 1000;
 /* A little slack for a clock a minute or two apart, and for "in 1 hour"
    picked a moment before it is sent. */
@@ -172,8 +154,6 @@ const rowOf = (lead, campaign, now) => {
     bookedByName: bookedMember ? memberName(bookedMember) : null,
     passedBy: passedBy || null,
     passedByName: passedMember ? memberName(passedMember) : clean(change && change.byName) || null,
-    requestStatus: clean(lead.requestStatus) || null,
-    closed: clean(lead.requestStatus) !== OPEN,
     attempts: Number(lead.totalCallAttempts) || 0,
     attemptsLeft: Number(lead.remainingCallAttempts) || 0,
     note: lastNote(lead),
@@ -194,7 +174,6 @@ const campaignOf = (c) => ({
   id: String(c._id),
   name: clean(c.name) || 'Campaign',
   dialMethod: clean(c.dialMethod).toUpperCase() || null,
-  campaignStatus: clean(c.campaignStatus).toUpperCase() || null,
   timezone: clean(c.timezone) || null,
   agentOwnedRecords: c.agentOwnedRecords === true,
   members: (Array.isArray(c.members) ? c.members : [])
@@ -203,11 +182,11 @@ const campaignOf = (c) => ({
 });
 
 /** Who "to" names, or an error sentence. */
-const passTarget = (to, campaign, lead, rebook = false) => {
+const passTarget = (to, campaign, lead) => {
   const want = clean(to);
   if (!want) return { error: 'Say who should take it.' };
   if (want.toUpperCase() === 'TEAM') {
-    if (!rebook && !clean(lead && lead.ownerExtension)) return { error: 'It is already with the team.' };
+    if (!clean(lead && lead.ownerExtension)) return { error: 'It is already with the team.' };
     return { team: true, extension: null, user_uuid: null, name: null };
   }
   const members = campaign && Array.isArray(campaign.members) ? campaign.members : [];
@@ -215,56 +194,9 @@ const passTarget = (to, campaign, lead, rebook = false) => {
   if (!m) return { error: "That person is not on this campaign's team." };
   const ext = clean(m.extension);
   if (!ext) return { error: 'That person has no extension, so the dialler cannot offer it to them.' };
-  if (!rebook && ext === clean(lead && lead.ownerExtension)) return { error: 'It is already theirs.' };
+  if (ext === clean(lead && lead.ownerExtension)) return { error: 'It is already theirs.' };
   return { team: false, extension: ext, user_uuid: clean(m.user_uuid), name: memberName(m) };
 };
-
-/** The last ten digits of a number, or '' when there are fewer than seven. */
-const phoneDigits = (value) => {
-  const digits = clean(value).replace(/\D/g, '');
-  if (digits.length < 7) return '';
-  return digits.length > 10 ? digits.slice(-10) : digits;
-};
-
-/** A regex that finds those digits at the end of a stored number however it
-    is written ("+1 605-971-3935"). Only digits go in, each escaped anyway. */
-const phonePattern = (digits) =>
-  new RegExp(digits.split('').map((d) => d.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\D*') + '\\D*$');
-
-const isMember = (campaign, uuid) =>
-  Boolean(uuid && campaign && Array.isArray(campaign.members) && campaign.members.some((m) => m && clean(m.user_uuid) === uuid));
-
-/** May this closed lead be booked back in by this caller? '' when yes. */
-const rebookRefusal = (reach, lead, campaign, me) => {
-  if (lead && lead.isDnc === true) return 'This number is on the do-not-call list, so it cannot be booked again.';
-  const status = clean(lead && lead.requestStatus);
-  if (status === 'IN_PROCESS') return 'The dialler is calling this contact right now. Try again when the call is over.';
-  if (status === 'NO_CONSENT') return 'This campaign needs consent on file before it calls them, and there is none.';
-  if (!campaign) return 'The campaign this contact belongs to is gone.';
-  if (reach === 'company' || isMember(campaign, me && me.user_uuid)) return '';
-  return "You're not on " + (clean(campaign.name) || 'this campaign') + "'s team, so you can't book them back in. Ask your supervisor.";
-};
-
-/** What every re-book writes besides who and when. */
-const rebookUpdate = (me, now, text, note) => ({
-  $set: {
-    requestStatus: OPEN,
-    reservedTo: null,
-    reservedAt: null,
-    reservationExpiresAt: null,
-    dialerHeldReason: null,
-    unreachedAttempts: 0,
-    dialerUnreachedReason: null,
-    callbackLastChange: { at: now, by: me.user_uuid, byName: me.name, action: 'rebooked', text },
-  },
-  $max: { remainingCallAttempts: 1 },
-  $push: {
-    notes: {
-      note: 'Booked back into the dialler by ' + me.name + (note ? ': ' + note : ''),
-      name: me.name, extension: me.extension || '-', user_uuid: me.user_uuid || '-', source: 'LEAD', createdAt: now,
-    },
-  },
-});
 
 const whoAmI = (user) => ({
   user_uuid: clean(user && user.user_uuid),
@@ -305,110 +237,58 @@ const register = (router, path, deps) => {
   const loadLead = async (Lead, id, company) => {
     if (!ObjectId.isValid(clean(id))) throw new Refusal(422, 'That callback id cannot be read.');
     const lead = await Lead.findOne({ _id: new ObjectId(clean(id)), company_uuid: company }).lean();
-    if (!lead) throw new Refusal(404, 'No campaign lead has this id any more.');
+    if (!lead || lead.requestStatus !== 'CALLBACK_SCHEDULED') {
+      throw new Refusal(404, 'This callback is no longer waiting in the dialler - it has been called or closed.');
+    }
     return lead;
   };
 
-  const CAMPAIGN_FIELDS = { name: 1, members: 1, dialMethod: 1, timezone: 1, agentOwnedRecords: 1, campaignStatus: 1 };
-
   const loadCampaign = async (Campaign, lead, company) =>
-    Campaign.findOne({ _id: lead.campaignId, company_uuid: company }, CAMPAIGN_FIELDS).lean();
-
-  /* Who may change it: the open-callback rules for a waiting one, the re-book
-     rules for a closed one. Returns { rebook } or throws. */
-  const mayChange = (reach, lead, campaign, me) => {
-    if (lead.requestStatus === OPEN) {
-      const refusal = refusalFor(reach, lead, me);
-      if (refusal) throw new Refusal(403, refusal);
-      return { rebook: false };
-    }
-    const refusal = rebookRefusal(reach, lead, campaign, me);
-    if (refusal) throw new Refusal(refusal.startsWith("You're not on") ? 403 : 409, refusal);
-    return { rebook: true };
-  };
-
-  /* Atomic: only while it is still in the state that was read, and free of
-     anybody else's Preview screen. */
-  const write = async (Lead, lead, company, me, now, update) => {
-    const result = await Lead.updateOne(
-      { _id: lead._id, company_uuid: company, requestStatus: lead.requestStatus, isDnc: { $ne: true }, ...notHeldByOthers(me.user_uuid, now) },
-      update,
-      { strict: false },
-    );
-    if (!result || !result.matchedCount) {
-      throw new Refusal(409, 'Somebody has this contact on screen right now, or it was just called. Try again in a minute.');
-    }
-  };
-
-  const LEAD_FIELDS = {
-    campaignId: 1, contactName: 1, contactNumber: 1, startExecutionDate: 1, ownerExtension: 1, assignedTo: 1,
-    callbackPassedBy: 1, callbackLastChange: 1, totalCallAttempts: 1, remainingCallAttempts: 1, notes: { $slice: -3 },
-    reservedTo: 1, reservationExpiresAt: 1, requestStatus: 1, updatedAt: 1,
-  };
-
-  const listed = async (Campaign, leads, company, extra) => {
-    const ids = Array.from(new Set(leads.map((l) => String(l.campaignId || '')).filter((x) => ObjectId.isValid(x))));
-    const campaigns = ids.length
-      ? await Campaign.find({ _id: { $in: ids.map((x) => new ObjectId(x)) }, company_uuid: company }, CAMPAIGN_FIELDS).lean()
-      : [];
-    const byId = new Map(campaigns.map((c) => [String(c._id), c]));
-    const now = new Date();
-    return {
-      marker: MARK,
-      version: VERSION,
-      ...extra,
-      rows: leads.map((l) => rowOf(l, byId.get(String(l.campaignId || '')), now)),
-      campaigns: campaigns.map(campaignOf),
-    };
-  };
+    Campaign.findOne({ _id: lead.campaignId, company_uuid: company }, { name: 1, members: 1, dialMethod: 1, timezone: 1, agentOwnedRecords: 1 }).lean();
 
   /* list */
   router.post(`${path}callbacks/list`, Auth, send(async (body, user) => {
     const company = clean(user.company_uuid);
     const me = whoAmI(user);
     const reach = reachOf(user.role);
-    const { Lead, Campaign } = await models(user);
-    const myCampaignIds = async () =>
-      me.user_uuid
-        ? (await Campaign.find({ company_uuid: company, 'members.user_uuid': me.user_uuid }, { _id: 1 }).lean()).map((c) => c._id)
-        : [];
-
-    /* One number's leads, whatever their status: what a stale reminder is
-       resolved with before it is booked back in. */
-    if (clean(body.phone)) {
-      const digits = phoneDigits(body.phone);
-      if (!digits) throw new Refusal(422, 'That number is too short to look up.');
-      const filter = { company_uuid: company, isDnc: { $ne: true }, contactNumber: { $regex: phonePattern(digits) } };
-      let elsewhere = 0;
-      if (reach !== 'company') {
-        const mine = await myCampaignIds();
-        elsewhere = await Lead.countDocuments({ ...filter, campaignId: { $nin: mine } });
-        filter.campaignId = { $in: mine };
-      }
-      const leads = await Lead.find(filter, LEAD_FIELDS)
-        .setOptions({ strictQuery: false })
-        .sort({ updatedAt: -1, _id: -1 })
-        .limit(PHONE_LIMIT)
-        .lean();
-      return listed(Campaign, leads, company, {
-        scope: 'phone', reach, me: { user_uuid: me.user_uuid, extension: me.extension }, elsewhere, truncated: leads.length >= PHONE_LIMIT,
-      });
-    }
-
     const scope = clean(body.scope).toLowerCase() === 'team' ? 'team' : 'mine';
     if (scope === 'team' && reach !== 'company') throw new Refusal(403, "Only owners and supervisors see the team's callbacks.");
-    const filter = scope === 'team'
-      ? { company_uuid: company, requestStatus: OPEN, isDnc: { $ne: true } }
-      : mineFilter(company, me, await myCampaignIds());
-    const leads = await Lead.find(filter, LEAD_FIELDS)
+    const { Lead, Campaign } = await models(user);
+    let filter;
+    if (scope === 'team') {
+      filter = { company_uuid: company, requestStatus: 'CALLBACK_SCHEDULED', isDnc: { $ne: true } };
+    } else {
+      const myCampaigns = me.user_uuid
+        ? await Campaign.find({ company_uuid: company, 'members.user_uuid': me.user_uuid }, { _id: 1 }).lean()
+        : [];
+      filter = mineFilter(company, me, myCampaigns.map((c) => c._id));
+    }
+    const leads = await Lead.find(filter, {
+      campaignId: 1, contactName: 1, contactNumber: 1, startExecutionDate: 1, ownerExtension: 1, assignedTo: 1,
+      callbackPassedBy: 1, callbackLastChange: 1, totalCallAttempts: 1, remainingCallAttempts: 1, notes: { $slice: -3 },
+      reservedTo: 1, reservationExpiresAt: 1, requestStatus: 1,
+    })
       /* callbackPassedBy is not in the lead schema; never let a strict query drop it. */
       .setOptions({ strictQuery: false })
       .sort({ startExecutionDate: 1, _id: 1 })
       .limit(LIST_LIMIT)
       .lean();
-    return listed(Campaign, leads, company, {
-      scope, reach, me: { user_uuid: me.user_uuid, extension: me.extension }, truncated: leads.length >= LIST_LIMIT,
-    });
+    const ids = Array.from(new Set(leads.map((l) => String(l.campaignId || '')).filter((x) => ObjectId.isValid(x))));
+    const campaigns = ids.length
+      ? await Campaign.find({ _id: { $in: ids.map((x) => new ObjectId(x)) }, company_uuid: company },
+        { name: 1, members: 1, dialMethod: 1, timezone: 1, agentOwnedRecords: 1 }).lean()
+      : [];
+    const byId = new Map(campaigns.map((c) => [String(c._id), c]));
+    const now = new Date();
+    return {
+      marker: MARK,
+      scope,
+      reach,
+      me: { user_uuid: me.user_uuid, extension: me.extension },
+      rows: leads.map((l) => rowOf(l, byId.get(String(l.campaignId || '')), now)),
+      campaigns: campaigns.map(campaignOf),
+      truncated: leads.length >= LIST_LIMIT,
+    };
   }));
 
   /* reschedule */
@@ -419,41 +299,35 @@ const register = (router, path, deps) => {
     const parsed = parseAt(body.at, now);
     if (parsed.error) throw new Refusal(422, parsed.error);
     const note = clean(body.note).slice(0, 500);
-    const { Lead, Campaign } = await models(user);
+    const { Lead } = await models(user);
     const lead = await loadLead(Lead, body.id, company);
-    const campaign = lead.requestStatus === OPEN ? null : await loadCampaign(Campaign, lead, company);
-    const { rebook } = mayChange(reachOf(user.role), lead, campaign, me);
-    let update;
-    if (rebook) {
-      /* A re-book from here is a "call me back": it is the caller's. */
-      const text = 'Booked back in for ' + parsed.at.toISOString() + ' by ' + me.name + (note ? ' - "' + note + '"' : '');
-      update = rebookUpdate(me, now, text, note);
-      Object.assign(update.$set, {
+    const refusal = refusalFor(reachOf(user.role), lead, me);
+    if (refusal) throw new Refusal(403, refusal);
+    const text = 'Moved to ' + parsed.at.toISOString() + ' by ' + me.name + (note ? ' - "' + note + '"' : '');
+    const update = {
+      $set: {
         startExecutionDate: parsed.at,
-        ownerExtension: me.extension || null,
-        assignedTo: me.user_uuid || null,
-        callbackPassedBy: null,
-      });
-    } else {
-      const text = 'Moved to ' + parsed.at.toISOString() + ' by ' + me.name + (note ? ' - "' + note + '"' : '');
-      update = {
-        $set: {
-          startExecutionDate: parsed.at,
-          reservedTo: null,
-          reservedAt: null,
-          reservationExpiresAt: null,
-          dialerHeldReason: null,
-          callbackLastChange: { at: now, by: me.user_uuid, byName: me.name, action: 'moved', text },
-        },
+        reservedTo: null,
+        reservedAt: null,
+        reservationExpiresAt: null,
+        dialerHeldReason: null,
+        callbackLastChange: { at: now, by: me.user_uuid, byName: me.name, action: 'moved', text },
+      },
+    };
+    if (note) {
+      update.$push = {
+        notes: { note: 'Callback moved: ' + note, name: me.name, extension: me.extension || '-', user_uuid: me.user_uuid || '-', source: 'LEAD', createdAt: now },
       };
-      if (note) {
-        update.$push = {
-          notes: { note: 'Callback moved: ' + note, name: me.name, extension: me.extension || '-', user_uuid: me.user_uuid || '-', source: 'LEAD', createdAt: now },
-        };
-      }
     }
-    await write(Lead, lead, company, me, now, update);
-    return { id: String(lead._id), at: parsed.at.toISOString(), rebooked: rebook };
+    const result = await Lead.updateOne(
+      { _id: lead._id, company_uuid: company, requestStatus: 'CALLBACK_SCHEDULED', ...notHeldByOthers(me.user_uuid, now) },
+      update,
+      { strict: false },
+    );
+    if (!result || !result.matchedCount) {
+      throw new Refusal(409, 'Somebody has this contact on screen right now, or it was just called. Try again in a minute.');
+    }
+    return { id: String(lead._id), at: parsed.at.toISOString() };
   }));
 
   /* pass on */
@@ -463,49 +337,38 @@ const register = (router, path, deps) => {
     const now = new Date();
     const { Lead, Campaign } = await models(user);
     const lead = await loadLead(Lead, body.id, company);
+    const refusal = refusalFor(reachOf(user.role), lead, me);
+    if (refusal) throw new Refusal(403, refusal);
     const campaign = await loadCampaign(Campaign, lead, company);
-    const { rebook } = mayChange(reachOf(user.role), lead, campaign, me);
     if (!campaign) throw new Refusal(404, 'The campaign this callback belongs to is gone.');
-    const target = passTarget(body.to, campaign, lead, rebook);
+    const target = passTarget(body.to, campaign, lead);
     if (target.error) throw new Refusal(422, target.error);
-    const who = target.team ? 'the ' + (clean(campaign.name) || 'campaign') + ' team' : target.name;
-    const owner = {
+    const text = target.team
+      ? 'Passed to the ' + (clean(campaign.name) || 'campaign') + ' team by ' + me.name
+      : 'Given to ' + target.name + ' by ' + me.name;
+    const set = {
       ownerExtension: target.extension,
       callbackPassedBy: me.user_uuid || null,
-      ...(target.team ? {} : { assignedTo: target.user_uuid }),
+      reservedTo: null,
+      reservedAt: null,
+      reservationExpiresAt: null,
+      callbackLastChange: { at: now, by: me.user_uuid, byName: me.name, action: target.team ? 'team' : 'given', text },
     };
-    let update;
-    if (rebook) {
-      /* Its old time stands if it is still ahead; otherwise it is due now. */
-      const at = lead.startExecutionDate && new Date(lead.startExecutionDate).getTime() > now.getTime()
-        ? new Date(lead.startExecutionDate)
-        : now;
-      update = rebookUpdate(me, now, 'Booked back in for ' + who + ' by ' + me.name, '');
-      Object.assign(update.$set, owner, { startExecutionDate: at });
-    } else {
-      const text = target.team ? 'Passed to ' + who + ' by ' + me.name : 'Given to ' + who + ' by ' + me.name;
-      update = {
-        $set: {
-          ...owner,
-          reservedTo: null,
-          reservedAt: null,
-          reservationExpiresAt: null,
-          callbackLastChange: { at: now, by: me.user_uuid, byName: me.name, action: target.team ? 'team' : 'given', text },
-        },
-      };
+    if (!target.team) set.assignedTo = target.user_uuid;
+    const result = await Lead.updateOne(
+      { _id: lead._id, company_uuid: company, requestStatus: 'CALLBACK_SCHEDULED', ...notHeldByOthers(me.user_uuid, now) },
+      { $set: set },
+      { strict: false },
+    );
+    if (!result || !result.matchedCount) {
+      throw new Refusal(409, 'Somebody has this contact on screen right now, or it was just called. Try again in a minute.');
     }
-    await write(Lead, lead, company, me, now, update);
-    return { id: String(lead._id), to: target.team ? 'TEAM' : target.user_uuid, extension: target.extension, name: target.name, rebooked: rebook };
+    return { id: String(lead._id), to: target.team ? 'TEAM' : target.user_uuid, extension: target.extension, name: target.name };
   }));
 };
 
 module.exports = {
   MARK,
-  VERSION,
-  phoneDigits,
-  phonePattern,
-  rebookRefusal,
-  rebookUpdate,
   MAX_AHEAD_MS,
   reachOf,
   relationOf,

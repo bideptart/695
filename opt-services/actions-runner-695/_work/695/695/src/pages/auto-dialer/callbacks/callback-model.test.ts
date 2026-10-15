@@ -140,22 +140,3 @@ describe('My callbacks rows', () => {
     expect(lastChangeWords(rows[0], NOW)).toBe('Given to Vivek Gupta by Kamran Ansari');
   });
 });
-
-describe('re-booking words', () => {
-  it('names where a lead stands and the re-book change', async () => {
-    const { leadStatusWords, campaignNotRunningWords } = await import('./callback-model');
-    expect(leadStatusWords('ATTEMPT_LIMIT_EXHAUSTED')).toBe('Out of attempts');
-    expect(leadStatusWords('COMPLETED')).toBe('Finished');
-    expect(campaignNotRunningWords({ ...list([]).campaigns[0], campaignStatus: 'COMPLETED' })).toBe(
-      'Renewals Q4 has finished: the dialler offers it only once a supervisor starts the campaign again.',
-    );
-    expect(campaignNotRunningWords({ ...list([]).campaigns[0], campaignStatus: 'PROCESSING' })).toBe('');
-    const rows = mergeCallbacks(
-      [],
-      list([lead({ lastChange: { at: null, by: 'u-ka', byName: 'Kamran Ansari', action: 'rebooked', text: null } })]),
-      ME,
-      NOW,
-    );
-    expect(lastChangeWords(rows[0], NOW)).toBe('Booked back into the dialler by Kamran Ansari');
-  });
-});

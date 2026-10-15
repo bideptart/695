@@ -212,34 +212,6 @@ const NOTE = { note: 'Script answers — Renewal interest: Yes', name: 'Ada', ex
     assert.equal('note' in r.sent[r.sent.length - 1].body, false);
     passed += 1;
   }
-  {
-    /* Call scripts › Answers: tallies made against the script's questions. */
-    const am = require('./answers-model.build.cjs');
-    const script = { script: toStoredScript(exampleQuestionScript()) };
-    const qs = questionScriptOf(script);
-    const row = (answers, service = { id: 'c1', name: 'Renewals', type: 'PROGRESSIVE' }) => ({ id: String(Math.random()), at: '2026-10-13T10:45:53.000Z', service, agent: {}, answers });
-    const rows = [
-      row({ renewal_interest: 'Yes', start_date: '2026-10-20' }),
-      row({ renewal_interest: 'No', start_date: '2026-10-14' }),
-      row({ renewal_interest: 'Yes', old_question: 'kept' }, { id: 'q1', name: 'Renewals', type: 'QUEUE' }),
-    ];
-    const questions = am.withExtraKeys(am.questionsOf(script, qs), rows);
-    assert.ok(questions.find((q) => q.key === 'old_question' && !q.inScript));
-    const renewal = am.tallyOf(questions.find((q) => q.key === 'renewal_interest'), rows);
-    assert.equal(renewal.answered, 3);
-    assert.deepEqual(renewal.options.map((o) => [o.value, o.count]), [['Yes', 2], ['Maybe', 0], ['No', 1]]);
-    const dates = am.tallyOf(questions.find((q) => q.key === 'start_date'), rows);
-    assert.deepEqual(dates.dates, { first: '2026-10-14', last: '2026-10-20' });
-    const nums = am.tallyOf({ key: 'n', label: 'N', kind: 'number', options: [], inScript: true }, [row({ n: 2 }), row({ n: 5 }), row({})]);
-    assert.deepEqual(nums.number, { min: 2, max: 5, avg: 3.5 });
-    /* A campaign's calls include the ones wrapped up through its queue. */
-    assert.equal(am.forCampaign(rows, { _id: 'c1', queue: 'q1', name: 'Renewals' }).length, 3);
-    assert.equal(am.forCampaign(rows, { _id: 'zz', name: 'Other' }).length, 0);
-    assert.equal(am.isMissingRoute({ response: { status: 404 } }), true);
-    const csv = am.csvRows(rows.slice(0, 1), questions, () => 'when');
-    assert.equal(csv[0][3], 'Renewals');
-    passed += 1;
-  }
   assert.equal(saveLib.answersNoteText({ renewal_interest: 'Yes', csat: 4 }, [{ key: 'csat', label: 'CSAT' }]), 'Script answers — CSAT: 4; Renewal interest: Yes');
   passed += 1;
   console.log(`question scripts: ${passed} checks passed`);

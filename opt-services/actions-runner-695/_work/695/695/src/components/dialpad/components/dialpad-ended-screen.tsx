@@ -1,7 +1,6 @@
 import type { DialpadSession } from '@/context/dialpad-context';
 import { isServerDialed } from '@/lib/campaign-dial-mode';
-import { sipContactField, automaticAvailabilityRefresh } from '@/lib/ring-contact-payload';
-import { campaignLeadOfSession, sessionPartyNumber } from '../campaign-lead-identity';
+import { sipContactField, AUTOMATIC_AVAILABILITY_REFRESH } from '@/lib/ring-contact-payload';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
@@ -9,6 +8,7 @@ import { useUser } from '@/hooks/use-user';
 import {
   addDispositionInLeadContatc,
   createEventAndTask,
+  makeCallQueueAvailable,
   saveNoteInLeadContact,
   // queueDisposition,
 } from '@/services/api';
@@ -35,7 +35,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import DialpadCountdownRingTimer from './dialpad-countdown-ring-timer';
 import { holdsForLabel, systemOutcomeOnTimeout, wrapupVerdict } from '@/lib/wrapup-rule';
 import {
-  refreshAvailabilityOnce,
   sessionDispositions,
   tickedDisposition,
   useDispositionSave,
@@ -166,7 +165,7 @@ const DialpadEndedScreen = ({
     answerProblems,
     callbackProblem,
   } = useDispositionSave();
-  const { setDuty, canChangeOwn: canChangeOwnDuty, mine: myDuty } = useAgentDuty();
+  const { setDuty, canChangeOwn: canChangeOwnDuty } = useAgentDuty();
   const { reasons: breakReasons } = useBreakReasons();
   const { socketEventsManager } = useSocketEvents();
   const { user } = useUser();
@@ -365,20 +364,19 @@ const DialpadEndedScreen = ({
   const wrapupNoteFieldId = `wrapup-note-${String(session?.id || 'call')}`;
 
   /* Who was spoken to, and on whose behalf: the header line of the panel. */
-  /* On a call the dialler put through, the session's remote party is the
-     campaign's own number; the lead is read off the call instead
-     (campaign-lead-identity.ts). The do-not-call button below acts on this
-     number, so it must be the customer's, never the campaign's. */
-  const wrapupLead = campaignLeadOfSession(session);
   const wrapupContactName =
     String(
-      wrapupLead.name ||
       session?.liveCallData?.contact_name ||
         `${session?.contactInfo?.name?.first || ''} ${session?.contactInfo?.name?.last || ''}`.trim() ||
         session?.remoteName ||
         '',
     ).trim() || 'This contact';
-  const wrapupContactNumber = sessionPartyNumber(session);
+  const wrapupContactNumber = String(
+    getHeaderFirstValueFromSessionHeaders(session?.headers, 'x-originalnumber') ||
+      session?.remoteNumber ||
+      session?.liveCallData?.called_number ||
+      '',
+  ).trim();
   const wrapupServiceName = String(
     (shouldForceCampaignFromHeader || !isQueueCallFromSession
       ? session?.campaignMetaData?.response?.name || session?.liveCallData?.campaign_name
@@ -474,7 +472,12 @@ const DialpadEndedScreen = ({
       const contactName = String(
         session?.liveCallData?.contact_name || session?.remoteName || '',
       ).trim();
-      const contactNumber = sessionPartyNumber(session);
+      const contactNumber = String(
+        getHeaderFirstValue('x-originalnumber') ||
+          session?.remoteNumber ||
+          session?.liveCallData?.called_number ||
+          '',
+      ).trim();
       const campaignId = String(
         session?.campaignMetaData?.id || session?.liveCallData?.forward_value || '',
       ).trim();
@@ -559,14 +562,11 @@ const DialpadEndedScreen = ({
         );
 
         try {
-          const availabilityResponse = await refreshAvailabilityOnce(
-            `campaign:${String(session?.id || '')}:${normalizedCampaignId}`,
-            {
-              campaign_uuid: normalizedCampaignId,
-              ...automaticAvailabilityRefresh(myDuty),
-              ...sipContactField(sipContact),
-            },
-          );
+          const availabilityResponse = await makeCallQueueAvailable({
+            campaign_uuid: normalizedCampaignId,
+            ...AUTOMATIC_AVAILABILITY_REFRESH,
+            ...sipContactField(sipContact),
+          });
           console.log('makeCallQueueAvailable response:', availabilityResponse);
         } catch (error) {
           console.error('makeCallQueueAvailable failed for predictive campaign:', error);
@@ -616,9 +616,9 @@ const DialpadEndedScreen = ({
     wrapupAvailabilityCallRef.current = callKey;
 
     try {
-      await refreshAvailabilityOnce(`queue:${sessionId}:${queueId}`, {
+      await makeCallQueueAvailable({
         queue_uuid: queueId,
-        ...automaticAvailabilityRefresh(myDuty),
+        ...AUTOMATIC_AVAILABILITY_REFRESH,
       });
       clearAllSessions();
     } catch (error) {
@@ -1891,10 +1891,7 @@ const DialpadEndedScreen = ({
             </>
           ) : null}
 
-          {/* The campaign call screen's wrap-up ends with its own Done and
-              "Save and go on break"; the plain phone's Clear / Close bars
-              under it read as a second, conflicting way out (13 Oct 2026). */}
-          {!isCampaignCallFromSession && !(fullPage && shouldShowWrapupPanel) ? (
+          {!isCampaignCallFromSession ? (
             <button
               type="button"
               onClick={clearAllSessions}
@@ -1905,7 +1902,7 @@ const DialpadEndedScreen = ({
             </button>
           ) : null}
 
-          {shouldShowCloseButton && !(fullPage && shouldShowWrapupPanel) ? (
+          {shouldShowCloseButton ? (
             <button
               type="button"
               onClick={onClose}
