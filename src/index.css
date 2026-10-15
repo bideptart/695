@@ -1126,15 +1126,15 @@
     }
   }
 
-  /* The Phone page's call controls sit on a near-black panel. The disabled
-     rule above paints buttons light grey, which on that panel read as a lit
-     white tile - the opposite of disabled. Same layer and more specific, so
+  /* The Phone page's call controls sit on their own light panel (dark until
+     15 Oct 2026). The disabled rule above would paint them its own grey; keep
+     a disabled tile the panel's tile, faded. Same layer and more specific, so
      it wins. */
   .mcm-console.pc-redesign .console-live-bar-actions button:disabled {
-    background-color: #1b1b1f !important;
-    border: 1px solid #26262c !important;
-    color: #e5e7eb !important;
-    opacity: 0.4 !important;
+    background-color: var(--surface-2) !important;
+    border: 1px solid var(--pc-edge) !important;
+    color: var(--ink-3) !important;
+    opacity: 0.5 !important;
   }
   .mcm-console.pc-redesign .pc-merge:disabled,
   .mcm-console.pc-redesign .pc-leg .console-live-leg-actions button:disabled,
