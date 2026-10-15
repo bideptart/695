@@ -301,6 +301,46 @@ try {
   ]);
   copyFileSync(join(root, 'tests', 'question-script-test.cjs'), join(tests, 'question-script-test.cjs'));
   run(process.execPath, [join(tests, 'question-script-test.cjs')]);
+  /* ---- portal security (feature/portal-security) ---------------------------
+     One block of its own, so it merges beside other people's additions. Each
+     rule is bundled fresh from src/ and run against its test:
+       request-error-redaction  a failed request is handed on without the
+                                session token or the body that was sent
+       sign-out-storage         what a browser keeps when somebody signs out,
+                                and that everything else is forgotten
+       included-number          giving a person a number from People: whether
+                                the seat has its included number, and what is
+                                said to each person when the server refuses
+       session-end              the clean-up that runs when a session ends:
+                                every step, whatever the one before it did
+       chat-drafts              an unsent chat message is kept under the
+                                person as well as the conversation
+       payment-gate             a stale payment flag does not hold a paid
+                                account, and nothing lets an unpaid one through */
+  for (const name of ['request-error-redaction', 'sign-out-storage', 'included-number', 'session-end', 'chat-drafts', 'payment-gate']) {
+    run(join(root, 'node_modules/.bin/esbuild'), [
+      `src/lib/${name}.ts`, '--bundle', '--platform=node', '--format=cjs', '--log-level=warning',
+      '--alias:@=./src', `--outfile=${join(tests, `${name}.build.cjs`)}`,
+    ]);
+    copyFileSync(join(root, 'tests', `${name}-test.cjs`), join(tests, `${name}-test.cjs`));
+    run(process.execPath, [join(tests, `${name}-test.cjs`)]);
+  }
+  /* Every CSV the portal writes goes through the spreadsheet guard: the rule,
+     and a walk over src/ for a writer that does not use it. */
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/lib/csv-download.ts', '--bundle', '--platform=node', '--format=cjs', '--log-level=warning',
+    `--outfile=${join(tests, 'csv-download.build.cjs')}`,
+  ]);
+  copyFileSync(join(root, 'tests', 'csv-guard-test.cjs'), join(tests, 'csv-guard-test.cjs'));
+  run(process.execPath, [join(tests, 'csv-guard-test.cjs')]);
+  /* No console line under src/ is handed a whole API response or error: each
+     carries the request it came from, and with it the session token. */
+  run(process.execPath, [join(root, 'tests/console-safety-test.cjs')]);
+  /* The routes the third-round server retired are called from nowhere, and
+     the sign-out route is only ever sent the caller's own id. Reads src/ from
+     the repository, like the pricing-page runner above. */
+  run(process.execPath, [join(root, 'tests/retired-routes-test.cjs')]);
+  /* ---- end of portal security ---------------------------------------------- */
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);

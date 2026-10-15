@@ -43,7 +43,6 @@ const Create10DLCBrand = ({ setDrawerState }: any) => {
     resolver: yupResolver(activeSchema),
     mode: 'onChange',
   });
-  console.log({ object: formMethods.watch(), errors: formMethods.formState.errors });
 
   const { mutate, isPending } = useMutation({
     mutationFn: brandCreate,

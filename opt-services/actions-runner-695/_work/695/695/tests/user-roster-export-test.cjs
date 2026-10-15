@@ -49,18 +49,25 @@ is('a number becomes text', escapeCell(1001), '"1001"');
    spreadsheet itself puts there when you type one, so the cell reads back as
    the text somebody actually typed. */
 is('an equals sign is defused', escapeCell('=1+1'), `"'=1+1"`);
-is('a plus is defused', escapeCell('+44 7700 900001'), `"'+44 7700 900001"`);
-is('a minus is defused', escapeCell('-5'), `"'-5"`);
+is('a plus is defused', escapeCell('+44+cmd'), `"'+44+cmd"`);
+is('a minus is defused', escapeCell('-5+cmd'), `"'-5+cmd"`);
 is('an at sign is defused', escapeCell('@SUM(A1)'), `"'@SUM(A1)"`);
+/* A cell that is ONLY a phone number or ONLY a signed figure cannot call
+   anything, and an apostrophe in front of it shows in the spreadsheet and
+   breaks the file when it is imported again - so those two are left alone. */
+is('a phone number is written as it is', escapeCell('+44 7700 900001'), '"+44 7700 900001"');
+is('a signed figure is written as it is', escapeCell('-5'), '"-5"');
+is('a phone number with anything else in it is defused', escapeCell('+44 (7700) 900001'), `"'+44 (7700) 900001"`);
 /* An email address contains an at sign but does not start with one. Defusing it
    would put an apostrophe in front of every address in the file. */
 is('an email address is left alone', escapeCell('a@b.com'), '"a@b.com"');
 
 /* A joined list is defused on the same rule as any other value — a cell of
-   numbers beginning "+44…" is exactly the case a spreadsheet tries to add up. */
+   two numbers, "+441 +442", is exactly the case a spreadsheet tries to add up.
+   One number on its own is only a phone number, and is left alone. */
 is('a list is joined with spaces', escapeCell(['+441', '+442']), `"'+441 +442"`);
 is('an empty list is an empty cell', escapeCell([]), '""');
-is('blanks are dropped from a list', escapeCell(['+441', '', null]), `"'+441"`);
+is('blanks are dropped from a list', escapeCell(['+441', '', null]), '"+441"');
 is('a list that needs no defusing gets none', escapeCell(['Sales', 'Ops']), '"Sales Ops"');
 
 /* ---- reading a person ------------------------------------------------ */

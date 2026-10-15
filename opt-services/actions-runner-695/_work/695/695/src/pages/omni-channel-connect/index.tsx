@@ -43,7 +43,6 @@ const OmniChannelConnect: React.FC = () => {
 
   // Handle automatic callback request if code & state exist in URL query params
   useEffect(() => {
-    console.log(code, 'state', state, 'effectiveTenantId', effectiveTenantId);
 
     if (code && state && !calledRef.current) {
       calledRef.current = true;
@@ -67,7 +66,6 @@ const OmniChannelConnect: React.FC = () => {
             response?.data?.channel ||
             response?.data?.result?.channel ||
             searchParams.get('channel');
-          console.log(resChannel, 'resChannel', response?.data);
 
           setCallbackChannel(resChannel);
 

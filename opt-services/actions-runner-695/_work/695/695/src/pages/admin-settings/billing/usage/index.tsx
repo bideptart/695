@@ -67,6 +67,7 @@ import {
   type UsageRow,
 } from '@/lib/billing-usage';
 import { CALL_HISTORY_PATH, DESTINATIONS_PATH } from '../billing-sections';
+import { csvQuoted } from '@/lib/csv-download';
 
 /* Enough rows to cover a month of ordinary calling without making somebody wait
    on twenty-five round trips for a page they are only glancing at. */
@@ -395,7 +396,9 @@ const Usage = () => {
       groups.forEach((g) =>
         lines.push(
           [
-            `"${g.label.replace(/"/g, '""')}"`,
+            /* a person's name or a destination: through the spreadsheet
+               guard (lib/csv-download.ts) */
+            csvQuoted(g.label),
             type,
             g.amount.toFixed(2),
             g.calls,

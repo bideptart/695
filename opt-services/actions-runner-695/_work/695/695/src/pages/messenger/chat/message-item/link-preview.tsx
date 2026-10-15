@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
+import { errorText } from '@/lib/request-error-redaction';
 
 const LinkPreview = ({ url }: { url: string }) => {
   const [preview, setPreview] = useState<any>(null);
@@ -52,7 +53,7 @@ const LinkPreview = ({ url }: { url: string }) => {
 
         if (isMounted) setPreview(fallbackMeta);
       } catch (error) {
-        console.error('Link preview error:', error);
+        console.error('Link preview error:', errorText(error));
         if (isMounted) setPreview(fallbackMeta);
       } finally {
         if (isMounted) setIsLoading(false);

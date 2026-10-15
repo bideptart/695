@@ -1,1 +1,0 @@
-import{a as i,lv as r}from"./index-M9HFT4oH.js";const t=["userInfo"],u=e=>{var s,a;return(a=(s=e==null?void 0:e.data)==null?void 0:s.data)==null?void 0:a.result},o=()=>i({queryKey:t,queryFn:r,select:u,staleTime:6e4}),U=e=>{e!=null&&e.invalidateQueries&&(e.invalidateQueries({queryKey:t}),e.invalidateQueries({queryKey:["getUsersDetails"]}))};export{t as U,U as i,o as u};
