@@ -11,6 +11,7 @@ import {
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { deleteEventAndTask, meetingDelete } from '@/services/api';
 import { handleAlert } from '@/lib/utils';
+import { errorText } from '@/lib/request-error-redaction';
 
 const DeleteMessageItem = ({
   msgObj,
@@ -46,7 +47,7 @@ const DeleteMessageItem = ({
       handleDeleteMessage(msgObj, chatId);
       handleClose();
     } catch (error) {
-      console.error('Error in deleteMessageHandler:', error);
+      console.error('Error in deleteMessageHandler:', errorText(error));
       handleAlert({ type: 'error', text: 'Failed to delete message. Please try again.' });
     } finally {
       setIsLoading(false);

@@ -44,6 +44,7 @@ import {
 } from 'lucide-react';
 import AgentDetailsModal from '@/pages/auto-dialer/campaign/modal/agent-details-modal';
 import { defaultKindForLocation, isLeadKind } from '@/lib/contact-kind';
+import { errorText } from '@/lib/request-error-redaction';
 const extractUpdatedByName = (
   updatedByIds: string | string[] | undefined,
   userId: string,
@@ -407,7 +408,7 @@ const AllNewContactsList: FC<any> = ({
       }
     },
     onError: (error: any) => {
-      console.log(error, 'errorerror');
+      console.log(errorText(error), 'errorerror');
       toast.error(error?.response?.data?.message || 'Failed to update contact tag');
     },
   });

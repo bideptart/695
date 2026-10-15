@@ -37,7 +37,9 @@ const LocalTrackLayout = ({
     if (desktopVideoTrack) {
       try {
         video.srcObject = desktopVideoTrack?.stream;
-        video.play().catch((err: any) => console.log('Desktop video play error:', err));
+        video.play().catch((err: any) => {
+        console.log('Desktop video play error:', err);
+      });
       } catch (err) {
         console.log('Local Video Container', err);
       }
@@ -56,7 +58,9 @@ const LocalTrackLayout = ({
       try {
         if (localVideoTrack?.stream) {
           video.srcObject = localVideoTrack?.stream;
-          video.play().catch((err: any) => console.log('Local video play error:', err));
+          video.play().catch((err: any) => {
+        console.log('Local video play error:', err);
+      });
         } else if (localVideoTrack?.attach) {
           // If localVideoTrack exists but no stream, try to attach it directly
           localVideoTrack.attach(video);

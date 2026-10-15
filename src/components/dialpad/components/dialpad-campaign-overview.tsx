@@ -55,6 +55,7 @@ import { emitWithAck } from '@/lib/socket-ack';
 import { nextOfferDelayMs, resolveCampaignTimer } from '@/lib/campaign-timers';
 import { useCampaignTimers } from '@/hooks/use-campaign-timers';
 import { previewSkipReason, type PreviewEndReason } from '@/lib/preview-event-reason';
+import { errorText } from '@/lib/request-error-redaction';
 type DialpadScreenState = 'idle' | 'ringing' | 'connected' | 'ended';
 
 type DialpadCampaignOverviewProps = {
@@ -1214,12 +1215,11 @@ const DialpadCampaignOverview = ({
           }));
           return;
         }
-        console.log('campaign-system-events response:', res);
       },
     );
 
     try {
-      const availabilityResponse = await makeCallQueueAvailable({
+      await makeCallQueueAvailable({
         campaign_uuid: resolvedCampaignId,
         status: 'Available',
         state: 'Waiting',
@@ -1228,9 +1228,8 @@ const DialpadCampaignOverview = ({
            omitted rather than sent empty. */
         ...sipContactField(sipContact),
       });
-      console.log('makeCallQueueAvailable response:', availabilityResponse);
     } catch (error) {
-      console.error('makeCallQueueAvailable failed for predictive campaign:', error);
+      console.error('makeCallQueueAvailable failed for predictive campaign:', errorText(error));
     }
   }, [
     activeCampaign?.queue,

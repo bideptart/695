@@ -132,7 +132,9 @@ const LightBoxPreview = ({
   const togglePlay = () => {
     if (!videoRef.current) return;
     if (videoRef.current.paused) {
-      videoRef.current.play().catch((err) => console.log('Video play interrupted:', err));
+      videoRef.current.play().catch((err) => {
+        console.log('Video play interrupted:', err);
+      });
     } else {
       videoRef.current.pause();
     }

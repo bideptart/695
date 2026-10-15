@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { useUser } from '@/hooks/use-user';
 import { handleAlert } from '@/lib/utils';
 import { deviceSecurityList, logout } from '@/services/api';
+import { ownLogoutBody, type OwnLogoutKind } from '@/lib/sign-out';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import type { AxiosResponse } from 'axios';
 import {
@@ -155,11 +156,13 @@ const Security = () => {
      own account — so this page shows you your own devices whatever your role. */
   const currentUserUuid = `${user?.uuid || user?.user_info?.uuid || ''}`.trim();
 
+  /* Until it is known who is signed in, no device is theirs: showing the
+     whole list in the meantime showed an administrator other people's. */
   const ownDevices = useMemo(
     () =>
       currentUserUuid
         ? loggedInUsers.filter((item: any) => `${item?.user_uuid || ''}`.trim() === currentUserUuid)
-        : loggedInUsers,
+        : [],
     [loggedInUsers, currentUserUuid],
   );
 
@@ -184,24 +187,19 @@ const Security = () => {
     },
   });
 
-  const logoutDevice = (type: string = 'single', item: any) => {
-    const payload = {
-      type,
-      device_securities: item?.uuid ? [item?.uuid] : [],
-      user_uuid: item?.user_uuid || currentUserUuid,
-    };
+  /* `POST /api/logout` is about the caller's own sessions. The person it
+     names is always the one signed in - never whoever a pressed row belongs
+     to - and a row that is somebody else's is not sent at all
+     (lib/sign-out.ts: ownLogoutBody). */
+  const logoutDevice = (type: OwnLogoutKind = 'single', item?: any) => {
+    const payload = ownLogoutBody(type, user, item);
+    if (!payload) return;
     logoutMutate(payload);
   };
 
-  const handleLogoutAll = () => {
-    if (!currentUserUuid) return;
-    logoutDevice('all', { user_uuid: currentUserUuid });
-  };
+  const handleLogoutAll = () => logoutDevice('all');
 
-  const handleLogoutExcept = () => {
-    if (!currentUserUuid) return;
-    logoutDevice('except_himself', { user_uuid: currentUserUuid });
-  };
+  const handleLogoutExcept = () => logoutDevice('except_himself');
 
   /* ---- Security checkup: only what the server has told us ---- */
   const trustedData = trusted.data?.kind === 'ok' ? trusted.data.list : null;

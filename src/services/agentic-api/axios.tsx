@@ -1,5 +1,7 @@
 import { getEnv, handleAlert, SESSION_NAME } from '@/lib/utils';
 import axios, { AxiosError, AxiosRequestConfig } from 'axios';
+import { redactRequestError, redactRequestRecord } from '@/lib/request-error-redaction';
+import { tabIsCutOff } from '@/lib/session-end';
 
 export interface CustomAgenticAxiosRequestConfig extends AxiosRequestConfig {
   hideToastOnError?: boolean;
@@ -21,6 +23,13 @@ agenticApiClient.interceptors.request.use(
   (config) => {
     config.headers = config.headers ?? {};
 
+    /* As the other two clients (lib/session-end.ts: tabIsCutOff). */
+    if (tabIsCutOff()) {
+      return Promise.reject(
+        Object.assign(new Error('Session ended; request not sent'), { sessionTerminated: true }),
+      );
+    }
+
     const accessToken = localStorage.getItem(SESSION_NAME) || '';
     if (accessToken) {
       config.headers['Authorization'] = `Bearer ${accessToken}`;
@@ -36,8 +45,12 @@ agenticApiClient.interceptors.request.use(
   (error) => Promise.reject(error),
 );
 
+/* Every answer and every failure is handed on without the request's token or
+   body in it, as the other two clients do (lib/request-error-redaction.ts):
+   this one carries the same session token, and was the one client that did
+   not. */
 agenticApiClient.interceptors.response.use(
-  (response) => response,
+  (response) => redactRequestRecord(response),
   (error: AxiosError) => {
     const config = error.config as CustomAgenticAxiosRequestConfig | undefined;
 
@@ -57,6 +70,6 @@ agenticApiClient.interceptors.response.use(
       }
     }
 
-    return Promise.reject(error);
+    return Promise.reject(redactRequestError(error));
   },
 );
