@@ -1087,6 +1087,53 @@
   color: #e5e7eb;
 }
 
+/* ---- outgoing (Calling…): the page's own light card, not the dark one ------
+   15 Oct 2026, owner's request: the dark card looked out of the Phone page's
+   theme while a call is being placed. Same tokens as the live-call card, so
+   dark mode and the brand accent still apply. The incoming card is unchanged. */
+.mcm-console.pc-redesign .pc-ring.dialing {
+  border: 1px solid var(--pc-edge);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--pc-shadow-lg);
+}
+.mcm-console.pc-redesign .pc-ring.dialing .pc-ring-head {
+  color: var(--accent);
+}
+.mcm-console.pc-redesign .pc-ring.dialing .caller {
+  border-bottom-color: var(--pc-edge);
+}
+.mcm-console.pc-redesign .pc-ring.dialing .caller-av {
+  border-color: var(--accent-edge);
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+}
+.mcm-console.pc-redesign .pc-ring.dialing .caller-name {
+  color: var(--ink);
+}
+.mcm-console.pc-redesign .pc-ring.dialing .caller-num {
+  color: var(--ink-3);
+}
+.mcm-console.pc-redesign .pc-ring.dialing .popcell,
+.mcm-console.pc-redesign .pc-ring.dialing .popcell:last-child {
+  border-color: var(--pc-edge);
+  background: var(--surface-2);
+}
+.mcm-console.pc-redesign .pc-ring.dialing .popcell .k {
+  color: var(--ink-4);
+}
+.mcm-console.pc-redesign .pc-ring.dialing .popcell .v {
+  color: var(--ink);
+}
+.mcm-console.pc-redesign .pc-ring.dialing .btn.ghost {
+  border-color: var(--pc-edge);
+  background: var(--surface);
+  color: var(--ink-2);
+}
+.mcm-console.pc-redesign .pc-ring.dialing .btn.ghost:hover {
+  background: var(--pc-wash);
+}
+
 /* ---- parked calls (parked-calls-strip.tsx) --------------------------------- */
 .mcm-console.pc-redesign .pc-parked {
   flex: none;
