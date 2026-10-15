@@ -71,6 +71,12 @@
 #   bash server/services-104/apply-campaign-delivery.sh --rollback esl  # one part
 #
 # Rollback order and other patches:
+#   - MCM_CAMPAIGN_TARGETED_V1 (apply-campaign-targeted.sh, 15 Oct) builds on
+#     this: for an actual campaign caller it narrows "every member in the
+#     first ring" to ONE agent - the one the dialler held for the lead. Roll
+#     it back before this script's --rollback (either order works on the
+#     queue file; without this script's queue part the dialler's /deliverable
+#     check is gone).
 #   - Each part's --rollback takes out exactly its own edit (patcher
 #     --revert); only if that is impossible does it restore this script's
 #     backup, refusing when that would drop a later patch.

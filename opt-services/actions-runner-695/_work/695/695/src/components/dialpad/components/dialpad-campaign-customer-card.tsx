@@ -26,6 +26,8 @@ type DialpadCampaignCustomerCardProps = {
   campaignName?: string;
   /* The lead's call is up: the stored row still says "waiting to be called". */
   inCall?: boolean;
+  /* The customer rang the campaign: their status reads "Called in". */
+  inbound?: boolean;
 };
 
 const DialpadCampaignCustomerCard = ({
@@ -35,6 +37,7 @@ const DialpadCampaignCustomerCard = ({
   contactNumber,
   campaignName = '',
   inCall = false,
+  inbound = false,
 }: DialpadCampaignCustomerCardProps) => {
   const leadRecord: Record<string, any> = lead || {};
   const leftAttempts = Number(leadRecord?.remainingCallAttempts);
@@ -161,7 +164,7 @@ const DialpadCampaignCustomerCard = ({
             "waiting to be called" (it was read before the call); the
             card says what is true now. */}
         <DialpadCampaignLeadDetails
-          lead={inCall ? { ...leadRecord, requestStatus: 'IN_PROCESS' } : leadRecord}
+          lead={inCall ? { ...leadRecord, requestStatus: inbound ? 'CALLED_IN' : 'IN_PROCESS' } : leadRecord}
           activeSession={null}
           contact={contact}
         />

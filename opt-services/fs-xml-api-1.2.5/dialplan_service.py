@@ -5299,13 +5299,158 @@ def geographic_route(forward_actions, caller_number):
         return None
 
 
+# ---------------------------------------------------------------------------
+# MCM_INBOUND_CAMPAIGN_V1 (15 Oct 2026): calls from customers reach the
+# campaign that owns them. Rules and headers: inbound_campaign.py.
+# ---------------------------------------------------------------------------
+import inbound_campaign as _mcm_ic  # MCM_INBOUND_CAMPAIGN_V1
+
+_MCM_IC_FALLBACK_DEST = _mcm_ic.FALLBACK_DEST
+_MCM_IC_QAS_URL = os.environ.get("QUEUE_AGENT_SERVICE_URL", "http://127.0.0.1:9006").rstrip("/")
+
+
+def _mcm_ic_queues():
+    from queue_media import _queues_collection
+    return _queues_collection()
+
+
+def _mcm_ic_number_rule(did_row, dest):
+    """The dialled number's rule as it stands now (a stopped campaign has
+    already given the number back)."""
+    forward_actions = did_row.get("forward_call_actions")
+    if isinstance(forward_actions, str):
+        try:
+            forward_actions = json.loads(forward_actions)
+        except Exception:
+            forward_actions = {}
+    rule = _as_object(_as_object(_as_object(forward_actions).get("call_handling")).get("business_hours"))
+    return campaign_routing_in_force(rule, dest)
+
+
+def _mcm_ic_deliverable(queue_id):
+    """The queue service's read-only "who would be rung now" answer
+    (MCM_CAMPAIGN_DELIVERY_V1), or None. Never the /agents call: that one
+    records an offer."""
+    import urllib.request
+    from urllib.parse import quote as _q
+    try:
+        url = "%s/api/callcenter/queues/%s/deliverable" % (_MCM_IC_QAS_URL, _q(str(queue_id), safe=""))
+        with urllib.request.urlopen(url, timeout=1.0) as res:
+            return json.loads(res.read().decode("utf-8") or "{}")
+    except Exception as e:
+        log("warn", "inbound campaign: queue service not asked: %s" % str(e)[:120], queue=str(queue_id))
+        return None
+
+
+def _mcm_ic_previous_rule(queue_id):
+    """The rule a number had before the campaign behind this queue took it."""
+    try:
+        queues = _mcm_ic_queues()
+        if queues is None:
+            return None
+        doc = queues.database["campaigns"].find_one(
+            {"queue_uuid": str(queue_id)}, {"settings.inbound.previous_business_hours": 1})
+        return _as_object(_as_object(_as_object(doc).get("settings")).get("inbound")).get("previous_business_hours")
+    except Exception:
+        return None
+
+
+def _mcm_ic_lead_route(params, dest, caller, did_row):
+    """Rule 2, or None. Never raises: a lookup that fails keeps the number's
+    own rule."""
+    if str(params.get("variable_mcm_ic_skip_lead") or "").strip() == "1":
+        return None
+    try:
+        queues = _mcm_ic_queues()
+        if queues is None:
+            return None
+        found = _mcm_ic.lead_route(dest, caller, did_row, queues, _mcm_ic_number_rule(did_row, dest),
+                                   _mcm_ic_deliverable, log=log)
+        if found:
+            log("info", "inbound campaign: a lead called, sending them to their campaign",
+                mark=_mcm_ic.MARK, did=dest, caller=caller, campaign=found["campaign_uuid"],
+                campaign_name=found["campaign_name"], queue=found["queue_uuid"],
+                lead=found["campaign_number_uuid"])
+        return found
+    except Exception as e:
+        log("warn", "inbound campaign: lead lookup failed, using the number's rule: %s" % str(e)[:160],
+            did=dest)
+        return None
+
+
+def _mcm_ic_queue_actions(params, dest, queue_id, db_name, callback, callback_headers):
+    """(head, tail) dialplan actions for a call entering a queue from the
+    public side: the campaign's identity and the fallback when the queue is a
+    campaign's; ([], []) for every other queue."""
+    caller = params.get("Caller-Caller-ID-Number") or params.get("Caller-ANI") or ""
+    try:
+        if callback and callback_headers:
+            route = _mcm_ic.ROUTE_LEAD
+            identity = {"vip": False}
+            fallback = _mcm_ic.fallback_value(route, dest, "")
+            head = _mcm_ic.header_actions(identity, caller, route, time.time(), already_tagged=True)
+        else:
+            queues = _mcm_ic_queues()
+            if queues is None:
+                return [], []
+            identity = _mcm_ic.campaign_identity(queue_id, caller, db_name, queues, _mcm_ic_previous_rule)
+            if not identity:
+                return [], []
+            route = _mcm_ic.ROUTE_NUMBER
+            fallback = _mcm_ic.fallback_value(route, dest, identity.get("fallback_ext"))
+            head = _mcm_ic.header_actions(identity, caller, route, time.time())
+        log("info", "inbound campaign call", mark=_mcm_ic.MARK, route=route, did=dest, caller=caller,
+            queue=str(queue_id), campaign=str(identity.get("campaign_uuid") or (callback or {}).get("campaign_uuid") or ""),
+            contact_type=str(identity.get("contact_type") or "LEAD"),
+            lead=str(identity.get("campaign_number_uuid") or (callback or {}).get("campaign_number_uuid") or ""),
+            fallback=fallback or "none")
+        return head + _mcm_ic.head_fallback_actions(fallback), _mcm_ic.tail_actions(fallback)
+    except Exception as e:
+        log("warn", "inbound campaign: call not tagged: %s" % str(e)[:160], did=dest, queue=str(queue_id))
+        return [], []
+
+
+def _mcm_ic_fallback_dialplan(params):
+    """The answer for FALLBACK_DEST: the queue script let the caller go."""
+    variables = {k[len("variable_"):]: v for k, v in params.items() if k.startswith("variable_")}
+    kind, value, why = _mcm_ic.fallback_plan(variables)
+    company_uuid = str(variables.get("company_uuid") or "")
+    domain = str(variables.get("sip_h_X-Domain") or "")
+    log("info", "inbound campaign fallback", mark=_mcm_ic.MARK, action=kind, value=value, why=why,
+        company=company_uuid)
+    if kind == "voicemail":
+        actions = [
+            {"application": "set", "data": "mcm_ic_fallback_done=1"},
+            {"application": "set", "data": "sip_h_X-Domain=%s" % domain},
+            {"application": "set", "data": "company_uuid=%s" % company_uuid},
+            {"application": "set", "data": "accountcode=%s" % company_uuid},
+            {"application": "set", "data": "vm_target_extension=%s" % value},
+            {"application": "answer", "data": ""},
+        ] + person_greeting_actions(company_uuid, value) + voicemail_limit_actions(company_uuid) + [
+            {"application": "lua", "data": FS_SCRIPTS + "save-voicemail.lua"},
+        ]
+    elif kind == "number":
+        actions = [
+            {"application": "set", "data": "mcm_ic_fallback_done=1"},
+            {"application": "set", "data": "mcm_ic_skip_lead=1"},
+            {"application": "unset", "data": "mcm_ic_fallback"},
+        ] + _mcm_ic.unset_header_actions() + [
+            {"application": "transfer", "data": "%s XML public" % value},
+        ]
+    else:
+        actions = [{"application": "hangup", "data": "NORMAL_CLEARING"}]
+    return build_internal_xml("public", _MCM_IC_FALLBACK_DEST, actions)
+
+
 def build_inbound_dialplan(params, did_row, domain, transfer=False):
     dest = params.get("Caller-Destination-Number", params.get("Hunt-Destination-Number", ""))
     # Campaign callbacks: a lead calling the campaign's number back is sent to
     # the campaign's queue, tagged with the lead, instead of the number's rule.
     campaign_callback_headers = []
-    callback = None if transfer else campaign_callback_route(
-        dest, params.get("Caller-Caller-ID-Number") or params.get("Caller-ANI") or "", did_row)
+    # MCM_INBOUND_CAMPAIGN_V1: rule 2 - a lead of a RUNNING campaign with somebody
+    # on duty, whatever company number they dialled (the number's own campaign wins).
+    callback = None if transfer else _mcm_ic_lead_route(
+        params, dest, params.get("Caller-Caller-ID-Number") or params.get("Caller-ANI") or "", did_row)
     if callback:
         from urllib.parse import quote
         campaign_callback_headers = [
@@ -5841,7 +5986,12 @@ def build_inbound_dialplan(params, did_row, domain, transfer=False):
         ) + voicemail_limit_actions(company_uuid) + [
             {"application": "lua", "data": FS_SCRIPTS + "callcenter-queue.lua"},
         ]
-        return build_internal_xml("public", f"queue-{dest}", channel_guard + campaign_callback_headers + actions)
+        # MCM_INBOUND_CAMPAIGN_V1: a campaign queue tags the call and never lets
+        # an unanswered caller go in silence.
+        _mcm_ic_head, _mcm_ic_tail = _mcm_ic_queue_actions(
+            params, dest, route_value, db_name, callback, campaign_callback_headers)
+        return build_internal_xml("public", f"queue-{dest}",
+                                  channel_guard + campaign_callback_headers + _mcm_ic_head + actions + _mcm_ic_tail)
 
     if route_type == "PHONE":
         # Forward to an ordinary outside number. Everything about reaching the
@@ -6478,6 +6628,8 @@ class DialplanHandler(BaseHTTPRequestHandler):
                 response = build_queue_callback_dialplan(params, domain)
             else:
                 response = build_campaign_dialplan(params, domain)
+        elif (context == "public" or (not context and dest)) and dest == _MCM_IC_FALLBACK_DEST:
+            response = _mcm_ic_fallback_dialplan(params)  # MCM_INBOUND_CAMPAIGN_V1
         elif context == "public" or (not context and dest):
             did_row = lookup_did(dest)
             if did_row:

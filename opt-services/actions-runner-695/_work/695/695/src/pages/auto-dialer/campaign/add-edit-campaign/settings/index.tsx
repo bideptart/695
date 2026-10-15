@@ -740,7 +740,12 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
 
         {dialMethod === DIALER_TYPE.PREDICTIVE || dialMethod === DIALER_TYPE.NORMAL ? (
           <>
-            {dialMethod === DIALER_TYPE.PREDICTIVE ? (
+            {/* Progressive answers automatically too (new campaigns default to
+                it and the switch connects the agent with the zip tone), so it
+                gets the switch: it was shown for Predictive only, and a
+                Progressive campaign picked calls up with no way to turn it
+                off (15 Oct 2026). */}
+            {dialMethod === DIALER_TYPE.PREDICTIVE || dialMethod === DIALER_TYPE.NORMAL ? (
             <div className="mcm-cw-card mcm-cw-card--switch w-full flex items-start flex-col gap-2">
               <div className="mcm-cw-switch-head flex items-center gap-2">
                 <p className="mcm-cw-card-title text-gray-900 font-medium text-sm">Automatic Answer</p>
