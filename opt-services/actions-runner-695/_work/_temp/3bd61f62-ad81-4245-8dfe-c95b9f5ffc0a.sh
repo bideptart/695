@@ -1,1 +1,0 @@
-bash tests/deploy-release-sandbox-test.sh

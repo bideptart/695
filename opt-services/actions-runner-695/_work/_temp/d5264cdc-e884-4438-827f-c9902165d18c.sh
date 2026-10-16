@@ -1,1 +1,0 @@
-shellcheck --severity=error scripts/deploy-release.sh tests/deploy-release-sandbox-test.sh

@@ -17,6 +17,11 @@ const { getUploadSignedUrl, getUploadSignedUrlProsody, getMediaFile, getDirectMe
 mediaRoute.post("/upload/url", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(getUploadSignedUrl));
 mediaRoute.post("/direct/upload/url", PrivateCallAuth_1.PrivateCallAuth, (0, responseHelper_1.catchErrors)(getUploadSignedUrl));
 mediaRoute.post("/upload/url/prosody", PrivateCallAuth_1.PrivateCallAuth, (0, responseHelper_1.catchErrors)(getUploadSignedUrlProsody));
+/*MCM_BUILTIN_AUDIO_ROUTE_V1 (16 Oct 2026): the built-in recordings route must be
+   registered BEFORE "/:uuid/:type/:file_name", or that route catches
+   /default/recording/<file> with uuid="default" and the company check in
+   getMediaFile answers 403 "That file does not belong to your company." */
+mediaRoute.get("/default/:type/:file_name", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(getDefaultMediaFile));
 /* Playing a call recording needs the "call recording listen" box in the
    caller's role tree - the same key every call-log page gates the play
    button on. Other media types are not the tree's business. */
@@ -52,7 +57,6 @@ const directTypeGuard = (request, response, next) => {
     });
 };
 mediaRoute.get("/direct/:uuid/:type/:file_name", directTypeGuard, (0, responseHelper_1.catchErrors)(getDirectMediaFile));
-mediaRoute.get("/default/:type/:file_name", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(getDefaultMediaFile));
 mediaRoute.delete("/delete", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(deleteFile));
 mediaRoute.post(`/get-bucket-size`, AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(getBucketSize));
 // mediaRoute.post("/url", catchErrors(preAssignedUrlWasabi));
