@@ -1,0 +1,4 @@
+FROM ubuntu:24.04
+COPY debs /debs
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends /debs/*.deb sqlite3 python3 iproute2 procps ca-certificates openssl && rm -rf /var/lib/apt/lists/* /debs
+CMD ["sleep","infinity"]

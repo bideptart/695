@@ -1,0 +1,117 @@
+# MCM_SIP_CALL_AUTH_V1 lab run 2026-10-16T06:16:55Z - kamailio 5.8.8 + safarov/freeswitch 1.10.12, isolated --internal docker network
+# synthetic logins/passwords only; phases: baseline=live configs, fs-only=FreeSWITCH patched alone, interim=FS+directory, proper-log/enforce=+Kamailio, restored=files put back
+phase baseline (live configs)
+ [PASS] baseline T1 registered user calls (UDP), answers 407 with password final=200 407s=0 auth=||127.0.0.1||cid=1000_web|acct=|co= ctx=internal 
+ [PASS] baseline T2 unregistered device, valid From, no password final=200 407s=0 auth=||127.0.0.1||cid=1000_web|acct=|co= ctx=internal 
+ [PASS] baseline T3 wrong password final=200 407s=0 auth=||127.0.0.1||cid=1000_web|acct=|co= ctx=internal 
+ [PASS] baseline T4 made-up Proxy-Authorization on first INVITE final=200 407s=0 auth=||127.0.0.1||cid=1000_web|acct=|co= ctx=internal 
+ [PASS] baseline T5 carrier source (address group 1) -> inbound profile, no challenge final=200 407s=0 auth=None ctx=public 
+ [PASS] baseline T6 browser-style WSS client registers and calls final=200 407s=0 auth=||127.0.0.1||cid=1000_web|acct=|co= ctx=internal 
+ [PASS] baseline T7 call TO a registered user (1001_web on ua2) still delivered final=200 407s=0 auth=||127.0.0.1| ctx=internal 
+ [PASS] baseline T7b ... and the callee (ua2) really answered it final=2->2 407s=None auth=None ctx=None 
+ [PASS] baseline T8 cross-company: company-2 login, From = company-1 user final=200 407s=0 auth=||127.0.0.1||cid=1000_web|acct=|co= ctx=internal 
+ [PASS] baseline T9 same company: 1001's login, From = 1000 final=200 407s=0 auth=||127.0.0.1||cid=1000_web|acct=|co= ctx=internal 
+ [PASS] baseline T10 desk phone: From 1000, login 1000_p1 final=200 407s=0 auth=||127.0.0.1||cid=1000|acct=|co= ctx=internal 
+ [PASS] baseline T11 desk phone: From 1000_p1, login 1000_p1 final=200 407s=0 auth=||127.0.0.1||cid=1000_p1|acct=|co= ctx=internal 
+ [PASS] baseline T13 suspended person with the right password final=200 407s=0 auth=||127.0.0.1||cid=1002_web|acct=|co= ctx=internal 
+ [PASS] baseline T15 dialplan refusal (403 + Reason Q.850) is not logged as SIPAUTHFAIL final=403 407s=0 auth=None ctx=None INVITE SIPAUTHFAIL lines 0->0
+ [PASS] baseline T16 wrong INVITE password IS logged as SIPAUTHFAIL (proper modes) final=200 407s=0 auth=||127.0.0.1||cid=1000_web|acct=|co= ctx=internal INVITE SIPAUTHFAIL lines 0->0
+ [PASS] baseline T12 REGISTER with wrong password still refused final=403 407s=None auth=None ctx=None 
+ [PASS] baseline T14 REGISTER with right password still accepted final=200 407s=None auth=None ctx=None 
+ [PASS] baseline T17 REAL JsSIP (web phone library) over WSS registers and calls final=200 407s=None auth=||127.0.0.1||cid=1000_web|acct=|co= ctx=internal 
+phase fs-only (FreeSWITCH patched, directory as live)
+ [PASS] fs-only T1 registered user calls (UDP), answers 407 with password final=200 407s=1 auth=None ctx=default 
+ [PASS] fs-only T2 unregistered device, valid From, no password final=407 407s=1 auth=None ctx=None 
+ [PASS] fs-only T3 wrong password final=403 407s=1 auth=None ctx=None 
+ [PASS] fs-only T4 made-up Proxy-Authorization on first INVITE final=403 407s=1 auth=None ctx=None 
+ [PASS] fs-only T5 carrier source (address group 1) -> inbound profile, no challenge final=200 407s=0 auth=None ctx=public 
+ [PASS] fs-only T6 browser-style WSS client registers and calls final=200 407s=1 auth=None ctx=default 
+ [PASS] fs-only T7 call TO a registered user (1001_web on ua2) still delivered final=200 407s=1 auth=None ctx=default 
+ [PASS] fs-only T7b ... and the callee (ua2) really answered it final=0->0 407s=None auth=None ctx=None 
+ [PASS] fs-only T8 cross-company: company-2 login, From = company-1 user final=200 407s=1 auth=None ctx=default 
+ [PASS] fs-only T9 same company: 1001's login, From = 1000 final=200 407s=1 auth=None ctx=default 
+ [PASS] fs-only T10 desk phone: From 1000, login 1000_p1 final=200 407s=1 auth=None ctx=default 
+ [PASS] fs-only T11 desk phone: From 1000_p1, login 1000_p1 final=200 407s=1 auth=None ctx=default 
+ [PASS] fs-only T13 suspended person with the right password final=403 407s=1 auth=None ctx=None 
+ [PASS] fs-only T15 dialplan refusal (403 + Reason Q.850) is not logged as SIPAUTHFAIL final=200 407s=1 auth=None ctx=default INVITE SIPAUTHFAIL lines 0->0
+ [PASS] fs-only T16 wrong INVITE password IS logged as SIPAUTHFAIL (proper modes) final=403 407s=1 auth=None ctx=None INVITE SIPAUTHFAIL lines 0->0
+ [PASS] fs-only T12 REGISTER with wrong password still refused final=403 407s=None auth=None ctx=None 
+ [PASS] fs-only T14 REGISTER with right password still accepted final=200 407s=None auth=None ctx=None 
+ [PASS] fs-only T17 REAL JsSIP (web phone library) over WSS registers and calls final=200 407s=None auth=None ctx=default 
+phase interim rescan: +OK acl reloaded Reload XML [Success] +OK scan complete regs 3 -> 3
+ [PASS] interim T1 registered user calls (UDP), answers 407 with password final=200 407s=1 auth=1000_web|1000_web|lab1.mycountrymobile.com|lab1.mycountrymobile.com|cid=1000_web|acct=|co= ctx=internal 
+ [PASS] interim T2 unregistered device, valid From, no password final=407 407s=1 auth=None ctx=None 
+ [PASS] interim T3 wrong password final=403 407s=1 auth=None ctx=None 
+ [PASS] interim T4 made-up Proxy-Authorization on first INVITE final=403 407s=1 auth=None ctx=None 
+ [PASS] interim T5 carrier source (address group 1) -> inbound profile, no challenge final=200 407s=0 auth=None ctx=public 
+ [PASS] interim T6 browser-style WSS client registers and calls final=200 407s=1 auth=1000_web|1000_web|lab1.mycountrymobile.com|lab1.mycountrymobile.com|cid=1000_web|acct=|co= ctx=internal 
+ [PASS] interim T7 call TO a registered user (1001_web on ua2) still delivered final=200 407s=1 auth=1000_web|1000_web|lab1.mycountrymobile.com|lab1.mycountrymobile.com ctx=internal 
+ [PASS] interim T7b ... and the callee (ua2) really answered it final=2->2 407s=None auth=None ctx=None 
+ [PASS] interim T8 cross-company: company-2 login, From = company-1 user final=200 407s=1 auth=2000_web|2000_web|lab2.mycountrymobile.com|lab2.mycountrymobile.com|cid=1000_web|acct=|co= ctx=internal 
+ [PASS] interim T9 same company: 1001's login, From = 1000 final=200 407s=1 auth=1001_web|1001_web|lab1.mycountrymobile.com|lab1.mycountrymobile.com|cid=1000_web|acct=|co= ctx=internal 
+ [PASS] interim T10 desk phone: From 1000, login 1000_p1 final=200 407s=1 auth=1000_p1|1000_p1|lab1.mycountrymobile.com|lab1.mycountrymobile.com|cid=1000|acct=|co= ctx=internal 
+ [PASS] interim T11 desk phone: From 1000_p1, login 1000_p1 final=200 407s=1 auth=1000_p1|1000_p1|lab1.mycountrymobile.com|lab1.mycountrymobile.com|cid=1000_p1|acct=|co= ctx=internal 
+ [PASS] interim T13 suspended person with the right password final=403 407s=1 auth=None ctx=None 
+ [PASS] interim T15 dialplan refusal (403 + Reason Q.850) is not logged as SIPAUTHFAIL final=403 407s=1 auth=None ctx=None INVITE SIPAUTHFAIL lines 0->0
+ [PASS] interim T16 wrong INVITE password IS logged as SIPAUTHFAIL (proper modes) final=403 407s=1 auth=None ctx=None INVITE SIPAUTHFAIL lines 0->0
+ [PASS] interim T12 REGISTER with wrong password still refused final=403 407s=None auth=None ctx=None 
+ [PASS] interim T14 REGISTER with right password still accepted final=200 407s=None auth=None ctx=None 
+ [PASS] interim T17 REAL JsSIP (web phone library) over WSS registers and calls final=200 407s=None auth=1000_web|1000_web|lab1.mycountrymobile.com|lab1.mycountrymobile.com|cid=1000_web|acct=|co= ctx=internal 
+phase proper-log
+ [PASS] proper-log T1 registered user calls (UDP), answers 407 with password final=200 407s=1 auth=1000_web|1000_web|lab1.mycountrymobile.com|lab1.mycountrymobile.com|cid=1000_web|acct=|co= ctx=internal 
+ [PASS] proper-log T2 unregistered device, valid From, no password final=407 407s=1 auth=None ctx=None 
+ [PASS] proper-log T3 wrong password final=403 407s=1 auth=None ctx=None 
+ [PASS] proper-log T4 made-up Proxy-Authorization on first INVITE final=403 407s=1 auth=None ctx=None 
+ [PASS] proper-log T5 carrier source (address group 1) -> inbound profile, no challenge final=200 407s=0 auth=None ctx=public 
+ [PASS] proper-log T6 browser-style WSS client registers and calls final=200 407s=1 auth=1000_web|1000_web|lab1.mycountrymobile.com|lab1.mycountrymobile.com|cid=1000_web|acct=|co= ctx=internal 
+ [PASS] proper-log T7 call TO a registered user (1001_web on ua2) still delivered final=200 407s=1 auth=1000_web|1000_web|lab1.mycountrymobile.com|lab1.mycountrymobile.com ctx=internal 
+ [PASS] proper-log T7b ... and the callee (ua2) really answered it final=2->2 407s=None auth=None ctx=None 
+ [PASS] proper-log T8 cross-company: company-2 login, From = company-1 user final=200 407s=1 auth=2000_web|2000_web|lab2.mycountrymobile.com|lab2.mycountrymobile.com|cid=1000_web|acct=|co= ctx=internal 
+ [PASS] proper-log T9 same company: 1001's login, From = 1000 final=200 407s=1 auth=1001_web|1001_web|lab1.mycountrymobile.com|lab1.mycountrymobile.com|cid=1000_web|acct=|co= ctx=internal 
+ [PASS] proper-log T10 desk phone: From 1000, login 1000_p1 final=200 407s=1 auth=1000_p1|1000_p1|lab1.mycountrymobile.com|lab1.mycountrymobile.com|cid=1000|acct=|co= ctx=internal 
+ [PASS] proper-log T11 desk phone: From 1000_p1, login 1000_p1 final=200 407s=1 auth=1000_p1|1000_p1|lab1.mycountrymobile.com|lab1.mycountrymobile.com|cid=1000_p1|acct=|co= ctx=internal 
+ [PASS] proper-log T13 suspended person with the right password final=403 407s=1 auth=None ctx=None 
+ [PASS] proper-log T15 dialplan refusal (403 + Reason Q.850) is not logged as SIPAUTHFAIL final=403 407s=1 auth=None ctx=None INVITE SIPAUTHFAIL lines 3->3
+ [PASS] proper-log T16 wrong INVITE password IS logged as SIPAUTHFAIL (proper modes) final=403 407s=1 auth=None ctx=None INVITE SIPAUTHFAIL lines 3->4
+ [PASS] proper-log T12 REGISTER with wrong password still refused final=403 407s=None auth=None ctx=None 
+ [PASS] proper-log T14 REGISTER with right password still accepted final=200 407s=None auth=None ctx=None 
+ [PASS] proper-log T17 REAL JsSIP (web phone library) over WSS registers and calls final=200 407s=None auth=1000_web|1000_web|lab1.mycountrymobile.com|lab1.mycountrymobile.com|cid=1000_web|acct=|co= ctx=internal 
+phase proper-enforce
+ [PASS] proper-enforce T1 registered user calls (UDP), answers 407 with password final=200 407s=1 auth=1000_web|1000_web|lab1.mycountrymobile.com|lab1.mycountrymobile.com|cid=1000_web|acct=|co= ctx=internal 
+ [PASS] proper-enforce T2 unregistered device, valid From, no password final=407 407s=1 auth=None ctx=None 
+ [PASS] proper-enforce T3 wrong password final=403 407s=1 auth=None ctx=None 
+ [PASS] proper-enforce T4 made-up Proxy-Authorization on first INVITE final=403 407s=1 auth=None ctx=None 
+ [PASS] proper-enforce T5 carrier source (address group 1) -> inbound profile, no challenge final=200 407s=0 auth=None ctx=public 
+ [PASS] proper-enforce T6 browser-style WSS client registers and calls final=200 407s=1 auth=1000_web|1000_web|lab1.mycountrymobile.com|lab1.mycountrymobile.com|cid=1000_web|acct=|co= ctx=internal 
+ [PASS] proper-enforce T7 call TO a registered user (1001_web on ua2) still delivered final=200 407s=1 auth=1000_web|1000_web|lab1.mycountrymobile.com|lab1.mycountrymobile.com ctx=internal 
+ [PASS] proper-enforce T7b ... and the callee (ua2) really answered it final=2->2 407s=None auth=None ctx=None 
+ [PASS] proper-enforce T8 cross-company: company-2 login, From = company-1 user final=403 407s=1 auth=None ctx=None 
+ [PASS] proper-enforce T9 same company: 1001's login, From = 1000 final=403 407s=1 auth=None ctx=None 
+ [PASS] proper-enforce T10 desk phone: From 1000, login 1000_p1 final=200 407s=1 auth=1000_p1|1000_p1|lab1.mycountrymobile.com|lab1.mycountrymobile.com|cid=1000|acct=|co= ctx=internal 
+ [PASS] proper-enforce T11 desk phone: From 1000_p1, login 1000_p1 final=200 407s=1 auth=1000_p1|1000_p1|lab1.mycountrymobile.com|lab1.mycountrymobile.com|cid=1000_p1|acct=|co= ctx=internal 
+ [PASS] proper-enforce T13 suspended person with the right password final=403 407s=1 auth=None ctx=None 
+ [PASS] proper-enforce T15 dialplan refusal (403 + Reason Q.850) is not logged as SIPAUTHFAIL final=403 407s=1 auth=None ctx=None INVITE SIPAUTHFAIL lines 5->5
+ [PASS] proper-enforce T16 wrong INVITE password IS logged as SIPAUTHFAIL (proper modes) final=403 407s=1 auth=None ctx=None INVITE SIPAUTHFAIL lines 5->6
+ [PASS] proper-enforce T12 REGISTER with wrong password still refused final=403 407s=None auth=None ctx=None 
+ [PASS] proper-enforce T14 REGISTER with right password still accepted final=200 407s=None auth=None ctx=None 
+ [PASS] proper-enforce T17 REAL JsSIP (web phone library) over WSS registers and calls final=200 407s=None auth=1000_web|1000_web|lab1.mycountrymobile.com|lab1.mycountrymobile.com|cid=1000_web|acct=|co= ctx=internal 
+phase restored (original files back, rescan, Kamailio restarted on the original)
+ [PASS] restored T1 registered user calls (UDP), answers 407 with password final=200 407s=0 auth=||127.0.0.1||cid=1000_web|acct=|co= ctx=internal 
+ [PASS] restored T2 unregistered device, valid From, no password final=200 407s=0 auth=||127.0.0.1||cid=1000_web|acct=|co= ctx=internal 
+ [PASS] restored T3 wrong password final=200 407s=0 auth=||127.0.0.1||cid=1000_web|acct=|co= ctx=internal 
+ [PASS] restored T4 made-up Proxy-Authorization on first INVITE final=200 407s=0 auth=||127.0.0.1||cid=1000_web|acct=|co= ctx=internal 
+ [PASS] restored T5 carrier source (address group 1) -> inbound profile, no challenge final=200 407s=0 auth=None ctx=public 
+ [PASS] restored T6 browser-style WSS client registers and calls final=200 407s=0 auth=||127.0.0.1||cid=1000_web|acct=|co= ctx=internal 
+ [PASS] restored T7 call TO a registered user (1001_web on ua2) still delivered final=200 407s=0 auth=||127.0.0.1| ctx=internal 
+ [PASS] restored T7b ... and the callee (ua2) really answered it final=2->2 407s=None auth=None ctx=None 
+ [PASS] restored T8 cross-company: company-2 login, From = company-1 user final=200 407s=0 auth=||127.0.0.1||cid=1000_web|acct=|co= ctx=internal 
+ [PASS] restored T9 same company: 1001's login, From = 1000 final=200 407s=0 auth=||127.0.0.1||cid=1000_web|acct=|co= ctx=internal 
+ [PASS] restored T10 desk phone: From 1000, login 1000_p1 final=200 407s=0 auth=||127.0.0.1||cid=1000|acct=|co= ctx=internal 
+ [PASS] restored T11 desk phone: From 1000_p1, login 1000_p1 final=200 407s=0 auth=||127.0.0.1||cid=1000_p1|acct=|co= ctx=internal 
+ [PASS] restored T13 suspended person with the right password final=200 407s=0 auth=||127.0.0.1||cid=1002_web|acct=|co= ctx=internal 
+ [PASS] restored T15 dialplan refusal (403 + Reason Q.850) is not logged as SIPAUTHFAIL final=403 407s=0 auth=None ctx=None INVITE SIPAUTHFAIL lines 0->0
+ [PASS] restored T16 wrong INVITE password IS logged as SIPAUTHFAIL (proper modes) final=200 407s=0 auth=||127.0.0.1||cid=1000_web|acct=|co= ctx=internal INVITE SIPAUTHFAIL lines 0->0
+ [PASS] restored T12 REGISTER with wrong password still refused final=403 407s=None auth=None ctx=None 
+ [PASS] restored T14 REGISTER with right password still accepted final=200 407s=None auth=None ctx=None 
+ [PASS] restored T17 REAL JsSIP (web phone library) over WSS registers and calls final=200 407s=None auth=||127.0.0.1||cid=1000_web|acct=|co= ctx=internal 
+108/108 passed

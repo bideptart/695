@@ -1,0 +1,9 @@
+<configuration name="xml_curl.conf" description="cURL XML Gateway">
+  <bindings>
+    <!-- lab: the real directory_service.py handler on a fake database (dir_stub.py) -->
+    <binding name="directory">
+      <param name="gateway-url" value="http://127.0.0.1:9001/v1/directory" bindings="directory"/>
+      <param name="timeout" value="10"/>
+    </binding>
+  </bindings>
+</configuration>
