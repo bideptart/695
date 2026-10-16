@@ -117,6 +117,7 @@ const EmergencyAddress = ({ formInstance }: any) => {
               maxLength={100}
               error={errors?.emergency_address_line_1?.message}
               {...register('emergency_address_line_1')}
+              autoComplete="address-line1"
             />
             <Input
               label="Suite / floor / building (line 2, optional)"
@@ -124,6 +125,7 @@ const EmergencyAddress = ({ formInstance }: any) => {
               maxLength={100}
               error={errors?.emergency_address_line_2?.message}
               {...register('emergency_address_line_2')}
+              autoComplete="address-line2"
             />
 
             <div className="flex w-full flex-col gap-4 md:flex-row">
@@ -136,6 +138,7 @@ const EmergencyAddress = ({ formInstance }: any) => {
                       label="Country"
                       placeholder="Select country"
                       options={countryOptions}
+                      autoComplete="country-name"
                       value={field.value}
                       handleChange={(option: any) => {
                         field.onChange(option);
@@ -156,6 +159,7 @@ const EmergencyAddress = ({ formInstance }: any) => {
                         label="State / province"
                         placeholder="Select state"
                         options={stateOptions}
+                        autoComplete="address-level1"
                         value={field.value}
                         handleChange={(option: any) => field.onChange(option)}
                         error={errors?.emergency_state?.message}
@@ -169,6 +173,7 @@ const EmergencyAddress = ({ formInstance }: any) => {
                     maxLength={50}
                     error={errors?.emergency_state_text?.message}
                     {...register('emergency_state_text')}
+                    autoComplete="address-level1"
                   />
                 )}
               </div>
@@ -182,6 +187,7 @@ const EmergencyAddress = ({ formInstance }: any) => {
                   maxLength={50}
                   error={errors?.emergency_city?.message}
                   {...register('emergency_city')}
+                  autoComplete="address-level2"
                 />
               </div>
               <div className="w-full md:w-1/2">
@@ -191,6 +197,7 @@ const EmergencyAddress = ({ formInstance }: any) => {
                   maxLength={12}
                   error={errors?.emergency_postal_code?.message}
                   {...register('emergency_postal_code')}
+                  autoComplete="postal-code"
                 />
               </div>
             </div>
