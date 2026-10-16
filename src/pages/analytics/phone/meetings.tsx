@@ -211,7 +211,7 @@ const PhoneMeetingsPage = () => {
   const { users } = useUsersDirectory();
   return (
     <div className="ab-page">
-      <PageHead
+      <PageHead saveView
         title={isAgent ? 'My meetings' : 'Meetings'}
         sub={isAgent ? 'Video meetings you hosted or were invited to' : 'Video meetings held, their time and who hosted them'}
       />

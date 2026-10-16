@@ -386,7 +386,7 @@ const PhonePeoplePage = () => {
 
   return (
     <div className="ab-page">
-      <PageHead
+      <PageHead saveView
         title={isAgent ? 'My usage' : 'People & groups'}
         sub={
           isAgent

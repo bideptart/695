@@ -283,7 +283,7 @@ const PhoneQualityPage = () => {
   const caps = useAnalyticsCapabilities();
   return (
     <div className="ab-page">
-      <PageHead title="Call quality" sub="How calls sounded: average score, poor calls and the worst ones" />
+      <PageHead saveView title="Call quality" sub="How calls sounded: average score, poor calls and the worst ones" />
       <FilterBar interval={false} />
       {!caps.ready ? <LoadingNote /> : caps.has('calls-quality') ? <ServerQualityView /> : <SampleQualityView />}
       <Note />

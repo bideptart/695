@@ -74,16 +74,16 @@ const AI = `${A}/captain`;
    does not scope by role yet, so only the account owner sees them for now. */
 export const ANALYTICS_ITEMS: AnalyticsItem[] = [
   { id: 'overview', path: A, label: 'Overview', ownLabel: 'My day', icon: 'home', access: [F, S, S, O], desc: 'Today at a glance, with what needs attention' },
-  { id: 'dashboards', path: `${A}/dashboards`, label: 'Dashboards', icon: 'grid', access: [F, S, S, O], planned: true, desc: 'Your own boards of report widgets, by section' },
+  { id: 'dashboards', path: `${A}/dashboards`, label: 'Dashboards', icon: 'grid', access: [F, S, S, O], desc: 'Your own boards of report widgets, by section' },
 
   // Business Phone
   { id: 'phone-live', path: `${PH}/live`, label: 'Calls & presence', icon: 'eye', product: 'phone', sub: 'Live', access: [F, S, S, N], gate: 'monitoring', desc: 'Who is free or busy, and every call in progress' },
   { id: 'phone-calls', path: `${PH}/calls`, label: 'Calls & numbers', icon: 'phone', product: 'phone', sub: 'Activity', access: [F, S, S, N], gate: 'reports', desc: 'All calls by hour and day, outcomes, repeat callers, numbers' },
-  { id: 'phone-people', path: `${PH}/people`, label: 'People & groups', ownLabel: 'My usage', icon: 'users', product: 'phone', sub: 'Activity', access: [F, S, S, O], gate: 'reports', planned: true, desc: 'Calls, missed calls and talk time per person and group' },
-  { id: 'phone-meetings', path: `${PH}/meetings`, label: 'Meetings', ownLabel: 'My meetings', icon: 'video', product: 'phone', sub: 'Activity', access: [F, S, S, O], gate: 'video', planned: true, desc: 'Video meetings held, time and attendance' },
-  { id: 'phone-messages', path: `${PH}/messages`, label: 'Messages & fax', ownLabel: 'My messages', icon: 'chat', product: 'phone', sub: 'Activity', access: [F, S, S, O], gate: 'reports', planned: true, desc: 'Text messages and faxes sent, received and failed' },
-  { id: 'phone-quality', path: `${PH}/quality`, label: 'Call quality', icon: 'target', product: 'phone', sub: 'Activity', access: [F, S, S, N], gate: 'reports', planned: true, desc: 'How calls sounded: MOS, poor calls, worst calls' },
-  { id: 'phone-cost', path: `${PH}/cost`, label: 'Usage & cost', icon: 'trend', product: 'phone', sub: 'Activity', access: [F, S, N, N], gate: 'reports', planned: true, desc: 'What calls and texts cost, by day and office' },
+  { id: 'phone-people', path: `${PH}/people`, label: 'People & groups', ownLabel: 'My usage', icon: 'users', product: 'phone', sub: 'Activity', access: [F, S, S, O], gate: 'reports', desc: 'Calls, missed calls and talk time per person and group' },
+  { id: 'phone-meetings', path: `${PH}/meetings`, label: 'Meetings', ownLabel: 'My meetings', icon: 'video', product: 'phone', sub: 'Activity', access: [F, S, S, O], gate: 'video', desc: 'Video meetings held, time and attendance' },
+  { id: 'phone-messages', path: `${PH}/messages`, label: 'Messages & fax', ownLabel: 'My messages', icon: 'chat', product: 'phone', sub: 'Activity', access: [F, S, S, O], gate: 'reports', desc: 'Text messages and faxes sent, received and failed' },
+  { id: 'phone-quality', path: `${PH}/quality`, label: 'Call quality', icon: 'target', product: 'phone', sub: 'Activity', access: [F, S, S, N], gate: 'reports', desc: 'How calls sounded: MOS, poor calls, worst calls' },
+  { id: 'phone-cost', path: `${PH}/cost`, label: 'Usage & cost', icon: 'trend', product: 'phone', sub: 'Activity', access: [F, S, N, N], gate: 'reports', desc: 'What calls and texts cost, by day and office' },
   { id: 'phone-history', path: `${PH}/history`, label: 'Call history', ownLabel: 'My calls', icon: 'list', product: 'phone', sub: 'Records', access: [F, S, S, O], gate: 'reports', desc: 'Every call: play, transcript, call back' },
   { id: 'phone-sms', path: `${PH}/sms`, label: 'SMS log', ownLabel: 'My SMS', icon: 'chat', product: 'phone', sub: 'Records', access: [F, S, S, O], gate: 'sms', desc: 'Every text sent and received' },
   { id: 'phone-fax', path: `${PH}/fax`, label: 'Fax log', ownLabel: 'My faxes', icon: 'note', product: 'phone', sub: 'Records', access: [F, S, S, O], gate: 'fax', desc: 'Every fax sent and received' },
@@ -99,9 +99,9 @@ export const ANALYTICS_ITEMS: AnalyticsItem[] = [
   { id: 'cc-coaching', path: `${CC}/coaching`, label: 'Coaching', icon: 'user', product: 'cc', sub: 'Live', access: [F, S, S, N], gate: 'coach', desc: 'Your trainees’ status, with listen and whisper' },
   { id: 'cc-queues', path: `${CC}/queues`, label: 'Queues', icon: 'chart', product: 'cc', sub: 'Performance', access: [F, S, S, N], gate: 'queue', desc: 'Offered, answered, abandoned and service level per queue' },
   { id: 'cc-agents', path: `${CC}/agents`, label: 'Agents', ownLabel: 'My performance', icon: 'user', product: 'cc', sub: 'Performance', access: [F, S, S, O], gate: 'queue', desc: 'Calls, talk time and handle time per person' },
-  { id: 'cc-digital', path: `${CC}/digital`, label: 'Digital channels', ownLabel: 'My conversations', icon: 'inbox', product: 'cc', sub: 'Performance', access: [F, S, S, O], gate: 'inbox', planned: true, desc: 'WhatsApp, email, web chat and SMS handled by people' },
+  { id: 'cc-digital', path: `${CC}/digital`, label: 'Digital channels', ownLabel: 'My conversations', icon: 'inbox', product: 'cc', sub: 'Performance', access: [F, S, S, O], gate: 'inbox', desc: 'WhatsApp, email, web chat and SMS handled by people' },
   { id: 'cc-flows', path: `${CC}/flows`, label: 'IVR flows', icon: 'route', product: 'cc', sub: 'Performance', access: [F, S, N, N], gate: 'ivr', desc: 'Entries, key presses and drop-off per menu' },
-  { id: 'cc-outbound', path: `${CC}/outbound`, label: 'Outbound', icon: 'arrow-out', product: 'cc', sub: 'Performance', access: [F, S, S, N], gate: 'campaign', planned: true, desc: 'Campaign attempts, connects and abandon rate' },
+  { id: 'cc-outbound', path: `${CC}/outbound`, label: 'Outbound', icon: 'arrow-out', product: 'cc', sub: 'Performance', access: [F, S, S, N], gate: 'campaign', desc: 'Campaign attempts, connects and abandon rate' },
   { id: 'cc-quality', path: `${CC}/quality`, label: 'Quality', ownLabel: 'My scorecard', icon: 'star', product: 'cc', sub: 'Quality & workforce', access: [F, S, S, O], gate: 'queue', desc: 'AI scores for calls, topics and script answers' },
   { id: 'cc-workforce', path: `${CC}/workforce`, label: 'Workforce', ownLabel: 'My adherence', icon: 'cal', product: 'cc', sub: 'Quality & workforce', access: [F, S, S, O], gate: 'queue', desc: 'Adherence to schedules and staffing coverage' },
 
@@ -118,7 +118,7 @@ export const ANALYTICS_ITEMS: AnalyticsItem[] = [
 
   // Library and Settings
   { id: 'lib-all', path: `${A}/library`, label: 'All reports', icon: 'book', sub: 'Library', access: [F, S, S, O], desc: 'Every report you can open, searchable' },
-  { id: 'lib-saved', path: `${A}/library/saved`, label: 'My saved views', icon: 'star', sub: 'Library', access: [O, O, O, O], planned: true, desc: 'Reports saved with your filters' },
+  { id: 'lib-saved', path: `${A}/library/saved`, label: 'My saved views', icon: 'star', sub: 'Library', access: [O, O, O, O], desc: 'Reports saved with your filters' },
   { id: 'lib-scheduled', path: `${A}/library/scheduled`, label: 'Scheduled & exports', icon: 'send', sub: 'Library', access: [F, O, O, N], desc: 'Reports emailed on a schedule' },
   { id: 'set-definitions', path: `${A}/settings/definitions`, label: 'Definitions & targets', icon: 'sliders', sub: 'Settings', access: [F, S, S, N], desc: 'Goals and formulas every page uses' },
 ];

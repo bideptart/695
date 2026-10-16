@@ -206,7 +206,7 @@ const PhoneCostPage = () => {
   const caps = useAnalyticsCapabilities();
   return (
     <div className="ab-page">
-      <PageHead title="Usage & cost" sub="What calls and texts cost, by day and number" />
+      <PageHead saveView title="Usage & cost" sub="What calls and texts cost, by day and number" />
       <FilterBar interval={false} />
       {!caps.ready ? <LoadingNote /> : caps.has('calls-cost') ? <ServerCostView /> : <SampleCostView />}
       <BillingLink />

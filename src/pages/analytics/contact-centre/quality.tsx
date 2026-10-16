@@ -33,7 +33,7 @@ const CcQualityPage = () => {
 
   return (
     <div className="ab-page">
-      <PageHead
+      <PageHead saveView
         title={isAgent ? 'My scorecard' : 'Quality'}
         sub="AI scores for calls, what callers talk about, and script answers"
       />

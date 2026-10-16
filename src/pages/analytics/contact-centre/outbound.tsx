@@ -96,7 +96,7 @@ const CcOutboundPage = () => {
 
   return (
     <div className="ab-page">
-      <PageHead
+      <PageHead saveView
         title="Outbound"
         sub="What your campaigns dialled and connected in the range, and whether they stayed inside the abandon cap"
         actions={

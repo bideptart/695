@@ -413,7 +413,7 @@ const PhoneCallsPage = () => {
 
   return (
     <div className="ab-page">
-      <PageHead title="Calls & numbers" sub="All calls, not only queue calls: direction, outcomes, repeat callers and each phone number" />
+      <PageHead saveView title="Calls & numbers" sub="All calls, not only queue calls: direction, outcomes, repeat callers and each phone number" />
       <FilterBar interval={tab === 'volume'} />
       {!caps.ready ? (
         <LoadingNote />

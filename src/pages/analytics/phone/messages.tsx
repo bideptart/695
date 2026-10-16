@@ -133,7 +133,7 @@ const PhoneMessagesPage = () => {
 
   return (
     <div className="ab-page">
-      <PageHead
+      <PageHead saveView
         title={isAgent ? 'My messages' : 'Messages & fax'}
         sub="Text messages and faxes sent, received and failed. Internal chat messages are not counted by the platform."
       />

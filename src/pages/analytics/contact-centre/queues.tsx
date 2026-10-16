@@ -21,7 +21,7 @@ const QueueDetail = ({ queueId }: { queueId: string }) => {
 
   return (
     <div className="ab-page">
-      <PageHead title={name || 'Queue'} back={{ to: LIVE_PATH, label: 'Queues' }} live />
+      <PageHead saveView title={name || 'Queue'} back={{ to: LIVE_PATH, label: 'Queues' }} live />
       <FilterBar interval={false} />
       <QueuesActivityTab
         queues={live.queues}
@@ -56,7 +56,7 @@ const CcQueuesPage = () => {
   if (queueId) return <QueueDetail queueId={queueId} />;
   return (
     <div className="ab-page">
-      <PageHead title="Queues" sub="Service level by hour or day, counted on the server over every call in the range" />
+      <PageHead saveView title="Queues" sub="Service level by hour or day, counted on the server over every call in the range" />
       <FilterBar interval={false} />
       <QueueSeriesReport selectedRange={range.value} />
     </div>

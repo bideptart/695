@@ -38,7 +38,7 @@ const CcDigitalPage = () => {
 
   return (
     <div className="ab-page">
-      <PageHead
+      <PageHead saveView
         title={title}
         sub={
           ownOnly
