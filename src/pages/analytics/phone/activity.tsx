@@ -1,9 +1,10 @@
-import { PageHead } from '../kit/ui';
+import ActivityCallLogs from '@/pages/reports/call-logs/activity';
 
-/* Placeholder until this page is built. Never shipped. */
+/* A person's status and calls through the day; ?person= names them. The
+   screen draws its own title bar. */
 const PhoneActivityPage = () => (
   <div className="ab-page">
-    <PageHead title="Activity timeline" />
+    <ActivityCallLogs />
   </div>
 );
 

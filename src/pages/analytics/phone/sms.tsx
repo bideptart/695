@@ -1,9 +1,9 @@
-import { PageHead } from '../kit/ui';
+import SMSLogs from '@/pages/reports/sms-logs';
 
-/* Placeholder until this page is built. Never shipped. */
+/* Every text sent and received. The screen draws its own title bar. */
 const PhoneSmsPage = () => (
   <div className="ab-page">
-    <PageHead title="SMS log" />
+    <SMSLogs />
   </div>
 );
 

@@ -1,9 +1,9 @@
-import { PageHead } from '../kit/ui';
+import CallParkReportPage from '@/pages/reports/call-logs/call-park';
 
-/* Placeholder until this page is built. Never shipped. */
+/* Who parked a call and who picked it up. The screen draws its own title bar. */
 const PhoneParkPage = () => (
   <div className="ab-page">
-    <PageHead title="Call park log" />
+    <CallParkReportPage />
   </div>
 );
 

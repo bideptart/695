@@ -1,5 +1,8 @@
 import { useLocation } from 'react-router-dom';
 import '@/components/mcm/analytics-report-shell.css';
+import { itemForPath } from '@/pages/analytics/nav';
+import { useAnalyticsAccess } from '@/pages/analytics/access';
+import { ScopeChip } from '@/pages/analytics/kit/ui';
 
 export const ReportsPageLayout = ({
   children,
@@ -9,10 +12,18 @@ export const ReportsPageLayout = ({
   filters?: React.ReactNode;
 }) => {
   const { pathname } = useLocation();
+  const { isAgent } = useAnalyticsAccess();
   const pathSegments = pathname.split('/').filter(Boolean);
   const activePage = pathSegments[pathSegments.length - 1]?.toLowerCase();
 
+  /* Under /analytics these screens are pages of the Analytics menu, so the
+     title is the menu's name for the page (an agent's own-figures name where
+     there is one) and the scope chip says whose figures these are. */
+  const inAnalytics = pathSegments[0] === 'analytics';
+  const analyticsItem = inAnalytics ? itemForPath(pathname) : undefined;
+
   const formatTitle = (str: string) => {
+    if (analyticsItem) return (isAgent && analyticsItem.ownLabel) || analyticsItem.label;
     if (str.toLowerCase() === 'sms-log') return 'SMS log';
     return str.charAt(0).toUpperCase() + str.slice(1).replace(/-/g, ' ');
   };
@@ -22,14 +33,23 @@ export const ReportsPageLayout = ({
       <div className="analytics-report-page__canvas">
         <header className="analytics-report-page__header">
           <div className="analytics-report-page__heading">
-            <h1>{formatTitle(activePage || '')}</h1>
-            <p className="analytics-report-page__meta">
-              <span className="analytics-report-page__dot" aria-hidden="true" />
-              Reporting workspace
-            </p>
-            <p className="analytics-report-page__hint">
-              Use the filters to focus the report. Figures and tables use the same scale across Analytics.
-            </p>
+            {inAnalytics ? (
+              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+                <h1>{formatTitle(activePage || '')}</h1>
+                <ScopeChip />
+              </div>
+            ) : (
+              <>
+                <h1>{formatTitle(activePage || '')}</h1>
+                <p className="analytics-report-page__meta">
+                  <span className="analytics-report-page__dot" aria-hidden="true" />
+                  Reporting workspace
+                </p>
+                <p className="analytics-report-page__hint">
+                  Use the filters to focus the report. Figures and tables use the same scale across Analytics.
+                </p>
+              </>
+            )}
           </div>
           {filters && (
             <div className="analytics-report-page__filters">
