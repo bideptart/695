@@ -2633,6 +2633,29 @@ export const getScriptAnswersReport = (data: {
   });
 };
 
+/* The script answers agents saved, read back: one row per call. Served by
+   campaign-api's call-script/answers (server/services-104/
+   apply-script-answers-report.sh); before that is installed the gateway
+   answers 404, which the callers say in words - so no toast here. */
+export const getScriptAnswers = (data: {
+  scriptId?: string;
+  campaignNumberIds?: string[];
+  contactIds?: string[];
+  contactPhones?: string[];
+  serviceIds?: string[];
+  from?: string;
+  to?: string;
+  /* Not `limit`: the client clamps any `limit` to a page of 200. */
+  max_rows?: number;
+}) => {
+  return apiClient({
+    method: 'POST',
+    url: '/api/campaign/call-script/answers',
+    data,
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
+};
+
 export const deleteCallScript = (data: any) => {
   return apiClient({
     method: routes.CALL_SCRIPT_DELETE.METHOD,

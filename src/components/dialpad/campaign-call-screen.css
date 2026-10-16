@@ -2044,6 +2044,12 @@
   justify-content: center;
   margin-top: 14px;
 }
+/* An inbound caller marked VIP (prototype: the "VIP" tag beside the name). */
+.cx-dial .cx-dial-offer h3 .cx-dial-offervip {
+  margin-left: 8px;
+  vertical-align: 3px;
+  font-size: 11px;
+}
 .cx-dial .cx-dial-cols:has(.cx-dial-offerstage) .cx-dial-work {
   display: none;
 }

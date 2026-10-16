@@ -9,7 +9,6 @@
  * route. Scripts have no versions on the server - a saved change reaches
  * agents on their next call - so the screen never shows one. */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BarChart3, Copy, Eye, FileText, Info, Layers, Pencil, Plus, Trash2, Undo2, Upload } from 'lucide-react';
 import { campaignList, deleteCallScript, getCallScript, upsertCallScript } from '@/services/api';
@@ -24,6 +23,7 @@ import { Btn, Card, CxPage, Denied, Notice, PageHead, Seg, Tag, ViewOnly } from 
 import ScriptForm from './add-edit-script';
 import StartFrom from './start-from';
 import ScriptPreviewModal from './script-preview-modal';
+import ScriptAnswersView from './script-answers-view';
 import QuestionBuilder from './question-builder';
 import { QuestionOutline, QuestionPreviewModal } from './question-parts';
 import { questionScriptOf, stepsOf, toStoredScript } from '@/lib/question-script';
@@ -55,7 +55,6 @@ const CallScripts = () => {
   /* The per-action boxes these buttons always checked. The role tier is
      checked on top (see useCampaignAccess), never instead. */
   const scriptAccess = features?.plan_features?.campaign?.action || {};
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
 
   /* Scripts and templates share one store; the screen shows one or the other. */
@@ -64,6 +63,8 @@ const CallScripts = () => {
   const [reading, setReading] = useState<'outline' | 'full'>('outline');
   const [pretendOutcome, setPretendOutcome] = useState('');
   const [previewOpen, setPreviewOpen] = useState(false);
+  /* Call scripts › this script › Answers, in place of the list. */
+  const [answersOpen, setAnswersOpen] = useState(false);
   const [showDeleteConfirmation, setShowDeleteConfirmation] = useState<any>(null);
   /* The editor opens in the right-hand card, in place of the read view. `row`
      is the script being changed, or null for a new one (then `starter` says
@@ -220,6 +221,18 @@ const CallScripts = () => {
         <Denied
           title="Scripts appear on your call screen"
           text="When a campaign call comes to you, its script opens beside the customer's details."
+        />
+      </CxPage>
+    );
+  }
+
+  if (answersOpen && selected && !selected?.isTemplate) {
+    return (
+      <CxPage className="cx-scr-page">
+        <ScriptAnswersView
+          script={selected}
+          campaigns={Array.isArray(campaignRows) ? campaignRows : []}
+          onBack={() => setAnswersOpen(false)}
         />
       </CxPage>
     );
@@ -515,14 +528,12 @@ const CallScripts = () => {
           Delete
         </Btn>
         {!isTemplate ? (
-          /* The answers agents recorded against this script's questions, in
-             Performance › Reports, over the date range chosen there. */
+          /* The answers agents recorded against this script's questions:
+             per question and call by call (script-answers-view.tsx). */
           <Btn
             icon={BarChart3}
             title="See the answers agents recorded against this script's questions"
-            onClick={() =>
-              navigate(`/performance?view=reports&report=script-answers&script=${encodeURIComponent(idOf(selected))}`)
-            }
+            onClick={() => setAnswersOpen(true)}
           >
             Answers
           </Btn>
