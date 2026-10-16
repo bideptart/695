@@ -157,7 +157,10 @@ export const FilterBar = ({
   return (
     <div className="ab-fbar">
       <div className="ab-fbar-box">
-        <DateDropdown dropdownVal={range.dropdownVal} setDropdownVal={range.setDropdownVal} />
+        <div className="ab-fld ab-fld-date">
+          <span>Date</span>
+          <DateDropdown dropdownVal={range.dropdownVal} setDropdownVal={range.setDropdownVal} />
+        </div>
         {interval && !range.isShort ? (
           <label className="ab-fld">
             <span>Interval</span>
@@ -425,4 +428,32 @@ export const Legend = ({ items }: { items: { label: string; color: string; dashe
       </span>
     ))}
   </div>
+);
+
+/** A person in a table cell: initials in a tinted circle, the name, and a quiet second line. */
+const initialsOf = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => w[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+
+const toneOf = (name: string) => {
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+  return h % 7;
+};
+
+export const Who = ({ name, sub }: { name: string; sub?: ReactNode }) => (
+  <span className="ab-who">
+    <span className={`ab-av c${toneOf(name)}`} aria-hidden="true">
+      {initialsOf(name) || '?'}
+    </span>
+    <span className="ab-who-t">
+      <b>{name}</b>
+      {sub ? <small>{sub}</small> : null}
+    </span>
+  </span>
 );

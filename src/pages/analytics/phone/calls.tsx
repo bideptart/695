@@ -10,7 +10,7 @@ import { useAnalyticsCapabilities } from '../capabilities';
 import { Donut, HBars, Heatmap, StackBars } from '../kit/charts';
 import { fmtN, fmtP, pct } from '../kit/format';
 import { useAnalyticsRange, useTab } from '../kit/range';
-import { EmptyState, FilterBar, Kpis, PageHead, Panel, TabBar } from '../kit/ui';
+import { EmptyState, FilterBar, Kpis, Legend, PageHead, Panel, TabBar } from '../kit/ui';
 import {
   LoadingNote,
   ReportFailed,
@@ -71,16 +71,9 @@ const DirectionPanel = ({ inC, outC, internalC }: { inC: number; outC: number; i
       {total === 0 ? (
         <EmptyState title="No calls in this range">Pick a longer range to see how calls split.</EmptyState>
       ) : (
-        <div style={{ display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap' }}>
+        <div className="ab-donut-row">
           <Donut parts={parts} centre={fmtN(total)} sub="calls" />
-          <div className="ab-small">
-            {parts.map((p) => (
-              <div key={p.label}>
-                <i style={{ display: 'inline-block', width: 9, height: 9, borderRadius: 2, background: p.color, marginRight: 6 }} />
-                {p.label} <b>{fmtN(p.value)}</b> ({fmtP(pct(p.value, total))})
-              </div>
-            ))}
-          </div>
+          <Legend items={parts.map((p) => ({ label: `${p.label} ${fmtN(p.value)} · ${fmtP(pct(p.value, total))}`, color: p.color }))} />
         </div>
       )}
     </Panel>
@@ -397,14 +390,16 @@ const PhoneCallsPage = () => {
 
   /* Without the server report the volume tab is the existing call-volume
      screen. It draws its own title bar (the tabs go under it) and always
-     shows the latest week, so the figures for the range you picked follow it. */
+     shows the latest week. Laid out as the prototype in analytics.css
+     (.ab-calls-legacy): title, range, tiles, tabs, then the grid beside
+     the direction panel. */
   if (tab === 'volume' && caps.ready && !caps.has('calls-summary')) {
     return (
-      <div className="ab-page">
+      <div className="ab-page ab-calls-legacy">
         <ReportTabsSlot.Provider value={tabBar}>
           <CallVolume />
         </ReportTabsSlot.Provider>
-        <FilterBar interval={false} note="The grid above always shows the latest week" />
+        <FilterBar interval={false} note="The hour-by-day grid always shows the latest week" />
         <CallsKpis />
         <DirectionFromLog />
       </div>

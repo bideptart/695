@@ -7,7 +7,7 @@ import { useAnalyticsAccess } from '../access';
 import { StackBars } from '../kit/charts';
 import { fmtN } from '../kit/format';
 import { useAnalyticsRange } from '../kit/range';
-import { EmptyState, FilterBar, Kpis, PageHead, Panel } from '../kit/ui';
+import { EmptyState, FilterBar, Kpis, PageHead, Panel, Who } from '../kit/ui';
 import { LoadingNote, SampleOf, daysIn, dayLabel, dayOf } from '../data/phone-data';
 
 const SMS_LIMIT = 1000;
@@ -203,7 +203,7 @@ const PhoneMessagesPage = () => {
                           {view.people.map((p) => (
                             <tr key={p.name}>
                               <td>
-                                <b>{p.name}</b>
+                                <Who name={p.name} />
                               </td>
                               <td className="n">{fmtN(p.sms)}</td>
                               {hasFax ? <td className="n">{fmtN(p.faxOut)}</td> : null}

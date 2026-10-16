@@ -37,7 +37,6 @@ const CcQualityPage = () => {
         title={isAgent ? 'My scorecard' : 'Quality'}
         sub="AI scores for calls, what callers talk about, and script answers"
       />
-      <TabBar tabs={tabs} value={active} onChange={setTab} />
       <FilterBar
         interval={false}
         extra={
@@ -55,6 +54,7 @@ const CcQualityPage = () => {
           ) : null
         }
       />
+      <TabBar tabs={tabs} value={active} onChange={setTab} />
       {active === 'scorecard' ? (
         <AiQualityReport selectedRange={range.value} reportId={scorecard} />
       ) : null}
