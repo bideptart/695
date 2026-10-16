@@ -1,6 +1,8 @@
 import { getEnv, SESSION_NAME } from '@/lib/utils';
 import axios, { AxiosError } from 'axios';
 import type { CustomAxiosRequestConfig } from './axios';
+import { redactRequestError, redactRequestRecord } from '@/lib/request-error-redaction';
+import { endSessionHere, tabIsCutOff } from '@/lib/session-end';
 
 /**
  * Second axios client, for inbox-api (mcm-repos/inbox-api) — the Rails
@@ -49,6 +51,13 @@ export const inboxApiClient = axios.create({
 inboxApiClient.interceptors.request.use(
   (config) => {
     config.headers = config.headers ?? {};
+    /* A tab seeing out a call after another tab signed in as somebody else
+       sends nothing under their token (lib/session-end.ts: tabIsCutOff). */
+    if (tabIsCutOff()) {
+      return Promise.reject(
+        Object.assign(new Error('Session ended; request not sent'), { sessionTerminated: true }),
+      );
+    }
     const accessToken = localStorage.getItem(SESSION_NAME) || '';
     if (accessToken) {
       config.headers['Authorization'] = `Bearer ${accessToken}`;
@@ -70,20 +79,20 @@ inboxApiClient.interceptors.response.use(
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent(INBOX_API_MAINTENANCE_EVENT, { detail: false }));
     }
-    return response;
+    /* Without the request's token or body (lib/request-error-redaction.ts). */
+    return redactRequestRecord(response);
   },
   (error: AxiosError) => {
     const config = error.config as CustomAxiosRequestConfig | undefined;
     if (error?.response?.status === 401 && !config?.allowUnauthorized) {
-      if (typeof window !== 'undefined') {
-        (window as any).isSessionTerminated = true;
-      }
-      localStorage.removeItem(SESSION_NAME);
-      window.dispatchEvent(new CustomEvent('unauthorized-session'));
+      /* As the main client does (lib/session-end.ts). */
+      endSessionHere();
     }
     if (typeof window !== 'undefined' && isMaintenanceResponse(error)) {
       window.dispatchEvent(new CustomEvent(INBOX_API_MAINTENANCE_EVENT, { detail: true }));
     }
-    return Promise.reject(error);
+    /* Without the session token or the body that was sent
+       (lib/request-error-redaction.ts). */
+    return Promise.reject(redactRequestError(error));
   },
 );

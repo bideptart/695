@@ -3,6 +3,7 @@ import { handleAlert } from '@/lib/utils';
 import { getMeetingDetails, startStopRecording } from '@/services/api';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
+import { errorText } from '@/lib/request-error-redaction';
 
 /*
  * The recording side of the meet footer: start/stop from the Jitsi context
@@ -52,7 +53,7 @@ export const useRecordingControl = () => {
       }
     },
     onError: (error) => {
-      console.log('error', error);
+      console.log('error', errorText(error));
     },
   });
 

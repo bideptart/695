@@ -271,7 +271,6 @@ const Login = () => {
         navigate('/renew-plan', { replace: true });
         return;
       }
-      console.log({ err });
       setCaptchaToken(null);
       turnstileRef.current?.reset();
     },
@@ -359,6 +358,18 @@ const Login = () => {
      company has two-factor off so none was needed, or the server recognised
      this device and skipped it. Every path lands here so they route
      identically. */
+  /* This sign-in is for an account the server says is paid. A payment flag
+     still in the browser is from an earlier sign-in here - an unfinished
+     sign-up, perhaps somebody else's - and would send this person to its
+     payment step with no way out (lib/payment-gate.ts). */
+  const clearStalePaymentFlag = () => {
+    try {
+      localStorage.removeItem(PAYMENT_REQUIRED_FLAG_KEY);
+    } catch {
+      /* private mode */
+    }
+  };
+
   const finishSignIn = (data: any) => {
     const {
       result: userData,
@@ -434,6 +445,7 @@ const Login = () => {
       navigate('/get-started?step=payment', { replace: true });
       return;
     } else if (paymentVerified && !freeDID) {
+      clearStalePaymentFlag();
       navigate('/phone-lines', {
         state: {
           isLogin: true,
@@ -443,6 +455,7 @@ const Login = () => {
         },
       });
     } else {
+      clearStalePaymentFlag();
       sessionStorage.setItem('welcomePopup', 'true');
       handleSetUser({ ...userData, token });
       window.location.reload();

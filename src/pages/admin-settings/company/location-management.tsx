@@ -91,6 +91,7 @@ import {
   writeRuleFlags,
   type PolicyField,
 } from '@/lib/company-rule-flags';
+import { csvCellText } from '@/lib/csv-download';
 
 /* Saves run one at a time with a breath between them. The site endpoint is
    shared with the rest of the platform, and a dozen parallel writes from a bulk
@@ -189,10 +190,7 @@ const orDash = (value: unknown) => {
 
 /* Quoted only where it has to be, so the file opens cleanly in a spreadsheet and
    a name containing a comma does not split into two columns. */
-const csvCell = (value: unknown) => {
-  const text = `${value ?? ''}`;
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-};
+const csvCell = (value: unknown) => csvCellText(value);
 
 const STATE_STYLE: Record<string, string> = {
   open: 'text-emerald-700',
