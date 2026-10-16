@@ -9,7 +9,7 @@ import { useAnalyticsCapabilities } from '../capabilities';
 import { StackBars } from '../kit/charts';
 import { fmtN, hhmm } from '../kit/format';
 import { useAnalyticsRange, useTab } from '../kit/range';
-import { EmptyState, FilterBar, Kpis, PageHead, Panel, TabBar } from '../kit/ui';
+import { EmptyState, FilterBar, Kpis, PageHead, Panel, TabBar, Who } from '../kit/ui';
 import { LoadingNote, ReportFailed, SampleOf, useCallSample, useMe, useServerReport } from '../data/phone-data';
 
 const TABS = ['people', 'groups'] as const;
@@ -92,8 +92,7 @@ const UsageTable = ({ rows, own }: { rows: UsageRow[]; own: boolean }) => {
           {rows.map((r) => (
             <tr key={r.key}>
               <td>
-                <b>{r.name}</b>
-                {r.extension ? <div className="ab-small ab-muted">Ext {r.extension}</div> : null}
+                <Who name={r.name} sub={r.extension ? `Ext ${r.extension}` : undefined} />
               </td>
               <td className="n">{fmtN(r.in)}</td>
               <td className="n">{fmtN(r.out)}</td>

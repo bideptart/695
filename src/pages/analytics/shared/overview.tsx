@@ -46,12 +46,9 @@ const Card = ({
   return (
     <Link to={to} className="ab-ov-prod">
       <span className="ab-ov-ph">
-        <span className={`ab-pi ${p.key}`}>
-          <Ic n={p.icon} size={16} />
-        </span>
-        <span className="ab-pl">
-          <b>{p.label}</b>
-          <small>{p.tag}</small>
+        <span className={`ab-ptag ${p.key}`}>
+          <Ic n={p.icon} size={12} />
+          {p.label} · {p.tag}
         </span>
         <span className="ab-ov-open">
           Open <Ic n="chev" size={12} />
@@ -248,16 +245,18 @@ const CompanyOverview = () => {
         </div>
       )}
 
-      {ccOn ? (
-        <Panel
-          title="Needs attention"
-          right={<Pill tone={attention.length ? (crit ? 'crit' : 'warn') : 'good'}>{attention.length} {attention.length === 1 ? 'item' : 'items'}</Pill>}
-        >
-          {attention.length ? <AttentionList items={attention} /> : <p className="ab-muted">Nothing needs attention right now.</p>}
-        </Panel>
-      ) : null}
-
-      <Shortcuts />
+      {/* As the prototype: what needs attention beside the way into the Library. */}
+      <div className={ccOn ? 'ab-ov-grid' : 'ab-ov-grid one'}>
+        {ccOn ? (
+          <Panel
+            title="Needs attention"
+            right={<Pill tone={attention.length ? (crit ? 'crit' : 'warn') : 'good'}>{attention.length} {attention.length === 1 ? 'item' : 'items'}</Pill>}
+          >
+            {attention.length ? <AttentionList items={attention} /> : <p className="ab-muted">Nothing needs attention right now.</p>}
+          </Panel>
+        ) : null}
+        <Shortcuts />
+      </div>
     </div>
   );
 };
@@ -268,15 +267,16 @@ const Shortcuts = () => {
   const links = ids.map((id) => ITEM_BY_ID[id]).filter((i) => i && levelOf(i) !== 'none');
   if (!links.length) return null;
   return (
-    <div className="ab-ov-short">
-      <span className="ab-muted">Shortcuts</span>
-      {links.map((i) => (
-        <Link key={i.id} to={i.path} className="ab-btn">
-          <Ic n={i.icon} size={13} />
-          {i.label}
-        </Link>
-      ))}
-    </div>
+    <Panel title="Shortcuts">
+      <div className="ab-ov-short">
+        {links.map((i) => (
+          <Link key={i.id} to={i.path} className="ab-chip">
+            <Ic n={i.icon} size={12} />
+            {i.label}
+          </Link>
+        ))}
+      </div>
+    </Panel>
   );
 };
 

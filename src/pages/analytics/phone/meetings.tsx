@@ -10,7 +10,7 @@ import { useAnalyticsCapabilities } from '../capabilities';
 import { StackBars } from '../kit/charts';
 import { fmtN, hhmm } from '../kit/format';
 import { useAnalyticsRange } from '../kit/range';
-import { EmptyState, FilterBar, Kpis, PageHead, Panel, Pill } from '../kit/ui';
+import { EmptyState, FilterBar, Kpis, PageHead, Panel, Pill, Who } from '../kit/ui';
 import { LoadingNote, ReportFailed, daysIn, dayLabel, useServerReport } from '../data/phone-data';
 
 const PAGE = 200;
@@ -65,7 +65,7 @@ const ServerMeetings = ({ users }: { users: any[] }) => {
                 {data.by_host.map((h) => (
                   <tr key={h.user_uuid}>
                     <td>
-                      <b>{names.get(h.user_uuid) || 'Former colleague'}</b>
+                      <Who name={names.get(h.user_uuid) || 'Former colleague'} />
                     </td>
                     <td className="n">{fmtN(h.meetings)}</td>
                     <td className="n">{hhmm((Number(h.minutes) || 0) * 60)}</td>
