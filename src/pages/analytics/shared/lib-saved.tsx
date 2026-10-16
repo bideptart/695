@@ -6,6 +6,7 @@ import { itemForPath } from '../nav';
 import { RANGE_TYPES } from '../kit/range';
 import { EmptyState, PageHead, Panel } from '../kit/ui';
 import { useAnalyticsStore, type SavedView } from './analytics-store';
+import { useExportRows } from '../kit/head-actions';
 
 /**
  * My saved views: reports saved with the filters they were showing. A view is
@@ -58,6 +59,19 @@ const LibSavedPage = () => {
   };
 
   const views = [...store.savedViews].sort((a, b) => String(b.savedAt).localeCompare(String(a.savedAt)));
+  useExportRows(
+    'my-saved-views',
+    ['Name', 'Report', 'Filters', 'Saved', 'Link'],
+    store.loading
+      ? null
+      : views.map((v) => [
+          v.name,
+          itemForPath(v.path)?.label || v.path,
+          describeQuery(v.query),
+          v.savedAt ? String(v.savedAt).slice(0, 10) : '',
+          `${window.location.origin}${v.query ? `${v.path}?${v.query}` : v.path}`,
+        ]),
+  );
 
   return (
     <div className="ab-page">

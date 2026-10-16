@@ -8,6 +8,7 @@ import { useAnalyticsAccess } from '../access';
 import { itemForPath, type Reach } from '../nav';
 import { newId, useAnalyticsStore } from '../shared/analytics-store';
 import { useAnalyticsRange } from './range';
+import { CopyLinkButton, ExportButton, FavouriteButton, isReportPath } from './head-actions';
 
 /* The building blocks every Analytics page is made of. Kept in one place so
    a tile, a panel or a status pill looks and behaves the same on every page. */
@@ -130,14 +131,26 @@ export const PageHead = ({
         </h1>
         {sub ? <div className="ab-ph-sub">{sub}</div> : null}
       </div>
-      <div className="ab-ph-acts">
-        <ScopeChip />
-        {saveView ? <SaveViewButton /> : null}
-        {actions}
-      </div>
+      <HeadActions saveView={saveView}>{actions}</HeadActions>
     </div>
   </div>
 );
+
+/* As the prototype: scope, Save view, Favourite, Copy link, then Export. */
+const HeadActions = ({ saveView, children }: { saveView?: boolean; children?: ReactNode }) => {
+  const { pathname } = useLocation();
+  const report = isReportPath(pathname);
+  return (
+    <div className="ab-ph-acts">
+      <ScopeChip />
+      {saveView ? <SaveViewButton /> : null}
+      {report ? <FavouriteButton /> : null}
+      {report ? <CopyLinkButton /> : null}
+      {children}
+      <ExportButton />
+    </div>
+  );
+};
 
 /** Date range (+ optional interval, queue and compare), bound to the address. */
 export const FilterBar = ({

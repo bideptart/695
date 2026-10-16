@@ -24,6 +24,7 @@ import {
   useCallSample,
   useServerReport,
 } from '../data/phone-data';
+import { useExportRows, useExportTable } from '../kit/head-actions';
 
 /* Money is written the way the rest of the app writes it (one company
    currency, see lib/billing-money). */
@@ -46,6 +47,11 @@ interface ServerCost {
 
 const ServerCostView = () => {
   const { data, isPending, isError } = useServerReport<ServerCost>('calls-cost', callsCostReport);
+  useExportRows(
+    'cost-by-office',
+    ['Office', 'Calls', 'Outgoing minutes', 'Call charges', 'SMS charges'],
+    data ? (data.by_office || []).map((o) => [o.office, o.calls, o.out_minutes, Number(o.call_charge) || 0, Number(o.sms_charge) || 0]) : null,
+  );
   if (isPending) return <LoadingNote />;
   if (isError || !data) return <ReportFailed />;
   const days = (data.by_day || []).map((d) => ({ label: dayLabel(d.day), calls: d.calls, sms: d.sms }));
@@ -157,6 +163,7 @@ const SampleCostView = () => {
       byNumber: costSummary(ctxOf(s.rows, s.sampled)),
     };
   }, [s.rows, s.sampled, sms.data, range.value.from, range.value.to]);
+  useExportTable('cost-by-number', s.isPending || sms.isPending ? null : v.byNumber);
 
   if (s.isPending || sms.isPending) return <LoadingNote />;
   const smsSampled = (sms.data?.total || 0) > (sms.data?.rows.length || 0);

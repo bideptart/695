@@ -11,6 +11,7 @@ import { ANALYTICS_ITEMS, PRODUCTS, itemForPath, subsOf, type AnalyticsItem, typ
 import { NotForRole } from './kit/ui';
 import '@/components/mcm/mcm-page.css';
 import './analytics.css';
+import { ExportProvider } from './kit/head-actions';
 
 /**
  * The Analytics area: a product sidebar beside the page.
@@ -209,7 +210,9 @@ const AnalyticsLayout = () => (
     <AnalyticsSidebar />
     <MobileNav />
     <div className="ab-main">
-      <SuspenseOutlet />
+      <ExportProvider>
+        <SuspenseOutlet />
+      </ExportProvider>
     </div>
   </section>
 );

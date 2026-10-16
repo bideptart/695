@@ -20,6 +20,7 @@ import {
   useCallSample,
   useServerReport,
 } from '../data/phone-data';
+import { useExportRows, useExportTable } from '../kit/head-actions';
 
 const TABS = ['volume', 'outcomes', 'repeat', 'numbers'] as const;
 type TabKey = (typeof TABS)[number];
@@ -144,6 +145,11 @@ const VolumeServer = ({ range }: { range: ReturnType<typeof useAnalyticsRange> }
       })),
     [data, range.interval],
   );
+  useExportRows(
+    `calls-by-${range.interval}`,
+    [range.interval === 'hour' ? 'Hour' : 'Day', 'Incoming', 'Outgoing', 'Internal'],
+    data ? series.map((b) => [b.label, b.in, b.out, b.internal]) : null,
+  );
   if (isPending) return <LoadingNote />;
   if (isError || !data) return <ReportFailed />;
   return (
@@ -170,10 +176,15 @@ const VolumeServer = ({ range }: { range: ReturnType<typeof useAnalyticsRange> }
 
 const OutcomesServer = () => {
   const { data, isPending, isError } = useServerReport<Summary>('calls-summary', callsSummaryReport);
+  const rows = [...(data?.outcomes || [])].sort((a, b) => b.count - a.count);
+  const total = rows.reduce((s, r) => s + r.count, 0);
+  useExportRows(
+    'call-outcomes',
+    ['Outcome', 'Calls', 'Share %'],
+    data ? rows.map((r) => [r.status, r.count, total ? Number(((r.count / total) * 100).toFixed(1)) : 0]) : null,
+  );
   if (isPending) return <LoadingNote />;
   if (isError || !data) return <ReportFailed />;
-  const rows = [...(data.outcomes || [])].sort((a, b) => b.count - a.count);
-  const total = rows.reduce((s, r) => s + r.count, 0);
   if (!total) return <EmptyState title="No calls in this range" />;
   return (
     <div className="ab-cols3">
@@ -212,6 +223,7 @@ const OutcomesServer = () => {
 const OutcomesSample = () => {
   const s = useCallSample();
   const table = useMemo(() => callOutcomeSummary(ctxOf(s.rows, s.sampled)), [s.rows, s.sampled]);
+  useExportTable('call-outcomes', s.isPending ? null : table);
   if (s.isPending) return <LoadingNote />;
   if (!s.rows.length) return <EmptyState title="No calls in this range" />;
   return (
@@ -237,6 +249,11 @@ interface RepeatRow {
 
 const RepeatServer = () => {
   const { data, isPending, isError } = useServerReport<{ rows: RepeatRow[] }>('calls-repeat', callsRepeatCallersReport);
+  useExportRows(
+    'repeat-callers',
+    ['Number', 'Name', 'Calls', 'Queues', 'Last outcome', 'Last call'],
+    data ? (data.rows || []).map((r) => [r.number, r.name || '', r.calls, (r.queues || []).join('; '), r.last_status || '', r.last_at || '']) : null,
+  );
   if (isPending) return <LoadingNote />;
   if (isError || !data) return <ReportFailed />;
   const rows = data.rows || [];
@@ -284,6 +301,7 @@ const RepeatServer = () => {
 const RepeatSample = () => {
   const s = useCallSample();
   const table = useMemo(() => repeatCallers(ctxOf(s.rows, s.sampled)), [s.rows, s.sampled]);
+  useExportTable('repeat-callers', s.isPending ? null : table);
   if (s.isPending) return <LoadingNote />;
   return (
     <Panel title="Callers who rang more than once" flush right={s.sampled ? <SampleOf shown={s.shown} total={s.total} /> : undefined}>
@@ -306,6 +324,21 @@ const COST_HINT = <span className="ab-muted ab-small">Call cost is shown to comp
 
 const NumbersServer = ({ showCost }: { showCost: boolean }) => {
   const { data, isPending, isError } = useServerReport<{ rows: DidRow[] }>('calls-dids', callsDidsReport);
+  useExportRows(
+    'numbers',
+    ['Number', 'Name', 'Routes to', 'Calls', 'Answered', 'Abandon %', ...(showCost ? ['Charge'] : [])],
+    data
+      ? (data.rows || []).map((r) => [
+          r.did,
+          r.label || '',
+          r.routes_to || '',
+          r.calls,
+          r.answered,
+          r.calls ? Number(((r.abandoned / r.calls) * 100).toFixed(1)) : 0,
+          ...(showCost ? [(Number(r.charge) || 0).toFixed(2)] : []),
+        ])
+      : null,
+  );
   if (isPending) return <LoadingNote />;
   if (isError || !data) return <ReportFailed />;
   const rows = data.rows || [];
@@ -357,6 +390,11 @@ const NumbersSample = ({ showCost }: { showCost: boolean }) => {
     costSummary(ctx).rows.forEach((r) => (map[String(r[0])] = String(r[2])));
     return { table: dnisPerformance(ctx), charges: map };
   }, [s.rows, s.sampled]);
+  useExportRows(
+    'numbers',
+    [...table.head, ...(showCost ? ['Charge'] : [])],
+    s.isPending ? null : table.rows.map((r) => [...r, ...(showCost ? [charges[String(r[0])] ?? '0.00'] : [])]),
+  );
   if (s.isPending) return <LoadingNote />;
   return (
     <Panel

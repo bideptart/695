@@ -1,0 +1,77 @@
+/* Dashboards, Overview and the report-page head actions, as the owner-approved
+   prototype (analytics-by-product). Kept apart from analytics.css so parallel
+   work on that file does not collide. Colours are the shared tokens, so light
+   and dark both follow the app theme. */
+
+.ab-vh { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* ---------- page head actions ---------- */
+.ab-btn.ab-fav.on { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); background: color-mix(in srgb, var(--warn-wash) 60%, var(--surface)); }
+.ab-btn.ab-fav.on .ic { fill: currentColor; }
+.ab-btn.ab-copied { color: var(--ab-good); border-color: color-mix(in srgb, var(--ab-good) 45%, var(--line)); }
+
+/* ---------- dashboards: section cards ---------- */
+.ab-d-secs { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.ab-d-secs [role="tab"] { display: flex; gap: 10px; align-items: center; text-align: left; border: 1px solid var(--line); background: var(--surface); border-radius: 12px; padding: 10px 12px; box-shadow: var(--shadow-sm); min-width: 0; cursor: pointer; color: var(--ink); font: inherit; }
+.ab-d-secs [role="tab"]:hover:not([disabled]) { border-color: var(--accent-edge); }
+.ab-d-secs [role="tab"][aria-selected="true"] { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-wash); }
+.ab-d-secs [role="tab"][disabled] { cursor: not-allowed; opacity: .7; }
+.ab-d-secs [role="tab"] > span:last-child { display: grid; gap: 1px; min-width: 0; }
+.ab-d-secs b { font-family: var(--ab-shell); font-size: 14px; font-weight: 700; }
+.ab-d-secs small { font-size: 12px; color: var(--ink-3); line-height: 1.35; }
+.ab-d-si { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; flex: none; background: var(--accent-wash); color: var(--accent-ink); }
+.ab-d-si.cc { background: var(--live-wash); color: var(--live); }
+.ab-d-si.captain { background: var(--ai-wash); color: var(--ai); }
+
+.ab-d-tabs [role="tab"] { display: inline-flex; align-items: center; gap: 7px; }
+.ab-d-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.ab-d-hidnote { margin: 0; display: flex; align-items: center; gap: 6px; }
+
+/* ---------- dashboards: tiles ---------- */
+.ab-d-kv { display: grid; gap: 4px; min-width: 0; }
+.ab-d-kvv { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; min-width: 0; }
+.ab-d-kvv > b { font-family: var(--ab-shell); font-size: 30px; line-height: 1.1; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; min-width: 0; }
+.ab-d-kvv > b small { font-size: 15px; color: var(--ink-3); font-weight: 600; }
+.ab-d-kv.warn .ab-d-kvv > b { color: var(--warn); }
+.ab-d-kv.crit .ab-d-kvv > b { color: var(--crit); }
+.ab-d-kv > small { color: var(--ink-3); font-size: 12px; line-height: 1.35; }
+.ab-d-kvv .ab-spark { width: 76px; height: 30px; }
+.ab-d-kv.warn .ab-spark polyline { stroke: var(--warn); }
+.ab-d-kv.warn .ab-spark path { fill: color-mix(in srgb, var(--warn) 14%, transparent); }
+.ab-d-kv.crit .ab-spark polyline { stroke: var(--crit); }
+.ab-d-kv.crit .ab-spark path { fill: color-mix(in srgb, var(--crit) 14%, transparent); }
+.ab-d-line { margin: 0 0 8px; font-size: 13px; color: var(--ink-2); }
+.ab-d-line b { font-family: var(--ab-shell); font-size: 18px; color: var(--ink); }
+.ab-d-who { display: grid; color: var(--ink); text-decoration: none; min-width: 0; }
+.ab-d-who:hover b { color: var(--accent-ink); }
+.ab-d-who small { color: var(--ink-3); font-size: 12px; }
+.ab-d-gaps { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13px; }
+.ab-d-w .ab-legend { margin-bottom: 6px; }
+.ab-d-grid.editing .ab-d-w.editing { outline: 2px dashed var(--accent-edge); outline-offset: -2px; }
+.ab-d-add { display: grid; place-items: center; align-content: center; gap: 6px; border: 2px dashed var(--line); background: transparent; box-shadow: none; color: var(--ink-3); font-weight: 600; font-size: 13px; min-height: 120px; cursor: pointer; }
+.ab-d-add:hover { border-color: var(--accent-edge); color: var(--accent-ink); }
+.ab-d-pickh { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.ab-d-wsz { font-size: 11px; color: var(--ink-3); font-weight: 600; }
+
+/* ---------- overview ---------- */
+.ab-ov-card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; display: grid; gap: 12px; align-content: start; box-shadow: var(--shadow-sm); min-width: 0; color: var(--ink); }
+.ab-ov-ch { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ab-ov-card .ab-ov-f > span { min-width: 0; }
+.ab-ov-sp { display: flex; align-items: center; gap: 10px; min-height: 30px; }
+.ab-ov-sp .ab-spark { width: 100%; max-width: 220px; height: 30px; }
+.ab-ov-sp small { font-size: 11.5px; color: var(--ink-3); white-space: nowrap; }
+.ab-ov-sp .ab-spark { flex: 1 1 auto; min-width: 0; }
+.ab-ov-card.warn .ab-spark polyline { stroke: var(--warn); }
+.ab-ov-card.warn .ab-spark path { fill: color-mix(in srgb, var(--warn) 14%, transparent); }
+.ab-ov-card.crit .ab-spark polyline { stroke: var(--crit); }
+.ab-ov-card.crit .ab-spark path { fill: color-mix(in srgb, var(--crit) 14%, transparent); }
+.ab-ov-rule { font-size: 11.5px; color: var(--ink-3); line-height: 1.4; }
+.ab-ov-acts { display: flex; gap: 6px; flex-wrap: wrap; border-top: 1px solid var(--line-2); padding-top: 10px; }
+.ab-pill .ab-sd { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+.ab-pill.mute { background: var(--surface-3); color: var(--ink-2); }
+
+.ab-ov-side { display: grid; gap: 16px; min-width: 0; align-content: start; }
+.ab-ov-dl { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 4px 0; }
+.ab-ov-dl > span { width: 100%; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; font-size: 10.5px; color: var(--ink-3); }
+.ab-ov-dl .ab-chip, .ab-ov-fav .ab-chip { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+.ab-ov-fav { display: flex; flex-wrap: wrap; gap: 6px; }

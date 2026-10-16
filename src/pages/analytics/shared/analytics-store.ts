@@ -11,7 +11,11 @@ import { parseSettings } from '@/pages/settings/general/preferences-payload';
  * They live on the person's account, in `users.settings.analytics`:
  *
  *   { dashboards: [{ id, name, section, range, widgets: [{ id, size }] }],
- *     savedViews: [{ id, name, path, query, savedAt }] }
+ *     savedViews: [{ id, name, path, query, savedAt }],
+ *     favourites: ['/analytics/phone/calls', ...] }
+ *
+ * `favourites` is a list of report paths (no query): the reports a person
+ * starred with Favourite at the top of a report page, shown on the Overview.
  *
  * The server REPLACES the whole `settings` column on every save, so a write
  * here re-reads the record, lays only the `analytics` key onto what came back,
@@ -49,6 +53,7 @@ export interface SavedView {
 export interface StoredAnalytics {
   dashboards?: Dashboard[];
   savedViews?: SavedView[];
+  favourites?: string[];
 }
 
 const unwrap = (raw: any) => raw?.data?.data?.result;
@@ -109,6 +114,7 @@ export const useAnalyticsStore = () => {
     return {
       dashboards: asList<Dashboard>(analytics.dashboards),
       savedViews: asList<SavedView>(analytics.savedViews) || [],
+      favourites: (asList<unknown>(analytics.favourites) || []).filter((x): x is string => typeof x === 'string' && x.startsWith('/analytics')),
     };
   }, [details]);
 
@@ -131,6 +137,13 @@ export const useAnalyticsStore = () => {
       save((a) => ({ savedViews: [...(asList<SavedView>(a.savedViews) || []), view] })),
     removeView: (id: string) =>
       save((a) => ({ savedViews: (asList<SavedView>(a.savedViews) || []).filter((v) => v.id !== id) })),
+    favourites: stored.favourites,
+    /* Starred or un-starred against the list as it is on the account right now. */
+    setFavourite: (path: string, on: boolean) =>
+      save((a) => {
+        const list = (asList<string>(a.favourites) || []).filter((x) => typeof x === 'string' && x !== path);
+        return { favourites: on ? [...list, path] : list };
+      }),
   };
 };
 

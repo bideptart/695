@@ -4,6 +4,7 @@ import { StackBars } from '../kit/charts';
 import { fmtN } from '../kit/format';
 import { EmptyState, FilterBar, Kpis, PageHead, Panel } from '../kit/ui';
 import { useDigitalData } from './digital-data';
+import { useExportRows } from '../kit/head-actions';
 
 /* Conversations handled on WhatsApp, email, web chat and the other messaging
    channels. The server report answers it all when installed; otherwise the
@@ -31,6 +32,12 @@ const CcDigitalPage = () => {
   const chart = useMemo(
     () => (data?.days || []).map((d) => ({ label: dayLabel(d.day), resolved: d.resolved, open: d.open })),
     [data],
+  );
+
+  useExportRows(
+    ownOnly ? 'my-conversations-by-inbox' : 'conversations-by-inbox',
+    ['Inbox', 'Channel', 'Conversations', 'Resolved', 'Still open', 'Average first reply seconds'],
+    data ? data.inboxes.map((r) => [r.name, r.channel, r.total, r.resolved, r.open, r.firstReplyAvgS == null ? '' : Math.round(r.firstReplyAvgS)]) : null,
   );
 
   const loading = !ready || query.isPending || query.isFetching;

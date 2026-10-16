@@ -1,19 +1,22 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Ic } from '@/components/mcm/icons';
 import { handleAlert } from '@/lib/utils';
 import { useAnalyticsAccess } from '../access';
-import { ITEM_BY_ID, PRODUCTS } from '../nav';
+import { ITEM_BY_ID, PRODUCTS, type Reach } from '../nav';
 import { EmptyState, PageHead, Panel } from '../kit/ui';
+import { useMe } from '../data/phone-data';
 import { DASH_RANGES, RANGE_LABELS, SECTION_TEXT, WIDGET_BY_ID, WIDGETS, useDashData, type WidgetDef } from '../dashboards/widgets';
-import { defaultsFor, DEFAULT_DASHBOARDS } from '../dashboards/defaults';
-import { newId, useAnalyticsStore, type Dashboard, type DashSection, type WidgetSize } from './analytics-store';
+import { defaultsFor } from '../dashboards/defaults';
+import { useBoards, type Block } from '../dashboards/use-boards';
+import { newId, type Dashboard, type DashSection, type WidgetSize } from './analytics-store';
+import '../dash.css';
 
 /**
  * Dashboards: a person's own boards of report widgets, one set per product.
  *
  * Boards are saved on the person's account (see analytics-store.ts). Until they
- * save one, they see the built-in defaults for their access. A widget whose
+ * save one, they see the ready-made boards for their access. A widget whose
  * page the person cannot open stays on the board as a locked tile that says
  * why, so a board built by one role is never silently emptied for another.
  */
@@ -21,28 +24,19 @@ import { newId, useAnalyticsStore, type Dashboard, type DashSection, type Widget
 const SIZE_TEXT: Record<WidgetSize, string> = { s: 'S', m: 'M', l: 'L' };
 const SIZES: WidgetSize[] = ['s', 'm', 'l'];
 
-type Block = { title: string; why: string } | null;
-
-const useBlock = () => {
-  const { levelOf, productOn } = useAnalyticsAccess();
-  return (def: WidgetDef): Block => {
-    const item = ITEM_BY_ID[def.item];
-    if (!item) return { title: 'Not available', why: 'The page this comes from is not available.' };
-    if (!productOn(item.product))
-      return { title: 'Not in your plan', why: `${SECTION_TEXT[def.section].label} is not part of your company’s plan.` };
-    if (item.planned) return { title: 'Not available yet', why: `${item.label} is not in this release.` };
-    const level = levelOf(item);
-    if (level === 'none') return { title: 'Not available to you', why: `Your role does not include ${item.label}.` };
-    if (def.broad && level === 'own')
-      return { title: 'Not available to you', why: 'It shows other people’s figures, and your role sees only its own.' };
-    return null;
-  };
+/* Whose figures a board shows: the role's scope, in the prototype's words. */
+const SCOPE_WORDS: Record<Reach, string> = {
+  company: 'Everyone in the company',
+  location: 'Your offices',
+  group: 'Your groups',
+  self: 'Only your own figures',
 };
 
 const DashboardsPage = () => {
-  const store = useAnalyticsStore();
-  const { productOn } = useAnalyticsAccess();
-  const blockOf = useBlock();
+  const { productOn, reach } = useAnalyticsAccess();
+  const boards = useBoards();
+  const { store, blockOf } = boards;
+  const me = useMe();
   const [params, setParams] = useSearchParams();
   /* What this session has saved or is working on; the account is the source on arrival. */
   const [local, setLocal] = useState<Dashboard[] | null>(null);
@@ -52,17 +46,12 @@ const DashboardsPage = () => {
   const [busy, setBusy] = useState(false);
 
   const sections = (['phone', 'cc', 'captain'] as DashSection[]).filter((s) => productOn(s));
-
-  /* The defaults a role gets: only widgets it can open, and no empty boards. */
-  const defaults = DEFAULT_DASHBOARDS.map((d) => ({
-    ...d,
-    widgets: d.widgets.filter((x) => WIDGET_BY_ID[x.id] && !blockOf(WIDGET_BY_ID[x.id])),
-  })).filter((d) => d.widgets.length > 0);
+  const head = <PageHead title="Dashboards" sub="Dashboards are grouped by the same sections as the menu. Each one holds widgets from its own section only, and every widget opens its report." />;
 
   if (!sections.length)
     return (
       <div className="ab-page">
-        <PageHead title="Dashboards" />
+        {head}
         <EmptyState title="No dashboards for your plan" icon="grid">
           Your company’s plan does not include a product with dashboards.
         </EmptyState>
@@ -72,18 +61,24 @@ const DashboardsPage = () => {
   if (store.loading)
     return (
       <div className="ab-page">
-        <PageHead title="Dashboards" />
+        {head}
         <p className="ab-muted">Loading your dashboards</p>
       </div>
     );
 
-  const list: Dashboard[] = local ?? store.dashboards ?? defaults;
+  const list: Dashboard[] = local ?? boards.list;
+  const saved = local !== null || boards.saved;
   const sectionParam = params.get('section') as DashSection | null;
   const section: DashSection = sectionParam && sections.includes(sectionParam) ? sectionParam : sections[0];
+  const S0 = SECTION_TEXT[section];
   const inSection = list.filter((d) => d.section === section);
   const stored = inSection.find((d) => d.id === params.get('d')) || inSection[0];
   const editing = Boolean(draft && stored && draft.id === stored.id);
   const current = editing ? draft! : stored;
+  const templates = defaultsFor(reach, section).map((d) => ({
+    ...d,
+    widgets: d.widgets.filter((x) => WIDGET_BY_ID[x.id] && !blockOf(WIDGET_BY_ID[x.id])),
+  }));
 
   const go = (next: { section?: DashSection; d?: string | null }) => {
     const p = new URLSearchParams(params);
@@ -130,7 +125,7 @@ const DashboardsPage = () => {
   };
 
   const create = async (name: string, templateId: string) => {
-    const template = [...defaultsFor(section), ...list.filter((d) => d.section === section)].find((d) => d.id === templateId);
+    const template = [...templates, ...list.filter((d) => d.section === section)].find((d) => d.id === templateId);
     const widgets = (template?.widgets || []).filter((x) => WIDGET_BY_ID[x.id] && !blockOf(WIDGET_BY_ID[x.id])).map((x) => ({ ...x }));
     const made: Dashboard = { id: newId('dash'), name: name.trim() || 'My dashboard', section, range: template?.range || 'today', widgets };
     if (await persist([...list, made])) {
@@ -156,41 +151,56 @@ const DashboardsPage = () => {
     setAdding(false);
   };
 
+  const known = current ? current.widgets.filter((x) => WIDGET_BY_ID[x.id]) : [];
+  const hidden = known.filter((x) => blockOf(WIDGET_BY_ID[x.id])).length;
+
   return (
     <div className="ab-page">
-      <PageHead title="Dashboards" sub="Your own boards of live and report figures. Only you see them." />
+      {head}
 
-      {sections.length > 1 ? (
-        <div className="ab-d-sections" role="tablist" aria-label="Section">
-          {sections.map((s) => {
-            const p = PRODUCTS.find((x) => x.key === s)!;
-            return (
-              <button key={s} type="button" role="tab" aria-selected={s === section} onClick={() => go({ section: s, d: null })}>
-                <span className={`ab-pi ${p.key}`}><Ic n={p.icon} size={14} /></span>
-                {p.label}
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
+      <div className="ab-d-secs" role="tablist" aria-label="Section">
+        {sections.map((s) => {
+          const p = PRODUCTS.find((x) => x.key === s)!;
+          return (
+            <button key={s} type="button" role="tab" aria-selected={s === section} disabled={editing} onClick={() => go({ section: s, d: null })}>
+              <span className={`ab-d-si ${p.key}`}>
+                <Ic n={p.icon} size={16} />
+              </span>
+              <span>
+                <b>{p.label}</b>
+                <small>{SECTION_TEXT[s].desc(reach)}</small>
+              </span>
+            </button>
+          );
+        })}
+      </div>
 
-      <div className="ab-d-tabs" role="tablist" aria-label={`${SECTION_TEXT[section].label} dashboards`}>
+      <div className="ab-d-tabs" role="tablist" aria-label={`${S0.label} dashboards`}>
         {inSection.map((d) => (
           <button key={d.id} type="button" role="tab" aria-selected={current?.id === d.id} disabled={editing && current?.id !== d.id} onClick={() => go({ d: d.id })}>
+            <Ic n="user" size={12} />
             {d.name}
           </button>
         ))}
         <button type="button" className="ab-d-new" disabled={editing} onClick={() => { setCreating(true); setAdding(false); }}>
           <Ic n="plus" size={13} />
-          New dashboard
+          New {S0.label} dashboard
         </button>
       </div>
 
-      {creating ? <NewDashboard section={section} templates={[...defaultsFor(section), ...inSection.filter((d) => !d.id.startsWith('default-'))]} busy={busy} onCancel={() => setCreating(false)} onCreate={create} /> : null}
+      {creating ? (
+        <NewDashboard
+          section={section}
+          templates={[...templates, ...inSection.filter((d) => !d.id.startsWith('default-'))]}
+          busy={busy}
+          onCancel={() => setCreating(false)}
+          onCreate={create}
+        />
+      ) : null}
 
       {!current ? (
-        <EmptyState title={`No ${SECTION_TEXT[section].label} dashboards yet`} icon="grid">
-          {SECTION_TEXT[section].blurb} Use New dashboard to build one from a template.
+        <EmptyState title={`No ${S0.label} dashboards yet`} icon="grid">
+          {S0.desc(reach)} Use New {S0.label} dashboard to build one from a template.
         </EmptyState>
       ) : (
         <>
@@ -207,7 +217,15 @@ const DashboardsPage = () => {
               ) : (
                 <h2>{current.name}</h2>
               )}
-              <small>{SECTION_TEXT[section].blurb}</small>
+              <small className="ab-d-meta">
+                <Ic n={reach === 'self' ? 'user' : 'users'} size={12} />
+                {SCOPE_WORDS[reach]}
+                {' · '}
+                {saved ? `made by ${me.name || 'you'}` : `ready-made for ${me.name || 'you'}`}
+                {' · '}
+                {known.length} {S0.label} {known.length === 1 ? 'widget' : 'widgets'}
+                {hidden ? ` · ${hidden} hidden for you` : ''}
+              </small>
             </div>
             <div className="ab-d-bc">
               <label className="ab-fld">
@@ -226,7 +244,10 @@ const DashboardsPage = () => {
                 </>
               ) : (
                 <>
-                  <button type="button" className="ab-btn" onClick={() => setDraft({ ...current, widgets: current.widgets.map((x) => ({ ...x })) })}>Edit</button>
+                  <button type="button" className="ab-btn" onClick={() => setDraft({ ...current, widgets: current.widgets.map((x) => ({ ...x })) })}>
+                    <Ic n="sliders" size={13} />
+                    Edit
+                  </button>
                   <button type="button" className="ab-btn ghost" aria-label="Delete dashboard" title="Delete this dashboard" disabled={busy} onClick={removeDashboard}><Ic n="trash" size={13} /></button>
                 </>
               )}
@@ -237,11 +258,26 @@ const DashboardsPage = () => {
           {editing ? (
             <div className="ab-d-editnote">
               <Ic n="sliders" size={14} />
-              Editing. Move, resize or remove a widget, then choose Done to save.
+              Editing. Move widgets with ← →, change width with S / M / L, remove with the bin, or add {S0.label} widgets. Choose Done to save.
             </div>
           ) : null}
+          {hidden && !editing ? (
+            <p className="ab-small ab-muted ab-d-hidnote">
+              <Ic n="shield" size={12} />
+              Widgets you cannot see stay on the board as locked tiles, so you know they exist. Ask your admin if you need them.
+            </p>
+          ) : null}
 
-          <Board dash={current} editing={editing} blockOf={blockOf} move={move} resize={resize} drop={drop} />
+          <Board
+            dash={current}
+            editing={editing}
+            sectionLabel={S0.label}
+            blockOf={blockOf}
+            move={move}
+            resize={resize}
+            drop={drop}
+            onAdd={() => setAdding(true)}
+          />
         </>
       )}
     </div>
@@ -250,36 +286,45 @@ const DashboardsPage = () => {
 
 /* Loads the data for one board and lays its tiles out. */
 const Board = ({
-  dash, editing, blockOf, move, resize, drop,
+  dash, editing, sectionLabel, blockOf, move, resize, drop, onAdd,
 }: {
   dash: Dashboard;
   editing: boolean;
+  sectionLabel: string;
   blockOf: (w: WidgetDef) => Block;
   move: (i: number, by: number) => void;
   resize: (i: number, s: WidgetSize) => void;
   drop: (i: number) => void;
+  onAdd: () => void;
 }) => {
-  const data = useDashData(dash.section, dash.range);
+  /* Only the widgets this person may see are fetched for. */
+  const open = useMemo(
+    () => new Set(dash.widgets.filter((x) => WIDGET_BY_ID[x.id] && !blockOf(WIDGET_BY_ID[x.id])).map((x) => x.id)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [dash.widgets.map((x) => x.id).join(',')],
+  );
+  const data = useDashData(dash.range, (id) => open.has(id));
   const known = dash.widgets.filter((x) => WIDGET_BY_ID[x.id]);
-  if (!known.length)
+  if (!known.length && !editing)
     return (
       <EmptyState title="This dashboard is empty" icon="grid">
-        {editing ? 'Use Add widget to put a figure on it.' : 'Choose Edit, then Add widget.'}
+        Choose Edit, then Add widget.
       </EmptyState>
     );
   return (
-    <div className="ab-d-grid">
+    <div className={`ab-d-grid ${editing ? 'editing' : ''}`}>
       {dash.widgets.map((it, i) => {
         const def = WIDGET_BY_ID[it.id];
         if (!def) return null;
         const block = blockOf(def);
         const page = ITEM_BY_ID[def.item];
-        const chip = def.chip === 'live' ? 'Live' : def.chip === 'today' ? 'Today' : RANGE_LABELS[dash.range];
+        const kind = def.chipFor ? def.chipFor(data) : def.chip;
+        const chip = kind === 'live' ? 'Live' : kind === 'today' ? 'Today' : RANGE_LABELS[dash.range];
         return (
-          <article key={`${it.id}-${i}`} className={`ab-d-w s-${it.size} ${block ? 'locked' : ''} ${editing ? 'editing' : ''}`}>
+          <article key={`${it.id}-${i}`} className={`ab-d-w s-${it.size} ${block ? 'locked' : ''} ${editing ? 'editing' : ''}`} data-widget={it.id}>
             <header>
               <span className="ab-d-wt">{def.name}</span>
-              {block ? null : <span className={`ab-d-chip ${def.chip === 'live' ? 'live' : ''}`}>{def.chip === 'live' ? <i /> : null}{chip}</span>}
+              {block ? null : <span className={`ab-d-chip ${kind === 'live' ? 'live' : ''}`}>{kind === 'live' ? <i /> : null}{chip}</span>}
               {!editing && !block && page ? (
                 <Link to={page.path} className="ab-d-open" aria-label={`Open ${page.label}`} title={`Open ${page.label}`}><Ic n="chev" size={12} /></Link>
               ) : null}
@@ -301,15 +346,23 @@ const Board = ({
                 {SIZES.map((s) => (
                   <button key={s} type="button" className={`ab-btn ghost sm ${it.size === s ? 'on' : ''}`} aria-pressed={it.size === s} onClick={() => resize(i, s)}>{SIZE_TEXT[s]}</button>
                 ))}
-                <button type="button" className="ab-btn ghost sm ab-d-rm" aria-label={`Remove ${def.name}`} onClick={() => drop(i)}><Ic n="x" size={12} /></button>
+                <button type="button" className="ab-btn ghost sm ab-d-rm" aria-label={`Remove ${def.name}`} onClick={() => drop(i)}><Ic n="trash" size={12} /></button>
               </footer>
             ) : null}
           </article>
         );
       })}
+      {editing ? (
+        <button type="button" className="ab-d-w s-s ab-d-add" onClick={onAdd}>
+          <Ic n="plus" size={18} />
+          <span>Add {sectionLabel} widget</span>
+        </button>
+      ) : null}
     </div>
   );
 };
+
+const SIZE_WORD: Record<WidgetSize, string> = { s: 'Small', m: 'Medium', l: 'Large' };
 
 const Picker = ({
   section, taken, blockOf, onPick,
@@ -322,14 +375,20 @@ const Picker = ({
   const options = WIDGETS.filter((w) => w.section === section && !taken.includes(w.id));
   return (
     <Panel title={`Add a ${SECTION_TEXT[section].label} widget`}>
+      <p className="ab-small ab-muted" style={{ margin: '0 0 10px' }}>
+        Only {SECTION_TEXT[section].label} widgets can go on a {SECTION_TEXT[section].label} dashboard. Widgets you cannot see are greyed out with the reason.
+      </p>
       {options.length ? (
         <div className="ab-d-pick">
           {options.map((w) => {
             const block = blockOf(w);
             return (
               <button key={w.id} type="button" disabled={Boolean(block)} onClick={() => onPick(w)}>
-                <b>{w.name}</b>
-                <small>{block ? block.why : w.desc}</small>
+                <span className="ab-d-pickh">
+                  <b>{w.name}</b>
+                  <span className="ab-d-wsz">{SIZE_WORD[w.size]}</span>
+                </span>
+                <small>{block ? `${block.title}. ${block.why}` : w.desc}</small>
               </button>
             );
           })}
@@ -353,7 +412,7 @@ const NewDashboard = ({
   const [name, setName] = useState(`My ${SECTION_TEXT[section].label} dashboard`);
   const [tpl, setTpl] = useState(templates[0]?.id || 'blank');
   return (
-    <Panel title="New dashboard">
+    <Panel title={`New ${SECTION_TEXT[section].label} dashboard`}>
       <div className="ab-d-new-form">
         <label className="ab-fld">
           <span>Name</span>
@@ -368,6 +427,9 @@ const NewDashboard = ({
             </label>
           ))}
         </div>
+        <p className="ab-small ab-muted" style={{ margin: 0 }}>
+          This dashboard can only hold {SECTION_TEXT[section].label} widgets. Only you see it.
+        </p>
         <div className="ab-d-bc">
           <button type="button" className="ab-btn ghost" onClick={onCancel}>Cancel</button>
           <button type="button" className="ab-btn pri" disabled={busy} onClick={() => onCreate(name, tpl)}>{busy ? 'Creating' : 'Create'}</button>

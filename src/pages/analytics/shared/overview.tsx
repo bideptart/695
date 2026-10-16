@@ -13,10 +13,18 @@ import { describeDuty, dutyTone } from '@/lib/agent-duty';
 import { isMonitoringCallForForwardValue } from '@/pages/monitoring/live-call-helpers';
 import { buildAttentionItems, type AttentionItem } from '@/pages/dashboard/home/attention';
 import { fetchPhone, getCallQueueInvolvements } from '@/services/api';
+import { useQueueSeries } from '@/hooks/use-queue-series';
+import { FAIR_MOS, GOOD_MOS, readQualityFigures } from '@/lib/call-quality';
+import { callsQualityReport, resultOf, type RangeBody } from '@/services/api/analytics-api';
 import { useAnalyticsAccess } from '../access';
-import { ANALYTICS_ITEMS, ITEM_BY_ID, PRODUCTS, type ProductKey } from '../nav';
+import { useAnalyticsCapabilities } from '../capabilities';
+import { ANALYTICS_ITEMS, ITEM_BY_ID, PRODUCTS, itemForPath, type ProductKey } from '../nav';
 import { fmtN, fmtP, mmss } from '../kit/format';
-import { EmptyState, Pill, PageHead, Panel } from '../kit/ui';
+import { EmptyState, Pill, PageHead, Panel, Spark } from '../kit/ui';
+import { perBucket, SECTION_TEXT } from '../dashboards/widgets';
+import { useBoards } from '../dashboards/use-boards';
+import { useAnalyticsStore, type DashSection } from './analytics-store';
+import '../dash.css';
 
 /**
  * Overview: a summary only. One health line, one card per product the person
@@ -31,29 +39,49 @@ const KPI_POLL = 30000;
 
 type Fig = { label: string; value: ReactNode; tone?: 'warn' | 'crit' | 'good' };
 
+/** On track / Watch / Act now, or a quiet pill where no goal exists to judge against. */
+type Status = { tone: 'good' | 'warn' | 'crit' | 'mute'; text: string; rule: string };
+
+const STATUS_WORD = { good: 'On track', warn: 'Watch', crit: 'Act now' } as const;
+
+const greeting = () => {
+  const h = new Date().getHours();
+  return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+};
+
+const SECTION_OF: Record<ProductKey, DashSection> = { phone: 'phone', cc: 'cc', captain: 'captain' };
+
+/* One card per product, as the prototype: tag and status, three figures, a
+   trend line for today, then the way into its dashboard and its reports. */
 const Card = ({
   product,
-  to,
+  reportsTo,
   figs,
+  status,
+  spark,
   note,
 }: {
   product: ProductKey;
-  to: string;
+  reportsTo?: string;
   figs: Fig[];
+  status: Status;
+  spark?: { values: (number | null)[]; label: string } | null;
   note?: ReactNode;
 }) => {
   const p = PRODUCTS.find((x) => x.key === product)!;
   return (
-    <Link to={to} className="ab-ov-prod">
-      <span className="ab-ov-ph">
+    <article className={`ab-ov-card ${status.tone}`} data-product={product}>
+      <div className="ab-ov-ch">
         <span className={`ab-ptag ${p.key}`}>
           <Ic n={p.icon} size={12} />
           {p.label} · {p.tag}
         </span>
-        <span className="ab-ov-open">
-          Open <Ic n="chev" size={12} />
+        <span title={status.rule}>
+          <Pill tone={status.tone} dot>
+            {status.text}
+          </Pill>
         </span>
-      </span>
+      </div>
       <span className="ab-ov-f">
         {figs.map((f) => (
           <span key={f.label}>
@@ -62,8 +90,26 @@ const Card = ({
           </span>
         ))}
       </span>
+      {spark && spark.values.filter((v) => typeof v === 'number').length >= 2 ? (
+        <div className="ab-ov-sp" aria-label={spark.label}>
+          <Spark values={spark.values} />
+          <small>{spark.label}</small>
+        </div>
+      ) : null}
       {note ? <span className="ab-ov-note">{note}</span> : null}
-    </Link>
+      <span className="ab-ov-rule">{status.rule}</span>
+      <div className="ab-ov-acts">
+        <Link to={`/analytics/dashboards?section=${SECTION_OF[product]}`} className="ab-btn sm">
+          <Ic n="grid" size={12} />
+          Dashboard
+        </Link>
+        {reportsTo ? (
+          <Link to={reportsTo} className="ab-btn sm ghost">
+            Reports <Ic n="chev" size={12} />
+          </Link>
+        ) : null}
+      </div>
+    </article>
   );
 };
 
@@ -99,11 +145,14 @@ const OverviewPage = () => {
 
 const CompanyOverview = () => {
   const { productOn, levelOf } = useAnalyticsAccess();
+  const caps = useAnalyticsCapabilities();
+  const { user } = useUser();
   const firstPage = useFirstPage();
 
   const phoneOn = productOn('phone') && Boolean(firstPage('phone'));
   const ccOn = productOn('cc') && levelOf(ITEM_BY_ID['cc-queues-live']) !== 'none';
   const captainOn = productOn('captain') && Boolean(firstPage('captain'));
+  const qualityOn = phoneOn && levelOf(ITEM_BY_ID['phone-quality']) !== 'none';
 
   /* Both hooks share their cache with Home and Performance, so opening
      Overview after them costs no extra request. */
@@ -125,6 +174,29 @@ const CompanyOverview = () => {
     refetchInterval: KPI_POLL,
     enabled: phoneOn,
   });
+
+  /* Call quality today: the server report when installed, else the latest calls. */
+  const qualityBody: RangeBody = { from: TODAY.from, to: TODAY.to, tz: TODAY.timezone, interval: 'hour' };
+  const qualityServer = useQuery({
+    queryKey: ['analyticsPhoneReport', 'calls-quality', qualityBody],
+    queryFn: async () => resultOf<any>(await callsQualityReport(qualityBody)),
+    enabled: qualityOn && caps.has('calls-quality'),
+    staleTime: 60 * 1000,
+    retry: false,
+  });
+  const mos = useMemo(() => {
+    if (!qualityOn) return null;
+    if (caps.has('calls-quality')) {
+      const v = qualityServer.data?.avg_mos;
+      return typeof v === 'number' && qualityServer.data?.measured ? { avg: v, n: Number(qualityServer.data.measured) || 0 } : null;
+    }
+    const scores = calls.rows.map((r: any) => readQualityFigures(r).mos).filter((m: unknown): m is number => typeof m === 'number');
+    return scores.length ? { avg: scores.reduce((a: number, b: number) => a + b, 0) / scores.length, n: scores.length } : null;
+  }, [qualityOn, caps, qualityServer.data, calls.rows]);
+
+  /* Service level by hour today, for the contact-centre trend line. */
+  const queueUuids = useMemo(() => live.queues.map((q: any) => q.uuid).filter(Boolean) as string[], [live.queues]);
+  const slSeries = useQueueSeries(TODAY, { granularity: 'hour', queueUuids, enabled: ccOn && queueUuids.length > 0, refetchMs: 60000 });
 
   const attention = useMemo(
     () =>
@@ -158,11 +230,45 @@ const CompanyOverview = () => {
   const slGoal = sl.targetPercent;
   const slTone = sl.percent == null || slGoal == null ? undefined : sl.percent >= slGoal ? 'good' : sl.percent >= slGoal - 8 ? 'warn' : 'crit';
 
+  /* Status rules. Each uses a target the company already has; where none
+     exists the pill says so instead of judging. */
+  const mosTone = mos ? (mos.avg < FAIR_MOS ? 'crit' : mos.avg < GOOD_MOS ? 'warn' : 'good') : null;
+  const phoneStatus: Status = !qualityOn
+    ? { tone: 'mute', text: 'No goal set', rule: 'No target your role can see, so no status is given.' }
+    : mosTone
+      ? {
+          tone: mosTone,
+          text: STATUS_WORD[mosTone],
+          rule: `Rule: today’s average call quality. ${GOOD_MOS.toFixed(1)} MOS or more is on track, under ${FAIR_MOS.toFixed(1)} is act now.`,
+        }
+      : { tone: 'mute', text: 'Not measured yet', rule: `Rule: today’s average call quality (${GOOD_MOS.toFixed(1)} MOS or more is on track). No call is scored yet today.` };
+
+  const ccTone: 'good' | 'warn' | 'crit' | null =
+    crit || slTone === 'crit' ? 'crit' : attention.length || slTone === 'warn' ? 'warn' : slTone === 'good' || attention.length === 0 ? 'good' : null;
+  const ccStatus: Status =
+    sl.percent == null && !attention.length
+      ? { tone: 'mute', text: 'No calls yet', rule: 'Rule: service level against each queue’s goal, plus queue alerts. No queue call yet today.' }
+      : {
+          tone: ccTone || 'good',
+          text: STATUS_WORD[ccTone || 'good'],
+          rule: `Rule: service level against ${slGoal != null ? `the ${slGoal}% goal` : 'each queue’s goal'} (watch within 8 points, act now below that), plus queue alerts.`,
+        };
+  const captainStatus: Status = {
+    tone: 'mute',
+    text: 'No goal set',
+    rule: 'No target is set for Captain in Definitions & targets, so no status is given.',
+  };
+
+  const slSpark = (slSeries.data?.totals?.series || []).filter((b) => b.offered > 0).map((b) => b.service_level_percent);
   const anyProduct = phoneOn || ccOn || captainOn;
+  const firstName = String(user?.user_info?.first_name || '').trim();
 
   return (
     <div className="ab-page">
-      <PageHead title="Overview" sub="Today so far, with what needs attention. Open a product to see the detail." />
+      <PageHead
+        title="Overview"
+        sub={`${greeting()}${firstName ? `, ${firstName}` : ''}. A summary of today in your scope. The detail is in Dashboards and the reports.`}
+      />
 
       {ccOn ? (
         <div className={`ab-ov-banner ${crit ? 'crit' : attention.length ? 'warn' : 'good'}`}>
@@ -195,19 +301,31 @@ const CompanyOverview = () => {
           {phoneOn ? (
             <Card
               product="phone"
-              to={firstPage('phone')!}
+              reportsTo={firstPage('phone')}
+              status={phoneStatus}
               figs={[
                 { label: 'Calls today', value: fmtN(calls.totalCalls) },
                 { label: 'Missed', value: fmtN(calls.missedCalls), tone: calls.missedCalls > 0 ? 'warn' : undefined },
-                { label: 'Voicemails', value: voicemails === undefined ? 'Loading' : fmtN(voicemails) },
+                qualityOn
+                  ? {
+                      label: 'Call quality',
+                      value: mos ? `${mos.avg.toFixed(2)} MOS` : 'Not measured',
+                      tone: mosTone === 'crit' ? 'crit' : mosTone === 'warn' ? 'warn' : undefined,
+                    }
+                  : { label: 'Voicemails', value: voicemails === undefined ? 'Loading' : fmtN(voicemails) },
               ]}
+              spark={{
+                values: perBucket(calls.rows, true),
+                label: calls.isQueueBreakdownSampled ? `Calls by hour today, latest ${fmtN(calls.sampledRowCount)}` : 'Calls by hour today',
+              }}
               note={calls.isPending ? 'Loading today’s calls' : undefined}
             />
           ) : null}
           {ccOn ? (
             <Card
               product="cc"
-              to={firstPage('cc')!}
+              reportsTo={firstPage('cc')}
+              status={ccStatus}
               figs={[
                 {
                   label: 'Service level',
@@ -221,23 +339,23 @@ const CompanyOverview = () => {
                   tone: live.waitingCalls.length > 0 ? 'warn' : undefined,
                 },
               ]}
+              spark={{ values: slSpark, label: 'Service level by hour today' }}
               note={
                 sl.source === 'call-log' && live.isCdrSampled
                   ? `Service level counted from the latest ${fmtN(calls.sampledRowCount)} calls today`
-                  : sl.targetPercent != null
-                    ? `Service level goal ${sl.targetPercent}%`
-                    : undefined
+                  : undefined
               }
             />
           ) : null}
           {captainOn ? (
             <Card
               product="captain"
-              to={firstPage('captain')!}
+              reportsTo={firstPage('captain')}
+              status={captainStatus}
               figs={aiFigs}
               note={
                 typeof ai?.total_ai_calls === 'number'
-                  ? undefined
+                  ? 'No trend line: the AI board reports today’s totals only.'
                   : 'Today’s totals appear once the AI board has reported. Open it to load them.'
               }
             />
@@ -245,37 +363,99 @@ const CompanyOverview = () => {
         </div>
       )}
 
-      {/* As the prototype: what needs attention beside the way into the Library. */}
-      <div className={ccOn ? 'ab-ov-grid' : 'ab-ov-grid one'}>
-        {ccOn ? (
+      {/* As the prototype: what needs attention beside your dashboards and favourite reports. */}
+      {ccOn ? (
+        <div className="ab-ov-grid">
           <Panel
             title="Needs attention"
             right={<Pill tone={attention.length ? (crit ? 'crit' : 'warn') : 'good'}>{attention.length} {attention.length === 1 ? 'item' : 'items'}</Pill>}
           >
             {attention.length ? <AttentionList items={attention} /> : <p className="ab-muted">Nothing needs attention right now.</p>}
           </Panel>
-        ) : null}
-        <Shortcuts />
-      </div>
+          <div className="ab-ov-side">
+            <YourDashboards />
+            <FavouriteReports />
+          </div>
+        </div>
+      ) : (
+        <div className="ab-cols2">
+          <YourDashboards />
+          <FavouriteReports />
+        </div>
+      )}
     </div>
   );
 };
 
-const Shortcuts = () => {
-  const { levelOf } = useAnalyticsAccess();
-  const ids = ['lib-all', 'lib-scheduled', 'set-definitions'];
-  const links = ids.map((id) => ITEM_BY_ID[id]).filter((i) => i && levelOf(i) !== 'none');
-  if (!links.length) return null;
+/* The person's own boards, by section; each opens on the Dashboards page. */
+const YourDashboards = ({ title = 'Your dashboards' }: { title?: string }) => {
+  const { productOn } = useAnalyticsAccess();
+  const { list, store } = useBoards();
+  const sections = (['phone', 'cc', 'captain'] as DashSection[]).filter((s) => productOn(s));
+  const groups = sections.map((s) => ({ s, boards: list.filter((d) => d.section === s) })).filter((g) => g.boards.length);
   return (
-    <Panel title="Shortcuts">
-      <div className="ab-ov-short">
-        {links.map((i) => (
-          <Link key={i.id} to={i.path} className="ab-chip">
-            <Ic n={i.icon} size={12} />
-            {i.label}
-          </Link>
-        ))}
-      </div>
+    <Panel
+      title={title}
+      right={
+        <Link to="/analytics/dashboards" className="ab-btn sm">
+          All <Ic n="chev" size={12} />
+        </Link>
+      }
+    >
+      {store.loading ? (
+        <p className="ab-muted ab-small">Loading your dashboards</p>
+      ) : groups.length ? (
+        groups.map((g) => (
+          <div className="ab-ov-dl" key={g.s}>
+            <span>{SECTION_TEXT[g.s].label}</span>
+            {g.boards.map((d) => (
+              <Link key={d.id} to={`/analytics/dashboards?section=${g.s}&d=${encodeURIComponent(d.id)}`} className="ab-chip">
+                <Ic n="grid" size={12} />
+                {d.name}
+              </Link>
+            ))}
+          </div>
+        ))
+      ) : (
+        <p className="ab-muted ab-small">No dashboards yet. Build one under Dashboards.</p>
+      )}
+    </Panel>
+  );
+};
+
+/* Reports starred with Favourite at the top of their page. */
+const FavouriteReports = () => {
+  const { levelOf, isAgent } = useAnalyticsAccess();
+  const store = useAnalyticsStore();
+  const items = store.favourites
+    .map((path) => itemForPath(path))
+    .filter((i): i is NonNullable<ReturnType<typeof itemForPath>> => Boolean(i) && levelOf(i) !== 'none');
+  const unique = items.filter((i, k) => items.findIndex((x) => x.id === i.id) === k);
+  return (
+    <Panel
+      title="Favourite reports"
+      right={
+        <Link to="/analytics/library" className="ab-btn sm">
+          Library <Ic n="chev" size={12} />
+        </Link>
+      }
+    >
+      {store.loading ? (
+        <p className="ab-muted ab-small">Loading your favourites</p>
+      ) : unique.length ? (
+        <div className="ab-ov-fav">
+          {unique.map((i) => (
+            <Link key={i.id} to={i.path} className="ab-chip">
+              <Ic n={i.icon} size={12} />
+              {isAgent && i.ownLabel ? i.ownLabel : i.label}
+            </Link>
+          ))}
+        </div>
+      ) : (
+        <p className="ab-muted ab-small">
+          No favourites yet. Open a report and choose <b>Favourite</b> at the top of the page to pin it here.
+        </p>
+      )}
     </Panel>
   );
 };
@@ -412,6 +592,12 @@ const MyDay = () => {
                 <b>{calls.avgHandleSec == null ? 'No calls yet' : mmss(calls.avgHandleSec)}</b>
               </span>
             </span>
+            {perBucket(calls.rows, true).length >= 2 ? (
+              <div className="ab-ov-sp" aria-label="My calls by hour today">
+                <Spark values={perBucket(calls.rows, true)} />
+                <small>My calls by hour today</small>
+              </div>
+            ) : null}
           </div>
         ) : null}
 
@@ -461,7 +647,10 @@ const MyDay = () => {
         )}
       </Panel>
 
-      <Shortcuts />
+      <div className="ab-cols2">
+        <YourDashboards title="My dashboards" />
+        <FavouriteReports />
+      </div>
     </div>
   );
 };
