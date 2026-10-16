@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { useSocketEvents } from '@/hooks/use-socket-events';
+import { getMonitoringLiveCalls, isActiveMonitoringCall } from '@/pages/monitoring/live-call-helpers';
+import { callQueueCallbacksList } from '@/services/api';
 import { Ic, McmIconSprite } from '@/components/mcm/icons';
 import { SuspenseOutlet } from '@/components/custom/route-suspense';
 import { useAnalyticsAccess } from './access';
@@ -27,7 +31,9 @@ const readOpen = (): Partial<Record<ProductKey, boolean>> => {
   }
 };
 
-const SideLink = ({ item, own }: { item: AnalyticsItem; own: boolean }) => (
+type Badge = { n: number; tone: '' | 'w' | 'l' };
+
+const SideLink = ({ item, own, badge }: { item: AnalyticsItem; own: boolean; badge?: Badge }) => (
   <NavLink
     to={item.path}
     end={item.path === '/analytics'}
@@ -35,18 +41,40 @@ const SideLink = ({ item, own }: { item: AnalyticsItem; own: boolean }) => (
   >
     <Ic n={item.icon} size={16} />
     <span>{own && item.ownLabel ? item.ownLabel : item.label}</span>
+    {badge && badge.n > 0 ? <span className={`ab-b ${badge.tone}`}>{badge.n}</span> : null}
   </NavLink>
 );
 
-const SCOPE_CARD: Record<string, [string, string]> = {
-  company: ['Whole company', 'Every office, group and person'],
-  location: ['Your offices', 'People, queues and numbers at your offices'],
-  group: ['Your groups', 'Members and queues of the groups you run'],
-  self: ['Only your own', 'Your own calls and figures'],
+/* Live counts beside the live pages: calls in progress, callers waiting in a
+   queue and callers keeping their place for a callback. The first two come
+   from the socket feed the app already holds open; callbacks are not on a
+   channel, so the queue service's ledger is read every 30 seconds, and only
+   for people who can open the Callbacks page. */
+const useSideBadges = (callbacksOn: boolean): Record<string, Badge> => {
+  const { liveCalls, eventLiveCallsData } = useSocketEvents();
+  const active = useMemo(
+    () => getMonitoringLiveCalls(liveCalls, eventLiveCallsData).filter(isActiveMonitoringCall),
+    [liveCalls, eventLiveCallsData],
+  );
+  const waiting = active.filter((c: any) => c?.status === 'waiting').length;
+  const { data: callbacks = 0 } = useQuery({
+    queryKey: ['analyticsSideCallbacks'],
+    queryFn: () => callQueueCallbacksList({}),
+    select: (res: any) => Number(res?.data?.data?.result?.count) || 0,
+    refetchInterval: 30000,
+    enabled: callbacksOn,
+    retry: false,
+  });
+  return {
+    'phone-live': { n: active.length, tone: 'l' },
+    'cc-monitoring': { n: active.length, tone: 'l' },
+    'cc-queues-live': { n: waiting, tone: 'w' },
+    'cc-callbacks': { n: callbacksOn ? callbacks : 0, tone: '' },
+  };
 };
 
 const AnalyticsSidebar = () => {
-  const { levelOf, reach, isAgent, productOn } = useAnalyticsAccess();
+  const { levelOf, isAgent, productOn } = useAnalyticsAccess();
   const { pathname } = useLocation();
   const here = itemForPath(pathname);
   const [open, setOpen] = useState<Partial<Record<ProductKey, boolean>>>(readOpen);
@@ -78,7 +106,7 @@ const AnalyticsSidebar = () => {
   const visible = (items: AnalyticsItem[]) => items.filter((item) => levelOf(item) !== 'none');
   const top = visible(ANALYTICS_ITEMS.filter((i) => !i.product && !i.sub));
   const tail = ['Library', 'Settings'].map((sub) => ({ sub, items: visible(ANALYTICS_ITEMS.filter((i) => !i.product && i.sub === sub)) }));
-  const [scopeTitle, scopeText] = SCOPE_CARD[reach];
+  const badges = useSideBadges(levelOf(ANALYTICS_ITEMS.find((i) => i.id === 'cc-callbacks')) !== 'none');
 
   return (
     <aside className="ab-side" aria-label="Analytics menu">
@@ -120,7 +148,7 @@ const AnalyticsSidebar = () => {
                       </span>
                     </div>
                     {s.items.map((item) => (
-                      <SideLink key={item.id} item={item} own={isAgent} />
+                      <SideLink key={item.id} item={item} own={isAgent} badge={badges[item.id]} />
                     ))}
                   </div>
                 ))}
@@ -134,6 +162,7 @@ const AnalyticsSidebar = () => {
           <div className="ab-grp" key={t.sub}>
             <div className="ab-gh">
               <span>{t.sub}</span>
+              {t.sub === 'Library' ? <span className="k">find &amp; send</span> : null}
             </div>
             {t.items.map((item) => (
               <SideLink key={item.id} item={item} own={isAgent} />
@@ -141,13 +170,6 @@ const AnalyticsSidebar = () => {
           </div>
         ) : null,
       )}
-      <div className="ab-foot">
-        <div className="ab-scard">
-          <span>You are seeing</span>
-          <b>{scopeTitle}</b>
-          <span>{scopeText}</span>
-        </div>
-      </div>
     </aside>
   );
 };
@@ -199,11 +221,9 @@ export default AnalyticsLayout;
  * words, the same rule the sidebar uses to leave it out.
  */
 export const AnalyticsGate = ({ id, children }: { id: string; children: ReactNode }) => {
-  const { levelOf, capsReady } = useAnalyticsAccess();
+  const { levelOf } = useAnalyticsAccess();
   const item = useMemo(() => ANALYTICS_ITEMS.find((i) => i.id === id), [id]);
   if (!item) return null;
-  /* Wait for the server's report list before refusing a page that needs one. */
-  if (item.needs && !capsReady) return null;
   if (levelOf(item) === 'none') return <NotForRole title={item.label} />;
   return <>{children}</>;
 };

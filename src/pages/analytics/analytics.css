@@ -50,9 +50,9 @@
 @media (prefers-reduced-motion: reduce) { .ab-pch { transition: none; } }
 .ab-pbody { margin: 0 0 6px 22px; padding-left: 8px; border-left: 2px solid var(--line); display: grid; gap: 4px; }
 .ab-pbody .ab-gh { padding: 7px 10px 4px; font-size: 10px; }
-.ab-foot { margin-top: auto; border-top: 1px solid var(--line); padding-top: 10px; }
-.ab-scard { border: 1px solid var(--line); background: var(--surface-2); border-radius: 10px; padding: 9px 11px; display: grid; gap: 2px; font-size: 12px; color: var(--ink-3); }
-.ab-scard b { color: var(--ink); font-size: 13px; font-weight: 600; }
+.ab-side a.ab-link .ab-b { margin-left: auto; font-size: 11px; font-weight: 600; line-height: 1; padding: 3px 6px; border-radius: 999px; background: var(--surface-3); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.ab-side a.ab-link .ab-b.w { background: var(--warn-wash); color: var(--warn); }
+.ab-side a.ab-link .ab-b.l { background: var(--live-wash); color: var(--live); }
 .ab-mobnav { display: none; }
 
 /* ---------- page ---------- */
