@@ -320,7 +320,6 @@ export const routes = {
   // number - all
   ALL_NUMBERS_LIST: {
     METHOD: 'POST',
-    // URL: '/api/didw/list',
     URL: '/api/numbers/list',
   },
 
@@ -519,10 +518,6 @@ export const routes = {
   DID_CREATE_ORDER: {
     METHOD: 'POST',
     URL: '/api/didw/create-order',
-  },
-  DID_COMPLETE_PROCESS: {
-    METHOD: 'POST',
-    URL: '/api/did/complete-did-process',
   },
   USER_UPDATE_STATUS: {
     METHOD: 'POST',

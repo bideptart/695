@@ -43,6 +43,7 @@ import ExportContacts from '../leads/export-contacts.tsx/index.tsx';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { useGetGroupList } from '@/hooks/common';
 import CustomSelect from '@/components/custom/custom-select';
+import { errorText } from '@/lib/request-error-redaction';
 
 interface IDrawerState {
   addContact: boolean;
@@ -196,7 +197,6 @@ const NewContact: FC = () => {
     scope: 'https://www.googleapis.com/auth/contacts.readonly',
 
     onSuccess: async (tokenResponse) => {
-      console.log('TOKEN RESPONSE RECEIVED:', tokenResponse);
 
       try {
         console.log('Initiating Google API fetch for contacts...');
@@ -261,7 +261,7 @@ const NewContact: FC = () => {
         queryClient.invalidateQueries({ queryKey: ['getContactList'] });
         queryClient.invalidateQueries({ queryKey: ['contactList'] });
       } catch (err) {
-        console.error('FETCH OR IMPORT ERROR:', err);
+        console.error('FETCH OR IMPORT ERROR:', errorText(err));
         handleAlert({
           text: `Failed to import contacts: ${err instanceof Error ? err.message : String(err)}`,
           type: 'error',
@@ -270,7 +270,7 @@ const NewContact: FC = () => {
     },
 
     onError: (errorResponse) => {
-      console.error('GOOGLE LOGIN ERROR:', errorResponse);
+      console.error('GOOGLE LOGIN ERROR:', errorText(errorResponse));
       handleAlert({
         text: `Google Login Failed! Error: ${JSON.stringify(errorResponse)}`,
         type: 'error',

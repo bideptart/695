@@ -173,7 +173,6 @@ const DialpadMaxiSidePanel = ({
       sortedSessions.find((session) => session.id === activeSessionId) || sortedSessions[0] || null,
     [activeSessionId, sortedSessions],
   );
-  console.log('🚀 ~ DialpadMaxiSidePanel ~ activeSession:', activeSession);
   const sessionDialTarget = String(
     activeSession?.remoteNumber || activeSession?.extension || '',
   ).trim();

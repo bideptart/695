@@ -11,6 +11,9 @@ import CustomAvatar from '../../custom-avatar';
 import packageJson from '../../../../../package.json';
 import { logoutThisSession } from '@/services/api';
 import { tellServerSignedOut } from '@/lib/sign-out';
+import { SIGN_OUT_DURING_CALL, signOutAsksFirst } from '@/lib/session-end';
+import { useDialpad } from '@/hooks/use-dialpad';
+import { useAvCall } from '@/hooks/use-av-call';
 import { getRoutePrefetchHandlers } from '@/router/route-prefetch';
 import { handleAlert } from '@/lib/utils';
 import { Check, Copy, KeyRound, LogOut, UserRound, Wallet } from 'lucide-react';
@@ -108,6 +111,34 @@ const AvatarContent = ({ setProfileState }: any) => {
      put the request's error on screen as the person left. */
   const [signingOut, setSigningOut] = useState(false);
   const signOutStarted = useRef(false);
+
+  /* SIGN OUT DURING A CALL ASKS FIRST. Signing out reloads the page, which
+     ends a call in progress and takes the person out of a meeting - and the
+     press may be a slip. So with either in progress the row turns into the
+     question, in the menu itself, and nothing is ended until it is answered
+     yes (lib/session-end.ts: signOutAsksFirst). */
+  const { sessions: phoneCalls, endCall } = useDialpad();
+  const { isRoomJoined } = useAvCall();
+  const liveCalls = Object.values(phoneCalls || {}).filter(
+    (call) => !['ended', 'failed'].includes(String(call?.status || '').toLowerCase()),
+  );
+  const [askingAboutCall, setAskingAboutCall] = useState(false);
+  const pressSignOut = () => {
+    if (signOutAsksFirst({ calls: liveCalls.length, meeting: Boolean(isRoomJoined) })) {
+      setAskingAboutCall(true);
+      return;
+    }
+    void logoutDevice();
+  };
+  const endCallsAndSignOut = () => {
+    /* The calls are ended here, by the softphone, rather than left to the
+       reload: the browser would otherwise stop the reload to ask the same
+       question a second time. */
+    liveCalls.forEach((call) => endCall(call.id));
+    setAskingAboutCall(false);
+    void logoutDevice();
+  };
+
   const logoutDevice = async () => {
     /* A ref as well as the state: two presses inside one render would both see
        the state as false, and the server would be told twice. */
@@ -273,11 +304,31 @@ const AvatarContent = ({ setProfileState }: any) => {
 
       {/* Sign out, and the version */}
       <div className="flex items-center justify-between gap-2 p-1.5">
+        {askingAboutCall ? (
+          <div className="flex flex-col gap-2 px-2.5 py-2" role="alertdialog" aria-label={SIGN_OUT_DURING_CALL.title} data-testid="sign-out-during-call">
+            <p className="text-[13px] font-medium text-gray-900">{SIGN_OUT_DURING_CALL.text}</p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={endCallsAndSignOut}
+                className="rounded-lg bg-red-600 px-2.5 py-1.5 text-[13px] font-medium text-white hover:bg-red-700"
+              >
+                {SIGN_OUT_DURING_CALL.confirm}
+              </button>
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setAskingAboutCall(false)}
+                className="rounded-lg border border-gray-200 px-2.5 py-1.5 text-[13px] font-medium text-gray-700 hover:bg-gray-100"
+              >
+                {SIGN_OUT_DURING_CALL.cancel}
+              </button>
+            </div>
+          </div>
+        ) : (
         <button
           type="button"
-          onClick={() => {
-            logoutDevice();
-          }}
+          onClick={pressSignOut}
           disabled={signingOut}
           className="group flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium text-red-600 transition-colors hover:bg-red-50 hover:text-red-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-red-500 disabled:opacity-70"
         >
@@ -286,6 +337,7 @@ const AvatarContent = ({ setProfileState }: any) => {
               moment does not look like a press that did nothing. */}
           {signingOut ? 'Signing out…' : 'Sign out'}
         </button>
+        )}
         <span className="pr-2.5 text-[11px] tabular-nums text-gray-400">v{packageJson.version}</span>
       </div>
     </div>

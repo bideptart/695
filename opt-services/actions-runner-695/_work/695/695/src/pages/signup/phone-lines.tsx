@@ -77,7 +77,6 @@ const initialValues = {
 
 const PhoneLines = () => {
   const { user, handleSetUser } = useUser();
-  console.log('🚀 ~ PhoneLines ~ user:', user);
   const [features, setFeatures] = useState<any>([]);
   const [isDIDBuy, setIsDIDBuy] = useState(false);
   const [isAccountCreated, setIsAccountCreated] = useState(false);

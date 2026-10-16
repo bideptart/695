@@ -1,4 +1,5 @@
 import { formatTime, getAbbreviationByTimeZone, handleAlert, isMeetingActive } from '@/lib/utils';
+import { csvCellText } from '@/lib/csv-download';
 
 /*
  * Pure helpers shared by the meetings hub (cards, menus, details, calendar).
@@ -237,10 +238,9 @@ export const matchesSearch = (meeting: any, term: string, deep = false) => {
   );
 };
 
-const csvCell = (value: unknown) => {
-  const s = String(value ?? '');
-  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-};
+/* Through the spreadsheet guard (lib/csv-download.ts): a meeting's title and
+   a guest's name are typed by whoever joined. */
+const csvCell = (value: unknown) => csvCellText(value);
 
 export const downloadCsv = (filename: string, rows: unknown[][]) => {
   const csv = rows.map((r) => r.map(csvCell).join(',')).join('\r\n');

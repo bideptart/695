@@ -147,7 +147,6 @@ const InviteParticipants = ({
       meetingId: meetState?.meetUniqueKey,
       members: invitedOthers?.length > 0 ? allInviteOthers : formattedMeetingInfoData,
     };
-    console.log(payload);
 
     mutateSendInvite(payload);
     return;

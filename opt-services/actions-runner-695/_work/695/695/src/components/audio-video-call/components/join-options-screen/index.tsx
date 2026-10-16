@@ -12,6 +12,7 @@ import { useEffect, useRef } from 'react';
 import { useForm } from 'react-hook-form';
 import { CALL_STATUS_CONST } from '../../constants';
 import { ensureCallMediaAccess, useCallEligibility } from '../../hooks/use-call-eligibility';
+import { errorText } from '@/lib/request-error-redaction';
 
 export const applyCallJoinPreference = (setState: any, callType: 'audio' | 'video') => {
   const normalizedType = normalizeMeetingCallType(callType);
@@ -135,7 +136,7 @@ const JoinOptionsScreen = ({
         stopMediaStream((window as any).__previewStream);
         (window as any).__previewStream = stream;
       } catch (err: any) {
-        console.error('Error creating preview:', err);
+        console.error('Error creating preview:', errorText(err));
         setState((prev: any) => ({
           ...prev,
           errors: { ...prev.errors, localVideo: err?.message },

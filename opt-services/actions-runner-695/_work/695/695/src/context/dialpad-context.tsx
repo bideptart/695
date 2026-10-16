@@ -26,6 +26,14 @@ import { attributeCampaignCall, attributionNote, saysCampaign } from '@/lib/camp
 import { campaignLeadOfSession, isCampaignCallSession } from '@/components/dialpad/campaign-lead-identity';
 import { campaignLegNotMine } from '@/lib/campaign-lead-owner';
 import { getEnv, handleAlert, makeAISocketConnection, SESSION_NAME } from '@/lib/utils';
+import {
+  SESSION_ENDED_EVENT,
+  carryOutSoftphonePlan,
+  reportLiveCalls,
+  sessionHasEnded,
+  sessionIsOverHere,
+  softphoneWhenSessionEnds,
+} from '@/lib/session-end';
 import { queueIdFromHeaders } from '@/lib/queue-session';
 import JsSIP from 'jssip';
 import {
@@ -49,6 +57,7 @@ import {
   WEBRTC_AUDIO_DEVICE_EVENT,
 } from '@/lib/webrtc-audio-devices';
 import { notificationSoundVolume } from '@/lib/notification-prefs';
+import { errorText } from '@/lib/request-error-redaction';
 
 /* A skip in progress: everything the side panel needs to ask the agent why,
    plus the way back to the card that started it. onConfirm is the card's own
@@ -1102,7 +1111,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
            refresh that never landed. */
         joinedRingContactRef.current = previousContact;
         pendingRingRefreshRef.current = true;
-        console.error('[campaign] could not refresh the campaign ring contact', error);
+        console.error('[campaign] could not refresh the campaign ring contact', errorText(error));
       });
   }, [activeCampaign?.dialMethod, isRegistered, joinedCampaignId, sessions, sipContact]);
 
@@ -2501,6 +2510,19 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
           session: any;
           request: any;
         }) => {
+          /* The session is over and the softphone is only seeing out the call
+             it had: a call that rings in now - the unregister has not reached
+             the switch yet, or the connection came back and registered again -
+             is refused, not shown. */
+          if (originator === 'remote' && sessionIsOverHere()) {
+            try {
+              session?.terminate?.({ status_code: 480 });
+            } catch {
+              /* It was already gone. */
+            }
+            return;
+          }
+
           const sessionId =
             request?.call_id || session?._request?.call_id || session?.id || `${Date.now()}`;
 
@@ -2843,6 +2865,12 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
     };
 
     const writeOwnership = () => {
+      /* Not once the session is over, and not with no session at all. This
+         runs on a two-second heartbeat, and it wrote
+         `mcm_sip_owner_v1:<domain>:<extension>` - the person's extension, by
+         name - back into storage within two seconds of sign-out or a session
+         end having emptied it. */
+      if (sessionIsOverHere() || !localStorage.getItem(SESSION_NAME)) return;
       const owner: SipTabOwner = {
         tabId,
         expiresAt: Date.now() + SIP_TAB_OWNER_TTL_MS,
@@ -2963,6 +2991,9 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
 
   const makeCall = useCallback(
     (target: string, makeCallOptions?: DialpadMakeCallOptions) => {
+      /* No new call once the session is over, whatever is still connected. */
+      if (sessionIsOverHere()) return false;
+
       const normalizedTarget = normalizeOutgoingDialTarget(target, homeCountryRef.current);
       if (!normalizedTarget) return false;
 
@@ -4160,9 +4191,81 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
     [patchSession, sessions],
   );
 
+  /* WHEN THE SESSION ENDS THE SOFTPHONE WINDS DOWN - BUT A CALL IN PROGRESS IS
+     NOT ENDED. This provider sits above the signed-in screens, so taking them
+     off the page (auth/auth-provider.tsx) does not stop it: it stayed
+     registered as the person's extension, and rang, behind the Session
+     Terminated notice until somebody pressed Okay.
+
+     A session can end mid-call for reasons the person on the call did not
+     cause - the token expiring, the account signing in elsewhere, an idle
+     rule, another tab signing out - and dropping a customer's live call for
+     that is worse than what it protects. So the rule is one function
+     (lib/session-end.ts: softphoneWhenSessionEnds), asked when the session
+     ends and again every time the calls change:
+
+       no call in progress   stop: unregistered, connection closed
+       a call in progress    unregister only - nothing new rings, nothing can
+                             be dialled - and stop when the last call ends
+
+     A call that is only ringing in is refused: the screens it would be
+     answered on are gone. A fresh sign-in stores a new token, which lifts
+     this the same way it lifts the API clients' own guard. */
+  const [sessionEnded, setSessionEnded] = useState<boolean>(() => sessionHasEnded());
+  const windDownSoftphone = useCallback(() => {
+    const calls = Object.values(sessionsStateRef.current).map((call) => ({
+      id: call.id,
+      live: isLiveSessionStatus(call.status),
+      answered: Boolean(call.hasAnswered),
+      outgoing: call.direction === 'outgoing',
+    }));
+    carryOutSoftphonePlan(softphoneWhenSessionEnds(calls), {
+      refuse: (sessionId) => {
+        stopIncomingRingtone(sessionId);
+        sessionRef.current[sessionId]?.terminate?.();
+      },
+      /* Own contact only, as unregisterUa does: the person's other tabs keep
+         theirs. */
+      unregister: () => uaRef.current?.unregister(),
+      stop: () => {
+        if (uaRef.current) disconnectSip();
+      },
+    });
+  }, [disconnectSip, stopIncomingRingtone]);
+
+  useEffect(() => {
+    const onSessionEnded = () => {
+      windDownSoftphone();
+      setSessionEnded(true);
+    };
+    window.addEventListener(SESSION_ENDED_EVENT, onSessionEnded);
+    return () => window.removeEventListener(SESSION_ENDED_EVENT, onSessionEnded);
+  }, [windDownSoftphone]);
+
+  /* What is in progress here, for the code that would otherwise reload this
+     tab under a call (context/user-context.tsx). */
+  const callsInProgress = useMemo(
+    () =>
+      Object.values(sessions).filter(
+        (call) => isLiveSessionStatus(call.status) && (call.hasAnswered || call.direction === 'outgoing'),
+      ).length,
+    [sessions],
+  );
+  useEffect(() => {
+    reportLiveCalls(callsInProgress);
+    return () => reportLiveCalls(0);
+  }, [callsInProgress]);
+
   useEffect(() => {
     if (!sipCredentials) {
       if (uaRef.current) disconnectSip();
+      return;
+    }
+
+    if (sessionEnded && sessionIsOverHere()) {
+      /* Asked again each time the calls change: when the last one in progress
+         has ended this stops the softphone, and until then it leaves it be. */
+      windDownSoftphone();
       return;
     }
 
@@ -4176,7 +4279,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
     }
 
     connectSip();
-  }, [connectSip, disconnectSip, hasLiveSession, isSipTabOwner, sipCredentials]);
+  }, [callsInProgress, connectSip, disconnectSip, hasLiveSession, isSipTabOwner, sessionEnded, sipCredentials, windDownSoftphone]);
 
   useEffect(() => {
     if (activeCampaign) {

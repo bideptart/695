@@ -59,6 +59,7 @@ import {
 } from '../shared/cx';
 import { canonicalTimeZone } from '@/lib/campaign-timezone';
 import './compliance.css';
+import { csvCellText } from '@/lib/csv-download';
 
 /**
  * Campaign › Setup › Compliance, drawn to the owner's campaigns-role
@@ -112,7 +113,9 @@ const pct = (n: number) => `${(Number(n) || 0).toFixed(1)}%`;
 const mins = (s: number) => `${Math.round((Number(s) || 0) / 60)} min`;
 
 const toCsv = (rows: Record<string, any>[], columns: string[]) =>
-  [columns.join(','), ...rows.map((r) => columns.map((c) => JSON.stringify(r[c] ?? '')).join(','))].join('\n');
+  /* Each cell through the spreadsheet guard (lib/csv-download.ts); a count
+     stays a number. */
+  [columns.join(','), ...rows.map((r) => columns.map((c) => csvCellText(r[c])).join(','))].join('\n');
 
 const download = (name: string, text: string) => {
   const blob = new Blob([text], { type: 'text/csv' });
