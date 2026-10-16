@@ -1,10 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { handleAlert } from '@/lib/utils';
 import { Ic, type McmIconName } from '@/components/mcm/icons';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import DateDropdown from '@/components/custom/date-dropdown';
 import { useAnalyticsAccess } from '../access';
-import type { Reach } from '../nav';
+import { itemForPath, type Reach } from '../nav';
+import { newId, useAnalyticsStore } from '../shared/analytics-store';
 import { useAnalyticsRange } from './range';
 
 /* The building blocks every Analytics page is made of. Kept in one place so
@@ -34,6 +36,65 @@ export const LiveChip = ({ text = 'Live' }: { text?: string }) => (
   </span>
 );
 
+/** Saves the page as it is now - its address and filters - under a name, on the person's account. */
+const SaveViewButton = () => {
+  const { pathname, search } = useLocation();
+  const store = useAnalyticsStore();
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const label = itemForPath(pathname)?.label || 'Report';
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      await store.addView({
+        id: newId('view'),
+        name: name.trim() || label,
+        path: pathname,
+        query: search.replace(/^\?/, ''),
+        savedAt: new Date().toISOString(),
+      });
+      handleAlert({ text: 'View saved. Find it under Library, My saved views.', type: 'success' });
+      setOpen(false);
+    } catch (error: any) {
+      handleAlert({ text: error?.message || 'The view could not be saved.', type: 'error' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <span className="ab-sv">
+      <button
+        type="button"
+        className="ab-btn"
+        aria-expanded={open}
+        onClick={() => {
+          setName(label);
+          setOpen((v) => !v);
+        }}
+      >
+        <Ic n="star" size={13} />
+        Save view
+      </button>
+      {open ? (
+        <span className="ab-sv-pop" role="dialog" aria-label="Save this view">
+          <label>
+            <span>Name</span>
+            <input value={name} maxLength={60} autoFocus onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
+          </label>
+          <small>Saves this page with the filters it shows now.</small>
+          <span className="ab-sv-act">
+            <button type="button" className="ab-btn ghost sm" onClick={() => setOpen(false)}>Cancel</button>
+            <button type="button" className="ab-btn pri sm" disabled={busy} onClick={save}>{busy ? 'Saving' : 'Save'}</button>
+          </span>
+        </span>
+      ) : null}
+    </span>
+  );
+};
+
 export const PageHead = ({
   title,
   sub,
@@ -41,6 +102,7 @@ export const PageHead = ({
   live,
   back,
   tag,
+  saveView,
 }: {
   title: ReactNode;
   sub?: ReactNode;
@@ -48,6 +110,8 @@ export const PageHead = ({
   live?: boolean | string;
   back?: { to: string; label: string };
   tag?: ReactNode;
+  /** Offers "Save view": keeps this page and its filters under a name. */
+  saveView?: boolean;
 }) => (
   <div className="ab-ph">
     {back ? (
@@ -68,6 +132,7 @@ export const PageHead = ({
       </div>
       <div className="ab-ph-acts">
         <ScopeChip />
+        {saveView ? <SaveViewButton /> : null}
         {actions}
       </div>
     </div>
