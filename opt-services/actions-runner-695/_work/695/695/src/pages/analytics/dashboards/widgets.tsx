@@ -1,26 +1,46 @@
-import { useContext, useMemo, type ReactNode } from 'react';
+import { useContext, useEffect, useMemo, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { handleDate } from '@/components/custom/date-dropdown/constant';
 import { SocketEvents } from '@/context/socket-events-context';
-import { isMissedCall, useCallStats } from '@/hooks/use-call-stats';
+import { UsersDirectoryContext } from '@/context/users-directory-context';
+import { callHandleSeconds, callTalkSeconds, isMissedCall, useCallStats } from '@/hooks/use-call-stats';
 import { useLiveContactCentre } from '@/hooks/use-live-contact-centre';
 import { useQueueSeries } from '@/hooks/use-queue-series';
+import { formatMoney } from '@/lib/billing-money';
+import { FAIR_MOS, GOOD_MOS, readQualityFigures } from '@/lib/call-quality';
 import { bucketLabel, type QueueSeriesResponse } from '@/lib/queue-series';
-import { buildAgentRows, AGENT_STATES } from '@/pages/performance/agent-rows';
+import { buildAgentRows, AGENT_STATES, normalizePresenceStatus } from '@/pages/performance/agent-rows';
+import buildCampaignRows, { ABANDON_CAP_PERCENT, type ComplianceDayRow } from '@/pages/performance/campaign-rows';
 import { getMonitoringCallTimestamp, isMonitoringCallForForwardValue } from '@/pages/monitoring/live-call-helpers';
-import { fetchPhone } from '@/services/api';
+import { campaignList, fetchPhone, getCampaignComplianceReport, getSmsLogList, meetingList } from '@/services/api';
+import {
+  callsCostReport,
+  callsQualityReport,
+  captainReport,
+  meetingsReport,
+  resultOf,
+  type RangeBody,
+} from '@/services/api/analytics-api';
+import { filterInboxApiConversations } from '@/services/api/inbox-api';
+import { useAnalyticsAccess } from '../access';
+import { useAnalyticsCapabilities } from '../capabilities';
 import { RANGE_TYPES } from '../kit/range';
-import { fmtN, fmtP, mmss } from '../kit/format';
+import { fmtN, fmtP, mmss, pct } from '../kit/format';
 import { HBars, LineGoal, StackBars } from '../kit/charts';
-import { SampleNote } from '../kit/ui';
+import { Pill, SampleNote, Spark } from '../kit/ui';
+import { useMe } from '../data/phone-data';
 import type { DashSection, WidgetSize } from '../shared/analytics-store';
 
 /**
  * The widgets a dashboard can hold. Each one reads a feed an Analytics page
- * already reads - the call log, the live queue feed, the queue report, the AI
- * board - and names the page it comes from, so a person without that page sees
- * a locked tile instead of its figures. Nothing here is typed in by hand.
+ * already reads - the call log, the SMS log, the live queue feed, the queue
+ * report, the campaign compliance report, the inbox, the AI board and the
+ * optional server reports - and names the page it comes from, so a person
+ * without that page sees a locked tile instead of its figures. Nothing here is
+ * typed in by hand: a figure with no source says so on its tile.
+ *
+ * A board loads only what its own (unlocked) widgets need.
  */
 
 export const RANGE_LABELS: Record<string, string> = {
@@ -31,21 +51,85 @@ export const RANGE_LABELS: Record<string, string> = {
 };
 export const DASH_RANGES = ['today', 'yesterday', '7d', '30d'] as const;
 
-export const SECTION_TEXT: Record<DashSection, { label: string; blurb: string }> = {
-  phone: { label: 'Business Phone', blurb: 'Calls, voicemail and who is reachable.' },
-  cc: { label: 'Contact centre', blurb: 'Queues, agents, callbacks and service level.' },
-  captain: { label: 'Captain', blurb: 'AI calls and how much they solve.' },
+const FOR_WHOM: Record<string, string> = { company: 'everyone', location: 'your offices', group: 'your groups', self: 'you' };
+
+export const SECTION_TEXT: Record<DashSection, { label: string; blurb: string; desc: (reach: string) => string }> = {
+  phone: {
+    label: 'Business Phone',
+    blurb: 'Calls, voicemail and who is reachable.',
+    desc: (reach) => `Calls, voicemail, messages, call quality and cost for ${FOR_WHOM[reach] || 'everyone'}.`,
+  },
+  cc: {
+    label: 'Contact centre',
+    blurb: 'Queues, agents, callbacks and service level.',
+    desc: () => 'Queues, agents, callbacks, campaigns and digital channels.',
+  },
+  captain: {
+    label: 'Captain',
+    blurb: 'AI calls and how much they solve.',
+    desc: () => 'AI assistants, knowledge gaps and Copilot.',
+  },
+};
+
+const SMS_LIMIT = 1000;
+/* Not failures: the same statuses the SMS log itself shows as normal. */
+const SMS_OK = new Set(['Delivered', 'Success', 'Pending', 'Reset']);
+const smsDirection = (row: any): 'out' | 'in' => {
+  const said = String(row?.messages?.[0]?.metaData?.direction ?? row?.direction ?? '').toLowerCase();
+  return said.includes('out') || said.includes('mt') ? 'out' : 'in';
+};
+
+const money = (v: number | null | undefined) => formatMoney(v ?? 0) ?? '0.00';
+
+/** Counts per hour of the day (short ranges) or per day, from call rows. Used for the small trend lines. */
+export const perBucket = (rows: any[], short: boolean, pick: (r: any) => boolean = () => true): number[] => {
+  const map = new Map<string, number>();
+  rows.forEach((r) => {
+    if (!pick(r)) return;
+    const t = new Date(r?.start_stamp);
+    if (Number.isNaN(t.getTime())) return;
+    const key = short ? String(t.getHours()).padStart(2, '0') : t.toISOString().slice(0, 10);
+    map.set(key, (map.get(key) || 0) + 1);
+  });
+  if (!map.size) return [];
+  const keys = [...map.keys()].sort();
+  if (short) {
+    const lo = Number(keys[0]);
+    const hi = Number(keys[keys.length - 1]);
+    return Array.from({ length: hi - lo + 1 }, (_, i) => map.get(String(lo + i).padStart(2, '0')) || 0);
+  }
+  const out: number[] = [];
+  const cur = new Date(`${keys[0]}T00:00:00Z`);
+  const end = keys[keys.length - 1];
+  while (cur.toISOString().slice(0, 10) <= end && out.length < 400) {
+    out.push(map.get(cur.toISOString().slice(0, 10)) || 0);
+    cur.setUTCDate(cur.getUTCDate() + 1);
+  }
+  return out;
 };
 
 /* ---------- the data a dashboard loads, once, for all its widgets ---------- */
 
-export const useDashData = (section: DashSection, rangeKey: string) => {
+export const useDashData = (rangeKey: string, need: (id: string) => boolean) => {
   const range = useMemo(() => handleDate(RANGE_TYPES[rangeKey] || 'Today'), [rangeKey]);
   const short = rangeKey === 'today' || rangeKey === 'yesterday';
-  const phone = section === 'phone';
-  const cc = section === 'cc';
+  const gran = short ? 'hour' : 'day';
+  const caps = useAnalyticsCapabilities();
+  const { reach } = useAnalyticsAccess();
+  const me = useMe();
+  const any = (...ids: string[]) => ids.some(need);
+  const body: RangeBody = { from: range.from, to: range.to, tz: range.timezone, interval: gran };
 
-  const calls = useCallStats(phone ? range : (null as any));
+  /* ----- Business Phone ----- */
+  const qualityServerOn = need('ph-quality') && caps.has('calls-quality');
+  const costServerOn = need('ph-cost') && caps.has('calls-cost');
+  const meetServerOn = need('ph-meetings') && caps.has('meetings-report');
+  const callsOn =
+    any('ph-calls', 'ph-missed', 'ph-return', 'ph-by-hour', 'ph-latest', 'my-calls', 'my-aht', 'my-trend') ||
+    (need('ph-quality') && caps.ready && !qualityServerOn) ||
+    (need('ph-cost') && caps.ready && !costServerOn);
+
+  const calls = useCallStats(callsOn ? range : (null as any));
   const { data: voicemails } = useQuery({
     queryKey: ['analyticsDashVoicemails', range.from, range.to],
     queryFn: () =>
@@ -59,27 +143,93 @@ export const useDashData = (section: DashSection, rangeKey: string) => {
       }),
     select: (res: any) => Number(res?.data?.data?.result?.totalItems ?? res?.data?.data?.result?.totalRecords) || 0,
     refetchInterval: 30000,
-    enabled: phone,
+    enabled: need('ph-voicemail'),
   });
 
-  const live = useLiveContactCentre(range, { enabled: cc });
+  /* Same keys as the report pages, so a board and its page share one answer. */
+  const qualityServer = useQuery({
+    queryKey: ['analyticsPhoneReport', 'calls-quality', body],
+    queryFn: async () => resultOf<any>(await callsQualityReport(body)),
+    enabled: qualityServerOn,
+    staleTime: 60 * 1000,
+    retry: false,
+  });
+  const costServer = useQuery({
+    queryKey: ['analyticsPhoneReport', 'calls-cost', body],
+    queryFn: async () => resultOf<any>(await callsCostReport(body)),
+    enabled: costServerOn,
+    staleTime: 60 * 1000,
+    retry: false,
+  });
+  const meetServer = useQuery({
+    queryKey: ['analyticsPhoneReport', 'meetings-report', body],
+    queryFn: async () => resultOf<any>(await meetingsReport(body)),
+    enabled: meetServerOn,
+    staleTime: 60 * 1000,
+    retry: false,
+  });
+  const meetOwn = useQuery({
+    queryKey: ['analyticsPhoneMyMeetings', range.from, range.to],
+    queryFn: () => meetingList({ listType: 'past', page: 1, limit: 200, filter_date: { from: range.from, to: range.to } }),
+    select: (res: any) => {
+      const result = res?.data?.data?.result || {};
+      const rows = (Array.isArray(result.rows) ? result.rows : []) as any[];
+      return { rows, total: Number(result.totalItems ?? result.total ?? 0) || rows.length };
+    },
+    enabled: need('ph-meetings') && caps.ready && !meetServerOn,
+    staleTime: 60 * 1000,
+  });
+  const sms = useQuery({
+    queryKey: ['analyticsPhoneSms', range.from, range.to],
+    queryFn: () =>
+      getSmsLogList({ page: 1, limit: SMS_LIMIT, filter_date: { from: range.from, to: range.to, timezone: range.timezone } }),
+    select: (res: any) => {
+      const result = res?.data?.data?.result || {};
+      return {
+        rows: (Array.isArray(result.rows) ? result.rows : []) as any[],
+        total: Number(result.totalItems ?? result.total ?? 0) || 0,
+      };
+    },
+    enabled: need('ph-sms') || (need('ph-cost') && caps.ready && !costServerOn),
+    staleTime: 60 * 1000,
+  });
+
+  /* Team presence: the switch's presence feed joined to the people list. */
+  const directory = useContext(UsersDirectoryContext);
+  const presenceOn = need('ph-presence');
+  const { ensureUsersDirectory } = directory;
+  useEffect(() => {
+    if (presenceOn) ensureUsersDirectory();
+  }, [presenceOn, ensureUsersDirectory]);
+  const { campaignAiLiveCallData, liveCalls, usersOnlineStatus } = useContext(SocketEvents);
+  const presence = useMemo(() => {
+    if (!presenceOn) return [] as { name: string; status: string }[];
+    const byExt = new Map<string, any>();
+    (usersOnlineStatus || []).forEach((u: any) => byExt.set(String(u?.userId ?? '').trim(), u));
+    return (directory.users || [])
+      .filter((u: any) => String(u?.extension || '').trim())
+      .map((u: any) => {
+        const p = byExt.get(String(u.extension).trim());
+        const status = !p?.online ? 'Offline' : p?.onCall ? 'On Call' : normalizePresenceStatus(p?.status);
+        return { name: `${u?.first_name || ''} ${u?.last_name || ''}`.trim() || u?.email || '', status };
+      });
+  }, [presenceOn, usersOnlineStatus, directory.users]);
+
+  /* ----- Contact centre ----- */
+  const seriesOn = any('cc-sl', 'cc-abandon', 'cc-sl-trend', 'cc-offered', 'cc-asa', 'cc-calls', 'cc-queuesl');
+  const liveOn = seriesOn || any('cc-waiting', 'cc-online', 'cc-callbacks', 'cc-queues', 'cc-team', 'cc-top');
+  const live = useLiveContactCentre(range, { enabled: liveOn });
   const queueUuids = useMemo(() => live.queues.map((q: any) => q.uuid).filter(Boolean) as string[], [live.queues]);
   const series = useQueueSeries(range, {
-    granularity: short ? 'hour' : 'day',
+    granularity: gran,
     queueUuids,
-    enabled: cc && queueUuids.length > 0,
+    enabled: seriesOn && queueUuids.length > 0,
     refetchMs: 60000,
   });
 
-  const { campaignAiLiveCallData, liveCalls } = useContext(SocketEvents);
-  const ai = campaignAiLiveCallData?.data?.result;
-  const aiLiveNow = Array.isArray(liveCalls)
-    ? liveCalls.filter((c: any) => String(c?.call_type || '').toLowerCase() === 'ai').length
-    : 0;
-
   const agents = useMemo(
     () =>
-      cc
+      liveOn
         ? buildAgentRows({
             agentRows: live.agentRows,
             queues: live.queues,
@@ -87,20 +237,108 @@ export const useDashData = (section: DashSection, rangeKey: string) => {
             activeQueueCalls: live.activeQueueCalls,
           })
         : [],
-    [cc, live.agentRows, live.queues, live.usersOnlineStatus, live.activeQueueCalls],
+    [liveOn, live.agentRows, live.queues, live.usersOnlineStatus, live.activeQueueCalls],
   );
+
+  const campaignsOn = need('cc-campaigns');
+  const timezone = range.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const { data: campaignRowsRaw = [] } = useQuery({
+    queryKey: ['performanceCampaignActivityList'],
+    queryFn: () => campaignList({ page: 1, limit: 500, filters: [] }),
+    select: (res: any) => res?.data?.data?.result?.rows || [],
+    staleTime: 30 * 1000,
+    enabled: campaignsOn,
+  });
+  const compliance = useQuery({
+    queryKey: ['performanceCampaignCompliance', range.from, range.to, timezone],
+    queryFn: () => getCampaignComplianceReport({ from: range.from, to: range.to, timezone, abandonCapPercent: ABANDON_CAP_PERCENT }),
+    select: (res: any) => res?.data?.data?.result || null,
+    staleTime: 60 * 1000,
+    enabled: campaignsOn,
+  });
+  const campaigns = useMemo(
+    () =>
+      campaignsOn
+        ? buildCampaignRows({
+            byDay: (compliance.data?.byDay || []) as ComplianceDayRow[],
+            campaigns: campaignRowsRaw,
+            liveBoardFor: () => null,
+          }).filter((r) => r.calls > 0 || r.isRunning)
+        : [],
+    [campaignsOn, compliance.data, campaignRowsRaw],
+  );
+
+  const ownOnly = reach === 'self';
+  const openConvs = useQuery({
+    queryKey: ['analyticsDashOpenConversations', ownOnly ? me.uuid : 'all'],
+    queryFn: async () => {
+      const conds = [
+        { attribute_key: 'status', filter_operator: 'equal_to' as const, values: ['open'] },
+        ...(ownOnly && me.uuid ? [{ attribute_key: 'assignee_id', filter_operator: 'equal_to' as const, values: [me.uuid] }] : []),
+      ].map((c, i, all) => (i < all.length - 1 ? { ...c, query_operator: 'AND' as const } : c));
+      const res = await filterInboxApiConversations(conds);
+      const n = Number(res.data?.meta?.all_count);
+      /* A reply without the count is not "nobody waiting". */
+      if (!Number.isFinite(n)) throw new Error('inbox count missing');
+      return n;
+    },
+    enabled: need('cc-open') && (!ownOnly || Boolean(me.uuid)),
+    refetchInterval: 60000,
+    retry: false,
+  });
+
+  /* ----- Captain ----- */
+  const ai = campaignAiLiveCallData?.data?.result;
+  const aiLiveNow = Array.isArray(liveCalls)
+    ? liveCalls.filter((c: any) => String(c?.call_type || '').toLowerCase() === 'ai').length
+    : 0;
+  const captainQuery = (name: 'assistants' | 'knowledge' | 'copilot', on: boolean) => ({
+    queryKey: ['analyticsCaptainReport', name, body],
+    enabled: on,
+    staleTime: 60 * 1000,
+    retry: false,
+    queryFn: async () => {
+      const json = await captainReport(name, body);
+      return (json?.data ?? json) as any;
+    },
+  });
+  const aiAssist = useQuery(captainQuery('assistants', any('ai-solved', 'ai-hand', 'ai-leads', 'ai-assist') && caps.has('captain-reports')));
+  const aiKnow = useQuery(captainQuery('knowledge', need('ai-gaps') && caps.has('captain-knowledge')));
+  const aiCopilot = useQuery(captainQuery('copilot', need('ai-copilot') && caps.has('captain-copilot')));
 
   return {
     rangeKey,
     short,
+    caps,
     calls,
     voicemails: voicemails as number | undefined,
+    quality: { server: qualityServerOn, data: qualityServer.data, pending: qualityServerOn && qualityServer.isPending, failed: qualityServer.isError },
+    cost: { server: costServerOn, data: costServer.data, pending: costServerOn && costServer.isPending, failed: costServer.isError },
+    meetings: {
+      server: meetServerOn,
+      data: meetServer.data,
+      own: meetOwn.data,
+      pending: meetServerOn ? meetServer.isPending : meetOwn.isPending,
+      failed: meetServerOn ? meetServer.isError : meetOwn.isError,
+    },
+    sms: { data: sms.data, pending: sms.isPending },
+    presence,
+    presencePending: directory.isLoading,
     live,
     agents,
     series: series.data as QueueSeriesResponse | null | undefined,
     seriesPending: series.isPending && series.fetchStatus !== 'idle',
+    campaigns,
+    campaignsPending: compliance.isPending,
+    campaignsFailed: compliance.isError,
+    openConvs: { value: openConvs.data, pending: openConvs.isPending && openConvs.fetchStatus !== 'idle', failed: openConvs.isError },
     ai,
     aiLiveNow,
+    aiReports: {
+      assistants: { on: caps.has('captain-reports'), data: aiAssist.data, pending: aiAssist.isPending && aiAssist.fetchStatus !== 'idle' },
+      knowledge: { on: caps.has('captain-knowledge'), data: aiKnow.data, pending: aiKnow.isPending && aiKnow.fetchStatus !== 'idle' },
+      copilot: { on: caps.has('captain-copilot'), data: aiCopilot.data, pending: aiCopilot.isPending && aiCopilot.fetchStatus !== 'idle' },
+    },
   };
 };
 
@@ -108,19 +346,32 @@ export type DashData = ReturnType<typeof useDashData>;
 
 /* ---------- small renderers ---------- */
 
-const Big = ({ value, sub, tone }: { value: ReactNode; sub?: ReactNode; tone?: 'warn' | 'crit' | 'good' | '' }) => (
-  <div className="ab-d-big">
-    <b className={tone || ''}>{value}</b>
+type Tone = 'warn' | 'crit' | 'good' | '';
+
+/** A small widget's figure, as the prototype draws it: value, trend line, one quiet line under. */
+const Kv = ({ value, sub, tone, spark }: { value: ReactNode; sub?: ReactNode; tone?: Tone; spark?: (number | null)[] }) => (
+  <div className={`ab-d-kv ${tone || ''}`}>
+    <div className="ab-d-kvv">
+      <b>{value}</b>
+      {spark ? <Spark values={spark} /> : null}
+    </div>
     <small>{sub ?? ' '}</small>
   </div>
 );
 
 const Empty = ({ children }: { children: ReactNode }) => <p className="ab-muted ab-small ab-d-empty">{children}</p>;
 
-const toneOf = (value: number | null | undefined, goal: number | null | undefined) =>
+/** Said on a tile whose figure only a server report can give. */
+const NeedsReport = ({ what }: { what: string }) => (
+  <Empty>No figure yet: {what} comes from a server report that is not installed, so nothing is shown rather than a guess.</Empty>
+);
+
+const AWAIT_AI = 'Appears once the AI board has reported. Open it to load them.';
+
+const toneOf = (value: number | null | undefined, goal: number | null | undefined): Tone =>
   value == null || goal == null ? '' : value >= goal ? 'good' : value >= goal - 8 ? 'warn' : 'crit';
 
-const STATE_COLOUR: Record<string, string> = {
+export const STATE_COLOUR: Record<string, string> = {
   'On Call': 'var(--ab-s1)',
   Ringing: 'var(--ab-s3)',
   'On Hold': 'var(--ab-s2)',
@@ -130,10 +381,55 @@ const STATE_COLOUR: Record<string, string> = {
   Offline: 'var(--surface-3)',
 };
 
+/** One bar for a group of people, split by status, with its key. */
+export const PeopleStrip = ({ states }: { states: string[] }) => {
+  const counts = AGENT_STATES.map((s) => ({ s, n: states.filter((x) => x === s).length })).filter((x) => x.n > 0);
+  return (
+    <>
+      <div className="ab-d-strip" role="img" aria-label={counts.map((c) => `${c.s}: ${c.n}`).join(', ')}>
+        {counts.map((c) => (
+          <span key={c.s} style={{ flex: c.n, background: STATE_COLOUR[c.s] }} title={`${c.s}: ${c.n}`} />
+        ))}
+      </div>
+      <div className="ab-legend ab-d-legend">
+        {counts.map((c) => (
+          <span key={c.s}>
+            <i style={{ background: STATE_COLOUR[c.s] }} />
+            {c.s} {c.n}
+          </span>
+        ))}
+      </div>
+    </>
+  );
+};
+
 const whenOf = (row: any) => {
   const d = new Date(row?.start_stamp);
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
 };
+
+const dirWord = (row: any) => {
+  const d = String(row?.direction || '').toLowerCase();
+  return d === 'inbound' ? 'Incoming' : d === 'outbound' ? 'Outgoing' : 'Internal';
+};
+
+/** Abandon rate against a campaign's cap, written to one decimal so 2.6% never reads as 3%. */
+const CapMeter = ({ value, cap }: { value: number | null; cap: number }) => {
+  if (value == null || !Number.isFinite(value)) return <span className="ab-muted ab-small">Nothing answered</span>;
+  const max = Math.max(cap * 2, value);
+  const over = value > cap;
+  return (
+    <span className="ab-meter">
+      <span className="ab-meter-tr">
+        <span className={`ab-meter-fl ${over ? 'crit' : 'good'}`} style={{ width: `${Math.min(100, (value / max) * 100)}%` }} />
+        <span className="ab-meter-gl" style={{ left: `${(cap / max) * 100}%` }} title={`Cap ${cap}%`} />
+      </span>
+      <b>{value.toFixed(1)}%</b>
+    </span>
+  );
+};
+
+const seriesOf = (d: DashData) => d.series?.totals?.series || [];
 
 /* ---------- the catalogue ---------- */
 
@@ -147,26 +443,31 @@ export interface WidgetDef {
   item: string;
   /** Names or ranks colleagues, so a person who sees only their own figures cannot have it. */
   broad?: boolean;
+  /** The viewer's own figures: it works only for a person who sees only their own. */
+  only?: 'self';
   /** What the chip says: live feed, today only, or the dashboard's date range. */
   chip: 'live' | 'today' | 'range';
+  /** When the figure's period depends on which source answered. */
+  chipFor?: (d: DashData) => 'live' | 'today' | 'range';
   render: (d: DashData) => ReactNode;
 }
 
 export const WIDGETS: WidgetDef[] = [
   /* ----- Business Phone ----- */
   {
-    id: 'ph-calls', section: 'phone', name: 'Calls', desc: 'Every call in the range, in and out', size: 's', item: 'phone-history', chip: 'range',
+    id: 'ph-calls', section: 'phone', name: 'Calls logged', desc: 'Every call in your scope, all directions', size: 's', item: 'phone-history', chip: 'range',
     render: (d) => (
-      <Big
+      <Kv
         value={d.calls.isPending ? 'Loading' : fmtN(d.calls.totalCalls)}
         sub={d.calls.isPending ? ' ' : `${fmtN(d.calls.inboundCalls)} in · ${fmtN(d.calls.outboundCalls)} out`}
+        spark={perBucket(d.calls.rows, d.short)}
       />
     ),
   },
   {
     id: 'ph-missed', section: 'phone', name: 'Missed calls', desc: 'Incoming calls nobody answered', size: 's', item: 'phone-history', chip: 'range',
     render: (d) => (
-      <Big
+      <Kv
         value={d.calls.isPending ? 'Loading' : fmtN(d.calls.missedCalls)}
         sub={d.calls.totalCalls ? `${fmtP(d.calls.abandonRate, 1)} of all calls` : 'No calls yet'}
         tone={d.calls.missedCalls > 0 ? 'warn' : ''}
@@ -175,31 +476,33 @@ export const WIDGETS: WidgetDef[] = [
   },
   {
     id: 'ph-voicemail', section: 'phone', name: 'Voicemails', desc: 'Voicemails left in the range', size: 's', item: 'phone-history', chip: 'range',
-    render: (d) => <Big value={d.voicemails === undefined ? 'Loading' : fmtN(d.voicemails)} sub={RANGE_LABELS[d.rangeKey]} />,
+    render: (d) => <Kv value={d.voicemails === undefined ? 'Loading' : fmtN(d.voicemails)} sub={RANGE_LABELS[d.rangeKey]} />,
   },
   {
-    id: 'ph-return', section: 'phone', name: 'Missed calls to return', desc: 'The latest missed calls and voicemails', size: 'm', item: 'phone-history', chip: 'range',
+    id: 'ph-quality', section: 'phone', name: 'Call quality', desc: 'Average MOS of answered calls', size: 's', item: 'phone-quality', chip: 'range',
     render: (d) => {
-      const list = d.calls.rows
-        .filter((r: any) => (isMissedCall(r) || Number(r?.is_voicemail)) && String(r?.direction || '').toLowerCase() === 'inbound')
-        .sort((a: any, b: any) => new Date(b.start_stamp).getTime() - new Date(a.start_stamp).getTime())
-        .slice(0, 5);
-      if (!list.length) return <Empty>{d.calls.isPending ? 'Loading' : 'No missed calls in this range.'}</Empty>;
+      if (!d.caps.ready || d.quality.pending || (!d.quality.server && d.calls.isPending)) return <Kv value="Loading" />;
+      if (d.quality.server) {
+        if (d.quality.failed || !d.quality.data) return <Empty>The call quality report did not answer. Try again in a moment.</Empty>;
+        const mos = d.quality.data.avg_mos as number | null;
+        if (mos == null || !d.quality.data.measured) return <Empty>No measured calls in this range.</Empty>;
+        return (
+          <Kv
+            value={mos.toFixed(2)}
+            sub={`${GOOD_MOS.toFixed(1)} or more is good · ${fmtN(d.quality.data.measured)} calls`}
+            tone={mos < FAIR_MOS ? 'crit' : mos < GOOD_MOS ? 'warn' : ''}
+          />
+        );
+      }
+      const scores = d.calls.rows.map((r: any) => readQualityFigures(r).mos).filter((m: unknown): m is number => typeof m === 'number');
+      if (!scores.length) return <Empty>{d.calls.rows.length ? 'None of the latest calls carry a quality score.' : 'No calls in this range.'}</Empty>;
+      const mos = scores.reduce((a: number, b: number) => a + b, 0) / scores.length;
       return (
-        <div className="ab-d-list">
-          {list.map((r: any, i: number) => {
-            const number = String(r.display_caller_number || r.caller_id_number || '');
-            return (
-              <Link key={`${r.id ?? i}-${r.start_stamp}`} to="/analytics/phone/history?tab=missed">
-                <span>
-                  <b>{r.contact_name || number || 'Number withheld'}</b>
-                  {r.contact_name && number ? <small>{number}</small> : null}
-                </span>
-                <span className="ab-muted ab-small">{Number(r.is_voicemail) ? 'Voicemail · ' : ''}{whenOf(r)}</span>
-              </Link>
-            );
-          })}
-        </div>
+        <Kv
+          value={mos.toFixed(2)}
+          sub={`${GOOD_MOS.toFixed(1)} or more is good · ${fmtN(scores.length)} ${d.calls.isQueueBreakdownSampled ? 'of the latest ' : ''}calls`}
+          tone={mos < FAIR_MOS ? 'crit' : mos < GOOD_MOS ? 'warn' : ''}
+        />
       );
     },
   },
@@ -234,12 +537,169 @@ export const WIDGETS: WidgetDef[] = [
       );
     },
   },
+  {
+    id: 'ph-presence', section: 'phone', name: 'Team presence', desc: 'Everyone in your scope, not only queue agents', size: 'm', item: 'phone-live', chip: 'live', broad: true,
+    render: (d) => {
+      if (!d.presence.length) return <Empty>{d.presencePending ? 'Loading' : 'There is nobody with an extension to show.'}</Empty>;
+      const online = d.presence.filter((p) => p.status !== 'Offline').length;
+      return (
+        <>
+          <p className="ab-d-line">
+            <b>{fmtN(online)}</b> of {fmtN(d.presence.length)} people signed in
+          </p>
+          <PeopleStrip states={d.presence.map((p) => p.status)} />
+        </>
+      );
+    },
+  },
+  {
+    id: 'ph-return', section: 'phone', name: 'Missed calls to return', desc: 'The latest missed calls and voicemails', size: 'm', item: 'phone-history', chip: 'range',
+    render: (d) => {
+      const list = d.calls.rows
+        .filter((r: any) => (isMissedCall(r) || Number(r?.is_voicemail)) && String(r?.direction || '').toLowerCase() === 'inbound')
+        .sort((a: any, b: any) => new Date(b.start_stamp).getTime() - new Date(a.start_stamp).getTime())
+        .slice(0, 5);
+      if (!list.length) return <Empty>{d.calls.isPending ? 'Loading' : 'No missed calls in this range.'}</Empty>;
+      return (
+        <div className="ab-tw ab-d-flush">
+          <table className="ab-table">
+            <thead>
+              <tr>
+                <th>Caller</th>
+                <th>When</th>
+                <th>What</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((r: any, i: number) => {
+                const number = String(r.display_caller_number || r.caller_id_number || '');
+                const vm = Boolean(Number(r.is_voicemail));
+                return (
+                  <tr key={`${r.id ?? i}-${r.start_stamp}`}>
+                    <td>
+                      <Link to={`/analytics/phone/history?tab=${vm ? 'voicemail' : 'missed'}`} className="ab-d-who">
+                        <b>{r.contact_name || number || 'Number withheld'}</b>
+                        {r.contact_name && number ? <small>{number}</small> : null}
+                      </Link>
+                    </td>
+                    <td className="ab-tnum">{whenOf(r)}</td>
+                    <td>
+                      <Pill tone={vm ? 'info' : 'crit'}>{vm ? 'Voicemail' : 'Missed'}</Pill>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      );
+    },
+  },
+  {
+    id: 'ph-cost', section: 'phone', name: 'Spend', desc: 'Call and SMS charges', size: 's', item: 'phone-cost', chip: 'range',
+    render: (d) => {
+      if (!d.caps.ready || d.cost.pending) return <Kv value="Loading" />;
+      if (d.cost.server) {
+        if (d.cost.failed || !d.cost.data) return <Empty>The cost report did not answer. Try again in a moment.</Empty>;
+        const callC = Number(d.cost.data.call_charge) || 0;
+        const smsC = Number(d.cost.data.sms_charge) || 0;
+        return <Kv value={money(callC + smsC)} sub={`${money(callC)} calls · ${money(smsC)} texts`} />;
+      }
+      if (d.calls.isPending || d.sms.pending) return <Kv value="Loading" />;
+      const smsRows = d.sms.data?.rows || [];
+      const smsC = smsRows.reduce((s: number, r: any) => s + (Number(r?.messageCost) || 0), 0);
+      const smsSampled = (d.sms.data?.total || 0) > smsRows.length;
+      return (
+        <Kv
+          value={money(d.calls.totalCharge + smsC)}
+          sub={`${money(d.calls.totalCharge)} calls · ${money(smsC)} texts${smsSampled ? ` (latest ${fmtN(smsRows.length)} texts)` : ''}`}
+        />
+      );
+    },
+  },
+  {
+    id: 'ph-meetings', section: 'phone', name: 'Meetings', desc: 'Video meetings held', size: 's', item: 'phone-meetings', chip: 'range',
+    render: (d) => {
+      if (!d.caps.ready || d.meetings.pending) return <Kv value="Loading" />;
+      if (d.meetings.failed) return <Empty>The meetings list did not answer. Try again in a moment.</Empty>;
+      if (d.meetings.server)
+        return <Kv value={fmtN(Number(d.meetings.data?.total) || 0)} sub={`${fmtN(Number(d.meetings.data?.recorded) || 0)} recorded`} />;
+      return <Kv value={fmtN(d.meetings.own?.total || 0)} sub="Yours only: everyone's needs the meetings report" />;
+    },
+  },
+  {
+    id: 'ph-sms', section: 'phone', name: 'Text messages', desc: 'SMS sent and received', size: 's', item: 'phone-sms', chip: 'range',
+    render: (d) => {
+      if (d.sms.pending) return <Kv value="Loading" />;
+      const rows = d.sms.data?.rows || [];
+      const total = d.sms.data?.total || rows.length;
+      const sent = rows.filter((r: any) => smsDirection(r) === 'out').length;
+      const failed = rows.filter((r: any) => {
+        const st = String(r?.dlrStatus || '').trim();
+        return st && !SMS_OK.has(st);
+      }).length;
+      return (
+        <Kv
+          value={fmtN(total)}
+          sub={`${fmtN(sent)} sent · ${fmtN(failed)} failed${total > rows.length ? ` of the latest ${fmtN(rows.length)}` : ''}`}
+          tone={failed > 0 ? 'warn' : ''}
+        />
+      );
+    },
+  },
+  {
+    id: 'ph-latest', section: 'phone', name: 'Latest calls', desc: 'The most recent calls, each opening in Call history', size: 'l', item: 'phone-history', chip: 'range',
+    render: (d) => {
+      const list = [...d.calls.rows]
+        .sort((a: any, b: any) => new Date(b.start_stamp).getTime() - new Date(a.start_stamp).getTime())
+        .slice(0, 6);
+      if (!list.length) return <Empty>{d.calls.isPending ? 'Loading' : 'No calls in this range.'}</Empty>;
+      return (
+        <div className="ab-tw ab-d-flush">
+          <table className="ab-table">
+            <thead>
+              <tr>
+                <th>When</th>
+                <th>Caller</th>
+                <th>Direction</th>
+                <th>Outcome</th>
+                <th className="n">Talk time</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((r: any, i: number) => {
+                const number = String(r.display_caller_number || r.caller_id_number || r.destination_number || '');
+                const missed = isMissedCall(r);
+                const vm = Boolean(Number(r.is_voicemail));
+                return (
+                  <tr key={`${r.id ?? i}-${r.start_stamp}`}>
+                    <td className="ab-tnum">{whenOf(r)}</td>
+                    <td>
+                      <Link to="/analytics/phone/history" className="ab-d-who">
+                        <b>{r.contact_name || number || 'Number withheld'}</b>
+                        {r.contact_name && number ? <small>{number}</small> : null}
+                      </Link>
+                    </td>
+                    <td>{dirWord(r)}</td>
+                    <td>
+                      <Pill tone={vm ? 'info' : missed ? 'crit' : 'good'}>{vm ? 'Voicemail' : missed ? 'Missed' : 'Answered'}</Pill>
+                    </td>
+                    <td className="n">{mmss(callTalkSeconds(r))}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      );
+    },
+  },
 
   /* ----- Contact centre ----- */
   {
-    id: 'cc-waiting', section: 'cc', name: 'Waiting now', desc: 'Callers holding in queues', size: 's', item: 'cc-queues-live', chip: 'live',
+    id: 'cc-waiting', section: 'cc', name: 'Waiting now', desc: 'Callers holding in your queues', size: 's', item: 'cc-queues-live', chip: 'live',
     render: (d) => (
-      <Big
+      <Kv
         value={fmtN(d.live.waitingCalls.length)}
         sub={d.live.waitingCalls.length ? `Longest ${mmss(d.live.longestWaitSecs)}` : 'Nobody waiting'}
         tone={d.live.waitingCalls.length > 0 ? 'warn' : ''}
@@ -249,38 +709,80 @@ export const WIDGETS: WidgetDef[] = [
   {
     id: 'cc-online', section: 'cc', name: 'Agents online', desc: 'Signed in now, and how many are on a call', size: 's', item: 'cc-agents-live', chip: 'live', broad: true,
     render: (d) => (
-      <Big
-        value={`${fmtN(d.live.onlineAgentsCount)} / ${fmtN(d.agents.length)}`}
+      <Kv
+        value={
+          <>
+            {fmtN(d.live.onlineAgentsCount)}
+            <small> / {fmtN(d.agents.length)}</small>
+          </>
+        }
         sub={`${fmtN(d.live.interactingCalls.length)} on a call`}
       />
     ),
   },
   {
     id: 'cc-callbacks', section: 'cc', name: 'Callbacks waiting', desc: 'Callers waiting to be called back', size: 's', item: 'cc-callbacks', chip: 'live',
-    render: (d) => <Big value={fmtN(d.live.callbacksWaitingCount)} sub={d.live.callbacksWaitingCount ? 'Keeping their place' : 'None waiting'} />,
+    render: (d) => <Kv value={fmtN(d.live.callbacksWaitingCount)} sub={d.live.callbacksWaitingCount ? 'Keeping their place' : 'None waiting'} />,
   },
   {
-    id: 'cc-sl', section: 'cc', name: 'Service level', desc: 'Calls answered within the goal', size: 's', item: 'cc-queues', chip: 'range',
+    id: 'cc-open', section: 'cc', name: 'Open conversations', desc: 'Digital conversations waiting for a person', size: 's', item: 'cc-digital', chip: 'live',
+    render: (d) => {
+      if (d.openConvs.pending) return <Kv value="Loading" />;
+      if (d.openConvs.failed || d.openConvs.value === undefined) return <Empty>The inbox did not answer, so no count is shown.</Empty>;
+      return <Kv value={fmtN(d.openConvs.value)} sub="WhatsApp, email, chat, SMS" />;
+    },
+  },
+  {
+    id: 'cc-offered', section: 'cc', name: 'Offered', desc: 'Calls that reached your queues', size: 's', item: 'cc-queues', chip: 'range',
+    render: (d) => {
+      const t = d.series?.totals?.totals;
+      if (!t) return d.seriesPending ? <Kv value="Loading" /> : <Empty>No queue figures for this range yet.</Empty>;
+      return <Kv value={fmtN(t.offered)} sub={`${fmtN(t.answered)} answered`} spark={seriesOf(d).map((b) => b.offered)} />;
+    },
+  },
+  {
+    id: 'cc-sl', section: 'cc', name: 'Service level', desc: 'Calls answered within each queue’s goal', size: 's', item: 'cc-queues', chip: 'range',
     render: (d) => {
       const sl = d.live.serviceLevel;
       return (
-        <Big
+        <Kv
           value={fmtP(sl.percent, 0, 'No calls yet')}
           sub={
             sl.source === 'call-log' && d.live.isCdrSampled
               ? `Counted from the latest ${fmtN(d.live.callStats.sampledRowCount)} calls`
               : sl.targetPercent != null
                 ? `Goal ${sl.targetPercent}%`
-                : ' '
+                : 'No goal set'
           }
           tone={toneOf(sl.percent, sl.targetPercent)}
+          spark={seriesOf(d).filter((b) => b.offered > 0).map((b) => b.service_level_percent)}
         />
       );
     },
   },
   {
     id: 'cc-abandon', section: 'cc', name: 'Abandon rate', desc: 'Callers who gave up', size: 's', item: 'cc-queues', chip: 'range',
-    render: (d) => <Big value={fmtP(d.live.abandonRate, 1, 'No calls yet')} sub={RANGE_LABELS[d.rangeKey]} />,
+    render: (d) => (
+      <Kv
+        value={fmtP(d.live.abandonRate, 1, 'No calls yet')}
+        sub={RANGE_LABELS[d.rangeKey]}
+        spark={seriesOf(d).filter((b) => b.offered > 0).map((b) => b.abandon_percent)}
+      />
+    ),
+  },
+  {
+    id: 'cc-asa', section: 'cc', name: 'Avg speed of answer', desc: 'Wait before an answer', size: 's', item: 'cc-queues', chip: 'range',
+    render: (d) => {
+      const t = d.series?.totals?.totals;
+      if (!t) return d.seriesPending ? <Kv value="Loading" /> : <Empty>No queue figures for this range yet.</Empty>;
+      return (
+        <Kv
+          value={t.asa_seconds == null ? 'No calls' : mmss(t.asa_seconds)}
+          sub="Answered calls"
+          spark={seriesOf(d).filter((b) => b.answered > 0).map((b) => b.asa_seconds)}
+        />
+      );
+    },
   },
   {
     id: 'cc-queues', section: 'cc', name: 'Queues right now', desc: 'Waiting, longest wait and free members per queue', size: 'm', item: 'cc-queues-live', chip: 'live',
@@ -307,8 +809,8 @@ export const WIDGETS: WidgetDef[] = [
                   <tr key={q.uuid}>
                     <td><b>{q.name}</b></td>
                     <td className="n">{fmtN(waiting.length)}</td>
-                    <td className="n">{waiting.length && Number.isFinite(oldest) ? mmss(Math.max(0, Math.round((Date.now() - oldest) / 1000))) : '–'}</td>
-                    <td className="n">{free === undefined ? '–' : fmtN(free)}</td>
+                    <td className="n">{waiting.length && Number.isFinite(oldest) ? mmss(Math.max(0, Math.round((Date.now() - oldest) / 1000))) : 'Nobody'}</td>
+                    <td className="n">{free === undefined ? 'Not reported' : fmtN(free)}</td>
                   </tr>
                 );
               })}
@@ -322,19 +824,59 @@ export const WIDGETS: WidgetDef[] = [
     id: 'cc-team', section: 'cc', name: 'Team status', desc: 'Who is on a call, free, busy or offline', size: 'm', item: 'cc-agents-live', chip: 'live', broad: true,
     render: (d) => {
       if (!d.agents.length) return <Empty>{d.live.isAgentsLoading ? 'Loading' : 'There are no agents to show.'}</Empty>;
-      const counts = AGENT_STATES.map((s) => ({ s, n: d.agents.filter((a) => a.status === s).length })).filter((x) => x.n > 0);
+      return <PeopleStrip states={d.agents.map((a) => a.status)} />;
+    },
+  },
+  {
+    id: 'cc-campaigns', section: 'cc', name: 'Campaigns against the cap', desc: 'Abandon rate per campaign against its cap', size: 'm', item: 'cc-campaigns-live', chip: 'range',
+    render: (d) => {
+      if (d.campaignsPending) return <Empty>Loading</Empty>;
+      if (d.campaignsFailed) return <Empty>The campaign report did not answer. Try again in a moment.</Empty>;
+      if (!d.campaigns.length) return <Empty>No campaign dialled or ran in this range.</Empty>;
+      return (
+        <div className="ab-tw ab-d-flush">
+          <table className="ab-table">
+            <thead>
+              <tr>
+                <th>Campaign</th>
+                <th>Status</th>
+                <th>Abandon vs cap</th>
+              </tr>
+            </thead>
+            <tbody>
+              {d.campaigns.slice(0, 6).map((c) => (
+                <tr key={c.id}>
+                  <td><b>{c.name}</b></td>
+                  <td>{c.status || 'Not recorded'}</td>
+                  <td>
+                    {c.paced ? <CapMeter value={c.abandonRatePct} cap={c.capPercent} /> : <span className="ab-muted ab-small">Preview calls cannot abandon</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+    },
+  },
+  {
+    id: 'cc-calls', section: 'cc', name: 'Queue calls by hour', desc: 'Answered, abandoned and sent elsewhere', size: 'm', item: 'cc-queues', chip: 'range',
+    render: (d) => {
+      const gran = d.short ? 'hour' : 'day';
+      const data = seriesOf(d).map((b) => ({ label: bucketLabel(b.bucket, gran), answered: b.answered, abandoned: b.abandoned, other: b.flow_outs ?? 0 }));
+      if (!data.some((x) => x.answered + x.abandoned + x.other > 0))
+        return <Empty>{d.seriesPending ? 'Loading' : 'No queue calls in this range yet.'}</Empty>;
       return (
         <>
-          <div className="ab-d-strip" role="img" aria-label={counts.map((c) => `${c.s}: ${c.n}`).join(', ')}>
-            {counts.map((c) => (
-              <span key={c.s} style={{ flex: c.n, background: STATE_COLOUR[c.s] }} title={`${c.s}: ${c.n}`} />
-            ))}
-          </div>
-          <div className="ab-legend ab-d-legend">
-            {counts.map((c) => (
-              <span key={c.s}><i style={{ background: STATE_COLOUR[c.s] }} />{c.s} {c.n}</span>
-            ))}
-          </div>
+          <StackBars
+            data={data}
+            keys={[
+              { key: 'answered', label: 'Answered' },
+              { key: 'abandoned', label: 'Abandoned' },
+              { key: 'other', label: 'Sent elsewhere' },
+            ]}
+            height={190}
+          />
         </>
       );
     },
@@ -342,14 +884,66 @@ export const WIDGETS: WidgetDef[] = [
   {
     id: 'cc-sl-trend', section: 'cc', name: 'Service level trend', desc: 'Against the goal line', size: 'm', item: 'cc-queues', chip: 'range',
     render: (d) => {
-      const s = d.series?.totals?.series || [];
       const gran = d.short ? 'hour' : 'day';
-      const data = s
+      const data = seriesOf(d)
         .filter((b) => b.offered > 0 && b.service_level_percent != null)
         .map((b) => ({ label: bucketLabel(b.bucket, gran), serviceLevel: b.service_level_percent }));
       if (!data.length)
         return <Empty>{d.seriesPending ? 'Loading' : 'No service level history for this range yet.'}</Empty>;
-      return <LineGoal data={data} yKey="serviceLevel" label="Service level" goal={d.live.serviceLevel.targetPercent} min={0} height={190} />;
+      return (
+        <>
+          <LineGoal data={data} yKey="serviceLevel" label="Service level" goal={d.live.serviceLevel.targetPercent} min={0} height={190} />
+        </>
+      );
+    },
+  },
+  {
+    id: 'cc-queuesl', section: 'cc', name: 'Queues by service level', desc: 'Answered, service level and abandon rate per queue', size: 'm', item: 'cc-queues', chip: 'range',
+    render: (d) => {
+      const qs = d.series?.queues || [];
+      if (!qs.length) return <Empty>{d.seriesPending ? 'Loading' : 'No queue figures for this range yet.'}</Empty>;
+      const names = new Map<string, string>(d.live.queues.map((q: any) => [String(q.uuid), String(q.name)]));
+      return (
+        <div className="ab-tw ab-d-flush">
+          <table className="ab-table">
+            <thead>
+              <tr>
+                <th>Queue</th>
+                <th className="n">Answered</th>
+                <th>Service level</th>
+                <th className="n">Abandon</th>
+              </tr>
+            </thead>
+            <tbody>
+              {qs.map((q) => {
+                const sl = q.totals.service_level_percent;
+                const goal = q.target?.percent ?? null;
+                const t = toneOf(sl, goal);
+                return (
+                  <tr key={q.queue_uuid}>
+                    <td><b>{q.queue_name || names.get(q.queue_uuid) || 'Queue'}</b></td>
+                    <td className="n">{fmtN(q.totals.answered)}</td>
+                    <td>
+                      {sl == null ? (
+                        <span className="ab-muted ab-small">No calls</span>
+                      ) : (
+                        <span className="ab-meter">
+                          <span className="ab-meter-tr">
+                            <span className={`ab-meter-fl ${t}`} style={{ width: `${Math.min(100, sl)}%` }} />
+                            {goal != null ? <span className="ab-meter-gl" style={{ left: `${goal}%` }} title={`Goal ${goal}%`} /> : null}
+                          </span>
+                          <b>{sl.toFixed(0)}%</b>
+                        </span>
+                      )}
+                    </td>
+                    <td className="n">{fmtP(q.totals.abandon_percent, 1)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      );
     },
   },
   {
@@ -360,31 +954,162 @@ export const WIDGETS: WidgetDef[] = [
       return <HBars items={top.map((a) => ({ label: a.name, value: a.handledToday }))} />;
     },
   },
+  {
+    id: 'my-calls', section: 'cc', name: 'My calls', desc: 'Calls you took and made', size: 's', item: 'cc-agents', chip: 'range', only: 'self',
+    render: (d) => (
+      <Kv
+        value={d.calls.isPending ? 'Loading' : fmtN(d.calls.totalCalls)}
+        sub={`${fmtN(d.calls.inboundCalls)} in · ${fmtN(d.calls.outboundCalls)} out`}
+        spark={perBucket(d.calls.rows, d.short)}
+      />
+    ),
+  },
+  {
+    id: 'my-aht', section: 'cc', name: 'My handle time', desc: 'Your average talk time per answered call', size: 's', item: 'cc-agents', chip: 'range', only: 'self',
+    render: (d) => {
+      if (d.calls.isPending) return <Kv value="Loading" />;
+      const answered = d.calls.rows.filter((r: any) => callHandleSeconds(r) > 0);
+      if (!answered.length) return <Empty>No answered calls in this range.</Empty>;
+      const avg = answered.reduce((s: number, r: any) => s + callHandleSeconds(r), 0) / answered.length;
+      return <Kv value={mmss(avg)} sub={`over ${fmtN(answered.length)} ${d.calls.isQueueBreakdownSampled ? 'of the latest ' : ''}answered calls`} />;
+    },
+  },
+  {
+    id: 'my-trend', section: 'cc', name: 'My calls by hour', desc: 'Calls you answered and made', size: 'l', item: 'cc-agents', chip: 'range', only: 'self',
+    render: (d) => {
+      const rows = d.calls.rows;
+      if (!rows.length) return <Empty>{d.calls.isPending ? 'Loading' : 'No calls in this range.'}</Empty>;
+      const hours = Array.from({ length: 24 }, (_, h) => ({ label: `${String(h).padStart(2, '0')}:00`, a: 0, m: 0 }));
+      rows.forEach((r: any) => {
+        const t = new Date(r.start_stamp);
+        if (Number.isNaN(t.getTime())) return;
+        const dir = String(r.direction || '').toLowerCase();
+        if (dir === 'outbound') hours[t.getHours()].m += 1;
+        else if (callTalkSeconds(r) > 0) hours[t.getHours()].a += 1;
+      });
+      const used = hours.filter((h) => h.a + h.m > 0);
+      if (!used.length) return <Empty>No answered or made calls in this range.</Empty>;
+      const first = hours.indexOf(used[0]);
+      const last = hours.indexOf(used[used.length - 1]);
+      return (
+        <>
+          <StackBars data={hours.slice(first, last + 1)} keys={[{ key: 'a', label: 'Answered' }, { key: 'm', label: 'Made' }]} height={190} grouped />
+        </>
+      );
+    },
+  },
 
   /* ----- Captain ----- */
   {
     id: 'ai-now', section: 'captain', name: 'AI calls live now', desc: 'Calls Captain is on this moment', size: 's', item: 'ai-live', chip: 'live',
-    render: (d) => <Big value={fmtN(d.aiLiveNow)} sub="On the AI board" />,
+    render: (d) => <Kv value={fmtN(d.aiLiveNow)} sub="On the AI board" />,
   },
   {
     id: 'ai-today', section: 'captain', name: 'AI calls today', desc: 'Calls Captain has taken today', size: 's', item: 'ai-live', chip: 'today',
     render: (d) =>
-      typeof d.ai?.total_ai_calls === 'number' ? (
-        <Big value={fmtN(d.ai.total_ai_calls)} sub="Since midnight" />
-      ) : (
-        <Empty>Appears once the AI board has reported. Open it to load them.</Empty>
-      ),
+      typeof d.ai?.total_ai_calls === 'number' ? <Kv value={fmtN(d.ai.total_ai_calls)} sub="Since midnight" /> : <Empty>{AWAIT_AI}</Empty>,
   },
   {
-    id: 'ai-solved', section: 'captain', name: 'Solved by AI', desc: 'Share of AI calls finished without a person', size: 's', item: 'ai-live', chip: 'today',
-    render: (d) =>
-      typeof d.ai?.ai_containment_percent === 'number' ? (
-        <Big value={fmtP(d.ai.ai_containment_percent, 0)} sub="Today" />
+    id: 'ai-solved', section: 'captain', name: 'Solved by AI', desc: 'Conversations Captain finished alone', size: 's', item: 'ai-live', chip: 'today',
+    chipFor: (d) => (d.aiReports.assistants.on ? 'range' : 'today'),
+    render: (d) => {
+      const r = d.aiReports.assistants;
+      if (r.on) {
+        if (r.pending) return <Kv value="Loading" />;
+        const conv = Number(r.data?.conversations) || 0;
+        return <Kv value={fmtP(pct(Number(r.data?.solved) || 0, conv), 0, 'No conversations')} sub={`${fmtN(conv)} conversations`} />;
+      }
+      return typeof d.ai?.ai_containment_percent === 'number' ? (
+        <Kv value={fmtP(d.ai.ai_containment_percent, 0)} sub="AI calls today" />
       ) : (
-        <Empty>Appears once the AI board has reported. Open it to load them.</Empty>
-      ),
+        <Empty>{AWAIT_AI}</Empty>
+      );
+    },
+  },
+  {
+    id: 'ai-hand', section: 'captain', name: 'Handed to people', desc: 'AI conversations passed to a person', size: 's', item: 'ai-live', chip: 'today',
+    chipFor: (d) => (d.aiReports.assistants.on ? 'range' : 'today'),
+    render: (d) => {
+      const r = d.aiReports.assistants;
+      if (r.on) return r.pending ? <Kv value="Loading" /> : <Kv value={fmtN(Number(r.data?.handed) || 0)} sub="need a person" />;
+      return typeof d.ai?.transferred_calls === 'number' ? (
+        <Kv value={fmtN(d.ai.transferred_calls)} sub="AI calls passed to a person today" />
+      ) : (
+        <Empty>{AWAIT_AI}</Empty>
+      );
+    },
+  },
+  {
+    id: 'ai-leads', section: 'captain', name: 'Leads captured', desc: 'Forms Captain completed', size: 's', item: 'ai-leads', chip: 'today',
+    chipFor: (d) => (d.aiReports.assistants.on ? 'range' : 'today'),
+    render: (d) => {
+      const r = d.aiReports.assistants;
+      if (r.on) {
+        if (r.pending) return <Kv value="Loading" />;
+        const leads = (Array.isArray(r.data?.rows) ? r.data.rows : []).reduce((s: number, x: any) => s + (Number(x?.leads) || 0), 0);
+        return <Kv value={fmtN(leads)} sub={RANGE_LABELS[d.rangeKey]} />;
+      }
+      const n = d.ai?.ai_receptionist_performance?.lead_captured_counts;
+      return typeof n === 'number' ? <Kv value={fmtN(n)} sub="By the AI receptionist today" /> : <Empty>{AWAIT_AI}</Empty>;
+    },
+  },
+  {
+    id: 'ai-copilot', section: 'captain', name: 'Copilot used', desc: 'Suggested replies people used', size: 's', item: 'ai-copilot', chip: 'range',
+    render: (d) => {
+      const r = d.aiReports.copilot;
+      if (!r.on) return <NeedsReport what="Copilot use" />;
+      if (r.pending) return <Kv value="Loading" />;
+      const used = Number(r.data?.used) || 0;
+      const shown = Number(r.data?.shown) || 0;
+      return <Kv value={fmtN(used)} sub={`${fmtP(pct(used, shown), 0, 'No suggestions')} of suggestions`} />;
+    },
+  },
+  {
+    id: 'ai-assist', section: 'captain', name: 'Assistants', desc: 'Share solved without a person, per assistant', size: 'm', item: 'ai-assistants', chip: 'range',
+    render: (d) => {
+      const r = d.aiReports.assistants;
+      if (!r.on) return <NeedsReport what="each assistant's solved share" />;
+      if (r.pending) return <Empty>Loading</Empty>;
+      const rows = (Array.isArray(r.data?.rows) ? r.data.rows : []).filter((x: any) => Number(x?.conversations) > 0);
+      if (!rows.length) return <Empty>No AI conversations in this range.</Empty>;
+      return (
+        <HBars
+          color="var(--ai)"
+          format={(v) => `${v.toFixed(0)}%`}
+          items={rows.map((x: any) => ({ label: String(x.name || 'Assistant'), value: pct(Number(x.solved) || 0, Number(x.conversations)) || 0 }))}
+        />
+      );
+    },
+  },
+  {
+    id: 'ai-gaps', section: 'captain', name: 'Top knowledge gaps', desc: 'Questions Captain could not answer', size: 'm', item: 'ai-knowledge', chip: 'range',
+    render: (d) => {
+      const r = d.aiReports.knowledge;
+      if (!r.on) return <NeedsReport what="the list of unanswered questions" />;
+      if (r.pending) return <Empty>Loading</Empty>;
+      const gaps = (Array.isArray(r.data?.gaps) ? r.data.gaps : []).slice(0, 4);
+      if (!gaps.length) return <Empty>No unanswered questions in this range.</Empty>;
+      return (
+        <ul className="ab-d-gaps">
+          {gaps.map((g: any, i: number) => (
+            <li key={`${g.question}-${i}`}>
+              <b>{g.question}</b> <span className="ab-muted">asked {fmtN(g.times)} {Number(g.times) === 1 ? 'time' : 'times'}</span>
+            </li>
+          ))}
+        </ul>
+      );
+    },
+  },
+  {
+    id: 'ai-sent', section: 'captain', name: 'AI caller sentiment', desc: 'How callers felt in AI conversations', size: 'l', item: 'ai-live', chip: 'today',
+    render: (d) => {
+      const b = Array.isArray(d.ai?.sentiment_buckets) ? (d.ai.sentiment_buckets as any[]) : null;
+      if (!b) return <Empty>{AWAIT_AI}</Empty>;
+      const items = b.filter((x) => x?.label).map((x) => ({ label: String(x.label), value: Number(x.count) || 0 }));
+      if (!items.some((x) => x.value > 0)) return <Empty>No AI conversations with a sentiment today.</Empty>;
+      return <HBars color="var(--ai)" items={items} />;
+    },
   },
 ];
 
 export const WIDGET_BY_ID: Record<string, WidgetDef> = Object.fromEntries(WIDGETS.map((w) => [w.id, w]));
-

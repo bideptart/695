@@ -1,5 +1,6 @@
+import moment from 'moment';
 import { useAnalyticsAccess } from '../access';
-import { HBars } from '../kit/charts';
+import { HBars, StackBars } from '../kit/charts';
 import { fmtN, fmtP, mmss, pct } from '../kit/format';
 import { useAnalyticsRange } from '../kit/range';
 import { EmptyState, FilterBar, Kpis, Meter, PageHead, Panel, Pill } from '../kit/ui';
@@ -10,35 +11,72 @@ import {
   ReportMissing,
   SettingsLink,
   inRange,
+  sinceLabel,
   useCaptainAssistants,
   useCaptainConversations,
   useCaptainReport,
 } from '../data/captain-data';
 
-interface ServerAssistants {
+interface ChatFigures {
   conversations: number;
-  solved: number;
+  ai_only: number;
   handed: number;
-  csat: number | null;
-  avg_seconds: number | null;
-  rows: { id: string; name: string; channel: string; conversations: number; solved: number; handed: number; avg_seconds: number | null; csat: number | null; leads: number }[];
-  handover_reasons: { reason: string; count: number }[];
+  handed_by_ai: number;
+  taken_over: number;
+  median_seconds: number | null;
+  csat_avg: number | null;
+  csat_count: number;
 }
 
+interface CallFigures {
+  calls: number;
+  calls_ai_resolved: number;
+  calls_transferred: number;
+  calls_unfinished: number;
+  calls_no_exchange: number;
+  call_median_seconds: number | null;
+}
+
+interface Reason {
+  reason: string;
+  count: number;
+}
+
+interface ServerAssistants {
+  totals: ChatFigures & CallFigures & { leads: number };
+  assistants: (ChatFigures & CallFigures & { id: string; name: string; leads: number })[];
+  by_day: { day: string; conversations: number; ai_only: number; handed: number; calls: number; calls_ai_resolved: number; calls_transferred: number }[];
+  handover: { chat: Reason[]; chat_ai_reasons: Reason[]; chat_ai_reasons_since: string | null; voice: Reason[] };
+}
+
+const length = (s: number | null | undefined) => (s == null ? 'Not measured' : s >= 3600 ? `${(s / 3600).toFixed(1)} h` : mmss(s));
+
 const ServerView = ({ data }: { data: ServerAssistants }) => {
-  const rows = Array.isArray(data.rows) ? data.rows : [];
-  const reasons = Array.isArray(data.handover_reasons) ? data.handover_reasons : [];
+  const t = data.totals;
+  const rows = (Array.isArray(data.assistants) ? data.assistants : []).filter((r) => r.conversations || r.calls || r.leads || r.id !== 'none');
+  const days = (Array.isArray(data.by_day) ? data.by_day : []).map((d) => ({ ...d, label: moment(d.day).format('D MMM') }));
+  const chatReasons = (data.handover?.chat || []).filter((x) => x.count > 0);
+  const aiReasons = data.handover?.chat_ai_reasons || [];
+  const voiceReasons = data.handover?.voice || [];
   return (
     <>
       <Kpis
         items={[
-          { label: 'Conversations', value: fmtN(data.conversations) },
-          { label: 'Solved by AI', value: fmtP(pct(data.solved, data.conversations)), sub: 'goal 60%' },
-          { label: 'Handed to a person', value: fmtN(data.handed) },
-          { label: 'Predicted CSAT', value: data.csat == null ? 'Not measured' : `${data.csat.toFixed(1)} / 5` },
-          { label: 'Avg length', value: data.avg_seconds == null ? 'Not measured' : mmss(data.avg_seconds) },
+          { label: 'Chats', value: fmtN(t.conversations), sub: 'started in this range' },
+          { label: 'Answered by AI only', value: fmtP(pct(t.ai_only, t.conversations), 0, 'No chats'), sub: `${fmtN(t.ai_only)} chats, no person stepped in` },
+          { label: 'Chats handed to a person', value: fmtN(t.handed), sub: `${fmtN(t.handed_by_ai)} by the AI, ${fmtN(t.taken_over)} taken over` },
+          { label: 'AI calls resolved', value: fmtN(t.calls_ai_resolved), sub: `of ${fmtN(t.calls)} calls, ${fmtN(t.calls_transferred)} transferred` },
+          { label: 'Leads', value: fmtN(t.leads), sub: 'forms and lead tools submitted' },
         ]}
       />
+      <div className="ab-cols2">
+        <Panel title="Chats per day">
+          <StackBars data={days} keys={[{ key: 'ai_only', label: 'Answered by AI only' }, { key: 'handed', label: 'Handed over' }]} />
+        </Panel>
+        <Panel title="AI calls per day">
+          <StackBars data={days} keys={[{ key: 'calls_ai_resolved', label: 'Resolved by AI' }, { key: 'calls_transferred', label: 'Transferred' }]} />
+        </Panel>
+      </div>
       <div className="ab-cols3">
         <Panel title="Assistants" flush>
           <div className="ab-tw">
@@ -46,11 +84,13 @@ const ServerView = ({ data }: { data: ServerAssistants }) => {
               <thead>
                 <tr>
                   <th>Assistant</th>
-                  <th>Channel</th>
-                  <th className="n">Conversations</th>
-                  <th>Solved by AI</th>
+                  <th className="n">Chats</th>
+                  <th>AI only</th>
                   <th className="n">Handed over</th>
-                  <th className="n">Avg length</th>
+                  <th className="n">Typical chat</th>
+                  <th className="n">Calls</th>
+                  <th>Resolved by AI</th>
+                  <th className="n">Transferred</th>
                   <th className="n">CSAT</th>
                   <th className="n">Leads</th>
                 </tr>
@@ -59,12 +99,14 @@ const ServerView = ({ data }: { data: ServerAssistants }) => {
                 {rows.map((r) => (
                   <tr key={r.id}>
                     <td><b>{r.name}</b></td>
-                    <td>{r.channel}</td>
                     <td className="n">{fmtN(r.conversations)}</td>
-                    <td><Meter value={pct(r.solved, r.conversations)} goal={60} /></td>
+                    <td>{r.conversations ? <Meter value={pct(r.ai_only, r.conversations)} goal={60} /> : <span className="ab-muted">No chats</span>}</td>
                     <td className="n">{fmtN(r.handed)}</td>
-                    <td className="n">{r.avg_seconds == null ? 'Not measured' : mmss(r.avg_seconds)}</td>
-                    <td className="n">{r.csat == null ? 'Not measured' : r.csat.toFixed(1)}</td>
+                    <td className="n">{r.conversations ? length(r.median_seconds) : <span className="ab-muted">No chats</span>}</td>
+                    <td className="n">{fmtN(r.calls)}</td>
+                    <td>{r.calls ? <Meter value={pct(r.calls_ai_resolved, r.calls)} goal={60} /> : <span className="ab-muted">No calls</span>}</td>
+                    <td className="n">{fmtN(r.calls_transferred)}</td>
+                    <td className="n">{r.csat_avg == null ? <span className="ab-muted">No ratings</span> : `${r.csat_avg.toFixed(1)} (${fmtN(r.csat_count)})`}</td>
                     <td className="n">{fmtN(r.leads)}</td>
                   </tr>
                 ))}
@@ -73,9 +115,32 @@ const ServerView = ({ data }: { data: ServerAssistants }) => {
           </div>
         </Panel>
         <Panel title="Why conversations were handed over">
-          {reasons.length ? <HBars items={reasons.map((x) => ({ label: x.reason, value: x.count }))} /> : <EmptyState title="No hand-overs in this range" />}
+          {chatReasons.length || voiceReasons.length || aiReasons.length ? (
+            <div style={{ display: 'grid', gap: 14 }}>
+              {chatReasons.length ? <HBars items={chatReasons.map((x) => ({ label: x.reason, value: x.count }))} /> : null}
+              {aiReasons.length ? (
+                <div>
+                  <div className="ab-small ab-muted" style={{ marginBottom: 6 }}>Reasons the AI gave ({sinceLabel(data.handover.chat_ai_reasons_since).replace(/^C/, 'c')})</div>
+                  <HBars items={aiReasons.map((x) => ({ label: x.reason, value: x.count }))} />
+                </div>
+              ) : null}
+              {voiceReasons.length ? (
+                <div>
+                  <div className="ab-small ab-muted" style={{ marginBottom: 6 }}>Calls transferred to a person</div>
+                  <HBars items={voiceReasons.map((x) => ({ label: x.reason, value: x.count }))} />
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <EmptyState title="No hand-overs in this range" />
+          )}
         </Panel>
       </div>
+      <p className="ab-small ab-muted" style={{ margin: 0 }}>
+        Answered by AI only: the assistant replied and no person ever stepped in. A chat counts as handed over when the AI passed it on or an agent
+        replied. A call is resolved by AI when it ended without a transfer and the caller and the AI both spoke; {fmtN(t.calls_no_exchange)} calls
+        ended before that and {fmtN(t.calls_unfinished)} never closed. Typical length is the median from the first to the last message.
+      </p>
     </>
   );
 };
@@ -86,10 +151,12 @@ const AiAssistantsPage = () => {
   const report = useCaptainReport<ServerAssistants>('captain-reports', 'assistants');
   const owner = reach === 'company';
   const { data, isPending } = useCaptainAssistants();
-  const chats = useCaptainConversations(owner && !report.on);
+  const chats = useCaptainConversations(owner && report.ready && !report.on);
 
   let body;
-  if (report.on) {
+  if (!report.ready) {
+    body = <Loading />;
+  } else if (report.on) {
     body = report.isPending ? <Loading /> : report.isError || !report.data ? <EmptyState title="Could not load this report">Try again in a moment.</EmptyState> : <ServerView data={report.data} />;
   } else if (isPending) {
     body = <Loading />;
@@ -169,7 +236,7 @@ const AiAssistantsPage = () => {
 
   return (
     <div className="ab-page">
-      <PageHead title="Assistants" sub="Each Captain assistant: whether it is on, which model and lines it uses, and how many chats it handled." />
+      <PageHead title="Assistants" sub="Each Captain assistant: the chats and calls it handled, how many it resolved and how many went to a person." />
       <FilterBar interval={false} />
       {body}
     </div>

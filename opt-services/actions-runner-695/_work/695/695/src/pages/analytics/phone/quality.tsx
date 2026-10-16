@@ -7,6 +7,7 @@ import { HBars } from '../kit/charts';
 import { fmtN, fmtP, pct } from '../kit/format';
 import { EmptyState, FilterBar, Kpis, PageHead, Panel, Pill } from '../kit/ui';
 import { LoadingNote, ReportFailed, SampleOf, useCallSample, useServerReport } from '../data/phone-data';
+import { useExportRows } from '../kit/head-actions';
 
 const POOR = FAIR_MOS;
 const mos2 = (v: number | null) => (v == null ? 'Not measured' : v.toFixed(2));
@@ -42,6 +43,11 @@ interface ServerQuality {
 
 const ServerQualityView = () => {
   const { data, isPending, isError } = useServerReport<ServerQuality>('calls-quality', callsQualityReport);
+  useExportRows(
+    'worst-calls',
+    ['Call', 'Person', 'MOS', 'Jitter ms', 'Recorded'],
+    data ? (data.worst || []).map((w) => [w.sipcall_id, w.user || '', w.mos, w.jitter_ms ?? '', w.has_recording ? 'yes' : 'no']) : null,
+  );
   if (isPending) return <LoadingNote />;
   if (isError || !data) return <ReportFailed />;
   if (!data.measured) return <EmptyState title="No measured calls in this range">Quality is measured on answered calls with media.</EmptyState>;
@@ -183,6 +189,20 @@ const SampleQualityView = () => {
       worst: [...measured].sort((a, b) => a.f.mos - b.f.mos).slice(0, 10),
     };
   }, [s.rows]);
+  useExportRows(
+    'worst-calls',
+    ['When', 'Person', 'Direction', 'MOS', 'Jitter ms', 'Packets lost %'],
+    s.isPending
+      ? null
+      : q.worst.map((w) => [
+          w.row?.start_stamp ? moment(w.row.start_stamp).format('YYYY-MM-DD HH:mm') : '',
+          String(w.row?.contact_name || '').trim() || (w.row?.extension ? `Extension ${w.row.extension}` : ''),
+          String(w.row?.direction || ''),
+          Number(w.f.mos.toFixed(2)),
+          w.f.jitterMs == null ? '' : Math.round(w.f.jitterMs),
+          w.f.packetLossPct == null ? '' : Number(w.f.packetLossPct.toFixed(1)),
+        ]),
+  );
 
   if (s.isPending) return <LoadingNote />;
   if (!q.count) {

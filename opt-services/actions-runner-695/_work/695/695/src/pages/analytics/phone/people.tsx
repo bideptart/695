@@ -10,6 +10,7 @@ import { StackBars } from '../kit/charts';
 import { fmtN, hhmm } from '../kit/format';
 import { useAnalyticsRange, useTab } from '../kit/range';
 import { EmptyState, FilterBar, Kpis, PageHead, Panel, TabBar, Who } from '../kit/ui';
+import { useExportRows } from '../kit/head-actions';
 import { LoadingNote, ReportFailed, SampleOf, useCallSample, useMe, useServerReport } from '../data/phone-data';
 
 const TABS = ['people', 'groups'] as const;
@@ -139,6 +140,11 @@ const GroupsView = ({ rows, departments }: { rows: UsageRow[]; departments: any[
       })
       .sort((a, b) => b.in + b.out - (a.in + a.out));
   }, [rows, departments]);
+  useExportRows(
+    'group-usage',
+    ['Group', 'People', 'Incoming', 'Outgoing', 'Missed', 'Talk seconds'],
+    groups.map((g) => [g.label, g.people, g.in, g.out, g.missed ?? '', Math.round(g.talk)]),
+  );
 
   if (!groups.length) return <EmptyState title="No groups to show">Groups are the departments and ring groups set up for your company.</EmptyState>;
   const showMissed = groups.some((g) => g.missed != null);
@@ -335,6 +341,13 @@ const UsageBody = ({
   note?: ReactNode;
   departments: any[];
 }) => {
+  useExportRows(
+    own ? 'my-usage' : 'people-usage',
+    ['Person', 'Extension', 'Incoming', 'Outgoing', 'Internal', 'Missed', 'Talk seconds', 'Voicemails', 'SMS sent', 'SMS received'],
+    isPending || isError || tab === 'groups'
+      ? null
+      : rows.map((r) => [r.name, r.extension, r.in, r.out, r.internal ?? '', r.missed ?? '', Math.round(r.talk), r.voicemail ?? '', r.smsSent ?? '', r.smsRecv ?? '']),
+  );
   if (isPending) return <LoadingNote />;
   if (isError) return <ReportFailed />;
   if (!rows.length)

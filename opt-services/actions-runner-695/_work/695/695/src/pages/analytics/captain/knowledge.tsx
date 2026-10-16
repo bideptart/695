@@ -6,17 +6,28 @@ import {
   NoAssistants,
   ReportMissing,
   SettingsLink,
+  sinceLabel,
   useCaptainAssistants,
   useCaptainKnowledge,
   useCaptainReport,
 } from '../data/captain-data';
 
 interface ServerKnowledge {
+  measured_since: string | null;
+  turns: number;
+  checked: number;
   unanswered: number;
+  unanswered_handed: number;
   different: number;
-  gaps: { question: string; assistant: string; times: number }[];
-  sources: { name: string; type: string; times: number }[];
+  answered_from_kb: number;
+  by_channel: { channel: string; turns: number; unanswered: number }[];
+  gaps: { question: string; assistant: string | null; times: number; handed: number; channels: string[]; last_at: string | null }[];
+  sources: { name: string; type: string; assistant: string | null; times: number }[];
+  documents_total: number;
+  documents_used: number;
 }
+
+const CHANNEL: Record<string, string> = { website: 'Chat', voice: 'Voice' };
 
 const ServerView = ({ data }: { data: ServerKnowledge }) => {
   const gaps = Array.isArray(data.gaps) ? data.gaps : [];
@@ -25,10 +36,11 @@ const ServerView = ({ data }: { data: ServerKnowledge }) => {
     <>
       <Kpis
         items={[
-          { label: 'Unanswered questions', value: fmtN(data.unanswered), tone: data.unanswered ? 'warn' : '' },
-          { label: 'Different questions', value: fmtN(data.different) },
-          { label: 'Sources used', value: `${sources.filter((s) => s.times > 0).length} of ${sources.length}` },
-          { label: 'Never used', value: fmtN(sources.filter((s) => !s.times).length), sub: 'safe to review or remove' },
+          { label: 'Questions checked', value: fmtN(data.checked), sub: `${fmtN(data.turns)} AI replies and voice searches` },
+          { label: 'Unanswered questions', value: fmtN(data.unanswered), tone: data.unanswered ? 'warn' : '', sub: 'nothing close in the knowledge base' },
+          { label: 'Different questions', value: fmtN(data.different), sub: 'among the unanswered' },
+          { label: 'Handed over for lack of an answer', value: fmtN(data.unanswered_handed) },
+          { label: 'Answered from knowledge', value: fmtN(data.answered_from_kb), sub: `${fmtN(data.documents_used)} of ${fmtN(data.documents_total)} documents used` },
         ]}
       />
       <div className="ab-cols2">
@@ -36,10 +48,16 @@ const ServerView = ({ data }: { data: ServerKnowledge }) => {
           {gaps.length ? (
             <div className="ab-tw">
               <table className="ab-table">
-                <thead><tr><th>Question</th><th>Assistant</th><th className="n">Times asked</th></tr></thead>
+                <thead><tr><th>Question</th><th>Assistant</th><th>Where</th><th className="n">Times asked</th><th className="n">Handed over</th></tr></thead>
                 <tbody>
                   {gaps.map((g) => (
-                    <tr key={`${g.assistant}-${g.question}`}><td><b>{g.question}</b></td><td>{g.assistant}</td><td className="n">{fmtN(g.times)}</td></tr>
+                    <tr key={`${g.assistant}-${g.question}`}>
+                      <td><b>{g.question}</b></td>
+                      <td>{g.assistant || <span className="ab-muted">Not recorded</span>}</td>
+                      <td>{(g.channels || []).map((c) => CHANNEL[c] || c).join(', ')}</td>
+                      <td className="n">{fmtN(g.times)}</td>
+                      <td className="n">{fmtN(g.handed)}</td>
+                    </tr>
                   ))}
                 </tbody>
               </table>
@@ -52,19 +70,28 @@ const ServerView = ({ data }: { data: ServerKnowledge }) => {
           {sources.length ? (
             <div className="ab-tw">
               <table className="ab-table">
-                <thead><tr><th>Source</th><th>Type</th><th className="n">Times used</th></tr></thead>
+                <thead><tr><th>Source</th><th>Type</th><th>Assistant</th><th className="n">Times used</th></tr></thead>
                 <tbody>
                   {sources.map((s) => (
-                    <tr key={`${s.type}-${s.name}`}><td><b>{s.name}</b></td><td>{s.type}</td><td className="n">{s.times ? fmtN(s.times) : <Pill>Never</Pill>}</td></tr>
+                    <tr key={`${s.type}-${s.assistant}-${s.name}`}>
+                      <td><b>{s.name}</b></td>
+                      <td>{s.type === 'document' ? 'Document' : 'FAQ'}</td>
+                      <td>{s.assistant || <span className="ab-muted">Not recorded</span>}</td>
+                      <td className="n">{s.times ? fmtN(s.times) : <Pill>Never</Pill>}</td>
+                    </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           ) : (
-            <EmptyState title="No source data in this range" />
+            <EmptyState title="No answers came from the knowledge base in this range" />
           )}
         </Panel>
       </div>
+      <p className="ab-small ab-muted" style={{ margin: 0 }}>
+        {sinceLabel(data.measured_since)}. A question is unanswered when the assistant searched its knowledge base and nothing came close, or it handed
+        the chat over while nothing matched. Greetings and small talk are not searched, so they are not counted.
+      </p>
     </>
   );
 };
@@ -72,10 +99,12 @@ const ServerView = ({ data }: { data: ServerKnowledge }) => {
 const AiKnowledgePage = () => {
   const report = useCaptainReport<ServerKnowledge>('captain-knowledge', 'knowledge');
   const { data, isPending } = useCaptainAssistants();
-  const know = useCaptainKnowledge(report.on ? [] : data?.assistants || []);
+  const know = useCaptainKnowledge(report.on || !report.ready ? [] : data?.assistants || []);
 
   let body;
-  if (report.on) {
+  if (!report.ready) {
+    body = <Loading />;
+  } else if (report.on) {
     body = report.isPending ? <Loading /> : report.isError || !report.data ? <EmptyState title="Could not load this report">Try again in a moment.</EmptyState> : <ServerView data={report.data} />;
   } else if (isPending || (data?.assistants.length && know.isPending)) {
     body = <Loading />;

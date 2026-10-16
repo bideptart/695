@@ -1,0 +1,1 @@
+import{j as s,rh as e}from"./index-DH0PmS5L.js";import a from"./submissions-DsmRELLI.js";import"./inbox-BjHE28iZ.js";import"./user-C2an4FTC.js";const m=()=>s.jsxs("div",{className:"ab-page",children:[s.jsx(e,{title:"Leads & forms",sub:"Callback requests, quotes and appointments collected by your assistants."}),s.jsx(a,{embedded:!0})]});export{m as default};

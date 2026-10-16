@@ -3,6 +3,7 @@ import QueuesPage from '@/pages/performance/queues';
 import { useLiveContactCentre } from '@/hooks/use-live-contact-centre';
 import { LIVE_CALLS_BACKGROUND_REFRESH_MS, useLiveCallsRefresh } from '@/hooks/use-live-calls-refresh';
 import { useAnalyticsRange } from '../kit/range';
+import CallersWaiting from './callers-waiting';
 import { viewPath } from './view-links';
 
 /* Live queues: waiting callers, longest wait, service level, who is free.
@@ -14,7 +15,10 @@ const CcQueuesLivePage = () => {
   const live = useLiveContactCentre(range.value);
 
   return (
-    <div className="ab-page">
+    <div className="ab-page lv-order">
+      <div className="lv-slot">
+        <CallersWaiting waitingCalls={live.waitingCalls} queues={live.queues} />
+      </div>
       <QueuesPage
         live={live}
         dropdownVal={range.dropdownVal}

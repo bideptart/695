@@ -139,3 +139,117 @@ test('the top bar has one Analytics entry and it opens the Overview', async ({ p
   await expect(page).toHaveURL(/\/analytics$/);
   await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
 });
+
+/* ---------- Dashboards, Overview and the report-page actions (prototype round) ---------- */
+
+test('admin: the Business Phone dashboard holds the prototype widgets, with section text and the board line', async ({ page }) => {
+  await open(page, 'ADMIN', '/analytics/dashboards');
+  await expect(page.getByRole('tab', { name: /Business Phone.*Calls, voicemail, messages, call quality and cost for everyone\./ })).toBeVisible();
+  await expect(page.getByRole('tab', { name: /Contact centre.*Queues, agents, callbacks, campaigns and digital channels\./ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'New Business Phone dashboard' })).toBeVisible();
+  await expect(page.locator('.ab-d-meta')).toContainText('Everyone in the company');
+  await expect(page.locator('.ab-d-meta')).toContainText('Ada Lovelace');
+  await expect(page.locator('.ab-d-meta')).toContainText('10 Business Phone widgets');
+  for (const name of ['Calls logged', 'Missed calls', 'Voicemails', 'Call quality', 'Calls by hour', 'Team presence', 'Missed calls to return', 'Spend', 'Meetings', 'Text messages']) {
+    await expect(page.locator('.ab-d-w .ab-d-wt', { hasText: new RegExp(`^${name}$`) }), `${name} is on the board`).toHaveCount(1);
+  }
+  await expect(page.locator('.ab-d-w.locked')).toHaveCount(0);
+  /* No widget here has a table to export. */
+  await expect(page.getByRole('button', { name: 'Export' })).toHaveCount(0);
+  await page.getByRole('tab', { name: /Captain/ }).click();
+  for (const name of ['Solved by AI', 'Handed to people', 'Leads captured', 'Copilot used', 'Assistants', 'Top knowledge gaps', 'AI caller sentiment']) {
+    await expect(page.locator('.ab-d-w .ab-d-wt', { hasText: new RegExp(`^${name}$`) }), `${name} is on the Captain board`).toHaveCount(1);
+  }
+});
+
+test('agent: gets the personal ready-made boards, scoped to their own figures', async ({ page }) => {
+  await open(page, 'AGENT', '/analytics/dashboards');
+  await expect(page.getByRole('tab', { name: 'My phone' })).toBeVisible();
+  await expect(page.locator('.ab-d-meta')).toContainText('Only your own figures');
+  await expect(page.locator('.ab-d-w.locked')).toHaveCount(0);
+});
+
+test('Favourite on a report page saves it to the account, and the Overview lists it', async ({ page }) => {
+  await open(page, 'ADMIN', '/analytics/phone/quality');
+  const star = page.getByRole('button', { name: 'Favourite' });
+  await expect(star).toHaveAttribute('aria-pressed', 'false');
+  const saved = page.waitForRequest((r) => r.url().includes('/api/update-user-setting') && r.method() === 'POST');
+  await star.click();
+  const body = (await saved).postDataJSON();
+  expect(body?.value?.analytics?.favourites).toContain('/analytics/phone/quality');
+  await expect(star).toHaveAttribute('aria-pressed', 'true');
+
+  /* The account now holds the favourite: the Overview reads it back. */
+  await mockApi(page, { planFeatures: PLAN, myRecord: { settings: body.value } });
+  await page.goto('/analytics');
+  const panel = page.locator('.ab-panel', { has: page.getByRole('heading', { name: 'Favourite reports' }) });
+  await expect(panel.getByRole('link', { name: 'Call quality' })).toBeVisible();
+  await expect(page.locator('.ab-panel', { has: page.getByRole('heading', { name: 'Your dashboards' }) }).getByRole('link', { name: 'Business Phone today' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Shortcuts' })).toHaveCount(0);
+});
+
+test('Overview: product cards carry a status pill, the rule behind it, and the way into dashboards and reports', async ({ page }) => {
+  await open(page, 'ADMIN', '/analytics');
+  const phone = page.locator('.ab-ov-card[data-product="phone"]');
+  await expect(phone.locator('.ab-pill')).toHaveText(/On track|Watch|Act now|Not measured yet|No goal set/);
+  await expect(phone.locator('.ab-ov-rule')).toContainText('call quality');
+  await expect(phone.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('href', '/analytics/dashboards?section=phone');
+  await expect(page.locator('.ab-panel', { has: page.getByRole('heading', { name: 'Favourite reports' }) })).toContainText('choose Favourite');
+});
+
+test('Copy link copies the page address with its filters', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await open(page, 'ADMIN', '/analytics/phone/quality?range=7d');
+  await page.getByRole('button', { name: 'Copy link' }).click();
+  await expect(page.getByRole('button', { name: 'Link copied' })).toBeVisible();
+  const copied = await page.evaluate(() => navigator.clipboard.readText().catch(() => ''));
+  if (copied) expect(copied).toContain('/analytics/phone/quality?range=7d');
+});
+
+test('Export downloads the page table as a guarded CSV', async ({ page }) => {
+  await mockApi(page, {
+    planFeatures: PLAN,
+    myRecord: {
+      settings: {
+        analytics: {
+          savedViews: [
+            { id: 'view-1', name: '=Weekly queues', path: '/analytics/contact-centre/queues', query: 'range=7d', savedAt: '2026-10-10T09:00:00.000Z' },
+          ],
+        },
+      },
+    },
+  });
+  await signedIn(page);
+  await page.goto('/analytics/library/saved');
+  const exportBtn = page.getByRole('button', { name: 'Export' });
+  await expect(exportBtn).toBeEnabled();
+  const [download] = await Promise.all([page.waitForEvent('download'), exportBtn.click()]);
+  expect(download.suggestedFilename()).toMatch(/^my-saved-views-\d{4}-\d{2}-\d{2}\.csv$/);
+  const path = await download.path();
+  const text = (await import('node:fs')).readFileSync(path!, 'utf8');
+  expect(text).toContain('Name,Report,Filters,Saved,Link');
+  /* A name that starts like a formula is written as text. */
+  expect(text).toContain("'=Weekly queues");
+  expect(text).toContain('/analytics/contact-centre/queues?range=7d');
+});
+
+test('live Queues shows Callers waiting and live Agents shows Find a person, which filters people', async ({ page }) => {
+  await open(page, 'ADMIN', '/analytics/contact-centre/queues-live');
+  await expect(page.getByTestId('callers-waiting')).toBeVisible();
+  await expect(page.getByTestId('callers-waiting').getByRole('heading', { name: 'Callers waiting' })).toBeVisible();
+
+  await page.goto('/analytics/contact-centre/agents-live');
+  const find = page.getByTestId('find-person');
+  await expect(find).toBeVisible();
+  const box = find.getByRole('searchbox', { name: /Find a person/ });
+  await box.fill('zzzz-nobody');
+  await expect(find.getByText('No one matches.')).toBeVisible();
+  await box.fill('');
+  await find.getByRole('button', { name: /^All/ }).click();
+  const first = find.locator('.lv-res').first();
+  await expect(first).toBeVisible();
+  const name = (await first.locator('b').first().textContent()) || '';
+  await box.fill(name.slice(0, 3).toLowerCase());
+  await expect(find.locator('.lv-res', { hasText: name }).first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});

@@ -1,6 +1,6 @@
 import { fmtN } from '../kit/format';
 import { EmptyState, FilterBar, Kpis, PageHead, Panel } from '../kit/ui';
-import { CaptainDown, Loading, NoAssistants, ReportMissing, SettingsLink, useCaptainAssistants, useCaptainReport } from '../data/captain-data';
+import { CaptainDown, Loading, NoAssistants, SettingsLink, useCaptainAssistants, useCaptainReport } from '../data/captain-data';
 
 interface ServerGuardrails {
   triggers: number;
@@ -64,7 +64,7 @@ const AiGuardrailsPage = () => {
             { label: 'Guardrail rules', value: fmtN(rules), sub: `across ${list.length} assistants` },
             { label: 'Assistants without rules', value: fmtN(without.length), tone: without.length ? 'warn' : '', sub: without.length ? 'answer with no safety rules' : 'all have rules' },
             { label: 'Response guidelines', value: fmtN(list.reduce((t, a) => t + a.response_guidelines.length, 0)) },
-            { label: 'Rule triggers', value: 'Needs report', sub: 'waits for the Captain report' },
+            { label: 'Rule triggers', value: 'Not recorded', sub: 'Captain does not log them' },
           ]}
         />
         <div className="ab-cols2">
@@ -83,11 +83,14 @@ const AiGuardrailsPage = () => {
           ))}
         </div>
         <Panel title="When a rule stopped an answer">
-          <ReportMissing title="Rule triggers are not counted yet" />
+          <EmptyState title="Rule triggers are not recorded" icon="alert">
+            Guardrails are instructions the assistant is given with every reply; Captain does not check each answer against them afterwards, so
+            there is no record of when one changed an answer. Nothing is shown rather than a guess.
+          </EmptyState>
         </Panel>
         <p className="ab-small ab-muted" style={{ margin: 0 }}>
-          These are the rules each assistant is configured with today. How often each one fired, and what Captain did instead, waits for the
-          Captain report on the server. <SettingsLink to="/admin-settings/captain/guardrails">Edit guardrails</SettingsLink>
+          These are the rules each assistant is configured with today. Counting when a rule fired needs Captain to check each answer against the
+          rules and record the result, which it does not do yet. <SettingsLink to="/admin-settings/captain/guardrails">Edit guardrails</SettingsLink>
         </p>
       </>
     );

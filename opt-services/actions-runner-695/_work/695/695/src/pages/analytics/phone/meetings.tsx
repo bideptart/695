@@ -12,6 +12,7 @@ import { fmtN, hhmm } from '../kit/format';
 import { useAnalyticsRange } from '../kit/range';
 import { EmptyState, FilterBar, Kpis, PageHead, Panel, Pill, Who } from '../kit/ui';
 import { LoadingNote, ReportFailed, daysIn, dayLabel, useServerReport } from '../data/phone-data';
+import { useExportRows } from '../kit/head-actions';
 
 const PAGE = 200;
 
@@ -29,6 +30,11 @@ const nameOf = (u: any) => `${u?.first_name || ''} ${u?.last_name || ''}`.trim()
 const ServerMeetings = ({ users }: { users: any[] }) => {
   const { data, isPending, isError } = useServerReport<MeetingsReport>('meetings-report', meetingsReport);
   const names = useMemo(() => new Map(users.map((u: any) => [u?.uuid, nameOf(u)])), [users]);
+  useExportRows(
+    'meetings-by-host',
+    ['Host', 'Meetings', 'Minutes', 'Recorded'],
+    data ? (data.by_host || []).map((h) => [names.get(h.user_uuid) || 'Former colleague', h.meetings, Number(h.minutes) || 0, h.recorded]) : null,
+  );
   if (isPending) return <LoadingNote />;
   if (isError || !data) return <ReportFailed />;
   const days = (data.by_day || []).map((d) => ({ label: dayLabel(d.day), count: d.count }));
@@ -131,6 +137,11 @@ const OwnMeetings = ({ admin }: { admin: boolean }) => {
       recorded: list.filter((m) => m.recorded).length,
     };
   }, [data, range.value.from, range.value.to]);
+  useExportRows(
+    'my-meetings',
+    ['Meeting', 'Host', 'Start', 'Scheduled minutes', 'Invited', 'Recorded'],
+    data ? view.list.map((m) => [m.title, m.host, m.start.isValid() ? m.start.format('YYYY-MM-DD HH:mm') : '', m.minutes, m.invited, m.recorded ? 'yes' : 'no']) : null,
+  );
 
   if (isPending) return <LoadingNote />;
   if (isError) return <ReportFailed />;

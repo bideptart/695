@@ -44,9 +44,21 @@ export const getAnalyticsSettings = () => quietGet('/api/company/analytics-setti
 export const saveAnalyticsSettings = (data: Record<string, unknown>) =>
   apiClient({ method: 'PUT', url: '/api/company/analytics-settings', data } as any);
 
+/**
+ * Which Captain reports captain-api has. 404 until the server kit
+ * (server/analytics-kits/apply-captain-reports.sh) is installed, which the
+ * pages read as "none yet".
+ */
+export const captainCapabilities = async (): Promise<Record<string, unknown>> => {
+  const response = await captainFetch(`${CAPTAIN_API_BASE}/reports/capabilities`);
+  if (!response.ok) throw new Error(`captain capabilities: ${response.status}`);
+  const json = await response.json();
+  return (json?.data ?? json ?? {}) as Record<string, unknown>;
+};
+
 /** Captain's reports live on captain-api, which takes the same session token. */
 export const captainReport = async (
-  name: 'summary' | 'assistants' | 'voice' | 'chat' | 'leads' | 'knowledge' | 'tools' | 'guardrails' | 'copilot',
+  name: 'assistants' | 'chat' | 'knowledge' | 'tools' | 'guardrails' | 'copilot',
   body: RangeBody,
 ) => {
   const response = await captainFetch(`${CAPTAIN_API_BASE}/reports/${name}`, {

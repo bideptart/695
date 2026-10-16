@@ -5,6 +5,8 @@ import { useLiveContactCentre } from '@/hooks/use-live-contact-centre';
 import { LIVE_CALLS_BACKGROUND_REFRESH_MS, useLiveCallsRefresh } from '@/hooks/use-live-calls-refresh';
 import { FilterBar, PageHead } from '../kit/ui';
 import { useAnalyticsRange } from '../kit/range';
+import { useQueueSeries } from '@/hooks/use-queue-series';
+import { useExportRows } from '../kit/head-actions';
 import { viewPath } from './view-links';
 
 const LIVE_PATH = '/analytics/contact-centre/queues-live';
@@ -54,6 +56,32 @@ const CcQueuesPage = () => {
   const { queueId } = useParams();
   const range = useAnalyticsRange();
   if (queueId) return <QueueDetail queueId={queueId} />;
+  return <QueuesReport range={range} />;
+};
+
+/* The per-queue totals of the same server series the report below draws
+   (same request, shared cache), offered for Export. The report keeps its own
+   CSV of the hour-by-hour figures. */
+const QueuesReport = ({ range }: { range: ReturnType<typeof useAnalyticsRange> }) => {
+  const series = useQueueSeries(range.value, { granularity: 'hour' });
+  const queues = series.data?.queues;
+  useExportRows(
+    'queues-service-level',
+    ['Queue', 'Offered', 'Answered', 'Abandoned', 'Sent elsewhere', 'Service level %', 'Goal %', 'Abandon %', 'Avg speed of answer seconds'],
+    queues
+      ? queues.map((q) => [
+          q.queue_name || q.queue_uuid,
+          q.totals.offered,
+          q.totals.answered,
+          q.totals.abandoned,
+          q.totals.flow_outs ?? '',
+          q.totals.service_level_percent == null ? '' : Number(q.totals.service_level_percent.toFixed(1)),
+          q.target?.percent ?? '',
+          q.totals.abandon_percent == null ? '' : Number(q.totals.abandon_percent.toFixed(1)),
+          q.totals.asa_seconds == null ? '' : Math.round(q.totals.asa_seconds),
+        ])
+      : null,
+  );
   return (
     <div className="ab-page">
       <PageHead saveView title="Queues" sub="Service level by hour or day, counted on the server over every call in the range" />

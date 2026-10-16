@@ -9,6 +9,7 @@ import { fmtN } from '../kit/format';
 import { useAnalyticsRange } from '../kit/range';
 import { EmptyState, FilterBar, Kpis, PageHead, Panel, Who } from '../kit/ui';
 import { LoadingNote, SampleOf, daysIn, dayLabel, dayOf } from '../data/phone-data';
+import { useExportRows } from '../kit/head-actions';
 
 const SMS_LIMIT = 1000;
 const FAX_PAGE = 200;
@@ -127,6 +128,16 @@ const PhoneMessagesPage = () => {
         .sort((a, b) => b.sms + b.faxOut + b.faxIn - (a.sms + a.faxOut + a.faxIn)),
     };
   }, [sms.data, fax.data, range.value.from, range.value.to]);
+
+  useExportRows(
+    isAgent ? 'my-messages-by-day' : 'messages-by-person',
+    isAgent ? ['Day', 'SMS sent', 'SMS received'] : ['Person', 'SMS sent', ...(hasFax ? ['Faxes sent', 'Faxes received'] : [])],
+    sms.isPending || sms.isError
+      ? null
+      : isAgent
+        ? view.chart.map((d) => [d.label, d.sent, d.recv])
+        : view.people.map((p) => [p.name, p.sms, ...(hasFax ? [p.faxOut, p.faxIn] : [])]),
+  );
 
   const smsSampled = (sms.data?.total || 0) > (sms.data?.rows.length || 0);
   const faxSampled = fax.data?.total != null && fax.data.total > fax.data.rows.length;

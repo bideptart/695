@@ -8,7 +8,7 @@ import buildCampaignRows, {
   type CampaignPerfRow,
   type ComplianceDayRow,
 } from '@/pages/performance/campaign-rows';
-import { downloadCsv } from '@/lib/csv-download';
+import { useExportRows } from '../kit/head-actions';
 import { StackBars } from '../kit/charts';
 import { fmtN } from '../kit/format';
 import { useAnalyticsRange } from '../kit/range';
@@ -71,39 +71,34 @@ const CcOutboundPage = () => {
     return [...days.entries()].sort().map(([day, v]) => ({ label: dayLabel(day), ...v }));
   }, [byDay]);
 
-  const exportCsv = () =>
-    downloadCsv(
-      `campaign-performance-${from}-${to}`,
-      ['campaign', 'mode', 'status', 'attempts', 'connected', 'connect_rate_percent', 'abandoned', 'abandon_rate_percent', 'abandon_cap_percent', 'over_cap', 'answering_machine', 'busy', 'no_answer', 'callbacks', 'talk_seconds'],
-      rows.map((r: CampaignPerfRow) => [
-        r.name,
-        DIAL_METHOD_LABEL[r.dialMethod] || r.dialMethod || '',
-        r.status,
-        r.calls,
-        r.answeredLive,
-        r.connectRatePct === null ? '' : r.connectRatePct.toFixed(1),
-        r.abandoned,
-        r.abandonRatePct === null ? '' : r.abandonRatePct.toFixed(1),
-        r.capPercent,
-        r.overCap ? 'yes' : 'no',
-        r.machine,
-        r.busy,
-        r.noAnswer,
-        r.callbacks,
-        r.talkSeconds,
-      ]),
-    );
+  /* The page head's Export writes these rows (the same columns this page has always exported). */
+  useExportRows(
+    `campaign-performance-${String(from).slice(0, 10)}-to-${String(to).slice(0, 10)}`,
+    ['campaign', 'mode', 'status', 'attempts', 'connected', 'connect_rate_percent', 'abandoned', 'abandon_rate_percent', 'abandon_cap_percent', 'over_cap', 'answering_machine', 'busy', 'no_answer', 'callbacks', 'talk_seconds'],
+    isLoading || isError ? null : rows.map((r: CampaignPerfRow) => [
+      r.name,
+      DIAL_METHOD_LABEL[r.dialMethod] || r.dialMethod || '',
+      r.status,
+      r.calls,
+      r.answeredLive,
+      r.connectRatePct === null ? '' : r.connectRatePct.toFixed(1),
+      r.abandoned,
+      r.abandonRatePct === null ? '' : r.abandonRatePct.toFixed(1),
+      r.capPercent,
+      r.overCap ? 'yes' : 'no',
+      r.machine,
+      r.busy,
+      r.noAnswer,
+      r.callbacks,
+      r.talkSeconds,
+    ]),
+  );
 
   return (
     <div className="ab-page">
       <PageHead saveView
         title="Outbound"
         sub="What your campaigns dialled and connected in the range, and whether they stayed inside the abandon cap"
-        actions={
-          <button type="button" className="ab-btn" onClick={exportCsv} disabled={!rows.length}>
-            Export CSV
-          </button>
-        }
       />
       <FilterBar interval={false} />
 
