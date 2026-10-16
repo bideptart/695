@@ -1,10 +1,16 @@
-import { PageHead } from '../kit/ui';
+import FlowsTab from '@/pages/performance/flows-tab';
+import { FilterBar, PageHead } from '../kit/ui';
+import { useAnalyticsRange } from '../kit/range';
 
-/* Placeholder until this page is built. Never shipped. */
-const CcFlowsPage = () => (
-  <div className="ab-page">
-    <PageHead title="IVR flows" />
-  </div>
-);
+const CcFlowsPage = () => {
+  const range = useAnalyticsRange();
+  return (
+    <div className="ab-page">
+      <PageHead title="Call flows" sub="How calls moved through your call flows" />
+      <FilterBar interval={false} />
+      <FlowsTab selectedRange={range.value} />
+    </div>
+  );
+};
 
 export default CcFlowsPage;

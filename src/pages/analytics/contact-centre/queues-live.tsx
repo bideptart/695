@@ -1,10 +1,33 @@
-import { PageHead } from '../kit/ui';
+import { useNavigate } from 'react-router-dom';
+import QueuesPage from '@/pages/performance/queues';
+import { useLiveContactCentre } from '@/hooks/use-live-contact-centre';
+import { LIVE_CALLS_BACKGROUND_REFRESH_MS, useLiveCallsRefresh } from '@/hooks/use-live-calls-refresh';
+import { useAnalyticsRange } from '../kit/range';
+import { viewPath } from './view-links';
 
-/* Placeholder until this page is built. Never shipped. */
-const CcQueuesLivePage = () => (
-  <div className="ab-page">
-    <PageHead title="Queues" />
-  </div>
-);
+/* Live queues: waiting callers, longest wait, service level, who is free.
+   The screen draws its own header (title, live line, range), so none is added. */
+const CcQueuesLivePage = () => {
+  useLiveCallsRefresh(LIVE_CALLS_BACKGROUND_REFRESH_MS);
+  const navigate = useNavigate();
+  const range = useAnalyticsRange();
+  const live = useLiveContactCentre(range.value);
+
+  return (
+    <div className="ab-page">
+      <QueuesPage
+        live={live}
+        dropdownVal={range.dropdownVal}
+        setDropdownVal={range.setDropdownVal}
+        onOpenQueue={(uuid: string) => navigate(`/analytics/contact-centre/queues/${uuid}`)}
+        onView={(key: string) => {
+          const to = viewPath(key);
+          if (to) navigate(to);
+        }}
+        hideBoards
+      />
+    </div>
+  );
+};
 
 export default CcQueuesLivePage;

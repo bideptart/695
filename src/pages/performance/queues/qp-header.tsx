@@ -44,7 +44,8 @@ const AnalyticsHeader = ({
   scope: ReactNode;
   dropdownVal: any;
   setDropdownVal: (value: any) => void;
-  onBoards: () => void;
+  /** Left out where there are no boards to switch to. */
+  onBoards?: () => void;
 }) => {
   const current = RANGES.find((r) => r.value === dropdownVal?.date_type);
   return (
@@ -78,6 +79,7 @@ const AnalyticsHeader = ({
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
+        {onBoards ? (
         <div className="qp-switch" role="tablist" aria-label="View">
           <button type="button" role="tab" aria-selected className="is-on">
             Live
@@ -86,6 +88,7 @@ const AnalyticsHeader = ({
             Boards
           </button>
         </div>
+        ) : null}
       </div>
     </header>
   );
