@@ -15,8 +15,10 @@ const CcQueuesLivePage = () => {
   const live = useLiveContactCentre(range.value);
 
   return (
-    <div className="ab-page">
-      <CallersWaiting waitingCalls={live.waitingCalls} queues={live.queues} />
+    <div className="ab-page lv-order">
+      <div className="lv-slot">
+        <CallersWaiting waitingCalls={live.waitingCalls} queues={live.queues} />
+      </div>
       <QueuesPage
         live={live}
         dropdownVal={range.dropdownVal}

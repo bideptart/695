@@ -18,3 +18,14 @@
 .lv-call { color: var(--ink-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qp-tr.lv-hit { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--accent-wash); transition: background .3s; }
 @media (max-width: 760px) { .lv-res { grid-template-columns: 1fr auto; } .lv-call { grid-column: 1 / -1; } }
+
+/* The older screens draw their own heading and "Right now" tiles inside two
+   wrappers. Let the page grid see through the wrappers so each panel sits
+   straight under the tiles, as in the prototype, without touching those screens. */
+.analytics-b .ab-page.lv-order > .qp,
+.analytics-b .ab-page.lv-order > .qp > .qp-page { display: contents; }
+.analytics-b .ab-page.lv-order .qp-page > * { order: 3; min-width: 0; }
+.analytics-b .ab-page.lv-order .qp-page > .qp-tiles,
+.analytics-b .ab-page.lv-order .qp-page > :has(~ .qp-tiles) { order: 1; }
+.analytics-b .ab-page.lv-order > .lv-slot { order: 2; min-width: 0; }
+.analytics-b .ab-page.lv-order > .lv-slot .lv-strip { margin: 0; }

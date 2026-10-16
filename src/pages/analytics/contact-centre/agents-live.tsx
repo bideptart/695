@@ -15,13 +15,15 @@ const CcAgentsLivePage = () => {
   const live = useLiveContactCentre(range.value);
 
   return (
-    <div className="ab-page">
-      <FindPerson
+    <div className="ab-page lv-order">
+      <div className="lv-slot">
+        <FindPerson
         agentRows={live.agentRows}
         queues={live.queues}
         usersOnlineStatus={live.usersOnlineStatus || []}
         activeQueueCalls={live.activeQueueCalls}
       />
+      </div>
       <AgentsPage
         agentRows={live.agentRows}
         usersOnlineStatus={live.usersOnlineStatus || []}
