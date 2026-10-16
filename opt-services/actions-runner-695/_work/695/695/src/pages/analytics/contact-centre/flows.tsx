@@ -6,7 +6,7 @@ const CcFlowsPage = () => {
   const range = useAnalyticsRange();
   return (
     <div className="ab-page">
-      <PageHead title="Call flows" sub="How calls moved through your call flows" />
+      <PageHead saveView title="Call flows" sub="How calls moved through your call flows" />
       <FilterBar interval={false} />
       <FlowsTab selectedRange={range.value} />
     </div>

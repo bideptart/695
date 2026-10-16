@@ -146,6 +146,7 @@ export type AutoJoinBlock =
   | 'no_campaign'
   | 'not_member'
   | 'not_running'
+  | 'join_by_hand'
   | 'duty_unknown'
   | 'off_duty'
   | 'on_break'
@@ -212,6 +213,15 @@ export const autoJoinDecision = (input: AutoJoinInput): AutoJoinDecision => {
   const joined = String(input.joinedCampaignId ?? '').trim();
   if (joined === campaignId) return no('already_joined');
   if (joined) return no('other_campaign');
+
+  /* Progressive and Predictive ring customers on the agent's behalf, so
+     nobody is put on one without asking: the agent presses Join on the
+     campaign's card in Campaign workspace (owner, 16 Oct 2026 - a supervisor
+     who signed in, or pressed Start on the campaign, was joined by this and
+     leads rang for them). Preview and Inbound still join by themselves. */
+  if (input.isServerDialled) {
+    return no('join_by_hand', 'Press Join in Campaign workspace to start taking calls from this campaign.');
+  }
 
   if (input.leftByHand) {
     return no('left_by_hand', 'You left this campaign. Press Join, or go off duty and back on.');

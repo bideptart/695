@@ -12,7 +12,8 @@ import NewSiteSteps from './new-site-steps';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { upsertSite, siteList as fetchSiteList } from '@/services/api';
+import { siteList as fetchSiteList } from '@/services/api';
+import { describeC12Error, makeDefaultOffice } from '@/lib/c12-api';
 import { handleAlert } from '@/lib/utils';
 import { SearchLine } from '@/assets/icons';
 import SideDrawer from '@/components/custom/side-drawer';
@@ -129,26 +130,18 @@ const CompanyInfo = () => {
   /* Choosing the main location.
      
      Established systems treat this as a real setting; inbound calls fail when
-     it is wrong; ours only ever displayed which location was marked. There is no
-     dedicated endpoint, so the flag is sent through the ordinary site save.
-     
-     Whether the API honours an is_default it has never been sent before is not
-     knowable from here, so the result is checked rather than assumed: the list is
-     re-read and, if the flag did not move, the admin is told it was refused
-     instead of being shown a success message for something that did not happen. */
+     it is wrong; ours only ever displayed which location was marked.
+
+     It goes through the dedicated route, /c12/office/:uuid/make-default, the one
+     the location's own form uses. The ordinary site save was used before and
+     refused every time: its validator has no is_default key, so the request
+     came back '"is_default" is not allowed' and nothing moved.
+
+     The result is still checked rather than assumed: the list is re-read and,
+     if the flag did not move, the admin is told it was refused instead of being
+     shown a success message for something that did not happen. */
   const { mutate: makeMainLocation, isPending: isSettingMain } = useMutation({
-    mutationFn: (site: any) =>
-      upsertSite({
-        siteUUID: site?.uuid,
-        name: site?.name,
-        address: site?.address,
-        country: site?.country,
-        state: site?.state,
-        city: site?.city,
-        postal_code: site?.postal_code,
-        timezone: site?.timezone,
-        is_default: '1',
-      }),
+    mutationFn: (site: any) => makeDefaultOffice(String(site?.uuid || '')),
     onSuccess: async (response: any, site: any) => {
       queryClient.invalidateQueries({ queryKey: ['siteList'] });
 
@@ -158,7 +151,11 @@ const CompanyInfo = () => {
          rather than telling the admin it was refused. */
       const updated = response?.data?.data?.result;
       let moved: boolean | undefined =
-        updated?.uuid === site?.uuid ? String(updated?.is_default) === '1' : undefined;
+        updated?.default_uuid && site?.uuid
+          ? updated.default_uuid === site.uuid
+          : updated?.uuid === site?.uuid
+            ? String(updated?.is_default) === '1'
+            : undefined;
 
       if (moved === undefined) {
         const fresh: any = await fetchSiteList({ page: 1, limit: 200 });
@@ -174,9 +171,9 @@ const CompanyInfo = () => {
         type: moved ? 'success' : 'error',
       });
     },
-    onError: () => {
+    onError: (error: any) => {
       handleAlert({
-        text: 'Could not change the main location. Nothing was changed.',
+        text: describeC12Error(error, 'Could not change the main location. Nothing was changed.'),
         type: 'error',
       });
     },

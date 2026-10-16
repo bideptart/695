@@ -1321,6 +1321,25 @@ export const getInboxApiConversations = (params: InboxApiConversationListParams)
     InboxApiEnvelope<InboxApiConversation[]> & { meta: InboxApiConversationListMeta }
   >('/api/conversations', { params });
 
+/** One condition of POST /api/conversations/filter (ConversationFilterService
+ * on inbox-api). Conditions join with AND unless `query_operator` says OR. */
+export interface InboxApiFilterCondition {
+  attribute_key: string;
+  filter_operator: 'equal_to' | 'not_equal_to' | 'is_greater_than' | 'is_less_than' | 'days_before';
+  values: (string | number)[];
+  query_operator?: 'AND' | 'OR';
+}
+
+/** POST /api/conversations/filter. `meta.all_count` is the server's count of
+ * every match, whatever the page; `data` is one page of 25 rows. Used by
+ * Analytics to count conversations per inbox, status and day without paging. */
+export const filterInboxApiConversations = (payload: InboxApiFilterCondition[], page = 1) =>
+  inboxApiClient.post<
+    InboxApiEnvelope<InboxApiConversation[]> & {
+      meta: { mine_count: number; unassigned_count: number; all_count: number };
+    }
+  >('/api/conversations/filter', { payload, page });
+
 /** POST /api/conversations/:id/update_last_seen —
  * Api::ConversationsController#update_last_seen. Bumps the agent's (and,
  * if they're the assignee, the assignee's) last-seen watermark on the

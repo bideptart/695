@@ -1,10 +1,11 @@
 import { ISELECTVALUE } from '@/interfaces/api-interfaces';
 import { cn } from '@/lib/utils';
-import { isValidElement, useCallback, useEffect, useMemo, useState } from 'react';
+import { isValidElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Select, { components } from 'react-select';
 import { Label } from '../ui/label';
 import ErrorTooltip from './error-tooltip';
 import { Checkbox } from '../ui/checkbox';
+import { findAutofillMatch } from '@/lib/autofill-match';
 
 interface CustomSelectType {
   options?: any;
@@ -24,6 +25,15 @@ interface CustomSelectType {
   menuPortalTarget?: HTMLElement | null | boolean;
   onMenuScrollToBottom?: () => void;
   onInputChange?: (value: string) => void;
+  /* An HTML autocomplete token for the list's text box, such as 'country-name'.
+     Set it and the browser's saved-address fill can choose from this list: the
+     text it types is matched to an option (see src/lib/autofill-match.ts).
+     Left unset, the box stays autocomplete="off", as before. */
+  autoComplete?: string;
+  /* With autoComplete: what to do with filled text that names no option. Left
+     unset the text is dropped (a country or state has to be one of the list);
+     a list that also takes free text, such as a city, can keep it. */
+  onUnmatchedFill?: (text: string) => void;
 }
 
 const SELECT_PAGE_SIZE = 25;
@@ -81,6 +91,8 @@ const CustomSelect = ({
   menuPortalTarget,
   onMenuScrollToBottom,
   onInputChange,
+  autoComplete,
+  onUnmatchedFill,
   required,
 }: CustomSelectType & { label?: any; required?: boolean }) => {
   const normalizedOptions = useMemo(
@@ -185,13 +197,64 @@ const CustomSelect = ({
     [handleChange],
   );
 
+  /* Browser autofill. A person types into the box one letter at a time, with
+     it focused; the browser's address fill puts a whole word into it at once,
+     usually without focusing it. Either of those is read as a fill (a paste
+     too, which wants the same thing) and turned into the option it names. If
+     the list is not ready yet (a state list waits for its country) the text is
+     kept and tried again when the list arrives. */
+  const fillsFromBrowser = Boolean(autoComplete) && !isMulti;
+  const focusedRef = useRef(false);
+  const pendingFillRef = useRef('');
+  /* react-select opens its menu on any text change, a fill included, which
+     left every filled list open over the form. Here it opens for a person. */
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const applyBrowserFill = useCallback(
+    (text: string) => {
+      const match = findAutofillMatch(text, normalizedOptions);
+      if (!match) return false;
+      pendingFillRef.current = '';
+      onSelectChange(match);
+      return true;
+    },
+    [normalizedOptions, onSelectChange],
+  );
+
+  useEffect(() => {
+    if (!fillsFromBrowser || !pendingFillRef.current) return;
+    applyBrowserFill(pendingFillRef.current);
+  }, [applyBrowserFill, fillsFromBrowser]);
+
   const handleInputChange = useCallback(
-    (nextValue: string) => {
+    (nextValue: string, meta?: { action?: string }) => {
+      const typed = meta?.action === 'input-change';
+      const unfocused = !focusedRef.current;
+      const wholeWord = nextValue.length - inputValue.length > 1;
+      if (fillsFromBrowser && typed && (unfocused || wholeWord)) {
+        if (applyBrowserFill(nextValue)) {
+          setInputValue('');
+          return '';
+        }
+        if (unfocused) {
+          /* Not left showing as text: an unchosen word in a box nobody is
+             using reads as a value the form does not have. */
+          if (onUnmatchedFill && nextValue.trim()) {
+            pendingFillRef.current = '';
+            onUnmatchedFill(nextValue.trim());
+          } else {
+            pendingFillRef.current = nextValue;
+          }
+          setInputValue('');
+          return '';
+        }
+      }
+      if (typed) pendingFillRef.current = '';
       setInputValue(nextValue);
       onInputChange?.(nextValue);
       return nextValue;
     },
-    [onInputChange],
+    [applyBrowserFill, fillsFromBrowser, inputValue, onInputChange, onUnmatchedFill],
   );
 
   const handleMenuScrollToBottom = useCallback(() => {
@@ -230,8 +293,19 @@ const CustomSelect = ({
     [FormatOptionLabel, isMulti, value],
   );
 
+  /* Its own memo, keyed on the token alone: a new Input component on every
+     keystroke would remount the box and drop the cursor out of it. */
+  const AutofillInput = useMemo(
+    () =>
+      fillsFromBrowser
+        ? (props: any) => <components.Input {...props} autoComplete={autoComplete} />
+        : null,
+    [autoComplete, fillsFromBrowser],
+  );
+
   const selectComponents = useMemo(
     () => ({
+      ...(AutofillInput ? { Input: AutofillInput } : {}),
       Menu: (props: any) => (
         <components.Menu
           {...props}
@@ -279,7 +353,7 @@ const CustomSelect = ({
         );
       },
     }),
-    [isMulti, locallyFilteredOptions, normalizedOptions, usesRemoteSearch],
+    [AutofillInput, isMulti, locallyFilteredOptions, normalizedOptions, usesRemoteSearch],
   );
 
   const resolvedMenuPortalTarget = useMemo(() => {
@@ -318,6 +392,23 @@ const CustomSelect = ({
           value={normalizedValue}
           onChange={onSelectChange}
           onInputChange={handleInputChange}
+          {...(fillsFromBrowser
+            ? {
+                inputValue,
+                menuIsOpen: menuOpen,
+                onMenuOpen: () => {
+                  if (focusedRef.current) setMenuOpen(true);
+                },
+                onMenuClose: () => setMenuOpen(false),
+                onFocus: () => {
+                  focusedRef.current = true;
+                },
+                onBlur: () => {
+                  focusedRef.current = false;
+                  setMenuOpen(false);
+                },
+              }
+            : {})}
           onMenuScrollToBottom={handleMenuScrollToBottom}
           filterOption={null}
           options={visibleOptions}

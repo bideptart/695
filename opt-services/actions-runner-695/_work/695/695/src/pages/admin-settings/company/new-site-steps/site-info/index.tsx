@@ -69,6 +69,18 @@ const SiteInfo = ({ formInstance, site }: any) => {
   const previousCountryValueRef = useRef<string | null>(null);
   const previousStateValueRef = useRef<string | null>(null);
 
+  /* The ISO code rides along so a browser that fills "SG" or "US" still
+     lands on the country. */
+  const countryOptions = useMemo(
+    () =>
+      (countryList || []).map((country) => ({
+        label: country?.name || '',
+        value: country?.name || '',
+        aliases: country?.isoCode ? [country.isoCode] : [],
+      })),
+    [],
+  );
+
   const selectedCountryCode = useMemo(() => {
     return countryList?.find((country) => country?.name === watchedCountry?.value)?.isoCode || '';
   }, [watchedCountry?.value]);
@@ -344,6 +356,9 @@ const SiteInfo = ({ formInstance, site }: any) => {
                 error={errors?.name?.message}
                 placeholder={'Enter name'}
                 maxLength={50}
+                /* A location is named by the company, not after a person: left
+                   to guess, the browser filled this box with the user's name. */
+                autoComplete="off"
               />
             </div>
             {/* <div className="flex flex-col w-full"></div> */}
@@ -365,6 +380,8 @@ const SiteInfo = ({ formInstance, site }: any) => {
                 <textarea
                   placeholder="Enter address"
                   {...register('address')}
+                  autoComplete="street-address"
+                  maxLength={100}
                   rows={3}
                   className={`border w-full ${errors?.address?.message ? 'border-red-500' : 'border-gray-300'} rounded-xl text-sm resize-none p-3 hover:border-primary focus:border-primary focus-visible:border-primary focus-visible:outline-none text-gray-700`}
                 />
@@ -379,15 +396,13 @@ const SiteInfo = ({ formInstance, site }: any) => {
               >
                 <CustomSelect
                   label={'Country'}
-                  options={countryList?.map((country) => ({
-                    label: country?.name || '',
-                    value: country?.name || '',
-                  }))}
+                  options={countryOptions}
                   handleChange={(value) => {
                     setValue('country', value, { shouldValidate: true, shouldDirty: true });
                   }}
                   value={watchedCountry}
                   placeholder={'Select Country'}
+                  autoComplete="country-name"
                   error={errors?.country?.message}
                 />
               </div>
@@ -397,6 +412,7 @@ const SiteInfo = ({ formInstance, site }: any) => {
                     label="State"
                     placeholder="Select State"
                     options={stateOptions || []}
+                    autoComplete="address-level1"
                     handleChange={(value) => {
                       setValue('state', value?.label || '', {
                         shouldValidate: true,
@@ -421,6 +437,13 @@ const SiteInfo = ({ formInstance, site }: any) => {
                     label="City"
                     placeholder="Select City"
                     options={cityOptions || []}
+                    autoComplete="address-level2"
+                    /* The city list is not complete (it has "New York City" but
+                       not "New York"), and a saved location already shows a
+                       city that is not on it, so a filled city is kept as is. */
+                    onUnmatchedFill={(text) =>
+                      setValue('city', text, { shouldValidate: true, shouldDirty: true })
+                    }
                     handleChange={(value) => {
                       setValue('city', value?.value || '', {
                         shouldValidate: true,
@@ -442,6 +465,7 @@ const SiteInfo = ({ formInstance, site }: any) => {
                 <Input
                   label="Postal Code"
                   {...register('postal_code')}
+                  autoComplete="postal-code"
                   error={errors?.postal_code?.message}
                   placeholder={'Enter Postal Code'}
                   maxLength={10}
@@ -525,6 +549,12 @@ const SiteInfo = ({ formInstance, site }: any) => {
                   placeholder="20"
                   inputMode="numeric"
                   maxLength={4}
+                  autoComplete="off"
+                  /* Saved by "Save extension range" below, which needs the
+                     location to exist. The location save itself has nowhere to
+                     put a prefix, so on a new location the box would take a
+                     value and quietly lose it. */
+                  disabled={!liveHere}
                   aria-describedby="site-extension-prefix-note"
                 />
               </div>

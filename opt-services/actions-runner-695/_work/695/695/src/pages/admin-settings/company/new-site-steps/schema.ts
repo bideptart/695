@@ -30,7 +30,9 @@ export const upsertSiteSchema = yup.object().shape({
         .matches(/^\S[\s\S]*\S$|^\S$/, 'Spaces not allowed')
         .matches(/[A-Za-z]/, 'Address must contain at least one letter')
         .min(2, 'Address must be at least 2 characters')
-        .max(50, 'Address must not exceed 50 characters'),
+        /* The column is 100 characters (sites.address, VARCHAR(100)); 50
+           refused ordinary street addresses a browser fills in. */
+        .max(100, 'Address must not exceed 100 characters'),
     otherwise: (schema) => schema,
   }),
   state: yup.string().when('$validateDetails', {

@@ -1,26 +1,17 @@
-import type { ReactNode } from 'react';
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Line,
-  LineChart,
-  Pie,
-  PieChart,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { fmtN } from './format';
 import { Legend } from './ui';
 
-/* Charts for Analytics. Series colours are the three validated categorical
-   slots (blue, orange, aqua), defined once in analytics.css for light and
-   dark; a fourth series never appears on one chart. Status colours (good,
-   warning, critical) are kept for state and never used as a series colour. */
+/* Charts for Analytics, drawn as plain SVG to the approved prototype's
+   measurements: four even gridlines on a rounded scale, an axis line under
+   the bars, bars at most 34px wide with a rounded top and a 2px gap between
+   stacked parts, a straight line with its last point marked, a dashed goal
+   line, and one tooltip that follows the pointer.
+
+   Series colours are the three validated categorical slots (blue, orange,
+   aqua), defined once in analytics.css for light and dark; a fourth series
+   never appears on one chart. Status colours (good, warning, critical) are
+   kept for state and never used as a series colour. */
 
 export const SERIES = ['var(--ab-s1)', 'var(--ab-s2)', 'var(--ab-s3)'] as const;
 
@@ -29,17 +20,92 @@ export interface SeriesKey {
   label: string;
 }
 
-const axis = { stroke: 'var(--line)', tick: { fill: 'var(--ink-3)', fontSize: 11 } };
-const tip = {
-  contentStyle: {
-    background: 'var(--surface)',
-    border: '1px solid var(--line)',
-    borderRadius: 8,
-    color: 'var(--ink)',
-    fontSize: 12,
-  },
-  cursor: { fill: 'color-mix(in srgb, var(--ink) 5%, transparent)' },
+/* Plot margins: room for the y labels on the left and the x labels below. */
+const L = 40;
+const R = 8;
+const T = 10;
+const B = 26;
+
+const num = (v: unknown) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
 };
+
+/** The next round number at or above v: 1, 2, 2.5, 5 or 10 times a power of ten. */
+const niceMax = (v: number) => {
+  if (v <= 0) return 10;
+  const p = Math.pow(10, Math.floor(Math.log10(v)));
+  const n = v / p;
+  return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p;
+};
+
+/** Width of the box the chart sits in, kept current as the page resizes. */
+const useWidth = (ref: RefObject<HTMLDivElement | null>) => {
+  const [w, setW] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const read = () => setW(Math.max(240, Math.floor(el.clientWidth)));
+    read();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref]);
+  return w;
+};
+
+/** One hover tooltip per chart, placed beside the pointer inside the chart box. */
+const useTip = (host: RefObject<HTMLDivElement | null>) => {
+  const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null);
+  const on = (text: string) => ({
+    onMouseMove: (e: React.MouseEvent) => {
+      const box = host.current?.getBoundingClientRect();
+      if (box) setTip({ x: e.clientX - box.left, y: e.clientY - box.top, text });
+    },
+    onMouseLeave: () => setTip(null),
+  });
+  const width = host.current?.clientWidth || 0;
+  const node = tip ? (
+    <div
+      className="ab-tip"
+      role="tooltip"
+      style={{ left: tip.x + 214 > width ? Math.max(0, tip.x - 214) : tip.x + 14, top: Math.max(0, tip.y - 12) }}
+    >
+      {tip.text}
+    </div>
+  ) : null;
+  return { on, node };
+};
+
+/** Gridlines with their values down the left. */
+const Grid = ({ W, h, ticks, yFmt }: { W: number; h: number; ticks: number[]; yFmt: (v: number) => string }) => {
+  const ih = h - T - B;
+  const lo = ticks[0];
+  const hi = ticks[ticks.length - 1];
+  return (
+    <>
+      {ticks.map((v) => {
+        const y = T + ih - (ih * (v - lo)) / (hi - lo || 1);
+        return (
+          <g key={v}>
+            <line className="ab-grid" x1={L} x2={W - R} y1={y} y2={y} />
+            <text x={L - 6} y={y + 4} textAnchor="end">
+              {yFmt(v)}
+            </text>
+          </g>
+        );
+      })}
+    </>
+  );
+};
+
+/** Show every nth x label so labels never collide (about one per 54px). */
+const labelStep = (n: number, iw: number) => Math.ceil(n / Math.max(2, Math.floor(iw / 54)));
+
+/** A bar whose top corners are rounded by r. */
+const topRounded = (x: number, y: number, w: number, h: number, r: number) =>
+  `M${x},${y + h} V${y + r} q0,-${r} ${r},-${r} H${x + w - r} q${r},0 ${r},${r} V${y + h} Z`;
 
 export const StackBars = ({
   data,
@@ -55,30 +121,99 @@ export const StackBars = ({
   height?: number;
   format?: (v: number) => string;
   grouped?: boolean;
-}) => (
-  <div className="ab-chart">
-    <Legend items={keys.map((k, i) => ({ label: k.label, color: SERIES[i] }))} />
-    <ResponsiveContainer width="100%" height={height}>
-      <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} barCategoryGap="28%">
-        <CartesianGrid vertical={false} stroke="var(--line-2)" />
-        <XAxis dataKey={xKey} {...axis} tickLine={false} />
-        <YAxis {...axis} tickLine={false} axisLine={false} width={44} tickFormatter={(v) => format(v)} allowDecimals={false} />
-        <Tooltip {...tip} formatter={(v: any) => format(Number(v))} />
-        {keys.map((k, i) => (
-          <Bar
-            key={k.key}
-            dataKey={k.key}
-            name={k.label}
-            stackId={grouped ? undefined : 'a'}
-            fill={SERIES[i]}
-            radius={grouped || i === keys.length - 1 ? [4, 4, 0, 0] : [0, 0, 0, 0]}
-            maxBarSize={36}
-          />
-        ))}
-      </BarChart>
-    </ResponsiveContainer>
-  </div>
-);
+}) => {
+  const host = useRef<HTMLDivElement>(null);
+  const W = useWidth(host);
+  const { on, node } = useTip(host);
+  const h = height;
+  const iw = W - L - R;
+  const ih = h - T - B;
+  const n = Math.max(1, data.length);
+  const bw = iw / n;
+  const peak = grouped
+    ? Math.max(1, ...data.flatMap((r) => keys.map((k) => num(r[k.key]))))
+    : Math.max(1, ...data.map((r) => keys.reduce((s, k) => s + num(r[k.key]), 0)));
+  const max = niceMax(peak);
+  const ticks = [0, 1, 2, 3, 4].map((i) => (max * i) / 4);
+  const step = labelStep(n, iw);
+  const base = T + ih;
+
+  const bars = (r: Record<string, any>, i: number) => {
+    const out: ReactNode[] = [];
+    if (grouped) {
+      const gw = Math.min(40, bw * 0.7);
+      const bwi = Math.max(1, (gw - 2 * (keys.length - 1)) / keys.length);
+      const x0 = L + bw * i + (bw - gw) / 2;
+      keys.forEach((k, ki) => {
+        const hh = (ih * num(r[k.key])) / max;
+        if (hh <= 0) return;
+        const x = x0 + ki * (bwi + 2);
+        out.push(
+          hh > 4 ? (
+            <path key={k.key} d={topRounded(x, base - hh, bwi, hh, 3)} fill={SERIES[ki]} />
+          ) : (
+            <rect key={k.key} x={x} y={base - hh} width={bwi} height={hh} fill={SERIES[ki]} />
+          ),
+        );
+      });
+      return out;
+    }
+    const barW = Math.max(4, Math.min(34, bw * 0.62));
+    const x = L + bw * i + (bw - barW) / 2;
+    let y = base;
+    const segs = keys
+      .map((k, ki) => ({ ki, hh: (ih * num(r[k.key])) / max }))
+      .filter((s) => s.hh > 0)
+      .map((s) => {
+        y -= s.hh;
+        return { ...s, y };
+      });
+    segs.forEach((s, si) => {
+      const hh = Math.max(0, s.hh - (si > 0 ? 2 : 0));
+      out.push(
+        si === segs.length - 1 && hh > 4 ? (
+          <path key={s.ki} d={topRounded(x, s.y, barW, hh, 4)} fill={SERIES[s.ki]} />
+        ) : (
+          <rect key={s.ki} x={x} y={s.y} width={barW} height={hh} fill={SERIES[s.ki]} />
+        ),
+      );
+    });
+    return out;
+  };
+
+  return (
+    <div className="ab-chart">
+      <Legend items={keys.map((k, i) => ({ label: k.label, color: SERIES[i] }))} />
+      <div className="ab-chart-host" ref={host} style={{ height: h }}>
+        {W ? (
+          <svg className="ab-svg" width={W} height={h} viewBox={`0 0 ${W} ${h}`} role="img" aria-label={grouped ? 'Grouped bar chart' : 'Stacked bar chart'}>
+            <Grid W={W} h={h} ticks={ticks} yFmt={format} />
+            <line className="ab-axis" x1={L} x2={W - R} y1={base} y2={base} />
+            {data.map((r, i) => (
+              <g key={i}>
+                {bars(r, i)}
+                <rect
+                  className="ab-hit"
+                  x={L + bw * i}
+                  y={T}
+                  width={bw}
+                  height={ih}
+                  {...on(`${r[xKey] ?? ''}\n${keys.map((k) => `${k.label}: ${format(num(r[k.key]))}`).join('\n')}`)}
+                />
+                {i % step === 0 ? (
+                  <text x={L + bw * i + bw / 2} y={h - 8} textAnchor="middle">
+                    {String(r[xKey] ?? '')}
+                  </text>
+                ) : null}
+              </g>
+            ))}
+          </svg>
+        ) : null}
+        {node}
+      </div>
+    </div>
+  );
+};
 
 export const LineGoal = ({
   data,
@@ -88,7 +223,7 @@ export const LineGoal = ({
   goal,
   min = 0,
   max = 100,
-  height = 210,
+  height = 200,
   format = (v: number) => `${Math.round(v)}%`,
 }: {
   data: Record<string, any>[];
@@ -100,27 +235,72 @@ export const LineGoal = ({
   max?: number;
   height?: number;
   format?: (v: number) => string;
-}) => (
-  <div className="ab-chart">
-    <Legend
-      items={[
-        { label, color: SERIES[0] },
-        ...(goal != null ? [{ label: 'Goal', color: '', dashed: true }] : []),
-      ]}
-    />
-    <ResponsiveContainer width="100%" height={height}>
-      <LineChart data={data} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-        <CartesianGrid vertical={false} stroke="var(--line-2)" />
-        <XAxis dataKey={xKey} {...axis} tickLine={false} />
-        <YAxis {...axis} tickLine={false} axisLine={false} width={44} domain={[min, max]} tickFormatter={(v) => format(v)} />
-        <Tooltip {...tip} formatter={(v: any) => (v == null ? 'No calls' : format(Number(v)))} />
-        {goal != null ? <ReferenceLine y={goal} stroke="var(--ink-2)" strokeDasharray="5 4" /> : null}
-        <Line type="monotone" dataKey={yKey} name={label} stroke={SERIES[0]} strokeWidth={2} dot={false} connectNulls activeDot={{ r: 4 }} />
-      </LineChart>
-    </ResponsiveContainer>
-  </div>
-);
+}) => {
+  const host = useRef<HTMLDivElement>(null);
+  const W = useWidth(host);
+  const { on, node } = useTip(host);
+  const h = height;
+  const iw = W - L - R;
+  const ih = h - T - B;
+  const n = data.length;
+  const X = (i: number) => L + (n <= 1 ? iw / 2 : (iw * i) / (n - 1));
+  const Y = (v: number) => T + ih - (ih * (v - min)) / (max - min || 1);
+  const ticks = [0, 1, 2, 3, 4].map((i) => min + ((max - min) * i) / 4);
+  const has = (v: unknown) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
+  const pts = data
+    .map((r, i) => (has(r[yKey]) ? ([X(i), Y(Math.max(min, Math.min(max, Number(r[yKey]))))] as const) : null))
+    .filter((p): p is readonly [number, number] => !!p);
+  const last = pts[pts.length - 1];
+  const stepW = n > 1 ? iw / (n - 1) : iw;
+  const step = labelStep(Math.max(1, n), iw);
 
+  return (
+    <div className="ab-chart">
+      <Legend
+        items={[
+          { label, color: SERIES[0] },
+          ...(goal != null ? [{ label: 'Goal', color: '', dashed: true }] : []),
+        ]}
+      />
+      <div className="ab-chart-host" ref={host} style={{ height: h }}>
+        {W ? (
+          <svg className="ab-svg" width={W} height={h} viewBox={`0 0 ${W} ${h}`} role="img" aria-label="Line chart">
+            <Grid W={W} h={h} ticks={ticks} yFmt={(v) => format(Math.round(v))} />
+            {goal != null ? <line className="ab-goal" x1={L} x2={W - R} y1={Y(goal)} y2={Y(goal)} /> : null}
+            {pts.length > 1 ? (
+              <polyline points={pts.map((p) => p.join(',')).join(' ')} fill="none" stroke={SERIES[0]} strokeWidth={2} strokeLinejoin="round" />
+            ) : null}
+            {last ? <circle className="ab-lastpt" cx={last[0]} cy={last[1]} r={4} fill={SERIES[0]} strokeWidth={2} /> : null}
+            {data.map((r, i) => (
+              <g key={i}>
+                <rect
+                  className="ab-hit"
+                  x={X(i) - stepW / 2}
+                  y={T}
+                  width={stepW}
+                  height={ih}
+                  {...on(
+                    `${r[xKey] ?? ''}\n${label}: ${has(r[yKey]) ? format(Number(r[yKey])) : 'No calls'}${
+                      goal != null ? `\nGoal: ${format(goal)}` : ''
+                    }`,
+                  )}
+                />
+                {i % step === 0 ? (
+                  <text x={X(i)} y={h - 8} textAnchor="middle">
+                    {String(r[xKey] ?? '')}
+                  </text>
+                ) : null}
+              </g>
+            ))}
+          </svg>
+        ) : null}
+        {node}
+      </div>
+    </div>
+  );
+};
+
+/** A ring split by share, starting at the top, with the total in the middle. */
 export const Donut = ({
   parts,
   centre,
@@ -131,24 +311,47 @@ export const Donut = ({
   centre?: ReactNode;
   sub?: string;
   size?: number;
-}) => (
-  <div className="ab-donut" style={{ width: size, height: size }}>
-    <ResponsiveContainer width="100%" height="100%">
-      <PieChart>
-        <Pie data={parts} dataKey="value" nameKey="label" innerRadius="66%" outerRadius="96%" paddingAngle={1} stroke="none" isAnimationActive={false}>
-          {parts.map((p) => (
-            <Cell key={p.label} fill={p.color} />
-          ))}
-        </Pie>
-        <Tooltip {...tip} />
-      </PieChart>
-    </ResponsiveContainer>
-    <div className="ab-donut-c">
-      <b>{centre}</b>
-      {sub ? <span>{sub}</span> : null}
+}) => {
+  const host = useRef<HTMLDivElement>(null);
+  const { on, node } = useTip(host);
+  const total = parts.reduce((s, p) => s + num(p.value), 0) || 1;
+  const mid = size / 2;
+  const r = mid - 12;
+  const c = 2 * Math.PI * r;
+  let off = 0;
+  return (
+    <div className="ab-donut" ref={host} style={{ width: size, height: size }}>
+      <svg viewBox={`0 0 ${size} ${size}`} width={size} height={size} role="img" aria-label="Donut chart">
+        <circle className="ab-donut-track" cx={mid} cy={mid} r={r} fill="none" strokeWidth={18} />
+        {parts.map((p) => {
+          const len = (c * num(p.value)) / total;
+          const seg = (
+            <circle
+              key={p.label}
+              cx={mid}
+              cy={mid}
+              r={r}
+              fill="none"
+              stroke={p.color}
+              strokeWidth={18}
+              strokeDasharray={`${Math.max(0, len - 2)} ${c}`}
+              strokeDashoffset={-off}
+              transform={`rotate(-90 ${mid} ${mid})`}
+              {...on(`${p.label}: ${fmtN(p.value)} (${((num(p.value) / total) * 100).toFixed(0)}%)`)}
+            />
+          );
+          off += len;
+          return seg;
+        })}
+      </svg>
+      <div className="ab-donut-c">
+        <b>{centre}</b>
+        {sub ? <span>{sub}</span> : null}
+      </div>
+      {node}
     </div>
-  </div>
-);
+  );
+};
 
 /** Horizontal bars with a value on the right; good for top-N lists. */
 export const HBars = ({
@@ -176,20 +379,14 @@ export const HBars = ({
   );
 };
 
-/** Day × hour heat map: darker = more. Sequential, one hue. */
-export const Heatmap = ({
-  rows,
-  cols,
-  values,
-}: {
-  rows: string[];
-  cols: string[];
-  values: number[][];
-}) => {
+const heatTone = (share: number) => `color-mix(in oklab, var(--ab-s1) ${share}%, var(--surface-2))`;
+
+/** Day × hour heat map: darker = more. Sequential, one hue, with its key below. */
+export const Heatmap = ({ rows, cols, values }: { rows: string[]; cols: string[]; values: number[][] }) => {
   const max = Math.max(1, ...values.flat());
   return (
     <div className="ab-tw">
-      <div className="ab-heat" style={{ gridTemplateColumns: `86px repeat(${cols.length}, minmax(24px, 1fr))` }}>
+      <div className="ab-heat" style={{ gridTemplateColumns: `76px repeat(${cols.length}, minmax(26px, 1fr))` }}>
         <span />
         {cols.map((c) => (
           <span key={c} className="ab-heat-cl">
@@ -205,13 +402,20 @@ export const Heatmap = ({
                 <span
                   key={c}
                   className="ab-heat-c"
-                  title={`${r} ${c}: ${v} calls`}
-                  style={{ background: `color-mix(in oklab, var(--ab-s1) ${v ? Math.round(12 + (v / max) * 88) : 0}%, var(--surface-2))` }}
+                  title={`${r} ${c}:00\n${v} calls`}
+                  style={{ background: heatTone(v ? Math.round(12 + (v / max) * 88) : 0) }}
                 />
               );
             })}
           </div>
         ))}
+      </div>
+      <div className="ab-legend ab-heat-key">
+        <span>Fewer</span>
+        {[12, 35, 60, 85, 100].map((p) => (
+          <span key={p} className="ab-heat-sw" style={{ background: heatTone(p) }} />
+        ))}
+        <span>More calls</span>
       </div>
     </div>
   );

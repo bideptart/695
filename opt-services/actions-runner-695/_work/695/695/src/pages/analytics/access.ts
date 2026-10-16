@@ -22,8 +22,10 @@ import {
  * Three questions, in this order, for every page:
  *  1. Does the company have the product (Business Phone, Contact centre, Captain)?
  *  2. Does the role reach the page at all (the access table in nav.ts)?
- *  3. Does the person hold the plan feature or permission the page needs, and
- *     is the backend report it depends on installed?
+ *  3. Does the person hold the plan feature or permission the page needs?
+ *
+ * A page whose exact server report is not installed yet is still listed: it
+ * shows what today's sources hold and says which figures wait for the report.
  *
  * Every key below is one the app already reads elsewhere, through the same
  * `passesFeatureGate` the routes use, so a menu row and its route cannot
@@ -73,7 +75,8 @@ export const useAnalyticsAccess = () => {
   const passes = (gate?: string): boolean => {
     if (!gate) return true;
     if (gate === 'product.phone') return true;
-    if (gate === 'fax') return hasFaxLine || passesFeatureGate({ permission: 'messages.action.send_fax' }, trees);
+    /* Managers read the fax log of the people they look after; an agent needs a line of their own. */
+    if (gate === 'fax') return reach !== 'self' || hasFaxLine || passesFeatureGate({ permission: 'messages.action.send_fax' }, trees);
     if (gate === 'coach') return IS_ADMIN || reach !== 'self' || isCoach;
     const guard = GUARDS[gate];
     if (!guard) return false;
@@ -94,7 +97,6 @@ export const useAnalyticsAccess = () => {
     const level = accessFor(item, reach);
     if (level === 'none') return 'none';
     if (!passes(item.gate)) return 'none';
-    if (item.needs && !caps.has(item.needs)) return 'none';
     return level;
   };
 

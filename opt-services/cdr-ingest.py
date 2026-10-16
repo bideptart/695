@@ -155,8 +155,13 @@ def person_extension(r):
     if not r:
         return None
     label = str(r.get("forward_type") or "").strip().upper()
+    local = str(r.get("direction") or "") == "Local"
     if label in ("EXTENSION", "PERSON_DEVICE"):
         candidate = str(r.get("forward_value") or "").strip()
+    elif label == "" and local:
+        # MCM_MISSED_ALERT_LOCAL_V1: on an extension-to-extension row `extension`
+        # is the caller; the person it rang is destination_number.
+        candidate = str(r.get("destination_number") or "").strip()
     elif label == "":
         candidate = str(r.get("extension") or "").strip()
     else:  # QUEUE, MENU, CAMPAIGN, VOICEMAIL, ... - never one person's call
@@ -171,8 +176,15 @@ def is_person_missed_call(r):
     caller's own outbound calls all answer False."""
     if not r:
         return False
-    if str(r.get("direction") or "") != "Inbound":
+    direction = str(r.get("direction") or "")
+    if direction not in ("Inbound", "Local"):
         return False
+    if direction == "Local":
+        # MCM_MISSED_ALERT_LOCAL_V1: a colleague's call nobody answered is a
+        # missed call for the person it rang - not when someone rang themselves.
+        caller = str(r.get("caller_id_number") or "").replace("_web", "").strip()
+        if caller and caller == str(r.get("destination_number") or "").strip():
+            return False
     try:
         if int(r.get("is_missed") or 0) != 1:
             return False
@@ -197,6 +209,21 @@ def missed_alert_decision(before, after):
         return None
     if is_person_missed_call(before):
         return None
+    if str(after.get("direction") or "") == "Local":
+        # MCM_MISSED_ALERT_LOCAL_V1: no outside number was dialled, and the
+        # caller is a colleague whose name the account already knows.
+        caller = str(after.get("caller_id_number") or "").replace("_web", "").strip()
+        return {
+            "company_uuid": str(after.get("accountcode") or ""),
+            "call_uuid": str(after.get("xml_cdr_uuid") or ""),
+            "extension": person_extension(after) or "",
+            "from": caller,
+            "from_name": "",
+            "did": "",
+            "time": str(after.get("start_stamp") or ""),
+            "hangup_cause": str(after.get("hangup_cause") or ""),
+            "_local": True,
+        }
     return {
         "company_uuid": str(after.get("accountcode") or ""),
         "call_uuid": str(after.get("xml_cdr_uuid") or ""),
@@ -222,6 +249,8 @@ def missed_call_alert(env, before, after):
     if not secret:
         print(f"{tag} skipped, PRIVATE_CALL_SECRET is not in the env file")
         return
+    if body.pop("_local", False):
+        body["from_name"] = colleague_name(env, body["company_uuid"], body["from"])
     try:
         data = json.dumps(body).encode("utf-8")
         req = urllib.request.Request(MISSED_ALERT_URL, data=data, method="POST")
@@ -232,6 +261,38 @@ def missed_call_alert(env, before, after):
         print(f"{tag} posted, {answer[:200]}")
     except Exception as exc:  # a lost alert is one line, never a lost row
         print(f"{tag} not delivered ({exc})")
+
+def colleague_name(env, company_uuid, extension):
+    """MCM_MISSED_ALERT_LOCAL_V1: the caller's name, from their extension.
+    Blank when it cannot be read - the alert then names the extension alone."""
+    if not company_uuid or not re.match(r"^\d{2,7}$", str(extension or "")):
+        return ""
+    conn = None
+    try:
+        conn = connect(env)
+        with conn.cursor() as cur:
+            cur.execute(
+                "select first_name, last_name from users"
+                " where company_uuid = %s and extension = %s and deleted_at is null limit 1",
+                (company_uuid, extension),
+            )
+            row = cur.fetchone()
+        if not row:
+            return ""
+        if isinstance(row, dict):
+            first, last = row.get("first_name"), row.get("last_name")
+        else:
+            first, last = row[0], row[1]
+        return f"{first or ''} {last or ''}".strip()[:60]
+    except Exception:
+        return ""
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
 
 # Signaling IPs of carriers this platform actually uses. A leg touching one of
 # these on either side is the carrier-facing leg of the pair. Extend this set
@@ -1744,6 +1805,10 @@ def main():
                                 push_call_update(db, partner_row["id"],
                                                   {**merged, "xml_cdr_uuid": row["_correlation_uuid"],
                                                    "b_leg_uuid": row["xml_cdr_uuid"]})
+                                # MCM_MISSED_ALERT_LOCAL_V1: the merge is what says a
+                                # colleague's call went unanswered; the stored row is the before.
+                                missed_call_alert(env, partner_row,
+                                                  {**partner_row, **merged, "xml_cdr_uuid": row["_correlation_uuid"]})
                         stats["internal"] += 1
                         continue
 
