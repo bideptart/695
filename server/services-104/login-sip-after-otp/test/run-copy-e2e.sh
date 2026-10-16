@@ -15,7 +15,8 @@
 set -uo pipefail
 UNPATCHED="$(cd "${1:?usage: run-copy-e2e.sh <unpatched dist> <patched dist> [backup dir]}" && pwd)"
 PATCHED="$(cd "${2:?usage: run-copy-e2e.sh <unpatched dist> <patched dist> [backup dir]}" && pwd)"
-BACKUP="${3:-$(ls -1d /root/backups/695-* 2>/dev/null | sort | tail -1)}"
+# Newest backup FOLDER that holds a MySQL dump (skips e.g. the 695-git-*.bundle file).
+BACKUP="${3:-$(for d in $(ls -1d /root/backups/695-*/ 2>/dev/null | sort); do [ -f "${d}mysql-all.sql.gz" ] && echo "${d%/}"; done | tail -1)}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LIVE="${DEFAULT_API_DIR:-/var/www/prod/default-api}"
 NODE_IMAGE="${LOGINOTP_NODE_IMAGE:-mcr.microsoft.com/playwright:v1.55.0-noble}"
