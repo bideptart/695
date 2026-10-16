@@ -3,9 +3,8 @@ import { useQuery } from '@tanstack/react-query';
 import moment from 'moment';
 import { Link } from 'react-router-dom';
 import { EmptyState } from '../kit/ui';
-import { useAnalyticsCapabilities } from '../capabilities';
 import { useAnalyticsRange } from '../kit/range';
-import { captainReport } from '@/services/api/analytics-api';
+import { captainCapabilities, captainReport } from '@/services/api/analytics-api';
 import { CAPTAIN_API_BASE, captainFetch } from '@/lib/captain-api';
 
 /* What Analytics can read from captain-api today, without a server report.
@@ -224,12 +223,50 @@ export const useCaptainTools = (assistants: CaptainAssistant[]) =>
     },
   });
 
-/** The Captain report the server will offer; nothing is read until the capability is on. */
-export const useCaptainReport = <T,>(capability: string, name: Parameters<typeof captainReport>[0]) => {
-  const caps = useAnalyticsCapabilities();
+export type CaptainCapability = 'captain-reports' | 'captain-knowledge' | 'captain-tools' | 'captain-guardrails' | 'captain-copilot';
+
+/**
+ * Which Captain reports captain-api itself says it has. Asked of captain-api,
+ * not the main API: the reports are counted there, and they arrive with its
+ * own server kit. Before that kit is installed the call answers 404 and every
+ * report reads as off, so the pages keep their honest fallbacks.
+ */
+export const useCaptainCapabilities = () => {
+  const { data, isFetched } = useQuery({
+    queryKey: ['captainReportCapabilities'],
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+    queryFn: async () => {
+      try {
+        return await captainCapabilities();
+      } catch {
+        return {} as Record<string, unknown>;
+      }
+    },
+  });
+  const map = data || {};
+  return {
+    ready: isFetched,
+    has: (key: CaptainCapability) => map[key] === true,
+    /** When the server began counting the logged reports (knowledge, tools, Copilot). */
+    installedAt: typeof map.installed_at === 'string' ? (map.installed_at as string) : null,
+  };
+};
+
+/** "Counted since 16 Oct 2026": the logged reports have nothing from before the kit was installed. */
+export const sinceLabel = (iso: string | null | undefined) =>
+  iso && moment(iso).isValid() ? `Counted since ${moment(iso).format('D MMM YYYY')}` : 'Counted since the report was installed';
+
+/** The Captain report the server offers; nothing is read until captain-api says it has it. */
+export const useCaptainReport = <T,>(
+  capability: CaptainCapability,
+  name: Parameters<typeof captainReport>[0],
+  extra: Record<string, unknown> = {},
+) => {
+  const caps = useCaptainCapabilities();
   const range = useAnalyticsRange();
   const on = caps.has(capability);
-  const body = { ...range.body, interval: range.interval };
+  const body = { ...range.body, ...extra };
   const q = useQuery({
     queryKey: ['analyticsCaptainReport', name, body],
     enabled: on,
@@ -240,7 +277,7 @@ export const useCaptainReport = <T,>(capability: string, name: Parameters<typeof
       return (json?.data ?? json) as T;
     },
   });
-  return { on, ready: caps.ready, data: q.data as T | undefined, isPending: on && q.isPending, isError: q.isError };
+  return { on, ready: caps.ready, installedAt: caps.installedAt, data: q.data as T | undefined, isPending: on && q.isPending, isError: q.isError };
 };
 
 export const Loading = () => <div className="ab-empty-note">Loading…</div>;

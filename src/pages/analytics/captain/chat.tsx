@@ -4,42 +4,61 @@ import { HBars, StackBars } from '../kit/charts';
 import { fmtN, fmtP, pct } from '../kit/format';
 import { useAnalyticsRange } from '../kit/range';
 import { EmptyState, FilterBar, Kpis, PageHead, Panel, Pill } from '../kit/ui';
-import { Loading, inRange, useCaptainConversations, useCaptainReport } from '../data/captain-data';
+import { Loading, inRange, sinceLabel, useCaptainConversations, useCaptainReport } from '../data/captain-data';
+
+interface ChatFigures {
+  conversations: number;
+  ai_only: number;
+  handed: number;
+  handed_by_ai: number;
+  taken_over: number;
+  resolved: number;
+  open: number;
+  median_seconds: number | null;
+}
 
 interface ServerChat {
-  chats: number;
-  solved: number;
-  handed: number;
-  first_answer_seconds: number | null;
-  no_message: number | null;
-  by_channel: { channel: string; chats: number; solved: number; handed: number }[];
+  totals: ChatFigures;
+  ai_reply_time: { replies: number; avg_seconds: number | null; median_seconds: number | null; since: string | null } | null;
+  by_inbox: (ChatFigures & { inbox: string })[];
   pages: { page: string; count: number }[];
+  by_day: { day: string; chats: number; ai_only: number; handed: number }[];
 }
 
 const ServerView = ({ data }: { data: ServerChat }) => {
-  const channels = Array.isArray(data.by_channel) ? data.by_channel : [];
+  const t = data.totals;
+  const inboxes = Array.isArray(data.by_inbox) ? data.by_inbox : [];
   const pages = Array.isArray(data.pages) ? data.pages : [];
+  const days = (Array.isArray(data.by_day) ? data.by_day : []).map((d) => ({ ...d, label: moment(d.day).format('D MMM') }));
+  const reply = data.ai_reply_time;
   return (
     <>
       <Kpis
         items={[
-          { label: 'AI chats', value: fmtN(data.chats) },
-          { label: 'Solved by AI', value: fmtP(pct(data.solved, data.chats)) },
-          { label: 'Handed to a person', value: fmtN(data.handed) },
-          { label: 'First answer', value: data.first_answer_seconds == null ? 'Not measured' : `${data.first_answer_seconds.toFixed(0)} s` },
-          { label: 'Widget opened, no message', value: data.no_message == null ? 'Not measured' : fmtN(data.no_message) },
+          { label: 'Chats', value: fmtN(t.conversations), sub: 'started in this range' },
+          { label: 'Answered by AI only', value: fmtP(pct(t.ai_only, t.conversations), 0, 'No chats'), sub: `${fmtN(t.ai_only)} chats` },
+          { label: 'Handed to a person', value: fmtN(t.handed), sub: `${fmtN(t.handed_by_ai)} by the AI, ${fmtN(t.taken_over)} taken over` },
+          { label: 'Still open', value: fmtN(t.open), sub: `${fmtN(t.resolved)} marked resolved`, tone: t.open ? 'warn' : '' },
+          {
+            label: 'AI reply time',
+            value: reply && reply.median_seconds != null ? `${reply.median_seconds.toFixed(1)} s` : 'Not measured yet',
+            sub: reply ? `median of ${fmtN(reply.replies)} replies · ${sinceLabel(reply.since).replace(/^C/, 'c')}` : 'waits for the reply log',
+          },
         ]}
       />
+      <Panel title="Chats per day">
+        <StackBars data={days} keys={[{ key: 'ai_only', label: 'Answered by AI only' }, { key: 'handed', label: 'Handed to a person' }]} />
+      </Panel>
       <div className="ab-cols2">
-        <Panel title="By channel" flush>
+        <Panel title="By inbox" flush>
           <div className="ab-tw">
             <table className="ab-table">
               <thead>
-                <tr><th>Channel</th><th className="n">Chats</th><th className="n">Solved by AI</th><th className="n">Handed over</th></tr>
+                <tr><th>Inbox</th><th className="n">Chats</th><th className="n">AI only</th><th className="n">Handed over</th><th className="n">Open</th></tr>
               </thead>
               <tbody>
-                {channels.map((c) => (
-                  <tr key={c.channel}><td><b>{c.channel}</b></td><td className="n">{fmtN(c.chats)}</td><td className="n">{fmtN(c.solved)}</td><td className="n">{fmtN(c.handed)}</td></tr>
+                {inboxes.map((c) => (
+                  <tr key={c.inbox}><td><b>{c.inbox}</b></td><td className="n">{fmtN(c.conversations)}</td><td className="n">{fmtN(c.ai_only)}</td><td className="n">{fmtN(c.handed)}</td><td className="n">{fmtN(c.open)}</td></tr>
                 ))}
               </tbody>
             </table>
@@ -49,6 +68,10 @@ const ServerView = ({ data }: { data: ServerChat }) => {
           {pages.length ? <HBars items={pages.map((p) => ({ label: p.page, value: p.count }))} /> : <EmptyState title="No page data in this range" />}
         </Panel>
       </div>
+      <p className="ab-small ab-muted" style={{ margin: 0 }}>
+        Every chat started in this range is counted. Answered by AI only means the assistant replied and no person stepped in. AI reply time is
+        how long the assistant took to write each reply; it is logged from the day the Captain report was installed.
+      </p>
     </>
   );
 };
@@ -59,7 +82,7 @@ const STATUS_LABEL: Record<string, string> = { open: 'Open', pending: 'Pending',
 const AiChatPage = () => {
   const range = useAnalyticsRange();
   const report = useCaptainReport<ServerChat>('captain-reports', 'chat');
-  const { data, isPending } = useCaptainConversations(true);
+  const { data, isPending } = useCaptainConversations(report.ready && !report.on);
 
   const view = useMemo(() => {
     const rows = (data?.rows || []).filter((c) => inRange(c.created_at, range.value.from, range.value.to));
@@ -91,7 +114,9 @@ const AiChatPage = () => {
   }, [data, range.value.from, range.value.to]);
 
   let body;
-  if (report.on) {
+  if (!report.ready) {
+    body = <Loading />;
+  } else if (report.on) {
     body = report.isPending ? <Loading /> : report.isError || !report.data ? <EmptyState title="Could not load this report">Try again in a moment.</EmptyState> : <ServerView data={report.data} />;
   } else if (isPending) {
     body = <Loading />;
