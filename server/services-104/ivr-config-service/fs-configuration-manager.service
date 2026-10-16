@@ -1,0 +1,51 @@
+# Installed by server/services-104/apply-ivr-config-service.sh (marker MCM_IVR_CONFIG_SERVICE_V1).
+# Serves ivr.conf to FreeSWITCH (mod_xml_curl -> callcenter-config-shim :9002 -> here).
+[Unit]
+Description=FreeSWITCH configuration service (IVR menus) on 127.0.0.1:9012
+Documentation=https://github.com/bideptart/695/blob/fix/ivr-config-service/docs/IVR-FIX.md
+After=network-online.target mysql.service
+Wants=network-online.target
+# Keep retrying for ever: a database restart must not leave IVRs dead until someone notices.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/fs-configuration-manager
+# .env holds the database and media credentials (mode 600). service.env holds
+# the non-secret settings this kit owns; it is read second, so it wins.
+EnvironmentFile=/opt/fs-configuration-manager/.env
+EnvironmentFile=/opt/fs-configuration-manager/service.env
+ExecStart=/opt/fs-configuration-manager/fs-configuration-manager
+Restart=always
+RestartSec=2
+TimeoutStopSec=10
+
+# Sandbox. The only place it may write is the prompt cache the switch reads.
+# CAP_DAC_OVERRIDE is kept because that folder is owned by a uid that has no
+# account on this host; every other capability is dropped.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/etc/freeswitch/sounds/ivr
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=CAP_DAC_OVERRIDE
+AmbientCapabilities=
+SystemCallArchitectures=native
+MemoryMax=512M
+TasksMax=256
+LimitNOFILE=4096
+
+[Install]
+WantedBy=multi-user.target

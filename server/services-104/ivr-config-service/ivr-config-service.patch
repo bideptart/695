@@ -1,0 +1,1261 @@
+diff -ruN '--exclude=build_api.sh' src.orig/internal/datastore/datastore.go b/internal/datastore/datastore.go
+--- a/internal/datastore/datastore.go	2026-10-16 07:00:51.672663807 +0000
++++ b/internal/datastore/datastore.go	2026-10-16 07:28:22.933759685 +0000
+@@ -29,6 +29,16 @@
+ 	Options           []Options `db:"ivr_actions" json:"ivr_actions"`
+ 	IVRMenuOptions    []IVRMenuOptions
+ 	Setting           Setting
++
++	// What the ivr.conf template renders. Filled by the IVR builder from
++	// Setting.Media once each prompt has been resolved to a file the switch
++	// can open (or to a stock prompt when it cannot).
++	//   GreetLong    first pass: welcome (if any) then the menu prompt
++	//   GreetShort   every repeat: the menu prompt alone
++	GreetLong    string
++	GreetShort   string
++	InvalidSound string
++	ExitSound    string
+ }
+ 
+ type Setting struct {
+diff -ruN '--exclude=build_api.sh' src.orig/internal/datastore/mysql/ivr.go b/internal/datastore/mysql/ivr.go
+--- a/internal/datastore/mysql/ivr.go	2026-10-16 07:00:51.672663807 +0000
++++ b/internal/datastore/mysql/ivr.go	2026-10-16 07:28:22.933759685 +0000
+@@ -5,17 +5,52 @@
+ 	"encoding/json"
+ 	"errors"
+ 	"fmt"
++	"regexp"
+ 	"strings"
+ 
+ 	"bitbucket.org/capanicus/ucaas-configuration-manager/internal/datastore"
+ 	"go.uber.org/zap"
+ )
+ 
++// A tenant schema name is mcm_<label>, where <label> is the first part of the
++// tenant's SIP domain. Both pieces arrive from the switch, so neither is trusted:
++// the schema name is checked against this pattern before it is put into the
++// query (identifiers cannot be bound as parameters), and the menu id is bound.
++var (
++	tenantLabelPattern = regexp.MustCompile(`^[A-Za-z0-9_]{1,48}$`)
++	menuIDPattern      = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
++)
++
++const baseDomainSuffix = ".mycountrymobile.com"
++
++// TenantSchema returns the tenant schema for a SIP domain, or "" when the domain
++// is not one this platform issues.
++func TenantSchema(domain string) string {
++	domain = strings.TrimSpace(domain)
++	if !strings.HasSuffix(domain, baseDomainSuffix) {
++		return ""
++	}
++	label := strings.TrimSuffix(domain, baseDomainSuffix)
++	if !tenantLabelPattern.MatchString(label) {
++		return ""
++	}
++	return "mcm_" + label
++}
++
++// errNoMenu is returned when the menu id is not in the tenant's ivrs table.
++var errNoMenu = errors.New("no such ivr")
++
+ func (d DS) ivrsLookup(uuid string, domain string) (datastore.IVR, error) {
+ 	i := datastore.IVR{}
+-	dbName := "mcm_" + strings.TrimSuffix(domain, ".mycountrymobile.com")
+-	q := fmt.Sprintf("select `uuid`, `name`, `created_by`, `settings` , `ivr_option`, 5*1000 as timeout, 3,  4, `generic_keys` from `%s`.ivrs where uuid = '%s'", dbName, uuid)
+-	r1, err := d.db.Query(q)
++	dbName := TenantSchema(domain)
++	if dbName == "" {
++		return i, fmt.Errorf("refusing domain %q: not a tenant domain", domain)
++	}
++	if !menuIDPattern.MatchString(uuid) {
++		return i, fmt.Errorf("refusing menu id: unexpected characters")
++	}
++	q := fmt.Sprintf("select `uuid`, `name`, `created_by`, `settings` , `ivr_option`, 5*1000 as timeout, 3,  4, `generic_keys` from `%s`.ivrs where uuid = ? limit 1", dbName)
++	r1, err := d.db.Query(q, uuid)
+ 	if err != nil {
+ 		d.logger.Error("cannot query ivr", zap.Error(err))
+ 		return i, err
+@@ -24,10 +59,21 @@
+ 	var data []byte
+ 	var genericKeys []byte
+ 	var setting []byte
++	found := false
+ 	for r1.Next() {
+-		if err := r1.Scan(&i.Uuid, &i.Name, &i.UserUuid, &setting, &data, &i.Timeout, &i.MaxTimeouts, &i.MaxFailures, &genericKeys); err != nil {
++		var name, createdBy sql.NullString
++		if err := r1.Scan(&i.Uuid, &name, &createdBy, &setting, &data, &i.Timeout, &i.MaxTimeouts, &i.MaxFailures, &genericKeys); err != nil {
+ 			return i, err
+ 		}
++		i.Name = name.String
++		i.UserUuid = createdBy.String
++		found = true
++	}
++	if err := r1.Err(); err != nil {
++		return i, err
++	}
++	if !found {
++		return i, errNoMenu
+ 	}
+ 
+ 	if genericKeys != nil {
+@@ -53,12 +99,20 @@
+ 	return i, nil
+ }
+ 
++// IvrsLookup answers false when the menu does not exist or cannot be read.
++//
++// It used to answer true in every case, so an unknown or mistyped menu id was
++// rendered as a menu with no name and no prompts. FreeSWITCH then failed to
++// find the menu it asked for anyway; "not found" says the same thing honestly.
+ func (d DS) IvrsLookup(uuid string, domain string) (datastore.IVR, bool) {
+ 	i, err := d.ivrsLookup(uuid, domain)
+ 	if err != nil {
+-		if !errors.Is(err, sql.ErrNoRows) {
+-			d.logger.Error("no ivr data!!", zap.Error(err))
++		if errors.Is(err, errNoMenu) {
++			d.logger.Info("ivr not found", zap.String("menu", uuid), zap.String("domain", domain))
++		} else {
++			d.logger.Error("ivr lookup failed", zap.String("menu", uuid), zap.String("domain", domain), zap.Error(err))
+ 		}
++		return datastore.IVR{}, false
+ 	}
+ 	return i, true
+ }
+diff -ruN '--exclude=build_api.sh' src.orig/internal/datastore/mysql/ivr_test.go b/internal/datastore/mysql/ivr_test.go
+--- a/internal/datastore/mysql/ivr_test.go	1970-01-01 00:00:00.000000000 +0000
++++ b/internal/datastore/mysql/ivr_test.go	2026-10-16 07:28:22.933759685 +0000
+@@ -0,0 +1,30 @@
++package mysql
++
++import "testing"
++
++func TestTenantSchema(t *testing.T) {
++	cases := map[string]string{
++		"1789462060143.mycountrymobile.com":           "mcm_1789462060143",
++		"ACME.mycountrymobile.com":                    "mcm_ACME",
++		"x`; drop database y; --.mycountrymobile.com": "",
++		"1789462060143.example.com":                   "",
++		".mycountrymobile.com":                        "",
++		"a.b.mycountrymobile.com":                     "",
++		"":                                            "",
++	}
++	for in, want := range cases {
++		if got := TenantSchema(in); got != want {
++			t.Errorf("TenantSchema(%q) = %q, want %q", in, got, want)
++		}
++	}
++	for _, id := range []string{"fc641260-b113-4455-86ad-319d1bd2195e"} {
++		if !menuIDPattern.MatchString(id) {
++			t.Errorf("menu id %q refused", id)
++		}
++	}
++	for _, id := range []string{"x' or '1'='1", "a b", ""} {
++		if menuIDPattern.MatchString(id) {
++			t.Errorf("menu id %q accepted", id)
++		}
++	}
++}
+diff -ruN '--exclude=build_api.sh' src.orig/internal/freeswitch/xmlcurl/configuration/common/httpapi.go b/internal/freeswitch/xmlcurl/configuration/common/httpapi.go
+--- a/internal/freeswitch/xmlcurl/configuration/common/httpapi.go	2026-10-16 07:00:51.671663815 +0000
++++ b/internal/freeswitch/xmlcurl/configuration/common/httpapi.go	2026-10-16 07:28:22.933759685 +0000
+@@ -4,13 +4,18 @@
+ package common
+ 
+ import (
++	"context"
+ 	"fmt"
+ 	"io"
+ 	"net/http"
++	"net/url"
+ 	"os"
+ 	"os/exec"
+ 	"path/filepath"
++	"regexp"
+ 	"strings"
++	"sync"
++	"time"
+ 
+ 	"go.uber.org/zap"
+ )
+@@ -20,10 +25,56 @@
+ 	// the one directory this service and the FreeSWITCH container both see; the
+ 	// previous value, /var/lib/freeswitch/sounds, existed only on the host, so
+ 	// every download succeeded and every playback failed.
+-	freeSwitchSoundsPath  = "/etc/freeswitch/sounds/ivr"
++	//
++	// IVR_SOUNDS_DIR overrides it. The live service leaves it unset; a test copy
++	// points it at a scratch folder so a rehearsal never writes into the switch.
++	defaultSoundsPath     = "/etc/freeswitch/sounds/ivr"
+ 	freeSwitchMediaSuffix = ".fs.wav"
++
++	// The whole fetch of one prompt (media API, then conversion) happens while
++	// FreeSWITCH waits for ivr.conf. The shim in front gives up after 5 s and
++	// FreeSWITCH after 10 s, and a menu can have three prompts, so each fetch is
++	// held to 1.5 s (a normal one takes 0.1-0.3 s). A prompt that is not in by
++	// then is finished in the background and cached for the next call.
++	mediaFetchTimeout  = 1500 * time.Millisecond
++	mediaConvertTimout = 4 * time.Second
++
++	// The platform's own stock recordings live here in the bucket, not under the
++	// tenant. Menus that chose a stock prompt name it by its bare file name.
++	stockOwner = "default"
++	stockType  = "recording"
++)
++
++// A media file name as the platform issues it: <uuid>.<ext> for uploads,
++// mcm-default-*.mp3 for stock. Anything else - a slash, "..", a space - is not a
++// file this service will fetch or write, because the name becomes part of a URL
++// and of a path on the switch.
++var (
++	safeFileName  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
++	safeOwnerName = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
++	mediaClient   = &http.Client{Timeout: mediaFetchTimeout}
++
++	// A prompt the media API was too slow to hand over inside the call-path
++	// budget is finished in the background with a generous timeout, once per
++	// file at a time, so the next call finds it cached instead of timing out
++	// the same way.
++	backgroundClient  = &http.Client{Timeout: 60 * time.Second}
++	backgroundFetches sync.Map
+ )
+ 
++// SoundsPath is where prompts are cached for the switch.
++func SoundsPath() string {
++	if p := strings.TrimSpace(os.Getenv("IVR_SOUNDS_DIR")); p != "" {
++		return p
++	}
++	return defaultSoundsPath
++}
++
++// SafeMediaName reports whether a stored media name can be fetched and cached.
++func SafeMediaName(name string) bool {
++	return safeFileName.MatchString(name) && !strings.Contains(name, "..")
++}
++
+ // HTTPAPIConfig holds the configuration for HTTP API operations.
+ // This struct can be embedded in other packages that need HTTP API functionality.
+ type HTTPAPIConfig struct {
+@@ -31,102 +82,146 @@
+ 	HTTPMediaAPIAddr    string // Media API address for media file URLs
+ }
+ 
+-// MakeMediaURL constructs a complete media URL by combining the HTTP media API address
+-// with the company UUID and filename. This creates a proper URL path for accessing
+-// company-specific media files like IVR prompts, call center greetings, and audio files.
+-// It downloads the media file if it doesn't exist locally and returns the local file path.
+-// Parameters:
+-//   - config: HTTPAPIConfig containing the media API address
+-//   - logger: zap logger for logging operations
+-//   - parentUuid: the company/parent UUID for namespacing
+-//   - filename: the media filename to access
+-//
+-// Returns the local file path to the media file.
+-
+-func downloadMediaFile(config HTTPAPIConfig, logger *zap.Logger, companyUuid string, mediaFilename string, soundsBasePath string) (string, error) {
+-	companyUuid = strings.TrimSpace(companyUuid)
+-	mediaFilename = strings.TrimSpace(mediaFilename)
+-	if companyUuid == "" || mediaFilename == "" {
+-		return "", fmt.Errorf("company uuid and media filename are required")
+-	}
+-
+-	// Construct the API URL
+-	apiURL := fmt.Sprintf("%s/direct/%s/greeting/%s", config.HTTPMediaAPIAddr, companyUuid, mediaFilename)
+-
+-	// Create directory path: /var/lib/freeswitch/sounds/companyuuid/
+-	dirPath := filepath.Join(soundsBasePath, companyUuid)
+-	if err := os.MkdirAll(dirPath, 0755); err != nil {
+-		logger.Error("failed to create directory", zap.String("path", dirPath), zap.Error(err))
+-		return "", err
+-	}
+-
+-	// Full file path
+-	filePath := filepath.Join(dirPath, mediaFilename)
++// fetchFromMediaAPI downloads owner/type/file from the media API into filePath.
++// It returns the HTTP status (0 when the request never got an answer).
++func fetchFromMediaAPI(config HTTPAPIConfig, logger *zap.Logger, owner, mediaType, mediaFilename, filePath string) (int, error) {
++	return fetchWith(mediaClient, config, logger, owner, mediaType, mediaFilename, filePath)
++}
+ 
+-	// Check if file already exists
+-	if _, err := os.Stat(filePath); err == nil {
+-		logger.Debug("media file already exists", zap.String("path", filePath))
+-		return filePath, nil
+-	}
++func fetchWith(client *http.Client, config HTTPAPIConfig, logger *zap.Logger, owner, mediaType, mediaFilename, filePath string) (int, error) {
++	apiURL := fmt.Sprintf("%s/direct/%s/%s/%s", config.HTTPMediaAPIAddr,
++		url.PathEscape(owner), url.PathEscape(mediaType), url.PathEscape(mediaFilename))
+ 
+-	// Download the file
+ 	// The media API no longer serves greetings to anonymous callers, and it
+ 	// should not. This service is the switch, and the switch already proves who
+ 	// it is elsewhere with the internal secret as a bearer token (the same one
+ 	// upload_recording.lua sends). Send it here too.
+ 	req, err := http.NewRequest(http.MethodGet, apiURL, nil)
+ 	if err != nil {
+-		logger.Error("failed to build media request", zap.String("url", apiURL), zap.Error(err))
+-		return "", err
++		return 0, err
+ 	}
+ 	if secret := strings.TrimSpace(os.Getenv("PRIVATE_CALL_SECRET")); secret != "" {
+ 		req.Header.Set("Authorization", "Bearer "+secret)
+ 	} else {
+ 		logger.Warn("PRIVATE_CALL_SECRET is not set; the media API will refuse this download")
+ 	}
+-	resp, err := http.DefaultClient.Do(req)
++	resp, err := client.Do(req)
+ 	if err != nil {
+-		logger.Error("failed to download media file", zap.String("url", apiURL), zap.Error(err))
+-		return "", err
++		return 0, err
+ 	}
+ 	defer resp.Body.Close()
+-
+ 	if resp.StatusCode != http.StatusOK {
+-		logger.Error("bad response from media API", zap.String("url", apiURL), zap.Int("status", resp.StatusCode))
+-		return "", fmt.Errorf("bad response: %d", resp.StatusCode)
++		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
++		return resp.StatusCode, fmt.Errorf("bad response: %d", resp.StatusCode)
+ 	}
+ 
+-	// Create the file
+-	tmpPath := filePath + ".download"
+-	outFile, err := os.Create(tmpPath)
++	// A unique temporary name in the same folder, then an atomic rename: two
++	// calls fetching the same prompt at once cannot interleave their bytes, and
++	// a fetch cut short cannot leave a truncated file that every later call plays.
++	tmp, err := os.CreateTemp(filepath.Dir(filePath), "."+filepath.Base(filePath)+".*.download")
+ 	if err != nil {
+-		logger.Error("failed to create file", zap.String("path", tmpPath), zap.Error(err))
+-		return "", err
++		return resp.StatusCode, err
+ 	}
+-
+-	// Write the response body to file
+-	_, err = io.Copy(outFile, resp.Body)
+-	if err != nil {
+-		_ = outFile.Close()
+-		_ = os.Remove(tmpPath)
+-		logger.Error("failed to write file", zap.String("path", tmpPath), zap.Error(err))
+-		return "", err
++	tmpPath := tmp.Name()
++	n, err := io.Copy(tmp, resp.Body)
++	if cerr := tmp.Close(); err == nil {
++		err = cerr
+ 	}
+-	if err := outFile.Close(); err != nil {
++	if err == nil && n == 0 {
++		err = fmt.Errorf("empty body")
++	}
++	if err != nil {
+ 		_ = os.Remove(tmpPath)
+-		logger.Error("failed to close file", zap.String("path", tmpPath), zap.Error(err))
+-		return "", err
++		return resp.StatusCode, err
+ 	}
++	_ = os.Chmod(tmpPath, 0644)
+ 	if err := os.Rename(tmpPath, filePath); err != nil {
+ 		_ = os.Remove(tmpPath)
+-		logger.Error("failed to move media file", zap.String("path", filePath), zap.Error(err))
++		return resp.StatusCode, err
++	}
++	return resp.StatusCode, nil
++}
++
++// downloadMediaFile makes sure <sounds>/<company>/<file> exists locally and
++// returns its path. A company's own upload is looked for first; when the media
++// API has no such file for the company, the platform's stock folder is tried,
++// because a menu that chose a stock prompt stores only its bare name.
++func downloadMediaFile(config HTTPAPIConfig, logger *zap.Logger, companyUuid string, mediaFilename string, soundsBasePath string) (string, error) {
++	companyUuid = strings.TrimSpace(companyUuid)
++	mediaFilename = strings.TrimSpace(mediaFilename)
++	if companyUuid == "" || mediaFilename == "" {
++		return "", fmt.Errorf("company uuid and media filename are required")
++	}
++	if !safeOwnerName.MatchString(companyUuid) {
++		return "", fmt.Errorf("refusing company id with unexpected characters")
++	}
++	if !SafeMediaName(mediaFilename) {
++		return "", fmt.Errorf("refusing media name with unexpected characters")
++	}
++
++	dirPath := filepath.Join(soundsBasePath, companyUuid)
++	if err := os.MkdirAll(dirPath, 0755); err != nil {
++		logger.Error("failed to create directory", zap.String("path", dirPath), zap.Error(err))
+ 		return "", err
+ 	}
++	filePath := filepath.Join(dirPath, mediaFilename)
++
++	if st, err := os.Stat(filePath); err == nil && st.Size() > 0 {
++		logger.Debug("media file already exists", zap.String("path", filePath))
++		return filePath, nil
++	}
+ 
++	status, err := fetchFromMediaAPI(config, logger, companyUuid, "greeting", mediaFilename, filePath)
++	if err != nil && (status == http.StatusNotFound || status == http.StatusUnprocessableEntity) {
++		status, err = fetchFromMediaAPI(config, logger, stockOwner, stockType, mediaFilename, filePath)
++		if err == nil {
++			logger.Info("media file taken from the stock recordings", zap.String("company", companyUuid), zap.String("media", mediaFilename))
++		}
++	}
++	if err != nil {
++		logger.Error("failed to download media file", zap.String("company", companyUuid), zap.String("media", mediaFilename), zap.Int("status", status), zap.Error(err))
++		if status == 0 {
++			// No answer in time (or no answer at all): finish it off the call path.
++			finishInBackground(config, logger, companyUuid, mediaFilename, filePath)
++		}
++		return "", err
++	}
+ 	logger.Info("media file downloaded successfully", zap.String("path", filePath))
+ 	return filePath, nil
+ }
+ 
++func finishInBackground(config HTTPAPIConfig, logger *zap.Logger, companyUuid, mediaFilename, filePath string) {
++	if _, busy := backgroundFetches.LoadOrStore(filePath, true); busy {
++		return
++	}
++	go func() {
++		defer backgroundFetches.Delete(filePath)
++		status, err := fetchWith(backgroundClient, config, logger, companyUuid, "greeting", mediaFilename, filePath)
++		if err != nil && (status == http.StatusNotFound || status == http.StatusUnprocessableEntity) {
++			status, err = fetchWith(backgroundClient, config, logger, stockOwner, stockType, mediaFilename, filePath)
++		}
++		if err != nil {
++			logger.Warn("background media fetch failed", zap.String("company", companyUuid), zap.String("media", mediaFilename), zap.Int("status", status), zap.Error(err))
++			return
++		}
++		logger.Info("media file downloaded in the background; the next call will play it", zap.String("path", filePath))
++		// Convert now as well, so the next call does not pay for it. Without
++		// ffmpeg this fails quietly and the original is used, as on the call path.
++		_ = convertMediaForFreeSwitch(filePath, freeSwitchMediaPath(filePath))
++	}()
++}
++
++// playableAsIs reports whether FreeSWITCH can open a file without conversion on
++// this switch: mp3 through mod_shout, wav through mod_sndfile. Other uploads
++// (m4a, ogg, webm, aac, flac) need ffmpeg.
++func playableAsIs(path string) bool {
++	switch strings.ToLower(filepath.Ext(path)) {
++	case ".mp3", ".wav":
++		return true
++	}
++	return false
++}
++
+ func ensureFreeSwitchMediaFile(config HTTPAPIConfig, logger *zap.Logger, companyUuid string, mediaFilename string, soundsBasePath string) (string, error) {
+ 	originalPath, err := downloadMediaFile(config, logger, companyUuid, mediaFilename, soundsBasePath)
+ 	if err != nil {
+@@ -134,12 +229,21 @@
+ 	}
+ 
+ 	convertedPath := freeSwitchMediaPath(originalPath)
+-	if _, err := os.Stat(convertedPath); err == nil {
++	if st, err := os.Stat(convertedPath); err == nil && st.Size() > 0 {
+ 		logger.Debug("converted media file already exists", zap.String("path", convertedPath))
+ 		return convertedPath, nil
+ 	}
+ 
+ 	if err := convertMediaForFreeSwitch(originalPath, convertedPath); err != nil {
++		// Without a conversion the original is still the right answer when the
++		// switch can play it. Returning nothing here used to silence the prompt.
++		if playableAsIs(originalPath) {
++			logger.Warn("media conversion failed, the original file is used as it is",
++				zap.String("path", originalPath), zap.Error(err))
++			return originalPath, nil
++		}
++		logger.Error("media conversion failed and the switch cannot play the original",
++			zap.String("path", originalPath), zap.Error(err))
+ 		return "", err
+ 	}
+ 
+@@ -152,17 +256,27 @@
+ }
+ 
+ func convertMediaForFreeSwitch(inputPath string, outputPath string) error {
+-	tmpPath := outputPath + ".convert"
+-	_ = os.Remove(tmpPath)
+-
+ 	ffmpegPath := strings.TrimSpace(os.Getenv("FFMPEG_PATH"))
+ 	if ffmpegPath == "" {
+ 		ffmpegPath = "ffmpeg"
+ 	}
++	if _, err := exec.LookPath(ffmpegPath); err != nil {
++		return fmt.Errorf("ffmpeg not available: %w", err)
++	}
+ 
+-	cmd := exec.Command(
++	tmp, err := os.CreateTemp(filepath.Dir(outputPath), "."+filepath.Base(outputPath)+".*.convert")
++	if err != nil {
++		return err
++	}
++	tmpPath := tmp.Name()
++	_ = tmp.Close()
++
++	ctx, cancel := context.WithTimeout(context.Background(), mediaConvertTimout)
++	defer cancel()
++	cmd := exec.CommandContext(ctx,
+ 		ffmpegPath,
+ 		"-y",
++		"-nostdin",
+ 		"-hide_banner",
+ 		"-loglevel", "error",
+ 		"-i", inputPath,
+@@ -178,6 +292,11 @@
+ 		_ = os.Remove(tmpPath)
+ 		return fmt.Errorf("ffmpeg media conversion failed: %w: %s", err, strings.TrimSpace(string(output)))
+ 	}
++	if st, err := os.Stat(tmpPath); err != nil || st.Size() <= 44 {
++		_ = os.Remove(tmpPath)
++		return fmt.Errorf("ffmpeg produced no audio")
++	}
++	_ = os.Chmod(tmpPath, 0644)
+ 	if err := os.Rename(tmpPath, outputPath); err != nil {
+ 		_ = os.Remove(tmpPath)
+ 		return err
+@@ -185,9 +304,10 @@
+ 	return nil
+ }
+ 
++// MakeMediaURL returns a local path the switch can play for a company's media
++// file, fetching and converting it once if need be, or "" when it cannot be had.
+ func MakeMediaURL(config HTTPAPIConfig, logger *zap.Logger, parentUuid string, filename string) string {
+-	// Download media file if not exists
+-	mediaPath, err := ensureFreeSwitchMediaFile(config, logger, parentUuid, filename, freeSwitchSoundsPath)
++	mediaPath, err := ensureFreeSwitchMediaFile(config, logger, parentUuid, filename, SoundsPath())
+ 	if err != nil {
+ 		logger.Error("failed to download media greeting", zap.String("company", parentUuid), zap.String("media", filename), zap.Error(err))
+ 		return ""
+@@ -197,22 +317,12 @@
+ 
+ // MakeExternalAPIURL constructs a complete external API URL by combining the HTTP external API address
+ // with the endpoint path. This creates a proper URL for accessing external API endpoints.
+-// Parameters:
+-//   - config: HTTPAPIConfig containing the external API address
+-//   - endpoint: the API endpoint path
+-//
+-// Returns the complete URL to the external API endpoint.
+ func MakeExternalAPIURL(config HTTPAPIConfig, endpoint string) string {
+ 	return fmt.Sprintf("%s%s", config.HTTPExternalAPIAddr, endpoint)
+ }
+ 
+-// UpdateMediaURLs updates media URLs in a media structure with the company UUID prefix.
+-// This is a generic helper function that can be used by both IVR and call center packages.
+-// Parameters:
+-//   - config: HTTPAPIConfig containing the media API address
+-//   - logger: zap logger for logging operations
+-//   - companyUUID: the company UUID for namespacing
+-//   - mediaURL: pointer to the media URL string to update
++// UpdateMediaURL replaces a stored media name with the local path the switch
++// can play, or with "" when the file cannot be had.
+ func UpdateMediaURL(config HTTPAPIConfig, logger *zap.Logger, companyUUID string, mediaURL *string) {
+ 	if *mediaURL != "" {
+ 		*mediaURL = MakeMediaURL(config, logger, companyUUID, *mediaURL)
+diff -ruN '--exclude=build_api.sh' src.orig/internal/freeswitch/xmlcurl/configuration/ivr/ivr.go b/internal/freeswitch/xmlcurl/configuration/ivr/ivr.go
+--- a/internal/freeswitch/xmlcurl/configuration/ivr/ivr.go	2026-10-16 07:00:51.671663815 +0000
++++ b/internal/freeswitch/xmlcurl/configuration/ivr/ivr.go	2026-10-16 07:28:22.933759685 +0000
+@@ -6,7 +6,6 @@
+ import (
+ 	"context"
+ 	"errors"
+-	"fmt"
+ 
+ 	"strconv"
+ 	"strings"
+@@ -59,24 +58,84 @@
+ 	return ivr, nil
+ }
+ 
+-// updateMediaUrls updates all media URLs in the IVR response with the company UUID prefix.
+-// This ensures that media files are properly referenced with the company-specific path.
++// Stock prompts, by absolute path so FreeSWITCH never has to guess a sound
++// prefix or a sample-rate folder. Both files ship with the switch.
++const (
++	StockInvalidSound = "/etc/freeswitch/sounds/en/us/callie/ivr/8000/ivr-that_was_an_invalid_entry.wav"
++	StockExitSound    = "/etc/freeswitch/sounds/en/us/callie/voicemail/8000/vm-goodbye.wav"
++	// The name older menus store for "use the stock invalid prompt".
++	legacyStockInvalid = "ivr/ivr-that_was_an_invalid_entry.wav"
++	// Played in place of a menu prompt that cannot be fetched. mod_ivr leaves a
++	// menu at once when it has nothing to play (goodbye, hang up), so an empty
++	// prompt turned a missing recording into a dead number. A short silence
++	// keeps the menu listening for keys instead.
++	NoPromptGreeting = "silence_stream://1500"
++)
++
++// updateMediaUrls resolves every prompt slot of the menu to a file the switch
++// can play, and fills the four fields the ivr.conf template renders.
++//
++//	welcome  played once, before the menu prompt, on the first pass only
++//	menu     the menu prompt; on its own on every repeat
++//	invalid  after a key that matches nothing; the stock prompt when unset
++//	exit     when the menu gives up; the stock goodbye when unset
++//
++// The welcome slot was saved by the portal but never rendered, so ten menus'
++// welcome recordings were never heard.
+ func (ivr Ivr) updateMediaUrls(ivrResponse *datastore.IVR, companyUuID string) {
+ 	config := common.HTTPAPIConfig{
+ 		HTTPExternalAPIAddr: ivr.httpExternalAPIAddr,
+ 		HTTPMediaAPIAddr:    ivr.httpMediaAPIAddr,
+ 	}
++	media := &ivrResponse.Setting.Media
+ 
+-	// Update all IVR media URLs using the common function
+-	common.UpdateMediaURL(config, ivr.logger, companyUuID, &ivrResponse.Setting.Media.Menu.Value)
+-	fmt.Printf("ivrResponse.Setting.Media.Invalid.Value: %v\n", ivrResponse.Setting.Media.Invalid.Value)
+-	if ivrResponse.Setting.Media.Invalid.Value == "" || ivrResponse.Setting.Media.Invalid.Value == "ivr/ivr-that_was_an_invalid_entry.wav" {
+-		ivrResponse.Setting.Media.Invalid.Value = "ivr/ivr-that_was_an_invalid_entry.wav"
+-	} else {
+-		common.UpdateMediaURL(config, ivr.logger, companyUuID, &ivrResponse.Setting.Media.Invalid.Value)
++	// The menu prompt is always on in the portal, so its value is used even
++	// when an old record left the flag unset.
++	menu := ""
++	if media.Menu.Value != "" {
++		menu = common.MakeMediaURL(config, ivr.logger, companyUuID, media.Menu.Value)
++	}
++	welcome := ""
++	if media.Welcome.Enabled && media.Welcome.Value != "" {
++		welcome = common.MakeMediaURL(config, ivr.logger, companyUuID, media.Welcome.Value)
++	}
++	switch {
++	case welcome != "" && menu != "":
++		ivrResponse.GreetLong = "file_string://" + welcome + "!" + menu
++	case menu != "":
++		ivrResponse.GreetLong = menu
++	case welcome != "":
++		ivrResponse.GreetLong = welcome
++	default:
++		ivrResponse.GreetLong = NoPromptGreeting
++	}
++	ivrResponse.GreetShort = menu
++	if ivrResponse.GreetShort == "" {
++		ivrResponse.GreetShort = NoPromptGreeting
+ 	}
+-	// common.UpdateMediaURL(config, ivr.logger, companyUuID, &ivrResponse.Setting.Media.Exit.Value)
+ 
++	ivrResponse.InvalidSound = StockInvalidSound
++	if media.Invalid.Enabled && media.Invalid.Value != "" && media.Invalid.Value != legacyStockInvalid {
++		if p := common.MakeMediaURL(config, ivr.logger, companyUuID, media.Invalid.Value); p != "" {
++			ivrResponse.InvalidSound = p
++		}
++	}
++
++	ivrResponse.ExitSound = StockExitSound
++	if media.Exit.Enabled && media.Exit.Value != "" {
++		if p := common.MakeMediaURL(config, ivr.logger, companyUuID, media.Exit.Value); p != "" {
++			ivrResponse.ExitSound = p
++		}
++	}
++
++	// Kept for anything that still reads the slots directly.
++	media.Menu.Value = menu
++	media.Invalid.Value = ivrResponse.InvalidSound
++
++	if menu == "" {
++		ivr.logger.Warn("menu prompt could not be fetched; the menu plays a short silence and still answers keys",
++			zap.String("company", companyUuID), zap.String("menu", ivrResponse.Uuid))
++	}
+ }
+ 
+ // IvrDialplanXML generates IVR dialplan XML configuration for FreeSWITCH.
+diff -ruN '--exclude=build_api.sh' src.orig/internal/probes/probes.go b/internal/probes/probes.go
+--- a/internal/probes/probes.go	2026-10-16 07:00:51.673663800 +0000
++++ b/internal/probes/probes.go	2026-10-16 07:28:22.934759677 +0000
+@@ -9,7 +9,7 @@
+ )
+ 
+ const (
+-	defaultProbeAddr = ":45334"
++	defaultProbeAddr = "127.0.0.1:9013" // was ":45334": every interface, and call-manager-api already holds it
+ )
+ 
+ type statusHandler struct {
+diff -ruN '--exclude=build_api.sh' src.orig/internal/serverhttp/configuration.go b/internal/serverhttp/configuration.go
+--- a/internal/serverhttp/configuration.go	2026-10-16 07:00:51.672663807 +0000
++++ b/internal/serverhttp/configuration.go	2026-10-16 07:28:22.933759685 +0000
+@@ -1,6 +1,9 @@
+ package serverhttp
+ 
+ import (
++	"bytes"
++	"encoding/xml"
++	"fmt"
+ 	"net/http"
+ 	"strings"
+ 	"text/template"
+@@ -67,20 +70,51 @@
+ 		zap.String("domain", c.domain),
+ 	)
+ 
+-	if c.application == "ivr" {
++	// FreeSWITCH asks this binding for EVERY configuration file it loads -
++	// sofia.conf, conference.conf, switch.conf and the rest - and falls back to
++	// its own file only when told "not found". This service owns ivr.conf (and
++	// per-queue callcenter.conf, which the shim in front answers itself today).
++	// Anything else used to get an empty 200, which FreeSWITCH logs as a parse
++	// error; it now gets an explicit "not found", so the switch keeps using its
++	// local files exactly as it does while this service is down.
++	if c.name != "ivr.conf" && c.name != "callcenter.conf" {
++		h.notFound(w)
++		return
++	}
++
++	if c.name == "ivr.conf" {
++		if c.menu_name == "" {
++			h.notFound(w)
++			return
++		}
+ 		x, ok := h.ivr.IvrDialplanXML(ctx, c.context, c.domain, c.menu_name, c.companyuuid)
+ 		if !ok {
+-			h.logger.Debug("ignoring number dialplan request", zap.String("menu_name", c.menu_name))
++			h.logger.Info("ivr menu not found", zap.String("menu_name", c.menu_name), zap.String("domain", c.domain))
+ 			h.notFound(w)
+ 			return
+ 		}
+-		t, err := template.ParseFiles(h.ivrTemplateFilePath)
++		t, err := template.New("ivr.conf.xml").Funcs(templateFuncs).ParseFiles(h.ivrTemplateFilePath)
+ 		if err != nil {
++			h.logger.Error("could not load ivr template", zap.Error(err))
++			h.notFound(w)
++			return
++		}
++		// Rendered into a buffer first: a template error half way through must
++		// not hand FreeSWITCH half a document.
++		var buf bytes.Buffer
++		if err := t.Execute(&buf, x); err != nil {
+ 			h.logger.Error("could not execute ivr template", zap.Error(err))
+-			w.WriteHeader(http.StatusBadRequest)
++			h.notFound(w)
+ 			return
+ 		}
+-		t.Execute(w, x)
++		h.logger.Info("served ivr.conf",
++			zap.String("menu_name", c.menu_name),
++			zap.String("domain", c.domain),
++			zap.Int("entries", len(x.IVRMenuOptions)),
++			zap.Bool("greeting", x.GreetLong != ""),
++		)
++		w.Header().Set("Content-Type", "text/xml")
++		_, _ = w.Write(buf.Bytes())
+ 	} else if c.queue_name != "" {
+ 		h.logger.Info("getting callcenter queue config", zap.String("uuid", c.uuid), zap.String("context", c.context), zap.String("domain", c.domain), zap.String("queue_name", c.queue_name))
+ 		res := strings.Split(c.queue_name, "@")
+@@ -138,150 +172,32 @@
+ 			return
+ 		}
+ 		t.Execute(w, templateData)
+-	} else if c.name == "callcenter.conf" {
++	} else {
++		// callcenter.conf without a queue name: the whole-file load at module
++		// start. The shim in front answers that one itself (an empty queue list
++		// lets mod_callcenter load); a fuller version that rendered every queue
++		// was left here behind an early return and never ran, and is removed.
+ 		h.notFound(w)
+-		return
+-
+-		// Handle callcenter.conf configuration request from mod_xml_curl
+-		h.logger.Info("processing callcenter.conf configuration request",
+-			zap.String("section", c.section),
+-			zap.String("tag_name", c.tag_name),
+-			zap.String("context", c.context),
+-			zap.String("domain", c.domain),
+-		)
+-
+-		// Log all form data for debugging to understand FreeSWITCH parameters
+-		h.logger.Debug("callcenter.conf form data", zap.Any("form", c.form))
+-
+-		// Try to extract queue information from context
+-		// Context may be in format "queue_name@domain"
+-		if c.context != "" && strings.Contains(c.context, "@") {
+-			parts := strings.Split(c.context, "@")
+-			if len(parts) == 2 {
+-				exten := parts[0]
+-				domain := parts[1]
+-
+-				cc, ok := h.callcenter.CallCenterLookup(exten, domain)
+-				if ok {
+-					h.logger.Debug("queue found from context", zap.String("exten", exten), zap.String("domain", domain))
+-
+-					// Build template data from single queue
+-					templateData := datastore.TemplateData{
+-						Queue: []datastore.CallcenterQueue{cc.Queue},
+-						Agent: []datastore.Agent{},
+-						Tier:  []datastore.Tier{},
+-					}
+-
+-					// Add agents with extension and domain information
+-					for i := range cc.Agents {
+-						cc.Agents[i].Exten = cc.Agents[i].UserDetail.Extension
+-						cc.Agents[i].Domain = cc.Queue.Domain
+-						cc.Agents[i].AgentQueueStatus = cc.Agents[i].Status
+-						templateData.Agent = append(templateData.Agent, cc.Agents[i])
+-					}
+-
+-					// Add tiers with extension and domain information
+-					for i := range cc.Tiers {
+-						// Extract agent extension from agent field (format: "ext@domain")
+-						tierParts := strings.Split(cc.Tiers[i].Agent, "@")
+-						if len(tierParts) > 0 {
+-							cc.Tiers[i].Exten = tierParts[0]
+-							if len(tierParts) > 1 {
+-								cc.Tiers[i].Domain = tierParts[1]
+-							}
+-						}
+-						// Queue extension and domain
+-						queueParts := strings.Split(cc.Tiers[i].Queue, "@")
+-						if len(queueParts) > 0 {
+-							cc.Tiers[i].QueueExten = queueParts[0]
+-							if len(queueParts) > 1 {
+-								cc.Tiers[i].Domain = queueParts[1]
+-							}
+-							cc.Tiers[i].QueueLevel = cc.Tiers[i].Level
+-							cc.Tiers[i].QueuePosition = cc.Tiers[i].Position
+-						}
+-						templateData.Tier = append(templateData.Tier, cc.Tiers[i])
+-					}
+-
+-					t, err := template.ParseFiles(h.callcenterTemplateFilePath)
+-					if err != nil {
+-						h.logger.Error("could not load callcenter template", zap.String("template file path", h.callcenterTemplateFilePath), zap.Error(err))
+-						w.WriteHeader(http.StatusBadRequest)
+-						return
+-					}
+-					t.Execute(w, templateData)
+-					return
+-				}
+-			}
+-		}
+-
+-		// If we couldn't determine a specific queue, fetch all queues
+-		h.logger.Info("fetching all callcenter queues for callcenter.conf")
+-		allConfigs, ok := h.callcenter.CallCenterLookupAll()
+-		if !ok || len(allConfigs) == 0 {
+-			h.logger.Warn("no callcenter queues found")
+-			w.Header().Set("Content-Type", "application/xml")
+-			w.WriteHeader(http.StatusOK)
+-			emptyConfig := `<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+-<document type="freeswitch/xml">
+-<section name="configuration">
+-    <configuration name="callcenter.conf" description="CallCenter">
+-        <queues/>
+-        <agents/>
+-        <tiers/>
+-    </configuration>
+-</section>
+-</document>`
+-			w.Write([]byte(emptyConfig))
+-			return
+-		}
+-
+-		// Build template data by flattening all queues, agents, and tiers
+-		templateData := datastore.TemplateData{
+-			Queue: []datastore.CallcenterQueue{},
+-			Agent: []datastore.Agent{},
+-			Tier:  []datastore.Tier{},
+-		}
+-
+-		for _, config := range allConfigs {
+-			// Add queue
+-			templateData.Queue = append(templateData.Queue, config.Queue)
+-
+-			// Add agents with extension and domain information
+-			for i := range config.Agents {
+-				config.Agents[i].Exten = config.Agents[i].UserDetail.Extension
+-				config.Agents[i].Domain = config.Queue.Domain
+-				config.Agents[i].AgentQueueStatus = config.Agents[i].Status
+-				templateData.Agent = append(templateData.Agent, config.Agents[i])
+-			}
+-
+-			// Add tiers with extension and domain information
+-			for i := range config.Tiers {
+-				// Extract agent extension from agent field (format: "ext@domain")
+-				tierParts := strings.Split(config.Tiers[i].Agent, "@")
+-				if len(tierParts) > 0 {
+-					config.Tiers[i].Exten = tierParts[0]
+-					config.Tiers[i].Domain = tierParts[1]
+-				}
+-				// Queue extension and domain
+-				queueParts := strings.Split(config.Tiers[i].Queue, "@")
+-				if len(queueParts) > 0 {
+-					config.Tiers[i].QueueExten = queueParts[0]
+-					config.Tiers[i].QueueLevel = config.Tiers[i].Level
+-					config.Tiers[i].QueuePosition = config.Tiers[i].Position
+-				}
+-				templateData.Tier = append(templateData.Tier, config.Tiers[i])
+-			}
+-		}
++	}
++}
+ 
+-		// Render template with all queues data
+-		t, err := template.ParseFiles(h.callcenterTemplateFilePath)
+-		if err != nil {
+-			h.logger.Error("could not load callcenter template", zap.String("template file path", h.callcenterTemplateFilePath), zap.Error(err))
+-			w.WriteHeader(http.StatusBadRequest)
+-			return
+-		}
++// templateFuncs lets templates escape values for an XML attribute. Menu labels
++// are typed by people ("Sales & Support", "Bob's line") and end up inside
++// attributes; unescaped, one ampersand made the whole ivr.conf unreadable.
++var templateFuncs = template.FuncMap{
++	"xmlattr": func(v interface{}) string {
++		var b strings.Builder
++		_ = xml.EscapeText(&b, []byte(toString(v)))
++		return b.String()
++	},
++}
+ 
+-		t.Execute(w, templateData)
++func toString(v interface{}) string {
++	if v == nil {
++		return ""
++	}
++	if s, ok := v.(string); ok {
++		return s
+ 	}
++	return fmt.Sprint(v)
+ }
+diff -ruN '--exclude=build_api.sh' src.orig/internal/serverhttp/configuration_test.go b/internal/serverhttp/configuration_test.go
+--- a/internal/serverhttp/configuration_test.go	1970-01-01 00:00:00.000000000 +0000
++++ b/internal/serverhttp/configuration_test.go	2026-10-16 07:28:22.933759685 +0000
+@@ -0,0 +1,223 @@
++package serverhttp
++
++import (
++	"encoding/xml"
++	"net/http"
++	"net/http/httptest"
++	"net/url"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"bitbucket.org/capanicus/ucaas-configuration-manager/internal/datastore"
++	"bitbucket.org/capanicus/ucaas-configuration-manager/internal/freeswitch/xmlcurl/configuration/callcenter"
++	"bitbucket.org/capanicus/ucaas-configuration-manager/internal/freeswitch/xmlcurl/configuration/ivr"
++	"go.uber.org/zap"
++)
++
++type fakeDS struct{ menus map[string]datastore.IVR }
++
++func (f fakeDS) IvrsLookup(id string, domain string) (datastore.IVR, bool) {
++	m, ok := f.menus[id]
++	return m, ok
++}
++func (f fakeDS) CallCenterLookup(string, string) (datastore.CallcenterData, bool) {
++	return datastore.CallcenterData{}, false
++}
++func (f fakeDS) CallCenterLookupAll() ([]datastore.CallcenterData, bool) { return nil, false }
++func (f fakeDS) Close()                                                  {}
++
++const (
++	company = "11111111-2222-3333-4444-555555555555"
++	menuID  = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
++)
++
++func newHandler(t *testing.T) (httpHandler, string) {
++	t.Helper()
++	media := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		if r.Header.Get("Authorization") != "Bearer test-secret" {
++			w.WriteHeader(http.StatusUnauthorized)
++			return
++		}
++		switch r.URL.Path {
++		case "/direct/" + company + "/greeting/menu.mp3", "/direct/" + company + "/greeting/welcome.mp3",
++			"/direct/default/recording/mcm-default-welcome.mp3":
++			_, _ = w.Write([]byte("ID3fake-mp3-bytes"))
++		default:
++			w.WriteHeader(http.StatusNotFound)
++		}
++	}))
++	t.Cleanup(media.Close)
++	sounds := t.TempDir()
++	t.Setenv("IVR_SOUNDS_DIR", sounds)
++	t.Setenv("PRIVATE_CALL_SECRET", "test-secret")
++	t.Setenv("FFMPEG_PATH", filepath.Join(sounds, "no-ffmpeg-here"))
++
++	m := datastore.IVR{Uuid: menuID, Timeout: "5000", MaxFailures: 4, MaxTimeouts: 3}
++	m.Setting.Media.Menu.Enabled = true
++	m.Setting.Media.Menu.Value = "menu.mp3"
++	m.Setting.Media.Welcome.Enabled = true
++	m.Setting.Media.Welcome.Value = "welcome.mp3"
++	m.Options = []datastore.Options{
++		{Key: 1, Type: "EXTENSION", Value: "1001", Name: `Sales & "Support" <main>`},
++		{Key: 2, Type: "VOICEMAIL", Value: "1002", Name: "Bob's line"},
++		{Key: 3, Type: "GREETING", Value: "hours.mp3", Name: "Hours"},
++	}
++	stock := datastore.IVR{Uuid: "stock-menu", Timeout: "5000"}
++	stock.Setting.Media.Menu.Value = "mcm-default-welcome.mp3"
++	evil := datastore.IVR{Uuid: "evil-menu", Timeout: "5000"}
++	evil.Setting.Media.Menu.Value = "../../../../etc/cron.d/x"
++	ds := fakeDS{menus: map[string]datastore.IVR{menuID: m, "stock-menu": stock, "evil-menu": evil}}
++
++	logger := zap.NewNop()
++	iv, err := ivr.New(ds, logger, "", "", media.URL)
++	if err != nil {
++		t.Fatal(err)
++	}
++	cc, err := callcenter.New(ds, logger, "", "", media.URL)
++	if err != nil {
++		t.Fatal(err)
++	}
++	return httpHandler{
++		ivrTemplateFilePath:        "../../templates/ivr.conf.xml",
++		callcenterTemplateFilePath: "../../templates/callcenter.conf.xml",
++		notFoundTemplateFile:       "../../templates/notfound.xml",
++		ivr:                        iv,
++		callcenter:                 cc,
++		logger:                     logger,
++	}, sounds
++}
++
++func post(h httpHandler, form url.Values) *httptest.ResponseRecorder {
++	r := httptest.NewRequest(http.MethodPost, "/v1/configuration", strings.NewReader(form.Encode()))
++	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
++	w := httptest.NewRecorder()
++	h.configurationHandler(w, r)
++	return w
++}
++
++func ivrForm(menu string) url.Values {
++	return url.Values{
++		"section": {"configuration"}, "tag_name": {"configuration"}, "key_name": {"name"},
++		"key_value": {"ivr.conf"}, "Menu-Name": {menu}, "variable_current_application": {"ivr"},
++		"variable_sip_h_X-Domain": {"1789462060143.mycountrymobile.com"}, "variable_company_uuid": {company},
++	}
++}
++
++type menuDoc struct {
++	Menus []struct {
++		Name       string `xml:"name,attr"`
++		GreetLong  string `xml:"greet-long,attr"`
++		GreetShort string `xml:"greet-short,attr"`
++		Invalid    string `xml:"invalid-sound,attr"`
++		Exit       string `xml:"exit-sound,attr"`
++		Entries    []struct {
++			Action string `xml:"action,attr"`
++			Digits string `xml:"digits,attr"`
++			Param  string `xml:"param,attr"`
++		} `xml:"entry"`
++	} `xml:"section>configuration>menus>menu"`
++}
++
++func isNotFound(t *testing.T, w *httptest.ResponseRecorder) {
++	t.Helper()
++	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `status="not found"`) {
++		t.Fatalf("want 200 not-found, got %d %q", w.Code, w.Body.String())
++	}
++}
++
++func TestOtherSectionsAreNotFound(t *testing.T) {
++	h, _ := newHandler(t)
++	for _, name := range []string{"sofia.conf", "conference.conf", "switch.conf", "acl.conf", "", "callcenter.conf"} {
++		isNotFound(t, post(h, url.Values{"section": {"configuration"}, "key_value": {name}}))
++	}
++	// Directory and dialplan shapes too, in case a binding is ever pointed here.
++	isNotFound(t, post(h, url.Values{"section": {"directory"}, "key_value": {"1000.mycountrymobile.com"}}))
++	isNotFound(t, post(h, url.Values{"section": {"dialplan"}}))
++}
++
++func TestUnknownMenuIsNotFound(t *testing.T) {
++	h, _ := newHandler(t)
++	isNotFound(t, post(h, ivrForm("no-such-menu")))
++	f := ivrForm(menuID)
++	f.Del("Menu-Name")
++	isNotFound(t, post(h, f))
++}
++
++func TestMenuRendersValidXML(t *testing.T) {
++	h, sounds := newHandler(t)
++	w := post(h, ivrForm(menuID))
++	if w.Code != http.StatusOK {
++		t.Fatalf("status %d", w.Code)
++	}
++	var d menuDoc
++	if err := xml.Unmarshal(w.Body.Bytes(), &d); err != nil {
++		t.Fatalf("not well-formed: %v\n%s", err, w.Body.String())
++	}
++	if len(d.Menus) != 1 || d.Menus[0].Name != menuID {
++		t.Fatalf("menus: %+v", d.Menus)
++	}
++	m := d.Menus[0]
++	menuPath := filepath.Join(sounds, company, "menu.mp3")
++	welcomePath := filepath.Join(sounds, company, "welcome.mp3")
++	if m.GreetLong != "file_string://"+welcomePath+"!"+menuPath {
++		t.Errorf("greet-long %q", m.GreetLong)
++	}
++	if m.GreetShort != menuPath {
++		t.Errorf("greet-short %q", m.GreetShort)
++	}
++	if m.Invalid != ivr.StockInvalidSound || m.Exit != ivr.StockExitSound {
++		t.Errorf("invalid %q exit %q", m.Invalid, m.Exit)
++	}
++	for _, p := range []string{menuPath, welcomePath} {
++		if b, err := os.ReadFile(p); err != nil || !strings.HasPrefix(string(b), "ID3") {
++			t.Errorf("prompt %s not cached: %v", p, err)
++		}
++	}
++	keys := map[string]string{}
++	for _, e := range m.Entries {
++		keys[e.Digits] = e.Param
++	}
++	if !strings.Contains(keys["1"], `forward_name='Sales & "Support" <main>'`) || !strings.Contains(keys["1"], "transfer:'1001 XML extension' inline") {
++		t.Errorf("key 1 param %q", keys["1"])
++	}
++	if !strings.Contains(keys["2"], `forward_name='Bob\'s line'`) {
++		t.Errorf("key 2 param %q", keys["2"])
++	}
++	if !strings.Contains(keys["3"], "transfer:'hours.mp3 XML message'") {
++		t.Errorf("key 3 param %q", keys["3"])
++	}
++	if _, ok := keys["*"]; !ok {
++		t.Errorf("menu-top entry missing")
++	}
++}
++
++func TestStockPromptFallsBackToDefaultFolder(t *testing.T) {
++	h, sounds := newHandler(t)
++	var d menuDoc
++	if err := xml.Unmarshal(post(h, ivrForm("stock-menu")).Body.Bytes(), &d); err != nil {
++		t.Fatal(err)
++	}
++	want := filepath.Join(sounds, company, "mcm-default-welcome.mp3")
++	if d.Menus[0].GreetLong != want || d.Menus[0].GreetShort != want {
++		t.Errorf("stock prompt: %+v", d.Menus[0])
++	}
++}
++
++func TestPathTraversalNameIsRefused(t *testing.T) {
++	h, sounds := newHandler(t)
++	var d menuDoc
++	if err := xml.Unmarshal(post(h, ivrForm("evil-menu")).Body.Bytes(), &d); err != nil {
++		t.Fatal(err)
++	}
++	if d.Menus[0].GreetLong != ivr.NoPromptGreeting || d.Menus[0].GreetShort != ivr.NoPromptGreeting {
++		t.Errorf("unsafe name rendered: %q / %q", d.Menus[0].GreetLong, d.Menus[0].GreetShort)
++	}
++	matches, _ := filepath.Glob(filepath.Join(sounds, "*", "*"))
++	for _, m := range matches {
++		if strings.Contains(m, "cron") {
++			t.Errorf("wrote %s", m)
++		}
++	}
++}
+diff -ruN '--exclude=build_api.sh' src.orig/internal/serverhttp/notfound.go b/internal/serverhttp/notfound.go
+--- a/internal/serverhttp/notfound.go	2026-10-16 07:00:51.671663815 +0000
++++ b/internal/serverhttp/notfound.go	2026-10-16 07:28:22.933759685 +0000
+@@ -7,12 +7,27 @@
+ 	"go.uber.org/zap"
+ )
+ 
++// notFoundXML is FreeSWITCH's own "no such thing" answer. mod_xml_curl reads it
++// as "use the local file instead", which is exactly what every configuration
++// section other than ivr.conf must keep doing.
++const notFoundXML = `<?xml version="1.0" encoding="UTF-8" standalone="no"?>
++<document type="freeswitch/xml">
++    <section name="result">
++        <result status="not found" />
++    </section>
++</document>
++`
++
+ func (h httpHandler) notFound(w http.ResponseWriter) {
++	w.Header().Set("Content-Type", "text/xml")
+ 	t, err := template.ParseFiles(h.notFoundTemplateFile)
+ 	if err != nil {
+-		h.logger.Error("could not execute not found template", zap.String("template file path", h.notFoundTemplateFile), zap.Error(err))
+-		w.WriteHeader(http.StatusBadRequest)
++		// A missing template must not turn "not found" into an error answer.
++		h.logger.Warn("not found template unavailable, answering with the built-in copy", zap.String("template file path", h.notFoundTemplateFile), zap.Error(err))
++		_, _ = w.Write([]byte(notFoundXML))
+ 		return
+ 	}
+-	t.Execute(w, nil)
++	if err := t.Execute(w, nil); err != nil {
++		h.logger.Error("could not execute not found template", zap.Error(err))
++	}
+ }
+diff -ruN '--exclude=build_api.sh' src.orig/internal/serverhttp/serverhttp.go b/internal/serverhttp/serverhttp.go
+--- a/internal/serverhttp/serverhttp.go	2026-10-16 07:00:51.672663807 +0000
++++ b/internal/serverhttp/serverhttp.go	2026-10-16 07:28:22.933759685 +0000
+@@ -32,9 +32,12 @@
+ 		listenAddr:                 listenAddr,
+ 		callcenterTemplateFilePath: fmt.Sprintf("%s/callcenter.conf.xml", templateFilePath),
+ 		ivrTemplateFilePath:        fmt.Sprintf("%s/ivr.conf.xml", templateFilePath),
+-		callcenter:                 callcenter,
+-		ivr:                        ivr,
+-		logger:                     logger,
++		// Never set before, so every "not found" answer was an HTTP 400 because
++		// the template path was empty. FreeSWITCH logs a 400 as an error.
++		notFoundTemplateFile: fmt.Sprintf("%s/notfound.xml", templateFilePath),
++		callcenter:           callcenter,
++		ivr:                  ivr,
++		logger:               logger,
+ 	}
+ 	h.logger.Info("listening on addr", zap.String("listenAddr", listenAddr))
+ 	h.mux(root)
+diff -ruN '--exclude=build_api.sh' src.orig/main.go b/main.go
+--- a/main.go	2026-10-16 07:00:51.671663815 +0000
++++ b/main.go	2026-10-16 07:28:22.932759692 +0000
+@@ -19,6 +19,15 @@
+ 	c := config.LoadConfig()
+ 	logger := logger.New()
+ 	logger.Debug("debug enabled")
++	// Effective settings, never the credentials: enough to see at a glance that
++	// the process picked up its environment and not the compiled-in defaults.
++	logger.Info("starting",
++		zap.String("listen", c.HTTPListenAddr),
++		zap.String("templates", c.TemplatesDir),
++		zap.String("datastore", c.Datastore.Mode),
++		zap.Bool("mysql_dsn_set", c.MySQL.DSN != ""),
++		zap.String("media_api", c.HTTPMediaAPIAddr),
++	)
+ 
+ 	err := probes.New()
+ 	if err != nil {
+diff -ruN '--exclude=build_api.sh' src.orig/templates/ivr.conf.xml b/templates/ivr.conf.xml
+--- a/templates/ivr.conf.xml	2026-10-16 07:00:51.670663822 +0000
++++ b/templates/ivr.conf.xml	2026-10-16 07:28:22.932759692 +0000
+@@ -1,23 +1,24 @@
++<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+ <document type="freeswitch/xml">
+     <section name="configuration" description="FreeSWITCH Configuration">
+         <configuration name="ivr.conf" description="IVR Menus">
+             <menus>
+                 <menu
+-                    name="{{ .Uuid }}"
+-                    greet-long="{{ .Setting.Media.Menu.Value }}"
+-                    greet-short="{{ .Setting.Media.Menu.Value }}"
+-                    invalid-sound="{{ .Setting.Media.Invalid.Value }}"
+-                    exit-sound="voicemail/vm-goodbye.wav"
+-                    timeout="{{ .Timeout }}"
+-                    inter-digit-timeout="{{ .InterDigitTimeout }}"
++                    name="{{ xmlattr .Uuid }}"
++                    greet-long="{{ xmlattr .GreetLong }}"
++                    greet-short="{{ xmlattr .GreetShort }}"
++                    invalid-sound="{{ xmlattr .InvalidSound }}"
++                    exit-sound="{{ xmlattr .ExitSound }}"
++                    timeout="{{ xmlattr .Timeout }}"
++                    inter-digit-timeout="{{ xmlattr .InterDigitTimeout }}"
+                     max-failures="{{ .MaxFailures }}"
+                     max-timeouts="{{ .MaxTimeouts }}"
+-                    digit-len="{{ .DigitLen }}"
+-                    exec-on-max-failures="{{ .MaxFailureExec }}"
+-                    exec-on-max-timeouts="{{ .MaxTimeoutExec }}">
++                    digit-len="{{ xmlattr .DigitLen }}"
++                    exec-on-max-failures="{{ xmlattr .MaxFailureExec }}"
++                    exec-on-max-timeouts="{{ xmlattr .MaxTimeoutExec }}">
+ 
+                     {{- range .IVRMenuOptions }}
+-                    <entry action="{{ .Action }}" digits="{{ .Digits }}" param="{{ .Param }}" />
++                    <entry action="{{ xmlattr .Action }}" digits="{{ .Digits }}" param="{{ xmlattr .Param }}" />
+                     {{- end }}
+ 
+                     <entry action="menu-exec-app" digits="/^([1-9][0-9][0-9][0-9])$/" param="execute_extension export:ivr_digit_pressed=E,transfer:'$1 XML extension' inline"/>
+@@ -28,4 +29,4 @@
+             </menus>
+         </configuration>
+     </section>
+-</document>
+\ No newline at end of file
++</document>
