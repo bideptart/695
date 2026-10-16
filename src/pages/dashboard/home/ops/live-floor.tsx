@@ -348,7 +348,7 @@ const LiveFloor = ({
             </span>
             <span>Goal {serviceGoalText}</span>
             <button type="button" className="ops-link" onClick={() => navigate('/analytics/contact-centre/queues-live')}>
-              Performance ›
+              Queues ›
             </button>
           </div>
         </div>

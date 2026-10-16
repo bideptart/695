@@ -2,6 +2,7 @@ import Adherence from '@/pages/reports/workforce/adherence';
 import Coverage from '@/pages/reports/workforce/coverage';
 import Schedules from '@/pages/reports/workforce/schedules';
 import TimeOff from '@/pages/reports/workforce/time-off';
+import { ReportTabsSlot } from '@/pages/reports/reports-content-layout';
 import { TabBar } from '../kit/ui';
 import { useTab } from '../kit/range';
 
@@ -11,7 +12,8 @@ const TABS = ['adherence', 'coverage', 'schedules', 'time-off'] as const;
 const CcWorkforcePage = () => {
   const [tab, setTab] = useTab(TABS, 'adherence');
   return (
-    <div className="ab-page">
+    <ReportTabsSlot.Provider
+      value={
       <TabBar
         tabs={[
           { key: 'adherence', label: 'Adherence' },
@@ -22,11 +24,13 @@ const CcWorkforcePage = () => {
         value={tab}
         onChange={setTab}
       />
+      }
+    >
       {tab === 'adherence' ? <Adherence /> : null}
       {tab === 'coverage' ? <Coverage /> : null}
       {tab === 'schedules' ? <Schedules /> : null}
       {tab === 'time-off' ? <TimeOff /> : null}
-    </div>
+    </ReportTabsSlot.Provider>
   );
 };
 

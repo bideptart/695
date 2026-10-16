@@ -247,7 +247,7 @@ const CoachingPage = () => {
         <p className="text-lg font-semibold text-gray-900">Coaching</p>
         <p className="text-xs text-gray-500">
           Your trainees, live. Listen to a call in progress, whisper to the trainee, or join in.
-          Recordings of their calls are under Reports &rsaquo; Call logs.
+          Recordings of their calls are in Call history.
         </p>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-4 flex flex-col gap-5">

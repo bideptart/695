@@ -593,7 +593,7 @@ const QueuesPage = ({ live, dropdownVal, setDropdownVal, onOpenQueue, onView, hi
           triple={triple}
           hasTraffic={hasTraffic}
           onOpen={onOpenQueue}
-          onReports={() => onView('reports')}
+          onReports={() => onView('queues-performance')}
         />
       </div>
     </div>

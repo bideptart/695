@@ -5,7 +5,7 @@ import { mockApi, signedIn } from './support/api-mock';
  * Where Call Park lives.
  *
  * Parking is part of the phone, as in Dialpad's line inbox: the live lot is the
- * Phone screen's Parked tab (beside Keypad, Active Call, History, Recordings, Voicemails), the history is Analytics › Reports › Call Park, and
+ * Phone screen's Parked tab (beside Keypad, Active Call, History, Recordings, Voicemails), the history is Analytics › Business Phone › Records › Call park log, and
  * /call-park (the full nine-slot board) stays for old links but reads as part of
  * Phone. It is no longer a channel of its own in the Interactions rail.
  */
@@ -129,7 +129,7 @@ test('/call-park still opens, reads as part of Phone, and points to Phone and th
   );
   await expect(page.getByRole('link', { name: 'Call Park report' })).toHaveAttribute(
     'href',
-    '/reports/call-park',
+    '/analytics/phone/park',
   );
   await expect(page.getByRole('tab', { name: 'Report' })).toHaveCount(0);
   const phone = page.getByRole('link', { name: 'Phone', exact: true }).first();
@@ -145,12 +145,13 @@ test('people without Reports are not sent to a report they cannot open', async (
   await expect(page.getByRole('link', { name: 'Call Park report' })).toHaveCount(0);
 });
 
-test('the Call Park report sits under Analytics › Reports', async ({ page }) => {
+test('the Call Park report sits under Analytics › Business Phone, and the old address forwards to it', async ({ page }) => {
   await open(page, '/reports/call-park', PARKED, HELD, {
     planFeatures: { reports: { IS_SHOW: true, action: { view: true } } },
   });
-  await expect(page.getByRole('heading', { name: 'Call park' })).toBeVisible();
+  await expect(page).toHaveURL(/\/analytics\/phone\/park$/);
+  await expect(page.getByRole('heading', { name: 'Call park log' })).toBeVisible();
   await expect(page.getByText('Calls parked')).toBeVisible();
-  await expect(page.getByText('Call Park', { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Call park log' })).toBeVisible();
   await shot(page, 'reports-call-park');
 });

@@ -9,6 +9,8 @@ const PATHS: Record<string, string | null> = {
   'live-interactions': `${CC}/monitoring`,
   callbacks: `${CC}/callbacks`,
   reports: '/analytics/library',
+  /* Every queue, with its figures over the chosen range. */
+  'queues-performance': `${CC}/queues`,
   dashboards: null,
 };
 

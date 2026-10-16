@@ -1,8 +1,17 @@
+import { createContext, useContext, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import '@/components/mcm/analytics-report-shell.css';
 import { itemForPath } from '@/pages/analytics/nav';
 import { useAnalyticsAccess } from '@/pages/analytics/access';
 import { ScopeChip } from '@/pages/analytics/kit/ui';
+
+/**
+ * A row of tabs an Analytics page wants under this header's title. Call history
+ * and Workforce are several of these screens behind one set of tabs; each
+ * screen draws this header itself, so the page hands its tabs down through
+ * context and they appear under the title rather than above it.
+ */
+export const ReportTabsSlot = createContext<ReactNode>(null);
 
 export const ReportsPageLayout = ({
   children,
@@ -16,6 +25,7 @@ export const ReportsPageLayout = ({
 }) => {
   const { pathname } = useLocation();
   const { isAgent } = useAnalyticsAccess();
+  const tabs = useContext(ReportTabsSlot);
   const pathSegments = pathname.split('/').filter(Boolean);
   const activePage = pathSegments[pathSegments.length - 1]?.toLowerCase();
 
@@ -64,6 +74,7 @@ export const ReportsPageLayout = ({
           )}
         </header>
         )}
+        {tabs ? <div className="analytics-report-page__tabs">{tabs}</div> : null}
         <div className="analytics-report-page__body">{children}</div>
       </div>
     </section>

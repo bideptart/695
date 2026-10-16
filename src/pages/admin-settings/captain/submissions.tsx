@@ -146,7 +146,9 @@ export default function CaptainSubmissions({ embedded = false }: { embedded?: bo
       const res = await captainFetch(`${CAPTAIN_API_BASE}/template_submissions?${qs.toString()}`);
       const json = await res.json();
       if (!res.ok) throw new Error(json?.detail || json?.message || 'Failed to load activity.');
-      setSubmissions(json.payload || json.data || []);
+      /* Only ever a list, whatever the server answered. */
+      const list = Array.isArray(json?.payload) ? json.payload : Array.isArray(json?.data) ? json.data : [];
+      setSubmissions(list);
       setTotalCount(json.meta?.total_count ?? (json.payload || []).length);
     } catch (err) {
       setError((err as Error).message || 'Failed to load activity.');

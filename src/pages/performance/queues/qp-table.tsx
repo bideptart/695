@@ -147,7 +147,7 @@ const QueuesTable = ({
       <div className="qp-table-foot">
         {more > 0 ? (
           <button type="button" className="qp-link" onClick={onReports}>
-            {plural(more, 'more queue', 'more queues')} on Reports
+            See all queues ({plural(more, 'more', 'more')})
           </button>
         ) : (
           <span />

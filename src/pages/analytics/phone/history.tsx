@@ -3,6 +3,7 @@ import { useCompanyFeatures } from '@/hooks/rbac';
 import { passesFeatureGate } from '@/lib/feature-gate';
 import { useAnalyticsAccess } from '../access';
 import { TabBar } from '../kit/ui';
+import { ReportTabsSlot } from '@/pages/reports/reports-content-layout';
 import { useSearchParams } from 'react-router-dom';
 import CallHistory from '@/pages/reports/call-logs/call-history';
 import Inbound from '@/pages/reports/call-logs/inbound';
@@ -14,7 +15,8 @@ import CallRecording from '@/pages/reports/call-logs/call-recording';
 const TABS = ['all', 'in', 'out', 'missed', 'internal', 'voicemail'] as const;
 
 /* Every call, cut by direction. Each tab is today's working screen and draws
-   its own title bar (ReportsPageLayout), so this page adds only the tab row. */
+   its own title bar (ReportsPageLayout); the tab row is handed to that bar so
+   it sits under the title. */
 const PhoneHistoryPage = () => {
   const { features, companyFeatures, IS_ADMIN } = useCompanyFeatures();
   const { isAgent } = useAnalyticsAccess();
@@ -82,10 +84,9 @@ const PhoneHistoryPage = () => {
   }
 
   return (
-    <div className="ab-page">
-      <TabBar tabs={tabs} value={current} onChange={choose} />
+    <ReportTabsSlot.Provider value={<TabBar tabs={tabs} value={current} onChange={choose} />}>
       {body}
-    </div>
+    </ReportTabsSlot.Provider>
   );
 };
 

@@ -70,6 +70,8 @@ const PH = `${A}/phone`;
 const CC = `${A}/contact-centre`;
 const AI = `${A}/captain`;
 
+/* Captain's voice-call and lead lists come straight from captain-api, which
+   does not scope by role yet, so only the account owner sees them for now. */
 export const ANALYTICS_ITEMS: AnalyticsItem[] = [
   { id: 'overview', path: A, label: 'Overview', ownLabel: 'My day', icon: 'home', access: [F, S, S, O], desc: 'Today at a glance, with what needs attention' },
   { id: 'dashboards', path: `${A}/dashboards`, label: 'Dashboards', icon: 'grid', access: [F, S, S, O], planned: true, desc: 'Your own boards of report widgets, by section' },
@@ -106,9 +108,9 @@ export const ANALYTICS_ITEMS: AnalyticsItem[] = [
   // Captain
   { id: 'ai-live', path: `${AI}/live`, label: 'AI conversations', icon: 'eye', product: 'captain', sub: 'Live', access: [F, S, S, N], desc: 'Live AI calls and chats, at-risk ones first' },
   { id: 'ai-assistants', path: `${AI}/assistants`, label: 'Assistants', icon: 'spark', product: 'captain', sub: 'Performance', access: [F, S, S, N], needs: 'captain-reports', desc: 'Conversations, solved by AI and hand-overs per assistant' },
-  { id: 'ai-voice', path: `${AI}/voice`, label: 'Voice AI calls', icon: 'phone', product: 'captain', sub: 'Performance', access: [F, S, S, N], desc: 'Calls answered by AI and what happened next' },
+  { id: 'ai-voice', path: `${AI}/voice`, label: 'Voice AI calls', icon: 'phone', product: 'captain', sub: 'Performance', access: [F, N, N, N], desc: 'Calls answered by AI and what happened next' },
   { id: 'ai-chat', path: `${AI}/chat`, label: 'Chat & widget', icon: 'chat', product: 'captain', sub: 'Performance', access: [F, S, S, N], needs: 'captain-reports', desc: 'Website and messaging chats answered by AI' },
-  { id: 'ai-leads', path: `${AI}/leads`, label: 'Leads & forms', icon: 'note', product: 'captain', sub: 'Performance', access: [F, S, S, N], desc: 'Callback requests, quotes and appointments collected' },
+  { id: 'ai-leads', path: `${AI}/leads`, label: 'Leads & forms', icon: 'note', product: 'captain', sub: 'Performance', access: [F, N, N, N], desc: 'Callback requests, quotes and appointments collected' },
   { id: 'ai-knowledge', path: `${AI}/knowledge`, label: 'Knowledge gaps', icon: 'book', product: 'captain', sub: 'Knowledge & safety', access: [F, S, S, N], needs: 'captain-knowledge', desc: 'Questions the AI could not answer' },
   { id: 'ai-tools', path: `${AI}/tools`, label: 'Actions & tools', icon: 'bolt', product: 'captain', sub: 'Knowledge & safety', access: [F, N, N, N], needs: 'captain-tools', desc: 'Bookings, tickets and payments done by the AI' },
   { id: 'ai-guardrails', path: `${AI}/guardrails`, label: 'Guardrails', icon: 'shield', product: 'captain', sub: 'Knowledge & safety', access: [F, S, N, N], needs: 'captain-guardrails', desc: 'When safety rules stopped an answer' },

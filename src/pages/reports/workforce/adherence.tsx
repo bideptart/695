@@ -62,7 +62,7 @@ const Adherence = () => {
             </div>
           ))}
         </div>
-        <p className="text-xs text-gray-600">Source: {day.sources?.adherence || 'needs schedules'}. Write and publish weeks under Reports › Schedules.</p>
+        <p className="text-xs text-gray-600">Source: {day.sources?.adherence || 'needs schedules'}. Write and publish weeks in the Schedules tab.</p>
         {day.isError && <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-900">{day.error?.message || 'Could not load.'}</div>}
         <div className="overflow-x-auto rounded-lg border">
           <table className="min-w-full text-sm">

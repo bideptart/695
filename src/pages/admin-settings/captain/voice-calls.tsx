@@ -629,8 +629,10 @@ const InboxListPage = ({ analytics = false }: { analytics?: boolean }) => {
     queryKey: ['captain-assistants-list'],
     queryFn: async () => {
       const res = await captainFetch(`${CAPTAIN_API_BASE}/assistants`);
-      const json = await res.json();
-      return json?.data || [];
+      const json = await res.json().catch(() => ({}));
+      /* Only ever a list: an error body or an unexpected answer used to reach
+         .map/.forEach below and take the whole page down. */
+      return Array.isArray(json?.data) ? json.data : [];
     },
   });
 
@@ -641,7 +643,7 @@ const InboxListPage = ({ analytics = false }: { analytics?: boolean }) => {
       try {
         const res = await captainFetch(`${CAPTAIN_API_BASE}/voice/channels`);
         const json = await res.json();
-        return json?.data || [];
+        return Array.isArray(json?.data) ? json.data : [];
       } catch {
         return [];
       }

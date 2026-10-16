@@ -227,3 +227,22 @@ a.ab-ov-prod:hover { border-color: var(--accent-edge); }
 .ab-ov-attic.warn { background: var(--warn-wash); color: var(--warn); }
 .ab-ov-go { font-size: 12.5px; font-weight: 600; color: var(--accent); white-space: nowrap; }
 .ab-ov-short { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+/* ---------- report screens reused inside Analytics ---------- */
+/* Today's report screens bring their own canvas; inside Analytics it takes the
+   same gutters and spacing as every other page, and loses its own when a page
+   already wraps it. */
+.analytics-b .analytics-report-page__canvas { padding: 18px 24px 48px; gap: 16px; max-width: 1500px; margin: 0; }
+.analytics-b .ab-page > .analytics-report-page .analytics-report-page__canvas,
+.analytics-b .ab-page .analytics-report-page .analytics-report-page__canvas { padding: 0; }
+.analytics-b .analytics-report-page__tabs { margin-top: -4px; }
+@media (max-width: 900px) { .analytics-b .analytics-report-page__canvas { padding: 14px 16px 40px; } }
+
+/* A page's blocks may always shrink to the page: without this a grid item
+   takes the width of its widest content (a wide table) and the page scrolls
+   sideways instead of the table. */
+.analytics-b .ab-page > * { min-width: 0; }
+/* Queue performance and Agents keep their design but not a second frame:
+   inside Analytics the page supplies the gutters and the background. */
+.analytics-b .ab-page > .qp { background: transparent; min-height: 0; }
+.analytics-b .ab-page > .qp > .qp-page { padding: 0; max-width: none; margin: 0; min-width: 0; }
