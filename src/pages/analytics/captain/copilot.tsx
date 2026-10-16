@@ -52,8 +52,10 @@ const ACTION: Record<string, string> = {
 const ORDER = ['suggest_reply', 'summary', 'ask', 'recap', 'chat'];
 
 const AiCopilotPage = () => {
-  const { isAgent } = useAnalyticsAccess();
-  const report = useCaptainReport<ServerCopilot>('captain-copilot', 'copilot', isAgent ? { mine: true } : {});
+  const { reach } = useAnalyticsAccess();
+  /* Only the owner reads everyone's use; the server enforces the same rule. */
+  const own = reach !== 'company';
+  const report = useCaptainReport<ServerCopilot>('captain-copilot', 'copilot', own ? { mine: true } : {});
   const { users } = useUsersDirectory();
   const names = usePeopleNames(users || []);
 
@@ -117,7 +119,7 @@ const AiCopilotPage = () => {
               <EmptyState title="No Copilot requests in this range" />
             )}
           </Panel>
-          <Panel title={isAgent ? 'My use' : 'By person'} flush>
+          <Panel title={own ? 'My use' : 'By person'} flush>
             {people.length ? (
               <div className="ab-tw">
                 <table className="ab-table">
@@ -164,7 +166,7 @@ const AiCopilotPage = () => {
   return (
     <div className="ab-page">
       <PageHead
-        title={isAgent ? 'My Copilot' : 'Copilot for agents'}
+        title={own ? 'My Copilot' : 'Copilot for agents'}
         sub="How people use Captain Copilot while they work: suggested replies, summaries and questions on calls."
       />
       <FilterBar interval={false} />
