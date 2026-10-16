@@ -70,7 +70,8 @@ const localTime = (value: any): string => {
   });
 };
 
-const ScheduledReports = () => {
+/* `embedded` drops the old page heading when Analytics supplies its own. */
+const ScheduledReports = ({ embedded = false }: { embedded?: boolean }) => {
   const queryClient = useQueryClient();
   const { user = {} } = useUser();
   const isAdmin = String(user?.user_info?.role || '').toUpperCase() === 'ADMIN';
@@ -271,6 +272,7 @@ const ScheduledReports = () => {
 
   return (
     <ReportsPageLayout
+      embedded={embedded}
       filters={
         isAdmin ? (
           <div className="filters">

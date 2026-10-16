@@ -84,7 +84,7 @@ const MissedCallsWidget = ({ from, to, dial, isRegistered }: Props) => {
     <div className="panel-card missed-widget" style={{ marginTop: 16 }}>
       <div className="pc-head">
         <h3>Missed calls today</h3>
-        <button type="button" className="btn sm ghost pc-right" onClick={() => navigate('/reports/call-history')}>
+        <button type="button" className="btn sm ghost pc-right" onClick={() => navigate('/analytics/phone/history?tab=missed')}>
           <Ic n="phone" />
           Call history
         </button>

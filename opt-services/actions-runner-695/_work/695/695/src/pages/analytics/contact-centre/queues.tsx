@@ -1,0 +1,66 @@
+import { useNavigate, useParams } from 'react-router-dom';
+import QueueSeriesReport from '@/pages/performance/reports/queue-series-report';
+import QueuesActivityTab from '@/pages/performance/queues-activity-tab';
+import { useLiveContactCentre } from '@/hooks/use-live-contact-centre';
+import { LIVE_CALLS_BACKGROUND_REFRESH_MS, useLiveCallsRefresh } from '@/hooks/use-live-calls-refresh';
+import { FilterBar, PageHead } from '../kit/ui';
+import { useAnalyticsRange } from '../kit/range';
+import { viewPath } from './view-links';
+
+const LIVE_PATH = '/analytics/contact-centre/queues-live';
+
+/* One queue, in full: its callers, agents and figures over the range. */
+const QueueDetail = ({ queueId }: { queueId: string }) => {
+  useLiveCallsRefresh(LIVE_CALLS_BACKGROUND_REFRESH_MS);
+  const navigate = useNavigate();
+  const range = useAnalyticsRange();
+  const live = useLiveContactCentre(range.value);
+  const name = live.queues.find((q: any) => q.uuid === queueId)?.name;
+  const rangeWord =
+    range.key === 'today' ? 'today' : range.key === 'yesterday' ? 'yesterday' : 'in this range';
+
+  return (
+    <div className="ab-page">
+      <PageHead title={name || 'Queue'} back={{ to: LIVE_PATH, label: 'Queues' }} live />
+      <FilterBar interval={false} />
+      <QueuesActivityTab
+        queues={live.queues}
+        activeQueueCalls={live.activeQueueCalls}
+        queueStatsByUuid={live.queueStatsByUuid}
+        liveSlaByName={live.liveSlaByName}
+        liveQueueStatsByName={live.liveQueueStatsByName}
+        cdrByQueueUuid={live.cdrByQueueUuid}
+        isCdrSampled={live.isCdrSampled}
+        usersOnlineStatus={live.usersOnlineStatus || []}
+        isLoading={live.isQueuesLoading}
+        selectedQueueUuid={queueId}
+        setSelectedQueueUuid={(uuid: string | null) =>
+          navigate(uuid ? `/analytics/contact-centre/queues/${uuid}` : LIVE_PATH)
+        }
+        callbacksWaitingCount={live.callbacksWaitingCount}
+        callbacksByQueueUuid={live.callbacksByQueueUuid}
+        rangeWord={rangeWord}
+        onOpenView={(key: string) => {
+          const to = viewPath(key);
+          if (to) navigate(to);
+        }}
+      />
+    </div>
+  );
+};
+
+/* Queue performance over a range: service level by hour or day, per queue. */
+const CcQueuesPage = () => {
+  const { queueId } = useParams();
+  const range = useAnalyticsRange();
+  if (queueId) return <QueueDetail queueId={queueId} />;
+  return (
+    <div className="ab-page">
+      <PageHead title="Queues" sub="Service level by hour or day, counted on the server over every call in the range" />
+      <FilterBar interval={false} />
+      <QueueSeriesReport selectedRange={range.value} />
+    </div>
+  );
+};
+
+export default CcQueuesPage;

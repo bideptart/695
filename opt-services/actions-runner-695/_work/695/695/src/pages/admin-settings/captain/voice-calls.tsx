@@ -1,6 +1,6 @@
 import { useState, useRef } from 'react';
 import { isFaxLine } from '@/lib/number-labels';
-import { useNavigate, useParams, Link } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams, Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Phone, ArrowLeft, Clock, ChevronRight, ChevronDown, Play, Pause, X,
@@ -205,7 +205,7 @@ const RightPanel = ({ call, onClose }: { call: any; onClose: () => void }) => {
 
 // ── Call History Page ─────────────────────────────────────────────────────────
 
-const CallHistoryPage = ({ inboxId }: { inboxId: string }) => {
+const CallHistoryPage = ({ inboxId, backTo = '/admin-settings/captain/voice-calls' }: { inboxId: string; backTo?: string }) => {
   const navigate = useNavigate();
   const [panelCall, setPanelCall] = useState<any | null>(null);
 
@@ -262,7 +262,7 @@ const CallHistoryPage = ({ inboxId }: { inboxId: string }) => {
         <div className="flex items-center gap-2 text-sm">
           <button
             type="button"
-            onClick={() => navigate('/admin-settings/captain/voice-calls')}
+            onClick={() => navigate(backTo)}
             className="flex items-center gap-1 text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
           >
             <ArrowLeft className="size-4" />
@@ -615,7 +615,9 @@ const ConnectPhoneModal = ({
 
 // ── Inbox List Page ───────────────────────────────────────────────────────────
 
-const InboxListPage = () => {
+/* `analytics` is the read-only view inside Analytics: the same lines and call
+   lists, without connecting or disconnecting a number (that stays in Settings). */
+const InboxListPage = ({ analytics = false }: { analytics?: boolean }) => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [isConnectOpen, setIsConnectOpen] = useState(false);
@@ -627,8 +629,10 @@ const InboxListPage = () => {
     queryKey: ['captain-assistants-list'],
     queryFn: async () => {
       const res = await captainFetch(`${CAPTAIN_API_BASE}/assistants`);
-      const json = await res.json();
-      return json?.data || [];
+      const json = await res.json().catch(() => ({}));
+      /* Only ever a list: an error body or an unexpected answer used to reach
+         .map/.forEach below and take the whole page down. */
+      return Array.isArray(json?.data) ? json.data : [];
     },
   });
 
@@ -639,7 +643,7 @@ const InboxListPage = () => {
       try {
         const res = await captainFetch(`${CAPTAIN_API_BASE}/voice/channels`);
         const json = await res.json();
-        return json?.data || [];
+        return Array.isArray(json?.data) ? json.data : [];
       } catch {
         return [];
       }
@@ -735,6 +739,7 @@ const InboxListPage = () => {
   return (
     <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-background">
       {/* Header */}
+      {analytics ? null : (
       <div className="flex items-center justify-between border-b border-border px-6 py-5">
         <div className="flex items-center gap-3">
           <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
@@ -756,6 +761,7 @@ const InboxListPage = () => {
           <span>Connect Phone Number</span>
         </button>
       </div>
+      )}
 
       {/* Voice channels list / cards */}
       <div className="flex-1 overflow-y-auto px-6 py-6">
@@ -770,6 +776,7 @@ const InboxListPage = () => {
             <p className="text-xs text-muted-foreground max-w-sm">
               Connect a phone number to Captain AI so inbound callers can speak directly with your AI Assistant.
             </p>
+            {analytics ? null : (
             <button
               type="button"
               onClick={() => setIsConnectOpen(true)}
@@ -779,13 +786,16 @@ const InboxListPage = () => {
               <Plus className="size-3.5 stroke-[2.5]" />
               <span>Connect Phone Number</span>
             </button>
+            )}
           </div>
         ) : (
           <div className="flex flex-wrap gap-4">
             {unifiedItems.map((item) => (
               <div
                 key={item.id || item.phone}
-                onClick={() => navigate(`/admin-settings/captain/voice-calls/${item.id}`)}
+                onClick={() =>
+                  navigate(analytics ? `/analytics/captain/voice?inbox=${item.id}` : `/admin-settings/captain/voice-calls/${item.id}`)
+                }
                 className="group relative flex flex-col justify-between rounded-2xl border border-border bg-card hover:border-border hover:bg-muted p-4.5 w-84 transition-all cursor-pointer shadow-sm"
               >
                 {/* Top: Icon, Name, Subtitle, Chevron */}
@@ -806,7 +816,7 @@ const InboxListPage = () => {
                     </div>
 
                     <div className="flex items-center gap-1">
-                      {item.channel_id ? (
+                      {item.channel_id && !analytics ? (
                         <button
                           type="button"
                           onClick={(e) => { e.stopPropagation(); setPendingDeleteChannelId(item.channel_id); }}
@@ -881,9 +891,15 @@ const InboxListPage = () => {
 
 // ── Root ──────────────────────────────────────────────────────────────────────
 
-const VoiceCallsPage = () => {
-  const { inboxId } = useParams<{ inboxId?: string }>();
-  return inboxId ? <CallHistoryPage inboxId={inboxId} /> : <InboxListPage />;
+const VoiceCallsPage = ({ analytics = false }: { analytics?: boolean }) => {
+  const params = useParams<{ inboxId?: string }>();
+  const [search] = useSearchParams();
+  /* Inside Analytics the line is picked with ?inbox= so the page stays linkable. */
+  const inboxId = analytics ? search.get('inbox') || undefined : params.inboxId;
+  if (!inboxId) return <InboxListPage analytics={analytics} />;
+  return (
+    <CallHistoryPage inboxId={inboxId} backTo={analytics ? '/analytics/captain/voice' : undefined} />
+  );
 };
 
 export default VoiceCallsPage;

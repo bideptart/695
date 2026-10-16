@@ -99,6 +99,35 @@ const main = async () => {
   check('the default bound is short enough to sit through and long enough for a slow link',
     SIGN_OUT_WAIT_MS >= 2000 && SIGN_OUT_WAIT_MS <= 6000, true);
 
+  /* ---- the Security page: your own sessions, and nobody else's ------------- */
+  /* `POST /api/logout` is about the caller's own sessions. The page that sends
+     its other two kinds lists devices, and an administrator's list can hold
+     other people's: the person a request names used to be read off the row
+     that was pressed. It is the signed-in person, always. */
+  const { ownLogoutBody } = require('./sign-out.build.cjs');
+  const MINE = { uuid: 'session-1', user_uuid: 'user-1' };
+  const THEIRS = { uuid: 'session-9', user_uuid: 'user-9' };
+  const SELF = { uuid: 'user-1', device_token: 'session-0' };
+
+  check('one of my own sessions', ownLogoutBody('single', SELF, MINE), { type: 'single', user_uuid: 'user-1', device_securities: ['session-1'] });
+  check('somebody else\'s session is not sent at all', ownLogoutBody('single', SELF, THEIRS), null);
+  check('a row with no owner on it is sent under my own id, never another', ownLogoutBody('single', SELF, { uuid: 'session-2' }), { type: 'single', user_uuid: 'user-1', device_securities: ['session-2'] });
+  check('"single" with no session is nothing to send', [ownLogoutBody('single', SELF, {}), ownLogoutBody('single', SELF)], [null, null]);
+  check('everywhere names me', ownLogoutBody('all', SELF), { type: 'all', user_uuid: 'user-1', device_securities: [] });
+  check('everywhere else names me', ownLogoutBody('except_himself', SELF), { type: 'except_himself', user_uuid: 'user-1', device_securities: [] });
+  check('a row passed to "all" cannot change who is named', ownLogoutBody('all', SELF, THEIRS), { type: 'all', user_uuid: 'user-1', device_securities: [] });
+  check('with nobody signed in nothing is sent, whatever was pressed',
+    [ownLogoutBody('single', null, THEIRS), ownLogoutBody('all', {}), ownLogoutBody('except_himself', undefined, MINE)], [null, null, null]);
+  check('the id is read where the session keeps it', ownLogoutBody('all', { user_info: { uuid: 'user-1' } }).user_uuid, 'user-1');
+  check('an unknown kind is not sent', ownLogoutBody('everyone', SELF), null);
+  {
+    /* No shape this can produce carries an id other than the caller's. */
+    const kinds = ['single', 'all', 'except_himself'];
+    const rows = [MINE, THEIRS, { uuid: 'x' }, { user_uuid: 'user-9' }, {}, undefined];
+    const named = kinds.flatMap((kind) => rows.map((row) => ownLogoutBody(kind, SELF, row))).filter(Boolean).map((body) => body.user_uuid);
+    check('whatever is pressed, the only person ever named is the one signed in', [...new Set(named)], ['user-1']);
+  }
+
   console.log(`sign-out: ${passed} passed, ${failed} failed`);
   process.exit(failed === 0 ? 0 : 1);
 };

@@ -1,4 +1,4 @@
-import { type CsvCell } from '@/lib/csv-download';
+import { csvSafeCell, type CsvCell } from '@/lib/csv-download';
 import {
   isFaxLine,
   labelOf,
@@ -153,13 +153,20 @@ const TEXTING_WORDS: Record<string, string> = {
   unknown: 'Not recorded',
 };
 
-/** One row per number, in the order of NUMBER_EXPORT_HEAD. */
+/** One row per number, in the order of NUMBER_EXPORT_HEAD.
+ *
+ * Every cell goes through `csvSafeCell`, the guard the fax history file has.
+ * A label is typed by a customer, an owner's name by whoever added the person,
+ * and a town comes from the carrier; any of them may begin with `=`, `+`, `-`
+ * or `@`, which a spreadsheet runs as a formula - and this file is made to be
+ * sent to somebody else. The number itself is a `+` and digits, which cannot
+ * call anything, so the guard writes it as it is - as the fax history does. */
 export const numberExportRow = (
   did: any,
   mainNumber?: Partial<MainNumberSettings> | null,
 ): CsvCell[] => {
   const owner = ownerOf(did);
-  return [
+  const cells: CsvCell[] = [
     did?.did_number ?? '',
     labelOf(did),
     numberTypeOf(did),
@@ -178,6 +185,7 @@ export const numberExportRow = (
     exportDate(did?.renewal_date),
     did?.monthly_cost ?? '',
   ];
+  return cells.map(csvSafeCell);
 };
 
 export const numberExportRows = (

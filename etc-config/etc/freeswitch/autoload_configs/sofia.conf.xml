@@ -52,7 +52,10 @@
         <param name="apply-candidate-acl" value="wan.auto"/>
         <!-- <param name="apply-candidate-acl" value="0.0.0.0/0"/> -->
         <param name="apply-nat-acl" value="nat.auto"/>
-        <param name="apply-inbound-acl" value="sipcore"/>
+        <!-- MCM_SIP_CALL_AUTH_V1: was value="sipcore" (allows 127.0.0.1 = Kamailio, so
+             no INVITE was ever challenged). Own list, default deny =
+             digest auth for every initial INVITE (auth-calls=true below). -->
+        <param name="apply-inbound-acl" value="mcm_users_digest"/>
         <param name="minimum-session-expires" value="90"/>
         <!-- P-*-Identity family of headers -->
         <param name="caller-id-type" value="pid"/>

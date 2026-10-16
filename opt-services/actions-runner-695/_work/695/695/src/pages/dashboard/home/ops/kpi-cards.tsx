@@ -104,7 +104,7 @@ const KpiCards = ({ range, timeZone }: { range: Range; timeZone: string }) => {
   const curTalk = now.isPending ? null : talkSecs(now.rows);
   const prevTalk = before.isPending ? null : talkSecs(before.rows);
   const prevWord = PREVIOUS_WORD[range];
-  const reportsTo = access.reports ? '/reports/call-history' : undefined;
+  const reportsTo = access.reports ? '/analytics/phone/history' : undefined;
 
   const cards: Card[] = [
     {
@@ -139,7 +139,7 @@ const KpiCards = ({ range, timeZone }: { range: Range; timeZone: string }) => {
         : before.avgHandleSec === null
           ? `no answered calls ${prevWord}`
           : `${formatSecsToClock(Math.round(before.avgHandleSec))} ${prevWord}`,
-      to: '/performance',
+      to: '/analytics/contact-centre/agents',
       hint: 'Average talk time of answered calls. Lower usually means faster help.',
       spark: { values: trend.aht, format: (n) => (n ? formatSecsToClock(n) : 'No answered calls') },
     },
@@ -243,7 +243,7 @@ const KpiCards = ({ range, timeZone }: { range: Range; timeZone: string }) => {
 
       <article
         className={`ops-kpi tone-amber${access.reports ? ' is-link' : ''}`}
-        {...linkProps(access.reports ? '/reports/call-volume' : undefined, 'Inbound and outbound')}
+        {...linkProps(access.reports ? '/analytics/phone/calls?tab=volume' : undefined, 'Inbound and outbound')}
       >
         <header className="ops-kpi-head">
           <span className="ops-kpi-icon" aria-hidden="true">

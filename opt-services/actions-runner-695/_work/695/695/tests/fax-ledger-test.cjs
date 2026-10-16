@@ -166,9 +166,12 @@ check('lines end CRLF, the last one too', csv.endsWith('\r\n') && csv.split('\r\
 const [head, line] = csv.slice(1).split('\r\n');
 check('the head is the contract\'s field names', head, LEDGER_CSV_HEAD.join(','));
 check('the head has every field of a row', LEDGER_CSV_HEAD.length, 17);
-check('a row: numbers written as text, figures as figures',
+/* A phone number - a + and digits - is written as it is: it cannot call
+   anything, and an apostrophe in front of it shows in the spreadsheet and
+   breaks the file when it is imported again (lib/csv-download.ts). */
+check('a row: phone numbers as they are, figures as figures',
   line,
-  "fax-1,2026-10-02T14:05:09.000Z,2026-10-02T14:06:40.000Z,'+12125550100,Ada Lovelace,u-1,outbound,'+14155551000,delivered,,5,3,2,1,0.007,0.007,no");
+  "fax-1,2026-10-02T14:05:09.000Z,2026-10-02T14:06:40.000Z,+12125550100,Ada Lovelace,u-1,outbound,+14155551000,delivered,,5,3,2,1,0.007,0.007,no");
 
 const cellsOf = (row) => ledgerCsv([{ ...read.rows[0], ...row }]).slice(1).split('\r\n')[1];
 check('a cell starting with = is made text', cellsOf({ userName: '=HYPERLINK("http://evil.example","x")' }).includes(`"'=HYPERLINK(""http://evil.example"",""x"")"`), true);
@@ -177,13 +180,14 @@ check('a cell starting with - is made text', cellsOf({ failureReason: '-2+3' }).
 check('a cell starting with @ is made text', cellsOf({ userName: '@SUM(A1:A9)' }).includes(",'@SUM(A1:A9),"), true);
 check('a tab or carriage return in front does not get a formula past', [cellsOf({ userName: '\t=1+1' }).includes("'\t=1+1"), cellsOf({ userName: '\r=1+1' }).includes(`"'\r=1+1"`)], [true, true]);
 check('no cell of a hostile row begins with a formula character',
-  ledgerCsv([{ ...read.rows[0], faxId: '=1', didNumber: '+1', userName: '@x', userUuid: '-u', remoteNumber: '=2', status: '+s', failureReason: '@f', direction: '-d' }])
+  ledgerCsv([{ ...read.rows[0], faxId: '=1', didNumber: '+1+1', userName: '@x', userUuid: '-u', remoteNumber: '=2', status: '+s', failureReason: '@f', direction: '-d' }])
     .slice(1).split('\r\n')[1].split(',').filter((cell) => /^"?[=+\-@]/.test(cell)),
   []);
+check('a + followed by anything that is not a plain number is still made text', [cellsOf({ didNumber: '+1 (212) 555-0100' }).includes(",'+1 (212) 555-0100,"), cellsOf({ didNumber: '+1212555 0100x' }).includes(",'+1212555 0100x,")], [true, true]);
 check('a figure that is negative stays a figure', cellsOf({ cost: -0.014 }).includes(',-0.014,'), true);
 check('a comma or a quote is quoted', cellsOf({ userName: 'Lovelace, Ada "the first"' }).includes('"Lovelace, Ada ""the first"""'), true);
 check('a line break stays inside its cell', cellsOf({ failureReason: 'line one\nline two' }).includes('"line one\nline two"'), true);
-check('what was not sent is an empty cell', ledgerCsv([BARE]).slice(1).split('\r\n')[1], "fax-2,,,'+12125550100,,,inbound,,received,,,,,,,,");
+check('what was not sent is an empty cell', ledgerCsv([BARE]).slice(1).split('\r\n')[1], "fax-2,,,+12125550100,,,inbound,,received,,,,,,,,");
 check('a refund as yes, no or an amount', [cellsOf({ refunded: true }).endsWith(',yes'), cellsOf({ refunded: 0.014 }).endsWith(',0.014'), cellsOf({ refunded: null }).endsWith(',')], [true, true, true]);
 check('the file is named for its range', ledgerCsvFileName(FILTERS), 'fax-history_2026-10-01_2026-10-31.csv');
 check('BOM constant', BOM.length, 1);

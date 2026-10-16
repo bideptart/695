@@ -20,20 +20,20 @@ const matchesPrefix = (path: string, prefix: string) =>
   path === prefix || path.startsWith(`${prefix}/`);
 
 const adminBase: RouteImporter[] = [() => import('@/pages/admin-settings')];
-const reportsBase: RouteImporter[] = [() => import('@/pages/reports')];
 const campaignBase: RouteImporter[] = [() => import('@/pages/auto-dialer')];
-const monitoringBase: RouteImporter[] = [() => import('@/pages/monitoring')];
 const departmentBase: RouteImporter[] = [() => import('@/pages/departments')];
 const integrationBase: RouteImporter[] = [() => import('@/pages/integration')];
 
 const withAdmin = (...importers: RouteImporter[]) => [...adminBase, ...importers];
-const withReports = (...importers: RouteImporter[]) => [...reportsBase, ...importers];
 const withCampaign = (...importers: RouteImporter[]) => [...campaignBase, ...importers];
-const withMonitoring = (...importers: RouteImporter[]) => [...monitoringBase, ...importers];
 const withDepartment = (...importers: RouteImporter[]) => [...departmentBase, ...importers];
 const withIntegration = (...importers: RouteImporter[]) => [...integrationBase, ...importers];
 
 const routePrefetchers: RoutePrefetcher[] = [
+  {
+    prefix: '/analytics',
+    importers: [() => import('@/pages/analytics/layout')],
+  },
   {
     prefix: '/dashboard',
     importers: [() => import('@/pages/dashboard')],
@@ -88,30 +88,6 @@ const routePrefetchers: RoutePrefetcher[] = [
   {
     prefix: '/department',
     importers: departmentBase,
-  },
-  {
-    prefix: '/monitoring/call-queue',
-    importers: withMonitoring(() => import('@/pages/monitoring/call-queue')),
-  },
-  {
-    prefix: '/monitoring/campaign',
-    importers: withMonitoring(() => import('@/pages/monitoring/call-queue')),
-  },
-  {
-    prefix: '/monitoring/department',
-    importers: withMonitoring(() => import('@/pages/monitoring/department')),
-  },
-  {
-    prefix: '/monitoring/all-extensions',
-    importers: withMonitoring(() => import('@/pages/monitoring/all-users')),
-  },
-  {
-    prefix: '/monitoring/all-calls',
-    importers: withMonitoring(() => import('@/pages/monitoring/all-calls')),
-  },
-  {
-    prefix: '/monitoring',
-    importers: monitoringBase,
   },
   {
     prefix: '/integration/data-reporting/general-settings',
@@ -301,58 +277,6 @@ const routePrefetchers: RoutePrefetcher[] = [
   {
     prefix: '/admin-settings/account',
     importers: withAdmin(() => import('@/pages/settings/basic-info')),
-  },
-  {
-    prefix: '/reports/local-call-list',
-    importers: withReports(() => import('@/pages/reports/call-logs/local-call-list')),
-  },
-  {
-    prefix: '/reports/call-recording',
-    importers: withReports(() => import('@/pages/reports/call-logs/call-recording')),
-  },
-  {
-    prefix: '/reports/voicemail',
-    importers: withReports(() => import('@/pages/reports/call-logs/voicemail')),
-  },
-  {
-    prefix: '/reports/call-volume',
-    importers: withReports(() => import('@/pages/reports/call-logs/call-volumn')),
-  },
-  {
-    prefix: '/reports/queue',
-    importers: withReports(() => import('@/pages/reports/call-logs/queue')),
-  },
-  {
-    prefix: '/reports/inbound',
-    importers: withReports(() => import('@/pages/reports/call-logs/inbound')),
-  },
-  {
-    prefix: '/reports/outbound',
-    importers: withReports(() => import('@/pages/reports/call-logs/outbound')),
-  },
-  {
-    prefix: '/reports/activity',
-    importers: withReports(() => import('@/pages/reports/call-logs/activity')),
-  },
-  {
-    prefix: '/reports/agent-reports',
-    importers: withReports(() => import('@/pages/reports/call-logs/agentReports')),
-  },
-  {
-    prefix: '/reports/sms-log',
-    importers: withReports(() => import('@/pages/reports/sms-logs')),
-  },
-  {
-    prefix: '/reports/analytics',
-    importers: withReports(() => import('@/pages/reports/analytics')),
-  },
-  {
-    prefix: '/reports/call-history',
-    importers: withReports(() => import('@/pages/reports/call-logs/call-history')),
-  },
-  {
-    prefix: '/reports',
-    importers: withReports(() => import('@/pages/reports/call-logs/call-history')),
   },
   {
     prefix: '/campaign/all-campaigns/compaign-record',

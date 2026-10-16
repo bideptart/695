@@ -27,7 +27,9 @@ import { Input } from '@/components/ui/input';
 import { useUser } from '@/hooks/use-user';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import useMediaQuery from '@/hooks/use-media-query';
-import { cn, handleAlert, scrollToBottom } from '@/lib/utils';
+import { cn, handleAlert, scrollToBottom, SESSION_NAME } from '@/lib/utils';
+import { PERSON_FORGOTTEN_EVENT, mayKeepForSession } from '@/lib/sign-out-storage';
+import { chatDraftKey } from '@/lib/chat-drafts';
 import { normalizeMeetingCallType } from '@/lib/meeting-links';
 import { chatEvents } from '@/context/socket-events';
 import { getAISettingConfig, mediaUploadUrl } from '@/services/api';
@@ -100,6 +102,7 @@ import { useUsersDirectory } from '@/hooks/use-users-directory';
 import AiAssist from '../content/ai-assist';
 import { AI_SETTINGS_TYPES } from '../constants';
 import { useIsDarkTheme } from '@/hooks/use-is-dark-theme';
+import { errorText } from '@/lib/request-error-redaction';
 
 // const MESSAGE_LIMIT = 30;
 const PAGINATION_DEBOUNCE_MS = 500;
@@ -183,8 +186,24 @@ const serializeDraftStore = (draftStore: Record<string, any>) => {
   return serializableDrafts;
 };
 
+/* Whether there is a session to keep drafts for. The token is the first thing
+   a sign-out removes. */
+const hasSessionForDrafts = (): boolean => {
+  try {
+    return mayKeepForSession(localStorage.getItem(SESSION_NAME));
+  } catch {
+    return false;
+  }
+};
+
 const persistDraftStores = () => {
   if (typeof window === 'undefined') return;
+  /* NOT AFTER SIGN-OUT. This runs when the chat is torn down and when the page
+     is left (`beforeunload`), and sign-out reloads the page: the drafts held
+     in memory were written back into session storage after sign-out had
+     emptied it, and the next person on the tab was shown them. With no session
+     there is nobody to keep a draft for. */
+  if (!hasSessionForDrafts()) return;
   try {
     sessionStorage.setItem(
       DRAFT_SAVED_STORAGE_KEY,
@@ -199,6 +218,16 @@ const persistDraftStores = () => {
     console.error('Failed to persist chat draft stores:', error);
   }
 };
+
+/* When the person is forgotten (sign-out, or a session that has ended) the
+   drafts held here go too, so nothing can show or re-save them afterwards.
+   The stores are emptied in place: other code holds the same objects. */
+const forgetAllDrafts = () => {
+  [chatSavedDrafts, chatEditingDrafts, chatDraftAttachmentsMemory].forEach((store: Record<string, unknown>) => {
+    Object.keys(store).forEach((key) => delete store[key]);
+  });
+};
+if (typeof window !== 'undefined') window.addEventListener(PERSON_FORGOTTEN_EVENT, forgetAllDrafts);
 
 const getDraftFromStores = (draftKey: string) =>
   chatEditingDrafts[draftKey] || chatSavedDrafts[draftKey] || null;
@@ -2010,7 +2039,9 @@ const AttachmentPreviewStage = ({
   const togglePlay = () => {
     if (!videoRef.current) return;
     if (videoRef.current.paused) {
-      videoRef.current.play().catch((err) => console.log('Video play interrupted:', err));
+      videoRef.current.play().catch((err) => {
+        console.log('Video play interrupted:', err);
+      });
     } else {
       videoRef.current.pause();
     }
@@ -2662,9 +2693,11 @@ export const ChatFooter = ({
   const isRestoringDraft = useRef(false);
   const activeDraftKeyRef = useRef('');
   const lastPathnameRef = useRef(location.pathname);
+  /* The draft is this person's, in this conversation: the key carries both, so
+     whoever signs in next on this tab cannot be handed it (lib/chat-drafts.ts). */
   const currentDraftKey = useMemo(
-    () => (currentChat?.chatId ? `${currentChat?.chatId}_${parentMsgId || 'main'}` : ''),
-    [currentChat?.chatId, parentMsgId],
+    () => chatDraftKey(meetingActorUuid, currentChat?.chatId, parentMsgId || 'main'),
+    [meetingActorUuid, currentChat?.chatId, parentMsgId],
   );
 
   useEffect(() => {
@@ -3019,7 +3052,7 @@ export const ChatFooter = ({
           });
           isFileUploaded = true;
         } catch (error) {
-          console.error('Attachment upload failed:', error);
+          console.error('Attachment upload failed:', errorText(error));
         } finally {
           setAttachmentUploadProgress((prev) => ({
             ...prev,
@@ -3194,7 +3227,7 @@ export const ChatFooter = ({
 
       clearDraftFromStores(currentDraftKey);
     } catch (error) {
-      console.error('Audio upload failed:', error);
+      console.error('Audio upload failed:', errorText(error));
       handleAlert({ type: 'error', text: 'Failed to send voice message. Please try again.' });
     } finally {
       setIsSending(false);
@@ -4304,9 +4337,7 @@ const FilesView = ({
   onClose: () => void;
   onJumpToMessage: (messageId: string) => void;
 }) => {
-  const { user } = useUser();
   const { messageList } = useSocketEvents();
-  console.log(user);
 
   const currentMessages = useMemo(() => {
     const current = (Array.isArray(messageList) ? messageList : []).find(

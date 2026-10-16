@@ -334,7 +334,9 @@ test('W19 W20 a partial failure keeps the window open, names who failed and how 
   await buy.getByRole('button', { name: /^Assign/ }).last().click();
   await page.waitForTimeout(1500);
   await expect(buy).toBeVisible();
-  await expect(buy.getByText(/Not assigned: Alan Kay/)).toBeVisible();
+  /* Each person's own line, in the words lib/included-number.ts uses: nobody
+     refused is said to have a number. */
+  await expect(buy.getByText(/Alan Kay was not given a number\. Unable to process DID order/)).toBeVisible();
   await expect(buy.getByText(/held for you until/)).toBeVisible();
 });
 

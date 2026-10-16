@@ -97,6 +97,8 @@ type Props = {
   dropdownVal: any;
   setDropdownVal: (value: any) => void;
   onView: (key: string) => void;
+  /** Analytics has no boards in this release: leave the Live | Boards switch out. */
+  hideBoards?: boolean;
 };
 
 type Sort = 'status' | 'handled' | 'state';
@@ -112,6 +114,7 @@ const AgentsPage = ({
   dropdownVal,
   setDropdownVal,
   onView,
+  hideBoards,
 }: Props) => {
   const rows = useMemo(
     () => buildAgentRows({ agentRows, queues, usersOnlineStatus, activeQueueCalls }),
@@ -223,7 +226,7 @@ const AgentsPage = ({
           scope={`${plural(rows.length, 'person', 'people')} · ${onQueues} on a queue`}
           dropdownVal={dropdownVal}
           setDropdownVal={setDropdownVal}
-          onBoards={() => onView('dashboards')}
+          onBoards={hideBoards ? undefined : () => onView('dashboards')}
         />
 
         <Zone>Right now</Zone>

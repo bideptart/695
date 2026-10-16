@@ -1,0 +1,44 @@
+/* Number and time formats shared by every Analytics page, so a figure reads
+   the same wherever it appears. A missing value says why in words rather
+   than showing a bare dash. */
+
+export const fmtN = (n: number | null | undefined) =>
+  n === null || n === undefined || !Number.isFinite(n) ? '0' : Math.round(n).toLocaleString('en-GB');
+
+export const pct = (part: number, whole: number) => (whole ? (part / whole) * 100 : null);
+
+export const fmtP = (v: number | null | undefined, digits = 0, empty = 'No calls') =>
+  v === null || v === undefined || !Number.isFinite(v) ? empty : `${v.toFixed(digits)}%`;
+
+export const mmss = (seconds: number | null | undefined) => {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) return '0:00';
+  const s = Math.max(0, Math.round(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
+export const hhmm = (seconds: number | null | undefined) => {
+  const s = Math.max(0, Math.round(Number(seconds) || 0));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return h ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`;
+};
+
+/** "HH:MM:SS", "MM:SS" or plain seconds, as the call log sends them. */
+export const toSeconds = (value: unknown): number => {
+  if (typeof value === 'number' && Number.isFinite(value)) return Math.max(0, value);
+  const text = String(value ?? '').trim();
+  if (!text) return 0;
+  if (!text.includes(':')) return Math.max(0, Number(text) || 0);
+  return text
+    .split(':')
+    .map(Number)
+    .reduce((acc, part) => acc * 60 + (Number.isFinite(part) ? part : 0), 0);
+};
+
+export const money = (v: number | null | undefined, currency = 'USD') => {
+  try {
+    return new Intl.NumberFormat('en-GB', { style: 'currency', currency }).format(Number(v) || 0);
+  } catch {
+    return (Number(v) || 0).toFixed(2);
+  }
+};

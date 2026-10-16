@@ -91,7 +91,7 @@ export const buildAttentionItems = ({
         queueWaiting,
         'call',
       )} waiting and ${plural(queue.membersCount, 'agent')} assigned.`,
-      action: { label: 'Open queues', to: '/performance' },
+      action: { label: 'Open queues', to: '/analytics/contact-centre/queues' },
     });
   });
 
@@ -107,7 +107,7 @@ export const buildAttentionItems = ({
       icon: 'clock',
       title: `Someone has been waiting ${formatSecsToClock(longestWaitSecs)}`,
       detail: `${plural(waitingCalls.length, 'caller')} in queue right now. The longest is past the ${waitGoal} s answer goal.`,
-      action: { label: 'Watch live', to: '/performance', primary: true },
+      action: { label: 'Watch live', to: '/analytics/contact-centre/queues-live', primary: true },
     });
   }
 
@@ -139,7 +139,7 @@ export const buildAttentionItems = ({
         waitingCalls.length,
         'caller',
       )} ${waitingCalls.length === 1 ? 'is' : 'are'} waiting.`,
-      action: { label: 'Check', to: '/performance' },
+      action: { label: 'Check', to: '/analytics/contact-centre/agents-live' },
     });
   }
 

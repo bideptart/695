@@ -1,7 +1,7 @@
 import React, { useCallback, useMemo } from 'react';
 import { useEffect, useState } from 'react';
 import { ReportsPageLayout } from '../../reports-content-layout';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import moment from 'moment';
 import { Button } from '@/components/ui/button';
 import ReactDatePicker from 'react-datepicker';
@@ -23,7 +23,10 @@ import ActivityArea from '@/pages/activity/activity-area';
 
 const todayDate = moment().format('YYYY-MM-DD');
 const ActivityCallLogs = () => {
-  const { id } = useParams();
+  const { id: routeId } = useParams();
+  /* Under Analytics the person is named in the address (?person=), not in the path. */
+  const [searchParams] = useSearchParams();
+  const id = routeId || searchParams.get('person') || undefined;
   const { userActivity, activityLoader } = useSocketEvents();
   const { user } = useUser();
   const timezone = user?.settings?.operational_hours?.regional?.timezone?.value || 'America/Denver';

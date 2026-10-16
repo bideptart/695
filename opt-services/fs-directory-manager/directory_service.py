@@ -374,6 +374,17 @@ class DirectoryHandler(BaseHTTPRequestHandler):
                     user_uuid=row["uuid"],
                     company_uuid=row["company_uuid"],
                 )
+                # MCM_SIP_CALL_AUTH_V1: answering FreeSWITCH's INVITE challenge. The
+                # password and every refusal above are the same as for REGISTER;
+                # only the call's variables differ: publishing the person's
+                # <variables> would move the call to context "default" and add
+                # caller_id/accountcode/... variables no call carries today
+                # (esl-manager and cdr-ingest expect context "internal").
+                if action == "sip_auth" and str(params.get("sip_auth_method") or "").upper() == "INVITE":
+                    response = re.sub(
+                        r"<variables>.*?</variables>",
+                        '<variables>\n            <variable name="user_context" value="internal"/>\n          </variables>',
+                        response, count=1, flags=re.S)
         elif purpose in ("gateways", "network-list"):
             response = EMPTY_DIR_TPL.format(domain=domain or BASE_DOMAIN)
 

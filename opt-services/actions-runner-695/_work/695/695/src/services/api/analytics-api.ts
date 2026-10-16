@@ -1,0 +1,65 @@
+import { apiClient } from './axios';
+import { CAPTAIN_API_BASE, captainFetch } from '@/lib/captain-api';
+
+/**
+ * The server reports behind Analytics.
+ *
+ * Every call here is quiet (no red toast): a page asks for a report only when
+ * `/api/analytics/capabilities` says the server has it, and a report that is
+ * missing on an older server is the page's to explain, not a pop-up's.
+ *
+ * Bodies follow one shape - `{ from, to, tz, interval?, queue_uuids?,
+ * user_uuids? }` - and the server scopes the answer to the caller (company,
+ * their offices, their groups, or their own calls).
+ */
+
+export interface RangeBody {
+  from: string;
+  to: string;
+  tz?: string;
+  interval?: 'hour' | 'day';
+  queue_uuids?: string[];
+  user_uuids?: string[];
+  [key: string]: unknown;
+}
+
+const quietPost = (url: string, data: unknown) =>
+  apiClient({ method: 'POST', url, data, hideToastOnError: true } as any);
+const quietGet = (url: string) => apiClient({ method: 'GET', url, hideToastOnError: true } as any);
+
+/** Which optional reports this server has. 404 on servers without the kit. */
+export const analyticsCapabilities = () => quietGet('/api/analytics/capabilities');
+
+export const callsSummaryReport = (body: RangeBody) => quietPost('/api/tenant/report/calls/summary', body);
+export const callsRepeatCallersReport = (body: RangeBody) => quietPost('/api/tenant/report/calls/repeat-callers', body);
+export const callsDidsReport = (body: RangeBody) => quietPost('/api/tenant/report/calls/dids', body);
+export const callsQualityReport = (body: RangeBody) => quietPost('/api/tenant/report/calls/quality', body);
+export const callsCostReport = (body: RangeBody) => quietPost('/api/tenant/report/calls/cost', body);
+export const callsUsersReport = (body: RangeBody) => quietPost('/api/tenant/report/calls/users', body);
+export const ivrFlowsReport = (body: RangeBody) => quietPost('/api/tenant/report/ivr/flows', body);
+export const meetingsReport = (body: RangeBody) => quietPost('/api/video/report/meetings', body);
+export const inboxConversationsReport = (body: RangeBody) => quietPost('/api/inbox/report/conversations', body);
+
+export const getAnalyticsSettings = () => quietGet('/api/company/analytics-settings');
+export const saveAnalyticsSettings = (data: Record<string, unknown>) =>
+  apiClient({ method: 'PUT', url: '/api/company/analytics-settings', data } as any);
+
+/** Captain's reports live on captain-api, which takes the same session token. */
+export const captainReport = async (
+  name: 'summary' | 'assistants' | 'voice' | 'chat' | 'leads' | 'knowledge' | 'tools' | 'guardrails' | 'copilot',
+  body: RangeBody,
+) => {
+  const response = await captainFetch(`${CAPTAIN_API_BASE}/reports/${name}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(`captain report ${name}: ${response.status}`);
+  return response.json();
+};
+
+/** The `result` inside the app's usual envelope, or the body itself. */
+export const resultOf = <T = any>(response: any): T => {
+  const data = response?.data ?? response;
+  return (data?.data?.result ?? data?.result ?? data) as T;
+};

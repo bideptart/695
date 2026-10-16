@@ -1,5 +1,16 @@
 <configuration name="acl.conf" description="Network Lists">
   <network-lists>
+    <!-- MCM_SIP_CALL_AUTH_V1: ACL of the "internal" sofia profile ONLY.
+         Kamailio relays every user request from 127.0.0.1, so this list must
+         never allow 127.0.0.1: with auth-calls=true a deny here means "fall
+         back to digest auth", i.e. every initial INVITE from a phone or a
+         browser is challenged (407) and must carry the user's password.
+         Carriers are not affected: they arrive on profile "inbound", which
+         keeps list "sipcore". Roll back: apply-sip-call-auth.sh restore STAMP
+         (no double hyphen may appear inside an XML comment). -->
+    <list name="mcm_users_digest" default="deny">
+      <node type="deny" cidr="127.0.0.1/32"/>
+    </list>
     <list name="sipcore" default="deny">
       <node type="allow" cidr="127.0.0.1/32"/>
     </list>

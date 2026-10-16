@@ -17,7 +17,7 @@ const CallParkPage = () => {
     <div className="call-park-page">
       <nav className="call-park-tabs" aria-label="Call Park">
         <Link to="/phone?view=parked">Back to Phone</Link>
-        {canSeeReports ? <Link to="/reports/call-park">Call Park report</Link> : null}
+        {canSeeReports ? <Link to="/analytics/phone/park">Call Park report</Link> : null}
       </nav>
       <CallParkBoard />
       <p className="call-park-help">

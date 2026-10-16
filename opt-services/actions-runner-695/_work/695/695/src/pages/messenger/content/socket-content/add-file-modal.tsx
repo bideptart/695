@@ -12,13 +12,11 @@ const AddFileModal = ({ open, setOpen, selectedChat, selectedFolder }: any) => {
   const { user } = useUser();
   const { handleUpdateFolder, getAttachmentsByChatId } = useSocketEvents();
   const [serverAttachments, setServerAttachments] = useState<any[]>([]);
-  console.log(selectedChat?.chatId, 'selectedFolder', serverAttachments);
 
   useEffect(() => {
     if (open && selectedChat?.chatId) {
       getAttachmentsByChatId({ chatId: selectedChat.chatId, userID: user?.uuid }, (res: any) => {
         let data = res;
-        console.log(res, 'resresres');
 
         if (res?.data?.result?.rows) {
           data = res?.data?.result?.rows;
@@ -34,7 +32,6 @@ const AddFileModal = ({ open, setOpen, selectedChat, selectedFolder }: any) => {
     const receiverIds = Array.isArray(selectedChat?.users)
       ? selectedChat?.users?.map((chatUser: any) => chatUser?.uuid)
       : [];
-    console.log(item, 'checking...');
 
     handleUpdateFolder({
       folderId: selectedFolder?._id || open?._id,
@@ -85,13 +82,6 @@ const AddFileModal = ({ open, setOpen, selectedChat, selectedFolder }: any) => {
     }))
     .filter((msg: any) => msg.attachments.length > 0);
 
-  console.log(
-    currentChatMessages,
-    'allMessagesWithAttachments',
-    allMessagesWithAttachments,
-    'existingAttachmentKeys',
-    existingAttachmentKeys,
-  );
 
   return (
     <Dialog open={Boolean(open)} onOpenChange={setOpen}>

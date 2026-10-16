@@ -252,7 +252,7 @@ const LiveFloor = ({
           tone="blue"
           label="Calls in progress"
           busy={inProgress > 0}
-          to={access.monitoring ? '/monitoring' : undefined}
+          to={access.monitoring ? '/analytics/contact-centre/monitoring' : undefined}
           foot={inProgress > 0 ? 'Live right now' : 'No live calls'}
         >
           <Eased value={inProgress} />
@@ -262,7 +262,7 @@ const LiveFloor = ({
           tone={waiting > 0 ? 'amber' : 'slate'}
           label="Waiting"
           busy={waiting > 0}
-          to={access.monitoring ? '/monitoring' : undefined}
+          to={access.monitoring ? '/analytics/contact-centre/monitoring' : undefined}
           foot={waiting > 0 ? 'Callers in a queue' : 'Nobody in a queue'}
         >
           <Eased value={waiting} />
@@ -296,7 +296,7 @@ const LiveFloor = ({
           icon="vm"
           tone="violet"
           label="Voicemails"
-          to={access.reports ? '/reports/voicemail' : undefined}
+          to={access.reports ? '/analytics/phone/history?tab=voicemail' : undefined}
           foot={voicemailsToday > 0 ? 'Left today' : 'None today'}
         >
           <Eased value={voicemailsToday} />
@@ -347,8 +347,8 @@ const LiveFloor = ({
               ·
             </span>
             <span>Goal {serviceGoalText}</span>
-            <button type="button" className="ops-link" onClick={() => navigate('/performance')}>
-              Performance ›
+            <button type="button" className="ops-link" onClick={() => navigate('/analytics/contact-centre/queues-live')}>
+              Queues ›
             </button>
           </div>
         </div>
@@ -407,7 +407,7 @@ const LiveFloor = ({
               })}
             </div>
             {rows.length > VISIBLE ? (
-              <button type="button" className="ops-link ops-qfoot" onClick={() => navigate('/performance')}>
+              <button type="button" className="ops-link ops-qfoot" onClick={() => navigate('/analytics/contact-centre/queues-live')}>
                 {rows.length - VISIBLE} more {rows.length - VISIBLE === 1 ? 'queue' : 'queues'} on Performance
               </button>
             ) : null}
