@@ -1,15 +1,439 @@
+import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
+import moment from 'moment';
 import CallVolume from '@/pages/reports/call-logs/call-volumn';
+import { ReportTabsSlot } from '@/pages/reports/reports-content-layout';
+import { callOutcomeSummary, dnisPerformance, costSummary, repeatCallers } from '@/pages/performance/reports/builders';
+import { callsDidsReport, callsRepeatCallersReport, callsSummaryReport } from '@/services/api/analytics-api';
+import { useAnalyticsAccess } from '../access';
+import { useAnalyticsCapabilities } from '../capabilities';
+import { Donut, HBars, Heatmap, StackBars } from '../kit/charts';
+import { fmtN, fmtP, pct } from '../kit/format';
+import { useAnalyticsRange, useTab } from '../kit/range';
+import { EmptyState, FilterBar, Kpis, PageHead, Panel, TabBar } from '../kit/ui';
+import {
+  LoadingNote,
+  ReportFailed,
+  ReportTableView,
+  SampleOf,
+  ctxOf,
+  useCallSample,
+  useServerReport,
+} from '../data/phone-data';
 
-/* This release has the Volume view only. That screen keeps its own title bar,
-   so the explanation sits in a note beneath it. */
-const PhoneCallsPage = () => (
-  <div className="ab-page">
-    <CallVolume />
-    <p className="ab-ph-sub" style={{ padding: "8px 16px" }}>
-      Call outcomes, repeat callers and numbers are in the <Link to="/analytics/library">Library</Link>.
-    </p>
-  </div>
-);
+const TABS = ['volume', 'outcomes', 'repeat', 'numbers'] as const;
+type TabKey = (typeof TABS)[number];
+const TAB_LIST: { key: TabKey; label: string }[] = [
+  { key: 'volume', label: 'Call volume' },
+  { key: 'outcomes', label: 'Outcomes' },
+  { key: 'repeat', label: 'Repeat callers' },
+  { key: 'numbers', label: 'Numbers (DNIS)' },
+];
+
+interface Summary {
+  totals: {
+    calls: number;
+    in: number;
+    out: number;
+    internal: number;
+    answered: number;
+    missed: number;
+    abandoned: number;
+    voicemail: number;
+    talk_seconds: number;
+    charge: number;
+  };
+  buckets: { start: string; in: number; out: number; internal: number; missed: number }[];
+  heat: { dow: number; hour: number; count: number }[];
+  outcomes: { status: string; count: number }[];
+}
+
+/* Day of week as the server counts it: 0 is Sunday. Shown Monday first. */
+const WEEK = [
+  { dow: 1, label: 'Monday' },
+  { dow: 2, label: 'Tuesday' },
+  { dow: 3, label: 'Wednesday' },
+  { dow: 4, label: 'Thursday' },
+  { dow: 5, label: 'Friday' },
+  { dow: 6, label: 'Saturday' },
+  { dow: 0, label: 'Sunday' },
+];
+
+const DirectionPanel = ({ inC, outC, internalC }: { inC: number; outC: number; internalC?: number | null }) => {
+  const parts = [
+    { label: 'Incoming', value: inC, color: 'var(--ab-s1)' },
+    { label: 'Outgoing', value: outC, color: 'var(--ab-s2)' },
+    ...(internalC != null ? [{ label: 'Internal', value: internalC, color: 'var(--ab-s3)' }] : []),
+  ];
+  const total = parts.reduce((s, p) => s + p.value, 0);
+  return (
+    <Panel title="Direction">
+      {total === 0 ? (
+        <EmptyState title="No calls in this range">Pick a longer range to see how calls split.</EmptyState>
+      ) : (
+        <div style={{ display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap' }}>
+          <Donut parts={parts} centre={fmtN(total)} sub="calls" />
+          <div className="ab-small">
+            {parts.map((p) => (
+              <div key={p.label}>
+                <i style={{ display: 'inline-block', width: 9, height: 9, borderRadius: 2, background: p.color, marginRight: 6 }} />
+                {p.label} <b>{fmtN(p.value)}</b> ({fmtP(pct(p.value, total))})
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </Panel>
+  );
+};
+
+/* The headline tiles. The server's summary when it exists; otherwise the call
+   log's own totals, which are exact for the range (internal calls are not in them). */
+const CallsKpis = ({ summary }: { summary?: Summary['totals'] }) => {
+  const sample = useCallSample();
+  const t = summary
+    ? {
+        calls: summary.calls,
+        in: summary.in,
+        out: summary.out,
+        internal: summary.internal as number | null,
+        missed: summary.missed + (summary.abandoned || 0),
+      }
+    : {
+        calls: sample.totals.calls,
+        in: sample.totals.in,
+        out: sample.totals.out,
+        internal: null as number | null,
+        missed: sample.totals.missed,
+      };
+  return (
+    <Kpis
+      items={[
+        { label: 'Calls', value: fmtN(t.calls) },
+        { label: 'Incoming', value: fmtN(t.in) },
+        { label: 'Outgoing', value: fmtN(t.out) },
+        ...(t.internal != null ? [{ label: 'Internal', value: fmtN(t.internal) }] : []),
+        {
+          label: 'Missed or abandoned',
+          value: fmtN(t.missed),
+          sub: 'nobody answered',
+          tone: t.missed ? ('warn' as const) : ('' as const),
+          to: '/analytics/phone/history?tab=missed',
+        },
+      ]}
+    />
+  );
+};
+
+const VolumeServer = ({ range }: { range: ReturnType<typeof useAnalyticsRange> }) => {
+  const { data, isPending, isError } = useServerReport<Summary>('calls-summary', callsSummaryReport);
+  const heat = useMemo(() => {
+    const rows = data?.heat || [];
+    const live = rows.filter((h) => h.count > 0).map((h) => h.hour);
+    if (!live.length) return null;
+    const lo = Math.min(...live);
+    const hi = Math.max(...live);
+    const hours = Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
+    const days = WEEK.filter((d) => rows.some((h) => h.dow === d.dow && h.count > 0));
+    return {
+      rows: days.map((d) => d.label),
+      cols: hours.map((h) => String(h).padStart(2, '0')),
+      values: days.map((d) => hours.map((h) => rows.find((x) => x.dow === d.dow && x.hour === h)?.count || 0)),
+    };
+  }, [data]);
+  const series = useMemo(
+    () =>
+      (data?.buckets || []).map((b) => ({
+        label: moment(b.start).format(range.interval === 'hour' ? 'HH:mm' : 'D MMM'),
+        in: b.in,
+        out: b.out,
+        internal: b.internal,
+      })),
+    [data, range.interval],
+  );
+  if (isPending) return <LoadingNote />;
+  if (isError || !data) return <ReportFailed />;
+  return (
+    <>
+      <div className="ab-cols3">
+        <Panel title="When calls happen">{heat ? <Heatmap {...heat} /> : <EmptyState title="No calls in this range" />}</Panel>
+        <DirectionPanel inC={data.totals.in} outC={data.totals.out} internalC={data.totals.internal} />
+      </div>
+      {series.length > 1 ? (
+        <Panel title={range.interval === 'hour' ? 'Calls by hour' : 'Calls by day'}>
+          <StackBars
+            data={series}
+            keys={[
+              { key: 'in', label: 'Incoming' },
+              { key: 'out', label: 'Outgoing' },
+              { key: 'internal', label: 'Internal' },
+            ]}
+          />
+        </Panel>
+      ) : null}
+    </>
+  );
+};
+
+const OutcomesServer = () => {
+  const { data, isPending, isError } = useServerReport<Summary>('calls-summary', callsSummaryReport);
+  if (isPending) return <LoadingNote />;
+  if (isError || !data) return <ReportFailed />;
+  const rows = [...(data.outcomes || [])].sort((a, b) => b.count - a.count);
+  const total = rows.reduce((s, r) => s + r.count, 0);
+  if (!total) return <EmptyState title="No calls in this range" />;
+  return (
+    <div className="ab-cols3">
+      <Panel title="Outcomes" flush>
+        <div className="ab-tw">
+          <table className="ab-table">
+            <thead>
+              <tr>
+                <th>Outcome</th>
+                <th className="n">Calls</th>
+                <th className="n">Share</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.status}>
+                  <td>
+                    <b>{r.status}</b>
+                  </td>
+                  <td className="n">{fmtN(r.count)}</td>
+                  <td className="n">{fmtP(pct(r.count, total), 1)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Panel>
+      <Panel title="Share">
+        <HBars items={rows.map((r) => ({ label: r.status, value: r.count }))} />
+      </Panel>
+    </div>
+  );
+};
+
+/* The "Sample" parts are counted in the browser from the latest calls. */
+const OutcomesSample = () => {
+  const s = useCallSample();
+  const table = useMemo(() => callOutcomeSummary(ctxOf(s.rows, s.sampled)), [s.rows, s.sampled]);
+  if (s.isPending) return <LoadingNote />;
+  if (!s.rows.length) return <EmptyState title="No calls in this range" />;
+  return (
+    <div className="ab-cols3">
+      <Panel title="Outcomes" flush right={s.sampled ? <SampleOf shown={s.shown} total={s.total} /> : undefined}>
+        <ReportTableView table={table} />
+      </Panel>
+      <Panel title="Share">
+        <HBars items={table.rows.map((r) => ({ label: String(r[0]), value: Number(r[1]) || 0 }))} />
+      </Panel>
+    </div>
+  );
+};
+
+interface RepeatRow {
+  number: string;
+  name?: string;
+  calls: number;
+  queues?: string[];
+  last_status?: string;
+  last_at?: string;
+}
+
+const RepeatServer = () => {
+  const { data, isPending, isError } = useServerReport<{ rows: RepeatRow[] }>('calls-repeat', callsRepeatCallersReport);
+  if (isPending) return <LoadingNote />;
+  if (isError || !data) return <ReportFailed />;
+  const rows = data.rows || [];
+  return (
+    <Panel
+      title="Callers who rang more than once"
+      flush
+      right={<span className="ab-muted ab-small">A high count can mean the first call did not solve the problem</span>}
+    >
+      {rows.length === 0 ? (
+        <EmptyState title="No repeat callers in this range" />
+      ) : (
+        <div className="ab-tw">
+          <table className="ab-table">
+            <thead>
+              <tr>
+                <th>Caller</th>
+                <th className="n">Calls</th>
+                <th>Queues</th>
+                <th>Last outcome</th>
+                <th>Last call</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.number}>
+                  <td>
+                    <b>{r.name || r.number}</b>
+                    {r.name ? <div className="ab-small ab-muted">{r.number}</div> : null}
+                  </td>
+                  <td className="n">{fmtN(r.calls)}</td>
+                  <td>{(r.queues || []).join(', ') || 'No queue'}</td>
+                  <td>{r.last_status || 'Not recorded'}</td>
+                  <td>{r.last_at ? moment(r.last_at).format('D MMM, HH:mm') : 'Not recorded'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Panel>
+  );
+};
+
+const RepeatSample = () => {
+  const s = useCallSample();
+  const table = useMemo(() => repeatCallers(ctxOf(s.rows, s.sampled)), [s.rows, s.sampled]);
+  if (s.isPending) return <LoadingNote />;
+  return (
+    <Panel title="Callers who rang more than once" flush right={s.sampled ? <SampleOf shown={s.shown} total={s.total} /> : undefined}>
+      {table.rows.length === 0 ? <EmptyState title="No repeat callers in this range" /> : <ReportTableView table={table} />}
+    </Panel>
+  );
+};
+
+interface DidRow {
+  did: string;
+  label?: string;
+  routes_to?: string;
+  calls: number;
+  answered: number;
+  abandoned: number;
+  charge?: number;
+}
+
+const COST_HINT = <span className="ab-muted ab-small">Call cost is shown to company and location admins</span>;
+
+const NumbersServer = ({ showCost }: { showCost: boolean }) => {
+  const { data, isPending, isError } = useServerReport<{ rows: DidRow[] }>('calls-dids', callsDidsReport);
+  if (isPending) return <LoadingNote />;
+  if (isError || !data) return <ReportFailed />;
+  const rows = data.rows || [];
+  return (
+    <Panel title="Numbers" flush right={showCost ? undefined : COST_HINT}>
+      {rows.length === 0 ? (
+        <EmptyState title="No calls on your numbers in this range" />
+      ) : (
+        <div className="ab-tw">
+          <table className="ab-table">
+            <thead>
+              <tr>
+                <th>Number</th>
+                <th>Name</th>
+                <th>Routes to</th>
+                <th className="n">Calls</th>
+                <th className="n">Answered</th>
+                <th className="n">Abandon %</th>
+                {showCost ? <th className="n">Charge</th> : null}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.did}>
+                  <td>
+                    <b>{r.did}</b>
+                  </td>
+                  <td>{r.label || 'Not named'}</td>
+                  <td>{r.routes_to || 'Not recorded'}</td>
+                  <td className="n">{fmtN(r.calls)}</td>
+                  <td className="n">{fmtN(r.answered)}</td>
+                  <td className="n">{fmtP(pct(r.abandoned, r.calls), 1)}</td>
+                  {showCost ? <td className="n">{(Number(r.charge) || 0).toFixed(2)}</td> : null}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Panel>
+  );
+};
+
+const NumbersSample = ({ showCost }: { showCost: boolean }) => {
+  const s = useCallSample();
+  const { table, charges } = useMemo(() => {
+    const ctx = ctxOf(s.rows, s.sampled);
+    const map: Record<string, string> = {};
+    costSummary(ctx).rows.forEach((r) => (map[String(r[0])] = String(r[2])));
+    return { table: dnisPerformance(ctx), charges: map };
+  }, [s.rows, s.sampled]);
+  if (s.isPending) return <LoadingNote />;
+  return (
+    <Panel
+      title="Numbers"
+      flush
+      right={s.sampled ? <SampleOf shown={s.shown} total={s.total} /> : showCost ? undefined : COST_HINT}
+    >
+      {table.rows.length === 0 ? (
+        <EmptyState title="No calls on your numbers in this range" />
+      ) : (
+        <ReportTableView table={table} extraCol={showCost ? { head: 'Charge', values: charges } : undefined} />
+      )}
+    </Panel>
+  );
+};
+
+/* Direction totals from the call log's own aggregate: exact for the range. */
+const DirectionFromLog = () => {
+  const s = useCallSample();
+  return <DirectionPanel inC={s.totals.in} outC={s.totals.out} />;
+};
+
+const PhoneCallsPage = () => {
+  const range = useAnalyticsRange();
+  const caps = useAnalyticsCapabilities();
+  const { reach } = useAnalyticsAccess();
+  const [tab, setTab] = useTab(TABS, 'volume');
+  const showCost = reach === 'company' || reach === 'location';
+  const summary = useServerReport<Summary>('calls-summary', callsSummaryReport);
+  const tabBar = <TabBar tabs={TAB_LIST} value={tab} onChange={setTab} />;
+
+  /* Without the server report the volume tab is the existing call-volume
+     screen. It draws its own title bar (the tabs go under it) and always
+     shows the latest week, so the figures for the range you picked follow it. */
+  if (tab === 'volume' && caps.ready && !caps.has('calls-summary')) {
+    return (
+      <div className="ab-page">
+        <ReportTabsSlot.Provider value={tabBar}>
+          <CallVolume />
+        </ReportTabsSlot.Provider>
+        <FilterBar interval={false} note="The grid above always shows the latest week" />
+        <CallsKpis />
+        <DirectionFromLog />
+      </div>
+    );
+  }
+
+  return (
+    <div className="ab-page">
+      <PageHead title="Calls & numbers" sub="All calls, not only queue calls: direction, outcomes, repeat callers and each phone number" />
+      <FilterBar interval={tab === 'volume'} />
+      {!caps.ready ? (
+        <LoadingNote />
+      ) : (
+        <>
+          <CallsKpis summary={summary.data?.totals} />
+          {tabBar}
+          {tab === 'volume' ? <VolumeServer range={range} /> : null}
+          {tab === 'outcomes' ? caps.has('calls-summary') ? <OutcomesServer /> : <OutcomesSample /> : null}
+          {tab === 'repeat' ? caps.has('calls-repeat') ? <RepeatServer /> : <RepeatSample /> : null}
+          {tab === 'numbers' ? (
+            caps.has('calls-dids') ? <NumbersServer showCost={showCost} /> : <NumbersSample showCost={showCost} />
+          ) : null}
+          <p className="ab-small ab-muted">
+            Every call, with its recording, is in <Link to="/analytics/phone/history">Call history</Link>.
+          </p>
+        </>
+      )}
+    </div>
+  );
+};
 
 export default PhoneCallsPage;

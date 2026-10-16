@@ -1,10 +1,294 @@
-import { PageHead } from '../kit/ui';
+import { useMemo } from 'react';
+import moment from 'moment';
+import { FAIR_MOS, GOOD_MOS, bandForMos, readQualityFigures } from '@/lib/call-quality';
+import { callsQualityReport } from '@/services/api/analytics-api';
+import { useAnalyticsCapabilities } from '../capabilities';
+import { HBars } from '../kit/charts';
+import { fmtN, fmtP, pct } from '../kit/format';
+import { EmptyState, FilterBar, Kpis, PageHead, Panel, Pill } from '../kit/ui';
+import { LoadingNote, ReportFailed, SampleOf, useCallSample, useServerReport } from '../data/phone-data';
 
-/* Placeholder until this page is built. Never shipped. */
-const PhoneQualityPage = () => (
-  <div className="ab-page">
-    <PageHead title="Call quality" />
-  </div>
+const POOR = FAIR_MOS;
+const mos2 = (v: number | null) => (v == null ? 'Not measured' : v.toFixed(2));
+const jit = (v: number | null) => (v == null ? 'Not measured' : `${Math.round(v)} ms`);
+
+const MosPill = ({ mos }: { mos: number }) => (
+  <Pill tone={bandForMos(mos) === 'good' ? 'good' : bandForMos(mos) === 'fair' ? 'warn' : 'crit'}>{mos.toFixed(2)}</Pill>
 );
+
+const BANDS = [
+  { band: 'good', label: `Good (above ${GOOD_MOS.toFixed(1)})` },
+  { band: 'fair', label: `Fair (${POOR.toFixed(1)} to ${GOOD_MOS.toFixed(1)})` },
+  { band: 'poor', label: `Poor (below ${POOR.toFixed(1)})` },
+];
+
+const Note = () => (
+  <p className="ab-small ab-muted" style={{ margin: 0 }}>
+    MOS is a 1 to 4.5 score worked out from network loss, delay and jitter on each call. The switch has measured it since 9 September 2026;
+    calls before that, and calls with no media, are not counted.
+  </p>
+);
+
+interface ServerQuality {
+  avg_mos: number | null;
+  measured: number;
+  poor: number;
+  dropped: number;
+  bands: { band: string; count: number }[];
+  by_office: { office: string; calls: number; avg_mos: number | null; poor: number; jitter_ms: number | null }[];
+  by_endpoint: { endpoint: string; calls: number; avg_mos: number | null; poor: number }[];
+  worst: { sipcall_id: string; user: string; mos: number; jitter_ms: number | null; has_recording: boolean }[];
+}
+
+const ServerQualityView = () => {
+  const { data, isPending, isError } = useServerReport<ServerQuality>('calls-quality', callsQualityReport);
+  if (isPending) return <LoadingNote />;
+  if (isError || !data) return <ReportFailed />;
+  if (!data.measured) return <EmptyState title="No measured calls in this range">Quality is measured on answered calls with media.</EmptyState>;
+  return (
+    <>
+      <Kpis
+        items={[
+          { label: 'Average MOS', value: mos2(data.avg_mos), sub: `${GOOD_MOS.toFixed(1)} or more is good`, tone: data.avg_mos != null && data.avg_mos < GOOD_MOS ? 'warn' : '' },
+          { label: 'Poor calls', value: fmtP(pct(data.poor, data.measured), 1), sub: `MOS below ${POOR.toFixed(1)}` },
+          { label: 'Dropped calls', value: fmtN(data.dropped), sub: 'ended by the network' },
+          { label: 'Calls measured', value: fmtN(data.measured) },
+        ]}
+      />
+      <div className="ab-cols2">
+        <Panel title="Calls by quality">
+          <HBars items={(data.bands || []).map((b) => ({ label: b.band, value: b.count }))} />
+        </Panel>
+        <Panel title="By device" flush>
+          <div className="ab-tw">
+            <table className="ab-table">
+              <thead>
+                <tr>
+                  <th>Device</th>
+                  <th className="n">Calls</th>
+                  <th className="n">Avg MOS</th>
+                  <th className="n">Poor</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(data.by_endpoint || []).map((e) => (
+                  <tr key={e.endpoint}>
+                    <td>
+                      <b>{e.endpoint}</b>
+                    </td>
+                    <td className="n">{fmtN(e.calls)}</td>
+                    <td className="n">{mos2(e.avg_mos)}</td>
+                    <td className="n">{fmtN(e.poor)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Panel>
+      </div>
+      {(data.by_office || []).length > 1 ? (
+        <Panel title="By office" flush>
+          <div className="ab-tw">
+            <table className="ab-table">
+              <thead>
+                <tr>
+                  <th>Office</th>
+                  <th className="n">Calls</th>
+                  <th className="n">Avg MOS</th>
+                  <th className="n">Poor</th>
+                  <th className="n">Jitter</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.by_office.map((o) => (
+                  <tr key={o.office}>
+                    <td>
+                      <b>{o.office}</b>
+                    </td>
+                    <td className="n">{fmtN(o.calls)}</td>
+                    <td className="n">{mos2(o.avg_mos)}</td>
+                    <td className="n">{fmtN(o.poor)}</td>
+                    <td className="n">{jit(o.jitter_ms)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Panel>
+      ) : null}
+      <Panel title="Worst calls" flush>
+        {(data.worst || []).length === 0 ? (
+          <EmptyState title="No poor calls in this range" />
+        ) : (
+          <div className="ab-tw">
+            <table className="ab-table">
+              <thead>
+                <tr>
+                  <th>Call</th>
+                  <th>Person</th>
+                  <th className="n">MOS</th>
+                  <th className="n">Jitter</th>
+                  <th>Recording</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.worst.map((w) => (
+                  <tr key={w.sipcall_id}>
+                    <td className="ab-small">{w.sipcall_id}</td>
+                    <td>{w.user || 'Not recorded'}</td>
+                    <td className="n">
+                      <MosPill mos={w.mos} />
+                    </td>
+                    <td className="n">{jit(w.jitter_ms)}</td>
+                    <td>{w.has_recording ? 'Recorded' : <span className="ab-muted">Not recorded</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
+    </>
+  );
+};
+
+/* From the latest calls: every figure here is the browser's own count. */
+const SampleQualityView = () => {
+  const s = useCallSample();
+  const q = useMemo(() => {
+    const measured = s.rows
+      .map((r) => ({ row: r, f: readQualityFigures(r) }))
+      .filter((m): m is { row: any; f: ReturnType<typeof readQualityFigures> & { mos: number } } => m.f.mos != null);
+    const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+    const poor = measured.filter((m) => m.f.mos < POOR);
+    const bands = BANDS.map((b) => ({ label: b.label, value: measured.filter((m) => bandForMos(m.f.mos) === b.band).length }));
+    const dirs = new Map<string, typeof measured>();
+    measured.forEach((m) => {
+      const d = String(m.row?.direction || '').toLowerCase();
+      const label = d === 'inbound' ? 'Incoming' : d === 'outbound' ? 'Outgoing' : 'Other';
+      dirs.set(label, [...(dirs.get(label) || []), m]);
+    });
+    return {
+      count: measured.length,
+      avg: avg(measured.map((m) => m.f.mos)),
+      poor: poor.length,
+      bands,
+      byDirection: [...dirs.entries()].map(([label, list]) => ({
+        label,
+        calls: list.length,
+        avg: avg(list.map((m) => m.f.mos)),
+        poor: list.filter((m) => m.f.mos < POOR).length,
+        jitter: avg(list.map((m) => m.f.jitterMs).filter((v): v is number => v != null)),
+      })),
+      worst: [...measured].sort((a, b) => a.f.mos - b.f.mos).slice(0, 10),
+    };
+  }, [s.rows]);
+
+  if (s.isPending) return <LoadingNote />;
+  if (!q.count) {
+    return (
+      <EmptyState title="No measured calls in this range">
+        {s.rows.length ? 'None of the latest calls carry a quality score.' : 'There are no calls in this range.'}
+      </EmptyState>
+    );
+  }
+  return (
+    <>
+      <Kpis
+        items={[
+          { label: 'Average MOS', value: mos2(q.avg), sub: `${GOOD_MOS.toFixed(1)} or more is good`, tone: q.avg != null && q.avg < GOOD_MOS ? 'warn' : '' },
+          { label: 'Poor calls', value: fmtP(pct(q.poor, q.count), 1), sub: `MOS below ${POOR.toFixed(1)}` },
+          { label: 'Calls measured', value: fmtN(q.count), sub: `of ${fmtN(s.shown)} read` },
+        ]}
+      />
+      {s.sampled ? (
+        <p className="ab-small" style={{ margin: 0 }}>
+          <SampleOf shown={s.shown} total={s.total} />
+        </p>
+      ) : null}
+      <div className="ab-cols2">
+        <Panel title="Calls by quality">
+          <HBars items={q.bands} />
+        </Panel>
+        <Panel title="By direction" flush>
+          <div className="ab-tw">
+            <table className="ab-table">
+              <thead>
+                <tr>
+                  <th>Direction</th>
+                  <th className="n">Calls</th>
+                  <th className="n">Avg MOS</th>
+                  <th className="n">Poor</th>
+                  <th className="n">Jitter</th>
+                </tr>
+              </thead>
+              <tbody>
+                {q.byDirection.map((d) => (
+                  <tr key={d.label}>
+                    <td>
+                      <b>{d.label}</b>
+                    </td>
+                    <td className="n">{fmtN(d.calls)}</td>
+                    <td className="n">{mos2(d.avg)}</td>
+                    <td className="n">{fmtN(d.poor)}</td>
+                    <td className="n">{jit(d.jitter)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Panel>
+      </div>
+      <Panel title="Worst calls" flush>
+        <div className="ab-tw">
+          <table className="ab-table">
+            <thead>
+              <tr>
+                <th>When</th>
+                <th>Person</th>
+                <th>Direction</th>
+                <th className="n">MOS</th>
+                <th className="n">Jitter</th>
+                <th className="n">Packets lost</th>
+              </tr>
+            </thead>
+            <tbody>
+              {q.worst.map((w, i) => (
+                <tr key={String(w.row?.sipcall_id || w.row?.uuid || i)}>
+                  <td>{w.row?.start_stamp ? moment(w.row.start_stamp).format('D MMM, HH:mm') : 'Not recorded'}</td>
+                  <td>
+                    {String(w.row?.contact_name || '').trim() || (w.row?.extension ? `Extension ${w.row.extension}` : 'Not recorded')}
+                  </td>
+                  <td>{String(w.row?.direction || 'Not recorded')}</td>
+                  <td className="n">
+                    <MosPill mos={w.f.mos} />
+                  </td>
+                  <td className="n">{jit(w.f.jitterMs)}</td>
+                  <td className="n">{w.f.packetLossPct == null ? 'Not measured' : `${w.f.packetLossPct.toFixed(1)}%`}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Panel>
+      <p className="ab-small ab-muted" style={{ margin: 0 }}>
+        By device, by office and dropped calls need the call quality report: the call log does not say which device carried a call or
+        define a dropped one.
+      </p>
+    </>
+  );
+};
+
+const PhoneQualityPage = () => {
+  const caps = useAnalyticsCapabilities();
+  return (
+    <div className="ab-page">
+      <PageHead title="Call quality" sub="How calls sounded: average score, poor calls and the worst ones" />
+      <FilterBar interval={false} />
+      {!caps.ready ? <LoadingNote /> : caps.has('calls-quality') ? <ServerQualityView /> : <SampleQualityView />}
+      <Note />
+    </div>
+  );
+};
 
 export default PhoneQualityPage;
