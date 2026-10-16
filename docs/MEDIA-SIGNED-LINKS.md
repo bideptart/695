@@ -10,6 +10,14 @@ H is only a design proposal here; nothing for it is built.
 Kit: `server/services-104/apply-media-signed-links.sh` and
 `server/services-104/media-signed-links/`. Nothing in this round is live.
 
+**The default release (`--apply` with no flag):** the links are in grace
+(`MEDIA_LINK_MODE=log`) and the new permission checks only report
+(`GREET_PERMISSION_MODE=report`). Nothing a person does today is refused. The
+only refusals are a present-but-invalid link signature, an over-quota base64
+upload, and the internet-reachable `ai-bot-login`, which has no caller on 695.
+Each enforcement is switched on later, on its own and explicitly:
+`--enforce-links` and `--enforce-perms`.
+
 ---
 
 ## 1. Root cause
@@ -156,6 +164,20 @@ GET /api/media/direct/<uuid>/<type>/<file_name>?exp=<exp>&sig=<sig>
   (default-api, sms-api, video-api). It is never printed. If the name already
   exists, the value is reused, but only if all three files agree. If they
   differ, apply refuses.
+- **Environment names (names only; values are never printed or committed):**
+
+  | name | where | value | set by |
+  |---|---|---|---|
+  | `MEDIA_LINK_SECRET` | default-api, sms-api, video-api `.env` | 64 hex, the same in all three | `--apply` (generated, or reused if all three already agree) |
+  | `MEDIA_LINK_SECRET_PREVIOUS` | the same three, optional | the old secret during a rotation | by hand, for 24 h at most |
+  | `MEDIA_LINK_MODE` | default-api `.env` | `log` (grace) or `enforce` | `--apply` writes `log`; `--enforce-links` / `--grace-links` switch it |
+  | `GREET_PERMISSION_MODE` | default-api `.env` | `report`, or `enforce` (follow `PERMISSION_ENFORCE`) | `--apply` writes `report`; `--enforce-perms` / `--report-perms` switch it; `--apply --perm-enforce` leaves it unset |
+  | `PRIVATE_CALL_SECRET` | existing, unchanged | | used by the ai-bot-login gate |
+
+  After `--apply`, the three files holding `MEDIA_LINK_SECRET` are **root:root 0600**.
+  Today they are uid 1001, group ghrunner, mode 0600. The services run as root
+  under root's pm2, so they still read them. `--restore` puts the original owner
+  and mode back (tested in the sandbox). tenant-api's `.env` is not touched.
 - **One helper, copied.** `media-signed-links/lib/mediaLinkToken.js` is installed
   byte-identical as default-api `dist/helpers/mediaLinkToken.js`, sms-api
   `dist/src/mediaLinkToken.js` and video-api `dist/src/mediaLinkToken.js`. The
@@ -202,7 +224,26 @@ are unchanged: they still need the internal secret. HEAD is covered, because
 Express's GET route answers HEAD. nginx's interim guard matches only the path
 part (`[^?]*`), so the query string passes through it.
 
-### 3.4 Migration: the grace choice
+### 3.4 Logs: a signature is never written down
+
+Every place that can write one of these links was checked. A link's `sig` is
+masked in each of them. `exp` is left readable on purpose: it is not a secret,
+and it is what tells someone reading the log why a link was refused.
+
+| log | before this kit | change |
+|---|---|---|
+| nginx `/var/log/nginx/access.log` (the 695api block uses nginx's `combined` format) | the whole request line, query string included, so the carrier's and the browser's `?exp=&sig=` | `/etc/nginx/conf.d/695-media-link-log.conf` defines `log_format mcm_masked`. It is `combined` exactly, with `sig=<64 hex>` masked in the request line and the referer (plain and `%3F`/`%26sig%3D`). One `access_log /var/log/nginx/access.log mcm_masked;` line goes in the 695api block, so it is the same file with the same layout; the log replay scripts still parse it. The other server blocks are unchanged. |
+| default-api `logs/requests-<date>.log` (`middlewares/Logger.js` → `helpers/requestLogRedaction.redactLogText`) | the existing `MCM_LOG_REDACTION_V1` rules already masked `?sig=`/`&sig=` and the direct-link file name. Gaps: the HTML-escaped `&amp;sig=` and the JSON-escaped `\u0026sig=` forms | one more RULES entry, anchored on the existing "a signed address" rule: `sig` in its escaped and encoded forms |
+| sms-api `logs/requests-<date>.log` (its own bundled `requestLogRedaction`, `MCM_FAX_LOG_V1`) | the same rules and the same gaps. Its answers carry the re-signed fax links | the same extra rule, in the bundle module |
+| video-api `logs/requests-<date>.log` (`middleware/Logger.ts`) | **no redaction at all**: it wrote request and answer bodies raw, including the recording links, and the files are mode 0644 | every line goes through `mediaLinkToken.redactLinks` before it is appended |
+| pm2 logs | this kit's own lines (`[MEDIA_LINK_UNSIGNED]`, `[MEDIA_LINK_REFUSED]`) carry no URL. No other code logs these URLs | none needed |
+
+The regex is one file, `lib/sig_rule_regex.txt`. The check proves the helper
+and both `requestLogRedaction` rules carry exactly that pattern. The tests use
+each service's **real** logger and read the written file back
+(`test/log-redaction-test.cjs`, `test/nginx-log-test.sh`); see §7.
+
+### 3.5 Migration: the grace choice
 
 Two options were asked for:
 
@@ -227,9 +268,9 @@ Stored links never need grace, because they are re-signed on every read.
 A **present but invalid** signature is refused in every mode. Grace covers only
 a link that carries no signature at all.
 
-`--enforce` prints the `[MEDIA_LINK_UNSIGNED]` counts by type and client first,
+`--enforce-links` prints the `[MEDIA_LINK_UNSIGNED]` counts by type and client first,
 then flips `MEDIA_LINK_MODE=enforce`, restarts default-api and probes. If the
-probe fails, it puts the mode back. `--grace` goes back to log mode.
+probe fails, it puts the mode back. `--grace-links` goes back to log mode.
 
 ---
 
@@ -252,16 +293,22 @@ The keys are the ones the live trees and the portal already use:
 
 These go through the existing `RequirePermission`. ADMIN passes everything, a
 guest or aiBot token is refused 401 (no company), and the mode follows
-`PERMISSION_ENFORCE=enforce`. For a softer first release,
-`--apply --perm-report` writes `GREET_PERMISSION_MODE=report`, which runs only
-these new guards in report mode ("would have refused" logged, request let
-through).
+`PERMISSION_ENFORCE=enforce` **only once switched on**: `--apply` writes
+`GREET_PERMISSION_MODE=report`, which runs these new guards in report mode
+("would have refused" logged, request let through). Every other guard is
+unaffected.
 
 campaign-api `queue/upsert` is not patched. campaign-api (port 3008) is behind
 ufw's default DROP and has no nginx route, so its only caller is default-api,
 which now guards it.
 
-**Who loses access (enforce mode).** Any non-ADMIN role whose tree has the key
+**The default release runs these guards report-only.** Nothing is refused. Each
+would-be refusal writes `permissionGuard: report mode, would have refused`
+with the role and the key. `--enforce-perms` prints those counts (role and key
+only) before switching on. `--apply --perm-enforce` enforces at once, but it is
+an explicit flag and not the default.
+
+**Who loses access (once enforced).** Any non-ADMIN role whose tree has the key
 false or missing. The live role trees could not be read in this round: a
 read-only query was refused by this session's guard on production reads. So the
 kit ships `--roles`, a read-only report the owner can run. It prints, per
@@ -286,9 +333,30 @@ was tested against a scratch MySQL. What changes on screen:
   `settings.action.greeting.add` can still open the add drawer, but its save is
   now refused 403. If the seeded AGENT/USER trees lack the key, people lose the
   ability to record their own voicemail greeting. Run `--roles` first. If AGENT
-  or USER show `greet.add` false or missing, either apply with `--perm-report`
-  for a release or tick the key on those roles first. The portal's picker
+  or USER show `greet.add` false or missing, stay report-only (the
+  default) or tick the key on those roles before `--enforce-perms`. The portal's picker
   should also hide "add" by the same key (a frontend change, not in this kit).
+- **The `--roles` check, for the owner.** The paste-ready text is
+  `server/services-104/media-signed-links/ROLES-CHECK.txt`. In short:
+  - Run as root on the 695 server: `bash server/services-104/apply-media-signed-links.sh --roles`
+    (from a worktree of this branch). It is read-only: three SELECTs at nice 19,
+    no restart, no names.
+  - One line per role and tree source (`role_features` per plan, `roles` for
+    the built-in role, `custom_roles` as "custom on <role>"). One `tN/fN/mN`
+    entry per key: rows with the tick on, off, or missing. Missing counts as off.
+  - **How to decide:**
+    - f or m on `greet.add` (`settings.action.greeting.add`): people in that
+      role will get an error saving a greeting once enforced, their **own
+      voicemail greeting** included. Example: Agent showing false means agents
+      cannot save a personal voicemail greeting. Tick "Add greetings" for the
+      role, or stay report-only.
+    - f or m on `phone.add` / `phone.edit`: Save on IVR menus and call queues
+      is refused. That is intended for Supervisor and Agent. Tick the key first
+      for any role that should keep it.
+  - **Expected from the portal's role defaults:** the greeting keys are on for
+    every role ("recording a greeting is part of the job"). The phone-system
+    write keys are on for ADMIN, MANAGER and SUB-ADMIN, and off for SUPERVISOR
+    and AGENT. The real rows can differ, which is why the check exists.
 - The portal reads the role tree in the order custom role, then
   `role_data.permission`, then `user.permission`. The server's order is custom
   role, then `role_features` for the company's plan, then `roles.permission`,
@@ -388,15 +456,21 @@ Part 2 (default-api)
 server/services-104/apply-media-signed-links.sh
 server/services-104/media-signed-links/
   lib/mediaLinkToken.js            signer/verifier, the one file copied into 3 services
+  lib/sig_rule_regex.txt           the one log-masking pattern (helper + both requestLogRedaction rules)
   lib/wpmod.py                     edit one module of a webpack eval bundle, byte-exact re-encode
   default-api/mcmSecurityRound.js  directGate, greetPermOpts, phoneSystemKey, storageGate, aiBotGate
-  default-api/patch_default_api.py mediaRoute, tenantRoute, callQueueRoute, TenantController, AuthController
+  default-api/patch_default_api.py mediaRoute, tenantRoute, callQueueRoute, TenantController, AuthController,
+                                   requestLogRedaction
   tenant-api/patch_tenant_api.py   IvrFilesController
-  sms-api/patch_sms_api.py         bundle: FaxRepository, FaxController
-  video-api/patch_video_api.py     bundle: MeetingRepository (2 links)
+  sms-api/patch_sms_api.py         bundle: FaxRepository, FaxController, requestLogRedaction
+  video-api/patch_video_api.py     bundle: MeetingRepository (2 links), Logger
+  nginx/695-media-link-log.conf    conf.d: log_format mcm_masked + the two masking maps
+  nginx/patch_nginx_log.py         one access_log line in the 695api block
   tools/role_impact.py             --roles, read-only
+  ROLES-CHECK.txt                  the --roles guide for the owner, paste-ready
   test/                            token-unit, security-unit, default-api-test, tenant-api-test,
-                                   sms-api-test, video-api-test, wp-harness, restore-sim
+                                   sms-api-test, video-api-test, log-redaction-test, nginx-log-test,
+                                   wp-harness, restore-sim (files + health gate)
 ```
 
 - **Anchors** are exact strings from the live dist of 16 Oct 2026. Each must
@@ -415,30 +489,62 @@ server/services-104/media-signed-links/
     run in a throwaway container (`--network none`, read-only mounts). Then the
     negative controls, both orders with the path fix, the backup/restore
     simulation, and the env plan (names only).
-  - `--apply [--perm-report]`:
-    1. Refuses unless all four services are steadily online and the check passes.
-    2. Records the before-probes.
-    3. Step 1: the secret into the three `.env` files, plus `MEDIA_LINK_MODE=log`.
-    4. Step 2: tenant-api: patch, restart, online.
-    5. Step 3: default-api (verifier in grace mode, and D/E/F/G): patch, restart,
-       healthy. Self-probes with made-up names:
+  - `--apply` (the default release; `--perm-enforce` is the only other choice):
+    1. Refuses unless all four services are steadily online, live `nginx -t`
+       passes, and the check passes.
+    2. Records the before-probes, one per service.
+    3. Step 0: nginx. Adds the log-format snippet and the one `access_log`
+       line, runs `nginx -t`, reloads, then sends a probe with a random
+       (not real) `sig` and checks its access-log line shows `sig=*****` and
+       not the value.
+    4. Step 1: the secret into the three `.env` files, plus
+       `MEDIA_LINK_MODE=log` and `GREET_PERMISSION_MODE=report`. The three
+       files are left root:root 0600.
+    5. Steps 2 to 5 restart **tenant-api, then default-api, then sms-api, then
+       video-api**, one at a time, in one window. Before each restart, 30 s of
+       that service's pm2 error log are taken as a baseline. After it, the
+       **health gate** must pass before the next service is touched:
+       - pm2 shows it online (within 40 s);
+       - its own probe answers exactly as before (within 40 s): default-api
+         `POST /api/user/list` gives 401, and the others a made-up path on
+         their port;
+       - for `STABLE_WAIT=30` s it stays online with no pm2 restart (checked
+         every 5 s);
+       - its error log since the restart has no line naming this kit's files
+         and no more crash-type lines (`TypeError`, `ReferenceError`,
+         `Cannot find module`, `is not a function`, unhandled rejections)
+         than the baseline.
+       The gate logic is tested with stand-ins in `restore-sim.sh`. The whole
+       window is about 5 minutes.
+    6. After default-api's gate, the self-probes run, with made-up names:
        - an unsigned fax link gives the same status as before;
        - a link signed with the installed helper and the env secret gives the
          same status as before (directly and through nginx);
        - a tampered signature gives 403, and so does an expired one;
        - ai-bot-login with a wrong token gives 403;
        - ivr/upsert without a session gives 401.
-    6. Step 4: sms-api, then video-api: patch, restart, online. A link signed
-       with each service's installed helper and that service's env secret is
-       accepted by default-api.
+       - the probe's own signature is in neither default-api's request log nor
+         nginx's access log.
+    7. After the sms-api and video-api gates: a link signed with each
+       service's installed helper and that service's env secret is accepted by
+       default-api.
     7. Any failure restores every file and env from the stamp and restarts what
        was restarted.
-  - `--enforce` / `--grace`: flip `MEDIA_LINK_MODE`, with probes and auto-revert.
+  - `--enforce-links` / `--grace-links` (`--enforce` / `--grace` still work):
+    flip `MEDIA_LINK_MODE`. Before enforcing, they print the unsigned-use
+    counts. Then the default-api health gate runs, then probes, with
+    auto-revert.
+  - `--enforce-perms` / `--report-perms`: flip `GREET_PERMISSION_MODE`. Before
+    enforcing, they print the would-have-refused counts by role and key. Then
+    the same gate, with auto-revert.
   - `--roles`: the read-only role report (§4.1).
-  - `--restore <STAMP>`: puts back every file and `.env`, removes the added
-    helpers, restarts the touched services and checks health.
+  - `--restore <STAMP>`: puts back every file, `.env` (with its owner and
+    mode) and the nginx config, removes the added helpers and snippet, runs
+    `nginx -t` and reloads, then restarts the touched services in the apply
+    order and checks health.
 - **Restarts.** `pm2 restart` of tenant-api, default-api, sms-api and video-api
-  only, each once. Sessions live in the database, so nobody is signed out.
+  only, each once and gated as above, plus one `systemctl reload nginx`, which
+  is graceful. Sessions live in the database, so nobody is signed out.
 
 ## 7. Tests (all on copies)
 
@@ -452,8 +558,11 @@ server/services-104/media-signed-links/
 | sms-api-test | the REAL bundle modules. The carrier URL is signed, verifies, lives 24 h and refuses tampering; a resend is re-signed; list and webhook answers are signed, carrier links untouched, the stored row unchanged | 9/9; negative control fails 7 |
 | video-api-test | the REAL bundle module. Detail and admin-list links are signed, video type, 2 h; the HEAD uses the signed link | 6/6; negative control fails 3 |
 | with MCM_MEDIA_PATH_FIX_V1 | both orders byte-identical; this kit 41/41, path-fix route test 16/16 and guard unit 58/58 on the combined dist | ok |
-| restore-sim | the script's own env/backup/patch/restore functions on a sandbox: secret identical in 3 files, mode 600 kept, a second run reuses the secret, two stamps restored give a byte-identical tree | ok |
+| restore-sim, files | the script's own nginx, env, backup, patch and restore functions on a sandbox (env files start as 1001:1001 0640). After apply: the secret is identical in 3 files, each root:root 0600, tenant-api untouched, `MEDIA_LINK_MODE=log` and `GREET_PERMISSION_MODE=report` set; a second run reuses the secret. After restoring two stamps: dists, env and nginx byte-identical to pristine, and the original owner and mode are back | ok |
 | role_impact | against a scratch MySQL 8.0 with fake rows (removed after) | ok, prints no custom names |
+| log-redaction-test (default-api, sms-api, video-api) | the service's REAL request logger (from the dist copy) in a container with a tmpfs log dir. A signed link goes in the query string, and five forms of it (plain, `&amp;`, `\u0026`, `%26`/`%3F`, sig-first) go in the answer. The written file is read back: 0 signatures, `sig=*****` present, `exp` readable | 4/4 each; negative controls: unpatched default-api and sms-api show 3 signatures (the escaped forms), video-api 8 (all) |
+| nginx-log-test | `nginx -t` on a full copy of `/etc/nginx` with the change; second run refused. Then nginx:1.24.0 (the live version) with no network, serving the patched copy of 695-api.conf: 4 requests (signed query, sig-first, encoded, plain) with a signed Referer. 0 signatures logged, `exp` kept, layout still `combined` | ok; negative control: unpatched, 4 of 4 lines carry the signature |
+| restore-sim, health gate | with stand-ins for pm2 and the probe: a steady service passes; one that restarts mid-watch, goes down, gains a TypeError, or logs a line naming this kit's files fails; noise equal to the baseline passes | 7/7 |
 
 ## 8. H: upload content, size and duration (proposal only, not built)
 
@@ -496,20 +605,26 @@ the owner's yes.
 
 ## 9. Risks
 
-- **Signatures in logs.** `exp`/`sig` appear in nginx `access.log` and in
-  default-api's request log (`Logger.js` logs `req.url`). A log reader could
-  fetch that one object until it expires (at most 24 h). This is per object and
-  short-lived, but `sig` should be added to the request-log redaction. That is a
-  one-line change in `helpers/requestLogRedaction`, not in this kit.
+- **Logs written before this kit** keep whatever they hold. The links in them
+  today are unsigned (only the guessable name), and default-api's and sms-api's
+  logs already mask the name. video-api's old request logs (0644) hold raw
+  recording links; `install-log-rotation.sh --scrub-old` handles
+  default-api-style logs, and video-api's are not covered by it.
+- **Ownership of the three `.env` files changes** from 1001:ghrunner to
+  root:root (both 0600). If a future backend deploy rewrites those files as uid
+  1001 rather than as root, it will be refused. No such deploy writes them
+  today (`scripts/deploy-release.sh` reads only the portal's `.env`).
 - **A dist rebuild drops the patch.** `install-sms-api-fax.sh` rebuilds sms-api
-  from `server/services-104/sms-api-fax/src`. The source needs the same two
-  changes (`FaxRepository.ts:216`, `FaxController.ts:37`) plus the helper.
+  from `server/services-104/sms-api-fax/src`. The source needs the same three
+  changes (`FaxRepository.ts:216`, `FaxController.ts:37`, the extra rule in
+  `helpers/requestLogRedaction.ts`) plus the helper. video-api also needs its
+  `middleware/Logger.ts` change.
   video-api source: `MeetingRepository.ts:1553,1694`. The kit's `--check`
   refuses if an anchor moved, so a rebuild cannot be patched blindly.
 - **The D/E guards can refuse people who save today.** See §4.1, and run
   `--roles` first. The greeting picker in My Account is the sharp edge.
 - **Grace leaves unsigned links working for one release.** That is the point of
-  it. Run `--enforce` after the unsigned counts settle (expected: only portal
+  it. Run `--enforce-links` after the unsigned counts settle (expected: only portal
   tabs from before the restart, then zero).
 - **A Telnyx fetch later than 24 h** would fail. None was seen. The carrier fetches
   at send time.

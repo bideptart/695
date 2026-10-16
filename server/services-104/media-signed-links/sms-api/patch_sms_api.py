@@ -8,6 +8,8 @@ usage: patch_sms_api.py <dist dir>     (dist/src/index.js is edited, dist/src/me
                           (mediaUrl / storedMediaUrl / ...), fresh on each read,
                           so the portal's "open the PDF" link works after the
                           grace release and a stored link never outlives a day.
+  requestLogRedaction     a link's sig masked in its escaped/encoded forms too
+                          (its plain form already was) in logs/requests-<date>.log
 The stored rows keep the unsigned canonical address; nothing in the database
 changes.
 """
@@ -18,6 +20,13 @@ import wpmod  # noqa: E402
 
 MARK = "MCM_MEDIA_SIGNED_LINKS_V1"
 LIB = os.path.join(os.path.dirname(HERE), "lib", "mediaLinkToken.js")
+SIG_RX = open(os.path.join(os.path.dirname(HERE), "lib", "sig_rule_regex.txt"), encoding="utf-8").read().strip()
+SIGNED_ADDRESS_RULE = '    { name: "a signed address", run: (text) => text.replace(SIGNED_ADDRESS_PAIR, `$1$2=${exports.MASK}`) },\n'
+SIG_RULE = ("    /* " + MARK + ": a media link's signature in its escaped and encoded\n"
+            "       forms too (&amp;sig= \\u0026sig= %26sig%3D %3Fsig%3D); the plain form\n"
+            "       is the rule above. exp stays visible: it is not a secret. */\n"
+            '    { name: "a signed media link, escaped or encoded", run: (text) => (/sig/i.test(text) ? text.replace('
+            + SIG_RX + ", `$1${exports.MASK}`) : text) },\n")
 
 
 def die(msg):
@@ -47,12 +56,13 @@ def main():
             "                /* " + MARK + ": our fax document links leave signed and fresh. */\n"
             "                const result = require(\"./mediaLinkToken.js\").signFaxLinksDeep(await work(request.body, request.user, request), { ttlSeconds: 86400 });\n",
         )])
+        t = wpmod.edit(t, "./src/helpers/requestLogRedaction.ts", [(SIGNED_ADDRESS_RULE, SIGNED_ADDRESS_RULE + SIG_RULE)])
     except wpmod.Refused as e:
         die(str(e))
     shutil.copyfile(LIB, helper)
     with open(bundle, "w", encoding="utf-8") as f:
         f.write(t)
-    print("patch_sms_api: FaxRepository + FaxController patched; mediaLinkToken.js installed.")
+    print("patch_sms_api: FaxRepository + FaxController + requestLogRedaction patched; mediaLinkToken.js installed.")
 
 
 main()

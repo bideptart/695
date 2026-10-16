@@ -32,8 +32,8 @@ function load(bundlePath, overrides) {
     const params = s.params.length ? s.params : ["module", "exports", "__webpack_require__"];
     const args = params.map((p) => (/exports/.test(p) && !/module/.test(p) ? module.exports : /require/.test(p) ? wr : module));
     // eslint-disable-next-line no-new-func
-    const fn = new Function(...params, "require", s.src);
-    fn.call(module.exports, ...args, nodeRequire);
+    const fn = new Function(...params, "require", "__dirname", "__filename", s.src);
+    fn.call(module.exports, ...args, nodeRequire, path.dirname(bundlePath), bundlePath);
     return module.exports;
   }
   wr.r = (e) => Object.defineProperty(e, "__esModule", { value: true });

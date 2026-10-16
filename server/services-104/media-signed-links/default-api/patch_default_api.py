@@ -8,6 +8,7 @@ usage: patch_default_api.py <dist dir>
   routers/callQueueRoute.js        Part 2 D: RequirePermission on queue save
   controllers/Tenant/TenantController.js   Part 2 F: storage quota on voice-upload-base64
   controllers/AuthController.js    Part 2 G: ai-bot-login needs the internal secret from loopback
+  helpers/requestLogRedaction.js   a link's sig masked in its escaped/encoded forms too (plain form already was)
   helpers/mediaLinkToken.js        installed (shared signer/verifier)
   helpers/mcmSecurityRound.js      installed (the decisions above)
 
@@ -49,6 +50,7 @@ FILES = {
     "queue": "routers/callQueueRoute.js",
     "tctrl": "controllers/Tenant/TenantController.js",
     "auth": "controllers/AuthController.js",
+    "redact": "helpers/requestLogRedaction.js",
 }
 HELPERS = {"helpers/mediaLinkToken.js": LIB, "helpers/mcmSecurityRound.js": SEC}
 
@@ -151,6 +153,26 @@ def patch_auth_controller(t):
                + anchor, "aiBotLogin body")
 
 
+SIG_RX = open(os.path.join(os.path.dirname(HERE), "lib", "sig_rule_regex.txt"), encoding="utf-8").read().strip()
+
+
+def sig_rule(mask_expr):
+    """The extra RULES entry (same regex as lib/mediaLinkToken.js SIG_IN_TEXT)."""
+    return ("    /* " + MARK + ": a media link's signature in its escaped and encoded\n"
+            "       forms too (&amp;sig= \\u0026sig= %26sig%3D %3Fsig%3D); the plain form\n"
+            "       is the rule above. exp stays visible: it is not a secret. */\n"
+            '    { name: "a signed media link, escaped or encoded", run: (text) => (/sig/i.test(text) ? text.replace('
+            + SIG_RX + ", `$1${" + mask_expr + "}`) : text) },\n")
+
+
+SIG_RULE_DA = sig_rule("MASK")
+
+
+def patch_redaction(t):
+    anchor = '    { name: "a signed address", run: (text) => text.replace(SIGNED_ADDRESS_PAIR, `$1$2=${MASK}`) },\n'
+    return sub(t, anchor, anchor + SIG_RULE_DA, "requestLogRedaction RULES")
+
+
 def main():
     if len(sys.argv) != 2:
         die("usage: patch_default_api.py <dist dir>")
@@ -172,6 +194,7 @@ def main():
         "queue": patch_queue_route(texts["queue"]),
         "tctrl": patch_tenant_controller(texts["tctrl"]),
         "auth": patch_auth_controller(texts["auth"]),
+        "redact": patch_redaction(texts["redact"]),
     }
     # all anchors found - now write
     for rel, src in HELPERS.items():
@@ -179,7 +202,7 @@ def main():
     for k, rel in FILES.items():
         with open(os.path.join(dist, rel), "w", encoding="utf-8") as f:
             f.write(out[k])
-    print("patch_default_api: 5 files patched, 2 helpers installed.")
+    print("patch_default_api: 6 files patched, 2 helpers installed.")
 
 
 main()

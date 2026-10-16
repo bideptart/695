@@ -186,3 +186,14 @@ exports.verifyDirect = verifyDirect;
 
 /** MEDIA_LINK_MODE: "enforce" refuses unsigned links; anything else (or unset) is the grace "log" mode. */
 exports.linkMode = (env) => String((env || process.env).MEDIA_LINK_MODE || "").trim().toLowerCase() === "enforce" ? "enforce" : "log";
+
+/* For log writers. The signature of a link is masked wherever a link is
+   written: plain (?sig= &sig=), HTML-escaped (&amp;sig=), JSON-unicode-escaped
+   (&sig=) and percent-encoded (%26sig%3D / %3Fsig%3D). `exp` is left
+   visible on purpose: it is not a secret, and it is what tells a reader of the
+   log why a link was refused. Used by video-api's request logger (which had no
+   redaction at all); default-api's and sms-api's requestLogRedaction carry the
+   same pattern as a rule of their own. */
+const SIG_IN_TEXT = /((?:[?&]|%3F|%26|&amp;|\\u0026|\\u003f)sig(?:=|%3D|\\u003d))(?!\*{5})[0-9A-Fa-f]{64}(?![0-9A-Fa-f])/gi;
+exports.SIG_IN_TEXT = SIG_IN_TEXT;
+exports.redactLinks = (text) => (typeof text === "string" && /sig/i.test(text) ? text.replace(SIG_IN_TEXT, "$1*****") : text);

@@ -5,7 +5,8 @@ usage: patch_video_api.py <dist dir>
 
 MeetingRepository builds the recording link at two places (the meeting list
 and the meeting detail); both now sign it (2 h). The size probe (HEAD) that
-follows uses the same signed link.
+follows uses the same signed link. The request logger (which wrote answers
+raw) now masks a link's sig before writing.
 """
 import os, shutil, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -40,12 +41,20 @@ def main():
             (list_url, "? /* " + MARK + " */ " + SIGN + list_url[2:-1] + ", { ttlSeconds: 7200 })\n"),
             (detail_url, "/* " + MARK + " */ const fileUrl = " + SIGN + detail_url[len("const fileUrl = "):-2] + ", { ttlSeconds: 7200 });\n"),
         ])
+        # video-api's request log had no redaction at all: the signed links in its
+        # answers would be written whole. Every line now goes through redactLinks.
+        log_anchor = "const appendLogAsync = (logFilePath, log) => {\n    fs_1.default.appendFile(logFilePath, log, (error) => {\n"
+        t = wpmod.edit(t, "./src/middleware/Logger.ts", [(
+            log_anchor,
+            "/* " + MARK + ": a link's signature never reaches this file. */\n"
+            "const appendLogAsync = (logFilePath, log) => {\n    fs_1.default.appendFile(logFilePath, require(\"./mediaLinkToken.js\").redactLinks(String(log)), (error) => {\n",
+        )])
     except wpmod.Refused as e:
         die(str(e))
     shutil.copyfile(LIB, helper)
     with open(bundle, "w", encoding="utf-8") as f:
         f.write(t)
-    print("patch_video_api: MeetingRepository patched (2 links); mediaLinkToken.js installed.")
+    print("patch_video_api: MeetingRepository (2 links) + Logger patched; mediaLinkToken.js installed.")
 
 
 main()
