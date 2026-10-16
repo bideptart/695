@@ -1,9 +1,11 @@
+import Submissions from '@/pages/admin-settings/captain/submissions';
 import { PageHead } from '../kit/ui';
 
-/* Placeholder until this page is built. Never shipped. */
+/* Every lead and form a visitor has submitted through an assistant. */
 const AiLeadsPage = () => (
   <div className="ab-page">
-    <PageHead title="Leads & forms" />
+    <PageHead title="Leads & forms" sub="Callback requests, quotes and appointments collected by your assistants." />
+    <Submissions embedded />
   </div>
 );
 

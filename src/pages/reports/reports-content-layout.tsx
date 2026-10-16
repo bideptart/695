@@ -7,9 +7,12 @@ import { ScopeChip } from '@/pages/analytics/kit/ui';
 export const ReportsPageLayout = ({
   children,
   filters,
+  embedded = false,
 }: {
   children: React.ReactNode;
   filters?: React.ReactNode;
+  /** Inside Analytics, whose page head already names the page. */
+  embedded?: boolean;
 }) => {
   const { pathname } = useLocation();
   const { isAgent } = useAnalyticsAccess();
@@ -31,6 +34,9 @@ export const ReportsPageLayout = ({
   return (
     <section className="analytics-report-page">
       <div className="analytics-report-page__canvas">
+        {embedded ? (
+          filters ? <div className="analytics-report-page__filters">{filters}</div> : null
+        ) : (
         <header className="analytics-report-page__header">
           <div className="analytics-report-page__heading">
             {inAnalytics ? (
@@ -57,6 +63,7 @@ export const ReportsPageLayout = ({
             </div>
           )}
         </header>
+        )}
         <div className="analytics-report-page__body">{children}</div>
       </div>
     </section>

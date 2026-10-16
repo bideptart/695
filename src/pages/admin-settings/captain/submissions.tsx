@@ -118,7 +118,8 @@ const SubmissionDetailDialog = ({
   </Dialog>
 );
 
-export default function CaptainSubmissions() {
+/* `embedded` drops the page heading and padding when Analytics supplies its own. */
+export default function CaptainSubmissions({ embedded = false }: { embedded?: boolean }) {
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [page, setPage] = useState(1);
@@ -203,13 +204,15 @@ export default function CaptainSubmissions() {
   const hasActiveFilters = useMemo(() => Boolean(kind) || Boolean(fromDate && toDate), [kind, fromDate, toDate]);
 
   return (
-    <div className="flex h-full w-full flex-col gap-5 p-6">
-      <div>
-        <div className="text-lg font-bold text-gray-950 dark:text-gray-100">Activity</div>
-        <p className="text-sm text-gray-500 dark:text-gray-400">
-          Every lead and form a visitor has actually submitted through your assistant.
-        </p>
-      </div>
+    <div className={embedded ? 'flex w-full flex-col gap-5' : 'flex h-full w-full flex-col gap-5 p-6'}>
+      {embedded ? null : (
+        <div>
+          <div className="text-lg font-bold text-gray-950 dark:text-gray-100">Activity</div>
+          <p className="text-sm text-gray-500 dark:text-gray-400">
+            Every lead and form a visitor has actually submitted through your assistant.
+          </p>
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative">
