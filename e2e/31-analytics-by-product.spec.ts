@@ -231,6 +231,8 @@ test('Export downloads the page table as a guarded CSV', async ({ page }) => {
   /* A name that starts like a formula is written as text. */
   expect(text).toContain("'=Weekly queues");
   expect(text).toContain('/analytics/contact-centre/queues?range=7d');
+});
+
 test('live Queues shows Callers waiting and live Agents shows Find a person, which filters people', async ({ page }) => {
   await open(page, 'ADMIN', '/analytics/contact-centre/queues-live');
   await expect(page.getByTestId('callers-waiting')).toBeVisible();
