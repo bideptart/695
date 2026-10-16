@@ -22,7 +22,6 @@ import { useMemo } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { getCampaignActivtyLogs, getCampaignComplianceReport, getDispositions } from '@/services/api';
 import { todayIn } from '@/lib/company-time-zone';
-import { csvCellText } from '@/lib/csv-download';
 
 export type RangeKey = '1d' | '7d' | '30d';
 
@@ -238,9 +237,7 @@ export const byCampaign = (previewRows: any[]): MyCampaignFigures[] => {
 /* ── CSV of the table on screen ──────────────────────────────────────── */
 
 export const downloadCsv = (fileName: string, head: string[], rows: Array<Array<string | number>>) => {
-  /* Each cell through the spreadsheet guard (lib/csv-download.ts): a
-     campaign's or an agent's name is typed by a person. A count stays a number. */
-  const text = [head, ...rows].map((line) => line.map((cell) => csvCellText(cell)).join(',')).join('\n');
+  const text = [head, ...rows].map((line) => line.map((cell) => JSON.stringify(cell ?? '')).join(',')).join('\n');
   const blob = new Blob([text], { type: 'text/csv' });
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);

@@ -47,7 +47,6 @@ import { canUseOmniChannel, getAllowedOmniChannels } from './omni-permissions';
 import useDebounce from '@/hooks/use-debounce';
 import { useLoadMoreUsersObserver, useMessengerUsers } from './hooks/use-messenger-users';
 import '@/components/mcm/mcm-page.css';
-import { chatDraftKey } from '@/lib/chat-drafts';
 
 type ChannelType = keyof typeof CHANNELS_ICON;
 
@@ -333,8 +332,7 @@ const ListItem = ({
 
   const typingUsers = Array.isArray(typingList?.[chat?.chatId]) ? typingList[chat.chatId] : [];
   const isTyping = typingUsers.length > 0;
-  /* This person's draft for the conversation, and nobody else's (lib/chat-drafts.ts). */
-  const draftKey = chatDraftKey(user?.uuid, chat?.chatId);
+  const draftKey = `${chat?.chatId || ''}_main`;
   const draftPreviewText = useMemo(
     () => getDraftPreviewText(draftsByKey?.[draftKey]),
     [draftsByKey, draftKey],
@@ -924,8 +922,8 @@ const SidebarContent = ({
           return aPinned ? -1 : 1;
         }
 
-        const aDraftUpdatedAt = draftsByKey?.[chatDraftKey(user?.uuid, a?.chatId)]?.updatedAt || 0;
-        const bDraftUpdatedAt = draftsByKey?.[chatDraftKey(user?.uuid, b?.chatId)]?.updatedAt || 0;
+        const aDraftUpdatedAt = draftsByKey?.[`${a?.chatId || ''}_main`]?.updatedAt || 0;
+        const bDraftUpdatedAt = draftsByKey?.[`${b?.chatId || ''}_main`]?.updatedAt || 0;
         return getChatTimestamp(b, bDraftUpdatedAt) - getChatTimestamp(a, aDraftUpdatedAt);
       });
 

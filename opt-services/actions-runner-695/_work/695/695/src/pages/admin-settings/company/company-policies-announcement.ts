@@ -20,7 +20,6 @@ import {
   textToSpeech,
 } from '@/services/api';
 import { convertBase64ToBlob } from '@/lib/utils';
-import { errorText } from '@/lib/request-error-redaction';
 
 export interface MakeAnnouncementInput {
   text: string;
@@ -125,7 +124,7 @@ export const makeAnnouncementAudio = async ({
       is_default: false,
     });
   } catch (error) {
-    console.warn('Recording notice: audio stored, library row not written.', errorText(error));
+    console.warn('Recording notice: audio stored, library row not written.', error);
   }
 
   return { file_name: String(target.file_name), voice };

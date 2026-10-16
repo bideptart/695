@@ -109,7 +109,7 @@ const run = ({ websiteToken, baseUrl, inboxApiUrl } = {}) => {
         inboxApiUrl: window.$floatchat.inboxApiUrl,
       });
     })
-    .catch(err => console.error('Floatchat: failed to load widget config', (err && err.message)));
+    .catch(err => console.error('Floatchat: failed to load widget config', err));
 };
 
 const api = {
@@ -169,7 +169,7 @@ const api = {
           IFrameHelper.sendMessage('set-identity', { widget_auth_token: token });
         }
       })
-      .catch(err => console.error('Floatchat: setUser failed', (err && err.message)));
+      .catch(err => console.error('Floatchat: setUser failed', err));
   },
 
   clearUser() {

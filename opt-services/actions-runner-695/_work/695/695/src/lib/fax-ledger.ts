@@ -14,9 +14,8 @@
  *
  * The file is built in the browser from the rows the server sent. A cell that
  * begins with `=`, `+`, `-` or `@` is something a spreadsheet will try to run,
- * so every such cell is written as text (`csvSafeCell` in lib/csv-download.ts)
- * - except one that is only a phone number or only a signed figure, which
- * cannot call anything and is written as it is.
+ * and a fax number begins with `+` - so every such cell is written as text
+ * (`csvSafeCell` in lib/csv-download.ts).
  *
  * No React and no I/O (tests/fax-ledger-test.cjs).
  */

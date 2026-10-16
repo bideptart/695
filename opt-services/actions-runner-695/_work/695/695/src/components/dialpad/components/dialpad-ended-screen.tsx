@@ -56,7 +56,6 @@ import { isExtensionDialTarget } from '@/lib/extension-utility';
 import { getMonitoringCallLabel } from '../session-display';
 import { isInsufficientInternationalCredit } from '../session-status';
 import DialpadCreditNotice from './dialpad-credit-notice';
-import { errorText } from '@/lib/request-error-redaction';
 
 /* The prototype's do-not-call reasons, asked when the agent blocks a number. */
 const DNC_REASONS = [
@@ -555,11 +554,12 @@ const DialpadEndedScreen = ({
               }));
               return;
             }
+            console.log('campaign-system-events response:', res);
           },
         );
 
         try {
-          await refreshAvailabilityOnce(
+          const availabilityResponse = await refreshAvailabilityOnce(
             `campaign:${String(session?.id || '')}:${normalizedCampaignId}`,
             {
               campaign_uuid: normalizedCampaignId,
@@ -567,8 +567,9 @@ const DialpadEndedScreen = ({
               ...sipContactField(sipContact),
             },
           );
+          console.log('makeCallQueueAvailable response:', availabilityResponse);
         } catch (error) {
-          console.error('makeCallQueueAvailable failed for predictive campaign:', errorText(error));
+          console.error('makeCallQueueAvailable failed for predictive campaign:', error);
         }
 
         return;
@@ -622,7 +623,7 @@ const DialpadEndedScreen = ({
       clearAllSessions();
     } catch (error) {
       wrapupAvailabilityCallRef.current = null;
-      console.error('Failed to mark queue available after wrap-up timer end', errorText(error));
+      console.error('Failed to mark queue available after wrap-up timer end', error);
     }
   }, [clearAllSessions, session?.id, session?.queueMetaData?.id]);
 
@@ -689,7 +690,7 @@ const DialpadEndedScreen = ({
       void fetchCampaignPreviewContacts(campaignId, { status: '' });
     } catch (error) {
       wrapupAvailabilityCallRef.current = null;
-      console.error('Failed to fetch campaign contacts after wrap-up timer end', errorText(error));
+      console.error('Failed to fetch campaign contacts after wrap-up timer end', error);
     }
   }, [clearSession, fetchCampaignPreviewContacts, patchSession, saveDisposition, session]);
 
@@ -1172,7 +1173,7 @@ const DialpadEndedScreen = ({
           setIsScheduleCallbackOpen(false);
         }
       } catch (error) {
-        console.error('Failed to create the callback reminder task', errorText(error));
+        console.error('Failed to create the callback reminder task', error);
         if (!hasCampaignSession) {
           handleAlert({
             text: 'The callback reminder could not be created. Try again, or note the time yourself.',

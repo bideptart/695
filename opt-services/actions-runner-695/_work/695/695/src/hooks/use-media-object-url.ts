@@ -77,8 +77,7 @@ export const useMediaObjectUrl = (remoteUrl: string | undefined, cacheKey?: stri
       })
       .catch((error) => {
         if (cancelled) return;
-        /* The address is not printed: it names a company and one of its documents. */
-        console.error('useMediaObjectUrl: failed to load', (error as Error)?.message || 'unknown error');
+        console.error('useMediaObjectUrl: failed to load', urlToFetch, error);
         setFailed(true);
       });
 

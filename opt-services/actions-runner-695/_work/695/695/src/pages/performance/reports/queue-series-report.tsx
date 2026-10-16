@@ -21,7 +21,6 @@ import {
   type SeriesGranularity,
 } from '@/lib/queue-series';
 import { formatSecsToClock } from '../format';
-import { csvCellText } from '@/lib/csv-download';
 
 /**
  * Service level by hour or by day.
@@ -34,9 +33,10 @@ import { csvCellText } from '@/lib/csv-download';
  * percentage on this screen is an average of other percentages.
  */
 
-/* Through the spreadsheet guard (lib/csv-download.ts): a queue's name is
-   typed by a person. A count stays a number. */
-const toCsvValue = (value: unknown) => csvCellText(value);
+const toCsvValue = (value: unknown) => {
+  const text = String(value ?? '');
+  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+};
 
 const pct = (value: number | null | undefined) =>
   value === null || value === undefined ? '—' : `${Math.round(value * 10) / 10}%`;

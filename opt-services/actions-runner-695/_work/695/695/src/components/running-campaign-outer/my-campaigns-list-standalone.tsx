@@ -101,7 +101,6 @@ import {
   X,
 } from 'lucide-react';
 import './workspace-polish.css';
-import { errorText } from '@/lib/request-error-redaction';
 
 type TabKey = 'running-campaign' | 'assigned-queues';
 
@@ -941,7 +940,7 @@ const MyCampaignListStandalone = () => {
 
     if (isPredictiveCampaign) {
       try {
-        await makeCallQueueAvailable({
+        const availabilityResponse = await makeCallQueueAvailable({
           campaign_uuid: _id,
           status: 'Available',
           state: 'Waiting',
@@ -953,6 +952,7 @@ const MyCampaignListStandalone = () => {
              empty so this call site is safe regardless of which caller. */
           ...sipContactField(sipContact),
         });
+        console.log('makeCallQueueAvailable response:', availabilityResponse);
         recordRingHere(_id);
         openDialpad('maxi');
       } catch (error: any) {
@@ -960,7 +960,7 @@ const MyCampaignListStandalone = () => {
            to the console and the dialer opened anyway, so a failed join sat on
            "Waiting for call - connecting you to the next campaign contact"
            forever while the dialer had never heard of the agent. */
-        console.error('makeCallQueueAvailable failed for predictive campaign:', errorText(error));
+        console.error('makeCallQueueAvailable failed for predictive campaign:', error);
         rollBackJoin(
           `Could not join ${campaign?.name || 'the campaign'}: ${
             error?.response?.data?.error?.message || error?.message || 'the server refused'
@@ -1171,7 +1171,7 @@ const MyCampaignListStandalone = () => {
         }
         console.log(`[campaign] this window took the ring for ${decision.campaignId} (${sipContact})`);
       } catch (error) {
-        console.error('[campaign] could not move the ring to this window', errorText(error));
+        console.error('[campaign] could not move the ring to this window', error);
       } finally {
         claimingRef.current = false;
       }
@@ -1391,7 +1391,7 @@ const MyCampaignListStandalone = () => {
              ring somebody who is not Available on its queue, so for it the
              write has to succeed. */
           if (isServerDialed(campaign?.dialMethod)) throw error;
-          console.warn('[campaign] preview join: queue status not written', errorText(error));
+          console.warn('[campaign] preview join: queue status not written', error);
         }
         recordRingHere(campaignId);
         setAutoJoinedCampaignId(campaignId);
@@ -1407,7 +1407,7 @@ const MyCampaignListStandalone = () => {
           userDetail: { ...userDetailsPayload, caller_id: campaign?.callerId },
         });
       } catch (error) {
-        console.error('[campaign] could not join automatically', errorText(error));
+        console.error('[campaign] could not join automatically', error);
         setJoinedCampaignId(null);
         setRosterCampaignId(null);
         setActiveCampaign(null);

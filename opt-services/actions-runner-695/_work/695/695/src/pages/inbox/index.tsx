@@ -83,7 +83,6 @@ import AlertConfirm from '@/components/custom/alert-confirm';
 import useDebounce from '@/hooks/use-debounce';
 import { useMediaBlob } from '@/pages/messenger/chat/message-item/use-media-blob';
 import { useAuthenticatedMediaUrl } from '@/hooks/use-authenticated-media';
-import { errorText } from '@/lib/request-error-redaction';
 
 const messageStatus = function (key: string = '') {
   const status = {
@@ -378,7 +377,7 @@ const MMSAttachmentPreview = ({
       window.URL.revokeObjectURL(link.href);
       link.remove();
     } catch (error) {
-      console.error('Failed to download MMS media:', errorText(error));
+      console.error('Failed to download MMS media:', error);
     } finally {
       setIsDownloading(false);
     }

@@ -22,6 +22,7 @@ const DialpadSessionSummaryCard = ({
   showTimer = true,
   onConferenceMembersClick,
 }: DialpadSessionSummaryCardProps) => {
+  console.log('🚀 ~ DialpadSessionSummaryCard ~ session:', session);
   const { getMatchedLiveCallBySession, ensureSessionContactInfo } = useDialpad();
   const { liveCalls = [] } = useSocketEvents();
 

@@ -1,0 +1,462 @@
+{
+  "after": "348891f4150010e2fa5392406ff0ed710d1f1bb4",
+  "base_ref": null,
+  "before": "8ae7d03b4acb000f32868623ce1e9e371460c4f3",
+  "commits": [
+    {
+      "author": {
+        "email": "bideptartment8976@gmail.com",
+        "name": "bideptart",
+        "username": "bideptart"
+      },
+      "committer": {
+        "email": "noreply@github.com",
+        "name": "GitHub",
+        "username": "web-flow"
+      },
+      "distinct": false,
+      "id": "2937d46c2e3f564ce991091f589919464583f7a4",
+      "message": "Merge pull request #41 from bideptart/develop\n\nDevelop",
+      "timestamp": "2026-10-13T10:53:10+05:30",
+      "tree_id": "2515ea151ce2e13c447c106ad4e351d2c05647be",
+      "url": "https://github.com/bideptart/695/commit/2937d46c2e3f564ce991091f589919464583f7a4"
+    },
+    {
+      "author": {
+        "email": "codex-recovery@mycountrymobile.com",
+        "name": "Codex Recovery"
+      },
+      "committer": {
+        "email": "codex-recovery@mycountrymobile.com",
+        "name": "Codex Recovery"
+      },
+      "distinct": false,
+      "id": "35904bd1374825bc5e748aff42a32899b6695be1",
+      "message": "My callbacks: book a closed campaign callback back into the dialler; New script dialog that visibly responds\n\n- A \"Reminder only\" campaign reminder (its lead was called or closed since)\n  had Reschedule and Pass it on switched off - the owner's only callback was\n  one. Both now book the lead back in: the dialog finds the lead by the\n  reminder's number (callbacks/list {phone}), says where it stands and warns\n  when its campaign is not running; Reschedule makes it the caller's callback\n  at the new time, Pass it on gives it to the team or a person. The helper\n  (MCM_CAMPAIGN_CALLBACKS_V2) allows the re-book only when the lead is not on\n  do-not-call, not mid-call, not on someone else's screen and not held for\n  consent, for a supervisor or a member of the lead's campaign, atomically;\n  it gives the lead one attempt back and clears the unreached count so the\n  dialler offers and settles it. apply-campaign-callbacks.sh --apply now\n  replaces only the helper when the routes are already in place.\n- New script: nothing is pre-chosen; choosing Questions or Pages reveals its\n  starting points (\"Then pick where it starts - it opens in the builder\"),\n  each with an \"Open\" cue. With Questions pre-selected, pressing it changed\n  nothing on screen and read as broken.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",
+      "timestamp": "2026-10-13T07:21:17Z",
+      "tree_id": "fdd298b8bfe8511e027a93c43375de113cfc61ea",
+      "url": "https://github.com/bideptart/695/commit/35904bd1374825bc5e748aff42a32899b6695be1"
+    },
+    {
+      "author": {
+        "email": "bideptartment8976@gmail.com",
+        "name": "bideptart",
+        "username": "bideptart"
+      },
+      "committer": {
+        "email": "noreply@github.com",
+        "name": "GitHub",
+        "username": "web-flow"
+      },
+      "distinct": false,
+      "id": "1a7ffdb0f584be08f403773dc4370409966a3cf3",
+      "message": "Merge pull request #43 from bideptart/develop\n\nDevelop",
+      "timestamp": "2026-10-13T13:21:13+05:30",
+      "tree_id": "879c9ecf164ff17f94f7423b8fd2df0536c6a3f8",
+      "url": "https://github.com/bideptart/695/commit/1a7ffdb0f584be08f403773dc4370409966a3cf3"
+    },
+    {
+      "author": {
+        "email": "bideptartment8976@gmail.com",
+        "name": "bideptart",
+        "username": "bideptart"
+      },
+      "committer": {
+        "email": "noreply@github.com",
+        "name": "GitHub",
+        "username": "web-flow"
+      },
+      "distinct": false,
+      "id": "a7fde8b655b6feaafc1ccf2c4c097524db7533c2",
+      "message": "Merge pull request #45 from bideptart/develop\n\nDevelop",
+      "timestamp": "2026-10-13T17:41:38+05:30",
+      "tree_id": "e9fe10d48acfadb98668c98c3f93eae6fd6c720d",
+      "url": "https://github.com/bideptart/695/commit/a7fde8b655b6feaafc1ccf2c4c097524db7533c2"
+    },
+    {
+      "author": {
+        "email": "codex-recovery@mycountrymobile.com",
+        "name": "Codex Recovery"
+      },
+      "committer": {
+        "email": "codex-recovery@mycountrymobile.com",
+        "name": "Codex Recovery"
+      },
+      "distinct": false,
+      "id": "abe7586de12e936806fed28a368ac5632b7cb86f",
+      "message": "My callbacks: the reminder follows the callback's owner; the passer gets Take it back\n\nThe pop-up read only the calendar task's time, so whoever booked a callback\nwas reminded at the old time after passing it on, and the new owner never\nwas. Campaign callbacks are now reminded from the lead: at its time, to its\nowner. Take it back was hidden from owners and supervisors; whoever passed a\ncallback on now sees Reschedule, Take it back and Call now, as the prototype.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",
+      "timestamp": "2026-10-13T12:20:27Z",
+      "tree_id": "d1d0326bb8aee9a48ef40230a854b1018eb01ec0",
+      "url": "https://github.com/bideptart/695/commit/abe7586de12e936806fed28a368ac5632b7cb86f"
+    },
+    {
+      "author": {
+        "email": "codex-recovery@mycountrymobile.com",
+        "name": "Codex Recovery"
+      },
+      "committer": {
+        "email": "codex-recovery@mycountrymobile.com",
+        "name": "Codex Recovery"
+      },
+      "distinct": false,
+      "id": "a8ecbcc4224317381b6ad07f130c249cc56bbc0e",
+      "message": "Call scripts: an Answers report per script, and script answers in the lead's drawer\n\nAnswers given on calls were saved but nobody could read them back. Call\nscripts > a script > Answers: tallies per question (choices, numbers, dates,\ntyped samples), every call with person, campaign, agent, outcome and answers,\ndate and campaign filters, CSV; owners and supervisors see the company,\nothers their own calls. Leads > a person: a Script answers section per call.\nReads through call-script/answers, added by server/services-104/\napply-script-answers-report.sh (and forwarded by default-api); until then both\nplaces say the update is missing.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",
+      "timestamp": "2026-10-13T12:20:27Z",
+      "tree_id": "e40521bf25c5310b652f98f726a68e75d86297c0",
+      "url": "https://github.com/bideptart/695/commit/a8ecbcc4224317381b6ad07f130c249cc56bbc0e"
+    },
+    {
+      "author": {
+        "email": "codex-recovery@mycountrymobile.com",
+        "name": "Codex Recovery"
+      },
+      "committer": {
+        "email": "codex-recovery@mycountrymobile.com",
+        "name": "Codex Recovery"
+      },
+      "distinct": false,
+      "id": "6565afbe40437a9b98f10e28c2401560f8f29f63",
+      "message": "Progressive: one lead per joined, ready agent; the call opens full page with the lead's own details; Done no longer fails\n\n- The dialler counted anyone with an Available queue row and a phone as\n  free - not whether they had joined or pressed Ready - and rang a lead for\n  each. server/services-104/apply-dialer-ready-agents.sh\n  (MCM_DIALER_READY_AGENTS_V1): a line only for an agent who joined the\n  campaign, is on duty the way the portal shows it, has a registered phone,\n  and is not on a call or in wrap-up; the next lead after wrap-up.\n- A campaign call arriving from the dialler opened in the small dialer; it\n  now opens the campaign's full-page call screen.\n- The agent's leg carries the campaign's caller ID, so the stage showed it as\n  the lead's number with no record. The lead is now found from the call's\n  headers or the live-call feed, and the full customer card shows, with the\n  lead's real number used for their time, the script, history and the save.\n- Done: four post-call availability refreshes sent no status (now required\n  by campaign-api) - 422 'Status is required'. They send the agent's duty as\n  a status, once per call. A dialler call is saved through the campaign path\n  with its lead id (one was saved to the queue, twice, without the lead).\n  The ring-claim no longer marks an off-duty agent Available. The plain\n  phone's Close / Clear bars no longer sit under the campaign wrap-up.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",
+      "timestamp": "2026-10-13T12:20:27Z",
+      "tree_id": "4533deb3ffa82702350e45885103c0914bd1ee96",
+      "url": "https://github.com/bideptart/695/commit/6565afbe40437a9b98f10e28c2401560f8f29f63"
+    },
+    {
+      "author": {
+        "email": "codex-recovery@mycountrymobile.com",
+        "name": "Codex Recovery"
+      },
+      "committer": {
+        "email": "codex-recovery@mycountrymobile.com",
+        "name": "Codex Recovery"
+      },
+      "distinct": false,
+      "id": "000327f06eec6a59ffd904b33161c83b621731ba",
+      "message": "Payments use the signed-in company's own Stripe key, read from /api/user/info once the server has per-company test and live modes, with the organisation's key as before otherwise; nothing on screen changes.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",
+      "timestamp": "2026-10-14T09:39:15Z",
+      "tree_id": "d9d4be8f97245a9fc7e78430d7daab75eb9f7df4",
+      "url": "https://github.com/bideptart/695/commit/000327f06eec6a59ffd904b33161c83b621731ba"
+    },
+    {
+      "author": {
+        "email": "bideptartment8976@gmail.com",
+        "name": "bideptart",
+        "username": "bideptart"
+      },
+      "committer": {
+        "email": "noreply@github.com",
+        "name": "GitHub",
+        "username": "web-flow"
+      },
+      "distinct": false,
+      "id": "b6af016ae0446ee8c6afc819d3ce717f723e4470",
+      "message": "Merge pull request #46 from bideptart/feature/portal-stripe-company-mode\n\nPayments use the signed-in company's own Stripe key, read from /api/u…",
+      "timestamp": "2026-10-14T15:24:30+05:30",
+      "tree_id": "d9d4be8f97245a9fc7e78430d7daab75eb9f7df4",
+      "url": "https://github.com/bideptart/695/commit/b6af016ae0446ee8c6afc819d3ce717f723e4470"
+    },
+    {
+      "author": {
+        "email": "codex-recovery@mycountrymobile.com",
+        "name": "Codex Recovery"
+      },
+      "committer": {
+        "email": "codex-recovery@mycountrymobile.com",
+        "name": "Codex Recovery"
+      },
+      "distinct": false,
+      "id": "50cf3600798663cb26540fc8926596e687790803",
+      "message": "Progressive: a lead reaches the agent it was dialled for; Break keeps the campaign screen\n\n- The campaign queue gave members tier levels by their place in the list, and\n  the queue service adds a level every 15 s - a lead dialled for the second\n  member waited on hold while the queue looked for the first (busy or on a\n  break), and was never offered to them. server/services-104/\n  apply-campaign-delivery.sh: on a CAMPAIGN queue every member is offered in\n  the first ring; the queue service answers /deliverable, and the dialler\n  (MCM_CAMPAIGN_DELIVERY_V1) dials only for agents the queue would ring.\n- 'Bring to my phone' kept the lead leg's X-Outbound flag, so Kamailio sent\n  the transfer towards the carrier (478) and it fell to voicemail; esl-manager\n  now clears it before an internal transfer.\n- Break: going on a break auto-left the campaign (the workspace treated any\n  duty change but 'on duty' as leaving), so the full page fell back to the\n  plain dialer. Only ending the shift leaves now; the dialler already skips\n  anyone on a break.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",
+      "timestamp": "2026-10-15T03:45:32Z",
+      "tree_id": "e0d61e74c75c9aea3732ad5f24f2d9b97510cf5a",
+      "url": "https://github.com/bideptart/695/commit/50cf3600798663cb26540fc8926596e687790803"
+    },
+    {
+      "author": {
+        "email": "codex-recovery@mycountrymobile.com",
+        "name": "Codex Recovery"
+      },
+      "committer": {
+        "email": "codex-recovery@mycountrymobile.com",
+        "name": "Codex Recovery"
+      },
+      "distinct": false,
+      "id": "aebab98fc6dd5f7334006533955eee9e85f51ab0",
+      "message": "apply-campaign-delivery.sh: a clean stop of the old queue service is not a failure\n\npm2 restarts the queue service with SIGINT; the old process prints a\n'Traceback ... KeyboardInterrupt' on the way out, and the check read that as\nthe new code failing and rolled back a working apply (15 Oct 03:34). Only an\nexception other than KeyboardInterrupt in the new log lines counts now.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",
+      "timestamp": "2026-10-15T03:45:32Z",
+      "tree_id": "3f77ebc53f7017d5c7175a0c72b810a5a8275e8e",
+      "url": "https://github.com/bideptart/695/commit/aebab98fc6dd5f7334006533955eee9e85f51ab0"
+    },
+    {
+      "author": {
+        "email": "codex-recovery@mycountrymobile.com",
+        "name": "Codex Recovery"
+      },
+      "committer": {
+        "email": "codex-recovery@mycountrymobile.com",
+        "name": "Codex Recovery"
+      },
+      "distinct": false,
+      "id": "ae074fa9110ccce49e850d4f58c754b64d0077f8",
+      "message": "campaign-delivery tests: start from the unpatched esl-manager once the live one is patched\n\nAfter the 15 Oct apply the esl tests copied the already-patched live file and\n'apply then revert = original' could not hold, so the kit refused to run at\nall. They now take the newest pre-patch backup as the original.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",
+      "timestamp": "2026-10-15T03:45:32Z",
+      "tree_id": "7482bcc0eeb135b113c0e75b326095ac0db54a44",
+      "url": "https://github.com/bideptart/695/commit/ae074fa9110ccce49e850d4f58c754b64d0077f8"
+    },
+    {
+      "author": {
+        "email": "codex-recovery@mycountrymobile.com",
+        "name": "Codex Recovery"
+      },
+      "committer": {
+        "email": "codex-recovery@mycountrymobile.com",
+        "name": "Codex Recovery"
+      },
+      "distinct": false,
+      "id": "32e32eb190e48500d8d31f040d2e4038ed58a603",
+      "message": "Progressive: each answered lead goes to the agent it was dialled for, and every screen says who has it\n\n15 Oct, two agents: the dialler held one lead per agent, but the campaign\nqueue rang every Ready agent (ring-all, all members in the first ring), both\nbrowsers auto-answered, one won - the other got a wrap-up for a call it never\nhad, the same lead showed on both screens, the board said only 'Answered'.\n\n- server/services-104/apply-campaign-targeted.sh (MCM_CAMPAIGN_TARGETED_V1):\n  the queue service finds the dialler's hold through the lead leg's X-cid\n  and rings that agent only; briefly busy -> waits up to 6 s; otherwise one\n  free joined agent with no lead of their own in flight; never ring-all on a\n  campaign queue. The board records the one agent offered, so lines name who\n  has the lead.\n- Portal: a campaign leg this agent was never bridged on clears quietly (no\n  wrap-up, back to Ready, not a missed call, and no hang-up request that could\n  end the customer's call with the agent who took it); the left column says\n  'Connected to you' / 'Connected to Neel Sahani (ext 8706)' and who each\n  lead was dialled for; the live screen shows Connecting... until the switch\n  puts the call through; the work list leaves out leads held for others.\n- Campaign settings: the Automatic Answer switch (and its review line) shows\n  for Progressive too - Progressive answered by itself with no way to turn it\n  off. Default unchanged.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",
+      "timestamp": "2026-10-15T08:18:56Z",
+      "tree_id": "5791c965c50c3ff44f08f8a16bca76b3679760dd",
+      "url": "https://github.com/bideptart/695/commit/32e32eb190e48500d8d31f040d2e4038ed58a603"
+    },
+    {
+      "author": {
+        "email": "codex-recovery@mycountrymobile.com",
+        "name": "Codex Recovery"
+      },
+      "committer": {
+        "email": "codex-recovery@mycountrymobile.com",
+        "name": "Codex Recovery"
+      },
+      "distinct": false,
+      "id": "e8a7f979c64d2b6ebd1f5336ced5bb16dae0aacf",
+      "message": "Inbound campaigns: a caller reaches the campaign's agents and opens on its call screen\n\nCalls to campaign numbers went to voicemail: the campaigns holding them were\npaused or finished, so the number fell back to a person on Do not disturb;\nand the 6 Sep 'lead calls back' lookup only matched a lead dialling the\ncampaign's own caller ID. (Real customer calls never reach 695 at all: every\nDIDWW number is on the sister platform's trunk - an owner portal change.)\n\n- server/services-104/apply-inbound-campaign.sh (MCM_INBOUND_CAMPAIGN_V1,\n  dialplan): a number held by a running campaign goes to its queue; a caller\n  who is a lead of a running campaign with someone on duty goes to that\n  campaign whatever company number they dialled; otherwise the number's own\n  rule. The call carries the campaign, the lead and the caller (X- headers)\n  and X-AutoAnswer: false, so the agent is offered the caller. Nobody free in\n  time -> the campaign's voicemail (NUMBER) or the number's own rule (LEAD),\n  never silent.\n- Portal: the Inbound offer shows who is calling, how long they waited, a\n  lead / saved contact / new caller, VIP, Reject - next agent and Accept Ns;\n  the left column shows a waiting caller's number instead of 'Line 2', and\n  the card says 'Called in - on the line now'.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",
+      "timestamp": "2026-10-15T08:44:42Z",
+      "tree_id": "1ad7566533dcf957dd8e61b36e6cd05943107399",
+      "url": "https://github.com/bideptart/695/commit/e8a7f979c64d2b6ebd1f5336ced5bb16dae0aacf"
+    },
+    {
+      "author": {
+        "email": "codex-recovery@mycountrymobile.com",
+        "name": "Codex Recovery"
+      },
+      "committer": {
+        "email": "codex-recovery@mycountrymobile.com",
+        "name": "Codex Recovery"
+      },
+      "distinct": false,
+      "id": "3bd0eb1d569e46dac94e9d01be32c62532209492",
+      "message": "Phone: the Calling card uses the page's light theme\n\nWhile a call is being placed the card was the prototype's dark one, which\nlooked out of place on the light Phone page. It now uses the same tokens as\nthe live-call card (surface, blue edge, accent heading), so dark mode and the\nbrand accent still apply. Styling only; the incoming-call card and every\ncontrol are unchanged.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",
+      "timestamp": "2026-10-15T09:59:09Z",
+      "tree_id": "2711abd36c003cd63ac356c97a2007f792e99a7e",
+      "url": "https://github.com/bideptart/695/commit/3bd0eb1d569e46dac94e9d01be32c62532209492"
+    },
+    {
+      "author": {
+        "email": "codex-recovery@mycountrymobile.com",
+        "name": "Codex Recovery"
+      },
+      "committer": {
+        "email": "codex-recovery@mycountrymobile.com",
+        "name": "Codex Recovery"
+      },
+      "distinct": false,
+      "id": "7cf67f3af5607ea12848a373b2981365aee77ceb",
+      "message": "Phone: the live-call control panel uses the page's light theme\n\nThe Mute / Hold / Transfer / Add call / Record / End call panel was the\nprototype's near-black tool grid, which looked out of place on the light\nPhone page. It now uses the page's own tokens: a white panel with the blue\nedge of the call cards, light tiles, a blue tile for a control that is on\n(Mute, Hold), a red-washed tile while recording, and faded tiles for\ncontrols that are off. End call stays solid red. Dark mode and the brand\naccent still apply. Styling only: no control, order or size changed.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",
+      "timestamp": "2026-10-15T10:16:18Z",
+      "tree_id": "76d39a7169b90eca7df9c43c49965e3b4bf3080e",
+      "url": "https://github.com/bideptart/695/commit/7cf67f3af5607ea12848a373b2981365aee77ceb"
+    },
+    {
+      "author": {
+        "email": "bideptartment8976@gmail.com",
+        "name": "bideptart",
+        "username": "bideptart"
+      },
+      "committer": {
+        "email": "noreply@github.com",
+        "name": "GitHub",
+        "username": "web-flow"
+      },
+      "distinct": false,
+      "id": "1424f78c3444485dfdd06bf126af904386aae57e",
+      "message": "Merge pull request #49 from bideptart/develop\n\ndevelop → staging: app-separation CI guard and shared-config register",
+      "timestamp": "2026-10-15T17:46:42+05:30",
+      "tree_id": "6b9327fc9a9b0a6f40f83f3d57828f837a8dd1d6",
+      "url": "https://github.com/bideptart/695/commit/1424f78c3444485dfdd06bf126af904386aae57e"
+    },
+    {
+      "author": {
+        "email": "bideptartment8976@gmail.com",
+        "name": "bideptart",
+        "username": "bideptart"
+      },
+      "committer": {
+        "email": "noreply@github.com",
+        "name": "GitHub",
+        "username": "web-flow"
+      },
+      "distinct": true,
+      "id": "348891f4150010e2fa5392406ff0ed710d1f1bb4",
+      "message": "Merge pull request #51 from bideptart/staging\n\nstaging → main: promote live 1424f78c",
+      "timestamp": "2026-10-16T09:22:09+05:30",
+      "tree_id": "6b9327fc9a9b0a6f40f83f3d57828f837a8dd1d6",
+      "url": "https://github.com/bideptart/695/commit/348891f4150010e2fa5392406ff0ed710d1f1bb4"
+    }
+  ],
+  "compare": "https://github.com/bideptart/695/compare/8ae7d03b4acb...348891f41500",
+  "created": false,
+  "deleted": false,
+  "forced": false,
+  "head_commit": {
+    "author": {
+      "email": "bideptartment8976@gmail.com",
+      "name": "bideptart",
+      "username": "bideptart"
+    },
+    "committer": {
+      "email": "noreply@github.com",
+      "name": "GitHub",
+      "username": "web-flow"
+    },
+    "distinct": true,
+    "id": "348891f4150010e2fa5392406ff0ed710d1f1bb4",
+    "message": "Merge pull request #51 from bideptart/staging\n\nstaging → main: promote live 1424f78c",
+    "timestamp": "2026-10-16T09:22:09+05:30",
+    "tree_id": "6b9327fc9a9b0a6f40f83f3d57828f837a8dd1d6",
+    "url": "https://github.com/bideptart/695/commit/348891f4150010e2fa5392406ff0ed710d1f1bb4"
+  },
+  "pusher": {
+    "email": "bideptartment8976@gmail.com",
+    "name": "bideptart"
+  },
+  "ref": "refs/heads/main",
+  "repository": {
+    "allow_forking": true,
+    "archive_url": "https://api.github.com/repos/bideptart/695/{archive_format}{/ref}",
+    "archived": false,
+    "assignees_url": "https://api.github.com/repos/bideptart/695/assignees{/user}",
+    "blobs_url": "https://api.github.com/repos/bideptart/695/git/blobs{/sha}",
+    "branches_url": "https://api.github.com/repos/bideptart/695/branches{/branch}",
+    "clone_url": "https://github.com/bideptart/695.git",
+    "collaborators_url": "https://api.github.com/repos/bideptart/695/collaborators{/collaborator}",
+    "comments_url": "https://api.github.com/repos/bideptart/695/comments{/number}",
+    "commits_url": "https://api.github.com/repos/bideptart/695/commits{/sha}",
+    "compare_url": "https://api.github.com/repos/bideptart/695/compare/{base}...{head}",
+    "contents_url": "https://api.github.com/repos/bideptart/695/contents/{+path}",
+    "contributors_url": "https://api.github.com/repos/bideptart/695/contributors",
+    "created_at": 1789838896,
+    "default_branch": "main",
+    "deployments_url": "https://api.github.com/repos/bideptart/695/deployments",
+    "description": null,
+    "disabled": false,
+    "downloads_url": "https://api.github.com/repos/bideptart/695/downloads",
+    "events_url": "https://api.github.com/repos/bideptart/695/events",
+    "fork": false,
+    "forks": 0,
+    "forks_count": 0,
+    "forks_url": "https://api.github.com/repos/bideptart/695/forks",
+    "full_name": "bideptart/695",
+    "git_commits_url": "https://api.github.com/repos/bideptart/695/git/commits{/sha}",
+    "git_refs_url": "https://api.github.com/repos/bideptart/695/git/refs{/sha}",
+    "git_tags_url": "https://api.github.com/repos/bideptart/695/git/tags{/sha}",
+    "git_url": "git://github.com/bideptart/695.git",
+    "has_discussions": false,
+    "has_downloads": true,
+    "has_issues": true,
+    "has_pages": false,
+    "has_projects": true,
+    "has_pull_requests": true,
+    "has_wiki": false,
+    "homepage": null,
+    "hooks_url": "https://api.github.com/repos/bideptart/695/hooks",
+    "html_url": "https://github.com/bideptart/695",
+    "id": 1377437435,
+    "is_template": false,
+    "issue_comment_url": "https://api.github.com/repos/bideptart/695/issues/comments{/number}",
+    "issue_events_url": "https://api.github.com/repos/bideptart/695/issues/events{/number}",
+    "issues_url": "https://api.github.com/repos/bideptart/695/issues{/number}",
+    "keys_url": "https://api.github.com/repos/bideptart/695/keys{/key_id}",
+    "labels_url": "https://api.github.com/repos/bideptart/695/labels{/name}",
+    "language": "TypeScript",
+    "languages_url": "https://api.github.com/repos/bideptart/695/languages",
+    "license": null,
+    "master_branch": "main",
+    "merges_url": "https://api.github.com/repos/bideptart/695/merges",
+    "milestones_url": "https://api.github.com/repos/bideptart/695/milestones{/number}",
+    "mirror_url": null,
+    "name": "695",
+    "node_id": "R_kgDOUhoG-w",
+    "notifications_url": "https://api.github.com/repos/bideptart/695/notifications{?since,all,participating}",
+    "open_issues": 3,
+    "open_issues_count": 3,
+    "owner": {
+      "avatar_url": "https://avatars.githubusercontent.com/u/216653128?v=4",
+      "email": "bideptartment8976@gmail.com",
+      "events_url": "https://api.github.com/users/bideptart/events{/privacy}",
+      "followers_url": "https://api.github.com/users/bideptart/followers",
+      "following_url": "https://api.github.com/users/bideptart/following{/other_user}",
+      "gists_url": "https://api.github.com/users/bideptart/gists{/gist_id}",
+      "gravatar_id": "",
+      "html_url": "https://github.com/bideptart",
+      "id": 216653128,
+      "login": "bideptart",
+      "name": "bideptart",
+      "node_id": "U_kgDODOndSA",
+      "organizations_url": "https://api.github.com/users/bideptart/orgs",
+      "received_events_url": "https://api.github.com/users/bideptart/received_events",
+      "repos_url": "https://api.github.com/users/bideptart/repos",
+      "site_admin": false,
+      "starred_url": "https://api.github.com/users/bideptart/starred{/owner}{/repo}",
+      "subscriptions_url": "https://api.github.com/users/bideptart/subscriptions",
+      "type": "User",
+      "url": "https://api.github.com/users/bideptart",
+      "user_view_type": "public"
+    },
+    "private": true,
+    "pull_request_creation_policy": "all",
+    "pulls_url": "https://api.github.com/repos/bideptart/695/pulls{/number}",
+    "pushed_at": 1792122729,
+    "releases_url": "https://api.github.com/repos/bideptart/695/releases{/id}",
+    "size": 417884,
+    "ssh_url": "git@github.com:bideptart/695.git",
+    "stargazers": 0,
+    "stargazers_count": 0,
+    "stargazers_url": "https://api.github.com/repos/bideptart/695/stargazers",
+    "statuses_url": "https://api.github.com/repos/bideptart/695/statuses/{sha}",
+    "subscribers_url": "https://api.github.com/repos/bideptart/695/subscribers",
+    "subscription_url": "https://api.github.com/repos/bideptart/695/subscription",
+    "svn_url": "https://github.com/bideptart/695",
+    "tags_url": "https://api.github.com/repos/bideptart/695/tags",
+    "teams_url": "https://api.github.com/repos/bideptart/695/teams",
+    "topics": [],
+    "trees_url": "https://api.github.com/repos/bideptart/695/git/trees{/sha}",
+    "updated_at": "2026-10-15T11:33:07Z",
+    "url": "https://api.github.com/repos/bideptart/695",
+    "visibility": "private",
+    "watchers": 0,
+    "watchers_count": 0,
+    "web_commit_signoff_required": false
+  },
+  "sender": {
+    "avatar_url": "https://avatars.githubusercontent.com/u/216653128?v=4",
+    "events_url": "https://api.github.com/users/bideptart/events{/privacy}",
+    "followers_url": "https://api.github.com/users/bideptart/followers",
+    "following_url": "https://api.github.com/users/bideptart/following{/other_user}",
+    "gists_url": "https://api.github.com/users/bideptart/gists{/gist_id}",
+    "gravatar_id": "",
+    "html_url": "https://github.com/bideptart",
+    "id": 216653128,
+    "login": "bideptart",
+    "node_id": "U_kgDODOndSA",
+    "organizations_url": "https://api.github.com/users/bideptart/orgs",
+    "received_events_url": "https://api.github.com/users/bideptart/received_events",
+    "repos_url": "https://api.github.com/users/bideptart/repos",
+    "site_admin": false,
+    "starred_url": "https://api.github.com/users/bideptart/starred{/owner}{/repo}",
+    "subscriptions_url": "https://api.github.com/users/bideptart/subscriptions",
+    "type": "User",
+    "url": "https://api.github.com/users/bideptart",
+    "user_view_type": "public"
+  }
+}

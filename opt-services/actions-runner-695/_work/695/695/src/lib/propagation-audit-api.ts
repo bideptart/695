@@ -1,6 +1,5 @@
 import { apiClient, type CustomAxiosRequestConfig } from '@/services/api/axios';
 import { unwrapResult } from '@/lib/company-settings-api';
-import { csvCellText } from '@/lib/csv-download';
 
 export type PropagationSystemKey = 'pbx' | 'video' | 'campaign' | 'ai' | 'billing';
 export type PropagationState =
@@ -94,9 +93,11 @@ export const getPropagationDashboard = async (limit = 150): Promise<PropagationD
   return unwrapResult(response) as PropagationDashboard;
 };
 
-/* Guarded against being run by a spreadsheet, by the shared rule
-   (lib/csv-download.ts). */
-const csv = (value: unknown): string => csvCellText(value);
+const csv = (value: unknown): string => {
+  const original = String(value ?? '');
+  const text = /^[\s]*[=+@-]/.test(original) ? `'${original}` : original;
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+};
 
 export const propagationToCsv = (events: PropagationEvent[]): string => {
   const systems: PropagationSystemKey[] = ['pbx', 'video', 'campaign', 'ai', 'billing'];

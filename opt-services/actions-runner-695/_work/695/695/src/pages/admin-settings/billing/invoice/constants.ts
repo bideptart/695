@@ -1,5 +1,3 @@
-import { csvCellText } from '@/lib/csv-download';
-
 export const downloadCSVFile = (jsonData: any) => {
   const headers = [
     'Customer ID',
@@ -25,8 +23,7 @@ export const downloadCSVFile = (jsonData: any) => {
     jsonData.created_at,
     jsonData.updated_at,
   ];
-  /* Each value through the spreadsheet guard (lib/csv-download.ts). */
-  const csvContent = `${headers.join(',')}\n${values.map(csvCellText).join(',')}`;
+  const csvContent = `${headers.join(',')}\n${values.join(',')}`;
 
   // Create a Blob for the CSV file
   const blob = new Blob([csvContent], { type: 'text/csv' });
@@ -80,9 +77,7 @@ export const downloadCSV = (result: any, type?: string) => {
       .join(','),
   ];
   const dataCSV = result.reduce((acc: any, data: any) => {
-    /* Each value through the spreadsheet guard (lib/csv-download.ts): these
-       rows carry numbers that begin with + and names typed by people. */
-    acc.push(Object.values(data).map(csvCellText).join(','));
+    acc.push([Object.values(data)].join(','));
     return acc;
   }, []);
   downloadFile({

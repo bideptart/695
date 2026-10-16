@@ -60,6 +60,7 @@ const CreateReseller = ({
     },
   });
   const onSubmit = (values: any) => {
+    console.log('RESLLER SUBMIT:', values);
     // API CALL HERE
     mutate(values);
   };

@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { DownloadIcon, Loader2 } from 'lucide-react';
 import { getEnv, SESSION_NAME, handleAlert } from '@/lib/utils';
 import CustomTooltip from '@/components/custom/custom-tooltip';
-import { errorText } from '@/lib/request-error-redaction';
 
 interface DownloadButtonProps {
   file_name: string;
@@ -44,7 +43,7 @@ const DownloadButton = ({
       window.URL.revokeObjectURL(link.href);
       link.remove();
     } catch (error) {
-      console.error('Failed to download file:', errorText(error));
+      console.error('Failed to download file:', error);
       handleAlert({ type: 'error', text: 'Failed to download file. Please try again.' });
     } finally {
       setIsDownloading(false);

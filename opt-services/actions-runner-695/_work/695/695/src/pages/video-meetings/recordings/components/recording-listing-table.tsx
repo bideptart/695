@@ -21,7 +21,6 @@ import CustomTooltip from '@/components/custom/custom-tooltip';
 import { formatFileSize, getEnv, handleAlert, SESSION_NAME } from '@/lib/utils';
 import { useUser } from '@/hooks/use-user';
 import { ErrorBox, LoadingBox } from '../../pages/components';
-import { errorText } from '@/lib/request-error-redaction';
 
 /*
  * The prototype's Recordings view (#view-recordings): header with the folder
@@ -179,7 +178,7 @@ export const useRecordingDownload = () => {
       window.URL.revokeObjectURL(link.href);
       link.remove();
     } catch (error) {
-      console.error('Failed to download recording:', errorText(error));
+      console.error('Failed to download recording:', error);
       handleAlert({ text: "Couldn't download this recording. Please try again.", type: 'error' });
     } finally {
       setDownloadingRecordId('');

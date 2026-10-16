@@ -359,20 +359,14 @@ test.describe('Download CSV', () => {
     const [head, hostile, failed] = table;
     const cell = (cells: string[], name: string) => cells[head.indexOf(name)];
 
-    /* Each value a spreadsheet would run - one that began with =, +, - or @ -
-       now begins with an apostrophe, and is otherwise exactly what the server
-       sent. A phone number is left as it is: a + and digits cannot call
-       anything, and the apostrophe would show in the sheet and break a
-       re-import. */
+    /* Each value that began with =, + , - or @ now begins with an apostrophe,
+       and is otherwise exactly what the server sent. */
     expect(cell(hostile, 'user_name')).toBe(`'=HYPERLINK("http://evil.example/steal","Ada")`);
     expect(cell(hostile, 'remote_number')).toBe(`'@SUM(1+1)*cmd|' /C calc'!A0`);
     expect(cell(hostile, 'failure_reason')).toBe(`'-2+3+cmd|' /C notepad'!A1`);
-    expect(cell(hostile, 'did_number')).toBe(FAX_LINE);
-    const harmless = (value: string) => /^[+-]\d+(\.\d+)?$/.test(value) || /^\+\d[\d ]*$/.test(value);
+    expect(cell(hostile, 'did_number')).toBe(`'${FAX_LINE}`);
     for (const cells of table.slice(1)) {
-      for (const value of cells) {
-        if (!harmless(value)) expect(value, `a cell a spreadsheet would run: ${value}`).not.toMatch(/^[=+\-@\t\r]/);
-      }
+      for (const value of cells) expect(value, `a cell a spreadsheet would run: ${value}`).not.toMatch(/^[=+\-@\t\r]/);
     }
 
     /* Figures are figures, as sent; a yes/no is a word; a refund sent as an amount is the amount. */

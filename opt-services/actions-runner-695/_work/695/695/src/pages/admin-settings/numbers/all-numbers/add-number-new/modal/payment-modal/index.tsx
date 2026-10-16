@@ -3,7 +3,7 @@ import { invalidateNumberLists } from '@/lib/number-list-cache';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { didAssign, didCreateOrder } from '@/services/api';
+import { didAssign, didCompleteProcess, didCreateOrder } from '@/services/api';
 import { getEnv, handleAlert } from '@/lib/utils';
 import { CloseIcon } from '@/assets/icons';
 import { amountCorrectedText, orderPlacedText, payButtonText, refusedAmountOf } from '@/lib/number-order-amount';
@@ -40,6 +40,7 @@ const PaymentModal = ({
 }: any) => {
   const queryClient = useQueryClient();
   const paymentRef = useRef<any>(null);
+  const paymentData = useRef<any>(null);
   /* The amount the server said this order costs, when it refused the one it
      was sent. It wins over the quote for as long as this checkout is open:
      it is the server's answer about this very order. */
@@ -59,6 +60,7 @@ const PaymentModal = ({
       const result = responseData?.result;
 
       if (result?.requires_action) {
+        paymentData.current = result?.didProcessObj;
         paymentRef.current.handle3DSPayment(result?.payment_intent || result?.payment_intent_id);
         return;
       }
@@ -81,6 +83,7 @@ const PaymentModal = ({
   });
   const handleSuccess = (message = 'Order Created Successfully') => {
     paymentRef.current?.resetPaymentState();
+    paymentData.current = null;
     setModalState(false);
     if (data?.groupId?.needs_registration) {
       mutateDIDAssign({
@@ -96,25 +99,23 @@ const PaymentModal = ({
     if (message) handleAlert({ text: message, type: 'success' });
   };
 
-  /* AFTER A CARD CHALLENGE NOTHING MORE IS SENT (2 Oct 2026).
-     This used to post the order's "process record" back to the server's
-     complete-did-process route with `payment_succeeded: true` or `false` -
-     the browser telling the server whether it had been paid. The server no
-     longer takes anybody's word for that: the number is ordered when the
-     payment itself is confirmed, and the route is retired
-     (tests/retired-routes-test.cjs). The order this checkout places
-     (POST /api/didw/create-order) never returned a process record anyway, so
-     the call could not be reached from here.
+  const { mutate: mutateDidCompleteProcess, isPending: didCompletePending } = useMutation({
+    mutationKey: ['didCompleteProcess'],
+    mutationFn: didCompleteProcess,
+  });
 
-     A declined challenge still has to be SAID: the modal used to close with
-     no message at all. */
+  /* A declined 3DS challenge used to close this modal and stop there - no
+     toast, no message, nothing. The bookkeeping call below only tells the
+     server the charge didn't go through; it says nothing to the person who
+     was just declined, so that had to be said here regardless of whether the
+     bookkeeping call itself succeeds. */
   const notifyPaymentFailed = () =>
     handleAlert({
       text: 'The payment was not completed, so no number was purchased. Please try again.',
       type: 'error',
     });
 
-  const isApiLoad = isPending;
+  const isApiLoad = [isPending, didCompletePending].some((v) => v);
 
   useEffect(() => {
     if (!modalState) return;
@@ -137,14 +138,42 @@ const PaymentModal = ({
   }, [modalState]);
 
   const handle3DSFailure = () => {
+    const failedPaymentData = paymentData.current;
+    paymentData.current = null;
     setModalState(false);
     notifyPaymentFailed();
+
+    if (!failedPaymentData) return;
+
+    mutateDidCompleteProcess({
+      did_process: { ...failedPaymentData, payment_succeeded: false },
+      did_ids: failedPaymentData?.requestedData?.did_ids,
+    });
   };
 
-  /* The card challenge was cleared, so the modal closes and says what is
-     known - the payment - and not that the order is finished. */
   const handle3DSSuccess = () => {
-    handleSuccess('Payment confirmed. Your number will appear in Numbers once the order completes.');
+    const confirmedPaymentData = paymentData.current;
+
+    /* Nothing to complete: the order answered without the process record
+       the completion call needs. The card challenge was cleared, so the modal
+       closes and says what is known - the payment - and not that the order
+       is finished. */
+    if (!confirmedPaymentData) {
+      handleSuccess('Payment confirmed. Your number will appear in Numbers once the order completes.');
+      return;
+    }
+
+    mutateDidCompleteProcess(
+      {
+        did_process: { ...confirmedPaymentData, payment_succeeded: true },
+        did_ids: confirmedPaymentData?.requestedData?.did_ids,
+      },
+      {
+        onSuccess: (data) => {
+          handleSuccess(data?.data?.data?.message);
+        },
+      },
+    );
   };
   const onSuccessPayment = (paymentMethod: any) => {
     const didCity =

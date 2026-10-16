@@ -1,5 +1,4 @@
 import { CAPTAIN_API_BASE, captainFetch } from '@/lib/captain-api';
-import { errorText } from '@/lib/request-error-redaction';
 
 export type RewriteAction = 'polish' | 'formalize' | 'elaborate' | 'shorten' | 'custom' | 'refine';
 
@@ -100,7 +99,7 @@ export const rewriteWithAi = async ({
       }
     }
   } catch (error) {
-    console.warn('[AI Service] captain-api rewrite failed, using local fallback:', errorText(error));
+    console.warn('[AI Service] captain-api rewrite failed, using local fallback:', error);
   }
 
   // Graceful fallback
@@ -138,7 +137,7 @@ export const suggestRepliesWithAi = async ({
       }
     }
   } catch (error) {
-    console.warn('[AI Service] captain-api suggest-replies failed, using local fallback:', errorText(error));
+    console.warn('[AI Service] captain-api suggest-replies failed, using local fallback:', error);
   }
 
   return FALLBACK_REPLIES.slice(0, count);
@@ -212,7 +211,7 @@ export const askAiAssistant = async ({
       }
     }
   } catch (error) {
-    console.warn('[AI Service] captain-api ask failed:', errorText(error));
+    console.warn('[AI Service] captain-api ask failed:', error);
   }
 
   // Fallbacks for standard Quick Actions if backend is unreachable
