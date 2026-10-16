@@ -360,7 +360,17 @@ const NewSiteSteps = ({ data = {}, handleClose, onDirtyChange, onCancel }: any) 
     }
 
     /* The review step. Everything below is the office row only; the contacts
-       are attached in onSuccess, once the row has a uuid. */
+       are attached in onSuccess, once the row has a uuid.
+
+       Only the fields the location save accepts are sent. Its validator
+       (default-api validators/SiteValidator.js) is a strict Joi object: name,
+       address, state, city, country, postal_code, caller_id_type,
+       caller_id_name and timezone. Any other key refuses the WHOLE save with
+       '"<key>" is not allowed', which is what every new and edited location got
+       while is_default and extension_prefix rode along. Neither belongs here:
+       the default location moves through /c12/office/:uuid/make-default and the
+       prefix through "Save extension range", both on the location's own form
+       once it exists. */
     const { country, timezone, ...rest } = values;
     const payload: any = {
       country: country?.value,
@@ -372,8 +382,6 @@ const NewSiteSteps = ({ data = {}, handleClose, onDirtyChange, onCancel }: any) 
       postal_code: rest.postal_code,
       caller_id_type: rest.caller_id_type,
       caller_id_name: rest.caller_id_name,
-      extension_prefix: rest.extension_prefix,
-      is_default: rest.is_default,
       ...(data?.uuid && { siteUUID: data?.uuid }),
     };
 
