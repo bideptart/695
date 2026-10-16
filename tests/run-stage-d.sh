@@ -25,6 +25,8 @@ bundle src/lib/csv-download.test.ts csv-download.test.cjs
 bundle src/lib/company-time-zone.test.ts company-time-zone.test.cjs
 bundle src/lib/report-export-rules.test.ts report-export-rules.test.cjs \
   --alias:@/context/user-context=./tests/workday-stubs/user-context.cjs
+bundle src/lib/autofill-match.test.ts autofill-match.test.cjs
 
 node --test "$OUT"/agent-day.test.cjs "$OUT"/agent-day-rows.test.cjs "$OUT"/csv-download.test.cjs \
-  "$OUT"/company-time-zone.test.cjs "$OUT"/report-export-rules.test.cjs
+  "$OUT"/company-time-zone.test.cjs "$OUT"/report-export-rules.test.cjs \
+  "$OUT"/autofill-match.test.cjs
