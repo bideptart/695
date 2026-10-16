@@ -25,8 +25,10 @@
 #      prompt, falls back to the stock recordings folder, plays a short silence
 #      instead of hanging up when a menu's recording is gone, escapes labels for
 #      XML, refuses path-traversal and SQL-shaped ids, and binds to loopback only.
-#   2. A static ffmpeg (from a pinned image, sha256-checked) for the 8 kHz prompt
-#      conversion the service does. No package is installed.
+#   2. A static ffmpeg for the 8 kHz prompt conversion the service does: the
+#      BtbN/FFmpeg-Builds release pinned in ivr-config-service/ffmpeg-pin.env,
+#      installed only if the archive matches the publisher's checksums.sha256
+#      and the extracted binary matches our pinned sha256. No package is installed.
 #   3. A systemd unit, fs-configuration-manager.service, on 127.0.0.1:9012. It
 #      reads /opt/fs-configuration-manager/.env itself (the binary does not) and
 #      a non-secret service.env after it.
@@ -137,12 +139,21 @@ load_env_for_copy() {
 }
 
 verify_artifacts() {
-  if ! (cd "$ART" 2>/dev/null && sha256sum --quiet -c "$KIT/SHA256SUMS" >/tmp/ivrfix-sha-$STAMP.log 2>&1); then
-    echo "   artifacts missing or not matching SHA256SUMS in $ART - building them (docker, pinned images)"
+  local pin=$KIT/ffmpeg-pin.env
+  [ -f "$pin" ] && [ -x "$KIT/verify-ffmpeg.sh" ] || die "ffmpeg pin files missing from $KIT"
+  # Only a MISSING file is fetched/built. A file that is there and fails its check
+  # is never replaced behind your back: the check below stops with the reason.
+  local need=0 f
+  for f in fs-configuration-manager ffmpeg "$(sed -n 's/^FFMPEG_ARCHIVE=//p' "$pin")" "$(sed -n 's/^FFMPEG_CHECKSUMS_FILE=//p' "$pin")"; do
+    [ -f "$ART/$f" ] || need=1
+  done
+  if [ "$need" = 1 ]; then
+    echo "   artifacts missing in $ART - building/fetching them (docker pinned image; ffmpeg from the pinned BtbN release, checksum-verified)"
     bash "$KIT/build.sh" "$ART" || die "could not build the artifacts; see the output above"
   fi
-  (cd "$ART" && sha256sum --quiet -c "$KIT/SHA256SUMS") || die "artifacts in $ART do not match SHA256SUMS"
+  (cd "$ART" && sha256sum --quiet -c "$KIT/SHA256SUMS") || die "artifacts in $ART do not match SHA256SUMS (delete the file that fails and re-run to rebuild it)"
   echo "   $ART/fs-configuration-manager and ffmpeg match SHA256SUMS"
+  bash "$KIT/verify-ffmpeg.sh" "$ART" all || die "the ffmpeg archive or binary in $ART fails the supply-chain check; nothing was installed"
 }
 
 preflight() {
@@ -315,7 +326,11 @@ do_apply() {
     install -m 0755 "$ART/fs-configuration-manager" "$SVC_DIR/.fs-configuration-manager.new"
     mv -f "$SVC_DIR/.fs-configuration-manager.new" "$SVC_DIR/fs-configuration-manager"
     mkdir -p "$SVC_DIR/bin"
-    install -m 0755 "$ART/ffmpeg" "$SVC_DIR/bin/.ffmpeg.new"; mv -f "$SVC_DIR/bin/.ffmpeg.new" "$SVC_DIR/bin/ffmpeg"
+    # No binary goes live without its pinned sha256: check the staged copy, not just the source.
+    install -m 0755 "$ART/ffmpeg" "$SVC_DIR/bin/.ffmpeg.new"
+    [ "$(sha256sum "$SVC_DIR/bin/.ffmpeg.new" | cut -d' ' -f1)" = "$(sed -n 's/^FFMPEG_BIN_SHA256=//p' "$KIT/ffmpeg-pin.env")" ] \
+      || { rm -f "$SVC_DIR/bin/.ffmpeg.new"; die "staged ffmpeg does not match the pinned sha256; not installed"; }
+    mv -f "$SVC_DIR/bin/.ffmpeg.new" "$SVC_DIR/bin/ffmpeg"
     install -m 0644 "$KIT/src/templates/ivr.conf.xml" "$SVC_DIR/templates/ivr.conf.xml"
     install -m 0644 "$KIT/src/templates/notfound.xml" "$SVC_DIR/templates/notfound.xml"
     install -m 0644 "$KIT/service.env" "$SVC_DIR/service.env"

@@ -167,12 +167,47 @@ and must produce the same hash.
 ### 4.2 ffmpeg without installing a package
 
 The service converts audio and expects `ffmpeg`, and neither the host nor the
-switch container has it. The kit therefore ships the **static ffmpeg 7.1.1**
-binary, copied out of `mwader/static-ffmpeg:7.1.1@sha256:11a44711…`. Its sha256
-is pinned, it lives at `/opt/fs-configuration-manager/bin/ffmpeg`, and it is
-named by `FFMPEG_PATH`. No apt, no change to the container. Converting on the
-call path cannot be done in a throwaway container, so a static binary is the
-choice.
+switch container has it. The kit therefore installs a **static ffmpeg 7.1** build
+from the publisher, verified against the publisher's own checksum before it is
+used. It lives at `/opt/fs-configuration-manager/bin/ffmpeg` and is named by
+`FFMPEG_PATH`. No apt, no change to the container. Converting on the call path
+cannot be done in a throwaway container, so a prebuilt binary is the choice.
+
+| Item | Value |
+|---|---|
+| Publisher | BtbN/FFmpeg-Builds (https://github.com/BtbN/FFmpeg-Builds), the build source linked from ffmpeg.org's download page |
+| Release (fixed, not "latest") | `autobuild-2026-07-31-14-10`. It is the newest autobuild that still carries the 7.1 branch; BtbN dropped 7.1 from its daily builds after it |
+| Build | `ffmpeg-n7.1.5-12-g1fdbca85aa-linux64-gpl-7.1.tar.xz` (GPL, linux64, 7.1 branch, 119,007,364 bytes) |
+| Download URL | https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-07-31-14-10/ffmpeg-n7.1.5-12-g1fdbca85aa-linux64-gpl-7.1.tar.xz |
+| Archive sha256 | `c1e6caf48923dd8e6bc5e54d51ba70c321175b8162ae9c414c392990e72f0e79` (the publisher's value in its `checksums.sha256`; GitHub's own asset digest shows the same) |
+| Publisher checksum file | https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-07-31-14-10/checksums.sha256 (sha256 `8051fa7760c174bde7adedbf7b5e6a123d145846affc2a0e69c25b2c5cea7d54`, kept as `ffmpeg-btbn-autobuild-2026-07-31-14-10.checksums.sha256`) |
+| Extracted binary | `ffmpeg-n7.1.5-12-g1fdbca85aa-linux64-gpl-7.1/bin/ffmpeg` only, 139,397,096 bytes |
+| Binary sha256 (ours, pinned) | `be59d8a5989ce0593343c0a8e3c36dd02ce523ecdc4b9ebc04437b2aa9ad2fe6` |
+
+All of it is pinned in `ivr-config-service/ffmpeg-pin.env`; the binary is also in
+`SHA256SUMS`. Files are kept in `/root/UCAAS/ivr-fix-artifacts/`.
+
+**What `--check` and `--apply` refuse.** `verify-ffmpeg.sh` stops the run unless
+all of these hold: the publisher checksum file is the pinned one, it lists the
+archive exactly once with the pinned sha256, the archive on disk has that sha256,
+and the binary has the pinned sha256. `--apply` checks the staged copy again
+before it moves the binary into place. A file that is present and fails is never
+replaced silently: delete it yourself to have `build.sh` fetch it again. Tested
+with a flipped byte in the binary, an edited publisher file and a truncated
+archive: each stopped with the reason and installed nothing.
+
+**What it was tested on.** On this host (Ubuntu glibc 2.39, kernel 6.8) the
+binary converts an mp3 and an m4a to 8 kHz mono 16-bit PCM wav with
+`ffmpeg -i in -ar 8000 -ac 1 out.fs.wav`, and `--check` converted 40 prompts with
+it. It is not fully static: it links the system libc, libm, libdl, libpthread, librt,
+libmvec and libgcc_s, and needs glibc 2.28 or newer. This host has 2.39, so
+nothing is missing.
+
+**Fallback (documented only, not used by the kit).** The previous source was the
+`/ffmpeg` binary of the image `mwader/static-ffmpeg:7.1.1@sha256:11a44711684c0b9f754c047dcd64235b8b52deab251bd0e0a86f22faa160749c`
+(sha256 of the binary `810f94020e76e2b58fb44759a322e86bea5d213ebededad7471f3a15b0bf2c5c`).
+That publisher gives no checksum file for the binary, so the kit no longer
+accepts it. Using it would mean changing the pin and the binary hash by hand.
 
 ### 4.3 systemd, not pm2
 
@@ -260,7 +295,8 @@ bash server/services-104/apply-ivr-config-service.sh --restore <STAMP>
   media hosts must be local, or it stops (the separation rule). The switch's
   configuration binding must still point at :9002, and the shim must be online
   with upstream :9012. The stock prompts must exist.
-- Artifacts checked against `SHA256SUMS`, or rebuilt by `build.sh`.
+- Artifacts checked against `SHA256SUMS`, or built by `build.sh`; the ffmpeg archive and binary
+  checked against the publisher's checksum and our pin (4.2).
 - A copy of the service on `127.0.0.1:19012`, which is asked for every menu
   twice, and for the 12 other sections.
 - The throwaway FreeSWITCH smoke test: welcome, stock, silence and plain menus;
