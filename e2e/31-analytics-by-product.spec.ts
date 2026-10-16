@@ -231,4 +231,23 @@ test('Export downloads the page table as a guarded CSV', async ({ page }) => {
   /* A name that starts like a formula is written as text. */
   expect(text).toContain("'=Weekly queues");
   expect(text).toContain('/analytics/contact-centre/queues?range=7d');
+test('live Queues shows Callers waiting and live Agents shows Find a person, which filters people', async ({ page }) => {
+  await open(page, 'ADMIN', '/analytics/contact-centre/queues-live');
+  await expect(page.getByTestId('callers-waiting')).toBeVisible();
+  await expect(page.getByTestId('callers-waiting').getByRole('heading', { name: 'Callers waiting' })).toBeVisible();
+
+  await page.goto('/analytics/contact-centre/agents-live');
+  const find = page.getByTestId('find-person');
+  await expect(find).toBeVisible();
+  const box = find.getByRole('searchbox', { name: /Find a person/ });
+  await box.fill('zzzz-nobody');
+  await expect(find.getByText('No one matches.')).toBeVisible();
+  await box.fill('');
+  await find.getByRole('button', { name: /^All/ }).click();
+  const first = find.locator('.lv-res').first();
+  await expect(first).toBeVisible();
+  const name = (await first.locator('b').first().textContent()) || '';
+  await box.fill(name.slice(0, 3).toLowerCase());
+  await expect(find.locator('.lv-res', { hasText: name }).first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

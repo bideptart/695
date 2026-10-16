@@ -3,6 +3,7 @@ import AgentsPage from '@/pages/performance/agents';
 import { useLiveContactCentre } from '@/hooks/use-live-contact-centre';
 import { LIVE_CALLS_BACKGROUND_REFRESH_MS, useLiveCallsRefresh } from '@/hooks/use-live-calls-refresh';
 import { useAnalyticsRange } from '../kit/range';
+import FindPerson from './find-person';
 import { viewPath } from './view-links';
 
 /* Live agents: who is free, on a call or away, with the day's figures. The
@@ -15,6 +16,12 @@ const CcAgentsLivePage = () => {
 
   return (
     <div className="ab-page">
+      <FindPerson
+        agentRows={live.agentRows}
+        queues={live.queues}
+        usersOnlineStatus={live.usersOnlineStatus || []}
+        activeQueueCalls={live.activeQueueCalls}
+      />
       <AgentsPage
         agentRows={live.agentRows}
         usersOnlineStatus={live.usersOnlineStatus || []}
