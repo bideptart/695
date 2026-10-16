@@ -15,6 +15,16 @@ grep -rlZ -e /etc/nginx -e /var/log/nginx -e /run/nginx.pid "$T/nginx" | xargs -
   -e "s#/etc/nginx/#$T/nginx/#g" -e "s#/var/log/nginx/#$T/log/#g" -e "s#/run/nginx.pid#$T/nginx.pid#g"
 cp "$KIT/nginx/695-media-path-guard.conf" "$T/nginx/snippets/695-media-path-guard.conf"
 cp "$T/nginx/sites-available/695-api.conf" "$T/before.conf"
+if grep -q MCM_MEDIA_PATH_FIX_V1 "$T/nginx/sites-available/695-api.conf"; then
+  echo "  live 695-api.conf is ALREADY patched (nginx-interim is installed) - validating the live config as-is"
+  nginx -t -q -e "$T/log/error.log" -p "$T/" -c "$T/nginx/nginx.conf" 2>"$T/q.err" \
+    || { echo "FAIL: nginx -t on the live (already-patched) copy"; cat "$T/q.err"; exit 1; }
+  mkdir -p "$OUT"
+  sed "s#$T/nginx/snippets/#/etc/nginx/snippets/#" "$T/nginx/sites-available/695-api.conf" > "$OUT/695-api.conf.patched"
+  : > "$OUT/695-api.conf.diff"
+  echo "  host nginx -t on the already-patched live copy: ok"
+  exit 0
+fi
 python3 "$KIT/nginx/patch_nginx.py" "$T/nginx/sites-available/695-api.conf" "$T/nginx/snippets/695-media-path-guard.conf"
 # second run must refuse (already patched)
 if python3 "$KIT/nginx/patch_nginx.py" "$T/nginx/sites-available/695-api.conf" "$T/nginx/snippets/695-media-path-guard.conf" 2>"$T/second.err"; then

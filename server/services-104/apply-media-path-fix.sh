@@ -92,7 +92,9 @@ nginx_container() {
   bash "$PKG/test/nginx-container-test.sh" "$TMPD/ngx/695-api.conf.patched" "$PKG/nginx/695-media-path-guard.conf" \
     /etc/nginx/conf.d/695-cors-map.conf "$TMPD/raw.tsv" || rc=1
   say "container negative control: the UNPATCHED config must fail the traversal cases"
-  if bash "$PKG/test/nginx-container-test.sh" "$NGX_CONF" "$PKG/nginx/695-media-path-guard.conf" \
+  # Derive a genuinely unpatched config: strip our include if it is already live.
+  grep -v 'MCM_MEDIA_PATH_FIX_V1\|695-media-path-guard.conf' "$NGX_CONF" > "$TMPD/unpatched.conf"
+  if bash "$PKG/test/nginx-container-test.sh" "$TMPD/unpatched.conf" "$PKG/nginx/695-media-path-guard.conf" \
        /etc/nginx/conf.d/695-cors-map.conf > "$TMPD/neg.out" 2>&1; then
     say "  NEGATIVE CONTROL FAILED - unpatched config passed the traversal cases"; rc=1
   else
