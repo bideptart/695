@@ -44,7 +44,7 @@ const campaign = (over: Record<string, any> = {}) => ({
   _id: 'c1',
   name: 'wwwwwwwwww',
   campaignStatus: 'PROCESSING',
-  dialMethod: 'PREDICTIVE',
+  dialMethod: 'PREVIEW',
   members: [{ user_uuid: ME }],
   ...over,
 });
@@ -52,7 +52,7 @@ const campaign = (over: Record<string, any> = {}) => ({
 const ready = (over: Record<string, any> = {}) => ({
   campaign: campaign(),
   userUuid: ME,
-  isServerDialled: true,
+  isServerDialled: false,
   duty: 'on_duty' as const,
   joinedCampaignId: null,
   isBusy: false,
@@ -117,11 +117,11 @@ test('merging the running list with the assigned list never doubles a campaign',
 
 /* ── who auto-joins ──────────────────────────────────────────────────────── */
 
-test('a member of a running server-dialled campaign, on duty and idle, is joined', () => {
-  const decision = autoJoinDecision(ready());
-  assert.equal(decision.join, true);
-  assert.equal(decision.block, 'ok');
-  assert.equal(decision.why, 'Joined automatically — you are on duty');
+test('a member of a running server-dialled campaign, on duty and idle, is NOT joined by itself (16 Oct)', () => {
+  const decision = autoJoinDecision(ready({ campaign: campaign({ dialMethod: 'PREDICTIVE' }), isServerDialled: true }));
+  assert.equal(decision.join, false);
+  assert.equal(decision.block, 'join_by_hand');
+  assert.match(decision.why, /Press Join in Campaign workspace/);
 });
 
 test('somebody who is not a member is never auto-joined', () => {
@@ -145,7 +145,6 @@ test('a preview campaign is joined too, and the sentence says records come when 
   assert.equal(decision.join, true);
   assert.equal(decision.block, 'ok');
   assert.match(decision.why, /take the next contact when you are ready/);
-  assert.match(autoJoinDecision(ready({})).why, /you are on duty$/);
 });
 
 test('duty, not presence, decides: off duty and on break are both refused', () => {
@@ -429,4 +428,16 @@ test('a heartbeat from the future is not fresh', () => {
     now,
   );
   assert.equal(owner, 'here');
+});
+
+test('Progressive and Predictive are never joined automatically: the agent presses Join (16 Oct)', () => {
+  for (const dialMethod of ['PROGRESSIVE', 'PREDICTIVE']) {
+    const decision = autoJoinDecision(ready({ campaign: campaign({ dialMethod }), isServerDialled: true }));
+    assert.equal(decision.join, false);
+    assert.equal(decision.block, 'join_by_hand');
+  }
+  /* Someone who already joined by hand stays joined. */
+  assert.equal(autoJoinDecision(ready({ isServerDialled: true, joinedCampaignId: 'c1' })).block, 'already_joined');
+  /* Preview still joins by itself. */
+  assert.equal(autoJoinDecision(ready({ isServerDialled: false })).join, true);
 });
