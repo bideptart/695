@@ -60,10 +60,10 @@ export const NeedsAttention = ({
     ? { text: 'Create a queue', to: '/admin-settings/phone/queues' }
     : waiting
       ? access.monitoring
-        ? { text: 'Watch live', to: '/monitoring' }
-        : { text: 'Open Performance', to: '/performance' }
+        ? { text: 'Watch live', to: '/analytics/contact-centre/monitoring' }
+        : { text: 'Open queues', to: '/analytics/contact-centre/queues-live' }
       : belowGoal
-        ? { text: 'Open Performance', to: '/performance' }
+        ? { text: 'Open queues', to: '/analytics/contact-centre/queues-live' }
         : null;
   const body = !hasQueues
     ? 'No queues to watch yet. Anything that needs you — callers waiting, a queue under its goal — shows up here.'

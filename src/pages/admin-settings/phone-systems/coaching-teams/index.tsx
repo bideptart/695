@@ -75,7 +75,7 @@ const CoachingTeamsPage = () => {
           <p className="text-lg font-semibold text-gray-900">Coaching Teams</p>
           <p className="text-xs text-gray-500">
             Coaches and the people they train. Coaches use the{' '}
-            <Link to="/coaching" className="text-primary underline underline-offset-2">
+            <Link to="/analytics/contact-centre/coaching" className="text-primary underline underline-offset-2">
               Coaching page
             </Link>{' '}
             to watch and listen to their trainees&rsquo; calls.

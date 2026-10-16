@@ -10,7 +10,6 @@ import ProtectedRoute from './protected-route';
 import LegacyRedirect from './legacy-redirect';
 import { ACCOUNT_TREE_FALLBACK, ACCOUNT_URL_TWINS } from './account-url-tree';
 import { SocketEventsProvider } from '@/context/socket-events-context';
-import { QUEUE_TYPE } from '@/pages/monitoring/constants';
 import VideoSection from '@/pages/meetings/video-section';
 
 const PLAN_ROUTE_RELOAD_KEY = 'billing_plan_dynamic_import_reload_at';
@@ -103,7 +102,8 @@ const CompanyCallerIdNamePage = lazy(() => import('@/pages/admin-settings/compan
 const CompanyDeskPhonesPage = lazy(() => import('@/pages/admin-settings/company/company-desk-phones'));
 const CompanyChangeLogPage = lazy(() => import('@/pages/admin-settings/company/company-change-log'));
 const Dashboard = lazy(() => import('@/pages/dashboard'));
-const Performance = lazy(() => import('@/pages/performance'));
+import { analyticsRoute } from '@/pages/analytics/routes';
+import { CoachingRedirect, MonitoringRedirect, PerformanceRedirect, ReportsRedirect } from '@/pages/analytics/redirects';
 const Login = lazy(() => import('@/pages/login'));
 const Messenger = lazy(() => import('@/pages/messenger'));
 // `/phone` renders the MCM Unified Console (three-zone phone console).
@@ -131,7 +131,6 @@ const MyRecording = lazy(() => import('@/pages/video-meetings/recordings/my-reco
 const CallQueues = lazy(() => import('@/pages/admin-settings/phone-systems/call-queue'));
 const SkillsPage = lazy(() => import('@/pages/admin-settings/phone-systems/skills'));
 const CoachingTeamsPage = lazy(() => import('@/pages/admin-settings/phone-systems/coaching-teams'));
-const CoachingPage = lazy(() => import('@/pages/coaching'));
 const GreetingDetailsPage = lazy(() => import('@/pages/greetings'));
 const GreetingContent = lazy(() => import('@/pages/greetings/greetings-content'));
 const Plan = lazy(loadBillingPlan);
@@ -146,13 +145,7 @@ const SettingsVideo = lazy(() => import('@/pages/settings/video'));
 const IncomingCalls = lazy(() => import('@/pages/settings/phone'));
 const SettingsNotification = lazy(() => import('@/pages/settings/notification'));
 const Greetings = lazy(() => import('@/pages/settings/greetings'));
-const Monitoring = lazy(() => import('@/pages/monitoring'));
-const CallQueueMonitoring = lazy(() => import('@/pages/monitoring/call-queue'));
-const DepartmentMonitoring = lazy(() => import('@/pages/monitoring/department'));
-const AllUserMonitoring = lazy(() => import('@/pages/monitoring/all-users'));
 
-const SMSLogs = lazy(() => import('@/pages/reports/sms-logs'));
-const Reports = lazy(() => import('@/pages/reports'));
 const Departments = lazy(() => import('@/pages/departments'));
 const DepartmentDetails = lazy(
   () => import('@/pages/departments/department-list/department-details'),
@@ -178,7 +171,6 @@ const SignUpPayment = lazy(() => import('@/pages/signup/payment'));
 const GetStarted = lazy(() => import('@/pages/get-started'));
 const PaymentSuccess = lazy(() => import('@/pages/signup/payment-success'));
 const PhoneLines = lazy(() => import('@/pages/signup/phone-lines'));
-const AllCallMonitoring = lazy(() => import('@/pages/monitoring/all-calls'));
 const RecordingDetails = lazy(() => import('@/pages/video-meetings/recordings/recording-details'));
 const ForgotPassword = lazy(() => import('@/pages/login/forget-password'));
 const ResetPassword = lazy(() => import('@/pages/login/reset-password'));
@@ -274,23 +266,6 @@ const DefaultPermissions = lazy(() => import('@/pages/admin-settings/roles/defau
 const OngoingMeetings = lazy(() => import('@/pages/video-meetings/ongoing-meetings'));
 const AccessControl = lazy(() => import('@/pages/admin-settings/roles/access-control'));
 const CapabilityMatrix = lazy(() => import('@/pages/admin-settings/roles/capability-matrix'));
-const CallHistory = lazy(() => import('@/pages/reports/call-logs/call-history'));
-const LocalCallList = lazy(() => import('@/pages/reports/call-logs/local-call-list'));
-const CallRecording = lazy(() => import('@/pages/reports/call-logs/call-recording'));
-const Voicemail = lazy(() => import('@/pages/reports/call-logs/voicemail'));
-const CallVolume = lazy(() => import('@/pages/reports/call-logs/call-volumn'));
-const CallParkReport = lazy(() => import('@/pages/reports/call-logs/call-park'));
-const QueueCallLogs = lazy(() => import('@/pages/reports/call-logs/queue'));
-const Inbound = lazy(() => import('@/pages/reports/call-logs/inbound'));
-const Outbound = lazy(() => import('@/pages/reports/call-logs/outbound'));
-const ActivityCallLogs = lazy(() => import('@/pages/reports/call-logs/activity'));
-const AgentReports = lazy(() => import('@/pages/reports/call-logs/agentReports'));
-const WorkforceSchedules = lazy(() => import('@/pages/reports/workforce/schedules'));
-const WorkforceAdherence = lazy(() => import('@/pages/reports/workforce/adherence'));
-const WorkforceTimeOff = lazy(() => import('@/pages/reports/workforce/time-off'));
-const WorkforceCoverage = lazy(() => import('@/pages/reports/workforce/coverage'));
-const CallAnalytics = lazy(() => import('@/pages/reports/analytics'));
-const ScheduledReports = lazy(() => import('@/pages/reports/scheduled'));
 const ContactActivity = lazy(() => import('@/pages/new-contact/contact-activity'));
 const AgentChatMessenger = lazy(() => import('@/pages/agent-chat'));
 const OmniChannelConnect = lazy(() => import('@/pages/omni-channel-connect'));
@@ -493,11 +468,10 @@ export const router = createBrowserRouter([
         element: <Dashboard />,
         id: 'Dashboard',
       },
-      {
-        path: 'performance',
-        element: <Performance />,
-        id: 'Performance',
-      },
+      /* Analytics, by product. The old Performance page is now one of its
+         redirects (see pages/analytics/redirects.tsx). */
+      analyticsRoute,
+      { path: 'performance', element: <PerformanceRedirect />, id: 'Performance' },
       {
         path: 'phone',
         element: <Phone />,
@@ -2301,178 +2275,13 @@ export const router = createBrowserRouter([
           { path: 'type-voicemail', element: <Navigate to="../voicemail" replace /> },
         ],
       },
-      {
-        /* The coach's own page. No plan or permission key: being named a
-           coach on a team is the permission, and the page says so when the
-           signed-in person coaches nobody. */
-        path: 'coaching',
-        element: <ProtectedRoute element={<CoachingPage />} />,
-      },
-      {
-        path: 'monitoring',
-        element: (
-          <ProtectedRoute
-            element={<Monitoring />}
-            guard={{
-              permission: 'monitoring.action.view',
-            }}
-          />
-        ),
-        children: [
-          {
-            path: 'call-queue',
-            element: (
-              <ProtectedRoute
-                element={<CallQueueMonitoring queueType={QUEUE_TYPE.queue} />}
-                guard={{
-                  feature: 'phone_system_action.access.QUEUE',
-                  permission: 'phone_system_action.action.view',
-                }}
-              />
-            ),
-          },
-          {
-            path: 'campaign',
-            element: (
-              <ProtectedRoute
-                element={<CallQueueMonitoring queueType={QUEUE_TYPE.campaign} />}
-                guard={{
-                  feature: 'campaign.IS_SHOW',
-                  permission: 'campaign.action.view',
-                }}
-              />
-            ),
-          },
-          {
-            path: 'department',
-            element: (
-              <ProtectedRoute
-                element={<DepartmentMonitoring />}
-                guard={{
-                  feature: 'phone_system_action.access.DEPARTMENT',
-                  permission: 'phone_system_action.action.view',
-                }}
-              />
-            ),
-          },
-          {
-            path: 'all-extensions',
-            element: (
-              <ProtectedRoute
-                element={<AllUserMonitoring />}
-                guard={{
-                  permission: 'monitoring.action.view',
-                }}
-              />
-            ),
-          },
-          {
-            path: 'all-calls',
-            element: (
-              <ProtectedRoute
-                element={<AllCallMonitoring />}
-                guard={{
-                  permission: 'monitoring.action.view',
-                }}
-              />
-            ),
-          },
-        ],
-      },
-      {
-        path: 'reports',
-        element: (
-          <ProtectedRoute
-            element={<Reports />}
-            guard={{
-              feature: 'reports.IS_SHOW',
-              permission: 'reports.IS_SHOW',
-            }}
-          />
-        ),
-        children: [
-          {
-            index: true,
-            element: <Navigate to="call-history" replace />,
-          },
-          {
-            path: 'call-history',
-            element: <CallHistory />,
-          },
-          {
-            path: 'local-call-list',
-            element: <LocalCallList />,
-          },
-          {
-            path: 'call-recording',
-            element: (
-              <ProtectedRoute
-                element={<CallRecording />}
-                guard={{
-                  feature: 'reports.IS_SHOW',
-                  permission: 'reports.action.call_recording_listen',
-                }}
-              />
-            ),
-          },
-          {
-            path: 'voicemail',
-            element: <Voicemail />,
-          },
-          {
-            path: 'call-park',
-            element: <CallParkReport />,
-          },
-          {
-            path: 'call-volume',
-            element: <CallVolume />,
-          },
-          {
-            path: 'queue',
-            element: <QueueCallLogs />,
-          },
-          {
-            path: 'inbound',
-            element: <Inbound />,
-          },
-          {
-            path: 'outbound',
-            element: <Outbound />,
-          },
-          {
-            path: 'activity',
-            element: <ActivityCallLogs />,
-          },
-          {
-            path: 'agent-reports',
-            element: <AgentReports />,
-          },
-          { path: 'workforce/schedules', element: <WorkforceSchedules /> },
-          { path: 'workforce/adherence', element: <WorkforceAdherence /> },
-          { path: 'workforce/time-off', element: <WorkforceTimeOff /> },
-          { path: 'workforce/coverage', element: <WorkforceCoverage /> },
-          {
-            path: 'sms-log',
-            element: (
-              <ProtectedRoute
-                element={<SMSLogs />}
-                guard={{
-                  feature: 'reports.IS_SHOW',
-                  permission: 'reports.action.sms',
-                }}
-              />
-            ),
-          },
-          {
-            path: 'analytics',
-            element: <CallAnalytics />,
-          },
-          {
-            path: 'scheduled',
-            element: <ScheduledReports />,
-          },
-        ],
-      },
+      /* Coaching, Monitoring and the old Reports section moved into Analytics.
+         Their old addresses forward to the new pages, tab for tab. */
+      { path: 'coaching', element: <CoachingRedirect /> },
+      { path: 'monitoring', element: <MonitoringRedirect /> },
+      { path: 'monitoring/*', element: <MonitoringRedirect /> },
+      { path: 'reports', element: <ReportsRedirect /> },
+      { path: 'reports/*', element: <ReportsRedirect /> },
       {
         path: 'integration',
         element: (

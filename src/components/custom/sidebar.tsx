@@ -32,10 +32,13 @@ export const navList = (features: any, IS_ADMIN: boolean, hasFaxLine = false): N
       link: '/dashboard',
       icon: 'HomeIcon',
     },
+    /* One entry for the whole Analytics area. Performance and the old
+       Reports section are both inside it now, with their own product menu,
+       so the area needs no icon rail. */
     {
       id: 14,
-      name: 'Performance',
-      link: '/performance',
+      name: 'Analytics',
+      link: '/analytics',
       icon: 'AnalyticsIcon',
     },
     {
@@ -131,14 +134,6 @@ export const navList = (features: any, IS_ADMIN: boolean, hasFaxLine = false): N
       link: '/calendar?view=calendar',
       icon: 'CalendarIcon',
       viewKey: 'calendar',
-    },
-    {
-      id: 10,
-      name: 'Reports',
-      link: '/reports',
-      icon: 'ReportsLineIcon',
-      enabled: Boolean(features?.plan_features?.reports?.IS_SHOW),
-      visible: true,
     },
   ]
     ?.filter(Boolean)

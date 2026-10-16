@@ -1,0 +1,363 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Ic, type McmIconName } from '@/components/mcm/icons';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import DateDropdown from '@/components/custom/date-dropdown';
+import { useAnalyticsAccess } from '../access';
+import type { Reach } from '../nav';
+import { useAnalyticsRange } from './range';
+
+/* The building blocks every Analytics page is made of. Kept in one place so
+   a tile, a panel or a status pill looks and behaves the same on every page. */
+
+const SCOPE_TEXT: Record<Reach, string> = {
+  company: 'Whole company',
+  location: 'Your offices',
+  group: 'Your groups',
+  self: 'Only your own',
+};
+
+export const ScopeChip = () => {
+  const { reach } = useAnalyticsAccess();
+  return (
+    <span className="ab-scope" title="Figures on this page are cut to what your role can see">
+      <span className={`ab-scope-dot r-${reach}`} aria-hidden="true" />
+      {SCOPE_TEXT[reach]}
+    </span>
+  );
+};
+
+export const LiveChip = ({ text = 'Live' }: { text?: string }) => (
+  <span className="ab-live">
+    <i aria-hidden="true" />
+    {text}
+  </span>
+);
+
+export const PageHead = ({
+  title,
+  sub,
+  actions,
+  live,
+  back,
+  tag,
+}: {
+  title: ReactNode;
+  sub?: ReactNode;
+  actions?: ReactNode;
+  live?: boolean | string;
+  back?: { to: string; label: string };
+  tag?: ReactNode;
+}) => (
+  <div className="ab-ph">
+    {back ? (
+      <div className="ab-ph-top">
+        <Link to={back.to} className="ab-back">
+          <Ic n="chev" size={12} />
+          Back to {back.label}
+        </Link>
+      </div>
+    ) : null}
+    <div className="ab-ph-main">
+      <div className="ab-ph-t">
+        <h1>
+          {title} {tag}
+          {live ? <LiveChip text={typeof live === 'string' ? live : 'Live · updates every few seconds'} /> : null}
+        </h1>
+        {sub ? <div className="ab-ph-sub">{sub}</div> : null}
+      </div>
+      <div className="ab-ph-acts">
+        <ScopeChip />
+        {actions}
+      </div>
+    </div>
+  </div>
+);
+
+/** Date range (+ optional interval, queue and compare), bound to the address. */
+export const FilterBar = ({
+  interval = true,
+  compare = false,
+  queues,
+  extra,
+  note,
+}: {
+  interval?: boolean;
+  compare?: boolean;
+  queues?: { uuid: string; name: string }[];
+  extra?: ReactNode;
+  note?: ReactNode;
+}) => {
+  const range = useAnalyticsRange();
+  return (
+    <div className="ab-fbar">
+      <div className="ab-fbar-box">
+        <DateDropdown dropdownVal={range.dropdownVal} setDropdownVal={range.setDropdownVal} />
+        {interval && !range.isShort ? (
+          <label className="ab-fld">
+            <span>Interval</span>
+            <select value={range.interval} onChange={(e) => range.setInterval(e.target.value as 'hour' | 'day')}>
+              <option value="day">Day</option>
+              <option value="hour">Hour of day</option>
+            </select>
+          </label>
+        ) : null}
+        {queues && queues.length > 1 ? (
+          <label className="ab-fld">
+            <span>Queues</span>
+            <select value={range.queue} onChange={(e) => range.setQueue(e.target.value)}>
+              <option value="all">All {queues.length}</option>
+              {queues.map((q) => (
+                <option key={q.uuid} value={q.uuid}>
+                  {q.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+        {compare ? (
+          <label className="ab-tog">
+            <input type="checkbox" checked={range.compare} onChange={(e) => range.setCompare(e.target.checked)} />
+            Compare with previous period
+          </label>
+        ) : null}
+        {extra}
+        {note ? <span className="ab-fnote">{note}</span> : null}
+      </div>
+    </div>
+  );
+};
+
+export type Tone = '' | 'warn' | 'crit' | 'good';
+
+export interface KpiProps {
+  label: string;
+  value: ReactNode;
+  sub?: ReactNode;
+  icon?: McmIconName;
+  tone?: Tone;
+  spark?: (number | null)[];
+  to?: string;
+  tip?: string;
+}
+
+export const Spark = ({ values }: { values: (number | null | undefined)[] }) => {
+  const v = values.filter((x): x is number => typeof x === 'number' && Number.isFinite(x));
+  if (v.length < 2) return null;
+  const min = Math.min(...v);
+  const max = Math.max(...v);
+  const span = max - min || 1;
+  const pts = v.map((x, i) => `${((i / (v.length - 1)) * 100).toFixed(1)},${(26 - ((x - min) / span) * 22 - 2).toFixed(1)}`);
+  return (
+    <svg className="ab-spark" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true">
+      <path d={`M0,28 L${pts.join(' L')} L100,28 Z`} />
+      <polyline points={pts.join(' ')} />
+    </svg>
+  );
+};
+
+export const KpiTile = ({ label, value, sub, icon, tone = '', spark, to, tip }: KpiProps) => {
+  const navigate = useNavigate();
+  const body = (
+    <>
+      <span className="ab-kl">
+        {icon ? <Ic n={icon} size={12} /> : null}
+        {label}
+      </span>
+      <span className="ab-kvrow">
+        <span className="ab-kv">{value}</span>
+        {spark ? <Spark values={spark} /> : null}
+      </span>
+      <span className="ab-kd">{sub ?? ' '}</span>
+    </>
+  );
+  const tile = to ? (
+    <button type="button" className={`ab-kpi ${tone}`} onClick={() => navigate(to)}>
+      {body}
+    </button>
+  ) : (
+    <div className={`ab-kpi ${tone}`}>{body}</div>
+  );
+  if (!tip) return tile;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{tile}</TooltipTrigger>
+      <TooltipContent className="mcm-infotip">{tip}</TooltipContent>
+    </Tooltip>
+  );
+};
+
+export const Kpis = ({ items }: { items: KpiProps[] }) => (
+  <div className="ab-kpis">
+    {items.map((k) => (
+      <KpiTile key={k.label} {...k} />
+    ))}
+  </div>
+);
+
+export const Panel = ({
+  title,
+  right,
+  children,
+  flush,
+  id,
+}: {
+  title: ReactNode;
+  right?: ReactNode;
+  children: ReactNode;
+  flush?: boolean;
+  id?: string;
+}) => (
+  <section className="ab-panel" id={id}>
+    <div className="ab-panel-h">
+      <h3>{title}</h3>
+      {right ? <div className="ab-panel-r">{right}</div> : null}
+    </div>
+    <div className={flush ? '' : 'ab-panel-b'}>{children}</div>
+  </section>
+);
+
+export const TabBar = <T extends string>({
+  tabs,
+  value,
+  onChange,
+}: {
+  tabs: { key: T; label: string; count?: number }[];
+  value: T;
+  onChange: (key: T) => void;
+}) => (
+  <div className="ab-tabs" role="tablist">
+    {tabs.map((t) => (
+      <button key={t.key} type="button" role="tab" aria-selected={t.key === value} onClick={() => onChange(t.key)}>
+        {t.label}
+        {t.count !== undefined ? <span className="ab-tc">{t.count}</span> : null}
+      </button>
+    ))}
+  </div>
+);
+
+export const Pill = ({ tone = 'mute', children, dot }: { tone?: string; children: ReactNode; dot?: boolean }) => (
+  <span className={`ab-pill ${tone}`}>
+    {dot ? <span className="ab-sd" /> : null}
+    {children}
+  </span>
+);
+
+/** A bar with a tick at the goal; green on goal, amber near it, red below. */
+export const Meter = ({
+  value,
+  goal,
+  max = 100,
+  tone,
+  suffix = '%',
+}: {
+  value: number | null | undefined;
+  goal?: number | null;
+  max?: number;
+  tone?: Tone;
+  suffix?: string;
+}) => {
+  if (value === null || value === undefined || !Number.isFinite(value)) return <span className="ab-muted ab-small">No calls</span>;
+  const t = tone || (goal == null ? '' : value >= goal ? 'good' : value >= goal - 8 ? 'warn' : 'crit');
+  return (
+    <span className="ab-meter">
+      <span className="ab-meter-tr">
+        <span className={`ab-meter-fl ${t}`} style={{ width: `${Math.min(100, (value / max) * 100)}%` }} />
+        {goal != null ? <span className="ab-meter-gl" style={{ left: `${(goal / max) * 100}%` }} title={`Goal ${goal}${suffix}`} /> : null}
+      </span>
+      <b>
+        {value.toFixed(0)}
+        {suffix}
+      </b>
+    </span>
+  );
+};
+
+export const SlPill = ({ value, goal }: { value: number | null | undefined; goal: number }) => {
+  if (value === null || value === undefined || !Number.isFinite(value)) return <Pill>No calls</Pill>;
+  const t = value >= goal ? 'good' : value >= goal - 8 ? 'warn' : 'crit';
+  return (
+    <Pill tone={t} dot>
+      {value.toFixed(0)}% · {t === 'good' ? 'On goal' : t === 'warn' ? 'Near goal' : 'Below goal'}
+    </Pill>
+  );
+};
+
+/** Change against the previous period, coloured by whether up is good. */
+export const Delta = ({
+  cur,
+  prev,
+  better = 'up',
+  format = (v: number) => v.toFixed(0),
+  unit = '',
+}: {
+  cur: number | null | undefined;
+  prev: number | null | undefined;
+  better?: 'up' | 'down';
+  format?: (v: number) => string;
+  unit?: string;
+}) => {
+  if (cur == null || prev == null || !Number.isFinite(cur) || !Number.isFinite(prev)) return null;
+  const d = cur - prev;
+  if (Math.abs(d) < 0.05) return <span className="ab-muted">same as before</span>;
+  const good = better === 'up' ? d > 0 : d < 0;
+  return (
+    <>
+      <span className={good ? 'ab-up' : 'ab-dn'}>
+        {d > 0 ? '▲' : '▼'} {format(Math.abs(d))}
+        {unit}
+      </span>
+      <span className="ab-muted">vs previous</span>
+    </>
+  );
+};
+
+/** Said next to any figure built from a capped list rather than counted by the server. */
+export const SampleNote = ({ shown, total }: { shown: number; total?: number | null }) => (
+  <span className="ab-sample">
+    <Ic n="alert" size={11} />
+    Counted from the latest {shown.toLocaleString('en-GB')}
+    {total && total > shown ? ` of ${total.toLocaleString('en-GB')}` : ''} calls in this range
+  </span>
+);
+
+export const EmptyState = ({ title, children, icon = 'chart' }: { title: string; children?: ReactNode; icon?: McmIconName }) => (
+  <div className="ab-empty">
+    <span className="ab-empty-ic">
+      <Ic n={icon} size={18} />
+    </span>
+    <b>{title}</b>
+    {children ? <span>{children}</span> : null}
+  </div>
+);
+
+export const NotForRole = ({ title }: { title: string }) => (
+  <div className="ab-page">
+    <PageHead title={title} />
+    <EmptyState title="This page is not available to you" icon="shield">
+      Your role or your company’s plan does not include it. Ask your administrator if you need it.
+    </EmptyState>
+  </div>
+);
+
+/** A live elapsed timer from a start time (ms). */
+export const Timer = ({ since }: { since: number }) => {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => tick((n) => n + 1), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  const s = Math.max(0, Math.round((Date.now() - since) / 1000));
+  return <span className="ab-tnum">{`${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`}</span>;
+};
+
+export const Legend = ({ items }: { items: { label: string; color: string; dashed?: boolean }[] }) => (
+  <div className="ab-legend">
+    {items.map((i) => (
+      <span key={i.label}>
+        <i className={i.dashed ? 'dash' : ''} style={i.dashed ? undefined : { background: i.color }} />
+        {i.label}
+      </span>
+    ))}
+  </div>
+);

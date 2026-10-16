@@ -57,7 +57,7 @@ export const useAreaNav = (areaOverride?: AreaId) => {
     (user as any)?.user_info?.role ||
     'User';
   const monitoringHref =
-    roleName !== 'ADMIN' || !monitoringAccessView ? '/monitoring/department' : '/monitoring/all-calls';
+    roleName !== 'ADMIN' || !monitoringAccessView ? '/analytics/contact-centre/monitoring?tab=groups' : '/analytics/contact-centre/monitoring';
   const activityUuid = (user as any)?.user_info?.uuid as string | undefined;
   const activityHref = activityUuid ? `/activity/${activityUuid}` : undefined;
 
@@ -96,7 +96,7 @@ export const useAreaNav = (areaOverride?: AreaId) => {
           : view.hrefKind === 'agent-activity'
             ? (activityHref as string)
             : view.hrefKind === 'coaching'
-              ? '/coaching'
+              ? '/analytics/contact-centre/coaching'
               : `${base}?view=${view.key}`,
       icon: view.icon,
       sep: view.sep,

@@ -146,4 +146,4 @@ export const BILLING_REDIRECTS: { from: string; to: string }[] = [
 export const DESTINATIONS_PATH = '/admin-settings/calling-rates/destinations';
 
 /* The calls themselves. Usage summarises; this is the itemised list. */
-export const CALL_HISTORY_PATH = '/reports/call-history';
+export const CALL_HISTORY_PATH = '/analytics/phone/history';

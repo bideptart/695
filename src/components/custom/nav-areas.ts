@@ -60,7 +60,7 @@ export const NAV_AREAS: NavArea[] = [
     id: 'performance',
     label: 'Analytics',
     icon: 'AnalyticsIcon',
-    items: ['Performance', 'Reports'],
+    items: ['Analytics'],
   },
   { id: 'admin', label: 'Settings', icon: 'AdminIcon', items: ['Admin'] },
 ];
@@ -210,7 +210,8 @@ export const PERFORMANCE_VIEWS: AreaView[] = [
  * nav and the rail both went with it.
  */
 export const AREA_EXTRA_PATHS: Partial<Record<AreaId, string[]>> = {
-  performance: ['/monitoring', '/activity'],
+  /* Analytics owns its own pages and every old address that forwards to them. */
+  performance: ['/analytics', '/performance', '/reports', '/monitoring', '/coaching', '/activity'],
   /* /video-meet is the meeting itself, reached from the Video rail item but
      routed outside /video, so without this the top nav reads "Dashboard" and
      the Interactions rail disappears on the one page you got to from it. */
@@ -230,6 +231,5 @@ export const AREA_EXTRA_PATHS: Partial<Record<AreaId, string[]>> = {
  * first, which is not necessarily the page that reads `?view=`.
  */
 export const AREA_VIEWS: Partial<Record<AreaId, { base: string; views: AreaView[] }>> = {
-  performance: { base: '/performance', views: PERFORMANCE_VIEWS },
   directory: { base: '/directory', views: DIRECTORY_VIEWS },
 };

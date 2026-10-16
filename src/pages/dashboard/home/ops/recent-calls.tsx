@@ -114,7 +114,7 @@ const RecentCalls = ({
           <h3>Recent calls</h3>
           <p>Last 7 days{extension ? ` on ext ${extension}` : ''}</p>
         </div>
-        <button type="button" className="ops-link" onClick={() => navigate('/reports/call-history')}>
+        <button type="button" className="ops-link" onClick={() => navigate('/analytics/phone/history')}>
           Call history ›
         </button>
       </div>
