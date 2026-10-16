@@ -101,6 +101,7 @@ const DialpadCampaignContactCard = ({
   const { sessions, activeSessionId, activeCampaign, setCampaignSkipRequest, openDialpad } =
     useDialpad();
   const currentSession = activeSessionId ? sessions?.[activeSessionId] : null;
+  console.log('DialpadCampaignContactCard currentSession:', currentSession);
   const dialMethodValue =
     `${activeCampaign?.dialMethod || activeCampaign?.campaignType || ''}`.trim() ||
     firstCampaignCard?.campaignDetail?.campaignType?.trim() ||

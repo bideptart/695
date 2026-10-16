@@ -23,6 +23,8 @@ const settingsPrivilege695_1 = require("../helpers/settingsPrivilege695");
 const didHelper_1 = require("../helpers/didHelper");
 const stripeHelper_1 = require("../helpers/stripeHelper");
 const stunHelper_1 = require("../helpers/stunHelper");
+/* MCM_LOGIN_SIP_AFTER_OTP_V1 */
+const loginSipAfterOtp695_1 = require("../helpers/loginSipAfterOtp695");
 const notificationSettings_1 = require("../helpers/notificationSettings");
 const outsideNumberRows_1 = require("../helpers/outsideNumberRows");
 const IpAllowlistService_1 = require("../services/IpAllowlistService");
@@ -854,7 +856,12 @@ class AuthController extends BaseController_1.default {
                             },
                         }); // cleanup after successful OTP-gated login
                     }
-                    return (0, responseHelper_1.sendSuccess)(res, authResponse_1.default.LOGGED_IN, responsePayload);
+                    /* MCM_LOGIN_SIP_AFTER_OTP_V1: the password alone is not a phone.
+                       sip_credentials (whose password IS the SIP secret) go out here
+                       only with a session issued in this same answer (a device that
+                       already passed the code); otherwise they come with verify-otp
+                       and GET /api/user/info. auth.password never leaves. */
+                    return (0, responseHelper_1.sendSuccess)(res, authResponse_1.default.LOGGED_IN, loginSipAfterOtp695_1.loginStepPayload(responsePayload));
                 }
                 const loginFailureEvaluation = yield evaluateLoginFailure("incorrect_password", findUser);
                 if (loginFailureEvaluation) {
@@ -2976,10 +2983,12 @@ class AuthController extends BaseController_1.default {
                 catch (payloadError) {
                     console.error("AuthController ~ verifyOtp ~ responsePayload error:", payloadError);
                 }
+                /* MCM_LOGIN_SIP_AFTER_OTP_V1: after the code, sip_credentials as before;
+                   auth.password (the hash) no longer. */
                 return res.status(200).json({
                     success: true,
                     message: "OTP verified successfully.",
-                    result: responsePayload,
+                    result: loginSipAfterOtp695_1.withoutPasswordHashes(responsePayload),
                 });
             }
             catch (error) {
@@ -3311,7 +3320,8 @@ class AuthController extends BaseController_1.default {
             };
             responsePayload.token = authHelper_1.generateToken({ uuid: findUser.uuid });
             await saveDeviceSession({ companyUuid: findUser.company_uuid, userUuid: findUser.uuid, extension: findUser.extension, clientIp, userAgent, token: responsePayload.token, deviceId: device_id, version, deviceToken: device_token, deviceType: device_type, deviceTokenVoip: device_token_voip });
-            return responseHelper_1.sendSuccess(res, authResponse_1.default.LOGGED_IN, responsePayload);
+            /* MCM_LOGIN_SIP_AFTER_OTP_V1: auth.password (the hash) no longer leaves. */
+            return responseHelper_1.sendSuccess(res, authResponse_1.default.LOGGED_IN, loginSipAfterOtp695_1.withoutPasswordHashes(responsePayload));
         } catch (err) {
             console.error("googleLogin error", err);
             return res.status(500).json({ success: false, message: "Google sign-in failed" });
@@ -4387,3 +4397,4 @@ class AuthController extends BaseController_1.default {
 exports.default = AuthController;
 /*MCM_NUMBERS_ROUND3_CUT ddf3913f18a2*/
 /*MCM_LOG_REDACTION_CUT b06d44a05efd*/
+/*MCM_LOGIN_SIP_AFTER_OTP_CUT 730a58f81f6d*/

@@ -28,8 +28,6 @@
  *                                                   as text finds nothing
  */
 
-
-import { csvQuoted } from './csv-download';
 export type BlockKind = 'number' | 'prefix' | 'anonymous';
 export type BlockScope = 'calls' | 'messages' | 'both';
 export type BlockTreatment = 'reject' | 'voicemail' | 'spam';
@@ -536,9 +534,7 @@ export const appliesTo = (row: Pick<BlockedRow, 'line' | 'dids'>): string =>
       : 'My numbers';
 
 export const rowsToCsv = (rows: BlockedRow[]): string => {
-  /* Every cell through the spreadsheet guard (lib/csv-download.ts): a number
-     begins with +, and a label or a note is typed by a person. */
-  const cell = (value: unknown) => csvQuoted(value);
+  const cell = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
   const header = ['Number', 'Label', 'Type', 'Stops', 'Caller gets', 'Applies to', 'Reason', 'Note', 'Blocked by', 'Blocked on', 'Times stopped', 'Last stopped'];
   const lines = rows.map((row) =>
     [

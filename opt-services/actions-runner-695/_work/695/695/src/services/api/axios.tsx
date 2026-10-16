@@ -1,7 +1,5 @@
 import { getEnv, handleAlert, SESSION_NAME } from '@/lib/utils';
 import axios, { AxiosError, AxiosRequestConfig } from 'axios';
-import { redactRequestError, redactRequestRecord } from '@/lib/request-error-redaction';
-import { endSessionHere, tabIsCutOff } from '@/lib/session-end';
 
 export interface CustomAxiosRequestConfig extends AxiosRequestConfig {
   hideToastOnError?: boolean;
@@ -93,15 +91,6 @@ apiClient.interceptors.request.use(
       );
     }
 
-    /* Another tab signed in as somebody else while this one was seeing out a
-       call. The token in storage is theirs: this tab sends nothing under it
-       (lib/session-end.ts: tabIsCutOff). */
-    if (tabIsCutOff()) {
-      return Promise.reject(
-        Object.assign(new Error('Session ended; request not sent'), { sessionTerminated: true }),
-      );
-    }
-
     if (accessToken) {
       config.headers['Authorization'] = `Bearer ${accessToken}`;
     }
@@ -134,10 +123,7 @@ apiClient.interceptors.response.use(
       }
     }
 
-    /* The answer is handed on without the request's token or body in it: a
-       response printed whole would otherwise print the session
-       (lib/request-error-redaction.ts). */
-    return redactRequestRecord(response);
+    return response;
   },
   (error: AxiosError) => {
     const config = error.config as CustomAxiosRequestConfig | undefined;
@@ -165,8 +151,7 @@ apiClient.interceptors.response.use(
         typeof msg === 'string' &&
         msg.toLowerCase().includes('temporarily unavailable')
       ) {
-        /* This way out used to skip the cleaning at the end of the handler. */
-        return Promise.reject(redactRequestError(error));
+        return Promise.reject(error);
       }
       if (msg) {
         handleAlert({
@@ -178,14 +163,13 @@ apiClient.interceptors.response.use(
     }
 
     if (error?.response?.status === 401 && !config?.allowUnauthorized) {
-      /* The session is over: the token goes, what was stored for the person
-         is forgotten, and the signed-in screens are taken off the page - now,
-         not when somebody presses Okay (lib/session-end.ts). */
-      endSessionHere();
+      if (typeof window !== 'undefined') {
+        (window as any).isSessionTerminated = true;
+      }
+      localStorage.removeItem(SESSION_NAME);
+      window.dispatchEvent(new CustomEvent('unauthorized-session'));
     }
 
-    /* The caller is handed the failure without the session token or the body
-       that was sent: most of them print it (lib/request-error-redaction.ts). */
-    return Promise.reject(redactRequestError(error));
+    return Promise.reject(error);
   },
 );

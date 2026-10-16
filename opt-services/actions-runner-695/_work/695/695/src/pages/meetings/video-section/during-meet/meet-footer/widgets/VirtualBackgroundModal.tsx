@@ -5,7 +5,6 @@ import { stopAndDisposeJitsiTrack } from '@/services/jitsi/media-cleanup';
 import { Ban } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { LiveDialog } from '../../room-ui';
-import { errorText } from '@/lib/request-error-redaction';
 
 export const NO_BACKGROUND = {
   backgroundEffectEnabled: false,
@@ -151,7 +150,7 @@ const VirtualBackgroundModal = ({
           void stopAndDisposeJitsiTrack(createdTrack);
         }
       } catch (error) {
-        console.error('Failed to create virtual background preview track:', errorText(error));
+        console.error('Failed to create virtual background preview track:', error);
       }
     };
 

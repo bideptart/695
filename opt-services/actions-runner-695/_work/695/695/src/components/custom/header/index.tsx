@@ -30,14 +30,15 @@ import { useOrganization } from '@/hooks/use-organisation';
 import PendingChatRequestsDrawer from './PendingChatRequestsDrawer';
 import { Ellipsis, Wallet, X } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
-import { getEnv } from '@/lib/utils';
-import { SESSION_ENDED_EVENT, endSessionHere } from '@/lib/session-end';
+import { clearSessionKeepingDevice, getEnv, SESSION_NAME } from '@/lib/utils';
 import { formatMoney } from '@/lib/billing-money';
+import { DASHBOARDCONST } from '@/pages/dashboard/constant';
+import AlertConfirm from '../alert-confirm';
 import { toast } from 'react-toastify';
 import { getRoutePrefetchHandlers, prefetchRoute } from '@/router/route-prefetch';
 
 const Header = () => {
-  const { user } = useUser();
+  const { user, handleRemoveUser } = useUser();
   /* Do Not Disturb from the My Phone switch or schedule is not in the presence
      broadcast, so the avatar dot is told about it directly. */
   const myDnd = useMyDnd();
@@ -63,6 +64,7 @@ const Header = () => {
 
   const [notificationState, setNotificationState] = useState<any>(false);
   const [pendingChatState, setPendingChatState] = useState<boolean>(false);
+  const [forceLogoutOpen, setForceLogoutOpen] = useState(false);
   const [profileState, setProfileState] = useState<
     'profile' | 'changePassword' | 'notification' | null
   >(null);
@@ -160,14 +162,14 @@ const Header = () => {
     if (!logoutUuid || !deviceToken) return;
 
     if (logoutUuid === deviceToken) {
+      if (typeof window !== 'undefined') {
+        (window as any).isSessionTerminated = true;
+      }
       toast.dismiss();
       disconnectSocket();
-      /* The same ending a 401 and the idle timeout have (lib/session-end.ts):
-         the token and what was stored for the person go now, and the guard
-         round the signed-in screens takes them off the page and shows the
-         notice in their place (auth/auth-provider.tsx) - this header with
-         them, which is why the notice is no longer a dialog drawn here. */
-      endSessionHere();
+      localStorage.removeItem(SESSION_NAME);
+      localStorage.removeItem(DASHBOARDCONST?.dashboardType);
+      setForceLogoutOpen(true);
     }
   }, [userLogoutData, user, disconnectSocket]);
 
@@ -180,11 +182,12 @@ const Header = () => {
       // Same clean-up as a forced logout: the presence socket must not keep
       // reconnecting with a token the server has already rejected.
       disconnectSocket();
+      setForceLogoutOpen(true);
     };
 
-    window.addEventListener(SESSION_ENDED_EVENT, handleUnauthorized);
+    window.addEventListener('unauthorized-session', handleUnauthorized);
     return () => {
-      window.removeEventListener(SESSION_ENDED_EVENT, handleUnauthorized);
+      window.removeEventListener('unauthorized-session', handleUnauthorized);
     };
   }, []);
 
@@ -662,6 +665,25 @@ const Header = () => {
         {profileState === 'changePassword' && (
           <ChangePassword setModalState={setProfileState} modalState={profileState} />
         )}
+        <AlertConfirm
+          onConfirm={() => {}}
+          open={forceLogoutOpen}
+          setOpen={() => {}}
+          headerText="Session Terminated"
+          singleButton={true}
+          singleButtonText="Okay"
+          singleButtonHandler={() => {
+            /* Keeps the device id: wiping it made every re-sign-in a new
+               device and evicted the account's other sessions. */
+            clearSessionKeepingDevice();
+            handleRemoveUser();
+          }}
+          descriptionTextComp={
+            <div className="text-md py-2 text-gray-700">
+              Your session has been terminated or has expired. Please click Okay to log in again.
+            </div>
+          }
+        />
       </div>
     </>
   );

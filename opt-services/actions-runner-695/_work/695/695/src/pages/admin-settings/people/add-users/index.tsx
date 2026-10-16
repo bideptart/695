@@ -26,7 +26,6 @@ import { yupResolver } from '@hookform/resolvers/yup';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import AssignOwnNumbers from './assign-us-numbers';
 import { notify } from './number-helpers';
-import { addedPrompt } from '@/lib/included-number';
 import { useGetMyPlanDetails } from '@/hooks/common';
 import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-directory';
 import { ADMIN_BY_DEFAULT_WARNING, willBecomeAdminByDefault } from '@/lib/invite-role';
@@ -89,12 +88,6 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
   /* The last step, after any invite: give the new people numbers, the
      company's own first, in this window. */
   const [assignStep, setAssignStep] = useState(false);
-  /* Who of them can be given a NEW number here, and who cannot: a new number
-     is ordered against the seat's included number, and the answer to adding
-     a person says how many the seat has and has used (lib/included-number.ts).
-     A seat with none left is named, with where a number is bought; the
-     company's own numbers can still be given to everybody in the next step. */
-  const addedNotice = addedPrompt(newUsers as any[]);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
 
   const [status, setStatus] = useState('');
@@ -525,11 +518,6 @@ const AddUsers: FC<AddUsersProps> = ({ setDrawerState, onDirtyChange }) => {
                       {newUsers.length === 1
                         ? 'They have no phone number yet, so calls to them will not connect until one is assigned.'
                         : 'They have no phone numbers yet, so calls to them will not connect until each has one assigned.'}
-                    </p>
-                  ) : null}
-                  {addedNotice.buyText ? (
-                    <p className="pad-done-warn" data-testid="people-added-buy">
-                      {addedNotice.buyText}
                     </p>
                   ) : null}
                 </div>

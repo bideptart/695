@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "type": "commonjs",
+  "description": "MCM_MEDIA_SIGNED_LINKS_V1 kit files are CommonJS (the repo root is an ES module package)"
+}

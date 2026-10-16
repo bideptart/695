@@ -25,8 +25,6 @@
  * first will wait forever for a number that is never coming.
  */
 
-
-import { csvQuoted } from './csv-download';
 export interface CountryLike {
   name: string;
   isoCode: string;
@@ -163,11 +161,14 @@ export const priceProgress = (
 export const nextToPrice = (destinations: Destination[], batch: number): Destination[] =>
   destinations.filter((d) => d.state === 'unknown').slice(0, Math.max(0, batch));
 
-/* A leading =, +, - or @ makes a spreadsheet treat the cell as a formula.
-   Dialling codes start with + on every single row, so without the guard the
-   whole column arrives broken. The guard is the shared one
-   (lib/csv-download.ts); a rate that is a number stays a number. */
-const csvCell = (value: unknown): string => csvQuoted(value);
+const csvCell = (value: unknown): string => {
+  const text = String(value ?? '');
+  /* A leading =, +, - or @ makes a spreadsheet treat the cell as a formula.
+     Dialling codes start with + on every single row, so without this the whole
+     column arrives broken. */
+  const safe = /^[=+\-@]/.test(text) ? `'${text}` : text;
+  return `"${safe.replace(/"/g, '""')}"`;
+};
 
 export const toCsv = (destinations: Destination[]): string => {
   const header = [

@@ -10,7 +10,6 @@ import { allNumbersList, assignNumberUser } from '@/services/api';
 import { invalidateNumberLists } from '@/lib/number-list-cache';
 import { fetchAllPages } from '@/lib/fetch-all-pages';
 import MultipleAssignNumber from './multiple-assign-number';
-import { assignAnswerOf, includedNumberOf } from '@/lib/included-number';
 import {
   countryName,
   fetchEntitlement,
@@ -58,10 +57,7 @@ const AssignOwnNumbers = ({ users, onDone }: { users: NewUser[]; onDone: () => v
   const navigate = useNavigate();
   const [picks, setPicks] = useState<Record<string, Pick>>({});
   const [saving, setSaving] = useState(false);
-  /* Refused, in the server's words; and the people nobody answered for, which
-     is not the same thing - the number may have been given. */
   const [failed, setFailed] = useState<string[]>([]);
-  const [noAnswer, setNoAnswer] = useState<string[]>([]);
   /* People who have a number now, from here or from buying one. */
   const [done, setDone] = useState<Set<string>>(new Set());
   const [buyFor, setBuyFor] = useState<NewUser[] | null>(null);
@@ -126,32 +122,23 @@ const AssignOwnNumbers = ({ users, onDone }: { users: NewUser[]; onDone: () => v
     if (!picked.length || saving) return;
     setSaving(true);
     setFailed([]);
-    setNoAnswer([]);
     const problems: string[] = [];
-    const unanswered: string[] = [];
     const nowDone = new Set(done);
     for (const { user, index, key } of picked) {
-      /* Each person's own answer (lib/included-number.ts): a 200 that carries
-         a refusal is a refusal, and no answer at all is said as that. */
-      let answer;
       try {
-        const response = await assignNumberUser({ user_uuid: user?.uuid, did_number: pickOf(key).number!.value });
-        answer = assignAnswerOf({ ok: true, response });
-      } catch (error) {
-        answer = assignAnswerOf({ ok: false, error });
+        await assignNumberUser({ user_uuid: user?.uuid, did_number: pickOf(key).number!.value });
+        nowDone.add(key);
+      } catch {
+        problems.push(fullName(user, index));
       }
-      if (answer.assigned) nowDone.add(key);
-      else if (answer.unknown) unanswered.push(fullName(user, index));
-      else problems.push(`${fullName(user, index)} (${answer.message})`);
     }
     setSaving(false);
     setDone(nowDone);
     invalidateNumberLists(queryClient);
     queryClient.invalidateQueries({ queryKey: ['fetchUsersList'] });
     queryClient.invalidateQueries({ queryKey: ['directoryPeople'] });
-    if (problems.length || unanswered.length) {
+    if (problems.length) {
       setFailed(problems);
-      setNoAnswer(unanswered);
       return;
     }
     const count = picked.length;
@@ -316,30 +303,13 @@ const AssignOwnNumbers = ({ users, onDone }: { users: NewUser[]; onDone: () => v
                       value={pick.number}
                       handleChange={(value: Option | null) => setPick(key, { number: value })}
                     />
-                    {/* A new number is ordered against the seat's included
-                        number. A seat known to have none left is not offered
-                        one: it is told where a number is bought. */}
-                    {includedNumberOf(user) === 'none' || (entitlements[index]?.data && entitlements[index].data!.remaining <= 0) ? (
-                      <button
-                        type="button"
-                        className="btn ghost self-start text-sm"
-                        data-testid="buy-in-numbers"
-                        onClick={() => {
-                          onDone();
-                          navigate(NUMBERS_PATH);
-                        }}
-                      >
-                        No included number left: buy one in Numbers
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn ghost self-start text-sm"
-                        onClick={() => setBuyFor([user])}
-                      >
-                        Get a new number instead
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      className="btn ghost self-start text-sm"
+                      onClick={() => setBuyFor([user])}
+                    >
+                      Get a new number instead
+                    </button>
                   </div>
                 )}
               </li>
@@ -350,14 +320,8 @@ const AssignOwnNumbers = ({ users, onDone }: { users: NewUser[]; onDone: () => v
 
       {failed.length ? (
         <p className="mcm-note is-warn is-block" role="alert">
-          Not given a number: {failed.join('; ')}. Anybody not named here has theirs. Try again, or do
-          it later from People.
-        </p>
-      ) : null}
-      {noAnswer.length ? (
-        <p className="mcm-note is-warn is-block" role="alert" data-testid="own-number-no-answer">
-          No answer from the server for {noAnswer.join(', ')}: the number may or may not have been
-          given. Check People before trying again.
+          These could not be assigned: {failed.join(', ')}. The others are done. Try again, or do it
+          later from People.
         </p>
       ) : null}
 

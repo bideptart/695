@@ -1,0 +1,10 @@
+{
+ "cut": "730a58f81f6d",
+ "files": {
+  "controllers/AuthController.js": "f346128683181399a84e77e8552f5186959e6335a358b05f6af40e27bc42a1f9",
+  "helpers/loginSipAfterOtp695.js": "90b9e2a83b83d08e3680a9d59c7461a624cf0c10be1b63e46dde001b2567180f",
+  "routers/authRoute.js": "79e8aceebe320e788db80ce922668e9df00a264f850abbded3d0ba8888c37b8d",
+  "routers/userRoute.js": "fc0504ff0358032c2d5b426f372d5be8f48806d0f96e172f9003f25f26dc2d54"
+ },
+ "marker": "MCM_LOGIN_SIP_AFTER_OTP_V1"
+}

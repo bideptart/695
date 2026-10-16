@@ -50,7 +50,6 @@ import PollItem from './poll-item';
 import EventItem from './event-item';
 import TaskItem from './task-item';
 import { useUsersDirectory } from '@/hooks/use-users-directory';
-import { errorText } from '@/lib/request-error-redaction';
 
 const DeletedMessage = ({ isOutbound }: { isOutbound: boolean }) => {
   return (
@@ -456,7 +455,7 @@ const MessageItem = ({
       window.URL.revokeObjectURL(link.href);
       link.remove();
     } catch (error) {
-      console.error('Failed to download GIF:', errorText(error));
+      console.error('Failed to download GIF:', error);
       handleAlert({ type: 'error', text: 'Failed to download GIF. Please try again.' });
     } finally {
       setIsGifDownloading(false);
@@ -1075,7 +1074,7 @@ const MessageItem = ({
                         // Trigger identity sync
                         window.dispatchEvent(new CustomEvent('floatchat-identity-updated', { detail: { email } }));
                       } catch (error) {
-                        console.error('Failed to submit email:', errorText(error));
+                        console.error('Failed to submit email:', error);
                       } finally {
                         setIsSubmittingEmail(false);
                       }
@@ -1623,7 +1622,7 @@ const MessageItem = ({
                               // Trigger identity sync
                               window.dispatchEvent(new CustomEvent('floatchat-identity-updated', { detail: { email } }));
                             } catch (error) {
-                              console.error('Failed to submit email:', errorText(error));
+                              console.error('Failed to submit email:', error);
                             } finally {
                               setIsSubmittingEmail(false);
                             }

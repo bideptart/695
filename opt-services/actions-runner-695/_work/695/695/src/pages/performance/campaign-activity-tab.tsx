@@ -16,7 +16,6 @@ import buildCampaignRows, {
   type CampaignPerfRow,
   type ComplianceDayRow,
 } from './campaign-rows';
-import { csvCellText } from '@/lib/csv-download';
 
 /**
  * Performance ▸ Campaigns.
@@ -68,9 +67,7 @@ const CSV_COLUMNS: Array<[string, (row: CampaignPerfRow) => string | number]> = 
 const downloadCsv = (rows: CampaignPerfRow[], from: string, to: string) => {
   const body = [
     CSV_COLUMNS.map(([header]) => header).join(','),
-    /* Each cell through the spreadsheet guard (lib/csv-download.ts): a
-       campaign's name is typed by a person. A count stays a number. */
-    ...rows.map((row) => CSV_COLUMNS.map(([, read]) => csvCellText(read(row))).join(',')),
+    ...rows.map((row) => CSV_COLUMNS.map(([, read]) => JSON.stringify(read(row) ?? '')).join(',')),
   ].join('\n');
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([body], { type: 'text/csv' }));

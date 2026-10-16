@@ -16,6 +16,8 @@ const express_1 = __importDefault(require("express"));
 const crypto_1 = __importDefault(require("crypto"));
 const responseHelper_1 = require("../helpers/responseHelper");
 const AuthController_1 = __importDefault(require("../controllers/AuthController"));
+/* MCM_LOGIN_SIP_AFTER_OTP_V1 */
+const loginSipAfterOtp695_1 = require("../helpers/loginSipAfterOtp695");
 const AuthMiddleware_1 = __importDefault(require("../middlewares/AuthMiddleware"));
 const validator_1 = require("../middlewares/validator");
 const AuthValidator_1 = require("../validators/AuthValidator");
@@ -160,12 +162,18 @@ authRoute.post("/send-otp-signup", signupCaptchaGuard, RateLimit_1.RateLimit, (0
 authRoute.get("/get-started/status", SignupTokenAuth_1.signupTokenAuth, (0, responseHelper_1.catchErrors)(AuthController_1.default.prototype.signupStatus.bind(AuthController_1.default.prototype)));
 authRoute.post("/get-started/provision-retry", SignupTokenAuth_1.signupTokenAuth, (0, responseHelper_1.catchErrors)(AuthController_1.default.prototype.signupProvisionRetry.bind(AuthController_1.default.prototype)));
 authRoute.post("/verify-otp", (0, validator_1.validate)(AuthValidator_1.verifyOtpValidation), (0, responseHelper_1.catchErrors)(verifyOtp));
-authRoute.post("/registeration", (0, responseHelper_1.catchErrors)(Registeration));
+/* MCM_LOGIN_SIP_AFTER_OTP_V1: retired. It answered any phone number with that
+   person's password hash, SIP credentials and a token, and made a company and an
+   ADMIN for any e-mail, with no sign-in. No caller; 0 requests in 14 days. */
+authRoute.post("/registeration", loginSipAfterOtp695_1.retiredRoute);
 authRoute.post("/login", RateLimit_1.RateLimit, (0, validator_1.validate)(AuthValidator_1.loginValidation), (0, responseHelper_1.catchErrors)(login));
 authRoute.post("/guest-login", RateLimit_1.RateLimit, (0, validator_1.validate)(AuthValidator_1.guestLoginValidation), (0, responseHelper_1.catchErrors)(guestLogin));
 /**ai-bot login */
 authRoute.post("/ai-bot-login", RateLimit_1.RateLimit, (0, validator_1.validate)(AuthValidator_1.aiBotLoginValidation), (0, responseHelper_1.catchErrors)(aiBotLogin));
-authRoute.post("/login/crm", RateLimit_1.RateLimit, (0, validator_1.validate)(AuthValidator_1.loginValidation), (0, responseHelper_1.catchErrors)(loginCRM)); //Commented: Might delete later (No use found) //05-03-2026
+/* MCM_LOGIN_SIP_AFTER_OTP_V1: retired. Its e-mail code check was commented out,
+   so a password alone got a session and SIP credentials. No caller; 0 requests
+   in 14 days. */
+authRoute.post("/login/crm", loginSipAfterOtp695_1.retiredRoute);
 authRoute.post("/logout", AuthMiddleware_1.default, (0, validator_1.validate)(AuthValidator_1.logoutValidation), (0, responseHelper_1.catchErrors)(logout));
 /* signup-email-first: this places a real carrier order and had no login check here
    (the old host had one). nginx and the firewall already refuse it from outside;
@@ -191,3 +199,4 @@ authRoute.get("/auth/sso/saml/:company_uuid/login", (0, responseHelper_1.catchEr
 authRoute.post("/auth/sso/saml/:company_uuid/acs", (0, responseHelper_1.catchErrors)(samlAcs));
 authRoute.get("/auth/sso/saml/:company_uuid/metadata", (0, responseHelper_1.catchErrors)(samlMetadata));
 exports.default = authRoute;
+/*MCM_LOGIN_SIP_AFTER_OTP_CUT 730a58f81f6d*/

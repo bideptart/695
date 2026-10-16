@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import { Button } from '@/components/ui/button';
-import { errorText } from '@/lib/request-error-redaction';
 
 const emojis = ["😞", "😑", "😐", "😀", "😍"];
 
@@ -39,7 +38,7 @@ export const CSATSurveyPage = () => {
       
       setIsSubmitted(true);
     } catch (err) {
-      console.error(errorText(err));
+      console.error(err);
       setError('Something went wrong. Please try again.');
     } finally {
       setIsSubmitting(false);

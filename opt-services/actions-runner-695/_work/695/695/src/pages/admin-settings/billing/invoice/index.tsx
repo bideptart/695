@@ -47,7 +47,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { csvQuoted } from '@/lib/csv-download';
 
 /* Status as a pill rather than coloured text. Colour alone is not a label -
    somebody who cannot separate red from green still needs to know which of
@@ -257,8 +256,7 @@ const Invoice = () => {
     const csvContent = [
       headers.join(','),
       ...csvRows.map((row: any) =>
-        /* through the spreadsheet guard (lib/csv-download.ts) */
-        row.map((cell: any) => csvQuoted(cell)).join(','),
+        row.map((cell: any) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(','),
       ),
     ].join('\n');
 

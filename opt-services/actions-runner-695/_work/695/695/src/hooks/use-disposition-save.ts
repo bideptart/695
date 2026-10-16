@@ -27,7 +27,6 @@ import {
 import { handleAlert } from '@/lib/utils';
 import { QueryClientContext } from '@tanstack/react-query';
 import { useCallback, useContext, useMemo, useState } from 'react';
-import { errorText } from '@/lib/request-error-redaction';
 
 /**
  * Saving a call's label (disposition) and moving the agent on.
@@ -404,8 +403,9 @@ export const useDispositionSave = () => {
               ...automaticAvailabilityRefresh(myDutyFromCache(queryClient, String(user?.uuid || ''))),
             });
           } catch (error) {
-            console.error('Queue availability refresh after the label failed', errorText(error));
+            console.error('Queue availability refresh after the label failed', error);
           }
+          console.log('Queue disposition saved', queuePayload);
         } else if (isCampaignCallSession) {
           const campaignNumberId = campaignLead.leadId;
           const contactId = campaignLead.contactId;
@@ -463,6 +463,7 @@ export const useDispositionSave = () => {
             answersNote,
             reportSaveError,
           );
+          console.log('Campaign disposition saved', campaignPayload);
           patchSession(sessionId, { dispositionSaved: true });
           if (dispositionKey) {
             savedDispositions.set(sessionId, dispositionKey);
@@ -513,10 +514,11 @@ export const useDispositionSave = () => {
                       }));
                       return;
                     }
+                    console.log('campaign-system-events response:', res);
                   },
                 );
 
-                await refreshAvailabilityOnce(
+                const availabilityResponse = await refreshAvailabilityOnce(
                   `campaign:${sessionId}:${campaignId}`,
                   {
                     campaign_uuid: campaignId,
@@ -526,6 +528,7 @@ export const useDispositionSave = () => {
                     ...sipContactField(sipContact),
                   },
                 );
+                console.log('makeCallQueueAvailable response:', availabilityResponse);
 
                 if (!isDialpadOpen) {
                   openDialpad('maxi');
@@ -551,7 +554,7 @@ export const useDispositionSave = () => {
               }
               shouldClearAllSessions = false;
             } catch (error) {
-              console.error('Failed to fetch campaign contacts after disposition save', errorText(error));
+              console.error('Failed to fetch campaign contacts after disposition save', error);
             }
           }
         }
@@ -561,7 +564,7 @@ export const useDispositionSave = () => {
         }
         return true;
       } catch (error) {
-        console.error('Failed to save disposition', errorText(error));
+        console.error('Failed to save disposition', error);
         return false;
       } finally {
         savingSessions.delete(sessionId);

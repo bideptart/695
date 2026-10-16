@@ -7,6 +7,8 @@ const express_1 = __importDefault(require("express"));
 const responseHelper_1 = require("../helpers/responseHelper");
 const UserController_1 = __importDefault(require("../controllers/UserController"));
 const AuthMiddleware_1 = __importDefault(require("../middlewares/AuthMiddleware"));
+/* MCM_LOGIN_SIP_AFTER_OTP_V1 */
+const loginSipAfterOtp695_1 = require("../helpers/loginSipAfterOtp695");
 const rolesRoute_1 = __importDefault(require("./rolesRoute"));
 const AuditTrail_1 = require("../middlewares/AuditTrail");
 const userRoute = express_1.default.Router();
@@ -30,7 +32,9 @@ userRoute.get("/me", (0, responseHelper_1.catchErrors)(Main.me));
 userRoute.get("/send-message", (0, responseHelper_1.catchErrors)(Main.sendMessage));
 userRoute.get("/get-virtual-number", (0, responseHelper_1.catchErrors)(Main.getVirtualNumber));
 userRoute.post("/contacts", (0, responseHelper_1.catchErrors)(Main.addZapierContact));
-userRoute.get("/info", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.info));
+/* MCM_LOGIN_SIP_AFTER_OTP_V1: a PLAN_RENEW session (handed out by /api/login
+   before the e-mail code) reads its account here, but not the SIP credentials. */
+userRoute.get("/info", AuthMiddleware_1.default, loginSipAfterOtp695_1.noSipForRestrictedSession, (0, responseHelper_1.catchErrors)(Main.info));
 userRoute.post("/info-by-id", PrivateCallAuth_1.PrivateCallAuth, (0, responseHelper_1.catchErrors)(Main.userInfoById));
 userRoute.post("/forwarded-assignments", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.forwardedAssignments));
 userRoute.get("/detail/:uuid", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.getUserDetail));
@@ -72,3 +76,4 @@ userRoute.post("/device-securities", AuthMiddleware_1.default, (0, responseHelpe
 userRoute.post("/current-plan-detail", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.userCurrentPlanDetail));
 userRoute.post("/sms-info", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.smsInfo));
 exports.default = userRoute;
+/*MCM_LOGIN_SIP_AFTER_OTP_CUT 730a58f81f6d*/

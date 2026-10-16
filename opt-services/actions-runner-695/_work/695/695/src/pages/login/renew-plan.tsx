@@ -2,8 +2,13 @@ import { Button } from '@/components/ui/button';
 import { useEffect, useRef, useState } from 'react';
 import moment from 'moment';
 import { RequestedPlanStatusMap } from '@/pages/admin-settings/billing/constants';
-import { handleAlert, RENEW_PLAN_FROM_APP_KEY, SESSION_NAME } from '@/lib/utils';
-import { signOutHere } from '@/lib/session-end';
+import {
+  handleAlert,
+  PLAN_PENDING_COMPANY_UUID_KEY,
+  PLAN_PENDING_FLAG_KEY,
+  RENEW_PLAN_FROM_APP_KEY,
+  SESSION_NAME,
+} from '@/lib/utils';
 import { useGetMyPlanDetails } from '@/hooks/common';
 import {
   getTaxesAndFees,
@@ -23,12 +28,11 @@ import { useBlocker, useNavigate } from 'react-router-dom';
 
 const RENEW_PLAN_PATH = '/renew-plan';
 
-/* Leaving the renewal page is a sign-out, by the one rule every sign-out
-   uses (lib/session-end.ts): the token, then everything the portal stored for
-   the person - which takes the renewal's own four keys with it. It used to
-   remove those four and leave the rest in the browser. */
 const clearRenewPlanState = () => {
-  signOutHere();
+  localStorage.removeItem(SESSION_NAME);
+  localStorage.removeItem(PLAN_PENDING_FLAG_KEY);
+  sessionStorage.removeItem(PLAN_PENDING_COMPANY_UUID_KEY);
+  sessionStorage.removeItem(RENEW_PLAN_FROM_APP_KEY);
 };
 
 const RenewPlan = () => {
