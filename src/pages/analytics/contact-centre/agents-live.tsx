@@ -1,10 +1,36 @@
-import { PageHead } from '../kit/ui';
+import { useNavigate } from 'react-router-dom';
+import AgentsPage from '@/pages/performance/agents';
+import { useLiveContactCentre } from '@/hooks/use-live-contact-centre';
+import { LIVE_CALLS_BACKGROUND_REFRESH_MS, useLiveCallsRefresh } from '@/hooks/use-live-calls-refresh';
+import { useAnalyticsRange } from '../kit/range';
+import { viewPath } from './view-links';
 
-/* Placeholder until this page is built. Never shipped. */
-const CcAgentsLivePage = () => (
-  <div className="ab-page">
-    <PageHead title="Agents" />
-  </div>
-);
+/* Live agents: who is free, on a call or away, with the day's figures. The
+   screen draws its own header, so none is added here. */
+const CcAgentsLivePage = () => {
+  useLiveCallsRefresh(LIVE_CALLS_BACKGROUND_REFRESH_MS);
+  const navigate = useNavigate();
+  const range = useAnalyticsRange();
+  const live = useLiveContactCentre(range.value);
+
+  return (
+    <div className="ab-page">
+      <AgentsPage
+        agentRows={live.agentRows}
+        usersOnlineStatus={live.usersOnlineStatus || []}
+        activeQueueCalls={live.activeQueueCalls}
+        queues={live.queues}
+        isLoading={live.isAgentsLoading}
+        dropdownVal={range.dropdownVal}
+        setDropdownVal={range.setDropdownVal}
+        onView={(key: string) => {
+          const to = viewPath(key);
+          if (to) navigate(to);
+        }}
+        hideBoards
+      />
+    </div>
+  );
+};
 
 export default CcAgentsLivePage;

@@ -57,6 +57,8 @@ type Props = {
   setDropdownVal: (value: any) => void;
   onOpenQueue: (uuid: string) => void;
   onView: (key: string) => void;
+  /** Analytics has no boards in this release: leave the Live | Boards switch out. */
+  hideBoards?: boolean;
 };
 
 const Eased = ({ value, format }: { value: number | null; format?: (n: number) => string }) => {
@@ -111,7 +113,7 @@ const Delta = ({ value, unit, better = 'higher' }: { value: number | null; unit:
   );
 };
 
-const QueuesPage = ({ live, dropdownVal, setDropdownVal, onOpenQueue, onView }: Props) => {
+const QueuesPage = ({ live, dropdownVal, setDropdownVal, onOpenQueue, onView, hideBoards }: Props) => {
   const navigate = useNavigate();
   const {
     queues = [],
@@ -401,7 +403,7 @@ const QueuesPage = ({ live, dropdownVal, setDropdownVal, onOpenQueue, onView }: 
           scope={`${plural(queues.length, 'queue', 'queues')} · ${plural(memberSeats, 'member', 'members')}`}
           dropdownVal={dropdownVal}
           setDropdownVal={setDropdownVal}
-          onBoards={() => onView('dashboards')}
+          onBoards={hideBoards ? undefined : () => onView('dashboards')}
         />
 
         {/* ── right now ─────────────────────────────────────────────────── */}
