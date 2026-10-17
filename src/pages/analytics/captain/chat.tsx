@@ -4,7 +4,8 @@ import { HBars, StackBars } from '../kit/charts';
 import { fmtN, fmtP, pct } from '../kit/format';
 import { useAnalyticsRange } from '../kit/range';
 import { EmptyState, FilterBar, Kpis, PageHead, Panel, Pill } from '../kit/ui';
-import { Loading, inRange, sinceLabel, useCaptainConversations, useCaptainReport } from '../data/captain-data';
+import { Loading, ReportUnreachable, inRange, sinceLabel, useCaptainConversations, useCaptainReport } from '../data/captain-data';
+import { Foot, count, dayRows, ranged, sparkOf } from './parts';
 
 interface ChatFigures {
   conversations: number;
@@ -12,9 +13,14 @@ interface ChatFigures {
   handed: number;
   handed_by_ai: number;
   taken_over: number;
+  no_ai_reply?: number;
+  no_message?: number;
   resolved: number;
   open: number;
+  avg_seconds?: number | null;
   median_seconds: number | null;
+  csat_avg?: number | null;
+  csat_count?: number;
 }
 
 interface ServerChat {
@@ -25,53 +31,82 @@ interface ServerChat {
   by_day: { day: string; chats: number; ai_only: number; handed: number }[];
 }
 
-const ServerView = ({ data }: { data: ServerChat }) => {
+const GOAL = 60;
+
+const ServerView = ({ data, range }: { data: ServerChat; range: string }) => {
   const t = data.totals;
   const inboxes = Array.isArray(data.by_inbox) ? data.by_inbox : [];
   const pages = Array.isArray(data.pages) ? data.pages : [];
-  const days = (Array.isArray(data.by_day) ? data.by_day : []).map((d) => ({ ...d, label: moment(d.day).format('D MMM') }));
+  const days = dayRows(data.by_day);
   const reply = data.ai_reply_time;
+  const solved = pct(t.ai_only, t.conversations);
   return (
     <>
       <Kpis
         items={[
-          { label: 'Chats', value: fmtN(t.conversations), sub: 'started in this range' },
-          { label: 'Answered by AI only', value: fmtP(pct(t.ai_only, t.conversations), 0, 'No chats'), sub: `${fmtN(t.ai_only)} chats` },
-          { label: 'Handed to a person', value: fmtN(t.handed), sub: `${fmtN(t.handed_by_ai)} by the AI, ${fmtN(t.taken_over)} taken over` },
-          { label: 'Still open', value: fmtN(t.open), sub: `${fmtN(t.resolved)} marked resolved`, tone: t.open ? 'warn' : '' },
+          { label: 'AI chats', icon: 'chat', value: fmtN(t.conversations), sub: ranged(range, 'started in this range'), spark: sparkOf(days.map((d) => d.chats)) },
           {
-            label: 'AI reply time',
-            value: reply && reply.median_seconds != null ? `${reply.median_seconds.toFixed(1)} s` : 'Not measured yet',
-            sub: reply ? `median of ${fmtN(reply.replies)} replies · ${sinceLabel(reply.since).replace(/^C/, 'c')}` : 'waits for the reply log',
+            label: 'Solved by AI',
+            icon: 'check',
+            value: fmtP(solved, 0, 'No chats'),
+            sub: ranged(range, `${count(t.ai_only, 'chat')}, goal ${GOAL}%`),
+            tone: solved != null && solved < GOAL ? 'warn' : '',
           },
+          { label: 'Handed to a person', icon: 'users', value: fmtN(t.handed), sub: ranged(range, `${fmtN(t.handed_by_ai)} by the AI, ${fmtN(t.taken_over)} taken over`) },
+          {
+            label: 'First answer',
+            icon: 'clock',
+            value: reply && reply.median_seconds != null ? `${reply.median_seconds.toFixed(1)} s` : 'Not measured yet',
+            sub: ranged(range, reply ? `AI reply time, ${count(reply.replies, 'reply', 'replies')}` : 'waits for the reply log'),
+            tip: reply ? `Median time the assistant took to write a reply. ${sinceLabel(reply.since)}.` : undefined,
+          },
+          { label: 'Widget opened, no message', icon: 'eye', value: fmtN(t.no_message), sub: ranged(range, 'visitors who did not type') },
         ]}
       />
-      <Panel title="Chats per day">
-        <StackBars data={days} keys={[{ key: 'ai_only', label: 'Answered by AI only' }, { key: 'handed', label: 'Handed to a person' }]} />
-      </Panel>
       <div className="ab-cols2">
-        <Panel title="By inbox" flush>
-          <div className="ab-tw">
-            <table className="ab-table">
-              <thead>
-                <tr><th>Inbox</th><th className="n">Chats</th><th className="n">AI only</th><th className="n">Handed over</th><th className="n">Open</th></tr>
-              </thead>
-              <tbody>
-                {inboxes.map((c) => (
-                  <tr key={c.inbox}><td><b>{c.inbox}</b></td><td className="n">{fmtN(c.conversations)}</td><td className="n">{fmtN(c.ai_only)}</td><td className="n">{fmtN(c.handed)}</td><td className="n">{fmtN(c.open)}</td></tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+        <Panel title="By channel" flush>
+          {inboxes.length ? (
+            <div className="ab-tw">
+              <table className="ab-table">
+                <thead>
+                  <tr>
+                    <th>Channel</th>
+                    <th className="n">Chats</th>
+                    <th className="n">Solved by AI</th>
+                    <th className="n">Handed over</th>
+                    <th className="n">Still open</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {inboxes.map((c) => (
+                    <tr key={c.inbox}>
+                      <td><b>{c.inbox}</b></td>
+                      <td className="n">{fmtN(c.conversations)}</td>
+                      <td className="n">{fmtN(c.ai_only)}</td>
+                      <td className="n">{fmtN(c.handed)}</td>
+                      <td className="n">{fmtN(c.open)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <EmptyState title="No chats in this range" icon="chat" />
+          )}
         </Panel>
         <Panel title="Pages where chats start">
           {pages.length ? <HBars items={pages.map((p) => ({ label: p.page, value: p.count }))} /> : <EmptyState title="No page data in this range" />}
         </Panel>
       </div>
-      <p className="ab-small ab-muted" style={{ margin: 0 }}>
-        Every chat started in this range is counted. Answered by AI only means the assistant replied and no person stepped in. AI reply time is
-        how long the assistant took to write each reply; it is logged from the day the Captain report was installed.
-      </p>
+      {days.length > 1 ? (
+        <Panel title="Chats per day">
+          <StackBars data={days} keys={[{ key: 'ai_only', label: 'Answered by AI only' }, { key: 'handed', label: 'Handed to a person' }]} />
+        </Panel>
+      ) : null}
+      <Foot>
+        Every chat started in this range is counted. Solved by AI means the assistant replied and no person stepped in; {count(t.open, 'chat is', 'chats are')} still
+        open and {fmtN(t.resolved)} marked resolved. AI reply time is logged from the day the Captain report was installed.
+      </Foot>
     </>
   );
 };
@@ -117,7 +152,13 @@ const AiChatPage = () => {
   if (!report.ready) {
     body = <Loading />;
   } else if (report.on) {
-    body = report.isPending ? <Loading /> : report.isError || !report.data ? <EmptyState title="Could not load this report">Try again in a moment.</EmptyState> : <ServerView data={report.data} />;
+    body = report.isPending ? (
+      <Loading />
+    ) : report.isError || !report.data ? (
+      <EmptyState title="Could not load this report">Try again in a moment.</EmptyState>
+    ) : (
+      <ServerView data={report.data} range={report.rangeLabel} />
+    );
   } else if (isPending) {
     body = <Loading />;
   } else if (!data?.ok) {
@@ -131,9 +172,10 @@ const AiChatPage = () => {
   } else {
     body = (
       <>
+        {report.capsFailed ? <ReportUnreachable onRetry={report.retryCaps} /> : null}
         <Kpis
           items={[
-            { label: 'Chats', value: fmtN(view.rows.length), sub: 'started in this range' },
+            { label: 'Chats', value: fmtN(view.rows.length), sub: ranged(report.rangeLabel, 'started in this range') },
             { label: 'Handed to a person', value: fmtN(view.handed), sub: `${fmtP(pct(view.handed, view.rows.length))} of chats` },
             { label: 'Still with the AI', value: fmtN(view.rows.length - view.handed) },
             { label: 'Open or pending', value: fmtN(view.open), tone: view.open ? 'warn' : '' },

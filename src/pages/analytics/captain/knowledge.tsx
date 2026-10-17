@@ -1,16 +1,20 @@
+import { useAnalyticsAccess } from '../access';
 import { fmtN } from '../kit/format';
 import { EmptyState, FilterBar, Kpis, PageHead, Panel, Pill } from '../kit/ui';
 import {
   CaptainDown,
   Loading,
   NoAssistants,
+  type KnowledgeRow,
   ReportMissing,
+  ReportUnreachable,
   SettingsLink,
   sinceLabel,
   useCaptainAssistants,
   useCaptainKnowledge,
   useCaptainReport,
 } from '../data/captain-data';
+import { Foot, ranged } from './parts';
 
 interface ServerKnowledge {
   measured_since: string | null;
@@ -29,18 +33,44 @@ interface ServerKnowledge {
 
 const CHANNEL: Record<string, string> = { website: 'Chat', voice: 'Voice' };
 
-const ServerView = ({ data }: { data: ServerKnowledge }) => {
+const ServerView = ({ data, range, inventory, canEdit }: { data: ServerKnowledge; range: string; inventory: KnowledgeRow[]; canEdit: boolean }) => {
   const gaps = Array.isArray(data.gaps) ? data.gaps : [];
   const sources = Array.isArray(data.sources) ? data.sources : [];
+  const used = new Set(sources.map((s) => `${s.assistant || ''}|${s.name}`));
+  /* Documents nobody's answer came from: on the first page of each assistant's list. */
+  const never = inventory.flatMap((r) =>
+    r.names.filter((d) => d.status === 'ready' && !used.has(`${r.assistantName}|${d.name}`)).map((d) => ({ name: d.name, assistant: r.assistantName })),
+  );
+  const faqs = inventory.reduce((t, r) => t + (r.faqs ?? 0), 0);
+  const sourceRows = [
+    ...sources.map((s) => ({ key: `${s.type}-${s.assistant}-${s.name}`, name: s.name, type: s.type === 'document' ? 'Document' : 'FAQ', assistant: s.assistant, times: s.times })),
+    ...never.map((d) => ({ key: `never-${d.assistant}-${d.name}`, name: d.name, type: 'Document', assistant: d.assistant, times: 0 })),
+  ];
   return (
     <>
       <Kpis
         items={[
-          { label: 'Questions checked', value: fmtN(data.checked), sub: `${fmtN(data.turns)} AI replies and voice searches` },
-          { label: 'Unanswered questions', value: fmtN(data.unanswered), tone: data.unanswered ? 'warn' : '', sub: 'nothing close in the knowledge base' },
-          { label: 'Different questions', value: fmtN(data.different), sub: 'among the unanswered' },
-          { label: 'Handed over for lack of an answer', value: fmtN(data.unanswered_handed) },
-          { label: 'Answered from knowledge', value: fmtN(data.answered_from_kb), sub: `${fmtN(data.documents_used)} of ${fmtN(data.documents_total)} documents used` },
+          {
+            label: 'Unanswered questions',
+            icon: 'alert',
+            value: fmtN(data.unanswered),
+            tone: data.unanswered ? 'warn' : '',
+            sub: ranged(range, `of ${fmtN(data.checked)} questions checked`),
+          },
+          { label: 'Different questions', icon: 'list', value: fmtN(data.different), sub: ranged(range, 'among the unanswered') },
+          {
+            label: 'Answered from knowledge',
+            icon: 'book',
+            value: fmtN(data.answered_from_kb),
+            sub: ranged(range, `${fmtN(data.unanswered_handed)} handed over for lack of an answer`),
+          },
+          {
+            label: 'Sources used',
+            icon: 'check',
+            value: `${fmtN(data.documents_used)} of ${fmtN(data.documents_total)}`,
+            sub: ranged(range, `documents; ${fmtN(faqs)} FAQs in all`),
+          },
+          { label: 'Never used', icon: 'note', value: fmtN(Math.max(0, (data.documents_total || 0) - (data.documents_used || 0))), sub: ranged(range, 'documents to review or remove') },
         ]}
       />
       <div className="ab-cols2">
@@ -48,7 +78,16 @@ const ServerView = ({ data }: { data: ServerKnowledge }) => {
           {gaps.length ? (
             <div className="ab-tw">
               <table className="ab-table">
-                <thead><tr><th>Question</th><th>Assistant</th><th>Where</th><th className="n">Times asked</th><th className="n">Handed over</th></tr></thead>
+                <thead>
+                  <tr>
+                    <th>Question</th>
+                    <th>Assistant</th>
+                    <th>Where</th>
+                    <th className="n">Times asked</th>
+                    <th className="n">Handed over</th>
+                    {canEdit ? <th aria-label="Add an FAQ" /> : null}
+                  </tr>
+                </thead>
                 <tbody>
                   {gaps.map((g) => (
                     <tr key={`${g.assistant}-${g.question}`}>
@@ -57,6 +96,11 @@ const ServerView = ({ data }: { data: ServerKnowledge }) => {
                       <td>{(g.channels || []).map((c) => CHANNEL[c] || c).join(', ')}</td>
                       <td className="n">{fmtN(g.times)}</td>
                       <td className="n">{fmtN(g.handed)}</td>
+                      {canEdit ? (
+                        <td>
+                          <SettingsLink to="/admin-settings/captain/faqs">Add FAQ</SettingsLink>
+                        </td>
+                      ) : null}
                     </tr>
                   ))}
                 </tbody>
@@ -67,15 +111,15 @@ const ServerView = ({ data }: { data: ServerKnowledge }) => {
           )}
         </Panel>
         <Panel title="Most used sources" flush>
-          {sources.length ? (
+          {sourceRows.length ? (
             <div className="ab-tw">
               <table className="ab-table">
                 <thead><tr><th>Source</th><th>Type</th><th>Assistant</th><th className="n">Times used</th></tr></thead>
                 <tbody>
-                  {sources.map((s) => (
-                    <tr key={`${s.type}-${s.assistant}-${s.name}`}>
+                  {sourceRows.map((s) => (
+                    <tr key={s.key}>
                       <td><b>{s.name}</b></td>
-                      <td>{s.type === 'document' ? 'Document' : 'FAQ'}</td>
+                      <td>{s.type}</td>
                       <td>{s.assistant || <span className="ab-muted">Not recorded</span>}</td>
                       <td className="n">{s.times ? fmtN(s.times) : <Pill>Never</Pill>}</td>
                     </tr>
@@ -88,10 +132,11 @@ const ServerView = ({ data }: { data: ServerKnowledge }) => {
           )}
         </Panel>
       </div>
-      <p className="ab-small ab-muted" style={{ margin: 0 }}>
+      <Foot>
         {sinceLabel(data.measured_since)}. A question is unanswered when the assistant searched its knowledge base and nothing came close, or it handed
-        the chat over while nothing matched. Greetings and small talk are not searched, so they are not counted.
-      </p>
+        the chat over while nothing matched. Greetings and small talk are not searched, so they are not counted. Never used lists ready documents on the
+        first page of each assistant’s list that no answer came from.
+      </Foot>
     </>
   );
 };
@@ -99,13 +144,20 @@ const ServerView = ({ data }: { data: ServerKnowledge }) => {
 const AiKnowledgePage = () => {
   const report = useCaptainReport<ServerKnowledge>('captain-knowledge', 'knowledge');
   const { data, isPending } = useCaptainAssistants();
-  const know = useCaptainKnowledge(report.on || !report.ready ? [] : data?.assistants || []);
+  const { reach } = useAnalyticsAccess();
+  const know = useCaptainKnowledge(report.ready ? data?.assistants || [] : []);
 
   let body;
   if (!report.ready) {
     body = <Loading />;
   } else if (report.on) {
-    body = report.isPending ? <Loading /> : report.isError || !report.data ? <EmptyState title="Could not load this report">Try again in a moment.</EmptyState> : <ServerView data={report.data} />;
+    body = report.isPending ? (
+      <Loading />
+    ) : report.isError || !report.data ? (
+      <EmptyState title="Could not load this report">Try again in a moment.</EmptyState>
+    ) : (
+      <ServerView data={report.data} range={report.rangeLabel} inventory={know.data || []} canEdit={reach === 'company'} />
+    );
   } else if (isPending || (data?.assistants.length && know.isPending)) {
     body = <Loading />;
   } else if (!data || !data.reachable) {
@@ -118,6 +170,7 @@ const AiKnowledgePage = () => {
     const empty = rows.filter((r) => (r.documents ?? 0) === 0 && (r.faqs ?? 0) === 0);
     body = (
       <>
+        {report.capsFailed ? <ReportUnreachable onRetry={report.retryCaps} /> : null}
         <Kpis
           items={[
             { label: 'Documents', value: fmtN(sum((r) => r.documents ?? 0)), sub: `${fmtN(sum((r) => r.processing))} still processing on page 1` },
