@@ -42,6 +42,8 @@ import DialpadWorkList from '@/components/dialpad/components/dialpad-work-list';
 import { safeJSONParse } from '@/components/activity-list/constants';
 import QueueMemberModal from '@/pages/auto-dialer/campaign/modal/new-queue-member-modal';
 import CampaignLeaveDialog from './campaign-leave-dialog';
+import CampaignJoinModeDialog from './campaign-join-mode-dialog';
+import { chooseInboundMode } from '@/hooks/use-campaign-inbound-mode';
 import { ParkedCallsList, UpdatesFeed, useMyCampaignFigures, useParkedCalls } from './workspace-extras';
 import { decideRingClaim } from '@/lib/ring-claim';
 import { useUser } from '@/hooks/use-user';
@@ -95,6 +97,7 @@ import {
   Mic,
   Pause,
   Phone,
+  Play,
   Power,
   RefreshCcw,
   Users,
@@ -103,7 +106,21 @@ import {
 import './workspace-polish.css';
 import { errorText } from '@/lib/request-error-redaction';
 
-type TabKey = 'running-campaign' | 'assigned-queues';
+/* The prototype's five tabs: three cuts of the same campaigns (all, inbound,
+   outbound), the running ones, and the queues. */
+type TabKey = 'all-campaigns' | 'inbound-campaigns' | 'outbound-campaigns' | 'running-campaign' | 'assigned-queues';
+const CAMPAIGN_TABS: { key: TabKey; label: string }[] = [
+  { key: 'all-campaigns', label: 'All Campaigns' },
+  { key: 'inbound-campaigns', label: 'Inbound Campaigns' },
+  { key: 'outbound-campaigns', label: 'Outbound Campaigns' },
+  { key: 'running-campaign', label: 'Running Campaign' },
+];
+/** Whether a campaign belongs on a tab. Running and All show every kind. */
+const fitsTab = (tab: TabKey, campaign: any): boolean => {
+  if (tab === 'inbound-campaigns') return modeOf(campaign) === 'Inbound';
+  if (tab === 'outbound-campaigns') return modeOf(campaign) !== 'Inbound';
+  return true;
+};
 
 const getCampaignPayload = (response: any) =>
   Array.isArray(response)
@@ -388,6 +405,9 @@ const MyCampaignListStandalone = () => {
   const [campaignAnalyticsMap, setCampaignAnalyticsMap] = useState<Record<string, any>>({});
   const [micPermissionDialogOpen, setMicPermissionDialogOpen] = useState(false);
   const [pendingCampaign, setPendingCampaign] = useState<any>(null);
+  /* Join and Switch here first ask the session's inbound mode (prototype
+     round 19); the join itself runs once it is answered. */
+  const [joinModeRequest, setJoinModeRequest] = useState<{ campaign: any; switching: boolean } | null>(null);
   const [micPermissionState, setMicPermissionState] = useState<
     'prompt' | 'granted' | 'denied' | 'unsupported'
   >('prompt');
@@ -789,7 +809,7 @@ const MyCampaignListStandalone = () => {
   };
 
   useEffect(() => {
-    if (activeTab !== 'running-campaign') return;
+    if (activeTab === 'assigned-queues') return;
     if (isCampaignListLoading || !campaignList?.length) return;
 
     setCampaignAnalyticsMap((prev) => {
@@ -1808,7 +1828,7 @@ const MyCampaignListStandalone = () => {
               reason={dutyRefusal}
               disabled={hasActionPending}
               title={`Leave ${heldCampaignName || 'your campaign'} and come here instead`}
-              onClick={() => handleSwitchCampaign(campaign)}
+              onClick={() => setJoinModeRequest({ campaign, switching: true })}
             >
               {isActionPending ? 'Switching…' : 'Switch here'}
             </Btn>
@@ -1818,7 +1838,7 @@ const MyCampaignListStandalone = () => {
               icon={Phone}
               reason={dutyRefusal}
               disabled={hasActionPending || join.action !== 'join'}
-              onClick={() => handleJoinCampaign(campaign)}
+              onClick={() => setJoinModeRequest({ campaign, switching: false })}
             >
               {join.action === 'join' ? 'Join' : join.buttonLabel}
             </Btn>
@@ -1962,6 +1982,18 @@ const MyCampaignListStandalone = () => {
   /* Closed, as the prototype has it, unless nothing is running - then the
      assigned campaigns are all there is to show. */
   const notRunningOpen = showNotRunning ?? !campaignList?.length;
+  const runningShown = ((campaignList as any[]) || []).filter((campaign) => fitsTab(activeTab, campaign));
+  const restShown = activeTab === 'running-campaign' ? [] : assignedNotRunning.filter((campaign: any) => fitsTab(activeTab, campaign));
+  const tabCount = (tab: TabKey): number | null => {
+    if (tab === 'assigned-queues') return null;
+    const running = ((campaignList as any[]) || []).filter((campaign) => fitsTab(tab, campaign)).length;
+    if (tab === 'running-campaign') return running;
+    return running + assignedNotRunning.filter((campaign: any) => fitsTab(tab, campaign)).length;
+  };
+  const tabIcon = (tab: TabKey) =>
+    tab === 'inbound-campaigns' ? Inbox : tab === 'outbound-campaigns' ? Phone : tab === 'running-campaign' ? Play : LayoutGrid;
+  const emptyKind =
+    activeTab === 'inbound-campaigns' ? 'inbound ' : activeTab === 'outbound-campaigns' ? 'outbound ' : '';
 
   const runningBody = isCampaignListLoading ? (
     <div className="cx-ws-loading">
@@ -1970,16 +2002,20 @@ const MyCampaignListStandalone = () => {
   ) : (
     <>
       <p className="cx-ws-wnote">One of each kind · you work one at a time</p>
-      {campaignList?.length ? (
-        <div className="cx-cards">{(campaignList as any[]).map(runningCard)}</div>
+      {runningShown.length ? (
+        <div className="cx-cards">{runningShown.map(runningCard)}</div>
       ) : (
         <div className="cx-wempty">
           <Pause aria-hidden="true" />
-          <b>Nothing is running for you right now</b>
+          <b>{`No ${emptyKind}campaign is running for you right now`}</b>
           <span>
-            {assignedNotRunning.length
+            {restShown.length
               ? 'The campaigns you are assigned to are listed below, with the state each one is in.'
-              : "You aren't on any campaign's team yet. When a supervisor adds you, the campaign appears here."}
+              : activeTab === 'running-campaign' && assignedNotRunning.length
+                ? 'The campaigns you are assigned to are under All Campaigns, with the state each one is in.'
+                : emptyKind && (campaignList?.length || assignedNotRunning.length)
+                  ? `You aren't on any ${emptyKind}campaign's team.`
+                  : "You aren't on any campaign's team yet. When a supervisor adds you, the campaign appears here."}
           </span>
         </div>
       )}
@@ -1989,7 +2025,7 @@ const MyCampaignListStandalone = () => {
           campaigns - so an owner who assigned himself to a campaign he had
           not started saw an empty workspace and reported it as a bug. They
           are shown plainly, with a locked button that says why. */}
-      {assignedNotRunning.length ? (
+      {restShown.length ? (
         <>
           <button
             type="button"
@@ -1997,11 +2033,11 @@ const MyCampaignListStandalone = () => {
             aria-expanded={notRunningOpen}
             onClick={() => setShowNotRunning(!notRunningOpen)}
           >
-            Assigned, not running ({assignedNotRunning.length})
+            Assigned, not running ({restShown.length})
             <ChevronDown className={notRunningOpen ? 'up' : ''} aria-hidden="true" />
           </button>
           {notRunningOpen ? (
-            <div className="cx-cards cx-ws-rest">{assignedNotRunning.map(restingCard)}</div>
+            <div className="cx-cards cx-ws-rest">{restShown.map(restingCard)}</div>
           ) : null}
           {assignedListIsPartial ? (
             <p className="cx-ws-qnote">
@@ -2092,16 +2128,26 @@ const MyCampaignListStandalone = () => {
 
         <div className="cx-card cx-ws-tabs">
           <div className="cx-ws-seg" role="tablist" aria-label="Your work">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'running-campaign'}
-              aria-pressed={activeTab === 'running-campaign'}
-              onClick={() => setActiveTab('running-campaign')}
-            >
-              <LayoutGrid aria-hidden="true" />
-              Running Campaign
-            </button>
+            {CAMPAIGN_TABS.map(({ key, label }) => {
+              const Icon = tabIcon(key);
+              const count = tabCount(key);
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === key}
+                  aria-pressed={activeTab === key}
+                  onClick={() => setActiveTab(key)}
+                >
+                  <Icon aria-hidden="true" />
+                  <span className="cx-ws-segtxt">
+                    <b>{label}</b>
+                    {count == null || isCampaignListLoading ? null : <i>({count})</i>}
+                  </span>
+                </button>
+              );
+            })}
             <button
               type="button"
               role="tab"
@@ -2110,12 +2156,14 @@ const MyCampaignListStandalone = () => {
               onClick={() => setActiveTab('assigned-queues')}
             >
               <ListOrdered aria-hidden="true" />
-              Assigned Queues
+              <span className="cx-ws-segtxt">
+                <b>Assigned Queues</b>
+              </span>
             </button>
           </div>
           <div className="cx-ws-body">
             {dutyLine}
-            {activeTab === 'running-campaign' ? runningBody : queueBody}
+            {activeTab === 'assigned-queues' ? queueBody : runningBody}
           </div>
         </div>
 
@@ -2293,6 +2341,20 @@ const MyCampaignListStandalone = () => {
           </div>
         </DialogContent>
       </Dialog>
+      <CampaignJoinModeDialog
+        campaign={joinModeRequest?.campaign || null}
+        onCancel={() => setJoinModeRequest(null)}
+        onJoin={(mode) => {
+          const request = joinModeRequest;
+          setJoinModeRequest(null);
+          if (!request) return;
+          /* Remembered before the join, so the session starts in this mode
+             (campaign-inbound-mode-keeper.tsx sets the Protected flag). */
+          chooseInboundMode(userDetailsPayload.user_uuid, String(request.campaign?._id || ''), mode);
+          if (request.switching) void handleSwitchCampaign(request.campaign);
+          else void handleJoinCampaign(request.campaign);
+        }}
+      />
       <CampaignLeaveDialog
         campaignName={String(leaveRequest?.name || '')}
         open={Boolean(leaveRequest)}

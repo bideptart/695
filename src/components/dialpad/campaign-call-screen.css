@@ -128,7 +128,14 @@
   width: 17px;
   height: 17px;
 }
-.cx-dial .cx-dial-title > div > b {
+.cx-dial .cx-dial-titlename {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.cx-dial .cx-dial-title > div > b,
+.cx-dial .cx-dial-titlename > b {
   display: block;
   font-size: 15px;
   font-weight: 800;
@@ -314,6 +321,7 @@
   gap: 10px;
 }
 .cx-dial .cx-dial-wait.is-quiet .cx-dial-pulse,
+.cx-dial .cx-dial-wait.is-quiet .cx-dial-idstats,
 .cx-dial .cx-dial-wait.is-quiet h3,
 .cx-dial .cx-dial-wait.is-quiet p {
   display: none;
@@ -1065,7 +1073,8 @@
   .cx-dial .cx-dial-stats {
     gap: 12px;
   }
-  .cx-dial .cx-dial-title > div > b {
+  .cx-dial .cx-dial-title > div > b,
+  .cx-dial .cx-dial-titlename > b {
     max-width: 22ch;
   }
 }
@@ -2050,7 +2059,12 @@
   vertical-align: 3px;
   font-size: 11px;
 }
-.cx-dial .cx-dial-cols:has(.cx-dial-offerstage) .cx-dial-work {
+.cx-dial .cx-dial-cols:has(.cx-dial-offerstage) .cx-dial-work:not(:has(> .cx-dial-direct)) {
+  display: none;
+}
+/* With a direct-call line in the row, only the line stays during an offer;
+   the waiting list under it would repeat the call being offered. */
+.cx-dial .cx-dial-cols:has(.cx-dial-offerstage) .cx-dial-work > .cx-dial-direct ~ * {
   display: none;
 }
 
@@ -3346,4 +3360,287 @@
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
+}
+
+/* A call to the agent's own number during a campaign (Blended mode,
+   prototype round 19): one line above the calls waiting for them. */
+.cx-dial .cx-dial-direct {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 13px;
+  margin-bottom: 8px;
+  background: var(--cxd-accent-bg);
+  color: var(--cxd-accent-2);
+}
+.cx-dial .cx-dial-direct.ringing {
+  background: var(--cxd-ok-bg);
+  color: var(--cxd-ok);
+}
+.cx-dial .cx-dial-direct.live {
+  background: var(--cxd-sunken);
+  color: var(--cxd-ink-2);
+}
+.cx-dial .cx-dial-direct > svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  margin-top: 1px;
+}
+.cx-dial .cx-dial-direct b {
+  display: block;
+  font-weight: 700;
+}
+.cx-dial .cx-dial-direct span {
+  display: block;
+  font-size: 12px;
+  opacity: 0.92;
+}
+.cx-dial .cx-dial-direct .cx-dial-direct-note {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 3px;
+}
+.cx-dial .cx-dial-direct .cx-dial-direct-note svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+
+/* ---- the Inbound room (prototype rounds 20-22) ---- */
+/* Live queue figures under "Waiting for the next caller". */
+.cx-dial .cx-dial-idstats {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin-top: 18px;
+}
+.cx-dial .cx-dial-idstats div {
+  text-align: center;
+  background: var(--cxd-surface);
+  border: 1px solid var(--cxd-line);
+  border-radius: 10px;
+  padding: 10px 18px;
+  min-width: 112px;
+}
+.cx-dial .cx-dial-idstats b {
+  display: block;
+  font-size: 20px;
+  font-weight: 800;
+  font-family: var(--cxd-mono);
+  color: var(--cxd-ink);
+}
+.cx-dial .cx-dial-idstats span {
+  font-size: 10.5px;
+  color: var(--cxd-ink-3);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: 700;
+}
+/* "Missed — …" / "You declined — …" for three seconds. */
+.cx-dial .cx-dial-ofnotice {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
+  max-width: 440px;
+  margin: 0 auto 14px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  background: var(--cxd-sunken);
+  color: var(--cxd-ink-2);
+  font-size: 13px;
+}
+.cx-dial .cx-dial-ofnotice svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.cx-dial .cx-dial-ofnotice b {
+  font-weight: 600;
+}
+/* The offer: the rest of the queue, a ringing ring, the real countdown. */
+.cx-dial .cx-dial-offer {
+  position: relative;
+}
+.cx-dial .cx-dial-qchip {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--cxd-surface);
+  color: var(--cxd-accent-2);
+  border: 1px solid var(--cxd-accent-edge);
+  border-radius: 999px;
+  padding: 3px 10px;
+}
+.cx-dial .cx-dial-offerav.ringpulse {
+  position: relative;
+}
+.cx-dial .cx-dial-offerav.ringpulse::after {
+  content: '';
+  position: absolute;
+  inset: -7px;
+  border-radius: 24px;
+  border: 2px solid var(--cxd-ok);
+  opacity: 0.35;
+  animation: cx-dial-pulse 1.4s infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cx-dial .cx-dial-offerav.ringpulse::after {
+    animation: none;
+  }
+}
+.cx-dial .cx-dial-offerbar {
+  height: 5px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.55);
+  overflow: hidden;
+  margin: 12px auto 0;
+  max-width: 260px;
+}
+.cx-dial .cx-dial-offerbar i {
+  display: block;
+  height: 100%;
+  background: var(--cxd-ok);
+  transition: width 1s linear;
+}
+/* The pop-up style: the card sits in the corner, the stage stays quiet. */
+.cx-dial .cx-dial-offerquiet {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.cx-dial .cx-dial-offerquiet h3 {
+  margin: 14px 0 0;
+  font-size: 17px;
+  font-weight: 800;
+}
+.cx-dial .cx-dial-offerquiet p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--cxd-ink-3);
+}
+.cx-dial .cx-dial-offer.cx-dial-offerpop {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  width: 320px;
+  max-width: calc(100vw - 32px);
+  z-index: 60;
+  background: var(--cxd-surface);
+  border: 1px solid var(--cxd-line);
+  box-shadow: 0 18px 44px rgba(13, 21, 38, 0.14), 0 3px 10px rgba(13, 21, 38, 0.07);
+  padding: 18px 18px 16px;
+  animation: cx-dial-popin 0.22s ease-out;
+}
+.cx-dial .cx-dial-offerpop .cx-dial-offerav {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  font-size: 15px;
+}
+.cx-dial .cx-dial-offerpop .cx-dial-offerbtns .cx-dial-dbtn {
+  flex: 1;
+  justify-content: center;
+}
+@keyframes cx-dial-popin {
+  from {
+    transform: translateY(14px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cx-dial .cx-dial-offer.cx-dial-offerpop {
+    animation: none;
+  }
+}
+/* On screen / Pop-up, in the campaign bar. */
+.cx-dial .cx-dial-ofseg {
+  display: flex;
+  gap: 2px;
+  border: 1px solid var(--cxd-line);
+  border-radius: 9px;
+  padding: 3px;
+  background: var(--cxd-surface-2);
+  flex: none;
+}
+.cx-dial .cx-dial-ofseg button {
+  border: 0;
+  background: none;
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--cxd-ink-3);
+  white-space: nowrap;
+}
+.cx-dial .cx-dial-ofseg button[aria-pressed='true'] {
+  background: var(--cxd-surface);
+  color: var(--cxd-accent-2);
+  box-shadow: 0 1px 3px rgba(13, 21, 38, 0.1);
+}
+/* Round 21: the Inbound room's flatter, whiter look. Only on Inbound
+   campaigns (.is-inroom on the screen); the other three keep theirs. */
+.cx-dial.is-inroom {
+  --cxd-bg: var(--cxd-surface);
+}
+.cx-dial.is-inroom .cx-dial-tile,
+.cx-dial.is-inroom .cx-dial-offerav,
+.cx-dial.is-inroom .cx-dial-pulse {
+  border-radius: 50%;
+}
+.cx-dial.is-inroom .cx-dial-pulse {
+  background: var(--cxd-surface);
+  border: 1.5px solid var(--cxd-line-strong);
+  color: var(--cxd-ink-3);
+}
+.cx-dial.is-inroom .cx-dial-pulse::after {
+  border-radius: 50%;
+  border-color: var(--cxd-ink-4);
+  opacity: 0.22;
+}
+.cx-dial.is-inroom .cx-dial-offer:not(.cx-dial-offerpop) {
+  background: var(--cxd-surface);
+  border: 1px solid var(--cxd-line);
+  border-radius: 10px;
+}
+.cx-dial.is-inroom .cx-dial-offerav {
+  background: var(--cxd-surface-2);
+  border: 1px solid var(--cxd-line);
+}
+.cx-dial.is-inroom .cx-dial-offerav.ringpulse::after {
+  border-radius: 50%;
+}
+.cx-dial.is-inroom .cx-dial-offerbar {
+  background: var(--cxd-sunken);
+}
+.cx-dial .cx-dial-direct-tx {
+  min-width: 0;
+  flex: 1;
+}
+.cx-dial .cx-dial-direct-acts {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex: none;
+  align-self: center;
+}
+.cx-dial .cx-dial-direct-acts .cx-dial-dbtn.sm {
+  padding: 7px 13px;
+  font-size: 12.5px;
+}
+.cx-dial .cx-dial-direct-acts .cx-dial-dbtn svg {
+  width: 15px;
+  height: 15px;
 }

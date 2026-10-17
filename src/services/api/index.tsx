@@ -1214,6 +1214,18 @@ export const upsertCampaignJoin = (data: any) => {
   });
 };
 
+/** Sets (`protected`) or lifts (`off`) the signed-in person's Protected
+    campaign session. The server stamps its own expiry; quiet on error so the
+    renewal never toasts - the badge reports the state instead. */
+export const setCampaignSessionMode = (data: { mode: 'protected' | 'off'; campaign_id: string }) => {
+  return apiClient({
+    method: routes.USER_CAMPAIGN_SESSION.METHOD,
+    url: routes.USER_CAMPAIGN_SESSION.URL,
+    data,
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
+};
+
 export const campaignUserList = (data: any) => {
   return apiClient({
     method: routes.CAMPAIGN_USER_LIST.METHOD,

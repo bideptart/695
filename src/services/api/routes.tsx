@@ -665,6 +665,13 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/campaign/join/upsert',
   },
+  /* Protected campaign session (17 Oct 2026): sets or lifts
+     call_forwarding.campaign_session for the signed-in person only. Added by
+     server/services-104/apply-campaign-session-mode.sh; 404 until it runs. */
+  USER_CAMPAIGN_SESSION: {
+    METHOD: 'POST',
+    URL: '/api/user/campaign-session',
+  },
   DELETE_CAMPAIGN: {
     METHOD: 'DELETE',
     URL: '/api/campaign/delete',

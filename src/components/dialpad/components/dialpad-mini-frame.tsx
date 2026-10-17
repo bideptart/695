@@ -17,6 +17,7 @@ import DialpadKeypad from './dialpad-keypad';
 import DialpadNumberDisplay from './dialpad-number-display';
 import DialpadRingingScreen from './dialpad-ringing-screen';
 import DialpadSessionSwitcher from './dialpad-session-switcher';
+import DialpadCampaignDirectCall, { useDirectCallBanner } from './dialpad-campaign-direct-call';
 import { getMonitoringCallLabel } from '../session-display';
 
 type DialpadScreenState = 'idle' | 'ringing' | 'connected' | 'ended';
@@ -119,6 +120,7 @@ const DialpadMiniFrame = ({
   className,
   contentClassName,
 }: DialpadMiniFrameProps) => {
+  const directBanner = useDirectCallBanner();
   const isCallConnected = ['accepted', 'confirmed'].includes(
     String(activeSession?.status || '').toLowerCase(),
   );
@@ -362,7 +364,16 @@ const DialpadMiniFrame = ({
             here, one they put on hold, a queue caller, a campaign customer who
             answered. Above the campaign card because it is the thing to act on;
             renders nothing at all when there is nothing waiting. */}
-        <DialpadWorkList className={fullPage ? 'cx-dial-work' : ''} />
+        {fullPage && directBanner ? (
+          /* A call to the agent's own number during a campaign (Blended):
+             its line sits with the calls waiting for them, in the same row. */
+          <div className="cx-dial-work">
+            <DialpadCampaignDirectCall banner={directBanner} />
+            <DialpadWorkList />
+          </div>
+        ) : (
+          <DialpadWorkList className={fullPage ? 'cx-dial-work' : ''} />
+        )}
         <DialpadCampaignOverview
           campaignContactCards={campaignContactCards}
           dialpadScreen={dialpadScreen}

@@ -4,14 +4,17 @@ import type { DialpadSession } from '@/context/dialpad-context';
 import { FaPhone } from '@/assets/icons';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { contactLocalTime } from '@/lib/contact-local-time';
+import { useCampaignBoard } from '@/hooks/use-campaign-board';
+import { useOfferStyle } from '@/hooks/use-offer-style';
 import {
   callerKind,
+  inboundBoardFigures,
   inboundCampaignCallOfSession,
   offerAutoAcceptSeconds,
   waitedSeconds,
 } from '@/lib/inbound-campaign-call';
 import DialpadSessionSummaryCard from './dialpad-session-summary-card';
-import { campaignLeadOfSession } from '../campaign-lead-identity';
+import { campaignLeadOfSession, isCampaignCallSession } from '../campaign-lead-identity';
 import DialpadCampaignStageHead, { stageInitials } from './dialpad-campaign-stage-head';
 
 /* A call is "in progress" once the far end has answered; anything earlier is
@@ -71,7 +74,9 @@ const CampaignOffer = ({
     session?.campaignMetaData?.response?.name ||
       session?.liveCallData?.campaign_name ||
       session?.queueMetaData?.response?.name ||
-      activeCampaign?.name ||
+      /* Only a campaign's own call is "on" the joined campaign. A call to
+         the agent's own number during a session (Blended) is not. */
+      (isCampaignCallSession(session) ? activeCampaign?.name : '') ||
       '',
   ).trim();
   const ringingFor = session?.startedAt ? Math.max(0, Math.floor((now - Number(session.startedAt)) / 1000)) : 0;
@@ -102,56 +107,112 @@ const CampaignOffer = ({
     acceptedRef.current = session.id;
     onAccept();
   }, [acceptLeft, onAccept, session?.id]);
+  /* The rest of the queue behind this caller, from the dialler's board; the
+     caller being offered is one of its waiting rows (prototype round 20). */
+  const board = useCampaignBoard(inbound.inbound ? activeCampaign?._id : null);
+  const othersWaiting = board ? Math.max(0, inboundBoardFigures(board, now).waiting - 1) : 0;
+  const offerStyle = useOfferStyle();
+  const asPopup = inbound.inbound && !isCallWaiting && offerStyle === 'popup';
   const detailLine = inbound.inbound
     ? [`waited ${mmss(waited)}`, kind, theirTime ? `${theirTime} their time` : '']
     : [`ringing ${mmss(ringingFor)}`, campaignName ? `on ${campaignName}` : '', theirTime ? `${theirTime} their time` : ''];
+  /* One card, drawn in the middle of the stage or as a pop-up in the corner
+     (the agent's choice in the header, prototype round 22). */
+  const offerCard = (
+    <>
+      {othersWaiting ? (
+        <span className="cx-dial-qchip">{`${othersWaiting} other${othersWaiting > 1 ? 's' : ''} waiting`}</span>
+      ) : null}
+      <div
+        className={inbound.inbound ? 'cx-dial-offerav ringpulse' : 'cx-dial-offerav'}
+        aria-hidden="true"
+      >
+        {stageInitials(who) || <Phone />}
+      </div>
+      <h3>
+        {who}
+        {inbound.vip ? (
+          <span className="cx-dial-stg warn cx-dial-offervip" title="Marked VIP in Contacts">
+            VIP
+          </span>
+        ) : null}
+      </h3>
+      {number && number !== who ? <p className="cx-dial-mono">{number}</p> : null}
+      <p data-offer-detail>{detailLine.filter(Boolean).join(' · ')}</p>
+      {isCallWaiting ? (
+        <p className="cx-dial-offernote">
+          Answering puts your current call on hold. Rejecting sends this caller to your after-ring
+          destination.
+        </p>
+      ) : null}
+      {/* Drains only when the campaign accepts by itself: that countdown is
+          real. Without it the switch's ring time is not known here, and a bar
+          that guessed would be a lie. */}
+      {acceptLeft !== null && autoAcceptSeconds ? (
+        <div className="cx-dial-offerbar" aria-hidden="true">
+          <i style={{ width: `${(acceptLeft / autoAcceptSeconds) * 100}%` }} />
+        </div>
+      ) : null}
+      <div className="cx-dial-offerbtns">
+        <button type="button" className="cx-dial-dbtn ghost" onClick={onReject}>
+          {passesToTeam ? 'Reject — next agent' : 'Reject'}
+        </button>
+        <button
+          type="button"
+          className="cx-dial-dbtn go"
+          onClick={onAccept}
+          data-offer-countdown={acceptLeft ?? undefined}
+          title={acceptLeft !== null ? 'Accepted for you when the countdown ends' : undefined}
+        >
+          <Phone aria-hidden="true" />
+          {acceptLeft !== null ? `Accept · ${acceptLeft}s` : 'Accept'}
+        </button>
+      </div>
+    </>
+  );
   return (
     <div className="cx-dial-offerstage">
       <DialpadCampaignStageHead
         icon={<Headphones />}
-        title={isCallWaiting ? 'Call waiting' : 'Incoming caller'}
+        title={
+          isCallWaiting
+            ? 'Call waiting'
+            : !isCampaignCallSession(session) && !session?.queueMetaData
+              ? 'Call to your own number'
+              : 'Incoming caller'
+        }
         sub={[campaignName]}
       />
-      <div className="cx-dial-offerwrap">
-        <div className="cx-dial-offer" role="group" aria-label="Incoming call">
-          <div className="cx-dial-offerav" aria-hidden="true">
-            {stageInitials(who) || <Phone />}
-          </div>
-          <h3>
-            {who}
-            {inbound.vip ? (
-              <span className="cx-dial-stg warn cx-dial-offervip" title="Marked VIP in Contacts">
-                VIP
-              </span>
-            ) : null}
-          </h3>
-          {number && number !== who ? <p className="cx-dial-mono">{number}</p> : null}
-          <p data-offer-detail>{detailLine.filter(Boolean).join(' · ')}</p>
-          {isCallWaiting ? (
-            <p className="cx-dial-offernote">
-              Answering puts your current call on hold. Rejecting sends this caller to your after-ring
-              destination.
-            </p>
-          ) : null}
-          <div className="cx-dial-offerbtns">
-            <button type="button" className="cx-dial-dbtn ghost" onClick={onReject}>
-              {passesToTeam ? 'Reject — next agent' : 'Reject'}
-            </button>
-            <button
-              type="button"
-              className="cx-dial-dbtn go"
-              onClick={onAccept}
-              data-offer-countdown={acceptLeft ?? undefined}
-              title={acceptLeft !== null ? 'Accepted for you when the countdown ends' : undefined}
-            >
-              <Phone aria-hidden="true" />
-              {acceptLeft !== null ? `Accept · ${acceptLeft}s` : 'Accept'}
-            </button>
+      {asPopup ? (
+        <div className="cx-dial-offerwrap">
+          <div className="cx-dial-offerquiet">
+            <div className="cx-dial-pulse" aria-hidden="true">
+              <Headphones />
+            </div>
+            <h3>A caller is being offered to you</h3>
+            <p>Answer in the pop-up in the corner of the screen.</p>
           </div>
         </div>
-      </div>
+      ) : (
+        <div className="cx-dial-offerwrap">
+          <div className="cx-dial-offer" role="group" aria-label="Incoming call">
+            {offerCard}
+          </div>
+        </div>
+      )}
+      {asPopup ? (
+        <div
+          className="cx-dial-offer cx-dial-offerpop"
+          role="alertdialog"
+          aria-label="Incoming call"
+        >
+          {offerCard}
+        </div>
+      ) : null}
       <div className="cx-dial-dock">
-        <span className="cx-dial-dtxt">A caller is being offered to you — accept above</span>
+        <span className="cx-dial-dtxt">
+          {asPopup ? 'A caller is being offered to you — answer in the pop-up' : 'A caller is being offered to you — accept above'}
+        </span>
       </div>
     </div>
   );

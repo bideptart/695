@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { isDirectIncomingCall } from '../campaign-lead-identity';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { contactLocalTime, isAwkwardHourForContact } from '@/lib/contact-local-time';
 import { isServerDialed } from '@/lib/campaign-dial-mode';
@@ -100,7 +101,13 @@ const DialpadCampaignContactCard = ({
 }: DialpadCampaignContactCardProps) => {
   const { sessions, activeSessionId, activeCampaign, setCampaignSkipRequest, openDialpad } =
     useDialpad();
-  const currentSession = activeSessionId ? sessions?.[activeSessionId] : null;
+  const activeRaw = activeSessionId ? sessions?.[activeSessionId] : null;
+  /* A call to the agent's own number during the session (Blended) is not
+     this lead's call: the card must not say "Ringing…" or start a talk clock
+     for it (17 Oct 2026). Only an incoming call that is not a campaign call
+     is set aside; the lead's own call is outgoing (Preview) or campaign-
+     marked (the dialler's), so it still shows. */
+  const currentSession = isDirectIncomingCall(activeRaw) ? null : activeRaw;
   const dialMethodValue =
     `${activeCampaign?.dialMethod || activeCampaign?.campaignType || ''}`.trim() ||
     firstCampaignCard?.campaignDetail?.campaignType?.trim() ||

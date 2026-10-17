@@ -1,4 +1,5 @@
 import { toIso2 } from '@/lib/company-default-country';
+import { campaignModeSetting } from '@/lib/campaign-inbound-mode';
 import { effectiveCampaignCountry, hoursCountryOf } from '@/lib/campaign-country';
 import moment from 'moment';
 import { storedDay } from '@/lib/campaign-dates';
@@ -200,6 +201,9 @@ const buildSettingsPayload = (
     customer_wait_seconds: clampCustomerWait(
       formValues?.settings?.customer_wait_seconds,
     ),
+    /* Whether agents pick Blended or Protected when they join, or the admin
+       fixed one (src/lib/campaign-inbound-mode.ts). */
+    inbound_session_mode: campaignModeSetting({ settings: formValues?.settings }),
     media: {
       welcome: {
         enabled: toBoolean(welcome?.enabled, false),
@@ -608,6 +612,7 @@ export const mapCampaignToFormDefaults = ({
          as zero. An out-of-range value already stored is pulled in. */
       customer_wait_seconds:
         readCustomerWait(settings?.customer_wait_seconds) ?? CUSTOMER_WAIT_RANGE.default,
+      inbound_session_mode: campaignModeSetting(selectedCampaign),
       ai_call_monitoring: {
         enabled: toBoolean(
           typeof settings?.ai_call_monitoring === 'boolean'

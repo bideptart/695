@@ -3,6 +3,9 @@ import { browserTimeZone, useAgentDay } from '@/hooks/use-agent-day';
 import { useUser } from '@/hooks/use-user';
 import { campaignWindow } from '@/lib/campaign-window';
 import { dialModeOf } from '@/lib/campaign-role';
+import DialpadCampaignModeBadge from './dialpad-campaign-mode-badge';
+import { useInboundOfferLog, useInboundOfferTracker } from '@/hooks/use-inbound-offer-log';
+import { setOfferStyle, useOfferStyle } from '@/hooks/use-offer-style';
 
 /**
  * The bar across the top of the full-page campaign call screen: the way back
@@ -69,6 +72,11 @@ const DialpadCampaignCallHead = ({
 
   const name = String(campaign?.campaignName || campaign?.name || '').trim() || 'Campaign';
   const mode = dialModeOf(campaign?.dialMethod || campaign?.campaignType);
+  /* Inbound: offers that ended unanswered on this session (prototype round
+     20). Watched here because this bar is on screen for the whole session. */
+  useInboundOfferTracker(mode === 'Inbound');
+  const offerLog = useInboundOfferLog();
+  const offerStyle = useOfferStyle();
   /* "Open 09:00-18:00." / "Closed on Sundays." - the campaign's own hours,
      read by the same rule the dialler uses to decide whether it may call. */
   const hours = campaign ? campaignWindow(campaign).reason.replace(/\.$/, '') : '';
@@ -84,6 +92,15 @@ const DialpadCampaignCallHead = ({
             label: 'Skipped',
             value: figure(String(sum('skipped_by_agent'))),
             title: 'People you skipped today on this campaign',
+          },
+        ]
+      : []),
+    ...(mode === 'Inbound'
+      ? [
+          {
+            label: 'Missed',
+            value: String(offerLog.missed),
+            title: 'Callers offered to you this session that you missed or declined',
           },
         ]
       : []),
@@ -126,13 +143,29 @@ const DialpadCampaignCallHead = ({
           <Megaphone />
         </span>
         <div className="min-w-0">
-          <b title={name}>{name}</b>
+          <div className="cx-dial-titlename">
+            <b title={name}>{name}</b>
+            {campaign ? <DialpadCampaignModeBadge campaign={campaign} /> : null}
+          </div>
           <span>
             <em className="cx-dial-modehi">{mode} dialler</em>
             {hours ? ` · ${hours}` : ''}
           </span>
         </div>
       </div>
+
+      {mode === 'Inbound' ? (
+        /* How a caller is offered (prototype round 22): in the middle of the
+           screen, or as a pop-up so the waiting room stays in view. */
+        <div className="cx-dial-ofseg" role="group" aria-label="How an incoming caller is offered to you">
+          <button type="button" aria-pressed={offerStyle === 'inline'} onClick={() => setOfferStyle('inline')}>
+            On screen
+          </button>
+          <button type="button" aria-pressed={offerStyle === 'popup'} onClick={() => setOfferStyle('popup')}>
+            Pop-up
+          </button>
+        </div>
+      ) : null}
 
       <div className="cx-dial-stats" aria-label="Your figures today on this campaign">
         {stats.map((stat) => (

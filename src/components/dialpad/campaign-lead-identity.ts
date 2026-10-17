@@ -86,6 +86,15 @@ export const isCampaignCallSession = (session: DialpadSession | null | undefined
   );
 };
 
+/** A call to the agent's own number: incoming, and neither a campaign's nor
+    a queue's. During a campaign session (Blended) it is not the campaign's
+    call, and no campaign card may present it as one (17 Oct 2026). */
+export const isDirectIncomingCall = (session: DialpadSession | null | undefined): boolean =>
+  Boolean(session) &&
+  String(session?.direction || '') === 'incoming' &&
+  !isCampaignCallSession(session) &&
+  !String((session as any)?.queueMetaData?.id || '').trim();
+
 /** The user part of a SIP contact: "sip:bvlquupkj4@bvlquupkj4.invalid;transport=ws" -> "bvlquupkj4". */
 export const sipContactUser = (sipContact: string | null | undefined): string => {
   const text = String(sipContact || '').trim().replace(/^<|>$/g, '').replace(/^sips?:/i, '');
