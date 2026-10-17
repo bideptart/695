@@ -41,7 +41,8 @@ const Coverage = () => {
       <label className="flex items-center gap-1">
         Occupancy % <Input type="number" className="h-9 w-20" value={occupancy} min={50} max={100} onChange={(e) => setOccupancy(e.target.value)} />
       </label>
-      <span className="text-gray-600">{timeZone}</span>
+      {/* The half hours are cut in the zone the schedules are written in; the server says which. */}
+      <span className="text-gray-600">{data.bucket_timezone || timeZone}</span>
     </div>
   );
 
@@ -50,7 +51,7 @@ const Coverage = () => {
       <div className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-4">
           {[
-            ['Scheduled people', String(data.scheduled_people ?? 0), `with a published day on ${dayLabel(date)}`],
+            ['Scheduled people', String(data.scheduled_people ?? 0), `on queue in a published day on ${dayLabel(date)}`],
             ['Peak need', String(summary.peakNeed), `people at the busiest half hour`],
             ['Short half-hours', String(summary.short), 'need above scheduled'],
             ['History used', `${data.weeks_used ?? 0} of 4`, 'same weekdays with campaign calls'],

@@ -2883,8 +2883,13 @@ export interface AgentDayParams {
   queue_uuid?: string;
   campaign_id?: string;
   allowances?: Record<string, number>;
+  /* Summary only: also a row for a scheduled person-day with no duty history
+     (adherence 0 % once the day has begun), so absences count. */
+  include_scheduled?: boolean;
+  /* Activity code id -> category, so adherence knows what each scheduled block expects. */
+  activity_categories?: Record<string, string>;
 }
-const agentDayCall = (route: { METHOD: string; URL: string }, data: AgentDayParams) =>
+const agentDayCall =(route: { METHOD: string; URL: string }, data: AgentDayParams) =>
   apiClient({ method: route.METHOD, url: route.URL, data });
 export const getAgentDaySummary = (data: AgentDayParams) => agentDayCall(routes.AGENT_DAY_SUMMARY, data);
 export const getAgentDayIntervals = (data: AgentDayParams) => agentDayCall(routes.AGENT_DAY_INTERVALS, data);

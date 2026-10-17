@@ -3,15 +3,18 @@ import { Loader2 } from 'lucide-react';
 import { ReportsPageLayout } from '../reports-content-layout';
 import { Input } from '@/components/ui/input';
 import { browserTimeZone, useAgentDay } from '@/hooks/use-agent-day';
+import { useBreakReasons } from '@/hooks/use-agent-duty';
 import { useUsersDirectory } from '@/hooks/use-users-directory';
 import { clockText } from '@/lib/agent-day';
 import { directoryName } from '@/lib/agent-day-rows';
-import { adherenceText, averageOf, shiftDate, todayIn } from '@/lib/workforce';
+import { adherenceRequest, adherenceText, averageOf, shiftDate, todayIn } from '@/lib/workforce';
 
 /* Reports › Adherence: the agent-day summary rows, read for their adherence
    figures. A day has a number only when a published schedule exists for it;
    the rest say "Needs schedules" rather than pretending. Exceptions are the
-   minutes where the schedule said one thing and the duty history another. */
+   minutes where the schedule said one thing and the duty history another.
+   A person scheduled on a day who never signed in has a row too (0 %), and
+   each activity code's category is sent so a block is judged by what it is. */
 
 const pct = (v: unknown) => (typeof v === 'number' ? `${v}%` : '—');
 
@@ -22,7 +25,8 @@ const Adherence = () => {
   const [to, setTo] = useState(today);
   const [open, setOpen] = useState<string>('');
   const { users } = useUsersDirectory();
-  const day = useAgentDay('summary', { date_from: from, date_to: to });
+  const { reasons } = useBreakReasons();
+  const day = useAgentDay('summary', adherenceRequest(from, to, reasons));
   const nameOf = useMemo(() => {
     const map = new Map<string, string>();
     users.forEach((u: any) => u?.uuid && map.set(u.uuid, directoryName(u)));
@@ -88,7 +92,7 @@ const Adherence = () => {
               {!day.isPending && rows.length === 0 && (
                 <tr>
                   <td className="px-3 py-6 text-gray-500" colSpan={7}>
-                    No duty history in these days.
+                    No duty history or published schedules in these days.
                   </td>
                 </tr>
               )}
@@ -99,7 +103,10 @@ const Adherence = () => {
                 return (
                   <>
                     <tr key={key} className="border-t">
-                      <td className="whitespace-nowrap px-3 py-2 font-medium">{nameOf(row)}</td>
+                      <td className="whitespace-nowrap px-3 py-2 font-medium">
+                        {nameOf(row)}
+                        {row.no_activity && <span className="ml-2 rounded bg-rose-50 px-1.5 py-0.5 text-xs font-normal text-rose-800">not signed in</span>}
+                      </td>
                       <td className="whitespace-nowrap px-3 py-2">{row.date}</td>
                       <td className="px-3 py-2 tabular-nums">{measuredRow ? clockText(row.scheduled_s) : '—'}</td>
                       <td className="px-3 py-2 tabular-nums">{measuredRow ? clockText(row.in_adherence_s) : '—'}</td>

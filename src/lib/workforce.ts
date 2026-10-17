@@ -123,8 +123,29 @@ export const scheduleKey = (userUuid: string, date: string) => `${userUuid}|${da
 export const adherenceText = (row: { adherence?: number | null; adherence_reason?: string }): string => {
   if (typeof row.adherence === 'number') return `${row.adherence}%`;
   const why = String(row.adherence_reason || '').trim();
-  return why && why !== 'needs schedules' ? why : 'Needs schedules';
+  /* The server says "not started yet" / "nothing scheduled" for a published day with nothing to judge. */
+  return why && why !== 'needs schedules' ? why.charAt(0).toUpperCase() + why.slice(1) : 'Needs schedules';
 };
+/** What the adherence report asks campaign-api for: every published day,
+    including a scheduled person who never signed in (`include_scheduled`),
+    and each activity code's category, which the server cannot read on its own
+    (codes live in company settings). A code the server is not told about is
+    judged by its own name there: lunch/break/meal = break, anything else =
+    away from the queue. */
+export const activityCategoriesOf = (reasons: BreakReason[]): Record<string, string> => {
+  const out: Record<string, string> = {};
+  reasons.forEach((r) => {
+    const id = String(r?.id || '').trim().toLowerCase();
+    if (/^[a-z0-9_-]{1,40}$/.test(id) && r?.category) out[id] = String(r.category);
+  });
+  return out;
+};
+export const adherenceRequest = (from: string, to: string, reasons: BreakReason[]) => ({
+  date_from: from,
+  date_to: to,
+  include_scheduled: true as const,
+  activity_categories: activityCategoriesOf(reasons),
+});
 export const averageOf = (values: Array<number | null | undefined>): number | null => {
   const nums = values.filter((v): v is number => typeof v === 'number');
   return nums.length ? Math.round(nums.reduce((a, b) => a + b, 0) / nums.length) : null;

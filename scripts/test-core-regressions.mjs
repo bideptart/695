@@ -341,6 +341,14 @@ try {
      the repository, like the pricing-page runner above. */
   run(process.execPath, [join(root, 'tests/retired-routes-test.cjs')]);
   /* ---- end of portal security ---------------------------------------------- */
+  /* Reports › Adherence: what the page asks campaign-api for (published days,
+     no-shows, activity-code categories) and how a reason reads. */
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/lib/workforce.ts', '--bundle', '--platform=node', '--format=cjs', '--log-level=warning',
+    '--alias:@=./src', `--outfile=${join(tests, 'workforce.build.cjs')}`,
+  ]);
+  copyFileSync(join(root, 'tests', 'workforce-adherence-test.cjs'), join(tests, 'workforce-adherence-test.cjs'));
+  run(process.execPath, [join(tests, 'workforce-adherence-test.cjs')]);
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);
