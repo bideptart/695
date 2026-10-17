@@ -23,6 +23,16 @@ import { Ear, MicIcon, UsersIcon } from 'lucide-react';
 import { CallPathCell, CallPathDialog } from '../call-path-cell';
 import { getMonitoringLiveCalls, isActiveMonitoringCall } from '../live-call-helpers';
 
+/* The event feed writes from.name "Unknown Contact" for an incoming call
+   whose name it did not know at ring time; the row's own contact_name is
+   the better answer when it has one. */
+const fromNameOf = (call: any) => {
+  const name = call?.from?.name;
+  if (name && name !== 'Unknown Contact') return name;
+  if (String(call?.direction || '').toLowerCase() === 'inbound' && call?.contact_name) return call.contact_name;
+  return name;
+};
+
 const STATE_TYPE_NAME = {
   answered: 'Connected',
   bridged: 'Connected',
@@ -32,6 +42,8 @@ const STATE_TYPE_NAME = {
   trying: 'Trying',
   started: 'Started',
   waiting: 'Waiting',
+  /* esl-manager sends "connecting" while the agent leg is being set up. */
+  connecting: 'Connecting',
 };
 
 type ConferenceMember = {
@@ -336,7 +348,7 @@ const AllCallMonitoring = () => {
               'AI'
             ) : (
               <div className="flex flex-col">
-                <div>{data?.from?.name}</div>
+                <div>{fromNameOf(data)}</div>
                 <div>{data?.from?.number}</div>
               </div>
             )}

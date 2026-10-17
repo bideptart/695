@@ -307,7 +307,7 @@ const useSampleRows = (users: any[], own: boolean, me: ReturnType<typeof useMe>)
           internal: null,
           missed: missed[ext] || 0,
           voicemail: voicemail[ext] || 0,
-          talk: (Number(st.time_on_calls_minutes) || 0) * 60,
+          talk: st.time_on_calls_raw != null && Number.isFinite(Number(st.time_on_calls_raw)) ? Number(st.time_on_calls_raw) : (Number(st.time_on_calls_minutes) || 0) * 60,
           smsSent: null,
           smsRecv: null,
         };

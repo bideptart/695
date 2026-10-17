@@ -14,6 +14,14 @@ import { Icon } from '@/assets/icons/icon';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { AgentBreaksTab, AgentDayTab } from './agent-day-tabs';
 
+/* "mm:ss" from the seconds the report returns (`*_raw`); whole minutes only
+   when an older backend sends no seconds. */
+const mmss = (rawSeconds: unknown, minutes: unknown) => {
+  const raw = Number(rawSeconds);
+  const total = Number.isFinite(raw) && rawSeconds !== null && rawSeconds !== undefined ? Math.max(0, Math.round(raw)) : Math.max(0, Number(minutes) || 0) * 60;
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+};
+
 const AgentReports = () => {
   const tableRef = useRef<any>(null);
   // const extensionObj: any = {};
@@ -58,7 +66,7 @@ const AgentReports = () => {
       accessorKey: 'first_name',
       cell: ({ row }: any) => {
         const data = row?.original;
-        return data?.first_name + ' ' + data?.last_name || '';
+        return [data?.first_name, data?.last_name].filter(Boolean).join(' ');
       },
     },
     {
@@ -91,7 +99,7 @@ const AgentReports = () => {
       accessorKey: 'stats',
       cell: ({ row }: any) => {
         const data = row?.original;
-        return data?.stats?.time_on_calls_minutes || 0;
+        return mmss(data?.stats?.time_on_calls_raw, data?.stats?.time_on_calls_minutes);
       },
     },
 
@@ -116,7 +124,7 @@ const AgentReports = () => {
       accessorKey: 'stats',
       cell: ({ row }: any) => {
         const data = row?.original;
-        return data?.stats?.time_on_incoming_calls_minutes || 0;
+        return mmss(data?.stats?.time_on_incoming_calls_raw, data?.stats?.time_on_incoming_calls_minutes);
       },
     },
   ];
@@ -195,6 +203,9 @@ const AgentReports = () => {
                     },
                   ]
                 : [],
+              /* The gateway's agent list reads `filters` (plural); `filter`
+                 stays for the tenant-side schema. */
+              filters: debouncedSearch ? [{ key: 'first_name', value: debouncedSearch }] : [],
             },
             emptyTablePlaceholder: 'No agent reports found',
             // descriptionEmptyTable: 'Start making or receiving calls to generate call logs.',

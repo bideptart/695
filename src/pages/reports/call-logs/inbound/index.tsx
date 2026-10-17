@@ -32,6 +32,8 @@ import TableManager from '@/components/custom/table-manager';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { useRecordingAccess } from '@/hooks/use-recording-access';
 import { formatCallWaitTime } from '@/hooks/use-call-stats';
+import { getUserNameByExtension } from '@/lib/extension-utility';
+import { useUsersDirectory } from '@/hooks/use-users-directory';
 
 const timeStringToSeconds = (value: string | null | undefined) => {
   const trimmedValue = String(value || '').trim();
@@ -198,6 +200,10 @@ const Inbound = () => {
     //   queueList = []
   ] = forwardActionTypeData;
 
+  /* The gateway adds from_/to_display_name to the call list but not to this
+     list (its rows sit one level deeper), so names come from the directory. */
+  const { users: extensionUsers = [] } = useUsersDirectory();
+  const nameOfExt = (ext: unknown) => (ext ? getUserNameByExtension(extensionUsers, String(ext), '') : '');
   const columns = [
     {
       header: 'Date',
@@ -244,7 +250,7 @@ const Inbound = () => {
               </span>
             ) : (
               <span className="flex flex-col">
-                {data?.from_display_name || 'Unknown'}
+                {data?.from_display_name || nameOfExt(data?.extension) || 'Unknown'}
                 <span className="flex items-center">
                   <Icon name="Grid" className="w-3 h-3 text-grey-500" />
                   <small className="italic">{`(${data?.extension || 'Unknown'})`}</small>
@@ -284,7 +290,7 @@ const Inbound = () => {
               //   <NumberWithFlag number={data?.destination_number} />
               // </span>
               <span className="flex flex-col">
-                {data?.to_display_name || 'Unknown'}
+                {data?.to_display_name || nameOfExt(data?.destination_number) || 'Unknown'}
                 <span className="flex items-center">
                   <Icon name="Grid" className="w-3 h-3 text-grey-500" />
                   <small className="italic">{`(${data?.destination_number || 'Unknown'})`}</small>

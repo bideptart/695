@@ -9,7 +9,7 @@ import {
   emptyServiceLevelCounts,
   serviceLevelOf,
 } from '@/lib/queue-series';
-import { serviceLevelTargetOf, type ServiceLevelTarget } from '@/lib/queue-service-target';
+import { queueKeyOf, serviceLevelTargetOf, type ServiceLevelTarget } from '@/lib/queue-service-target';
 import { callLogQueueListQuiet, callQueueCallbacksList, callQueueList, callReportAgentListQuiet, getUserList } from '@/services/api';
 import {
   getMonitoringCallTimestamp,
@@ -98,7 +98,7 @@ export const useLiveContactCentre = (
           .map((member: any) => String(member?.user_uuid || member?.uuid || member?.extension || ''))
           .filter(Boolean);
         return {
-          uuid: row?.uuid,
+          uuid: queueKeyOf(row),
           name: row?.name || 'Untitled queue',
           membersCount: members.length,
           memberKeys,

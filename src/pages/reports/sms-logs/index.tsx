@@ -6,6 +6,7 @@ import TableManager from '@/components/custom/table-manager';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { getSmsLogList } from '@/services/api';
+import { smsDateFilter, smsDirection, smsTime } from '@/pages/analytics/data/sms-figures';
 import NumberWithFlag from '@/components/custom/number-with-flag';
 import { convertDateFormateApis, handleAlert } from '@/lib/utils';
 import { downloadCSV } from '@/pages/admin-settings/billing/invoice/constants';
@@ -181,12 +182,12 @@ const SMSLogs = () => {
         const data = row?.original;
         return (
           <span className="flex gap-2 items-center">
-            {data?.messages?.[0]?.metaData?.direction === 'Outbound' ? (
+            {smsDirection(data) === 'out' ? (
               <Icon name="SMSOutgoing" />
             ) : (
               <Icon name="SMSIncoming" />
             )}
-            {convertDateFormateApis(data?.messages?.[0]?.metaData?.timestamp, 'MMM DD, hh:mm A')}
+            {convertDateFormateApis(smsTime(data), 'MMM DD, hh:mm A')}
           </span>
         );
       },
@@ -310,9 +311,15 @@ const SMSLogs = () => {
             columns,
             search: cleanPhoneNumberSearch(search),
             extraParams: {
-              filter: filters.map((f: any) =>
-                f.key === 'search' ? { ...f, value: cleanPhoneNumberSearch(f.value) } : f,
-              ),
+              filter: [
+                ...filters.map((f: any) =>
+                  f.key === 'search' ? { ...f, value: cleanPhoneNumberSearch(f.value) } : f,
+                ),
+                /* The list keeps to the chosen dates only through a 'date' filter. */
+                ...(filters.some((f: any) => f?.key === 'date')
+                  ? []
+                  : smsDateFilter(dropdownVal?.value?.from, dropdownVal?.value?.to)),
+              ],
               filter_date: {
                 from: dropdownVal?.value?.from,
                 to: dropdownVal?.value?.to,

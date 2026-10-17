@@ -26,25 +26,31 @@ type QualityRow = {
 const unwrap = (response: any) => response?.data?.data?.result ?? response?.data?.result ?? {};
 const yesNo = (value: boolean | null | undefined) => value == null ? '—' : value ? 'Yes' : 'No';
 const percent = (value: unknown) => Number.isFinite(Number(value)) ? `${Math.round(Number(value))}%` : '—';
+/* evaluated_at comes back as an ISO string; a null confidence is unknown, not 0%. */
+const when = (value: unknown) => {
+  const d = value ? new Date(String(value)) : null;
+  return d && !Number.isNaN(d.getTime()) ? d.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
+};
+const conf = (value: unknown) => (value === null || value === undefined || value === '' ? '—' : percent(Number(value) * 100));
 const score = (value: unknown) => Number.isFinite(Number(value)) ? `${Number(value).toFixed(1)} / 4` : '—';
 
 const columnsFor = (reportId: string): { head: string[]; cells: (row: QualityRow) => (string | number)[] } => {
-  const common = (row: QualityRow) => [row.occurred_at || '—', row.call_uuid || '—', row.agent_name || 'Unassigned'];
+  const common = (row: QualityRow) => [when(row.occurred_at), row.call_uuid || '—', row.agent_name || 'Unassigned'];
   if (reportId === 'ai-sentiment-csat') return {
     head: ['Evaluated', 'Interaction', 'Agent', 'Sentiment', 'Predicted CSAT', 'Confidence'],
-    cells: (row) => [...common(row), row.sentiment || '—', score(row.predicted_csat), percent((row.confidence || 0) * 100)],
+    cells: (row) => [...common(row), row.sentiment || '—', score(row.predicted_csat), conf(row.confidence)],
   };
   if (reportId === 'ai-escalation-risk') return {
     head: ['Evaluated', 'Interaction', 'Agent', 'Escalation needed', 'Issue resolved', 'Confidence'],
-    cells: (row) => [...common(row), yesNo(row.escalation_needed), yesNo(row.issue_resolved), percent((row.confidence || 0) * 100)],
+    cells: (row) => [...common(row), yesNo(row.escalation_needed), yesNo(row.issue_resolved), conf(row.confidence)],
   };
   if (reportId === 'ai-policy-consistency') return {
     head: ['Evaluated', 'Interaction', 'Agent', 'Evidenced policy followed', 'Factually consistent', 'Confidence'],
-    cells: (row) => [...common(row), yesNo(row.policy_adherence), yesNo(row.factual_consistency), percent((row.confidence || 0) * 100)],
+    cells: (row) => [...common(row), yesNo(row.policy_adherence), yesNo(row.factual_consistency), conf(row.confidence)],
   };
   if (reportId === 'ai-interaction-tags') return {
     head: ['Evaluated', 'Interaction', 'Agent', 'AI tags', 'Sentiment', 'Confidence'],
-    cells: (row) => [...common(row), (row.tags || []).join(', ') || '—', row.sentiment || '—', percent((row.confidence || 0) * 100)],
+    cells: (row) => [...common(row), (row.tags || []).join(', ') || '—', row.sentiment || '—', conf(row.confidence)],
   };
   return {
     head: ['Evaluated', 'Interaction', 'Agent', 'Resolved', 'Evidenced policy', 'Consistent', 'Escalation', 'Sentiment', 'Predicted CSAT'],

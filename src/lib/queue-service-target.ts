@@ -88,11 +88,21 @@ export const serviceLevelTargetOf = (rowOrSettings: any): ServiceLevelTarget => 
   };
 };
 
+/**
+ * A queue's key. The queue list (campaign-api queue/list) returns the Mongo
+ * `_id` and no `uuid`; call_history.forward_value, callbacks' queue_uuid and
+ * the live feed all carry that same _id string.
+ */
+export const queueKeyOf = (row: any): string | undefined => {
+  const key = row?.uuid ?? (row?._id != null ? String(row._id) : undefined);
+  return key === undefined || key === null || key === '' ? undefined : String(key);
+};
+
 /** Every queue's target, keyed by queue uuid, from a queue-list response. */
 export const serviceLevelTargetsByUuid = (queueRows: any[]): Record<string, ServiceLevelTarget> => {
   const map: Record<string, ServiceLevelTarget> = {};
   (Array.isArray(queueRows) ? queueRows : []).forEach((row) => {
-    const uuid = String(row?.uuid || '').trim();
+    const uuid = String(queueKeyOf(row) || '').trim();
     if (uuid) map[uuid] = serviceLevelTargetOf(row);
   });
   return map;

@@ -7,6 +7,8 @@ export const STATE_TYPE_NAME = {
   trying: 'Trying',
   started: 'Started',
   waiting: 'Waiting',
+  /* esl-manager sends "connecting" while the agent leg is being set up. */
+  connecting: 'Connecting',
 };
 
 export const DIRECTION_NAME = {

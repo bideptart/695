@@ -234,7 +234,8 @@ const QueuesActivityTab = ({
       const perf = extension ? perfByExtension.get(extension) : undefined;
       if (perf) perfByExtension.delete(extension);
       return {
-        name: member?.name || 'Unknown',
+        /* Members saved by older forms carry first/last name or a label, not `name`. */
+        name: member?.name || [member?.first_name, member?.last_name].filter(Boolean).join(' ') || member?.label || 'Unknown',
         extension: extension || '—',
         status: getMemberStatus(member, usersOnlineStatus, activeQueueCalls),
         handled: perf?.handled ?? 0,

@@ -38,15 +38,26 @@ const useFlowRows = (selectedRange: { from: string; to: string }) => {
     }),
   });
   if (!flows.data || !calls.data) return null;
+  /* A call names its flow by uuid (forward_value); forward_name is cut to 25
+     characters at ingest, so the name is only the fallback for calls whose
+     uuid matches no flow. */
+  const flowIds = new Set((flows.data.rows as any[]).map((f) => String(f?.uuid || '')).filter(Boolean));
   const entries: Record<string, number> = {};
+  const byId: Record<string, number> = {};
   const ivrCalls = (calls.data.rows as any[]).filter((c) => String(c?.forward_type || '').toUpperCase() === 'IVR');
   ivrCalls.forEach((c) => {
+    const id = String(c?.forward_value || '');
+    if (id && flowIds.has(id)) {
+      byId[id] = (byId[id] || 0) + 1;
+      return;
+    }
     const name = String(c?.forward_name || '').trim();
     if (name) entries[name] = (entries[name] || 0) + 1;
   });
   const rows = (flows.data.rows as any[]).map((f) => {
     const name = String(f?.name || '').trim();
-    return [name, String(f?.extension ?? ''), siteOf(f?.site), entries[name] ?? 0] as [string, string, string, number];
+    const n = (byId[String(f?.uuid || '')] ?? 0) + (entries[name] ?? 0);
+    return [name, String(f?.extension ?? ''), siteOf(f?.site), n] as [string, string, string, number];
   });
   return {
     rows,

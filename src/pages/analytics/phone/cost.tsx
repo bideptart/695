@@ -5,6 +5,7 @@ import { callTalkSeconds } from '@/hooks/use-call-stats';
 import { formatMoney } from '@/lib/billing-money';
 import { costSummary } from '@/pages/performance/reports/builders';
 import { getSmsLogList } from '@/services/api';
+import { smsDateFilter, smsTime } from '../data/sms-figures';
 import { callsCostReport } from '@/services/api/analytics-api';
 import { useAnalyticsCapabilities } from '../capabilities';
 import { StackBars } from '../kit/charts';
@@ -126,6 +127,7 @@ const SampleCostView = () => {
         page: 1,
         limit: SMS_LIMIT,
         filter_date: { from: range.value.from, to: range.value.to, timezone: range.value.timezone },
+        filter: smsDateFilter(range.value.from, range.value.to),
       }),
     select: (res: any) => {
       const r = res?.data?.data?.result || {};
@@ -150,7 +152,7 @@ const SampleCostView = () => {
     (sms.data?.rows || []).forEach((r) => {
       const c = Number(r?.messageCost) || 0;
       smsCharge += c;
-      bump(dayOf(r?.messages?.[0]?.metaData?.timestamp), 'sms', c);
+      bump(dayOf(smsTime(r)), 'sms', c);
     });
     return {
       smsCharge,

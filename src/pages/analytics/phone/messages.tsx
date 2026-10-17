@@ -10,7 +10,7 @@ import { useAnalyticsRange } from '../kit/range';
 import { EmptyState, FilterBar, Kpis, PageHead, Panel, Who } from '../kit/ui';
 import { LoadingNote, SampleOf, daysIn, dayLabel, dayOf } from '../data/phone-data';
 import { useExportRows } from '../kit/head-actions';
-import { smsDirection, smsFailed } from '../data/sms-figures';
+import { smsDateFilter, smsDirection, smsFailed, smsTime } from '../data/sms-figures';
 
 const SMS_LIMIT = 1000;
 const FAX_PAGE = 200;
@@ -25,6 +25,7 @@ const useSmsSample = () => {
         page: 1,
         limit: SMS_LIMIT,
         filter_date: { from: range.value.from, to: range.value.to, timezone: range.value.timezone },
+        filter: smsDateFilter(range.value.from, range.value.to),
       }),
     select: (res: any) => {
       const result = res?.data?.data?.result || {};
@@ -88,7 +89,7 @@ const PhoneMessagesPage = () => {
     let failed = 0;
     rows.forEach((r) => {
       const dir = smsDirection(r);
-      const key = dayOf(r?.messages?.[0]?.metaData?.timestamp);
+      const key = dayOf(smsTime(r));
       const d = perDay.get(key) || { sent: 0, recv: 0 };
       if (dir === 'out') {
         sent += 1;
