@@ -50,17 +50,26 @@ const ServerQualityView = () => {
   );
   if (isPending) return <LoadingNote />;
   if (isError || !data) return <ReportFailed />;
-  if (!data.measured) return <EmptyState title="No measured calls in this range">Quality is measured on answered calls with media.</EmptyState>;
+  const kpis = (
+    <Kpis
+      items={[
+        { label: 'Average MOS', value: mos2(data.avg_mos), sub: `${GOOD_MOS.toFixed(1)} or more is good`, tone: data.avg_mos != null && data.avg_mos < GOOD_MOS ? 'warn' : '' },
+        { label: 'Poor calls', value: fmtP(pct(data.poor, data.measured), 1), sub: `MOS below ${POOR.toFixed(1)}` },
+        { label: 'Dropped calls', value: fmtN(data.dropped), sub: 'ended by the network' },
+        { label: 'Calls measured', value: fmtN(data.measured) },
+      ]}
+    />
+  );
+  if (!data.measured)
+    return (
+      <>
+        {kpis}
+        <EmptyState title="No measured calls in this range">Quality is measured on answered calls with media.</EmptyState>
+      </>
+    );
   return (
     <>
-      <Kpis
-        items={[
-          { label: 'Average MOS', value: mos2(data.avg_mos), sub: `${GOOD_MOS.toFixed(1)} or more is good`, tone: data.avg_mos != null && data.avg_mos < GOOD_MOS ? 'warn' : '' },
-          { label: 'Poor calls', value: fmtP(pct(data.poor, data.measured), 1), sub: `MOS below ${POOR.toFixed(1)}` },
-          { label: 'Dropped calls', value: fmtN(data.dropped), sub: 'ended by the network' },
-          { label: 'Calls measured', value: fmtN(data.measured) },
-        ]}
-      />
+      {kpis}
       <div className="ab-cols2">
         <Panel title="Calls by quality">
           <HBars items={(data.bands || []).map((b) => ({ label: b.band, value: b.count }))} />
@@ -205,22 +214,28 @@ const SampleQualityView = () => {
   );
 
   if (s.isPending) return <LoadingNote />;
+  const kpis = (
+    <Kpis
+      items={[
+        { label: 'Average MOS', value: mos2(q.avg), sub: `${GOOD_MOS.toFixed(1)} or more is good`, tone: q.avg != null && q.avg < GOOD_MOS ? 'warn' : '' },
+        { label: 'Poor calls', value: fmtP(pct(q.poor, q.count), 1), sub: `MOS below ${POOR.toFixed(1)}` },
+        { label: 'Calls measured', value: fmtN(q.count), sub: `of ${fmtN(s.shown)} read` },
+      ]}
+    />
+  );
   if (!q.count) {
     return (
-      <EmptyState title="No measured calls in this range">
-        {s.rows.length ? 'None of the latest calls carry a quality score.' : 'There are no calls in this range.'}
-      </EmptyState>
+      <>
+        {kpis}
+        <EmptyState title="No measured calls in this range">
+          {s.rows.length ? 'None of the latest calls carry a quality score.' : 'There are no calls in this range.'}
+        </EmptyState>
+      </>
     );
   }
   return (
     <>
-      <Kpis
-        items={[
-          { label: 'Average MOS', value: mos2(q.avg), sub: `${GOOD_MOS.toFixed(1)} or more is good`, tone: q.avg != null && q.avg < GOOD_MOS ? 'warn' : '' },
-          { label: 'Poor calls', value: fmtP(pct(q.poor, q.count), 1), sub: `MOS below ${POOR.toFixed(1)}` },
-          { label: 'Calls measured', value: fmtN(q.count), sub: `of ${fmtN(s.shown)} read` },
-        ]}
-      />
+      {kpis}
       {s.sampled ? (
         <p className="ab-small" style={{ margin: 0 }}>
           <SampleOf shown={s.shown} total={s.total} />

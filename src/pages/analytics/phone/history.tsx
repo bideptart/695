@@ -3,7 +3,8 @@ import { useCompanyFeatures } from '@/hooks/rbac';
 import { passesFeatureGate } from '@/lib/feature-gate';
 import { useAnalyticsAccess } from '../access';
 import { TabBar } from '../kit/ui';
-import { ReportTabsSlot } from '@/pages/reports/reports-content-layout';
+import { ReportRangeSink, ReportTabsSlot, ReportTopSlot } from '@/pages/reports/reports-content-layout';
+import { HistoryKpis, defaultReportRange, useCallHistoryStats, useReportRangeState } from './record-kpis';
 import { useSearchParams } from 'react-router-dom';
 import CallHistory from '@/pages/reports/call-logs/call-history';
 import Inbound from '@/pages/reports/call-logs/inbound';
@@ -16,7 +17,13 @@ const TABS = ['all', 'in', 'out', 'missed', 'internal', 'voicemail'] as const;
 
 /* Every call, cut by direction. Each tab is today's working screen and draws
    its own title bar (ReportsPageLayout); the tab row is handed to that bar so
-   it sits under the title. */
+   it sits under the title. The tabs carry the call list's own counts for the
+   dates the screen shows, as the prototype's do. Received, Missed and All draw
+   their own count cards; the other tabs get the same totals as a KPI row. */
+
+/* Tabs whose screen has no count cards of its own. Internal is left out: its
+   list has no dates and the call totals do not count internal calls. */
+const KPI_TABS = new Set(['out', 'voicemail', 'rec']);
 const PhoneHistoryPage = () => {
   const { features, companyFeatures, IS_ADMIN } = useCompanyFeatures();
   const { isAgent } = useAnalyticsAccess();
@@ -30,14 +37,20 @@ const PhoneHistoryPage = () => {
     [features, companyFeatures, IS_ADMIN],
   );
   const rec = params.get('rec') === '1' && canListen;
+  const [range, takeRange, setRange] = useReportRangeState();
+  const stats = useCallHistoryStats(range);
+  const count = (key: string) => {
+    const v = stats.data?.[key];
+    return v === undefined || v === null ? undefined : Number(v) || 0;
+  };
 
-  const tabs: { key: string; label: string }[] = [
-    { key: 'all', label: isAgent ? 'All my calls' : 'All calls' },
-    { key: 'in', label: 'Received' },
-    { key: 'out', label: 'Made' },
-    { key: 'missed', label: 'Missed' },
+  const tabs: { key: string; label: string; count?: number }[] = [
+    { key: 'all', label: isAgent ? 'All my calls' : 'All calls', count: count('total_calls') },
+    { key: 'in', label: 'Received', count: count('inbound_calls') },
+    { key: 'out', label: 'Made', count: count('outbound_calls') },
+    { key: 'missed', label: 'Missed', count: count('missed_calls') },
     { key: 'internal', label: 'Internal' },
-    { key: 'voicemail', label: 'Voicemail' },
+    { key: 'voicemail', label: 'Voicemail', count: count('voicemail') },
   ];
   if (canListen) tabs.push({ key: 'rec', label: 'Recordings' });
 
@@ -49,6 +62,8 @@ const PhoneHistoryPage = () => {
     if (key === 'rec') p.set('rec', '1');
     else if (key !== 'all') p.set('tab', key);
     setParams(p, { replace: true });
+    /* Each tab's screen opens on its own default dates and says so. */
+    setRange(defaultReportRange());
   };
 
   let body;
@@ -84,9 +99,15 @@ const PhoneHistoryPage = () => {
   }
 
   return (
-    <ReportTabsSlot.Provider value={<TabBar tabs={tabs} value={current} onChange={choose} />}>
-      {body}
-    </ReportTabsSlot.Provider>
+    <ReportRangeSink.Provider value={takeRange}>
+      <ReportTabsSlot.Provider value={<TabBar tabs={tabs} value={current} onChange={choose} />}>
+        <ReportTopSlot.Provider
+          value={KPI_TABS.has(current) ? <HistoryKpis stats={stats.data} isPending={stats.isPending} isError={stats.isError} /> : null}
+        >
+          {body}
+        </ReportTopSlot.Provider>
+      </ReportTabsSlot.Provider>
+    </ReportRangeSink.Provider>
   );
 };
 
