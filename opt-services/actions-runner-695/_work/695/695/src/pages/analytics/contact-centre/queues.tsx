@@ -8,6 +8,7 @@ import { useAnalyticsRange } from '../kit/range';
 import { useQueueSeries } from '@/hooks/use-queue-series';
 import { useExportRows } from '../kit/head-actions';
 import { viewPath } from './view-links';
+import QueueSummary from './queue-summary';
 
 const LIVE_PATH = '/analytics/contact-centre/queues-live';
 
@@ -86,6 +87,7 @@ const QueuesReport = ({ range }: { range: ReturnType<typeof useAnalyticsRange> }
     <div className="ab-page">
       <PageHead saveView title="Queues" sub="Service level by hour or day, counted on the server over every call in the range" />
       <FilterBar interval={false} />
+      <QueueSummary series={series} />
       <QueueSeriesReport selectedRange={range.value} />
     </div>
   );

@@ -332,6 +332,7 @@ const UsageBody = ({
   isError,
   note,
   departments,
+  tabBar,
 }: {
   tab: (typeof TABS)[number];
   rows: UsageRow[];
@@ -340,6 +341,8 @@ const UsageBody = ({
   isError: boolean;
   note?: ReactNode;
   departments: any[];
+  /** The People / Groups tabs: under the KPI row, as in the prototype. */
+  tabBar?: ReactNode;
 }) => {
   useExportRows(
     own ? 'my-usage' : 'people-usage',
@@ -348,17 +351,34 @@ const UsageBody = ({
       ? null
       : rows.map((r) => [r.name, r.extension, r.in, r.out, r.internal ?? '', r.missed ?? '', Math.round(r.talk), r.voicemail ?? '', r.smsSent ?? '', r.smsRecv ?? '']),
   );
-  if (isPending) return <LoadingNote />;
-  if (isError) return <ReportFailed />;
+  if (isPending)
+    return (
+      <>
+        {tabBar}
+        <LoadingNote />
+      </>
+    );
+  if (isError)
+    return (
+      <>
+        {tabBar}
+        <ReportFailed />
+      </>
+    );
   if (!rows.length)
     return (
-      <EmptyState title={own ? 'No calls of yours in this range' : 'No people to show'}>
-        {own ? 'Pick a longer range to see your usage.' : 'There is nobody with an extension in your scope yet.'}
-      </EmptyState>
+      <>
+        <UsageKpis rows={rows} own={own} />
+        {tabBar}
+        <EmptyState title={own ? 'No calls of yours in this range' : 'No people to show'}>
+          {own ? 'Pick a longer range to see your usage.' : 'There is nobody with an extension in your scope yet.'}
+        </EmptyState>
+      </>
     );
   return (
     <>
       <UsageKpis rows={rows} own={own} />
+      {tabBar}
       {tab === 'groups' ? (
         <GroupsView rows={rows} departments={departments} />
       ) : (
@@ -370,12 +390,12 @@ const UsageBody = ({
   );
 };
 
-const ServerUsage = (props: { tab: (typeof TABS)[number]; users: any[]; own: boolean; me: ReturnType<typeof useMe>; departments: any[] }) => {
+const ServerUsage = (props: { tab: (typeof TABS)[number]; users: any[]; own: boolean; me: ReturnType<typeof useMe>; departments: any[]; tabBar?: ReactNode }) => {
   const r = useServerRows(props.users, props.own, props.me);
-  return <UsageBody {...r} tab={props.tab} own={props.own} departments={props.departments} />;
+  return <UsageBody {...r} tab={props.tab} own={props.own} departments={props.departments} tabBar={props.tabBar} />;
 };
 
-const SampleUsage = (props: { tab: (typeof TABS)[number]; users: any[]; own: boolean; me: ReturnType<typeof useMe>; departments: any[] }) => {
+const SampleUsage = (props: { tab: (typeof TABS)[number]; users: any[]; own: boolean; me: ReturnType<typeof useMe>; departments: any[]; tabBar?: ReactNode }) => {
   const r = useSampleRows(props.users, props.own, props.me);
   const note = (
     <>
@@ -383,7 +403,7 @@ const SampleUsage = (props: { tab: (typeof TABS)[number]; users: any[]; own: boo
       {r.cappedPeople ? <span className="ab-sample">First {MAX_PEOPLE} of {r.cappedPeople} people</span> : null}
     </>
   );
-  return <UsageBody {...r} tab={props.tab} own={props.own} departments={props.departments} note={note} />;
+  return <UsageBody {...r} tab={props.tab} own={props.own} departments={props.departments} note={note} tabBar={props.tabBar} />;
 };
 
 const PhonePeoplePage = () => {
@@ -395,6 +415,17 @@ const PhonePeoplePage = () => {
   const wantGroups = !isAgent && tab === 'groups';
   const { data: departments = [] } = useDepartments(wantGroups);
   const current = isAgent ? 'people' : tab;
+  /* Prototype order: range, KPI row, then the People / Groups tabs. */
+  const tabBar = isAgent ? null : (
+    <TabBar
+      tabs={[
+        { key: 'people', label: 'People' },
+        { key: 'groups', label: 'Groups' },
+      ]}
+      value={current}
+      onChange={setTab}
+    />
+  );
 
   return (
     <div className="ab-page">
@@ -407,22 +438,12 @@ const PhonePeoplePage = () => {
         }
       />
       <FilterBar interval={false} />
-      {isAgent ? null : (
-        <TabBar
-          tabs={[
-            { key: 'people', label: 'People' },
-            { key: 'groups', label: 'Groups' },
-          ]}
-          value={current}
-          onChange={setTab}
-        />
-      )}
       {!caps.ready ? (
         <LoadingNote />
       ) : caps.has('calls-users') ? (
-        <ServerUsage tab={current} users={users} own={isAgent} me={me} departments={departments} />
+        <ServerUsage tab={current} users={users} own={isAgent} me={me} departments={departments} tabBar={tabBar} />
       ) : (
-        <SampleUsage tab={current} users={users} own={isAgent} me={me} departments={departments} />
+        <SampleUsage tab={current} users={users} own={isAgent} me={me} departments={departments} tabBar={tabBar} />
       )}
     </div>
   );

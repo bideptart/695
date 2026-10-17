@@ -5,15 +5,19 @@ import TimeOff from '@/pages/reports/workforce/time-off';
 import { ReportTabsSlot } from '@/pages/reports/reports-content-layout';
 import { TabBar } from '../kit/ui';
 import { useTab } from '../kit/range';
+import TimeOffSummary from './time-off-summary';
+import SchedulesSummary from './schedules-summary';
 
 const TABS = ['adherence', 'coverage', 'schedules', 'time-off'] as const;
 
-/* Each report draws its own header and filters, so only the tabs are added. */
+/* Each report draws its own header and filters, so only the tabs are added,
+   with a headline row for the two tabs that have none of their own. */
 const CcWorkforcePage = () => {
   const [tab, setTab] = useTab(TABS, 'adherence');
   return (
     <ReportTabsSlot.Provider
       value={
+      <>
       <TabBar
         tabs={[
           { key: 'adherence', label: 'Adherence' },
@@ -24,6 +28,9 @@ const CcWorkforcePage = () => {
         value={tab}
         onChange={setTab}
       />
+      {tab === 'schedules' ? <SchedulesSummary /> : null}
+      {tab === 'time-off' ? <TimeOffSummary /> : null}
+      </>
       }
     >
       {tab === 'adherence' ? <Adherence /> : null}

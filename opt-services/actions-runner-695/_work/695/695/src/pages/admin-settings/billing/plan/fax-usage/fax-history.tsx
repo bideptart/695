@@ -25,6 +25,7 @@ import {
   type LedgerStatus,
   type LedgerTone,
 } from '@/lib/fax-ledger';
+import { usePublishReportRange } from '@/pages/reports/report-range';
 
 /* Billing ▸ Licences & resources ▸ Fax ▸ History.
  *
@@ -70,6 +71,8 @@ const FaxHistory = ({ lines }: { lines: FaxUsageLine[] }) => {
   const mayBuyNumbers = Boolean(features?.plan_features?.virtual_numbers?.action?.buy);
 
   const [filters, setFilters] = useState<LedgerFilters>(() => defaultLedgerFilters());
+  /* Analytics draws the figures for these days above the list. */
+  usePublishReportRange(ledgerRangeProblem(filters) ? null : { from: filters.from, to: filters.to });
   const [page, setPage] = useState(1);
   const [download, setDownload] = useState<{ busy: boolean; note: string | null; failed: boolean }>({
     busy: false,

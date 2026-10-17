@@ -143,6 +143,8 @@ export interface KnowledgeRow {
   failed: number;
   faqs: number | null;
   sampleOnly: boolean;
+  /** Names of the documents on the first page (newest first). */
+  names: { name: string; status: string }[];
 }
 
 const MAX_ASSISTANTS = 20;
@@ -175,6 +177,7 @@ export const useCaptainKnowledge = (assistants: CaptainAssistant[]) =>
             failed: count('failed'),
             faqs: f.ok ? totalOf(f.json, f.rows.length) : null,
             sampleOnly: d.ok && totalOf(d.json, d.rows.length) > d.rows.length,
+            names: d.rows.map((x) => ({ name: String(x?.name || x?.source_url || 'Document'), status: String(x?.status || '') })),
           };
         }),
       );
@@ -232,21 +235,28 @@ export type CaptainCapability = 'captain-reports' | 'captain-knowledge' | 'capta
  * report reads as off, so the pages keep their honest fallbacks.
  */
 export const useCaptainCapabilities = () => {
-  const { data, isFetched } = useQuery({
+  /* A failure is never cached as "no reports": the call is retried, asked again
+     when the page is opened or the window regains focus, and while it is still
+     being asked the pages show "Loading", not the fallback. (It used to swallow
+     the error and keep `{}` for five minutes, so one blip - or the 404 from
+     before the server kit was installed - read as "not installed" until the
+     tab was reloaded.) A successful answer is kept for five minutes. */
+  const { data, isFetched, isError, isFetching, refetch } = useQuery({
     queryKey: ['captainReportCapabilities'],
     staleTime: 5 * 60 * 1000,
-    retry: false,
-    queryFn: async () => {
-      try {
-        return await captainCapabilities();
-      } catch {
-        return {} as Record<string, unknown>;
-      }
-    },
+    retry: 2,
+    retryDelay: (attempt) => Math.min(800 * 2 ** attempt, 4000),
+    refetchOnMount: (query) => (query.state.status === 'error' ? 'always' : true),
+    refetchOnWindowFocus: (query) => query.state.status === 'error',
+    queryFn: () => captainCapabilities(),
   });
-  const map = data || {};
+  const map = (isError ? null : data) || {};
   return {
-    ready: isFetched,
+    /** True once captain-api answered, or failed after its retries. */
+    ready: isFetched && !(isError && isFetching),
+    /** captain-api did not answer the capability question (after retries). */
+    failed: isError && !isFetching,
+    retry: () => void refetch(),
     has: (key: CaptainCapability) => map[key] === true,
     /** When the server began counting the logged reports (knowledge, tools, Copilot). */
     installedAt: typeof map.installed_at === 'string' ? (map.installed_at as string) : null,
@@ -271,16 +281,59 @@ export const useCaptainReport = <T,>(
     queryKey: ['analyticsCaptainReport', name, body],
     enabled: on,
     staleTime: 60 * 1000,
-    retry: false,
+    retry: 1,
     queryFn: async () => {
       const json = await captainReport(name, body);
       return (json?.data ?? json) as T;
     },
   });
-  return { on, ready: caps.ready, installedAt: caps.installedAt, data: q.data as T | undefined, isPending: on && q.isPending, isError: q.isError };
+  return {
+    on,
+    ready: caps.ready,
+    /** captain-api could not be asked which reports it has; the page shows its fallback with a retry. */
+    capsFailed: caps.failed,
+    retryCaps: caps.retry,
+    installedAt: caps.installedAt,
+    /** The range the figures are for, in words ("Today", "Last 7 Days"), for every tile. */
+    rangeLabel: range.label,
+    data: q.data as T | undefined,
+    isPending: on && q.isPending,
+    isError: q.isError,
+    refetch: () => void q.refetch(),
+  };
 };
 
 export const Loading = () => <div className="ab-empty-note">Loading…</div>;
+
+/** captain-api did not answer which reports it has: say so, offer a retry, then show what Captain lists. */
+export const ReportUnreachable = ({ onRetry }: { onRetry: () => void }) => (
+  <div className="cap-unreachable" role="status">
+    <span>The Captain report did not answer, so this page shows only what Captain lists.</span>
+    <button type="button" className="ab-btn sm" onClick={onRetry}>
+      Try again
+    </button>
+  </div>
+);
+
+/** Submissions per kind (lead / form) in the range, read from each list's own total. */
+export const useCaptainLeadKinds = (enabled: boolean) => {
+  const range = useAnalyticsRange();
+  const { from, to } = range.value;
+  return useQuery({
+    queryKey: ['analyticsCaptainLeadKinds', from, to],
+    enabled,
+    staleTime: 60 * 1000,
+    retry: 1,
+    queryFn: async () => {
+      const count = async (kind: string) => {
+        const json = await getJson(`/template_submissions?kind=${kind}&from_date=${from}&to_date=${to}&page=1`);
+        return totalOf(json, listOf(json).length);
+      };
+      const [lead, form] = await Promise.all([count('lead'), count('form')]);
+      return { lead, form };
+    },
+  });
+};
 
 export const ReportMissing = ({ title, children }: { title: string; children?: ReactNode }) => (
   <EmptyState title={title} icon="alert">

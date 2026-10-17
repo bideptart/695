@@ -1,1 +1,0 @@
-const e="/analytics/contact-centre",s={agents:`${e}/agents-live`,"queues-activity":`${e}/queues-live`,"live-interactions":`${e}/monitoring`,callbacks:`${e}/callbacks`,reports:"/analytics/library","queues-performance":`${e}/queues`,dashboards:null},t=a=>s[a]??null;export{t as v};

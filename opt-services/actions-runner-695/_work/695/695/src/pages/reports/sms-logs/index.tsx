@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ReportsPageLayout } from '../reports-content-layout';
+import { ReportsPageLayout, usePublishReportRange } from '../reports-content-layout';
 import { FilterIcon, SearchLine } from '@/assets/icons';
 import { Icon } from '@/assets/icons/icon';
 import TableManager from '@/components/custom/table-manager';
@@ -78,6 +78,8 @@ const SMSLogs = () => {
   const [isFilter, setIsFiltered] = useState(false);
   const [filters, setFilters] = useState<{ key: string; value: string }[]>([]);
   const [dropdownVal, setDropdownVal] = useState(dropdownCallInitialVal);
+  /* Analytics draws this range's figures above the table. */
+  usePublishReportRange(dropdownVal?.value);
   const filterRef = useRef<any>(null);
   const [isLoading, setIsLoading] = useState(false);
 

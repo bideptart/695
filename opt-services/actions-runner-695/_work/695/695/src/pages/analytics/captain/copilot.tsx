@@ -3,9 +3,10 @@ import { useUsersDirectory } from '@/hooks/use-users-directory';
 import { useAnalyticsAccess } from '../access';
 import { StackBars } from '../kit/charts';
 import { fmtN, fmtP, pct } from '../kit/format';
-import { EmptyState, FilterBar, Kpis, PageHead, Panel } from '../kit/ui';
+import { EmptyState, FilterBar, Kpis, Meter, PageHead, Panel } from '../kit/ui';
 import { usePeopleNames } from '../data/phone-data';
-import { Loading, SettingsLink, sinceLabel, useCaptainReport } from '../data/captain-data';
+import { Loading, ReportUnreachable, SettingsLink, sinceLabel, useCaptainReport } from '../data/captain-data';
+import { Foot, dayRows, ranged, sparkOf } from './parts';
 
 interface ActionRow {
   action: string;
@@ -49,7 +50,6 @@ const ACTION: Record<string, string> = {
   suggest_replies: 'Suggested replies (Messenger)',
   chat_ask: 'Ask Copilot (Messenger)',
 };
-const ORDER = ['suggest_reply', 'summary', 'ask', 'recap', 'chat'];
 
 const AiCopilotPage = () => {
   const { reach } = useAnalyticsAccess();
@@ -62,6 +62,8 @@ const AiCopilotPage = () => {
   let body;
   if (!report.ready || report.isPending) {
     body = <Loading />;
+  } else if (!report.on && report.capsFailed) {
+    body = <ReportUnreachable onRetry={report.retryCaps} />;
   } else if (!report.on) {
     body = (
       <EmptyState title="Copilot use is not counted yet" icon="brain">
@@ -76,27 +78,80 @@ const AiCopilotPage = () => {
     body = <EmptyState title="Could not load this report">Try again in a moment.</EmptyState>;
   } else {
     const d = report.data;
+    const range = report.rangeLabel;
     const requests = d.requests ?? 0;
     const actions = Array.isArray(d.by_action) ? d.by_action : [];
     const people = Array.isArray(d.people) ? d.people : [];
     const cards = d.cards || { shown: 0, up: 0, down: 0 };
-    const days = (Array.isArray(d.by_day) ? d.by_day : []).map((x) => ({ ...x, label: moment(x.day).format('D MMM'), failed: x.requests - x.ok }));
-    const cols = [...ORDER.filter((a) => actions.some((x) => x.action === a)), ...actions.map((x) => x.action).filter((a) => !ORDER.includes(a))];
+    const days = dayRows(d.by_day).map((x) => ({ ...x, failed: x.requests - x.ok }));
+    const reqOf = (...names: string[]) => actions.filter((a) => names.includes(a.action)).reduce((t, a) => t + a.requests, 0);
+    const okOf = (p: PersonRow, ...names: string[]) => names.reduce((t, n) => t + (p.by_action?.[n] ?? 0), 0);
     const nameOf = (uuid: string | null) => (uuid && names.byUuid[uuid]) || (uuid ? 'Person no longer listed' : 'Not recorded');
+    const sorted = [...people].sort((a, b) => b.requests + b.cards_shown - (a.requests + a.cards_shown));
     body = (
       <>
         <Kpis
           items={[
-            { label: 'Copilot requests', value: fmtN(requests), sub: sinceLabel(d.measured_since).replace(/^C/, 'c') },
-            { label: 'Answered', value: fmtP(pct(d.succeeded ?? 0, requests), 0, 'No requests'), sub: `${fmtN(d.failed)} failed` },
-            { label: 'People using it', value: fmtN(people.filter((p) => p.requests || p.cards_shown).length) },
-            { label: 'Live call cards shown', value: fmtN(cards.shown), sub: `${fmtN(cards.up)} thumbs up, ${fmtN(cards.down)} down` },
+            { label: 'Suggestions shown', icon: 'spark', value: fmtN(cards.shown), sub: ranged(range, 'live cards on calls') },
+            {
+              label: 'Marked helpful',
+              icon: 'check',
+              value: fmtN(cards.up),
+              sub: ranged(range, `${fmtP(pct(cards.up, cards.shown), 0, 'none shown')} of shown, ${fmtN(cards.down)} not helpful`),
+            },
+            { label: 'Rewrites', icon: 'note', value: fmtN(reqOf('rewrite')), sub: ranged(range, 'replies rewritten') },
+            { label: 'Questions asked', icon: 'chat', value: fmtN(reqOf('ask', 'chat_ask', 'chat')), sub: ranged(range, 'on calls and in Messenger') },
+            {
+              label: 'Copilot requests',
+              icon: 'brain',
+              value: fmtN(requests),
+              sub: ranged(range, `${fmtP(pct(d.succeeded ?? 0, requests), 0, 'none')} answered, ${fmtN(d.failed)} failed`),
+              spark: sparkOf(days.map((x) => x.requests)),
+            },
           ]}
         />
-        <Panel title="Requests per day">
-          <StackBars data={days} keys={[{ key: 'ok', label: 'Answered' }, { key: 'failed', label: 'Failed' }]} />
+        <Panel title={own ? 'My use' : 'By person'} flush>
+          {sorted.length ? (
+            <div className="ab-tw">
+              <table className="ab-table">
+                <thead>
+                  <tr>
+                    <th>Person</th>
+                    <th className="n">Requests</th>
+                    <th className="n">Cards shown</th>
+                    <th>Marked helpful</th>
+                    <th className="n">Rewrites</th>
+                    <th className="n">Questions</th>
+                    <th className="n">Failed</th>
+                    <th>Last used</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sorted.map((p) => (
+                    <tr key={p.user_uuid || 'none'}>
+                      <td><b>{nameOf(p.user_uuid)}</b></td>
+                      <td className="n">{fmtN(p.requests)}</td>
+                      <td className="n">{fmtN(p.cards_shown)}</td>
+                      <td>{p.cards_shown ? <Meter value={pct(p.cards_up, p.cards_shown)} goal={50} /> : <span className="ab-muted ab-small">No cards</span>}</td>
+                      <td className="n">{fmtN(okOf(p, 'rewrite'))}</td>
+                      <td className="n">{fmtN(okOf(p, 'ask', 'chat_ask', 'chat'))}</td>
+                      <td className="n">{fmtN(p.failed)}</td>
+                      <td className="ab-small">{p.last_at ? moment(p.last_at).format('D MMM, HH:mm') : 'Not in this range'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <EmptyState title="No Copilot use in this range" />
+          )}
         </Panel>
         <div className="ab-cols2">
+          {days.length > 1 ? (
+            <Panel title="Requests per day">
+              <StackBars data={days} keys={[{ key: 'ok', label: 'Answered' }, { key: 'failed', label: 'Failed' }]} />
+            </Panel>
+          ) : null}
           <Panel title="What it was used for" flush>
             {actions.length ? (
               <div className="ab-tw">
@@ -119,46 +174,11 @@ const AiCopilotPage = () => {
               <EmptyState title="No Copilot requests in this range" />
             )}
           </Panel>
-          <Panel title={own ? 'My use' : 'By person'} flush>
-            {people.length ? (
-              <div className="ab-tw">
-                <table className="ab-table">
-                  <thead>
-                    <tr>
-                      <th>Person</th>
-                      {cols.map((a) => (
-                        <th key={a} className="n">{(ACTION[a] || a).replace(/ \(.*\)$/, '')}</th>
-                      ))}
-                      <th className="n">Failed</th>
-                      <th className="n">Call cards</th>
-                      <th>Last used</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {people.map((p) => (
-                      <tr key={p.user_uuid || 'none'}>
-                        <td><b>{nameOf(p.user_uuid)}</b></td>
-                        {cols.map((a) => (
-                          <td key={a} className="n">{fmtN(p.by_action?.[a] ?? 0)}</td>
-                        ))}
-                        <td className="n">{fmtN(p.failed)}</td>
-                        <td className="n">{p.cards_shown ? `${fmtN(p.cards_shown)} (${fmtN(p.cards_up)} up)` : '0'}</td>
-                        <td className="ab-small">{p.last_at ? moment(p.last_at).format('D MMM, HH:mm') : 'Not in this range'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <EmptyState title="No Copilot use in this range" />
-            )}
-          </Panel>
         </div>
-        <p className="ab-small ab-muted" style={{ margin: 0 }}>
-          Each request is one time a person asked Copilot for something; answered means Copilot replied without an error. Rewrite, suggested
-          replies and Ask in Messenger are not counted: Captain does not provide them yet, so the Messenger uses its own built-in text instead.
-          Live call cards are the suggestions shown on the phone console during calls.
-        </p>
+        <Foot>
+          Suggestions are the cards Copilot shows on the phone console during calls; marked helpful is a thumbs up on a card. Each request is one time
+          a person asked Copilot for something; answered means Copilot replied without an error. {sinceLabel(d.measured_since)}.
+        </Foot>
       </>
     );
   }

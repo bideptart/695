@@ -3,6 +3,7 @@ import { useTab } from '../kit/range';
 import { LIVE_CALLS_REFRESH_MS, useLiveCallsRefresh } from '@/hooks/use-live-calls-refresh';
 import AllUserMonitoring from '@/pages/monitoring/all-users';
 import DepartmentMonitoring from '@/pages/monitoring/department';
+import { LiveKpis } from './record-kpis';
 
 const TABS = ['people', 'groups'] as const;
 
@@ -15,6 +16,7 @@ const PhoneLivePage = () => {
   return (
     <div className="ab-page">
       <PageHead title="Calls & presence" sub="Who is free or busy, and every call in progress" live />
+      <LiveKpis />
       <TabBar
         tabs={[
           { key: 'people', label: 'People' },

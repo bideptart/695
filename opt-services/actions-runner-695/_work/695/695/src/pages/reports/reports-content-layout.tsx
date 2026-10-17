@@ -13,6 +13,15 @@ import { ScopeChip } from '@/pages/analytics/kit/ui';
  */
 export const ReportTabsSlot = createContext<ReactNode>(null);
 
+/**
+ * Figures an Analytics page wants between this header (and its tabs) and the
+ * table: the page's KPI row. Like the tabs, the page hands it down, because
+ * each screen draws its own header.
+ */
+export const ReportTopSlot = createContext<ReactNode>(null);
+
+export { ReportRangeSink, usePublishReportRange, type ReportRange } from './report-range';
+
 export const ReportsPageLayout = ({
   children,
   filters,
@@ -26,6 +35,7 @@ export const ReportsPageLayout = ({
   const { pathname } = useLocation();
   const { isAgent } = useAnalyticsAccess();
   const tabs = useContext(ReportTabsSlot);
+  const top = useContext(ReportTopSlot);
   const pathSegments = pathname.split('/').filter(Boolean);
   const activePage = pathSegments[pathSegments.length - 1]?.toLowerCase();
 
@@ -75,6 +85,7 @@ export const ReportsPageLayout = ({
         </header>
         )}
         {tabs ? <div className="analytics-report-page__tabs">{tabs}</div> : null}
+        {top ? <div className="analytics-report-page__top">{top}</div> : null}
         <div className="analytics-report-page__body">{children}</div>
       </div>
     </section>

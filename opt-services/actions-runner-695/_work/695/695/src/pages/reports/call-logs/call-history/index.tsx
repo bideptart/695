@@ -3,7 +3,7 @@ import TableManager from '@/components/custom/table-manager';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Icon } from '@/assets/icons/icon';
 import { useNavigate } from 'react-router-dom';
-import { ReportsPageLayout } from '../../reports-content-layout';
+import { ReportsPageLayout, usePublishReportRange } from '../../reports-content-layout';
 import { convertDateFormateApis, formatSecondsToMMSS, handleAlert, MEDIA_URL } from '@/lib/utils';
 import { downloadCSV } from '@/pages/admin-settings/billing/invoice/constants';
 import { useUser } from '@/hooks/use-user';
@@ -130,6 +130,8 @@ const CallHistory = ({
   const [dropdownVal, setDropdownVal] = useState(() =>
     getCallHistoryDropdownValue(initialDateFilter),
   );
+  /* Analytics draws this range's figures above the table. */
+  usePublishReportRange(dropdownVal?.value);
   const [search, setSearch] = useState('');
   const [activeTab, setActiveTab] = useState(initialActiveTab);
 

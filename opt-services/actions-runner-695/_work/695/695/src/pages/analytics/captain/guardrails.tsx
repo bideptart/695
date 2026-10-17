@@ -1,6 +1,7 @@
 import { fmtN } from '../kit/format';
 import { EmptyState, FilterBar, Kpis, PageHead, Panel } from '../kit/ui';
-import { CaptainDown, Loading, NoAssistants, SettingsLink, useCaptainAssistants, useCaptainReport } from '../data/captain-data';
+import { CaptainDown, Loading, NoAssistants, ReportUnreachable, SettingsLink, useCaptainAssistants, useCaptainReport } from '../data/captain-data';
+import { ranged } from './parts';
 
 interface ServerGuardrails {
   triggers: number;
@@ -45,7 +46,9 @@ const AiGuardrailsPage = () => {
   const { data, isPending } = useCaptainAssistants();
 
   let body;
-  if (report.on) {
+  if (!report.ready) {
+    body = <Loading />;
+  } else if (report.on) {
     body = report.isPending ? <Loading /> : report.isError || !report.data ? <EmptyState title="Could not load this report">Try again in a moment.</EmptyState> : <ServerView data={report.data} />;
   } else if (isPending) {
     body = <Loading />;
@@ -59,12 +62,19 @@ const AiGuardrailsPage = () => {
     const without = list.filter((a) => !a.guardrails.length);
     body = (
       <>
+        {report.capsFailed ? <ReportUnreachable onRetry={report.retryCaps} /> : null}
         <Kpis
           items={[
-            { label: 'Guardrail rules', value: fmtN(rules), sub: `across ${list.length} assistants` },
-            { label: 'Assistants without rules', value: fmtN(without.length), tone: without.length ? 'warn' : '', sub: without.length ? 'answer with no safety rules' : 'all have rules' },
-            { label: 'Response guidelines', value: fmtN(list.reduce((t, a) => t + a.response_guidelines.length, 0)) },
-            { label: 'Rule triggers', value: 'Not recorded', sub: 'Captain does not log them' },
+            { label: 'Guardrail triggers', icon: 'shield', value: 'Not recorded', sub: ranged(report.rangeLabel, 'Captain does not log them') },
+            { label: 'Guardrail rules', icon: 'list', value: fmtN(rules), sub: `set today, across ${list.length} assistants` },
+            {
+              label: 'Assistants without rules',
+              icon: 'alert',
+              value: fmtN(without.length),
+              tone: without.length ? 'warn' : '',
+              sub: without.length ? 'answer with no safety rules' : 'all have rules',
+            },
+            { label: 'Response guidelines', icon: 'note', value: fmtN(list.reduce((t, a) => t + a.response_guidelines.length, 0)), sub: 'set today' },
           ]}
         />
         <div className="ab-cols2">

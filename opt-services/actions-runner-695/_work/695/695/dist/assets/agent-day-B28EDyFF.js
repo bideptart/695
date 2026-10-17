@@ -1,1 +1,0 @@
-const i=t=>{if(t==null||!Number.isFinite(Number(t)))return"—";const r=Math.max(0,Math.round(Number(t))),o=Math.floor(r/3600),n=Math.floor(r%3600/60),c=r%60,s=String(n).padStart(2,"0"),a=String(c).padStart(2,"0");return o?`${o}:${s}:${a}`:`${n}:${a}`},m=t=>t==null?"—":`${Math.round(Number(t))}%`;export{i as c,m as p};

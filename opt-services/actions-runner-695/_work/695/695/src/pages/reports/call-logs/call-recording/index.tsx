@@ -2,7 +2,7 @@ import { timeStringToSeconds } from '@/pages/performance/format';
 import { useRef, useState } from 'react';
 import { Icon } from '@/assets/icons/icon';
 import { useNavigate } from 'react-router-dom';
-import { ReportsPageLayout } from '../../reports-content-layout';
+import { ReportsPageLayout, usePublishReportRange } from '../../reports-content-layout';
 import { convertDateFormateApis, formatSecondsToMMSS, MEDIA_URL } from '@/lib/utils';
 import { useUser } from '@/hooks/use-user';
 import { FilterIcon, SearchLine } from '@/assets/icons';
@@ -39,6 +39,8 @@ const CallRecording = () => {
   const [isFilter, setIsFiltered] = useState(false);
   const [filters, setFilters] = useState<{ key: string; value: string }[]>([]);
   const [dropdownVal, setDropdownVal] = useState(dropdownCallInitialVal);
+  /* Analytics draws this range's figures above the table. */
+  usePublishReportRange(dropdownVal?.value);
   const [search, setSearch] = useState('');
 
   const [drawerState, setDrawerState] = useState({

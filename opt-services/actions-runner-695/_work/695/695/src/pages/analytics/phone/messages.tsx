@@ -10,17 +10,11 @@ import { useAnalyticsRange } from '../kit/range';
 import { EmptyState, FilterBar, Kpis, PageHead, Panel, Who } from '../kit/ui';
 import { LoadingNote, SampleOf, daysIn, dayLabel, dayOf } from '../data/phone-data';
 import { useExportRows } from '../kit/head-actions';
+import { smsDirection, smsFailed } from '../data/sms-figures';
 
 const SMS_LIMIT = 1000;
 const FAX_PAGE = 200;
 const FAX_MAX_PAGES = 5;
-/* Not failures: the same statuses the SMS log itself shows as normal. */
-const SMS_OK = new Set(['Delivered', 'Success', 'Pending', 'Reset']);
-
-const smsDirection = (row: any): 'out' | 'in' => {
-  const said = String(row?.messages?.[0]?.metaData?.direction ?? row?.direction ?? '').toLowerCase();
-  return said.includes('out') || said.includes('mt') ? 'out' : 'in';
-};
 
 const useSmsSample = () => {
   const range = useAnalyticsRange();
@@ -106,8 +100,7 @@ const PhoneMessagesPage = () => {
         d.recv += 1;
       }
       perDay.set(key, d);
-      const status = String(r?.dlrStatus || '').trim();
-      if (status && !SMS_OK.has(status)) failed += 1;
+      if (smsFailed(r)) failed += 1;
     });
     const faxRows = fax.data?.rows || [];
     const faxFailed = faxRows.filter((f) => f.status === 'failed').length;
