@@ -11,6 +11,7 @@ from app.models.voice_call_log import VoiceCallLog
 from app.services.llm.embedding_service import generate_embedding
 from app.routers.settings import get_engine_defaults, is_captain_enabled, is_company_suspended
 from app.utils.vector_search import search_faqs_by_embedding
+from app.services.analytics import usage_log as analytics_log
 import json
 import logging
 import math
@@ -68,7 +69,16 @@ def _get_voice_tool_tier(assistant, ct_slug: str):
 def _run_tool(assistant, ct, db, params: dict, conversation_id) -> str:
     from app.services.tools.custom_http_tool import CustomHttpTool
     ctx = {"run_id": f"voice_{conversation_id or 0}"}
-    return CustomHttpTool(assistant=assistant, custom_tool=ct, db=db, context=ctx).execute(**params)
+    started = time.monotonic()
+    result = None
+    try:
+        result = CustomHttpTool(assistant=assistant, custom_tool=ct, db=db, context=ctx).execute(**params)
+        return result
+    finally:
+        analytics_log.record_voice_tool(
+            getattr(assistant, "company_uuid", None) or ct.company_uuid,
+            getattr(assistant, "id", None), conversation_id, ct.slug, result, started,
+        )
 
 
 def _store_voice_record(conversation_id, raw: str) -> None:
@@ -246,10 +256,12 @@ async def faq_search(
     _=Depends(_check_secret),
 ):
     """Vector search on FAQs — called by LiveKit voice agent."""
+    started = time.monotonic()
     embedding = generate_embedding(query)
     if not embedding:
         return {"result": "No relevant information found."}
     faqs = search_faqs_by_embedding(db, embedding, assistant_id, company_uuid, limit=3)
+    analytics_log.record_voice_lookup(company_uuid, assistant_id, conversation_id, query, embedding, faqs, started)
     if not faqs:
         return {"result": "No relevant information found."}
     # Answering from the knowledge base is the assistant doing its job, so it

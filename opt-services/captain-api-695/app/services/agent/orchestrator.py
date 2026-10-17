@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 import uuid
 from typing import Optional
 
@@ -11,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.config.settings import settings
 from app.models.assistant import Assistant
 from app.models.composio_app_verification_tool import ComposioAppVerificationTool
+from app.services.analytics import usage_log as analytics_log
 from app.services.agent.run_registry import RunRegistry
 from app.services.agent.scenario_builder import (
     assistant_slug,
@@ -96,6 +98,7 @@ class AgentOrchestrator:
         self._engine_defaults = get_engine_defaults(db, company_uuid)
 
     async def generate_response(self, message_history: list) -> dict:
+        turn_started = time.monotonic()
         if not self.assistant:
             return {"response": HANDOFF_MESSAGE_DEFAULT, "handoff": True, "reasoning": "Assistant not found", "run_id": "error"}
 
@@ -180,6 +183,10 @@ class AgentOrchestrator:
         if self.customer_context:
             result = self._apply_security_gates(result, context, last_user_message)
 
+        # Analytics: one row per real customer reply (never Playground or
+        # Copilot threads). Best effort; it cannot fail the reply.
+        if self.customer_context and not self.is_playground:
+            analytics_log.record_chat_turn(self, context, result, last_user_message, turn_started)
 
         return result
 
@@ -207,7 +214,9 @@ class AgentOrchestrator:
             embedding = generate_embedding(query)
             if not embedding:
                 return []
-            return search_faqs_by_embedding(self.db, embedding, self.assistant.id, self.assistant.company_uuid, limit=limit)
+            rows = search_faqs_by_embedding(self.db, embedding, self.assistant.id, self.assistant.company_uuid, limit=limit)
+            self._analytics_kb = analytics_log.knowledge_check(embedding, rows)
+            return rows
         except Exception as e:  # noqa: BLE001
             logger.warning(f"[Orchestrator] knowledge preload failed: {e}")
             return []
@@ -326,6 +335,12 @@ class AgentOrchestrator:
         return response.choices[0].message
 
     def _execute_tool(self, name: str, args: dict, tool_instances: dict, context: dict) -> str:
+        started = time.monotonic()
+        result = self._execute_tool_inner(name, args, tool_instances, context)
+        analytics_log.note_tool(context, name, result, started)
+        return result
+
+    def _execute_tool_inner(self, name: str, args: dict, tool_instances: dict, context: dict) -> str:
         instance = tool_instances.get(name)
         if not instance:
             return f"Tool '{name}' not found."

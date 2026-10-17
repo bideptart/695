@@ -23,7 +23,9 @@ from app.routers import (
     conversation_assist,
     widget_public,
     admin,
+    analytics_reports,
 )
+from app.middlewares.copilot_usage import CopilotUsageMiddleware
 
 logging.basicConfig(
     level=logging.INFO,
@@ -46,6 +48,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.add_middleware(BaseHTTPMiddleware, dispatch=log_requests)
+# Counts Copilot requests after they are answered (analytics); never changes them.
+app.add_middleware(CopilotUsageMiddleware)
 
 PREFIX = "/api/captain"
 
@@ -68,3 +72,4 @@ app.include_router(copilot_assist.router,       prefix=PREFIX)
 app.include_router(conversation_assist.router,  prefix=PREFIX)
 app.include_router(compat.router,               prefix=PREFIX)
 app.include_router(admin.router,                prefix=PREFIX)
+app.include_router(analytics_reports.router,    prefix=PREFIX)

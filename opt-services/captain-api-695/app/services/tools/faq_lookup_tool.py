@@ -2,6 +2,7 @@ from app.services.tools.base_tool import BaseTool
 from app.services.llm.embedding_service import generate_embedding
 from app.services.llm.translate_query_service import translate_query
 from app.utils.vector_search import search_faqs_by_embedding
+from app.services.analytics import usage_log as analytics_log
 
 
 class FaqLookupTool(BaseTool):
@@ -24,6 +25,7 @@ class FaqLookupTool(BaseTool):
             return f"No relevant FAQs found for: {query}"
 
         faqs = search_faqs_by_embedding(self.db, embedding, self.assistant.id, self.assistant.company_uuid, limit=5)
+        analytics_log.note_lookup(self.context, embedding, faqs)
         if not faqs:
             return f"No relevant FAQs found for: {query}"
 
