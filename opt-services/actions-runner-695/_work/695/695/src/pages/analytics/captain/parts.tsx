@@ -28,30 +28,7 @@ export const dayRows = <T extends { day: string }>(rows: T[] | null | undefined)
 /** A column of numbers for a tile's sparkline (only when there is more than one day). */
 export const sparkOf = (values: number[]) => (values.length > 1 ? values : undefined);
 
-export interface Reason {
-  reason: string;
-  count: number;
-}
-
-/** "caller asked for a person" and "Customer asked for a person" are one reason. */
-const reasonKey = (r: string) =>
-  r
-    .trim()
-    .replace(/^(the )?(caller|customer|visitor) asked for a (person|human)$/i, 'Asked for a person')
-    .replace(/^./, (c) => c.toUpperCase());
-
-/** Hand-over reasons from chats and calls, merged into one list, largest first. */
-export const mergeReasons = (...lists: (Reason[] | null | undefined)[]) => {
-  const m = new Map<string, number>();
-  lists.forEach((list) =>
-    (Array.isArray(list) ? list : []).forEach((x) => {
-      if (!x || !x.count) return;
-      const k = reasonKey(String(x.reason || 'No reason given'));
-      m.set(k, (m.get(k) || 0) + x.count);
-    }),
-  );
-  return [...m.entries()].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value);
-};
+export { mergeReasons, type Reason } from '../data/captain-figures';
 
 /** A small legend-free note under a panel. */
 export const Foot = ({ children }: { children: ReactNode }) => <p className="ab-small ab-muted cap-foot">{children}</p>;

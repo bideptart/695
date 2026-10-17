@@ -174,8 +174,38 @@ async def _body(request: Request) -> dict:
     return body
 
 
+# Browsers still report some zones by their old names (Chrome in India says
+# "Asia/Calcutta"). Python accepts those, but this Postgres's zone list may not,
+# and a name it does not know fails the whole query. Map the common old names to
+# today's, then keep a name only if Postgres knows it; otherwise use UTC.
+_ZONE_ALIASES = {
+    "Asia/Calcutta": "Asia/Kolkata", "Asia/Katmandu": "Asia/Kathmandu", "Asia/Saigon": "Asia/Ho_Chi_Minh",
+    "Asia/Rangoon": "Asia/Yangon", "Asia/Dacca": "Asia/Dhaka", "Asia/Thimbu": "Asia/Thimphu",
+    "Asia/Ulan_Bator": "Asia/Ulaanbaatar", "Asia/Macao": "Asia/Macau", "Asia/Chongqing": "Asia/Shanghai",
+    "Europe/Kiev": "Europe/Kyiv", "America/Buenos_Aires": "America/Argentina/Buenos_Aires",
+    "America/Indianapolis": "America/Indiana/Indianapolis", "Pacific/Truk": "Pacific/Chuuk",
+    "Atlantic/Faeroe": "Atlantic/Faroe", "Africa/Asmera": "Africa/Asmara", "US/Eastern": "America/New_York",
+    "US/Central": "America/Chicago", "US/Mountain": "America/Denver", "US/Pacific": "America/Los_Angeles",
+}
+_PG_ZONES: Optional[set] = None
+
+
+def _pg_zone(name: str) -> str:
+    global _PG_ZONES
+    name = _ZONE_ALIASES.get(name, name)
+    if _PG_ZONES is None:
+        try:
+            with engine.connect() as conn:
+                _PG_ZONES = {r[0] for r in conn.execute(text("SELECT name FROM pg_timezone_names"))}
+        except Exception:  # noqa: BLE001
+            return name if name in ("UTC", "Asia/Kolkata") else "UTC"
+    if name in _PG_ZONES:
+        return name
+    return "UTC"
+
+
 def _range(body: dict) -> Range:
-    tz = str(body.get("tz") or "UTC")
+    tz = _pg_zone(str(body.get("tz") or "UTC"))
     try:
         zone = ZoneInfo(tz)
     except Exception:  # noqa: BLE001

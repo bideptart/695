@@ -1,9 +1,8 @@
-import { useContext, useMemo, type ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Ic, type McmIconName } from '@/components/mcm/icons';
 import { handleDate } from '@/components/custom/date-dropdown/constant';
-import { SocketEvents } from '@/context/socket-events-context';
 import { useCallStats } from '@/hooks/use-call-stats';
 import { useLiveContactCentre } from '@/hooks/use-live-contact-centre';
 import { useAgentDuty } from '@/hooks/use-agent-duty';
@@ -23,14 +22,16 @@ import { fmtN, fmtP, mmss } from '../kit/format';
 import { EmptyState, Pill, PageHead, Panel, Spark } from '../kit/ui';
 import { perBucket, SECTION_TEXT } from '../dashboards/widgets';
 import { useBoards } from '../dashboards/use-boards';
+import { useAiCallsNow, useCaptainToday } from '../data/captain-data';
+import { CAPTAIN_SOLVED_GOAL } from '../data/captain-figures';
 import { useAnalyticsStore, type DashSection } from './analytics-store';
 import '../dash.css';
 
 /**
  * Overview: a summary only. One health line, one card per product the person
  * can see, what needs attention, and the way into the Library. Every figure is
- * read from the feeds the product already runs (call log, live queue feed, AI
- * wallboard socket); a card whose feed is not there says so instead of
+ * read from the feeds the product already runs (call log, live queue feed, the
+ * Captain report and the live call feed); a card whose feed is not there says so instead of
  * showing a number. Agents get "My day" instead, with only their own figures.
  */
 
@@ -82,7 +83,7 @@ const Card = ({
           </Pill>
         </span>
       </div>
-      <span className="ab-ov-f">
+      <span className={`ab-ov-f${figs.length === 4 ? ' four' : ''}`}>
         {figs.map((f) => (
           <span key={f.label}>
             <small>{f.label}</small>
@@ -215,16 +216,34 @@ const CompanyOverview = () => {
   );
   const crit = attention.filter((a) => a.level === 'crit').length;
 
-  /* Captain: the AI wallboard feed the socket already carries. */
-  const { campaignAiLiveCallData, liveCalls } = useContext(SocketEvents);
-  const ai = campaignAiLiveCallData?.data?.result;
-  const aiLiveNow = Array.isArray(liveCalls)
-    ? liveCalls.filter((c: any) => String(c?.call_type || '').toLowerCase() === 'ai').length
-    : 0;
-  const aiFigs: Fig[] = [{ label: 'AI calls live now', value: fmtN(aiLiveNow) }];
-  if (typeof ai?.total_ai_calls === 'number') aiFigs.push({ label: 'AI calls today', value: fmtN(ai.total_ai_calls) });
-  if (typeof ai?.ai_containment_percent === 'number')
-    aiFigs.push({ label: 'Solved by AI', value: fmtP(ai.ai_containment_percent, 0) });
+  /* Captain: today's figures from the Captain report (the same hook the
+     Captain live tiles and dashboard widgets use), and the AI calls going on
+     right now from the live call feed. */
+  const captain = useCaptainToday(undefined, { enabled: captainOn });
+  const aiLiveNow = useAiCallsNow().length;
+  const cf = captain.figures;
+  const capWait = captain.state === 'loading' ? 'Loading' : null;
+  const capValue = (v: ReactNode) => (capWait ? capWait : cf ? v : 'Not shown');
+  const aiFigs: Fig[] = [
+    { label: 'AI chats today', value: capValue(fmtN(cf?.chats)) },
+    { label: 'AI calls today', value: capValue(fmtN(cf?.calls)) },
+    {
+      label: 'Solved by AI',
+      value: capValue(fmtP(cf?.solvedPct, 0, 'None yet')),
+      tone: cf?.solvedPct != null && cf.solvedPct < CAPTAIN_SOLVED_GOAL ? 'warn' : cf?.solvedPct != null ? 'good' : undefined,
+    },
+    { label: 'AI calls live now', value: fmtN(aiLiveNow) },
+  ];
+  const captainNote =
+    captain.state === 'failed'
+      ? 'The Captain report did not answer, so today’s AI chats, calls and solved share are not shown.'
+      : captain.state === 'off'
+        ? 'Today’s AI figures come from the Captain report, which captain-api does not have yet.'
+        : captain.state === 'ready' && !cf?.byHour
+          ? 'No trend line: the Captain report counts by day, not by hour.'
+          : undefined;
+  const captainSpark =
+    cf?.byHour && cf.byHour.length >= 2 ? { values: cf.byHour.map((h) => h.conversations), label: 'AI conversations by hour today' } : null;
 
   const sl = live.serviceLevel;
   const slGoal = sl.targetPercent;
@@ -253,11 +272,15 @@ const CompanyOverview = () => {
           text: STATUS_WORD[ccTone || 'good'],
           rule: `Rule: service level against ${slGoal != null ? `the ${slGoal}% goal` : 'each queue’s goal'} (watch within 8 points, act now below that), plus queue alerts.`,
         };
-  const captainStatus: Status = {
-    tone: 'mute',
-    text: 'No goal set',
-    rule: 'No target is set for Captain in Definitions & targets, so no status is given.',
-  };
+  const captainRule = `Rule: today’s solved by AI, chats and calls together, against the ${CAPTAIN_SOLVED_GOAL}% goal the Captain reports use. ${CAPTAIN_SOLVED_GOAL}% or more is on track, under it is watch.`;
+  const captainStatus: Status =
+    captain.state !== 'ready' || !cf
+      ? { tone: 'mute', text: captain.state === 'loading' ? 'Loading' : 'Not measured', rule: captainRule }
+      : cf.solvedPct == null
+        ? { tone: 'mute', text: 'No conversations yet', rule: captainRule }
+        : cf.solvedPct >= CAPTAIN_SOLVED_GOAL
+          ? { tone: 'good', text: STATUS_WORD.good, rule: captainRule }
+          : { tone: 'warn', text: STATUS_WORD.warn, rule: captainRule };
 
   const slSpark = (slSeries.data?.totals?.series || []).filter((b) => b.offered > 0).map((b) => b.service_level_percent);
   const anyProduct = phoneOn || ccOn || captainOn;
@@ -353,11 +376,8 @@ const CompanyOverview = () => {
               reportsTo={firstPage('captain')}
               status={captainStatus}
               figs={aiFigs}
-              note={
-                typeof ai?.total_ai_calls === 'number'
-                  ? 'No trend line: the AI board reports today’s totals only.'
-                  : 'Today’s totals appear once the AI board has reported. Open it to load them.'
-              }
+              spark={captainSpark}
+              note={captainNote}
             />
           ) : null}
         </div>

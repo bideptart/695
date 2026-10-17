@@ -1,11 +1,15 @@
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import moment from 'moment';
 import { Link } from 'react-router-dom';
 import { EmptyState } from '../kit/ui';
+import { handleDate } from '@/components/custom/date-dropdown/constant';
 import { useAnalyticsRange } from '../kit/range';
 import { captainCapabilities, captainReport } from '@/services/api/analytics-api';
 import { CAPTAIN_API_BASE, captainFetch } from '@/lib/captain-api';
+import { useSocketEvents } from '@/hooks/use-socket-events';
+import { getMonitoringLiveCalls, isActiveMonitoringCall } from '@/pages/monitoring/live-call-helpers';
+import { type ServerAssistants, aiLiveCalls, captainFigures } from './captain-figures';
 
 /* What Analytics can read from captain-api today, without a server report.
    captain-api answers in a few shapes ({ data: [...] }, a bare array, an error
@@ -277,19 +281,30 @@ export const useCaptainCapabilities = () => {
 export const sinceLabel = (iso: string | null | undefined) =>
   iso && moment(iso).isValid() ? `Counted since ${moment(iso).format('D MMM YYYY')}` : 'Counted since the report was installed';
 
-/** The Captain report the server offers; nothing is read until captain-api says it has it. */
-export const useCaptainReport = <T,>(
+export interface CaptainRangeBody {
+  from: string;
+  to: string;
+  tz?: string;
+}
+
+/**
+ * A Captain report for an explicit range: what the report pages, the Overview
+ * card and the dashboards all go through. Keyed on { from, to, tz } (plus any
+ * extra the report takes), so a page, the Overview and a board asking for the
+ * same day share one answer and one set of numbers.
+ */
+export const useCaptainRangeReport = <T,>(
   capability: CaptainCapability,
   name: Parameters<typeof captainReport>[0],
-  extra: Record<string, unknown> = {},
+  range: CaptainRangeBody,
+  { extra = {}, enabled = true }: { extra?: Record<string, unknown>; enabled?: boolean } = {},
 ) => {
   const caps = useCaptainCapabilities();
-  const range = useAnalyticsRange();
   const on = caps.has(capability);
-  const body = { ...range.body, ...extra };
+  const body = { from: range.from, to: range.to, tz: range.tz, ...extra };
   const q = useQuery({
     queryKey: ['analyticsCaptainReport', name, body],
-    enabled: on,
+    enabled: on && enabled,
     staleTime: 60 * 1000,
     retry: 1,
     queryFn: async () => {
@@ -304,13 +319,74 @@ export const useCaptainReport = <T,>(
     capsFailed: caps.failed,
     retryCaps: caps.retry,
     installedAt: caps.installedAt,
-    /** The range the figures are for, in words ("Today", "Last 7 Days"), for every tile. */
-    rangeLabel: range.label,
     data: q.data as T | undefined,
-    isPending: on && q.isPending,
+    /** Still being asked: the capability question, or the report itself. */
+    isPending: !caps.ready || (on && enabled && q.isPending),
     isError: q.isError,
     refetch: () => void q.refetch(),
   };
+};
+
+/** The Captain report the server offers, for the range in the page's URL; nothing is read until captain-api says it has it. */
+export const useCaptainReport = <T,>(
+  capability: CaptainCapability,
+  name: Parameters<typeof captainReport>[0],
+  extra: Record<string, unknown> = {},
+) => {
+  const range = useAnalyticsRange();
+  const { from, to, ...rest } = extra as { from?: string; to?: string };
+  const r = useCaptainRangeReport<T>(
+    capability,
+    name,
+    { from: from || range.body.from, to: to || range.body.to, tz: range.body.tz },
+    { extra: rest },
+  );
+  return {
+    ...r,
+    /** As before: pending only once the report is switched on (callers check `ready` first). */
+    isPending: r.on && r.ready && r.isPending,
+    /** The range the figures are for, in words ("Today", "Last 7 Days"), for every tile. */
+    rangeLabel: range.label,
+  };
+};
+
+/**
+ * THE Captain figures for a range - chats, calls, solved by AI, handed to a
+ * person, leads, hand-over reasons, per day - from captain-api's assistants
+ * report, worked out by `captainFigures`. The Captain live tiles, the Overview
+ * card and every Dashboards Captain widget read this, so they agree.
+ *
+ * `state`: 'loading' while captain-api is being asked (never zeros),
+ * 'failed' when it did not answer, 'off' when it says the report is not
+ * installed, 'ready' with `figures`.
+ */
+export const useCaptainToday = (range?: CaptainRangeBody, { enabled = true }: { enabled?: boolean } = {}) => {
+  const today = handleDate('Today');
+  const body = range || { from: today.from, to: today.to, tz: today.timezone };
+  const r = useCaptainRangeReport<ServerAssistants>('captain-reports', 'assistants', body, { enabled });
+  const figures = useMemo(() => (r.data ? captainFigures(r.data) : null), [r.data]);
+  const state: 'loading' | 'failed' | 'off' | 'ready' = !r.ready
+    ? 'loading'
+    : !r.on
+      ? r.capsFailed
+        ? 'failed'
+        : 'off'
+      : r.isPending
+        ? 'loading'
+        : r.isError || !figures
+          ? 'failed'
+          : 'ready';
+  return { ...r, state, figures, report: r.data };
+};
+
+/**
+ * AI calls in progress right now, from the live call feed the app already
+ * holds open (the same rows the live boards read). The one Captain figure not
+ * from the report: it is a right-now count, and 0 is true when nobody is on.
+ */
+export const useAiCallsNow = () => {
+  const { liveCalls, eventLiveCallsData } = useSocketEvents();
+  return useMemo(() => aiLiveCalls(getMonitoringLiveCalls(liveCalls, eventLiveCallsData).filter(isActiveMonitoringCall)), [liveCalls, eventLiveCallsData]);
 };
 
 export const Loading = () => <div className="ab-empty-note">Loading…</div>;

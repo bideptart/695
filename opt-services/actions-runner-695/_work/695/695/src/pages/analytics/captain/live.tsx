@@ -1,52 +1,133 @@
-import moment from 'moment';
-import AiWallboard from '@/pages/dashboard/ai-wallboard';
+import { getMonitoringCallTimestamp } from '@/pages/monitoring/live-call-helpers';
 import { HBars } from '../kit/charts';
 import { fmtN, fmtP } from '../kit/format';
-import { EmptyState, Kpis, PageHead, Panel } from '../kit/ui';
-import { Loading, ReportUnreachable, useCaptainReport } from '../data/captain-data';
-import { type ServerAssistants, handoverReasons, solvedByAi } from './assistants';
-import { count, ranged } from './parts';
+import { EmptyState, Kpis, PageHead, Panel, Pill, Timer } from '../kit/ui';
+import { Loading, ReportUnreachable, useAiCallsNow, useCaptainToday } from '../data/captain-data';
+import { CAPTAIN_SOLVED_GOAL } from '../data/captain-figures';
+import { Foot, count, ranged } from './parts';
+import '../contact-centre/live.css';
 
-/* Captain's own figures for today, above the live AI board (calls and chats in
-   progress, sentiment, hand-overs). Always today, whatever range a link carries. */
+/* Captain's own figures for today, from the assistants report - the same
+   figures the Overview card and the Captain dashboard widgets show. Always
+   today, whatever range a link carries. */
 const TodayFigures = () => {
-  const today = moment().format('YYYY-MM-DD');
-  const report = useCaptainReport<ServerAssistants>('captain-reports', 'assistants', { from: today, to: today });
-  if (!report.ready || report.isPending) return <Loading />;
-  if (!report.on) return report.capsFailed ? <ReportUnreachable onRetry={report.retryCaps} /> : null;
-  if (!report.data) return <EmptyState title="Could not load today’s Captain figures">Try again in a moment.</EmptyState>;
-  const t = report.data.totals;
-  const reasons = handoverReasons(report.data);
+  const today = useCaptainToday();
+  if (today.state === 'loading') return <Loading />;
+  if (today.state === 'off') return null;
+  if (today.state === 'failed' && !today.on) return <ReportUnreachable onRetry={today.retryCaps} />;
+  if (!today.figures) return <EmptyState title="Could not load today’s Captain figures">Try again in a moment.</EmptyState>;
+  const f = today.figures;
   return (
     <>
       <Kpis
         items={[
-          { label: 'AI chats today', icon: 'chat', value: fmtN(t.conversations), sub: ranged('Today', `${fmtN(t.open)} still open`), to: '/analytics/captain/chat' },
-          { label: 'AI calls today', icon: 'phone', value: fmtN(t.calls), sub: ranged('Today', `${fmtN(t.calls_transferred)} transferred`), to: '/analytics/captain/voice' },
-          { label: 'Solved without a person', icon: 'check', value: fmtP(solvedByAi(t), 0, 'No conversations'), sub: ranged('Today', 'AI containment') },
+          { label: 'AI chats today', icon: 'chat', value: fmtN(f.chats), sub: ranged('Today', `${fmtN(f.chatsOpen)} still open`), to: '/analytics/captain/chat' },
+          { label: 'AI calls today', icon: 'phone', value: fmtN(f.calls), sub: ranged('Today', `${fmtN(f.callsTransferred)} transferred`), to: '/analytics/captain/voice' },
+          {
+            label: 'Solved without a person',
+            icon: 'check',
+            value: fmtP(f.solvedPct, 0, 'No conversations'),
+            sub: ranged('Today', `AI containment, goal ${CAPTAIN_SOLVED_GOAL}%`),
+            tone: f.solvedPct != null && f.solvedPct < CAPTAIN_SOLVED_GOAL ? 'warn' : '',
+          },
           {
             label: 'Handed to a person',
             icon: 'users',
-            value: fmtN((t.handed || 0) + (t.calls_transferred || 0)),
-            sub: ranged('Today', `${count(t.handed, 'chat')}, ${count(t.calls_transferred, 'call')}`),
+            value: fmtN(f.handed),
+            sub: ranged('Today', `${count(f.handedChats, 'chat')}, ${count(f.handedCalls, 'call')}`),
           },
-          { label: 'Leads captured', icon: 'note', value: fmtN(t.leads), sub: ranged('Today'), to: '/analytics/captain/leads' },
+          { label: 'Leads captured', icon: 'note', value: fmtN(f.leads), sub: ranged('Today'), to: '/analytics/captain/leads' },
         ]}
       />
-      {reasons.length ? (
+      {f.reasons.length ? (
         <Panel title="Why conversations were handed over today">
-          <HBars items={reasons} />
+          <HBars items={f.reasons} />
         </Panel>
       ) : null}
     </>
   );
 };
 
+const callerOf = (c: any) => {
+  const out = String(c?.direction || '').toLowerCase() === 'outbound';
+  const number = String((out ? c?.called_number : c?.caller_number) || c?.caller_id_number || c?.from?.number || '').trim();
+  return { number, name: String(c?.contact_name || '').trim() };
+};
+
+const STATUS_TONE: Record<string, string> = { connected: 'good', connecting: 'warn' };
+
+/* Right now: the AI calls in progress, from the live call feed only. Chats are
+   not on that feed (open chats are the "still open" count above), and the feed
+   carries no sentiment or topic, so none is shown. */
+const RightNow = () => {
+  const calls = useAiCallsNow();
+  const rows = calls
+    .map((c: any, i: number) => ({
+      id: String(c?.call_uuid || c?.uuid || c?.id || i),
+      ...callerOf(c),
+      assistant: String(c?.forward_name || c?.assistant_name || '').trim(),
+      line: String(c?.did_number || '').trim(),
+      status: String(c?.ai_agent_status || '').trim(),
+      since: getMonitoringCallTimestamp(c),
+    }))
+    .sort((a, b) => (a.since ?? Infinity) - (b.since ?? Infinity));
+  return (
+    <div className="lv-strip" data-testid="ai-right-now">
+      <Panel
+        title="Right now"
+        flush={rows.length > 0}
+        right={
+          <Pill tone={rows.length ? 'good' : 'mute'} dot>
+            {`${rows.length} AI ${rows.length === 1 ? 'call' : 'calls'} in progress`}
+          </Pill>
+        }
+      >
+        {rows.length === 0 ? (
+          <p className="lv-empty">No AI calls in progress.</p>
+        ) : (
+          <div className="ab-tw">
+            <table className="ab-table">
+              <thead>
+                <tr>
+                  <th>Caller</th>
+                  <th>Assistant / line</th>
+                  <th>Status</th>
+                  <th>Duration</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.id}>
+                    <td>
+                      <span className="lv-mono">{r.number || 'Number withheld'}</span>
+                      {r.name ? <div className="lv-call">{r.name}</div> : null}
+                    </td>
+                    <td>
+                      {r.assistant ? <b>{r.assistant}</b> : <span className="ab-muted">Assistant not named</span>}
+                      {r.line ? <div className="lv-call lv-mono">{r.line}</div> : null}
+                    </td>
+                    <td>{r.status ? <Pill tone={STATUS_TONE[r.status.toLowerCase()] || 'mute'}>{r.status}</Pill> : <span className="ab-muted">With the AI</span>}</td>
+                    <td>{r.since ? <Timer since={r.since} /> : <span className="ab-muted">Starting</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
+    </div>
+  );
+};
+
 const AiLivePage = () => (
   <div className="ab-page">
-    <PageHead title="AI conversations" live sub="Live AI calls and chats, at-risk ones first. Captain’s figures for today are on top." />
+    <PageHead title="AI conversations" live sub="Captain’s figures for today, and the AI calls in progress right now." />
     <TodayFigures />
-    <AiWallboard />
+    <RightNow />
+    <Foot>
+      The tiles count every chat and call an assistant handled today, from the Captain report. Right now lists the calls an assistant is on at
+      this moment, from the live call feed; a call the AI has passed to a person leaves the list. Chats in progress are the “still open” chats above.
+    </Foot>
   </div>
 );
 
