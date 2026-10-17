@@ -25,6 +25,7 @@ import {
 } from '@/lib/campaign-customer-wait';
 import { useCampaignLeadCountries } from '@/hooks/use-campaign-lead-countries';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { INBOUND_SESSION_CHOICES } from '@/lib/campaign-inbound-mode';
 
 const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
   const { data: voicemailList = [] } = useQuery({
@@ -597,6 +598,39 @@ const Settings: FC<any> = ({ dialMethod, setModalState, campaignStatus }) => {
             </div>
           </div>
         ) : null}
+
+        {/* Prototype round 19 (17 Oct 2026): what happens to calls made to an
+            agent's own number while they work this campaign. "Agent chooses"
+            is how every campaign behaved before; the other two fix it, and
+            the agent's Join window then shows the lock. Saved under
+            settings.inbound_session_mode (src/lib/campaign-inbound-mode.ts
+            says why). Not locked while running: it changes no dialling. */}
+        <div className="mcm-cw-card w-full flex flex-col gap-3 rounded-lg border border-gray-200 p-4">
+          <div className="mcm-cw-card-head flex flex-col gap-0.5">
+            <p className="mcm-cw-card-title text-sm font-semibold text-gray-900">
+              Calls to an agent's own number during this campaign
+            </p>
+            <p className="mcm-cw-card-help text-xs text-gray-500">
+              Blended keeps agents reachable between campaign calls. Protected sends outside callers to
+              the agent's voicemail while they work this campaign; colleagues, transfers and the
+              campaign's own calls still reach them.
+            </p>
+          </div>
+          <RadioGroup
+            className="mcm-cw-radio-cards flex flex-wrap items-center gap-4"
+            value={watch('settings.inbound_session_mode') || 'agent_choice'}
+            onValueChange={(value) => setValue('settings.inbound_session_mode', value, { shouldDirty: true })}
+          >
+            {INBOUND_SESSION_CHOICES.map((choice) => (
+              <div key={choice.value} className="mcm-cw-radio-card flex items-center gap-2 cursor-pointer">
+                <RadioGroupItem value={choice.value} id={`inbound-session-${choice.value}`} />
+                <Label htmlFor={`inbound-session-${choice.value}`} className="cursor-pointer">
+                  {choice.label}
+                </Label>
+              </div>
+            ))}
+          </RadioGroup>
+        </div>
 
         {dialMethod !== DIALER_TYPE.INBOUND ? (
           <div className="mcm-cw-card w-full flex flex-col gap-3 rounded-lg border border-gray-200 p-4">

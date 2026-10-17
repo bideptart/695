@@ -27,6 +27,7 @@ const AiConversationService_1 = require("../services/ai/AiConversationService");
 const AiReplySuggestionsService_1 = require("../services/ai/AiReplySuggestionsService");
 const AiCallRecapService_1 = require("../services/ai/AiCallRecapService");
 const AiQualityService_1 = require("../services/ai/AiQualityService");
+/*MCM_GATEWAY_ANALYTICS_V1*/ const AiCallAgentResolver_1 = require("../services/ai/AiCallAgentResolver");
 const aiRoute = express_1.default.Router();
 const { enableDisableAiFeature, createAccount, login, knowledgeBase, summarizeKnowledgeBase, generateKnowledgeBaseFaq, startKnowledgeBaseReviewJob, getKnowledgeBaseReviewJob, cleanupKnowledgeBaseReviewJobs, extractKnowledgeReviewPdfText, addUrl, addContent, addPdf, aiScheduleCallback, aiTransferCall, aiReceptionistCreate, aiReceptionistDraftCreate, aiReceptionistList, aiReceptionistMetrics, aiReceptionistAnalytics, aiReceptionistUpdate, aiReceptionistDelete, addDidToReceptionist, removeDidToReceptionist, aiAgentType, getSiteCrawl, aiChatAgentCreate, aiChatAgentDraftCreate, aiChatAgentList, aiChatAgentMetrics, aiChatAgentAnalytics, aiChatAgentUpdate, aiChatAgentDelete, createAgent, aiAgentList, aiAgentUpdate, aiAgentDelete, createAccountDemo, aiAgentKnowledgeBaseList, aiIntegrationList, aiIntegrationAdd, aiIntegrationDelete, aiSessionList, aiSessionMessages, aiAttachMultiIngestion, aiAgentKnowledgeBaseDelete, aiAttachIngestion, aiAgentAttachedList, aiVoiceList, aiVoicePreview, aiAgentStatus, agentBillingList, kbSearch, runtimeAgentConfig, } = new AIController_1.default();
 const { aiSetting, aiSettingList } = new AISettingController_1.default();
@@ -249,12 +250,18 @@ aiRoute.post("/call/recap", AuthMiddleware_1.default, (0, responseHelper_1.catch
         if (!result.unavailable_reason && process.env.TYPESAFE_API_KEY) {
             try {
                 const transcript = yield (0, AiCallRecapService_1.getQualityTranscript)(companyUuid, String(((_d = req.body) === null || _d === void 0 ? void 0 : _d.call_uuid) || "").trim(), (_e = req.body) === null || _e === void 0 ? void 0 : _e.transcript_file);
+                /*MCM_GATEWAY_ANALYTICS_V1 (17 Oct 2026): the scorecard names the agent ON
+                   THE CALL (from the call record), not whoever opened the recap.
+                   The opener is used only when the record names nobody. */
+                const callAgent = transcript
+                    ? yield (0, AiCallAgentResolver_1.resolveCallAgent)(companyUuid, String(((_f = req.body) === null || _f === void 0 ? void 0 : _f.call_uuid) || "").trim())
+                    : null;
                 if (transcript)
                     quality = yield (0, AiQualityService_1.evaluateCallQuality)({
                         companyUuid,
                         callUuid: String(((_f = req.body) === null || _f === void 0 ? void 0 : _f.call_uuid) || "").trim(),
-                        agentUuid: String(authData.uuid || "").trim(),
-                        agentName: [authData.first_name, authData.last_name].map((value) => String(value || "").trim()).filter(Boolean).join(" "),
+                        agentUuid: callAgent ? callAgent.agentUuid : String(authData.uuid || "").trim(),
+                        agentName: callAgent ? callAgent.agentName : [authData.first_name, authData.last_name].map((value) => String(value || "").trim()).filter(Boolean).join(" "),
                         transcript,
                         tags: [result.intent, ...(result.keywords || [])],
                     });

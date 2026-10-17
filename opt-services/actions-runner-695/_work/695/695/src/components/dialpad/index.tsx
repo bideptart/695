@@ -30,6 +30,8 @@ import { boardRowForCall, campaignLegNotMine } from '@/lib/campaign-lead-owner';
 import { useCampaignBoard } from '@/hooks/use-campaign-board';
 import { useUser } from '@/hooks/use-user';
 import DialpadAudioSettings from './components/dialpad-audio-settings';
+import { dialModeOf } from '@/lib/campaign-role';
+import { markOfferDeclined } from '@/hooks/use-inbound-offer-log';
 import DialpadCampaignCallHead from './components/dialpad-campaign-call-head';
 import './campaign-call-screen.css';
 
@@ -601,6 +603,8 @@ const Dialpad = ({
   const handleRejectIncomingCall = useCallback(
     (sessionId: string) => {
       if (!sessionId) return;
+      /* The Inbound room says "You declined" rather than "Missed" for it. */
+      markOfferDeclined(sessionId);
       endCall(sessionId);
     },
     [endCall],
@@ -849,6 +853,10 @@ const Dialpad = ({
             /* The campaign call screen's own look, scoped to this class so the
                floating dialer, /phone and ordinary calls are untouched. */
             isFullPageCampaign && 'cx-dial',
+            /* Inbound campaigns get the prototype's flatter room (round 21). */
+            isFullPageCampaign &&
+              dialModeOf(activeCampaign?.dialMethod || activeCampaign?.campaignType) === 'Inbound' &&
+              'is-inroom',
           )}
         >
           <div

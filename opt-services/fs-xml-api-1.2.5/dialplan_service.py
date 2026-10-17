@@ -2822,6 +2822,36 @@ def busy_action_route(forwarding, own_ext):
         return None
 
 
+# MCM_CAMPAIGN_SESSION_MODE_V1 (17 Oct 2026): a Protected campaign session sends
+# outside callers to the agent's own voicemail while it lasts. The judge lives in
+# campaign_session.py; a missing module is "no rule" (logged once), never an error.
+try:
+    from campaign_session import protected_session_active as _mcm_csm_active
+    _mcm_csm_import_error = ""
+except Exception as _mcm_csm_exc:  # MCM_CAMPAIGN_SESSION_MODE_V1
+    _mcm_csm_active = None
+    _mcm_csm_import_error = str(_mcm_csm_exc)[:160]
+_mcm_csm_warned = False
+
+
+def _mcm_csm_protected(forwarding):
+    """True while the person's Protected campaign session is current. Never raises."""
+    global _mcm_csm_warned
+    if _mcm_csm_active is None:
+        if not _mcm_csm_warned:
+            _mcm_csm_warned = True
+            try:
+                log("warn", "protected campaign session rule is off: campaign_session.py not loaded",
+                    mark="MCM_CAMPAIGN_SESSION_MODE_V1", error=_mcm_csm_import_error)
+            except Exception:
+                pass
+        return False
+    try:
+        return bool(_mcm_csm_active(forwarding))
+    except Exception:
+        return False
+
+
 def person_call_plan(record, own_ext, company_seconds, internal=False, caller=None, domain=None,
                      priority_from=None):  # MCM_DND_PRIORITY priority_from: a colleague's extension
     """What this person's own rules say about a direct call to them.
@@ -2864,6 +2894,16 @@ def person_call_plan(record, own_ext, company_seconds, internal=False, caller=No
         return plan
     if presence == PRESENCE_BUSY and internal:
         plan["reroute"], plan["rule"] = _own_voicemail(own_ext), "busy (colleagues only)"
+        return plan
+
+    # 0.4 MCM_CAMPAIGN_SESSION_MODE_V1 - a Protected campaign session. While the
+    # person works a campaign in Protected mode, OUTSIDE callers to their own
+    # number go to their own voicemail. `caller` is set on the DID path only;
+    # colleagues (internal), transfers (no caller) and priority callers still
+    # ring. Queue and campaign deliveries never come through here. The session
+    # ends by itself when the portal stops renewing it.
+    if caller and not internal and not priority and _mcm_csm_protected(forwarding):
+        plan["reroute"], plan["rule"] = _own_voicemail(own_ext), "protected campaign session"
         return plan
 
     # 0.5 Per-user block list. A caller this person has blocked goes to their own

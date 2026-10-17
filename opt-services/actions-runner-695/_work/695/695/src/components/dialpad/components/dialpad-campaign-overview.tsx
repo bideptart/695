@@ -1,3 +1,5 @@
+import { InboundOfferNotice, InboundRoomStats } from './dialpad-campaign-inbound-room';
+import { useOfferStyle } from '@/hooks/use-offer-style';
 import {
   Accordion,
   AccordionContent,
@@ -46,7 +48,7 @@ import DialpadCampaignStageHead from './dialpad-campaign-stage-head';
 import DialpadCampaignWaitDock from './dialpad-campaign-wait-dock';
 import DialpadCampaignCustomerCard from './dialpad-campaign-customer-card';
 import { useCampaignLeadContact } from './use-campaign-lead-contact';
-import { campaignLeadOfSession, leadRowFromLiveCalls } from '../campaign-lead-identity';
+import { campaignLeadOfSession, leadRowFromLiveCalls, isDirectIncomingCall } from '../campaign-lead-identity';
 import { getHeaderFirstValue } from '../session-display';
 
 import { isServerDialed } from '@/lib/campaign-dial-mode';
@@ -668,6 +670,11 @@ const DialpadCampaignOverview = ({
     if (isManualStopStatus) return '';
     const boardAgeMs = Date.now() - Number(stats?.receivedAt || 0);
     if (!Number.isFinite(boardAgeMs) || boardAgeMs > LIVE_BOARD_MAX_AGE_MS) return '';
+    /* An Inbound campaign has no list to work through: its board carries no
+       lead counts, which read below as "every contact has been called" and
+       closed the waiting room on a campaign whose next caller could ring any
+       second (17 Oct 2026). Callers arrive by phone; nothing here applies. */
+    if (dialModeOf(activeCampaign?.dialMethod || activeCampaign?.campaignType) === 'Inbound') return '';
     const leads = stats?.leads || {};
     const due = Number(leads?.due) || 0;
     const future = Number(leads?.future) || 0;
@@ -1948,6 +1955,7 @@ const DialpadCampaignOverview = ({
     refetchOnWindowFocus: false,
     retry: false,
   });
+  const offerStyle = useOfferStyle();
   const freshBoard =
     liveStats &&
     String(liveStats?.campaignId || '') === String(resolvedCampaignId || '') &&
@@ -2169,7 +2177,8 @@ const DialpadCampaignOverview = ({
       if (boardLines.some((row: any) => describeCampaignLine(row, campaignMe, freshBoard?.agents?.rows).mine)) return null;
       const own = Object.values(sessions || {}).find((item: any) => {
         const st = String(item?.status || '').toLowerCase();
-        return Boolean(st) && st !== 'failed';
+        /* A call to the agent's own number is not "your line". */
+        return Boolean(st) && st !== 'failed' && !isDirectIncomingCall(item);
       }) as any;
       if (!own) return null;
       const st = String(own?.status || '').toLowerCase();
@@ -2216,7 +2225,9 @@ const DialpadCampaignOverview = ({
             {takenElsewhere
               ? 'Answered elsewhere · this line is closing'
               : offered
-                ? 'Accept it in the middle'
+                ? offerStyle === 'popup'
+                  ? 'Accept it in the pop-up'
+                  : 'Accept it in the middle'
                 : ended
                   ? 'Answered · in wrap-up'
                   : connecting
@@ -2389,7 +2400,10 @@ const DialpadCampaignOverview = ({
      from the call itself, with the call's state on the right - the
      prototype's stage head over the customer. */
   const liveSession =
-    activeSession && ['accepted', 'confirmed'].includes(String(activeSession?.status || '').toLowerCase())
+    activeSession &&
+    ['accepted', 'confirmed'].includes(String(activeSession?.status || '').toLowerCase()) &&
+    /* A call to the agent's own number is not this campaign's customer. */
+    !isDirectIncomingCall(activeSession)
       ? activeSession
       : null;
   const liveConnectedAt = Number(liveSession?.connectedAt || 0);
@@ -2659,6 +2673,7 @@ const DialpadCampaignOverview = ({
           <div className={cn('cx-dial-ov cx-dial-stage cx-dial-waitstage', hasAnyDialpadSession && 'is-quiet')}>
             {stageHead}
             <div className="cx-dial-wait">
+              {dialMode === 'Inbound' ? <InboundOfferNotice /> : null}
               <div
                 className={cn('cx-dial-pulse', (notReady || isWaitTerminal) && 'off')}
                 aria-hidden="true"
@@ -2686,7 +2701,10 @@ const DialpadCampaignOverview = ({
                 </p>
               )}
               {waitSettingHint ? <p className="cx-dial-wait-hint">{waitSettingHint}</p> : null}
-              {shouldShowProcessingLoopTimer && !isWaitTerminal ? (
+              {dialMode === 'Inbound' && !notReady && !isWaitTerminal ? <InboundRoomStats board={freshBoard} /> : null}
+              {/* An inbound caller arrives by phone, not on request: there is
+                  no "next person" to ask the server for (17 Oct 2026). */}
+              {shouldShowProcessingLoopTimer && !isWaitTerminal && dialMode !== 'Inbound' ? (
                 <div className="cx-dial-wait-timer">
                   <DialpadCountdownRingTimer
                     key={`empty-queue-timer-${resolvedCampaignId || 'default'}-${emptyQueueTimerRunId}`}

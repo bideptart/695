@@ -36,6 +36,17 @@ tenantRoute.post("/report/agents", AuthMiddleware_1.default, (0, responseHelper_
 tenantRoute.post("/report/agent/analytics", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(agentCallAnalytics));
 tenantRoute.post("/report/call-queue", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(callQueue));
 tenantRoute.post("/report/call-queue/list", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(callQueueList));
+/*MCM_GATEWAY_ANALYTICS_V1 (17 Oct 2026): queue service level by hour/day, and the
+   call reports, forwarded to tenant-api - controllers/Tenant/AnalyticsGatewayController.js */
+const AnalyticsGatewayController_1 = __importDefault(require("../controllers/Tenant/AnalyticsGatewayController"));
+const analyticsGateway = new AnalyticsGatewayController_1.default();
+tenantRoute.post("/report/call-queue/series", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(analyticsGateway.callQueueSeries));
+tenantRoute.post("/report/calls/summary", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(analyticsGateway.callReport("summary")));
+tenantRoute.post("/report/calls/repeat-callers", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(analyticsGateway.callReport("repeat-callers")));
+tenantRoute.post("/report/calls/dids", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(analyticsGateway.callReport("dids")));
+tenantRoute.post("/report/calls/quality", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(analyticsGateway.callReport("quality")));
+tenantRoute.post("/report/calls/cost", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(analyticsGateway.callReport("cost")));
+tenantRoute.post("/report/calls/users", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(analyticsGateway.callReport("users")));
 tenantRoute.post("/calls/graph", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(callListStats));
 tenantRoute.delete("/report/call-list/delete/:uuid", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(callListDelete));
 tenantRoute.post("/report/history/:uuid", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(callHistoryById));

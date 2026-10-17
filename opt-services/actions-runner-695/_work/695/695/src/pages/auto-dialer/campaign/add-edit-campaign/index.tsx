@@ -65,20 +65,23 @@ const STEP_STRIP: Record<string, { label: string; hint: string }> = {
   [CAMPAIGN_UPSERT_TAB_CONSTANT.REVIEW]: { label: 'Review', hint: 'Review & launch' },
 };
 
-const collectFormErrorMessages = (errorNode: any): string[] => {
+/* react-hook-form puts each field's element on its error as `ref`; walking
+   into it (the DOM, round and round) overflowed the stack, so pressing a later
+   step while Basics had an error did nothing at all (found 17 Oct 2026). The
+   ref is skipped and anything already visited is not walked again. */
+const collectFormErrorMessages = (errorNode: any, seen: WeakSet<object> = new WeakSet()): string[] => {
   if (!errorNode) return [];
   if (typeof errorNode === 'string') return [errorNode];
+  if (typeof errorNode !== 'object' || seen.has(errorNode)) return [];
+  seen.add(errorNode);
   if (Array.isArray(errorNode)) {
-    return errorNode.flatMap((item) => collectFormErrorMessages(item));
+    return errorNode.flatMap((item) => collectFormErrorMessages(item, seen));
   }
-  if (typeof errorNode === 'object') {
-    const directMessage = typeof errorNode.message === 'string' ? [errorNode.message] : [];
-    const nestedMessages = Object.values(errorNode).flatMap((value) =>
-      collectFormErrorMessages(value),
-    );
-    return [...directMessage, ...nestedMessages];
-  }
-  return [];
+  const directMessage = typeof errorNode.message === 'string' ? [errorNode.message] : [];
+  const nestedMessages = Object.entries(errorNode)
+    .filter(([key]) => key !== 'ref')
+    .flatMap(([, value]) => collectFormErrorMessages(value, seen));
+  return [...directMessage, ...nestedMessages];
 };
 
 /* Each mode keeps the one-line description the cards used to show: in the

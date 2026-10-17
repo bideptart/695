@@ -41,8 +41,8 @@ interface ServerUserRow {
   missed: number;
   voicemail: number;
   talk_seconds: number;
-  sms_sent: number;
-  sms_received: number;
+  sms_sent: number | null;
+  sms_received: number | null;
 }
 
 const nameOf = (u: any) => `${u?.first_name || ''} ${u?.last_name || ''}`.trim() || u?.email || 'Unnamed';
@@ -247,8 +247,9 @@ const useServerRows = (users: any[], own: boolean, me: ReturnType<typeof useMe>)
           missed: Number(r.missed) || 0,
           voicemail: Number(r.voicemail) || 0,
           talk: Number(r.talk_seconds) || 0,
-          smsSent: Number(r.sms_sent) || 0,
-          smsRecv: Number(r.sms_received) || 0,
+          /* null: the server report has no text counts (they live in the SMS service). */
+          smsSent: r.sms_sent == null ? null : Number(r.sms_sent) || 0,
+          smsRecv: r.sms_received == null ? null : Number(r.sms_received) || 0,
         };
       })
       .sort((a, b) => b.in + b.out - (a.in + a.out));

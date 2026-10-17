@@ -68,6 +68,8 @@ userRoute.get("/rates/search", AuthMiddleware_1.default, (0, responseHelper_1.ca
 userRoute.get("/temp-user/:uuid", (0, responseHelper_1.catchErrors)(Main.tempUser));
 userRoute.post("/validate", AuthMiddleware_1.default, (0, validator_1.validate)(UserValidator_1.validateUser), (0, responseHelper_1.catchErrors)(Main.validateUser));
 userRoute.post("/update-status", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.updateUserStatus));
+/* MCM_CAMPAIGN_SESSION_MODE_V1: Protected campaign session, own row only (dist/mcm-campaign-session.js) */
+userRoute.post("/campaign-session", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(require("../mcm-campaign-session").campaignSession));
 userRoute.post("/update-caller-id", (0, validator_1.validate)(UserValidator_1.updateCallerId), AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.updateCallerId));
 userRoute.post("/licenses", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.companyLicenseList));
 userRoute.post("/revoke-license", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(Main.revokeCompanyLicense));

@@ -27,6 +27,7 @@ const TenantValidator_1 = __importDefault(require("../middlewares/TenantValidato
 const AiController_1 = require("../controllers/AiController");
 const PrivateCallAuth_1 = require("../middlewares/PrivateCallAuth");
 const RecordingAccessFilter_1 = require("../middlewares/RecordingAccessFilter");
+const CallReportsController_1 = require("../controllers/CallReportsController"); /*MCM_TENANT_REPORTS_V1*/
 // import { RingGroupController } from "@/controllers/RingGroupController";
 // import { SmsController } from "@/controllers/SmsController";
 class ApiRoute {
@@ -40,6 +41,7 @@ class ApiRoute {
         this.ivr = new IvrController_1.IvrController();
         this.report = new ReportController_1.ReportController();
         this.report_schedule = new ReportScheduleController_1.ReportScheduleController();
+        this.call_reports = new CallReportsController_1.CallReportsController(); /*MCM_TENANT_REPORTS_V1*/
         this.voicemail = new VoicemailController_1.VoicemailController();
         this.coaching = new CoachingTeamController_1.CoachingTeamController();
         this.screen = new ScreenRecordingController_1.ScreenRecordingController();
@@ -145,6 +147,15 @@ class ApiRoute {
         this.router.post(`${this.path}/ivr/delete-member-status`, TenantAuthMiddleware_1.TenantAuthMiddleware, this.ivr.setDeleteMemberStatusIvr);
         // Reports Call
         this.router.post(`${this.path}/report/call-history`, TenantAuthMiddleware_1.TenantAuthMiddleware, this.report.callHistory);
+        /*MCM_TENANT_REPORTS_V1 exact Analytics call reports over every call in the range,
+          scoped to the caller (helpers/reportScope.js). See controllers/CallReportsController.js. */
+        this.router.get(`${this.path}/report/capabilities`, this.call_reports.capabilities);
+        this.router.post(`${this.path}/report/calls/summary`, TenantAuthMiddleware_1.TenantAuthMiddleware, this.call_reports.summary);
+        this.router.post(`${this.path}/report/calls/repeat-callers`, TenantAuthMiddleware_1.TenantAuthMiddleware, this.call_reports.repeatCallers);
+        this.router.post(`${this.path}/report/calls/dids`, TenantAuthMiddleware_1.TenantAuthMiddleware, this.call_reports.dids);
+        this.router.post(`${this.path}/report/calls/quality`, TenantAuthMiddleware_1.TenantAuthMiddleware, this.call_reports.quality);
+        this.router.post(`${this.path}/report/calls/cost`, TenantAuthMiddleware_1.TenantAuthMiddleware, this.call_reports.cost);
+        this.router.post(`${this.path}/report/calls/users`, TenantAuthMiddleware_1.TenantAuthMiddleware, this.call_reports.users);
         /* Scheduled reports. The rows live here; default-api's cron reads them
            and does the sending, because it is the only service with a cron. */
         this.router.post(`${this.path}/report/schedules/list`, TenantAuthMiddleware_1.TenantAuthMiddleware, this.report_schedule.list);

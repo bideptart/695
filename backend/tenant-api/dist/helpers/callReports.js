@@ -1,0 +1,638 @@
+"use strict";
+/* MCM_TENANT_REPORTS_V1 - exact call reports for Analytics.
+ *
+ * Every figure here is counted by the database over every call in the range
+ * (no page, no cap), inside the caller's scope (helpers/reportScope.js). The
+ * pages used to count the newest 1,000 calls in the browser.
+ *
+ * WHAT A CALL IS. call_history holds legs; a call is its sipcall_id, as on the
+ * call list. The same legs are left out as on the call list: deleted rows,
+ * transfer legs (context 'xfer') and switch-internal legs (a destination with
+ * letters in it). Internal calls (direction 'Local') are counted, as their own
+ * direction, because the Analytics pages show them; the call list's own totals
+ * leave them out. A call's direction, status and routing are its first leg's;
+ * talk time and charge are summed over its legs; the quality figure is its
+ * worst leg's (the call list's own rule).
+ *
+ * OUTCOMES, one per call, in this order:
+ *   blocked              status BLOCKED or SPAM
+ *   voicemail            incoming, left a voicemail
+ *   abandoned            incoming queue call no agent took (is_missed, or no
+ *                        talk at all) - the queue answers to play hold music,
+ *                        so talk time alone cannot settle it
+ *   flowed_out           ...the same, but the queue sent the caller on
+ *                        (call_flow.flow_out): not a caller giving up
+ *   missed               any other incoming call with no talk time - the call
+ *                        list's "Missed" direction rewrite
+ *   answered             any other incoming call
+ *   out_answered / out_unanswered            outgoing, talk time or none
+ *   internal_answered / internal_unanswered  internal, talk time or none
+ *
+ * Times: start_stamp is UTC. Days and hours are the caller's, in `tz`, worked
+ * out per quarter-hour so a zone with a :30 or :45 offset lands right, and so
+ * a day that changes clocks is still exact.
+ */
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.REPORTS = exports.CAPABILITIES = exports.ReportInputError = exports.planRange = exports.OUTCOME_LABEL = void 0;
+const database_1 = __importDefault(require("../config/database"));
+const sequelize_1 = require("sequelize");
+const moment_timezone_1 = __importDefault(require("moment-timezone"));
+const reportScope_1 = require("./reportScope");
+const queueSeries_1 = require("./queueSeries");
+/** What this kit installs. GET report/capabilities answers exactly this. */
+exports.CAPABILITIES = {
+    "calls-summary": true,
+    "calls-repeat": true,
+    "calls-dids": true,
+    "calls-quality": true,
+    "calls-cost": true,
+    "calls-users": true,
+};
+exports.OUTCOME_LABEL = {
+    answered: "Answered",
+    missed: "Missed",
+    abandoned: "Abandoned in queue",
+    flowed_out: "Sent on by the queue",
+    voicemail: "Voicemail",
+    blocked: "Blocked",
+    out_answered: "Outgoing, answered",
+    out_unanswered: "Outgoing, not answered",
+    internal_answered: "Internal, answered",
+    internal_unanswered: "Internal, not answered",
+    other: "Other",
+};
+const GOOD_MOS = 4.0; // lib/call-quality.ts on the website: good above 4.0
+const FAIR_MOS = 3.6; // fair 3.6 to 4.0, poor below 3.6
+/* Answered calls the network ended rather than a person. */
+const DROPPED_CAUSES = [
+    "MEDIA_TIMEOUT", "NORMAL_TEMPORARY_FAILURE", "NETWORK_OUT_OF_ORDER", "DESTINATION_OUT_OF_ORDER",
+    "RECOVERY_ON_TIMER_EXPIRE", "SWITCH_CONGESTION", "BEARERCAPABILITY_NOTAVAIL", "SERVICE_UNAVAILABLE",
+    "INTERWORKING", "PROTOCOL_ERROR", "NORMAL_CIRCUIT_CONGESTION",
+];
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_DAYS = { hour: 31, day: 400 };
+class ReportInputError extends Error {
+    constructor(message) {
+        super(message);
+        this.status = 422;
+    }
+}
+exports.ReportInputError = ReportInputError;
+const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
+const money = (v) => Math.round(num(v) * 1000) / 1000;
+const round2 = (v) => Math.round(v * 100) / 100;
+const pctOf = (part, whole) => (whole > 0 ? round2((part / whole) * 100) : null);
+const digits = (v) => String(v !== null && v !== void 0 ? v : "").replace(/\D/g, "");
+const showNumber = (d) => (d ? (d.length >= 10 ? `+${d}` : d) : "");
+const clampInt = (v, lo, hi, dflt) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : dflt; };
+const cleanId = (v) => String(v !== null && v !== void 0 ? v : "").replace(/[^A-Za-z0-9_-]/g, "");
+/** The range, zone and interval of a report request. */
+const planRange = (request) => {
+    const body = request || {};
+    let tz = String(body.tz || body.timezone || "UTC").trim();
+    if (tz === "Asia/Calcutta")
+        tz = "Asia/Kolkata";
+    if (!moment_timezone_1.default.tz.zone(tz))
+        throw new ReportInputError("tz must be a known IANA zone");
+    const from = String(body.from || "").slice(0, 10);
+    const to = String(body.to || "").slice(0, 10);
+    if (!DATE_ONLY.test(from) || !DATE_ONLY.test(to))
+        throw new ReportInputError("from and to are required as YYYY-MM-DD");
+    const start = moment_timezone_1.default.tz(from, "YYYY-MM-DD", tz).startOf("day");
+    const end = moment_timezone_1.default.tz(to, "YYYY-MM-DD", tz).endOf("day");
+    if (!start.isValid() || !end.isValid() || end.isBefore(start))
+        throw new ReportInputError("to must not be before from");
+    const days = end.diff(start, "days") + 1;
+    if (days > MAX_DAYS.day)
+        throw new ReportInputError(`a report covers at most ${MAX_DAYS.day} days`);
+    let interval = String(body.interval || "").toLowerCase();
+    if (interval !== "hour" && interval !== "day")
+        interval = days <= 2 ? "hour" : "day";
+    if (interval === "hour" && days > MAX_DAYS.hour)
+        interval = "day";
+    return {
+        from, to, tz, interval, days,
+        utcFrom: start.clone().utc().format("YYYY-MM-DD HH:mm:ss"),
+        utcTo: end.clone().utc().format("YYYY-MM-DD HH:mm:ss"),
+    };
+};
+exports.planRange = planRange;
+/** The people, offices and numbers of the company (main database), for names and offices. */
+const directoryOf = async (companyUuid) => {
+    const mainDb = (0, database_1.default)(process.env.DB_NAME);
+    const [users, sites, dids] = await Promise.all([
+        mainDb.query("SELECT uuid, extension, first_name, last_name, site_uuid, deleted_at FROM users WHERE company_uuid = :c AND extension IS NOT NULL AND extension <> '' ORDER BY (deleted_at IS NULL) ASC, id ASC", { replacements: { c: companyUuid }, type: sequelize_1.QueryTypes.SELECT }),
+        mainDb.query("SELECT uuid, name FROM sites WHERE company_uuid = :c", { replacements: { c: companyUuid }, type: sequelize_1.QueryTypes.SELECT }),
+        mainDb.query("SELECT did_number, did_name, site_uuid, forward_call_actions, deleted_at FROM did_numbers WHERE company_uuid = :c ORDER BY (deleted_at IS NULL) ASC, id ASC", { replacements: { c: companyUuid }, type: sequelize_1.QueryTypes.SELECT }),
+    ]);
+    /* Later rows win, and the query puts current people/numbers last. */
+    const byExt = new Map();
+    const byUuid = new Map();
+    users.forEach((u) => {
+        const person = {
+            uuid: String(u.uuid || ""),
+            extension: String(u.extension || ""),
+            name: `${u.first_name || ""} ${u.last_name || ""}`.trim(),
+            site_uuid: u.site_uuid ? String(u.site_uuid) : null,
+            current: !u.deleted_at,
+        };
+        byExt.set(person.extension, person);
+        byUuid.set(person.uuid, person);
+    });
+    const siteName = new Map(sites.map((s) => [String(s.uuid), String(s.name || "").trim() || "Unnamed office"]));
+    const didInfo = new Map();
+    dids.forEach((d) => {
+        let actions = d.forward_call_actions;
+        if (typeof actions === "string") {
+            try {
+                actions = JSON.parse(actions);
+            }
+            catch (_e) {
+                actions = null;
+            }
+        }
+        const bh = (actions && actions.call_handling && actions.call_handling.business_hours) || {};
+        const route = String(bh.type || "").trim();
+        const routeLabel = String(bh.label || "").trim();
+        didInfo.set(digits(d.did_number), {
+            number: String(d.did_number || "").trim(),
+            label: String(d.did_name || "").trim(),
+            routes_to: routeLabel ? (route ? `${routeLabel} (${route.toLowerCase()})` : routeLabel) : route ? route.toLowerCase() : "",
+            site_uuid: d.site_uuid ? String(d.site_uuid) : null,
+        });
+    });
+    return { byExt, byUuid, siteName, didInfo };
+};
+/** Extensions of the named people (company only), for the user_uuids filter. */
+const extensionsOfUsers = async (companyUuid, userUuids) => {
+    const uuids = Array.from(new Set((userUuids || []).map(cleanId).filter(Boolean))).slice(0, 2000);
+    if (!uuids.length)
+        return [];
+    const rows = await (0, database_1.default)(process.env.DB_NAME).query("SELECT extension FROM users WHERE company_uuid = :c AND uuid IN (:u) AND extension IS NOT NULL AND extension <> ''", { replacements: { c: companyUuid, u: uuids }, type: sequelize_1.QueryTypes.SELECT });
+    return rows.map((r) => String(r.extension));
+};
+/**
+ * The calls of a report, one row per call, as three CTEs: g (legs grouped by
+ * call), c (with the first leg's fields) and k (with the outcome). `where` is
+ * extra SQL over the legs (already escaped).
+ */
+const callsCte = (sequelize, range, scope, where) => `
+WITH g AS (
+    SELECT COALESCE(NULLIF(ch.sipcall_id, ''), CONCAT('row-', ch.id)) AS call_id,
+           MIN(ch.id) AS first_id,
+           SUM(COALESCE(ch.billsec, 0)) AS talk,
+           SUM(COALESCE(ch.charge, 0)) AS charge,
+           MAX(COALESCE(ch.is_voicemail, 0)) AS vm,
+           MAX(COALESCE(ch.is_missed, 0)) AS qmiss,
+           MAX(CASE WHEN ch.waitsec REGEXP '^[0-9]+$' THEN CAST(ch.waitsec AS UNSIGNED) END) AS waitsec,
+           MIN(ch.mos) AS mos,
+           MAX(ch.jitter_ms) AS jitter,
+           MAX(CASE WHEN ch.recording_file IS NOT NULL AND ch.recording_file <> '' THEN 1 ELSE 0 END) AS has_rec,
+           MAX(CASE WHEN ${queueSeries_1.FLOW_OUT_MARK.replace(/call_flow/g, "ch.call_flow")} THEN 1 ELSE 0 END) AS flow_out
+    FROM call_history ch
+    WHERE ch.is_deleted = 'N'
+      AND ch.start_stamp BETWEEN ${sequelize.escape(range.utcFrom)} AND ${sequelize.escape(range.utcTo)}
+      AND ch.context <> 'xfer'
+      AND (ch.destination_number IS NULL OR ch.destination_number NOT REGEXP '[a-zA-Z]')
+      AND ${(0, reportScope_1.scopeSql)(sequelize, scope, "ch.")}
+      ${where ? `AND ${where}` : ""}
+    GROUP BY call_id
+),
+c AS (
+    SELECT g.*, f.sipcall_id, f.start_stamp,
+           CASE LOWER(f.direction) WHEN 'inbound' THEN 'in' WHEN 'outbound' THEN 'out' WHEN 'local' THEN 'internal' ELSE 'other' END AS dir,
+           UPPER(COALESCE(f.status, '')) AS status,
+           UPPER(COALESCE(f.forward_type, '')) AS ftype,
+           f.forward_value, f.forward_name, f.extension, f.destination_number,
+           f.caller_id_number, f.caller_destination, f.contact_name, f.site_uuid,
+           UPPER(COALESCE(f.hangup_cause, '')) AS hangup_cause
+    FROM g JOIN call_history f ON f.id = g.first_id
+),
+k AS (
+    SELECT c.*,
+           CASE
+             WHEN c.status IN ('BLOCKED', 'SPAM') THEN 'blocked'
+             WHEN c.dir = 'in' AND c.vm = 1 THEN 'voicemail'
+             WHEN c.dir = 'in' AND c.ftype = 'QUEUE' AND (c.qmiss = 1 OR c.talk = 0) THEN IF(c.flow_out = 1, 'flowed_out', 'abandoned')
+             WHEN c.dir = 'in' AND c.talk = 0 THEN 'missed'
+             WHEN c.dir = 'in' THEN 'answered'
+             WHEN c.dir = 'out' THEN IF(c.talk > 0, 'out_answered', 'out_unanswered')
+             WHEN c.dir = 'internal' THEN IF(c.talk > 0, 'internal_answered', 'internal_unanswered')
+             ELSE 'other'
+           END AS outcome
+    FROM c
+)`;
+/** Everything a report needs before it runs: range, scope, filters. */
+const prepare = async (tenantDbName, request, authUser) => {
+    const range = (0, exports.planRange)(request);
+    const sequelize = (0, database_1.default)(tenantDbName);
+    const scope = await (0, reportScope_1.resolveReportScope)(tenantDbName, authUser, request);
+    const extra = [];
+    const queues = Array.from(new Set((Array.isArray(request === null || request === void 0 ? void 0 : request.queue_uuids) ? request.queue_uuids : []).map(cleanId).filter(Boolean)));
+    if (queues.length)
+        extra.push(`(ch.forward_type = 'QUEUE' AND ch.forward_value IN (${queues.map((q) => sequelize.escape(q)).join(", ")}))`);
+    if (Array.isArray(request === null || request === void 0 ? void 0 : request.user_uuids) && request.user_uuids.length) {
+        const exts = await extensionsOfUsers(scope.company_uuid, request.user_uuids);
+        extra.push((0, reportScope_1.participantSql)(sequelize, exts, "ch."));
+    }
+    return { range, sequelize, scope, where: extra.join(" AND ") };
+};
+const run = (sequelize, sql) => sequelize.query(sql, { type: sequelize_1.QueryTypes.SELECT });
+const scopeOut = (scope) => ({ level: scope.level, role: scope.role });
+const rangeOut = (range) => ({ from: range.from, to: range.to, tz: range.tz, interval: range.interval });
+/** Local time of a UTC quarter-hour slot ('YYYY-MM-DD HH' + quarter). */
+const localOf = (hourUtc, quarter, tz) => moment_timezone_1.default.utc(`${hourUtc}:${String(num(quarter) * 15).padStart(2, "0")}`, "YYYY-MM-DD HH:mm").tz(tz);
+const SLOT_SQL = "DATE_FORMAT(k.start_stamp, '%Y-%m-%d %H') AS h, FLOOR(MINUTE(k.start_stamp) / 15) AS q";
+/* ------------------------------------------------------------------ summary */
+const summary = async (tenantDbName, request, authUser) => {
+    const { range, sequelize, scope, where } = await prepare(tenantDbName, request, authUser);
+    const rows = await run(sequelize, `${callsCte(sequelize, range, scope, where)}
+        SELECT ${SLOT_SQL}, k.dir, k.outcome, COUNT(*) AS n, SUM(k.talk) AS talk, SUM(k.charge) AS charge
+        FROM k GROUP BY h, q, k.dir, k.outcome`);
+    const fmt = queueSeries_1.BUCKET_FORMAT[range.interval].moment;
+    const keys = (0, queueSeries_1.bucketKeys)(range.from, range.to, range.tz, range.interval);
+    const buckets = new Map(keys.map((key) => [key, { start: key, in: 0, out: 0, internal: 0, missed: 0 }]));
+    const heat = new Map();
+    const outcomes = {};
+    const totals = { calls: 0, in: 0, out: 0, internal: 0, answered: 0, missed: 0, abandoned: 0, flowed_out: 0, voicemail: 0, blocked: 0, talk_seconds: 0, charge: 0 };
+    for (const r of rows) {
+        const n = num(r.n);
+        const local = localOf(r.h, r.q, range.tz);
+        const key = local.format(fmt);
+        const b = buckets.get(key);
+        const dir = r.dir === "in" || r.dir === "out" || r.dir === "internal" ? r.dir : null;
+        if (b && dir) {
+            b[dir] += n;
+            if (r.outcome === "missed" || r.outcome === "abandoned")
+                b.missed += n;
+        }
+        const hk = `${local.day()}_${local.hour()}`;
+        heat.set(hk, (heat.get(hk) || 0) + n);
+        outcomes[r.outcome] = (outcomes[r.outcome] || 0) + n;
+        totals.calls += n;
+        if (dir)
+            totals[dir] += n;
+        if (r.outcome in totals)
+            totals[r.outcome] += n;
+        totals.talk_seconds += num(r.talk);
+        totals.charge += num(r.charge);
+    }
+    totals.charge = money(totals.charge);
+    return {
+        range: rangeOut(range),
+        scope: scopeOut(scope),
+        totals,
+        buckets: Array.from(buckets.values()),
+        heat: Array.from(heat.entries()).map(([k, count]) => { const [dow, hour] = k.split("_").map(Number); return { dow, hour, count }; }).sort((a, b) => a.dow - b.dow || a.hour - b.hour),
+        outcomes: Object.entries(outcomes).map(([key, count]) => ({ key, status: exports.OUTCOME_LABEL[key] || key, count })).sort((a, b) => b.count - a.count),
+    };
+};
+/* ----------------------------------------------------------- repeat callers */
+const repeatCallers = async (tenantDbName, request, authUser) => {
+    const { range, sequelize, scope, where } = await prepare(tenantDbName, request, authUser);
+    const limit = clampInt(request === null || request === void 0 ? void 0 : request.limit, 1, 500, 100);
+    const minCalls = clampInt(request === null || request === void 0 ? void 0 : request.min_calls, 2, 1000, 2);
+    const cte = `${callsCte(sequelize, range, scope, where)},
+        r AS (
+          SELECT REGEXP_REPLACE(COALESCE(k.caller_id_number, ''), '[^0-9]', '') AS caller, k.*
+          FROM k WHERE k.dir = 'in' AND k.outcome <> 'blocked'
+        ),
+        p AS (
+          SELECT r.caller, COUNT(*) AS calls,
+                 SUM(r.outcome = 'answered') AS answered,
+                 SUM(r.outcome IN ('missed', 'abandoned')) AS abandoned,
+                 SUM(r.outcome = 'voicemail') AS voicemail,
+                 MAX(r.start_stamp) AS last_at,
+                 SUBSTRING_INDEX(GROUP_CONCAT(TRIM(r.caller_id_number) ORDER BY r.start_stamp DESC SEPARATOR '\\n'), '\\n', 1) AS shown,
+                 SUBSTRING_INDEX(GROUP_CONCAT(r.outcome ORDER BY r.start_stamp DESC SEPARATOR ','), ',', 1) AS last_outcome,
+                 SUBSTRING_INDEX(GROUP_CONCAT(NULLIF(TRIM(r.contact_name), '') ORDER BY r.start_stamp DESC SEPARATOR '\\n'), '\\n', 1) AS name,
+                 GROUP_CONCAT(DISTINCT CASE WHEN r.ftype = 'QUEUE' THEN NULLIF(TRIM(r.forward_name), '') END ORDER BY r.forward_name SEPARATOR '\\n') AS queues
+          FROM r WHERE r.caller <> '' GROUP BY r.caller HAVING COUNT(*) >= ${minCalls}
+        )`;
+    const [rows, count] = await Promise.all([
+        run(sequelize, `${cte} SELECT * FROM p ORDER BY p.calls DESC, p.last_at DESC LIMIT ${limit}`),
+        run(sequelize, `${cte} SELECT COUNT(*) AS numbers, COALESCE(SUM(p.calls), 0) AS calls FROM p`),
+    ]);
+    return {
+        range: rangeOut(range),
+        scope: scopeOut(scope),
+        total_numbers: num(count[0] && count[0].numbers),
+        total_calls: num(count[0] && count[0].calls),
+        rows: rows.map((r) => ({
+            number: r.shown || showNumber(r.caller),
+            name: r.name || "",
+            calls: num(r.calls),
+            answered: num(r.answered),
+            abandoned: num(r.abandoned),
+            voicemail: num(r.voicemail),
+            queues: r.queues ? Array.from(new Set(String(r.queues).split("\n").filter(Boolean))) : [],
+            last_status: exports.OUTCOME_LABEL[r.last_outcome] || r.last_outcome || "",
+            last_at: r.last_at ? moment_timezone_1.default.utc(r.last_at).toISOString() : null,
+        })),
+    };
+};
+/* ------------------------------------------------------------------ numbers */
+const dids = async (tenantDbName, request, authUser) => {
+    const { range, sequelize, scope, where } = await prepare(tenantDbName, request, authUser);
+    const target = clampInt(request === null || request === void 0 ? void 0 : request.sl_seconds, 1, 600, 20);
+    const [rows, directory] = await Promise.all([
+        run(sequelize, `${callsCte(sequelize, range, scope, where)},
+        d AS (
+          SELECT CASE
+                   WHEN k.dir = 'in' THEN REGEXP_REPLACE(COALESCE(k.caller_destination, ''), '[^0-9]', '')
+                   WHEN k.dir = 'out' AND LENGTH(REGEXP_REPLACE(COALESCE(k.caller_id_number, ''), '[^0-9]', '')) >= 7
+                     THEN REGEXP_REPLACE(COALESCE(k.caller_id_number, ''), '[^0-9]', '')
+                   ELSE ''
+                 END AS did, k.*
+          FROM k
+        )
+        SELECT d.did,
+               SUM(d.dir = 'in' AND d.outcome <> 'blocked') AS offered,
+               SUM(d.outcome = 'answered') AS answered,
+               SUM(d.outcome IN ('missed', 'abandoned')) AS abandoned,
+               SUM(d.outcome = 'voicemail') AS voicemail,
+               SUM(d.outcome = 'flowed_out') AS flowed_out,
+               SUM(d.outcome = 'blocked') AS blocked,
+               SUM(d.outcome = 'answered' AND d.waitsec IS NOT NULL) AS answered_measured,
+               SUM(d.outcome = 'answered' AND d.waitsec IS NOT NULL AND d.waitsec <= ${target}) AS answered_within,
+               SUM(d.dir = 'out') AS out_calls,
+               SUM(d.talk) AS talk,
+               SUM(d.charge) AS charge,
+               GROUP_CONCAT(DISTINCT CASE WHEN d.dir = 'in' THEN NULLIF(TRIM(d.forward_name), '') END SEPARATOR '\\n') AS routes
+        FROM d WHERE d.did <> '' GROUP BY d.did ORDER BY offered DESC, out_calls DESC`),
+        directoryOf(scope.company_uuid),
+    ]);
+    return {
+        range: rangeOut(range),
+        scope: scopeOut(scope),
+        sl_seconds: target,
+        rows: rows.map((r) => {
+            const info = directory.didInfo.get(r.did) || null;
+            const offered = num(r.offered);
+            const answered = num(r.answered);
+            const abandoned = num(r.abandoned);
+            const measured = num(r.answered_measured);
+            const routes = r.routes ? Array.from(new Set(String(r.routes).split("\n").filter(Boolean))) : [];
+            return {
+                did: (info && info.number) || showNumber(r.did),
+                label: (info && info.label) || "",
+                routes_to: routes.length ? routes.slice(0, 3).join(", ") : (info && info.routes_to) || "",
+                office: info && info.site_uuid ? directory.siteName.get(info.site_uuid) || "" : "",
+                calls: offered,
+                offered,
+                answered,
+                abandoned,
+                abandon_pct: pctOf(abandoned, offered),
+                voicemail: num(r.voicemail),
+                flowed_out: num(r.flowed_out),
+                blocked: num(r.blocked),
+                answered_measured: measured,
+                answered_unmeasured: answered - measured,
+                answered_within: num(r.answered_within),
+                sl_pct: pctOf(num(r.answered_within), measured + abandoned),
+                out_calls: num(r.out_calls),
+                talk_seconds: num(r.talk),
+                charge: money(r.charge),
+                company_number: !!info,
+            };
+        }),
+    };
+};
+/** Office of a call: its person's office, else the leg's site, else its number's office. */
+const officeOf = (directory, ext, siteUuid, did) => {
+    const person = ext ? directory.byExt.get(String(ext)) : null;
+    const site = (person && person.site_uuid) || siteUuid || (did && directory.didInfo.get(did) ? directory.didInfo.get(did).site_uuid : null);
+    return site ? directory.siteName.get(site) || "Office not found" : "No office";
+};
+/* ------------------------------------------------------------------ quality */
+const quality = async (tenantDbName, request, authUser) => {
+    const { range, sequelize, scope, where } = await prepare(tenantDbName, request, authUser);
+    const worstN = clampInt(request === null || request === void 0 ? void 0 : request.worst, 1, 100, 20);
+    const cte = callsCte(sequelize, range, scope, where);
+    const dropped = DROPPED_CAUSES.map((c) => `'${c}'`).join(", ");
+    const [head, byDir, byExt, worst, directory] = await Promise.all([
+        run(sequelize, `${cte}
+            SELECT SUM(k.mos IS NOT NULL) AS measured, AVG(k.mos) AS avg_mos,
+                   SUM(k.mos > ${GOOD_MOS}) AS good, SUM(k.mos >= ${FAIR_MOS} AND k.mos <= ${GOOD_MOS}) AS fair, SUM(k.mos < ${FAIR_MOS}) AS poor,
+                   AVG(k.jitter) AS jitter, SUM(k.talk > 0) AS answered,
+                   SUM(k.talk > 0 AND k.hangup_cause IN (${dropped})) AS dropped
+            FROM k`),
+        run(sequelize, `${cte}
+            SELECT k.dir, COUNT(*) AS measured, AVG(k.mos) AS avg_mos, SUM(k.mos < ${FAIR_MOS}) AS poor, AVG(k.jitter) AS jitter
+            FROM k WHERE k.mos IS NOT NULL GROUP BY k.dir`),
+        run(sequelize, `${cte}
+            SELECT k.extension, k.site_uuid, COUNT(*) AS measured, SUM(k.mos) AS sum_mos, SUM(k.mos < ${FAIR_MOS}) AS poor,
+                   SUM(k.jitter) AS sum_jitter, SUM(k.jitter IS NOT NULL) AS n_jitter
+            FROM k WHERE k.mos IS NOT NULL GROUP BY k.extension, k.site_uuid`),
+        run(sequelize, `${cte}
+            SELECT k.sipcall_id, k.extension, k.dir, k.mos, k.jitter, k.has_rec, k.start_stamp
+            FROM k WHERE k.mos IS NOT NULL AND k.mos < ${FAIR_MOS} ORDER BY k.mos ASC, k.start_stamp DESC LIMIT ${worstN}`),
+        directoryOf(scope.company_uuid),
+    ]);
+    const h = head[0] || {};
+    const measured = num(h.measured);
+    const offices = new Map();
+    byExt.forEach((r) => {
+        const office = officeOf(directory, r.extension, r.site_uuid, null);
+        const o = offices.get(office) || { office, calls: 0, sum_mos: 0, poor: 0, sum_jitter: 0, n_jitter: 0 };
+        o.calls += num(r.measured);
+        o.sum_mos += num(r.sum_mos);
+        o.poor += num(r.poor);
+        o.sum_jitter += num(r.sum_jitter);
+        o.n_jitter += num(r.n_jitter);
+        offices.set(office, o);
+    });
+    const DIR_LABEL = { in: "Incoming", out: "Outgoing", internal: "Internal", other: "Other" };
+    return {
+        range: rangeOut(range),
+        scope: scopeOut(scope),
+        thresholds: { good_above: GOOD_MOS, poor_below: FAIR_MOS },
+        measured,
+        avg_mos: measured ? round2(num(h.avg_mos)) : null,
+        poor: num(h.poor),
+        poor_pct: pctOf(num(h.poor), measured),
+        avg_jitter_ms: h.jitter == null ? null : round2(num(h.jitter)),
+        answered: num(h.answered),
+        dropped: num(h.dropped),
+        bands: [
+            { band: "good", count: num(h.good) },
+            { band: "fair", count: num(h.fair) },
+            { band: "poor", count: num(h.poor) },
+        ],
+        by_direction: byDir.map((r) => ({
+            direction: r.dir,
+            label: DIR_LABEL[r.dir] || r.dir,
+            calls: num(r.measured),
+            avg_mos: round2(num(r.avg_mos)),
+            poor: num(r.poor),
+            jitter_ms: r.jitter == null ? null : round2(num(r.jitter)),
+        })).sort((a, b) => b.calls - a.calls),
+        by_office: Array.from(offices.values()).map((o) => ({
+            office: o.office,
+            calls: o.calls,
+            avg_mos: o.calls ? round2(o.sum_mos / o.calls) : null,
+            poor: o.poor,
+            jitter_ms: o.n_jitter ? round2(o.sum_jitter / o.n_jitter) : null,
+        })).sort((a, b) => b.calls - a.calls),
+        worst: worst.map((w) => {
+            const person = w.extension ? directory.byExt.get(String(w.extension)) : null;
+            return {
+                sipcall_id: w.sipcall_id,
+                user: person ? person.name || person.extension : w.extension ? `Extension ${w.extension}` : "",
+                extension: w.extension || "",
+                direction: w.dir,
+                mos: round2(num(w.mos)),
+                jitter_ms: w.jitter == null ? null : round2(num(w.jitter)),
+                has_recording: num(w.has_rec) === 1,
+                start_stamp: w.start_stamp ? moment_timezone_1.default.utc(w.start_stamp).toISOString() : null,
+            };
+        }),
+    };
+};
+/* --------------------------------------------------------------------- cost */
+const cost = async (tenantDbName, request, authUser) => {
+    const { range, sequelize, scope, where } = await prepare(tenantDbName, request, authUser);
+    const cte = `${callsCte(sequelize, range, scope, where)},
+        d AS (
+          SELECT CASE
+                   WHEN k.dir = 'in' THEN REGEXP_REPLACE(COALESCE(k.caller_destination, ''), '[^0-9]', '')
+                   WHEN k.dir = 'out' AND LENGTH(REGEXP_REPLACE(COALESCE(k.caller_id_number, ''), '[^0-9]', '')) >= 7
+                     THEN REGEXP_REPLACE(COALESCE(k.caller_id_number, ''), '[^0-9]', '')
+                   ELSE ''
+                 END AS did, k.*
+          FROM k
+        )`;
+    const [slots, byNumber, byOffice, directory] = await Promise.all([
+        run(sequelize, `${cte}
+            SELECT DATE_FORMAT(d.start_stamp, '%Y-%m-%d %H') AS h, FLOOR(MINUTE(d.start_stamp) / 15) AS q,
+                   COUNT(*) AS n, SUM(d.charge > 0) AS billed, SUM(d.charge) AS charge,
+                   SUM(CASE WHEN d.dir = 'out' THEN d.talk ELSE 0 END) AS out_talk
+            FROM d GROUP BY h, q`),
+        run(sequelize, `${cte}
+            SELECT d.did, SUM(d.charge > 0) AS billed, COUNT(*) AS calls, SUM(d.charge) AS charge, SUM(d.talk) AS talk
+            FROM d GROUP BY d.did HAVING SUM(d.charge) > 0 ORDER BY SUM(d.charge) DESC`),
+        run(sequelize, `${cte}
+            SELECT d.extension, d.site_uuid, d.did, COUNT(*) AS calls, SUM(d.charge) AS charge,
+                   SUM(CASE WHEN d.dir = 'out' THEN d.talk ELSE 0 END) AS out_talk
+            FROM d GROUP BY d.extension, d.site_uuid, d.did`),
+        directoryOf(scope.company_uuid),
+    ]);
+    const days = new Map((0, queueSeries_1.bucketKeys)(range.from, range.to, range.tz, "day").map((day) => [day, { day, calls: 0, billed_calls: 0, sms: null }]));
+    let callCharge = 0;
+    let outTalk = 0;
+    let billed = 0;
+    let calls = 0;
+    slots.forEach((s) => {
+        const day = localOf(s.h, s.q, range.tz).format("YYYY-MM-DD");
+        const d = days.get(day);
+        if (d) {
+            d.calls += num(s.charge);
+            d.billed_calls += num(s.billed);
+        }
+        callCharge += num(s.charge);
+        outTalk += num(s.out_talk);
+        billed += num(s.billed);
+        calls += num(s.n);
+    });
+    const offices = new Map();
+    byOffice.forEach((r) => {
+        const office = officeOf(directory, r.extension, r.site_uuid, r.did);
+        const o = offices.get(office) || { office, calls: 0, out_seconds: 0, call_charge: 0, sms_charge: null };
+        o.calls += num(r.calls);
+        o.out_seconds += num(r.out_talk);
+        o.call_charge += num(r.charge);
+        offices.set(office, o);
+    });
+    return {
+        range: rangeOut(range),
+        scope: scopeOut(scope),
+        calls,
+        billed_calls: billed,
+        call_charge: money(callCharge),
+        /* Text messages are kept by sms-api, not in this database: the page
+           counts them from the message log, and these say so by being null. */
+        sms_charge: null,
+        out_minutes: Math.round(outTalk / 60),
+        out_seconds: outTalk,
+        by_day: Array.from(days.values()).map((d) => (Object.assign(Object.assign({}, d), { calls: money(d.calls) }))),
+        by_number: byNumber.map((r) => {
+            const info = r.did ? directory.didInfo.get(r.did) : null;
+            return {
+                did: r.did ? (info && info.number) || showNumber(r.did) : "",
+                label: r.did ? (info && info.label) || "" : "No number (extension caller ID)",
+                billed_calls: num(r.billed),
+                calls: num(r.calls),
+                charge: money(r.charge),
+                talk_seconds: num(r.talk),
+            };
+        }),
+        by_office: Array.from(offices.values()).map((o) => ({
+            office: o.office,
+            calls: o.calls,
+            out_minutes: Math.round(o.out_seconds / 60),
+            call_charge: money(o.call_charge),
+            sms_charge: null,
+        })).sort((a, b) => b.call_charge - a.call_charge || b.calls - a.calls),
+    };
+};
+/* -------------------------------------------------------------------- users */
+const users = async (tenantDbName, request, authUser) => {
+    const { range, sequelize, scope, where } = await prepare(tenantDbName, request, authUser);
+    /* A call belongs to the person on its `extension` (who placed it, or who
+       took it); an internal call also belongs to the person it rang. */
+    const [rows, directory] = await Promise.all([
+        run(sequelize, `${callsCte(sequelize, range, scope, where)},
+        a AS (
+          SELECT k.extension AS ext, 'own' AS side, k.* FROM k WHERE COALESCE(k.extension, '') <> ''
+          UNION ALL
+          SELECT k.destination_number AS ext, 'callee' AS side, k.* FROM k
+          WHERE k.dir = 'internal' AND COALESCE(k.destination_number, '') <> '' AND k.destination_number <> COALESCE(k.extension, '')
+        )
+        SELECT a.ext,
+               SUM(a.outcome = 'answered') AS inbound,
+               SUM(a.dir = 'out') AS outbound,
+               SUM(a.dir = 'internal') AS internal,
+               SUM(a.outcome = 'missed' OR (a.side = 'callee' AND a.outcome = 'internal_unanswered')) AS missed,
+               SUM(a.outcome = 'voicemail') AS voicemail,
+               SUM(CASE WHEN a.outcome IN ('answered', 'out_answered', 'internal_answered') THEN a.talk ELSE 0 END) AS talk
+        FROM a GROUP BY a.ext`),
+        directoryOf(scope.company_uuid),
+    ]);
+    /* Rows for people only, and only the people inside the scope. */
+    const allowed = scope.level === "company" ? null : new Set(scope.extensions || []);
+    const out = [];
+    rows.forEach((r) => {
+        const ext = String(r.ext || "");
+        const person = directory.byExt.get(ext);
+        if (!person)
+            return;
+        if (allowed && !allowed.has(ext))
+            return;
+        out.push({
+            user_uuid: person.uuid,
+            extension: ext,
+            in: num(r.inbound),
+            out: num(r.outbound),
+            internal: num(r.internal),
+            missed: num(r.missed),
+            voicemail: num(r.voicemail),
+            talk_seconds: num(r.talk),
+            /* Text messages are kept by sms-api, not here. */
+            sms_sent: null,
+            sms_received: null,
+        });
+    });
+    out.sort((a, b) => b.in + b.out + b.internal - (a.in + a.out + a.internal));
+    return { range: rangeOut(range), scope: scopeOut(scope), rows: out };
+};
+exports.REPORTS = {
+    summary,
+    "repeat-callers": repeatCallers,
+    dids,
+    quality,
+    cost,
+    users,
+};

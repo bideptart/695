@@ -22,6 +22,7 @@ const DepartmentModel_1 = __importDefault(require("../models/DepartmentModel"));
 const moment_timezone_1 = __importDefault(require("moment-timezone"));
 const IvrModel_1 = require("../models/IvrModel");
 const queueSeries_1 = require("../helpers/queueSeries");
+const reportScope_1 = require("../helpers/reportScope"); /*MCM_TENANT_REPORTS_V1*/
 // The viewer's calendar day as a UTC window, in filter_date.timezone when given.
 const __dayWindow = (filterDate) => {
     const tz = String((filterDate && filterDate.timezone) || "").trim();
@@ -70,6 +71,10 @@ class CallListRepository {
                 whereSql.push("start_stamp BETWEEN :fromDate AND :toDate");
                 [replacements.fromDate, replacements.toDate] = __dayWindow(filterDate);
             }
+            /*MCM_TENANT_REPORTS_V1 internal calls were listed for everyone, whatever their role:
+              scope them like every other call list (helpers/reportScope.js). */
+            const __scope = await reportScope_1.resolveReportScope(tenantDbName, authUser, request);
+            whereSql.push(reportScope_1.scopeSql(sequelizeInstance, __scope));
             const whereClause = whereSql.join(" AND ");
             const [rows, statsRows] = await Promise.all([
                 sequelizeInstance.query(`
@@ -1295,6 +1300,10 @@ CallListRepository.inboundCalls = async (tenantDbName, request, authUser) => {
                 "transcript_file",
                 "members",
                 "seen_at",
+                /*MCM_TENANT_REPORTS_V1 the Received tab worked its wait time out of fields this list never sent */
+                "duration",
+                [(0, sequelize_1.literal)("MAX(CASE WHEN waitsec REGEXP '^[0-9]+$' THEN CAST(waitsec AS UNSIGNED) END)"), "waitsec"],
+                [(0, sequelize_1.literal)("MAX(is_missed)"), "is_missed"],
                 [(0, sequelize_1.literal)(`COUNT(sipcall_id)`), "count"],
             ],
             where: Object.assign({}, whereCallHistoryQuery),
@@ -1346,6 +1355,13 @@ CallListRepository.inboundCalls = async (tenantDbName, request, authUser) => {
             }
         }
         callHistoryQuery.where = Object.assign(Object.assign(Object.assign({}, callHistoryQuery.where), filterConditions), filterDateWhere);
+        /*MCM_TENANT_REPORTS_V1 the role tests above compare title-case names ("Agent") with the
+          upper-case roles the gateway sends, so none ever matched and every caller read the
+          whole company's received calls. The scope is applied here, last, so no later edit of
+          the where object can drop it. */
+        const __scope = await reportScope_1.resolveReportScope(tenantDbName, authUser, request);
+        const __scopeWhere = reportScope_1.scopeWhere(sequelizeInstance, __scope);
+        callHistoryQuery.where = { [sequelize_1.Op.and]: [callHistoryQuery.where, __scopeWhere] };
         const { rows, count } = await CallsHistory.findAndCountAll(callHistoryQuery);
         delete callHistoryQuery.limit;
         delete callHistoryQuery.offset;
@@ -1413,7 +1429,7 @@ CallListRepository.inboundCalls = async (tenantDbName, request, authUser) => {
             attributes: [
                 [(0, sequelize_1.fn)("SUM", (0, sequelize_1.col)("billsec")), "billsec"]
             ],
-            where: Object.assign(Object.assign(Object.assign(Object.assign({}, whereCallHistoryQuery), filterConditions), filterDateWhere), { billsec: { [sequelize_1.Op.gt]: 0 } })
+            where: { [sequelize_1.Op.and]: [Object.assign(Object.assign(Object.assign(Object.assign({}, whereCallHistoryQuery), filterConditions), filterDateWhere), { billsec: { [sequelize_1.Op.gt]: 0 } }), __scopeWhere] } /*MCM_TENANT_REPORTS_V1*/
         });
         const totalDuration = totalDurationResult ? totalDurationResult.get("billsec") : 0;
         const data = {
@@ -1457,7 +1473,10 @@ CallListRepository.callVolume = async (tenantDbName, request, authUser) => {
             is_deleted: "N",
             start_stamp: { [sequelize_1.Op.between]: [utcStart, utcEnd] },
         };
-        const where = await _a.cdrRoleBaseFilter(Object.assign({}, baseWhere), authUser);
+        /*MCM_TENANT_REPORTS_V1 cdrRoleBaseFilter compares "Agent" with the upper-case role the gateway
+          sends: it never matched, so everyone read the whole company's call volume. */
+        const __scope = await reportScope_1.resolveReportScope(tenantDbName, authUser, request);
+        const where = { [sequelize_1.Op.and]: [Object.assign({}, baseWhere), reportScope_1.scopeWhere(sequelizeInstance, __scope)] };
         const rows = await CallsHistory.findAll({
             where,
             attributes: ["start_stamp", "billsec"],
@@ -1558,7 +1577,11 @@ CallListRepository.reportAgents = async (tenantDbName, request, userData) => {
     try {
         const sequelizeInstance = (0, database_1.default)(tenantDbName);
         const CallsHistory = (0, CallHistoryModel_1.initCallsHistoryModel)(sequelizeInstance);
-        const extensions = (request === null || request === void 0 ? void 0 : request.extensions) || [];
+        /*MCM_TENANT_REPORTS_V1 the extensions came from the request unchecked, so anyone could read
+          anyone's figures: keep only the people inside the caller's scope. */
+        const __scope = await reportScope_1.resolveReportScope(tenantDbName, userData, request);
+        const __allowed = __scope.level === "company" ? null : new Set(__scope.extensions || []);
+        const extensions = ((request === null || request === void 0 ? void 0 : request.extensions) || []).filter((e) => !__allowed || __allowed.has(String(e !== null && e !== void 0 ? e : "").trim()));
         const filterDate = (request === null || request === void 0 ? void 0 : request.filter_date) || {};
         let timezone = (request === null || request === void 0 ? void 0 : request.timezone) || "Asia/Kolkata";
         if (timezone === "Asia/Calcutta") {
@@ -2725,6 +2748,12 @@ CallListRepository.callHistoryById = async (tenantDbName, authUser, uuid, reques
     const sortOrder = sort.desc ? "DESC" : "ASC";
     const requestType = request === null || request === void 0 ? void 0 : request.request_type;
     const sequelizeInstance = (0, database_1.default)(tenantDbName);
+    /*MCM_TENANT_REPORTS_V1 ownership: any signed-in person could open any call by its id. A call
+      outside the caller's scope now reads exactly like a call that does not exist. */
+    const __scope = await reportScope_1.resolveReportScope(tenantDbName, authUser, request);
+    if (!(await reportScope_1.callIdsVisible(sequelizeInstance, __scope, uuid))) {
+        return { success: false, message: "Call not found." };
+    }
     // Initialize the CallsHistory model
     const CallsHistory = (0, CallHistoryModel_1.initCallsHistoryModel)(sequelizeInstance);
     const data = await CallsHistory.findAll({
@@ -3050,6 +3079,11 @@ CallListRepository.callHistoryDeleteById = async (tenantDbName, authUser, uuid) 
     const sequelizeInstance = (0, database_1.default)(tenantDbName);
     // Initialize the CallsHistory model
     const CallsHistory = (0, CallHistoryModel_1.initCallsHistoryModel)(sequelizeInstance);
+    /*MCM_TENANT_REPORTS_V1 the same ownership check before a call is hidden from the log */
+    const __scope = await reportScope_1.resolveReportScope(tenantDbName, authUser, {});
+    if (!(await reportScope_1.callIdsVisible(sequelizeInstance, __scope, uuid))) {
+        return { success: false, message: "Call not found." };
+    }
     const data = await CallsHistory.findOne({ where: { sipcall_id: uuid } });
     if (data) {
         await data.update({ is_deleted: 'Y' });

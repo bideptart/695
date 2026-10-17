@@ -9,7 +9,7 @@ import { smsDateFilter, smsTime } from '../data/sms-figures';
 import { callsCostReport } from '@/services/api/analytics-api';
 import { useAnalyticsCapabilities } from '../capabilities';
 import { StackBars } from '../kit/charts';
-import { fmtN } from '../kit/format';
+import { fmtN, hhmm } from '../kit/format';
 import { useAnalyticsRange } from '../kit/range';
 import { EmptyState, FilterBar, Kpis, PageHead, Panel } from '../kit/ui';
 import {
@@ -38,34 +38,90 @@ const BillingLink = () => (
   </p>
 );
 
+/* The cost report counts calls only: text messages are kept by the SMS
+   service, so `sms_charge` (and each day's and office's `sms`) is null and the
+   texts are counted here from the message log, as before. */
 interface ServerCost {
   call_charge: number;
-  sms_charge: number;
+  sms_charge: number | null;
   out_minutes: number;
-  by_day: { day: string; calls: number; sms: number }[];
-  by_office: { office: string; calls: number; out_minutes: number; call_charge: number; sms_charge: number }[];
+  billed_calls?: number;
+  by_day: { day: string; calls: number; sms: number | null }[];
+  by_number?: { did: string; label: string; billed_calls: number; calls: number; charge: number; talk_seconds: number }[];
+  by_office: { office: string; calls: number; out_minutes: number; call_charge: number; sms_charge: number | null }[];
 }
 
+/** Text charges in the range from the SMS log (capped at SMS_LIMIT messages), in total and by day. */
+const useSmsCost = () => {
+  const range = useAnalyticsRange();
+  const sms = useQuery({
+    queryKey: ['analyticsPhoneCostSms', range.value.from, range.value.to],
+    queryFn: () =>
+      getSmsLogList({
+        page: 1,
+        limit: SMS_LIMIT,
+        filter_date: { from: range.value.from, to: range.value.to, timezone: range.value.timezone },
+        filter: smsDateFilter(range.value.from, range.value.to),
+      }),
+    select: (res: any) => {
+      const r = res?.data?.data?.result || {};
+      return { rows: (Array.isArray(r.rows) ? r.rows : []) as any[], total: Number(r.totalItems ?? r.total ?? 0) || 0 };
+    },
+    staleTime: 60 * 1000,
+  });
+  const v = useMemo(() => {
+    const byDay = new Map<string, number>();
+    let charge = 0;
+    (sms.data?.rows || []).forEach((r) => {
+      const c = Number(r?.messageCost) || 0;
+      charge += c;
+      const day = dayOf(smsTime(r));
+      byDay.set(day, (byDay.get(day) || 0) + c);
+    });
+    const shown = sms.data?.rows.length || 0;
+    return { charge, byDay, shown, total: sms.data?.total || 0, sampled: (sms.data?.total || 0) > shown };
+  }, [sms.data]);
+  return { ...v, isPending: sms.isPending };
+};
+
 const ServerCostView = () => {
+  const range = useAnalyticsRange();
   const { data, isPending, isError } = useServerReport<ServerCost>('calls-cost', callsCostReport);
+  const sms = useSmsCost();
+  const smsFromLog = data ? data.sms_charge == null : false;
+  const smsCharge = data ? (smsFromLog ? sms.charge : Number(data.sms_charge) || 0) : 0;
+  const officeSms = (data?.by_office || []).some((o) => o.sms_charge != null);
   useExportRows(
     'cost-by-office',
-    ['Office', 'Calls', 'Outgoing minutes', 'Call charges', 'SMS charges'],
-    data ? (data.by_office || []).map((o) => [o.office, o.calls, o.out_minutes, Number(o.call_charge) || 0, Number(o.sms_charge) || 0]) : null,
+    ['Office', 'Calls', 'Outgoing minutes', 'Call charges', ...(officeSms ? ['SMS charges'] : [])],
+    data
+      ? (data.by_office || []).map((o) => [o.office, o.calls, o.out_minutes, Number(o.call_charge) || 0, ...(officeSms ? [Number(o.sms_charge) || 0] : [])])
+      : null,
   );
-  if (isPending) return <LoadingNote />;
+  if (isPending || (smsFromLog && sms.isPending)) return <LoadingNote />;
   if (isError || !data) return <ReportFailed />;
-  const days = (data.by_day || []).map((d) => ({ label: dayLabel(d.day), calls: d.calls, sms: d.sms }));
+  const serverDays = new Map((data.by_day || []).map((d) => [d.day, d]));
+  const days = daysIn(range.value.from, range.value.to).map((day) => {
+    const d = serverDays.get(day);
+    const smsDay = d && d.sms != null ? Number(d.sms) || 0 : smsFromLog ? sms.byDay.get(day) || 0 : 0;
+    return { label: dayLabel(day), calls: Number(d?.calls) || 0, sms: Math.round(smsDay * 100) / 100 };
+  });
+  const smsSub = smsFromLog ? (sms.sampled ? 'latest texts only' : 'every text in the range') : undefined;
   return (
     <>
       <Kpis
         items={[
-          { label: 'Total spend', value: money((Number(data.call_charge) || 0) + (Number(data.sms_charge) || 0)) },
-          { label: 'Call charges', value: money(data.call_charge) },
-          { label: 'SMS charges', value: money(data.sms_charge) },
-          { label: 'Outgoing minutes', value: fmtN(data.out_minutes) },
+          { label: 'Total spend', value: money((Number(data.call_charge) || 0) + smsCharge), sub: 'calls plus texts' },
+          { label: 'Call charges', value: money(data.call_charge), sub: 'every call in the range' },
+          { label: 'SMS charges', value: money(smsCharge), sub: smsSub },
+          { label: 'Outgoing minutes', value: fmtN(data.out_minutes), sub: 'every call in the range' },
         ]}
       />
+      {smsFromLog && sms.sampled ? (
+        <p className="ab-small" style={{ margin: 0 }}>
+          <SampleOf shown={sms.shown} total={sms.total} what="text messages" />
+        </p>
+      ) : null}
       {days.length > 1 ? (
         <Panel title="Spend by day">
           <StackBars
@@ -90,7 +146,7 @@ const ServerCostView = () => {
                   <th className="n">Calls</th>
                   <th className="n">Outgoing minutes</th>
                   <th className="n">Call charges</th>
-                  <th className="n">SMS charges</th>
+                  {officeSms ? <th className="n">SMS charges</th> : null}
                 </tr>
               </thead>
               <tbody>
@@ -102,7 +158,7 @@ const ServerCostView = () => {
                     <td className="n">{fmtN(o.calls)}</td>
                     <td className="n">{fmtN(o.out_minutes)}</td>
                     <td className="n">{money(o.call_charge)}</td>
-                    <td className="n">{money(o.sms_charge)}</td>
+                    {officeSms ? <td className="n">{money(o.sms_charge)}</td> : null}
                   </tr>
                 ))}
               </tbody>
@@ -110,6 +166,45 @@ const ServerCostView = () => {
           </div>
         )}
       </Panel>
+      {data.by_number ? (
+        <Panel title="By number" flush>
+          {data.by_number.length === 0 ? (
+            <EmptyState title="No charged calls in this range" />
+          ) : (
+            <div className="ab-tw">
+              <table className="ab-table">
+                <thead>
+                  <tr>
+                    <th>Number</th>
+                    <th>Name</th>
+                    <th className="n">Billed calls</th>
+                    <th className="n">Total charge</th>
+                    <th className="n">Talk time</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.by_number.map((n) => (
+                    <tr key={n.did || n.label}>
+                      <td>
+                        <b>{n.did || 'No number'}</b>
+                      </td>
+                      <td>{n.label || 'Not named'}</td>
+                      <td className="n">{fmtN(n.billed_calls)}</td>
+                      <td className="n">{money(n.charge)}</td>
+                      <td className="n">{hhmm(n.talk_seconds)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Panel>
+      ) : null}
+      {smsFromLog ? (
+        <p className="ab-small ab-muted" style={{ margin: 0 }}>
+          Text charges come from the message log; the offices and numbers above count calls only.
+        </p>
+      ) : null}
     </>
   );
 };

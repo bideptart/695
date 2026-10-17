@@ -285,6 +285,8 @@ const startServer = () => __awaiter(void 0, void 0, void 0, function* () {
     app.use("/api/payment", paymentRoute_1.default);
     app.use("/api/validator", validatorRoute_1.default);
     app.use("/api/tenant", tenantRoute_1.default);
+    /*MCM_GATEWAY_ANALYTICS_V1 (17 Oct 2026): which optional Analytics reports exist. */
+    app.use("/api/analytics", require("./routers/analyticsRoute").default);
     app.use("/api/contact", contactRoute_1.default);
     app.use("/api/crm", crmRoute_1.default);
     app.use("/api/media", mediaRoute_1.default);

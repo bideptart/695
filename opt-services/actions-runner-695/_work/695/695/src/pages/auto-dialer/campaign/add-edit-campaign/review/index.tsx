@@ -10,6 +10,7 @@ import { useCampaignLeadCountries } from '@/hooks/use-campaign-lead-countries';
 import countriesData from '@/assets/json/countries.json';
 import { getCallingRules } from '@/services/api';
 import { CONSENT_SETTING_NAME } from '@/lib/campaign-window';
+import { campaignModeSetting, inboundSessionSummary } from '@/lib/campaign-inbound-mode';
 
 /**
  * Everything the person chose, in plain words, before the campaign is saved.
@@ -198,6 +199,7 @@ const Review: FC<{ dialMethod?: string; groupList?: any[]; isEditMode?: boolean 
       {
         title: 'Calling rules',
         lines: [
+          inboundSessionSummary(campaignModeSetting({ settings: v?.settings })) + '.',
           ...(isInbound ? [] : [`Up to ${ds?.max_attempt_per_record ?? 1} attempt(s) per lead, retry after ${ds?.default_retry_period ?? 3} ${typeof ds?.default_retry_period_type === 'string' ? ds.default_retry_period_type : ds?.default_retry_period_type?.label || 'min'}${Array.isArray(ds?.retry_ladder) && ds.retry_ladder.length ? `, with a different wait set for ${ds.retry_ladder.length} attempt(s)` : ''}.`]),
           ...(dialMethod === DIALER_TYPE.PREDICTIVE || dialMethod === DIALER_TYPE.NORMAL
             ? [`Rings the customer for ${ds?.max_ring_time ?? 30} s and an agent for ${ds?.ringing_agent_time ?? 30} s; an answered customer waits no more than ${ds?.compliance_abandon_seconds ?? 2} s for a free agent.`]

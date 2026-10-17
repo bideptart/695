@@ -1,3 +1,10 @@
 {
-    "Conf": []
+    "Conf": [
+        {
+            "confId": "8897840b-fc1b-4c9d-92b3-204a68d23f1b_7ca21e86-788d-485d-9308-ae86bdf36166",
+            "callerUniqueId": "8897840b-fc1b-4c9d-92b3-204a68d23f1b",
+            "conferenceOwner": "8706",
+            "fsServer": "127.0.0.1"
+        }
+    ]
 }
