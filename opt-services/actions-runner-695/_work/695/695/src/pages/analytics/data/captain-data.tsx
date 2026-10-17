@@ -103,7 +103,17 @@ export const useCaptainConversations = (enabled: boolean) =>
       const add = (list: any[], source: 'widget' | 'messenger') =>
         list.forEach((r) => {
           const id = String(r?.id ?? '');
-          if (!id || seen.has(id)) return;
+          if (!id) return;
+          if (seen.has(id)) {
+            /* /conversations has no assistant on its rows; /messenger-conversations
+               lists the same conversations WITH assistant_id/assistant_name. */
+            const had = rows.find((x) => x.id === id);
+            if (had && !had.assistant_id && r?.assistant_id != null) {
+              had.assistant_id = String(r.assistant_id);
+              had.assistant_name = String(r.assistant_name || '');
+            }
+            return;
+          }
           seen.add(id);
           rows.push({
             id,

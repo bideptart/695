@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { handleDate } from '@/components/custom/date-dropdown/constant';
 import { SocketEvents } from '@/context/socket-events-context';
 import { UsersDirectoryContext } from '@/context/users-directory-context';
-import { callHandleSeconds, callTalkSeconds, isMissedCall, useCallStats } from '@/hooks/use-call-stats';
+import { callHandleSeconds, callTalkSeconds, isInboundCall, isMissedCall, useCallStats } from '@/hooks/use-call-stats';
 import { useLiveContactCentre } from '@/hooks/use-live-contact-centre';
 import { useQueueSeries } from '@/hooks/use-queue-series';
 import { formatMoney } from '@/lib/billing-money';
@@ -14,6 +14,7 @@ import { buildAgentRows, AGENT_STATES, normalizePresenceStatus } from '@/pages/p
 import buildCampaignRows, { ABANDON_CAP_PERCENT, type ComplianceDayRow } from '@/pages/performance/campaign-rows';
 import { getMonitoringCallTimestamp, isMonitoringCallForForwardValue } from '@/pages/monitoring/live-call-helpers';
 import { campaignList, fetchPhone, getCampaignComplianceReport, getSmsLogList, meetingList } from '@/services/api';
+import { smsDateFilter } from '../data/sms-figures';
 import {
   callsCostReport,
   callsQualityReport,
@@ -74,8 +75,9 @@ export const SECTION_TEXT: Record<DashSection, { label: string; blurb: string; d
 const SMS_LIMIT = 1000;
 /* Not failures: the same statuses the SMS log itself shows as normal. */
 const SMS_OK = new Set(['Delivered', 'Success', 'Pending', 'Reset']);
+/* One message per row: its own direction first (see sms-figures). */
 const smsDirection = (row: any): 'out' | 'in' => {
-  const said = String(row?.messages?.[0]?.metaData?.direction ?? row?.direction ?? '').toLowerCase();
+  const said = String(row?.direction ?? row?.messages?.[0]?.metaData?.direction ?? '').toLowerCase();
   return said.includes('out') || said.includes('mt') ? 'out' : 'in';
 };
 
@@ -182,7 +184,7 @@ export const useDashData = (rangeKey: string, need: (id: string) => boolean) => 
   const sms = useQuery({
     queryKey: ['analyticsPhoneSms', range.from, range.to],
     queryFn: () =>
-      getSmsLogList({ page: 1, limit: SMS_LIMIT, filter_date: { from: range.from, to: range.to, timezone: range.timezone } }),
+      getSmsLogList({ page: 1, limit: SMS_LIMIT, filter_date: { from: range.from, to: range.to, timezone: range.timezone }, filter: smsDateFilter(range.from, range.to) }),
     select: (res: any) => {
       const result = res?.data?.data?.result || {};
       return {
@@ -410,7 +412,7 @@ const whenOf = (row: any) => {
 
 const dirWord = (row: any) => {
   const d = String(row?.direction || '').toLowerCase();
-  return d === 'inbound' ? 'Incoming' : d === 'outbound' ? 'Outgoing' : 'Internal';
+  return isInboundCall(row) ? 'Incoming' : d === 'outbound' ? 'Outgoing' : 'Internal';
 };
 
 /** Abandon rate against a campaign's cap, written to one decimal so 2.6% never reads as 3%. */
@@ -516,7 +518,7 @@ export const WIDGETS: WidgetDef[] = [
         const t = new Date(r.start_stamp);
         if (Number.isNaN(t.getTime())) return;
         const dir = String(r.direction || '').toLowerCase();
-        hours[t.getHours()][dir === 'inbound' ? 'in' : dir === 'outbound' ? 'out' : 'internal'] += 1;
+        hours[t.getHours()][isInboundCall(r) ? 'in' : dir === 'outbound' ? 'out' : 'internal'] += 1;
       });
       const used = hours.filter((h) => h.in + h.out + h.internal > 0);
       const first = hours.indexOf(used[0]);
@@ -556,7 +558,7 @@ export const WIDGETS: WidgetDef[] = [
     id: 'ph-return', section: 'phone', name: 'Missed calls to return', desc: 'The latest missed calls and voicemails', size: 'm', item: 'phone-history', chip: 'range',
     render: (d) => {
       const list = d.calls.rows
-        .filter((r: any) => (isMissedCall(r) || Number(r?.is_voicemail)) && String(r?.direction || '').toLowerCase() === 'inbound')
+        .filter((r: any) => (isMissedCall(r) || Number(r?.is_voicemail)) && isInboundCall(r))
         .sort((a: any, b: any) => new Date(b.start_stamp).getTime() - new Date(a.start_stamp).getTime())
         .slice(0, 5);
       if (!list.length) return <Empty>{d.calls.isPending ? 'Loading' : 'No missed calls in this range.'}</Empty>;

@@ -48,6 +48,7 @@ import ScriptAnswersReportScreen from './reports/script-answers-report';
 import AiQualityReport from './reports/ai-quality-report';
 import { useSearchParamManager } from '@/hooks/use-search-params';
 import PickerMenu from '@/components/mcm/picker-menu';
+import { smsDateFilter } from '@/pages/analytics/data/sms-figures';
 
 const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: string } }) => {
   const browserTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -155,6 +156,7 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
           to: selectedRange.to,
           timezone: (selectedRange as any).timezone,
         },
+        filter: smsDateFilter(selectedRange.from, selectedRange.to),
       }),
     select: (res: any) => res?.data?.data?.result?.rows || [],
     enabled: needsSms,

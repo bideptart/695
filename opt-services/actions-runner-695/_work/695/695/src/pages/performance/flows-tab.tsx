@@ -51,17 +51,26 @@ const FlowsTab = ({ selectedRange }: { selectedRange: { from: string; to: string
      DID the caller dialled, not a flow identifier (confirmed against
      reports/builders.ts:269, which groups by via_did for DNIS/per-number
      reporting — a different field entirely), so most entries went uncounted. */
-  const entriesByFlowName = useMemo(() => {
+  /* By flow uuid (forward_value) first: forward_name is cut to 25 characters
+     at ingest. The name is the fallback for calls whose uuid matches no flow. */
+  const { entriesByFlowName, entriesByFlowId } = useMemo(() => {
     const map: Record<string, number> = {};
+    const byId: Record<string, number> = {};
+    const flowIds = new Set(flows.map((f: any) => String(f?.uuid || '')).filter(Boolean));
     rangeCalls
       .filter((call: any) => String(call?.forward_type || '').toUpperCase() === 'IVR')
       .forEach((call: any) => {
+        const id = String(call?.forward_value || '');
+        if (id && flowIds.has(id)) {
+          byId[id] = (byId[id] || 0) + 1;
+          return;
+        }
         const name = String(call?.forward_name || '').trim();
         if (!name) return;
         map[name] = (map[name] || 0) + 1;
       });
-    return map;
-  }, [rangeCalls]);
+    return { entriesByFlowName: map, entriesByFlowId: byId };
+  }, [rangeCalls, flows]);
 
   const siteEntries = useMemo(() => {
     const map: Record<string, number> = {};
@@ -85,7 +94,7 @@ const FlowsTab = ({ selectedRange }: { selectedRange: { from: string; to: string
       accessorKey: 'entries',
       cell: ({ row }: any) => {
         const name = String(row.original?.name || '').trim();
-        return entriesByFlowName[name] ?? 0;
+        return (entriesByFlowId[String(row.original?.uuid || '')] ?? 0) + (entriesByFlowName[name] ?? 0);
       },
     },
   ];

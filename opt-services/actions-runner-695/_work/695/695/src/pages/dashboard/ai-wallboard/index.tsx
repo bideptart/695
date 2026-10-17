@@ -609,7 +609,6 @@ const AiWallboard = () => {
     liveCalls,
     usersOnlineStatus,
   } = useContext(SocketEvents);
-  console.log('🚀 ~ AiWallboard ~ liveCalls:', liveCalls);
   const { user } = useUser();
   const [isRefreshingAiWallboard, setIsRefreshingAiWallboard] = useState(false);
   const hasAiWallboardDataRef = useRef(false);
@@ -1321,11 +1320,19 @@ const AiWallboard = () => {
                 </h4>
                 <div className="rounded-md border border-gray-200 bg-gray-50 px-3 py-1">
                   <p className="text-[11px] font-medium text-gray-600">
-                    Top: {aiWallboardSummary?.agent_sentiment_top?.agent_name || 'N/A'} (
-                    {aiWallboardSummary?.agent_sentiment_top?.avg_sentiment || '0'}) &nbsp; | &nbsp;
-                    Bottom: {aiWallboardSummary?.agent_sentiment_bottom?.agent_name || 'N/A'} (
-                    {aiWallboardSummary?.agent_sentiment_bottom?.avg_sentiment || '0'}) &nbsp; |
-                    &nbsp;
+                    {/* With nobody scored yet this read "Top: N/A (0) | Bottom: N/A (0)". */}
+                    {aiWallboardSummary?.agent_sentiment_top?.agent_name ||
+                    aiWallboardSummary?.agent_sentiment_bottom?.agent_name ? (
+                      <>
+                        Top: {aiWallboardSummary?.agent_sentiment_top?.agent_name || 'nobody yet'} (
+                        {aiWallboardSummary?.agent_sentiment_top?.avg_sentiment ?? '0'}) &nbsp; | &nbsp;
+                        Bottom: {aiWallboardSummary?.agent_sentiment_bottom?.agent_name || 'nobody yet'} (
+                        {aiWallboardSummary?.agent_sentiment_bottom?.avg_sentiment ?? '0'})
+                      </>
+                    ) : (
+                      'No agent sentiment scored yet today'
+                    )}{' '}
+                    &nbsp;|&nbsp;
                     <span className="font-semibold text-gray-600">
                       Idle {'>'}5m: {aiWallboardSummary?.idle_over_5_minutes?.length || 0}
                     </span>
@@ -1335,8 +1342,6 @@ const AiWallboard = () => {
 
               <div className="grid gap-2 p-3 grid-cols-1 md:grid-cols-2 xl:grid-cols-3">
                 {agentSentimentCards.map((agent, index) => {
-                  console.log(agent, 'agentagent');
-
                   const isHighRisk = agent.risk === 'HIGH RISK';
                   return (
                     <div
@@ -1366,7 +1371,9 @@ const AiWallboard = () => {
                                     </span>
                                   );
                                 })()}
-                                {`${agent?.ext?.length > 4 ? 'DID' : 'EXT'}`}: {agent?.ext || ''}
+                                {agent?.ext && agent.ext !== 'N/A'
+                                  ? `${agent.ext.length > 4 ? 'DID' : 'EXT'}: ${agent.ext}`
+                                  : null}
                               </p>
                               {/* {agent.state === 'N/A'
                                 ? 'N/A'
@@ -1415,7 +1422,11 @@ const AiWallboard = () => {
                             Monitored
                           </p>
                           <p className="text-lg sm:text-lg font-semibold text-gray-900">
-                            {agent?.today_sentiment_calls || 'N/A'}
+                            {/* 0 is a real count: it read "N/A" before. */}
+                            {typeof agent?.today_sentiment_calls === 'number' &&
+                            Number.isFinite(agent.today_sentiment_calls)
+                              ? agent.today_sentiment_calls.toLocaleString()
+                              : '—'}
                           </p>
                         </div>
                         <div className="rounded-md border border-gray-200 bg-gray-50 p-1.5 sm:p-2">
@@ -1491,6 +1502,11 @@ const AiWallboard = () => {
                     </div>
                   );
                 })}
+                {agentSentimentCards.length === 0 ? (
+                  <p className="col-span-full py-6 text-center text-sm text-gray-500">
+                    The AI board has sent no agent figures yet today.
+                  </p>
+                ) : null}
               </div>
             </div>
 

@@ -3,6 +3,7 @@ import {
   callTalkSeconds,
   callTotalSeconds,
   callWaitSeconds,
+  isInboundCall,
   isMissedCall,
 } from '@/hooks/use-call-stats';
 import { SERVICE_LEVEL_DEFAULTS, type ServiceLevelTarget } from '@/lib/queue-service-target';
@@ -361,7 +362,7 @@ export const agentQueueDetail = ({ rows }: ReportContext): ReportTable => {
 /* ------------------------------------------------------------ interactions */
 
 export const directionSummary = ({ rows }: ReportContext): ReportTable => {
-  const inbound = rows.filter((row) => String(row?.direction || '').toLowerCase() === 'inbound');
+  const inbound = rows.filter(isInboundCall);
   const outbound = rows.filter((row) => String(row?.direction || '').toLowerCase() === 'outbound');
   const line = (label: string, calls: any[]) => [label, ...summaryCells(calls)];
   return {
@@ -505,7 +506,7 @@ const smsDirectionOf = (row: any) => {
 };
 
 export const mediaTypeSummary = ({ rows, smsRows }: ReportContext): ReportTable => {
-  const voiceIn = rows.filter((row) => String(row?.direction || '').toLowerCase() === 'inbound');
+  const voiceIn = rows.filter(isInboundCall);
   const voiceOut = rows.filter((row) => String(row?.direction || '').toLowerCase() === 'outbound');
   const smsIn = smsRows.filter((row) => smsDirectionOf(row) === 'Inbound');
   const smsOut = smsRows.filter((row) => smsDirectionOf(row) === 'Outbound');
@@ -598,7 +599,7 @@ export const costSummary = ({ rows }: ReportContext): ReportTable => {
 /* --------------------------------------------------------- repeat callers */
 
 export const repeatCallers = ({ rows }: ReportContext): ReportTable => {
-  const inbound = rows.filter((row) => String(row?.direction || '').toLowerCase() === 'inbound');
+  const inbound = rows.filter(isInboundCall);
   const grouped = groupBy(
     inbound,
     (row) => String(row?.caller_id_number || '').trim() || 'Unknown',

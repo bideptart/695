@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { callQueueList } from '@/services/api';
-import { serviceLevelTargetOf } from '@/lib/queue-service-target';
+import { queueKeyOf, serviceLevelTargetOf } from '@/lib/queue-service-target';
 import KpiDefinitionsPanel from '@/pages/performance/reports/kpi-definitions-panel';
 import { EmptyState, PageHead, Panel } from '../kit/ui';
 
@@ -41,7 +41,7 @@ const SetDefinitionsPage = () => {
                 {queues.map((row: any) => {
                   const t = serviceLevelTargetOf(row);
                   return (
-                    <tr key={row.uuid}>
+                    <tr key={queueKeyOf(row)}>
                       <td>
                         <b>{row.name || 'Untitled queue'}</b>
                       </td>
@@ -51,7 +51,7 @@ const SetDefinitionsPage = () => {
                           : `No goal set, measured against ${t.seconds} s`}
                       </td>
                       <td>
-                        <Link to={`/admin-settings/phone/queues/${row.uuid}`} className="ab-lk">
+                        <Link to={`/admin-settings/phone/queues/${queueKeyOf(row)}`} className="ab-lk">
                           Open queue settings
                         </Link>
                       </td>

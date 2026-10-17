@@ -6,6 +6,7 @@ import { useAnalyticsAccess } from '../access';
 import { PageHead, TabBar } from '../kit/ui';
 import { useTab } from '../kit/range';
 import MonitoringSummary from './monitoring-summary';
+import '../phone/presence.css';
 
 const TABS = ['all-calls', 'queues', 'campaigns'] as const;
 
@@ -30,7 +31,7 @@ const CcMonitoringPage = () => {
         value={active}
         onChange={setTab}
       />
-      {active === 'all-calls' ? <AllCallMonitoring /> : null}
+      {active === 'all-calls' ? <AllCallMonitoring embedded /> : null}
       {active === 'queues' ? <CallQueueMonitoring queueType={QUEUE_TYPE.queue} /> : null}
       {active === 'campaigns' ? <CallQueueMonitoring queueType={QUEUE_TYPE.campaign} /> : null}
     </div>

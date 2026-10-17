@@ -66,7 +66,16 @@ export const callWaitSeconds = (row: any) => {
   return Math.max(0, callTotalSeconds(row) - callTalkSeconds(row));
 };
 
-const isInbound = (row: any) => String(row?.direction || '').toLowerCase() === 'inbound';
+/**
+ * An incoming call. The call list rewrites `direction` for an inbound call
+ * nobody answered (no talk, no voicemail) to 'Missed', so both words mean the
+ * call came in; reading only 'inbound' lost every plain missed call.
+ */
+export const isInboundCall = (row: any) => {
+  const d = String(row?.direction || '').toLowerCase();
+  return d === 'inbound' || d === 'missed';
+};
+const isInbound = isInboundCall;
 
 /** Did this call come through a call queue? */
 export const isQueueCall = (row: any) =>

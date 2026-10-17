@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { callQueueCallbacksList, callQueueList } from '@/services/api';
 import { useUser } from '@/hooks/use-user';
+import { queueKeyOf } from '@/lib/queue-service-target';
 import { useAnalyticsAccess } from '../access';
 import { EmptyState, Kpis, PageHead, Panel, Pill } from '../kit/ui';
 
@@ -54,7 +55,7 @@ const CcCallbacksPage = () => {
 
   const queueName = useMemo(() => {
     const map: Record<string, string> = {};
-    queueRows.forEach((q: any) => (map[q.uuid] = q.name));
+    queueRows.forEach((q: any) => (map[queueKeyOf(q) as string] = q.name));
     return map;
   }, [queueRows]);
 
@@ -71,7 +72,7 @@ const CcCallbacksPage = () => {
               (me?.extension && String(m?.extension) === String(me.extension)),
           ),
         )
-        .map((q: any) => q.uuid),
+        .map((q: any) => queueKeyOf(q)),
     );
     return all.filter((r: any) => mine.has(r.queue_uuid));
   }, [data, queueRows, reach, me?.uuid, me?.extension]);

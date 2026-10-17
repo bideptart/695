@@ -33,6 +33,8 @@ export const normalizePresenceStatus = (status?: string) => {
     .toLowerCase();
   if (normalized === 'busy') return 'Busy';
   if (['dnd', 'do_not_disturb', 'do-not-disturb'].includes(normalized)) return 'Do Not Disturb';
+  /* Presence also says away and holiday (online, not taking calls): those were read as Available. */
+  if (normalized === 'away' || normalized === 'holiday') return 'Away';
   return 'Available';
 };
 
@@ -57,8 +59,16 @@ export const getAgentLiveState = (
   return { status: 'Offline', call: null };
 };
 
+/* The live call row names the parties caller_number / called_number; the
+   other names are kept for older feeds. On an outgoing call the other party
+   is the number dialled. */
 export const getCallerId = (call: any) =>
-  call?.caller_id_number || call?.ani || call?.from_number || call?.destination_number || '—';
+  (String(call?.direction || '').toLowerCase() === 'outbound' ? call?.called_number : call?.caller_number) ||
+  call?.caller_id_number ||
+  call?.ani ||
+  call?.from_number ||
+  call?.destination_number ||
+  '—';
 
 /** Every state an agent row can report, in the order a floor is read. */
 export const AGENT_STATES = [
@@ -68,6 +78,7 @@ export const AGENT_STATES = [
   'Available',
   'Busy',
   'Do Not Disturb',
+  'Away',
   'Offline',
 ] as const;
 
@@ -84,6 +95,7 @@ export const AGENT_STATUS_STYLES: Record<AgentState, string> = {
   Available: 'state q',
   Busy: 'state acw',
   'Do Not Disturb': 'state nr',
+  Away: 'state away',
   Offline: 'state away',
 };
 
@@ -124,8 +136,14 @@ export const buildAgentRows = ({
     const extension = agent?.extension;
     const stats = agent?.stats || {};
     const answeredToday = typeof stats.answered_calls === 'number' ? stats.answered_calls : 0;
+    /* Minutes, from the report's seconds (`time_on_calls_raw`) when present:
+       the whole-minute figure is floored and rounds every AHT down. */
     const timeOnCalls =
-      typeof stats.time_on_calls_minutes === 'number' ? stats.time_on_calls_minutes : 0;
+      typeof stats.time_on_calls_raw === 'number'
+        ? stats.time_on_calls_raw / 60
+        : typeof stats.time_on_calls_minutes === 'number'
+          ? stats.time_on_calls_minutes
+          : 0;
     const aht = answeredToday ? timeOnCalls / answeredToday : null;
     const matchKeys = [agent?.uuid, agent?.user_uuid, extension]
       .filter(Boolean)

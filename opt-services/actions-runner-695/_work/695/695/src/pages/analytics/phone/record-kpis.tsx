@@ -14,7 +14,7 @@ import type { ReportRange } from '@/pages/reports/report-range';
 import { fmtN, hhmm } from '../kit/format';
 import { Kpis, type KpiProps } from '../kit/ui';
 import { SampleOf } from '../data/phone-data';
-import { smsDirection, smsFailed } from '../data/sms-figures';
+import { smsDateFilter, smsDirection, smsFailed } from '../data/sms-figures';
 import './kpi.css';
 
 /* The KPI rows drawn above the Business Phone record screens (Call history,
@@ -106,6 +106,7 @@ const useSmsLogSample = (range: ReportRange) =>
         page: 1,
         limit: SMS_LIMIT,
         filter_date: { from: range.from, to: range.to, timezone: range.timezone },
+        filter: smsDateFilter(range.from, range.to),
       }),
     select: (res: any) => {
       const result = res?.data?.data?.result || {};

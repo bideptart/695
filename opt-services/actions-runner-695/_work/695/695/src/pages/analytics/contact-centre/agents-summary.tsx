@@ -41,7 +41,7 @@ const AgentsSummary = () => {
           answered: num(s.answered_calls),
           made: num(s.outgoing_calls),
           incoming: num(s.incoming_calls),
-          talk: talkSeconds(s.time_on_calls_minutes),
+          talk: s.time_on_calls_raw != null && Number.isFinite(Number(s.time_on_calls_raw)) ? num(s.time_on_calls_raw) : talkSeconds(s.time_on_calls_minutes),
         };
       }),
     [rows],

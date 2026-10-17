@@ -30,8 +30,14 @@ import QueueDetailsView from '@/components/activity-list/side-drawers/queue-deta
 import TableManager from '@/components/custom/table-manager';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { useRecordingAccess } from '@/hooks/use-recording-access';
+import { getUserNameByExtension } from '@/lib/extension-utility';
+import { useUsersDirectory } from '@/hooks/use-users-directory';
 
 const CallRecording = () => {
+  /* The expanded legs come from the call-by-id request, which the gateway
+     sends without from_/to_display_name: names come from the directory. */
+  const { users: directoryUsers = [] } = useUsersDirectory();
+  const nameOfExt = (ext: unknown) => (ext ? getUserNameByExtension(directoryUsers, String(ext), '') : '');
   const tableRef = useRef<any>(null);
   const { user } = useUser();
   const navigate = useNavigate();
@@ -223,7 +229,7 @@ const CallRecording = () => {
               </span>
             ) : (
               <span className="flex flex-col">
-                {data?.from_display_name || 'Unknown'}
+                {data?.from_display_name || nameOfExt(data?.extension) || 'Unknown'}
                 <span className="flex items-center">
                   <Icon name="Grid" className="w-3 h-3 text-grey-500" />
                   <small className="italic">{`(${data?.extension || 'Unknown'})`}</small>
@@ -263,7 +269,7 @@ const CallRecording = () => {
               //   <NumberWithFlag number={data?.destination_number} />
               // </span>
               <span className="flex flex-col">
-                {data?.to_display_name || 'Unknown'}
+                {data?.to_display_name || nameOfExt(data?.destination_number) || 'Unknown'}
                 <span className="flex items-center">
                   <Icon name="Grid" className="w-3 h-3 text-grey-500" />
                   <small className="italic">{`(${data?.destination_number || 'Unknown'})`}</small>
