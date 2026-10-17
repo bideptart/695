@@ -5,6 +5,7 @@ import { LIVE_CALLS_REFRESH_MS, useLiveCallsRefresh } from '@/hooks/use-live-cal
 import { useAnalyticsAccess } from '../access';
 import { PageHead, TabBar } from '../kit/ui';
 import { useTab } from '../kit/range';
+import MonitoringSummary from './monitoring-summary';
 
 const TABS = ['all-calls', 'queues', 'campaigns'] as const;
 
@@ -19,6 +20,7 @@ const CcMonitoringPage = () => {
   return (
     <div className="ab-page">
       <PageHead title="Monitoring" sub="Calls in progress, with listen, whisper and barge" live />
+      <MonitoringSummary />
       <TabBar
         tabs={[
           { key: 'all-calls' as const, label: 'All calls' },

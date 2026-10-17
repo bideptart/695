@@ -77,6 +77,7 @@ const CcCallbacksPage = () => {
   }, [data, queueRows, reach, me?.uuid, me?.extension]);
 
   const waiting = rows.filter((r: any) => r.status === 'pending').length;
+  const calling = rows.filter((r: any) => r.status === 'dialing').length;
   const oldest = rows.reduce(
     (min: number, r: any) => (r.requested_at && (!min || r.requested_at < min) ? r.requested_at : min),
     0,
@@ -94,6 +95,12 @@ const CcCallbacksPage = () => {
         items={[
           { label: 'Open requests', value: String(rows.length), sub: 'waiting or being called back' },
           { label: 'Waiting', value: String(waiting), tone: waiting ? 'warn' : '', sub: 'not yet called' },
+          {
+            label: 'Calling back now',
+            value: String(calling),
+            tone: calling ? 'good' : '',
+            sub: calling ? 'the queue is dialling them' : 'nobody being dialled',
+          },
           {
             label: 'Oldest request',
             value: oldest ? when(oldest) : '—',

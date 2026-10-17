@@ -4,6 +4,7 @@ import { useLiveContactCentre } from '@/hooks/use-live-contact-centre';
 import { LIVE_CALLS_BACKGROUND_REFRESH_MS, useLiveCallsRefresh } from '@/hooks/use-live-calls-refresh';
 import { useAnalyticsRange } from '../kit/range';
 import FindPerson from './find-person';
+import StatusNow from './status-now';
 import { viewPath } from './view-links';
 
 /* Live agents: who is free, on a call or away, with the day's figures. The
@@ -16,13 +17,19 @@ const CcAgentsLivePage = () => {
 
   return (
     <div className="ab-page lv-order">
-      <div className="lv-slot">
+      <div className="lv-slot cck-live2">
+        <StatusNow
+          agentRows={live.agentRows}
+          queues={live.queues}
+          usersOnlineStatus={live.usersOnlineStatus || []}
+          activeQueueCalls={live.activeQueueCalls}
+        />
         <FindPerson
-        agentRows={live.agentRows}
-        queues={live.queues}
-        usersOnlineStatus={live.usersOnlineStatus || []}
-        activeQueueCalls={live.activeQueueCalls}
-      />
+          agentRows={live.agentRows}
+          queues={live.queues}
+          usersOnlineStatus={live.usersOnlineStatus || []}
+          activeQueueCalls={live.activeQueueCalls}
+        />
       </div>
       <AgentsPage
         agentRows={live.agentRows}
