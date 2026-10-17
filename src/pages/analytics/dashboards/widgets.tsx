@@ -18,7 +18,6 @@ import { smsDateFilter } from '../data/sms-figures';
 import {
   callsCostReport,
   callsQualityReport,
-  captainReport,
   meetingsReport,
   resultOf,
   type RangeBody,
@@ -27,10 +26,12 @@ import { filterInboxApiConversations } from '@/services/api/inbox-api';
 import { useAnalyticsAccess } from '../access';
 import { useAnalyticsCapabilities } from '../capabilities';
 import { RANGE_TYPES } from '../kit/range';
-import { fmtN, fmtP, mmss, pct } from '../kit/format';
+import { fmtN, fmtP, mmss } from '../kit/format';
 import { HBars, LineGoal, StackBars } from '../kit/charts';
 import { Pill, SampleNote, Spark } from '../kit/ui';
 import { useMe } from '../data/phone-data';
+import { useAiCallsNow, useCaptainRangeReport, useCaptainToday } from '../data/captain-data';
+import { CAPTAIN_SOLVED_GOAL } from '../data/captain-figures';
 import type { DashSection, WidgetSize } from '../shared/analytics-store';
 
 /**
@@ -109,6 +110,12 @@ export const perBucket = (rows: any[], short: boolean, pick: (r: any) => boolean
   }
   return out;
 };
+
+type ReportState = 'loading' | 'failed' | 'off' | 'ready';
+
+/** Where a Captain report stands: still asking, did not answer, not on captain-api, or here. */
+const reportState = (r: { ready: boolean; on: boolean; capsFailed: boolean; isPending: boolean; isError: boolean; data: unknown }): ReportState =>
+  !r.ready ? 'loading' : !r.on ? (r.capsFailed ? 'failed' : 'off') : r.isPending ? 'loading' : r.isError || !r.data ? 'failed' : 'ready';
 
 /* ---------- the data a dashboard loads, once, for all its widgets ---------- */
 
@@ -203,7 +210,7 @@ export const useDashData = (rangeKey: string, need: (id: string) => boolean) => 
   useEffect(() => {
     if (presenceOn) ensureUsersDirectory();
   }, [presenceOn, ensureUsersDirectory]);
-  const { campaignAiLiveCallData, liveCalls, usersOnlineStatus } = useContext(SocketEvents);
+  const { usersOnlineStatus } = useContext(SocketEvents);
   const presence = useMemo(() => {
     if (!presenceOn) return [] as { name: string; status: string }[];
     const byExt = new Map<string, any>();
@@ -289,24 +296,19 @@ export const useDashData = (rangeKey: string, need: (id: string) => boolean) => 
     retry: false,
   });
 
-  /* ----- Captain ----- */
-  const ai = campaignAiLiveCallData?.data?.result;
-  const aiLiveNow = Array.isArray(liveCalls)
-    ? liveCalls.filter((c: any) => String(c?.call_type || '').toLowerCase() === 'ai').length
-    : 0;
-  const captainQuery = (name: 'assistants' | 'knowledge' | 'copilot', on: boolean) => ({
-    queryKey: ['analyticsCaptainReport', name, body],
-    enabled: on,
-    staleTime: 60 * 1000,
-    retry: false,
-    queryFn: async () => {
-      const json = await captainReport(name, body);
-      return (json?.data ?? json) as any;
-    },
+  /* ----- Captain -----
+     The same hooks the Captain pages and the Overview card read, for this
+     board's range, so a board and its page share one answer. Which reports
+     exist is asked of captain-api (the main API has no Captain capabilities). */
+  const captainBody = { from: range.from, to: range.to, tz: range.timezone };
+  const aiLiveNow = useAiCallsNow().length;
+  const aiAssist = useCaptainToday(captainBody, { enabled: any('ai-today', 'ai-chats', 'ai-solved', 'ai-hand', 'ai-leads', 'ai-assist') });
+  const aiKnow = useCaptainRangeReport<any>('captain-knowledge', 'knowledge', captainBody, { enabled: need('ai-gaps') });
+  /* As the Copilot page: only the owner reads everyone's use. */
+  const aiCopilot = useCaptainRangeReport<any>('captain-copilot', 'copilot', captainBody, {
+    enabled: need('ai-copilot'),
+    extra: reach !== 'company' ? { mine: true } : {},
   });
-  const aiAssist = useQuery(captainQuery('assistants', any('ai-solved', 'ai-hand', 'ai-leads', 'ai-assist') && caps.has('captain-reports')));
-  const aiKnow = useQuery(captainQuery('knowledge', need('ai-gaps') && caps.has('captain-knowledge')));
-  const aiCopilot = useQuery(captainQuery('copilot', need('ai-copilot') && caps.has('captain-copilot')));
 
   return {
     rangeKey,
@@ -334,12 +336,11 @@ export const useDashData = (rangeKey: string, need: (id: string) => boolean) => 
     campaignsPending: compliance.isPending,
     campaignsFailed: compliance.isError,
     openConvs: { value: openConvs.data, pending: openConvs.isPending && openConvs.fetchStatus !== 'idle', failed: openConvs.isError },
-    ai,
     aiLiveNow,
-    aiReports: {
-      assistants: { on: caps.has('captain-reports'), data: aiAssist.data, pending: aiAssist.isPending && aiAssist.fetchStatus !== 'idle' },
-      knowledge: { on: caps.has('captain-knowledge'), data: aiKnow.data, pending: aiKnow.isPending && aiKnow.fetchStatus !== 'idle' },
-      copilot: { on: caps.has('captain-copilot'), data: aiCopilot.data, pending: aiCopilot.isPending && aiCopilot.fetchStatus !== 'idle' },
+    captain: {
+      assistants: { state: aiAssist.state, figures: aiAssist.figures },
+      knowledge: { state: reportState(aiKnow), data: aiKnow.data },
+      copilot: { state: reportState(aiCopilot), data: aiCopilot.data },
     },
   };
 };
@@ -361,6 +362,12 @@ const Kv = ({ value, sub, tone, spark }: { value: ReactNode; sub?: ReactNode; to
   </div>
 );
 
+/** A trend line only when there is more than one point. */
+const sparkOf = (values: number[]) => (values.length > 1 ? values : undefined);
+
+/** "1 chat", "3 chats". */
+const capCount = (n: number, one: string) => `${fmtN(n)} ${n === 1 ? one : `${one}s`}`;
+
 const Empty = ({ children }: { children: ReactNode }) => <p className="ab-muted ab-small ab-d-empty">{children}</p>;
 
 /** Said on a tile whose figure only a server report can give. */
@@ -368,7 +375,17 @@ const NeedsReport = ({ what }: { what: string }) => (
   <Empty>No figure yet: {what} comes from a server report that is not installed, so nothing is shown rather than a guess.</Empty>
 );
 
-const AWAIT_AI = 'Appears once the AI board has reported. Open it to load them.';
+/** A Captain tile: Loading while captain-api is asked, a short note when it did not answer, never a 0 in their place. */
+const captainTile = (state: ReportState, what: string, ready: () => ReactNode) =>
+  state === 'loading' ? (
+    <Kv value="Loading" />
+  ) : state === 'failed' ? (
+    <Empty>The Captain report did not answer, so {what} is not shown. Try again in a moment.</Empty>
+  ) : state === 'off' ? (
+    <NeedsReport what={what} />
+  ) : (
+    ready()
+  );
 
 const toneOf = (value: number | null | undefined, goal: number | null | undefined): Tone =>
   value == null || goal == null ? '' : value >= goal ? 'good' : value >= goal - 8 ? 'warn' : 'crit';
@@ -1001,116 +1018,103 @@ export const WIDGETS: WidgetDef[] = [
     },
   },
 
-  /* ----- Captain ----- */
+  /* ----- Captain -----
+     Every figure but "live now" is the Captain report for the board's range,
+     worked out by captainFigures - the same numbers as the Captain pages and
+     the Overview card. */
   {
-    id: 'ai-now', section: 'captain', name: 'AI calls live now', desc: 'Calls Captain is on this moment', size: 's', item: 'ai-live', chip: 'live',
-    render: (d) => <Kv value={fmtN(d.aiLiveNow)} sub="On the AI board" />,
+    id: 'ai-now', section: 'captain', name: 'AI calls live now', desc: 'Calls an assistant is on this moment', size: 's', item: 'ai-live', chip: 'live',
+    render: (d) => <Kv value={fmtN(d.aiLiveNow)} sub="in progress, from the live call feed" />,
   },
   {
-    id: 'ai-today', section: 'captain', name: 'AI calls today', desc: 'Calls Captain has taken today', size: 's', item: 'ai-live', chip: 'today',
+    id: 'ai-chats', section: 'captain', name: 'AI chats', desc: 'Website and messaging chats an assistant answered', size: 's', item: 'ai-live', chip: 'range',
     render: (d) =>
-      typeof d.ai?.total_ai_calls === 'number' ? <Kv value={fmtN(d.ai.total_ai_calls)} sub="Since midnight" /> : <Empty>{AWAIT_AI}</Empty>,
+      captainTile(d.captain.assistants.state, 'the AI chat count', () => {
+        const f = d.captain.assistants.figures!;
+        return <Kv value={fmtN(f.chats)} sub={`${fmtN(f.chatsOpen)} still open`} spark={sparkOf(f.byDay.map((x) => x.chats))} />;
+      }),
   },
   {
-    id: 'ai-solved', section: 'captain', name: 'Solved by AI', desc: 'Conversations Captain finished alone', size: 's', item: 'ai-live', chip: 'today',
-    chipFor: (d) => (d.aiReports.assistants.on ? 'range' : 'today'),
-    render: (d) => {
-      const r = d.aiReports.assistants;
-      if (r.on) {
-        if (r.pending) return <Kv value="Loading" />;
-        const conv = Number(r.data?.conversations) || 0;
-        return <Kv value={fmtP(pct(Number(r.data?.solved) || 0, conv), 0, 'No conversations')} sub={`${fmtN(conv)} conversations`} />;
-      }
-      return typeof d.ai?.ai_containment_percent === 'number' ? (
-        <Kv value={fmtP(d.ai.ai_containment_percent, 0)} sub="AI calls today" />
-      ) : (
-        <Empty>{AWAIT_AI}</Empty>
-      );
-    },
+    id: 'ai-today', section: 'captain', name: 'AI calls', desc: 'Calls an assistant answered', size: 's', item: 'ai-live', chip: 'range',
+    render: (d) =>
+      captainTile(d.captain.assistants.state, 'the AI call count', () => {
+        const f = d.captain.assistants.figures!;
+        return <Kv value={fmtN(f.calls)} sub={`${fmtN(f.callsTransferred)} transferred`} spark={sparkOf(f.byDay.map((x) => x.calls))} />;
+      }),
   },
   {
-    id: 'ai-hand', section: 'captain', name: 'Handed to people', desc: 'AI conversations passed to a person', size: 's', item: 'ai-live', chip: 'today',
-    chipFor: (d) => (d.aiReports.assistants.on ? 'range' : 'today'),
-    render: (d) => {
-      const r = d.aiReports.assistants;
-      if (r.on) return r.pending ? <Kv value="Loading" /> : <Kv value={fmtN(Number(r.data?.handed) || 0)} sub="need a person" />;
-      return typeof d.ai?.transferred_calls === 'number' ? (
-        <Kv value={fmtN(d.ai.transferred_calls)} sub="AI calls passed to a person today" />
-      ) : (
-        <Empty>{AWAIT_AI}</Empty>
-      );
-    },
+    id: 'ai-solved', section: 'captain', name: 'Solved by AI', desc: 'Chats and calls finished without a person', size: 's', item: 'ai-live', chip: 'range',
+    render: (d) =>
+      captainTile(d.captain.assistants.state, 'the solved share', () => {
+        const f = d.captain.assistants.figures!;
+        return (
+          <Kv
+            value={fmtP(f.solvedPct, 0, 'No conversations')}
+            sub={`${fmtN(f.solved)} of ${fmtN(f.chats + f.calls)} chats and calls · goal ${CAPTAIN_SOLVED_GOAL}%`}
+            tone={f.solvedPct != null && f.solvedPct < CAPTAIN_SOLVED_GOAL ? 'warn' : ''}
+          />
+        );
+      }),
   },
   {
-    id: 'ai-leads', section: 'captain', name: 'Leads captured', desc: 'Forms Captain completed', size: 's', item: 'ai-leads', chip: 'today',
-    chipFor: (d) => (d.aiReports.assistants.on ? 'range' : 'today'),
-    render: (d) => {
-      const r = d.aiReports.assistants;
-      if (r.on) {
-        if (r.pending) return <Kv value="Loading" />;
-        const leads = (Array.isArray(r.data?.rows) ? r.data.rows : []).reduce((s: number, x: any) => s + (Number(x?.leads) || 0), 0);
-        return <Kv value={fmtN(leads)} sub={RANGE_LABELS[d.rangeKey]} />;
-      }
-      const n = d.ai?.ai_receptionist_performance?.lead_captured_counts;
-      return typeof n === 'number' ? <Kv value={fmtN(n)} sub="By the AI receptionist today" /> : <Empty>{AWAIT_AI}</Empty>;
-    },
+    id: 'ai-hand', section: 'captain', name: 'Handed to people', desc: 'AI chats and calls passed to a person', size: 's', item: 'ai-live', chip: 'range',
+    render: (d) =>
+      captainTile(d.captain.assistants.state, 'the hand-over count', () => {
+        const f = d.captain.assistants.figures!;
+        return <Kv value={fmtN(f.handed)} sub={`${capCount(f.handedChats, 'chat')}, ${capCount(f.handedCalls, 'call')}`} />;
+      }),
   },
   {
-    id: 'ai-copilot', section: 'captain', name: 'Copilot used', desc: 'Suggested replies people used', size: 's', item: 'ai-copilot', chip: 'range',
-    render: (d) => {
-      const r = d.aiReports.copilot;
-      if (!r.on) return <NeedsReport what="Copilot use" />;
-      if (r.pending) return <Kv value="Loading" />;
-      const used = Number(r.data?.used) || 0;
-      const shown = Number(r.data?.shown) || 0;
-      return <Kv value={fmtN(used)} sub={`${fmtP(pct(used, shown), 0, 'No suggestions')} of suggestions`} />;
-    },
+    id: 'ai-leads', section: 'captain', name: 'Leads captured', desc: 'Leads an assistant collected', size: 's', item: 'ai-leads', chip: 'range',
+    render: (d) =>
+      captainTile(d.captain.assistants.state, 'the lead count', () => <Kv value={fmtN(d.captain.assistants.figures!.leads)} sub="collected by an assistant" />),
+  },
+  {
+    id: 'ai-copilot', section: 'captain', name: 'Copilot used', desc: 'Times people asked Copilot, and suggestions marked helpful', size: 's', item: 'ai-copilot', chip: 'range',
+    render: (d) =>
+      captainTile(d.captain.copilot.state, 'Copilot use', () => {
+        const c = d.captain.copilot.data || {};
+        const cards = c.cards || { shown: 0, up: 0 };
+        return (
+          <Kv
+            value={fmtN(Number(c.requests) || 0)}
+            sub={`requests · ${fmtN(cards.up)} of ${fmtN(cards.shown)} suggestions helpful`}
+            spark={sparkOf((Array.isArray(c.by_day) ? c.by_day : []).map((x: any) => Number(x?.requests) || 0))}
+          />
+        );
+      }),
   },
   {
     id: 'ai-assist', section: 'captain', name: 'Assistants', desc: 'Share solved without a person, per assistant', size: 'm', item: 'ai-assistants', chip: 'range',
-    render: (d) => {
-      const r = d.aiReports.assistants;
-      if (!r.on) return <NeedsReport what="each assistant's solved share" />;
-      if (r.pending) return <Empty>Loading</Empty>;
-      const rows = (Array.isArray(r.data?.rows) ? r.data.rows : []).filter((x: any) => Number(x?.conversations) > 0);
-      if (!rows.length) return <Empty>No AI conversations in this range.</Empty>;
-      return (
-        <HBars
-          color="var(--ai)"
-          format={(v) => `${v.toFixed(0)}%`}
-          items={rows.map((x: any) => ({ label: String(x.name || 'Assistant'), value: pct(Number(x.solved) || 0, Number(x.conversations)) || 0 }))}
-        />
-      );
-    },
+    render: (d) =>
+      captainTile(d.captain.assistants.state, "each assistant's solved share", () => {
+        const rows = d.captain.assistants.figures!.assistants.filter((x) => x.conversations > 0);
+        if (!rows.length) return <Empty>No AI conversations in this range.</Empty>;
+        return <HBars color="var(--ai)" format={(v) => `${v.toFixed(0)}%`} items={rows.map((x) => ({ label: x.name, value: x.solvedPct || 0 }))} />;
+      }),
   },
   {
     id: 'ai-gaps', section: 'captain', name: 'Top knowledge gaps', desc: 'Questions Captain could not answer', size: 'm', item: 'ai-knowledge', chip: 'range',
-    render: (d) => {
-      const r = d.aiReports.knowledge;
-      if (!r.on) return <NeedsReport what="the list of unanswered questions" />;
-      if (r.pending) return <Empty>Loading</Empty>;
-      const gaps = (Array.isArray(r.data?.gaps) ? r.data.gaps : []).slice(0, 4);
-      if (!gaps.length) return <Empty>No unanswered questions in this range.</Empty>;
-      return (
-        <ul className="ab-d-gaps">
-          {gaps.map((g: any, i: number) => (
-            <li key={`${g.question}-${i}`}>
-              <b>{g.question}</b> <span className="ab-muted">asked {fmtN(g.times)} {Number(g.times) === 1 ? 'time' : 'times'}</span>
-            </li>
-          ))}
-        </ul>
-      );
-    },
+    render: (d) =>
+      captainTile(d.captain.knowledge.state, 'the list of unanswered questions', () => {
+        const gaps = (Array.isArray(d.captain.knowledge.data?.gaps) ? d.captain.knowledge.data.gaps : []).slice(0, 4);
+        if (!gaps.length) return <Empty>No unanswered questions in this range.</Empty>;
+        return (
+          <ul className="ab-d-gaps">
+            {gaps.map((g: any, i: number) => (
+              <li key={`${g.question}-${i}`}>
+                <b>{g.question}</b> <span className="ab-muted">asked {fmtN(g.times)} {Number(g.times) === 1 ? 'time' : 'times'}</span>
+              </li>
+            ))}
+          </ul>
+        );
+      }),
   },
   {
-    id: 'ai-sent', section: 'captain', name: 'AI caller sentiment', desc: 'How callers felt in AI conversations', size: 'l', item: 'ai-live', chip: 'today',
-    render: (d) => {
-      const b = Array.isArray(d.ai?.sentiment_buckets) ? (d.ai.sentiment_buckets as any[]) : null;
-      if (!b) return <Empty>{AWAIT_AI}</Empty>;
-      const items = b.filter((x) => x?.label).map((x) => ({ label: String(x.label), value: Number(x.count) || 0 }));
-      if (!items.some((x) => x.value > 0)) return <Empty>No AI conversations with a sentiment today.</Empty>;
-      return <HBars color="var(--ai)" items={items} />;
-    },
+    id: 'ai-sent', section: 'captain', name: 'AI caller sentiment', desc: 'How callers felt in AI conversations', size: 'l', item: 'ai-live', chip: 'range',
+    render: () => (
+      <Empty>No figure: caller sentiment is not recorded for AI calls or chats, so nothing is shown rather than a guess.</Empty>
+    ),
   },
 ];
 

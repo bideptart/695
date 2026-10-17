@@ -16,53 +16,12 @@ import {
   useCaptainConversations,
   useCaptainReport,
 } from '../data/captain-data';
-import { Foot, type Reason, count, dayRows, lengthOf, mergeReasons, ranged, sparkOf } from './parts';
+import { CAPTAIN_SOLVED_GOAL, type ServerAssistants, handoverReasons, solvedByAi } from '../data/captain-figures';
+import { Foot, count, dayRows, lengthOf, ranged, sparkOf } from './parts';
 
-interface ChatFigures {
-  conversations: number;
-  ai_only: number;
-  handed: number;
-  handed_by_ai: number;
-  taken_over: number;
-  no_message?: number;
-  resolved?: number;
-  open?: number;
-  avg_seconds?: number | null;
-  median_seconds: number | null;
-  csat_avg: number | null;
-  csat_count: number;
-}
+export { handoverReasons, solvedByAi, type ServerAssistants } from '../data/captain-figures';
 
-interface CallFigures {
-  calls: number;
-  calls_ai_resolved: number;
-  calls_transferred: number;
-  calls_unfinished: number;
-  calls_no_exchange: number;
-  call_avg_seconds?: number | null;
-  call_median_seconds: number | null;
-}
-
-export interface ServerAssistants {
-  totals: ChatFigures & CallFigures & { leads: number };
-  assistants: (ChatFigures & CallFigures & { id: string; name: string; leads: number })[];
-  by_day: { day: string; conversations: number; ai_only: number; handed: number; calls: number; calls_ai_resolved: number; calls_transferred: number }[];
-  handover: { chat: Reason[]; chat_ai_reasons: Reason[]; chat_ai_reasons_since: string | null; voice: Reason[] };
-}
-
-/** Solved without a person, chats and calls together: the AI's containment. */
-export const solvedByAi = (r: ChatFigures & CallFigures) => pct((r.ai_only || 0) + (r.calls_ai_resolved || 0), (r.conversations || 0) + (r.calls || 0));
-
-/** Every hand-over reason the report has, chats and calls in one list. */
-export const handoverReasons = (data: ServerAssistants) => {
-  const chat = (data.handover?.chat || []).filter((x) => x.count > 0);
-  const ai = data.handover?.chat_ai_reasons || [];
-  /* The AI's own reasons replace "The AI handed the chat over" when they were logged. */
-  const chatList = ai.length ? [...ai, ...chat.filter((x) => !/^The AI handed/i.test(x.reason))] : chat;
-  return mergeReasons(chatList, data.handover?.voice);
-};
-
-const GOAL = 60;
+const GOAL = CAPTAIN_SOLVED_GOAL;
 
 const ServerView = ({ data, range, lines }: { data: ServerAssistants; range: string; lines: any[] }) => {
   const t = data.totals;

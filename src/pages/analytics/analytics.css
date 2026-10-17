@@ -231,6 +231,7 @@ a.ab-ov-prod:hover { border-color: var(--accent-edge); }
 .ab-ov-open { margin-left: auto; display: inline-flex; align-items: center; gap: 3px; font-size: 12.5px; font-weight: 600; color: var(--accent); text-decoration: none; }
 .ab-ov-f { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .ab-ov-f.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ab-ov-f.four { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 10px; }
 .ab-ov-f > span { display: grid; gap: 2px; min-width: 0; }
 .ab-ov-f small { font-size: 11.5px; color: var(--ink-3); font-weight: 600; letter-spacing: .03em; }
 .ab-ov-f b { font-family: var(--ab-shell); font-size: 20px; font-weight: 700; line-height: 1.15; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }

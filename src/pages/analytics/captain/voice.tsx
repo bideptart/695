@@ -2,11 +2,12 @@ import VoiceCalls from '@/pages/admin-settings/captain/voice-calls';
 import { HBars, StackBars } from '../kit/charts';
 import { fmtN, fmtP, pct } from '../kit/format';
 import { EmptyState, FilterBar, Kpis, Meter, PageHead, Panel } from '../kit/ui';
+import { CAPTAIN_SOLVED_GOAL } from '../data/captain-figures';
 import { Loading, ReportUnreachable, useCaptainAssistants, useCaptainReport } from '../data/captain-data';
 import type { ServerAssistants } from './assistants';
 import { Foot, count, dayRows, lengthOf, mergeReasons, ranged, sparkOf } from './parts';
 
-const GOAL = 60;
+const GOAL = CAPTAIN_SOLVED_GOAL;
 
 /* The tiles, the calls chart and the per-number table come from the assistants
    report (counted on the server from every AI call); the line list and each

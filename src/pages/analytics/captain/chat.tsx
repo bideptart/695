@@ -4,6 +4,7 @@ import { HBars, StackBars } from '../kit/charts';
 import { fmtN, fmtP, pct } from '../kit/format';
 import { useAnalyticsRange } from '../kit/range';
 import { EmptyState, FilterBar, Kpis, PageHead, Panel, Pill } from '../kit/ui';
+import { CAPTAIN_SOLVED_GOAL } from '../data/captain-figures';
 import { Loading, ReportUnreachable, inRange, sinceLabel, useCaptainConversations, useCaptainReport } from '../data/captain-data';
 import { Foot, count, dayRows, ranged, sparkOf } from './parts';
 
@@ -31,7 +32,7 @@ interface ServerChat {
   by_day: { day: string; chats: number; ai_only: number; handed: number }[];
 }
 
-const GOAL = 60;
+const GOAL = CAPTAIN_SOLVED_GOAL;
 
 const ServerView = ({ data, range }: { data: ServerChat; range: string }) => {
   const t = data.totals;
