@@ -37,7 +37,8 @@ interface ServerQuality {
   dropped: number;
   bands: { band: string; count: number }[];
   by_office: { office: string; calls: number; avg_mos: number | null; poor: number; jitter_ms: number | null }[];
-  by_endpoint: { endpoint: string; calls: number; avg_mos: number | null; poor: number }[];
+  /* The call log records no device, so the server splits by direction instead. */
+  by_direction: { direction: string; label: string; calls: number; avg_mos: number | null; poor: number; jitter_ms: number | null }[];
   worst: { sipcall_id: string; user: string; mos: number; jitter_ms: number | null; has_recording: boolean }[];
 }
 
@@ -72,28 +73,30 @@ const ServerQualityView = () => {
       {kpis}
       <div className="ab-cols2">
         <Panel title="Calls by quality">
-          <HBars items={(data.bands || []).map((b) => ({ label: b.band, value: b.count }))} />
+          <HBars items={(data.bands || []).map((b) => ({ label: BANDS.find((x) => x.band === b.band)?.label ?? b.band, value: b.count }))} />
         </Panel>
-        <Panel title="By device" flush>
+        <Panel title="By direction" flush>
           <div className="ab-tw">
             <table className="ab-table">
               <thead>
                 <tr>
-                  <th>Device</th>
+                  <th>Direction</th>
                   <th className="n">Calls</th>
                   <th className="n">Avg MOS</th>
                   <th className="n">Poor</th>
+                  <th className="n">Jitter</th>
                 </tr>
               </thead>
               <tbody>
-                {(data.by_endpoint || []).map((e) => (
-                  <tr key={e.endpoint}>
+                {(data.by_direction || []).map((e) => (
+                  <tr key={e.direction}>
                     <td>
-                      <b>{e.endpoint}</b>
+                      <b>{e.label}</b>
                     </td>
                     <td className="n">{fmtN(e.calls)}</td>
                     <td className="n">{mos2(e.avg_mos)}</td>
                     <td className="n">{fmtN(e.poor)}</td>
+                    <td className="n">{jit(e.jitter_ms)}</td>
                   </tr>
                 ))}
               </tbody>

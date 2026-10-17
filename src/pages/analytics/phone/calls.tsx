@@ -317,16 +317,21 @@ interface DidRow {
   calls: number;
   answered: number;
   abandoned: number;
+  /* Answered within the target wait over answered (wait measured) plus abandoned;
+     null when no wait was measured on this number's calls. */
+  sl_pct?: number | null;
+  sl_seconds?: number;
   charge?: number;
 }
 
 const COST_HINT = <span className="ab-muted ab-small">Call cost is shown to company and location admins</span>;
 
 const NumbersServer = ({ showCost }: { showCost: boolean }) => {
-  const { data, isPending, isError } = useServerReport<{ rows: DidRow[] }>('calls-dids', callsDidsReport);
+  const { data, isPending, isError } = useServerReport<{ rows: DidRow[]; sl_seconds?: number }>('calls-dids', callsDidsReport);
+  const slHead = `SL % (${data?.sl_seconds ?? 20}s)`;
   useExportRows(
     'numbers',
-    ['Number', 'Name', 'Routes to', 'Calls', 'Answered', 'Abandon %', ...(showCost ? ['Charge'] : [])],
+    ['Number', 'Name', 'Routes to', 'Calls', 'Answered', 'Abandon %', slHead, ...(showCost ? ['Charge'] : [])],
     data
       ? (data.rows || []).map((r) => [
           r.did,
@@ -335,6 +340,7 @@ const NumbersServer = ({ showCost }: { showCost: boolean }) => {
           r.calls,
           r.answered,
           r.calls ? Number(((r.abandoned / r.calls) * 100).toFixed(1)) : 0,
+          r.sl_pct ?? '',
           ...(showCost ? [(Number(r.charge) || 0).toFixed(2)] : []),
         ])
       : null,
@@ -357,6 +363,9 @@ const NumbersServer = ({ showCost }: { showCost: boolean }) => {
                 <th className="n">Calls</th>
                 <th className="n">Answered</th>
                 <th className="n">Abandon %</th>
+                <th className="n" title="Answered within the target wait, over answered calls whose wait was measured plus abandoned calls">
+                  {slHead}
+                </th>
                 {showCost ? <th className="n">Charge</th> : null}
               </tr>
             </thead>
@@ -371,6 +380,7 @@ const NumbersServer = ({ showCost }: { showCost: boolean }) => {
                   <td className="n">{fmtN(r.calls)}</td>
                   <td className="n">{fmtN(r.answered)}</td>
                   <td className="n">{fmtP(pct(r.abandoned, r.calls), 1)}</td>
+                  <td className="n">{r.sl_pct == null ? <span className="ab-muted">Not measured</span> : fmtP(r.sl_pct, 1)}</td>
                   {showCost ? <td className="n">{(Number(r.charge) || 0).toFixed(2)}</td> : null}
                 </tr>
               ))}

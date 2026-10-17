@@ -199,7 +199,8 @@ export const useDashData = (rangeKey: string, need: (id: string) => boolean) => 
         total: Number(result.totalItems ?? result.total ?? 0) || 0,
       };
     },
-    enabled: need('ph-sms') || (need('ph-cost') && caps.ready && !costServerOn),
+    /* The cost report counts calls only, so the Spend tile always reads texts here. */
+    enabled: need('ph-sms') || (need('ph-cost') && caps.ready),
     staleTime: 60 * 1000,
   });
 
@@ -621,6 +622,18 @@ export const WIDGETS: WidgetDef[] = [
       if (d.cost.server) {
         if (d.cost.failed || !d.cost.data) return <Empty>The cost report did not answer. Try again in a moment.</Empty>;
         const callC = Number(d.cost.data.call_charge) || 0;
+        if (d.cost.data.sms_charge == null) {
+          if (d.sms.pending) return <Kv value="Loading" />;
+          const rows = d.sms.data?.rows || [];
+          const smsC = rows.reduce((s: number, r: any) => s + (Number(r?.messageCost) || 0), 0);
+          const sampled = (d.sms.data?.total || 0) > rows.length;
+          return (
+            <Kv
+              value={money(callC + smsC)}
+              sub={`${money(callC)} calls · ${money(smsC)} texts${sampled ? ` (latest ${fmtN(rows.length)} texts)` : ''}`}
+            />
+          );
+        }
         const smsC = Number(d.cost.data.sms_charge) || 0;
         return <Kv value={money(callC + smsC)} sub={`${money(callC)} calls · ${money(smsC)} texts`} />;
       }
