@@ -566,12 +566,16 @@ export const callLogQueueListQuiet = (data: any) => {
   } as any);
 };
 
+/* Optional server report: servers without the series route answer 404, and every
+   screen that asks falls back to the call list, so a miss must not raise a toast. */
 export const callQueueSeries = (data: any) => {
-  return apiClient({
+  const config: CustomAxiosRequestConfig = {
     method: routes.CALL_QUEUE_SERIES.METHOD,
     url: routes.CALL_QUEUE_SERIES.URL,
     data,
-  });
+    hideToastOnError: true,
+  };
+  return apiClient(config);
 };
 
 export const callLogQueueReportList = (data: any) => {
