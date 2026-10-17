@@ -9,6 +9,7 @@ import {
 import { myCoachingTeams } from '@/services/api';
 import { fmtN } from '../kit/format';
 import { Kpis } from '../kit/ui';
+import { normalizePresenceStatus } from '@/pages/performance/agent-rows';
 import './kpi.css';
 
 /* The headline row at the top of Coaching. Same request and key as the
@@ -44,7 +45,8 @@ const CoachingSummary = () => {
       const talking = ['bridged', 'answered', 'on_hold'].includes(status) || Boolean(presence?.onCall);
       const ringing = ['ringing', 'waiting'].includes(status);
       if (talking) onCall += 1;
-      else if (!ringing && presence?.online) free += 1;
+      /* Online on Do Not Disturb, Busy or Away is not free (same rule as the trainee rows). */
+      else if (!ringing && presence?.online && normalizePresenceStatus(presence?.status) === 'Available') free += 1;
     });
     return { trainees: trainees.size, onCall, free };
   }, [coaching, usersOnlineStatus, liveCalls, eventLiveCallsData]);

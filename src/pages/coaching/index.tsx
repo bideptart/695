@@ -23,6 +23,7 @@ import {
   isMonitoringCallForMember,
 } from '@/pages/monitoring/live-call-helpers';
 import { myCoachingTeams } from '@/services/api';
+import { normalizePresenceStatus } from '@/pages/performance/agent-rows';
 import { RECORD_RULES } from '@/pages/admin-settings/phone-systems/coaching-teams/add-edit-coaching-team';
 import { LIVE_CALLS_BACKGROUND_REFRESH_MS, useLiveCallsRefresh } from '@/hooks/use-live-calls-refresh';
 
@@ -163,8 +164,19 @@ const CoachingPage = () => {
     const status = String(call?.status || '');
     const onCall = ['bridged', 'answered', 'on_hold'].includes(status) || Boolean(presence?.onCall);
     const ringing = ['ringing', 'waiting'].includes(status);
-    const state = onCall ? 'On a call' : ringing ? 'Ringing' : presence?.online ? 'Available' : 'Offline';
-    const tone = onCall ? 'bg-green-100 text-green-800' : ringing ? 'bg-yellow-100 text-yellow-800' : presence?.online ? 'bg-blue-50 text-blue-700' : 'bg-gray-100 text-gray-600';
+    /* Signed in is not the same as free: presence also says Do Not Disturb,
+       Busy, Away and holiday, which all read "Available" here before. */
+    const presenceState = presence?.online ? normalizePresenceStatus(presence?.status) : 'Offline';
+    const state = onCall ? 'On a call' : ringing ? 'Ringing' : presenceState === 'Do Not Disturb' ? 'Do not disturb' : presenceState;
+    const tone = onCall
+      ? 'bg-green-100 text-green-800'
+      : ringing
+        ? 'bg-yellow-100 text-yellow-800'
+        : presenceState === 'Available'
+          ? 'bg-blue-50 text-blue-700'
+          : presenceState === 'Offline'
+            ? 'bg-gray-100 text-gray-600'
+            : 'bg-amber-50 text-amber-800';
     const canMonitor =
       Boolean(call) &&
       ['bridged', 'answered'].includes(status) &&
@@ -233,7 +245,13 @@ const CoachingPage = () => {
             </>
           ) : (
             <span className="text-xs text-gray-400">
-              {hasAnyLiveSession && call ? 'Finish your own call first' : '—'}
+              {!call
+                ? ''
+                : hasAnyLiveSession
+                  ? 'Finish your own call first'
+                  : person.extension === myExtension
+                    ? 'Your own call'
+                    : 'When answered'}
             </span>
           )}
         </span>

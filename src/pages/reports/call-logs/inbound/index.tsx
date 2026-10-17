@@ -389,7 +389,17 @@ const Inbound = () => {
       header: 'Wait Time',
       accessorKey: 'wait_time',
       cell: ({ row }: any) => {
-        return <span>{formatCallWaitTime(row?.original)}</span>;
+        const data = row?.original;
+        /* The received-calls list sends neither waitsec nor duration (tenant-api
+           inboundCalls), so the wait worked out from them read 00:00 on every
+           call. Without either figure, say nothing rather than zero. */
+        if (data && data.waitsec == null && data.duration == null)
+          return (
+            <span className="text-gray-400" title="This list does not include the ring or queue wait time">
+              —
+            </span>
+          );
+        return <span>{formatCallWaitTime(data)}</span>;
       },
     },
     {

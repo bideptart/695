@@ -201,7 +201,27 @@ const ElapsedTimer = ({
   );
 };
 
-const AllCallMonitoring = () => {
+/* Why the supervisor actions are not offered on a call, in a few words, in
+   place of the bare "---" the column used to show. Same rules as before. */
+const monitorBlockedReason = (
+  call: any,
+  myExtension: string | undefined,
+  onOwnCall: boolean,
+  locked: boolean,
+) => {
+  if (!['bridged', 'answered'].includes(call?.status)) return 'When answered';
+  if (call?.called_number?.length > 4 && call?.agent_extension?.length > 4) return 'Outside numbers only';
+  if (myExtension && [call?.agent_extension, call?.called_number].includes(myExtension)) return 'Your call';
+  if (onOwnCall) return 'Finish your call first';
+  if (locked) return 'Already monitoring';
+  return '';
+};
+
+/**
+ * `embedded`: hosted under Analytics › Monitoring, which draws its own title
+ * and tabs, so the old "Monitoring › All Calls" bar is not drawn twice.
+ */
+const AllCallMonitoring = ({ embedded = false }: { embedded?: boolean } = {}) => {
   const { user } = useUser();
   const { liveCalls, eventLiveCallsData, socketEventsManager } = useSocketEvents();
   /* The same board and the same "is it live" rule as the other monitoring
@@ -361,7 +381,13 @@ const AllCallMonitoring = () => {
       accessorKey: 'did_number',
       cell: ({ row }) => {
         const data = row?.original;
-        return <>{data?.['did_number'] || '---'}</>;
+        return data?.['did_number'] ? (
+          <>{data?.['did_number']}</>
+        ) : (
+          <span className="text-gray-400" title="The call board sent no company number for this call">
+            none
+          </span>
+        );
       },
     },
     {
@@ -568,7 +594,17 @@ const AllCallMonitoring = () => {
         //  &&
         //   isCurrentSystemOnCall
         // monitoringCallJoined;
-        if (isButtonDisabled) return '---';
+        if (isButtonDisabled)
+          return (
+            <span className="text-xs text-gray-500 whitespace-nowrap">
+              {monitorBlockedReason(
+                call,
+                user?.user_info?.extension,
+                hasAnyActiveCallSession,
+                isMonitoringActionLocked,
+              )}
+            </span>
+          );
         return (
           <span className="flex gap-2 items-center">
             {monitoringAccessActions?.listen && (
@@ -632,17 +668,19 @@ const AllCallMonitoring = () => {
     <>
       <section className="w-full overflow-x-auto overflow-y-hidden">
         {/* <Breadcrumb breadcrumbs={breadcrumbData} /> */}
-        <div className="flex items-center justify-between p-3 border-b border-gray-200 min-h-[65px] bg-white">
-          <p className="text-gray-900 font-semibold text-lg flex items-center gap-1">
-            Monitoring
-            <div className="-rotate-90 text-gray-800">
-              <Icon name="ChevronIcon" className="w-5 h-5" />
-            </div>
-            <span className="text-primary text-md">All Calls</span>
-          </p>
-          <div className="flex gap-2 "></div>
-        </div>
-        <div className="w-full  p-3 flex flex-col gap-2 h-full">
+        {!embedded && (
+          <div className="flex items-center justify-between p-3 border-b border-gray-200 min-h-[65px] bg-white">
+            <p className="text-gray-900 font-semibold text-lg flex items-center gap-1">
+              Monitoring
+              <div className="-rotate-90 text-gray-800">
+                <Icon name="ChevronIcon" className="w-5 h-5" />
+              </div>
+              <span className="text-primary text-md">All Calls</span>
+            </p>
+            <div className="flex gap-2 "></div>
+          </div>
+        )}
+        <div className={embedded ? 'w-full flex flex-col gap-2' : 'w-full  p-3 flex flex-col gap-2 h-full'}>
           {/* <h6 className="text-gray-900 font-semibold text-lg">All Calls Monitoring</h6>
           <h5 className="font-semibold text-gray-900 text-md">Calls</h5> */}
           <TableManager
@@ -651,8 +689,9 @@ const AllCallMonitoring = () => {
               staticData: filteredActiveCalls || [],
               showPagination: false,
               getRowClassName,
-              emptyTablePlaceholder: 'No active calls at the moment',
-              descriptionEmptyTable: 'Only ringing or answered calls are displayed here.',
+              emptyTablePlaceholder: 'No calls in progress',
+              descriptionEmptyTable:
+                'Calls appear here the moment they ring or are answered, with listen, whisper and barge once answered.',
               // isHeightSet:true,
               customClass: 'h-[calc(100%-4.2rem)]',
             }}

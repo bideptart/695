@@ -22,6 +22,7 @@ import {
 } from '@/assets/icons';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { CallPathCell, CallPathDialog } from '../call-path-cell';
+import { getAgentLiveState } from '@/pages/performance/agent-rows';
 import {
   findMonitoringCallForMember,
   getMonitoringCallDid,
@@ -50,7 +51,7 @@ const getQueueId = (item: any) =>
 const CallQueueMonitoring = ({ queueType }: { queueType: string }) => {
   const [activeQueueId, setActiveQueueId] = useState<string | null>(null);
   const [selectedCallPath, setSelectedCallPath] = useState<any>(null);
-  const { liveCalls, socketEventsManager, eventLiveCallsData } = useSocketEvents();
+  const { liveCalls, socketEventsManager, eventLiveCallsData, usersOnlineStatus } = useSocketEvents();
 
   // const [queueData, setQueueData] = useState<{ agents: any[]; members: any[] }>({
   //   agents: [],
@@ -84,6 +85,21 @@ const CallQueueMonitoring = ({ queueType }: { queueType: string }) => {
       );
     }) || [];
   const openedQueueId = activeQueueId;
+  const allActiveCalls = liveCallsData?.filter(isActiveMonitoringCall) || [];
+
+  /* A member with no call in this queue: what presence says they are doing,
+     instead of a row of "---". A call outside this queue reads as such. */
+  const presenceLabelOf = (member: any) => {
+    const extension = String(getMemberDetails(member).extension || '').trim();
+    const state = getAgentLiveState(extension || undefined, usersOnlineStatus || [], allActiveCalls).status;
+    const onCallByPresence = (usersOnlineStatus || []).some(
+      (u: any) => String(u?.userId ?? '').trim() === extension && Boolean(u?.onCall),
+    );
+    if (state === 'On Call' || state === 'On Hold' || (extension && onCallByPresence)) return 'On another call';
+    if (state === 'Ringing') return 'Ringing (another call)';
+    return state;
+  };
+  const idle = <span className="text-gray-400"></span>;
 
   const getQueueMembers = (members: any) => {
     try {
@@ -301,6 +317,7 @@ const CallQueueMonitoring = ({ queueType }: { queueType: string }) => {
         const data = row?.original;
         const currentQueueCalls = getQueueLiveCallsByUuid();
         const callInfo = findMonitoringCallForMember(currentQueueCalls, data);
+        if (!callInfo) return <span className="text-gray-400">No call</span>;
         return (
           <div>
             <p>{getMonitoringContactValue(callInfo)}</p>
@@ -315,6 +332,7 @@ const CallQueueMonitoring = ({ queueType }: { queueType: string }) => {
         const data = row?.original;
         const currentQueueCalls = getQueueLiveCallsByUuid();
         const callInfo = findMonitoringCallForMember(currentQueueCalls, data);
+        if (!callInfo) return idle;
         return <>{getMonitoringCallDid(callInfo)}</>;
       },
     },
@@ -325,7 +343,7 @@ const CallQueueMonitoring = ({ queueType }: { queueType: string }) => {
         const data = row?.original;
         const currentQueueCalls = getQueueLiveCallsByUuid();
         const callInfo = findMonitoringCallForMember(currentQueueCalls, data);
-        if (!callInfo) return '00:00';
+        if (!callInfo) return idle;
         const timestamp = getMonitoringCallTimestamp(callInfo, data);
         return (
           <div>
@@ -344,7 +362,11 @@ const CallQueueMonitoring = ({ queueType }: { queueType: string }) => {
         const status = callInfo?.status || (callInfo ? 'waiting' : '');
         return (
           <div>
-            <p>{status ? STATE_TYPE_NAME[status as keyof typeof STATE_TYPE_NAME] : '---'}</p>
+            <p className={status ? '' : 'text-gray-600'}>
+              {status
+                ? STATE_TYPE_NAME[status as keyof typeof STATE_TYPE_NAME] || capitalizeFirstLetter(status)
+                : presenceLabelOf(data)}
+            </p>
           </div>
         );
       },
@@ -358,7 +380,7 @@ const CallQueueMonitoring = ({ queueType }: { queueType: string }) => {
         const callInfo = findMonitoringCallForMember(currentQueueCalls, data);
         return (
           <div>
-            <p>{callInfo?.direction ? capitalizeFirstLetter(callInfo?.direction) : '---'}</p>
+            <p>{callInfo?.direction ? capitalizeFirstLetter(callInfo?.direction) : ''}</p>
           </div>
         );
       },
@@ -370,6 +392,7 @@ const CallQueueMonitoring = ({ queueType }: { queueType: string }) => {
         const data = row?.original;
         const currentQueueCalls = getQueueLiveCallsByUuid();
         const callInfo = findMonitoringCallForMember(currentQueueCalls, data);
+        if (!callInfo) return idle;
 
         return <CallPathCell call={callInfo} onOpen={setSelectedCallPath} />;
       },
@@ -400,7 +423,8 @@ const CallQueueMonitoring = ({ queueType }: { queueType: string }) => {
         // &&
         //   isCurrentSystemOnCall) ||
         // monitoringCallJoined;
-        if (isButtonDisabled) return '---';
+        if (isButtonDisabled)
+          return callInfo ? <span className="text-xs text-gray-500">When answered</span> : idle;
         return (
           <span className="flex gap-2 items-center">
             {monitoringAccessActions?.barge && (
@@ -549,45 +573,67 @@ const CallQueueMonitoring = ({ queueType }: { queueType: string }) => {
                     const queueId = getQueueId(item);
                     const members = getQueueMembers(item?.members);
                     const sortedMembers = sortMembersWithActiveCallsFirst(members, queueId);
+                    const queueCallsNow = getQueueLiveCallsByUuid(queueId);
+                    const waitingNow = getQueueLiveCallsWaitingByUuid(queueId);
+                    /* Nothing live in this queue: one clear line, and the
+                       members with their presence - not seven columns of
+                       dashes waiting for a call. */
+                    const isIdle = queueCallsNow.length === 0;
 
                     return (
                       <div key={queueId} className="flex flex-col gap-4">
                         {/* <div className="flex items-center justify-between bg-white p-4 rounded-lg border ">
                         <h2 className="text-xl text-gray-900">{item?.name}</h2>
                       </div> */}
+                        {isIdle ? (
+                          <div className="ab-mon-idle" data-testid="monitoring-idle">
+                            <b>No calls in progress</b>
+                            <span>
+                              in {item?.label || item?.name || 'this queue'}. Calls appear here as they
+                              ring, with listen, whisper and barge once answered.
+                            </span>
+                          </div>
+                        ) : null}
                         <div>
                           <div className="text-sm font-semibold text-gray-800 mb-2">
                             Agents ({members?.length})
                           </div>
                           <TableManager
                             {...{
-                              columns: agentColumns,
+                              columns: isIdle
+                                ? agentColumns.filter((c) => ['Members', '\tStatus'].includes(String(c.header)))
+                                : agentColumns,
                               staticData: sortedMembers || [],
                               showPagination: false,
                               getRowClassName,
-                              emptyTablePlaceholder: 'No queue calls available',
-                              descriptionEmptyTable:
-                                'Calls routed through queues will appear here.',
+                              emptyTablePlaceholder: isCampaignMonitoring
+                                ? 'Nobody is assigned to this campaign'
+                                : 'Nobody is a member of this queue',
+                              descriptionEmptyTable: isCampaignMonitoring
+                                ? 'Agents added to the campaign appear here.'
+                                : 'Members added to the queue appear here.',
                             }}
                           />
                         </div>
 
+                        {isIdle ? null : (
                         <div>
                           <div className="text-sm font-semibold text-gray-800 mb-2">
-                            Waiting Callers ({getQueueLiveCallsWaitingByUuid()?.length})
+                            Waiting Callers ({waitingNow.length})
                           </div>
                           <TableManager
                             {...{
                               columns: memberColumns,
-                              staticData: getQueueLiveCallsWaitingByUuid() || [],
+                              staticData: waitingNow,
                               showPagination: false,
                               getRowClassName: () => 'bg-yellow-500/30',
-                              emptyTablePlaceholder: 'No queue calls available',
+                              emptyTablePlaceholder: 'No callers waiting',
                               descriptionEmptyTable:
-                                'Calls routed through queues will appear here.',
+                                'Callers holding for an agent in this queue appear here.',
                             }}
                           />
                         </div>
+                        )}
                       </div>
                     );
                   })
@@ -596,11 +642,12 @@ const CallQueueMonitoring = ({ queueType }: { queueType: string }) => {
                   <img src={NotFound} alt="BusyImage" className="min-w-36 w-36" />
                   <p className="text-md font-medium text-gray-900">
                     {' '}
-                    No {queueType === QUEUE_TYPE.campaign ? 'campaign' : 'queue'} calls available
+                    {queueType === QUEUE_TYPE.campaign ? 'No campaigns running' : 'No queues to monitor'}
                   </p>
                   <p className="text-sm text-gray-700">
-                    Calls routed through{' '}
-                    {queueType === QUEUE_TYPE.campaign ? 'campaigns' : 'queues'} will appear here.
+                    {queueType === QUEUE_TYPE.campaign
+                      ? 'A running campaign appears here with its agents and calls in progress.'
+                      : 'Queues you belong to or look after appear here with their agents and calls in progress.'}
                   </p>
                 </div>
               )}

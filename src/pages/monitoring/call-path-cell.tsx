@@ -88,7 +88,13 @@ export const CallPathCell = ({ call, onOpen, secondary }: CallPathCellProps) => 
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center gap-1.5">
-        <div className="capitalize">{call?.current_context || '---'}</div>
+        {/* The switch names the context once the call reaches a flow; until
+            then (or with no call) say so quietly rather than "---". */}
+        {call?.current_context ? (
+          <div className="capitalize">{call.current_context}</div>
+        ) : (
+          <div className="text-gray-400">{call ? 'Not named yet' : ''}</div>
+        )}
         {call ? (
           <CustomTooltip text="View call path" side="top">
             <button
@@ -131,7 +137,7 @@ export const CallPathDialog = ({ call, onClose }: CallPathDialogProps) => {
           <DialogDescription className="text-gray-500">
             Current context:{' '}
             <span className="font-medium capitalize text-gray-900">
-              {call?.current_context || '---'}
+              {call?.current_context || 'not named yet'}
             </span>
           </DialogDescription>
         </DialogHeader>
