@@ -37,7 +37,7 @@ const score = (value: unknown) => Number.isFinite(Number(value)) ? `${Number(val
 const columnsFor = (reportId: string): { head: string[]; cells: (row: QualityRow) => (string | number)[] } => {
   const common = (row: QualityRow) => [when(row.occurred_at), row.call_uuid || '—', row.agent_name || 'Unassigned'];
   if (reportId === 'ai-sentiment-csat') return {
-    head: ['Evaluated', 'Interaction', 'Agent', 'Sentiment', 'Predicted CSAT', 'Confidence'],
+    head: ['Evaluated', 'Interaction', 'Agent', 'Sentiment', 'Predicted CSAT (0–4)', 'Confidence'],
     cells: (row) => [...common(row), row.sentiment || '—', score(row.predicted_csat), conf(row.confidence)],
   };
   if (reportId === 'ai-escalation-risk') return {
@@ -53,7 +53,7 @@ const columnsFor = (reportId: string): { head: string[]; cells: (row: QualityRow
     cells: (row) => [...common(row), (row.tags || []).join(', ') || '—', row.sentiment || '—', conf(row.confidence)],
   };
   return {
-    head: ['Evaluated', 'Interaction', 'Agent', 'Resolved', 'Evidenced policy', 'Consistent', 'Escalation', 'Sentiment', 'Predicted CSAT'],
+    head: ['Evaluated', 'Interaction', 'Agent', 'Resolved', 'Evidenced policy', 'Consistent', 'Escalation', 'Sentiment', 'Predicted CSAT (0–4)'],
     cells: (row) => [...common(row), yesNo(row.issue_resolved), yesNo(row.policy_adherence), yesNo(row.factual_consistency), yesNo(row.escalation_needed), row.sentiment || '—', score(row.predicted_csat)],
   };
 };
@@ -81,7 +81,7 @@ const AiQualityReport = ({ selectedRange, reportId }: { selectedRange: Range; re
       <PerfStatCard label="Evaluated interactions" value={String(summary.evaluated || rows.length)} />
       <PerfStatCard label="Resolved" value={percent(summary.issue_resolved_pct)} />
       <PerfStatCard label="Evidenced policy followed" value={percent(summary.policy_adherence_pct)} />
-      <PerfStatCard label="Predicted CSAT" value={score(summary.avg_predicted_csat)} />
+      <PerfStatCard label="Predicted CSAT" value={score(summary.avg_predicted_csat)} sub="0 = very dissatisfied, 4 = very satisfied" />
     </div>
     <div className="panel-card">
       <div className="pc-head"><h3 style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Sparkles size={16} />AI Quality</h3>
