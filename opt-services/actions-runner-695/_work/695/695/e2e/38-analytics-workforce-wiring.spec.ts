@@ -118,25 +118,28 @@ const open = async (page: Page, tab: string) => {
 test('Adherence shows the measured figures, counts a no-show, and asks for published days with activity categories', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  /* The old address lands on Workforce › Adherence & conformance (17 Oct: the section moved). */
   const { summaries } = await open(page, 'adherence');
+  await expect(page).toHaveURL(/\/analytics\/workforce\/adherence$/);
 
-  const table = page.locator('table');
-  await expect(table.getByText('95.8%')).toBeVisible();
-  await expect(table.getByText('95.6%')).toBeVisible();
+  const table = page.locator('.ab-panel', { has: page.getByRole('heading', { name: 'Agents' }) }).locator('table');
+  await expect(table.locator('tr', { hasText: 'Ada Lovelace' })).toContainText('96%');
+  await expect(table.locator('tr', { hasText: 'Ada Lovelace' })).toContainText('95.6%');
   await expect(table.getByText('not signed in')).toBeVisible();
-  await expect(table.getByText('0%').first()).toBeVisible();
+  await expect(table.locator('tr', { hasText: 'Grace Hopper' })).toContainText('0%');
   await expect(table.getByText('Not started yet')).toBeVisible();
   await expect(table.getByText('Needs schedules')).toBeVisible();
 
-  /* Tiles: two measured person-days (95.8 % and the no-show's 0 %, average 48 %); one not started and one without a schedule. */
-  const tile = (label: string) => page.locator('div.rounded-lg.border.bg-white.px-4', { has: page.getByText(label, { exact: true }) });
+  /* Tiles: two measured person-days (95.8 % and the no-show's 0 %), totalled from minutes: 27600 ÷ 57600 = 47.9 %. */
+  const tile = (label: string) => page.locator('.ab-kpi', { has: page.locator('.ab-kl', { hasText: new RegExp(`^${label}$`) }) });
   await expect(tile('Measured days')).toContainText('2');
-  await expect(tile('Needs schedules')).toContainText('2');
-  await expect(tile('Adherence')).toContainText('48%');
+  await expect(tile('Measured days')).toContainText('1 need a published schedule');
+  await expect(tile('Measured days')).toContainText('1 not signed in');
+  await expect(tile('Adherence')).toContainText('47.9%');
 
-  /* The exceptions of the measured day open under it. */
-  await table.getByRole('button', { name: /^2/ }).click();
-  await expect(table.getByText(/09:00–09:10: expected on_queue, was off_duty/)).toBeVisible();
+  /* Every exception has a row of its own under Exceptions. */
+  await page.getByRole('tab', { name: /Exceptions/ }).click();
+  await expect(page.locator('tr', { hasText: 'Ada Lovelace' }).filter({ hasText: '09:00–09:10' })).toContainText('Off duty');
 
   await expect(page.getByText(/Source: published schedules compared minute by minute/)).toBeVisible();
 
@@ -150,10 +153,11 @@ test('Adherence shows the measured figures, counts a no-show, and asks for publi
 
 test('Coverage shows people on queue in published days and the zone the half hours are cut in', async ({ page }) => {
   const { coverages } = await open(page, 'coverage');
-  const tile = page.locator('div.rounded-lg.border.bg-white.px-4', { has: page.getByText('Scheduled people', { exact: true }) });
+  await expect(page).toHaveURL(/\/analytics\/workforce\/coverage$/);
+  const tile = page.locator('.ab-kpi', { has: page.locator('.ab-kl', { hasText: /^Scheduled people$/ }) });
   await expect(tile).toContainText('11');
   await expect(tile).toContainText('on queue in a published day');
-  await expect(page.getByText('Asia/Kolkata', { exact: true })).toBeVisible();
+  await expect(page.getByText('Half hours in Asia/Kolkata')).toBeVisible();
   await expect.poll(() => coverages.length).toBeGreaterThan(0);
   expect(coverages[0].postDataJSON().timezone).toBeTruthy();
 });

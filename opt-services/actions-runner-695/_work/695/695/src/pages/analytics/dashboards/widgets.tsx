@@ -8,7 +8,7 @@ import { callHandleSeconds, callTalkSeconds, isInboundCall, isMissedCall, useCal
 import { useLiveContactCentre } from '@/hooks/use-live-contact-centre';
 import { useQueueSeries } from '@/hooks/use-queue-series';
 import { formatMoney } from '@/lib/billing-money';
-import { FAIR_MOS, GOOD_MOS, readQualityFigures } from '@/lib/call-quality';
+import { readQualityFigures } from '@/lib/call-quality';
 import { bucketLabel, type QueueSeriesResponse } from '@/lib/queue-series';
 import { buildAgentRows, AGENT_STATES, normalizePresenceStatus } from '@/pages/performance/agent-rows';
 import buildCampaignRows, { ABANDON_CAP_PERCENT, type ComplianceDayRow } from '@/pages/performance/campaign-rows';
@@ -31,8 +31,13 @@ import { HBars, LineGoal, StackBars } from '../kit/charts';
 import { Pill, SampleNote, Spark } from '../kit/ui';
 import { useMe } from '../data/phone-data';
 import { useAiCallsNow, useCaptainRangeReport, useCaptainToday } from '../data/captain-data';
-import { CAPTAIN_SOLVED_GOAL } from '../data/captain-figures';
+import { goalTone, mosTone, useAnalyticsTargets } from '../data/targets';
 import type { DashSection, WidgetSize } from '../shared/analytics-store';
+import { useWfBreaks, useWfClock, useWfLive, useWfNames, useWfSchedules, useWfSummary, scheduleIndex, timeOffTest } from '../workforce/data';
+import { useCoverageDays } from '../workforce/coverage';
+import { ActPill, DutyNow, Timeline, blockSegs, hrs, dayText } from '../workforce/parts';
+import { adherenceTotals, bucketAt, breakFigures, datesBetween, hm, occupancyTotals, type CoverageBucketLike, type SummaryRowLike } from '@/lib/workforce-analytics';
+import { listTimeOff } from '@/services/api';
 
 /**
  * The widgets a dashboard can hold. Each one reads a feed an Analytics page
@@ -70,6 +75,11 @@ export const SECTION_TEXT: Record<DashSection, { label: string; blurb: string; d
     label: 'Captain',
     blurb: 'AI calls and how much they solve.',
     desc: () => 'AI assistants, knowledge gaps and Copilot.',
+  },
+  wfm: {
+    label: 'Workforce',
+    blurb: 'Adherence, occupancy, breaks and staffing.',
+    desc: (reach) => (reach === 'self' ? 'Your schedule, adherence, breaks and time off.' : 'Adherence, occupancy, breaks, schedules, coverage and time off.'),
   },
 };
 
@@ -302,6 +312,7 @@ export const useDashData = (rangeKey: string, need: (id: string) => boolean) => 
      board's range, so a board and its page share one answer. Which reports
      exist is asked of captain-api (the main API has no Captain capabilities). */
   const captainBody = { from: range.from, to: range.to, tz: range.timezone };
+  const { targets } = useAnalyticsTargets();
   const aiLiveNow = useAiCallsNow().length;
   const aiAssist = useCaptainToday(captainBody, { enabled: any('ai-today', 'ai-chats', 'ai-solved', 'ai-hand', 'ai-leads', 'ai-assist') });
   const aiKnow = useCaptainRangeReport<any>('captain-knowledge', 'knowledge', captainBody, { enabled: need('ai-gaps') });
@@ -311,10 +322,57 @@ export const useDashData = (rangeKey: string, need: (id: string) => boolean) => 
     extra: reach !== 'company' ? { mine: true } : {},
   });
 
+  /* ----- Workforce -----
+     The same reads (and cache keys) as the Workforce pages: today's published
+     schedules against the live duty list, the agent-day summary and breaks for
+     the board's range, today's coverage and the time-off requests. */
+  const wfClock = useWfClock();
+  const wfLive = useWfLive({ enabled: any('wf-k-now', 'wf-k-out', 'wf-t-out', 'wf-my-next', 'wf-my-sched') });
+  const wfSumOn = any('wf-k-adh', 'wf-k-conf', 'wf-k-occ', 'wf-c-adh');
+  const wfSum = useWfSummary(range.from, range.to, wfClock.tz, { enabled: wfSumOn });
+  const wfSched = useWfSchedules(range.from, range.to, { enabled: any('wf-k-adh', 'wf-k-conf', 'wf-c-adh') });
+  const wfBrk = useWfBreaks(range.from, range.to, wfClock.tz, { enabled: any('wf-k-brk', 'wf-c-brk') });
+  const wfCovOn = any('wf-k-gap', 'wf-c-cov');
+  const [wfCov] = useCoverageDays([wfClock.today], wfClock.tz, { occupancy: targets.occupancyTargetPct, enabled: wfCovOn });
+  const wfTimeOff = useQuery({
+    queryKey: ['workforce', 'timeoff', {}],
+    queryFn: async () => {
+      const reply: any = await listTimeOff({});
+      return reply?.data?.data ?? reply?.data ?? reply;
+    },
+    enabled: any('wf-t-to', 'wf-my-to'),
+    staleTime: 30 * 1000,
+  });
+  const wfNameOf = useWfNames(any('wf-t-to'));
+  const wfIndex = useMemo(() => scheduleIndex(wfSched.data), [wfSched.data]);
+  const wfIsTimeOff = useMemo(() => timeOffTest(wfIndex, wfLive.codes.categories), [wfIndex, wfLive.codes.categories]);
+  const wfRows = wfSum.rows as SummaryRowLike[];
+  const wfDays = useMemo(() => datesBetween(range.from, range.to).filter((d) => d <= wfClock.today), [range.from, range.to, wfClock.today]);
+  const wf = {
+    targets,
+    clock: wfClock,
+    live: wfLive,
+    codes: wfLive.codes,
+    nameOf: wfNameOf,
+    summaryPending: wfSumOn && wfSum.isPending,
+    adherence: adherenceTotals(wfRows, wfIsTimeOff),
+    adherenceByDay: wfDays.map((d) => ({ label: dayText(d), date: d, ...(() => { const t = adherenceTotals(wfRows.filter((r) => r.date === d), wfIsTimeOff); return { adh: t.adherence, conf: t.conformance }; })() })),
+    occupancy: occupancyTotals(wfRows),
+    breaks: breakFigures(wfBrk.rows),
+    breaksPending: wfBrk.isPending && any('wf-k-brk', 'wf-c-brk'),
+    coverage: (Array.isArray((wfCov?.data as any)?.buckets) ? (wfCov?.data as any).buckets : []) as CoverageBucketLike[],
+    coveragePending: wfCovOn && Boolean(wfCov?.isPending),
+    coverageFailed: Boolean(wfCov?.isError),
+    timeOff: ((wfTimeOff.data as any)?.rows || []) as any[],
+    timeOffPending: wfTimeOff.isPending && wfTimeOff.fetchStatus !== 'idle',
+  };
+
   return {
     rangeKey,
     short,
     caps,
+    targets,
+    wf,
     calls,
     voicemails: voicemails as number | undefined,
     quality: { server: qualityServerOn, data: qualityServer.data, pending: qualityServerOn && qualityServer.isPending, failed: qualityServer.isError },
@@ -388,8 +446,14 @@ const captainTile = (state: ReportState, what: string, ready: () => ReactNode) =
     ready()
   );
 
-const toneOf = (value: number | null | undefined, goal: number | null | undefined): Tone =>
-  value == null || goal == null ? '' : value >= goal ? 'good' : value >= goal - 8 ? 'warn' : 'crit';
+/* Near-goal band from Analytics › Settings. */
+const toneOf = (value: number | null | undefined, goal: number | null | undefined, nearPts: number): Tone => goalTone(value, goal, nearPts);
+
+/* A MOS figure's tone: good shows plain, as before. */
+const mosTileTone = (mos: number, t: { mosGood: number; mosPoor: number }): Tone => {
+  const tone = mosTone(mos, t);
+  return tone === 'good' ? '' : tone;
+};
 
 export const STATE_COLOUR: Record<string, string> = {
   'On Call': 'var(--ab-s1)',
@@ -509,8 +573,8 @@ export const WIDGETS: WidgetDef[] = [
         return (
           <Kv
             value={mos.toFixed(2)}
-            sub={`${GOOD_MOS.toFixed(1)} or more is good · ${fmtN(d.quality.data.measured)} calls`}
-            tone={mos < FAIR_MOS ? 'crit' : mos < GOOD_MOS ? 'warn' : ''}
+            sub={`${d.targets.mosGood.toFixed(1)} or more is good · ${fmtN(d.quality.data.measured)} calls`}
+            tone={mosTileTone(mos, d.targets)}
           />
         );
       }
@@ -520,8 +584,8 @@ export const WIDGETS: WidgetDef[] = [
       return (
         <Kv
           value={mos.toFixed(2)}
-          sub={`${GOOD_MOS.toFixed(1)} or more is good · ${fmtN(scores.length)} ${d.calls.isQueueBreakdownSampled ? 'of the latest ' : ''}calls`}
-          tone={mos < FAIR_MOS ? 'crit' : mos < GOOD_MOS ? 'warn' : ''}
+          sub={`${d.targets.mosGood.toFixed(1)} or more is good · ${fmtN(scores.length)} ${d.calls.isQueueBreakdownSampled ? 'of the latest ' : ''}calls`}
+          tone={mosTileTone(mos, d.targets)}
         />
       );
     },
@@ -786,7 +850,7 @@ export const WIDGETS: WidgetDef[] = [
                 ? `Goal ${sl.targetPercent}%`
                 : 'No goal set'
           }
-          tone={toneOf(sl.percent, sl.targetPercent)}
+          tone={toneOf(sl.percent, sl.targetPercent, d.targets.nearGoalPts)}
           spark={seriesOf(d).filter((b) => b.offered > 0).map((b) => b.service_level_percent)}
         />
       );
@@ -950,7 +1014,7 @@ export const WIDGETS: WidgetDef[] = [
               {qs.map((q) => {
                 const sl = q.totals.service_level_percent;
                 const goal = q.target?.percent ?? null;
-                const t = toneOf(sl, goal);
+                const t = toneOf(sl, goal, d.targets.nearGoalPts);
                 return (
                   <tr key={q.queue_uuid}>
                     <td><b>{q.queue_name || names.get(q.queue_uuid) || 'Queue'}</b></td>
@@ -1063,8 +1127,8 @@ export const WIDGETS: WidgetDef[] = [
         return (
           <Kv
             value={fmtP(f.solvedPct, 0, 'No conversations')}
-            sub={`${fmtN(f.solved)} of ${fmtN(f.chats + f.calls)} chats and calls · goal ${CAPTAIN_SOLVED_GOAL}%`}
-            tone={f.solvedPct != null && f.solvedPct < CAPTAIN_SOLVED_GOAL ? 'warn' : ''}
+            sub={`${fmtN(f.solved)} of ${fmtN(f.chats + f.calls)} chats and calls · goal ${d.targets.captainSolvedGoalPct}%`}
+            tone={f.solvedPct != null && f.solvedPct < d.targets.captainSolvedGoalPct ? 'warn' : ''}
           />
         );
       }),
@@ -1128,6 +1192,224 @@ export const WIDGETS: WidgetDef[] = [
     render: () => (
       <Empty>No figure: caller sentiment is not recorded for AI calls or chats, so nothing is shown rather than a guess.</Empty>
     ),
+  },
+
+  /* ---------------- Workforce ---------------- */
+  {
+    id: 'wf-k-now', section: 'wfm', name: 'In adherence now', desc: 'Scheduled people in the duty state their schedule expects', size: 's', item: 'wf-rta', chip: 'live', broad: true,
+    render: ({ wf }) => {
+      const s = wf.live.scheduled.length;
+      const v = s ? (wf.live.inAdherence / s) * 100 : null;
+      return <Kv value={v == null ? 'Nobody scheduled' : `${Math.round(v)}%`} sub={`${wf.live.inAdherence} of ${s} people`} tone={v != null && v < wf.targets.adherenceGoalPct ? 'warn' : ''} />;
+    },
+  },
+  {
+    id: 'wf-k-out', section: 'wfm', name: 'Out of adherence', desc: 'People in the wrong duty state now', size: 's', item: 'wf-rta', chip: 'live', broad: true,
+    render: ({ wf }) => {
+      const o = wf.live.out;
+      return (
+        <Kv
+          value={fmtN(o.length)}
+          sub={o[0] ? `longest ${o[0].name.split(' ')[0]} · ${Math.round(o[0].outMin)} min` : 'everyone on schedule'}
+          tone={wf.live.alerting.length > 2 ? 'crit' : o.length ? 'warn' : ''}
+        />
+      );
+    },
+  },
+  {
+    id: 'wf-k-gap', section: 'wfm', name: 'Staffing this half hour', desc: 'Scheduled on queue against needed (coverage, company-wide)', size: 's', item: 'wf-coverage', chip: 'live',
+    render: ({ wf }) => {
+      if (wf.coveragePending) return <Kv value="Loading" />;
+      if (wf.coverageFailed) return <Empty>Coverage did not answer, so staffing is not shown.</Empty>;
+      const b = bucketAt(wf.coverage, wf.clock.nowMin);
+      if (!b) return <Empty>No coverage figure for this half hour.</Empty>;
+      return (
+        <Kv
+          value={<>{b.scheduled}<small> / {b.need}</small></>}
+          sub={b.gap < 0 ? `${-b.gap} short · ${b.start}` : b.need === 0 ? `no calls expected · ${b.start}` : `covered · ${b.start}`}
+          tone={b.gap < 0 ? (b.gap <= -2 ? 'crit' : 'warn') : ''}
+        />
+      );
+    },
+  },
+  {
+    id: 'wf-k-adh', section: 'wfm', name: 'Adherence', desc: 'In-adherence minutes ÷ scheduled minutes', size: 's', item: 'wf-adherence', chip: 'range',
+    render: ({ wf }) =>
+      wf.summaryPending ? (
+        <Kv value="Loading" />
+      ) : (
+        <Kv
+          value={wf.adherence.adherence == null ? 'Not measured' : `${wf.adherence.adherence.toFixed(1)}%`}
+          sub={`goal ${wf.targets.adherenceGoalPct}%`}
+          spark={sparkOf(wf.adherenceByDay.map((x) => x.adh).filter((v): v is number => v != null))}
+          tone={wf.adherence.adherence != null && wf.adherence.adherence < wf.targets.adherenceGoalPct ? 'warn' : ''}
+        />
+      ),
+  },
+  {
+    id: 'wf-k-conf', section: 'wfm', name: 'Conformance', desc: 'On duty ÷ scheduled on queue', size: 's', item: 'wf-adherence', chip: 'range',
+    render: ({ wf, rangeKey }) =>
+      wf.summaryPending ? (
+        <Kv value="Loading" />
+      ) : (
+        <Kv
+          value={wf.adherence.conformance == null ? 'Not measured' : `${wf.adherence.conformance.toFixed(1)}%`}
+          sub={RANGE_LABELS[rangeKey]}
+          spark={sparkOf(wf.adherenceByDay.map((x) => x.conf).filter((v): v is number => v != null))}
+        />
+      ),
+  },
+  {
+    id: 'wf-k-occ', section: 'wfm', name: 'Occupancy', desc: 'Calls + wrap-up ÷ time on duty', size: 's', item: 'wf-occupancy', chip: 'range',
+    render: ({ wf }) =>
+      wf.summaryPending ? (
+        <Kv value="Loading" />
+      ) : (
+        <Kv
+          value={wf.occupancy.occupancy == null ? 'Not on duty' : `${Math.round(wf.occupancy.occupancy)}%`}
+          sub={`target ${wf.targets.occupancyTargetPct}% · productive ${wf.occupancy.productive == null ? 'none' : `${Math.round(wf.occupancy.productive)}%`}`}
+          tone={wf.occupancy.occupancy != null && wf.occupancy.occupancy > 92 ? 'crit' : ''}
+        />
+      ),
+  },
+  {
+    id: 'wf-k-brk', section: 'wfm', name: 'Breaks over allowance', desc: 'Breaks longer than their reason allows', size: 's', item: 'wf-breaks', chip: 'range',
+    render: ({ wf }) =>
+      wf.breaksPending ? (
+        <Kv value="Loading" />
+      ) : (
+        <Kv
+          value={fmtN(wf.breaks.over)}
+          sub={`of ${wf.breaks.count} breaks · ${Math.round(wf.breaks.overSeconds / 60)} min over`}
+          tone={wf.breaks.over > 5 ? 'crit' : wf.breaks.over ? 'warn' : ''}
+        />
+      ),
+  },
+  {
+    id: 'wf-c-cov', section: 'wfm', name: 'Coverage today', desc: 'Scheduled on queue against needed, every half hour', size: 'm', item: 'wf-coverage', chip: 'today',
+    render: ({ wf }) => {
+      if (wf.coveragePending) return <Empty>Loading coverage</Empty>;
+      const active = wf.coverage.map((b, i) => (b.scheduled > 0 || b.need > 0 ? i : -1)).filter((i) => i >= 0);
+      if (!active.length) return <Empty>Nobody scheduled on queue and no calls expected today.</Empty>;
+      const shown = wf.coverage.slice(Math.max(0, active[0] - 1), active[active.length - 1] + 2);
+      return <StackBars grouped height={190} data={shown.map((b) => ({ label: b.start, sch: b.scheduled, need: b.need }))} keys={[{ key: 'sch', label: 'Scheduled' }, { key: 'need', label: 'Needed' }]} />;
+    },
+  },
+  {
+    id: 'wf-c-adh', section: 'wfm', name: 'Adherence trend', desc: 'Adherence and conformance against the goal', size: 'm', item: 'wf-adherence', chip: 'range',
+    render: ({ wf }) =>
+      wf.summaryPending ? (
+        <Empty>Loading adherence</Empty>
+      ) : wf.adherenceByDay.filter((x) => x.adh != null).length < 2 ? (
+        <Empty>A trend needs two or more measured days: choose a longer range for this board.</Empty>
+      ) : (
+        <LineGoal data={wf.adherenceByDay} yKey="adh" label="Adherence" more={[{ key: 'conf', label: 'Conformance' }]} goal={wf.targets.adherenceGoalPct} min={0} max={100} height={190} />
+      ),
+  },
+  {
+    id: 'wf-c-brk', section: 'wfm', name: 'Break time by reason', desc: 'Time on break per reason', size: 'm', item: 'wf-breaks', chip: 'range',
+    render: ({ wf }) =>
+      wf.breaksPending ? (
+        <Empty>Loading breaks</Empty>
+      ) : wf.breaks.byReason.length ? (
+        <HBars items={wf.breaks.byReason.map((r) => ({ label: r.reason, value: Math.round(r.seconds / 60), tip: `${r.reason}: ${hrs(r.seconds)}, ${r.count} breaks` }))} format={(v) => hrs(v * 60)} color="var(--brk)" />
+      ) : (
+        <Empty>No breaks in this range.</Empty>
+      ),
+  },
+  {
+    id: 'wf-t-out', section: 'wfm', name: 'Off schedule now', desc: 'Who is out of adherence, longest first', size: 'm', item: 'wf-rta', chip: 'live', broad: true,
+    render: ({ wf }) => {
+      const o = wf.live.out.slice(0, 6);
+      if (wf.live.pending && !wf.live.rows.length) return <Empty>Loading</Empty>;
+      if (!o.length) return <Empty>Everyone is on schedule.</Empty>;
+      return (
+        <div className="ab-tw">
+          <table className="ab-table">
+            <thead>
+              <tr>
+                <th>Person</th>
+                <th>Scheduled</th>
+                <th>Duty now</th>
+                <th className="n">For</th>
+              </tr>
+            </thead>
+            <tbody>
+              {o.map((r) => (
+                <tr key={r.user_uuid}>
+                  <td><b>{r.name}</b></td>
+                  <td><ActPill code={r.code} codes={wf.codes} /></td>
+                  <td><DutyNow duty={r.duty} onCall={r.onCall} /></td>
+                  <td className="n">{Math.round(r.outMin)} min</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+    },
+  },
+  {
+    id: 'wf-t-to', section: 'wfm', name: 'Time off to decide', desc: 'Requests waiting for a decision', size: 'm', item: 'wf-timeoff', chip: 'live', broad: true,
+    render: ({ wf }) => {
+      const l = wf.timeOff.filter((r) => r?.status === 'pending');
+      if (wf.timeOffPending) return <Empty>Loading requests</Empty>;
+      if (!l.length) return <Empty>Nothing waiting.</Empty>;
+      return (
+        <div className="ab-tw">
+          <table className="ab-table">
+            <thead>
+              <tr>
+                <th>Person</th>
+                <th>Code</th>
+                <th>From</th>
+                <th className="n">Days</th>
+              </tr>
+            </thead>
+            <tbody>
+              {l.slice(0, 6).map((r: any) => (
+                <tr key={r.id || `${r.user_uuid}-${r.date_from}`}>
+                  <td><b>{wf.nameOf(String(r.user_uuid))}</b></td>
+                  <td>{wf.codes.nameOf(r.code)}</td>
+                  <td>{dayText(r.date_from)}</td>
+                  <td className="n">{datesBetween(r.date_from, r.date_to).length}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+    },
+  },
+  {
+    id: 'wf-my-next', section: 'wfm', name: 'My next activity', desc: 'What your schedule says comes next', size: 's', item: 'wf-schedules', chip: 'live', only: 'self',
+    render: ({ wf }) => {
+      const me = wf.live.rows.find((r) => r.user_uuid === wf.live.myUuid);
+      if (!me) return <Kv value="Loading" />;
+      return (
+        <Kv
+          value={me.next ? (me.next.code ? wf.codes.nameOf(me.next.code) : 'Shift ends') : 'Nothing more today'}
+          sub={me.next ? `at ${hm(me.next.at)} · now ${me.code ? wf.codes.nameOf(me.code) : 'not scheduled'}` : ' '}
+        />
+      );
+    },
+  },
+  {
+    id: 'wf-my-to', section: 'wfm', name: 'My time off', desc: 'Your next approved time off and requests waiting', size: 's', item: 'wf-timeoff', chip: 'live', only: 'self',
+    render: ({ wf }) => {
+      if (wf.timeOffPending) return <Kv value="Loading" />;
+      const next = wf.timeOff.filter((r) => r?.status === 'approved' && String(r.date_to) >= wf.clock.today).sort((a, b) => String(a.date_from).localeCompare(String(b.date_from)))[0];
+      const waiting = wf.timeOff.filter((r) => r?.status === 'pending').length;
+      return <Kv value={next ? dayText(next.date_from > wf.clock.today ? next.date_from : wf.clock.today) : 'None booked'} sub={`${next ? `${wf.codes.nameOf(next.code)} · ` : ''}${waiting} waiting`} />;
+    },
+  },
+  {
+    id: 'wf-my-sched', section: 'wfm', name: 'My schedule today', desc: 'Your published schedule today, with a line at now', size: 'l', item: 'wf-schedules', chip: 'today', only: 'self',
+    render: ({ wf }) => {
+      const s = wf.live.scheduleRows.find((r) => r.user_uuid === wf.live.myUuid && r.date === wf.clock.today);
+      if (!s?.published || !s.blocks?.length) return <Empty>{s && !s.published ? 'Your schedule for today is still a draft.' : 'No published schedule for you today.'}</Empty>;
+      return <Timeline nowMin={wf.clock.nowMin} rows={[{ key: 's', label: 'Scheduled', lines: [{ segs: blockSegs(s.blocks, wf.codes), name: 'Scheduled' }] }]} />;
+    },
   },
 ];
 

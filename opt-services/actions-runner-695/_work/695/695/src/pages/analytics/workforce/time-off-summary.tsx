@@ -3,7 +3,7 @@ import { browserTimeZone } from '@/hooks/use-agent-day';
 import { daysBetween, todayIn } from '@/lib/workforce';
 import { fmtN } from '../kit/format';
 import { Kpis } from '../kit/ui';
-import './kpi.css';
+import '../contact-centre/kpi.css';
 
 /* The headline row for Workforce › Time off: the same request and key the
    list below makes when it shows every request (shared cache), so it adds

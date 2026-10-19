@@ -3,7 +3,7 @@ import { HBars } from '../kit/charts';
 import { fmtN, fmtP } from '../kit/format';
 import { EmptyState, Kpis, PageHead, Panel, Pill, Timer } from '../kit/ui';
 import { Loading, ReportUnreachable, useAiCallsNow, useCaptainToday } from '../data/captain-data';
-import { CAPTAIN_SOLVED_GOAL } from '../data/captain-figures';
+import { useAnalyticsTargets } from '../data/targets';
 import { Foot, count, ranged } from './parts';
 import '../contact-centre/live.css';
 
@@ -11,6 +11,7 @@ import '../contact-centre/live.css';
    figures the Overview card and the Captain dashboard widgets show. Always
    today, whatever range a link carries. */
 const TodayFigures = () => {
+  const CAPTAIN_SOLVED_GOAL = useAnalyticsTargets().targets.captainSolvedGoalPct;
   const today = useCaptainToday();
   if (today.state === 'loading') return <Loading />;
   if (today.state === 'off') return null;

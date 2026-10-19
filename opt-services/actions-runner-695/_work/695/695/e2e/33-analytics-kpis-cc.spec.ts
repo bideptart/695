@@ -316,10 +316,13 @@ test('Callbacks: a tile for the callers being dialled now', async ({ page }) => 
   await fits(page);
 });
 
-/* ------------------------------------------------------------- Workforce */
+/* ------------------------------------------------------------- Workforce
+   The schedule and time-off editors moved with Workforce to its own section
+   (Analytics › Workforce › Edit schedules & time off); their headline rows came too. */
+const WF_EDIT = '/analytics/workforce/manage';
 
 test('Workforce: Time off gets a headline row from its own list', async ({ page }) => {
-  await open(page, `${CC}/workforce?tab=time-off`);
+  await open(page, `${WF_EDIT}?tab=time-off`);
   const day = (offset: number) => {
     const d = new Date(Date.now() + offset * 86_400_000);
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -335,7 +338,7 @@ test('Workforce: Time off gets a headline row from its own list', async ({ page 
       ],
     } as Json,
   });
-  await page.goto(`${CC}/workforce?tab=time-off`);
+  await page.goto(`${WF_EDIT}?tab=time-off`);
   const t = 'cc-timeoff-summary';
   await expect(tile(page, t, 'Waiting for a decision')).toHaveText('1');
   await expect(tile(page, t, 'Approved')).toHaveText('2');
@@ -347,7 +350,7 @@ test('Workforce: Time off gets a headline row from its own list', async ({ page 
 });
 
 test('Workforce: Schedules counts the week the grid shows', async ({ page }) => {
-  await open(page, `${CC}/workforce?tab=schedules`);
+  await open(page, `${WF_EDIT}?tab=schedules`);
   const block = (start: string, end: string, code = 'on_queue') => ({ start, end, code });
   await answer(page, '/api/call-queue/workforce/schedule/list', {
     status: true,
@@ -358,7 +361,7 @@ test('Workforce: Schedules counts the week the grid shows', async ({ page }) => 
       ],
     } as Json,
   });
-  await page.goto(`${CC}/workforce?tab=schedules`);
+  await page.goto(`${WF_EDIT}?tab=schedules`);
   const s = 'cc-schedules-summary';
   await expect(tile(page, s, 'People scheduled')).toHaveText('2');
   await expect(tile(page, s, 'Published days')).toHaveText('1');

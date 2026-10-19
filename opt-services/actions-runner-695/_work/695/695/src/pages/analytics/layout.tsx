@@ -12,6 +12,9 @@ import { NotForRole } from './kit/ui';
 import '@/components/mcm/mcm-page.css';
 import './analytics.css';
 import { ExportProvider } from './kit/head-actions';
+import { LibraryHooks } from './shared/library-hooks';
+import { useWfOutCount } from './workforce/badge';
+import './workforce/workforce.css';
 
 /**
  * The Analytics area: a product sidebar beside the page.
@@ -51,7 +54,7 @@ const SideLink = ({ item, own, badge }: { item: AnalyticsItem; own: boolean; bad
    from the socket feed the app already holds open; callbacks are not on a
    channel, so the queue service's ledger is read every 30 seconds, and only
    for people who can open the Callbacks page. */
-const useSideBadges = (callbacksOn: boolean): Record<string, Badge> => {
+const useSideBadges = (callbacksOn: boolean, wfOn: boolean): Record<string, Badge> => {
   const { liveCalls, eventLiveCallsData } = useSocketEvents();
   const active = useMemo(
     () => getMonitoringLiveCalls(liveCalls, eventLiveCallsData).filter(isActiveMonitoringCall),
@@ -66,11 +69,14 @@ const useSideBadges = (callbacksOn: boolean): Record<string, Badge> => {
     enabled: callbacksOn,
     retry: false,
   });
+  const wfOut = useWfOutCount(wfOn);
   return {
     'phone-live': { n: active.length, tone: 'l' },
     'cc-monitoring': { n: active.length, tone: 'l' },
     'cc-queues-live': { n: waiting, tone: 'w' },
     'cc-callbacks': { n: callbacksOn ? callbacks : 0, tone: '' },
+    /* People out of adherence now: today's published schedules against the duty list the header already holds. */
+    'wf-rta': { n: wfOut, tone: 'w' },
   };
 };
 
@@ -104,10 +110,13 @@ const AnalyticsSidebar = () => {
     }
   };
 
-  const visible = (items: AnalyticsItem[]) => items.filter((item) => levelOf(item) !== 'none');
+  const visible = (items: AnalyticsItem[]) => items.filter((item) => !item.hidden && levelOf(item) !== 'none');
   const top = visible(ANALYTICS_ITEMS.filter((i) => !i.product && !i.sub));
   const tail = ['Library', 'Settings'].map((sub) => ({ sub, items: visible(ANALYTICS_ITEMS.filter((i) => !i.product && i.sub === sub)) }));
-  const badges = useSideBadges(levelOf(ANALYTICS_ITEMS.find((i) => i.id === 'cc-callbacks')) !== 'none');
+  const badges = useSideBadges(
+    levelOf(ANALYTICS_ITEMS.find((i) => i.id === 'cc-callbacks')) !== 'none',
+    !isAgent && levelOf(ANALYTICS_ITEMS.find((i) => i.id === 'wf-rta')) !== 'none',
+  );
 
   return (
     <aside className="ab-side" aria-label="Analytics menu">
@@ -131,7 +140,7 @@ const AnalyticsSidebar = () => {
               </span>
               <span className="ab-pl">
                 <b>{p.label}</b>
-                {p.key === 'captain' ? <small>{p.tag}</small> : null}
+                {p.key === 'captain' || p.key === 'wfm' ? <small>{p.tag}</small> : null}
               </span>
               <span className="ab-pc">{count}</span>
               <span className="ab-pch">
@@ -145,7 +154,7 @@ const AnalyticsSidebar = () => {
                     <div className="ab-gh">
                       <span>{s.sub}</span>
                       <span className="k">
-                        {s.sub === 'Live' ? 'right now' : s.sub === 'Records' ? 'logs' : s.sub === 'Activity' || s.sub === 'Performance' ? 'history' : ''}
+                        {s.sub === 'Live' ? 'right now' : s.sub === 'Records' ? 'logs' : s.sub === 'Activity' || s.sub === 'Performance' ? 'history' : s.sub === 'Planning' ? 'schedules' : ''}
                       </span>
                     </div>
                     {s.items.map((item) => (
@@ -181,13 +190,17 @@ const MobileNav = () => {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const here = itemForPath(pathname);
-  const items = ANALYTICS_ITEMS.filter((i) => levelOf(i) !== 'none');
+  const items = ANALYTICS_ITEMS.filter((i) => !i.hidden && levelOf(i) !== 'none');
   const groupOf = (i: AnalyticsItem) => (i.product ? `${PRODUCTS.find((p) => p.key === i.product)?.label} · ${i.sub}` : i.sub || 'Analytics');
   const groups = Array.from(new Set(items.map(groupOf)));
   return (
     <div className="ab-mobnav">
       <Ic n="list" size={16} />
-      <select aria-label="Analytics page" value={here?.path || '/analytics'} onChange={(e) => navigate(e.target.value)}>
+      <select
+        aria-label="Analytics page"
+        value={(here?.hidden ? items.find((i) => i.product === here.product && i.sub === here.sub)?.path : here?.path) || '/analytics'}
+        onChange={(e) => navigate(e.target.value)}
+      >
         {groups.map((g) => (
           <optgroup key={g} label={g}>
             {items
@@ -207,6 +220,7 @@ const MobileNav = () => {
 const AnalyticsLayout = () => (
   <section className="mcm-page analytics-b">
     <McmIconSprite />
+    <LibraryHooks />
     <AnalyticsSidebar />
     <MobileNav />
     <div className="ab-main">

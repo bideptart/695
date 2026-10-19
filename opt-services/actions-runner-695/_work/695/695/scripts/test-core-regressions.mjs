@@ -349,6 +349,14 @@ try {
   ]);
   copyFileSync(join(root, 'tests', 'workforce-adherence-test.cjs'), join(tests, 'workforce-adherence-test.cjs'));
   run(process.execPath, [join(tests, 'workforce-adherence-test.cjs')]);
+  /* Analytics › Workforce: the live judgement (campaign-api expectedBucket),
+     totals from minutes, time-off days left out, breaks, coverage, time off. */
+  run(join(root, 'node_modules/.bin/esbuild'), [
+    'src/lib/workforce-analytics.ts', '--bundle', '--platform=node', '--format=cjs', '--log-level=warning',
+    '--alias:@=./src', `--outfile=${join(tests, 'workforce-analytics.build.cjs')}`,
+  ]);
+  copyFileSync(join(root, 'tests', 'workforce-analytics-test.cjs'), join(tests, 'workforce-analytics-test.cjs'));
+  run(process.execPath, [join(tests, 'workforce-analytics-test.cjs')]);
   console.log('Core regression gate passed against freshly compiled source.');
 } catch (error) {
   console.error(error.message);

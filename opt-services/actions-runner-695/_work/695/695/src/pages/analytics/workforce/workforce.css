@@ -1,0 +1,75 @@
+/* Analytics › Workforce: the product's own accent (as the prototype: a
+   magenta for Workforce, an amber for breaks), the day timeline and the week
+   grid. Loaded by the Analytics layout so the sidebar icon has its colour on
+   every page. Light and dark both defined. */
+
+.mcm-page.analytics-b {
+  --wfm: #c0367a;
+  --wfm-wash: #fce7f1;
+  --brk: #e6a23c;
+}
+.dark .mcm-page.analytics-b {
+  --wfm: #f17cb4;
+  --wfm-wash: #3a1527;
+  --brk: #f7cd72;
+}
+
+.ab-pi.wfm, .ab-d-si.wfm { background: var(--wfm-wash); color: var(--wfm); }
+.ab-ptag.wfm { background: var(--wfm-wash); color: var(--wfm); }
+.ab-pill.wfm { background: var(--wfm-wash); color: var(--wfm); }
+
+/* ---------- day timeline ---------- */
+.wf-tl { display: grid; gap: 6px; min-width: 0; }
+.wf-tl-r { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 10px; align-items: center; }
+.wf-tl-l { display: grid; line-height: 1.2; min-width: 0; }
+.wf-tl-l b { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+.wf-tl-l small { font-size: 11px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wf-tl-bars { position: relative; display: grid; gap: 3px; min-width: 0; }
+.wf-tl-ax .wf-tl-bars { height: 16px; }
+.wf-tl-ax .wf-tl-bars span { position: absolute; top: 0; transform: translateX(-50%); font-size: 10.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wf-tl-ax .wf-tl-bars span:first-child { transform: none; }
+.wf-tl-ax .wf-tl-bars span:last-child { transform: translateX(-100%); }
+.wf-tl-bar { position: relative; height: 16px; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
+.wf-tl-bar.thin { height: 9px; }
+.wf-tl-bar span { position: absolute; top: 0; bottom: 0; border-right: 1px solid var(--surface); }
+.wf-tl-now { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--crit); border-radius: 1px; pointer-events: none; }
+@media (max-width: 700px) { .wf-tl-r { grid-template-columns: 96px minmax(0, 1fr); } }
+
+/* ---------- week grid ---------- */
+.wf-wk td { vertical-align: top; min-width: 92px; }
+.wf-wk td.today { background: color-mix(in srgb, var(--accent-wash) 55%, transparent); }
+.wf-wk td b { font-size: 12px; font-weight: 600; }
+.wf-mbar { display: flex; height: 6px; border-radius: 3px; overflow: hidden; margin-top: 4px; background: var(--surface-2); }
+.wf-mbar span { display: block; height: 100%; }
+.wf-wk .ab-pill { margin-top: 4px; }
+
+/* ---------- small things ---------- */
+.wf-note { margin: 0; font-size: 12px; color: var(--ink-3); line-height: 1.45; }
+.wf-side { display: grid; gap: 16px; align-content: start; min-width: 0; }
+.wf-att { display: grid; gap: 8px; }
+.wf-att > div { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; background: var(--surface); }
+.wf-att .ic-w { width: 28px; height: 28px; flex: none; border-radius: 8px; display: grid; place-items: center; background: var(--warn-wash); color: var(--warn); }
+.wf-att b { display: block; font-size: 13px; }
+.wf-att span { font-size: 12px; color: var(--ink-3); }
+.wf-in { width: 76px; }
+.wf-acts { display: flex; gap: 6px; flex-wrap: nowrap; }
+.wf-kv-big { font-size: 15px; }
+.ab-kpi .ab-kv .ab-pill { font-family: var(--sans); font-size: 13px; vertical-align: middle; }
+.wf-tbl td { white-space: nowrap; }
+.wf-tbl td.wrap { white-space: normal; min-width: 160px; }
+
+/* Overview: four product cards sit two by two, as the prototype. */
+.ab-ov-prods.wf-four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 900px) { .ab-ov-prods.wf-four { grid-template-columns: minmax(0, 1fr); } }
+.ab-ov-f b small { font-size: 14px; font-weight: 600; }
+
+/* Real-time adherence: the people table needs its seven columns; below a wide
+   screen the side panels go under it instead of squeezing it. */
+@media (max-width: 1499px) {
+  .ab-cols3.wf-split { grid-template-columns: minmax(0, 1fr); }
+  .ab-cols3.wf-split > .wf-side { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 900px) { .ab-cols3.wf-split > .wf-side { grid-template-columns: minmax(0, 1fr); } }
+.wf-tbl td.wrap-sm { white-space: normal; min-width: 96px; }
+.wf-tbl td.wrap { min-width: 120px; }
+.wf-acts { flex-wrap: wrap; }

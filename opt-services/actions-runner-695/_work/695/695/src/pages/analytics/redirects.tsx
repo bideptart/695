@@ -11,6 +11,7 @@ import { Navigate, useLocation, useParams } from 'react-router-dom';
 
 const CC = '/analytics/contact-centre';
 const PH = '/analytics/phone';
+const WF = '/analytics/workforce';
 
 const PERFORMANCE_VIEWS: Record<string, string> = {
   'queues-activity': `${CC}/queues-live`,
@@ -29,33 +30,35 @@ const PERFORMANCE_VIEWS: Record<string, string> = {
   'video-dashboard': '/video',
 };
 
-/* The old report catalogue’s ids, mapped to the page and tab that took each over. */
+/* The old report catalogue’s ids, mapped to the page and tab that took each
+   over - or, for a table report no menu page shows, to the Library, which
+   opens it itself (shared/library-catalogue.ts). */
 const REPORT_IDS: Record<string, string> = {
   'queue-summary': `${CC}/queues`,
-  'queue-interval': `${CC}/queues?tab=interval`,
-  'daily-trend': `${CC}/queues?tab=interval&interval=day`,
+  'queue-interval': '/analytics/library?report=queue-interval',
+  'daily-trend': '/analytics/library?report=daily-trend',
   'queue-service-level-series': `${CC}/queues?tab=interval`,
-  'abandon-insights': `${CC}/queues?tab=abandons`,
+  'abandon-insights': '/analytics/library?report=abandon-insights',
   'dnis-performance': `${PH}/calls?tab=numbers`,
   'cost-summary': `${PH}/cost`,
   'agent-summary': `${CC}/agents`,
-  'agent-queue-detail': `${CC}/agents?tab=byqueue`,
-  'agent-status-summary': `${CC}/agents?tab=status`,
-  'direction-summary': `${PH}/calls?tab=volume`,
-  'media-type': `${PH}/calls?tab=volume`,
+  'agent-queue-detail': '/analytics/library?report=agent-queue-detail',
+  'agent-status-summary': '/analytics/library?report=agent-status-summary',
+  'direction-summary': '/analytics/library?report=direction-summary',
+  'media-type': '/analytics/library?report=media-type',
   'call-outcome': `${PH}/calls?tab=outcomes`,
   'repeat-callers': `${PH}/calls?tab=repeat`,
   'script-answers': `${CC}/quality?tab=scripts`,
   'flow-performance': `${CC}/flows`,
   'campaign-performance': `${CC}/outbound`,
-  'sentiment-topics': `${CC}/quality?tab=topics`,
-  'ai-quality-scorecard': `${CC}/quality`,
+  'sentiment-topics': '/analytics/library?report=sentiment-topics',
+  'ai-quality-scorecard': '/analytics/library?report=ai-quality-scorecard',
   'ai-sentiment-csat': `${CC}/quality`,
   'ai-escalation-risk': `${CC}/quality`,
   'ai-policy-consistency': `${CC}/quality`,
-  'ai-interaction-tags': `${CC}/quality`,
-  'adherence-summary': `${CC}/workforce`,
-  'contact-list-status': '/campaign',
+  'ai-interaction-tags': '/analytics/library?report=ai-interaction-tags',
+  'adherence-summary': `${WF}/adherence`,
+  'contact-list-status': '/analytics/library?report=contact-list-status',
 };
 
 /* Joins a target that may carry its own query with the parts of the old query worth keeping. */
@@ -94,10 +97,10 @@ const REPORT_PAGES: Record<string, string> = {
   queue: `${CC}/queues`,
   activity: `${PH}/activity`,
   'agent-reports': `${CC}/agents`,
-  'workforce/adherence': `${CC}/workforce`,
-  'workforce/coverage': `${CC}/workforce?tab=coverage`,
-  'workforce/schedules': `${CC}/workforce?tab=schedules`,
-  'workforce/time-off': `${CC}/workforce?tab=time-off`,
+  'workforce/adherence': `${WF}/adherence`,
+  'workforce/coverage': `${WF}/coverage`,
+  'workforce/schedules': `${WF}/schedules`,
+  'workforce/time-off': `${WF}/time-off`,
   'sms-log': `${PH}/sms`,
   analytics: '/analytics',
   scheduled: '/analytics/library/scheduled',
@@ -125,6 +128,22 @@ export const MonitoringRedirect = () => {
   if (rest === 'department') return <Navigate to={`${PH}/live?tab=groups`} replace />;
   const tab = MONITORING_TABS[rest];
   return <Navigate to={tab ? `${CC}/monitoring?tab=${tab}` : `${CC}/monitoring`} replace />;
+};
+
+/* Contact centre › Workforce (and its ?tab=) became the Workforce section. */
+const WORKFORCE_TABS: Record<string, string> = {
+  adherence: `${WF}/adherence`,
+  coverage: `${WF}/coverage`,
+  schedules: `${WF}/schedules`,
+  'time-off': `${WF}/time-off`,
+};
+
+export const CcWorkforceRedirect = () => {
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  const tab = params.get('tab') || 'adherence';
+  params.delete('tab');
+  return <Navigate to={withQuery(WORKFORCE_TABS[tab] || `${WF}/adherence`, params)} replace />;
 };
 
 export const CoachingRedirect = () => <Navigate to={`${CC}/coaching`} replace />;

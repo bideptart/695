@@ -45,7 +45,7 @@ const DashboardsPage = () => {
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const sections = (['phone', 'cc', 'captain'] as DashSection[]).filter((s) => productOn(s));
+  const sections = (['phone', 'cc', 'captain', 'wfm'] as DashSection[]).filter((s) => productOn(s));
   const head = <PageHead title="Dashboards" sub="Dashboards are grouped by the same sections as the menu. Each one holds widgets from its own section only, and every widget opens its report." />;
 
   if (!sections.length)

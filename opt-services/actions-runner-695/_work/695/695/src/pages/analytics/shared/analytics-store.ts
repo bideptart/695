@@ -12,10 +12,22 @@ import { parseSettings } from '@/pages/settings/general/preferences-payload';
  *
  *   { dashboards: [{ id, name, section, range, widgets: [{ id, size }] }],
  *     savedViews: [{ id, name, path, query, savedAt }],
- *     favourites: ['/analytics/phone/calls', ...] }
+ *     favourites: ['/analytics/phone/calls', ...],
+ *     recent: ['/analytics/phone/calls', '/analytics/library?report=daily-trend', ...],
+ *     exports: [{ id, name, path, query, file, rows, at }],
+ *     defaultViews: { '/analytics/phone/calls': 'view-…' } }
  *
- * `favourites` is a list of report paths (no query): the reports a person
- * starred with Favourite at the top of a report page, shown on the Overview.
+ * `favourites` is a list of report keys: the reports a person starred with
+ * Favourite, shown on the Overview and in the Library. A key is a report
+ * page's path (no query), or `/analytics/library?report=<id>` for one of the
+ * table reports the Library opens itself.
+ *
+ * `recent` is the same kind of key for the last reports this person opened,
+ * newest first and capped, so the Library can offer "Recently used".
+ * `exports` lists the CSV files this person exported (they are made in the
+ * browser, so no server keeps a history of them), newest first and capped.
+ * `defaultViews` names, per report page, the saved view that page opens with
+ * when it is opened without filters of its own.
  *
  * The server REPLACES the whole `settings` column on every save, so a write
  * here re-reads the record, lays only the `analytics` key onto what came back,
@@ -24,7 +36,7 @@ import { parseSettings } from '@/pages/settings/general/preferences-payload';
  * saved yet", and the page shows the built-in defaults for the role.
  */
 
-export type DashSection = 'phone' | 'cc' | 'captain';
+export type DashSection = 'phone' | 'cc' | 'captain' | 'wfm';
 export type WidgetSize = 's' | 'm' | 'l';
 
 export interface DashboardWidget {
@@ -50,15 +62,42 @@ export interface SavedView {
   savedAt: string;
 }
 
+/** One CSV file this person exported from an Analytics page. */
+export interface ExportRecord {
+  id: string;
+  /** The report's name as the page called it. */
+  name: string;
+  path: string;
+  /** The page's query when it was exported, without the leading "?". */
+  query: string;
+  file: string;
+  rows: number;
+  at: string;
+}
+
 export interface StoredAnalytics {
   dashboards?: Dashboard[];
   savedViews?: SavedView[];
   favourites?: string[];
+  recent?: string[];
+  exports?: ExportRecord[];
+  defaultViews?: Record<string, string>;
 }
+
+export const RECENT_CAP = 8;
+export const EXPORTS_CAP = 20;
 
 const unwrap = (raw: any) => raw?.data?.data?.result;
 
 const asList = <T,>(value: unknown): T[] | undefined => (Array.isArray(value) ? (value as T[]) : undefined);
+
+const asMap = (value: unknown): Record<string, string> => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === 'string'));
+};
+
+const isExport = (x: any): x is ExportRecord =>
+  Boolean(x) && typeof x.id === 'string' && typeof x.path === 'string' && typeof x.at === 'string';
 
 /* Writes run one after another: two quick saves must not both read the same
    record and have the second put the first back. */
@@ -115,6 +154,9 @@ export const useAnalyticsStore = () => {
       dashboards: asList<Dashboard>(analytics.dashboards),
       savedViews: asList<SavedView>(analytics.savedViews) || [],
       favourites: (asList<unknown>(analytics.favourites) || []).filter((x): x is string => typeof x === 'string' && x.startsWith('/analytics')),
+      recent: (asList<unknown>(analytics.recent) || []).filter((x): x is string => typeof x === 'string' && x.startsWith('/analytics')),
+      exports: (asList<unknown>(analytics.exports) || []).filter(isExport),
+      defaultViews: asMap(analytics.defaultViews),
     };
   }, [details]);
 
@@ -135,8 +177,39 @@ export const useAnalyticsStore = () => {
     /* Added to and removed from the list as it is on the account right now. */
     addView: (view: SavedView) =>
       save((a) => ({ savedViews: [...(asList<SavedView>(a.savedViews) || []), view] })),
+    /* Deleting a view also stops it being any report's default. */
     removeView: (id: string) =>
-      save((a) => ({ savedViews: (asList<SavedView>(a.savedViews) || []).filter((v) => v.id !== id) })),
+      save((a) => {
+        const defaults = asMap(a.defaultViews);
+        return {
+          savedViews: (asList<SavedView>(a.savedViews) || []).filter((v) => v.id !== id),
+          defaultViews: Object.fromEntries(Object.entries(defaults).filter(([, viewId]) => viewId !== id)),
+        };
+      }),
+    renameView: (id: string, name: string) =>
+      save((a) => ({ savedViews: (asList<SavedView>(a.savedViews) || []).map((v) => (v.id === id ? { ...v, name } : v)) })),
+    defaultViews: stored.defaultViews,
+    /** The view a report page opens with when it has no filters of its own; null clears it. */
+    setDefaultView: (path: string, id: string | null) =>
+      save((a) => {
+        const next = { ...asMap(a.defaultViews) };
+        if (id) next[path] = id;
+        else delete next[path];
+        return { defaultViews: next };
+      }),
+    recent: stored.recent,
+    /* Newest first, each report once, capped. */
+    recordVisit: (key: string) =>
+      save((a) => {
+        const list = (asList<unknown>(a.recent) || []).filter((x): x is string => typeof x === 'string' && x !== key);
+        return { recent: [key, ...list].slice(0, RECENT_CAP) };
+      }),
+    exports: stored.exports,
+    recordExport: (record: ExportRecord) =>
+      save((a) => ({ exports: [record, ...(asList<unknown>(a.exports) || []).filter(isExport)].slice(0, EXPORTS_CAP) })),
+    removeExport: (id: string) =>
+      save((a) => ({ exports: (asList<unknown>(a.exports) || []).filter(isExport).filter((x) => x.id !== id) })),
+    clearExports: () => save({ exports: [] }),
     favourites: stored.favourites,
     /* Starred or un-starred against the list as it is on the account right now. */
     setFavourite: (path: string, on: boolean) =>

@@ -660,6 +660,12 @@ export type MockOptions = {
    */
   myRecord?: { call_forwarding?: Json; settings?: Json };
   /**
+   * Keep what POST /api/update-user-setting saves under `settings`, and answer
+   * GET /api/user/info with it afterwards, the way the server does. Unset, the
+   * record is fixed as before.
+   */
+  keepSettings?: boolean;
+  /**
    * `stripe` on GET /api/user/info: the signed-in company's own Stripe mode and
    * publishable key (server patch apply-stripe-modes.sh). Unset, the answer
    * carries none, as before that patch.
@@ -744,6 +750,7 @@ const companySections = (lockVoicemail: boolean) => ({
  * posting is exactly the failure this project keeps finding.
  */
 export async function mockApi(page: Page, options: MockOptions = {}): Promise<Recorder> {
+  const record: { call_forwarding?: Json; settings?: Json } = { ...(options.myRecord || {}) };
   const recorder: Recorder = {
     calls: [],
     lastBody(suffix) {
@@ -1044,7 +1051,7 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
           },
           call_forwarding: { busy_action: 'voicemail', outgoing_calls: { enabled: true, default_caller_id: '', ring_out: false, region: 'GB' } },
           settings: {},
-          ...(options.myRecord || {}),
+          ...record,
         }));
 
       case pathname.endsWith('/api/main-site-info'):
@@ -1700,6 +1707,7 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Re
         return json(ok({ section: body?.section, version: Number(body?.version || 0) + 1 }, 'Saved'));
 
       case pathname.endsWith('/api/update-user-setting'):
+        if (options.keepSettings && (body as any)?.key === 'settings') record.settings = (body as any).value;
         return json(ok({ key: body?.key, value: body?.value }, 'Saved'));
 
       /* --- removed people, and the 72-hour restore ------------------------ */

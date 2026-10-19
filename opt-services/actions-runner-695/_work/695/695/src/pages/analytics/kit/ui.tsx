@@ -5,9 +5,11 @@ import { Ic, type McmIconName } from '@/components/mcm/icons';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import DateDropdown from '@/components/custom/date-dropdown';
 import { useAnalyticsAccess } from '../access';
-import { itemForPath, type Reach } from '../nav';
+import { type Reach } from '../nav';
+import { libraryLabelFor } from '../shared/library-catalogue';
 import { newId, useAnalyticsStore } from '../shared/analytics-store';
 import { useAnalyticsRange } from './range';
+import { goalTone, useAnalyticsTargets } from '../data/targets';
 import { CopyLinkButton, ExportButton, FavouriteButton, isReportPath } from './head-actions';
 
 /* The building blocks every Analytics page is made of. Kept in one place so
@@ -44,7 +46,8 @@ const SaveViewButton = () => {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
-  const label = itemForPath(pathname)?.label || 'Report';
+  const { isAgent } = useAnalyticsAccess();
+  const label = libraryLabelFor(pathname, search, isAgent);
 
   const save = async () => {
     setBusy(true);
@@ -159,14 +162,17 @@ export const FilterBar = ({
   queues,
   extra,
   note,
+  defaultRange,
 }: {
   interval?: boolean;
   compare?: boolean;
   queues?: { uuid: string; name: string }[];
   extra?: ReactNode;
   note?: ReactNode;
+  /** The range shown while the address names none; the page must read the same default. */
+  defaultRange?: string;
 }) => {
-  const range = useAnalyticsRange();
+  const range = useAnalyticsRange(defaultRange);
   return (
     <div className="ab-fbar">
       <div className="ab-fbar-box">
@@ -338,8 +344,10 @@ export const Meter = ({
   tone?: Tone;
   suffix?: string;
 }) => {
+  /* Amber within the company's near-goal band (Analytics › Settings), red beyond it. */
+  const { nearGoalPts } = useAnalyticsTargets().targets;
   if (value === null || value === undefined || !Number.isFinite(value)) return <span className="ab-muted ab-small">No calls</span>;
-  const t = tone || (goal == null ? '' : value >= goal ? 'good' : value >= goal - 8 ? 'warn' : 'crit');
+  const t = tone || goalTone(value, goal, nearGoalPts);
   return (
     <span className="ab-meter">
       <span className="ab-meter-tr">
@@ -355,8 +363,9 @@ export const Meter = ({
 };
 
 export const SlPill = ({ value, goal }: { value: number | null | undefined; goal: number }) => {
+  const { nearGoalPts } = useAnalyticsTargets().targets;
   if (value === null || value === undefined || !Number.isFinite(value)) return <Pill>No calls</Pill>;
-  const t = value >= goal ? 'good' : value >= goal - 8 ? 'warn' : 'crit';
+  const t = goalTone(value, goal, nearGoalPts);
   return (
     <Pill tone={t} dot>
       {value.toFixed(0)}% · {t === 'good' ? 'On goal' : t === 'warn' ? 'Near goal' : 'Below goal'}

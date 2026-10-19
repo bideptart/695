@@ -6,16 +6,17 @@ import type { McmIconName } from '@/components/mcm/icons';
  * Analytics used to be three products stacked together - the Performance rail
  * (16 views on one page), a catalogue of 30 reports behind a button, and an
  * older /reports section that no menu linked to. It is now one menu cut the
- * way 695 is sold: Business Phone (UCaaS), Contact centre (CCaaS) and Captain
- * (AI), each with the same live / history / records order inside it, plus the
- * shared Overview, Dashboards, Library and Settings.
+ * way 695 is sold: Business Phone (UCaaS), Contact centre (CCaaS), Captain
+ * (AI) and Workforce (WFM, part of Contact centre), each with the same live /
+ * history / records order inside it, plus the shared Overview, Dashboards,
+ * Library and Settings.
  *
  * Everything that decides what a person sees reads this one list: the sidebar,
  * the route guard, the header search and the Library. `access` is the most a
  * role may see; the server still scopes the data.
  */
 
-export type ProductKey = 'phone' | 'cc' | 'captain';
+export type ProductKey = 'phone' | 'cc' | 'captain' | 'wfm';
 
 /** What a role may see on a page. `none` keeps it out of the menu. */
 export type AccessLevel = 'full' | 'scoped' | 'own' | 'none';
@@ -43,6 +44,9 @@ export interface AnalyticsItem {
   desc: string;
   /** Not in this release yet: kept out of the menu and the routes refuse it. */
   planned?: boolean;
+  /** A page that opens from another page (an editor), not from the menu, the
+      Library or the search. Its route and access rules still apply. */
+  hidden?: boolean;
 }
 
 export interface Product {
@@ -58,6 +62,8 @@ export const PRODUCTS: Product[] = [
   { key: 'phone', label: 'Business Phone', tag: 'UCaaS', icon: 'phone', gate: 'product.phone' },
   { key: 'cc', label: 'Contact centre', tag: 'CCaaS', icon: 'headset', gate: 'product.cc' },
   { key: 'captain', label: 'Captain', tag: 'AI', icon: 'spark', gate: 'product.captain' },
+  /* Workforce has no plan or add-on of its own: it shows whenever Contact centre does. */
+  { key: 'wfm', label: 'Workforce', tag: 'WFM', icon: 'wfm', gate: 'product.cc' },
 ];
 
 const F = 'full' as const;
@@ -69,6 +75,7 @@ const A = '/analytics';
 const PH = `${A}/phone`;
 const CC = `${A}/contact-centre`;
 const AI = `${A}/captain`;
+const WF = `${A}/workforce`;
 
 /* Captain's voice-call and lead lists come straight from captain-api, which
    does not scope by role yet, so only the account owner sees them for now. */
@@ -102,8 +109,7 @@ export const ANALYTICS_ITEMS: AnalyticsItem[] = [
   { id: 'cc-digital', path: `${CC}/digital`, label: 'Digital channels', ownLabel: 'My conversations', icon: 'inbox', product: 'cc', sub: 'Performance', access: [F, S, S, O], gate: 'inbox', desc: 'WhatsApp, email, web chat and SMS handled by people' },
   { id: 'cc-flows', path: `${CC}/flows`, label: 'IVR flows', icon: 'route', product: 'cc', sub: 'Performance', access: [F, S, N, N], gate: 'ivr', desc: 'Entries, key presses and drop-off per menu' },
   { id: 'cc-outbound', path: `${CC}/outbound`, label: 'Outbound', icon: 'arrow-out', product: 'cc', sub: 'Performance', access: [F, S, S, N], gate: 'campaign', desc: 'Campaign attempts, connects and abandon rate' },
-  { id: 'cc-quality', path: `${CC}/quality`, label: 'Quality', ownLabel: 'My scorecard', icon: 'star', product: 'cc', sub: 'Quality & workforce', access: [F, S, S, O], gate: 'queue', desc: 'AI scores for calls, topics and script answers' },
-  { id: 'cc-workforce', path: `${CC}/workforce`, label: 'Workforce', ownLabel: 'My adherence', icon: 'cal', product: 'cc', sub: 'Quality & workforce', access: [F, S, S, O], gate: 'queue', desc: 'Adherence to schedules and staffing coverage' },
+  { id: 'cc-quality', path: `${CC}/quality`, label: 'Quality', ownLabel: 'My scorecard', icon: 'star', product: 'cc', sub: 'Quality', access: [F, S, S, O], gate: 'queue', desc: 'AI scores for calls, topics and script answers' },
 
   // Captain
   { id: 'ai-live', path: `${AI}/live`, label: 'AI conversations', icon: 'eye', product: 'captain', sub: 'Live', access: [F, S, S, N], desc: 'Live AI calls and chats, at-risk ones first' },
@@ -116,11 +122,24 @@ export const ANALYTICS_ITEMS: AnalyticsItem[] = [
   { id: 'ai-guardrails', path: `${AI}/guardrails`, label: 'Guardrails', icon: 'shield', product: 'captain', sub: 'Knowledge & safety', access: [F, S, N, N], needs: 'captain-guardrails', desc: 'When safety rules stopped an answer' },
   { id: 'ai-copilot', path: `${AI}/copilot`, label: 'Copilot for agents', ownLabel: 'My Copilot', icon: 'brain', product: 'captain', sub: 'Copilot', access: [F, S, S, O], needs: 'captain-copilot', desc: 'Suggested replies shown and used' },
 
+  // Workforce (part of Contact centre: same plan check, same queue permission)
+  { id: 'wf-rta', path: `${WF}/real-time`, label: 'Real-time adherence', ownLabel: 'My adherence now', icon: 'radio', product: 'wfm', sub: 'Live', access: [F, S, S, O], gate: 'queue', desc: 'Who is off their published schedule right now, and for how long' },
+  { id: 'wf-adherence', path: `${WF}/adherence`, label: 'Adherence & conformance', ownLabel: 'My adherence', icon: 'target', product: 'wfm', sub: 'Performance', access: [F, S, S, O], gate: 'queue', desc: 'Adherence, conformance and every stretch out of adherence' },
+  { id: 'wf-occupancy', path: `${WF}/occupancy`, label: 'Occupancy & productive time', ownLabel: 'My occupancy', icon: 'gauge', product: 'wfm', sub: 'Performance', access: [F, S, S, O], gate: 'queue', desc: 'How busy people were while on duty, and where signed-in time went' },
+  { id: 'wf-breaks', path: `${WF}/breaks`, label: 'Breaks & time away', ownLabel: 'My breaks', icon: 'pause', product: 'wfm', sub: 'Performance', access: [F, S, S, O], gate: 'queue', desc: 'Breaks by reason, breaks over their allowance, and approved time off' },
+  { id: 'wf-schedules', path: `${WF}/schedules`, label: 'Schedules', ownLabel: 'My schedule', icon: 'cal', product: 'wfm', sub: 'Planning', access: [F, S, S, O], gate: 'queue', desc: 'Every person-day by day or week, published or draft' },
+  { id: 'wf-coverage', path: `${WF}/coverage`, label: 'Coverage & staffing', icon: 'users', product: 'wfm', sub: 'Planning', access: [F, S, S, N], gate: 'queue', desc: 'People scheduled on queue against people needed, every half hour' },
+  { id: 'wf-timeoff', path: `${WF}/time-off`, label: 'Time off', ownLabel: 'My time off', icon: 'sun', product: 'wfm', sub: 'Planning', access: [F, S, S, O], gate: 'queue', desc: 'Time-off requests, who decided, and who is off' },
+  /* The schedule and time-off editors (the screens that used to be Contact
+     centre › Workforce's Schedules and Time off tabs), opened from Schedules
+     and Time off. */
+  { id: 'wf-manage', path: `${WF}/manage`, label: 'Edit schedules & time off', ownLabel: 'Request time off', icon: 'sliders', product: 'wfm', sub: 'Planning', access: [F, S, S, O], gate: 'queue', hidden: true, desc: 'Write and publish schedules; ask for and decide time off' },
+
   // Library and Settings
   { id: 'lib-all', path: `${A}/library`, label: 'All reports', icon: 'book', sub: 'Library', access: [F, S, S, O], desc: 'Every report you can open, searchable' },
   { id: 'lib-saved', path: `${A}/library/saved`, label: 'My saved views', icon: 'star', sub: 'Library', access: [O, O, O, O], desc: 'Reports saved with your filters' },
   { id: 'lib-scheduled', path: `${A}/library/scheduled`, label: 'Scheduled & exports', icon: 'send', sub: 'Library', access: [F, O, O, N], desc: 'Reports emailed on a schedule' },
-  { id: 'set-definitions', path: `${A}/settings/definitions`, label: 'Definitions & targets', icon: 'sliders', sub: 'Settings', access: [F, S, S, N], desc: 'Goals and formulas every page uses' },
+  { id: 'set-definitions', path: `${A}/settings/definitions`, label: 'Targets & settings', icon: 'sliders', sub: 'Settings', access: [F, S, S, N], desc: 'Goals and thresholds the reports judge figures against' },
 ];
 
 export const ITEM_BY_ID: Record<string, AnalyticsItem> = Object.fromEntries(

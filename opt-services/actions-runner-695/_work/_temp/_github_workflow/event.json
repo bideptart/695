@@ -1,0 +1,240 @@
+{
+  "after": "932a83d049de1cc47862b6630911510c3577588f",
+  "base_ref": "refs/heads/develop",
+  "before": "021d25b49409d2b5b724d808ae125ebb4e20be1b",
+  "commits": [
+    {
+      "author": {
+        "email": "codex-recovery@mycountrymobile.com",
+        "name": "Codex Recovery"
+      },
+      "committer": {
+        "email": "codex-recovery@mycountrymobile.com",
+        "name": "Codex Recovery"
+      },
+      "distinct": false,
+      "id": "962486926329f7a5996040dd9decf081739ac74d",
+      "message": "Analytics Settings: Targets & settings, a real settings screen saved for the company\n\nThe owner: \"this is not a guide, this is an application\". The Definitions &\ntargets page (a read-only queue table plus the full KPI glossary) becomes\nTargets & settings: the goals and thresholds Analytics actually judges\nfigures against, editable by the account owner, read-only for everyone else.\n\n- data/targets.ts (shared contract with the Workforce work): AnalyticsTargets,\n  ANALYTICS_TARGET_DEFAULTS, useAnalyticsTargets(). Stored in the company\n  settings section `analytics_targets` (tenant company-settings get/save:\n  any section name is accepted, everyone reads, ADMIN saves, versioned);\n  no backend change needed. Values are range-checked key by key and merged\n  over the defaults; a section never saved reads as the defaults.\n- Fields: near-goal band (8 points), good / poor MOS (4.0 / 3.6), Captain\n  solved-by-AI goal (60 %), adherence goal (90 %), out-of-adherence alert\n  (5 min), occupancy target (85 %). Each with unit, one-line hint or info\n  tooltip, and Reset to default; one sticky Save bar (in view at 1366x768),\n  Discard, unsaved-changes guard on navigation and tab close, toasts, 409\n  conflict handled.\n- Service level by queue stays on the queue: read-only table of each queue's\n  goal and short-abandon floor, with \"Edit in queue settings\" links.\n- Wired: Overview (MOS, Captain and service-level rules), dashboard widgets,\n  Meter / SlPill, Call quality page (bands and pills; the server's own\n  poor-call count keeps its labelled 4.0 / 3.6), Captain Live, Assistants,\n  Voice and Chat. CAPTAIN_SOLVED_GOAL and the fixed \"goal - 8\" are gone.\n- The glossary is replaced by a folded \"How figures are counted\" with eight\n  one-liners. Menu label: Targets & settings (route unchanged).\n- e2e/40-analytics-settings.spec.ts: load, edit, save body and version,\n  reset, validation, discard, leave guard, Save bar at 1366x768 and\n  1365x615, read-only manager, saved values reaching the Overview.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",
+      "timestamp": "2026-10-19T04:42:30Z",
+      "tree_id": "1af0d3d551d54a9d9beb70d48049a2cf9fa83589",
+      "url": "https://github.com/bideptart/695/commit/962486926329f7a5996040dd9decf081739ac74d"
+    },
+    {
+      "author": {
+        "email": "codex-recovery@mycountrymobile.com",
+        "name": "Codex Recovery"
+      },
+      "committer": {
+        "email": "codex-recovery@mycountrymobile.com",
+        "name": "Codex Recovery"
+      },
+      "distinct": false,
+      "id": "9ecc882546770f929d52c0cb1a290576affd1455",
+      "message": "Analytics Library: one report catalogue, working saved views, scheduled reports and export history\n\nAll reports: the menu's report pages and the old Performance > Reports table\nreports are one catalogue (shared/library-catalogue.ts). Search, type\n(Live/History/Records) and product filters, favourites, Recently used\n(users.settings.analytics.recent, recorded in the layout after a short dwell),\nand per-report cards with what each measures, the old reports each page took\nover, CSV export and \"can be emailed\" hints, and Schedule for administrators.\nThe 11 table reports no menu page shows open in the Library at ?report=<id>\n(ReportsTab in Library mode: no second picker, Export through the page head);\n13 taken-over ids forward to their page; the 6 with no data source are listed\napart with the reason. The \"Report catalogue\" tab is gone; old ?report= and\n/performance?view=reports links still land.\n\nMy saved views: open, rename in place, duplicate, set as a report's default\n(users.settings.analytics.defaultViews, applied when the page opens without a\nquery), delete with an in-page confirmation; no window.confirm.\n\nScheduled & exports: rebuilt on the real report_schedules API. List with\nreport, when, period covered, recipients, next and last send with failure\nreason, on/off switch, Run now (asks; says it switches a paused schedule on),\nEdit, Delete (asks), and a drawer that sends only the fields the server takes\nand keeps a row's stored filters. Non-administrators read only. Recent exports\nlists the CSV files exported from Analytics with this account\n(users.settings.analytics.exports, written by the page-head Export) with\nOpen, Export again, remove and clear.\n\ne2e/41-analytics-library.spec.ts (12 journeys, mocked API with kept settings).\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",
+      "timestamp": "2026-10-19T04:42:30Z",
+      "tree_id": "a7af9108c70e266bac0a31d096365526cdf9209b",
+      "url": "https://github.com/bideptart/695/commit/9ecc882546770f929d52c0cb1a290576affd1455"
+    },
+    {
+      "author": {
+        "email": "codex-recovery@mycountrymobile.com",
+        "name": "Codex Recovery"
+      },
+      "committer": {
+        "email": "codex-recovery@mycountrymobile.com",
+        "name": "Codex Recovery"
+      },
+      "distinct": false,
+      "id": "7c61e0d08136ba5c58ddbfd0f8ddc1fc95280a26",
+      "message": "Analytics: Workforce as the fourth product (prototype Layout B v7), on real data\n\nA Workforce (WFM) section after Captain, gated like Contact centre, with\nseven pages read from the server's own routes: Real-time adherence (today's\npublished schedules joined with the live duty list, judged by campaign-api's\nexpectedBucket), Adherence & conformance, Occupancy & productive time and\nBreaks & time away (agent-day summary and breaks), Schedules, Coverage &\nstaffing and Time off. Agents get their own labels and figures; coverage is\ncompany-wide for office and group managers and hidden from agents.\n\nContact centre › Workforce moved into the section: its schedule and time-off\neditors (with their headline rows) are Workforce › Edit schedules & time off;\nold /analytics/contact-centre/workforce?tab= and /reports/workforce/* links\nland on the new pages. Overview gets a Workforce card and attention items,\nDashboards a Workforce section with ready-made boards per role, targets come\nfrom data/targets.ts (useAnalyticsTargets). Pure model in\nsrc/lib/workforce-analytics.ts with a core-gate test; e2e/39 covers every page\nper role, redirects, Overview and a dashboard.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",
+      "timestamp": "2026-10-19T05:23:04Z",
+      "tree_id": "33fa8da3b0ecfa00535a1205a4cef18d13680aa2",
+      "url": "https://github.com/bideptart/695/commit/7c61e0d08136ba5c58ddbfd0f8ddc1fc95280a26"
+    },
+    {
+      "author": {
+        "email": "codex-recovery@mycountrymobile.com",
+        "name": "Codex Recovery"
+      },
+      "committer": {
+        "email": "codex-recovery@mycountrymobile.com",
+        "name": "Codex Recovery"
+      },
+      "distinct": false,
+      "id": "3701cdcde25d32ec5fc1effa9595b8ae6f173fed",
+      "message": "Analytics: one targets import in dashboard widgets after combining Workforce and Settings\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",
+      "timestamp": "2026-10-19T05:29:06Z",
+      "tree_id": "89875b52772ac501ee2af18a437f5575e494b07a",
+      "url": "https://github.com/bideptart/695/commit/3701cdcde25d32ec5fc1effa9595b8ae6f173fed"
+    },
+    {
+      "author": {
+        "email": "codex-recovery@mycountrymobile.com",
+        "name": "Codex Recovery"
+      },
+      "committer": {
+        "email": "codex-recovery@mycountrymobile.com",
+        "name": "Codex Recovery"
+      },
+      "distinct": false,
+      "id": "932a83d049de1cc47862b6630911510c3577588f",
+      "message": "e2e 35: Targets & settings links each queue to its Routing tab by _id\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",
+      "timestamp": "2026-10-19T05:53:51Z",
+      "tree_id": "1836149380e50bc2eaf9b27611a5193ad18cbba4",
+      "url": "https://github.com/bideptart/695/commit/932a83d049de1cc47862b6630911510c3577588f"
+    }
+  ],
+  "compare": "https://github.com/bideptart/695/compare/021d25b49409...932a83d049de",
+  "created": false,
+  "deleted": false,
+  "forced": false,
+  "head_commit": {
+    "author": {
+      "email": "codex-recovery@mycountrymobile.com",
+      "name": "Codex Recovery"
+    },
+    "committer": {
+      "email": "codex-recovery@mycountrymobile.com",
+      "name": "Codex Recovery"
+    },
+    "distinct": false,
+    "id": "932a83d049de1cc47862b6630911510c3577588f",
+    "message": "e2e 35: Targets & settings links each queue to its Routing tab by _id\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",
+    "timestamp": "2026-10-19T05:53:51Z",
+    "tree_id": "1836149380e50bc2eaf9b27611a5193ad18cbba4",
+    "url": "https://github.com/bideptart/695/commit/932a83d049de1cc47862b6630911510c3577588f"
+  },
+  "pusher": {
+    "email": "bideptartment8976@gmail.com",
+    "name": "bideptart"
+  },
+  "ref": "refs/heads/staging",
+  "repository": {
+    "allow_forking": true,
+    "archive_url": "https://api.github.com/repos/bideptart/695/{archive_format}{/ref}",
+    "archived": false,
+    "assignees_url": "https://api.github.com/repos/bideptart/695/assignees{/user}",
+    "blobs_url": "https://api.github.com/repos/bideptart/695/git/blobs{/sha}",
+    "branches_url": "https://api.github.com/repos/bideptart/695/branches{/branch}",
+    "clone_url": "https://github.com/bideptart/695.git",
+    "collaborators_url": "https://api.github.com/repos/bideptart/695/collaborators{/collaborator}",
+    "comments_url": "https://api.github.com/repos/bideptart/695/comments{/number}",
+    "commits_url": "https://api.github.com/repos/bideptart/695/commits{/sha}",
+    "compare_url": "https://api.github.com/repos/bideptart/695/compare/{base}...{head}",
+    "contents_url": "https://api.github.com/repos/bideptart/695/contents/{+path}",
+    "contributors_url": "https://api.github.com/repos/bideptart/695/contributors",
+    "created_at": 1789838896,
+    "default_branch": "main",
+    "deployments_url": "https://api.github.com/repos/bideptart/695/deployments",
+    "description": null,
+    "disabled": false,
+    "downloads_url": "https://api.github.com/repos/bideptart/695/downloads",
+    "events_url": "https://api.github.com/repos/bideptart/695/events",
+    "fork": false,
+    "forks": 0,
+    "forks_count": 0,
+    "forks_url": "https://api.github.com/repos/bideptart/695/forks",
+    "full_name": "bideptart/695",
+    "git_commits_url": "https://api.github.com/repos/bideptart/695/git/commits{/sha}",
+    "git_refs_url": "https://api.github.com/repos/bideptart/695/git/refs{/sha}",
+    "git_tags_url": "https://api.github.com/repos/bideptart/695/git/tags{/sha}",
+    "git_url": "git://github.com/bideptart/695.git",
+    "has_discussions": false,
+    "has_downloads": true,
+    "has_issues": true,
+    "has_pages": false,
+    "has_projects": true,
+    "has_pull_requests": true,
+    "has_wiki": false,
+    "homepage": null,
+    "hooks_url": "https://api.github.com/repos/bideptart/695/hooks",
+    "html_url": "https://github.com/bideptart/695",
+    "id": 1377437435,
+    "is_template": false,
+    "issue_comment_url": "https://api.github.com/repos/bideptart/695/issues/comments{/number}",
+    "issue_events_url": "https://api.github.com/repos/bideptart/695/issues/events{/number}",
+    "issues_url": "https://api.github.com/repos/bideptart/695/issues{/number}",
+    "keys_url": "https://api.github.com/repos/bideptart/695/keys{/key_id}",
+    "labels_url": "https://api.github.com/repos/bideptart/695/labels{/name}",
+    "language": "TypeScript",
+    "languages_url": "https://api.github.com/repos/bideptart/695/languages",
+    "license": null,
+    "master_branch": "main",
+    "merges_url": "https://api.github.com/repos/bideptart/695/merges",
+    "milestones_url": "https://api.github.com/repos/bideptart/695/milestones{/number}",
+    "mirror_url": null,
+    "name": "695",
+    "node_id": "R_kgDOUhoG-w",
+    "notifications_url": "https://api.github.com/repos/bideptart/695/notifications{?since,all,participating}",
+    "open_issues": 2,
+    "open_issues_count": 2,
+    "owner": {
+      "avatar_url": "https://avatars.githubusercontent.com/u/216653128?v=4",
+      "email": "bideptartment8976@gmail.com",
+      "events_url": "https://api.github.com/users/bideptart/events{/privacy}",
+      "followers_url": "https://api.github.com/users/bideptart/followers",
+      "following_url": "https://api.github.com/users/bideptart/following{/other_user}",
+      "gists_url": "https://api.github.com/users/bideptart/gists{/gist_id}",
+      "gravatar_id": "",
+      "html_url": "https://github.com/bideptart",
+      "id": 216653128,
+      "login": "bideptart",
+      "name": "bideptart",
+      "node_id": "U_kgDODOndSA",
+      "organizations_url": "https://api.github.com/users/bideptart/orgs",
+      "received_events_url": "https://api.github.com/users/bideptart/received_events",
+      "repos_url": "https://api.github.com/users/bideptart/repos",
+      "site_admin": false,
+      "starred_url": "https://api.github.com/users/bideptart/starred{/owner}{/repo}",
+      "subscriptions_url": "https://api.github.com/users/bideptart/subscriptions",
+      "type": "User",
+      "url": "https://api.github.com/users/bideptart",
+      "user_view_type": "public"
+    },
+    "private": true,
+    "pull_request_creation_policy": "all",
+    "pulls_url": "https://api.github.com/repos/bideptart/695/pulls{/number}",
+    "pushed_at": 1792389237,
+    "releases_url": "https://api.github.com/repos/bideptart/695/releases{/id}",
+    "size": 424090,
+    "ssh_url": "git@github.com:bideptart/695.git",
+    "stargazers": 0,
+    "stargazers_count": 0,
+    "stargazers_url": "https://api.github.com/repos/bideptart/695/stargazers",
+    "statuses_url": "https://api.github.com/repos/bideptart/695/statuses/{sha}",
+    "subscribers_url": "https://api.github.com/repos/bideptart/695/subscribers",
+    "subscription_url": "https://api.github.com/repos/bideptart/695/subscription",
+    "svn_url": "https://github.com/bideptart/695",
+    "tags_url": "https://api.github.com/repos/bideptart/695/tags",
+    "teams_url": "https://api.github.com/repos/bideptart/695/teams",
+    "topics": [],
+    "trees_url": "https://api.github.com/repos/bideptart/695/git/trees{/sha}",
+    "updated_at": "2026-10-16T03:52:17Z",
+    "url": "https://api.github.com/repos/bideptart/695",
+    "visibility": "private",
+    "watchers": 0,
+    "watchers_count": 0,
+    "web_commit_signoff_required": false
+  },
+  "sender": {
+    "avatar_url": "https://avatars.githubusercontent.com/u/216653128?v=4",
+    "events_url": "https://api.github.com/users/bideptart/events{/privacy}",
+    "followers_url": "https://api.github.com/users/bideptart/followers",
+    "following_url": "https://api.github.com/users/bideptart/following{/other_user}",
+    "gists_url": "https://api.github.com/users/bideptart/gists{/gist_id}",
+    "gravatar_id": "",
+    "html_url": "https://github.com/bideptart",
+    "id": 216653128,
+    "login": "bideptart",
+    "node_id": "U_kgDODOndSA",
+    "organizations_url": "https://api.github.com/users/bideptart/orgs",
+    "received_events_url": "https://api.github.com/users/bideptart/received_events",
+    "repos_url": "https://api.github.com/users/bideptart/repos",
+    "site_admin": false,
+    "starred_url": "https://api.github.com/users/bideptart/starred{/owner}{/repo}",
+    "subscriptions_url": "https://api.github.com/users/bideptart/subscriptions",
+    "type": "User",
+    "url": "https://api.github.com/users/bideptart",
+    "user_view_type": "public"
+  }
+}

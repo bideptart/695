@@ -49,8 +49,20 @@ import AiQualityReport from './reports/ai-quality-report';
 import { useSearchParamManager } from '@/hooks/use-search-params';
 import PickerMenu from '@/components/mcm/picker-menu';
 import { smsDateFilter } from '@/pages/analytics/data/sms-figures';
+import { useExportRows } from '@/pages/analytics/kit/head-actions';
 
-const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: string } }) => {
+/* `reportId` puts the screen in the Analytics Library's hands: the Library is
+   the catalogue and the picker, so this shows that one report, and its table
+   goes out through the page header's Export (which keeps a record of it)
+   rather than a button of its own. Without it the screen is as it was. */
+const ReportsTab = ({
+  selectedRange,
+  reportId,
+}: {
+  selectedRange: { from: string; to: string };
+  reportId?: string;
+}) => {
+  const inLibrary = Boolean(reportId);
   const browserTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   /* The agent-day report cuts days in the company's zone, not the browser's,
      so two people in two places read the same numbers; the note says which. */
@@ -60,9 +72,10 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
   const { getParam } = useSearchParamManager();
   const linkedReport = findReport(String(getParam('report') || ''));
   const linkedScriptId = String(getParam('script') || '').trim();
-  const [selectedId, setSelectedId] = useState(
+  const [pickedId, setSelectedId] = useState(
     linkedReport && isReportAvailable(linkedReport) ? linkedReport.id : 'queue-summary',
   );
+  const selectedId = reportId || pickedId;
   // The dropdown is the primary picker; the full catalog opens on demand,
   // matching the console.
   const [isCatalogOpen, setIsCatalogOpen] = useState(false);
@@ -236,6 +249,15 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
   };
   /* Agent reports leave the building only with reports.agents.export. */
   const mayExport = canExportReport(user, selected?.id);
+  useExportRows(
+    selected?.id || 'report',
+    report?.head || [],
+    inLibrary && mayExport && !selected?.custom && report && !isLoading
+      ? report.total
+        ? [...report.rows, report.total]
+        : report.rows
+      : null,
+  );
 
   return (
     <div
@@ -275,14 +297,16 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
           background: 'var(--surface)',
         }}
       >
-        <button
-          type="button"
-          className={`btn ${isCatalogOpen ? 'primary' : 'ghost'} sm`}
-          onClick={() => setIsCatalogOpen((open) => !open)}
-        >
-          <LayoutGrid style={{ width: 14, height: 14 }} />
-          All reports ({AVAILABLE_REPORT_COUNT} of {TOTAL_REPORT_COUNT})
-        </button>
+        {inLibrary ? null : (
+          <button
+            type="button"
+            className={`btn ${isCatalogOpen ? 'primary' : 'ghost'} sm`}
+            onClick={() => setIsCatalogOpen((open) => !open)}
+          >
+            <LayoutGrid style={{ width: 14, height: 14 }} />
+            All reports ({AVAILABLE_REPORT_COUNT} of {TOTAL_REPORT_COUNT})
+          </button>
+        )}
         <button
           type="button"
           className={`btn ${isDefinitionsOpen ? 'primary' : 'ghost'} sm`}
@@ -292,21 +316,23 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
           Definitions
         </button>
 
-        <PickerMenu
-          ariaLabel="Report"
-          value={selectedId}
-          onChange={setSelectedId}
-          maxWidth={250}
-          options={REPORT_CATALOG.flatMap((group) =>
-            group.reports.map((definition) => ({
-              value: definition.id,
-              group: group.group,
-              disabled: !isReportAvailable(definition),
-              title: definition.unavailableReason,
-              label: `${definition.title}${isReportAvailable(definition) ? '' : ' — no data source'}`,
-            })),
-          )}
-        />
+        {inLibrary ? null : (
+          <PickerMenu
+            ariaLabel="Report"
+            value={selectedId}
+            onChange={setSelectedId}
+            maxWidth={250}
+            options={REPORT_CATALOG.flatMap((group) =>
+              group.reports.map((definition) => ({
+                value: definition.id,
+                group: group.group,
+                disabled: !isReportAvailable(definition),
+                title: definition.unavailableReason,
+                label: `${definition.title}${isReportAvailable(definition) ? '' : ' — no data source'}`,
+              })),
+            )}
+          />
+        )}
 
         <span style={{ fontSize: 12, color: 'var(--ink-3)', whiteSpace: 'nowrap' }}>
           {selectedRange.from} <span style={{ color: 'var(--ink-4)' }}>→</span> {selectedRange.to}
@@ -321,7 +347,7 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
         <span style={{ flex: 1 }} />
 
         {/* A custom report carries its own export, next to its own controls. */}
-        {!selected?.custom && mayExport && (
+        {!selected?.custom && mayExport && !inLibrary && (
           <button
             type="button"
             className="btn ghost sm"
@@ -338,7 +364,7 @@ const ReportsTab = ({ selectedRange }: { selectedRange: { from: string; to: stri
       {isDefinitionsOpen && <KpiDefinitionsPanel />}
 
       {/* ---- catalog (collapsed by default, like the console) ---- */}
-      {isCatalogOpen && (
+      {isCatalogOpen && !inLibrary && (
         <div className="panel-card">
           <div className="pc-head">
             <h3>Report catalog</h3>
