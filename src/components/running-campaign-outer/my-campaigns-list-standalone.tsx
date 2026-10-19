@@ -74,7 +74,7 @@ import {
   /* Aliased: `campaignList` is already the name of this screen's running list. */
   campaignList as fetchCompanyCampaigns,
   getCallQueueInvolvements,
-  getRunningCampaigns,
+  getWorkableCampaigns,
   makeCallQueueAvailable,
 } from '@/services/api';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -224,6 +224,15 @@ const restingWords = (state: CampaignState): { what: string; lock: string; why: 
       why: 'Paused — it opens again when a supervisor resumes it',
     };
   if (state === 'done') return { what: 'Finished.', lock: 'Dialler closed', why: 'This campaign has finished' };
+  /* Running, but the server's running list left it out: outside its calling
+     hours or dates right now (campaign-api openCampaignList). It used to
+     vanish from the workspace altogether at those times (19 Oct 2026). */
+  if (state === 'run')
+    return {
+      what: 'Running, but outside its calling hours right now. Its dialler opens here when its hours start.',
+      lock: 'Opens in its calling hours',
+      why: 'Outside its calling hours right now',
+    };
   if (state === 'sched')
     return {
       what: 'Not started yet. Its dialler opens here when it starts.',
@@ -546,8 +555,9 @@ const MyCampaignListStandalone = () => {
        that a campaign has gone away. */
     isSuccess: isCampaignListLoaded,
   } = useQuery({
+    /* Running Inbound campaigns ride along: the server's list leaves them out. */
     queryKey: ['getRunningCampaignsList'],
-    queryFn: () => getRunningCampaigns(),
+    queryFn: () => getWorkableCampaigns(userDetailsPayload.user_uuid),
     select: (data) => data?.data?.data?.result?.rows || [],
     /* Read again on a timer. Without this the list was fetched once on mount,
        so a campaign paused or finished by a supervisor went on showing
@@ -606,7 +616,13 @@ const MyCampaignListStandalone = () => {
        campaign is started: the owner saw "1234sk · Processing" on a card and
        "1234sk · Not started" below it at the same time. The running list is
        the authority for anything it names. */
-    return splitAssignedCampaigns(withoutCampaignIds(mine, workableCampaignIds)).notRunning;
+    const split = splitAssignedCampaigns(withoutCampaignIds(mine, workableCampaignIds));
+    /* A running campaign the running list does not carry is outside its
+       hours today: shown here, locked, rather than nowhere. */
+    return [
+      ...split.running.map((campaign: any) => ({ campaign, state: 'running' as const, label: 'Outside its calling hours' })),
+      ...split.notRunning,
+    ];
   }, [companyCampaigns, userDetailsPayload.user_uuid, workableCampaignIds]);
 
   /* Said plainly rather than silently truncated: the company list is read one

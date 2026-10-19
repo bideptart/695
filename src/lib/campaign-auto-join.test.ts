@@ -6,6 +6,7 @@ import {
   RUN_STATE_LABEL,
   TAB_STALE_MS,
   autoJoinDecision,
+  runningInboundForMember,
   campaignRunState,
   checkHeldRingRecord,
   clearCampaignLeftMarks,
@@ -440,4 +441,16 @@ test('Progressive and Predictive are never joined automatically: the agent press
   assert.equal(autoJoinDecision(ready({ isServerDialled: true, joinedCampaignId: 'c1' })).block, 'already_joined');
   /* Preview still joins by itself. */
   assert.equal(autoJoinDecision(ready({ isServerDialled: false })).join, true);
+});
+
+test('running Inbound campaigns the person is on are added from the company list', () => {
+  const me = 'u1';
+  const rows = [
+    { _id: 'a', dialMethod: 'INBOUND', campaignStatus: 'PROCESSING', members: [{ user_uuid: 'u1' }] },
+    { _id: 'b', dialMethod: 'INBOUND', campaignStatus: 'PAUSE', members: [{ user_uuid: 'u1' }] },
+    { _id: 'c', dialMethod: 'INBOUND', campaignStatus: 'PROCESSING', members: [{ user_uuid: 'u2' }] },
+    { _id: 'd', dialMethod: 'PROGRESSIVE', campaignStatus: 'PROCESSING', members: [{ user_uuid: 'u1' }] },
+  ];
+  assert.deepEqual(runningInboundForMember(rows, me).map((r: any) => r._id), ['a']);
+  assert.deepEqual(runningInboundForMember(rows, ''), []);
 });

@@ -122,6 +122,24 @@ export const withoutCampaignIds = <T,>(rows: T[], ids: Iterable<unknown>): T[] =
   return (Array.isArray(rows) ? rows : []).filter((row) => !drop.has(idOf(row)));
 };
 
+/**
+ * Running Inbound campaigns this person is on, from the company list.
+ *
+ * The server's "running campaigns for me" (member-based) only ever returns
+ * Preview, Progressive and Predictive campaigns inside today's calling hours
+ * (campaign-api openCampaignList), so an Inbound campaign never reached the
+ * workspace: the owner made one on 19 Oct 2026, was on its team, and found
+ * it under no tab. An Inbound campaign has no list to dial and its number
+ * answers by its own hours, so being running and on the team is enough.
+ */
+export const runningInboundForMember = <T,>(rows: T[], userUuid: unknown): T[] =>
+  (Array.isArray(rows) ? rows : []).filter((row: any) => {
+    const method = String(row?.dialMethod ?? row?.campaignType ?? '')
+      .trim()
+      .toUpperCase();
+    return method === 'INBOUND' && campaignRunState(row?.campaignStatus) === 'running' && isCampaignMember(row, userUuid);
+  });
+
 /** Merge two lists of campaign rows, keeping the first row seen for each id. */
 export const mergeCampaignRows = <T,>(...lists: Array<T[] | undefined | null>): T[] => {
   const seen = new Set<string>();

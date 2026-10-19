@@ -3,7 +3,7 @@ import CustomAvatar from '@/components/custom/custom-avatar';
 import TableManager from '@/components/custom/table-manager';
 import CustomSelect from '@/components/custom/custom-select';
 import { useSocketEvents } from '@/hooks/use-socket-events';
-import { getCallQueueInvolvements, getRunningCampaigns } from '@/services/api';
+import { getCallQueueInvolvements, getWorkableCampaigns } from '@/services/api';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import NotFound from '@/assets/images/not-found-img.svg';
@@ -172,7 +172,7 @@ const CallQueueMonitoring = ({ queueType }: { queueType: string }) => {
 
   const { data: runningCampaignList = [], isPending: isPendingRunningCampaigns } = useQuery({
     queryKey: ['getRunningCampaignsList'],
-    queryFn: () => getRunningCampaigns(),
+    queryFn: () => getWorkableCampaigns(String(user?.uuid || '')),
     select: (data) => data?.data?.data?.result?.rows || [],
     enabled: isCampaignMonitoring,
   });
