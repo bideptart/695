@@ -181,6 +181,28 @@ test('All calls: internal calls are merged in All and listed under Internal', as
   await expect(table(page).locator('tbody tr')).toHaveCount(2);
 });
 
+test('All calls: an outgoing call names the person called, never the caller as callee', async ({ page }) => {
+  await open(page);
+  await page.route(/\/api\/tenant\/report\/call-list/, (route) => {
+    const body = route.request().postDataJSON() || {};
+    const base = { extension: '1001', is_voicemail: 0, billsec: '00:00:28', billsectotal: 28, charge: '0', chargeTotal: '0', mos: 4.4, via_did: '+13159616248', caller_id_number: '+13159616248', direction: 'Outbound', forward_type: null };
+    /* The switch stamps the caller's own name on some outgoing calls, and a lead's name on others. */
+    const rows = [
+      { ...base, id: 1, sipcall_id: 'own-name', start_stamp: at(1), destination_number: '919004583988', display_caller_number: '919004583988', contact_name: 'Ada Lovelace' },
+      { ...base, id: 2, sipcall_id: 'lead-name', start_stamp: at(2), destination_number: '+918600831958', display_caller_number: '+918600831958', contact_name: 'Test Lead' },
+    ];
+    return route.fulfill(envelope({ limit: body.limit, currentPage: 1, totalItems: rows.length, rows, call_stats: { total_calls: rows.length } }));
+  });
+  await page.reload();
+  const own = table(page).locator('tr', { hasText: '919004583988' });
+  await expect(own).toBeVisible();
+  const toCellOwn = own.locator('td').nth(3);
+  await expect(toCellOwn).toContainText('919004583988');
+  await expect(toCellOwn).not.toContainText('Ada Lovelace');
+  const lead = table(page).locator('tr', { hasText: '+918600831958' });
+  await expect(lead.locator('td').nth(3)).toContainText('Test Lead');
+});
+
 test('All calls: empty state', async ({ page }) => {
   await open(page);
   callListEmpty = true;

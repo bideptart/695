@@ -125,10 +125,16 @@ export const partiesOf = (r: any, ext: (e: unknown) => string): { from: Party; t
     return { from: { name: ext(f), number: f }, to: { name: ext(t), number: t }, agent, did: '' };
   }
   if (d === 'out') {
-    const t = num(r?.display_caller_number) || num(r?.destination_number);
+    const t = num(r?.destination_number) || num(r?.display_caller_number);
+    /* On an outgoing call contact_name is sometimes the person called (a lead or
+       a contact) and sometimes the CALLER's own name, stamped by the switch. It
+       names the callee only when it is not the caller's own name; otherwise the
+       callee is named only if the dialled number is a company extension. */
+    const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+    const callee = contact && !(agent.name && same(contact, agent.name)) ? contact : ext(t);
     return {
       from: { name: agent.name, number: extension },
-      to: { name: contact, number: t },
+      to: { name: callee, number: t },
       agent,
       did: num(r?.via_did) && num(r?.via_did) !== extension ? num(r?.via_did) : '',
     };
