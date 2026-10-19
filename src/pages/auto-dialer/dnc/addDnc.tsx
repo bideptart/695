@@ -6,17 +6,16 @@ import { Controller, useForm } from 'react-hook-form';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { handleAlert } from '@/lib/utils';
-import { addDncCampaign } from '@/services/api';
+import { addDncWithDetails } from '@/lib/dnc-add';
 import PhoneInput from 'react-phone-input-2';
 import { Btn, Modal } from '../shared/cx';
 import './dnc.css';
 
 /* "Add a number" on the Do-not-call page.
  *
- * The server (campaign-api POST /campaign/dnc/add) takes a number, a name, an
- * optional email and an optional expiry date - nothing else is stored. There
- * is no reason field because the server would drop it, so the form does not
- * pretend to keep one; it says so instead. */
+ * campaign-api POST /campaign/dnc/add keeps the number, a name, an optional
+ * email, an optional expiry date, why, how it got here (origin 'manual':
+ * typed in on this page) and who added it (MCM_CAMPAIGN_RULES_V1). */
 
 const DncSchema = yup.object().shape({
   name: requiredString('Name', 2, 50),
@@ -29,7 +28,7 @@ interface AddDncProps {
   editdata?: any;
 }
 
-const EMPTY = { name: '', phone: '', email: '', expires_at: '' };
+const EMPTY = { name: '', phone: '', email: '', expires_at: '', reason: '' };
 
 const AddDncModal: FC<AddDncProps> = ({ modalState, setModalState, editdata }) => {
   const queryClient: any = useQueryClient();
@@ -51,7 +50,16 @@ const AddDncModal: FC<AddDncProps> = ({ modalState, setModalState, editdata }) =
   };
 
   const { mutate: addNumber, isPending } = useMutation({
-    mutationFn: addDncCampaign,
+    mutationFn: ({ base, details }: { base: any; details: any }) => addDncWithDetails(base, details),
+    /* The helper's first try is quiet, so a refusal is said here. */
+    onError: (error: any) =>
+      handleAlert({
+        text:
+          error?.response?.status === 409
+            ? 'That number is already on do-not-call.'
+            : error?.response?.data?.error?.message || error?.response?.data?.message || 'Could not add the number. Try again.',
+        type: 'error',
+      }),
     onSuccess: () => {
       handleAlert({ text: 'Number added to do-not-call', type: 'success' });
       queryClient.invalidateQueries({ queryKey: ['getPersonalDncList'] });
@@ -61,11 +69,16 @@ const AddDncModal: FC<AddDncProps> = ({ modalState, setModalState, editdata }) =
 
   const onSubmit = (data: any) => {
     addNumber({
-      /* Optional: the entry lapses on this day (blank = permanent). */
-      expires_at: data?.expires_at ? new Date(data.expires_at).toISOString() : null,
-      phone: data?.phone,
-      name: data?.name,
-      ...(data?.email ? { email: data?.email } : {}),
+      base: {
+        phone: data?.phone,
+        name: data?.name,
+        ...(data?.email ? { email: data?.email } : {}),
+        /* Optional: the entry lapses on this day. Sent only when set - a
+           server without expiry support refused the empty key and with it
+           every add from this form (found 19 Oct 2026). */
+        ...(data?.expires_at ? { expires_at: new Date(data.expires_at).toISOString() } : {}),
+      },
+      details: { origin: 'manual', reason: String(data?.reason || '') },
     });
   };
   const submit = () => {
@@ -135,10 +148,16 @@ const AddDncModal: FC<AddDncProps> = ({ modalState, setModalState, editdata }) =
           />
           <small>Leave it empty and the number stays blocked until someone removes it.</small>
         </label>
-        <p className="cx-dnc-note">
-          The server keeps the number, name, email and expiry date. It doesn&apos;t record a reason or
-          who added the number yet.
-        </p>
+        <label className="cx-dnc-field">
+          <span>Why (optional)</span>
+          <input
+            className="cx-inp"
+            maxLength={200}
+            placeholder="e.g. Asked not to be called"
+            {...register('reason')}
+          />
+        </label>
+        <p className="cx-dnc-note">Who added the number and when are recorded with it.</p>
         {/* Enter in a field submits. */}
         <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
       </form>

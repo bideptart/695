@@ -2748,12 +2748,13 @@ export const getDispositions = (data: any) => {
   });
 };
 
-export const upsertDispositions = (data: any) => {
+export const upsertDispositions = (data: any, options?: QuietOption) => {
   return apiClient({
     method: routes.DISPOSITION_UPSERT.METHOD,
     url: routes.DISPOSITION_UPSERT.URL,
     data,
-  });
+    ...(options?.hideToastOnError ? { hideToastOnError: true } : {}),
+  } as CustomAxiosRequestConfig);
 };
 export const deleteReposition = (data: any) => {
   return apiClient({
@@ -4263,6 +4264,20 @@ export const getDncCampaign = (data?: object) => {
     data,
   });
 };
+
+export const getDncStats = () =>
+  apiClient({ method: routes.DNC_STATS.METHOD, url: routes.DNC_STATS.URL, data: {}, hideToastOnError: true } as CustomAxiosRequestConfig);
+
+export const getDncRemovalLog = (data?: object) =>
+  apiClient({
+    method: routes.DNC_REMOVAL_LOG.METHOD,
+    url: routes.DNC_REMOVAL_LOG.URL,
+    data: { page: 1, limit: 20, ...(data || {}) },
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
+
+export const syncDncRegistry = (data?: object) =>
+  apiClient({ method: routes.DNC_SYNC_REGISTRY.METHOD, url: routes.DNC_SYNC_REGISTRY.URL, data: data || {} });
 
 export const deleteDncCampaign = (data?: object) => {
   return apiClient({

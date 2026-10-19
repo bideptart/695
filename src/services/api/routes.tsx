@@ -819,6 +819,11 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/campaign/dnc/list',
   },
+  /* MCM_CAMPAIGN_RULES_V1 (server/services-104/apply-campaign-rules.sh):
+     404 until that update is installed. */
+  DNC_STATS: { METHOD: 'POST', URL: '/api/campaign/dnc/stats' },
+  DNC_REMOVAL_LOG: { METHOD: 'POST', URL: '/api/campaign/dnc/removal-log/list' },
+  DNC_SYNC_REGISTRY: { METHOD: 'POST', URL: '/api/campaign/dnc/sync-ftc' },
   DNC_CAMPAIGN_LIST_DELETE: {
     METHOD: 'DELETE',
     URL: '/api/campaign/dnc/remove',

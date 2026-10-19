@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, ShieldCheck, ShieldOff, Trash2, Upload } from 'lucide-react';
 
 import { handleAlert } from '@/lib/utils';
-import { deleteDncCampaign, getDncCampaign } from '@/services/api';
+import { deleteDncCampaign, getDncCampaign, getDncRemovalLog, getDncStats, syncDncRegistry } from '@/services/api';
 import { useCampaignAccess } from '@/hooks/use-campaign-access';
 import { DirectoryPager } from '@/pages/directory/pager';
 import {
@@ -17,7 +17,6 @@ import {
   Modal,
   PageHead,
   SearchBox,
-  Soon,
   Tag,
   fmtNum,
 } from '../shared/cx';
@@ -28,15 +27,11 @@ import './dnc.css';
 /* Campaign › Setup › Do-not-call, drawn to the owner's campaigns-role
  * prototype (scrDnc).
  *
- * What the server keeps (campaign-api, collection dnc_numbers): the number,
- * a name, an optional email, an optional expiry date, the type (PERSONAL for
- * a company's own entry, SYSTEM for the national registry) and when it was
- * added. It also stores who added it, but the list does not send that back,
- * and it sends neither the expiry date nor any "how" - a number typed in and
- * a number uploaded look the same. There is no reason field and a removal is
- * a plain delete with no record. So the prototype's By and Reason columns,
- * its source filter and its "every addition and removal is recorded" footer
- * are not drawn: they would be invented. Each gap is named on the screen. */
+ * campaign-api keeps each blocked number with how it got there (origin:
+ * typed in, an agent at wrap-up, an upload, the national registry or an
+ * outcome), who added it, why, and an optional expiry after which it stops
+ * blocking; every removal is logged with who and why (MCM_CAMPAIGN_RULES_V1,
+ * 19 Oct 2026). Rows saved before that update carry none of it and say so. */
 
 export const DNC_TABS = {
   DEFAULT: 'Default DNC',
@@ -90,10 +85,31 @@ type DncRow = {
   type?: 'SYSTEM' | 'PERSONAL' | string;
   createdAt?: string;
   expires_at?: string | null;
+  expiresAt?: string | null;
+  reason?: string | null;
+  origin?: string | null;
+  createdByName?: string | null;
 };
 
+const ORIGIN: Record<string, string> = {
+  manual: 'Typed in',
+  agent: 'Agent at wrap-up',
+  upload: 'Upload',
+  registry: 'National registry',
+  sms: 'Texted STOP',
+  outcome: 'From an outcome',
+};
+const ORIGIN_FILTERS: Array<[string, string]> = [
+  ['', 'All'],
+  ['agent', 'Agents'],
+  ['manual', 'Typed in'],
+  ['upload', 'Uploads'],
+  ['registry', 'Registry'],
+  ['outcome', 'Outcomes'],
+];
+const UPDATE_NEEDED = 'Needs the campaign service update (apply-campaign-rules.sh)';
+
 const LIST_KEY = 'getPersonalDncList';
-const NOT_LIVE = 'Not live yet — needs the server';
 
 const ymd = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -110,18 +126,19 @@ const whenText = (value?: string) => {
   return `${dayText(d)}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
 
-/* The list leaves `expires_at` out of its reply today. A row without the key
-   at all is "we were not told", not "never". */
+/* A row without the key at all comes from a server that does not send it:
+   "we were not told", not "never". */
 const expiresCell = (row: DncRow) => {
-  if (!('expires_at' in row)) {
+  if (!('expires_at' in row) && !('expiresAt' in row)) {
     return (
-      <span className="cx-dnc-muted" title="The list doesn't send expiry dates yet — needs the server. An expiry set when adding a number is still saved and applied.">
+      <span className="cx-dnc-muted" title={UPDATE_NEEDED}>
         Not shown yet
       </span>
     );
   }
-  if (!row.expires_at) return <span className="cx-dnc-small">Never</span>;
-  const d = new Date(row.expires_at);
+  const at = row.expiresAt || row.expires_at;
+  if (!at) return <span className="cx-dnc-small">Never</span>;
+  const d = new Date(at);
   return (
     <span className="cx-dnc-small">
       {Number.isNaN(d.getTime()) ? 'Not recorded' : dayText(d)}
@@ -130,10 +147,12 @@ const expiresCell = (row: DncRow) => {
 };
 
 const howCell = (row: DncRow) =>
-  row.type === 'SYSTEM' ? (
+  row.origin && ORIGIN[row.origin] ? (
+    <Tag>{ORIGIN[row.origin]}</Tag>
+  ) : row.type === 'SYSTEM' ? (
     <Tag title="Added by the platform, not by your company">System</Tag>
   ) : (
-    <Tag title="The server doesn't record whether a number was typed in or uploaded">By hand or upload</Tag>
+    <Tag title="Added before the list recorded how a number got here">Not recorded</Tag>
   );
 
 const DncScreen = () => {
@@ -146,6 +165,8 @@ const DncScreen = () => {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(25);
+  const [origin, setOrigin] = useState('');
+  const [removeReason, setRemoveReason] = useState('');
 
   /* Ask the server once the typing stops, not on every key. */
   useEffect(() => {
@@ -165,12 +186,13 @@ const DncScreen = () => {
   const uploadWhy = access.can('dncRemove') ? '' : 'Only owners and supervisors can upload a do-not-call file.';
 
   const list = useQuery({
-    queryKey: [LIST_KEY, 'cx', page, pageSize, search],
+    queryKey: [LIST_KEY, 'cx', page, pageSize, search, origin],
     queryFn: () =>
       getDncCampaign({
         page: page + 1,
         limit: pageSize,
         ...(search ? { search } : {}),
+        ...(origin ? { origin } : {}),
         sort: { key: 'createdAt', desc: true },
       }),
     select: (res: any) => ({
@@ -199,12 +221,40 @@ const DncScreen = () => {
     select: (res: any) => Number(res?.data?.data?.result?.total) || 0,
   });
 
+  /* The rest of the figures and the registry, from the campaign service's
+     stats (a 404 = its update is not installed yet). */
+  const stats = useQuery({
+    queryKey: [LIST_KEY, 'cx-stats'],
+    queryFn: getDncStats,
+    select: (res: any) => res?.data?.data?.result || null,
+    retry: false,
+  });
+  const removals = useQuery({
+    queryKey: [LIST_KEY, 'cx-removals'],
+    queryFn: () => getDncRemovalLog({ page: 1, limit: 10 }),
+    select: (res: any) => (res?.data?.data?.result?.rows || []) as any[],
+    retry: false,
+  });
+  const statsMissing = stats.isError;
+  const lastSync = stats.data?.lastRegistrySync;
+  const { mutate: startSync, isPending: isSyncing } = useMutation({
+    mutationFn: () => syncDncRegistry({}),
+    onSuccess: () => {
+      handleAlert({
+        text: 'The national registry sync has started for the last 7 days (US numbers only). New numbers appear here as it runs.',
+        type: 'success',
+      });
+      window.setTimeout(() => queryClient.invalidateQueries({ queryKey: [LIST_KEY] }), 5000);
+    },
+  });
+
   const { mutate: removeNumber, isPending: isRemoving } = useMutation({
     mutationFn: deleteDncCampaign,
     onSuccess: (data) => {
       if (data?.data?.success) {
         handleAlert({ text: data?.data?.message || 'Number removed from do-not-call', type: 'success' });
         setConfirm(null);
+        setRemoveReason('');
         queryClient.invalidateQueries({ queryKey: [LIST_KEY] });
       }
     },
@@ -221,7 +271,12 @@ const DncScreen = () => {
         desc="Numbers no campaign will ever dial. Checked when a list is uploaded and again just before every call, for every campaign in the company."
         actions={
           <>
-            <Btn icon={ShieldCheck} reason={uploadWhy || NOT_LIVE}>
+            <Btn
+              icon={ShieldCheck}
+              reason={uploadWhy || (statsMissing ? UPDATE_NEEDED : isSyncing ? 'Starting the sync…' : '')}
+              title="Adds the US national do-not-call registry's new numbers from the last 7 days"
+              onClick={() => startSync()}
+            >
               Sync national registry
             </Btn>
             <Btn icon={Upload} reason={uploadWhy} onClick={() => setOpenUpload(true)}>
@@ -245,35 +300,55 @@ const DncScreen = () => {
           },
           {
             label: 'Added in the last 7 days',
-            value: week.isPending ? '…' : week.isError ? 'Not loaded' : fmtNum(week.data),
+            value: week.isPending ? '…' : week.isError ? 'Not loaded' : fmtNum(stats.data?.addedThisWeek ?? week.data),
             compact: week.isError,
-            sub: 'typed in or uploaded',
-          },
-          {
-            label: 'Calls prevented today',
-            value: 'Not recorded yet',
-            compact: true,
-            sub: <Soon title="The dialler doesn't count the calls it holds back because of this list yet — needs the server." />,
+            sub:
+              stats.data?.addedThisWeekByAgents != null
+                ? `${fmtNum(stats.data.addedThisWeekByAgents)} by agents at wrap-up`
+                : 'typed in or uploaded',
           },
           {
             label: 'Expiring in 30 days',
-            value: 'Not shown yet',
+            value: stats.isPending ? '…' : statsMissing ? 'Not shown yet' : fmtNum(stats.data?.expiringIn30Days ?? 0),
+            compact: statsMissing,
+            sub: statsMissing ? UPDATE_NEEDED : 'then they stop blocking',
+          },
+          {
+            label: 'Last registry sync',
+            value: stats.isPending
+              ? '…'
+              : statsMissing
+                ? 'Not shown yet'
+                : lastSync?.finishedAt || lastSync?.startedAt
+                  ? whenText(lastSync.finishedAt || lastSync.startedAt)
+                  : 'Never',
             compact: true,
-            sub: <Soon title="The list doesn't send expiry dates yet — needs the server." />,
+            sub: statsMissing
+              ? UPDATE_NEEDED
+              : lastSync
+                ? lastSync.error
+                  ? `Failed: ${lastSync.error}`
+                  : `${fmtNum(Number(lastSync.added) || 0)} numbers added · US only`
+                : 'US national registry',
           },
         ]}
       />
 
       <div className="cx-toolbar">
         <SearchBox value={typed} onChange={setTyped} placeholder="Search a number or name" />
-        {/* The prototype filters by how a number got here. The server keeps no
-            "how", so only All works; the others are drawn and switched off. */}
         <div className="cx-seg" role="group" aria-label="How it was added">
-          <button type="button" aria-pressed="true">
-            All
-          </button>
-          {['Agents', 'Uploads', 'Registry', 'Texted STOP'].map((label) => (
-            <button key={label} type="button" aria-pressed="false" disabled title={NOT_LIVE}>
+          {ORIGIN_FILTERS.map(([value, label]) => (
+            <button
+              key={label}
+              type="button"
+              aria-pressed={origin === value}
+              disabled={Boolean(value) && statsMissing}
+              title={value && statsMissing ? UPDATE_NEEDED : undefined}
+              onClick={() => {
+                setOrigin(value);
+                setPage(0);
+              }}
+            >
               {label}
             </button>
           ))}
@@ -282,7 +357,11 @@ const DncScreen = () => {
 
       <Card
         className="cx-dnc-card"
-        foot="The server keeps the number, name, email and when it was added. Who added it, why, and every removal are not recorded yet."
+        foot={
+          statsMissing
+            ? 'Who added a number, why, and every removal are recorded once the campaign service update is installed.'
+            : 'Every addition and removal is recorded with who, when and why.'
+        }
       >
         <div className="cx-tblwrap">
           <table className="cx-tbl cx-dnc-tbl">
@@ -291,14 +370,10 @@ const DncScreen = () => {
                 <th>Number</th>
                 <th>Name</th>
                 <th>How it was added</th>
-                <th>
-                  By <Soon title="The server doesn't record who added a number yet.">Not live yet</Soon>
-                </th>
+                <th>By</th>
                 <th>When</th>
                 <th>Expires</th>
-                <th>
-                  Reason <Soon title="The server has no reason field yet.">Not live yet</Soon>
-                </th>
+                <th>Reason</th>
                 <th aria-label="Actions" />
               </tr>
             </thead>
@@ -330,10 +405,12 @@ const DncScreen = () => {
                       {row.email ? <span className="cx-dnc-email">{row.email}</span> : null}
                     </td>
                     <td>{howCell(row)}</td>
-                    <td className="cx-dnc-muted">Not recorded</td>
+                    <td className={row.createdByName ? 'cx-dnc-small' : 'cx-dnc-muted'}>
+                      {row.createdByName || 'Not recorded'}
+                    </td>
                     <td className="cx-dnc-muted">{whenText(row.createdAt)}</td>
                     <td>{expiresCell(row)}</td>
-                    <td className="cx-dnc-muted">Not recorded</td>
+                    <td className={row.reason ? 'cx-dnc-small' : 'cx-dnc-muted'}>{row.reason || 'Not recorded'}</td>
                     <td>
                       <div className="cx-acts">
                         <IconAction
@@ -384,7 +461,9 @@ const DncScreen = () => {
               tone="danger"
               icon={Trash2}
               disabled={isRemoving}
-              onClick={() => confirm && removeNumber({ dncId: confirm._id })}
+              onClick={() =>
+                confirm && removeNumber({ dncId: confirm._id, ...(removeReason.trim() ? { reason: removeReason.trim() } : {}) })
+              }
             >
               {isRemoving ? 'Removing…' : 'Remove'}
             </Btn>
@@ -396,9 +475,49 @@ const DncScreen = () => {
             Every campaign may call <b className="mono">{confirm?.phone}</b>
             {confirm?.name ? ` (${confirm.name})` : ''} again from its next attempt.
           </p>
-          <p className="cx-dnc-note">The server doesn&apos;t record who removed a number or why.</p>
+          <label className="cx-dnc-reason">
+            <span>Why (kept in the removal log)</span>
+            <input
+              className="cx-inp"
+              value={removeReason}
+              maxLength={200}
+              placeholder="e.g. Customer asked to be called again"
+              onChange={(event) => setRemoveReason(event.target.value)}
+            />
+          </label>
         </div>
       </Modal>
+
+      {!statsMissing ? (
+        <Card className="cx-gap" title="Recently removed" right="who took a number off, and why">
+          {removals.data?.length ? (
+            <div className="cx-tblwrap">
+              <table className="cx-tbl cx-dnc-tbl">
+                <thead>
+                  <tr>
+                    <th>Number</th>
+                    <th>Removed by</th>
+                    <th>When</th>
+                    <th>Why</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {removals.data.map((row: any) => (
+                    <tr key={row._id}>
+                      <td className="mono">{row.phone}</td>
+                      <td className="cx-dnc-small">{row.removedByName || 'Not recorded'}</td>
+                      <td className="cx-dnc-muted">{whenText(row.removedAt)}</td>
+                      <td className={row.reason ? 'cx-dnc-small' : 'cx-dnc-muted'}>{row.reason || 'No reason given'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <Empty icon={ShieldOff} title="Nothing removed yet" text="Every number taken off this list is recorded here." />
+          )}
+        </Card>
+      ) : null}
 
       <AddDncModal modalState={openAdd} setModalState={setOpenAdd} />
       <UploadDnc drawerState={openUpload} setDrawerState={setOpenUpload} />

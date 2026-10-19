@@ -2,11 +2,12 @@
    in bulk, open one. Real rows from the contact list API; columns the server
    keeps nothing for (attempts, last outcome, owner) are left out and the
    footer says so. */
+import { addDncWithDetails } from '@/lib/dnc-add';
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Activity, ChevronLeft, ChevronRight, ListPlus, PencilLine, Trash2, Users } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { addDncCampaign, updateLeadGroup } from '@/services/api';
+import { updateLeadGroup } from '@/services/api';
 import { useGetGroupList } from '@/hooks/common';
 import useDebounce from '@/hooks/use-debounce';
 import { handleAlert, normalizeSearchText } from '@/lib/utils';
@@ -53,11 +54,14 @@ export const addPeopleToDnc = async (people: any[]) => {
       continue;
     }
     try {
-      await addDncCampaign({
-        phone,
-        name: personName(p) || showNumber(phone),
-        ...(p?.contact?.email ? { email: p.contact.email } : {}),
-      });
+      await addDncWithDetails(
+        {
+          phone,
+          name: personName(p) || showNumber(phone),
+          ...(p?.contact?.email ? { email: p.contact.email } : {}),
+        },
+        { origin: 'manual', reason: 'Added from Leads' },
+      );
       added += 1;
     } catch {
       failed += 1;
