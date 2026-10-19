@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import moment from 'moment';
-import { FAIR_MOS, GOOD_MOS, bandForMos, readQualityFigures } from '@/lib/call-quality';
+import { bandForMos, readQualityFigures } from '@/lib/call-quality';
 import { callsQualityReport } from '@/services/api/analytics-api';
 import { useAnalyticsCapabilities } from '../capabilities';
 import { HBars } from '../kit/charts';
@@ -8,19 +8,27 @@ import { fmtN, fmtP, pct } from '../kit/format';
 import { EmptyState, FilterBar, Kpis, PageHead, Panel, Pill } from '../kit/ui';
 import { LoadingNote, ReportFailed, SampleOf, useCallSample, useServerReport } from '../data/phone-data';
 import { useExportRows } from '../kit/head-actions';
+import { useAnalyticsTargets } from '../data/targets';
 
-const POOR = FAIR_MOS;
 const mos2 = (v: number | null) => (v == null ? 'Not measured' : v.toFixed(2));
 const jit = (v: number | null) => (v == null ? 'Not measured' : `${Math.round(v)} ms`);
 
-const MosPill = ({ mos }: { mos: number }) => (
-  <Pill tone={bandForMos(mos) === 'good' ? 'good' : bandForMos(mos) === 'fair' ? 'warn' : 'crit'}>{mos.toFixed(2)}</Pill>
-);
+/* Good and poor MOS come from Analytics › Settings (the company's targets). */
+type Mos = { good: number; poor: number };
+const useMosRule = (): Mos => {
+  const { targets } = useAnalyticsTargets();
+  return useMemo(() => ({ good: targets.mosGood, poor: targets.mosPoor }), [targets.mosGood, targets.mosPoor]);
+};
 
-const BANDS = [
-  { band: 'good', label: `Good (above ${GOOD_MOS.toFixed(1)})` },
-  { band: 'fair', label: `Fair (${POOR.toFixed(1)} to ${GOOD_MOS.toFixed(1)})` },
-  { band: 'poor', label: `Poor (below ${POOR.toFixed(1)})` },
+const MosPill = ({ mos, rule }: { mos: number; rule: Mos }) => {
+  const band = bandForMos(mos, rule.good, rule.poor);
+  return <Pill tone={band === 'good' ? 'good' : band === 'fair' ? 'warn' : 'crit'}>{mos.toFixed(2)}</Pill>;
+};
+
+const bandsOf = (rule: Mos) => [
+  { band: 'good', label: `Good (above ${rule.good.toFixed(1)})` },
+  { band: 'fair', label: `Fair (${rule.poor.toFixed(1)} to ${rule.good.toFixed(1)})` },
+  { band: 'poor', label: `Poor (below ${rule.poor.toFixed(1)})` },
 ];
 
 const Note = () => (
@@ -40,10 +48,13 @@ interface ServerQuality {
   /* The call log records no device, so the server splits by direction instead. */
   by_direction: { direction: string; label: string; calls: number; avg_mos: number | null; poor: number; jitter_ms: number | null }[];
   worst: { sipcall_id: string; user: string; mos: number; jitter_ms: number | null; has_recording: boolean }[];
+  /** The thresholds the server counted bands and poor calls with. */
+  thresholds?: { good_above: number; poor_below: number };
 }
 
 const ServerQualityView = () => {
   const { data, isPending, isError } = useServerReport<ServerQuality>('calls-quality', callsQualityReport);
+  const rule = useMosRule();
   useExportRows(
     'worst-calls',
     ['Call', 'Person', 'MOS', 'Jitter ms', 'Recorded'],
@@ -51,11 +62,17 @@ const ServerQualityView = () => {
   );
   if (isPending) return <LoadingNote />;
   if (isError || !data) return <ReportFailed />;
+  /* The server counts bands and poor calls with its own thresholds and says
+     which; the labels follow what it counted. */
+  const counted: Mos = data.thresholds
+    ? { good: Number(data.thresholds.good_above) || rule.good, poor: Number(data.thresholds.poor_below) || rule.poor }
+    : rule;
+  const BANDS = bandsOf(counted);
   const kpis = (
     <Kpis
       items={[
-        { label: 'Average MOS', value: mos2(data.avg_mos), sub: `${GOOD_MOS.toFixed(1)} or more is good`, tone: data.avg_mos != null && data.avg_mos < GOOD_MOS ? 'warn' : '' },
-        { label: 'Poor calls', value: fmtP(pct(data.poor, data.measured), 1), sub: `MOS below ${POOR.toFixed(1)}` },
+        { label: 'Average MOS', value: mos2(data.avg_mos), sub: `${rule.good.toFixed(1)} or more is good`, tone: data.avg_mos != null && data.avg_mos < rule.good ? 'warn' : '' },
+        { label: 'Poor calls', value: fmtP(pct(data.poor, data.measured), 1), sub: `MOS below ${counted.poor.toFixed(1)}` },
         { label: 'Dropped calls', value: fmtN(data.dropped), sub: 'ended by the network' },
         { label: 'Calls measured', value: fmtN(data.measured) },
       ]}
@@ -155,7 +172,7 @@ const ServerQualityView = () => {
                     <td className="ab-small">{w.sipcall_id}</td>
                     <td>{w.user || 'Not recorded'}</td>
                     <td className="n">
-                      <MosPill mos={w.mos} />
+                      <MosPill mos={w.mos} rule={rule} />
                     </td>
                     <td className="n">{jit(w.jitter_ms)}</td>
                     <td>{w.has_recording ? 'Recorded' : <span className="ab-muted">Not recorded</span>}</td>
@@ -173,13 +190,16 @@ const ServerQualityView = () => {
 /* From the latest calls: every figure here is the browser's own count. */
 const SampleQualityView = () => {
   const s = useCallSample();
+  const rule = useMosRule();
   const q = useMemo(() => {
+    const POOR = rule.poor;
+    const BANDS = bandsOf(rule);
     const measured = s.rows
       .map((r) => ({ row: r, f: readQualityFigures(r) }))
       .filter((m): m is { row: any; f: ReturnType<typeof readQualityFigures> & { mos: number } } => m.f.mos != null);
     const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
     const poor = measured.filter((m) => m.f.mos < POOR);
-    const bands = BANDS.map((b) => ({ label: b.label, value: measured.filter((m) => bandForMos(m.f.mos) === b.band).length }));
+    const bands = BANDS.map((b) => ({ label: b.label, value: measured.filter((m) => bandForMos(m.f.mos, rule.good, rule.poor) === b.band).length }));
     const dirs = new Map<string, typeof measured>();
     measured.forEach((m) => {
       const d = String(m.row?.direction || '').toLowerCase();
@@ -200,7 +220,7 @@ const SampleQualityView = () => {
       })),
       worst: [...measured].sort((a, b) => a.f.mos - b.f.mos).slice(0, 10),
     };
-  }, [s.rows]);
+  }, [s.rows, rule]);
   useExportRows(
     'worst-calls',
     ['When', 'Person', 'Direction', 'MOS', 'Jitter ms', 'Packets lost %'],
@@ -220,8 +240,8 @@ const SampleQualityView = () => {
   const kpis = (
     <Kpis
       items={[
-        { label: 'Average MOS', value: mos2(q.avg), sub: `${GOOD_MOS.toFixed(1)} or more is good`, tone: q.avg != null && q.avg < GOOD_MOS ? 'warn' : '' },
-        { label: 'Poor calls', value: fmtP(pct(q.poor, q.count), 1), sub: `MOS below ${POOR.toFixed(1)}` },
+        { label: 'Average MOS', value: mos2(q.avg), sub: `${rule.good.toFixed(1)} or more is good`, tone: q.avg != null && q.avg < rule.good ? 'warn' : '' },
+        { label: 'Poor calls', value: fmtP(pct(q.poor, q.count), 1), sub: `MOS below ${rule.poor.toFixed(1)}` },
         { label: 'Calls measured', value: fmtN(q.count), sub: `of ${fmtN(s.shown)} read` },
       ]}
     />
@@ -299,7 +319,7 @@ const SampleQualityView = () => {
                   </td>
                   <td>{String(w.row?.direction || 'Not recorded')}</td>
                   <td className="n">
-                    <MosPill mos={w.f.mos} />
+                    <MosPill mos={w.f.mos} rule={rule} />
                   </td>
                   <td className="n">{jit(w.f.jitterMs)}</td>
                   <td className="n">{w.f.packetLossPct == null ? 'Not measured' : `${w.f.packetLossPct.toFixed(1)}%`}</td>

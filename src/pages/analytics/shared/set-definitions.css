@@ -1,0 +1,76 @@
+/* Analytics › Settings › Targets & settings. Built on the console tokens, so
+   light and dark follow .mcm-page / .dark .mcm-page. */
+
+.ab-page.ab-set.has-bar { padding-bottom: 0; }
+
+.ab-set-note { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); color: var(--ink-2); font-size: 13px; }
+.ab-set-note.warn { border-color: var(--warn); background: var(--warn-wash); color: var(--ink); }
+.ab-set-note .ab-btn { margin-left: auto; }
+
+.ab-set-rows { display: grid; }
+.ab-set-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 16px; padding: 11px 16px; border-top: 1px solid var(--line-2); }
+.ab-set-rows > .ab-set-row:first-child { border-top: 0; }
+.ab-set-row.changed { background: var(--accent-wash); }
+.ab-set-txt { display: grid; gap: 2px; min-width: 0; }
+.ab-set-l { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; font-size: 13.5px; color: var(--ink); }
+.ab-set-l label { cursor: pointer; color: inherit; font: inherit; margin: 0; }
+.ab-set-txt small { font-size: 12px; line-height: 1.4; color: var(--ink-3); }
+.ab-set-err { color: var(--crit); font-weight: 600; }
+.ab-set-info { display: inline-grid; place-items: center; width: 20px; height: 20px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-3); cursor: help; padding: 0; }
+.ab-set-info:hover, .ab-set-info:focus-visible { color: var(--accent-ink); background: var(--surface-3); }
+
+.ab-set-ctl { display: flex; align-items: center; gap: 8px; justify-self: end; }
+.ab-set-in { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px 0 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.ab-set-in:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-wash); }
+.ab-set-in.bad { border-color: var(--crit); }
+.ab-set-in.ro { background: var(--surface-2); }
+.ab-set-in input[type='number'], .ab-set-in input[type='number']:focus { border: 0; box-shadow: none; outline: none; padding: 0 2px; }
+.ab-set-in input { width: 64px; height: 30px; border: 0; background: transparent; color: var(--ink); font-weight: 700; font-size: 14px; text-align: right; outline: none; font-variant-numeric: tabular-nums; }
+.ab-set-in > span { font-size: 12px; color: var(--ink-3); min-width: 46px; }
+.ab-set-reset { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 8px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--ink-2); font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; min-width: 92px; }
+button.ab-set-reset:hover { border-color: var(--line); background: var(--surface-2); }
+.ab-set-reset.is-default { cursor: default; color: var(--ink-4, var(--ink-3)); font-weight: 500; justify-content: flex-start; padding-left: 25px; }
+.ab-set-bar .ab-btn[aria-disabled='true'] { opacity: .45; cursor: not-allowed; }
+.ab-set-bar .ab-btn[aria-disabled='true']:hover { border-color: var(--line); }
+.ab-set-bar .ab-btn.pri[aria-disabled='true']:hover { border-color: var(--accent); }
+.ab-set-ro { font-size: 13.5px; color: var(--ink); }
+
+.ab-set-sub { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 12px 16px 8px; border-top: 1px solid var(--line-2); }
+.ab-set-sub h4 { margin: 0; font-size: 13px; font-weight: 700; color: var(--ink); }
+.ab-set-sub small { font-size: 12px; color: var(--ink-3); }
+.ab-set-pad { padding: 10px 16px 14px; margin: 0; }
+.ab-set-q td.ab-set-qa { text-align: right; white-space: nowrap; }
+.ab-set-foot { margin: 0; padding: 8px 16px 12px; font-size: 12px; color: var(--ink-3); border-top: 1px solid var(--line-2); }
+.ab-set-cols { align-items: start; }
+
+.ab-set-how { border-top: 1px solid var(--line-2); padding: 10px 16px 12px; font-size: 13px; }
+.ab-set-how summary { cursor: pointer; font-weight: 600; color: var(--accent-ink); width: max-content; }
+.ab-set-how dl { margin: 10px 0 0; display: grid; gap: 6px; }
+.ab-set-how dl > div { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; }
+.ab-set-how dt { font-weight: 600; color: var(--ink); }
+.ab-set-how dd { margin: 0; color: var(--ink-2); }
+
+/* The save bar stays at the bottom of the scrolling page, so it is in view
+   at 1366x768 whatever is open above it. */
+.ab-set-bar { position: sticky; bottom: 0; z-index: 4; display: flex; align-items: center; gap: 10px; margin: 0 -24px; padding: 10px 24px; border-top: 1px solid var(--line); background: var(--surface); box-shadow: 0 -6px 16px rgba(15, 23, 42, .06); }
+.ab-set-bar.on { border-top-color: var(--accent-edge); }
+.ab-set-bar-t { margin-right: auto; font-size: 13px; color: var(--ink-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ab-set-bar.on .ab-set-bar-t { color: var(--ink); font-weight: 600; }
+
+.ab-set-ov { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 16px; background: rgba(8, 12, 22, .45); }
+.ab-set-dlg { width: min(420px, 100%); background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-lg); padding: 18px 20px; }
+.ab-set-dlg h2 { margin: 0 0 6px; font-family: var(--ab-shell); font-size: 16px; font-weight: 700; }
+.ab-set-dlg p { margin: 0 0 16px; font-size: 13.5px; color: var(--ink-2); }
+.ab-set-dlg-a { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+
+@media (max-width: 900px) {
+  .ab-page.ab-set.has-bar { padding-bottom: 0; }
+  .ab-set-bar { margin: 0 -16px; padding: 10px 16px; }
+}
+@media (max-width: 640px) {
+  .ab-set-row { grid-template-columns: minmax(0, 1fr); }
+  .ab-set-ctl { justify-self: start; }
+  .ab-set-bar { flex-wrap: wrap; }
+  .ab-set-bar-t { flex-basis: 100%; white-space: normal; }
+  .ab-set-how dl > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}

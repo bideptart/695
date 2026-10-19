@@ -36,8 +36,10 @@ export const readQualityFigures = (row: any): QualityFigures => ({
   qualityPct: num(row?.quality_percentage ?? row?.qualityPct),
 });
 
-export const bandForMos = (mos: number): QualityBand =>
-  mos > GOOD_MOS ? 'good' : mos >= FAIR_MOS ? 'fair' : 'poor';
+/* Analytics passes the company's own thresholds (Analytics › Settings); the
+   call badge and history use the platform defaults. */
+export const bandForMos = (mos: number, good: number = GOOD_MOS, fair: number = FAIR_MOS): QualityBand =>
+  mos > good ? 'good' : mos >= fair ? 'fair' : 'poor';
 
 export const BAND_LABEL: Record<QualityBand, string> = {
   good: 'Good',

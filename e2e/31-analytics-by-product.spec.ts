@@ -72,7 +72,7 @@ const pageIsHealthy = async (page: Page, path: string) => {
 
 const EXPECT: Record<Role, { has: string[]; hasNot: string[] }> = {
   ADMIN: {
-    has: ['Overview', 'Calls & presence', 'Call history', 'Queues', 'Monitoring', 'Voice AI calls', 'All reports', 'Definitions & targets', 'Dashboards', 'My saved views', 'People & groups', 'Usage & cost', 'Call quality', 'Digital channels', 'Outbound'],
+    has: ['Overview', 'Calls & presence', 'Call history', 'Queues', 'Monitoring', 'Voice AI calls', 'All reports', 'Targets & settings', 'Dashboards', 'My saved views', 'People & groups', 'Usage & cost', 'Call quality', 'Digital channels', 'Outbound'],
     hasNot: ['My calls', 'My day'],
   },
   MANAGER: {
@@ -85,7 +85,7 @@ const EXPECT: Record<Role, { has: string[]; hasNot: string[] }> = {
   },
   AGENT: {
     has: ['My day', 'My calls', 'My queues', 'My usage', 'Dashboards', 'My saved views'],
-    hasNot: ['Monitoring', 'Calls & presence', 'Call park log', 'Definitions & targets', 'Agents', 'Usage & cost', 'Call quality', 'Outbound'],
+    hasNot: ['Monitoring', 'Calls & presence', 'Call park log', 'Targets & settings', 'Agents', 'Usage & cost', 'Call quality', 'Outbound'],
   },
 };
 

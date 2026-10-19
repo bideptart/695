@@ -8,7 +8,7 @@ import { callHandleSeconds, callTalkSeconds, isInboundCall, isMissedCall, useCal
 import { useLiveContactCentre } from '@/hooks/use-live-contact-centre';
 import { useQueueSeries } from '@/hooks/use-queue-series';
 import { formatMoney } from '@/lib/billing-money';
-import { FAIR_MOS, GOOD_MOS, readQualityFigures } from '@/lib/call-quality';
+import { readQualityFigures } from '@/lib/call-quality';
 import { bucketLabel, type QueueSeriesResponse } from '@/lib/queue-series';
 import { buildAgentRows, AGENT_STATES, normalizePresenceStatus } from '@/pages/performance/agent-rows';
 import buildCampaignRows, { ABANDON_CAP_PERCENT, type ComplianceDayRow } from '@/pages/performance/campaign-rows';
@@ -31,7 +31,7 @@ import { HBars, LineGoal, StackBars } from '../kit/charts';
 import { Pill, SampleNote, Spark } from '../kit/ui';
 import { useMe } from '../data/phone-data';
 import { useAiCallsNow, useCaptainRangeReport, useCaptainToday } from '../data/captain-data';
-import { CAPTAIN_SOLVED_GOAL } from '../data/captain-figures';
+import { goalTone, mosTone, useAnalyticsTargets } from '../data/targets';
 import type { DashSection, WidgetSize } from '../shared/analytics-store';
 
 /**
@@ -302,6 +302,7 @@ export const useDashData = (rangeKey: string, need: (id: string) => boolean) => 
      board's range, so a board and its page share one answer. Which reports
      exist is asked of captain-api (the main API has no Captain capabilities). */
   const captainBody = { from: range.from, to: range.to, tz: range.timezone };
+  const { targets } = useAnalyticsTargets();
   const aiLiveNow = useAiCallsNow().length;
   const aiAssist = useCaptainToday(captainBody, { enabled: any('ai-today', 'ai-chats', 'ai-solved', 'ai-hand', 'ai-leads', 'ai-assist') });
   const aiKnow = useCaptainRangeReport<any>('captain-knowledge', 'knowledge', captainBody, { enabled: need('ai-gaps') });
@@ -315,6 +316,7 @@ export const useDashData = (rangeKey: string, need: (id: string) => boolean) => 
     rangeKey,
     short,
     caps,
+    targets,
     calls,
     voicemails: voicemails as number | undefined,
     quality: { server: qualityServerOn, data: qualityServer.data, pending: qualityServerOn && qualityServer.isPending, failed: qualityServer.isError },
@@ -388,8 +390,14 @@ const captainTile = (state: ReportState, what: string, ready: () => ReactNode) =
     ready()
   );
 
-const toneOf = (value: number | null | undefined, goal: number | null | undefined): Tone =>
-  value == null || goal == null ? '' : value >= goal ? 'good' : value >= goal - 8 ? 'warn' : 'crit';
+/* Near-goal band from Analytics › Settings. */
+const toneOf = (value: number | null | undefined, goal: number | null | undefined, nearPts: number): Tone => goalTone(value, goal, nearPts);
+
+/* A MOS figure's tone: good shows plain, as before. */
+const mosTileTone = (mos: number, t: { mosGood: number; mosPoor: number }): Tone => {
+  const tone = mosTone(mos, t);
+  return tone === 'good' ? '' : tone;
+};
 
 export const STATE_COLOUR: Record<string, string> = {
   'On Call': 'var(--ab-s1)',
@@ -509,8 +517,8 @@ export const WIDGETS: WidgetDef[] = [
         return (
           <Kv
             value={mos.toFixed(2)}
-            sub={`${GOOD_MOS.toFixed(1)} or more is good · ${fmtN(d.quality.data.measured)} calls`}
-            tone={mos < FAIR_MOS ? 'crit' : mos < GOOD_MOS ? 'warn' : ''}
+            sub={`${d.targets.mosGood.toFixed(1)} or more is good · ${fmtN(d.quality.data.measured)} calls`}
+            tone={mosTileTone(mos, d.targets)}
           />
         );
       }
@@ -520,8 +528,8 @@ export const WIDGETS: WidgetDef[] = [
       return (
         <Kv
           value={mos.toFixed(2)}
-          sub={`${GOOD_MOS.toFixed(1)} or more is good · ${fmtN(scores.length)} ${d.calls.isQueueBreakdownSampled ? 'of the latest ' : ''}calls`}
-          tone={mos < FAIR_MOS ? 'crit' : mos < GOOD_MOS ? 'warn' : ''}
+          sub={`${d.targets.mosGood.toFixed(1)} or more is good · ${fmtN(scores.length)} ${d.calls.isQueueBreakdownSampled ? 'of the latest ' : ''}calls`}
+          tone={mosTileTone(mos, d.targets)}
         />
       );
     },
@@ -786,7 +794,7 @@ export const WIDGETS: WidgetDef[] = [
                 ? `Goal ${sl.targetPercent}%`
                 : 'No goal set'
           }
-          tone={toneOf(sl.percent, sl.targetPercent)}
+          tone={toneOf(sl.percent, sl.targetPercent, d.targets.nearGoalPts)}
           spark={seriesOf(d).filter((b) => b.offered > 0).map((b) => b.service_level_percent)}
         />
       );
@@ -950,7 +958,7 @@ export const WIDGETS: WidgetDef[] = [
               {qs.map((q) => {
                 const sl = q.totals.service_level_percent;
                 const goal = q.target?.percent ?? null;
-                const t = toneOf(sl, goal);
+                const t = toneOf(sl, goal, d.targets.nearGoalPts);
                 return (
                   <tr key={q.queue_uuid}>
                     <td><b>{q.queue_name || names.get(q.queue_uuid) || 'Queue'}</b></td>
@@ -1063,8 +1071,8 @@ export const WIDGETS: WidgetDef[] = [
         return (
           <Kv
             value={fmtP(f.solvedPct, 0, 'No conversations')}
-            sub={`${fmtN(f.solved)} of ${fmtN(f.chats + f.calls)} chats and calls · goal ${CAPTAIN_SOLVED_GOAL}%`}
-            tone={f.solvedPct != null && f.solvedPct < CAPTAIN_SOLVED_GOAL ? 'warn' : ''}
+            sub={`${fmtN(f.solved)} of ${fmtN(f.chats + f.calls)} chats and calls · goal ${d.targets.captainSolvedGoalPct}%`}
+            tone={f.solvedPct != null && f.solvedPct < d.targets.captainSolvedGoalPct ? 'warn' : ''}
           />
         );
       }),

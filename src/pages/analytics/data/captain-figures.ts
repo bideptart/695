@@ -54,8 +54,8 @@ export interface ServerAssistants {
   handover: { chat: Reason[]; chat_ai_reasons: Reason[]; chat_ai_reasons_since: string | null; voice: Reason[] };
 }
 
-/** The goal every Captain page judges "Solved by AI" against (Assistants, Voice, Chat, Overview). */
-export const CAPTAIN_SOLVED_GOAL = 60;
+/* The goal "Solved by AI" is judged against is a company setting now:
+   useAnalyticsTargets().targets.captainSolvedGoalPct (data/targets.ts). */
 
 /** Solved without a person, chats and calls together: the AI's containment. */
 export const solvedByAi = (r: Pick<ChatFigures, 'ai_only' | 'conversations'> & Pick<CallFigures, 'calls_ai_resolved' | 'calls'>) =>

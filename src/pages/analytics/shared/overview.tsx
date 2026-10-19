@@ -13,7 +13,7 @@ import { isMonitoringCallForForwardValue } from '@/pages/monitoring/live-call-he
 import { buildAttentionItems, type AttentionItem } from '@/pages/dashboard/home/attention';
 import { fetchPhone, getCallQueueInvolvements } from '@/services/api';
 import { useQueueSeries } from '@/hooks/use-queue-series';
-import { FAIR_MOS, GOOD_MOS, readQualityFigures } from '@/lib/call-quality';
+import { readQualityFigures } from '@/lib/call-quality';
 import { callsQualityReport, resultOf, type RangeBody } from '@/services/api/analytics-api';
 import { useAnalyticsAccess } from '../access';
 import { useAnalyticsCapabilities } from '../capabilities';
@@ -23,7 +23,7 @@ import { EmptyState, Pill, PageHead, Panel, Spark } from '../kit/ui';
 import { perBucket, SECTION_TEXT } from '../dashboards/widgets';
 import { useBoards } from '../dashboards/use-boards';
 import { useAiCallsNow, useCaptainToday } from '../data/captain-data';
-import { CAPTAIN_SOLVED_GOAL } from '../data/captain-figures';
+import { goalTone, mosTone as mosToneOf, useAnalyticsTargets } from '../data/targets';
 import { useAnalyticsStore, type DashSection } from './analytics-store';
 import '../dash.css';
 
@@ -149,6 +149,12 @@ const CompanyOverview = () => {
   const caps = useAnalyticsCapabilities();
   const { user } = useUser();
   const firstPage = useFirstPage();
+  /* Goals and thresholds from Analytics › Settings. */
+  const { targets } = useAnalyticsTargets();
+  const CAPTAIN_SOLVED_GOAL = targets.captainSolvedGoalPct;
+  const GOOD_MOS = targets.mosGood;
+  const FAIR_MOS = targets.mosPoor;
+  const NEAR = targets.nearGoalPts;
 
   const phoneOn = productOn('phone') && Boolean(firstPage('phone'));
   const ccOn = productOn('cc') && levelOf(ITEM_BY_ID['cc-queues-live']) !== 'none';
@@ -247,11 +253,11 @@ const CompanyOverview = () => {
 
   const sl = live.serviceLevel;
   const slGoal = sl.targetPercent;
-  const slTone = sl.percent == null || slGoal == null ? undefined : sl.percent >= slGoal ? 'good' : sl.percent >= slGoal - 8 ? 'warn' : 'crit';
+  const slTone = goalTone(sl.percent, slGoal, NEAR) || undefined;
 
   /* Status rules. Each uses a target the company already has; where none
      exists the pill says so instead of judging. */
-  const mosTone = mos ? (mos.avg < FAIR_MOS ? 'crit' : mos.avg < GOOD_MOS ? 'warn' : 'good') : null;
+  const mosTone = mos ? mosToneOf(mos.avg, targets) : null;
   const phoneStatus: Status = !qualityOn
     ? { tone: 'mute', text: 'No goal set', rule: 'No target your role can see, so no status is given.' }
     : mosTone
@@ -270,7 +276,7 @@ const CompanyOverview = () => {
       : {
           tone: ccTone || 'good',
           text: STATUS_WORD[ccTone || 'good'],
-          rule: `Rule: service level against ${slGoal != null ? `the ${slGoal}% goal` : 'each queue’s goal'} (watch within 8 points, act now below that), plus queue alerts.`,
+          rule: `Rule: service level against ${slGoal != null ? `the ${slGoal}% goal` : 'each queue’s goal'} (watch within ${NEAR} points, act now below that), plus queue alerts.`,
         };
   const captainRule = `Rule: today’s solved by AI, chats and calls together, against the ${CAPTAIN_SOLVED_GOAL}% goal the Captain reports use. ${CAPTAIN_SOLVED_GOAL}% or more is on track, under it is watch.`;
   const captainStatus: Status =

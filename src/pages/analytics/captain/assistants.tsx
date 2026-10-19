@@ -16,14 +16,16 @@ import {
   useCaptainConversations,
   useCaptainReport,
 } from '../data/captain-data';
-import { CAPTAIN_SOLVED_GOAL, type ServerAssistants, handoverReasons, solvedByAi } from '../data/captain-figures';
+import { type ServerAssistants, handoverReasons, solvedByAi } from '../data/captain-figures';
+import { useAnalyticsTargets } from '../data/targets';
 import { Foot, count, dayRows, lengthOf, ranged, sparkOf } from './parts';
 
 export { handoverReasons, solvedByAi, type ServerAssistants } from '../data/captain-figures';
 
-const GOAL = CAPTAIN_SOLVED_GOAL;
 
 const ServerView = ({ data, range, lines }: { data: ServerAssistants; range: string; lines: any[] }) => {
+  /* The solved-by-AI goal, from Analytics › Settings. */
+  const GOAL = useAnalyticsTargets().targets.captainSolvedGoalPct;
   const t = data.totals;
   const rows = (Array.isArray(data.assistants) ? data.assistants : []).filter((r) => r.conversations || r.calls || r.leads || r.id !== 'none');
   const days = dayRows(data.by_day);

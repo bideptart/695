@@ -424,7 +424,7 @@ const QueuesActivityTab = ({
           {/* 10.4: every figure on this tab is defined once, in Reports >
               Definitions (ASA, AHT, abandon, service level). Say where. */}
           <p style={{ margin: '0 0 8px', fontSize: 12, color: 'var(--ink-3)' }}>
-            Avg wait, avg handle, abandon rate and service level are defined in Analytics › Definitions & targets.
+            Avg handle, abandon rate and service level are explained under “How figures are counted” in Analytics › Targets & settings.
           </p>
           <TableManager
             columns={memberColumns}

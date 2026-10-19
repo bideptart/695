@@ -120,7 +120,7 @@ export const ANALYTICS_ITEMS: AnalyticsItem[] = [
   { id: 'lib-all', path: `${A}/library`, label: 'All reports', icon: 'book', sub: 'Library', access: [F, S, S, O], desc: 'Every report you can open, searchable' },
   { id: 'lib-saved', path: `${A}/library/saved`, label: 'My saved views', icon: 'star', sub: 'Library', access: [O, O, O, O], desc: 'Reports saved with your filters' },
   { id: 'lib-scheduled', path: `${A}/library/scheduled`, label: 'Scheduled & exports', icon: 'send', sub: 'Library', access: [F, O, O, N], desc: 'Reports emailed on a schedule' },
-  { id: 'set-definitions', path: `${A}/settings/definitions`, label: 'Definitions & targets', icon: 'sliders', sub: 'Settings', access: [F, S, S, N], desc: 'Goals and formulas every page uses' },
+  { id: 'set-definitions', path: `${A}/settings/definitions`, label: 'Targets & settings', icon: 'sliders', sub: 'Settings', access: [F, S, S, N], desc: 'Goals and thresholds the reports judge figures against' },
 ];
 
 export const ITEM_BY_ID: Record<string, AnalyticsItem> = Object.fromEntries(
