@@ -63,6 +63,7 @@ const CampaignOffer = ({
     .join(' ')
     .trim();
   const who =
+    inboundCampaignCallOfSession(session).leadName ||
     lead.name ||
     String(session?.liveCallData?.contact_name || '').trim() ||
     merged ||
@@ -118,7 +119,10 @@ const CampaignOffer = ({
      incoming-call pop-up shows the call instead (dialpad-incoming-call-alert). */
   const isLeadCall = inbound.inbound && inbound.contactType === 'LEAD';
   const plain = inbound.inbound ? !isLeadCall : !isCampaignCallSession(session);
-  const leadRecord = useCampaignLeadContact(isLeadCall ? lead.leadId : null);
+  /* The lead's own row: on another campaign it comes as X-LeadRowUuid
+     (MCM_INBOUND_DELIVERY_V2), on this one as the campaign lead id. */
+  const leadRecord = useCampaignLeadContact(isLeadCall ? inbound.leadRowId || lead.leadId : null);
+  const leadCampaign = inbound.leadCampaignName || campaignName;
   const leadRow: any = leadRecord.lead || {};
   const leadContact: any = leadRecord.contact || {};
   const leadFacts = isLeadCall
@@ -149,7 +153,7 @@ const CampaignOffer = ({
         <div className="cx-dial-leadband">
           <span className="cx-dial-leadtag">Lead</span>
           <b>{inbound.route === 'LEAD' ? 'Calling back' : 'Calling in'}</b>
-          <span>{campaignName ? `from ${campaignName}` : 'from one of your campaigns'}</span>
+          <span>{leadCampaign ? `· lead of ${leadCampaign}` : '· a lead of one of your campaigns'}</span>
         </div>
       ) : null}
       {othersWaiting ? (

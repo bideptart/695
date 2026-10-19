@@ -129,3 +129,20 @@ test('the left column figures come from the board, on the board clock', () => {
   const empty = inboundBoardFigures(null, receivedAt);
   assert.deepEqual(empty, { waiting: 0, longestWaitSeconds: null, talking: 0, agentsFree: '' });
 });
+
+test('a lead of another campaign: which campaign and their row are read', () => {
+  const call = inboundCampaignCallOf({}, [
+    'X-CampaignInbound: 1',
+    'X-CampaignRoute: NUMBER',
+    'X-ContactType: LEAD',
+    'X-LeadCampaignUuid: 6ad0614a7e1b8fc902162b69',
+    'X-LeadCampaignName: Renewals%20Q4',
+    'X-LeadRowUuid: 6acc930f0e3b180eec6a3df0',
+    'X-LeadContactName: John%20Carter',
+  ]);
+  assert.equal(call.contactType, 'LEAD');
+  assert.equal(call.leadCampaignName, 'Renewals Q4');
+  assert.equal(call.leadRowId, '6acc930f0e3b180eec6a3df0');
+  assert.equal(call.leadName, 'John Carter');
+  assert.equal(inboundCampaignCallOf({}, ['X-CampaignInbound: 1', 'X-LeadRowUuid: nope']).leadRowId, '');
+});

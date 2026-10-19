@@ -91,9 +91,11 @@ const IncomingCallRow = ({ session, now, onAnswer, onDecline, onShow }: Incoming
   const inboundCall = inboundCampaignCallOfSession(session);
   const leadCall = inboundCall.inbound && inboundCall.contactType === 'LEAD';
   const lead = leadCall ? campaignLeadOfSession(session) : null;
-  const name = lead?.name || contactName || session.remoteName || 'Unknown caller';
+  const name = inboundCall.leadName || lead?.name || contactName || session.remoteName || 'Unknown caller';
   const number = lead?.number || contactNumber || session.remoteNumber || '';
-  const campaignName = String(session?.campaignMetaData?.response?.name || session?.liveCallData?.campaign_name || '').trim();
+  const campaignName =
+    inboundCall.leadCampaignName ||
+    String(session?.campaignMetaData?.response?.name || session?.liveCallData?.campaign_name || '').trim();
   const contextLabel = leadCall
     ? `Lead of ${campaignName || 'a campaign'}${inboundCall.route === 'LEAD' ? ' · calling back' : ''}`
     : getCallContextLabel(session);

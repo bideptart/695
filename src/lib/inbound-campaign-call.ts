@@ -39,6 +39,13 @@ export type InboundCampaignCall = {
   enteredAtMs: number | null;
   /** The campaign's dial mode as the switch named it ("INBOUND", "PROGRESSIVE"...). */
   campaignType: string;
+  /** The campaign the caller is a lead OF - this one, or another of the
+      company's (MCM_INBOUND_DELIVERY_V2: X-LeadCampaignUuid / -Name). */
+  leadCampaignId: string;
+  leadCampaignName: string;
+  /** That lead's own row (X-LeadRowUuid), for showing their record. */
+  leadRowId: string;
+  leadName: string;
 };
 
 const NONE: InboundCampaignCall = {
@@ -48,6 +55,18 @@ const NONE: InboundCampaignCall = {
   vip: false,
   enteredAtMs: null,
   campaignType: '',
+  leadCampaignId: '',
+  leadCampaignName: '',
+  leadRowId: '',
+  leadName: '',
+};
+
+const decoded = (value: string) => {
+  try {
+    return decodeURIComponent(value.replace(/\+/g, '%20')).trim();
+  } catch {
+    return value.trim();
+  }
 };
 
 /** Headers from a SIP.js-style bag, plus `Name: value` extra-header lines. */
@@ -81,6 +100,12 @@ export const inboundCampaignCallOf = (headers: HeaderBag, extraHeaders?: unknown
     /* Seconds since 1970 from the switch; anything implausible is "not said". */
     enteredAtMs: Number.isFinite(entered) && entered > 1_000_000_000 ? Math.round(entered * 1000) : null,
     campaignType: read(headers, extraHeaders, 'x-campaigntype').toUpperCase(),
+    leadCampaignId: read(headers, extraHeaders, 'x-leadcampaignuuid'),
+    leadCampaignName: decoded(read(headers, extraHeaders, 'x-leadcampaignname')),
+    leadRowId: /^[0-9a-f]{24}$/i.test(read(headers, extraHeaders, 'x-leadrowuuid'))
+      ? read(headers, extraHeaders, 'x-leadrowuuid')
+      : '',
+    leadName: decoded(read(headers, extraHeaders, 'x-leadcontactname')),
   };
 };
 
