@@ -1,35 +1,42 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Ic } from '@/components/mcm/icons';
 import { bandForMos } from '@/lib/call-quality';
-import { normalizeCallNumber } from '@/lib/call-number';
 import { callList, localCallList } from '@/services/api';
-import { getUserNameByExtension } from '@/lib/extension-utility';
-import { useUsersDirectory } from '@/hooks/use-users-directory';
-import { callTalkSeconds, callWaitSeconds, isMissedCall, isQueueCall } from '@/hooks/use-call-stats';
+import { callsListReport, resultOf, type CallsListBody } from '@/services/api/analytics-api';
 import { convertDateFormateApis } from '@/lib/utils';
 import { useAnalyticsAccess } from '../access';
+import { useAnalyticsCapabilities } from '../capabilities';
 import { useAnalyticsTargets } from '../data/targets';
 import { fmtN, mmss } from '../kit/format';
 import { useExportRows } from '../kit/head-actions';
 import { useAnalyticsRange } from '../kit/range';
 import { EmptyState, Panel, Pill } from '../kit/ui';
+import CallDetails from './call-details';
+import { DIR, Who, dirTone, fromExactRow, fromListRow, partyText, useNameOfExt, type CallView } from './calls-model';
 
 /* Analytics › Business Phone › Calls & numbers › All calls.
 
-   The calls behind the tiles, one row each, paged on the server. External calls
-   come from the call list (POST report/call-list, scoped by role on the server);
-   internal (extension to extension) calls are not in that list, they come from
-   the internal call list, which has no role scoping, so they are listed for
-   company-wide roles only. */
+   The calls behind the tiles, one row each, paged on the server, and a details
+   panel per call (call-details.tsx, addressable as ?call=<sipcall_id>).
+
+   Two sources, picked by the server's capability list:
+   - "calls-list" (server/analytics-kits/CONTRACT-calls-list.md): one exact
+     list over the same calls the summary counts, internal included, with
+     search, direction and sort done on the server. Its total is the Calls tile.
+   - otherwise today's lists: the call list (POST report/call-list) for calls
+     to and from outside numbers, and the internal call list merged in by time.
+     Both are scoped by role on the server (tenant reports kit), so internal
+     calls are listed for every role that opens this page. */
 
 export type CallChip = 'all' | 'in' | 'out' | 'missed' | 'voicemail' | 'internal';
-const CHIPS: { key: CallChip; label: string; filter?: string }[] = [
-  { key: 'all', label: 'All' },
-  { key: 'in', label: 'Incoming', filter: 'Inbound' },
-  { key: 'out', label: 'Outgoing', filter: 'Outbound' },
-  { key: 'internal', label: 'Internal' },
+type SortKey = CallsListBody['sort'];
+const CHIPS: { key: CallChip; label: string; filter?: string; total?: 'calls' | 'in' | 'out' | 'internal' }[] = [
+  { key: 'all', label: 'All', total: 'calls' },
+  { key: 'in', label: 'Incoming', filter: 'Inbound', total: 'in' },
+  { key: 'out', label: 'Outgoing', filter: 'Outbound', total: 'out' },
+  { key: 'internal', label: 'Internal', total: 'internal' },
   { key: 'missed', label: 'Missed', filter: 'Missed' },
   { key: 'voicemail', label: 'Voicemail', filter: 'Voicemail' },
 ];
@@ -46,13 +53,16 @@ const stamp = (r: any) => {
 };
 
 interface PageResult {
+  exact: boolean;
   rows: any[];
   total: number;
   /** Rows reachable by paging (less than total only when "All" merges two lists). */
   reachable: number;
-  external: number | null;
-  internal: number | null;
+  /** The exact list's totals for the range, with no chip or search: the tiles' figures. */
+  totals: { calls: number; in: number; out: number; internal: number } | null;
 }
+
+/* Today's lists ---------------------------------------------------------------- */
 
 const fetchLocal = async (range: any, desc: boolean, want: number): Promise<any[]> => {
   const out: any[] = [];
@@ -65,25 +75,17 @@ const fetchLocal = async (range: any, desc: boolean, want: number): Promise<any[
   return out.slice(0, want);
 };
 
-const loadPage = async (a: {
-  range: any;
-  chip: CallChip;
-  search: string;
-  desc: boolean;
-  page: number;
-  size: number;
-  withInternal: boolean;
-}): Promise<PageResult> => {
-  const { range, chip, search, desc, page, size, withInternal } = a;
+const loadToday = async (a: { range: any; chip: CallChip; search: string; desc: boolean; page: number; size: number }): Promise<PageResult> => {
+  const { range, chip, search, desc, page, size } = a;
   const sort = { key: 'start_stamp', desc };
   if (chip === 'internal') {
     const r = dbBody(await localCallList({ page, limit: size, sort, filter_date: range }));
     const total = Number(r.totalItems) || 0;
-    return { rows: r.rows || [], total, reachable: total, external: null, internal: total };
+    return { exact: false, rows: r.rows || [], total, reachable: total, totals: null };
   }
   const filter = CHIPS.find((c) => c.key === chip)?.filter;
   const base: any = { sort, filter_date: range, ...(search ? { search } : {}), ...(filter ? { filter: [{ key: 'direction', value: filter }] } : {}) };
-  if (chip === 'all' && withInternal && !search) {
+  if (chip === 'all' && !search) {
     const probe = dbBody(await localCallList({ page: 1, limit: 1, sort, filter_date: range }));
     const internal = Number(probe.totalItems) || 0;
     if (internal > 0) {
@@ -93,120 +95,36 @@ const loadPage = async (a: {
       const external = Number(e.totalItems) || 0;
       const merged = [...(e.rows || []), ...loc].sort((x, y) => (desc ? stamp(y) - stamp(x) : stamp(x) - stamp(y)));
       const total = external + internal;
-      return { rows: merged.slice((page - 1) * size, page * size), total, reachable: Math.min(total, MERGE_CAP), external, internal };
+      return { exact: false, rows: merged.slice((page - 1) * size, page * size), total, reachable: Math.min(total, MERGE_CAP), totals: null };
     }
   }
   const r = dbBody(await callList({ ...base, page, limit: size }));
   const total = Number(r.totalItems) || 0;
-  return { rows: r.rows || [], total, reachable: total, external: total, internal: chip === 'all' && withInternal ? 0 : null };
+  return { exact: false, rows: r.rows || [], total, reachable: total, totals: null };
 };
 
-/* What a row shows ------------------------------------------------------- */
+/* The exact list ---------------------------------------------------------------- */
 
-type Dir = 'in' | 'out' | 'internal' | 'missed' | 'voicemail' | 'blocked';
-const isLocal = (r: any) => String(r?.direction || '').toLowerCase() === 'local';
-const dirOf = (r: any): Dir => {
-  const d = String(r?.direction || '').toLowerCase();
-  if (d === 'blocked' || ['BLOCKED', 'SPAM'].includes(String(r?.status || '').toUpperCase())) return 'blocked';
-  if (Number(r?.is_voicemail) === 1 || String(r?.forward_type || '').toUpperCase() === 'VOICEMAIL') return 'voicemail';
-  if (d === 'local') return 'internal';
-  if (d === 'missed') return 'missed';
-  return d === 'outbound' ? 'out' : 'in';
-};
-const DIR: Record<Dir, { label: string; icon: 'arrow-in' | 'arrow-out' | 'miss' | 'vm' | 'merge' | 'shield' }> = {
-  in: { label: 'Incoming', icon: 'arrow-in' },
-  out: { label: 'Outgoing', icon: 'arrow-out' },
-  internal: { label: 'Internal', icon: 'merge' },
-  missed: { label: 'Missed', icon: 'miss' },
-  voicemail: { label: 'Voicemail', icon: 'vm' },
-  blocked: { label: 'Blocked', icon: 'shield' },
-};
-const dirTone = (d: Dir) => (d === 'missed' || d === 'blocked' ? 'var(--crit)' : d === 'voicemail' ? 'var(--accent-ink)' : 'var(--ink)');
-
-type Outcome = { label: string; tone: string };
-const outcomeOf = (r: any): Outcome => {
-  const d = dirOf(r);
-  const talk = callTalkSeconds(r);
-  if (d === 'blocked') return { label: 'Blocked', tone: 'mute' };
-  if (d === 'voicemail') return { label: 'Voicemail', tone: 'info' };
-  if (isQueueCall(r) && d !== 'out' && isMissedCall(r)) return { label: 'Abandoned', tone: 'warn' };
-  if (d === 'missed' || (d === 'in' && talk === 0)) return { label: 'Missed', tone: 'crit' };
-  if (talk === 0) return { label: 'Not answered', tone: 'warn' };
-  return { label: 'Answered', tone: 'good' };
-};
-
-const ROUTE_LABEL: Record<string, string> = {
-  QUEUE: 'Queue',
-  IVR: 'IVR',
-  DEPARTMENT: 'Ring group',
-  CAMPAIGN: 'Campaign',
-  CONFERENCE: 'Conference',
-  MESSAGE: 'Announcement',
-  AI: 'AI agent',
-};
-const routeOf = (r: any) => {
-  const t = String(r?.forward_type || '').toUpperCase();
-  if (!ROUTE_LABEL[t] || !r?.forward_name) return null;
-  return { type: ROUTE_LABEL[t], name: String(r.forward_name) };
-};
-
-const num = (v: unknown) => normalizeCallNumber(v);
-
-interface Party {
-  name: string;
-  number: string;
-}
-
-const useParties = () => {
-  const { users = [] } = useUsersDirectory() as any;
-  return (r: any): { from: Party; to: Party; agent: Party; did: string } => {
-    const ext = (e: unknown) => (e ? getUserNameByExtension(users, String(e), '') : '');
-    const d = dirOf(r);
-    const extension = String(r?.extension || '');
-    const agent = { name: ext(extension), number: extension };
-    const other = num(r?.display_caller_number) || num(r?.caller_id_number);
-    const contact = String(r?.contact_name || '');
-    if (isLocal(r) || d === 'internal') {
-      const f = num(r?.caller_id_number) || extension;
-      const t = num(r?.destination_number) || num(r?.display_caller_number);
-      return { from: { name: ext(f), number: f }, to: { name: ext(t), number: t }, agent, did: '' };
-    }
-    if (d === 'out') {
-      const t = num(r?.display_caller_number) || num(r?.destination_number);
-      return {
-        from: { name: agent.name, number: extension },
-        to: { name: contact, number: t },
-        agent,
-        did: num(r?.via_did) && num(r?.via_did) !== extension ? num(r?.via_did) : '',
-      };
-    }
-    const route = routeOf(r);
-    const dest = num(r?.forward_value) || num(r?.destination_number);
-    return {
-      from: { name: contact, number: other },
-      to: route ? { name: route.name, number: '' } : { name: ext(extension) || ext(dest), number: extension || dest },
-      agent: Number(r?.is_missed) === 1 || d === 'missed' || (d === 'in' && callTalkSeconds(r) === 0) ? { name: '', number: '' } : agent,
-      did: num(r?.via_did) || num(r?.destination_number),
-    };
-  };
-};
-
-const Who = ({ p }: { p: Party }) =>
-  p.name || p.number ? (
-    <div className="ab-ct-who">
-      <span title={p.name || p.number}>{p.name || p.number}</span>
-      {p.name && p.number ? <small>{p.number}</small> : null}
-    </div>
-  ) : (
-    <span className="ab-muted">Not recorded</span>
+const loadExact = async (a: { body: Record<string, any>; chip: CallChip; search: string; sort: SortKey; page: number; size: number }): Promise<PageResult> => {
+  const res: any = resultOf(
+    await callsListReport({
+      ...(a.body as any),
+      page: a.page,
+      limit: a.size,
+      sort: a.sort,
+      direction: a.chip,
+      ...(a.search ? { search: a.search } : {}),
+    }),
   );
-
-const waitCell = (r: any) => {
-  const d = dirOf(r);
-  if (d === 'out' || d === 'internal') return null;
-  /* Only the switch's own measurement: total minus talk is not a wait (see use-call-stats). */
-  if (r?.waitsec === null || r?.waitsec === undefined || r?.waitsec === '') return undefined;
-  return callWaitSeconds(r);
+  const total = Number(res?.total) || 0;
+  const t = res?.totals;
+  return {
+    exact: true,
+    rows: Array.isArray(res?.rows) ? res.rows : [],
+    total,
+    reachable: total,
+    totals: t ? { calls: Number(t.calls) || 0, in: Number(t.in) || 0, out: Number(t.out) || 0, internal: Number(t.internal) || 0 } : null,
+  };
 };
 
 /* Pager -------------------------------------------------------------------- */
@@ -226,46 +144,79 @@ const COLS_BASE = ['Time', 'Direction', 'From', 'To', 'Number', 'Route', 'Agent'
 
 const CallsTable = ({ tileCalls }: { tileCalls?: number | null }) => {
   const range = useAnalyticsRange();
+  const caps = useAnalyticsCapabilities();
+  const exact = caps.has('calls-list');
   const { reach } = useAnalyticsAccess();
   const { targets } = useAnalyticsTargets();
-  const parties = useParties();
+  const nameOfExt = useNameOfExt();
   const showCost = reach === 'company' || reach === 'location';
-  const withInternal = reach === 'company';
 
   const [chip, setChip] = useState<CallChip>('all');
   const [size, setSize] = useState(25);
   const [page, setPage] = useState(1);
-  const [desc, setDesc] = useState(true);
+  const [sort, setSort] = useState<SortKey>('time_desc');
+  const desc = sort !== 'time_asc';
   const [text, setText] = useState('');
   const [search, setSearch] = useState('');
   useEffect(() => {
     const id = window.setTimeout(() => setSearch(text.trim()), 400);
     return () => window.clearTimeout(id);
   }, [text]);
+  /* Talk-time order is the exact list's; today's lists sort by time only. */
+  useEffect(() => {
+    if (!exact && sort === 'talk_desc') setSort('time_desc');
+  }, [exact, sort]);
 
   const dates = range.value;
   const rangeKey = `${dates?.from}|${dates?.to}`;
-  useEffect(() => setPage(1), [rangeKey, chip, size, search, desc]);
+  useEffect(() => setPage(1), [rangeKey, chip, size, search, sort]);
 
   const filterDate = useMemo(() => ({ from: dates?.from, to: dates?.to, ...(dates?.timezone ? { timezone: dates.timezone } : {}) }), [dates?.from, dates?.to, dates?.timezone]);
+  const body = range.body;
   const q = useQuery({
-    queryKey: ['analyticsCallsTable', filterDate, chip, search, desc, page, size, withInternal],
-    queryFn: () => loadPage({ range: filterDate, chip, search, desc, page, size, withInternal }),
-    enabled: Boolean(dates?.from && dates?.to),
+    queryKey: ['analyticsCallsTable', exact ? 'exact' : 'today', exact ? body : filterDate, chip, search, sort, page, size],
+    queryFn: () =>
+      exact ? loadExact({ body, chip, search, sort, page, size }) : loadToday({ range: filterDate, chip, search, desc, page, size }),
+    enabled: Boolean(caps.ready && dates?.from && dates?.to),
     placeholderData: keepPreviousData,
     staleTime: 30 * 1000,
     retry: false,
   });
-  const data = q.data;
-  const rows = data?.rows || [];
+  /* A page from the other source (the capability list arrived late) is not shown. */
+  const data = q.data && q.data.exact === exact ? q.data : undefined;
+  const views = useMemo<CallView[]>(
+    () => (data?.rows || []).map((r) => (data?.exact ? fromExactRow(r, nameOfExt) : fromListRow(r, nameOfExt))),
+    [data, nameOfExt],
+  );
   const total = data?.total ?? 0;
   const last = Math.max(1, Math.ceil((data?.reachable ?? 0) / size));
   const from = total ? (page - 1) * size + 1 : 0;
-  const to = Math.min((page - 1) * size + rows.length, total);
+  const to = Math.min((page - 1) * size + views.length, total);
 
-  const mosCell = (r: any) => {
-    const m = Number(r?.mos);
-    if (r?.mos === null || r?.mos === undefined || !Number.isFinite(m) || m <= 0) return <span className="ab-muted">Not measured</span>;
+  /* The details panel: ?call=<sipcall_id>, so it survives a reload and can be shared. */
+  const [params, setParams] = useSearchParams();
+  const openId = params.get('call') || '';
+  const [picked, setPicked] = useState<CallView | null>(null);
+  const openCall = useCallback(
+    (v: CallView) => {
+      if (!v.id) return;
+      setPicked(v);
+      const p = new URLSearchParams(params);
+      p.set('call', v.id);
+      setParams(p);
+    },
+    [params, setParams],
+  );
+  const closeCall = useCallback(() => {
+    const p = new URLSearchParams(params);
+    p.delete('call');
+    setParams(p, { replace: true });
+    setPicked(null);
+  }, [params, setParams]);
+  const seed = openId ? (picked?.id === openId ? picked : views.find((v) => v.id === openId) || null) : null;
+
+  const mosCell = (m: number | null) => {
+    if (m === null) return <span className="ab-muted">Not measured</span>;
     const band = bandForMos(m, targets.mosGood, targets.mosPoor);
     return <Pill tone={band === 'good' ? 'good' : band === 'fair' ? 'warn' : 'crit'}>{m.toFixed(2)}</Pill>;
   };
@@ -275,65 +226,58 @@ const CallsTable = ({ tileCalls }: { tileCalls?: number | null }) => {
     'calls',
     head,
     data && !q.isError
-      ? rows.map((r) => {
-          const p = parties(r);
-          const route = routeOf(r);
-          const w = waitCell(r);
-          const m = Number(r?.mos);
-          return [
-            convertDateFormateApis(r?.start_stamp, 'YYYY-MM-DD HH:mm:ss'),
-            DIR[dirOf(r)].label,
-            [p.from.name, p.from.number].filter(Boolean).join(' '),
-            [p.to.name, p.to.number].filter(Boolean).join(' '),
-            p.did,
-            route ? `${route.type}: ${route.name}` : '',
-            [p.agent.name, p.agent.number].filter(Boolean).join(' '),
-            callTalkSeconds(r),
-            typeof w === 'number' ? w : '',
-            outcomeOf(r).label,
-            r?.mos && Number.isFinite(m) && m > 0 ? m : '',
-            ...(showCost ? [(Number(r?.chargeTotal) || Number(r?.charge) || 0).toFixed(2)] : []),
-          ];
-        })
+      ? views.map((v) => [
+          convertDateFormateApis(v.start, 'YYYY-MM-DD HH:mm:ss'),
+          DIR[v.dir].label,
+          partyText(v.from),
+          partyText(v.to),
+          v.did,
+          v.route ? `${v.route.type}: ${v.route.name}` : '',
+          partyText(v.agent),
+          v.talk,
+          typeof v.wait === 'number' ? v.wait : '',
+          v.outcome.label,
+          v.mos ?? '',
+          ...(showCost ? [v.charge === null ? '' : v.charge.toFixed(2)] : []),
+        ])
       : null,
   );
 
-  const mismatch = tileCalls != null && !q.isPending && chip === 'all' && !search && data && total !== tileCalls;
-  const chipsNote =
-    !withInternal && chip === 'all'
-      ? 'Internal calls are listed for company-wide roles'
-      : chip === 'all' && search
-        ? 'Search covers calls to and from outside numbers, not internal calls'
-        : null;
+  /* Today's lists are two server queries apart from the tiles' report, so their
+     totals can differ; the exact list counts the same calls as the tiles. */
+  const mismatch = !exact && tileCalls != null && !q.isPending && chip === 'all' && !search && data && total !== tileCalls;
+  const searchNote = !exact && chip === 'all' && search ? 'Search covers calls to and from outside numbers, not internal calls' : null;
+  const searchOff = !exact && chip === 'internal';
 
-  const right = (
-    <Link className="ab-small" to="/analytics/phone/history">
-      Recordings and call legs are in Call history
-    </Link>
-  );
+  const sortTime = () => setSort((s) => (s === 'time_desc' ? 'time_asc' : 'time_desc'));
+  const sortTalk = () => setSort((s) => (s === 'talk_desc' ? 'time_desc' : 'talk_desc'));
 
   return (
-    <Panel title="All calls" flush right={right}>
+    <Panel title="All calls" flush right={<span className="ab-small ab-muted">Pick a call to see its legs, route, quality and recording</span>}>
       <div className="ab-ct-tools">
         <div className="ab-chips" role="group" aria-label="Call type">
-          {CHIPS.filter((c) => c.key !== 'internal' || withInternal).map((c) => (
-            <button key={c.key} type="button" className="ab-chip" aria-pressed={chip === c.key} onClick={() => setChip(c.key)}>
-              {c.label}
-            </button>
-          ))}
+          {CHIPS.map((c) => {
+            const n = data?.totals && c.total ? data.totals[c.total] : null;
+            return (
+              <button key={c.key} type="button" className="ab-chip" aria-pressed={chip === c.key} onClick={() => setChip(c.key)}>
+                {c.label}
+                {n !== null ? <span className="ab-ct-n">{fmtN(n)}</span> : null}
+              </button>
+            );
+          })}
         </div>
-        <label className="ab-ct-search" style={chip === 'internal' ? { opacity: 0.5 } : undefined}>
+        <label className="ab-ct-search" style={searchOff ? { opacity: 0.5 } : undefined}>
           <Ic n="search" size={13} />
           <input
             aria-label="Search calls by number or name"
-            placeholder={chip === 'internal' ? 'Search is not available for internal calls' : 'Search number or name'}
+            placeholder={searchOff ? 'Search is not available for internal calls' : exact ? 'Search number, name or extension' : 'Search number or name'}
             value={text}
-            disabled={chip === 'internal'}
+            disabled={searchOff}
             onChange={(e) => setText(e.target.value)}
           />
         </label>
       </div>
-      {chipsNote ? <div className="ab-ct-note">{chipsNote}</div> : null}
+      {searchNote ? <div className="ab-ct-note">{searchNote}</div> : null}
       {mismatch ? (
         <div className="ab-ct-note">
           This list holds {fmtN(total)} calls; the Calls tile counts {fmtN(tileCalls)} from the server's call report.
@@ -345,7 +289,7 @@ const CallsTable = ({ tileCalls }: { tileCalls?: number | null }) => {
             Try again
           </button>
         </EmptyState>
-      ) : q.isPending ? (
+      ) : !data ? (
         <div className="ab-tw" aria-busy="true" aria-label="Loading calls">
           <table className="ab-table ab-ct-table">
             <tbody>
@@ -361,73 +305,95 @@ const CallsTable = ({ tileCalls }: { tileCalls?: number | null }) => {
             </tbody>
           </table>
         </div>
-      ) : rows.length === 0 ? (
+      ) : views.length === 0 ? (
         <EmptyState title="No calls match" icon="phone">
           {search || chip !== 'all' ? 'Try another call type or clear the search.' : 'No calls in this range. Pick a longer range.'}
         </EmptyState>
       ) : (
         <div className="ab-tw" style={q.isPlaceholderData ? { opacity: 0.6 } : undefined}>
-          <table className="ab-table ab-ct-table" data-testid="calls-table">
+          <table className="ab-table ab-ct-table" data-testid="calls-table" data-source={exact ? 'exact' : 'today'}>
             <thead>
               <tr>
-                <th aria-sort={desc ? 'descending' : 'ascending'}>
-                  <button type="button" onClick={() => setDesc((v) => !v)} title="Sort by time">
-                    Time {desc ? '↓' : '↑'}
+                <th aria-sort={sort === 'time_desc' ? 'descending' : sort === 'time_asc' ? 'ascending' : 'none'}>
+                  <button type="button" onClick={sortTime} title="Sort by time">
+                    Time {sort === 'time_asc' ? '↑' : sort === 'time_desc' ? '↓' : ''}
                   </button>
                 </th>
-                {head.slice(1).map((h) => (
-                  <th key={h} className={h === 'Duration' || h === 'Wait' || h === 'Cost' ? 'n' : ''}>
-                    {h}
-                  </th>
-                ))}
+                {head.slice(1).map((h) =>
+                  h === 'Duration' && exact ? (
+                    <th key={h} className="n" aria-sort={sort === 'talk_desc' ? 'descending' : 'none'}>
+                      <button type="button" onClick={sortTalk} title="Sort by talk time, longest first">
+                        Duration {sort === 'talk_desc' ? '↓' : ''}
+                      </button>
+                    </th>
+                  ) : (
+                    <th key={h} className={h === 'Duration' || h === 'Wait' || h === 'Cost' ? 'n' : ''}>
+                      {h}
+                    </th>
+                  ),
+                )}
               </tr>
             </thead>
             <tbody>
-              {rows.map((r, i) => {
-                const d = dirOf(r);
-                const p = parties(r);
-                const route = routeOf(r);
-                const o = outcomeOf(r);
-                const w = waitCell(r);
-                return (
-                  <tr key={`${r?.sipcall_id || r?.xml_cdr_uuid || r?.id || i}-${i}`}>
-                    <td>{convertDateFormateApis(r?.start_stamp, 'D MMM, HH:mm:ss')}</td>
-                    <td>
-                      <span className="ab-ct-dir" style={{ color: dirTone(d) }}>
-                        <Ic n={DIR[d].icon} size={13} />
-                        {DIR[d].label}
-                      </span>
-                    </td>
-                    <td>
-                      <Who p={p.from} />
-                    </td>
-                    <td>
-                      <Who p={p.to} />
-                    </td>
-                    <td>{p.did || <span className="ab-muted">None</span>}</td>
-                    <td>
-                      {route ? (
-                        <div className="ab-ct-who">
-                          <span title={route.name}>{route.name}</span>
-                          <small>{route.type}</small>
-                        </div>
-                      ) : (
-                        <span className="ab-muted">Direct</span>
-                      )}
-                    </td>
-                    <td>{p.agent.name || p.agent.number ? <Who p={p.agent} /> : <span className="ab-muted">Nobody</span>}</td>
-                    <td className="n">{callTalkSeconds(r) ? mmss(callTalkSeconds(r)) : <span className="ab-muted">No talk</span>}</td>
-                    <td className="n">
-                      {w === null ? <span className="ab-muted">Not applicable</span> : w === undefined ? <span className="ab-muted">Not measured</span> : mmss(w)}
-                    </td>
-                    <td>
-                      <Pill tone={o.tone}>{o.label}</Pill>
-                    </td>
-                    <td>{mosCell(r)}</td>
-                    {showCost ? <td className="n">{(Number(r?.chargeTotal) || Number(r?.charge) || 0).toFixed(2)}</td> : null}
-                  </tr>
-                );
-              })}
+              {views.map((v, i) => (
+                <tr
+                  key={`${v.id || i}-${i}`}
+                  className={`ab-ct-row${v.id && v.id === openId ? ' on' : ''}`}
+                  onClick={(e) => {
+                    if ((e.target as HTMLElement).closest('a,button')) return;
+                    openCall(v);
+                  }}
+                >
+                  <td>
+                    {v.id ? (
+                      <button
+                        type="button"
+                        className="ab-ct-open"
+                        data-call={v.id}
+                        onClick={() => openCall(v)}
+                        aria-label={`Call details, ${convertDateFormateApis(v.start, 'D MMM HH:mm:ss')}`}
+                      >
+                        {convertDateFormateApis(v.start, 'D MMM, HH:mm:ss')}
+                      </button>
+                    ) : (
+                      convertDateFormateApis(v.start, 'D MMM, HH:mm:ss')
+                    )}
+                  </td>
+                  <td>
+                    <span className="ab-ct-dir" style={{ color: dirTone(v.dir) }}>
+                      <Ic n={DIR[v.dir].icon} size={13} />
+                      {DIR[v.dir].label}
+                    </span>
+                  </td>
+                  <td>
+                    <Who p={v.from} />
+                  </td>
+                  <td>
+                    <Who p={v.to} />
+                  </td>
+                  <td>{v.did || <span className="ab-muted">None</span>}</td>
+                  <td>
+                    {v.route ? (
+                      <div className="ab-ct-who">
+                        <span title={v.route.name}>{v.route.name}</span>
+                        <small>{v.route.type}</small>
+                      </div>
+                    ) : (
+                      <span className="ab-muted">Direct</span>
+                    )}
+                  </td>
+                  <td>{v.agent.name || v.agent.number ? <Who p={v.agent} /> : <span className="ab-muted">Nobody</span>}</td>
+                  <td className="n">{v.talk ? mmss(v.talk) : <span className="ab-muted">No talk</span>}</td>
+                  <td className="n">
+                    {v.wait === null ? <span className="ab-muted">Not applicable</span> : v.wait === undefined ? <span className="ab-muted">Not measured</span> : mmss(v.wait)}
+                  </td>
+                  <td>
+                    <Pill tone={v.outcome.tone}>{v.outcome.label}</Pill>
+                  </td>
+                  <td>{mosCell(v.mos)}</td>
+                  {showCost ? <td className="n">{v.charge === null ? <span className="ab-muted">None</span> : v.charge.toFixed(2)}</td> : null}
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
@@ -438,9 +404,7 @@ const CallsTable = ({ tileCalls }: { tileCalls?: number | null }) => {
         </div>
       ) : null}
       <div className="ab-ct-pager">
-        <span data-testid="calls-range">
-          {total ? `${fmtN(from)}–${fmtN(to)} of ${fmtN(total)}` : '0 calls'}
-        </span>
+        <span data-testid="calls-range">{total ? `${fmtN(from)}–${fmtN(to)} of ${fmtN(total)}` : '0 calls'}</span>
         <label>
           Rows per page{' '}
           <select value={size} onChange={(e) => setSize(Number(e.target.value))} aria-label="Rows per page">
@@ -477,6 +441,7 @@ const CallsTable = ({ tileCalls }: { tileCalls?: number | null }) => {
           </button>
         </nav>
       </div>
+      {openId ? <CallDetails id={openId} seed={seed} showCost={showCost} onClose={closeCall} /> : null}
     </Panel>
   );
 };

@@ -22,6 +22,7 @@ import {
   getCallingRules,
   getCampaignActivtyLogs,
   getCampaignComplianceReport,
+  getDncStats,
   siteList,
 } from '@/services/api';
 import { useCampaignAccess } from '@/hooks/use-campaign-access';
@@ -53,7 +54,6 @@ import {
   PageHead,
   Prog,
   Seg,
-  Soon,
   ViewOnly,
   fmtNum,
 } from '../shared/cx';
@@ -107,7 +107,6 @@ type NumberRow = Omit<DayRow, 'campaignId' | 'campaignName' | 'dialMethod'> & { 
 const ABANDON_CAP_PERCENT = 3;
 /* Amber from here on the week table, as in the prototype (2.5 of 3). */
 const ABANDON_WARN_PERCENT = 2.5;
-const NOT_LIVE = 'Not live yet — needs the server';
 const SUM_KEYS = ['calls', 'answered', 'abandoned', 'machine', 'busy', 'noAnswer', 'callbacks', 'talkSeconds', 'answeredLive'] as const;
 
 const pct = (n: number) => `${(Number(n) || 0).toFixed(1)}%`;
@@ -305,6 +304,21 @@ const ComplianceScreen = () => {
     [weekQuery.data],
   );
 
+  /* The leads the dialler held back this week, per campaign: outside their
+     calling hours, or no consent on file (compliance/report byCampaign,
+     MCM_CAMPAIGN_TEAM_LEADS_V1). Without that update the report carries no
+     byCampaign, and the cells say the count is not kept yet. */
+  const skipsCounted = Array.isArray(weekQuery.data?.byCampaign);
+  const skipsOf = (campaignId: unknown) =>
+    (weekQuery.data?.byCampaign || []).find((row: any) => String(row?.campaignId) === String(campaignId)) || null;
+  /* The national registry's last sync, from the do-not-call stats. */
+  const dncStats = useQuery({
+    queryKey: ['getPersonalDncList', 'cx-stats'],
+    queryFn: getDncStats,
+    select: (res: any) => res?.data?.data?.result || null,
+    retry: false,
+  });
+
   /* Leads on each campaign's list that are on do-not-call. The lead states
      are all-time, not this week's - the column heading says so. Same key as
      the campaign board's own count, so it is shared, not asked twice. */
@@ -474,7 +488,14 @@ const ComplianceScreen = () => {
           rows={[
             ['Required for', 'Each campaign that switches it on'],
             ['No consent on file', 'Held, not dialled — not an attempt'],
-            ['National registry', <Soon title={NOT_LIVE}>Not synced yet</Soon>],
+            [
+              'National registry',
+              dncStats.isError
+                ? 'Not synced yet'
+                : dncStats.data?.lastRegistrySync?.finishedAt || dncStats.data?.lastRegistrySync?.startedAt
+                  ? `Synced ${new Date(dncStats.data.lastRegistrySync.finishedAt || dncStats.data.lastRegistrySync.startedAt).toLocaleDateString()} · US numbers`
+                  : 'Never synced · sync it on the Do-not-call page',
+            ],
           ]}
           action={perCampaignAction}
         />
@@ -587,11 +608,11 @@ const ComplianceScreen = () => {
                 <th>Calls</th>
                 <th>Abandoned</th>
                 <th aria-label="Against the cap" />
-                <th title="The server doesn't count these yet">Called outside hours</th>
+                <th title="Leads held back this week because it was outside their calling hours">Held — outside hours</th>
                 <th title="Leads on the campaign's list that are on do-not-call — all time, not only this week">
                   On do-not-call (all time)
                 </th>
-                <th title="The server doesn't count these yet">Held — no consent</th>
+                <th title="Leads held back this week because no consent is on file">Held — no consent</th>
               </tr>
             </thead>
             <tbody>
@@ -629,14 +650,14 @@ const ComplianceScreen = () => {
                           tone={over ? 'bad' : warn ? 'warn' : undefined}
                         />
                       </td>
-                      <td>
-                        <Soon title={NOT_LIVE}>Not counted</Soon>
+                      <td className="cx-num">
+                        {skipsCounted ? fmtNum(Number(skipsOf(r.campaignId)?.outsideHours) || 0) : <Muted>Not kept yet</Muted>}
                       </td>
                       <td className="cx-num">
                         {dncCounts[i]?.isPending ? '…' : states ? fmtNum(states.dnc) : <Muted>Not loaded</Muted>}
                       </td>
-                      <td>
-                        <Soon title={NOT_LIVE}>Not counted</Soon>
+                      <td className="cx-num">
+                        {skipsCounted ? fmtNum(Number(skipsOf(r.campaignId)?.heldNoConsent) || 0) : <Muted>Not kept yet</Muted>}
                       </td>
                     </tr>
                   );

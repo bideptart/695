@@ -1,4 +1,5 @@
 import type { DialpadSession } from '@/context/dialpad-context';
+import { addDncWithDetails } from '@/lib/dnc-add';
 import { isServerDialed } from '@/lib/campaign-dial-mode';
 import { sipContactField, automaticAvailabilityRefresh } from '@/lib/ring-contact-payload';
 import { campaignLeadOfSession, sessionPartyNumber } from '../campaign-lead-identity';
@@ -15,7 +16,6 @@ import {
 import { WRAPUP_NOTE_MAX_LENGTH, buildWrapupNotePayload } from '@/lib/wrapup-note';
 import { mayAdvanceWithoutWrapup, wrapupClockNote } from '@/lib/wrapup-presence';
 import moment from 'moment';
-import { addDncCampaign } from '@/services/api';
 import {
   Ban,
   CalendarClock,
@@ -835,7 +835,7 @@ const DialpadEndedScreen = ({
           }
           setDncProblem('');
           try {
-            await addDncCampaign(
+            await addDncWithDetails(
               {
                 name:
                   wrapupContactName && wrapupContactName !== 'This contact'
@@ -843,6 +843,8 @@ const DialpadEndedScreen = ({
                     : wrapupContactNumber,
                 phone: wrapupContactNumber,
               },
+              /* Recorded on the list as an agent's, with the agent's reason. */
+              { origin: 'agent', reason: dncReason },
               { hideToastOnError: true },
             );
             handleAlert({ text: `${wrapupContactNumber} is on do-not-call now.`, type: 'success' });

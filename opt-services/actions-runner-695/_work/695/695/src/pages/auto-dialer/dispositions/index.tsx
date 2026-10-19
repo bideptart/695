@@ -21,7 +21,7 @@ import { useCompanyFeatures } from '@/hooks/rbac';
 import { useCampaignAccess } from '@/hooks/use-campaign-access';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import { PREVIW_INITIALS, RETRY_OUTCOMES } from '../campaign/add-edit-campaign/consts';
-import { Btn, Card, CxPage, Denied, IconAction, PageHead, Soon, Tag, ViewOnly } from '../shared/cx';
+import { Btn, Card, CxPage, Denied, IconAction, PageHead, Tag, ViewOnly } from '../shared/cx';
 import DispositionModal from './add-edit-dispositions';
 import '../campaign-admin-polish.css';
 import './outcomes.css';
@@ -31,14 +31,23 @@ const UNIT_WORD: Record<string, [string, string]> = {
   hr: ['hour', 'hours'],
   day: ['day', 'days'],
 };
+/* The server returns MIN/HOUR/DAY once it keeps the rules
+   (MCM_CAMPAIGN_RULES_V1); the editor writes min/hr/day. Both read here. */
+const unitKey = (unit: unknown): string =>
+  ({ MIN: 'min', HOUR: 'hr', DAY: 'day' } as Record<string, string>)[String(unit || '').toUpperCase()] ||
+  String(unit || 'hr');
 const periodWords = (period: unknown, unit: unknown): string => {
   const n = Math.floor(Number(period));
   if (!Number.isFinite(n) || n <= 0) return '';
-  const [one, many] = UNIT_WORD[String(unit || 'hr')] || UNIT_WORD.hr;
+  const [one, many] = UNIT_WORD[unitKey(unit)] || UNIT_WORD.hr;
   return `${n} ${n === 1 ? one : many}`;
 };
 
-const NOT_TRACKED = "Not live yet — an outcome doesn't carry this on the server.";
+const COUNTS_AS: Record<string, { text: string; tone: string }> = {
+  SUCCESS: { text: 'Success', tone: 'ok' },
+  FAILURE: { text: 'Failure', tone: 'bad' },
+  NEUTRAL: { text: 'Neutral', tone: '' },
+};
 
 const Yn = ({ on, label }: { on: boolean; label: string }) =>
   on ? (
@@ -206,21 +215,13 @@ const DispositionsList = () => {
               <tr>
                 <th>Outcome</th>
                 {hasParents ? <th>Belongs to</th> : null}
-                <th className="cx-out-nah" title={NOT_TRACKED}>
-                  Counts as
-                </th>
+                <th>Counts as</th>
                 <th>Stop calling the person</th>
-                <th className="cx-out-nah" title={NOT_TRACKED}>
-                  Stop calling this number
-                </th>
-                <th className="cx-out-nah" title={NOT_TRACKED}>
-                  Right person reached
-                </th>
+                <th>Stop calling this number</th>
+                <th>Right person reached</th>
                 <th>Call again</th>
                 <th>Add to do-not-call</th>
-                <th className="cx-out-nah" title={NOT_TRACKED}>
-                  Note required
-                </th>
+                <th>Note required</th>
                 <th aria-label="Actions" />
               </tr>
             </thead>
@@ -255,17 +256,19 @@ const DispositionsList = () => {
                       {hasParents ? (
                         <td className="cx-out-small">{parent || (row?.disposition?.parent ? 'A removed outcome' : 'Top level')}</td>
                       ) : null}
-                      <td className="cx-out-na" title={NOT_TRACKED}>
-                        Not tracked
+                      <td>
+                        <Tag tone={(COUNTS_AS[String(o?.countsAs || '').toUpperCase()] || COUNTS_AS.NEUTRAL).tone as any}>
+                          {(COUNTS_AS[String(o?.countsAs || '').toUpperCase()] || COUNTS_AS.NEUTRAL).text}
+                        </Tag>
                       </td>
                       <td>
                         <Yn on={Boolean(o?.endsLead)} label="Stop calling the person" />
                       </td>
-                      <td className="cx-out-na" title={NOT_TRACKED}>
-                        Not tracked
+                      <td>
+                        <Yn on={Boolean(o?.stopNumber || o?.endsLead)} label="Stop calling this number" />
                       </td>
-                      <td className="cx-out-na" title={NOT_TRACKED}>
-                        Not tracked
+                      <td>
+                        <Yn on={Boolean(o?.rightParty)} label="Right person reached" />
                       </td>
                       <td className="cx-out-small">
                         {again.text}
@@ -274,8 +277,8 @@ const DispositionsList = () => {
                       <td>
                         <Yn on={Boolean(o?.addsToDnc)} label="Add to do-not-call" />
                       </td>
-                      <td className="cx-out-na" title={NOT_TRACKED}>
-                        Not tracked
+                      <td>
+                        <Yn on={Boolean(o?.noteRequired)} label="Note required" />
                       </td>
                       <td>
                         <div className="cx-acts">
@@ -301,10 +304,9 @@ const DispositionsList = () => {
           </table>
         </div>
         <div className="cx-foot">
-          <Soon title={NOT_TRACKED}>Not live yet</Soon>
           <span>
-            The greyed columns are drawn from the design but an outcome doesn't keep them on the server yet, so they
-            are never filled in.
+            Picking an outcome does what its row says. The rules are kept by the campaign service once its
+            update is installed; until then an outcome is saved by name only.
           </span>
           {total > rows.length ? <span>The first {rows.length} of {total} outcomes are shown.</span> : null}
         </div>

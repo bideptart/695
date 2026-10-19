@@ -17,6 +17,25 @@ campaignRoute.post("/user/context", (0, responseHelper_1.catchErrors)(campaign.c
 campaignRoute.post("/list", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(campaign.campaignList));
 campaignRoute.post("/upsert", AuthMiddleware_1.default, mcmDialTier, (0, responseHelper_1.catchErrors)(campaign.campaignUpsert));
 campaignRoute.post("/join/upsert", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(campaign.campaignJoinUpsert));
+/* MCM_CAMPAIGN_TEAM_LEADS_V1 - team changes without a re-save, lead actions, import history, DNC holds today.
+   campaign-api decides who may (its own Auth, company and role); the gateway only forwards. */
+const McmTeamLeadsApi = require("../services/CampaignApiService");
+const McmTeamLeadsResponse = require("../base/ResponseModel");
+["members/update", "members/move", "members/join-self", "lead/reset-attempts", "lead/assign", "lead/callback", "lead/call-now", "lead/campaign-state", "import/list", "dnc/prevented-today"].forEach((name) => {
+    campaignRoute.post("/" + name, AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(async (request, response) => {
+        try {
+            const apiResponse = await McmTeamLeadsApi.CampaignApiService.callCampaignApi(name, "POST", request.body, request.auth);
+            return response.status(200).json(apiResponse.data);
+        }
+        catch (error) {
+            const isApiError = error instanceof McmTeamLeadsApi.CampaignApiError;
+            return response.status(isApiError ? error.statusCode : 500).send(new McmTeamLeadsResponse.ResponseModel({
+                success: false,
+                error: { message: error && error.message ? error.message : "Unknown error occurred", service: isApiError ? error.service : undefined },
+            }));
+        }
+    }));
+});
 campaignRoute.delete("/delete", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(campaign.campaignDelete));
 campaignRoute.post("/detail", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(campaign.campaignDetail));
 campaignRoute.post("/change-state", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(campaign.changeCampaignState));
@@ -160,4 +179,23 @@ campaignRoute.post("/call-script/answers", AuthMiddleware_1.default, (0, respons
         }));
     }
 }));
+/* MCM_CAMPAIGN_RULES_V1 - do-not-call: removal log, figures, and the national-registry sync.
+   campaign-api decides who may (its own Auth, company and role); the gateway only forwards. */
+const McmRulesApi = require("../services/CampaignApiService");
+const McmRulesResponse = require("../base/ResponseModel");
+["dnc/removal-log/list", "dnc/stats", "dnc/sync-ftc"].forEach((name) => {
+    campaignRoute.post("/" + name, AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(async (request, response) => {
+        try {
+            const apiResponse = await McmRulesApi.CampaignApiService.callCampaignApi(name, "POST", request.body, request.auth);
+            return response.status(200).json(apiResponse.data);
+        }
+        catch (error) {
+            const isApiError = error instanceof McmRulesApi.CampaignApiError;
+            return response.status(isApiError ? error.statusCode : 500).send(new McmRulesResponse.ResponseModel({
+                success: false,
+                error: { message: error && error.message ? error.message : "Unknown error occurred", service: isApiError ? error.service : undefined },
+            }));
+        }
+    }));
+});
 exports.default = campaignRoute;

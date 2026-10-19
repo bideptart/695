@@ -36,6 +36,22 @@ export const callsDidsReport = (body: RangeBody) => quietPost('/api/tenant/repor
 export const callsQualityReport = (body: RangeBody) => quietPost('/api/tenant/report/calls/quality', body);
 export const callsCostReport = (body: RangeBody) => quietPost('/api/tenant/report/calls/cost', body);
 export const callsUsersReport = (body: RangeBody) => quietPost('/api/tenant/report/calls/users', body);
+
+/** One page of the exact call list (server/analytics-kits/CONTRACT-calls-list.md): the same calls the
+    summary counts, internal included, searched, sorted and paged on the server. */
+export interface CallsListBody extends RangeBody {
+  page: number;
+  limit: number;
+  sort: 'time_desc' | 'time_asc' | 'talk_desc';
+  direction: 'all' | 'in' | 'out' | 'internal' | 'missed' | 'voicemail';
+  search?: string;
+}
+export const callsListReport = (body: CallsListBody) => quietPost('/api/tenant/report/calls/list', body);
+
+/** Every leg of one call, by its sipcall_id: the route Call history expands a row with
+    (tenant-api report/history/:uuid, scope-checked; out of reach reads as "Call not found"). */
+export const callLegsById = (sipcallId: string) =>
+  quietPost(`/api/tenant/report/history/${encodeURIComponent(sipcallId)}`, { page: 1, limit: 100 });
 export const ivrFlowsReport = (body: RangeBody) => quietPost('/api/tenant/report/ivr/flows', body);
 export const meetingsReport = (body: RangeBody) => quietPost('/api/video/report/meetings', body);
 export const inboxConversationsReport = (body: RangeBody) => quietPost('/api/inbox/report/conversations', body);

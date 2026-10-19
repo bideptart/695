@@ -1105,3 +1105,48 @@
     transform: none;
   }
 }
+
+/* Smart list editor (MCM_SMART_LISTS_V1). */
+.cx-sl-field,
+.cx-sl-match {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.cx-sl-match {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.cx-sl-match .cx-inp {
+  width: auto;
+}
+.cx-sl-rules {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.cx-sl-rule {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr 1.4fr auto;
+  gap: 8px;
+  align-items: center;
+}
+.cx-sl-rule .cx-inp {
+  margin: 0;
+  min-width: 0;
+}
+.cx-sl-err {
+  color: var(--cx-bad, #d32f2f);
+  font-size: 12.5px;
+  margin: 10px 0 0;
+}
+@media (max-width: 640px) {
+  .cx-sl-rule {
+    grid-template-columns: 1fr 1fr;
+  }
+}

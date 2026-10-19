@@ -1154,6 +1154,20 @@ export const upsertCallQueue = (data: any) => {
 };
 
 // CAMPAIGN
+export const campaignTemplateList = (data?: object) =>
+  apiClient({
+    method: routes.CAMPAIGN_TEMPLATE_LIST.METHOD,
+    url: routes.CAMPAIGN_TEMPLATE_LIST.URL,
+    data: { page: 1, limit: 100, filters: [], sort: { key: 'createdAt', desc: true }, ...(data || {}) },
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
+
+export const campaignTemplateDetail = (data: { campaignId: string }) =>
+  apiClient({ method: routes.CAMPAIGN_TEMPLATE_DETAIL.METHOD, url: routes.CAMPAIGN_TEMPLATE_DETAIL.URL, data });
+
+export const campaignTemplateUpsert = (data: object) =>
+  apiClient({ method: routes.CAMPAIGN_TEMPLATE_UPSERT.METHOD, url: routes.CAMPAIGN_TEMPLATE_UPSERT.URL, data });
+
 export const campaignList = (data?: object) => {
   return apiClient({
     method: routes.CAMPAIGN_LIST.METHOD,
@@ -1363,6 +1377,30 @@ export const updateLeadGroup = (data: {
     data,
   });
 };
+
+export const saveSmartList = (data: { groupName: string; groupId?: string; filterCriteria: unknown }) =>
+  apiClient({
+    method: routes.CREATE_LEAD_GROUP.METHOD,
+    url: routes.CREATE_LEAD_GROUP.URL,
+    data: { ...data, type: 'LEAD', groupMode: 'SMART' },
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
+
+export const previewSmartList = (data: { filterCriteria: unknown }) =>
+  apiClient({
+    method: routes.SMART_LIST_PREVIEW.METHOD,
+    url: routes.SMART_LIST_PREVIEW.URL,
+    data: { ...data, type: 'LEAD' },
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
+
+export const refreshSmartList = (data: { groupId: string }) =>
+  apiClient({
+    method: routes.SMART_LIST_REFRESH.METHOD,
+    url: routes.SMART_LIST_REFRESH.URL,
+    data,
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
 
 export const deleteLeadGroup = (data: { groupId: string; type?: 'CONTACT' | 'LEAD' }) => {
   return apiClient({
@@ -2734,12 +2772,13 @@ export const getDispositions = (data: any) => {
   });
 };
 
-export const upsertDispositions = (data: any) => {
+export const upsertDispositions = (data: any, options?: QuietOption) => {
   return apiClient({
     method: routes.DISPOSITION_UPSERT.METHOD,
     url: routes.DISPOSITION_UPSERT.URL,
     data,
-  });
+    ...(options?.hideToastOnError ? { hideToastOnError: true } : {}),
+  } as CustomAxiosRequestConfig);
 };
 export const deleteReposition = (data: any) => {
   return apiClient({
@@ -4249,6 +4288,35 @@ export const getDncCampaign = (data?: object) => {
     data,
   });
 };
+
+/* Team changes, lead actions, import history and compliance counters
+   (MCM_CAMPAIGN_TEAM_LEADS_V1). Quiet: each screen says what went wrong. */
+const teamLeadsCall = (route: { METHOD: string; URL: string }) => (data: object) =>
+  apiClient({ method: route.METHOD, url: route.URL, data, hideToastOnError: true } as CustomAxiosRequestConfig);
+export const updateCampaignMembers = teamLeadsCall(routes.CAMPAIGN_MEMBERS_UPDATE);
+export const moveCampaignMember = teamLeadsCall(routes.CAMPAIGN_MEMBERS_MOVE);
+export const joinCampaignTeam = teamLeadsCall(routes.CAMPAIGN_MEMBERS_JOIN_SELF);
+export const resetLeadAttempts = teamLeadsCall(routes.LEAD_RESET_ATTEMPTS);
+export const assignLeads = teamLeadsCall(routes.LEAD_ASSIGN);
+export const bookLeadCallback = teamLeadsCall(routes.LEAD_CALLBACK);
+export const callLeadNow = teamLeadsCall(routes.LEAD_CALL_NOW);
+export const getLeadCampaignState = teamLeadsCall(routes.LEAD_CAMPAIGN_STATE);
+export const getImportList = teamLeadsCall(routes.LEAD_IMPORT_LIST);
+export const getDncPreventedToday = teamLeadsCall(routes.DNC_PREVENTED_TODAY);
+
+export const getDncStats = () =>
+  apiClient({ method: routes.DNC_STATS.METHOD, url: routes.DNC_STATS.URL, data: {}, hideToastOnError: true } as CustomAxiosRequestConfig);
+
+export const getDncRemovalLog = (data?: object) =>
+  apiClient({
+    method: routes.DNC_REMOVAL_LOG.METHOD,
+    url: routes.DNC_REMOVAL_LOG.URL,
+    data: { page: 1, limit: 20, ...(data || {}) },
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
+
+export const syncDncRegistry = (data?: object) =>
+  apiClient({ method: routes.DNC_SYNC_REGISTRY.METHOD, url: routes.DNC_SYNC_REGISTRY.URL, data: data || {} });
 
 export const deleteDncCampaign = (data?: object) => {
   return apiClient({

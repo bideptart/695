@@ -1,20 +1,21 @@
 import { useEffect, useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { moveCampaignMember, updateCampaignMembers } from '@/services/api';
+import { handleAlert } from '@/lib/utils';
+import { TEAM_LEADS_UPDATE, serverRefusal } from '@/lib/server-reply';
 import { Check, Clock, Move, Power, Volume2 } from 'lucide-react';
 import { campaignState, dialModeOf } from '@/lib/campaign-role';
-import { Btn, KV, Modal, Notice, Soon, StatePill, Tag, initials } from '../shared/cx';
+import { Btn, KV, Modal, Notice, StatePill, Tag, initials } from '../shared/cx';
 import { DIAL_METHOD_LABEL } from './campaign-ui';
 import './campaigns-cx.css';
 
 /**
  * Move a person to another campaign - the owner's prototype `moveModal`.
  *
- * NOT LIVE. The server has no "move this person" request, and doing it from
- * the browser would mean re-saving two whole campaigns through the wizard's
- * upsert (every setting of each, rebuilt from the form mappers) just to change
- * one member list - and the server rebuilds a campaign's lead assignments on
- * save. A broken team edit costs more than a labelled button, so the dialog is
- * drawn in full, the choice works, and the confirm stays off with the reason.
- * Team changes are made today with Edit on each campaign.
+ * campaign-api members/move (MCM_CAMPAIGN_TEAM_LEADS_V1) changes only the two
+ * teams: the person's queue seat moves, their held leads go back to the team,
+ * a call they are on is left alone, and nobody else's leads are reshuffled -
+ * which a whole-campaign save would do. "Take them off" is members/update.
  */
 
 export type MovePerson = {
@@ -27,7 +28,6 @@ export type MovePerson = {
   onCall: boolean;
 };
 
-const MOVE_NOT_LIVE = 'Not live yet — needs the server';
 
 const memberKeys = (raw: unknown): Set<string> => {
   let parsed: any = raw;
@@ -56,7 +56,33 @@ const MoveAgentModal = ({
   onClose: () => void;
 }) => {
   const [pick, setPick] = useState<string | null>(null);
+  const queryClient: any = useQueryClient();
   useEffect(() => setPick(null), [person?.key]);
+  const move = useMutation({
+    mutationFn: async (target: string) => {
+      const fromCampaignId = String(from?._id || '');
+      const user_uuid = String(person?.key || '');
+      return target === 'off'
+        ? updateCampaignMembers({ campaignId: fromCampaignId, remove: [user_uuid] })
+        : moveCampaignMember({ fromCampaignId, toCampaignId: target, user_uuid });
+    },
+    onSuccess: (_res: any, target: string) => {
+      const to = (Array.isArray(campaigns) ? campaigns : []).find((c) => String(c?._id) === target);
+      handleAlert({
+        text:
+          target === 'off'
+            ? `${person?.name} is off ${from?.name || 'the campaign'}. Their finished work and callbacks stay.`
+            : `${person?.name} moved to ${to?.name || 'the campaign'}.`,
+        type: 'success',
+      });
+      queryClient.invalidateQueries({ queryKey: ['campaignDetail'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['campaignListForKpis'] });
+      queryClient.invalidateQueries({ queryKey: ['getRunningCampaignsList'] });
+      onClose();
+    },
+    onError: (error: any) =>
+      handleAlert({ text: serverRefusal(error, 'Could not move them.', TEAM_LEADS_UPDATE), type: 'error' }),
+  });
   if (!person) return null;
 
   const fromId = String(from?._id || '');
@@ -80,11 +106,15 @@ const MoveAgentModal = ({
       width={560}
       foot={
         <>
-          <Soon title={MOVE_NOT_LIVE}>Not live yet</Soon>
           <span style={{ flex: 1 }} />
           <Btn onClick={onClose}>Cancel</Btn>
-          <Btn tone="primary" icon={Check} reason={MOVE_NOT_LIVE}>
-            Move {first}
+          <Btn
+            tone="primary"
+            icon={Check}
+            reason={!pick ? 'Pick where they should go.' : move.isPending ? 'Moving…' : ''}
+            onClick={() => pick && move.mutate(pick)}
+          >
+            {move.isPending ? 'Moving…' : `Move ${first}`}
           </Btn>
         </>
       }
@@ -98,7 +128,7 @@ const MoveAgentModal = ({
       </div>
       {person.onCall ? (
         <Notice icon={Clock} tone="warn" style={{ marginBottom: 12 }}>
-          <b>They are on a call right now.</b> Their call is not touched by anything here.
+          <b>They are on a call right now.</b> The call is left alone and finishes as normal.
         </Notice>
       ) : null}
       <KV
@@ -165,8 +195,8 @@ const MoveAgentModal = ({
       </button>
 
       <Notice style={{ marginTop: 6 }}>
-        <b>Not live yet.</b> Moving someone needs the server, which can&rsquo;t do it today. To
-        change a team now, use Edit on each campaign.
+        Moving someone does not touch the work they have already done. Leads they were holding go back to
+        the team, and their callbacks on the old campaign go to its team.
       </Notice>
     </Modal>
   );

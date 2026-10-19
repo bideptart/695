@@ -37,10 +37,18 @@ const readOpen = (): Partial<Record<ProductKey, boolean>> => {
 
 type Badge = { n: number; tone: '' | 'w' | 'l' };
 
+/* A link matches only its own address when another menu item's address extends
+   it (/analytics/library vs /analytics/library/saved), so a parent page is not
+   lit while one of its siblings is open. Detail pages that are not menu items
+   (a queue's own page) still light their list page. */
+const EXACT = new Set(
+  ANALYTICS_ITEMS.filter((a) => ANALYTICS_ITEMS.some((b) => b !== a && b.path.startsWith(`${a.path}/`))).map((a) => a.path),
+);
+
 const SideLink = ({ item, own, badge }: { item: AnalyticsItem; own: boolean; badge?: Badge }) => (
   <NavLink
     to={item.path}
-    end={item.path === '/analytics'}
+    end={item.path === '/analytics' || EXACT.has(item.path)}
     className={({ isActive }) => `ab-link${isActive ? ' on' : ''}`}
   >
     <Ic n={item.icon} size={16} />

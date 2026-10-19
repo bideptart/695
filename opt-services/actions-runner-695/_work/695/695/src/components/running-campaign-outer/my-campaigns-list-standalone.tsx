@@ -50,6 +50,7 @@ import QueueMemberModal from '@/pages/auto-dialer/campaign/modal/new-queue-membe
 import CampaignLeaveDialog from './campaign-leave-dialog';
 import CampaignJoinModeDialog from './campaign-join-mode-dialog';
 import { chooseInboundMode } from '@/hooks/use-campaign-inbound-mode';
+import { TEAM_LEADS_UPDATE, serverRefusal } from '@/lib/server-reply';
 import { ParkedCallsList, UpdatesFeed, useMyCampaignFigures, useParkedCalls } from './workspace-extras';
 import { decideRingClaim } from '@/lib/ring-claim';
 import { useUser } from '@/hooks/use-user';
@@ -81,6 +82,7 @@ import {
   campaignList as fetchCompanyCampaigns,
   getCallQueueInvolvements,
   getWorkableCampaigns,
+  joinCampaignTeam,
   makeCallQueueAvailable,
 } from '@/services/api';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -1654,6 +1656,28 @@ const MyCampaignListStandalone = () => {
     );
   }, [companyCampaigns, isAgent, userDetailsPayload.user_uuid, workableCampaignIds]);
   const OVERSEE_SHOWN = 12;
+  /* "Take calls here": a supervisor puts themselves on a running campaign's
+     team (campaign-api members/join-self, MCM_CAMPAIGN_TEAM_LEADS_V1). The
+     campaign then appears above with its Join button. */
+  const [takingCallsId, setTakingCallsId] = useState<string | null>(null);
+  const takeCallsHere = async (row: any) => {
+    const id = String(row?._id || '');
+    if (!id || takingCallsId) return;
+    setTakingCallsId(id);
+    try {
+      await joinCampaignTeam({ campaignId: id });
+      handleAlert({
+        text: `You're on the ${row?.name || 'campaign'} team now. Press Join on it to start taking its calls.`,
+        type: 'success',
+      });
+      queryClient.invalidateQueries({ queryKey: ['getRunningCampaignsList'] });
+      queryClient.invalidateQueries({ queryKey: ['assignedCampaignsNotRunning'] });
+    } catch (error: any) {
+      handleAlert({ text: serverRefusal(error, 'Could not add you to the team.', TEAM_LEADS_UPDATE), type: 'error' });
+    } finally {
+      setTakingCallsId(null);
+    }
+  };
   const overseeShown = overseeRows.slice(0, OVERSEE_SHOWN);
   const overseeAnalytics = useQueries({
     queries: overseeShown.map((row: any) => ({
@@ -2255,7 +2279,14 @@ const MyCampaignListStandalone = () => {
                       <Btn
                         tone="primary"
                         icon={Users}
-                        reason="Not live yet — ask to be added to the team. Joining a team from here needs the server."
+                        reason={
+                          !(access.isOwner || access.isSupervisor)
+                            ? 'Ask a supervisor to add you to the team.'
+                            : takingCallsId === id
+                              ? 'Adding you…'
+                              : ''
+                        }
+                        onClick={() => takeCallsHere(row)}
                       >
                         Take calls here
                       </Btn>

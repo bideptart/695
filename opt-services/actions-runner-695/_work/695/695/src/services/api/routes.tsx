@@ -680,6 +680,20 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/campaign/list',
   },
+  /* Campaign templates (a collection of their own in campaign-api; same body
+     as a campaign). Listed for their creator and their team members. */
+  CAMPAIGN_TEMPLATE_LIST: {
+    METHOD: 'POST',
+    URL: '/api/campaign/template/campaign/list',
+  },
+  CAMPAIGN_TEMPLATE_DETAIL: {
+    METHOD: 'POST',
+    URL: '/api/campaign/template/campaign/detail',
+  },
+  CAMPAIGN_TEMPLATE_UPSERT: {
+    METHOD: 'POST',
+    URL: '/api/campaign/template/campaign/upsert',
+  },
   DROPDOWN_LIST: {
     METHOD: 'POST',
     URL: '/api/campaign/dropdown/list',
@@ -760,6 +774,9 @@ export const routes = {
     // URL: '/api/campaign/group/update',
     URL: '/api/contact/group/upsert',
   },
+  /* Smart lists (contact-api MCM_SMART_LISTS_V1); 404 until installed. */
+  SMART_LIST_PREVIEW: { METHOD: 'POST', URL: '/api/contact/group/smart/preview' },
+  SMART_LIST_REFRESH: { METHOD: 'POST', URL: '/api/contact/group/smart/refresh' },
   DELETE_LEAD_GROUP: {
     METHOD: 'POST',
     // URL: '/api/campaign/group/delete',
@@ -805,6 +822,23 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/campaign/dnc/list',
   },
+  /* MCM_CAMPAIGN_TEAM_LEADS_V1 (server/services-104/apply-campaign-team-leads.sh):
+     404 until that update is installed. */
+  CAMPAIGN_MEMBERS_UPDATE: { METHOD: 'POST', URL: '/api/campaign/members/update' },
+  CAMPAIGN_MEMBERS_MOVE: { METHOD: 'POST', URL: '/api/campaign/members/move' },
+  CAMPAIGN_MEMBERS_JOIN_SELF: { METHOD: 'POST', URL: '/api/campaign/members/join-self' },
+  LEAD_RESET_ATTEMPTS: { METHOD: 'POST', URL: '/api/campaign/lead/reset-attempts' },
+  LEAD_ASSIGN: { METHOD: 'POST', URL: '/api/campaign/lead/assign' },
+  LEAD_CALLBACK: { METHOD: 'POST', URL: '/api/campaign/lead/callback' },
+  LEAD_CALL_NOW: { METHOD: 'POST', URL: '/api/campaign/lead/call-now' },
+  LEAD_CAMPAIGN_STATE: { METHOD: 'POST', URL: '/api/campaign/lead/campaign-state' },
+  LEAD_IMPORT_LIST: { METHOD: 'POST', URL: '/api/campaign/import/list' },
+  DNC_PREVENTED_TODAY: { METHOD: 'POST', URL: '/api/campaign/dnc/prevented-today' },
+  /* MCM_CAMPAIGN_RULES_V1 (server/services-104/apply-campaign-rules.sh):
+     404 until that update is installed. */
+  DNC_STATS: { METHOD: 'POST', URL: '/api/campaign/dnc/stats' },
+  DNC_REMOVAL_LOG: { METHOD: 'POST', URL: '/api/campaign/dnc/removal-log/list' },
+  DNC_SYNC_REGISTRY: { METHOD: 'POST', URL: '/api/campaign/dnc/sync-ftc' },
   DNC_CAMPAIGN_LIST_DELETE: {
     METHOD: 'DELETE',
     URL: '/api/campaign/dnc/remove',

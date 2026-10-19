@@ -1,4 +1,5 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { refreshSmartListsOf } from '@/lib/smart-list-rules';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -39,6 +40,7 @@ import {
   forceWrapCampaignAgent,
   getCampaignDetail,
   playPauseCampaign,
+  refreshSmartList,
   resetCampaignResults,
 } from '@/services/api';
 import { capitalizeFirstLetter, handleAlert } from '@/lib/utils';
@@ -173,8 +175,6 @@ const INBOUND_RUN =
 /* The dialler's board names the customer's leg of a call, not the agent's.
    Whisper and join speak on the leg they are given, so on this board they
    would speak to the customer. Off until the board reports the agent's leg. */
-const WHISPER_NOT_LIVE = "Not live yet — needs the agent's side of the call from the server.";
-const JOIN_NOT_LIVE = "Not live yet — needs the agent's side of the call from the server.";
 
 const RETRY_UNIT_WORDS: Record<string, string> = {
   [RETRY_PERIOD_TYPE.MIN]: 'min',
@@ -323,7 +323,14 @@ const CampaignRecord = () => {
   });
 
   const { mutate: mutateStatus, isPending: isTogglingStatus } = useMutation({
-    mutationFn: playPauseCampaign,
+    /* Starting: the campaign's smart lists are brought up to date first
+       (src/lib/smart-list-rules.ts). */
+    mutationFn: async (payload: any) => {
+      if (payload?.campaignStatus === 'PROCESSING') {
+        await refreshSmartListsOf(campaign?.groupId, refreshSmartList);
+      }
+      return playPauseCampaign(payload);
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['campaignDetail', resolvedCampaignId] });
       queryClient.invalidateQueries({ queryKey: ['getCampaignListForPreview'] });
@@ -934,9 +941,10 @@ const CampaignRecord = () => {
   /* ── watching a call ────────────────────────────────────────────────────
      Listen goes through the call manager (lib/monitoring-actions), the same
      request the Monitoring pages make: the supervisor's own phone rings and
-     hears the call. The dialler's board carries the customer's leg only, so
-     listening is safe; whisper and join would speak on that leg - to the
-     customer - so they stay off until the board reports the agent's side. */
+     hears the call. Whisper and Join act on the AGENT's leg: the board names
+     the agent's extension, and the call manager finds their side from it
+     (MCM_MONITOR_RESTORE_V1, 19 Oct 2026) - so a whisper reaches the agent
+     only, never the customer. */
   const canMonitor = access.can('monitor');
   /* The monitoring actions are read as one group (the switch the back
      office lists, `monitoring_features.action`) and Listen picked from it by
@@ -953,6 +961,34 @@ const CampaignRecord = () => {
           : call?.status !== 'talking'
             ? 'You can listen once the agent is talking.'
             : '';
+  const whisperAllowed = Boolean(monitoringActions.wishper ?? monitoringActions.whisper);
+  const joinAllowed = Boolean(monitoringActions.barge);
+  const speakReason = (call: any, allowed: boolean, what: string) =>
+    listenReason(call) ||
+    (!allowed
+      ? `Your role does not allow you to ${what} on calls.`
+      : !call?.agentExtension
+        ? 'The live report does not say which agent is on this call yet.'
+        : '');
+  const startSpeaking = (call: any, code: '*86' | '*88') =>
+    requestMonitorSession(
+      socketEventsManager,
+      code,
+      call?.callUuid,
+      (ok, error) =>
+        handleAlert(
+          ok
+            ? {
+                text:
+                  code === '*86'
+                    ? 'Your phone will ring — answer it to whisper. Only the agent hears you.'
+                    : 'Your phone will ring — answer it to join. Everyone on the call hears you.',
+                type: 'info',
+              }
+            : { text: error || 'Could not connect you to the call.', type: 'error' },
+        ),
+      { agentExtension: call?.agentExtension },
+    );
   const startListen = (call: any) =>
     requestMonitorSession(socketEventsManager, '*87', call?.callUuid, (ok, error) =>
       handleAlert(
@@ -1387,7 +1423,12 @@ const CampaignRecord = () => {
                                 reason={listenReason(call)}
                                 onClick={() => startListen(call)}
                               />
-                              <IconAction icon={MessageCircle} label="Whisper" reason={WHISPER_NOT_LIVE} />
+                              <IconAction
+                                icon={MessageCircle}
+                                label="Whisper"
+                                reason={speakReason(call, whisperAllowed, 'whisper')}
+                                onClick={() => startSpeaking(call, '*86')}
+                              />
                             </>
                           ) : null}
                           {/* A wrap-up holding an agent may be ended by a supervisor
@@ -1469,10 +1510,20 @@ const CampaignRecord = () => {
                         <Btn small icon={Ear} reason={listenReason(call)} onClick={() => startListen(call)}>
                           Listen
                         </Btn>
-                        <Btn small icon={MessageCircle} reason={WHISPER_NOT_LIVE}>
+                        <Btn
+                          small
+                          icon={MessageCircle}
+                          reason={speakReason(call, whisperAllowed, 'whisper')}
+                          onClick={() => startSpeaking(call, '*86')}
+                        >
                           Whisper
                         </Btn>
-                        <Btn small icon={Users} reason={JOIN_NOT_LIVE}>
+                        <Btn
+                          small
+                          icon={Users}
+                          reason={speakReason(call, joinAllowed, 'join')}
+                          onClick={() => startSpeaking(call, '*88')}
+                        >
                           Join
                         </Btn>
                       </div>

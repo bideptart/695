@@ -10,7 +10,18 @@ import { yupResolver } from '@hookform/resolvers/yup';
 import { CAMPAIGN_SCEHAM } from './schema';
 import { CAMPAIGN_TYPE_LIST, DIALER_TYPE, PREVIW_INITIALS, leadEditLock } from './consts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { allNumbersList, createCampaign, getCallScript, getCampaignDetail, playPauseCampaign } from '@/services/api';
+import {
+  allNumbersList,
+  campaignList as campaignListRequest,
+  campaignTemplateDetail,
+  campaignTemplateList,
+  campaignTemplateUpsert,
+  createCampaign,
+  getCallScript,
+  getCampaignDetail,
+  playPauseCampaign,
+} from '@/services/api';
+import { campaignCopySource, type CampaignStartFrom } from '@/lib/campaign-copy';
 import { useNavigate } from 'react-router-dom';
 import { handleAlert } from '@/lib/utils';
 import { useGetGroupList, useGetPlans, useGetSite } from '@/hooks/common';
@@ -104,13 +115,17 @@ const DialModeOption = ({ option, context }: any) => {
   );
 };
 
-const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
+const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign, copyFrom = null, onStartFrom }) => {
   const [activeTab, setActiveTab] = useState<string>(
     CAMPAIGN_UPSERT_TAB_CONSTANT.BASIC_INFORMATION,
   );
   const { user } = useUser();
   const { user_info } = user || {};
   const isEditMode = Boolean(selectedCampaign?._id);
+  /* A new campaign opened on a copy of a campaign or on a saved template
+     (src/lib/campaign-copy.ts). The wizard is remounted for each choice. */
+  const startFrom: CampaignStartFrom | null = !isEditMode && copyFrom?.id ? copyFrom : null;
+  const isCopy = Boolean(startFrom);
   const queryClient: any = useQueryClient();
   const navigate = useNavigate();
   const { data: dataSiteList = [] } = useGetSite();
@@ -154,7 +169,43 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
     enabled: isEditMode,
     refetchOnWindowFocus: false,
   });
-  const campaignData = campaignDetail || selectedCampaign;
+  /* What "Start from" can offer, and the names already taken (a copy needs a
+     free one: names are unique in a company). */
+  const { data: companyCampaignRows = [] } = useQuery({
+    queryKey: ['campaignStartFromList'],
+    queryFn: () => campaignListRequest({ page: 1, limit: 500, filters: [], sort: { key: 'createdAt', desc: true } }),
+    select: (data: any) => (data?.data?.data?.result?.rows || []) as any[],
+    enabled: !isEditMode,
+    staleTime: 60 * 1000,
+  });
+  const { data: templateRows = [] } = useQuery({
+    queryKey: ['campaignTemplateList'],
+    queryFn: () => campaignTemplateList(),
+    select: (data: any) => (data?.data?.data?.result?.rows || []) as any[],
+    enabled: !isEditMode,
+    staleTime: 60 * 1000,
+  });
+  const { data: copyDetail, isLoading: isLoadingCopy } = useQuery({
+    queryKey: ['campaignStartFrom', startFrom?.kind, startFrom?.id],
+    queryFn: () =>
+      startFrom?.kind === 'template'
+        ? campaignTemplateDetail({ campaignId: String(startFrom?.id) })
+        : getCampaignDetail({ campaignId: String(startFrom?.id) }),
+    select: (data: any) => data?.data?.data?.result,
+    enabled: isCopy,
+    refetchOnWindowFocus: false,
+  });
+  const copySource = useMemo(
+    () =>
+      isCopy && copyDetail
+        ? campaignCopySource(copyDetail, {
+            kind: startFrom?.kind,
+            takenNames: companyCampaignRows.map((row: any) => row?.name),
+          })
+        : null,
+    [isCopy, copyDetail, startFrom?.kind, companyCampaignRows],
+  );
+  const campaignData = isEditMode ? campaignDetail || selectedCampaign : isCopy ? copySource : selectedCampaign;
   const { campaignStatus = 'NEW' } = campaignData || {};
 
   const { data: inventoryNumberList = [], isLoading: isLoadingInventoryNumber } = useQuery({
@@ -480,6 +531,38 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
     ],
   );
 
+  /* Save the form as a template for the next campaign (campaign-api keeps
+     templates in a collection of their own, with the same body). The same
+     checks run first, so a template always opens on a campaign that saves. */
+  const { mutate: mutateSaveTemplate, isPending: isSavingTemplate } = useMutation({
+    mutationFn: campaignTemplateUpsert,
+    onSuccess: () => {
+      handleAlert({ text: 'Saved as a template. Pick it in "Start from" on your next campaign.', type: 'success' });
+      queryClient.invalidateQueries({ queryKey: ['campaignTemplateList'] });
+    },
+  });
+  const onSaveTemplate = async () => {
+    const failure = await findFirstInvalidTab(TABS_ORDER);
+    if (failure) {
+      setActiveTab(failure.tab);
+      notifyValidationErrors(failure.message);
+      return;
+    }
+    const payload: any = buildCampaignUpsertPayload({
+      formValues: getValues(),
+      dialMethod,
+      campaignStatus: 'NEW',
+      selectedCampaignId: undefined,
+      fallbackDomain: user?.sip_credentials?.domain || '',
+      inventoryNumberList,
+      existingSettings: campaignData?.settings || null,
+      existingDialMethod: undefined,
+    });
+    /* A template never routes a number: that is done when a campaign is made. */
+    if (payload?.settings?.inbound) payload.settings.inbound = { route_number: false };
+    mutateSaveTemplate(payload);
+  };
+
   const onSubmit = async () => {
     /* The Review step's schema is empty, so pressing the last button used to
        validate nothing at all: a wrap-up time edited on the Calling rules step
@@ -506,7 +589,7 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
     mutateAddCampaign(payload);
   };
   useEffect(() => {
-    if (scriptList?.length > 0 && campaignData?._id) {
+    if (scriptList?.length > 0 && (campaignData?._id || (isCopy && campaignData?.script))) {
       const scriptLabel = scriptList?.find((item: any) => item._id === campaignData?.script)?.name;
       setValue('script', { label: scriptLabel || '', value: campaignData?.script || '' });
     }
@@ -524,7 +607,8 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
   const savedDialMethod = knownDialMode(campaignData?.dialMethod);
   useEffect(() => {
     setIsFormInitialized(false);
-    const opening = openingDialMethod({ isEditMode, campaignDialMethod: savedDialMethod });
+    /* A copy opens on its source's dialler, as an edit does. */
+    const opening = openingDialMethod({ isEditMode: isEditMode || isCopy, campaignDialMethod: savedDialMethod });
     setDialMethod(opening || undefined);
   }, [selectedCampaign?._id, isEditMode, savedDialMethod]);
 
@@ -562,6 +646,13 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
         setValue(key as any, (prefilledValues as any)[key]);
       });
       setValue('settings.display_number.masking.type', prefilledValues.maskingType);
+      /* A copy starts from today: its source's dates are not carried over. */
+      if (isCopy) {
+        const dates = defaultCampaignDates(readBrowserZone());
+        if (!getValues('startDate')) setValue('startDate', dates.startDate);
+        if (!getValues('endDate')) setValue('endDate', dates.endDate);
+        if (savedDialMethod) setValue('dialMethod', savedDialMethod);
+      }
       setIsFormInitialized(true);
     }
   }, [
@@ -574,6 +665,9 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
     dataSiteList,
     setValue,
     isEditMode,
+    isCopy,
+    getValues,
+    savedDialMethod,
   ]);
 
   /* The company's timer defaults (Company › Campaign timers). A NEW campaign
@@ -592,12 +686,13 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
        is seeded once per company value, so an admin's own edits are not
        overwritten by a refetch of the same numbers. */
     const writes = planCampaignTimerSeed({
-      isEditMode,
+      /* A copy keeps its source's timers, as an edit keeps its own. */
+      isEditMode: isEditMode || isCopy,
       isFormInitialized,
       companyTimers,
-      current: isEditMode ? getValues('dialerSetting') || {} : null,
+      current: isEditMode || isCopy ? getValues('dialerSetting') || {} : null,
     });
-    if (!isEditMode) {
+    if (!isEditMode && !isCopy) {
       const seedKey = JSON.stringify(writes);
       if (timersSeededRef.current === seedKey) return;
       timersSeededRef.current = seedKey;
@@ -605,7 +700,7 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
     for (const [key, value] of Object.entries(writes)) {
       setValue(`dialerSetting.${key}` as any, value, { shouldValidate: false });
     }
-  }, [companyTimersFetched, companyTimers, isEditMode, isFormInitialized, setValue, getValues]);
+  }, [companyTimersFetched, companyTimers, isEditMode, isCopy, isFormInitialized, setValue, getValues]);
 
   useEffect(() => {
     const subscription = watch((value) => {
@@ -673,18 +768,50 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
                 : ''}
             </p>
             {!isEditMode ? (
-              /* The prototype's "Start from". Templates and copies need the
-                 server (there is no template or copy request yet), so only
-                 Blank is real; the control says so rather than pretend. */
-              <label
-                className="mcm-cw-startfrom"
-                title="Not live yet — starting from a template or a copy needs the server"
-              >
+              /* The prototype's "Start from": blank, a saved template, or a
+                 copy of one of the company's campaigns. Choosing reopens the
+                 wizard on that source (src/lib/campaign-copy.ts). */
+              <label className="mcm-cw-startfrom">
                 <span>Start from</span>
-                <select disabled aria-label="Start from" defaultValue="blank">
+                <select
+                  aria-label="Start from"
+                  value={startFrom ? `${startFrom.kind}:${startFrom.id}` : 'blank'}
+                  disabled={isLoadingCopy}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    if (value === 'blank') {
+                      onStartFrom?.(null);
+                      return;
+                    }
+                    const [kind, id] = value.split(':');
+                    const row =
+                      kind === 'template'
+                        ? templateRows.find((item: any) => String(item?._id) === id)
+                        : companyCampaignRows.find((item: any) => String(item?._id) === id);
+                    onStartFrom?.({ kind: kind as CampaignStartFrom['kind'], id, name: String(row?.name || '') });
+                  }}
+                >
                   <option value="blank">Blank</option>
+                  {templateRows.length ? (
+                    <optgroup label="Templates">
+                      {templateRows.map((row: any) => (
+                        <option key={String(row?._id)} value={`template:${row?._id}`}>
+                          {`Template · ${row?.name || 'Untitled'}`}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ) : null}
+                  {companyCampaignRows.length ? (
+                    <optgroup label="Copy of a campaign">
+                      {companyCampaignRows.map((row: any) => (
+                        <option key={String(row?._id)} value={`campaign:${row?._id}`}>
+                          {`Copy of ${row?.name || 'Untitled'}`}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ) : null}
                 </select>
-                <em>Not live yet</em>
+                {isLoadingCopy ? <em>Opening…</em> : null}
               </label>
             ) : null}
           </div>
@@ -782,6 +909,17 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign }) => {
                       Next
                     </Button>
                   )}
+                  {activeTab === LAST_TAB && !isEditMode ? (
+                    <Button
+                      className="mcm-cw-btn"
+                      variant={'outline'}
+                      type="button"
+                      disabled={isSavingTemplate || isPendingAddCampaign}
+                      onClick={onSaveTemplate}
+                    >
+                      {isSavingTemplate ? 'Saving…' : 'Save as template'}
+                    </Button>
+                  ) : null}
                   {activeTab === LAST_TAB && (
                     <Button
                       className="mcm-cw-btn mcm-cw-btn--save"

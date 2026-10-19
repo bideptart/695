@@ -33,6 +33,16 @@ contactRoute.post("/group/upsert", AuthMiddleware_1.default, (0, PermissionGuard
 contactRoute.post("/group/list", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(groupList));
 contactRoute.post("/group/contact-lead/list", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(groupContactLeadList));
 contactRoute.post("/group/delete", AuthMiddleware_1.default, (0, PermissionGuard_1.RequirePermission)(`${CONTACTS}.delete`, shadow), (0, responseHelper_1.catchErrors)(groupDelete));
+/* MCM_SMART_LISTS_V1: smart lists - preview a rule (read only) and refresh a list's members; contact-api owns both. */
+contactRoute.post("/group/smart/preview", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)((request, response) => __awaiter(void 0, void 0, void 0, function* () {
+    const apiResponse = yield ContactApiService_1.ContactApiService.callContactApi("contact/group/smart/preview", "POST", request.body, request.auth);
+    return response.status((apiResponse === null || apiResponse === void 0 ? void 0 : apiResponse.status) || 200).json(apiResponse.data);
+})));
+contactRoute.post("/group/smart/refresh", AuthMiddleware_1.default, (0, PermissionGuard_1.RequirePermission)(`${CONTACTS}.edit`, shadow), (0, responseHelper_1.catchErrors)((request, response) => __awaiter(void 0, void 0, void 0, function* () {
+    const apiResponse = yield ContactApiService_1.ContactApiService.callContactApi("contact/group/smart/refresh", "POST", request.body, request.auth);
+    return response.status((apiResponse === null || apiResponse === void 0 ? void 0 : apiResponse.status) || 200).json(apiResponse.data);
+})));
+/* /MCM_SMART_LISTS_V1 */
 contactRoute.post("/list", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(contactList));
 contactRoute.post("/bulk/upsert", AuthMiddleware_1.default, (0, PermissionGuard_1.RequirePermission)(`${CONTACTS}.add`, shadow), (0, responseHelper_1.catchErrors)(bulkUpsert));
 contactRoute.post("/upsert", AuthMiddleware_1.default, (req, res, next) => { var _a; return (0, PermissionGuard_1.RequirePermission)(((_a = req === null || req === void 0 ? void 0 : req.body) === null || _a === void 0 ? void 0 : _a.uuid) ? `${CONTACTS}.edit` : `${CONTACTS}.add`, shadow)(req, res, next); }, (0, responseHelper_1.catchErrors)(upsert));

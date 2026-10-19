@@ -8,12 +8,15 @@
    the delete confirmations are the same components, re-hosted. What the
    server does not do yet is drawn and marked "Not live yet".
    ============================================================ */
+import { TEAM_LEADS_UPDATE, serverRefusal } from '@/lib/server-reply';
+import SmartListModal from './smart-list-modal';
+import { isSmartList } from '@/lib/smart-list-rules';
 import { FC, type ReactNode, useMemo, useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { Download, ListPlus, PencilLine, Upload, UserPlus } from 'lucide-react';
 import { handleAlert } from '@/lib/utils';
-import { deleteContact, deleteLeadGroup } from '@/services/api';
+import { deleteContact, deleteLeadGroup, getImportList } from '@/services/api';
 import AlertConfirm from '@/components/custom/alert-confirm.tsx';
 import SideDrawer from '@/components/custom/side-drawer.tsx';
 import { useGetExtensions, useGetGroupList } from '@/hooks/common';
@@ -30,7 +33,6 @@ import {
   PageHead,
   SearchBox,
   Seg,
-  Soon,
   ViewOnly,
   fmtNum,
 } from '@/pages/auto-dialer/shared/cx';
@@ -42,7 +44,7 @@ import CreateContactNew from '../new-contact/create-new-contact.tsx';
 import LeadsLists from './leads-lists';
 import PeopleTable, { type PeopleGates } from './people-table';
 import PersonDrawer from './person-drawer';
-import { NOT_LIVE, useLeadCount, useListUse } from './lead-people';
+import { useLeadCount, useListUse } from './lead-people';
 import '@/components/mcm/mcm-page.css';
 import './leads.css';
 
@@ -110,6 +112,10 @@ const LeadsScreen: FC = () => {
   const [upload, setUpload] = useState<{ open: boolean; id?: string; name?: string }>({ open: false });
   const [exportFor, setExportFor] = useState<{ open: boolean; id?: string }>({ open: false });
   const [listEditor, setListEditor] = useState<{ open: boolean; group: any }>({ open: false, group: null });
+  /* Smart lists open their own editor (the rule), never the people picker. */
+  const [smartEditor, setSmartEditor] = useState<{ open: boolean; group: any }>({ open: false, group: null });
+  const editList = (group: any) =>
+    isSmartList(group) ? setSmartEditor({ open: true, group }) : setListEditor({ open: true, group });
   const [deleteList, setDeleteList] = useState<string>('');
   const [personForm, setPersonForm] = useState<{ open: boolean; contact: any }>({ open: false, contact: null });
   const [deletePerson, setDeletePerson] = useState<any>(null);
@@ -177,7 +183,7 @@ const LeadsScreen: FC = () => {
         onUpload={() => setUpload({ open: true, id: listId, name: openName })}
         onDownload={() => setExportFor({ open: true, id: listId })}
         onAddOne={() => setPersonForm({ open: true, contact: null })}
-        onEditList={() => setListEditor({ open: true, group: openList })}
+        onEditList={() => editList(openList)}
         onOpenPerson={setPerson}
         onEditPerson={(p) => setPersonForm({ open: true, contact: p })}
         onDeletePerson={setDeletePerson}
@@ -197,7 +203,7 @@ const LeadsScreen: FC = () => {
             desc="Everyone your campaigns may call. A list is built once and can feed several campaigns. Do-not-call numbers and duplicates are checked on upload and again before every call."
             actions={
               <>
-                <Btn icon={ListPlus} reason={addReason || NOT_LIVE}>
+                <Btn icon={ListPlus} reason={addReason} onClick={() => setSmartEditor({ open: true, group: null })}>
                   New smart list
                 </Btn>
                 <Btn icon={PencilLine} reason={addReason} onClick={() => setListEditor({ open: true, group: null })}>
@@ -238,7 +244,7 @@ const LeadsScreen: FC = () => {
               onOpen={(l) => goList(String(l?._id))}
               onUpload={(l) => setUpload({ open: true, id: String(l?._id), name: l?.groupName || l?.name })}
               onDownload={(l) => setExportFor({ open: true, id: String(l?._id) })}
-              onEdit={(l) => setListEditor({ open: true, group: l })}
+              onEdit={(l) => editList(l)}
               onDelete={(l) => setDeleteList(String(l?._id))}
             />
           ) : null}
@@ -324,6 +330,11 @@ const LeadsScreen: FC = () => {
           setOpen: () => setDeleteList(''),
         }}
       />
+      <SmartListModal
+        open={smartEditor.open}
+        group={smartEditor.group}
+        onClose={() => setSmartEditor({ open: false, group: null })}
+      />
       {listEditor.open && (
         <CreateNewLeadGroup
           group={listEditor.group}
@@ -351,41 +362,77 @@ const LeadsScreen: FC = () => {
   );
 };
 
-/* The prototype's Imports tab: one row per upload. The server keeps no record
-   of past uploads (each one answers in the dialog and is gone), so the table is
-   drawn with its columns and says so, rather than inventing rows. */
-const ImportsTable = () => (
-  <Card
-    foot={<span>Each upload answers in its own dialog when it finishes. A kept record of past uploads needs the server.</span>}
-  >
-    <div className="cx-tblwrap">
-      <table className="cx-tbl cx-lead-imports">
-        <thead>
-          <tr>
-            <th>File</th>
-            <th>Into</th>
-            <th>Added</th>
-            <th>Duplicates kept once</th>
-            <th>Do-not-call</th>
-            <th>Couldn't read</th>
-            <th>By</th>
-            <th>When</th>
-          </tr>
-        </thead>
-        <tbody />
-      </table>
-      <div className="cx-lead-impempty">
-        <b className="cx-lead-emptyh">
-          No uploads are recorded yet <Soon />
-        </b>
-        <span className="cx-lead-quiet">
-          When this is live, every upload lists here with how many were added, kept once as duplicates, put on
-          do-not-call, and the rows that could not be read, ready to download and fix.
-        </span>
+/* The prototype's Imports tab: one row per upload, as campaign-api's import
+   log keeps them (import/list, MCM_CAMPAIGN_TEAM_LEADS_V1): uploads made here
+   (contacts) and into a campaign's leads. A 404 means that update is not
+   installed yet, and the table says so. */
+const ImportsTable = () => {
+  const imports = useQuery({
+    queryKey: ['leadImportList'],
+    queryFn: () => getImportList({ page: 1, limit: 50 }),
+    select: (res: any) => (res?.data?.data?.result?.rows || []) as any[],
+    retry: false,
+  });
+  const rows = imports.data || [];
+  const when = (value: unknown) => {
+    const d = new Date(String(value || ''));
+    return Number.isNaN(d.getTime()) ? 'Not recorded' : d.toLocaleString();
+  };
+  return (
+    <Card foot={<span>Every upload is listed here once it has been read, newest first.</span>}>
+      <div className="cx-tblwrap">
+        <table className="cx-tbl cx-lead-imports">
+          <thead>
+            <tr>
+              <th>File</th>
+              <th>Into</th>
+              <th>Added</th>
+              <th>Duplicates kept once</th>
+              <th>Do-not-call</th>
+              <th>Couldn't read</th>
+              <th>By</th>
+              <th>When</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row: any) => (
+              <tr key={row?.id || row?._id}>
+                <td>
+                  <b>{row?.fileName || 'Unnamed file'}</b>
+                  {row?.status && row.status !== 'done' ? (
+                    <span className="cx-lead-quiet"> · {String(row.status).toLowerCase()}</span>
+                  ) : null}
+                </td>
+                <td className="cx-lead-small">
+                  {(Array.isArray(row?.lists) ? row.lists : []).map((l: any) => l?.name).filter(Boolean).join(', ') ||
+                    (row?.source === 'campaign-leads' ? 'A campaign' : 'No list')}
+                </td>
+                <td className="mono">{fmtNum(Number(row?.added) || 0)}</td>
+                <td className="mono">{fmtNum(Number(row?.duplicates) || 0)}</td>
+                <td className="mono">{fmtNum(Number(row?.dnc) || 0)}</td>
+                <td className="mono">{fmtNum(Number(row?.unreadable) || 0)}</td>
+                <td className="cx-lead-small">{row?.by?.name || 'Not recorded'}</td>
+                <td className="cx-lead-small">{when(row?.at || row?.startedAt)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!rows.length ? (
+          <div className="cx-lead-impempty">
+            <b className="cx-lead-emptyh">
+              {imports.isLoading ? 'Loading uploads…' : imports.isError ? 'Uploads are not listed yet' : 'No uploads yet'}
+            </b>
+            <span className="cx-lead-quiet">
+              {imports.isError
+                ? serverRefusal(imports.error, 'The upload history could not be read.', TEAM_LEADS_UPDATE)
+                : 'Every upload lists here with how many were added, kept once as duplicates, put on do-not-call, and the rows that could not be read.'}
+            </span>
+          </div>
+        ) : null}
       </div>
-    </div>
-  </Card>
-);
+    </Card>
+  );
+};
 
 /* scrListDetail: one list, its figures, its people. */
 const ListDetail = ({

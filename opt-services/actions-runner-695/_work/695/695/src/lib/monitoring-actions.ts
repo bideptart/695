@@ -72,13 +72,18 @@ export const requestMonitorSession = (
   code: string,
   callId: unknown,
   onResult?: (ok: boolean, error?: string) => void,
+  /* Whisper (*86), barge (*88) and intercept (*89) act on the AGENT's leg.
+     The campaign board knows the customer's leg; naming the agent lets the
+     call manager find the right side (MCM_MONITOR_RESTORE_V1). */
+  options: { agentExtension?: unknown } = {},
 ) => {
   const call_uuid = normalizeMonitorDialValue(callId);
+  const agent_extension = normalizeMonitorDialValue(options.agentExtension);
   if (!call_uuid || typeof socketEventsManager?.emit !== 'function') {
     onResult?.(false, 'Monitoring is not available right now.');
     return;
   }
-  socketEventsManager.emit('call-monitor', { data: { code, call_uuid } }, (resp: any) => {
+  socketEventsManager.emit('call-monitor', { data: { code, call_uuid, ...(agent_extension ? { agent_extension } : {}) } }, (resp: any) => {
     onResult?.(Boolean(resp?.ok), resp?.error);
   });
 };

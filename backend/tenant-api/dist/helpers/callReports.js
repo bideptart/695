@@ -35,6 +35,12 @@
  * MCM_TENANT_REPORTS_V2 (19 Oct 2026): report/calls/list, the paged list of
  * exactly the calls summary counts (same CTE, same scope, same grouping), one
  * row per call. See `list` below and CONTRACT-calls-list.md.
+ *
+ * MCM_TENANT_REPORTS_V3 (19 Oct 2026): outgoing rows name the person called.
+ * On an outgoing CDR contact_name is either the caller's own name (the switch
+ * stamps the dialler) or the party called (a campaign lead, a contact). It is
+ * now to.name when it is not the caller's own name; from.name is only ever the
+ * calling person's. Nothing else changes; the other reports are untouched.
  */
 var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
@@ -711,6 +717,8 @@ const searchLegSql = (sequelize, text, directory) => {
     return `(${parts.join(" OR ")})`;
 };
 const iso = (v) => (v ? moment_timezone_1.default.utc(v).toISOString() : null);
+/* MCM_TENANT_REPORTS_V3: names compared case- and space-insensitively. */
+const sameName = (a, b) => String(a || "").trim().replace(/\s+/g, " ").toLowerCase() === String(b || "").trim().replace(/\s+/g, " ").toLowerCase();
 const nz = (v) => { const s = String(v !== null && v !== void 0 ? v : "").trim(); return s || null; };
 const callList = async (tenantDbName, request, authUser) => {
     const body = request || {};
@@ -766,9 +774,17 @@ const callList = async (tenantDbName, request, authUser) => {
             else if (r.dir === "out") {
                 const via = numberOf(r.caller_id_number);
                 did = via.info ? via.info.number : via.d.length >= 7 ? showNumber(via.d) : null;
-                from = { number: nz(r.caller_id_number), name: (agentP && agentP.name) || nz(r.contact_name), extension: nz(r.extension) };
+                /*MCM_TENANT_REPORTS_V3 contact_name names the party called unless it is the caller's own
+                  name; the caller is the person on the extension (a web phone's "1000_web" is person 1000).
+                  When the caller is no known person, contact_name cannot be told apart and names nobody. */
+                const callerP = agentP || person(String(r.extension || "").replace(/_[A-Za-z]+$/, ""));
+                const callerName = (callerP && callerP.name) || null;
+                const contact = nz(r.contact_name);
+                const calledName = contact && callerName && !sameName(contact, callerName) ? contact : null;
+                from = { number: nz(r.caller_id_number), name: callerName, extension: nz(r.extension) };
                 const callee = person(r.destination_number);
-                to = { number: nz(r.destination_number), name: callee ? callee.name || null : null, extension: callee ? callee.extension : null };
+                const calleeName = callee && callee.name && !(callerName && sameName(callee.name, callerName)) ? callee.name : null;
+                to = { number: nz(r.destination_number), name: calledName || calleeName, extension: callee ? callee.extension : null };
             }
             else {
                 const callee = person(r.destination_number);
