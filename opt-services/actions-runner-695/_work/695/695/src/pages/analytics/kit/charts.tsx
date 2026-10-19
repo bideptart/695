@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { fmtN } from './format';
 import { Legend } from './ui';
 
@@ -39,20 +39,40 @@ const niceMax = (v: number) => {
   return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p;
 };
 
-/** Width of the box the chart sits in, kept current as the page resizes. */
-const useWidth = (ref: RefObject<HTMLDivElement | null>) => {
-  const [w, setW] = useState(0);
+/**
+ * Set by a box that sizes its charts itself (a dashboard tile a person can
+ * resize): the chart then fills the height left under its legend instead of
+ * its own fixed height, and may be narrower than a report page allows.
+ */
+export const ChartFit = createContext(false);
+
+/** Size of the box the chart sits in, kept current as the page or its tile resizes. */
+const useBox = (ref: RefObject<HTMLDivElement | null>, fit: boolean) => {
+  const [box, setBox] = useState({ w: 0, h: 0 });
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const read = () => setW(Math.max(240, Math.floor(el.clientWidth)));
+    const read = () =>
+      setBox((prev) => {
+        const w = Math.max(fit ? 160 : 240, Math.floor(el.clientWidth));
+        const h = fit ? Math.floor(el.clientHeight) : 0;
+        return prev.w === w && prev.h === h ? prev : { w, h };
+      });
     read();
     if (typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(read);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [ref]);
-  return w;
+  }, [ref, fit]);
+  return box;
+};
+
+/** The chart's width, and its height: its own, or the room its tile leaves when it fits a tile. */
+const useChartSize = (ref: RefObject<HTMLDivElement | null>, height: number) => {
+  const fit = useContext(ChartFit);
+  const box = useBox(ref, fit);
+  const h = fit && box.h > 0 ? Math.max(100, box.h) : height;
+  return { W: box.w, h, fit, hostStyle: fit ? undefined : { height } };
 };
 
 /** One hover tooltip per chart, placed beside the pointer inside the chart box. */
@@ -123,9 +143,8 @@ export const StackBars = ({
   grouped?: boolean;
 }) => {
   const host = useRef<HTMLDivElement>(null);
-  const W = useWidth(host);
+  const { W, h, fit, hostStyle } = useChartSize(host, height);
   const { on, node } = useTip(host);
-  const h = height;
   const iw = W - L - R;
   const ih = h - T - B;
   const n = Math.max(1, data.length);
@@ -184,7 +203,7 @@ export const StackBars = ({
   return (
     <div className="ab-chart">
       <Legend items={keys.map((k, i) => ({ label: k.label, color: SERIES[i] }))} />
-      <div className="ab-chart-host" ref={host} style={{ height: h }}>
+      <div className={`ab-chart-host${fit ? ' fit' : ''}`} ref={host} style={hostStyle}>
         {W ? (
           <svg className="ab-svg" width={W} height={h} viewBox={`0 0 ${W} ${h}`} role="img" aria-label={grouped ? 'Grouped bar chart' : 'Stacked bar chart'}>
             <Grid W={W} h={h} ticks={ticks} yFmt={format} />
@@ -240,9 +259,8 @@ export const LineGoal = ({
   more?: SeriesKey[];
 }) => {
   const host = useRef<HTMLDivElement>(null);
-  const W = useWidth(host);
+  const { W, h, fit, hostStyle } = useChartSize(host, height);
   const { on, node } = useTip(host);
-  const h = height;
   const iw = W - L - R;
   const ih = h - T - B;
   const n = data.length;
@@ -273,7 +291,7 @@ export const LineGoal = ({
           ...(goal != null ? [{ label: 'Goal', color: '', dashed: true }] : []),
         ]}
       />
-      <div className="ab-chart-host" ref={host} style={{ height: h }}>
+      <div className={`ab-chart-host${fit ? ' fit' : ''}`} ref={host} style={hostStyle}>
         {W ? (
           <svg className="ab-svg" width={W} height={h} viewBox={`0 0 ${W} ${h}`} role="img" aria-label="Line chart">
             <Grid W={W} h={h} ticks={ticks} yFmt={(v) => format(Math.round(v))} />

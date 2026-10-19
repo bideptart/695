@@ -49,7 +49,6 @@ import { safeJSONParse } from '@/components/activity-list/constants';
 import QueueMemberModal from '@/pages/auto-dialer/campaign/modal/new-queue-member-modal';
 import CampaignLeaveDialog from './campaign-leave-dialog';
 import CampaignJoinModeDialog from './campaign-join-mode-dialog';
-import InboundCallsToggle from './inbound-calls-toggle';
 import { chooseInboundMode } from '@/hooks/use-campaign-inbound-mode';
 import { TEAM_LEADS_UPDATE, serverRefusal } from '@/lib/server-reply';
 import { ParkedCallsList, UpdatesFeed, useMyCampaignFigures, useParkedCalls } from './workspace-extras';
@@ -220,7 +219,9 @@ const OFF_DUTY_REASON = 'Go on duty first — you can only be on a campaign whil
 const runningSentence = (mode: DialMode, duty: DutyNow): string => {
   if (duty === 'break' || duty === 'off') return 'Running — go on duty to get its calls.';
   if (mode === 'Preview') return 'You see each person before the call and decide.';
-  if (mode === 'Inbound') return 'Callers to its number are offered to you when you are free.';
+  /* Join is "take its calls", Leave is "stop" (owner, 19 Oct 2026): one
+     control for the person; the campaign's own Pause is the supervisor's. */
+  if (mode === 'Inbound') return 'Join to take its calls; Leave to stop them. Callers are offered to you when you are free.';
   return 'Calls connect to you automatically when someone answers.';
 };
 
@@ -1889,13 +1890,7 @@ const MyCampaignListStandalone = () => {
             <small className="ok">Joined automatically — you are on duty</small>
           ) : null}
         </div>
-        {/* Inbound: the person's own on/off for this campaign's calls, as a
-            queue has in Assigned Queues (owner, 19 Oct 2026). */}
-        {mode === 'Inbound' ? (
-          <div className="cx-ws-ibseat">
-            <InboundCallsToggle campaign={campaign} />
-          </div>
-        ) : null}
+
         {myFiguresRow(id, analytics, analytics ? 'ready' : busy || !analyticsTried[id] ? 'loading' : 'none', {
           busy,
           onClick: () => refreshCampaignAnalytics(id),

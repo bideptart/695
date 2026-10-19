@@ -12,7 +12,7 @@ import { useExportRows } from '../kit/head-actions';
 import { StackBars } from '../kit/charts';
 import { fmtN } from '../kit/format';
 import { useAnalyticsRange } from '../kit/range';
-import { EmptyState, FilterBar, Kpis, PageHead, Panel, Pill } from '../kit/ui';
+import { EmptyState, FilterBar, Kpis, PageHead, Panel, Pill, SkelBlock } from '../kit/ui';
 
 /* What the outbound campaigns achieved in the chosen range: how much they
    dialled, how much connected and whether any went over the abandon cap.
@@ -105,7 +105,7 @@ const CcOutboundPage = () => {
       {isError ? (
         <EmptyState title="Could not load campaign results">Try again in a moment.</EmptyState>
       ) : isLoading ? (
-        <div className="ab-empty-note">Loading…</div>
+        <SkelBlock />
       ) : (
         <>
           <Kpis

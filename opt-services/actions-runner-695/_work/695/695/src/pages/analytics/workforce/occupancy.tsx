@@ -3,7 +3,7 @@ import { datesBetween, occupancyTotals, type SummaryRowLike } from '@/lib/workfo
 import { Donut, HBars, LineGoal } from '../kit/charts';
 import { hhmm } from '../kit/format';
 import { useExportRows } from '../kit/head-actions';
-import { Delta, EmptyState, FilterBar, Kpis, PageHead, Panel, Who } from '../kit/ui';
+import { Delta, EmptyState, FilterBar, Kpis, PageHead, Panel, SkelBlock, Who } from '../kit/ui';
 import { useAnalyticsAccess } from '../access';
 import { useAnalyticsTargets } from '../data/targets';
 import { useAdherenceRange } from './adherence';
@@ -176,7 +176,7 @@ const OccupancyPage = () => {
       ) : (
         <Panel title="Agents" right={<span className="ab-muted ab-small">Over 92% for long stretches is a burn-out risk; far below the target means more people than calls</span>} flush>
           {summary.isPending ? (
-            <EmptyState title="Loading" icon="clock" />
+            <SkelBlock table rows={4} />
           ) : !people.length ? (
             <EmptyState title="Nobody was signed in to the queues in this range" icon="users" />
           ) : (

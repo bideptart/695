@@ -1,9 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { Ic } from '@/components/mcm/icons';
 import { LIVE_CALLS_REFRESH_MS, useLiveCallsRefresh } from '@/hooks/use-live-calls-refresh';
 import { useSocketEvents } from '@/hooks/use-socket-events';
-import { getMonitorDepartmentList, getUserList } from '@/services/api';
 import {
   getMonitoringLiveCalls,
   isActiveMonitoringCall,
@@ -11,9 +9,10 @@ import {
 } from '@/pages/monitoring/live-call-helpers';
 import { useAnalyticsAccess } from '../access';
 import { useExportRows } from '../kit/head-actions';
-import { EmptyState, PageHead, Panel, Pill, TabBar, Timer, Who } from '../kit/ui';
+import { EmptyState, PageHead, Panel, Pill, SkelBlock, TabBar, Timer, Who } from '../kit/ui';
 import { useTab } from '../kit/range';
 import { LiveKpis } from './record-kpis';
+import { useLivePeople, usePhoneDepartments } from './live-sources';
 import {
   STATE_LABEL,
   STATE_ORDER,
@@ -38,8 +37,6 @@ import './presence.css';
 
 const TABS = ['people', 'groups'] as const;
 const PAGE = 50;
-/* The same request, cache entry and cap as the KPI row above (record-kpis). */
-const LIVE_PEOPLE = 500;
 
 type Row = { key: string; user: any; name: string; ext: string; groups: string[]; now: PersonNow; presence: any };
 type Monitor = ReturnType<typeof useMonitorActions>;
@@ -47,22 +44,10 @@ type Monitor = ReturnType<typeof useMonitorActions>;
 /** Everyone in scope with their state now, from the roster, the departments, presence and the call board. */
 const useFloor = () => {
   const { usersOnlineStatus, liveCalls, eventLiveCallsData } = useSocketEvents();
-  const roster = useQuery({
-    queryKey: ['analyticsLivePeople'],
-    queryFn: () => getUserList({ page: 1, limit: LIVE_PEOPLE }),
-    select: (res: any) => {
-      const result = res?.data?.data?.result || {};
-      const rows = (Array.isArray(result.rows) ? result.rows : []) as any[];
-      return { rows, total: Number(result.totalItems ?? result.total ?? result.count ?? rows.length) || rows.length };
-    },
-    staleTime: 60 * 1000,
-  });
-  const departments = useQuery({
-    queryKey: ['analyticsPhoneDepartments'],
-    queryFn: () => getMonitorDepartmentList(),
-    select: (res: any) => (res?.data?.data?.result || []) as any[],
-    staleTime: 5 * 60 * 1000,
-  });
+  /* Neither waits for the other: the table draws from the people list as soon
+     as it is here, and the Group column joins when the departments do. */
+  const roster = useLivePeople();
+  const departments = usePhoneDepartments();
   const presence = useMemo(() => (Array.isArray(usersOnlineStatus) ? usersOnlineStatus : []), [usersOnlineStatus]);
   const calls = useMemo(
     () => (getMonitoringLiveCalls(liveCalls, eventLiveCallsData) || []).filter(isActiveMonitoringCall),
@@ -353,7 +338,7 @@ const PeopleView = ({ floor, monitor }: { floor: Floor; monitor: Monitor }) => {
         }
       >
         {roster.isPending ? (
-          <div className="pr-note">Loading people…</div>
+          <SkelBlock table rows={6} label="Loading people…" />
         ) : roster.isError ? (
           <EmptyState title="Could not load the people list">Try again in a moment.</EmptyState>
         ) : !rows.length ? (
@@ -429,7 +414,7 @@ const GroupsView = ({ floor, monitor }: { floor: Floor; monitor: Monitor }) => {
     return out.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
   };
 
-  if (departments.isPending) return <div className="pr-note">Loading groups…</div>;
+  if (departments.isPending) return <SkelBlock table rows={4} label="Loading groups…" />;
   if (departments.isError) return <EmptyState title="Could not load the groups">Try again in a moment.</EmptyState>;
   if (!groups.length)
     return (

@@ -150,12 +150,43 @@ MISSED_ALERT_TIMEOUT = 4.0
 # own number - so the value must look like one. A value that is not a person's
 # extension is harmless: default-api looks the person up and sends nothing when
 # there is no match.
+# MCM_MISSED_ALERT_LOCAL_V2: why a colleague's call can go unanswered.
+COLLEAGUE_MISSED_CAUSES = {
+    "ORIGINATOR_CANCEL", "NO_ANSWER", "NO_USER_RESPONSE", "USER_BUSY", "CALL_REJECTED",
+    "USER_NOT_REGISTERED", "SUBSCRIBER_ABSENT", "ALLOTTED_TIMEOUT", "RECOVERY_ON_TIMER_EXPIRE",
+    "NORMAL_CLEARING",
+}
+
+
+def colleague_missed_leg(r):
+    """MCM_MISSED_ALERT_LOCAL_V2: the caller's own leg of an extension-to-extension
+    call that nobody answered - the only visible row such a call leaves."""
+    if not r:
+        return False
+    if str(r.get("direction") or "") != "Outbound" or str(r.get("context") or "") != "internal":
+        return False
+    caller = str(r.get("caller_id_number") or "").replace("_web", "").strip()
+    callee = str(r.get("destination_number") or "").strip()
+    if not re.match(r"^\d{2,7}$", caller) or not re.match(r"^\d{2,7}$", callee) or caller == callee:
+        return False
+    if r.get("answer_stamp") or str(r.get("forward_type") or "").strip():
+        return False
+    try:
+        if int(r.get("billsec") or 0) > 0 or int(r.get("is_voicemail") or 0) == 1:
+            return False
+    except (TypeError, ValueError):
+        return False
+    if str(r.get("is_deleted") or "N").upper() == "Y" or not str(r.get("accountcode") or "").strip():
+        return False
+    return str(r.get("hangup_cause") or "").upper() in COLLEAGUE_MISSED_CAUSES
+
+
 def person_extension(r):
     """The extension of the one person this leg rang, or None."""
     if not r:
         return None
     label = str(r.get("forward_type") or "").strip().upper()
-    local = str(r.get("direction") or "") == "Local"
+    local = str(r.get("direction") or "") == "Local" or colleague_missed_leg(r)
     if label in ("EXTENSION", "PERSON_DEVICE"):
         candidate = str(r.get("forward_value") or "").strip()
     elif label == "" and local:
@@ -176,6 +207,8 @@ def is_person_missed_call(r):
     caller's own outbound calls all answer False."""
     if not r:
         return False
+    if colleague_missed_leg(r):
+        return True
     direction = str(r.get("direction") or "")
     if direction not in ("Inbound", "Local"):
         return False
@@ -209,7 +242,7 @@ def missed_alert_decision(before, after):
         return None
     if is_person_missed_call(before):
         return None
-    if str(after.get("direction") or "") == "Local":
+    if str(after.get("direction") or "") == "Local" or colleague_missed_leg(after):
         # MCM_MISSED_ALERT_LOCAL_V1: no outside number was dialled, and the
         # caller is a colleague whose name the account already knows.
         caller = str(after.get("caller_id_number") or "").replace("_web", "").strip()

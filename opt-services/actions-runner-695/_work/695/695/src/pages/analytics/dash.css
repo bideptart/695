@@ -8,7 +8,6 @@
 /* ---------- page head actions ---------- */
 .ab-btn.ab-fav.on { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); background: color-mix(in srgb, var(--warn-wash) 60%, var(--surface)); }
 .ab-btn.ab-fav.on .ic { fill: currentColor; }
-.ab-btn.ab-copied { color: var(--ab-good); border-color: color-mix(in srgb, var(--ab-good) 45%, var(--line)); }
 
 /* ---------- dashboards: section cards ---------- */
 .ab-d-secs { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }

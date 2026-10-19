@@ -1345,6 +1345,51 @@ local function prime_waiting_media_before_first_attempt()
 end
 
 -- Function to bridge call to single agent
+-- MCM_INBOUND_DELIVERY_V2 BEGIN agent-unreachable (19 Oct 2026)
+-- A ring that never reached the person's phone is not a missed call: the next
+-- person is asked for at once instead of sending the caller to voicemail.
+-- FreeSWITCH leaves BRIDGE_HANGUP_CAUSE at UNKNOWN when no leg was created,
+-- so originate_disposition is read too. One table: the main chunk is near
+-- Lua's 200-locals limit.
+local mcm_idv2 = {
+  unreachable = {
+    USER_NOT_REGISTERED = true,       -- no phone or browser registered
+    SUBSCRIBER_ABSENT = true,         -- registered device gone
+    USER_BUSY = true,                 -- the device said busy (486)
+    NO_USER_RESPONSE = true,          -- no reply from the device
+    NORMAL_TEMPORARY_FAILURE = true,  -- 503 from the device / proxy
+    DESTINATION_OUT_OF_ORDER = true,  -- 502
+    RECOVERY_ON_TIMER_EXPIRE = true,  -- SIP transaction timeout (408)
+    NO_ROUTE_DESTINATION = true,      -- 404 for the contact
+    INCOMPATIBLE_DESTINATION = true,  -- 488: no common codec / SRTP
+    MEDIA_TIMEOUT = true,             -- no media from the device
+  },
+  -- Never a reason to ring somebody else.
+  never = { ORIGINATOR_CANCEL = true, LOSE_RACE = true },
+  max_rounds = 6,
+  pause_ms = 1000,
+  rounds = 0,
+}
+
+function mcm_idv2.cause(bridge_cause, disposition, caller_ready)
+  if not caller_ready then
+    return nil
+  end
+  local causes = { string.upper(tostring(bridge_cause or "")), string.upper(tostring(disposition or "")) }
+  for i = 1, 2 do
+    if mcm_idv2.never[causes[i]] then
+      return nil
+    end
+  end
+  for i = 1, 2 do
+    if mcm_idv2.unreachable[causes[i]] then
+      return causes[i]
+    end
+  end
+  return nil
+end
+-- MCM_INBOUND_DELIVERY_V2 END agent-unreachable
+
 local function bridge_to_agent(agent, queue_domain)
   -- Agent is now an object with {name, contact, user_detail} 
   -- originate_timeout: time to wait for answer (in seconds)
@@ -1694,8 +1739,19 @@ local function bridge_all_agents(agents, queue_domain)
   if bridge_cause == "NO_ANSWER" or bridge_cause == "BUSY" or bridge_cause == "REJECT" or bridge_cause == "CALL_REJECTED" then
     should_retry = true
   end
+  -- MCM_INBOUND_DELIVERY_V2: nobody's phone could ring (not registered, the
+  -- device refused or did not reply). Retryable: the queue service offers
+  -- the next person. Never when the caller hung up.
+  local unreachable_cause = nil
+  if not bridge_succeeded and session:getVariable("cc_agent_bridged") ~= "true" then
+    unreachable_cause = mcm_idv2.cause(bridge_cause, disposition, session:ready())
+    if unreachable_cause then
+      should_retry = true
+      freeswitch.consoleLog("notice", "MCM_INBOUND_DELIVERY_V2: no phone could ring [" .. unreachable_cause .. "] for [" .. table.concat(agent_names, ",") .. "]; asking the queue for the next person\n")
+    end
+  end
 
-  return { succeeded = bridge_succeeded, should_retry = should_retry, disposition = disposition or dialstatus, cause = bridge_cause }
+  return { succeeded = bridge_succeeded, should_retry = should_retry, disposition = disposition or dialstatus, cause = bridge_cause, unreachable = unreachable_cause }
 end
 
 -- Function to wait for agents with MOH polling
@@ -1961,6 +2017,51 @@ local function handle_queue()
         result = bridge_result.cause or bridge_result.disposition or "NO_ANSWER"
       end
 
+      -- MCM_INBOUND_DELIVERY_V2: no phone could ring. Ask the queue service
+      -- again after a short pause (it skips whoever it already offered this
+      -- call) rather than waiting out a whole ring window. Bounded by
+      -- mcm_idv2.max_rounds and the queue timeout.
+      if bridge_result and bridge_result.unreachable then
+        mcm_idv2.rounds = mcm_idv2.rounds + 1
+        if mcm_idv2.rounds > mcm_idv2.max_rounds then
+          freeswitch.consoleLog("notice", "MCM_INBOUND_DELIVERY_V2: " .. mcm_idv2.max_rounds .. " rounds where no phone could ring; ending the queue loop\n")
+          result = bridge_result.disposition or bridge_result.cause or "UNKNOWN"
+          break
+        end
+        if not campaign_caller then
+          local next_agents = nil
+          local stop_reason = nil
+          while true do
+            if not session:ready() then
+              stop_reason = "CALLER_ABANDONED"
+              break
+            end
+            if os.time() - start_time >= queue_timeout then
+              stop_reason = "QUEUE_TIMEOUT"
+              break
+            end
+            start_wait_media()
+            if queue_wait_tick(mcm_idv2.pause_ms) then
+              stop_reason = "CALLBACK_REQUESTED"
+              break
+            end
+            next_agents = get_available_agents(queue_key, ring_strategy)
+            if next_agents and #next_agents > 0 then
+              break
+            end
+          end
+          if stop_reason then
+            freeswitch.consoleLog("notice", "MCM_INBOUND_DELIVERY_V2: nobody else offered (" .. stop_reason .. ")\n")
+            result = stop_reason
+            break
+          end
+          stop_wait_media()
+          agents = next_agents
+          freeswitch.consoleLog("notice", "MCM_INBOUND_DELIVERY_V2: round " .. mcm_idv2.rounds .. ", ringing " .. tostring(#agents) .. " agent(s) offered next\n")
+          goto mcm_idv2_next_round
+        end
+      end
+
       local remaining_queue_time = queue_timeout - (os.time() - start_time)
       if campaign_caller then
         -- The customer is on the line with nobody talking to them. Another
@@ -2007,6 +2108,7 @@ local function handle_queue()
         agents = refreshed_agents
       end
       end -- not a campaign caller
+      ::mcm_idv2_next_round:: -- MCM_INBOUND_DELIVERY_V2
     end
   else
     local start_time = os.time()

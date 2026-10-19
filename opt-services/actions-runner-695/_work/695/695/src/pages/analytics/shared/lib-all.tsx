@@ -5,7 +5,6 @@ import { Ic } from '@/components/mcm/icons';
 import { handleAlert } from '@/lib/utils';
 import { useAnalyticsAccess } from '../access';
 import { ITEM_BY_ID, PRODUCTS, type AnalyticsItem } from '../nav';
-import { CopyLinkButton } from '../kit/head-actions';
 import { useAnalyticsRange } from '../kit/range';
 import { EmptyState, FilterBar, PageHead } from '../kit/ui';
 import { useAnalyticsStore } from './analytics-store';
@@ -327,12 +326,7 @@ const TableReport = ({ id }: { id: string }) => {
         title={item.label}
         sub={def.description}
         back={{ to: LIBRARY_PATH, label: 'All reports' }}
-        actions={
-          <>
-            <StarButton itemKey={item.path} name={item.label} withText />
-            <CopyLinkButton />
-          </>
-        }
+        actions={<StarButton itemKey={item.path} name={item.label} withText />}
       />
       <FilterBar interval={false} defaultRange="7d" />
       {columns.length ? (

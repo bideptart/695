@@ -2,7 +2,7 @@ import { useMemo, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import moment from 'moment';
 import { Link } from 'react-router-dom';
-import { EmptyState } from '../kit/ui';
+import { EmptyState, SkelBlock } from '../kit/ui';
 import { handleDate } from '@/components/custom/date-dropdown/constant';
 import { useAnalyticsRange } from '../kit/range';
 import { captainCapabilities, captainReport } from '@/services/api/analytics-api';
@@ -10,6 +10,7 @@ import { CAPTAIN_API_BASE, captainFetch } from '@/lib/captain-api';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { getMonitoringLiveCalls, isActiveMonitoringCall } from '@/pages/monitoring/live-call-helpers';
 import { type ServerAssistants, aiLiveCalls, captainFigures } from './captain-figures';
+import { captainReportQuery, keepFiguresOf, keepTabAnswer, readTabAnswer } from '../speed';
 
 /* What Analytics can read from captain-api today, without a server report.
    captain-api answers in a few shapes ({ data: [...] }, a bare array, an error
@@ -248,6 +249,8 @@ export type CaptainCapability = 'captain-reports' | 'captain-knowledge' | 'capta
  * own server kit. Before that kit is installed the call answers 404 and every
  * report reads as off, so the pages keep their honest fallbacks.
  */
+const CAPTAIN_TAB_ANSWER = 'captain-capabilities';
+
 export const useCaptainCapabilities = () => {
   /* A failure is never cached as "no reports": the call is retried, asked again
      when the page is opened or the window regains focus, and while it is still
@@ -255,6 +258,11 @@ export const useCaptainCapabilities = () => {
      the error and keep `{}` for five minutes, so one blip - or the 404 from
      before the server kit was installed - read as "not installed" until the
      tab was reloaded.) A successful answer is kept for five minutes. */
+  /* A successful answer is also kept for this browser tab (never a failure),
+     so a Captain page asks for its report at once on the next visit instead
+     of asking this question first. A new page load still asks captain-api
+     again beside the report (the kept answer counts as old), so when
+     captain-api is down the page says so, as before. */
   const { data, isFetched, isError, isFetching, refetch } = useQuery({
     queryKey: ['captainReportCapabilities'],
     staleTime: 5 * 60 * 1000,
@@ -262,12 +270,18 @@ export const useCaptainCapabilities = () => {
     retryDelay: (attempt) => Math.min(800 * 2 ** attempt, 4000),
     refetchOnMount: (query) => (query.state.status === 'error' ? 'always' : true),
     refetchOnWindowFocus: (query) => query.state.status === 'error',
-    queryFn: () => captainCapabilities(),
+    queryFn: async () => {
+      const map = await captainCapabilities();
+      keepTabAnswer(CAPTAIN_TAB_ANSWER, map);
+      return map;
+    },
+    initialData: () => readTabAnswer<Record<string, unknown>>(CAPTAIN_TAB_ANSWER)?.value,
+    initialDataUpdatedAt: 0,
   });
   const map = (isError ? null : data) || {};
   return {
-    /** True once captain-api answered, or failed after its retries. */
-    ready: isFetched && !(isError && isFetching),
+    /** True once captain-api answered (now or earlier in this tab), or failed after its retries. */
+    ready: (isFetched || data !== undefined) && !(isError && isFetching),
     /** captain-api did not answer the capability question (after retries). */
     failed: isError && !isFetching,
     retry: () => void refetch(),
@@ -303,14 +317,10 @@ export const useCaptainRangeReport = <T,>(
   const on = caps.has(capability);
   const body = { from: range.from, to: range.to, tz: range.tz, ...extra };
   const q = useQuery({
-    queryKey: ['analyticsCaptainReport', name, body],
+    ...captainReportQuery<T>(name, body),
     enabled: on && enabled,
-    staleTime: 60 * 1000,
-    retry: 1,
-    queryFn: async () => {
-      const json = await captainReport(name, body);
-      return (json?.data ?? json) as T;
-    },
+    /* New dates: the last dates' figures stay up (dimmed by the layout) until the new ones arrive. */
+    placeholderData: keepFiguresOf((key) => key[1] === name),
   });
   return {
     on,
@@ -319,7 +329,9 @@ export const useCaptainRangeReport = <T,>(
     capsFailed: caps.failed,
     retryCaps: caps.retry,
     installedAt: caps.installedAt,
-    data: q.data as T | undefined,
+    /* Only while captain-api says it has the report: an answer asked on this
+       tab's kept capability list is not shown once captain-api stops saying so. */
+    data: (on ? q.data : undefined) as T | undefined,
     /** Still being asked: the capability question, or the report itself. */
     isPending: !caps.ready || (on && enabled && q.isPending),
     isError: q.isError,
@@ -389,7 +401,7 @@ export const useAiCallsNow = () => {
   return useMemo(() => aiLiveCalls(getMonitoringLiveCalls(liveCalls, eventLiveCallsData).filter(isActiveMonitoringCall)), [liveCalls, eventLiveCallsData]);
 };
 
-export const Loading = () => <div className="ab-empty-note">Loading…</div>;
+export const Loading = () => <SkelBlock />;
 
 /** captain-api did not answer which reports it has: say so, offer a retry, then show what Captain lists. */
 export const ReportUnreachable = ({ onRetry }: { onRetry: () => void }) => (

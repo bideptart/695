@@ -1,1 +1,0 @@
-import{aF as n}from"./index-CPQputvR.js";const a=o=>{const i=String(o.id??"");if(!(o.kind==="composio"||i.startsWith("composio-")))return null;const t=o.assistant_tool_id??i.replace(/^composio-/,""),s=Number(t);return!Number.isFinite(s)||s<=0?null:`${n}/composio/assistant-tools/${s}`};export{a as c};

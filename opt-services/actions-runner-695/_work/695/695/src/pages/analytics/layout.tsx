@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { getMonitoringLiveCalls, isActiveMonitoringCall } from '@/pages/monitoring/live-call-helpers';
 import { callQueueCallbacksList } from '@/services/api';
@@ -14,6 +14,8 @@ import './analytics.css';
 import { ExportProvider } from './kit/head-actions';
 import { LibraryHooks } from './shared/library-hooks';
 import { useWfOutCount } from './workforce/badge';
+import { preloadPagesWhenIdle, warmPage } from './prefetch';
+import { applyAnalyticsQueryDefaults, useHoldingPreviousFigures } from './speed';
 import './workforce/workforce.css';
 
 /**
@@ -45,17 +47,25 @@ const EXACT = new Set(
   ANALYTICS_ITEMS.filter((a) => ANALYTICS_ITEMS.some((b) => b !== a && b.path.startsWith(`${a.path}/`))).map((a) => a.path),
 );
 
-const SideLink = ({ item, own, badge }: { item: AnalyticsItem; own: boolean; badge?: Badge }) => (
+/* Pointing at or tabbing to a link fetches the page's code and its main figures (prefetch.ts). */
+const SideLink = ({ item, own, badge }: { item: AnalyticsItem; own: boolean; badge?: Badge }) => {
+  const client = useQueryClient();
+  const warm = () => warmPage(item.id, client);
+  return (
   <NavLink
     to={item.path}
     end={item.path === '/analytics' || EXACT.has(item.path)}
     className={({ isActive }) => `ab-link${isActive ? ' on' : ''}`}
+    onMouseEnter={warm}
+    onFocus={warm}
+    onTouchStart={warm}
   >
     <Ic n={item.icon} size={16} />
     <span>{own && item.ownLabel ? item.ownLabel : item.label}</span>
     {badge && badge.n > 0 ? <span className={`ab-b ${badge.tone}`}>{badge.n}</span> : null}
   </NavLink>
-);
+  );
+};
 
 /* Live counts beside the live pages: calls in progress, callers waiting in a
    queue and callers keeping their place for a callback. The first two come
@@ -107,6 +117,15 @@ const AnalyticsSidebar = () => {
       }
     }
   }, [here?.product]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* Once idle, the code of the open product's pages (and Overview, Dashboards,
+     Library) is fetched, so moving between them does not wait for it. */
+  const preloadIds = ANALYTICS_ITEMS.filter(
+    (i) => !i.hidden && levelOf(i) !== 'none' && (!i.product || i.product === here?.product),
+  )
+    .map((i) => i.id)
+    .join(',');
+  useEffect(() => preloadPagesWhenIdle(preloadIds ? preloadIds.split(',') : []), [preloadIds]);
 
   const toggle = (key: ProductKey) => {
     const next = { ...open, [key]: !open[key] };
@@ -225,19 +244,31 @@ const MobileNav = () => {
   );
 };
 
-const AnalyticsLayout = () => (
-  <section className="mcm-page analytics-b">
-    <McmIconSprite />
-    <LibraryHooks />
-    <AnalyticsSidebar />
-    <MobileNav />
-    <div className="ab-main">
-      <ExportProvider>
-        <SuspenseOutlet />
-      </ExportProvider>
-    </div>
-  </section>
-);
+const AnalyticsLayout = () => {
+  const client = useQueryClient();
+  /* Before any page asks: how long Analytics figures are kept (speed.ts). */
+  applyAnalyticsQueryDefaults(client);
+  /* New dates chosen: the last dates' figures stay up, dimmed and said so, until the new ones arrive. */
+  const holding = useHoldingPreviousFigures(client);
+  return (
+    <section className="mcm-page analytics-b">
+      <McmIconSprite />
+      <LibraryHooks />
+      <AnalyticsSidebar />
+      <MobileNav />
+      <div className={`ab-main${holding ? ' ab-holding' : ''}`} aria-busy={holding || undefined}>
+        {holding ? (
+          <div className="ab-holding-bar" role="status">
+            <span>Updating the figures for the dates you chose…</span>
+          </div>
+        ) : null}
+        <ExportProvider>
+          <SuspenseOutlet />
+        </ExportProvider>
+      </div>
+    </section>
+  );
+};
 
 export default AnalyticsLayout;
 

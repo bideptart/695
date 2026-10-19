@@ -28,7 +28,7 @@ import { useAnalyticsCapabilities } from '../capabilities';
 import { RANGE_TYPES } from '../kit/range';
 import { fmtN, fmtP, mmss } from '../kit/format';
 import { HBars, LineGoal, StackBars } from '../kit/charts';
-import { Pill, SampleNote, Spark } from '../kit/ui';
+import { FigureOrSkel, Pill, SampleNote, SkelBlock, Spark, isLoadingWord } from '../kit/ui';
 import { useMe } from '../data/phone-data';
 import { useAiCallsNow, useCaptainRangeReport, useCaptainToday } from '../data/captain-data';
 import { goalTone, mosTone, useAnalyticsTargets } from '../data/targets';
@@ -414,7 +414,9 @@ type Tone = 'warn' | 'crit' | 'good' | '';
 const Kv = ({ value, sub, tone, spark }: { value: ReactNode; sub?: ReactNode; tone?: Tone; spark?: (number | null)[] }) => (
   <div className={`ab-d-kv ${tone || ''}`}>
     <div className="ab-d-kvv">
-      <b>{value}</b>
+      <b>
+        <FigureOrSkel value={value} />
+      </b>
       {spark ? <Spark values={spark} /> : null}
     </div>
     <small>{sub ?? ' '}</small>
@@ -427,7 +429,8 @@ const sparkOf = (values: number[]) => (values.length > 1 ? values : undefined);
 /** "1 chat", "3 chats". */
 const capCount = (n: number, one: string) => `${fmtN(n)} ${n === 1 ? one : `${one}s`}`;
 
-const Empty = ({ children }: { children: ReactNode }) => <p className="ab-muted ab-small ab-d-empty">{children}</p>;
+const Empty = ({ children }: { children: ReactNode }) =>
+  isLoadingWord(children) ? <SkelBlock rows={3} /> : <p className="ab-muted ab-small ab-d-empty">{children}</p>;
 
 /** Said on a tile whose figure only a server report can give. */
 const NeedsReport = ({ what }: { what: string }) => (

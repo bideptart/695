@@ -198,13 +198,10 @@ test('Overview: product cards carry a status pill, the rule behind it, and the w
   await expect(page.locator('.ab-panel', { has: page.getByRole('heading', { name: 'Favourite reports' }) })).toContainText('choose Favourite');
 });
 
-test('Copy link copies the page address with its filters', async ({ page, context }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+test('Copy link is no longer offered: the address bar carries the page and its filters', async ({ page }) => {
   await open(page, 'ADMIN', '/analytics/phone/quality?range=7d');
-  await page.getByRole('button', { name: 'Copy link' }).click();
-  await expect(page.getByRole('button', { name: 'Link copied' })).toBeVisible();
-  const copied = await page.evaluate(() => navigator.clipboard.readText().catch(() => ''));
-  if (copied) expect(copied).toContain('/analytics/phone/quality?range=7d');
+  await expect(page.getByRole('button', { name: 'Favourite' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Copy link|Link copied/ })).toHaveCount(0);
 });
 
 test('Export downloads the page table as a guarded CSV', async ({ page }) => {

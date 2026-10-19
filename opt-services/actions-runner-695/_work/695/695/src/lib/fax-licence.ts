@@ -356,6 +356,25 @@ export const lineNotAddedAfterPurchaseText = (
   );
 };
 
+/* The number supplier refused the order for want of credit on OUR account
+   with them ("Not enough credit for the order. Credit available: 1.12 Total
+   cost of Order: 2.0"). That is the platform's balance at the carrier, not the
+   company's wallet, so its figures are never shown here; and every number
+   would be refused the same way, so "choose another number" would be untrue.
+   It lasts until the supplier account is topped up. */
+export const isSupplierOutOfCredit = (serverMessage?: unknown): boolean =>
+  /not enough credit|insufficient (credit|balance|funds)|credit available|balance is too low/i.test(
+    String(serverMessage ?? ''),
+  );
+
+export const supplierOutOfCreditText = (afterPurchase: boolean): string =>
+  'Fax numbers cannot be ordered right now: our number supplier did not complete the order. ' +
+  'This is on our side, not your account balance. ' +
+  (afterPurchase
+    ? 'Your fax licence is paid for and stays spare, so adding a line later costs nothing more. '
+    : 'Nothing was charged and your spare fax licence is untouched. ') +
+  'Please try again later, or contact support if this keeps happening.';
+
 /* A line that was to use a licence the company already had, and could not be
    added. Adding a line is never a payment, so nothing was charged whatever the
    reason; what the licences now stand at is read again rather than asserted. */

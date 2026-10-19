@@ -3713,10 +3713,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.cx-dial .cx-dial-ibseat {
-  justify-content: flex-start;
-  padding-top: 8px;
-}
 .cx-dial .cx-dial-offer.is-lead .cx-dial-qchip {
   top: 48px;
 }

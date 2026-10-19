@@ -865,3 +865,33 @@ a.ab-ov-prod:hover { border-color: var(--accent-edge); }
 .ab-cd-player audio { width: 100%; }
 .ab-cd-recap, .ab-cd-transcript { border: 1px solid var(--line-2); border-radius: 10px; overflow: hidden; }
 .ab-cd-sk { display: grid; gap: 10px; padding: 6px 0; }
+
+/* ---------- first loads and new dates (speed.ts) ---------- */
+/* A figure or table still on its way: a shimmer in the shape of what comes,
+   not the word "Loading" (which stays for screen readers). */
+.ab-skel {
+  display: inline-block;
+  border-radius: 6px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--ink) 8%, transparent) 0%, color-mix(in srgb, var(--ink) 3%, transparent) 50%, color-mix(in srgb, var(--ink) 8%, transparent) 100%);
+  background-size: 200% 100%;
+  animation: ab-shimmer 1.3s ease-in-out infinite;
+  vertical-align: middle;
+}
+.ab-skel-v { width: 3.2em; max-width: 100%; height: .9em; }
+.ab-ov-f .ab-skel-v, .ab-d-kvv .ab-skel-v { width: 2.6em; height: .85em; }
+.ab-skel-block { display: grid; gap: 10px; padding: 16px 14px; }
+.ab-skel-line { display: block; height: 12px; }
+.ab-skel-table { gap: 0; padding: 0; }
+.ab-skel-table .ab-skel-line { height: 38px; border-radius: 0; border-bottom: 1px solid var(--surface); }
+@keyframes ab-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .ab-skel { animation: none; } }
+
+/* New dates chosen: the last dates' figures stay up, dimmed, with a line
+   saying so, until the new ones arrive. */
+.ab-main.ab-holding .ab-kpis,
+.ab-main.ab-holding .ab-panel,
+.ab-main.ab-holding .ab-ov-f { opacity: .55; transition: opacity .15s ease; }
+.ab-holding-bar { position: sticky; top: 0; z-index: 5; height: 0; overflow: visible; }
+.ab-holding-bar::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--accent, #2a78d6); animation: ab-shimmer 1.3s ease-in-out infinite; background-image: linear-gradient(90deg, transparent, var(--accent, #2a78d6), transparent); background-size: 200% 100%; }
+.ab-holding-bar span { position: absolute; right: 16px; top: 6px; font-size: 11.5px; color: var(--ink-3); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; }
+@media (prefers-reduced-motion: reduce) { .ab-holding-bar::before { animation: none; } }

@@ -5345,6 +5345,47 @@ def geographic_route(forward_actions, caller_number):
 # ---------------------------------------------------------------------------
 import inbound_campaign as _mcm_ic  # MCM_INBOUND_CAMPAIGN_V1
 
+# MCM_INBOUND_DELIVERY_V2 (19 Oct 2026): a lead of ANY campaign of the company is
+# shown to the agent as a lead, with the campaign they belong to. Rules and
+# headers: inbound_lead_identity.py. A failed import is today's behaviour.
+try:  # MCM_INBOUND_DELIVERY_V2
+    import inbound_lead_identity as _mcm_ild
+    _mcm_ic.HEADERS = tuple(_mcm_ic.HEADERS) + tuple(
+        h for h in _mcm_ild.LEAD_HEADERS if h not in _mcm_ic.HEADERS)
+except Exception as _mcm_ild_exc:  # MCM_INBOUND_DELIVERY_V2
+    _mcm_ild = None
+    log("warn", "MCM_INBOUND_DELIVERY_V2 module not loaded: %s" % str(_mcm_ild_exc)[:160])
+
+
+def _mcm_ild_enrich(identity, queues, db_name, caller):
+    """MCM_INBOUND_DELIVERY_V2: V1's identity plus the lead's own campaign.
+    Never raises; any failure gives the identity back unchanged."""
+    if _mcm_ild is None:
+        return identity
+    try:
+        out = _mcm_ild.enrich(identity, queues, db_name, caller, log=log)
+        if isinstance(out, dict) and out.get("lead_other_campaign"):
+            log("info", "inbound campaign: the caller is a lead of another campaign", mark=_mcm_ild.MARK,
+                caller=caller, campaign=str(identity.get("campaign_uuid") or ""),
+                lead_campaign=out.get("lead_campaign_uuid"), lead_campaign_name=out.get("lead_campaign_name"),
+                lead_campaign_status=out.get("lead_campaign_status"), lead_row=out.get("lead_row_uuid"))
+        return out if isinstance(out, dict) else identity
+    except Exception as e:
+        log("warn", "inbound campaign: lead lookup skipped: %s" % str(e)[:160], mark="MCM_INBOUND_DELIVERY_V2")
+        return identity
+
+
+def _mcm_ild_headers(identity, callback):
+    """MCM_INBOUND_DELIVERY_V2: X-LeadCampaignUuid / -Name, X-LeadRowUuid,
+    X-LeadContactName for the caller's channel, or []. Never raises."""
+    if _mcm_ild is None:
+        return []
+    try:
+        return _mcm_ild.lead_header_actions(identity, callback)
+    except Exception as e:
+        log("warn", "inbound campaign: lead headers skipped: %s" % str(e)[:160], mark="MCM_INBOUND_DELIVERY_V2")
+        return []
+
 _MCM_IC_FALLBACK_DEST = _mcm_ic.FALLBACK_DEST
 _MCM_IC_QAS_URL = os.environ.get("QUEUE_AGENT_SERVICE_URL", "http://127.0.0.1:9006").rstrip("/")
 
@@ -5436,6 +5477,7 @@ def _mcm_ic_queue_actions(params, dest, queue_id, db_name, callback, callback_he
             identity = _mcm_ic.campaign_identity(queue_id, caller, db_name, queues, _mcm_ic_previous_rule)
             if not identity:
                 return [], []
+            identity = _mcm_ild_enrich(identity, queues, db_name, caller)  # MCM_INBOUND_DELIVERY_V2
             route = _mcm_ic.ROUTE_NUMBER
             fallback = _mcm_ic.fallback_value(route, dest, identity.get("fallback_ext"))
             head = _mcm_ic.header_actions(identity, caller, route, time.time())
@@ -5444,6 +5486,7 @@ def _mcm_ic_queue_actions(params, dest, queue_id, db_name, callback, callback_he
             contact_type=str(identity.get("contact_type") or "LEAD"),
             lead=str(identity.get("campaign_number_uuid") or (callback or {}).get("campaign_number_uuid") or ""),
             fallback=fallback or "none")
+        head = head + _mcm_ild_headers(identity, callback)  # MCM_INBOUND_DELIVERY_V2
         return head + _mcm_ic.head_fallback_actions(fallback), _mcm_ic.tail_actions(fallback)
     except Exception as e:
         log("warn", "inbound campaign: call not tagged: %s" % str(e)[:160], did=dest, queue=str(queue_id))

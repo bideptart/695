@@ -4,7 +4,7 @@ import { callQueueCallbacksList, callQueueList } from '@/services/api';
 import { useUser } from '@/hooks/use-user';
 import { queueKeyOf } from '@/lib/queue-service-target';
 import { useAnalyticsAccess } from '../access';
-import { EmptyState, Kpis, PageHead, Panel, Pill } from '../kit/ui';
+import { EmptyState, Kpis, PageHead, Panel, Pill, SkelBlock } from '../kit/ui';
 
 /* Callers who asked to be called back and are keeping their place in a queue.
    They are not on a channel, so only the queue service's open list knows them. */
@@ -111,7 +111,7 @@ const CcCallbacksPage = () => {
       />
       <Panel title="Open requests" flush>
         {isPending ? (
-          <div className="ab-empty-note">Loading…</div>
+          <SkelBlock />
         ) : isError ? (
           <EmptyState title="Could not load callback requests">Try again in a moment.</EmptyState>
         ) : rows.length === 0 ? (

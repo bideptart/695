@@ -1,15 +1,17 @@
-import { useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Ic } from '@/components/mcm/icons';
 import { handleAlert } from '@/lib/utils';
 import { useAnalyticsAccess } from '../access';
-import { ITEM_BY_ID, PRODUCTS, type Reach } from '../nav';
+import { PRODUCTS, type Reach } from '../nav';
 import { EmptyState, PageHead, Panel } from '../kit/ui';
 import { useMe } from '../data/phone-data';
-import { DASH_RANGES, RANGE_LABELS, SECTION_TEXT, WIDGET_BY_ID, WIDGETS, useDashData, type WidgetDef } from '../dashboards/widgets';
+import { DASH_RANGES, RANGE_LABELS, SECTION_TEXT, WIDGET_BY_ID, WIDGETS, type WidgetDef } from '../dashboards/widgets';
 import { defaultsFor } from '../dashboards/defaults';
 import { useBoards, type Block } from '../dashboards/use-boards';
-import { newId, type Dashboard, type DashSection, type WidgetSize } from './analytics-store';
+import { Board } from '../dashboards/editor';
+import { placeOf, withPlace } from '../dashboards/layout';
+import { newId, type Dashboard, type DashboardWidget, type DashSection, type WidgetSize } from './analytics-store';
 import '../dash.css';
 
 /**
@@ -21,8 +23,11 @@ import '../dash.css';
  * why, so a board built by one role is never silently emptied for another.
  */
 
-const SIZE_TEXT: Record<WidgetSize, string> = { s: 'S', m: 'M', l: 'L' };
-const SIZES: WidgetSize[] = ['s', 'm', 'l'];
+/* A board as it is saved: every widget with its w and h (and the nearest S / M / L for older copies of the app). */
+const laidOut = (d: Dashboard): Dashboard => ({
+  ...d,
+  widgets: d.widgets.map((x) => (WIDGET_BY_ID[x.id] ? withPlace(x, placeOf(x, WIDGET_BY_ID[x.id])) : x)),
+});
 
 /* Whose figures a board shows: the role's scope, in the prototype's words. */
 const SCOPE_WORDS: Record<Reach, string> = {
@@ -110,7 +115,7 @@ const DashboardsPage = () => {
 
   const finishEdit = async () => {
     if (!draft) return;
-    if (await persist(replace(draft), 'Dashboard saved.')) setDraft(null);
+    if (await persist(replace(laidOut(draft)), 'Dashboard saved.')) setDraft(null);
   };
 
   const setRange = async (range: Dashboard['range']) => {
@@ -127,27 +132,17 @@ const DashboardsPage = () => {
   const create = async (name: string, templateId: string) => {
     const template = [...templates, ...list.filter((d) => d.section === section)].find((d) => d.id === templateId);
     const widgets = (template?.widgets || []).filter((x) => WIDGET_BY_ID[x.id] && !blockOf(WIDGET_BY_ID[x.id])).map((x) => ({ ...x }));
-    const made: Dashboard = { id: newId('dash'), name: name.trim() || 'My dashboard', section, range: template?.range || 'today', widgets };
+    const made: Dashboard = laidOut({ id: newId('dash'), name: name.trim() || 'My dashboard', section, range: template?.range || 'today', widgets });
     if (await persist([...list, made])) {
       go({ d: made.id });
       setDraft(made);
     }
   };
 
-  const move = (i: number, by: number) => {
-    if (!draft) return;
-    const ws = [...draft.widgets];
-    const j = i + by;
-    if (j < 0 || j >= ws.length) return;
-    [ws[i], ws[j]] = [ws[j], ws[i]];
-    setDraft({ ...draft, widgets: ws });
-  };
-  const resize = (i: number, size: WidgetSize) =>
-    draft && setDraft({ ...draft, widgets: draft.widgets.map((x, k) => (k === i ? { ...x, size } : x)) });
-  const drop = (i: number) => draft && setDraft({ ...draft, widgets: draft.widgets.filter((_, k) => k !== i) });
+  const setWidgets = (widgets: DashboardWidget[]) => draft && setDraft({ ...draft, widgets });
   const add = (def: WidgetDef) => {
     if (!draft) return;
-    setDraft({ ...draft, widgets: [...draft.widgets, { id: def.id, size: def.size }] });
+    setDraft({ ...draft, widgets: [...draft.widgets, withPlace({ id: def.id, size: def.size }, placeOf({ id: def.id, size: def.size }, def))] });
     setAdding(false);
   };
 
@@ -255,12 +250,7 @@ const DashboardsPage = () => {
           </section>
 
           {editing && adding ? <Picker section={section} taken={draft!.widgets.map((x) => x.id)} blockOf={blockOf} onPick={add} /> : null}
-          {editing ? (
-            <div className="ab-d-editnote">
-              <Ic n="sliders" size={14} />
-              Editing. Move widgets with ← →, change width with S / M / L, remove with the bin, or add {S0.label} widgets. Choose Done to save.
-            </div>
-          ) : null}
+          {editing ? <EditNote section={S0.label} /> : null}
           {hidden && !editing ? (
             <p className="ab-small ab-muted ab-d-hidnote">
               <Ic n="shield" size={12} />
@@ -273,9 +263,7 @@ const DashboardsPage = () => {
             editing={editing}
             sectionLabel={S0.label}
             blockOf={blockOf}
-            move={move}
-            resize={resize}
-            drop={drop}
+            onChange={setWidgets}
             onAdd={() => setAdding(true)}
           />
         </>
@@ -284,83 +272,23 @@ const DashboardsPage = () => {
   );
 };
 
-/* Loads the data for one board and lays its tiles out. */
-const Board = ({
-  dash, editing, sectionLabel, blockOf, move, resize, drop, onAdd,
-}: {
-  dash: Dashboard;
-  editing: boolean;
-  sectionLabel: string;
-  blockOf: (w: WidgetDef) => Block;
-  move: (i: number, by: number) => void;
-  resize: (i: number, s: WidgetSize) => void;
-  drop: (i: number) => void;
-  onAdd: () => void;
-}) => {
-  /* Only the widgets this person may see are fetched for. */
-  const open = useMemo(
-    () => new Set(dash.widgets.filter((x) => WIDGET_BY_ID[x.id] && !blockOf(WIDGET_BY_ID[x.id])).map((x) => x.id)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [dash.widgets.map((x) => x.id).join(',')],
-  );
-  const data = useDashData(dash.range, (id) => open.has(id));
-  const known = dash.widgets.filter((x) => WIDGET_BY_ID[x.id]);
-  if (!known.length && !editing)
-    return (
-      <EmptyState title="This dashboard is empty" icon="grid">
-        Choose Edit, then Add widget.
-      </EmptyState>
-    );
-  return (
-    <div className={`ab-d-grid ${editing ? 'editing' : ''}`}>
-      {dash.widgets.map((it, i) => {
-        const def = WIDGET_BY_ID[it.id];
-        if (!def) return null;
-        const block = blockOf(def);
-        const page = ITEM_BY_ID[def.item];
-        const kind = def.chipFor ? def.chipFor(data) : def.chip;
-        const chip = kind === 'live' ? 'Live' : kind === 'today' ? 'Today' : RANGE_LABELS[dash.range];
-        return (
-          <article key={`${it.id}-${i}`} className={`ab-d-w s-${it.size} ${block ? 'locked' : ''} ${editing ? 'editing' : ''}`} data-widget={it.id}>
-            <header>
-              <span className="ab-d-wt">{def.name}</span>
-              {block ? null : <span className={`ab-d-chip ${kind === 'live' ? 'live' : ''}`}>{kind === 'live' ? <i /> : null}{chip}</span>}
-              {!editing && !block && page ? (
-                <Link to={page.path} className="ab-d-open" aria-label={`Open ${page.label}`} title={`Open ${page.label}`}><Ic n="chev" size={12} /></Link>
-              ) : null}
-            </header>
-            <div className="ab-d-wb">
-              {block ? (
-                <div className="ab-d-lock">
-                  <Ic n="shield" size={16} />
-                  <div><b>{block.title}</b><span>{block.why}</span></div>
-                </div>
-              ) : (
-                def.render(data)
-              )}
-            </div>
-            {editing ? (
-              <footer className="ab-d-ctl" role="group" aria-label={`Arrange ${def.name}`}>
-                <button type="button" className="ab-btn ghost sm" aria-label="Move left" disabled={i === 0} onClick={() => move(i, -1)}>←</button>
-                <button type="button" className="ab-btn ghost sm" aria-label="Move right" disabled={i === dash.widgets.length - 1} onClick={() => move(i, 1)}>→</button>
-                {SIZES.map((s) => (
-                  <button key={s} type="button" className={`ab-btn ghost sm ${it.size === s ? 'on' : ''}`} aria-pressed={it.size === s} onClick={() => resize(i, s)}>{SIZE_TEXT[s]}</button>
-                ))}
-                <button type="button" className="ab-btn ghost sm ab-d-rm" aria-label={`Remove ${def.name}`} onClick={() => drop(i)}><Ic n="trash" size={12} /></button>
-              </footer>
-            ) : null}
-          </article>
-        );
-      })}
-      {editing ? (
-        <button type="button" className="ab-d-w s-s ab-d-add" onClick={onAdd}>
-          <Ic n="plus" size={18} />
-          <span>Add {sectionLabel} widget</span>
-        </button>
-      ) : null}
+/* What edit mode lets a person do, and how, for a pointer and for a keyboard. */
+const EditNote = ({ section }: { section: string }) => (
+  <div className="ab-d-editnote ab-dx-note" role="note">
+    <Ic n="sliders" size={14} />
+    <div>
+      <b>
+        Drag a widget to move it.<span className="ab-dx-wide"> Drag its edge or corner to resize.</span>
+      </b>
+      <span className="ab-dx-wide">
+        Keyboard: on a widget’s grip press Space, then the arrow keys, then Space to drop. On its corner, the arrow keys resize it. Remove with the bin, add {section} widgets with Add widget, and choose Done to save.
+      </span>
+      <span className="ab-dx-narrow">
+        Your window is narrow, so widgets are shown one per row and resizing is off. Widen the window to resize them. You can still move and remove widgets; choose Done to save.
+      </span>
     </div>
-  );
-};
+  </div>
+);
 
 const SIZE_WORD: Record<WidgetSize, string> = { s: 'Small', m: 'Medium', l: 'Large' };
 

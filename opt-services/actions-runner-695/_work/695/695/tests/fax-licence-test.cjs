@@ -33,6 +33,8 @@ const {
   lineNotAddedAfterPurchaseText,
   lineNotAddedText,
   numberNotHeldText,
+  isSupplierOutOfCredit,
+  supplierOutOfCreditText,
   licencePriceWords,
   setupFeeWords,
   NOT_ON_SALE_TEXT,
@@ -265,6 +267,18 @@ const clock = () => { let t = 0; return { now: () => t, wait: async (ms) => { t 
   check('a 403 with no sentence still says what it means', licencePurchaseNotAllowed({ response: { status: 403, data: {} } }).startsWith('You do not have permission to buy a fax licence. '), true);
   check('any other refusal is not this one', [licencePurchaseNotAllowed({ response: { status: 422, data: { message: 'A payment method is required.' } } }), licencePurchaseNotAllowed(new Error('Network Error')), licencePurchaseNotAllowed(undefined)], [null, null, null]);
   check('no answer at all is no sentence, not the transport\'s', faxRefusalOf(new Error('Network Error')), '');
+
+  /* The supplier refused for want of credit on the platform's own account.
+     Seen live 19 Oct 2026. Its figures are not the company's and every number
+     would fail the same way. */
+  const carrier = 'The carrier could not supply that number: Not enough credit for the order. Credit available: 1.12 Total cost of Order: 2.0 Your fax licence is still spare - pick another number.';
+  check('the supplier\'s credit refusal is recognised', isSupplierOutOfCredit(carrier), true);
+  check('an ordinary refusal is not', [isSupplierOutOfCredit('That number is no longer available'), isSupplierOutOfCredit(''), isSupplierOutOfCredit(undefined)], [false, false, false]);
+  const afterBuy = supplierOutOfCreditText(true);
+  check('the supplier\'s figures are never repeated', [/1\.12|2\.0|credit available/i.test(afterBuy), /1\.12|2\.0/.test(supplierOutOfCreditText(false))], [false, false]);
+  check('it does not send them to another number', /another number/i.test(afterBuy), false);
+  check('after buying, the licence stays spare', afterBuy.includes('stays spare'), true);
+  check('without buying, nothing was charged', supplierOutOfCreditText(false).includes('Nothing was charged'), true);
 
   console.log(`${passed} passed, ${failed} failed`);
   process.exit(failed === 0 ? 0 : 1);

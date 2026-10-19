@@ -11,8 +11,9 @@ import { libraryLabelFor } from '../shared/library-catalogue';
 import '../dash.css';
 
 /**
- * The actions at the top of a report page, beside Save view: Favourite,
- * Copy link and Export.
+ * The actions at the top of a report page, beside Save view: Favourite
+ * and Export. (Copy link was taken out at the owner's request: the address
+ * bar already carries the page and its filters.)
  *
  * Export works from a registration: a page hands its main table to
  * `useExportRows` and the page head offers Export only while one is
@@ -132,53 +133,6 @@ export const ExportButton = () => {
     >
       <Ic n="dl" size={13} />
       Export
-    </button>
-  );
-};
-
-/* navigator.clipboard needs a secure page; the textarea route works elsewhere. */
-const copyText = async (text: string): Promise<boolean> => {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    /* fall through to the older way */
-  }
-  try {
-    const area = document.createElement('textarea');
-    area.value = text;
-    area.setAttribute('readonly', '');
-    area.style.position = 'fixed';
-    area.style.opacity = '0';
-    document.body.appendChild(area);
-    area.select();
-    const ok = document.execCommand('copy');
-    document.body.removeChild(area);
-    return ok;
-  } catch {
-    return false;
-  }
-};
-
-export const CopyLinkButton = () => {
-  const [state, setState] = useState<'idle' | 'done' | 'fail'>('idle');
-  useEffect(() => {
-    if (state === 'idle') return undefined;
-    const id = window.setTimeout(() => setState('idle'), 2500);
-    return () => window.clearTimeout(id);
-  }, [state]);
-  const run = async () => {
-    const ok = await copyText(window.location.href);
-    setState(ok ? 'done' : 'fail');
-    if (!ok) handleAlert({ text: 'The link could not be copied. Copy it from the address bar instead.', type: 'error' });
-  };
-  return (
-    <button type="button" className={`ab-btn ${state === 'done' ? 'ab-copied' : ''}`} onClick={run} title="Copies this page's address with its filters">
-      <Ic n={state === 'done' ? 'check' : 'copy'} size={13} />
-      {state === 'done' ? 'Link copied' : 'Copy link'}
-      <span className="ab-vh" role="status" aria-live="polite">{state === 'done' ? 'Link copied' : ''}</span>
     </button>
   );
 };
