@@ -5,7 +5,8 @@ import { Ic, type McmIconName } from '@/components/mcm/icons';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import DateDropdown from '@/components/custom/date-dropdown';
 import { useAnalyticsAccess } from '../access';
-import { itemForPath, type Reach } from '../nav';
+import { type Reach } from '../nav';
+import { libraryLabelFor } from '../shared/library-catalogue';
 import { newId, useAnalyticsStore } from '../shared/analytics-store';
 import { useAnalyticsRange } from './range';
 import { goalTone, useAnalyticsTargets } from '../data/targets';
@@ -45,7 +46,8 @@ const SaveViewButton = () => {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
-  const label = itemForPath(pathname)?.label || 'Report';
+  const { isAgent } = useAnalyticsAccess();
+  const label = libraryLabelFor(pathname, search, isAgent);
 
   const save = async () => {
     setBusy(true);
@@ -160,14 +162,17 @@ export const FilterBar = ({
   queues,
   extra,
   note,
+  defaultRange,
 }: {
   interval?: boolean;
   compare?: boolean;
   queues?: { uuid: string; name: string }[];
   extra?: ReactNode;
   note?: ReactNode;
+  /** The range shown while the address names none; the page must read the same default. */
+  defaultRange?: string;
 }) => {
-  const range = useAnalyticsRange();
+  const range = useAnalyticsRange(defaultRange);
   return (
     <div className="ab-fbar">
       <div className="ab-fbar-box">

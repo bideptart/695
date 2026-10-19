@@ -1,12 +1,13 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Ic } from '@/components/mcm/icons';
-import { downloadCsv, type CsvCell } from '@/lib/csv-download';
+import { csvFileName, downloadCsv, type CsvCell } from '@/lib/csv-download';
 import { handleAlert } from '@/lib/utils';
 import type { ReportTable } from '@/pages/performance/reports/builders';
 import { useAnalyticsAccess } from '../access';
 import { itemForPath } from '../nav';
-import { useAnalyticsStore } from '../shared/analytics-store';
+import { newId, useAnalyticsStore } from '../shared/analytics-store';
+import { libraryLabelFor } from '../shared/library-catalogue';
 import '../dash.css';
 
 /**
@@ -18,6 +19,13 @@ import '../dash.css';
  * registered. The file is written by the portal's one CSV writer
  * (lib/csv-download), which guards every cell against spreadsheet formulas.
  * Pages that embed an older screen with its own download are left as they are.
+ *
+ * Every export is noted on the person's account (users.settings.analytics
+ * .exports): the file is made here in the browser, so no server keeps a
+ * history of it, and Library › Scheduled & exports lists these notes with
+ * "Export again". That opens the page with the same address and the state
+ * `{ exportAgain: true }`, and the button below exports once the page has
+ * registered its rows again.
  */
 
 export interface ExportTable {
@@ -76,14 +84,44 @@ const stamp = () => new Date().toISOString().slice(0, 10);
 export const ExportButton = () => {
   const ctx = useContext(ExportContext);
   const { isAgent } = useAnalyticsAccess();
+  const store = useAnalyticsStore();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const blocked = isAgent;
+  const count = ctx?.state?.count ?? 0;
+
+  const run = () => {
+    const t = ctx?.ref.current;
+    if (!t || !t.rows.length) return;
+    const name = `${t.name}-${stamp()}`;
+    downloadCsv(name, t.columns, t.rows);
+    /* The note is a convenience: a failed write never stops the download. */
+    store
+      .recordExport({
+        id: newId('export'),
+        name: libraryLabelFor(location.pathname, location.search, isAgent),
+        path: location.pathname,
+        query: location.search.replace(/^\?/, ''),
+        file: csvFileName(name),
+        rows: t.rows.length,
+        at: new Date().toISOString(),
+      })
+      .catch(() => undefined);
+  };
+
+  /* "Export again": wait until the rows have stopped arriving, then once. */
+  const again = Boolean((location.state as { exportAgain?: boolean } | null)?.exportAgain);
+  useEffect(() => {
+    if (!again || blocked || count === 0) return undefined;
+    const id = window.setTimeout(() => {
+      navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
+      run();
+    }, 700);
+    return () => window.clearTimeout(id);
+  }, [again, count, blocked]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (!ctx?.state) return null;
   const empty = ctx.state.count === 0;
-  const blocked = isAgent;
-  const run = () => {
-    const t = ctx.ref.current;
-    if (!t || !t.rows.length) return;
-    downloadCsv(`${t.name}-${stamp()}`, t.columns, t.rows);
-  };
   return (
     <button
       type="button"

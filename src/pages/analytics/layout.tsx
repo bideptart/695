@@ -12,6 +12,7 @@ import { NotForRole } from './kit/ui';
 import '@/components/mcm/mcm-page.css';
 import './analytics.css';
 import { ExportProvider } from './kit/head-actions';
+import { LibraryHooks } from './shared/library-hooks';
 
 /**
  * The Analytics area: a product sidebar beside the page.
@@ -207,6 +208,7 @@ const MobileNav = () => {
 const AnalyticsLayout = () => (
   <section className="mcm-page analytics-b">
     <McmIconSprite />
+    <LibraryHooks />
     <AnalyticsSidebar />
     <MobileNav />
     <div className="ab-main">

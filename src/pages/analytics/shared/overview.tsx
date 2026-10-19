@@ -18,6 +18,7 @@ import { callsQualityReport, resultOf, type RangeBody } from '@/services/api/ana
 import { useAnalyticsAccess } from '../access';
 import { useAnalyticsCapabilities } from '../capabilities';
 import { ANALYTICS_ITEMS, ITEM_BY_ID, PRODUCTS, itemForPath, type ProductKey } from '../nav';
+import { libraryItemFor } from './library-catalogue';
 import { fmtN, fmtP, mmss } from '../kit/format';
 import { EmptyState, Pill, PageHead, Panel, Spark } from '../kit/ui';
 import { perBucket, SECTION_TEXT } from '../dashboards/widgets';
@@ -453,8 +454,9 @@ const YourDashboards = ({ title = 'Your dashboards' }: { title?: string }) => {
 const FavouriteReports = () => {
   const { levelOf, isAgent } = useAnalyticsAccess();
   const store = useAnalyticsStore();
+  /* A key is a report page, or a table report the Library opens itself. */
   const items = store.favourites
-    .map((path) => itemForPath(path))
+    .map((key) => libraryItemFor(key) || (key.includes('?') ? undefined : itemForPath(key)))
     .filter((i): i is NonNullable<ReturnType<typeof itemForPath>> => Boolean(i) && levelOf(i) !== 'none');
   const unique = items.filter((i, k) => items.findIndex((x) => x.id === i.id) === k);
   return (

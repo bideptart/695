@@ -244,7 +244,7 @@ test('Calls & presence: on a call, available, do not disturb and offline above t
   await shot(page, 'kpi32-live');
 });
 
-test('Library › All reports: report cards to search and filter, and the catalogue one tab away', async ({ page }) => {
+test('Library › All reports: report cards to search and filter, and old catalogue links still open', async ({ page }) => {
   await open(page, '/analytics/library');
   const cards = page.getByTestId('lib-card');
   await expect.poll(() => cards.count()).toBeGreaterThan(20);
@@ -265,10 +265,12 @@ test('Library › All reports: report cards to search and filter, and the catalo
   await cards.first().getByRole('link', { name: 'Open' }).click();
   await expect(page).toHaveURL(/\/analytics\/captain\//);
 
-  /* An old link to one catalogue report still opens it. */
+  /* An old link to one catalogue report still opens it: in the Library when
+     no menu page shows it, on the page that took it over when one does. */
+  await page.goto('/analytics/library?report=daily-trend');
+  await expect(page.getByRole('heading', { name: 'Daily Trend', level: 1 })).toBeVisible();
   await page.goto('/analytics/library?report=queue-summary');
-  await expect(page.getByRole('tab', { name: 'Report catalogue' })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('button', { name: /All reports \(/ })).toBeVisible();
+  await expect(page).toHaveURL(/\/analytics\/contact-centre\/queues$/);
 });
 
 test('Scheduled & exports: New schedule shows whole at 1366 wide', async ({ page }) => {
