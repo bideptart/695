@@ -7,6 +7,8 @@ import type { DialpadSession } from '@/context/dialpad-context';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { getDialpadSessionDisplayInfo } from './session-display';
 import { isPopupAllowed } from '@/lib/notification-prefs';
+import { inboundCampaignCallOfSession } from '@/lib/inbound-campaign-call';
+import { campaignLeadOfSession } from './campaign-lead-identity';
 
 /**
  * The one place a ringing call can never hide.
@@ -83,9 +85,18 @@ type IncomingCallRowProps = {
 
 const IncomingCallRow = ({ session, now, onAnswer, onDecline, onShow }: IncomingCallRowProps) => {
   const { contactName, contactNumber } = getDialpadSessionDisplayInfo(session);
-  const name = contactName || session.remoteName || 'Unknown caller';
-  const number = contactNumber || session.remoteNumber || '';
-  const contextLabel = getCallContextLabel(session);
+  /* A campaign's lead calling in is told apart from any other call: the
+     switch marks it X-ContactType: LEAD and names the campaign (owner, 19 Oct
+     2026). The lead's name and number come from the switch's headers. */
+  const inboundCall = inboundCampaignCallOfSession(session);
+  const leadCall = inboundCall.inbound && inboundCall.contactType === 'LEAD';
+  const lead = leadCall ? campaignLeadOfSession(session) : null;
+  const name = lead?.name || contactName || session.remoteName || 'Unknown caller';
+  const number = lead?.number || contactNumber || session.remoteNumber || '';
+  const campaignName = String(session?.campaignMetaData?.response?.name || session?.liveCallData?.campaign_name || '').trim();
+  const contextLabel = leadCall
+    ? `Lead of ${campaignName || 'a campaign'}${inboundCall.route === 'LEAD' ? ' · calling back' : ''}`
+    : getCallContextLabel(session);
 
   return (
     <div className="flex items-center gap-3 px-4 py-3 max-[560px]:flex-wrap max-[560px]:gap-2">
@@ -100,9 +111,15 @@ const IncomingCallRow = ({ session, now, onAnswer, onDecline, onShow }: Incoming
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#1d4ed8]">
-              Incoming call
-            </span>
+            {leadCall ? (
+              <span className="rounded-md bg-[#c2670a] px-1.5 py-px text-[10.5px] font-bold uppercase tracking-[0.1em] text-white">
+                Campaign lead
+              </span>
+            ) : (
+              <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#1d4ed8]">
+                Incoming call
+              </span>
+            )}
             <span className="font-mono text-[11px] font-semibold text-[#557095] tabular-nums">
               {formatElapsed(session.startedAt, now)}
             </span>

@@ -1,5 +1,5 @@
+import InboundCallsToggle from '@/components/running-campaign-outer/inbound-calls-toggle';
 import { InboundOfferNotice, InboundRoomStats } from './dialpad-campaign-inbound-room';
-import { useOfferStyle } from '@/hooks/use-offer-style';
 import {
   Accordion,
   AccordionContent,
@@ -1955,7 +1955,6 @@ const DialpadCampaignOverview = ({
     refetchOnWindowFocus: false,
     retry: false,
   });
-  const offerStyle = useOfferStyle();
   const freshBoard =
     liveStats &&
     String(liveStats?.campaignId || '') === String(resolvedCampaignId || '') &&
@@ -2225,9 +2224,7 @@ const DialpadCampaignOverview = ({
             {takenElsewhere
               ? 'Answered elsewhere · this line is closing'
               : offered
-                ? offerStyle === 'popup'
-                  ? 'Accept it in the pop-up'
-                  : 'Accept it in the middle'
+                ? 'Accept it in the middle'
                 : ended
                   ? 'Answered · in wrap-up'
                   : connecting
@@ -2340,6 +2337,12 @@ const DialpadCampaignOverview = ({
           ) : (
             <p className="cx-dial-qnote">No live figures for this campaign yet.</p>
           )}
+          {/* Inbound: pause my calls from this campaign only (owner, 19 Oct 2026). */}
+          {dialMode === 'Inbound' && activeCampaign ? (
+            <div className="cx-dial-kv cx-dial-ibseat">
+              <InboundCallsToggle campaign={activeCampaign} compact />
+            </div>
+          ) : null}
         </div>
         {results ? (
           <div className="cx-dial-resbox">

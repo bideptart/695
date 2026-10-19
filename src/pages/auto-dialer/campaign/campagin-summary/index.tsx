@@ -170,8 +170,10 @@ const mmss = (seconds: number) =>
    header clock shows (clockText, below), never the browser's own. */
 
 const ROLE_REFUSED = 'Your role does not allow this.';
-const INBOUND_RUN =
-  "An inbound campaign takes calls while its number is routed to it — use the button in the box below.";
+/* An inbound campaign is paused and resumed like any other (owner, 19 Oct
+   2026): while it is not running the switch hands its number back to the
+   rule it had before (dialplan campaign_routing_in_force), so callers stop
+   reaching its team; Resume gives the number back to it. */
 /* The dialler's board names the customer's leg of a call, not the agent's.
    Whisper and join speak on the leg they are given, so on this board they
    would speak to the customer. Off until the board reports the agent's leg. */
@@ -907,8 +909,8 @@ const CampaignRecord = () => {
     cxState === 'done'
       ? "A finished campaign can't restart. Make a new one to call again."
       : campaignRunBlock(cxState);
-  const startReason = runGate || (isInbound ? INBOUND_RUN : '') || runBlock;
-  const pauseReason = runGate || (isInbound ? INBOUND_RUN : '');
+  const startReason = runGate || runBlock;
+  const pauseReason = runGate;
   const startLabel = cxState === 'sched' ? 'Start now' : cxState === 'pause' ? 'Resume' : 'Start';
   /* Edit: the role, then the same lock the wizard has always obeyed (a
      running campaign is paused first; a finished one keeps what it ran with;

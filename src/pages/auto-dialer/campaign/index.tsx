@@ -1,5 +1,6 @@
 import { campaignWindow } from '@/lib/campaign-window';
 import { isSmartList, refreshSmartListsOf } from '@/lib/smart-list-rules';
+import { numberHolder } from '@/lib/campaign-number-holder';
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -154,8 +155,10 @@ const PAGE_SIZE = 20;
 const LIST_LIMIT = 500;
 
 const ROLE_REFUSED = 'Your role does not allow this.';
-const INBOUND_RUN =
-  "An inbound campaign takes calls while its number is routed to it — change that on the campaign's page.";
+/* An inbound campaign is paused and resumed like any other (owner, 19 Oct
+   2026): while it is not running the switch hands its number back to the
+   rule it had before (dialplan campaign_routing_in_force), so callers stop
+   reaching its team; Resume gives the number back to it. */
 
 /** The name as it was typed, first letter raised. (capitalizeFirstLetter
     lowers the rest, which turned "Renewals Q4" into "Renewals q4".) */
@@ -182,9 +185,18 @@ const healthOf = (
   state: CampaignState,
   board: any,
   days: CampaignWindowDays,
+  numberTakenBy = '',
 ): Health => {
   const inbound = isInboundRow(row);
   if (state === 'run') {
+    /* Another running campaign holds this one's number: none of its calls
+       can reach this team (src/lib/campaign-number-holder.ts). */
+    if (inbound && numberTakenBy)
+      return {
+        text: `Its number sends calls to ${numberTakenBy} — this campaign gets none`,
+        tone: 'warn',
+        title: 'Give this campaign its own number, or pause the other campaign and save this one again.',
+      };
     if (inbound) return { text: 'Receiving calls', tone: '' };
     const label = board?.health?.state ? HEALTH_LABEL[board.health.state] : null;
     if (!label) return { text: 'No live report from the dialler yet', tone: '' };
@@ -234,6 +246,7 @@ type RowProps = {
   onReschedule: (row: any) => void;
   onEdit: (row: any) => void;
   onCopy: (row: any) => void;
+  numberTakenBy?: string;
   onDelete: (row: any) => void;
   onMembers: (members: any[]) => void;
   onCallLogs: (type: string, row: any) => void;
@@ -252,6 +265,7 @@ const CampaignRow = ({
   onReschedule,
   onEdit,
   onCopy,
+  numberTakenBy = '',
   onDelete,
   onMembers,
   onCallLogs,
@@ -264,7 +278,7 @@ const CampaignRow = ({
   const state = stateOfRow(row, leadsTotal);
   /* The window belongs to the campaign's own zone, not the reader's. */
   const days = campaignWindowDays(row);
-  const health = healthOf(row, state, board, days);
+  const health = healthOf(row, state, board, days, numberTakenBy);
   const members = membersOf(row?.members);
   const modeKnown = Boolean(DIAL_METHOD_LABEL[row?.dialMethod]);
   const mode = dialModeOf(row?.dialMethod);
@@ -279,10 +293,9 @@ const CampaignRow = ({
   const runBlock = state === 'done' ? "A finished campaign can't restart. Make a new one to call again." : campaignRunBlock(state);
   const startReason =
     gates.run ||
-    (inbound ? INBOUND_RUN : '') ||
     runBlock ||
     (outOfWindow ? `The campaign window is ${days.windowText}. Edit the dates to start it now.` : '');
-  const pauseReason = gates.run || (inbound ? INBOUND_RUN : '');
+  const pauseReason = gates.run;
   const editReason =
     gates.edit || (running && !inbound ? 'Pause the campaign to change its leads or team.' : '');
   const deleteReason =
@@ -759,6 +772,21 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
       campaignStatus: starting ? 'PROCESSING' : 'PAUSE',
     });
   };
+  /* Inbound campaigns whose number another running campaign now holds. */
+  const { data: inventoryNumbers = [] } = useQuery({
+    queryKey: ['allNumbersListInInventory'],
+    queryFn: () => allNumbersList({ page: 1, limit: 1000 }),
+    select: (data: any) => data?.data?.data?.result?.rows || [],
+    staleTime: 60 * 1000,
+  });
+  const numberTakenByOf = (row: any): string => {
+    if (!isInboundRow(row)) return '';
+    const number = row?.settings?.inbound?.did_number || (Array.isArray(row?.callerId) ? row.callerId[0] : '');
+    const holder = numberHolder(findDidRow(inventoryNumbers as any[], number), allCampaigns as any[], {
+      campaignId: String(row?._id || ''),
+    });
+    return holder?.running ? holder.name : '';
+  };
   const onPlayPause = (data: any) => {
     if (data?.campaignStatus === 'PROCESSING') return applyStatusChange(data);
     return setStartConfirm(data);
@@ -949,6 +977,7 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
                   siteName={siteNameOf(row?.siteId)}
                   groupNames={groupNamesOf(row?.groupId)}
                   board={liveBoardFor(row?._id)}
+                  numberTakenBy={numberTakenByOf(row)}
                   gates={gates}
                   onOpen={openMonitor}
                   onPlayPause={onPlayPause}

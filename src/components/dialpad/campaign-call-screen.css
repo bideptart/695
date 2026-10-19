@@ -3644,3 +3644,79 @@
   width: 15px;
   height: 15px;
 }
+
+/* Incoming calls (owner, 19 Oct 2026): a campaign's lead gets the campaign's
+   card - a band naming the campaign and the lead's record; anybody else
+   calling in gets the plain incoming-call look. */
+.cx-dial .cx-dial-offer.is-plain {
+  background: var(--cxd-surface);
+  border: 1px solid var(--cxd-line);
+}
+.cx-dial .cx-dial-offer.is-plain .cx-dial-offerav {
+  background: var(--cxd-ok-bg);
+  color: var(--cxd-ok);
+  border-radius: 50%;
+}
+.cx-dial .cx-dial-offer.is-lead {
+  border-color: var(--cxd-warn);
+  background: linear-gradient(180deg, var(--cxd-warn-bg), var(--cxd-surface) 60%);
+  padding-top: 0;
+  overflow: hidden;
+}
+.cx-dial .cx-dial-leadband {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 0 -26px 14px;
+  padding: 8px 14px;
+  background: var(--cxd-warn-bg);
+  color: var(--cxd-warn);
+  border-bottom: 1px solid #f0d9b4;
+  font-size: 13px;
+}
+.cx-dial .cx-dial-leadband b {
+  font-weight: 800;
+}
+.cx-dial .cx-dial-leadtag {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  background: var(--cxd-warn);
+  color: #fff;
+  border-radius: 6px;
+  padding: 1px 7px;
+}
+.cx-dial .cx-dial-leadfacts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 14px;
+  margin: 12px 0 0;
+  text-align: left;
+}
+.cx-dial .cx-dial-leadfacts div {
+  min-width: 0;
+}
+.cx-dial .cx-dial-leadfacts dt {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--cxd-ink-4);
+}
+.cx-dial .cx-dial-leadfacts dd {
+  margin: 0;
+  font-size: 13px;
+  color: var(--cxd-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx-dial .cx-dial-ibseat {
+  justify-content: flex-start;
+  padding-top: 8px;
+}
+.cx-dial .cx-dial-offer.is-lead .cx-dial-qchip {
+  top: 48px;
+}

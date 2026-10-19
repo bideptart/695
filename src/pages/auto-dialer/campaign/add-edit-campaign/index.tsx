@@ -22,6 +22,7 @@ import {
   playPauseCampaign,
 } from '@/services/api';
 import { campaignCopySource, type CampaignStartFrom } from '@/lib/campaign-copy';
+import { numberHolder } from '@/lib/campaign-number-holder';
 import { useNavigate } from 'react-router-dom';
 import { handleAlert } from '@/lib/utils';
 import { useGetGroupList, useGetPlans, useGetSite } from '@/hooks/common';
@@ -175,7 +176,6 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign, copyFrom =
     queryKey: ['campaignStartFromList'],
     queryFn: () => campaignListRequest({ page: 1, limit: 500, filters: [], sort: { key: 'createdAt', desc: true } }),
     select: (data: any) => (data?.data?.data?.result?.rows || []) as any[],
-    enabled: !isEditMode,
     staleTime: 60 * 1000,
   });
   const { data: templateRows = [] } = useQuery({
@@ -498,7 +498,11 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign, copyFrom =
   const stepLookUp: any = useMemo(
     () => ({
       [CAMPAIGN_UPSERT_TAB_CONSTANT.BASIC_INFORMATION]: (
-        <BasicInformation {...{ dataSiteList, groupList, inventoryNumberList, campaignStatus }} />
+        <BasicInformation
+          {...{ dataSiteList, groupList, inventoryNumberList, campaignStatus }}
+          campaignRows={companyCampaignRows}
+          ownCampaign={{ campaignId: isEditMode ? campaignData?._id : null, queueUuid: isEditMode ? campaignData?.queue_uuid : null }}
+        />
       ),
       [CAMPAIGN_UPSERT_TAB_CONSTANT.SETTING_PERMISSION]: (
         <SettingsAndPermission campaignStatus={campaignStatus} dialMethod={dialMethod} />
@@ -586,6 +590,24 @@ const AddEditCampaign: FC<any> = ({ setDrawerState, selectedCampaign, copyFrom =
       /* The mode the campaign already has. An edit may never change it. */
       existingDialMethod: savedDialMethod,
     });
+    /* One number, one running campaign taking its calls (owner, 19 Oct 2026):
+       a number another running campaign already sends to its team is not
+       taken from it silently (src/lib/campaign-number-holder.ts). */
+    if ((payload as any)?.settings?.inbound?.route_number) {
+      const didRow = findDidRow(inventoryNumberList, (payload as any)?.settings?.inbound?.did_number);
+      const holder = numberHolder(didRow, companyCampaignRows, {
+        campaignId: isEditMode ? campaignData?._id : null,
+        queueUuid: isEditMode ? campaignData?.queue_uuid : null,
+      });
+      if (holder?.running) {
+        setActiveTab(CAMPAIGN_UPSERT_TAB_CONSTANT.BASIC_INFORMATION);
+        handleAlert({
+          text: `${didRow?.did_number || 'That number'} already sends its calls to ${holder.name}, which is running. Pick another number, or pause ${holder.name} first.`,
+          type: 'warning',
+        });
+        return;
+      }
+    }
     mutateAddCampaign(payload);
   };
   useEffect(() => {

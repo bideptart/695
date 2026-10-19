@@ -49,6 +49,7 @@ import { safeJSONParse } from '@/components/activity-list/constants';
 import QueueMemberModal from '@/pages/auto-dialer/campaign/modal/new-queue-member-modal';
 import CampaignLeaveDialog from './campaign-leave-dialog';
 import CampaignJoinModeDialog from './campaign-join-mode-dialog';
+import InboundCallsToggle from './inbound-calls-toggle';
 import { chooseInboundMode } from '@/hooks/use-campaign-inbound-mode';
 import { TEAM_LEADS_UPDATE, serverRefusal } from '@/lib/server-reply';
 import { ParkedCallsList, UpdatesFeed, useMyCampaignFigures, useParkedCalls } from './workspace-extras';
@@ -1040,6 +1041,18 @@ const MyCampaignListStandalone = () => {
         setCampaignActionPendingId(null);
         return;
       }
+      /* Inbound: joining is wanting its calls - this person's seat on the
+         campaign's queue goes Available (owner, 19 Oct 2026). Best effort: a
+         refused write leaves the seat as it was, and the toggle on the card
+         shows which. */
+      if (modeOf(campaign) === 'Inbound') {
+        void makeCallQueueAvailable({
+          campaign_uuid: _id,
+          status: 'Available',
+          state: 'Waiting',
+          ...sipContactField(sipContact),
+        }).catch((error: any) => console.warn('[campaign] inbound seat not set Available', errorText(error)));
+      }
 
       emitWithAck(
         (onAck) =>
@@ -1356,6 +1369,13 @@ const MyCampaignListStandalone = () => {
       },
     });
     const isPredictiveCampaign = isServerDialed(campaign?.dialMethod);
+    /* Inbound: leaving stops its calls reaching this person - their seat on
+       the campaign's queue goes On Break; duty and other queues are untouched. */
+    if (modeOf(campaign) === 'Inbound') {
+      void makeCallQueueAvailable({ campaign_uuid: _id, status: 'On Break', state: 'Idle' }).catch((error: any) =>
+        console.warn('[campaign] inbound seat not paused on leave', errorText(error)),
+      );
+    }
 
     /* Leaving a campaign is not a break: the leave event below is what the
        engine reads, and the person's duty on every queue stays as it is.
@@ -1869,6 +1889,13 @@ const MyCampaignListStandalone = () => {
             <small className="ok">Joined automatically — you are on duty</small>
           ) : null}
         </div>
+        {/* Inbound: the person's own on/off for this campaign's calls, as a
+            queue has in Assigned Queues (owner, 19 Oct 2026). */}
+        {mode === 'Inbound' ? (
+          <div className="cx-ws-ibseat">
+            <InboundCallsToggle campaign={campaign} />
+          </div>
+        ) : null}
         {myFiguresRow(id, analytics, analytics ? 'ready' : busy || !analyticsTried[id] ? 'loading' : 'none', {
           busy,
           onClick: () => refreshCampaignAnalytics(id),
