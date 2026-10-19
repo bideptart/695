@@ -20,6 +20,7 @@ export const CAPABILITY_KEYS = [
   'calls-quality',
   'calls-cost',
   'calls-users',
+  'calls-list',
   'meetings-report',
   'inbox-report',
   'captain-reports',
