@@ -172,9 +172,11 @@ test('Callbacks and Definitions: the queue is found by its _id', async ({ page }
   await expect(row.locator('td').first()).toHaveText('Support line');
 
   await page.goto('/analytics/settings/definitions');
-  const link = page.locator('tr', { hasText: 'Support line' }).getByRole('link', { name: 'Open queue settings' });
-  await expect(link).toHaveAttribute('href', `/admin-settings/phone/queues/${QUEUE_ID}`);
-  await expect(page.locator('tr', { hasText: 'Support line' })).toContainText('80% answered within 20 s');
+  /* Targets & settings lists each queue's goal and links to that queue's own
+     settings (the Routing tab holds the service-level card), keyed by its _id. */
+  const link = page.locator('tr', { hasText: 'Support line' }).getByRole('link', { name: 'Edit in queue settings' });
+  await expect(link).toHaveAttribute('href', `/admin-settings/phone/queues/${QUEUE_ID}/routing`);
+  await expect(page.locator('tr', { hasText: 'Support line' })).toContainText('80% within 20 s');
 });
 
 test('Repeat callers: a plain missed call (direction "Missed") counts as an incoming, abandoned call', async ({ page }) => {
