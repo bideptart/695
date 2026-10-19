@@ -126,6 +126,32 @@ test.describe('a licence is spare', () => {
   });
 });
 
+test('the number supplier is out of credit: said plainly, its figures hidden, and no other number offered', async ({ page }) => {
+  /* Seen live 19 Oct 2026: the platform's account at the supplier held $1.12
+     and the number cost $2.00, so every number would be refused the same way. */
+  const api = await openDialog(page, {
+    faxLicence: { held: 1 },
+    faxAssignLine: refusal(
+      'The carrier could not supply that number: Not enough credit for the order. Credit available: 1.12 Total cost of Order: 2.0 Your fax licence is still spare - pick another number.',
+      undefined,
+      422,
+    ),
+  });
+  const dialog = dialogOf(page);
+  await dialog.getByRole('button', { name: /^\+1212555/ }).first().click();
+  await dialog.getByRole('button', { name: 'Add fax line' }).click();
+
+  const notice = dialog.getByTestId('fax-line-notice');
+  await expect(notice).toContainText('Fax numbers cannot be ordered right now');
+  await expect(notice).toContainText('not your account balance');
+  await expect(notice).not.toContainText(/1\.12|2\.0|Credit available|another number/);
+  /* Every number would fail the same way: none can be picked again here. */
+  await expect(dialog.getByRole('button', { name: /^\+1212555/ }).first()).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'Add fax line' })).toBeDisabled();
+  expect(api.count('/api/fax/assign-line')).toBe(1);
+  neverTheOldWay(api);
+});
+
 test.describe('no licence is spare', () => {
   test('the price, the fee and what is due today are the server\'s', async ({ page }) => {
     await openDialog(page, { faxLicence: { price: 12.4, setup_fee: 3, held: 0 } });

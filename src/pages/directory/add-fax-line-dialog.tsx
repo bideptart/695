@@ -31,6 +31,7 @@ import {
   FAX_ADDON_KEY,
   faxLineStep,
   faxRefusalOf,
+  isSupplierOutOfCredit,
   licenceLateText,
   licencePurchaseNotAllowed,
   licencePriceWords,
@@ -39,6 +40,7 @@ import {
   lineNotAddedText,
   numberNotHeldText,
   readFaxLicence,
+  supplierOutOfCreditText,
   setupFeeWords,
   waitForFaxLicence,
 } from '@/lib/fax-licence';
@@ -116,6 +118,10 @@ const AddFaxLineDialog = ({ open, person, onClose }: AddFaxLineDialogProps) => {
   const [phase, setPhase] = useState<Phase>('choose');
   /* What happened last, when it was not what was asked for. */
   const [notice, setNotice] = useState('');
+  /* Set when the supplier refused for want of credit: every number would fail
+     the same way, so no further order (or licence payment) is offered until the
+     dialog is opened again. */
+  const [supplierBlocked, setSupplierBlocked] = useState(false);
   const [adding, setAdding] = useState(false);
   const [checking, setChecking] = useState(false);
   /* Whether the server said the card payment went through. */
@@ -202,6 +208,7 @@ const AddFaxLineDialog = ({ open, person, onClose }: AddFaxLineDialogProps) => {
     setPickedUuid('');
     setPhase('choose');
     setNotice('');
+    setSupplierBlocked(false);
     setPurchaseNotAllowed(null);
     setAdding(false);
     setChecking(false);
@@ -241,6 +248,16 @@ const AddFaxLineDialog = ({ open, person, onClose }: AddFaxLineDialogProps) => {
       onClose();
     } catch (error: any) {
       const said = faxRefusalOf(error);
+      if (isSupplierOutOfCredit(said)) {
+        setSupplierBlocked(true);
+        setNotice(supplierOutOfCreditText(afterPurchase));
+        setChosen('');
+        setReservationId('');
+        setPhase('choose');
+        refreshEverything();
+        void refetchLicence();
+        return;
+      }
       /* Back to choosing, with what is true about the money: a licence that
          was just bought is on the account, and nothing was charged for the
          number that could not be had. What is spare is then read again from
@@ -277,7 +294,14 @@ const AddFaxLineDialog = ({ open, person, onClose }: AddFaxLineDialogProps) => {
       setPhase('pay');
     },
     onError: (error: any) => {
-      setNotice(numberNotHeldText(chosen, faxRefusalOf(error)));
+      const said = faxRefusalOf(error);
+      if (isSupplierOutOfCredit(said)) {
+        setSupplierBlocked(true);
+        setNotice(supplierOutOfCreditText(false));
+        setChosen('');
+        return;
+      }
+      setNotice(numberNotHeldText(chosen, said));
       setChosen('');
       void refetchNumbers();
     },
@@ -360,7 +384,7 @@ const AddFaxLineDialog = ({ open, person, onClose }: AddFaxLineDialogProps) => {
   };
 
   const busy = reserving || adding || buying || phase === 'waiting';
-  const ready = Boolean(chosen && target?.uuid && offersNumbers);
+  const ready = Boolean(chosen && target?.uuid && offersNumbers && !supplierBlocked);
   const lines = quoteLines(quote);
   const free = isFreeQuote(quote);
   const total = quote ? formatMoney(quote.total_amount) : null;
@@ -530,7 +554,7 @@ const AddFaxLineDialog = ({ open, person, onClose }: AddFaxLineDialogProps) => {
                             type="button"
                             onClick={() => setChosen(value)}
                             aria-pressed={selected}
-                            disabled={busy}
+                            disabled={busy || supplierBlocked}
                             className={`rounded-md border px-2.5 py-1.5 font-mono text-xs transition ${
                               selected
                                 ? 'border-primary bg-primary/10 font-medium text-primary'
