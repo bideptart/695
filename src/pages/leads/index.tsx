@@ -8,14 +8,15 @@
    the delete confirmations are the same components, re-hosted. What the
    server does not do yet is drawn and marked "Not live yet".
    ============================================================ */
+import { TEAM_LEADS_UPDATE, serverRefusal } from '@/lib/server-reply';
 import SmartListModal from './smart-list-modal';
 import { isSmartList } from '@/lib/smart-list-rules';
 import { FC, type ReactNode, useMemo, useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { Download, ListPlus, PencilLine, Upload, UserPlus } from 'lucide-react';
 import { handleAlert } from '@/lib/utils';
-import { deleteContact, deleteLeadGroup } from '@/services/api';
+import { deleteContact, deleteLeadGroup, getImportList } from '@/services/api';
 import AlertConfirm from '@/components/custom/alert-confirm.tsx';
 import SideDrawer from '@/components/custom/side-drawer.tsx';
 import { useGetExtensions, useGetGroupList } from '@/hooks/common';
@@ -32,7 +33,6 @@ import {
   PageHead,
   SearchBox,
   Seg,
-  Soon,
   ViewOnly,
   fmtNum,
 } from '@/pages/auto-dialer/shared/cx';
@@ -362,41 +362,77 @@ const LeadsScreen: FC = () => {
   );
 };
 
-/* The prototype's Imports tab: one row per upload. The server keeps no record
-   of past uploads (each one answers in the dialog and is gone), so the table is
-   drawn with its columns and says so, rather than inventing rows. */
-const ImportsTable = () => (
-  <Card
-    foot={<span>Each upload answers in its own dialog when it finishes. A kept record of past uploads needs the server.</span>}
-  >
-    <div className="cx-tblwrap">
-      <table className="cx-tbl cx-lead-imports">
-        <thead>
-          <tr>
-            <th>File</th>
-            <th>Into</th>
-            <th>Added</th>
-            <th>Duplicates kept once</th>
-            <th>Do-not-call</th>
-            <th>Couldn't read</th>
-            <th>By</th>
-            <th>When</th>
-          </tr>
-        </thead>
-        <tbody />
-      </table>
-      <div className="cx-lead-impempty">
-        <b className="cx-lead-emptyh">
-          No uploads are recorded yet <Soon />
-        </b>
-        <span className="cx-lead-quiet">
-          When this is live, every upload lists here with how many were added, kept once as duplicates, put on
-          do-not-call, and the rows that could not be read, ready to download and fix.
-        </span>
+/* The prototype's Imports tab: one row per upload, as campaign-api's import
+   log keeps them (import/list, MCM_CAMPAIGN_TEAM_LEADS_V1): uploads made here
+   (contacts) and into a campaign's leads. A 404 means that update is not
+   installed yet, and the table says so. */
+const ImportsTable = () => {
+  const imports = useQuery({
+    queryKey: ['leadImportList'],
+    queryFn: () => getImportList({ page: 1, limit: 50 }),
+    select: (res: any) => (res?.data?.data?.result?.rows || []) as any[],
+    retry: false,
+  });
+  const rows = imports.data || [];
+  const when = (value: unknown) => {
+    const d = new Date(String(value || ''));
+    return Number.isNaN(d.getTime()) ? 'Not recorded' : d.toLocaleString();
+  };
+  return (
+    <Card foot={<span>Every upload is listed here once it has been read, newest first.</span>}>
+      <div className="cx-tblwrap">
+        <table className="cx-tbl cx-lead-imports">
+          <thead>
+            <tr>
+              <th>File</th>
+              <th>Into</th>
+              <th>Added</th>
+              <th>Duplicates kept once</th>
+              <th>Do-not-call</th>
+              <th>Couldn't read</th>
+              <th>By</th>
+              <th>When</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row: any) => (
+              <tr key={row?.id || row?._id}>
+                <td>
+                  <b>{row?.fileName || 'Unnamed file'}</b>
+                  {row?.status && row.status !== 'done' ? (
+                    <span className="cx-lead-quiet"> · {String(row.status).toLowerCase()}</span>
+                  ) : null}
+                </td>
+                <td className="cx-lead-small">
+                  {(Array.isArray(row?.lists) ? row.lists : []).map((l: any) => l?.name).filter(Boolean).join(', ') ||
+                    (row?.source === 'campaign-leads' ? 'A campaign' : 'No list')}
+                </td>
+                <td className="mono">{fmtNum(Number(row?.added) || 0)}</td>
+                <td className="mono">{fmtNum(Number(row?.duplicates) || 0)}</td>
+                <td className="mono">{fmtNum(Number(row?.dnc) || 0)}</td>
+                <td className="mono">{fmtNum(Number(row?.unreadable) || 0)}</td>
+                <td className="cx-lead-small">{row?.by?.name || 'Not recorded'}</td>
+                <td className="cx-lead-small">{when(row?.at || row?.startedAt)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!rows.length ? (
+          <div className="cx-lead-impempty">
+            <b className="cx-lead-emptyh">
+              {imports.isLoading ? 'Loading uploads…' : imports.isError ? 'Uploads are not listed yet' : 'No uploads yet'}
+            </b>
+            <span className="cx-lead-quiet">
+              {imports.isError
+                ? serverRefusal(imports.error, 'The upload history could not be read.', TEAM_LEADS_UPDATE)
+                : 'Every upload lists here with how many were added, kept once as duplicates, put on do-not-call, and the rows that could not be read.'}
+            </span>
+          </div>
+        ) : null}
       </div>
-    </div>
-  </Card>
-);
+    </Card>
+  );
+};
 
 /* scrListDetail: one list, its figures, its people. */
 const ListDetail = ({

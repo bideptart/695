@@ -3,7 +3,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, ShieldCheck, ShieldOff, Trash2, Upload } from 'lucide-react';
 
 import { handleAlert } from '@/lib/utils';
-import { deleteDncCampaign, getDncCampaign, getDncRemovalLog, getDncStats, syncDncRegistry } from '@/services/api';
+import {
+  deleteDncCampaign,
+  getDncCampaign,
+  getDncPreventedToday,
+  getDncRemovalLog,
+  getDncStats,
+  syncDncRegistry,
+} from '@/services/api';
 import { useCampaignAccess } from '@/hooks/use-campaign-access';
 import { DirectoryPager } from '@/pages/directory/pager';
 import {
@@ -236,6 +243,15 @@ const DncScreen = () => {
     retry: false,
   });
   const statsMissing = stats.isError;
+  /* Calls the dialler held back today because the number is on this list
+     (MCM_CAMPAIGN_TEAM_LEADS_V1 counters). */
+  const prevented = useQuery({
+    queryKey: [LIST_KEY, 'cx-prevented'],
+    queryFn: () => getDncPreventedToday({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
+    select: (res: any) => res?.data?.data?.result || null,
+    retry: false,
+    refetchInterval: 60 * 1000,
+  });
   const lastSync = stats.data?.lastRegistrySync;
   const { mutate: startSync, isPending: isSyncing } = useMutation({
     mutationFn: () => syncDncRegistry({}),
@@ -290,7 +306,7 @@ const DncScreen = () => {
       />
 
       <Kpis
-        cols={4}
+        cols={5}
         items={[
           {
             label: 'Numbers blocked',
@@ -306,6 +322,14 @@ const DncScreen = () => {
               stats.data?.addedThisWeekByAgents != null
                 ? `${fmtNum(stats.data.addedThisWeekByAgents)} by agents at wrap-up`
                 : 'typed in or uploaded',
+          },
+          {
+            label: 'Calls prevented today',
+            value: prevented.isPending ? '…' : prevented.isError ? 'Not counted yet' : fmtNum(Number(prevented.data?.count) || 0),
+            compact: prevented.isError,
+            sub: prevented.isError
+              ? 'Needs the campaign service update (apply-campaign-team-leads.sh)'
+              : 'held back by the dialler, not attempts',
           },
           {
             label: 'Expiring in 30 days',

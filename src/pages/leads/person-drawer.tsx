@@ -4,6 +4,7 @@
    History is the lead's campaign activity (the same API the old activity
    drawer listed); the note box is the app's existing notes widget, which
    saves through the contact note API. */
+import LeadCampaignActions, { type LeadAction } from './lead-campaign-actions';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Activity, CalendarClock, Phone, RotateCcw, ShieldBan } from 'lucide-react';
@@ -17,7 +18,6 @@ import { handleAlert, SecondsTohhmmss } from '@/lib/utils';
 import { REACH_WORDS, reachOf } from '@/lib/campaign-reach';
 import { Btn, Drawer, KV, Modal, Tag, initials } from '@/pages/auto-dialer/shared/cx';
 import {
-  NOT_LIVE,
   consentWords,
   fmtWhen,
   personCompany,
@@ -63,6 +63,7 @@ const PersonDrawer = ({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [confirmDnc, setConfirmDnc] = useState(false);
+  const [leadAction, setLeadAction] = useState<LeadAction | null>(null);
   const id = String(person?._id ?? '');
   const open = Boolean(person);
 
@@ -141,11 +142,7 @@ const PersonDrawer = ({
   })();
   const sub = [company || '', listName || lists.map((l) => l.name).join(', ')].filter(Boolean).join(' · ');
 
-  const callReason = isDnc
-    ? 'This person is on do-not-call.'
-    : !main
-      ? 'There is no number to call.'
-      : `${NOT_LIVE} — a campaign call to one chosen person isn't available yet.`;
+  const callReason = isDnc ? 'This person is on do-not-call.' : !main ? 'There is no number to call.' : '';
 
   return (
     <>
@@ -168,13 +165,13 @@ const PersonDrawer = ({
             <Btn icon={ShieldBan} tone="danger" reason={dncReason || (isDnc ? 'Already on do-not-call.' : '')} onClick={() => setConfirmDnc(true)}>
               Add to do-not-call
             </Btn>
-            <Btn icon={RotateCcw} reason={resetReason || NOT_LIVE}>
+            <Btn icon={RotateCcw} reason={resetReason} onClick={() => setLeadAction('reset')}>
               Reset attempts
             </Btn>
-            <Btn icon={CalendarClock} reason={bookReason || `${NOT_LIVE} — a callback is booked from the call's outcome today.`}>
+            <Btn icon={CalendarClock} reason={bookReason} onClick={() => setLeadAction('callback')}>
               Book callback
             </Btn>
-            <Btn icon={Phone} tone="good" reason={callReason}>
+            <Btn icon={Phone} tone="good" reason={callReason || resetReason} onClick={() => setLeadAction('callnow')}>
               Call now
             </Btn>
           </>
@@ -314,6 +311,15 @@ const PersonDrawer = ({
           </div>
         </div>
       </Drawer>
+      <LeadCampaignActions
+        action={leadAction}
+        people={person ? [person] : []}
+        onClose={() => setLeadAction(null)}
+        onDone={() => {
+          /* Call now opens the dialler; the drawer steps aside for it. */
+          if (leadAction === 'callnow') onClose();
+        }}
+      />
 
       <Modal
         open={confirmDnc}

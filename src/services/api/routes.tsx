@@ -822,6 +822,18 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/campaign/dnc/list',
   },
+  /* MCM_CAMPAIGN_TEAM_LEADS_V1 (server/services-104/apply-campaign-team-leads.sh):
+     404 until that update is installed. */
+  CAMPAIGN_MEMBERS_UPDATE: { METHOD: 'POST', URL: '/api/campaign/members/update' },
+  CAMPAIGN_MEMBERS_MOVE: { METHOD: 'POST', URL: '/api/campaign/members/move' },
+  CAMPAIGN_MEMBERS_JOIN_SELF: { METHOD: 'POST', URL: '/api/campaign/members/join-self' },
+  LEAD_RESET_ATTEMPTS: { METHOD: 'POST', URL: '/api/campaign/lead/reset-attempts' },
+  LEAD_ASSIGN: { METHOD: 'POST', URL: '/api/campaign/lead/assign' },
+  LEAD_CALLBACK: { METHOD: 'POST', URL: '/api/campaign/lead/callback' },
+  LEAD_CALL_NOW: { METHOD: 'POST', URL: '/api/campaign/lead/call-now' },
+  LEAD_CAMPAIGN_STATE: { METHOD: 'POST', URL: '/api/campaign/lead/campaign-state' },
+  LEAD_IMPORT_LIST: { METHOD: 'POST', URL: '/api/campaign/import/list' },
+  DNC_PREVENTED_TODAY: { METHOD: 'POST', URL: '/api/campaign/dnc/prevented-today' },
   /* MCM_CAMPAIGN_RULES_V1 (server/services-104/apply-campaign-rules.sh):
      404 until that update is installed. */
   DNC_STATS: { METHOD: 'POST', URL: '/api/campaign/dnc/stats' },

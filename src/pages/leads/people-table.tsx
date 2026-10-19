@@ -4,17 +4,19 @@
    footer says so. */
 import { addDncWithDetails } from '@/lib/dnc-add';
 import { isSmartList } from '@/lib/smart-list-rules';
+import { TEAM_LEADS_UPDATE, serverRefusal } from '@/lib/server-reply';
+import { leadSummary, type CampaignFilter } from '@/lib/lead-campaign-summary';
+import LeadCampaignActions, { type LeadAction } from './lead-campaign-actions';
 import { useEffect, useMemo, useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Activity, ChevronLeft, ChevronRight, ListPlus, PencilLine, Trash2, Users } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { updateLeadGroup } from '@/services/api';
+import { getLeadCampaignState, updateLeadGroup } from '@/services/api';
 import { useGetGroupList } from '@/hooks/common';
 import useDebounce from '@/hooks/use-debounce';
 import { handleAlert, normalizeSearchText } from '@/lib/utils';
 import { Btn, Card, Empty, IconAction, Modal, SearchBox, Tag, fmtNum } from '@/pages/auto-dialer/shared/cx';
 import {
-  NOT_LIVE,
   personCompany,
   personLists,
   personName,
@@ -100,6 +102,10 @@ const PeopleTable = ({
   const [picked, setPicked] = useState<Map<string, any>>(new Map());
   const [moveOpen, setMoveOpen] = useState(false);
   const [dncOpen, setDncOpen] = useState(false);
+  const [leadAction, setLeadAction] = useState<LeadAction | null>(null);
+  /* The four campaign filters read each person's campaign state, which is
+     asked for the people on this page (lead/campaign-state). */
+  const [stateFilter, setStateFilter] = useState<CampaignFilter | null>(null);
 
   useEffect(() => {
     setPage(1);
@@ -109,7 +115,18 @@ const PeopleTable = ({
   }, [groupId]);
 
   const { data, isLoading, isFetching, isError } = useLeadPeople({ groupId, search: debounced, filter, page, limit: PAGE });
-  const rows = data?.rows ?? [];
+  const pageRows = data?.rows ?? [];
+  const pageContactIds = pageRows.map((r: any) => String(r?._id)).filter(Boolean);
+  const campaignState = useQuery({
+    queryKey: ['leadCampaignState', pageContactIds],
+    queryFn: () => getLeadCampaignState({ contactIds: pageContactIds }),
+    select: (res: any) => (res?.data?.data?.result?.states || {}) as Record<string, any[]>,
+    enabled: pageContactIds.length > 0,
+    retry: false,
+    staleTime: 30 * 1000,
+  });
+  const summaryOf = (id: string) => leadSummary(campaignState.data?.[id]);
+  const rows = stateFilter ? pageRows.filter((r: any) => summaryOf(String(r?._id)).category === stateFilter) : pageRows;
   const total = data?.total ?? 0;
   const all = useLeadCount(groupId, 'all');
   const dnc = useLeadCount(groupId, 'DNC');
@@ -151,15 +168,16 @@ const PeopleTable = ({
     },
   });
 
-  /* The prototype's six filters. Only the ones the person's own record can
-     answer are live (all, do-not-call, blocked); the rest are kept per
-     campaign and are drawn, disabled, with the reason. */
-  const filters: Array<{ value: PeopleFilter | ''; label: string; count?: number }> = [
+  /* The prototype's six filters. All, do-not-call and blocked read the
+     person's own record across the list; the four campaign states read
+     each person's campaigns, for the people on this page. */
+  const stateMissing = campaignState.isError;
+  const filters: Array<{ value: PeopleFilter | CampaignFilter; label: string; count?: number; campaign?: boolean }> = [
     { value: 'all', label: 'All', count: all.data ?? undefined },
-    { value: '', label: 'Callable' },
-    { value: '', label: 'Callback booked' },
-    { value: '', label: 'Attempts used up' },
-    { value: '', label: 'Outside hours' },
+    { value: 'callable', label: 'Callable', campaign: true },
+    { value: 'callback', label: 'Callback booked', campaign: true },
+    { value: 'used', label: 'Attempts used up', campaign: true },
+    { value: 'hours', label: 'Outside hours', campaign: true },
     { value: 'DNC', label: 'Do-not-call', count: dnc.data ?? undefined },
     { value: 'BLOCK', label: 'Blocked', count: blocked.data ?? undefined },
   ];
@@ -177,10 +195,23 @@ const PeopleTable = ({
             <button
               key={f.label}
               type="button"
-              aria-pressed={f.value !== '' && filter === f.value}
-              disabled={f.value === ''}
-              title={f.value === '' ? `${NOT_LIVE} — this is kept per campaign, not on the person's record.` : undefined}
-              onClick={() => f.value !== '' && setFilter(f.value)}
+              aria-pressed={f.campaign ? stateFilter === f.value : !stateFilter && filter === f.value}
+              disabled={Boolean(f.campaign) && stateMissing}
+              title={
+                f.campaign
+                  ? stateMissing
+                    ? serverRefusal(campaignState.error, '', TEAM_LEADS_UPDATE)
+                    : 'Among the people on this page, by their campaigns'
+                  : undefined
+              }
+              onClick={() => {
+                if (f.campaign) {
+                  setStateFilter((cur) => (cur === f.value ? null : (f.value as CampaignFilter)));
+                  return;
+                }
+                setStateFilter(null);
+                setFilter(f.value as PeopleFilter);
+              }}
             >
               {f.label}
               {f.count != null ? <span className="n">{f.count}</span> : null}
@@ -195,8 +226,12 @@ const PeopleTable = ({
           <Btn small icon={ListPlus} reason={gates.move} onClick={() => setMoveOpen(true)}>
             {groupId ? 'Move to list' : 'Add to a list'}
           </Btn>
-          <Btn small reason={NOT_LIVE}>Assign to an agent</Btn>
-          <Btn small reason={gates.reset || NOT_LIVE}>Reset attempts</Btn>
+          <Btn small reason={gates.reset} onClick={() => setLeadAction('assign')}>
+            Assign to an agent
+          </Btn>
+          <Btn small reason={gates.reset} onClick={() => setLeadAction('reset')}>
+            Reset attempts
+          </Btn>
           <Btn small tone="danger" reason={gates.dnc} onClick={() => setDncOpen(true)}>
             Add to do-not-call
           </Btn>
@@ -239,9 +274,9 @@ const PeopleTable = ({
                 <th>Number</th>
                 <th>Their time</th>
                 {withList ? <th>List</th> : null}
-                <th title="Kept per campaign, not on the list yet">Attempts</th>
-                <th title="Kept per campaign, not on the list yet">Last outcome</th>
-                <th title="Kept per campaign, not on the list yet">Owner</th>
+                <th title="On their campaigns">Attempts</th>
+                <th title="On their campaigns">Last outcome</th>
+                <th title="On their campaigns">Owner</th>
                 <th>Now</th>
                 <th style={{ textAlign: 'right' }}>Actions</th>
               </tr>
@@ -321,9 +356,20 @@ const PeopleTable = ({
                           )}
                         </td>
                       ) : null}
-                      <td className="cx-lead-small cx-lead-quiet">Not recorded</td>
-                      <td className="cx-lead-small cx-lead-quiet">Not recorded</td>
-                      <td className="cx-lead-small cx-lead-quiet">Not recorded</td>
+                      {(() => {
+                        const sum = summaryOf(id);
+                        const quiet = (text: string) => <span className="cx-lead-quiet">{text}</span>;
+                        const none = campaignState.isLoading ? 'Reading…' : stateMissing ? 'Not shown yet' : 'On no campaign';
+                        return (
+                          <>
+                            <td className="cx-lead-small" title={sum.campaignNames}>
+                              {sum.attempts || quiet(none)}
+                            </td>
+                            <td className="cx-lead-small">{sum.lastOutcome || quiet(sum.campaigns ? 'Not called yet' : none)}</td>
+                            <td className="cx-lead-small">{sum.owner || quiet(sum.campaigns ? 'Anyone' : none)}</td>
+                          </>
+                        );
+                      })()}
                       <td>
                         <Tag tone={st.tone} title={st.title}>
                           {st.label}
@@ -348,6 +394,13 @@ const PeopleTable = ({
           </table>
         </div>
       </Card>
+
+      <LeadCampaignActions
+        action={leadAction}
+        people={Array.from(picked.values())}
+        onClose={() => setLeadAction(null)}
+        onDone={() => setPicked(new Map())}
+      />
 
       <MoveModal
         open={moveOpen}

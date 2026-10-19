@@ -4289,6 +4289,21 @@ export const getDncCampaign = (data?: object) => {
   });
 };
 
+/* Team changes, lead actions, import history and compliance counters
+   (MCM_CAMPAIGN_TEAM_LEADS_V1). Quiet: each screen says what went wrong. */
+const teamLeadsCall = (route: { METHOD: string; URL: string }) => (data: object) =>
+  apiClient({ method: route.METHOD, url: route.URL, data, hideToastOnError: true } as CustomAxiosRequestConfig);
+export const updateCampaignMembers = teamLeadsCall(routes.CAMPAIGN_MEMBERS_UPDATE);
+export const moveCampaignMember = teamLeadsCall(routes.CAMPAIGN_MEMBERS_MOVE);
+export const joinCampaignTeam = teamLeadsCall(routes.CAMPAIGN_MEMBERS_JOIN_SELF);
+export const resetLeadAttempts = teamLeadsCall(routes.LEAD_RESET_ATTEMPTS);
+export const assignLeads = teamLeadsCall(routes.LEAD_ASSIGN);
+export const bookLeadCallback = teamLeadsCall(routes.LEAD_CALLBACK);
+export const callLeadNow = teamLeadsCall(routes.LEAD_CALL_NOW);
+export const getLeadCampaignState = teamLeadsCall(routes.LEAD_CAMPAIGN_STATE);
+export const getImportList = teamLeadsCall(routes.LEAD_IMPORT_LIST);
+export const getDncPreventedToday = teamLeadsCall(routes.DNC_PREVENTED_TODAY);
+
 export const getDncStats = () =>
   apiClient({ method: routes.DNC_STATS.METHOD, url: routes.DNC_STATS.URL, data: {}, hideToastOnError: true } as CustomAxiosRequestConfig);
 
