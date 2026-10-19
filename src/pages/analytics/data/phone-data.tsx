@@ -5,10 +5,11 @@ import { Ic } from '@/components/mcm/icons';
 import { useUser } from '@/hooks/use-user';
 import { CDR_LIMIT, useCallStats } from '@/hooks/use-call-stats';
 import type { ReportContext, ReportTable } from '@/pages/performance/reports/builders';
-import { resultOf, type RangeBody } from '@/services/api/analytics-api';
+import type { RangeBody } from '@/services/api/analytics-api';
 import { useAnalyticsCapabilities } from '../capabilities';
+import { keepFiguresOf, serverReportQuery } from '../speed';
 import { useAnalyticsRange } from '../kit/range';
-import { EmptyState } from '../kit/ui';
+import { EmptyState, SkelBlock } from '../kit/ui';
 
 /* What the Business Phone report pages share: asking the server's report when
    it exists, otherwise counting from today's sources and saying so. */
@@ -24,19 +25,20 @@ export const useServerReport = <T,>(
   const on = caps.has(capability);
   const body: RangeBody = { ...range.body, interval: range.interval, ...extra };
   const query = useQuery({
-    queryKey: ['analyticsPhoneReport', capability, body],
-    queryFn: async () => resultOf<T>(await fetcher(body)),
+    ...serverReportQuery<T>(capability, fetcher, body),
     enabled: on,
-    staleTime: 60 * 1000,
-    retry: false,
+    /* New dates: the last dates' figures stay up (dimmed by the layout) until the new ones arrive. */
+    placeholderData: keepFiguresOf((key) => key[1] === capability),
   });
-  return { on, ready: caps.ready, data: query.data as T | undefined, isPending: on && query.isPending, isError: query.isError };
+  return { on, ready: caps.ready, data: (on ? query.data : undefined) as T | undefined, isPending: on && query.isPending, isError: query.isError };
 };
 
+
 /** The latest calls in the range (the call log, capped), with the exact server totals beside them. */
-export const useCallSample = () => {
+export const useCallSample = (enabled = true) => {
   const range = useAnalyticsRange();
-  const stats = useCallStats(range.value);
+  /* Off: nothing is asked (useCallStats asks only for a range). */
+  const stats = useCallStats(enabled ? range.value : (null as any));
   const num = (v: unknown) => Number(v) || 0;
   const cs = stats.callStats || {};
   return {
@@ -160,7 +162,9 @@ export const ReportTableView = ({ table, extraCol }: { table: ReportTable; extra
   );
 };
 
-export const LoadingNote = ({ children = 'Loading…' }: { children?: ReactNode }) => <div className="ab-empty-note">{children}</div>;
+/** A report still on its way: shimmer lines (read out as the label), not the word on screen. */
+export const LoadingNote = ({ children = 'Loading…' }: { children?: ReactNode }) =>
+  typeof children === 'string' ? <SkelBlock label={children} /> : <div className="ab-empty-note">{children}</div>;
 
 export const ReportFailed = () => (
   <EmptyState title="Could not load this report">Try again in a moment.</EmptyState>

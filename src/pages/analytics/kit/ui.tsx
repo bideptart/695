@@ -10,7 +10,7 @@ import { libraryLabelFor } from '../shared/library-catalogue';
 import { newId, useAnalyticsStore } from '../shared/analytics-store';
 import { useAnalyticsRange } from './range';
 import { goalTone, useAnalyticsTargets } from '../data/targets';
-import { CopyLinkButton, ExportButton, FavouriteButton, isReportPath } from './head-actions';
+import { ExportButton, FavouriteButton, isReportPath } from './head-actions';
 
 /* The building blocks every Analytics page is made of. Kept in one place so
    a tile, a panel or a status pill looks and behaves the same on every page. */
@@ -139,7 +139,7 @@ export const PageHead = ({
   </div>
 );
 
-/* As the prototype: scope, Save view, Favourite, Copy link, then Export. */
+/* As the prototype: scope, Save view, Favourite, then Export (no Copy link, by the owner's choice). */
 const HeadActions = ({ saveView, children }: { saveView?: boolean; children?: ReactNode }) => {
   const { pathname } = useLocation();
   const report = isReportPath(pathname);
@@ -148,7 +148,6 @@ const HeadActions = ({ saveView, children }: { saveView?: boolean; children?: Re
       <ScopeChip />
       {saveView ? <SaveViewButton /> : null}
       {report ? <FavouriteButton /> : null}
-      {report ? <CopyLinkButton /> : null}
       {children}
       <ExportButton />
     </div>
@@ -243,6 +242,31 @@ export const Spark = ({ values }: { values: (number | null | undefined)[] }) => 
   );
 };
 
+/* ---------- first loads: a shimmer, never the word on screen ----------- */
+
+/** The word a figure carries while it is first asked for. */
+export const isLoadingWord = (v: unknown) => v === 'Loading' || v === 'Loading…';
+
+/** A figure still on its way: a shimmer the size of a number, read out as "Loading". */
+export const SkelValue = () => (
+  <span className="ab-skel ab-skel-v" role="status">
+    <span className="ab-vh">Loading</span>
+  </span>
+);
+
+/** A figure, or its shimmer while it is still "Loading". */
+export const FigureOrSkel = ({ value }: { value: ReactNode }) => (isLoadingWord(value) ? <SkelValue /> : <>{value}</>);
+
+/** A panel or table still on its way: a few shimmer lines, read out as the label. */
+export const SkelBlock = ({ rows = 4, label = 'Loading…', table }: { rows?: number; label?: string; table?: boolean }) => (
+  <div className={`ab-skel-block${table ? ' ab-skel-table' : ''}`} role="status" aria-busy="true">
+    <span className="ab-vh">{label}</span>
+    {Array.from({ length: rows }, (_, i) => (
+      <span key={i} className="ab-skel ab-skel-line" style={{ width: table ? '100%' : `${92 - ((i * 17) % 40)}%` }} aria-hidden="true" />
+    ))}
+  </div>
+);
+
 export const KpiTile = ({ label, value, sub, icon, tone = '', spark, to, tip }: KpiProps) => {
   const navigate = useNavigate();
   const body = (
@@ -252,7 +276,9 @@ export const KpiTile = ({ label, value, sub, icon, tone = '', spark, to, tip }: 
         {label}
       </span>
       <span className="ab-kvrow">
-        <span className="ab-kv">{value}</span>
+        <span className="ab-kv">
+          <FigureOrSkel value={value} />
+        </span>
         {spark ? <Spark values={spark} /> : null}
       </span>
       <span className="ab-kd">{sub ?? ' '}</span>

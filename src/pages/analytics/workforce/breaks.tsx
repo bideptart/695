@@ -5,7 +5,7 @@ import { Donut, HBars } from '../kit/charts';
 import { hhmm } from '../kit/format';
 import { useExportRows } from '../kit/head-actions';
 import { useTab } from '../kit/range';
-import { EmptyState, FilterBar, Kpis, PageHead, Panel, Pill, TabBar, Who } from '../kit/ui';
+import { EmptyState, FilterBar, Kpis, PageHead, Panel, Pill, SkelBlock, TabBar, Who } from '../kit/ui';
 import { useAnalyticsAccess } from '../access';
 import { useAdherenceRange } from './adherence';
 import { useWfBreaks, useWfClock, useWfCodes, useWfNames, useWfSummary } from './data';
@@ -163,7 +163,11 @@ const BreaksPage = () => {
           </table>
         </div>
       ) : (
-        <div className="ab-panel-b ab-muted">{breaks.isPending ? 'Loading' : 'Nobody took a break in this range.'}</div>
+        breaks.isPending ? (
+          <SkelBlock table rows={3} />
+        ) : (
+          <div className="ab-panel-b ab-muted">Nobody took a break in this range.</div>
+        )
       )}
     </Panel>
   );

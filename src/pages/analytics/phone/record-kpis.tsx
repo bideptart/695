@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import moment from 'moment';
-import { callList, getFaxLedger, getSmsLogList, getUserList } from '@/services/api';
+import { callList, getFaxLedger, getSmsLogList } from '@/services/api';
 import { defaultLedgerFilters, ledgerBody, readLedger, type LedgerRow } from '@/lib/fax-ledger';
 import { dropdownCallInitialVal } from '@/components/custom/date-dropdown/constant';
 import { useSocketEvents } from '@/hooks/use-socket-events';
@@ -15,6 +15,7 @@ import { fmtN, hhmm } from '../kit/format';
 import { Kpis, type KpiProps } from '../kit/ui';
 import { SampleOf } from '../data/phone-data';
 import { smsDateFilter, smsDirection, smsFailed } from '../data/sms-figures';
+import { useLivePeople } from './live-sources';
 import './kpi.css';
 
 /* The KPI rows drawn above the Business Phone record screens (Call history,
@@ -281,8 +282,6 @@ export const ActivityKpis = () => {
 
 /* ---------- Calls & presence -------------------------------------------- */
 
-const LIVE_PEOPLE = 500;
-
 const presenceOf = (status: unknown): 'available' | 'dnd' | 'busy' | 'other' => {
   const s = String(status || '').trim().toLowerCase();
   if (['dnd', 'do_not_disturb', 'do-not-disturb'].includes(s)) return 'dnd';
@@ -298,16 +297,7 @@ const presenceOf = (status: unknown): 'available' | 'dnd' | 'busy' | 'other' => 
  */
 export const LiveKpis = () => {
   const { usersOnlineStatus, liveCalls, eventLiveCallsData } = useSocketEvents();
-  const { data, isPending } = useQuery({
-    queryKey: ['analyticsLivePeople'],
-    queryFn: () => getUserList({ page: 1, limit: LIVE_PEOPLE }),
-    select: (res: any) => {
-      const result = res?.data?.data?.result || {};
-      const rows = (Array.isArray(result.rows) ? result.rows : []) as any[];
-      return { rows, total: Number(result.totalItems ?? result.total ?? result.count ?? rows.length) || rows.length };
-    },
-    staleTime: 60 * 1000,
-  });
+  const { data, isPending } = useLivePeople();
   const v = useMemo(() => {
     const calls = (getMonitoringLiveCalls(liveCalls, eventLiveCallsData) || []).filter(isActiveMonitoringCall);
     const presence = Array.isArray(usersOnlineStatus) ? usersOnlineStatus : [];

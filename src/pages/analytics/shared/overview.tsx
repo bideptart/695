@@ -20,7 +20,7 @@ import { useAnalyticsCapabilities } from '../capabilities';
 import { ANALYTICS_ITEMS, ITEM_BY_ID, PRODUCTS, itemForPath, type ProductKey } from '../nav';
 import { libraryItemFor } from './library-catalogue';
 import { fmtN, fmtP, mmss } from '../kit/format';
-import { EmptyState, Pill, PageHead, Panel, Spark } from '../kit/ui';
+import { EmptyState, FigureOrSkel, Pill, PageHead, Panel, SkelValue, Spark } from '../kit/ui';
 import { perBucket, SECTION_TEXT } from '../dashboards/widgets';
 import { useBoards } from '../dashboards/use-boards';
 import { useAiCallsNow, useCaptainToday } from '../data/captain-data';
@@ -89,7 +89,9 @@ const Card = ({
         {figs.map((f) => (
           <span key={f.label}>
             <small>{f.label}</small>
-            <b className={f.tone || ''}>{f.value}</b>
+            <b className={f.tone || ''}>
+              <FigureOrSkel value={f.value} />
+            </b>
           </span>
         ))}
       </span>
@@ -723,7 +725,7 @@ const MyDay = () => {
               </span>
               <span>
                 <small>Now</small>
-                <b>{wfMe ? (wfMe.timeOff ? 'Time off' : wfMe.code ? wf.codes.nameOf(wfMe.code) : 'Not scheduled') : 'Loading'}</b>
+                <b>{wfMe ? (wfMe.timeOff ? 'Time off' : wfMe.code ? wf.codes.nameOf(wfMe.code) : 'Not scheduled') : <SkelValue />}</b>
               </span>
               <span>
                 <small>Next</small>

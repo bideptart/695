@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { analyticsCapabilities, resultOf } from '@/services/api/analytics-api';
+import { keepTabAnswer, readTabAnswer } from './speed';
 
 /**
  * Which optional server reports are installed.
@@ -35,23 +36,36 @@ export const CAPABILITY_KEYS = [
 
 export type CapabilityKey = (typeof CAPABILITY_KEYS)[number];
 
+const TAB_ANSWER = 'capabilities';
+
+/* The answer this tab already had is where every page starts, so a page asks
+   for its report at once instead of waiting for this question first. A new
+   page load still asks again, beside the page's own requests (the kept answer
+   counts as old), so a report installed or removed shows on the next load;
+   a failed answer is never kept for the tab. */
+export const capabilitiesQuery = {
+  queryKey: ['analyticsCapabilities'],
+  queryFn: async (): Promise<Record<string, boolean>> => {
+    try {
+      const result = resultOf<Record<string, boolean>>(await analyticsCapabilities());
+      const map = result && typeof result === 'object' ? result : {};
+      keepTabAnswer(TAB_ANSWER, map);
+      return map;
+    } catch {
+      return {};
+    }
+  },
+  initialData: () => readTabAnswer<Record<string, boolean>>(TAB_ANSWER)?.value,
+  initialDataUpdatedAt: 0,
+  staleTime: 5 * 60 * 1000,
+  retry: false,
+} as const;
+
 export const useAnalyticsCapabilities = () => {
-  const { data, isFetched } = useQuery({
-    queryKey: ['analyticsCapabilities'],
-    queryFn: async () => {
-      try {
-        const result = resultOf<Record<string, boolean>>(await analyticsCapabilities());
-        return result && typeof result === 'object' ? result : {};
-      } catch {
-        return {};
-      }
-    },
-    staleTime: 5 * 60 * 1000,
-    retry: false,
-  });
+  const { data, isFetched } = useQuery(capabilitiesQuery);
   const map = data || {};
   return {
-    ready: isFetched,
+    ready: isFetched || data !== undefined,
     has: (key: string) => map[key] === true,
     map,
   };

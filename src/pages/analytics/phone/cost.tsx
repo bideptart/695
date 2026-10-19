@@ -4,8 +4,8 @@ import { useQuery } from '@tanstack/react-query';
 import { callTalkSeconds } from '@/hooks/use-call-stats';
 import { formatMoney } from '@/lib/billing-money';
 import { costSummary } from '@/pages/performance/reports/builders';
-import { getSmsLogList } from '@/services/api';
-import { smsDateFilter, smsTime } from '../data/sms-figures';
+import { smsTime } from '../data/sms-figures';
+import { costSmsQuery } from './cost-sources';
 import { callsCostReport } from '@/services/api/analytics-api';
 import { useAnalyticsCapabilities } from '../capabilities';
 import { StackBars } from '../kit/charts';
@@ -30,7 +30,6 @@ import { useExportRows, useExportTable } from '../kit/head-actions';
 /* Money is written the way the rest of the app writes it (one company
    currency, see lib/billing-money). */
 const money = (v: number | null | undefined) => formatMoney(v ?? 0) ?? '0.00';
-const SMS_LIMIT = 1000;
 
 const BillingLink = () => (
   <p className="ab-small ab-muted" style={{ margin: 0 }}>
@@ -51,23 +50,15 @@ interface ServerCost {
   by_office: { office: string; calls: number; out_minutes: number; call_charge: number; sms_charge: number | null }[];
 }
 
-/** Text charges in the range from the SMS log (capped at SMS_LIMIT messages), in total and by day. */
+/** Text charges in the range from the SMS log (capped by the request layer at 200 messages, see cost-sources), in total and by day. */
 const useSmsCost = () => {
   const range = useAnalyticsRange();
   const sms = useQuery({
-    queryKey: ['analyticsPhoneCostSms', range.value.from, range.value.to],
-    queryFn: () =>
-      getSmsLogList({
-        page: 1,
-        limit: SMS_LIMIT,
-        filter_date: { from: range.value.from, to: range.value.to, timezone: range.value.timezone },
-        filter: smsDateFilter(range.value.from, range.value.to),
-      }),
+    ...costSmsQuery(range.value),
     select: (res: any) => {
       const r = res?.data?.data?.result || {};
       return { rows: (Array.isArray(r.rows) ? r.rows : []) as any[], total: Number(r.totalItems ?? r.total ?? 0) || 0 };
     },
-    staleTime: 60 * 1000,
   });
   const v = useMemo(() => {
     const byDay = new Map<string, number>();
@@ -216,14 +207,7 @@ const SampleCostView = () => {
   const range = useAnalyticsRange();
   const s = useCallSample();
   const sms = useQuery({
-    queryKey: ['analyticsPhoneCostSms', range.value.from, range.value.to],
-    queryFn: () =>
-      getSmsLogList({
-        page: 1,
-        limit: SMS_LIMIT,
-        filter_date: { from: range.value.from, to: range.value.to, timezone: range.value.timezone },
-        filter: smsDateFilter(range.value.from, range.value.to),
-      }),
+    ...costSmsQuery(range.value),
     select: (res: any) => {
       const r = res?.data?.data?.result || {};
       return { rows: (Array.isArray(r.rows) ? r.rows : []) as any[], total: Number(r.totalItems ?? r.total ?? 0) || 0 };

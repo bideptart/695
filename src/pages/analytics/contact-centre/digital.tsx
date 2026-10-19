@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { useAnalyticsAccess } from '../access';
 import { StackBars } from '../kit/charts';
 import { fmtN } from '../kit/format';
-import { EmptyState, FilterBar, Kpis, PageHead, Panel } from '../kit/ui';
+import { EmptyState, FilterBar, Kpis, PageHead, Panel, SkelBlock } from '../kit/ui';
 import { useDigitalData } from './digital-data';
 import { useExportRows } from '../kit/head-actions';
 
@@ -58,7 +58,7 @@ const CcDigitalPage = () => {
       {query.isError ? (
         <EmptyState title="Could not load conversations">Try again in a moment.</EmptyState>
       ) : !data && loading ? (
-        <div className="ab-empty-note">Loading…</div>
+        <SkelBlock />
       ) : !data ? (
         <EmptyState title="Your conversations could not be identified">Sign in again to see your own figures.</EmptyState>
       ) : (

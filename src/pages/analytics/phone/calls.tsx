@@ -85,8 +85,20 @@ const DirectionPanel = ({ inC, outC, internalC }: { inC: number; outC: number; i
 
 /* The headline tiles. The server's summary when it exists; otherwise the call
    log's own totals, which are exact for the range (internal calls are not in them). */
-const CallsKpis = ({ summary }: { summary?: Summary['totals'] }) => {
-  const sample = useCallSample();
+const CallsKpis = ({
+  summary,
+  server,
+}: {
+  summary?: Summary['totals'];
+  /** The server summary's state; without it (the older volume screen) the call log's totals are used. */
+  server?: { on: boolean; isPending: boolean; isError: boolean };
+}) => {
+  /* The call log is asked only when the server summary is not there to give
+     these figures: not installed, or it failed. While the summary is on its
+     way the tiles wait for it rather than showing the log's totals first. */
+  const fromLog = !server?.on || server.isError;
+  const sample = useCallSample(fromLog);
+  const waiting = fromLog ? sample.isPending : server.isPending && !summary;
   const loc = useLocation();
   const callsTo = `${loc.pathname}?${(() => { const p = new URLSearchParams(loc.search); p.set('tab', 'calls'); return p.toString(); })()}`;
   const t = summary
@@ -101,19 +113,21 @@ const CallsKpis = ({ summary }: { summary?: Summary['totals'] }) => {
         calls: sample.totals.calls,
         in: sample.totals.in,
         out: sample.totals.out,
-        internal: null as number | null,
+        /* The summary's Internal tile keeps its place while the summary is on its way. */
+        internal: fromLog ? null : (0 as number | null),
         missed: sample.totals.missed,
       };
+  const show = (n: number) => (waiting ? 'Loading' : fmtN(n));
   return (
     <Kpis
       items={[
-        { label: 'Calls', value: fmtN(t.calls), sub: 'see each call', to: callsTo },
-        { label: 'Incoming', value: fmtN(t.in) },
-        { label: 'Outgoing', value: fmtN(t.out) },
-        ...(t.internal != null ? [{ label: 'Internal', value: fmtN(t.internal) }] : []),
+        { label: 'Calls', value: show(t.calls), sub: 'see each call', to: callsTo },
+        { label: 'Incoming', value: show(t.in) },
+        { label: 'Outgoing', value: show(t.out) },
+        ...(t.internal != null ? [{ label: 'Internal', value: show(t.internal) }] : []),
         {
           label: 'Missed or abandoned',
-          value: fmtN(t.missed),
+          value: show(t.missed),
           sub: 'nobody answered',
           tone: t.missed ? ('warn' as const) : ('' as const),
           to: '/analytics/phone/history?tab=missed',
@@ -466,7 +480,7 @@ const PhoneCallsPage = () => {
         <LoadingNote />
       ) : (
         <>
-          <CallsKpis summary={summary.data?.totals} />
+          <CallsKpis summary={summary.data?.totals} server={summary} />
           {tabBar}
           {tab === 'volume' ? <VolumeServer range={range} /> : null}
           {tab === 'calls' ? <CallsTable tileCalls={summary.data?.totals.calls ?? null} /> : null}
