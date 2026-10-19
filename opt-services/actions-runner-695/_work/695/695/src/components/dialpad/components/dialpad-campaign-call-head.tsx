@@ -5,7 +5,6 @@ import { campaignWindow } from '@/lib/campaign-window';
 import { dialModeOf } from '@/lib/campaign-role';
 import DialpadCampaignModeBadge from './dialpad-campaign-mode-badge';
 import { useInboundOfferLog, useInboundOfferTracker } from '@/hooks/use-inbound-offer-log';
-import { setOfferStyle, useOfferStyle } from '@/hooks/use-offer-style';
 
 /**
  * The bar across the top of the full-page campaign call screen: the way back
@@ -76,7 +75,6 @@ const DialpadCampaignCallHead = ({
      20). Watched here because this bar is on screen for the whole session. */
   useInboundOfferTracker(mode === 'Inbound');
   const offerLog = useInboundOfferLog();
-  const offerStyle = useOfferStyle();
   /* "Open 09:00-18:00." / "Closed on Sundays." - the campaign's own hours,
      read by the same rule the dialler uses to decide whether it may call. */
   const hours = campaign ? campaignWindow(campaign).reason.replace(/\.$/, '') : '';
@@ -154,18 +152,6 @@ const DialpadCampaignCallHead = ({
         </div>
       </div>
 
-      {mode === 'Inbound' ? (
-        /* How a caller is offered (prototype round 22): in the middle of the
-           screen, or as a pop-up so the waiting room stays in view. */
-        <div className="cx-dial-ofseg" role="group" aria-label="How an incoming caller is offered to you">
-          <button type="button" aria-pressed={offerStyle === 'inline'} onClick={() => setOfferStyle('inline')}>
-            On screen
-          </button>
-          <button type="button" aria-pressed={offerStyle === 'popup'} onClick={() => setOfferStyle('popup')}>
-            Pop-up
-          </button>
-        </div>
-      ) : null}
 
       <div className="cx-dial-stats" aria-label="Your figures today on this campaign">
         {stats.map((stat) => (

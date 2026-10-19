@@ -170,3 +170,60 @@
   border-color: var(--cx-accent, var(--cxd-accent, #2563eb));
   color: #fff;
 }
+
+/* Pause my calls for one inbound campaign (owner, 19 Oct 2026). */
+.cx-ib-seat {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 5px 6px 5px 10px;
+  border: 1px solid var(--cx-line, var(--cxd-line, #dfe5f0));
+  background: var(--cx-surface-2, var(--cxd-surface-2, #f6f8fc));
+  color: var(--cx-ink-2, var(--cxd-ink-2, #3d4a63));
+}
+.cx-ib-seat.on {
+  color: var(--cx-ok, var(--cxd-ok, #0d9488));
+}
+.cx-ib-seat.off {
+  color: var(--cx-warn, var(--cxd-warn, #c2670a));
+  background: var(--cx-warn-bg, var(--cxd-warn-bg, #fdf0dc));
+}
+.cx-ib-seat.muted {
+  font-weight: 600;
+  color: var(--cx-ink-3, var(--cxd-ink-3, #6b7891));
+  padding: 5px 10px;
+}
+.cx-ib-switch {
+  width: 36px;
+  height: 21px;
+  border-radius: 99px;
+  border: 0;
+  position: relative;
+  background: var(--cx-line-strong, var(--cxd-line-strong, #cfd8e8));
+  cursor: pointer;
+  flex: none;
+}
+.cx-ib-switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #fff;
+  transition: left 0.15s;
+}
+.cx-ib-switch[aria-checked='true'] {
+  background: var(--cx-ok, var(--cxd-ok, #0d9488));
+}
+.cx-ib-switch[aria-checked='true']::after {
+  left: 18px;
+}
+.cx-ib-switch:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

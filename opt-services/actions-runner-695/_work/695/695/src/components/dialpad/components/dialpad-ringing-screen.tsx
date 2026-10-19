@@ -5,7 +5,6 @@ import { FaPhone } from '@/assets/icons';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { contactLocalTime } from '@/lib/contact-local-time';
 import { useCampaignBoard } from '@/hooks/use-campaign-board';
-import { useOfferStyle } from '@/hooks/use-offer-style';
 import {
   callerKind,
   inboundBoardFigures,
@@ -15,6 +14,7 @@ import {
 } from '@/lib/inbound-campaign-call';
 import DialpadSessionSummaryCard from './dialpad-session-summary-card';
 import { campaignLeadOfSession, isCampaignCallSession } from '../campaign-lead-identity';
+import { useCampaignLeadContact } from './use-campaign-lead-contact';
 import DialpadCampaignStageHead, { stageInitials } from './dialpad-campaign-stage-head';
 
 /* A call is "in progress" once the far end has answered; anything earlier is
@@ -111,22 +111,51 @@ const CampaignOffer = ({
      caller being offered is one of its waiting rows (prototype round 20). */
   const board = useCampaignBoard(inbound.inbound ? activeCampaign?._id : null);
   const othersWaiting = board ? Math.max(0, inboundBoardFigures(board, now).waiting - 1) : 0;
-  const offerStyle = useOfferStyle();
-  const asPopup = inbound.inbound && !isCallWaiting && offerStyle === 'popup';
+  /* Two looks (owner, 19 Oct 2026). A lead of a campaign calling in - the
+     switch says X-ContactType: LEAD - gets the campaign's card: which
+     campaign, that they are its lead, and their record. Anybody else calling
+     in looks like a normal incoming call. On any other page the app-wide
+     incoming-call pop-up shows the call instead (dialpad-incoming-call-alert). */
+  const isLeadCall = inbound.inbound && inbound.contactType === 'LEAD';
+  const plain = inbound.inbound ? !isLeadCall : !isCampaignCallSession(session);
+  const leadRecord = useCampaignLeadContact(isLeadCall ? lead.leadId : null);
+  const leadRow: any = leadRecord.lead || {};
+  const leadContact: any = leadRecord.contact || {};
+  const leadFacts = isLeadCall
+    ? [
+        ['Company', String(leadContact?.profile?.company || leadRow?.company || '').trim()],
+        ['Email', String(leadContact?.contact?.email || leadRow?.contactEmail || '').trim()],
+        [
+          'Attempts',
+          Number.isFinite(Number(leadRow?.totalCallAttempts))
+            ? `${Number(leadRow.totalCallAttempts)} made${Number.isFinite(Number(leadRow?.remainingCallAttempts)) ? `, ${Number(leadRow.remainingCallAttempts)} left` : ''}`
+            : '',
+        ],
+        ['Last outcome', String(leadRow?.disposition?.disposition || leadRow?.disposition?.name || '').trim()],
+        [
+          'Last call',
+          leadRow?.callEndTime && !Number.isNaN(new Date(leadRow.callEndTime).getTime())
+            ? new Date(leadRow.callEndTime).toLocaleString()
+            : '',
+        ],
+      ].filter(([, v]) => v)
+    : [];
   const detailLine = inbound.inbound
     ? [`waited ${mmss(waited)}`, kind, theirTime ? `${theirTime} their time` : '']
     : [`ringing ${mmss(ringingFor)}`, campaignName ? `on ${campaignName}` : '', theirTime ? `${theirTime} their time` : ''];
-  /* One card, drawn in the middle of the stage or as a pop-up in the corner
-     (the agent's choice in the header, prototype round 22). */
   const offerCard = (
     <>
+      {isLeadCall ? (
+        <div className="cx-dial-leadband">
+          <span className="cx-dial-leadtag">Lead</span>
+          <b>{inbound.route === 'LEAD' ? 'Calling back' : 'Calling in'}</b>
+          <span>{campaignName ? `from ${campaignName}` : 'from one of your campaigns'}</span>
+        </div>
+      ) : null}
       {othersWaiting ? (
         <span className="cx-dial-qchip">{`${othersWaiting} other${othersWaiting > 1 ? 's' : ''} waiting`}</span>
       ) : null}
-      <div
-        className={inbound.inbound ? 'cx-dial-offerav ringpulse' : 'cx-dial-offerav'}
-        aria-hidden="true"
-      >
+      <div className={plain ? 'cx-dial-offerav' : 'cx-dial-offerav ringpulse'} aria-hidden="true">
         {stageInitials(who) || <Phone />}
       </div>
       <h3>
@@ -139,6 +168,16 @@ const CampaignOffer = ({
       </h3>
       {number && number !== who ? <p className="cx-dial-mono">{number}</p> : null}
       <p data-offer-detail>{detailLine.filter(Boolean).join(' · ')}</p>
+      {leadFacts.length ? (
+        <dl className="cx-dial-leadfacts">
+          {leadFacts.map(([k, v]) => (
+            <div key={k}>
+              <dt>{k}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
       {isCallWaiting ? (
         <p className="cx-dial-offernote">
           Answering puts your current call on hold. Rejecting sends this caller to your after-ring
@@ -179,39 +218,20 @@ const CampaignOffer = ({
             ? 'Call waiting'
             : !isCampaignCallSession(session) && !session?.queueMetaData
               ? 'Call to your own number'
-              : 'Incoming caller'
+              : isLeadCall
+                ? 'Lead calling'
+                : 'Incoming call'
         }
         sub={[campaignName]}
       />
-      {asPopup ? (
-        <div className="cx-dial-offerwrap">
-          <div className="cx-dial-offerquiet">
-            <div className="cx-dial-pulse" aria-hidden="true">
-              <Headphones />
-            </div>
-            <h3>A caller is being offered to you</h3>
-            <p>Answer in the pop-up in the corner of the screen.</p>
-          </div>
-        </div>
-      ) : (
-        <div className="cx-dial-offerwrap">
-          <div className="cx-dial-offer" role="group" aria-label="Incoming call">
-            {offerCard}
-          </div>
-        </div>
-      )}
-      {asPopup ? (
-        <div
-          className="cx-dial-offer cx-dial-offerpop"
-          role="alertdialog"
-          aria-label="Incoming call"
-        >
+      <div className="cx-dial-offerwrap">
+        <div className={`cx-dial-offer${plain ? ' is-plain' : ''}${isLeadCall ? ' is-lead' : ''}`} role="group" aria-label="Incoming call">
           {offerCard}
         </div>
-      ) : null}
+      </div>
       <div className="cx-dial-dock">
         <span className="cx-dial-dtxt">
-          {asPopup ? 'A caller is being offered to you — answer in the pop-up' : 'A caller is being offered to you — accept above'}
+          {isLeadCall ? 'A lead of this campaign is calling — accept above' : 'A call is ringing — accept above'}
         </span>
       </div>
     </div>

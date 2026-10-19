@@ -1,4 +1,5 @@
 import CustomSelect from '@/components/custom/custom-select';
+import { numberHolder } from '@/lib/campaign-number-holder';
 import { isFaxLine } from '@/lib/number-labels';
 import UploadContacts from '@/pages/leads/upload-contacts.tsx';
 import { DIALER_TYPE, isCampaignLocked, leadEditLock } from '../consts';
@@ -30,6 +31,8 @@ const BasicInformation: FC<any> = ({
   groupList,
   inventoryNumberList,
   campaignStatus,
+  campaignRows = [],
+  ownCampaign = {},
 }) => {
   const {
     register,
@@ -60,13 +63,24 @@ const BasicInformation: FC<any> = ({
           const owner = item?.User?.first_name
             ? `${item.User.first_name}${item.User.last_name ? ` ${item.User.last_name}` : ''}`
             : '';
+          /* A number another running campaign sends to its team cannot be
+             the number customers call for this one (src/lib/campaign-number-holder.ts). */
+          const holder = numberHolder(item, campaignRows, ownCampaign);
+          const held = Boolean(holder?.running) && isInbound;
           return {
-            label: owner ? `${number} · assigned to ${owner}` : number,
+            label: held
+              ? `${number} · in use by ${holder?.name}`
+              : holder
+                ? `${number} · calls go to ${holder.name}${holder.running ? '' : ' (paused)'}`
+                : owner
+                  ? `${number} · assigned to ${owner}`
+                  : number,
             value: item?.did_number,
+            isDisabled: held,
           };
         },
       ),
-    [inventoryNumberList],
+    [inventoryNumberList, campaignRows, ownCampaign?.campaignId, ownCampaign?.queueUuid, isInbound],
   );
   const { mainSiteInfo } = useOrganization();
   const belongsToIcons = getBelongsToIcons(mainSiteInfo);
