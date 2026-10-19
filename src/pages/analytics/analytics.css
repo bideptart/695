@@ -41,6 +41,13 @@
 .ab-side a.ab-link.on::before { content: ""; position: absolute; left: -10px; top: 6px; bottom: 6px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
 .ab-prod { display: grid; gap: 2px; border-radius: 12px; }
 .ab-prod.here { background: var(--surface-2); }
+/* The product holding the open page: its name takes the accent; folded, the whole
+   row reads like a selected link (wash, accent text, the same left bar). */
+.ab-pbtn { position: relative; }
+.ab-prod.here .ab-pl b { color: var(--accent-ink); }
+.ab-prod.here:not(.open) .ab-pbtn { background: var(--accent-wash); }
+.ab-prod.here:not(.open) .ab-pbtn::before { content: ""; position: absolute; left: -10px; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
+.ab-prod.here:not(.open) .ab-pc { background: var(--surface); color: var(--accent-ink); }
 .ab-pbtn { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; background: transparent; padding: 7px 8px; border-radius: 10px; text-align: left; cursor: pointer; color: var(--ink); }
 .ab-pbtn:hover { background: var(--surface-3); }
 .ab-pi { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; flex: none; }
