@@ -33,7 +33,6 @@ import { useMe } from '../data/phone-data';
 import { useAiCallsNow, useCaptainRangeReport, useCaptainToday } from '../data/captain-data';
 import { goalTone, mosTone, useAnalyticsTargets } from '../data/targets';
 import type { DashSection, WidgetSize } from '../shared/analytics-store';
-import { useAnalyticsTargets } from '../data/targets';
 import { useWfBreaks, useWfClock, useWfLive, useWfNames, useWfSchedules, useWfSummary, scheduleIndex, timeOffTest } from '../workforce/data';
 import { useCoverageDays } from '../workforce/coverage';
 import { ActPill, DutyNow, Timeline, blockSegs, hrs, dayText } from '../workforce/parts';
@@ -327,7 +326,6 @@ export const useDashData = (rangeKey: string, need: (id: string) => boolean) => 
      The same reads (and cache keys) as the Workforce pages: today's published
      schedules against the live duty list, the agent-day summary and breaks for
      the board's range, today's coverage and the time-off requests. */
-  const { targets } = useAnalyticsTargets();
   const wfClock = useWfClock();
   const wfLive = useWfLive({ enabled: any('wf-k-now', 'wf-k-out', 'wf-t-out', 'wf-my-next', 'wf-my-sched') });
   const wfSumOn = any('wf-k-adh', 'wf-k-conf', 'wf-k-occ', 'wf-c-adh');
