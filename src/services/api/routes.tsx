@@ -680,6 +680,20 @@ export const routes = {
     METHOD: 'POST',
     URL: '/api/campaign/list',
   },
+  /* Campaign templates (a collection of their own in campaign-api; same body
+     as a campaign). Listed for their creator and their team members. */
+  CAMPAIGN_TEMPLATE_LIST: {
+    METHOD: 'POST',
+    URL: '/api/campaign/template/campaign/list',
+  },
+  CAMPAIGN_TEMPLATE_DETAIL: {
+    METHOD: 'POST',
+    URL: '/api/campaign/template/campaign/detail',
+  },
+  CAMPAIGN_TEMPLATE_UPSERT: {
+    METHOD: 'POST',
+    URL: '/api/campaign/template/campaign/upsert',
+  },
   DROPDOWN_LIST: {
     METHOD: 'POST',
     URL: '/api/campaign/dropdown/list',

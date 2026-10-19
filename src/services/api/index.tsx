@@ -1154,6 +1154,20 @@ export const upsertCallQueue = (data: any) => {
 };
 
 // CAMPAIGN
+export const campaignTemplateList = (data?: object) =>
+  apiClient({
+    method: routes.CAMPAIGN_TEMPLATE_LIST.METHOD,
+    url: routes.CAMPAIGN_TEMPLATE_LIST.URL,
+    data: { page: 1, limit: 100, filters: [], sort: { key: 'createdAt', desc: true }, ...(data || {}) },
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
+
+export const campaignTemplateDetail = (data: { campaignId: string }) =>
+  apiClient({ method: routes.CAMPAIGN_TEMPLATE_DETAIL.METHOD, url: routes.CAMPAIGN_TEMPLATE_DETAIL.URL, data });
+
+export const campaignTemplateUpsert = (data: object) =>
+  apiClient({ method: routes.CAMPAIGN_TEMPLATE_UPSERT.METHOD, url: routes.CAMPAIGN_TEMPLATE_UPSERT.URL, data });
+
 export const campaignList = (data?: object) => {
   return apiClient({
     method: routes.CAMPAIGN_LIST.METHOD,

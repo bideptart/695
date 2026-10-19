@@ -62,6 +62,7 @@ import {
 } from '../shared/cx';
 
 import AddEditCampaign from './add-edit-campaign';
+import type { CampaignStartFrom } from '@/lib/campaign-copy';
 import AgentDetailsModal from './modal/agent-details-modal';
 import StartPreflight from './start-preflight';
 import { DIAL_METHOD_LABEL, fmt, num, readOutcomes, type CampaignAnalytics } from './campaign-ui';
@@ -155,8 +156,6 @@ const LIST_LIMIT = 500;
 const ROLE_REFUSED = 'Your role does not allow this.';
 const INBOUND_RUN =
   "An inbound campaign takes calls while its number is routed to it — change that on the campaign's page.";
-const COPY_NOT_LIVE =
-  "Not live yet — the campaign wizard can't start from a copy of a campaign yet.";
 
 /** The name as it was typed, first letter raised. (capitalizeFirstLetter
     lowers the rest, which turned "Renewals Q4" into "Renewals q4".) */
@@ -234,6 +233,7 @@ type RowProps = {
   onPlayPause: (row: any) => void;
   onReschedule: (row: any) => void;
   onEdit: (row: any) => void;
+  onCopy: (row: any) => void;
   onDelete: (row: any) => void;
   onMembers: (members: any[]) => void;
   onCallLogs: (type: string, row: any) => void;
@@ -251,6 +251,7 @@ const CampaignRow = ({
   onPlayPause,
   onReschedule,
   onEdit,
+  onCopy,
   onDelete,
   onMembers,
   onCallLogs,
@@ -395,7 +396,7 @@ const CampaignRow = ({
           )}
           <IconAction icon={Eye} label="Open" reason={gates.open} onClick={() => onOpen(row)} />
           <IconAction icon={Pencil} label="Edit" reason={editReason} onClick={() => onEdit(row)} />
-          <IconAction icon={Copy} label="Copy" reason={gates.create || COPY_NOT_LIVE} />
+          <IconAction icon={Copy} label="Copy" reason={gates.create} onClick={() => onCopy(row)} />
           <IconAction icon={Trash2} label="Delete" reason={deleteReason} onClick={() => onDelete(row)} />
           {/* Kept from the old row: a campaign past its end date can be given
               a new run. Shown only where it applies. */}
@@ -472,7 +473,13 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
   );
 
   const [modalState, setModalState] = useState<ModalState>({ open: false, type: null, data: [] });
-  const [drawerState, setDrawerState] = useState<{ isModalOpen: boolean; selectedCampaign: any }>({
+  /* copyFrom: a new campaign opened on a copy of a campaign or on a saved
+     template (src/lib/campaign-copy.ts). */
+  const [drawerState, setDrawerState] = useState<{
+    isModalOpen: boolean;
+    selectedCampaign: any;
+    copyFrom?: CampaignStartFrom | null;
+  }>({
     isModalOpen: false,
     selectedCampaign: null,
   });
@@ -936,6 +943,13 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
                   onPlayPause={onPlayPause}
                   onReschedule={onReschedule}
                   onEdit={(data) => setDrawerState({ selectedCampaign: data, isModalOpen: true })}
+                  onCopy={(data) =>
+                    setDrawerState({
+                      selectedCampaign: null,
+                      isModalOpen: true,
+                      copyFrom: { kind: 'campaign', id: String(data?._id || ''), name: String(data?.name || '') },
+                    })
+                  }
                   onDelete={setDeleteTarget}
                   onMembers={(members) => setModalState({ open: true, type: 'People on this campaign', data: members })}
                   onCallLogs={handleNavigateToCallLogs}
@@ -974,7 +988,9 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
                     ? ` · ${dialModeLabel(drawerState?.selectedCampaign?.dialMethod)}`
                     : ''
                 }`
-              : 'New campaign'
+              : drawerState?.copyFrom
+                ? `New campaign from ${drawerState.copyFrom.kind === 'template' ? 'template ' : ''}${drawerState.copyFrom.name || 'a copy'}`
+                : 'New campaign'
           }
           isTab={false}
           enableResponsive
@@ -984,6 +1000,11 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
             <div className="h-full">
               <div className="h-full sm:min-w-[640px] md:min-w-0">
                 <AddEditCampaign
+                  key={drawerState?.selectedCampaign?._id || `new-${drawerState?.copyFrom?.kind || ''}-${drawerState?.copyFrom?.id || 'blank'}`}
+                  copyFrom={drawerState?.selectedCampaign ? null : drawerState?.copyFrom || null}
+                  onStartFrom={(source: CampaignStartFrom | null) =>
+                    setDrawerState({ selectedCampaign: null, isModalOpen: true, copyFrom: source })
+                  }
                   drawerState={drawerState?.isModalOpen}
                   setDrawerState={() =>
                     setDrawerState({ selectedCampaign: null, isModalOpen: false })
