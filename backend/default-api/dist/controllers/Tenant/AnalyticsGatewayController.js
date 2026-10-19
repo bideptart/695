@@ -31,6 +31,23 @@
  *       as given. X-User-role carries the RESOLVED system role, not the
  *       free-text users.role (see reportAuth).
  *
+ *   POST /api/tenant/report/calls/list     (MCM_GATEWAY_ANALYTICS_V2, 19 Oct 2026)
+ *       The paged call list (tenant-api report/calls/list, MCM_TENANT_REPORTS_V2),
+ *       forwarded exactly like the reports above: same identity headers, the
+ *       browser's `permission` dropped and the server's put in, answer as given.
+ *
+ *   resolvedRoleForTenant (MCM_GATEWAY_ANALYTICS_V2, 19 Oct 2026)
+ *       Route middleware for the gateway's older call-log / report / history
+ *       routes (routers/tenantRoute.js, routers/TenantRouter/tenantReportSchedules.js).
+ *       They forwarded req.auth as is, so X-User-role was the free-text
+ *       users.role - for a custom role, the custom role's NAME: one named
+ *       "ADMIN" read as the owner (company reach), and one named anything else
+ *       read as own calls. It puts the RESOLVED system role on req.auth.role,
+ *       exactly as reportAuth does for calls/* (unresolved -> AGENT). Placed
+ *       after AuthMiddleware (and any permission guard), right before the
+ *       handler; those handlers read no role themselves. Guest / AI-bot tokens
+ *       (signed claims, no user row) are left as they are.
+ *
  *   GET /api/analytics/capabilities
  *       Which optional reports this server has, as { key: boolean }. The
  *       gateway's own (queue-series, once the database can convert time
@@ -74,6 +91,7 @@ exports.CALL_REPORTS = {
     "quality": "report/calls/quality",
     "cost": "report/calls/cost",
     "users": "report/calls/users",
+    "list": "report/calls/list", /*MCM_GATEWAY_ANALYTICS_V2*/
 };
 /** What the gateway itself provides. queue-series also needs the database time zone tables (tzReady). */
 exports.GATEWAY_CAPABILITIES = { "queue-series": true };
@@ -81,6 +99,7 @@ exports.GATEWAY_CAPABILITIES = { "queue-series": true };
     start false, so the answer always has the full set. */
 exports.CAPABILITY_KEYS = [
     "queue-series", "calls-summary", "calls-dids", "calls-repeat", "calls-quality", "calls-cost", "calls-users",
+    "calls-list", /*MCM_GATEWAY_ANALYTICS_V2*/
     "meetings-report", "inbox-report",
     "captain-reports", "captain-knowledge", "captain-tools", "captain-guardrails", "captain-copilot",
     "ivr-report", "script-answers-report", "analytics-targets",
@@ -250,6 +269,14 @@ const reportAuth = (auth) => __awaiter(void 0, void 0, void 0, function* () {
     }
     return Object.assign(Object.assign({}, auth), { role: systemRole || "AGENT" });
 });
+/*MCM_GATEWAY_ANALYTICS_V2 see the header (resolvedRoleForTenant). */
+const resolvedRoleForTenant = (req, _res, next) => {
+    const auth = req.auth;
+    if (!auth || typeof auth !== "object" || ["guest", "aiBot"].includes(auth.type))
+        return next();
+    reportAuth(auth).then((resolved) => { req.auth = resolved; next(); }, () => { req.auth = Object.assign(Object.assign({}, auth), { role: "AGENT" }); next(); });
+};
+exports.resolvedRoleForTenant = resolvedRoleForTenant;
 /** The call-log permission, read exactly as TenantController.callList reads it. */
 const callLogPermission = (auth) => __awaiter(void 0, void 0, void 0, function* () {
     var _a;
@@ -371,7 +398,7 @@ class AnalyticsGatewayController {
                 return response.status(200).json(emptySeries(req.body));
             }
             try {
-                const tenantApiResponse = yield TenantApiService_1.TenantApiService.callTenantApi(db_name, "report/call-queue/series", "POST", plan.body, auth);
+                const tenantApiResponse = yield TenantApiService_1.TenantApiService.callTenantApi(db_name, "report/call-queue/series", "POST", plan.body, yield reportAuth(auth) /*MCM_GATEWAY_ANALYTICS_V2*/);
                 const data = tenantApiResponse.data;
                 const queues = (_b = (_a = data === null || data === void 0 ? void 0 : data.data) === null || _a === void 0 ? void 0 : _a.result) === null || _b === void 0 ? void 0 : _b.queues;
                 if (Array.isArray(queues)) {

@@ -58,6 +58,7 @@ import {
   fmtNum,
 } from '../shared/cx';
 import { canonicalTimeZone } from '@/lib/campaign-timezone';
+import { COMPANY_DEFAULTS_QUERY_KEY, fetchCompanyDefaults } from '@/lib/company-defaults';
 import './compliance.css';
 import { csvCellText } from '@/lib/csv-download';
 
@@ -182,6 +183,30 @@ const Muted = ({ children, title }: { children: ReactNode; title?: string }) => 
 
 const ComplianceScreen = () => {
   const access = useCampaignAccess();
+  /* The company's recording notice, as Company policies saves it. */
+  const { data: companyDefaults, isError: companyDefaultsFailed } = useQuery({
+    queryKey: COMPANY_DEFAULTS_QUERY_KEY,
+    queryFn: fetchCompanyDefaults,
+  });
+  const recordingNotice = useMemo(() => {
+    if (companyDefaultsFailed) return { failed: true, on: false, twoPartyOnly: false };
+    if (companyDefaults === undefined) return null;
+    let settings: any = companyDefaults?.settings || {};
+    if (typeof settings === 'string') {
+      try {
+        settings = JSON.parse(settings);
+      } catch {
+        settings = {};
+      }
+    }
+    const recording = settings?.company_policies?.call_recording || {};
+    return {
+      failed: false,
+      /* Unset is on: the switch plays it unless told false. */
+      on: recording?.announcement_to_caller !== false,
+      twoPartyOnly: recording?.announcement_scope === 'two_party_only',
+    };
+  }, [companyDefaults, companyDefaultsFailed]);
   const navigate = useNavigate();
   const timezone = canonicalTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone) || 'UTC';
 
@@ -477,7 +502,11 @@ const ComplianceScreen = () => {
             ],
             ['This page measures against', `${ABANDON_CAP_PERCENT}% of answered calls`],
             ['Each campaign’s target', 'Set per campaign'],
-            ['Caller hears', <Soon title={NOT_LIVE}>Not set</Soon>],
+            /* What the switch plays when nobody is free (dialplan
+               abandoned_call_actions): the campaign's own "no agent
+               available" recording, else a short apology with the number to
+               ring back. Set per campaign, on its Hours & recording step. */
+            ['Caller hears', "Each campaign's “no agent available” recording; without one, an apology and your number to call back"],
           ]}
           action={
             <Btn
@@ -517,10 +546,24 @@ const ComplianceScreen = () => {
                 ? `${fmtNum(recorded)} of ${fmtNum(campaigns.rows.length)} campaigns${campaigns.total > campaigns.rows.length ? ' (first 100)' : ''}`
                 : 'No campaigns yet',
             ],
-            ['Announcement before the agent speaks', <Soon title={NOT_LIVE}>Not live yet</Soon>],
+            /* The switch plays it on recorded campaign calls unless the
+               company policy turns it off (dialplan company_recording_notice
+               reads company_policies.call_recording). */
+            [
+              'Announcement before the agent speaks',
+              recordingNotice === null
+                ? 'Loading'
+                : recordingNotice.failed
+                  ? 'Could not be read just now'
+                  : recordingNotice.on
+                  ? recordingNotice.twoPartyOnly
+                    ? 'On — only where the law asks for both sides’ consent'
+                    : 'On — played on every recorded call'
+                  : 'Off',
+            ],
           ]}
           action={
-            <Btn small icon={Pencil} reason={ceilingsWhy || NOT_LIVE}>
+            <Btn small icon={Pencil} reason={ceilingsWhy} onClick={() => navigate('/admin-settings/company/policies')}>
               Edit
             </Btn>
           }

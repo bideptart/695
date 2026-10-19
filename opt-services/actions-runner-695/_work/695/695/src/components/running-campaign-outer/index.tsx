@@ -3,7 +3,7 @@
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
 import { handleAlert } from '@/lib/utils';
-import { getRunningCampaigns, makeCallQueueAvailable } from '@/services/api';
+import { getWorkableCampaigns, makeCallQueueAvailable } from '@/services/api';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { useEffect, useState, useRef, useCallback } from 'react';
 import {
@@ -117,7 +117,7 @@ const AgentRunningCampignOuter = () => {
     isLoading: isCampaignListLoading,
   } = useQuery({
     queryKey: ['getRunningCampaignsList'],
-    queryFn: () => getRunningCampaigns(),
+    queryFn: () => getWorkableCampaigns(String(user?.uuid || '')),
     select: (data) => data?.data?.data?.result?.rows || [],
   });
 

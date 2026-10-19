@@ -8,6 +8,8 @@
  *   POST /api/v1/report/calls/quality          MOS, bands, by direction / office, worst calls
  *   POST /api/v1/report/calls/cost             charges, by day / number / office
  *   POST /api/v1/report/calls/users            per person
+ *   POST /api/v1/report/calls/list             MCM_TENANT_REPORTS_V2: the calls summary counts, one row
+ *                                              per call, paged ({ page, limit, sort, direction, search })
  *
  * Body: { from, to, tz, interval?, queue_uuids?, user_uuids?, permission? }.
  * The answer is in the usual envelope: { success, data: { message, result } }.
@@ -54,6 +56,7 @@ class CallReportsController extends BaseController_1.BaseController {
         this.quality = this.report("quality");
         this.cost = this.report("cost");
         this.users = this.report("users");
+        this.list = this.report("list"); /*MCM_TENANT_REPORTS_V2*/
     }
 }
 exports.CallReportsController = CallReportsController;

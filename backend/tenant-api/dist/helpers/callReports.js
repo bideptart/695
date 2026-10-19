@@ -31,6 +31,10 @@
  * Times: start_stamp is UTC. Days and hours are the caller's, in `tz`, worked
  * out per quarter-hour so a zone with a :30 or :45 offset lands right, and so
  * a day that changes clocks is still exact.
+ *
+ * MCM_TENANT_REPORTS_V2 (19 Oct 2026): report/calls/list, the paged list of
+ * exactly the calls summary counts (same CTE, same scope, same grouping), one
+ * row per call. See `list` below and CONTRACT-calls-list.md.
  */
 var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
@@ -50,6 +54,7 @@ exports.CAPABILITIES = {
     "calls-quality": true,
     "calls-cost": true,
     "calls-users": true,
+    "calls-list": true, /*MCM_TENANT_REPORTS_V2*/
 };
 exports.OUTCOME_LABEL = {
     answered: "Answered",
@@ -179,7 +184,7 @@ const extensionsOfUsers = async (companyUuid, userUuids) => {
  * call), c (with the first leg's fields) and k (with the outcome). `where` is
  * extra SQL over the legs (already escaped).
  */
-const callsCte = (sequelize, range, scope, where) => `
+const callsCte = (sequelize, range, scope, where, list) => `
 WITH g AS (
     SELECT COALESCE(NULLIF(ch.sipcall_id, ''), CONCAT('row-', ch.id)) AS call_id,
            MIN(ch.id) AS first_id,
@@ -191,7 +196,10 @@ WITH g AS (
            MIN(ch.mos) AS mos,
            MAX(ch.jitter_ms) AS jitter,
            MAX(CASE WHEN ch.recording_file IS NOT NULL AND ch.recording_file <> '' THEN 1 ELSE 0 END) AS has_rec,
-           MAX(CASE WHEN ${queueSeries_1.FLOW_OUT_MARK.replace(/call_flow/g, "ch.call_flow")} THEN 1 ELSE 0 END) AS flow_out
+           MAX(CASE WHEN ${queueSeries_1.FLOW_OUT_MARK.replace(/call_flow/g, "ch.call_flow")} THEN 1 ELSE 0 END) AS flow_out${list ? `,
+           COUNT(*) AS legs,
+           MAX(ch.end_stamp) AS last_end,
+           MAX(CASE WHEN ${list.hit || "1 = 1"} THEN 1 ELSE 0 END) AS hit` : ""}
     FROM call_history ch
     WHERE ch.is_deleted = 'N'
       AND ch.start_stamp BETWEEN ${sequelize.escape(range.utcFrom)} AND ${sequelize.escape(range.utcTo)}
@@ -208,7 +216,7 @@ c AS (
            UPPER(COALESCE(f.forward_type, '')) AS ftype,
            f.forward_value, f.forward_name, f.extension, f.destination_number,
            f.caller_id_number, f.caller_destination, f.contact_name, f.site_uuid,
-           UPPER(COALESCE(f.hangup_cause, '')) AS hangup_cause
+           UPPER(COALESCE(f.hangup_cause, '')) AS hangup_cause${list ? ", f.display_caller_number, f.did_name, f.vm_target_extension" : ""}
     FROM g JOIN call_history f ON f.id = g.first_id
 ),
 k AS (
@@ -628,6 +636,168 @@ const users = async (tenantDbName, request, authUser) => {
     out.sort((a, b) => b.in + b.out + b.internal - (a.in + a.out + a.internal));
     return { range: rangeOut(range), scope: scopeOut(scope), rows: out };
 };
+/* ---------------------------------------------------------------- call list */
+/* MCM_TENANT_REPORTS_V2 - report/calls/list: one row per call, paged.
+ *
+ * The rows are exactly the calls summary counts for the same body (the same
+ * callsCte, scope, queue_uuids/user_uuids narrowing and grouping), so with
+ * direction "all" and no search the rows over every page add up to
+ * summary totals.calls, internal calls included.
+ *
+ * direction  all | in | out | internal (the call's direction), or
+ *            missed    = outcome missed or abandoned (summary's buckets.missed:
+ *                        an incoming call nobody talked on - the call list's
+ *                        "Missed" rewrite - plus queue calls no agent took),
+ *            voicemail = outcome voicemail (summary's totals.voicemail).
+ * search     case-insensitive, any leg of the call: caller / dialled / DID
+ *            numbers (as typed, and digits only), contact / caller-ID / DID /
+ *            route names, extensions, and the names of the company's people
+ *            and numbers. LIKE wildcards in the text are matched literally.
+ *            Applied per call (a leg matching marks its call), so a filter
+ *            never changes how a call is grouped or what its outcome is.
+ * sort       time_desc (default) | time_asc | talk_desc, each ending on the
+ *            call's first leg id, so a page boundary between calls that
+ *            started in the same second is stable.
+ */
+const LIST_DIRECTIONS = {
+    all: "1 = 1",
+    in: "k.dir = 'in'",
+    out: "k.dir = 'out'",
+    internal: "k.dir = 'internal'",
+    missed: "k.outcome IN ('missed', 'abandoned')",
+    voicemail: "k.outcome = 'voicemail'",
+};
+const LIST_SORTS = {
+    time_desc: "k.start_stamp DESC, k.first_id DESC",
+    time_asc: "k.start_stamp ASC, k.first_id ASC",
+    talk_desc: "k.talk DESC, k.start_stamp DESC, k.first_id DESC",
+};
+const LIST_OUTCOME = {
+    answered: "answered", missed: "missed", abandoned: "abandoned", flowed_out: "flowed_out",
+    voicemail: "voicemail", blocked: "blocked",
+    out_answered: "answered", out_unanswered: "not_answered",
+    internal_answered: "answered", internal_unanswered: "not_answered",
+};
+const SEARCH_TEXT_COLUMNS = ["caller_id_number", "display_caller_number", "caller_destination", "destination_number",
+    "extension", "contact_name", "did_name", "forward_name", "destination_name"];
+const SEARCH_NUMBER_COLUMNS = ["caller_id_number", "display_caller_number", "caller_destination", "destination_number", "extension"];
+/** The text for LIKE ... ESCAPE '!': wildcards and the escape character itself are literal. */
+const likeLiteral = (text) => text.replace(/[!%_]/g, (c) => `!${c}`);
+/** "This leg matches the search", as SQL over call_history ch (values escaped). */
+const searchLegSql = (sequelize, text, directory) => {
+    const lower = text.toLowerCase();
+    const pattern = sequelize.escape(`%${likeLiteral(lower)}%`);
+    const parts = SEARCH_TEXT_COLUMNS.map((c) => `LOWER(COALESCE(ch.${c}, '')) LIKE ${pattern} ESCAPE '!'`);
+    const d = digits(text);
+    if (d.length >= 3) {
+        const dp = sequelize.escape(`%${d}%`);
+        SEARCH_NUMBER_COLUMNS.forEach((c) => parts.push(`REGEXP_REPLACE(COALESCE(ch.${c}, ''), '[^0-9]', '') LIKE ${dp}`));
+    }
+    /* People by name (or extension text) -> the legs they are on. */
+    const exts = [];
+    directory.byExt.forEach((p, ext) => { if (p.name && p.name.toLowerCase().includes(lower)) exts.push(ext); });
+    if (exts.length) {
+        const list = exts.slice(0, 2000).map((e) => sequelize.escape(e)).join(", ");
+        parts.push(`ch.extension IN (${list})`, `ch.destination_number IN (${list})`);
+    }
+    /* Company numbers by their label -> calls in on / out from them. */
+    const nums = [];
+    directory.didInfo.forEach((info, key) => { if (key && info.label && info.label.toLowerCase().includes(lower)) nums.push(key); });
+    if (nums.length) {
+        const list = nums.slice(0, 2000).map((n) => sequelize.escape(n)).join(", ");
+        parts.push(`REGEXP_REPLACE(COALESCE(ch.caller_destination, ''), '[^0-9]', '') IN (${list})`);
+        parts.push(`(ch.direction = 'Outbound' AND REGEXP_REPLACE(COALESCE(ch.caller_id_number, ''), '[^0-9]', '') IN (${list}))`);
+    }
+    return `(${parts.join(" OR ")})`;
+};
+const iso = (v) => (v ? moment_timezone_1.default.utc(v).toISOString() : null);
+const nz = (v) => { const s = String(v !== null && v !== void 0 ? v : "").trim(); return s || null; };
+const callList = async (tenantDbName, request, authUser) => {
+    const body = request || {};
+    const direction = String(body.direction || "all").trim().toLowerCase();
+    if (!(direction in LIST_DIRECTIONS))
+        throw new ReportInputError(`direction must be one of ${Object.keys(LIST_DIRECTIONS).join(", ")}`);
+    const sort = String(body.sort || "time_desc").trim().toLowerCase();
+    if (!(sort in LIST_SORTS))
+        throw new ReportInputError(`sort must be one of ${Object.keys(LIST_SORTS).join(", ")}`);
+    if (body.search !== undefined && body.search !== null && typeof body.search !== "string" && typeof body.search !== "number")
+        throw new ReportInputError("search must be text");
+    const search = String(body.search !== null && body.search !== void 0 ? body.search : "").trim().slice(0, 100);
+    const page = clampInt(body.page, 1, 100000, 1);
+    const limit = clampInt(body.limit, 10, 100, 25);
+    const { range, sequelize, scope, where } = await prepare(tenantDbName, request, authUser);
+    const directory = await directoryOf(scope.company_uuid);
+    const cte = callsCte(sequelize, range, scope, where, { hit: search ? searchLegSql(sequelize, search, directory) : null });
+    const filter = `${LIST_DIRECTIONS[direction]}${search ? " AND k.hit = 1" : ""}`;
+    const [counts, rows] = await Promise.all([
+        run(sequelize, `${cte}
+            SELECT COUNT(*) AS calls, COALESCE(SUM(k.dir = 'in'), 0) AS n_in, COALESCE(SUM(k.dir = 'out'), 0) AS n_out,
+                   COALESCE(SUM(k.dir = 'internal'), 0) AS n_internal, COALESCE(SUM(${filter}), 0) AS matched
+            FROM k`),
+        run(sequelize, `${cte}
+            SELECT k.* FROM k WHERE ${filter}
+            ORDER BY ${LIST_SORTS[sort]} LIMIT ${limit} OFFSET ${(page - 1) * limit}`),
+    ]);
+    const c = counts[0] || {};
+    const showCharge = scope.level === "company" || scope.level === "location";
+    const person = (ext) => { const p = ext ? directory.byExt.get(String(ext)) : null; return p || null; };
+    const numberOf = (raw) => { const d = digits(raw); const info = d ? directory.didInfo.get(d) : null; return { d, info }; };
+    return {
+        range: rangeOut(range),
+        scope: scopeOut(scope),
+        page,
+        limit,
+        total: num(c.matched),
+        totals: { calls: num(c.calls), in: num(c.n_in), out: num(c.n_out), internal: num(c.n_internal) },
+        rows: rows.map((r) => {
+            const agentP = person(r.extension);
+            let from, to, did = null;
+            if (r.dir === "in") {
+                const via = numberOf(r.caller_destination || r.destination_number);
+                did = via.info ? via.info.number : via.d.length >= 7 ? showNumber(via.d) : null;
+                const answeredBy = agentP || person(r.destination_number);
+                from = { number: nz(r.caller_id_number), name: nz(r.contact_name), extension: null };
+                to = {
+                    number: nz(r.caller_destination) || nz(r.destination_number),
+                    name: (via.info && via.info.label) || null,
+                    extension: answeredBy ? answeredBy.extension : null,
+                };
+            }
+            else if (r.dir === "out") {
+                const via = numberOf(r.caller_id_number);
+                did = via.info ? via.info.number : via.d.length >= 7 ? showNumber(via.d) : null;
+                from = { number: nz(r.caller_id_number), name: (agentP && agentP.name) || nz(r.contact_name), extension: nz(r.extension) };
+                const callee = person(r.destination_number);
+                to = { number: nz(r.destination_number), name: callee ? callee.name || null : null, extension: callee ? callee.extension : null };
+            }
+            else {
+                const callee = person(r.destination_number);
+                from = { number: nz(r.caller_id_number) || nz(r.extension), name: (agentP && agentP.name) || nz(r.contact_name), extension: nz(r.extension) };
+                to = { number: nz(r.destination_number), name: callee ? callee.name || null : null, extension: nz(r.destination_number) };
+            }
+            const sip = String(r.call_id || "");
+            return {
+                id: sip.startsWith("row-") ? null : sip,
+                sipcall_id: nz(r.sipcall_id),
+                start: iso(r.start_stamp),
+                end: iso(r.last_end),
+                direction: r.dir,
+                outcome: LIST_OUTCOME[r.outcome] || (num(r.talk) > 0 ? "answered" : "not_answered"),
+                from,
+                to,
+                did,
+                route: r.ftype ? { type: r.ftype, id: nz(r.forward_value), name: nz(r.forward_name) } : null,
+                agent: agentP ? { extension: agentP.extension, name: agentP.name || null } : { extension: null, name: null },
+                talk_seconds: num(r.talk),
+                wait_seconds: r.waitsec === null || r.waitsec === undefined ? null : num(r.waitsec),
+                mos: r.mos === null || r.mos === undefined ? null : round2(num(r.mos)),
+                charge: showCharge ? money(r.charge) : null,
+                has_recording: num(r.has_rec) === 1,
+                legs: num(r.legs),
+            };
+        }),
+    };
+};
 exports.REPORTS = {
     summary,
     "repeat-callers": repeatCallers,
@@ -635,4 +805,5 @@ exports.REPORTS = {
     quality,
     cost,
     users,
+    list: callList, /*MCM_TENANT_REPORTS_V2*/
 };

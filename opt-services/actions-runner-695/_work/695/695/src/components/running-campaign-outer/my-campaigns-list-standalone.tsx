@@ -35,6 +35,12 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import useDebounce from '@/hooks/use-debounce';
 import { useSocketEvents } from '@/hooks/use-socket-events';
+import {
+  getMonitoringCallTimestamp,
+  getMonitoringLiveCalls,
+  isActiveMonitoringCall,
+  isMonitoringCallForForwardValue,
+} from '@/pages/monitoring/live-call-helpers';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { useAgentDuty } from '@/hooks/use-agent-duty';
 import { useCampaignAccess } from '@/hooks/use-campaign-access';
@@ -74,7 +80,7 @@ import {
   /* Aliased: `campaignList` is already the name of this screen's running list. */
   campaignList as fetchCompanyCampaigns,
   getCallQueueInvolvements,
-  getRunningCampaigns,
+  getWorkableCampaigns,
   makeCallQueueAvailable,
 } from '@/services/api';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -224,6 +230,15 @@ const restingWords = (state: CampaignState): { what: string; lock: string; why: 
       why: 'Paused — it opens again when a supervisor resumes it',
     };
   if (state === 'done') return { what: 'Finished.', lock: 'Dialler closed', why: 'This campaign has finished' };
+  /* Running, but the server's running list left it out: outside its calling
+     hours or dates right now (campaign-api openCampaignList). It used to
+     vanish from the workspace altogether at those times (19 Oct 2026). */
+  if (state === 'run')
+    return {
+      what: 'Running, but outside its calling hours right now. Its dialler opens here when its hours start.',
+      lock: 'Opens in its calling hours',
+      why: 'Outside its calling hours right now',
+    };
   if (state === 'sched')
     return {
       what: 'Not started yet. Its dialler opens here when it starts.',
@@ -260,8 +275,34 @@ const campaignFigures = (analytics: any) => {
    queue only. */
 type QueueMembersModal = { open: boolean; data: any[]; type: string | null };
 
+const waitClock = (seconds: number) =>
+  `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+
 const WorkspaceQueueRow = ({ queue, refetch, duty }: { queue: any; refetch: () => void; duty: DutyNow }) => {
   const { setActiveQueueData } = useDialpad();
+  /* Waiting and Longest wait, from the live calls the portal already
+     receives - the same reading the Performance page makes of a queue
+     (src/pages/performance/queue-rows.ts). Was "Not live yet" (19 Oct 2026). */
+  const { liveCalls, eventLiveCallsData } = useSocketEvents();
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  const queueUuid = String(queue?.uuid || '');
+  const waitingCalls = useMemo(
+    () =>
+      getMonitoringLiveCalls(liveCalls, eventLiveCallsData)
+        .filter(isActiveMonitoringCall)
+        .filter((call: any) => isMonitoringCallForForwardValue(call, queueUuid))
+        .filter((call: any) => call?.status === 'waiting'),
+    [liveCalls, eventLiveCallsData, queueUuid],
+  );
+  const oldestWaitMs = waitingCalls.reduce((oldest: number | null, call: any) => {
+    const at = getMonitoringCallTimestamp(call);
+    return at !== null && (oldest === null || at < oldest) ? at : oldest;
+  }, null);
+  const longestWait = oldestWaitMs === null ? null : Math.max(0, Math.floor((nowMs - oldestWaitMs) / 1000));
   const [membersModal, setMembersModal] = useState<QueueMembersModal>({ open: false, data: [], type: null });
   const uuid = String(queue?.uuid || '');
   const manager: any = safeJSONParse(queue?.manager, {}) || {};
@@ -308,15 +349,11 @@ const WorkspaceQueueRow = ({ queue, refetch, duty }: { queue: any; refetch: () =
       </div>
       <div className="m">
         <div>
-          <b className="soon" title="Not live yet — the live queue counts need the server">
-            Not live yet
-          </b>
+          <b>{waitingCalls.length}</b>
           <span>Waiting</span>
         </div>
         <div>
-          <b className="soon" title="Not live yet — the live queue counts need the server">
-            Not live yet
-          </b>
+          <b className="mono">{longestWait === null ? '00:00' : waitClock(longestWait)}</b>
           <span>Longest wait</span>
         </div>
         <div>
@@ -546,8 +583,9 @@ const MyCampaignListStandalone = () => {
        that a campaign has gone away. */
     isSuccess: isCampaignListLoaded,
   } = useQuery({
+    /* Running Inbound campaigns ride along: the server's list leaves them out. */
     queryKey: ['getRunningCampaignsList'],
-    queryFn: () => getRunningCampaigns(),
+    queryFn: () => getWorkableCampaigns(userDetailsPayload.user_uuid),
     select: (data) => data?.data?.data?.result?.rows || [],
     /* Read again on a timer. Without this the list was fetched once on mount,
        so a campaign paused or finished by a supervisor went on showing
@@ -606,7 +644,13 @@ const MyCampaignListStandalone = () => {
        campaign is started: the owner saw "1234sk · Processing" on a card and
        "1234sk · Not started" below it at the same time. The running list is
        the authority for anything it names. */
-    return splitAssignedCampaigns(withoutCampaignIds(mine, workableCampaignIds)).notRunning;
+    const split = splitAssignedCampaigns(withoutCampaignIds(mine, workableCampaignIds));
+    /* A running campaign the running list does not carry is outside its
+       hours today: shown here, locked, rather than nowhere. */
+    return [
+      ...split.running.map((campaign: any) => ({ campaign, state: 'running' as const, label: 'Outside its calling hours' })),
+      ...split.notRunning,
+    ];
   }, [companyCampaigns, userDetailsPayload.user_uuid, workableCampaignIds]);
 
   /* Said plainly rather than silently truncated: the company list is read one

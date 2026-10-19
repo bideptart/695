@@ -175,6 +175,9 @@ class ApiRoute {
         this.router.post(`${this.path}/report/call-queue/list`, (0, TenantValidator_1.default)(Calls_1.callQueueList, "body"), TenantAuthMiddleware_1.TenantAuthMiddleware, this.report.callQueueList);
         this.router.post(`${this.path}/report/call-queue/series`, (0, TenantValidator_1.default)(Calls_1.callQueueSeries, "body"), TenantAuthMiddleware_1.TenantAuthMiddleware, this.report.callQueueSeries);
         this.router.post(`${this.path}/report/call-queue`, (0, TenantValidator_1.default)(Calls_1.callQueue, "body"), TenantAuthMiddleware_1.TenantAuthMiddleware, this.report.callQueue);
+        /*MCM_TENANT_REPORTS_V2 the paged call list of exactly the calls report/calls/summary counts;
+          its row ids open with report/history/:uuid below. helpers/callReports.js (list). */
+        this.router.post(`${this.path}/report/calls/list`, TenantAuthMiddleware_1.TenantAuthMiddleware, this.call_reports.list);
         this.router.post(`${this.path}/report/history/:uuid`, TenantAuthMiddleware_1.TenantAuthMiddleware, this.report.callHistoryById);
         this.router.get(`${this.path}/report/history/delete/:uuid`, TenantAuthMiddleware_1.TenantAuthMiddleware, this.report.callHistoryDelete);
         this.router.post(`${this.path}/report/call-list-stats`, TenantAuthMiddleware_1.TenantAuthMiddleware, this.report.callListStats);

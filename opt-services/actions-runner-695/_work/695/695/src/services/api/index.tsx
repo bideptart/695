@@ -1,4 +1,5 @@
 import type { ILIST } from '@/interfaces/api-interfaces';
+import { mergeCampaignRows, runningInboundForMember } from '@/lib/campaign-auto-join';
 import { apiClient, CustomAxiosRequestConfig } from './axios';
 import { routes } from './routes';
 import { getEnv, normalizeSearchText } from '@/lib/utils';
@@ -2948,6 +2949,37 @@ export const getRunningCampaigns = () => {
     url: routes.RUNNING_CAMPIGN_LIST.URL,
     data: {},
   });
+};
+
+/**
+ * The campaigns this person can work now: the server's running list
+ * (member-based), plus the running Inbound campaigns they are on, which that
+ * list leaves out (src/lib/campaign-auto-join.ts, runningInboundForMember).
+ * Shaped like the member-based reply so every reader keeps its `select`.
+ * The second read is quiet: if it fails, the first list stands alone.
+ */
+export const getWorkableCampaigns = async (userUuid: string) => {
+  const [running, inbound] = await Promise.all([
+    getRunningCampaigns(),
+    apiClient({
+      method: routes.CAMPAIGN_LIST.METHOD,
+      url: routes.CAMPAIGN_LIST.URL,
+      data: {
+        page: 1,
+        limit: 100,
+        filters: [
+          { key: 'dialMethod', value: 'INBOUND' },
+          { key: 'campaignStatus', value: 'PROCESSING' },
+        ],
+        sort: { key: 'createdAt', desc: true },
+      },
+      hideToastOnError: true,
+    } as CustomAxiosRequestConfig).catch(() => null),
+  ]);
+  const rows: any[] = running?.data?.data?.result?.rows || [];
+  const extra = runningInboundForMember((inbound as any)?.data?.data?.result?.rows || [], userUuid);
+  const merged = mergeCampaignRows(rows, extra);
+  return { ...running, data: { ...running?.data, data: { ...running?.data?.data, result: { ...running?.data?.data?.result, rows: merged } } } };
 };
 
 export const validateCampaignLeadAssignment = (data?: object) => {

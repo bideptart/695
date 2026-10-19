@@ -26,7 +26,7 @@ import { useUser } from '@/hooks/use-user';
 import { handleAlert } from '@/lib/utils';
 import { decideRingClaim } from '@/lib/ring-claim';
 import { statusKeepingDuty } from '@/lib/ring-contact-payload';
-import { getRunningCampaigns, makeCallQueueAvailable } from '@/services/api';
+import { getWorkableCampaigns, makeCallQueueAvailable } from '@/services/api';
 import { errorText } from '@/lib/request-error-redaction';
 
 /* The campaigns workspace (`/my-campaigns`) joins an assigned agent to a
@@ -100,8 +100,9 @@ const CampaignAutoJoiner = () => {
      it, so this adds no request while the page is open and one 20-second
      poll when it is not. */
   const { data: campaignList = [], isLoading: isCampaignListLoading } = useQuery({
+    /* Running Inbound campaigns ride along: the server's list leaves them out. */
     queryKey: ['getRunningCampaignsList'],
-    queryFn: () => getRunningCampaigns(),
+    queryFn: () => getWorkableCampaigns(userDetailsPayload.user_uuid),
     select: (data: any) => data?.data?.data?.result?.rows || [],
     refetchInterval: 20 * 1000,
     refetchOnWindowFocus: true,

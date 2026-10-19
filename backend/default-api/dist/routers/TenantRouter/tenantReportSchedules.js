@@ -15,12 +15,14 @@ const { types, list, get, create, update, toggle, remove, runNow } = new TenantR
    schedule is decided in tenant-api, which refuses any role but ADMIN - the
    same division company settings uses. */
 const canReport = (0, PermissionGuard_1.RequirePermission)("reports.action.call");
-tenantReportScheduleRoute.post("/report/schedules/types", AuthMiddleware_1.default, canReport, (0, responseHelper_1.catchErrors)(types));
-tenantReportScheduleRoute.post("/report/schedules/list", AuthMiddleware_1.default, canReport, (0, responseHelper_1.catchErrors)(list));
-tenantReportScheduleRoute.post("/report/schedules/get", AuthMiddleware_1.default, canReport, (0, responseHelper_1.catchErrors)(get));
-tenantReportScheduleRoute.post("/report/schedules/create", AuthMiddleware_1.default, canReport, (0, responseHelper_1.catchErrors)(create));
-tenantReportScheduleRoute.post("/report/schedules/update", AuthMiddleware_1.default, canReport, (0, responseHelper_1.catchErrors)(update));
-tenantReportScheduleRoute.post("/report/schedules/toggle", AuthMiddleware_1.default, canReport, (0, responseHelper_1.catchErrors)(toggle));
-tenantReportScheduleRoute.post("/report/schedules/delete", AuthMiddleware_1.default, canReport, (0, responseHelper_1.catchErrors)(remove));
-tenantReportScheduleRoute.post("/report/schedules/run-now", AuthMiddleware_1.default, canReport, (0, responseHelper_1.catchErrors)(runNow));
+/*MCM_GATEWAY_ANALYTICS_V2 (19 Oct 2026): tenant-api gets the RESOLVED system role */
+const MCM_RESOLVED_ROLE = require("../../controllers/Tenant/AnalyticsGatewayController").resolvedRoleForTenant;
+tenantReportScheduleRoute.post("/report/schedules/types", AuthMiddleware_1.default, canReport, MCM_RESOLVED_ROLE, (0, responseHelper_1.catchErrors)(types)); /*MCM_GATEWAY_ANALYTICS_V2*/
+tenantReportScheduleRoute.post("/report/schedules/list", AuthMiddleware_1.default, canReport, MCM_RESOLVED_ROLE, (0, responseHelper_1.catchErrors)(list)); /*MCM_GATEWAY_ANALYTICS_V2*/
+tenantReportScheduleRoute.post("/report/schedules/get", AuthMiddleware_1.default, canReport, MCM_RESOLVED_ROLE, (0, responseHelper_1.catchErrors)(get)); /*MCM_GATEWAY_ANALYTICS_V2*/
+tenantReportScheduleRoute.post("/report/schedules/create", AuthMiddleware_1.default, canReport, MCM_RESOLVED_ROLE, (0, responseHelper_1.catchErrors)(create)); /*MCM_GATEWAY_ANALYTICS_V2*/
+tenantReportScheduleRoute.post("/report/schedules/update", AuthMiddleware_1.default, canReport, MCM_RESOLVED_ROLE, (0, responseHelper_1.catchErrors)(update)); /*MCM_GATEWAY_ANALYTICS_V2*/
+tenantReportScheduleRoute.post("/report/schedules/toggle", AuthMiddleware_1.default, canReport, MCM_RESOLVED_ROLE, (0, responseHelper_1.catchErrors)(toggle)); /*MCM_GATEWAY_ANALYTICS_V2*/
+tenantReportScheduleRoute.post("/report/schedules/delete", AuthMiddleware_1.default, canReport, MCM_RESOLVED_ROLE, (0, responseHelper_1.catchErrors)(remove)); /*MCM_GATEWAY_ANALYTICS_V2*/
+tenantReportScheduleRoute.post("/report/schedules/run-now", AuthMiddleware_1.default, canReport, MCM_RESOLVED_ROLE, (0, responseHelper_1.catchErrors)(runNow)); /*MCM_GATEWAY_ANALYTICS_V2*/
 exports.default = tenantReportScheduleRoute;

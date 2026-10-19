@@ -20,22 +20,25 @@ const validator_1 = require("../middlewares/validator");
 const PrivateCallAuth_1 = require("../middlewares/PrivateCallAuth");
 const RateLimit_1 = require("../middlewares/RateLimit");
 const tenantRoute = express_1.default.Router();
+/*MCM_GATEWAY_ANALYTICS_V2 (19 Oct 2026): call-log / report / history routes send tenant-api the RESOLVED
+   system role, not the free-text users.role - controllers/Tenant/AnalyticsGatewayController.js */
+const MCM_RESOLVED_ROLE = require("../controllers/Tenant/AnalyticsGatewayController").resolvedRoleForTenant;
 // const { fetchApi } = new TenantController() as { fetchApi: Function };
 const { localCallList, callHistory, callList, phoneCallList, callAnalytics, inboundCalls, callVolume, reportAgents, agentCallAnalytics, callQueueList, callQueue, callHistoryById, createIvrFile, updateIvrFile, greetingList, greetingVoiceList, greetingUploadV2, greetingVoiceBase64Upload, greetingDelete, upsertIvr, ivrList, ivrDelete, ivrInfo, contactList, contactUpsert, contactDelete, contactFav, callListDelete, smsList, callListStats, callContactActivity, voicemailActionUpsert, voicemailActionGet, voicemailActionList, xmlBasedCallLogs, userInvolvement, getAiAgentData, runCallHistorySentimentMigrationAllTenant } = new TenantController_1.default();
 // tenantRoute.post("/:action", auth, catchErrors(fetchApi));
 // Calls
 tenantRoute.post("/run-call-history-sentiment-migration", RateLimit_1.RateLimit, PrivateCallAuth_1.PrivateCallAuth, (0, responseHelper_1.catchErrors)(runCallHistorySentimentMigrationAllTenant));
-tenantRoute.post("/call-history", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(callHistory));
-tenantRoute.post("/local-call-list", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(localCallList));
-tenantRoute.post("/report/call-list", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(callList));
-tenantRoute.post("/report/phone-call-list", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(phoneCallList));
-tenantRoute.post("/report/call-analytics", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(callAnalytics));
-tenantRoute.post("/report/inbound-calls", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(inboundCalls));
-tenantRoute.post("/report/call-volume", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(callVolume));
-tenantRoute.post("/report/agents", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(reportAgents));
-tenantRoute.post("/report/agent/analytics", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(agentCallAnalytics));
-tenantRoute.post("/report/call-queue", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(callQueue));
-tenantRoute.post("/report/call-queue/list", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(callQueueList));
+tenantRoute.post("/call-history", AuthMiddleware_1.default, MCM_RESOLVED_ROLE, (0, responseHelper_1.catchErrors)(callHistory)); /*MCM_GATEWAY_ANALYTICS_V2*/
+tenantRoute.post("/local-call-list", AuthMiddleware_1.default, MCM_RESOLVED_ROLE, (0, responseHelper_1.catchErrors)(localCallList)); /*MCM_GATEWAY_ANALYTICS_V2*/
+tenantRoute.post("/report/call-list", AuthMiddleware_1.default, MCM_RESOLVED_ROLE, (0, responseHelper_1.catchErrors)(callList)); /*MCM_GATEWAY_ANALYTICS_V2*/
+tenantRoute.post("/report/phone-call-list", AuthMiddleware_1.default, MCM_RESOLVED_ROLE, (0, responseHelper_1.catchErrors)(phoneCallList)); /*MCM_GATEWAY_ANALYTICS_V2*/
+tenantRoute.post("/report/call-analytics", AuthMiddleware_1.default, MCM_RESOLVED_ROLE, (0, responseHelper_1.catchErrors)(callAnalytics)); /*MCM_GATEWAY_ANALYTICS_V2*/
+tenantRoute.post("/report/inbound-calls", AuthMiddleware_1.default, MCM_RESOLVED_ROLE, (0, responseHelper_1.catchErrors)(inboundCalls)); /*MCM_GATEWAY_ANALYTICS_V2*/
+tenantRoute.post("/report/call-volume", AuthMiddleware_1.default, MCM_RESOLVED_ROLE, (0, responseHelper_1.catchErrors)(callVolume)); /*MCM_GATEWAY_ANALYTICS_V2*/
+tenantRoute.post("/report/agents", AuthMiddleware_1.default, MCM_RESOLVED_ROLE, (0, responseHelper_1.catchErrors)(reportAgents)); /*MCM_GATEWAY_ANALYTICS_V2*/
+tenantRoute.post("/report/agent/analytics", AuthMiddleware_1.default, MCM_RESOLVED_ROLE, (0, responseHelper_1.catchErrors)(agentCallAnalytics)); /*MCM_GATEWAY_ANALYTICS_V2*/
+tenantRoute.post("/report/call-queue", AuthMiddleware_1.default, MCM_RESOLVED_ROLE, (0, responseHelper_1.catchErrors)(callQueue)); /*MCM_GATEWAY_ANALYTICS_V2*/
+tenantRoute.post("/report/call-queue/list", AuthMiddleware_1.default, MCM_RESOLVED_ROLE, (0, responseHelper_1.catchErrors)(callQueueList)); /*MCM_GATEWAY_ANALYTICS_V2*/
 /*MCM_GATEWAY_ANALYTICS_V1 (17 Oct 2026): queue service level by hour/day, and the
    call reports, forwarded to tenant-api - controllers/Tenant/AnalyticsGatewayController.js */
 const AnalyticsGatewayController_1 = __importDefault(require("../controllers/Tenant/AnalyticsGatewayController"));
@@ -47,12 +50,14 @@ tenantRoute.post("/report/calls/dids", AuthMiddleware_1.default, (0, responseHel
 tenantRoute.post("/report/calls/quality", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(analyticsGateway.callReport("quality")));
 tenantRoute.post("/report/calls/cost", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(analyticsGateway.callReport("cost")));
 tenantRoute.post("/report/calls/users", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(analyticsGateway.callReport("users")));
-tenantRoute.post("/calls/graph", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(callListStats));
-tenantRoute.delete("/report/call-list/delete/:uuid", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(callListDelete));
-tenantRoute.post("/report/history/:uuid", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(callHistoryById));
+/*MCM_GATEWAY_ANALYTICS_V2 (19 Oct 2026): the paged call list, forwarded like the reports above */
+tenantRoute.post("/report/calls/list", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(analyticsGateway.callReport("list")));
+tenantRoute.post("/calls/graph", AuthMiddleware_1.default, MCM_RESOLVED_ROLE, (0, responseHelper_1.catchErrors)(callListStats)); /*MCM_GATEWAY_ANALYTICS_V2*/
+tenantRoute.delete("/report/call-list/delete/:uuid", AuthMiddleware_1.default, MCM_RESOLVED_ROLE, (0, responseHelper_1.catchErrors)(callListDelete)); /*MCM_GATEWAY_ANALYTICS_V2*/
+tenantRoute.post("/report/history/:uuid", AuthMiddleware_1.default, MCM_RESOLVED_ROLE, (0, responseHelper_1.catchErrors)(callHistoryById)); /*MCM_GATEWAY_ANALYTICS_V2*/
 tenantRoute.post("/ai/agent-data", PrivateCallAuth_1.PrivateCallAuth, (0, responseHelper_1.catchErrors)(getAiAgentData));
 //sms
-tenantRoute.post("/report/sms-list", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(smsList));
+tenantRoute.post("/report/sms-list", AuthMiddleware_1.default, MCM_RESOLVED_ROLE, (0, responseHelper_1.catchErrors)(smsList)); /*MCM_GATEWAY_ANALYTICS_V2*/
 // Greeting (IVR Files)
 tenantRoute.post("/greeting/create", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(createIvrFile));
 tenantRoute.post("/greeting/update", AuthMiddleware_1.default, (0, validator_1.validate)(TenantValidator_1.updateGreeting), (0, responseHelper_1.catchErrors)(updateIvrFile));
@@ -71,12 +76,12 @@ tenantRoute.post("/contact/list", AuthMiddleware_1.default, (0, responseHelper_1
 tenantRoute.post("/contact/upsert/:uuid?", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(contactUpsert));
 tenantRoute.delete("/contact/delete/:uuid", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(contactDelete));
 tenantRoute.get("/contact/favourite/:uuid", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(contactFav));
-tenantRoute.post("/calls/contact/activity", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(callContactActivity));
+tenantRoute.post("/calls/contact/activity", AuthMiddleware_1.default, MCM_RESOLVED_ROLE, (0, responseHelper_1.catchErrors)(callContactActivity)); /*MCM_GATEWAY_ANALYTICS_V2*/
 // Voicemail workflow (assign / resolve / note) - forwarded to tenant-api
 tenantRoute.post("/voicemail/action", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(voicemailActionUpsert));
 tenantRoute.get("/voicemail/action/:call_uuid", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(voicemailActionGet));
 tenantRoute.post("/voicemail/actions", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(voicemailActionList));
-tenantRoute.post("/xml/call-logs", (0, validator_1.validate)(TenantValidator_1.xmlCallLog), AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(xmlBasedCallLogs));
+tenantRoute.post("/xml/call-logs", (0, validator_1.validate)(TenantValidator_1.xmlCallLog), AuthMiddleware_1.default, MCM_RESOLVED_ROLE, (0, responseHelper_1.catchErrors)(xmlBasedCallLogs)); /*MCM_GATEWAY_ANALYTICS_V2*/
 tenantRoute.post("/user/involvement", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(userInvolvement));
 // Call Handling Template
 tenantRoute.use(tenantCallHandling_1.default);

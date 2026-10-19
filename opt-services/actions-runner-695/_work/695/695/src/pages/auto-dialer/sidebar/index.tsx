@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { useCampaignAccess } from '@/hooks/use-campaign-access';
-import { calendarMeetingList, campaignList, getGroupList, getRunningCampaigns } from '@/services/api';
+import { calendarMeetingList, campaignList, getGroupList, getWorkableCampaigns } from '@/services/api';
 import { mergeCallbacks } from '../callbacks/callback-model';
 import { isMissingRoute, listCampaignCallbacks } from '../callbacks/callbacks-api';
 import { getRoutePrefetchHandlers } from '@/router/route-prefetch';
@@ -50,7 +50,7 @@ const CampaignSidebar: FC = () => {
      the agent sees there and no second request is made while it is open. */
   const { data: running } = useQuery({
     queryKey: ['getRunningCampaignsList'],
-    queryFn: () => getRunningCampaigns(),
+    queryFn: () => getWorkableCampaigns(String(access.me.uuid || '')),
     select: (data: any) => data?.data?.data?.result?.rows || [],
     refetchInterval: 20 * 1000,
     staleTime: 15 * 1000,
