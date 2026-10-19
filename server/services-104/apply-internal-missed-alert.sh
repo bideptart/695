@@ -22,7 +22,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 KIT="$HERE/internal-missed-alert"
 LIVE=/opt/cdr-ingest.py
-MARK=MCM_MISSED_ALERT_LOCAL_V1
+MARK=MCM_MISSED_ALERT_LOCAL_V2
 MODE="${1:---check}"
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 WORK=$(mktemp -d /tmp/internal-missed.XXXXXX)
@@ -51,7 +51,10 @@ fi
 
 say "=== 1. patching a copy and testing it (nothing live is touched) ==="
 cp -a "$LIVE" "$WORK/cdr-ingest.py"
+# V1 (the merged "Local" row) is live since 16 Oct 2026; V2 adds the shape an
+# unanswered colleague call really has. Each step leaves an applied file alone.
 python3 "$KIT/patch_cdr_ingest_internal_missed.py" "$WORK/cdr-ingest.py"
+python3 "$KIT/patch_cdr_ingest_internal_missed_v2.py" "$WORK/cdr-ingest.py"
 python3 -m py_compile "$WORK/cdr-ingest.py" || die "patched copy does not compile - nothing changed"
 python3 "$KIT/internal_missed_test.py" "$WORK/cdr-ingest.py" >"$WORK/test.log" 2>&1 \
   || { cat "$WORK/test.log"; die "checks FAILED - nothing changed"; }

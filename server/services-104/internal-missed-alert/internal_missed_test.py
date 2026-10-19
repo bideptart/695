@@ -129,5 +129,42 @@ class LocalMissedCall(unittest.TestCase):
         self.assertEqual(ci.colleague_name({}, "co-1", "not-an-ext"), "")
 
 
+# MCM_MISSED_ALERT_LOCAL_V2: the caller's own leg, the only visible row of an
+# unanswered colleague call. Shaped like the real 10 Oct 2026 leg 1000 -> 6336.
+CALLER_LEG = {
+    "direction": "Outbound", "context": "internal", "caller_id_number": "1000",
+    "destination_number": "6336", "extension": "1000", "answer_stamp": None, "billsec": 0,
+    "hangup_cause": "ORIGINATOR_CANCEL", "status": "CANCEL", "is_missed": 0, "is_voicemail": 0,
+    "is_deleted": "N", "forward_type": None, "accountcode": "co-1",
+    "xml_cdr_uuid": "leg-a", "start_stamp": "2026-10-10 10:32:27", "contact_name": None,
+}
+
+
+class ColleagueCallerLeg(unittest.TestCase):
+    def test_an_unanswered_colleague_call_alerts_the_person_it_rang(self):
+        self.assertTrue(ci.colleague_missed_leg(CALLER_LEG))
+        self.assertTrue(ci.is_person_missed_call(CALLER_LEG))
+        body = ci.missed_alert_decision(None, CALLER_LEG)
+        self.assertEqual((body["extension"], body["from"], body["did"], body["call_uuid"]), ("6336", "1000", "", "leg-a"))
+        self.assertTrue(body["_local"])
+
+    def test_every_missed_reason_counts(self):
+        for cause in ("NO_ANSWER", "USER_BUSY", "CALL_REJECTED", "USER_NOT_REGISTERED", "NORMAL_CLEARING"):
+            self.assertTrue(ci.colleague_missed_leg({**CALLER_LEG, "hangup_cause": cause}), cause)
+
+    def test_answered_technical_voicemail_hidden_or_self_calls_do_not(self):
+        for change in ({"answer_stamp": "2026-10-10 10:32:42"}, {"billsec": 34},
+                       {"hangup_cause": "INCOMPATIBLE_DESTINATION"}, {"hangup_cause": "NUMBER_CHANGED"},
+                       {"hangup_cause": "LOSE_RACE"}, {"is_voicemail": 1}, {"is_deleted": "Y"},
+                       {"destination_number": "1000"}, {"destination_number": "4hf5ealy0k"},
+                       {"destination_number": "+14155550100"}, {"forward_type": "QUEUE"},
+                       {"context": "public"}, {"direction": "Inbound"}, {"accountcode": None}):
+            self.assertFalse(ci.colleague_missed_leg({**CALLER_LEG, **change}), change)
+
+    def test_an_outside_call_the_person_placed_is_still_not_their_missed_call(self):
+        outside = {**CALLER_LEG, "context": "public", "destination_number": "16592427181", "hangup_cause": "NO_ANSWER"}
+        self.assertFalse(ci.is_person_missed_call(outside))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
