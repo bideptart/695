@@ -11,6 +11,7 @@ import { Navigate, useLocation, useParams } from 'react-router-dom';
 
 const CC = '/analytics/contact-centre';
 const PH = '/analytics/phone';
+const WF = '/analytics/workforce';
 
 const PERFORMANCE_VIEWS: Record<string, string> = {
   'queues-activity': `${CC}/queues-live`,
@@ -56,7 +57,7 @@ const REPORT_IDS: Record<string, string> = {
   'ai-escalation-risk': `${CC}/quality`,
   'ai-policy-consistency': `${CC}/quality`,
   'ai-interaction-tags': '/analytics/library?report=ai-interaction-tags',
-  'adherence-summary': `${CC}/workforce`,
+  'adherence-summary': `${WF}/adherence`,
   'contact-list-status': '/analytics/library?report=contact-list-status',
 };
 
@@ -96,10 +97,10 @@ const REPORT_PAGES: Record<string, string> = {
   queue: `${CC}/queues`,
   activity: `${PH}/activity`,
   'agent-reports': `${CC}/agents`,
-  'workforce/adherence': `${CC}/workforce`,
-  'workforce/coverage': `${CC}/workforce?tab=coverage`,
-  'workforce/schedules': `${CC}/workforce?tab=schedules`,
-  'workforce/time-off': `${CC}/workforce?tab=time-off`,
+  'workforce/adherence': `${WF}/adherence`,
+  'workforce/coverage': `${WF}/coverage`,
+  'workforce/schedules': `${WF}/schedules`,
+  'workforce/time-off': `${WF}/time-off`,
   'sms-log': `${PH}/sms`,
   analytics: '/analytics',
   scheduled: '/analytics/library/scheduled',
@@ -127,6 +128,22 @@ export const MonitoringRedirect = () => {
   if (rest === 'department') return <Navigate to={`${PH}/live?tab=groups`} replace />;
   const tab = MONITORING_TABS[rest];
   return <Navigate to={tab ? `${CC}/monitoring?tab=${tab}` : `${CC}/monitoring`} replace />;
+};
+
+/* Contact centre › Workforce (and its ?tab=) became the Workforce section. */
+const WORKFORCE_TABS: Record<string, string> = {
+  adherence: `${WF}/adherence`,
+  coverage: `${WF}/coverage`,
+  schedules: `${WF}/schedules`,
+  'time-off': `${WF}/time-off`,
+};
+
+export const CcWorkforceRedirect = () => {
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  const tab = params.get('tab') || 'adherence';
+  params.delete('tab');
+  return <Navigate to={withQuery(WORKFORCE_TABS[tab] || `${WF}/adherence`, params)} replace />;
 };
 
 export const CoachingRedirect = () => <Navigate to={`${CC}/coaching`} replace />;

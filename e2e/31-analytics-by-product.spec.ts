@@ -4,7 +4,8 @@ import { ME_UUID, mockApi, signedIn } from './support/api-mock';
 /*
  * Analytics, by product.
  *
- * The menu is cut by product (Business Phone, Contact centre, Captain) and by
+ * The menu is cut by product (Business Phone, Contact centre, Captain,
+ * Workforce) and by
  * role. These journeys open the area as each of the four roles, open every
  * page that role's menu offers, and check three things a person would notice:
  * the page draws (no error screen, a heading), it fits the window (no sideways
@@ -50,7 +51,7 @@ const open = async (page: Page, role: Role, path: string) => {
 const menuLinks = async (page: Page) => {
   const menu = page.getByRole('complementary', { name: 'Analytics menu' });
   await expect(menu).toBeVisible();
-  for (let i = 0; i < 3; i += 1) {
+  for (let i = 0; i < 6; i += 1) {
     const closed = menu.locator('button.ab-pbtn[aria-expanded="false"]');
     if ((await closed.count()) === 0) break;
     await closed.first().click();
@@ -119,7 +120,7 @@ const REDIRECTS: [string, RegExp][] = [
   ['/reports/voicemail', /\/analytics\/phone\/history\?tab=voicemail$/],
   ['/reports/sms-log', /\/analytics\/phone\/sms$/],
   ['/reports/agent-reports', /\/analytics\/contact-centre\/agents$/],
-  ['/reports/workforce/schedules', /\/analytics\/contact-centre\/workforce\?tab=schedules$/],
+  ['/reports/workforce/schedules', /\/analytics\/workforce\/schedules$/],
   ['/reports/scheduled', /\/analytics\/library\/scheduled$/],
   ['/monitoring/all-calls', /\/analytics\/contact-centre\/monitoring\?tab=all-calls$/],
   ['/coaching', /\/analytics\/contact-centre\/coaching$/],

@@ -43,6 +43,11 @@ export const useBoards = () => {
     defaults,
     /** True once the person has saved boards of their own. */
     saved: store.dashboards !== undefined,
-    list: store.dashboards ?? defaults,
+    /* Boards saved before Workforce existed get its ready-made boards beside them; the saved ones are untouched. */
+    list: store.dashboards
+      ? store.dashboards.some((d) => d.section === 'wfm')
+        ? store.dashboards
+        : [...store.dashboards, ...defaults.filter((d) => d.section === 'wfm')]
+      : defaults,
   };
 };

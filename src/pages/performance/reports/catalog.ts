@@ -250,7 +250,7 @@ export const REPORT_CATALOG: ReportGroup[] = [
            an admin the capability is absent while the product ships it is worse
            than saying nothing. */
         unavailableReason:
-          'Schedules exist and adherence is already available under Contact centre › Workforce. This summary view has not been built yet.',
+          'Schedules exist and adherence is reported under Workforce › Performance › Adherence & conformance.',
       },
       {
         id: 'forecast-vs-actual',

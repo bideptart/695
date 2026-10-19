@@ -225,6 +225,7 @@ export const LineGoal = ({
   max = 100,
   height = 200,
   format = (v: number) => `${Math.round(v)}%`,
+  more = [],
 }: {
   data: Record<string, any>[];
   xKey?: string;
@@ -235,6 +236,8 @@ export const LineGoal = ({
   max?: number;
   height?: number;
   format?: (v: number) => string;
+  /** Further lines on the same scale, in the next series colours (at most two). */
+  more?: SeriesKey[];
 }) => {
   const host = useRef<HTMLDivElement>(null);
   const W = useWidth(host);
@@ -251,6 +254,13 @@ export const LineGoal = ({
     .map((r, i) => (has(r[yKey]) ? ([X(i), Y(Math.max(min, Math.min(max, Number(r[yKey]))))] as const) : null))
     .filter((p): p is readonly [number, number] => !!p);
   const last = pts[pts.length - 1];
+  const extra = more.slice(0, 2).map((k, i) => ({
+    ...k,
+    color: SERIES[i + 1],
+    pts: data
+      .map((r, j) => (has(r[k.key]) ? ([X(j), Y(Math.max(min, Math.min(max, Number(r[k.key]))))] as const) : null))
+      .filter((p): p is readonly [number, number] => !!p),
+  }));
   const stepW = n > 1 ? iw / (n - 1) : iw;
   const step = labelStep(Math.max(1, n), iw);
 
@@ -259,6 +269,7 @@ export const LineGoal = ({
       <Legend
         items={[
           { label, color: SERIES[0] },
+          ...extra.map((k) => ({ label: k.label, color: k.color })),
           ...(goal != null ? [{ label: 'Goal', color: '', dashed: true }] : []),
         ]}
       />
@@ -271,6 +282,11 @@ export const LineGoal = ({
               <polyline points={pts.map((p) => p.join(',')).join(' ')} fill="none" stroke={SERIES[0]} strokeWidth={2} strokeLinejoin="round" />
             ) : null}
             {last ? <circle className="ab-lastpt" cx={last[0]} cy={last[1]} r={4} fill={SERIES[0]} strokeWidth={2} /> : null}
+            {extra.map((k) =>
+              k.pts.length > 1 ? (
+                <polyline key={k.key} points={k.pts.map((p) => p.join(',')).join(' ')} fill="none" stroke={k.color} strokeWidth={2} strokeLinejoin="round" />
+              ) : null,
+            )}
             {data.map((r, i) => (
               <g key={i}>
                 <rect
@@ -280,7 +296,9 @@ export const LineGoal = ({
                   width={stepW}
                   height={ih}
                   {...on(
-                    `${r[xKey] ?? ''}\n${label}: ${has(r[yKey]) ? format(Number(r[yKey])) : 'No calls'}${
+                    `${r[xKey] ?? ''}\n${label}: ${has(r[yKey]) ? format(Number(r[yKey])) : 'No calls'}${extra
+                      .map((k) => `\n${k.label}: ${has(r[k.key]) ? format(Number(r[k.key])) : 'None'}`)
+                      .join('')}${
                       goal != null ? `\nGoal: ${format(goal)}` : ''
                     }`,
                   )}

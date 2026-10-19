@@ -26,6 +26,7 @@ import { useBoards } from '../dashboards/use-boards';
 import { useAiCallsNow, useCaptainToday } from '../data/captain-data';
 import { goalTone, mosTone as mosToneOf, useAnalyticsTargets } from '../data/targets';
 import { useAnalyticsStore, type DashSection } from './analytics-store';
+import { useWfOverview } from '../workforce/overview-card';
 import '../dash.css';
 
 /**
@@ -51,7 +52,7 @@ const greeting = () => {
   return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
 };
 
-const SECTION_OF: Record<ProductKey, DashSection> = { phone: 'phone', cc: 'cc', captain: 'captain' };
+const SECTION_OF: Record<ProductKey, DashSection> = { phone: 'phone', cc: 'cc', captain: 'captain', wfm: 'wfm' };
 
 /* One card per product, as the prototype: tag and status, three figures, a
    trend line for today, then the way into its dashboard and its reports. */
@@ -161,6 +162,8 @@ const CompanyOverview = () => {
   const ccOn = productOn('cc') && levelOf(ITEM_BY_ID['cc-queues-live']) !== 'none';
   const captainOn = productOn('captain') && Boolean(firstPage('captain'));
   const qualityOn = phoneOn && levelOf(ITEM_BY_ID['phone-quality']) !== 'none';
+  const wfOn = productOn('wfm') && levelOf(ITEM_BY_ID['wf-rta']) !== 'none';
+  const wf = useWfOverview(wfOn);
 
   /* Both hooks share their cache with Home and Performance, so opening
      Overview after them costs no extra request. */
@@ -206,7 +209,7 @@ const CompanyOverview = () => {
   const queueUuids = useMemo(() => live.queues.map((q: any) => q.uuid).filter(Boolean) as string[], [live.queues]);
   const slSeries = useQueueSeries(TODAY, { granularity: 'hour', queueUuids, enabled: ccOn && queueUuids.length > 0, refetchMs: 60000 });
 
-  const attention = useMemo(
+  const queueAttention = useMemo(
     () =>
       ccOn
         ? buildAttentionItems({
@@ -221,6 +224,11 @@ const CompanyOverview = () => {
         : [],
     [ccOn, live],
   );
+  /* Workforce adds who is off schedule, breaks over their allowance and a short half hour. */
+  const attention = useMemo(() => {
+    const all = [...queueAttention, ...(wfOn ? wf.attention : [])];
+    return [...all.filter((a) => a.level === 'crit'), ...all.filter((a) => a.level !== 'crit')];
+  }, [queueAttention, wfOn, wf.attention]);
   const crit = attention.filter((a) => a.level === 'crit').length;
 
   /* Captain: today's figures from the Captain report (the same hook the
@@ -290,7 +298,8 @@ const CompanyOverview = () => {
           : { tone: 'warn', text: STATUS_WORD.warn, rule: captainRule };
 
   const slSpark = (slSeries.data?.totals?.series || []).filter((b) => b.offered > 0).map((b) => b.service_level_percent);
-  const anyProduct = phoneOn || ccOn || captainOn;
+  const anyProduct = phoneOn || ccOn || captainOn || wfOn;
+  const cardCount = [phoneOn, ccOn, captainOn, wfOn].filter(Boolean).length;
   const firstName = String(user?.user_info?.first_name || '').trim();
 
   return (
@@ -300,7 +309,7 @@ const CompanyOverview = () => {
         sub={`${greeting()}${firstName ? `, ${firstName}` : ''}. A summary of today in your scope. The detail is in Dashboards and the reports.`}
       />
 
-      {ccOn ? (
+      {ccOn || wfOn ? (
         <div className={`ab-ov-banner ${crit ? 'crit' : attention.length ? 'warn' : 'good'}`}>
           <span className="ab-ov-ic">
             <Ic n={attention.length ? 'alert' : 'check'} size={18} />
@@ -327,7 +336,7 @@ const CompanyOverview = () => {
           Your role or your company’s plan does not include a product with live figures.
         </EmptyState>
       ) : (
-        <div className="ab-ov-prods">
+        <div className={`ab-ov-prods${cardCount === 4 ? ' wf-four' : ''}`}>
           {phoneOn ? (
             <Card
               product="phone"
@@ -387,11 +396,41 @@ const CompanyOverview = () => {
               note={captainNote}
             />
           ) : null}
+          {wfOn ? (
+            <Card
+              product="wfm"
+              reportsTo={firstPage('wfm')}
+              status={wf.status}
+              figs={[
+                {
+                  label: 'Adherence today',
+                  value: wf.pending && wf.adherence === null ? 'Loading' : wf.adherence === null ? 'Not measured' : (
+                    <>
+                      {Math.round(wf.adherence)}%<small className="ab-muted"> / {wf.goal}%</small>
+                    </>
+                  ),
+                  tone: wf.adherence === null ? undefined : wf.adherence >= wf.goal ? 'good' : wf.adherence >= 75 ? 'warn' : 'crit',
+                },
+                { label: 'Out of adherence now', value: fmtN(wf.out.length), tone: wf.alerting.length ? 'warn' : undefined },
+                ...(wf.coverageOn
+                  ? [
+                      {
+                        label: 'Staffing this half hour',
+                        value: wf.coveragePending ? 'Loading' : !wf.staffing ? 'No figure' : wf.staffing.gap < 0 ? `${-wf.staffing.gap} short` : wf.staffing.need === 0 ? 'No calls expected' : wf.staffing.gap > 0 ? `${wf.staffing.gap} spare` : 'Covered',
+                        tone: (wf.staffing && wf.staffing.gap < 0 ? 'crit' : undefined) as Fig['tone'],
+                      },
+                    ]
+                  : []),
+                { label: 'Breaks over allowance', value: wf.breaksPending ? 'Loading' : fmtN(wf.breaksOver), tone: wf.breaksOver ? 'warn' : undefined },
+              ]}
+              spark={{ values: wf.spark, label: 'Adherence by hour today' }}
+            />
+          ) : null}
         </div>
       )}
 
       {/* As the prototype: what needs attention beside your dashboards and favourite reports. */}
-      {ccOn ? (
+      {ccOn || wfOn ? (
         <div className="ab-ov-grid">
           <Panel
             title="Needs attention"
@@ -418,7 +457,7 @@ const CompanyOverview = () => {
 const YourDashboards = ({ title = 'Your dashboards' }: { title?: string }) => {
   const { productOn } = useAnalyticsAccess();
   const { list, store } = useBoards();
-  const sections = (['phone', 'cc', 'captain'] as DashSection[]).filter((s) => productOn(s));
+  const sections = (['phone', 'cc', 'captain', 'wfm'] as DashSection[]).filter((s) => productOn(s));
   const groups = sections.map((s) => ({ s, boards: list.filter((d) => d.section === s) })).filter((g) => g.boards.length);
   return (
     <Panel
@@ -496,6 +535,9 @@ const MyDay = () => {
   const ccOn = productOn('cc') && levelOf(ITEM_BY_ID['cc-queues-live']) !== 'none';
   const phoneOn = levelOf(ITEM_BY_ID['phone-history']) !== 'none';
 
+  const wfOn = productOn('wfm') && levelOf(ITEM_BY_ID['wf-rta']) !== 'none';
+  const wf = useWfOverview(wfOn);
+  const wfMe = wf.me;
   const presence = useMyPresence();
   const { mine: myDuty } = useAgentDuty();
   /* The server cuts the call log to this person, so these are their own calls. */
@@ -554,6 +596,14 @@ const MyDay = () => {
       title: `${callbacksMine} ${callbacksMine === 1 ? 'callback is' : 'callbacks are'} waiting in your queues`,
       detail: 'Callers who asked to be called back and are keeping their place.',
       to: '/analytics/contact-centre/callbacks',
+    });
+  if (wfOn && wfMe && wfMe.judged && !wfMe.ok && wf.alerting.some((r) => r.user_uuid === wfMe.user_uuid))
+    todo.push({
+      id: 'adherence',
+      icon: 'cal',
+      title: `You have been out of adherence for ${Math.round(wfMe.outMin)} min`,
+      detail: `Your schedule says ${wf.codes.nameOf(wfMe.code)} now.`,
+      to: '/analytics/workforce/real-time',
     });
   if (phoneOn && calls.missedCalls > 0)
     todo.push({
@@ -653,6 +703,36 @@ const MyDay = () => {
           </div>
         ) : null}
       </div>
+
+      {wfOn ? (
+        <div className="ab-ov-prods">
+          <div className="ab-ov-prod ab-ov-static" data-product="wfm">
+            <span className="ab-ov-ph">
+              <span className="ab-pl">
+                <b>My schedule</b>
+                <small>WORKFORCE</small>
+              </span>
+              <Link to="/analytics/workforce/real-time" className="ab-ov-open">
+                Open <Ic n="chev" size={12} />
+              </Link>
+            </span>
+            <span className="ab-ov-f">
+              <span>
+                <small>My adherence</small>
+                <b className={wfMe?.today == null ? '' : wfMe.today >= wf.goal ? 'good' : 'warn'}>{wfMe?.today == null ? 'Not measured' : `${Math.round(wfMe.today)}%`}</b>
+              </span>
+              <span>
+                <small>Now</small>
+                <b>{wfMe ? (wfMe.timeOff ? 'Time off' : wfMe.code ? wf.codes.nameOf(wfMe.code) : 'Not scheduled') : 'Loading'}</b>
+              </span>
+              <span>
+                <small>Next</small>
+                <b>{wfMe?.next ? `${wfMe.next.code ? wf.codes.nameOf(wfMe.next.code) : 'Ends'} ${Math.floor(wfMe.next.at / 60).toString().padStart(2, '0')}:${String(wfMe.next.at % 60).padStart(2, '0')}` : 'Nothing more today'}</b>
+              </span>
+            </span>
+          </div>
+        </div>
+      ) : null}
 
       <Panel title="To do" right={<Pill tone={todo.length ? 'warn' : 'good'}>{todo.length} {todo.length === 1 ? 'item' : 'items'}</Pill>}>
         {todo.length ? (

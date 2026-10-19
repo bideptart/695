@@ -1,8 +1,8 @@
 import { hoursText, onQueueMinutes, type ScheduleRow } from '@/lib/workforce';
 import { fmtN } from '../kit/format';
 import { Kpis } from '../kit/ui';
-import { useCachedAnswer } from './use-cached-answer';
-import './kpi.css';
+import { useCachedAnswer } from '../contact-centre/use-cached-answer';
+import '../contact-centre/kpi.css';
 
 /* The headline row for Workforce › Schedules: the week the grid below shows,
    read from the answer the grid already fetched (shared cache, same key), so

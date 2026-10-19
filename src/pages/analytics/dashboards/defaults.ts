@@ -82,6 +82,60 @@ const OWN: Dashboard[] = [
   },
 ];
 
-export const defaultDashboards = (reach: Reach): Dashboard[] => (reach === 'self' ? OWN : SCOPED);
+/* Workforce, as the prototype (v7): a live board and a weekly review for the
+   whole company, one board for an office or a group manager, and "My
+   schedule" for a person who sees only their own figures. */
+const WF_COMPANY: Dashboard[] = [
+  {
+    id: 'default-wf',
+    name: 'Workforce today',
+    section: 'wfm',
+    range: 'today',
+    widgets: [
+      w('wf-k-now', 's'), w('wf-k-out', 's'), w('wf-k-gap', 's'), w('wf-k-brk', 's'),
+      w('wf-c-cov', 'm'), w('wf-t-out', 'm'),
+      w('wf-c-brk', 'm'), w('wf-t-to', 'm'),
+    ],
+  },
+  {
+    id: 'default-wf-week',
+    name: 'Workforce this week',
+    section: 'wfm',
+    range: '7d',
+    widgets: [w('wf-k-adh', 's'), w('wf-k-conf', 's'), w('wf-k-occ', 's'), w('wf-k-brk', 's'), w('wf-c-adh', 'm'), w('wf-c-brk', 'm')],
+  },
+];
+const WF_LOCATION: Dashboard[] = [
+  {
+    id: 'default-wf',
+    name: 'Office workforce',
+    section: 'wfm',
+    range: 'today',
+    widgets: [w('wf-k-now', 's'), w('wf-k-out', 's'), w('wf-k-adh', 's'), w('wf-k-brk', 's'), w('wf-t-out', 'm'), w('wf-t-to', 'm')],
+  },
+];
+const WF_GROUP: Dashboard[] = [
+  {
+    id: 'default-wf',
+    name: 'Team workforce',
+    section: 'wfm',
+    range: 'today',
+    widgets: [w('wf-k-now', 's'), w('wf-k-out', 's'), w('wf-k-adh', 's'), w('wf-k-occ', 's'), w('wf-t-out', 'm'), w('wf-c-brk', 'm')],
+  },
+];
+const WF_OWN: Dashboard[] = [
+  {
+    id: 'default-my-wf',
+    name: 'My schedule',
+    section: 'wfm',
+    range: 'today',
+    widgets: [w('wf-k-adh', 's'), w('wf-my-next', 's'), w('wf-my-to', 's'), w('wf-my-sched', 'l')],
+  },
+];
+
+export const defaultDashboards = (reach: Reach): Dashboard[] =>
+  reach === 'self'
+    ? [...OWN, ...WF_OWN]
+    : [...SCOPED, ...(reach === 'company' ? WF_COMPANY : reach === 'location' ? WF_LOCATION : WF_GROUP)];
 
 export const defaultsFor = (reach: Reach, section: DashSection) => defaultDashboards(reach).filter((d) => d.section === section);

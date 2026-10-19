@@ -100,7 +100,8 @@ export const useAnalyticsAccess = () => {
     return level;
   };
 
-  const visibleItems = ANALYTICS_ITEMS.filter((item) => levelOf(item) !== 'none');
+  /* Pages opened from another page (an editor) are not listed in the Library or the search. */
+  const visibleItems = ANALYTICS_ITEMS.filter((item) => !item.hidden && levelOf(item) !== 'none');
 
   return {
     reach,

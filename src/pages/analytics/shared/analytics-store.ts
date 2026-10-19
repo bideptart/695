@@ -36,7 +36,7 @@ import { parseSettings } from '@/pages/settings/general/preferences-payload';
  * saved yet", and the page shows the built-in defaults for the role.
  */
 
-export type DashSection = 'phone' | 'cc' | 'captain';
+export type DashSection = 'phone' | 'cc' | 'captain' | 'wfm';
 export type WidgetSize = 's' | 'm' | 'l';
 
 export interface DashboardWidget {

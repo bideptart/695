@@ -64,7 +64,11 @@ export type McmIconName =
   | 'trend'
   | 'merge'
   | 'trash'
-  | 'refresh';
+  | 'refresh'
+  | 'wfm'
+  | 'radio'
+  | 'gauge'
+  | 'sun';
 
 export const McmIconSprite = () => (
   <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true">
@@ -93,7 +97,11 @@ export const Ic = ({
   </svg>
 );
 
-const SPRITE = `<g id="mcmp-trash"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></g>
+const SPRITE = `<g id="mcmp-wfm"><circle cx="12" cy="14" r="8"/><path d="M12 10v4l2.5 1.5M9 2h6M12 2v4"/></g>
+<g id="mcmp-radio"><circle cx="12" cy="12" r="2"/><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/></g>
+<g id="mcmp-gauge"><path d="M4.9 19.1A10 10 0 1 1 19.1 19.1"/><path d="m12 13 4-5"/><circle cx="12" cy="13" r="1.4"/></g>
+<g id="mcmp-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></g>
+<g id="mcmp-trash"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></g>
 <g id="mcmp-refresh"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></g>
 <g id="mcmp-home"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></g>
 <g id="mcmp-phone"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.4 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5c.9.4 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></g>

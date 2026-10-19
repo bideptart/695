@@ -1,6 +1,7 @@
 import { lazy } from 'react';
 import type { RouteObject } from 'react-router-dom';
 import AnalyticsLayout, { AnalyticsGate } from './layout';
+import { CcWorkforceRedirect } from './redirects';
 
 const OverviewPage = lazy(() => import('./shared/overview'));
 const DashboardsPage = lazy(() => import('./shared/dashboards'));
@@ -28,7 +29,14 @@ const CcDigitalPage = lazy(() => import('./contact-centre/digital'));
 const CcFlowsPage = lazy(() => import('./contact-centre/flows'));
 const CcOutboundPage = lazy(() => import('./contact-centre/outbound'));
 const CcQualityPage = lazy(() => import('./contact-centre/quality'));
-const CcWorkforcePage = lazy(() => import('./contact-centre/workforce'));
+const WfRtaPage = lazy(() => import('./workforce/rta'));
+const WfAdherencePage = lazy(() => import('./workforce/adherence'));
+const WfOccupancyPage = lazy(() => import('./workforce/occupancy'));
+const WfBreaksPage = lazy(() => import('./workforce/breaks'));
+const WfSchedulesPage = lazy(() => import('./workforce/schedules'));
+const WfCoveragePage = lazy(() => import('./workforce/coverage'));
+const WfTimeOffPage = lazy(() => import('./workforce/time-off'));
+const WfManagePage = lazy(() => import('./workforce/manage'));
 const AiLivePage = lazy(() => import('./captain/live'));
 const AiAssistantsPage = lazy(() => import('./captain/assistants'));
 const AiVoicePage = lazy(() => import('./captain/voice'));
@@ -77,7 +85,17 @@ export const analyticsRoute: RouteObject = {
     { path: 'contact-centre/flows', element: page('cc-flows', CcFlowsPage) },
     { path: 'contact-centre/outbound', element: page('cc-outbound', CcOutboundPage) },
     { path: 'contact-centre/quality', element: page('cc-quality', CcQualityPage) },
-    { path: 'contact-centre/workforce', element: page('cc-workforce', CcWorkforcePage) },
+    /* Contact centre › Workforce moved to its own section; old links land on the page that took each tab over. */
+    { path: 'contact-centre/workforce', element: <CcWorkforceRedirect /> },
+    { path: 'workforce', element: <CcWorkforceRedirect /> },
+    { path: 'workforce/real-time', element: page('wf-rta', WfRtaPage) },
+    { path: 'workforce/adherence', element: page('wf-adherence', WfAdherencePage) },
+    { path: 'workforce/occupancy', element: page('wf-occupancy', WfOccupancyPage) },
+    { path: 'workforce/breaks', element: page('wf-breaks', WfBreaksPage) },
+    { path: 'workforce/schedules', element: page('wf-schedules', WfSchedulesPage) },
+    { path: 'workforce/coverage', element: page('wf-coverage', WfCoveragePage) },
+    { path: 'workforce/time-off', element: page('wf-timeoff', WfTimeOffPage) },
+    { path: 'workforce/manage', element: page('wf-manage', WfManagePage) },
     { path: 'captain/live', element: page('ai-live', AiLivePage) },
     { path: 'captain/assistants', element: page('ai-assistants', AiAssistantsPage) },
     { path: 'captain/voice', element: page('ai-voice', AiVoicePage) },
