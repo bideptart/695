@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import moment from 'moment';
 import CallVolume from '@/pages/reports/call-logs/call-volumn';
 import { ReportTabsSlot } from '@/pages/reports/reports-content-layout';
@@ -21,11 +21,13 @@ import {
   useServerReport,
 } from '../data/phone-data';
 import { useExportRows, useExportTable } from '../kit/head-actions';
+import CallsTable from './calls-table';
 
-const TABS = ['volume', 'outcomes', 'repeat', 'numbers'] as const;
+const TABS = ['volume', 'calls', 'outcomes', 'repeat', 'numbers'] as const;
 type TabKey = (typeof TABS)[number];
 const TAB_LIST: { key: TabKey; label: string }[] = [
   { key: 'volume', label: 'Call volume' },
+  { key: 'calls', label: 'All calls' },
   { key: 'outcomes', label: 'Outcomes' },
   { key: 'repeat', label: 'Repeat callers' },
   { key: 'numbers', label: 'Numbers (DNIS)' },
@@ -85,6 +87,8 @@ const DirectionPanel = ({ inC, outC, internalC }: { inC: number; outC: number; i
    log's own totals, which are exact for the range (internal calls are not in them). */
 const CallsKpis = ({ summary }: { summary?: Summary['totals'] }) => {
   const sample = useCallSample();
+  const loc = useLocation();
+  const callsTo = `${loc.pathname}?${(() => { const p = new URLSearchParams(loc.search); p.set('tab', 'calls'); return p.toString(); })()}`;
   const t = summary
     ? {
         calls: summary.calls,
@@ -103,7 +107,7 @@ const CallsKpis = ({ summary }: { summary?: Summary['totals'] }) => {
   return (
     <Kpis
       items={[
-        { label: 'Calls', value: fmtN(t.calls) },
+        { label: 'Calls', value: fmtN(t.calls), sub: 'see each call', to: callsTo },
         { label: 'Incoming', value: fmtN(t.in) },
         { label: 'Outgoing', value: fmtN(t.out) },
         ...(t.internal != null ? [{ label: 'Internal', value: fmtN(t.internal) }] : []),
@@ -465,6 +469,7 @@ const PhoneCallsPage = () => {
           <CallsKpis summary={summary.data?.totals} />
           {tabBar}
           {tab === 'volume' ? <VolumeServer range={range} /> : null}
+          {tab === 'calls' ? <CallsTable tileCalls={summary.data?.totals.calls ?? null} /> : null}
           {tab === 'outcomes' ? caps.has('calls-summary') ? <OutcomesServer /> : <OutcomesSample /> : null}
           {tab === 'repeat' ? caps.has('calls-repeat') ? <RepeatServer /> : <RepeatSample /> : null}
           {tab === 'numbers' ? (
