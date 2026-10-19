@@ -280,6 +280,15 @@ export type BuildWorkListInput = {
   me?: CampaignMe;
   /** The board's `agents.rows`, to name the other agent. */
   campaignAgents?: any[];
+  /** The joined campaign is Inbound: the switch's queue offers its callers to
+      free agents by itself, so none of them is listed here with a "Bring to my
+      phone" button. Its room shows them in "Callers waiting" instead. The board
+      calls such a caller `answered` (the switch picked up) from before the
+      agent's phone rings until a moment after, and a row in that gap read as a
+      call nobody was sending them (19 Oct 2026). */
+  inboundCampaign?: boolean;
+  /** That campaign's own queue, whose live calls are the same callers. */
+  inboundQueueIds?: string[];
   nowMs: number;
 };
 
@@ -375,6 +384,7 @@ export const buildAgentWorkList = (input: BuildWorkListInput): AgentWorkRow[] =>
       : [],
   );
   const myQueues = new Set(input.myQueueIds.map((id) => text(id)).filter(Boolean));
+  const inboundQueues = new Set((input.inboundQueueIds || []).map((id) => text(id)).filter(Boolean));
   for (const call of input.liveCalls || []) {
     const status = text(call?.status).toLowerCase();
     if (!WAITING_STATUSES.has(status)) continue;
@@ -386,6 +396,7 @@ export const buildAgentWorkList = (input: BuildWorkListInput): AgentWorkRow[] =>
         .map((value) => text(value))
         .find((value) => value && myQueues.has(value)) || '';
     if (!queueId) continue;
+    if (inboundQueues.has(queueId)) continue;
 
     rows.push({
       id: `waiting:${text(call?.sip_call_id || call?.call_uuid || call?.channel_uuid || queueId)}`,
@@ -403,7 +414,7 @@ export const buildAgentWorkList = (input: BuildWorkListInput): AgentWorkRow[] =>
      own vocabulary: `answered` (on the line, nobody offered yet) and
      `offering` (an agent is being rung). Anything terminal, and anything the
      board has not seen recently enough to vouch for, is not a claim about now. */
-  if (boardFresh) {
+  if (boardFresh && !input.inboundCampaign) {
     for (const row of input.campaignRows || []) {
       const state = text(row?.state).toLowerCase();
       if (state !== 'answered' && state !== 'offering') continue;

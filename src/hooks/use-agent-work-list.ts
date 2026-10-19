@@ -5,6 +5,7 @@ import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useAgentDuty } from '@/hooks/use-agent-duty';
 import { useUser } from '@/hooks/use-user';
 import { getCallQueueInvolvements } from '@/services/api';
+import { normalizeDialMode } from '@/lib/campaign-dial-mode';
 import { getMonitoringLiveCalls } from '@/pages/monitoring/live-call-helpers';
 import { CAMPAIGN_RING_STORAGE_KEY, readCampaignRingContact, sameSipContact } from '@/lib/campaign-join-state';
 import {
@@ -147,6 +148,8 @@ export const useAgentWorkList = (): AgentWorkList => {
     return !sameSipContact(stored, sipContact);
   }, [campaignId, sipContact, ringVersion]);
 
+  const isInbound = Boolean(campaignId) && normalizeDialMode(activeCampaign?.dialMethod || activeCampaign?.campaignType) === 'INBOUND';
+
   const readiness: AgentReadiness = {
     duty,
     busy: hasLiveSession || hasEndedSessionOpen,
@@ -167,10 +170,14 @@ export const useAgentWorkList = (): AgentWorkList => {
         campaignBoardAgeMs: board?.receivedAt ? nowMs - Number(board.receivedAt) : Number.MAX_SAFE_INTEGER,
         me: { extension: myExtension, sipContact },
         campaignAgents: Array.isArray(board?.agents?.rows) ? board.agents.rows : [],
+        inboundCampaign: isInbound,
+        inboundQueueIds: isInbound ? [String(activeCampaign?.queue || '').trim()] : [],
         nowMs,
       }),
     [
       activeCampaign?.name,
+      activeCampaign?.queue,
+      isInbound,
       board?.receivedAt,
       campaignRows,
       eventLiveCallsData,

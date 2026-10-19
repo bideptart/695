@@ -364,3 +364,26 @@ test('the heading counts, and is singular for one', () => {
   assert.equal(workListHeading([row({})]), '1 call is waiting for you');
   assert.equal(workListHeading([row({ id: 'a' }), row({ id: 'b' })]), '2 calls are waiting for you');
 });
+
+test('an Inbound campaign lists none of its own callers: its queue offers them', () => {
+  const inbound = buildAgentWorkList({
+    ...emptyInput,
+    campaignRows: [{ state: 'answered', callId: 'k1', phone: '16592427181' }],
+    campaignName: 'Test Inbound 2',
+    liveCalls: [
+      { status: 'waiting', queue_uuid: 'qIn', sip_call_id: 'c1' },
+      { status: 'waiting', queue_uuid: 'qOther', sip_call_id: 'c2' },
+    ],
+    myQueueIds: ['qIn', 'qOther'],
+    inboundCampaign: true,
+    inboundQueueIds: ['qIn'],
+  });
+  assert.deepEqual(inbound.map((r) => r.callId), ['c2']);
+
+  const outbound = buildAgentWorkList({
+    ...emptyInput,
+    campaignRows: [{ state: 'answered', callId: 'k1', phone: '+1555' }],
+    campaignName: 'Autumn outreach',
+  });
+  assert.equal(outbound.length, 1);
+});
