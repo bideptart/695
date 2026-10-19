@@ -1,4 +1,5 @@
 import { campaignWindow } from '@/lib/campaign-window';
+import { isSmartList, refreshSmartListsOf } from '@/lib/smart-list-rules';
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -27,8 +28,7 @@ import {
   deleteCampaign,
   getCampaignActivtyLogs,
   getCampaignDetail,
-  playPauseCampaign,
-} from '@/services/api';
+  playPauseCampaign, refreshSmartList } from '@/services/api';
 import { findDidRow, numberRoutedToCampaign, restoreNumberRouting } from './inbound-routing';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { useCampaignAccess } from '@/hooks/use-campaign-access';
@@ -743,11 +743,22 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
      "Running" is the one state this product can show while placing no call
      at all; the panel says which of those is true before it goes green. */
   const [startConfirm, setStartConfirm] = useState<any>(null);
-  const applyStatusChange = (data: any) =>
+  /* Starting: any smart list the campaign dials is brought up to date first,
+     because the campaign service reads a list's members as they stand
+     (MCM_SMART_LISTS_V1). Quiet: a list that cannot be refreshed still
+     starts with the members it has. */
+  const refreshSmartGroupsOf = (data: any) =>
+    refreshSmartListsOf(data?.groupId, refreshSmartList, (id) =>
+      isSmartList((groupRows as any[]).find((group: any) => String(group?._id) === id)),
+    );
+  const applyStatusChange = async (data: any) => {
+    const starting = data?.campaignStatus !== 'PROCESSING';
+    if (starting) await refreshSmartGroupsOf(data);
     mutateStatus({
       campaignId: data?._id,
-      campaignStatus: data?.campaignStatus === 'PROCESSING' ? 'PAUSE' : 'PROCESSING',
+      campaignStatus: starting ? 'PROCESSING' : 'PAUSE',
     });
+  };
   const onPlayPause = (data: any) => {
     if (data?.campaignStatus === 'PROCESSING') return applyStatusChange(data);
     return setStartConfirm(data);

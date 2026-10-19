@@ -8,6 +8,8 @@
    the delete confirmations are the same components, re-hosted. What the
    server does not do yet is drawn and marked "Not live yet".
    ============================================================ */
+import SmartListModal from './smart-list-modal';
+import { isSmartList } from '@/lib/smart-list-rules';
 import { FC, type ReactNode, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
@@ -42,7 +44,7 @@ import CreateContactNew from '../new-contact/create-new-contact.tsx';
 import LeadsLists from './leads-lists';
 import PeopleTable, { type PeopleGates } from './people-table';
 import PersonDrawer from './person-drawer';
-import { NOT_LIVE, useLeadCount, useListUse } from './lead-people';
+import { useLeadCount, useListUse } from './lead-people';
 import '@/components/mcm/mcm-page.css';
 import './leads.css';
 
@@ -110,6 +112,10 @@ const LeadsScreen: FC = () => {
   const [upload, setUpload] = useState<{ open: boolean; id?: string; name?: string }>({ open: false });
   const [exportFor, setExportFor] = useState<{ open: boolean; id?: string }>({ open: false });
   const [listEditor, setListEditor] = useState<{ open: boolean; group: any }>({ open: false, group: null });
+  /* Smart lists open their own editor (the rule), never the people picker. */
+  const [smartEditor, setSmartEditor] = useState<{ open: boolean; group: any }>({ open: false, group: null });
+  const editList = (group: any) =>
+    isSmartList(group) ? setSmartEditor({ open: true, group }) : setListEditor({ open: true, group });
   const [deleteList, setDeleteList] = useState<string>('');
   const [personForm, setPersonForm] = useState<{ open: boolean; contact: any }>({ open: false, contact: null });
   const [deletePerson, setDeletePerson] = useState<any>(null);
@@ -177,7 +183,7 @@ const LeadsScreen: FC = () => {
         onUpload={() => setUpload({ open: true, id: listId, name: openName })}
         onDownload={() => setExportFor({ open: true, id: listId })}
         onAddOne={() => setPersonForm({ open: true, contact: null })}
-        onEditList={() => setListEditor({ open: true, group: openList })}
+        onEditList={() => editList(openList)}
         onOpenPerson={setPerson}
         onEditPerson={(p) => setPersonForm({ open: true, contact: p })}
         onDeletePerson={setDeletePerson}
@@ -197,7 +203,7 @@ const LeadsScreen: FC = () => {
             desc="Everyone your campaigns may call. A list is built once and can feed several campaigns. Do-not-call numbers and duplicates are checked on upload and again before every call."
             actions={
               <>
-                <Btn icon={ListPlus} reason={addReason || NOT_LIVE}>
+                <Btn icon={ListPlus} reason={addReason} onClick={() => setSmartEditor({ open: true, group: null })}>
                   New smart list
                 </Btn>
                 <Btn icon={PencilLine} reason={addReason} onClick={() => setListEditor({ open: true, group: null })}>
@@ -238,7 +244,7 @@ const LeadsScreen: FC = () => {
               onOpen={(l) => goList(String(l?._id))}
               onUpload={(l) => setUpload({ open: true, id: String(l?._id), name: l?.groupName || l?.name })}
               onDownload={(l) => setExportFor({ open: true, id: String(l?._id) })}
-              onEdit={(l) => setListEditor({ open: true, group: l })}
+              onEdit={(l) => editList(l)}
               onDelete={(l) => setDeleteList(String(l?._id))}
             />
           ) : null}
@@ -323,6 +329,11 @@ const LeadsScreen: FC = () => {
           open: Boolean(deleteList),
           setOpen: () => setDeleteList(''),
         }}
+      />
+      <SmartListModal
+        open={smartEditor.open}
+        group={smartEditor.group}
+        onClose={() => setSmartEditor({ open: false, group: null })}
       />
       {listEditor.open && (
         <CreateNewLeadGroup

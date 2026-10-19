@@ -774,6 +774,9 @@ export const routes = {
     // URL: '/api/campaign/group/update',
     URL: '/api/contact/group/upsert',
   },
+  /* Smart lists (contact-api MCM_SMART_LISTS_V1); 404 until installed. */
+  SMART_LIST_PREVIEW: { METHOD: 'POST', URL: '/api/contact/group/smart/preview' },
+  SMART_LIST_REFRESH: { METHOD: 'POST', URL: '/api/contact/group/smart/refresh' },
   DELETE_LEAD_GROUP: {
     METHOD: 'POST',
     // URL: '/api/campaign/group/delete',

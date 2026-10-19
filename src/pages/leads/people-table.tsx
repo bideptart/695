@@ -3,6 +3,7 @@
    keeps nothing for (attempts, last outcome, owner) are left out and the
    footer says so. */
 import { addDncWithDetails } from '@/lib/dnc-add';
+import { isSmartList } from '@/lib/smart-list-rules';
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Activity, ChevronLeft, ChevronRight, ListPlus, PencilLine, Trash2, Users } from 'lucide-react';
@@ -411,7 +412,11 @@ const MoveModal = ({
     if (!open) setTarget(null);
   }, [open]);
   const options = useMemo(
-    () => (lists as any[]).filter((g) => String(g?._id) !== String(fromId || '') && g?.generatedBy !== 'SYSTEM'),
+    /* A smart list fills itself from its rule; people cannot be put in one by hand. */
+    () =>
+      (lists as any[]).filter(
+        (g) => String(g?._id) !== String(fromId || '') && g?.generatedBy !== 'SYSTEM' && !isSmartList(g),
+      ),
     [lists, fromId],
   );
   const ids = people.map((p) => String(p?._id)).filter(Boolean);

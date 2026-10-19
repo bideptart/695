@@ -1378,6 +1378,30 @@ export const updateLeadGroup = (data: {
   });
 };
 
+export const saveSmartList = (data: { groupName: string; groupId?: string; filterCriteria: unknown }) =>
+  apiClient({
+    method: routes.CREATE_LEAD_GROUP.METHOD,
+    url: routes.CREATE_LEAD_GROUP.URL,
+    data: { ...data, type: 'LEAD', groupMode: 'SMART' },
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
+
+export const previewSmartList = (data: { filterCriteria: unknown }) =>
+  apiClient({
+    method: routes.SMART_LIST_PREVIEW.METHOD,
+    url: routes.SMART_LIST_PREVIEW.URL,
+    data: { ...data, type: 'LEAD' },
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
+
+export const refreshSmartList = (data: { groupId: string }) =>
+  apiClient({
+    method: routes.SMART_LIST_REFRESH.METHOD,
+    url: routes.SMART_LIST_REFRESH.URL,
+    data,
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
+
 export const deleteLeadGroup = (data: { groupId: string; type?: 'CONTACT' | 'LEAD' }) => {
   return apiClient({
     method: routes.DELETE_LEAD_GROUP.METHOD,

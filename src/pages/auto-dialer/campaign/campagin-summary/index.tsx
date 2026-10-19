@@ -1,4 +1,5 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { refreshSmartListsOf } from '@/lib/smart-list-rules';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -39,6 +40,7 @@ import {
   forceWrapCampaignAgent,
   getCampaignDetail,
   playPauseCampaign,
+  refreshSmartList,
   resetCampaignResults,
 } from '@/services/api';
 import { capitalizeFirstLetter, handleAlert } from '@/lib/utils';
@@ -321,7 +323,14 @@ const CampaignRecord = () => {
   });
 
   const { mutate: mutateStatus, isPending: isTogglingStatus } = useMutation({
-    mutationFn: playPauseCampaign,
+    /* Starting: the campaign's smart lists are brought up to date first
+       (src/lib/smart-list-rules.ts). */
+    mutationFn: async (payload: any) => {
+      if (payload?.campaignStatus === 'PROCESSING') {
+        await refreshSmartListsOf(campaign?.groupId, refreshSmartList);
+      }
+      return playPauseCampaign(payload);
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['campaignDetail', resolvedCampaignId] });
       queryClient.invalidateQueries({ queryKey: ['getCampaignListForPreview'] });
