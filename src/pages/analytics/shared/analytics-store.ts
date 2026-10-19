@@ -10,7 +10,7 @@ import { parseSettings } from '@/pages/settings/general/preferences-payload';
  *
  * They live on the person's account, in `users.settings.analytics`:
  *
- *   { dashboards: [{ id, name, section, range, widgets: [{ id, size }] }],
+ *   { dashboards: [{ id, name, section, range, widgets: [{ id, size, w, h }] }],
  *     savedViews: [{ id, name, path, query, savedAt }],
  *     favourites: ['/analytics/phone/calls', ...],
  *     recent: ['/analytics/phone/calls', '/analytics/library?report=daily-trend', ...],
@@ -39,10 +39,41 @@ import { parseSettings } from '@/pages/settings/general/preferences-payload';
 export type DashSection = 'phone' | 'cc' | 'captain' | 'wfm';
 export type WidgetSize = 's' | 'm' | 'l';
 
+/**
+ * One widget on a board. The board is a flow layout on a 12-column grid: the
+ * widgets fill the grid left to right, top to bottom, in the order of the
+ * list, so the order IS the position. `w` is the width in columns (1-12) and
+ * `h` the height in row units (DASH_ROW px each, DASH_GAP apart).
+ *
+ * Boards saved before widgets could be resized have only `size`; they still
+ * load: `size` gives the width (s 3, m 6, l 12) and the widget's own default
+ * gives the height. A save writes `w` and `h`, and keeps `size` (the nearest
+ * of the three) so an older copy of the app still draws the board.
+ */
 export interface DashboardWidget {
   id: string;
   size: WidgetSize;
+  w?: number;
+  h?: number;
 }
+
+export const DASH_COLS = 12;
+/** Height of one row unit, and the gap between rows and columns, in px. */
+export const DASH_ROW = 40;
+export const DASH_GAP = 12;
+
+/** The width an old S / M / L widget had. */
+export const SIZE_TO_W: Record<WidgetSize, number> = { s: 3, m: 6, l: 12 };
+
+/** The S / M / L an older copy of the app should use for a width. */
+export const wToSize = (w: number): WidgetSize => (w <= 4 ? 's' : w <= 8 ? 'm' : 'l');
+
+/** A whole number within [lo, hi], or undefined when the value is not a usable number. */
+export const clampInt = (value: unknown, lo: number, hi: number): number | undefined => {
+  const n = typeof value === 'number' ? value : typeof value === 'string' && value.trim() !== '' ? Number(value) : NaN;
+  if (!Number.isFinite(n)) return undefined;
+  return Math.min(hi, Math.max(lo, Math.round(n)));
+};
 
 export interface Dashboard {
   id: string;
