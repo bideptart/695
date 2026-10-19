@@ -25,6 +25,7 @@ import {
 } from '@/lib/utils';
 import { extractFileNameFromUrl, monthsArray, typeArray } from '../constants';
 import Loader from '@/components/custom/loader';
+import DocumentListNote from '../document-list-note';
 
 const CreateIdentity = ({ formInstance, className, rowData }: any) => {
   const { isEdit = false, formData = {} } = rowData || {};
@@ -92,13 +93,23 @@ const CreateIdentity = ({ formInstance, className, rowData }: any) => {
   });
   const { CountryData, groupTypeData, data: requirementData } = identityRequirements || {};
 
-  const { data: didSupportingDocList = [] } = useQuery({
+  const {
+    data: didSupportingDocList = [],
+    isError: supportingDocListFailed,
+    isFetching: supportingDocListLoading,
+    refetch: refetchSupportingDocList,
+  } = useQuery({
     queryKey: ['getIdentitySupportingDocumentTemplate'],
     queryFn: () => getIdentitySupportingDocumentTemplate(),
     select: (data) => data?.data?.data?.result?.rows || [],
   });
 
-  const { data: didProofTypeList = [] } = useQuery({
+  const {
+    data: didProofTypeList = [],
+    isError: proofTypeListFailed,
+    isFetching: proofTypeListLoading,
+    refetch: refetchProofTypeList,
+  } = useQuery({
     queryKey: ['getIdentityProofType', watchType],
     queryFn: () => getIdentityProofType({ type: watchType?.value }),
     select: (data) => data?.data?.data?.result?.rows || [],
@@ -671,6 +682,7 @@ const CreateIdentity = ({ formInstance, className, rowData }: any) => {
                       <Button
                         className="hover:bg-red-500 bg-transparent hover:text-white text-red-500"
                         variant="destructive"
+                        type="button"
                         onClick={() => {
                           remove(index);
                           setFileNames((prev) => {
@@ -710,6 +722,15 @@ const CreateIdentity = ({ formInstance, className, rowData }: any) => {
                 Add New
               </Button>
             </div>
+            <DocumentListNote
+              what="proof"
+              failed={proofTypeListFailed}
+              loading={proofTypeListLoading}
+              chooseTypeFirst={!watchType}
+              count={didProofTypeList?.length || 0}
+              used={fields?.length || 0}
+              onRetry={() => void refetchProofTypeList()}
+            />
           </div>
           {errors?.proofs?.message && (
             <div className="flex items-start text-sm text-red-500">{errors?.proofs?.message}</div>
@@ -834,6 +855,7 @@ const CreateIdentity = ({ formInstance, className, rowData }: any) => {
                       <Button
                         className="hover:bg-red-500 bg-transparent hover:text-white text-red-500"
                         variant={'destructive'}
+                        type="button"
                         onClick={() => {
                           removeSupportingDoc(index);
                           setSupportingDocumentFileNames((prev) => {
@@ -873,6 +895,14 @@ const CreateIdentity = ({ formInstance, className, rowData }: any) => {
                 Add New
               </Button>
             </div>
+            <DocumentListNote
+              what="supporting document"
+              failed={supportingDocListFailed}
+              loading={supportingDocListLoading}
+              count={didSupportingDocList?.length || 0}
+              used={supportingDocuments?.length || 0}
+              onRetry={() => void refetchSupportingDocList()}
+            />
           </div>
           {errors?.supporting_documents?.message && (
             <div className="flex items-start text-sm text-red-500">

@@ -2,6 +2,7 @@ import { getEnv, handleAlert, SESSION_NAME } from '@/lib/utils';
 import axios, { AxiosError, AxiosRequestConfig } from 'axios';
 import { redactRequestError, redactRequestRecord } from '@/lib/request-error-redaction';
 import { endSessionHere, tabIsCutOff } from '@/lib/session-end';
+import { humaniseServerMessage } from '@/lib/upstream-error-text';
 
 export interface CustomAxiosRequestConfig extends AxiosRequestConfig {
   hideToastOnError?: boolean;
@@ -150,7 +151,8 @@ apiClient.interceptors.response.use(
       } else if (error?.response?.status === 502) {
         msg = 'System update ongoing. Please retry in a bit.';
       } else if ((error.response?.data as any)?.message) {
-        msg = (error.response?.data as any).message;
+        /* A raw supplier error ('Axios Error: {...}') is said in words. */
+        msg = String(humaniseServerMessage((error.response?.data as any).message));
       } else if ((error.response?.data as any)?.error?.message) {
         msg = (error.response?.data as any).error.message;
       } else if (error?.response?.status === 504) {

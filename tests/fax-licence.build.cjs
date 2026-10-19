@@ -29,8 +29,10 @@ __export(fax_licence_exports, {
   faxLicenceFacts: () => faxLicenceFacts,
   faxLineStep: () => faxLineStep,
   faxRefusalOf: () => faxRefusalOf,
+  isSupplierOutOfCredit: () => isSupplierOutOfCredit,
   licenceLateText: () => licenceLateText,
   licencePriceWords: () => licencePriceWords,
+  licencePurchaseNotAllowed: () => licencePurchaseNotAllowed,
   licencesStillAllowed: () => licencesStillAllowed,
   lineAddedText: () => lineAddedText,
   lineNotAddedAfterPurchaseText: () => lineNotAddedAfterPurchaseText,
@@ -38,6 +40,7 @@ __export(fax_licence_exports, {
   numberNotHeldText: () => numberNotHeldText,
   readFaxLicence: () => readFaxLicence,
   setupFeeWords: () => setupFeeWords,
+  supplierOutOfCreditText: () => supplierOutOfCreditText,
   waitForFaxLicence: () => waitForFaxLicence
 });
 module.exports = __toCommonJS(fax_licence_exports);
@@ -198,6 +201,11 @@ var faxRefusalOf = (error) => {
     e?.response?.data?.message ?? e?.response?.data?.error?.message ?? e?.response?.data?.data?.message ?? ""
   ).trim();
 };
+var licencePurchaseNotAllowed = (error) => {
+  if (Number(error?.response?.status) !== 403) return null;
+  const said = faxRefusalOf(error) || "You do not have permission to buy a fax licence.";
+  return `${/[.!?]$/.test(said) ? said : `${said}.`} Nothing was charged and no fax line was added. A fax licence has to be bought by somebody who may change what the company pays for, on Billing \u203A Add-ons. Once a licence is spare you can add this line with it.`;
+};
 var lineAddedText = (didNumber, personName) => personName ? `${didNumber} is now ${personName}'s fax line.` : `${didNumber} is now a fax line on this account.`;
 var licenceLateText = (didNumber, paymentConfirmed) => (paymentConfirmed ? "The fax licence has been paid for, but it has not appeared on the account yet. " : "The payment for one fax licence was started and has not been confirmed yet, so the licence is not on the account. ") + `${didNumber} has not been added and no fax number was ordered. Nothing else has been charged. Once the licence shows here as spare, add the line - there will be nothing more to pay.`;
 var withStop = (detail) => detail && !/[.!?]$/.test(detail) ? `${detail}.` : detail;
@@ -208,6 +216,10 @@ var lineNotAddedAfterPurchaseText = (didNumber, serverMessage, status) => {
   }
   return `The fax licence is paid for and is spare. ${didNumber} could not be added${detail ? `: ${detail}` : "."} Nothing else was charged. Choose another number - it uses the spare licence, with nothing more to pay.`;
 };
+var isSupplierOutOfCredit = (serverMessage) => /not enough credit|insufficient (credit|balance|funds)|credit available|balance is too low/i.test(
+  String(serverMessage ?? "")
+);
+var supplierOutOfCreditText = (afterPurchase) => "Fax numbers cannot be ordered right now: our number supplier did not complete the order. This is on our side, not your account balance. " + (afterPurchase ? "Your fax licence is paid for and stays spare, so adding a line later costs nothing more. " : "Nothing was charged and your spare fax licence is untouched. ") + "Please try again later, or contact support if this keeps happening.";
 var lineNotAddedText = (didNumber, serverMessage) => {
   const detail = withStop(String(serverMessage ?? "").trim());
   return `${didNumber} was not added${detail ? `: ${detail}` : "."} Nothing was charged.`;
@@ -231,8 +243,10 @@ var DUE_TODAY_UNKNOWN = "Shown before you pay";
   faxLicenceFacts,
   faxLineStep,
   faxRefusalOf,
+  isSupplierOutOfCredit,
   licenceLateText,
   licencePriceWords,
+  licencePurchaseNotAllowed,
   licencesStillAllowed,
   lineAddedText,
   lineNotAddedAfterPurchaseText,
@@ -240,5 +254,6 @@ var DUE_TODAY_UNKNOWN = "Shown before you pay";
   numberNotHeldText,
   readFaxLicence,
   setupFeeWords,
+  supplierOutOfCreditText,
   waitForFaxLicence
 });
