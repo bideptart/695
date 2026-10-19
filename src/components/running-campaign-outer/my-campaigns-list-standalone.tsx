@@ -35,6 +35,12 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import useDebounce from '@/hooks/use-debounce';
 import { useSocketEvents } from '@/hooks/use-socket-events';
+import {
+  getMonitoringCallTimestamp,
+  getMonitoringLiveCalls,
+  isActiveMonitoringCall,
+  isMonitoringCallForForwardValue,
+} from '@/pages/monitoring/live-call-helpers';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { useAgentDuty } from '@/hooks/use-agent-duty';
 import { useCampaignAccess } from '@/hooks/use-campaign-access';
@@ -269,8 +275,34 @@ const campaignFigures = (analytics: any) => {
    queue only. */
 type QueueMembersModal = { open: boolean; data: any[]; type: string | null };
 
+const waitClock = (seconds: number) =>
+  `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+
 const WorkspaceQueueRow = ({ queue, refetch, duty }: { queue: any; refetch: () => void; duty: DutyNow }) => {
   const { setActiveQueueData } = useDialpad();
+  /* Waiting and Longest wait, from the live calls the portal already
+     receives - the same reading the Performance page makes of a queue
+     (src/pages/performance/queue-rows.ts). Was "Not live yet" (19 Oct 2026). */
+  const { liveCalls, eventLiveCallsData } = useSocketEvents();
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  const queueUuid = String(queue?.uuid || '');
+  const waitingCalls = useMemo(
+    () =>
+      getMonitoringLiveCalls(liveCalls, eventLiveCallsData)
+        .filter(isActiveMonitoringCall)
+        .filter((call: any) => isMonitoringCallForForwardValue(call, queueUuid))
+        .filter((call: any) => call?.status === 'waiting'),
+    [liveCalls, eventLiveCallsData, queueUuid],
+  );
+  const oldestWaitMs = waitingCalls.reduce((oldest: number | null, call: any) => {
+    const at = getMonitoringCallTimestamp(call);
+    return at !== null && (oldest === null || at < oldest) ? at : oldest;
+  }, null);
+  const longestWait = oldestWaitMs === null ? null : Math.max(0, Math.floor((nowMs - oldestWaitMs) / 1000));
   const [membersModal, setMembersModal] = useState<QueueMembersModal>({ open: false, data: [], type: null });
   const uuid = String(queue?.uuid || '');
   const manager: any = safeJSONParse(queue?.manager, {}) || {};
@@ -317,15 +349,11 @@ const WorkspaceQueueRow = ({ queue, refetch, duty }: { queue: any; refetch: () =
       </div>
       <div className="m">
         <div>
-          <b className="soon" title="Not live yet — the live queue counts need the server">
-            Not live yet
-          </b>
+          <b>{waitingCalls.length}</b>
           <span>Waiting</span>
         </div>
         <div>
-          <b className="soon" title="Not live yet — the live queue counts need the server">
-            Not live yet
-          </b>
+          <b className="mono">{longestWait === null ? '00:00' : waitClock(longestWait)}</b>
           <span>Longest wait</span>
         </div>
         <div>
