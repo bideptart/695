@@ -26,6 +26,8 @@ import { autoAnswerPlan } from '@/lib/campaign-timers';
 import { playZipTone } from '@/lib/zip-tone';
 import { pickDialpadScreen } from '@/lib/dialpad-screen';
 import { campaignLeadOfSession, isCampaignCallSession } from './campaign-lead-identity';
+import { inboundCampaignCallOfSession } from '@/lib/inbound-campaign-call';
+import { holdsRingingPopup } from '@/lib/inbound-lead-screen';
 import { boardRowForCall, campaignLegNotMine } from '@/lib/campaign-lead-owner';
 import { useCampaignBoard } from '@/hooks/use-campaign-board';
 import { useUser } from '@/hooks/use-user';
@@ -813,6 +815,10 @@ const Dialpad = ({
     const status = String(session.status || '').toLowerCase();
     if (!['incoming', 'ringing', 'connecting', 'accepted', 'confirmed'].includes(status)) return;
     if (surfacedCampaignSessionsRef.current.has(session.id)) return;
+    /* A lead's inbound call stays in the pop-up while it rings off the
+       campaign screen; once answered, use-open-campaign-screen takes it
+       there (owner, 20 Oct 2026). */
+    if (!session.hasAnswered && holdsRingingPopup(inboundCampaignCallOfSession(session), location.pathname)) return;
     surfacedCampaignSessionsRef.current.add(session.id);
     if (!isDialpadOpen) openDialpad('maxi');
     else if (modalSize !== 'maxi') setModalSize('maxi');
@@ -822,6 +828,7 @@ const Dialpad = ({
     isDialpadOpen,
     isMaxiRestrictedForActiveSession,
     isMiniOnlyForActiveSession,
+    location.pathname,
     modalSize,
     mode,
     openDialpad,

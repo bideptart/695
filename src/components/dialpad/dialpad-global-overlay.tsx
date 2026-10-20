@@ -13,6 +13,7 @@ import Dialpad from '.';
 import ScreenCaptureController from './screen-capture-controller';
 import OnCallBar from '@/components/on-call-bar';
 import type { DialpadMaxiTab } from './components/dialpad-maxi-side-panel';
+import { useOpenCampaignScreen } from './use-open-campaign-screen';
 
 type DragPosition = {
   x: number;
@@ -126,6 +127,27 @@ const DialpadGlobalOverlay = () => {
       setIsDialpadOpen(false);
     }
   }, [isDialpadRoute, hasLiveCall, isCampaignDialer, setIsDialpadOpen, setModalSize]);
+
+  /* A joined Inbound campaign's lead, once answered, is worked on the
+     full-page campaign screen - whichever Accept was pressed (the floating
+     dialer, the banner, the offer's own countdown) and whatever page the
+     agent was on. While it rang it stayed a pop-up (owner, 20 Oct 2026).
+     Once per call: an agent who then makes it small is left alone. */
+  const { open: openCampaignScreen } = useOpenCampaignScreen();
+  const campaignScreenOpenedRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    for (const session of Object.values(sessions || {})) {
+      if (!session?.id || session.direction !== 'incoming' || !session.hasAnswered) continue;
+      const status = String(session.status || '').toLowerCase();
+      if (['ended', 'failed', 'missed', 'reject', 'rejected', 'terminated'].includes(status)) continue;
+      if (campaignScreenOpenedRef.current.has(session.id)) continue;
+      campaignScreenOpenedRef.current.add(session.id);
+      if (campaignScreenOpenedRef.current.size > 200) {
+        campaignScreenOpenedRef.current.delete(campaignScreenOpenedRef.current.values().next().value as string);
+      }
+      openCampaignScreen(session);
+    }
+  }, [openCampaignScreen, sessions]);
 
   // A call ending away from /phone takes its micro bar with it.
   const hadLiveCallRef = useRef(hasLiveCall);

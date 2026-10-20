@@ -5,6 +5,8 @@ import { cn } from '@/lib/utils';
 import { Expand, Mic, MicOff, PauseCircle, PlayCircle, X } from 'lucide-react';
 import { useMemo } from 'react';
 import DialpadSessionSummaryCard from './dialpad-session-summary-card';
+import DialpadLeadCallCard from './dialpad-lead-call-card';
+import { inboundCampaignCallOfSession, isInboundLeadCall } from '@/lib/inbound-campaign-call';
 
 type DialpadScreenState = 'idle' | 'ringing' | 'connected' | 'ended';
 
@@ -67,7 +69,13 @@ const DialpadMicroFrame = ({
         className,
       )}
     >
-      <DialpadSessionSummaryCard session={sessionForStatus} showTimer={!isEnded} />
+      {/* A campaign's lead ringing in reads as that campaign's lead, not as
+          an anonymous number (owner, 20 Oct 2026). */}
+      {dialpadScreen === 'ringing' && isInboundLeadCall(inboundCampaignCallOfSession(session)) ? (
+        <DialpadLeadCallCard session={session} />
+      ) : (
+        <DialpadSessionSummaryCard session={sessionForStatus} showTimer={!isEnded} />
+      )}
 
       <div
         className={`mt-2.5 grid gap-1.5 max-[380px]:mt-2 max-[380px]:gap-1 sm:mt-3 sm:gap-2 ${actionGridColumnsClass}`}

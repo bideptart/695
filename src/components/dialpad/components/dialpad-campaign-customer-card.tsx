@@ -1,4 +1,4 @@
-import { Ban, Clock3, Eye, PhoneCall, RotateCcw, ShieldCheck } from 'lucide-react';
+import { Ban, Clock3, Eye, ListChecks, PhoneCall, RotateCcw, ShieldCheck } from 'lucide-react';
 import { contactLocalTime, isAwkwardHourForContact } from '@/lib/contact-local-time';
 import { REACH_WORDS, reachOf } from '@/lib/campaign-reach';
 import { stageInitials } from './dialpad-campaign-stage-head';
@@ -28,6 +28,10 @@ type DialpadCampaignCustomerCardProps = {
   inCall?: boolean;
   /* The customer rang the campaign: their status reads "Called in". */
   inbound?: boolean;
+  /* A lead calling in, perhaps another campaign's: "Lead of Test Campaign 1"
+     replaces "on <this campaign>", and their lead list gets a chip. */
+  leadOf?: string;
+  listName?: string;
 };
 
 const DialpadCampaignCustomerCard = ({
@@ -38,6 +42,8 @@ const DialpadCampaignCustomerCard = ({
   campaignName = '',
   inCall = false,
   inbound = false,
+  leadOf = '',
+  listName = '',
 }: DialpadCampaignCustomerCardProps) => {
   const leadRecord: Record<string, any> = lead || {};
   const leftAttempts = Number(leadRecord?.remainingCallAttempts);
@@ -113,18 +119,31 @@ const DialpadCampaignCustomerCard = ({
         </span>
         <div className="min-w-0">
           <p className="cx-dial-nm truncate">{contactName}</p>
-          <p className="cx-dial-co2">
-            {company || 'No company on the record'}
-            {campaignName ? (
-              <>
-                {' '}
-                · on <b>{campaignName}</b>
-              </>
-            ) : null}
-          </p>
+          {leadOf ? (
+            <p className="cx-dial-co2" data-lead-of>
+              <b>{leadOf}</b>
+              {company ? ` · ${company}` : ''}
+            </p>
+          ) : (
+            <p className="cx-dial-co2">
+              {company || 'No company on the record'}
+              {campaignName ? (
+                <>
+                  {' '}
+                  · on <b>{campaignName}</b>
+                </>
+              ) : null}
+            </p>
+          )}
         </div>
       </div>
       <div className="cx-dial-cpchips">
+        {listName ? (
+          <span className="cx-dial-chipf" title="The lead list they are on">
+            <ListChecks aria-hidden="true" />
+            List <b>{listName}</b>
+          </span>
+        ) : null}
         {theirTime ? (
           <span className={`cx-dial-chipf${isAwkwardHourForContact(contactNumber) ? ' warn' : ''}`}>
             <Clock3 aria-hidden="true" />

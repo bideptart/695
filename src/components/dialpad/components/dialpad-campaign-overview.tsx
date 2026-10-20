@@ -47,6 +47,9 @@ import DialpadCampaignStageHead from './dialpad-campaign-stage-head';
 import DialpadCampaignWaitDock from './dialpad-campaign-wait-dock';
 import DialpadCampaignCustomerCard from './dialpad-campaign-customer-card';
 import { useCampaignLeadContact } from './use-campaign-lead-contact';
+import { useLeadListName } from './use-lead-list-name';
+import { inboundCampaignCallOfSession, isInboundLeadCall } from '@/lib/inbound-campaign-call';
+import { leadCallWords } from '@/lib/inbound-lead-screen';
 import { campaignLeadOfSession, leadRowFromLiveCalls, isDirectIncomingCall } from '../campaign-lead-identity';
 import { getHeaderFirstValue } from '../session-display';
 
@@ -2443,8 +2446,19 @@ const DialpadCampaignOverview = ({
     () => campaignLeadOfSession(liveSession, liveLeadRow),
     [liveLeadRow, liveSession],
   );
+  /* A lead calling INTO this Inbound campaign may be another campaign's
+     lead: the switch names that lead's row (X-LeadRowUuid) and campaign
+     (X-LeadCampaignUuid / -Name), and the card shows that record - who they
+     are a lead of, their list, attempts and last call - rather than an empty
+     "on <this campaign> · never called" (owner, 20 Oct 2026). */
+  const liveInbound = useMemo(() => inboundCampaignCallOfSession(liveSession), [liveSession]);
+  const liveIsLeadCall = isInboundLeadCall(liveInbound);
   const { contact: liveLeadContact, lead: liveLeadRecord } = useCampaignLeadContact(
-    fullPage && liveSession ? liveLead.leadId : null,
+    fullPage && liveSession ? (liveIsLeadCall && liveInbound.leadRowId) || liveLead.leadId : null,
+  );
+  const liveLeadList = useLeadListName(
+    fullPage && liveIsLeadCall ? liveInbound.leadCampaignId || liveInbound.campaignId : null,
+    liveLeadContact,
   );
   const sessionStage = (() => {
     if (!fullPage || !liveSession) return null;
@@ -2458,8 +2472,9 @@ const DialpadCampaignOverview = ({
       liveLead.number || leadRecord?.contactNumber || liveSession?.remoteNumber || '',
     ).trim();
     const who =
+      (liveIsLeadCall ? liveInbound.leadName : '') ||
       liveLead.name ||
-      String(leadRecord?.contactName || '').trim() ||
+      (typeof leadRecord?.contactName === 'string' ? leadRecord.contactName.trim() : '') ||
       String(liveSession?.liveCallData?.contact_name || '').trim() ||
       merged ||
       (typeof info?.name === 'string' ? info.name.trim() : '') ||
@@ -2549,6 +2564,8 @@ const DialpadCampaignOverview = ({
             campaignName={campaignName}
             inCall
             inbound={dialMode === 'Inbound'}
+            leadOf={liveIsLeadCall ? leadCallWords(liveInbound, campaignName).leadOf : ''}
+            listName={liveIsLeadCall ? liveLeadList : ''}
           />
         </div>
       </div>
