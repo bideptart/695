@@ -4039,6 +4039,24 @@ export const deleteIdentity = (data: any) => {
     url: `${routes.DELETE_IDENTITY.URL}/${data?.identity_id}`,
   });
 };
+/* An admin marks an identity Verified (approved), Rejected (with a reason) or back to waiting. */
+export const reviewIdentity = (data: { identity_id: string; status: 'approved' | 'rejected' | 'pending'; note?: string }) => {
+  return apiClient({
+    method: routes.IDENTITY_REVIEW.METHOD,
+    url: routes.IDENTITY_REVIEW.URL,
+    data,
+  });
+};
+/* A saved proof or supporting document, as a file, for its uploader or an admin.
+   Fetched with the sign-in like every other call; it is never a public link. */
+export const fetchIdentityDocument = (uuid: string) => {
+  return apiClient({
+    method: routes.IDENTITY_DOCUMENT.METHOD,
+    url: `${routes.IDENTITY_DOCUMENT.URL}/${encodeURIComponent(uuid)}`,
+    responseType: 'blob',
+    hideToastOnError: true,
+  } as CustomAxiosRequestConfig);
+};
 export const uploadIdentityProof = (data: object) => {
   return apiClient({
     headers: {

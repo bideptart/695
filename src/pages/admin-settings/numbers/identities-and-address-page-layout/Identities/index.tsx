@@ -22,6 +22,12 @@ import Loader from '@/components/custom/loader';
 import { handleAlert } from '@/lib/utils';
 import AlertConfirm from '@/components/custom/alert-confirm';
 import { useDiscardConfirm } from '@/hooks/use-discard-confirm';
+import { useCompanyFeatures } from '@/hooks/rbac';
+import { ReviewActions, ReviewBadge } from './identity-review';
+
+/* Who may mark an identity Verified or Rejected. The server decides; this only
+   keeps the buttons away from people it would refuse. */
+const REVIEWER_ROLES = ['ADMIN', 'ACCOUNT_OWNER', 'OWNER', 'SUPER_ADMIN'];
 
 const Identities = ({ search }: { search: string }) => {
   const [drawerState, setDrawerState] = useState({
@@ -32,6 +38,8 @@ const Identities = ({ search }: { search: string }) => {
     deleteIdentity: false,
   });
   const [rowData, setRowData] = useState<any>(null);
+  const { IS_ADMIN, user_info } = useCompanyFeatures() as any;
+  const canReview = Boolean(IS_ADMIN) || REVIEWER_ROLES.includes(String(user_info?.role || '').toUpperCase());
   const formInstance = useForm<any>({
     defaultValues: initialState,
     resolver: yupResolver(identitiesUpdateSchema),
@@ -191,7 +199,7 @@ const Identities = ({ search }: { search: string }) => {
 
       try {
         await Promise.all(uploadTasks);
-        handleAlert({ text: 'Identity added successfully!', type: 'success' });
+        handleAlert({ text: 'Identity saved. It is waiting for review by an admin.', type: 'success' });
         queryClient.invalidateQueries({ queryKey: ['getIdentityList'] });
         setDrawerState((prev) => ({ ...prev, addIdentity: false }));
         setRowData(null);
@@ -252,6 +260,11 @@ const Identities = ({ search }: { search: string }) => {
       accessorKey: 'proof_count',
     },
     {
+      header: 'Status',
+      accessorKey: 'status_identity',
+      cell: ({ row }: any) => <ReviewBadge row={row?.original} />,
+    },
+    {
       header: 'Action',
       accessorKey: 'action',
       cell: (props: any) => {
@@ -280,6 +293,7 @@ const Identities = ({ search }: { search: string }) => {
 
         return (
           <div className="flex items-center gap-2">
+            {canReview ? <ReviewActions row={data} /> : null}
             {actions?.map((action, index) => (
               <CustomTooltip text={action.tooltipText} side="top">
                 <div
@@ -368,7 +382,7 @@ const Identities = ({ search }: { search: string }) => {
             fetcherFn: getIdentityList,
             emptyTablePlaceholder: 'No identities yet',
             descriptionEmptyTable:
-              'Identities are created while buying a number that requires verification. Any you register during that flow appear here.',
+              'Add an identity with its documents. An admin of your company reviews it and marks it Verified or Rejected.',
           }}
         />
       </div>

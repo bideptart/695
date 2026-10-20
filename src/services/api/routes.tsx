@@ -1914,6 +1914,15 @@ export const routes = {
     METHOD: 'DELETE',
     URL: '/api/identity/delete',
   },
+  /* MCM_IDENTITY_LOCAL_V1: identities are reviewed on 695 by the company's admins. */
+  IDENTITY_REVIEW: {
+    METHOD: 'POST',
+    URL: '/api/identity/review',
+  },
+  IDENTITY_DOCUMENT: {
+    METHOD: 'GET',
+    URL: '/api/identity/document',
+  },
   UPLOAD_IDENTITY_PROOF: {
     METHOD: 'POST',
     URL: '/api/identity/upload/proof',
