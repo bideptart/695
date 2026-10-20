@@ -84,7 +84,7 @@ const ActivityTimeStrips = ({
     hourActivities: Activity[];
     time: string;
   }) => {
-    return hourActivities?.map((activity) => {
+    return hourActivities?.map((activity, index) => {
       const activityMoment = moment.parseZone(activity?.timestamp);
       const baseTimeMoment = moment
         .parseZone(`${moment(activityMoment)?.format('YYYY-MM-DD')} ${time}`, 'YYYY-MM-DD hh:mm A')
@@ -99,7 +99,7 @@ const ActivityTimeStrips = ({
       ]?.includes(activity?.activity);
 
       return (
-        <Tooltip key={`${activity?.id}-${activity?.timestamp}`}>
+        <Tooltip key={`${activity?.id ?? ''}-${activity?.timestamp ?? ''}-${activity?.activity ?? ''}-${index}`}>
           <TooltipTrigger asChild>
             <div
               className={`absolute -translate-y-1/2 z-3 cursor-pointer flex flex-col items-center ${
@@ -135,10 +135,12 @@ const ActivityTimeStrips = ({
                     <span className="font-semibold">Device</span>:{' '}
                     {activity?.data?.[0]?.device_type}
                   </p>
-                  <p>
-                    <span className="font-semibold">IP</span>:{' '}
-                    {activity?.data?.[0]?.ip_address || '---'}
-                  </p>
+                  {/* Presence no longer sends the sign-in address; the line shows only when there is one. */}
+                  {activity?.data?.[0]?.ip_address ? (
+                    <p>
+                      <span className="font-semibold">IP</span>: {activity.data[0].ip_address}
+                    </p>
+                  ) : null}
                   <p>
                     <span className="font-semibold">Browser</span>:{' '}
                     {activity?.data?.[0]?.browser_version}

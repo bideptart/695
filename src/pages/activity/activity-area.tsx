@@ -55,9 +55,9 @@ const ActivityArea = ({ range, duration, timings, activityType }: any) => {
           Timezone - {timezone}
         </p>
       </div>
-      {sortedDates?.map((date) => (
+      {sortedDates?.map((date, index) => (
         <ActivityTimeStrips
-          key={date?.id}
+          key={`${date?.id ?? ''}-${date?.date ?? ''}-${index}`}
           activityDetails={date}
           timings={timings}
           activities={userActivitiesList?.data || []}
