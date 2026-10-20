@@ -3,6 +3,8 @@ import { Donut, HBars, SERIES } from '../kit/charts';
 import { fmtN, hhmm, mmss, toSeconds } from '../kit/format';
 import { Kpis, Legend, Panel } from '../kit/ui';
 import { useCachedAnswer } from './use-cached-answer';
+import { useViewerReach } from '../reach';
+import { useReportSearch } from '@/pages/reports/report-range';
 import './kpi.css';
 
 /* The headline row and two cards at the top of Agents, as in the prototype.
@@ -30,7 +32,17 @@ const dayText = (ymd?: string) => {
 const AgentsSummary = () => {
   const latest = useCachedAnswer(TABLE_KEY);
   const result = latest?.data?.data?.data?.result;
-  const rows: any[] = useMemo(() => (Array.isArray(result?.rows) ? result.rows : []), [result]);
+  /* The same people the table lists: those in the viewer's reach. */
+  const reach = useViewerReach();
+  /* …and the name search the table applies (done in the browser: the agents report has no search the server reads). */
+  const search = useReportSearch().trim().toLowerCase();
+  const rows: any[] = useMemo(() => {
+    const all: any[] = Array.isArray(result?.rows) ? result.rows : [];
+    const inReach = reach.all ? all : reach.ready ? all.filter((r) => reach.hasUser({ uuid: r?.uuid || r?.user_uuid, extension: r?.extension })) : [];
+    return search
+      ? inReach.filter((r) => [r?.first_name, r?.last_name, `${r?.first_name || ''} ${r?.last_name || ''}`, r?.extension].some((v) => String(v || '').toLowerCase().includes(search)))
+      : inReach;
+  }, [result, reach, search]);
 
   const people = useMemo(
     () =>
@@ -49,7 +61,7 @@ const AgentsSummary = () => {
 
   if (!latest) return null;
 
-  const total = num(result?.totalItems ?? result?.total ?? rows.length);
+  const total = reach.all && !search ? num(result?.totalItems ?? result?.total ?? rows.length) : rows.length;
   const tt = people.reduce(
     (a, p) => ({ answered: a.answered + p.answered, made: a.made + p.made, incoming: a.incoming + p.incoming, talk: a.talk + p.talk }),
     { answered: 0, made: 0, incoming: 0, talk: 0 },

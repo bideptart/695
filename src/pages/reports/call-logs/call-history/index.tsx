@@ -4,6 +4,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { Icon } from '@/assets/icons/icon';
 import { useNavigate } from 'react-router-dom';
 import { ReportsPageLayout, usePublishReportRange } from '../../reports-content-layout';
+import { useReportDropdown } from '../../report-range';
 import { convertDateFormateApis, formatSecondsToMMSS, handleAlert, MEDIA_URL } from '@/lib/utils';
 import { downloadCSV } from '@/pages/admin-settings/billing/invoice/constants';
 import { useUser } from '@/hooks/use-user';
@@ -127,7 +128,7 @@ const CallHistory = ({
 
   const [isFilter, setIsFiltered] = useState(false);
   const [filters, setFilters] = useState<{ key: string; value: string }[]>(initialFilters);
-  const [dropdownVal, setDropdownVal] = useState(() =>
+  const [dropdownVal, setDropdownVal] = useReportDropdown(() =>
     getCallHistoryDropdownValue(initialDateFilter),
   );
   /* Analytics draws this range's figures above the table. */

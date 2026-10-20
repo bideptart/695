@@ -200,7 +200,7 @@ test('Repeat callers: a plain missed call (direction "Missed") counts as an inco
   await expect(cells.nth(4)).toHaveText('2'); // abandoned
 });
 
-test('Agents › Calls: names without "null", talk time as mm:ss from seconds, search sent as the gateway reads it', async ({ page }) => {
+test('Agents › Calls: names without "null", talk time as mm:ss from seconds, search done here (tenant-api refuses `filters`)', async ({ page }) => {
   await open(page);
   const hits = await answer(page, '/api/tenant/report/agents', ok({
     rows: [
@@ -236,7 +236,13 @@ test('Agents › Calls: names without "null", talk time as mm:ss from seconds, s
   await expect(row.locator('td').nth(7)).toHaveText('01:01');
 
   await page.getByRole('textbox', { name: 'Search', exact: true }).fill('Kir');
-  await expect.poll(() => hits.bodies.some((b) => JSON.stringify(b.filters || []).includes('"Kir"')), { timeout: 8000 }).toBe(true);
+  /* The search asks one page of up to 200 people and narrows it here. */
+  await expect.poll(() => hits.bodies.some((b) => b.limit === 200), { timeout: 8000 }).toBe(true);
+  await expect(page.locator('tr', { hasText: 'Kiran' }).last()).toBeVisible();
+  await page.getByRole('textbox', { name: 'Search', exact: true }).fill('Zed');
+  await expect(page.locator('tr', { hasText: 'Kiran' })).toHaveCount(0, { timeout: 8000 });
+  /* report/agents' schema (tenant-api schemas/Calls.js) refuses any `filters` key with 422. */
+  expect(hits.bodies.every((b) => !('filters' in b))).toBe(true);
 });
 
 test('SMS log: each message shows its own time, and the list is asked for the chosen dates', async ({ page }) => {

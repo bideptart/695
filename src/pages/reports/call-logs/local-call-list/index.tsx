@@ -1,9 +1,11 @@
 import { timeStringToSeconds } from '@/pages/performance/format';
 import { describeCallRouting, parseCallRoutingRecord } from '@/lib/call-routing-record';
 import TableManager from '@/components/custom/table-manager';
-import { useRef, useState } from 'react';
+import { useContext, useRef, useState } from 'react';
 import { Icon } from '@/assets/icons/icon';
 import { ReportsPageLayout } from '../../reports-content-layout';
+import { ReportRangeControlContext } from '../../report-range';
+import DateDropdown from '@/components/custom/date-dropdown';
 import { convertDateFormateApis, formatSecondsToMMSS, handleAlert } from '@/lib/utils';
 import { SearchLine } from '@/assets/icons';
 import { Input } from '@/components/ui/input';
@@ -90,6 +92,11 @@ const LocalCallList = () => {
   };
 
   const [search, setSearch] = useState('');
+  /* Analytics hosts this list with the page's range: the list then asks for
+     those dates (report/local-call-list reads filter_date) and shows the
+     range picker. Elsewhere it lists every internal call, as before. */
+  const rangeControl = useContext(ReportRangeControlContext);
+  const rangeValue = rangeControl?.dropdownVal?.value;
 
   const [drawerState, setDrawerState] = useState({
     department: false,
@@ -391,6 +398,7 @@ const LocalCallList = () => {
           Icon={<SearchLine className=" text-gray-700" />}
         />
       </div>
+      {rangeControl ? <DateDropdown dropdownVal={rangeControl.dropdownVal} setDropdownVal={rangeControl.setDropdownVal} /> : null}
       <Button
         type="button"
         variant="outline"
@@ -438,6 +446,9 @@ const LocalCallList = () => {
             tableRef,
             fetcherKey: 'localCallListingLog',
             fetcherFn: localCallList,
+            ...(rangeValue?.from && rangeValue?.to
+              ? { extraParams: { filter_date: { from: rangeValue.from, to: rangeValue.to, timezone: rangeValue.timezone } } }
+              : {}),
             // onSuccess: (data: any) => {
             //   setCallStats(data?.data?.data?.result?.call_stats || null);
             // },

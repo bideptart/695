@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { ReportsPageLayout } from '../../reports-content-layout';
+import { ReportSearchContext, useReportDropdown, useReportPersonFilter } from '../../report-range';
 // import { useGetExtensions } from '@/hooks/common';
 import useDebounce from '@/hooks/use-debounce';
 import { callReportAgentList } from '@/services/api';
@@ -28,7 +29,11 @@ const AgentReports = ({ personHref }: { personHref?: (row: { uuid?: string; exte
   // const extensionObj: any = {};
   const browserTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-  const [dropdownVal, setDropdownVal] = useState(dropdownCallInitialVal);
+  /* Analytics hosts this screen with the page's own range (?range=), so a
+     saved view reopens on its dates; elsewhere it keeps its own. */
+  const [dropdownVal, setDropdownVal] = useReportDropdown(dropdownCallInitialVal);
+  /* Analytics cuts the list to the people the viewer may see. */
+  const personFilter = useReportPersonFilter();
   /* Calls: the existing per-agent call counts. Day: where each agent's day
      went (from the duty history). Breaks: every break with its allowance. */
   const [view, setView] = useState<'calls' | 'day' | 'breaks'>('calls');
@@ -60,6 +65,20 @@ const AgentReports = ({ personHref }: { personHref?: (row: { uuid?: string; exte
   //     (extensionObj[item?.extension] =
   //       `${item?.first_name}${item?.last_name ? ` ${item?.last_name}` : ''}`),
   // );
+
+  const selectRows = useCallback(
+    (data: any) => {
+      const rows: any[] = data?.data?.data?.result?.rows || [];
+      const needle = debouncedSearch.trim().toLowerCase();
+      return rows.filter((r) => {
+        if (personFilter && !personFilter({ uuid: r?.uuid, user_uuid: r?.user_uuid, extension: r?.extension })) return false;
+        if (!needle) return true;
+        return [r?.first_name, r?.last_name, `${r?.first_name || ''} ${r?.last_name || ''}`, r?.extension]
+          .some((v) => String(v || '').toLowerCase().includes(needle));
+      });
+    },
+    [debouncedSearch, personFilter],
+  );
 
   const columns = [
     {
@@ -182,6 +201,7 @@ const AgentReports = ({ personHref }: { personHref?: (row: { uuid?: string; exte
   );
 
   return (
+    <ReportSearchContext.Provider value={debouncedSearch}>
     <ReportsPageLayout filters={Filters}>
       <div className="w-full  p-3 flex flex-col gap-2">
         {view === 'day' ? (
@@ -197,24 +217,20 @@ const AgentReports = ({ personHref }: { personHref?: (row: { uuid?: string; exte
             fetcherKey: 'callAgentList',
             fetcherFn: callReportAgentList,
             columns,
-            select: (data: any) => data?.data?.data?.result?.rows,
+            select: selectRows,
+            /* tenant-api's report/agents schema (schemas/Calls.js reportAgents)
+               takes page, limit, sort, filter, filter_date, timezone and
+               extensions, and refuses any other key: `filters` (plural) made it
+               answer 422 for every account. The gateway reads its name search
+               from `filters` only, so the search is done here, over one page
+               of up to 200 people. */
             extraParams: {
               timezone: browserTimezone,
               filter_date: {
                 from: dropdownVal?.value?.from,
                 to: dropdownVal?.value?.to,
               },
-              filter: debouncedSearch
-                ? [
-                    {
-                      key: 'first_name',
-                      value: debouncedSearch,
-                    },
-                  ]
-                : [],
-              /* The gateway's agent list reads `filters` (plural); `filter`
-                 stays for the tenant-side schema. */
-              filters: debouncedSearch ? [{ key: 'first_name', value: debouncedSearch }] : [],
+              ...(debouncedSearch ? { page: 1, limit: 200 } : {}),
             },
             emptyTablePlaceholder: 'No agent reports found',
             // descriptionEmptyTable: 'Start making or receiving calls to generate call logs.',
@@ -223,6 +239,7 @@ const AgentReports = ({ personHref }: { personHref?: (row: { uuid?: string; exte
         ) : null}
       </div>
     </ReportsPageLayout>
+    </ReportSearchContext.Provider>
   );
 };
 
