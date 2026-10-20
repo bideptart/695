@@ -26,6 +26,7 @@ import {
 import { extractFileNameFromUrl, monthsArray, typeArray } from '../constants';
 import Loader from '@/components/custom/loader';
 import DocumentListNote from '../document-list-note';
+import { openIdentityDocument } from '../../identities-and-address-page-layout/Identities/identity-review';
 
 const CreateIdentity = ({ formInstance, className, rowData }: any) => {
   const { isEdit = false, formData = {} } = rowData || {};
@@ -92,6 +93,8 @@ const CreateIdentity = ({ formInstance, className, rowData }: any) => {
     select: (data) => data?.data?.data?.result?.rows || {},
   });
   const { CountryData, groupTypeData, data: requirementData } = identityRequirements || {};
+  /* The supplier's registration requirements; none since identities are reviewed on 695. */
+  const hasRequirements = Array.isArray(CountryData) && CountryData.length > 0;
 
   const {
     data: didSupportingDocList = [],
@@ -610,6 +613,15 @@ const CreateIdentity = ({ formInstance, className, rowData }: any) => {
                           )?.name
                         }
                       </div>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="min-w-20 rounded-full"
+                          onClick={() => void openIdentityDocument(String(res?.uuid || ''))}
+                        >
+                          View
+                        </Button>
                       <Button
                         type="button"
                         disabled={deletingId === res?.uuid}
@@ -623,6 +635,7 @@ const CreateIdentity = ({ formInstance, className, rowData }: any) => {
                         )}
                         Delete
                       </Button>
+                      </div>
                     </div>
                   );
                 }
@@ -759,7 +772,17 @@ const CreateIdentity = ({ formInstance, className, rowData }: any) => {
                           )?.[0]?.attributes?.name
                         }
                       </div>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="min-w-20 rounded-full"
+                          onClick={() => void openIdentityDocument(String(res?.uuid || ''))}
+                        >
+                          View
+                        </Button>
                       <Button
+                        type="button"
                         disabled={deletingId === res?.uuid}
                         className="bg-red-50 text-red-500 hover:bg-red-500 shadow-none border border-red-500 min-w-28 rounded-full"
                         onClick={() => handleDeleteFiles(res?.uuid, 'supporting_document')}
@@ -771,6 +794,7 @@ const CreateIdentity = ({ formInstance, className, rowData }: any) => {
                         )}
                         Delete
                       </Button>
+                      </div>
                     </div>
                   );
                 }
@@ -823,7 +847,8 @@ const CreateIdentity = ({ formInstance, className, rowData }: any) => {
                                     ?.supporting_document_template_id?.message
                                 }
                               />
-                              {selectedDoc && (
+                              {/* Only a type with a template file has something to download. */}
+                              {selectedDoc?.attributes?.url && (
                                 <div className="flex justify-between items-center text-sm text-gray-700">
                                   <div className="flex gap-1 items-center">
                                     {extractFileNameFromUrl(selectedDoc?.attributes?.url)}
@@ -922,6 +947,7 @@ const CreateIdentity = ({ formInstance, className, rowData }: any) => {
             </div>
           )}
         </div>
+        {hasRequirements ? (
         <div className="w-full h-full border-l border-gray-200 pl-4 flex gap-4">
           <div className="w-full flex flex-col gap-3">
             <h3 className="text-shadow-gray-900 flex items-center gap-1.5 font-medium">
@@ -1040,6 +1066,17 @@ const CreateIdentity = ({ formInstance, className, rowData }: any) => {
             ) : null}
           </div>
         </div>
+        ) : (
+          /* Identities are reviewed on 695 (no supplier requirements to show). */
+          <div className="w-full h-full border-l border-gray-200 pl-4 flex flex-col gap-2" data-testid="identity-review-note">
+            <h3 className="text-shadow-gray-900 flex items-center gap-1.5 font-medium">How this is checked</h3>
+            <p className="text-sm text-gray-600">
+              Fill in the details and attach the documents. An admin of your company reviews them and marks
+              the identity Verified, or Rejected with the reason, so you know what to fix.
+            </p>
+            <p className="text-sm text-gray-600">Documents are kept privately on this account; only admins and the person who added them can open them.</p>
+          </div>
+        )}
       </div>
     </div>
   );
