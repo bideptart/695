@@ -811,7 +811,8 @@ const CreateIdentity = ({ formInstance, className, rowData }: any) => {
                                     ?.supporting_document_template_id?.message
                                 }
                               />
-                              {selectedDoc && (
+                              {/* Only a type with a template file has something to download. */}
+                              {selectedDoc?.attributes?.url && (
                                 <div className="flex justify-between items-center text-sm text-gray-700">
                                   <div className="flex gap-1 items-center">
                                     {extractFileNameFromUrl(selectedDoc?.attributes?.url)}
