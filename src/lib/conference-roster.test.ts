@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { conferenceRoster, isExtensionNumber, isOutsideNumber, rosterInitials } from './conference-roster';
+
+/* The owner's 20 Oct 2026 conference, as the call manager sent it: the agent
+   (ext 1000), an outside caller, and an on-net caller from another company
+   whose own ext is also 1000 and whose company calls them "sushil yadav". */
+const AGENT = { uniqueId: 'a', name: 'hamza user', number: '1000', is_owner: true, joined: '2026-10-20T10:00:00Z' };
+const OUTSIDE = { uniqueId: 'b', name: 'Unknown Contact', number: '919004583988', is_owner: false };
+const ONNET = { uniqueId: 'c', name: 'sushil yadav', number: '1000', is_owner: true };
+const COLLEAGUE = { uniqueId: 'd', name: 'Asha Rao', number: '2001', is_owner: false };
+
+const directory: Record<string, string> = { '1000': 'hamza user', '2001': 'Asha Rao' };
+const ctx = {
+  myIdentifiers: ['1000', 'hamza1000'],
+  myName: 'hamza user',
+  directoryName: (ext: string) => directory[ext] || '',
+  phoneBookName: (n: string) => (n.endsWith('2135103420') ? 'USA Number' : ''),
+};
+
+test('number kinds', () => {
+  assert.equal(isExtensionNumber('1000'), true);
+  assert.equal(isExtensionNumber('sip:1000@d.example'), true);
+  assert.equal(isExtensionNumber('+12135103420'), false);
+  assert.equal(isOutsideNumber('+1 (213) 510-3420'), true);
+  assert.equal(isOutsideNumber('1000'), false);
+  assert.equal(isOutsideNumber('e4pl6y6b0g'), false);
+});
+
+test('one You; another company’s ext 1000 is a customer, never a colleague', () => {
+  const rows = conferenceRoster([ONNET, AGENT, OUTSIDE], ctx);
+  assert.deepEqual(rows.map((r) => r.role), ['Customer', 'You', 'Customer']);
+  const onnet = rows[0];
+  /* Neither their extension nor their company's user name is printed. */
+  assert.equal(onnet.number, '');
+  assert.equal(onnet.fallbackName, '');
+  assert.equal(rows[2].number, '919004583988');
+});
+
+test('a colleague of this company is a colleague; a different name on our ext is not', () => {
+  const rows = conferenceRoster([AGENT, OUTSIDE, COLLEAGUE], ctx);
+  assert.deepEqual(rows.map((r) => r.role), ['You', 'Customer', 'Colleague']);
+  assert.equal(rows[2].number, '2001');
+  assert.equal(rows[2].fallbackName, 'Asha Rao');
+  const impostor = conferenceRoster([AGENT, { uniqueId: 'e', name: 'Somebody Else', number: '2001' }], ctx);
+  assert.equal(impostor[1].role, 'Customer');
+  assert.equal(impostor[1].number, '');
+  /* No switch name at all: the directory decides. */
+  assert.equal(conferenceRoster([AGENT, { uniqueId: 'f', name: 'Unknown Contact', number: '2001' }], ctx)[1].role, 'Colleague');
+});
+
+test('the on-net caller takes the number and phone-book name of the call they were', () => {
+  const calls = [
+    { id: 'S-out', legIds: ['b'], number: '+919004583988' },
+    { id: 'S-onnet', legIds: [], number: '+12135103420' },
+  ];
+  const rows = conferenceRoster([AGENT, OUTSIDE, ONNET], { ...ctx, calls });
+  assert.equal(rows[1].callId, 'S-out');
+  /* not matched by leg or number; the one spare call is theirs */
+  assert.equal(rows[2].callId, 'S-onnet');
+  assert.equal(rows[2].number, '+12135103420');
+  assert.equal(rows[2].fallbackName, 'USA Number');
+});
+
+test('a browser call to an outside number keeps its member a customer even on a directory ext', () => {
+  const rows = conferenceRoster([AGENT, { uniqueId: 'g', name: '', number: '2001' }], {
+    ...ctx,
+    calls: [{ id: 'S', legIds: ['g'], number: '+12135103420' }],
+  });
+  assert.equal(rows[1].role, 'Customer');
+  assert.equal(rows[1].number, '+12135103420');
+});
+
+test('two members on my ext: the owner wins when the names do not tell', () => {
+  const rows = conferenceRoster(
+    [{ uniqueId: 'x', name: '', number: '1000', is_owner: false }, { uniqueId: 'y', name: '', number: '1000', is_owner: true }],
+    { ...ctx, myName: '' },
+  );
+  assert.deepEqual(rows.map((r) => r.role), ['Customer', 'You']);
+});
+
+test('members who left are not listed; initials', () => {
+  assert.equal(conferenceRoster([AGENT, { ...OUTSIDE, left: '2026-10-20T10:01:00Z' }], ctx).length, 1);
+  assert.equal(rosterInitials('Priya Nair'), 'PN');
+  assert.equal(rosterInitials('Unknown caller'), '?');
+  assert.equal(rosterInitials(''), '?');
+});

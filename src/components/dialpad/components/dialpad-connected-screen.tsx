@@ -43,6 +43,7 @@ import { useCampaignAutoMerge } from '../utils/campaign-auto-merge';
 import { useUser } from '@/hooks/use-user';
 import { isExtensionDialTarget } from '@/lib/extension-utility';
 import { getHeaderFirstValue, getMonitoringCallLabel } from '../session-display';
+import { isDirectIncomingCall } from '../campaign-lead-identity';
 
 type DialpadConnectedScreenProps = {
   session: DialpadSession | null;
@@ -350,6 +351,11 @@ const DialpadConnectedScreen = ({
   );
   const shouldLockConnectedActions = Boolean(monitoringCallLabel);
   const isConferenceSession = Boolean(sessionForStatus?.conferenceData);
+  /* On the campaign call screen a conference's people are listed inline on
+     the stage, above the customer card (dialpad-campaign-conference, 20 Oct
+     2026), so neither the summary bar nor the "People on this call" sheet is
+     drawn here. A direct call to the agent is not on that stage. */
+  const stageListsConference = Boolean(fullPage && isConferenceSession && !isDirectIncomingCall(session));
   const sessionDialTarget = String(
     sessionForStatus?.remoteNumber || sessionForStatus?.extension || '',
   ).trim();
@@ -530,16 +536,16 @@ const DialpadConnectedScreen = ({
             reason={liveReason}
             onClick={onMuteToggle}
           />
-          {!isConferenceSession ? (
-            <DockAction
-              label={isHold ? 'Resume' : 'Hold'}
-              icon={isHold ? <PlayCircle /> : <PauseCircle />}
-              pressed={isHold}
-              tone="hold"
-              reason={liveReason}
-              onClick={onHoldToggle}
-            />
-          ) : null}
+          {/* In a conference Hold is shown greyed with its reason, as the
+              prototype draws it, instead of vanishing; it does nothing. */}
+          <DockAction
+            label={isHold ? 'Resume' : 'Hold'}
+            icon={isHold ? <PlayCircle /> : <PauseCircle />}
+            pressed={isHold}
+            tone="hold"
+            reason={isConferenceSession ? 'People in a conference can’t be held' : liveReason}
+            onClick={onHoldToggle}
+          />
           <DockAction
             label={isSpeakerOn ? 'Speaker' : 'Speaker off'}
             icon={isSpeakerOn ? <Volume2 /> : <VolumeX />}
@@ -664,7 +670,7 @@ const DialpadConnectedScreen = ({
       {/* On the campaign call screen the customer card above already names
           the person and shows the call's state; the summary stays only for a
           conference, where it lists who is on the call. */}
-      {(!fullPage && !callsListOnScreen) || isConferenceSession ? (
+      {(!fullPage && !callsListOnScreen) || (isConferenceSession && !stageListsConference) ? (
         <div className="mb-1 ">
           <DialpadSessionSummaryCard
             session={sessionForStatus}
@@ -722,7 +728,14 @@ const DialpadConnectedScreen = ({
             <DialpadCallsInProgress
               session={sessionForStatus}
               compact={!fullPage}
-              onOpenConferenceMembers={() => setActivePanel('conference-members')}
+              onOpenConferenceMembers={
+                stageListsConference
+                  ? () =>
+                      document
+                        .querySelector('.cx-dial [data-conference-people]')
+                        ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+                  : () => setActivePanel('conference-members')
+              }
             />
           </div>
           {/* The campaign call screen's keypad is the prototype's sheet: it
@@ -801,7 +814,7 @@ const DialpadConnectedScreen = ({
           (activePanel === 'transfer' ||
             activePanel === 'add-user' ||
             activePanel === 'merge' ||
-            activePanel === 'conference-members') ? (
+            (activePanel === 'conference-members' && !stageListsConference)) ? (
             <DialpadCampaignCallSheet
               mode={activePanel}
               session={sessionForStatus}

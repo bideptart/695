@@ -197,6 +197,10 @@ const DialpadMiniFrame = ({
 
       {allSessions.length > 1 ? (
         fullPage ? (
+          /* In a conference the stage lists everyone on it and the calls
+             list has the calls, so the picker ("Conference Call -
+             Connected") said nothing new (owner, 20 Oct 2026). */
+          isConferenceSession && dialpadScreen === 'connected' ? null : (
           <div className="cx-dial-switch">
             <DialpadSessionSwitcher
               sessions={allSessions}
@@ -204,6 +208,7 @@ const DialpadMiniFrame = ({
               onSwitchSession={onSwitchSession}
             />
           </div>
+          )
         ) : callsListShown ? null : (
           <DialpadSessionSwitcher
             sessions={allSessions}

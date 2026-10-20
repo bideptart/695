@@ -62,6 +62,7 @@ import { previewSkipReason, type PreviewEndReason } from '@/lib/preview-event-re
 import { errorText } from '@/lib/request-error-redaction';
 import { firstCallerName, ownNameOf, UNKNOWN_CALLER } from '@/lib/call-party-name';
 import { CallPartyName } from './use-call-party-name';
+import DialpadCampaignConference from './dialpad-campaign-conference';
 type DialpadScreenState = 'idle' | 'ringing' | 'connected' | 'ended';
 
 type DialpadCampaignOverviewProps = {
@@ -2517,6 +2518,9 @@ const DialpadCampaignOverview = ({
     const first = named ? who.split(/\s+/)[0] : 'The customer';
     const theirTime = number ? contactLocalTime(number) : '';
     const onHold = Boolean(liveSession?.isOnHold);
+    /* A merged call: the prototype's "N on this call" block sits above the
+       customer card, and the state chip says Conference (20 Oct 2026). */
+    const inConference = Boolean(liveSession?.conferenceData);
     /* Connected only while really bridged: an incoming answer the switch has
        not acknowledged yet is "Connecting", and a lead the dialler's board
        shows talking to another agent is theirs - this leg is closing. */
@@ -2559,9 +2563,9 @@ const DialpadCampaignOverview = ({
                   Connecting…
                 </span>
               ) : (
-                <span className={cn('cx-dial-state', onHold ? 'hold' : 'live')} role="status" title={onHold ? 'On hold' : 'Connected'}>
+                <span className={cn('cx-dial-state', onHold ? 'hold' : 'live')} role="status" title={onHold ? 'On hold' : inConference ? 'Conference' : 'Connected'}>
                   <span className="cx-dial-sdot" aria-hidden="true" />
-                  {onHold ? 'On hold' : null}
+                  {onHold ? 'On hold' : inConference ? 'Conference' : null}
                   <DialpadCallTimer connectedAt={liveSession?.connectedAt} />
                 </span>
               )}
@@ -2580,6 +2584,9 @@ const DialpadCampaignOverview = ({
                   : `You heard the tone — ${first} just answered.`}
               </span>
             </div>
+          ) : null}
+          {inConference && liveSession ? (
+            <DialpadCampaignConference session={liveSession} customerName={who} customerNumber={number} />
           ) : null}
           {/* The same customer card a Preview call shows: the person, their
               company, the chips, the lead's stored record and "Last time". */}
