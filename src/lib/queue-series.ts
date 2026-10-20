@@ -52,6 +52,8 @@ export type QueueSeries = {
   queue_uuid: string;
   /** Added by the gateway so a screen need not fetch the queue list again. */
   queue_name?: string;
+  /** A queue that no longer exists but had calls in the range (gateway v5); its name already says "(deleted…)". */
+  deleted?: boolean;
   target: SeriesTarget;
   totals: SeriesCounts & SeriesMeasures;
   series: SeriesBucket[];

@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useUserDetails, invalidateUserDetails } from '@/hooks/use-user-details';
 import { getUserDetails, updateUserSettings } from '@/services/api';
@@ -175,6 +175,45 @@ const writeAnalytics = (patch: Patch): Promise<void> => {
   return next;
 };
 
+/* Recently used, batched. Each report opened used to cost a full account
+   write (read the record, write it, read it twice more to refresh), so a
+   person clicking through five reports made twenty requests. Visits are now
+   held here, shown at once (merged over what the account holds) and written
+   in one go once the person settles on a page for a few seconds, or when the
+   tab is hidden. */
+const VISIT_FLUSH_MS = 3000;
+let pendingVisits: string[] = [];
+let visitTimer: number | undefined;
+let visitSave: ((patch: Patch) => Promise<void>) | null = null;
+const visitListeners = new Set<() => void>();
+const notifyVisits = () => visitListeners.forEach((fn) => fn());
+const subscribeVisits = (fn: () => void) => {
+  visitListeners.add(fn);
+  return () => visitListeners.delete(fn);
+};
+const pendingSnapshot = () => pendingVisits;
+
+const flushVisits = (): Promise<void> => {
+  if (visitTimer !== undefined) window.clearTimeout(visitTimer);
+  visitTimer = undefined;
+  const keys = pendingVisits;
+  const save = visitSave;
+  if (!keys.length || !save) return Promise.resolve();
+  return save((a) => {
+    const list = (asList<unknown>(a.recent) || []).filter((x): x is string => typeof x === 'string' && !keys.includes(x));
+    return { recent: [...keys, ...list].slice(0, RECENT_CAP) };
+  });
+  /* The list is kept after the write: merged over the account's own list it
+     changes nothing, and dropping it would flash the older order back until
+     the account is read again. */
+};
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushVisits().catch(() => undefined);
+  });
+}
+
 export const useAnalyticsStore = () => {
   const queryClient = useQueryClient();
   const { data: details, isPending } = useUserDetails();
@@ -197,6 +236,12 @@ export const useAnalyticsStore = () => {
       invalidateUserDetails(queryClient);
     },
     [queryClient],
+  );
+  visitSave = save;
+  const pending = useSyncExternalStore(subscribeVisits, pendingSnapshot, pendingSnapshot);
+  const recent = useMemo(
+    () => (pending.length ? [...pending, ...stored.recent.filter((k) => !pending.includes(k))].slice(0, RECENT_CAP) : stored.recent),
+    [pending, stored.recent],
   );
 
   return {
@@ -228,13 +273,17 @@ export const useAnalyticsStore = () => {
         else delete next[path];
         return { defaultViews: next };
       }),
-    recent: stored.recent,
-    /* Newest first, each report once, capped. */
-    recordVisit: (key: string) =>
-      save((a) => {
-        const list = (asList<unknown>(a.recent) || []).filter((x): x is string => typeof x === 'string' && x !== key);
-        return { recent: [key, ...list].slice(0, RECENT_CAP) };
-      }),
+    recent,
+    /* Newest first, each report once, capped; written in a batch (above). */
+    recordVisit: (key: string): Promise<void> => {
+      pendingVisits = [key, ...pendingVisits.filter((k) => k !== key)].slice(0, RECENT_CAP);
+      notifyVisits();
+      if (visitTimer !== undefined) window.clearTimeout(visitTimer);
+      visitTimer = window.setTimeout(() => {
+        flushVisits().catch(() => undefined);
+      }, VISIT_FLUSH_MS);
+      return Promise.resolve();
+    },
     exports: stored.exports,
     recordExport: (record: ExportRecord) =>
       save((a) => ({ exports: [record, ...(asList<unknown>(a.exports) || []).filter(isExport)].slice(0, EXPORTS_CAP) })),

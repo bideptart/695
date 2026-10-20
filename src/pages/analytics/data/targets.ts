@@ -118,7 +118,11 @@ export const useAnalyticsTargets = (): {
   const q = useQuery({
     queryKey: ANALYTICS_TARGETS_QUERY_KEY,
     queryFn: fetchAnalyticsTargetsSection,
-    staleTime: 5 * 60 * 1000,
+    /* A company that never saved targets answers 404 (read as null: the
+       defaults). That answer is kept for the session instead of asked again
+       on every page; saving the targets invalidates it, which asks again. */
+    staleTime: (query) => (query.state.data === null ? Infinity : 5 * 60 * 1000),
+    gcTime: 30 * 60 * 1000,
     refetchOnWindowFocus: false,
     retry: 1,
   });

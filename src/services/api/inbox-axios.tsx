@@ -96,3 +96,6 @@ inboxApiClient.interceptors.response.use(
     return Promise.reject(redactRequestError(error));
   },
 );
+
+/** False when the build has no inbox-api address: requests would then go to the portal's own origin, so callers say so instead. */
+export const inboxApiConfigured = (): boolean => Boolean(String(getEnv().VITE_INBOX_API_BASE_URL || '').trim());

@@ -21,7 +21,10 @@ export const useCampaignTimers = (enabled = true) => {
     queryKey: CAMPAIGN_TIMERS_QUERY_KEY,
     queryFn: () => getSection(CAMPAIGN_TIMERS_SECTION),
     enabled,
-    staleTime: 5 * 60 * 1000,
+    /* No section saved answers 404 (null: the built-in defaults); kept for the
+       session rather than asked again on every page. */
+    staleTime: (q) => (q.state.data === null ? Infinity : 5 * 60 * 1000),
+    gcTime: 30 * 60 * 1000,
     refetchOnWindowFocus: false,
     retry: 1,
   });

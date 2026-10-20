@@ -63,15 +63,24 @@ const CcQueuesPage = () => {
 /* The per-queue totals of the same server series the report below draws
    (same request, shared cache), offered for Export. The report keeps its own
    CSV of the hour-by-hour figures. */
+/* More than two days reads by day: a month by the hour is 745 rows. The
+   report's Hour / Day switch still offers the other. */
+const spanDays = (from: string, to: string) => {
+  const a = Date.parse(`${String(from).slice(0, 10)}T00:00:00Z`);
+  const b = Date.parse(`${String(to).slice(0, 10)}T00:00:00Z`);
+  return Number.isFinite(a) && Number.isFinite(b) ? Math.round((b - a) / 86400000) + 1 : 1;
+};
+
 const QueuesReport = ({ range }: { range: ReturnType<typeof useAnalyticsRange> }) => {
-  const series = useQueueSeries(range.value, { granularity: 'hour' });
+  const granularity = spanDays(range.value.from, range.value.to) > 2 ? 'day' : 'hour';
+  const series = useQueueSeries(range.value, { granularity });
   const queues = series.data?.queues;
   useExportRows(
     'queues-service-level',
     ['Queue', 'Offered', 'Answered', 'Abandoned', 'Sent elsewhere', 'Service level %', 'Goal %', 'Abandon %', 'Avg speed of answer seconds'],
     queues
       ? queues.map((q) => [
-          q.queue_name || q.queue_uuid,
+          q.deleted && !/deleted/i.test(String(q.queue_name || '')) ? `${q.queue_name || q.queue_uuid} (deleted)` : q.queue_name || q.queue_uuid,
           q.totals.offered,
           q.totals.answered,
           q.totals.abandoned,
@@ -88,7 +97,7 @@ const QueuesReport = ({ range }: { range: ReturnType<typeof useAnalyticsRange> }
       <PageHead saveView title="Queues" sub="Service level by hour or day, counted on the server over every call in the range" />
       <FilterBar interval={false} />
       <QueueSummary series={series} />
-      <QueueSeriesReport selectedRange={range.value} />
+      <QueueSeriesReport key={granularity} selectedRange={range.value} initialGranularity={granularity} />
     </div>
   );
 };
