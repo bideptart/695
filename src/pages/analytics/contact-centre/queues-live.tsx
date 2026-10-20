@@ -3,6 +3,8 @@ import QueuesPage from '@/pages/performance/queues';
 import { useLiveContactCentre } from '@/hooks/use-live-contact-centre';
 import { LIVE_CALLS_BACKGROUND_REFRESH_MS, useLiveCallsRefresh } from '@/hooks/use-live-calls-refresh';
 import { useAnalyticsRange } from '../kit/range';
+import { ScopeChip } from '../kit/ui';
+import { HeaderChipSlot } from '@/pages/performance/queues/qp-header';
 import CallersWaiting from './callers-waiting';
 import { viewPath } from './view-links';
 
@@ -19,6 +21,7 @@ const CcQueuesLivePage = () => {
       <div className="lv-slot">
         <CallersWaiting waitingCalls={live.waitingCalls} queues={live.queues} />
       </div>
+      <HeaderChipSlot.Provider value={<ScopeChip />}>
       <QueuesPage
         live={live}
         dropdownVal={range.dropdownVal}
@@ -30,6 +33,7 @@ const CcQueuesLivePage = () => {
         }}
         hideBoards
       />
+      </HeaderChipSlot.Provider>
     </div>
   );
 };

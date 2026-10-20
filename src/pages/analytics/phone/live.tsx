@@ -13,7 +13,8 @@ import { useExportRows } from '../kit/head-actions';
 import { EmptyState, PageHead, Panel, Pill, SkelBlock, TabBar, Timer, Who } from '../kit/ui';
 import { useTab } from '../kit/range';
 import { LiveKpis } from './record-kpis';
-import { useLivePeople, usePhoneDepartments } from './live-sources';
+import { usePhoneDepartments } from './live-sources';
+import { useScopedPeople } from '../reach';
 import {
   STATE_LABEL,
   STATE_ORDER,
@@ -47,7 +48,7 @@ const useFloor = () => {
   const { usersOnlineStatus, liveCalls, eventLiveCallsData } = useSocketEvents();
   /* Neither waits for the other: the table draws from the people list as soon
      as it is here, and the Group column joins when the departments do. */
-  const roster = useLivePeople();
+  const roster = useScopedPeople();
   const departments = usePhoneDepartments();
   const presence = useMemo(() => (Array.isArray(usersOnlineStatus) ? usersOnlineStatus : []), [usersOnlineStatus]);
   const calls = useMemo(
@@ -399,7 +400,8 @@ const groupCalls = (calls: any[], g: Group) =>
   });
 
 const GroupsView = ({ floor, monitor }: { floor: Floor; monitor: Monitor }) => {
-  const { departments, groups, rows, calls, toRow } = floor;
+  const { departments, rows, calls, toRow, roster } = floor;
+  const everyone = roster.reach.all;
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const membersOf = (g: Group): Row[] => {
     const seen = new Set<string>();
@@ -409,6 +411,8 @@ const GroupsView = ({ floor, monitor }: { floor: Floor; monitor: Monitor }) => {
       /* The roster row when the person is on it (full name, presence by
          extension); else the member as the department lists them. */
       const known = rows.find((r) => personKeys(r.user).some((k) => keys.includes(k)));
+      /* Below the whole company, only people inside the viewer's reach are shown. */
+      if (!known && !everyone) return;
       const row = known || toRow(m, `${g.id}-m${i}`);
       if (seen.has(row.key)) return;
       seen.add(row.key);
@@ -417,6 +421,9 @@ const GroupsView = ({ floor, monitor }: { floor: Floor; monitor: Monitor }) => {
     const rank = (r: Row) => STATE_ORDER.indexOf(r.now.key);
     return out.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
   };
+
+  /* A group none of whose members the viewer can see is not listed to them. */
+  const groups = everyone ? floor.groups : floor.groups.filter((g) => membersOf(g).length > 0);
 
   if (departments.isPending) return <SkelBlock table rows={4} label="Loading groups…" />;
   if (departments.isError) return <EmptyState title="Could not load the groups">Try again in a moment.</EmptyState>;

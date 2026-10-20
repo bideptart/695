@@ -1,8 +1,12 @@
+import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useViewerReach } from '../reach';
 import AgentsPage from '@/pages/performance/agents';
 import { useLiveContactCentre } from '@/hooks/use-live-contact-centre';
 import { LIVE_CALLS_BACKGROUND_REFRESH_MS, useLiveCallsRefresh } from '@/hooks/use-live-calls-refresh';
 import { useAnalyticsRange } from '../kit/range';
+import { ScopeChip } from '../kit/ui';
+import { HeaderChipSlot } from '@/pages/performance/queues/qp-header';
 import FindPerson from './find-person';
 import StatusNow from './status-now';
 import { viewPath } from './view-links';
@@ -16,29 +20,36 @@ const CcAgentsLivePage = () => {
   const range = useAnalyticsRange();
   const live = useLiveContactCentre(range.value);
   const personHref = usePersonHref();
+  /* The agents list is the company's; only the people in the viewer's reach are shown. */
+  const reach = useViewerReach();
+  const agentRows = useMemo(
+    () => (reach.all ? live.agentRows : reach.ready ? live.agentRows.filter((r: any) => reach.hasUser(r)) : []),
+    [live.agentRows, reach],
+  );
 
   return (
     <div className="ab-page lv-order">
       <div className="lv-slot cck-live2">
         <StatusNow
-          agentRows={live.agentRows}
+          agentRows={agentRows}
           queues={live.queues}
           usersOnlineStatus={live.usersOnlineStatus || []}
           activeQueueCalls={live.activeQueueCalls}
         />
         <FindPerson
-          agentRows={live.agentRows}
+          agentRows={agentRows}
           queues={live.queues}
           usersOnlineStatus={live.usersOnlineStatus || []}
           activeQueueCalls={live.activeQueueCalls}
         />
       </div>
+      <HeaderChipSlot.Provider value={<ScopeChip />}>
       <AgentsPage
-        agentRows={live.agentRows}
+        agentRows={agentRows}
         usersOnlineStatus={live.usersOnlineStatus || []}
         activeQueueCalls={live.activeQueueCalls}
         queues={live.queues}
-        isLoading={live.isAgentsLoading}
+        isLoading={live.isAgentsLoading || !reach.ready}
         dropdownVal={range.dropdownVal}
         setDropdownVal={range.setDropdownVal}
         onView={(key: string) => {
@@ -48,6 +59,7 @@ const CcAgentsLivePage = () => {
         hideBoards
         personHref={(r) => personHref({ uuid: r.uuid, extension: r.extension })}
       />
+      </HeaderChipSlot.Provider>
     </div>
   );
 };

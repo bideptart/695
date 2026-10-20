@@ -15,7 +15,7 @@ import { fmtN, hhmm } from '../kit/format';
 import { Kpis, type KpiProps } from '../kit/ui';
 import { SampleOf } from '../data/phone-data';
 import { smsDateFilter, smsDirection, smsFailed } from '../data/sms-figures';
-import { useLivePeople } from './live-sources';
+import { useScopedPeople } from '../reach';
 import './kpi.css';
 
 /* The KPI rows drawn above the Business Phone record screens (Call history,
@@ -292,14 +292,17 @@ const presenceOf = (status: unknown): 'available' | 'dnd' | 'busy' | 'other' => 
 
 /**
  * Who is on a call, free, on do-not-disturb or offline, over the people the
- * table below lists (the same user list, which the server scopes), from the
- * same presence and live-call feeds the table reads.
+ * table below lists (the same user list, cut to the viewer's reach), from the
+ * same presence and live-call feeds the table reads. Calls in progress are
+ * counted over those people only, unless the viewer sees the whole company.
  */
 export const LiveKpis = () => {
   const { usersOnlineStatus, liveCalls, eventLiveCallsData } = useSocketEvents();
-  const { data, isPending } = useLivePeople();
+  const { data, isPending, reach } = useScopedPeople();
   const v = useMemo(() => {
-    const calls = (getMonitoringLiveCalls(liveCalls, eventLiveCallsData) || []).filter(isActiveMonitoringCall);
+    const live = (getMonitoringLiveCalls(liveCalls, eventLiveCallsData) || []).filter(isActiveMonitoringCall);
+    const exts = (data?.rows || []).map((u: any) => String(u?.extension ?? u?.user_info?.extension ?? '').trim()).filter(Boolean);
+    const calls = reach.all ? live : live.filter((c: any) => exts.some((ext: string) => isMonitoringCallForMember(c, ext)));
     const presence = Array.isArray(usersOnlineStatus) ? usersOnlineStatus : [];
     const out = { onCall: 0, available: 0, dnd: 0, busy: 0, other: 0, offline: 0, calls: calls.length };
     (data?.rows || []).forEach((u: any) => {
@@ -311,7 +314,7 @@ export const LiveKpis = () => {
       else out[presenceOf(p?.status)] += 1;
     });
     return out;
-  }, [data, usersOnlineStatus, liveCalls, eventLiveCallsData]);
+  }, [data, usersOnlineStatus, liveCalls, eventLiveCallsData, reach.all]);
   const show = (n: number) => (isPending ? LOADING : fmtN(n));
   const capped = (data?.total || 0) > (data?.rows.length || 0);
   return (

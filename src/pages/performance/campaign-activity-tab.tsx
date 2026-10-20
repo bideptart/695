@@ -154,6 +154,14 @@ const CampaignActivityTab = ({
   }, [report, campaigns, liveBoards, tick]);
 
   const totals = useMemo(() => summariseCampaignRows(rows), [rows]);
+  /* The report's own overall figure: every campaign, abandoned over calls a
+     person answered (answered + abandoned). The tone still follows the paced
+     campaigns, the ones the cap applies to. */
+  const serverAbandonPct = useMemo(() => {
+    const t = (report as any)?.totals;
+    if (!t || !(Number(t.answeredLive) > 0) || !Number.isFinite(Number(t.abandonRatePercent))) return null;
+    return Number(t.abandonRatePercent);
+  }, [report]);
 
   const openMonitor = (row: CampaignPerfRow) =>
     navigate(
@@ -335,6 +343,18 @@ const CampaignActivityTab = ({
     },
   ];
 
+  /* 503: the server cannot cut the outbound report to this person's reach yet
+     (gateway v5 without the campaign kit). It never sends the company's
+     figures instead, and nothing is drawn from the campaign list alone. */
+  if (isError && Number((error as any)?.response?.status) === 503) {
+    return (
+      <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800" data-testid="campaign-report-unavailable">
+        {(error as any)?.response?.data?.error?.message || 'The outbound report for your reach is not available on this server yet.'} Campaign figures
+        appear here once the server can count them for the people you look after.
+      </div>
+    );
+  }
+
   return (
     <div className="flex w-full flex-col gap-3 px-[22px] py-4">
       <div className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-7">
@@ -351,8 +371,12 @@ const CampaignActivityTab = ({
         />
         <PerfStatCard
           label="Abandon rate"
-          value={pct(totals.abandonRatePct, 1)}
-          sub={`cap ${ABANDON_CAP_PERCENT}% · paced campaigns only`}
+          value={pct(serverAbandonPct ?? totals.abandonRatePct, 1)}
+          sub={
+            serverAbandonPct !== null
+              ? `all campaigns, abandoned ÷ (answered + abandoned) · paced campaigns ${pct(totals.abandonRatePct, 1)} against the ${ABANDON_CAP_PERCENT}% cap`
+              : `cap ${ABANDON_CAP_PERCENT}% · paced campaigns only`
+          }
           tone={
             totals.abandonRatePct !== null && totals.abandonRatePct > ABANDON_CAP_PERCENT
               ? 'danger'

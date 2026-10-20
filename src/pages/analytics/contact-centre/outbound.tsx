@@ -12,7 +12,8 @@ import { useExportRows } from '../kit/head-actions';
 import { StackBars } from '../kit/charts';
 import { fmtN } from '../kit/format';
 import { useAnalyticsRange } from '../kit/range';
-import { EmptyState, FilterBar, Kpis, PageHead, Panel, Pill, SkelBlock } from '../kit/ui';
+import { CompanyFiguresOnly, EmptyState, FilterBar, Kpis, PageHead, Panel, Pill, SkelBlock } from '../kit/ui';
+import { useViewerLevel } from '../reach';
 
 /* What the outbound campaigns achieved in the chosen range: how much they
    dialled, how much connected and whether any went over the abandon cap.
@@ -33,6 +34,9 @@ const dayLabel = (ymd: string) =>
 
 const CcOutboundPage = () => {
   const range = useAnalyticsRange('7d');
+  /* The compliance report is the whole company's; a viewer cut to their own calls does not see it. */
+  const viewer = useViewerLevel();
+  const hidden = !viewer.ready || viewer.level === 'own';
   const { from, to } = range.value;
   const timezone = range.value.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
@@ -41,13 +45,15 @@ const CcOutboundPage = () => {
     queryFn: () => campaignList({ page: 1, limit: 500, filters: [] }),
     select: (res: any) => res?.data?.data?.result?.rows || [],
     staleTime: 30 * 1000,
+    enabled: !hidden,
   });
 
-  const { data: report, isLoading, isError } = useQuery({
+  const { data: report, isLoading, isError, error } = useQuery({
     queryKey: ['performanceCampaignCompliance', from, to, timezone],
     queryFn: () => getCampaignComplianceReport({ from, to, timezone, abandonCapPercent: ABANDON_CAP_PERCENT }),
     select: (res: any) => res?.data?.data?.result || null,
     staleTime: 60 * 1000,
+    enabled: !hidden,
   });
 
   const byDay = useMemo(() => (report?.byDay || []) as ComplianceDayRow[], [report]);
@@ -75,7 +81,7 @@ const CcOutboundPage = () => {
   useExportRows(
     `campaign-performance-${String(from).slice(0, 10)}-to-${String(to).slice(0, 10)}`,
     ['campaign', 'mode', 'status', 'attempts', 'connected', 'connect_rate_percent', 'abandoned', 'abandon_rate_percent', 'abandon_cap_percent', 'over_cap', 'answering_machine', 'busy', 'no_answer', 'callbacks', 'talk_seconds'],
-    isLoading || isError ? null : rows.map((r: CampaignPerfRow) => [
+    hidden || isLoading || isError ? null : rows.map((r: CampaignPerfRow) => [
       r.name,
       DIAL_METHOD_LABEL[r.dialMethod] || r.dialMethod || '',
       r.status,
@@ -102,7 +108,16 @@ const CcOutboundPage = () => {
       />
       <FilterBar interval={false} />
 
-      {isError ? (
+      {!viewer.ready ? (
+        <SkelBlock />
+      ) : viewer.level === 'own' ? (
+        <CompanyFiguresOnly what="Campaign results" />
+      ) : isError && Number((error as any)?.response?.status) === 503 ? (
+        /* The server cannot cut this report to the viewer's reach yet; it never sends the company's figures instead. */
+        <EmptyState title="Campaign results for your reach are not available yet" icon="shield">
+          The server cannot count campaign calls for only the people you look after yet. They appear here once it can.
+        </EmptyState>
+      ) : isError ? (
         <EmptyState title="Could not load campaign results">Try again in a moment.</EmptyState>
       ) : isLoading ? (
         <SkelBlock />

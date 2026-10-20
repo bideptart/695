@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import { Ic } from '@/components/mcm/icons';
 import {
   DropdownMenu,
@@ -22,6 +22,9 @@ export const RANGES = [
 ];
 
 export const rangeWordOf = (dateType?: string) => RANGES.find((r) => r.value === dateType)?.word || 'in this range';
+
+/** A chip a host page puts beside the range (Analytics: whose figures these are). Nothing elsewhere. */
+export const HeaderChipSlot = createContext<ReactNode>(null);
 
 export const Zone = ({ children }: { children: ReactNode }) => (
   <div className="qp-zone">
@@ -48,6 +51,7 @@ const AnalyticsHeader = ({
   onBoards?: () => void;
 }) => {
   const current = RANGES.find((r) => r.value === dropdownVal?.date_type);
+  const chip = useContext(HeaderChipSlot);
   return (
     <header className="qp-head">
       <div className="qp-head-main">
@@ -60,6 +64,7 @@ const AnalyticsHeader = ({
         <p className="qp-hint">Hover any figure for what it means</p>
       </div>
       <div className="qp-head-actions">
+        {chip}
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger className="qp-range" aria-label="Date range">
             <Ic n="cal" size={14} />

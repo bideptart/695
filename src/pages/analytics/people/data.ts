@@ -1,6 +1,5 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { handleDate } from '@/components/custom/date-dropdown/constant';
 import { useAgentDuty } from '@/hooks/use-agent-duty';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
@@ -9,10 +8,10 @@ import { occupancyTotals, rtaRowOf, type RtaRow, type ScheduleRowLike, type Summ
 import { queueKeyOf } from '@/lib/queue-service-target';
 import { getUserList, callQueueList } from '@/services/api';
 import { callsListReport, callsUsersReport, resultOf, type RangeBody } from '@/services/api/analytics-api';
-import { useAnalyticsAccess } from '../access';
 import { useAnalyticsCapabilities } from '../capabilities';
 import { serverReportQuery } from '../speed';
-import { useLivePeople, usePhoneDepartments } from '../phone/live-sources';
+import { usePhoneDepartments } from '../phone/live-sources';
+import { todayBody, useScopedPeople, useViewerReach } from '../reach';
 import {
   extensionOf,
   groupNamesByKey,
@@ -29,8 +28,8 @@ import { useWfClock, useWfCodes, useWfSchedules, useWfSummary } from '../workfor
  * The reads behind People and a person's page. Every one is a request the
  * app already makes, under the same cache key, so People adds no poller:
  *
- *  - who: POST /api/user/list (the server cuts it to the viewer's scope;
- *    useLivePeople, shared with Calls & presence), departments for groups;
+ *  - who: POST /api/user/list, cut here to the viewer's reach (the server
+ *    answers the whole company; see ../reach.ts), departments for groups;
  *  - now: presence and the live-call board from the socket feed, the queue
  *    duty list (useAgentDuty, the header's own request and socket updates);
  *  - today: the agent-day summary for today (adherence, occupancy, handle
@@ -118,11 +117,7 @@ export const ahtOf = (rows: SummaryRowLike[]) => {
   return rows.reduce((s, r) => s + (Number(r.on_call_s) || 0) + (Number(r.wrapup_s) || 0), 0) / calls;
 };
 
-/** Today, as a sidebar link asks for it: the body the calls/users report is cached under. */
-export const todayBody = (): RangeBody => {
-  const v = handleDate('Today');
-  return { from: v.from, to: v.to, tz: v.timezone, interval: 'hour' };
-};
+export { todayBody };
 
 /** The calls/users report for a range (the same cache entry People & groups uses). */
 export const useCallsUsers = (body: RangeBody, enabled = true) => {
@@ -153,7 +148,7 @@ export const useActiveCalls = () => {
 
 /** Everyone in scope, now and today. */
 export const usePeopleFloor = ({ wfOn }: { wfOn: boolean }) => {
-  const roster = useLivePeople();
+  const roster = useScopedPeople();
   const departments = usePhoneDepartments();
   const { presence, calls } = useActiveCalls();
   const duty = useAgentDuty();
@@ -217,21 +212,22 @@ const LOOKUP_PAGE = 200;
 const LOOKUP_PAGES = 10;
 
 /**
- * The person's row from the viewer's scoped people list, or "out" when the
- * server did not list them. The first page is the one Calls & presence holds;
+ * The person's row from the viewer's people list cut to their reach
+ * (../reach.ts), or "out" when they are not in it. The first page is the one Calls & presence holds;
  * when the scope is longer than one page the rest is walked (at most ten
  * pages) before a person is said to be out of scope. An agent reaches only
  * themselves.
  */
 export const usePersonInScope = (uuid: string) => {
-  const { reach } = useAnalyticsAccess();
+  const reach = useViewerReach();
   const me = useMeUuid();
   const { user } = useUser() as any;
-  const roster = useLivePeople();
-  const own = reach === 'self';
+  const roster = useScopedPeople();
+  /* Only themselves: an agent, or anyone the server cuts to their own calls. */
+  const own = reach.level === 'own';
   const listed = (roster.data?.rows || []).find((u: any) => String(u?.uuid) === uuid) || null;
   const total = roster.data?.total || 0;
-  const capped = Boolean(roster.data && total > (roster.data.rows || []).length);
+  const capped = Boolean(reach.all && roster.data && total > (roster.data.rows || []).length);
   const lookup = useQuery({
     queryKey: ['analyticsPersonLookup', uuid],
     enabled: !own && Boolean(uuid) && Boolean(roster.data) && !listed && capped,
@@ -258,7 +254,7 @@ export const usePersonInScope = (uuid: string) => {
   }
   if (listed) return { state: 'in' as const, user: listed };
   if (roster.isPending || (capped && lookup.isPending)) return { state: 'loading' as const, user: null };
-  if (lookup.data) return { state: 'in' as const, user: lookup.data };
+  if (lookup.data && reach.hasUser(lookup.data)) return { state: 'in' as const, user: lookup.data };
   if (roster.isError) return { state: 'error' as const, user: null };
   return { state: 'out' as const, user: null };
 };

@@ -21,6 +21,10 @@ export const CAPABILITY_KEYS = [
   'calls-quality',
   'calls-cost',
   'calls-users',
+  /* Gateway v5 (apply-gateway-scope.sh): the people in the caller's reach, and deleted queues in the series. */
+  'people-reach',
+  'people-scope',
+  'queue-series-deleted',
   'calls-list',
   'meetings-report',
   'inbox-report',

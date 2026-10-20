@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { handleDate } from '@/components/custom/date-dropdown/constant';
 import { SocketEvents } from '@/context/socket-events-context';
 import { UsersDirectoryContext } from '@/context/users-directory-context';
+import { useViewerReach } from '../reach';
 import { callHandleSeconds, callTalkSeconds, isInboundCall, isMissedCall, useCallStats } from '@/hooks/use-call-stats';
 import { useLiveContactCentre } from '@/hooks/use-live-contact-centre';
 import { useQueueSeries } from '@/hooks/use-queue-series';
@@ -214,7 +215,8 @@ export const useDashData = (rangeKey: string, need: (id: string) => boolean) => 
     staleTime: 60 * 1000,
   });
 
-  /* Team presence: the switch's presence feed joined to the people list. */
+  /* Team presence: the switch's presence feed joined to the people list, cut to the viewer's reach. */
+  const viewer = useViewerReach();
   const directory = useContext(UsersDirectoryContext);
   const presenceOn = need('ph-presence');
   const { ensureUsersDirectory } = directory;
@@ -227,13 +229,13 @@ export const useDashData = (rangeKey: string, need: (id: string) => boolean) => 
     const byExt = new Map<string, any>();
     (usersOnlineStatus || []).forEach((u: any) => byExt.set(String(u?.userId ?? '').trim(), u));
     return (directory.users || [])
-      .filter((u: any) => String(u?.extension || '').trim())
+      .filter((u: any) => String(u?.extension || '').trim() && (viewer.all || (viewer.ready && viewer.hasUser(u))))
       .map((u: any) => {
         const p = byExt.get(String(u.extension).trim());
         const status = !p?.online ? 'Offline' : p?.onCall ? 'On Call' : normalizePresenceStatus(p?.status);
         return { name: `${u?.first_name || ''} ${u?.last_name || ''}`.trim() || u?.email || '', status };
       });
-  }, [presenceOn, usersOnlineStatus, directory.users]);
+  }, [presenceOn, usersOnlineStatus, directory.users, viewer]);
 
   /* ----- Contact centre ----- */
   const seriesOn = any('cc-sl', 'cc-abandon', 'cc-sl-trend', 'cc-offered', 'cc-asa', 'cc-calls', 'cc-queuesl');
@@ -251,16 +253,17 @@ export const useDashData = (rangeKey: string, need: (id: string) => boolean) => 
     () =>
       liveOn
         ? buildAgentRows({
-            agentRows: live.agentRows,
+            agentRows: viewer.all ? live.agentRows : viewer.ready ? live.agentRows.filter((r: any) => viewer.hasUser(r)) : [],
             queues: live.queues,
             usersOnlineStatus: live.usersOnlineStatus,
             activeQueueCalls: live.activeQueueCalls,
           })
         : [],
-    [liveOn, live.agentRows, live.queues, live.usersOnlineStatus, live.activeQueueCalls],
+    [liveOn, live.agentRows, live.queues, live.usersOnlineStatus, live.activeQueueCalls, viewer],
   );
 
-  const campaignsOn = need('cc-campaigns');
+  /* Campaign totals are the whole company's: not asked for a viewer cut to their own calls. */
+  const campaignsOn = need('cc-campaigns') && viewer.level !== 'own';
   const timezone = range.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   const { data: campaignRowsRaw = [] } = useQuery({
     queryKey: ['performanceCampaignActivityList'],

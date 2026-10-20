@@ -47,6 +47,8 @@ const asRole = (role: Role) =>
           email: 'ada@example.invalid',
           role,
           role_data: { name: role, permission: { plan_features: PLAN } },
+          /* A location admin's reach is their own office (users.site_uuid). */
+          ...(role === 'MANAGER' ? { site_uuid: 'site-1' } : {}),
         },
       };
 
@@ -146,8 +148,14 @@ const open = async (page: Page, role: Role, path: string) => {
     route.fulfill(json({
       status: true,
       message: 'Success',
-      data: { result: { rows: Object.entries(NAMES).map(([uuid, name], i) => ({ uuid, first_name: name.split(' ')[0], last_name: name.split(' ')[1], name, extension: String(1001 + i), role: 'AGENT', state: 'ACTIVE' })), total: 5, totalPages: 1, count: 5 } },
+      data: { result: { rows: Object.entries(NAMES).map(([uuid, name], i) => ({ uuid, first_name: name.split(' ')[0], last_name: name.split(' ')[1], name, extension: String(1001 + i), role: 'AGENT', state: 'ACTIVE', site_uuid: 'site-1' })), total: 5, totalPages: 1, count: 5 } },
     })),
+  );
+  /* The group a group admin runs (its manager), with everyone the schedules name in it:
+     the people list is not cut by the server, so the page cuts it to this reach. */
+  const members = Object.keys(NAMES).map((uuid, i) => ({ label: NAMES[uuid], value: String(1001 + i), user_uuid: uuid }));
+  await page.route(/\/api\/tenant\/department\/role-based-list/, (route) =>
+    route.fulfill(json({ status: true, message: 'Success', data: { result: [{ uuid: 'dep-1', name: 'Team', manager: JSON.stringify({ user_uuid: ME_UUID, value: '1001' }), members: JSON.stringify(members) }] } })),
   );
   await page.route('**/api/site/list', (route) =>
     route.fulfill(json({ status: true, message: 'Success', data: { result: { rows: [{ uuid: 'site-1', name: 'Head office', is_main: true, timezone: 'UTC' }], total: 1 } } })),

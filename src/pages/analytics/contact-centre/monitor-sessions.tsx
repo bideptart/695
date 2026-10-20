@@ -5,7 +5,7 @@ import { monitorActionLabel, sessionSeconds, useMonitorSessions } from '../data/
 import { fmtN, mmss } from '../kit/format';
 import { useExportRows } from '../kit/head-actions';
 import { Kpis, Panel, Pill, SkelBlock } from '../kit/ui';
-import { useLivePeople } from '../phone/live-sources';
+import { useScopedPeople } from '../reach';
 import { nameOf } from '../phone/presence-model';
 import { useMyRequests } from './monitor-actions';
 import { NeedsBackend } from './monitor-ended';
@@ -40,7 +40,7 @@ const ServerSessions = () => {
     return { from: v.from, to: v.to, tz: v.timezone };
   }, [win]);
   const s = useMonitorSessions(body);
-  const roster = useLivePeople();
+  const roster = useScopedPeople();
   const names = useMemo(() => {
     const map = new Map<string, string>();
     ((roster.data?.rows || []) as any[]).forEach((u) => u?.uuid && map.set(String(u.uuid), nameOf(u)));

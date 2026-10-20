@@ -37,6 +37,10 @@ export const callsQualityReport = (body: RangeBody) => quietPost('/api/tenant/re
 export const callsCostReport = (body: RangeBody) => quietPost('/api/tenant/report/calls/cost', body);
 export const callsUsersReport = (body: RangeBody) => quietPost('/api/tenant/report/calls/users', body);
 
+/** The people in the caller's reach, as the server resolves it (gateway v5, capability `people-reach`):
+    { scope: company|location|group|own, role, total, rows: [{ uuid, first_name, last_name, extension, site_uuid }] }. */
+export const peopleInReach = () => quietPost('/api/analytics/people/reach', {});
+
 /** One page of the exact call list (server/analytics-kits/CONTRACT-calls-list.md): the same calls the
     summary counts, internal included, searched, sorted and paged on the server. */
 export interface CallsListBody extends RangeBody {

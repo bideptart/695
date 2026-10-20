@@ -18,8 +18,8 @@ import {
   type SummaryRowLike,
 } from '@/lib/workforce-analytics';
 import { listSchedules } from '@/services/api';
-import { useAnalyticsAccess } from '../access';
 import { useAnalyticsTargets } from '../data/targets';
+import { useViewerReach, type ViewerReach } from '../reach';
 
 /**
  * The reads every Workforce page shares. Each one is a request the product
@@ -34,7 +34,18 @@ import { useAnalyticsTargets } from '../data/targets';
  *  - activity codes from company settings `break_reasons`.
  *
  * Days are counted in the company's zone (the zone schedules are written in).
+ *
+ * Every per-person row is cut to the viewer's reach (../reach.ts) before a
+ * page sees it: these services answer more people than a group or office
+ * manager may see.
  */
+
+/** 403: the server (gateway v5) refused people outside the caller's reach. Read as "nothing for you", not a failure. */
+const refusedOf = (error: unknown) => Number((error as any)?.response?.status) === 403;
+
+/** Rows of people inside the reach; none until the reach is known. */
+const inReach = <T extends { user_uuid?: unknown }>(rows: T[], reach: ViewerReach): T[] =>
+  reach.all ? rows : reach.ready ? rows.filter((r) => reach.has(r?.user_uuid)) : [];
 
 const unwrap = (reply: any) => reply?.data?.data ?? reply?.data ?? reply;
 
@@ -102,8 +113,9 @@ export const useWfNames = (enabled = true) => {
 };
 
 /** Schedules for a span of days. Same key as the schedule editor, so they share one answer. */
-export const useWfSchedules = (from: string, to: string, opts: { enabled?: boolean; refetchMs?: number } = {}) =>
-  useQuery({
+export const useWfSchedules = (from: string, to: string, opts: { enabled?: boolean; refetchMs?: number } = {}) => {
+  const reach = useViewerReach();
+  const q = useQuery({
     queryKey: ['workforce', 'schedules', { date_from: from, date_to: to }],
     queryFn: async () => unwrap(await listSchedules({ date_from: from, date_to: to })),
     enabled: opts.enabled !== false && Boolean(from && to),
@@ -111,19 +123,37 @@ export const useWfSchedules = (from: string, to: string, opts: { enabled?: boole
     refetchInterval: opts.refetchMs,
     select: (d: any) => (Array.isArray(d?.rows) ? d.rows : []) as ScheduleRowLike[],
   });
+  const refused = q.isError && refusedOf(q.error);
+  const data = useMemo(() => (refused ? [] : q.data ? inReach(q.data, reach) : q.data), [q.data, reach, refused]);
+  return {
+    data,
+    isPending: !refused && (q.isPending || (!reach.all && !reach.ready)),
+    isError: q.isError && !refused,
+    refused,
+    fetchStatus: q.fetchStatus,
+    refetch: q.refetch,
+  };
+};
 
 /** The agent-day summary over a span, asked the way the adherence report asks it. */
 export const useWfSummary = (from: string, to: string, tz: string, opts: { enabled?: boolean; refetchMs?: number } = {}) => {
   const codes = useWfCodes();
   const params = useMemo(() => ({ ...adherenceRequest(from, to, codes.reasons), timezone: tz }), [from, to, codes.reasons, tz]);
-  return useAgentDay('summary', params, { enabled: opts.enabled !== false && codes.ready && Boolean(tz), refetchInterval: opts.refetchMs });
+  const day = useAgentDay('summary', params, { enabled: opts.enabled !== false && codes.ready && Boolean(tz), refetchInterval: opts.refetchMs });
+  const reach = useViewerReach();
+  const refused = day.isError && refusedOf(day.error);
+  const rows = useMemo(() => (refused ? [] : inReach(day.rows, reach)), [day.rows, reach, refused]);
+  return { ...day, rows, refused, isError: day.isError && !refused, isPending: !refused && (day.isPending || (!reach.all && !reach.ready)) };
 };
 
 /** Every break in a span, each with its reason's allowance. */
 export const useWfBreaks = (from: string, to: string, tz: string, opts: { enabled?: boolean } = {}) => {
   const codes = useWfCodes();
   const day = useAgentDay('breaks', { date_from: from, date_to: to, timezone: tz, allowances: codes.allowances }, { enabled: opts.enabled !== false && codes.ready && Boolean(tz) });
-  return { ...day, rows: day.rows as BreakRowLike[] };
+  const reach = useViewerReach();
+  const refused = day.isError && refusedOf(day.error);
+  const rows = useMemo(() => (refused ? [] : inReach(day.rows as BreakRowLike[], reach)), [day.rows, reach, refused]);
+  return { ...day, rows, refused, isError: day.isError && !refused, isPending: !refused && (day.isPending || (!reach.all && !reach.ready)) };
 };
 
 /** user|date → schedule row, and whether a summary row is a time-off day. */
@@ -153,7 +183,7 @@ export type LiveRow = RtaRow & {
  */
 export const useWfLive = (opts: { enabled?: boolean } = {}) => {
   const enabled = opts.enabled !== false;
-  const { reach } = useAnalyticsAccess();
+  const viewer = useViewerReach();
   const clock = useWfClock();
   const codes = useWfCodes();
   const nameOf = useWfNames(enabled);
@@ -169,14 +199,14 @@ export const useWfLive = (opts: { enabled?: boolean } = {}) => {
     const sum = new Map<string, SummaryRowLike>();
     (summary.rows as SummaryRowLike[]).forEach((r) => sum.set(String(r.user_uuid), r));
     const people = new Set<string>();
-    if (reach === 'self') {
+    if (viewer.level === 'own') {
       if (duty.myUuid) people.add(duty.myUuid);
     } else {
       sched.forEach((_, k) => people.add(k));
       sum.forEach((_, k) => people.add(k));
-      /* Everyone on the company's queues; for an office or group manager only
-         the people the server returned schedules or figures for. */
-      if (reach === 'company') Object.keys(duty.byUser || {}).forEach((k) => people.add(k));
+      /* Everyone on the company's queues the viewer can see; schedules and
+         figures above are already cut to the reach. */
+      Object.keys(duty.byUser || {}).forEach((k) => viewer.has(k) && people.add(k));
     }
     const presenceByExt = new Map<string, any>();
     (usersOnlineStatus || []).forEach((u: any) => presenceByExt.set(String(u?.userId ?? '').trim(), u));
@@ -196,7 +226,7 @@ export const useWfLive = (opts: { enabled?: boolean } = {}) => {
         outMin: outMinutes(row, clock.nowMs),
       };
     }).sort((a, b) => a.name.localeCompare(b.name));
-  }, [schedules.data, summary.rows, duty.byUser, duty.myUuid, reach, codes.categories, clock, nameOf, usersOnlineStatus]);
+  }, [schedules.data, summary.rows, duty.byUser, duty.myUuid, viewer, codes.categories, clock, nameOf, usersOnlineStatus]);
 
   const scheduled = rows.filter((r) => r.judged);
   const out = scheduled.filter((r) => !r.ok).sort((a, b) => b.outMin - a.outMin);

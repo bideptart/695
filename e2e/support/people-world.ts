@@ -21,7 +21,8 @@ export const PLAN = {
   chat: { IS_SHOW: true, action: { view: true } },
 };
 
-export type Role = 'ADMIN' | 'MANAGER' | 'AGENT';
+export type Role = 'ADMIN' | 'MANAGER' | 'SUB-ADMIN' | 'AGENT';
+/* A location admin sits at London (users.site_uuid): with nothing stored, that office is their reach. */
 const asRole = (role: Role) =>
   role === 'ADMIN'
     ? {}
@@ -34,6 +35,7 @@ const asRole = (role: Role) =>
           email: 'ada@example.invalid',
           role,
           role_data: { name: role, permission: { plan_features: PLAN } },
+          ...(role === 'MANAGER' ? { site_uuid: 'site-London' } : {}),
         },
       };
 
@@ -176,6 +178,8 @@ export interface OpenOptions {
   acks?: Record<string, unknown>;
   /** More routes, installed after the defaults (so they win). */
   extra?: (page: Page, w: ReturnType<typeof world>) => Promise<void>;
+  /** The level report/calls/users says it cut the answer to (`result.scope.level`); left out, it says nothing. */
+  usersScope?: 'company' | 'location' | 'group' | 'own';
 }
 
 export const open = async (page: Page, role: Role, path: string, o: OpenOptions = {}) => {
@@ -184,7 +188,7 @@ export const open = async (page: Page, role: Role, path: string, o: OpenOptions 
   const roster = o.roster || (role === 'AGENT' ? EVERYONE.filter((p) => p.uuid === ME_UUID) : EVERYONE);
   const inScope = new Set(roster.map((p) => p.uuid));
   const mine = <T extends { user_uuid: string }>(list: T[]) => list.filter((r) => inScope.has(r.user_uuid));
-  await mockApi(page, { planFeatures: PLAN, myRecord: asRole(role), socket: { acks: o.acks || {} } });
+  const recorder = await mockApi(page, { planFeatures: PLAN, myRecord: asRole(role), socket: { acks: o.acks || {} } });
   await page.route(/\/api\/analytics\/capabilities/, (route) =>
     route.fulfill(ok({ 'calls-users': true, 'calls-list': true, 'calls-summary': true, 'meetings-report': true, 'queue-series': true, ...(o.caps || {}) })),
   );
@@ -213,7 +217,8 @@ export const open = async (page: Page, role: Role, path: string, o: OpenOptions 
   await page.route('**/api/call-queue/workforce/timeoff/list', (route) => route.fulfill(json({ success: true, data: { rows: mine(w.timeOff) } })));
   await page.route(/\/api\/tenant\/report\/calls\/users/, (route) => {
     seen.users.push(route.request().postDataJSON() || {});
-    return route.fulfill(ok({ rows: mine(w.usersRows) }));
+    const rows = o.usersScope === 'own' ? w.usersRows.filter((r) => r.user_uuid === ME_UUID) : mine(w.usersRows);
+    return route.fulfill(ok({ rows, ...(o.usersScope ? { scope: { level: o.usersScope, role } } : {}) }));
   });
   await page.route(/\/api\/tenant\/report\/calls\/list/, (route) => {
     const b = route.request().postDataJSON() || {};
@@ -288,7 +293,7 @@ export const open = async (page: Page, role: Role, path: string, o: OpenOptions 
       ],
     },
   });
-  return { w, seen };
+  return { w, seen, recorder };
 };
 
 export const shot = async (page: Page, name: string) => {
