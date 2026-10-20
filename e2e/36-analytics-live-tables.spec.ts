@@ -287,14 +287,14 @@ test('Monitoring: no calls is one clear empty state; a queue lists its members w
   await fits(page);
   await shot(page, 'live36-monitoring-empty');
 
-  /* Queues: the queue is quiet, said once; members show their presence. */
-  await page.getByRole('tab', { name: 'Queues' }).click();
+  /* By queue: the queue is quiet, said once; members show their presence. */
+  await page.getByRole('tab', { name: 'By queue' }).click();
   await expect(page.getByTestId('monitoring-idle')).toContainText('No calls in progress');
-  const grace = page.locator('tr', { hasText: 'Grace Hopper' });
-  const kath = page.locator('tr', { hasText: 'Katherine Johnson' });
+  const grace = page.getByTestId('mon-members').locator('tr', { hasText: 'Grace Hopper' });
+  const kath = page.getByTestId('mon-members').locator('tr', { hasText: 'Katherine Johnson' });
   /* Grace is on a call outside this queue (presence onCall); Katherine is on DND. */
   await expect(grace).toContainText('On another call');
-  await expect(kath).toContainText('Do Not Disturb');
+  await expect(kath).toContainText('Do not disturb');
   await expect(page.locator('.ab-page')).not.toContainText('---');
   await expect(page.locator('.ab-page')).not.toContainText('00:00');
   await fits(page);
@@ -303,7 +303,7 @@ test('Monitoring: no calls is one clear empty state; a queue lists its members w
   /* A call in the queue brings the call columns back. */
   live(page, [{ ...GRACE_CALL, forward_type: 'QUEUE', queue_uuid: 'q-1' }]);
   await expect(page.getByTestId('monitoring-idle')).toHaveCount(0);
-  await expect(grace).toContainText('Connected');
+  await expect(grace).toContainText('On a call');
   await expect(grace).toContainText('Priya Sharma');
 });
 
@@ -312,6 +312,6 @@ test('Monitoring: one call in progress shows its row, with listen offered once a
   live(page, [GRACE_CALL, { call_uuid: 'c-2', status: 'ringing', direction: 'outbound', called_number: '+447700900555', agent_extension: '1003', start_time: NOW - 5_000 }]);
   const rowsNow = page.locator('table tbody tr');
   await expect(rowsNow).toHaveCount(2);
-  await expect(page.locator('tr', { hasText: '+447700900555' })).toContainText('When answered');
+  await expect(page.locator('tr', { hasText: '+447700900555' })).toContainText('Offered once the call is answered');
   await expect(page.locator('.ab-page')).not.toContainText('---');
 });

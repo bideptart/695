@@ -448,16 +448,22 @@ const CallQueueMonitoring = ({ queueType }: { queueType: string }) => {
                 </CustomTooltip>
               </span>
             )}
-            <span className="cursor-pointer" onClick={() => monitorCall('*89', callId)}>
-              <CustomTooltip text="Whisper">
-                <CallIntersection />
-              </CustomTooltip>
-            </span>
-            <span className="cursor-pointer" onClick={() => terminateCallSession(callInfo)}>
-              <CustomTooltip text="Whisper">
-                <ImPhoneHangUp />
-              </CustomTooltip>
-            </span>
+            {/* Intercept and hang up follow the plan like the other moves,
+                and their tooltips name them (both used to read "Whisper"). */}
+            {monitoringAccessActions?.intercept && (
+              <span className="cursor-pointer" onClick={() => monitorCall('*89', callId)}>
+                <CustomTooltip text="Intercept">
+                  <CallIntersection />
+                </CustomTooltip>
+              </span>
+            )}
+            {monitoringAccessActions?.hangup && (
+              <span className="cursor-pointer" onClick={() => terminateCallSession(callInfo)}>
+                <CustomTooltip text="Hang up">
+                  <ImPhoneHangUp />
+                </CustomTooltip>
+              </span>
+            )}
             {/* {monitoringAccessActions?.hangup && <span className="cursor-pointer" onClick={() => _terminate(presenceData['Call-ID'])}>
               <CustomTooltip text="Hangup">
                 <ImPhoneHangUp className="w-5 h-5" />
