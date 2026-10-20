@@ -102,6 +102,12 @@ const realName = (value: unknown) => {
   return t && !PLACEHOLDERS.has(t.toLowerCase()) ? t : '';
 };
 const squash = (value: unknown) => text(value).toLowerCase();
+/* The switch names a member with no caller-ID name by their number
+   ('1000', '919004583988'): that is not a name. */
+const switchNameOf = (value: unknown) => {
+  const t = realName(value);
+  return /^\+?[\d\s().-]+$/.test(t) ? '' : t;
+};
 
 /** The user part of a dial target, without sip:, @domain or a leading +. */
 const identifier = (value: unknown): string => {
@@ -199,11 +205,38 @@ export const conferenceRoster = (members: RosterMember[], ctx: RosterContext): R
     const raw = memberNumber(m);
     const ext = isExtensionNumber(raw) ? identifier(raw) : '';
     const dirName = ext && !mine.has(ext) ? realName(ctx.directoryName(ext)) : '';
-    const switchName = realName(m.name) || realName(m.username);
+    const switchName = switchNameOf(m.name) || switchNameOf(m.username);
     const callIsOutside = Boolean(call && isOutsideNumber(call.number));
     const colleague =
       Boolean(dirName) && !callIsOutside && (!switchName || squash(switchName) === squash(dirName));
     return { key, member: m, role: colleague ? 'Colleague' : 'Customer', call };
+  });
+
+  /* Two members on one extension of ours (20 Oct 2026 12:49 UTC: the
+     colleague on ext 1000 and an on-net caller from another company whose
+     own ext is also 1000, both sent as '1000'): only one can be the
+     colleague. The one our own call to that extension holds by leg id, else
+     the first to join; the other is a customer. */
+  const byExt = new Map<string, Draft[]>();
+  drafts.forEach((d) => {
+    if (d.role !== 'Colleague') return;
+    const ext = identifier(memberNumber(d.member));
+    byExt.set(ext, [...(byExt.get(ext) || []), d]);
+  });
+  byExt.forEach((group, ext) => {
+    if (group.length < 2) return;
+    const joinedAt = (d: Draft) => Number(d.member.joined ?? d.member.joined_at ?? d.member.joinedAt ?? Infinity) || Infinity;
+    const keep =
+      group.find((d) => d.call && identifier(d.call.number) === ext) ||
+      [...group].sort((x, y) => joinedAt(x) - joinedAt(y))[0];
+    group.forEach((d) => {
+      if (d === keep) return;
+      d.role = 'Customer';
+      if (d.call) {
+        used.delete(d.call.id);
+        d.call = null;
+      }
+    });
   });
 
   /* A customer the leg ids and numbers could not place, with exactly one of

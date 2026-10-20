@@ -158,3 +158,29 @@ test('an ended call is matched by its leg id first; with two loose customers no 
   assert.equal(two[1].number, '');
   assert.equal(two[2].number, '');
 });
+
+/* 20 Oct 2026 12:49 UTC, agent Neel (ext 8706): his colleague on ext 1000
+   and an on-net caller from another company also on ext 1000, both sent by
+   the switch as name '1000'. The colleague is the one Neel's live call
+   holds; the other is the customer whose pre-merge call is now in wrap-up. */
+test('two members on one ext: the one our call holds is the colleague, the other the customer', () => {
+  const NEEL = { uniqueId: 'n', name: 'Neel Sahani', number: '8706', is_owner: true, joined: 1 };
+  const HAMZA = { uniqueId: 'h', name: '1000', number: '1000', is_owner: false, joined: 2 };
+  const USA = { uniqueId: 'u', name: '1000', number: '1000', is_owner: false, joined: 3 };
+  const rows = conferenceRoster([USA, NEEL, HAMZA], {
+    myIdentifiers: ['8706'],
+    myName: 'Neel Sahani',
+    directoryName: (ext: string) => directory[ext] || '',
+    phoneBook: [{ name: 'USA Number', phones: ['+12135103420'] }],
+    calls: [{ id: 'callA', legIds: ['h'], number: '1000' }],
+    recentCalls: [{ id: 'callB', legIds: ['x'], number: '+12135103420' }],
+  });
+  const byId = Object.fromEntries(rows.map((r) => [r.key, r]));
+  assert.equal(byId.n.role, 'You');
+  assert.equal(byId.h.role, 'Colleague');
+  assert.equal(byId.h.fallbackName, 'hamza user');
+  assert.equal(byId.h.number, '1000');
+  assert.equal(byId.u.role, 'Customer');
+  assert.equal(byId.u.number, '+12135103420');
+  assert.equal(byId.u.fallbackName, 'USA Number');
+});

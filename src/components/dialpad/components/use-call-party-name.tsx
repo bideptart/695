@@ -1,5 +1,7 @@
 import type { DialpadSession } from '@/context/dialpad-context';
 import { useUser } from '@/hooks/use-user';
+import { useUsersDirectory } from '@/hooks/use-users-directory';
+import { getUserDisplayName, getUserExtension } from '@/lib/extension-utility';
 import { firstCallerName, ownNameOf } from '@/lib/call-party-name';
 import { inboundCampaignCallOfSession, isInboundLeadCall } from '@/lib/inbound-campaign-call';
 import { campaignLeadOfSession } from '../campaign-lead-identity';
@@ -27,7 +29,20 @@ export const useCallPartyName = (session: DialpadSession | null | undefined, fal
   const lead = campaignLeadOfSession(session);
   const { lead: record } = useCampaignLeadContact(isLead ? inbound.leadRowId || lead.leadId || null : null);
   const myName = ownNameOf(user);
-  if (!isLead) return firstCallerName([fallback], myName);
+  const { users } = useUsersDirectory();
+  if (!isLead) {
+    const named = firstCallerName([fallback], myName);
+    if (named || inbound.inbound) return named;
+    /* A call with a colleague on their extension: the directory names them
+       (owner, 20 Oct 2026: a call with hamza user on ext 1000 read
+       "Unknown caller 1000"). Only a bare internal extension, never an
+       inbound-campaign caller. */
+    const ext = String(session?.remoteNumber || '').trim();
+    if (!/^\d{1,6}$/.test(ext)) return '';
+    const colleague = (users || []).find((u: any) => String(getUserExtension(u) || '') === ext);
+    const name = colleague ? String(getUserDisplayName(colleague) || '') : '';
+    return firstCallerName([name === 'Unknown User' ? '' : name], myName);
+  }
   return firstCallerName([record?.contactName, inbound.leadName, lead.name, fallback], myName);
 };
 
