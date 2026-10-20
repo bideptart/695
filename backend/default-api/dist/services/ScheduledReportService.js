@@ -72,6 +72,9 @@ const liveDeps = () => ({
     storeCsv,
     sendEmail: (mail) => (0, emailHelper_1.sendEmail)(mail),
     fileSuffix: () => (0, uuid_1.v4)().slice(0, 8),
+    /*MCM_GATEWAY_ANALYTICS_V4 the person filter and the webhook check (services/analytics/ScheduleExtras.js) */
+    peopleOf: (companyUuid, uuids) => require("./analytics/ScheduleExtras").peopleOf(companyUuid, uuids),
+    webhookAllowed: (url) => require("./analytics/ScheduleExtras").webhookAllowed(url),
 });
 exports.liveDeps = liveDeps;
 const runDueScheduledReports = () => __awaiter(void 0, void 0, void 0, function* () {

@@ -6,6 +6,7 @@ import { useAnalyticsAccess } from '../access';
 import { useAnalyticsCapabilities } from '../capabilities';
 import { FilterBar, PageHead, TabBar } from '../kit/ui';
 import { useAnalyticsRange, useTab } from '../kit/range';
+import { TopicsReport } from './quality-topics';
 
 const SCORECARDS = [
   { id: 'ai-sentiment-csat', label: 'Sentiment and predicted CSAT' },
@@ -58,7 +59,12 @@ const CcQualityPage = () => {
       {active === 'scorecard' ? (
         <AiQualityReport selectedRange={range.value} reportId={scorecard} />
       ) : null}
-      {active === 'topics' ? <SpeechTextTab /> : null}
+      {active === 'topics' ? (
+        <>
+          <TopicsReport />
+          <SpeechTextTab />
+        </>
+      ) : null}
       {active === 'scripts' ? <ScriptAnswersReportScreen selectedRange={range.value} /> : null}
     </div>
   );

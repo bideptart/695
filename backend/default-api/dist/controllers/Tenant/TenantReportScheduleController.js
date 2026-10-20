@@ -34,6 +34,7 @@ const BaseController_1 = __importDefault(require("../BaseController"));
 const TenantApiService_1 = require("../../services/TenantApiService");
 const WorkdayPermissionGuard_1 = require("../../middlewares/WorkdayPermissionGuard");
 const ScheduledReportService_1 = require("../../services/ScheduledReportService");
+/*MCM_GATEWAY_ANALYTICS_V4*/ const ScheduleExtras_1 = require("../../services/analytics/ScheduleExtras");
 const BASE = "report/schedules";
 /* THE AGENT-DAY REPORTS ("agent-day", "agent-breaks") carry other people's
    days. Scheduling one to be mailed is `reports.agents.schedule` (the owner
@@ -186,6 +187,10 @@ class TenantReportScheduleController extends BaseController_1.default {
             const refused = yield refuseAgentSchedule(req, body.report_type);
             if (refused)
                 return res.status(refused.status).json(refused.body);
+            /*MCM_GATEWAY_ANALYTICS_V4 person filter + webhook (services/analytics/ScheduleExtras.js) */
+            const extraRefusal = yield (0, ScheduleExtras_1.checkScheduleExtras)(req, body);
+            if (extraRefusal)
+                return res.status(extraRefusal.status).json({ message: extraRefusal.message });
             return passThrough(req, res, "create", body);
         });
     }
@@ -205,6 +210,10 @@ class TenantReportScheduleController extends BaseController_1.default {
                 (yield refuseAgentSchedule(req, yield storedReportType(req, body.uuid)));
             if (refused)
                 return res.status(refused.status).json(refused.body);
+            /*MCM_GATEWAY_ANALYTICS_V4 person filter + webhook; a save that does not mention webhook_url keeps it */
+            const extraRefusal = yield (0, ScheduleExtras_1.checkScheduleExtras)(req, body);
+            if (extraRefusal)
+                return res.status(extraRefusal.status).json({ message: extraRefusal.message });
             return passThrough(req, res, "update", body);
         });
     }

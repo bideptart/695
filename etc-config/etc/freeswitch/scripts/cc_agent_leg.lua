@@ -23,7 +23,7 @@
 
 local M = {}
 
-M.VERSION = "2026-09-10"
+M.VERSION = "2026-10-19-browser-legs-v2" -- MCM_BROWSER_LEGS_V2
 
 local function trim(s)
   return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", ""))
@@ -65,6 +65,7 @@ function M.is_direct_contact(value)
   return s:find("^sips?:") ~= nil and s:find("alias=", 1, true) ~= nil
 end
 
+-- MCM_BROWSER_LEGS_V2 BEGIN browser-legs (19 Oct 2026)
 -- Which legs to dial for one browser/app login.
 --   login      "1000_web" (or "1000_mobile")
 --   realm      "1787400463485.mycountrymobile.com"
@@ -73,47 +74,70 @@ end
 -- Returns legs (list of "sofia/..." strings; empty means "keep the bare
 -- user/ leg") and a word for the log: targeted | direct | fanout |
 -- fanout-missed | unregistered | lookup-failed.
+--
+-- Rows are told apart by their FULL contact, alias included. One browser
+-- token reconnecting (tab handed over, page reloaded) leaves two rows with the
+-- same user@host and different ;alias=<ip>~<port>~6 until the old one expires,
+-- and the old one is dead. Which of the two is alive cannot be known here, so
+-- both are returned: the bridge is simultaneous, the dead leg fails at once
+-- (NUMBER_CHANGED) and the live one rings. Only an identical string is dropped.
+local function distinct_rows(rows)
+  local seen, out = {}, {}
+  for _, url in ipairs(rows) do
+    if not seen[url] then
+      seen[url] = true
+      out[#out + 1] = url
+    end
+  end
+  return out
+end
+
 function M.browser_legs(login, realm, api_exec, ring_contact)
   login, realm = trim(login), trim(realm)
   if login == "" or realm == "" then
     return {}, "lookup-failed"
   end
   local wanted = trim(ring_contact)
+  -- A stored contact that carries an alias is a snapshot: the alias is the
+  -- websocket connection that was open when the tab joined. Ask the switch
+  -- first, dial the stored copy only when the switch has nothing to say.
+  local direct = nil
   if wanted ~= "" and M.is_direct_contact(wanted) then
-    if not wanted:find("^sofia/") then
-      wanted = "sofia/internal/" .. wanted
+    direct = wanted
+    if not direct:find("^sofia/") then
+      direct = "sofia/internal/" .. direct
     end
-    return { wanted }, "direct"
   end
   local ok, raw = pcall(api_exec, "sofia_contact */" .. login .. "@" .. realm)
   if not ok or type(raw) ~= "string" then
+    if direct then
+      return { direct }, "direct"
+    end
     return {}, "lookup-failed"
   end
-  local rows = M.split_contacts(raw)
+  local rows = distinct_rows(M.split_contacts(raw))
   if #rows == 0 then
-    return {}, "unregistered"
-  end
-  -- One leg per tab. Two rows with the same identity are the same tab (a
-  -- reconnect the switch has not expired yet); the first is kept.
-  local seen, unique = {}, {}
-  for _, url in ipairs(rows) do
-    local id = M.identity(url) or url
-    if not seen[id] then
-      seen[id] = true
-      unique[#unique + 1] = url
+    if direct then
+      return { direct }, "direct"
     end
+    return {}, "unregistered"
   end
   local want = M.identity(wanted)
   if want then
-    for _, url in ipairs(unique) do
+    local hits = {}
+    for _, url in ipairs(rows) do
       if M.identity(url) == want then
-        return { url }, "targeted"
+        hits[#hits + 1] = url
       end
     end
-    return unique, "fanout-missed"
+    if #hits > 0 then
+      return hits, "targeted"
+    end
+    return rows, "fanout-missed"
   end
-  return unique, "fanout"
+  return rows, "fanout"
 end
+-- MCM_BROWSER_LEGS_V2 END browser-legs
 
 -- A leg that reaches a browser: the bare login form, or an expanded contact.
 -- The queue script uses this to keep the browser header block (no G.711

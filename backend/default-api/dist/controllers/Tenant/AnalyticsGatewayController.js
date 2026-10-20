@@ -48,6 +48,19 @@
  *       handler; those handlers read no role themselves. Guest / AI-bot tokens
  *       (signed claims, no user row) are left as they are.
  *
+ *   MCM_GATEWAY_ANALYTICS_V4 (20 Oct 2026, CONTRACT-backend-gaps.md 1-6)
+ *       POST /api/tenant/report/calls/rings          forwarded like calls/* (tenant-api v4)
+ *       POST /api/tenant/coaching/notes/{list,create,update,delete}
+ *                                                    forwarded to tenant-api coaching/notes/* with the
+ *                                                    resolved system role (tenant-api decides who may)
+ *       POST /api/tenant/report/sms/by-person        answered here (services/analytics/SmsByPerson.js)
+ *       POST /api/campaign/call-script/answers-report
+ *                                                    campaign-api call-script/answers, with the RESOLVED
+ *                                                    system role in X-User-role (campaign-api reads its
+ *                                                    reach from that header; the older /call-script/answers
+ *                                                    route sends the free-text users.role)
+ *       Scheduled reports: filters.user_uuids and webhook_url (services/analytics/ScheduleExtras.js).
+ *
  *   GET /api/analytics/capabilities
  *       Which optional reports this server has, as { key: boolean }. The
  *       gateway's own (queue-series, once the database can convert time
@@ -83,6 +96,8 @@ const User_1 = __importDefault(require("../../models/User"));
 const Role_1 = __importDefault(require("../../models/Role"));
 const CustomRole_1 = __importDefault(require("../../models/CustomRole"));
 const sequelize_1 = require("sequelize");
+const SmsByPerson_1 = require("../../services/analytics/SmsByPerson"); /*MCM_GATEWAY_ANALYTICS_V4*/
+const CampaignApiService_1 = require("../../services/CampaignApiService"); /*MCM_GATEWAY_ANALYTICS_V4*/
 /** The new tenant-api call reports: gateway path segment -> tenant-api endpoint. */
 exports.CALL_REPORTS = {
     "summary": "report/calls/summary",
@@ -92,9 +107,14 @@ exports.CALL_REPORTS = {
     "cost": "report/calls/cost",
     "users": "report/calls/users",
     "list": "report/calls/list", /*MCM_GATEWAY_ANALYTICS_V2*/
+    "rings": "report/calls/rings", /*MCM_GATEWAY_ANALYTICS_V4*/
 };
+/*MCM_GATEWAY_ANALYTICS_V4 coaching notes: gateway path segment -> tenant-api endpoint. */
+exports.COACHING_NOTES = { list: "coaching/notes/list", create: "coaching/notes/create", update: "coaching/notes/update", delete: "coaching/notes/delete" };
 /** What the gateway itself provides. queue-series also needs the database time zone tables (tzReady). */
-exports.GATEWAY_CAPABILITIES = { "queue-series": true };
+exports.GATEWAY_CAPABILITIES = { "queue-series": true,
+    /*MCM_GATEWAY_ANALYTICS_V4 answered by the gateway itself */
+    "sms-by-person": true, "report-schedules-person": true, "report-schedules-webhook": true };
 /** Every key the portal asks about (src/pages/analytics/capabilities.ts). All
     start false, so the answer always has the full set. */
 exports.CAPABILITY_KEYS = [
@@ -103,6 +123,7 @@ exports.CAPABILITY_KEYS = [
     "meetings-report", "inbox-report",
     "captain-reports", "captain-knowledge", "captain-tools", "captain-guardrails", "captain-copilot",
     "ivr-report", "script-answers-report", "analytics-targets",
+    "calls-rings", "coaching-notes", "calls-quality-targets", "sms-by-person", "report-schedules-person", "report-schedules-webhook", /*MCM_GATEWAY_ANALYTICS_V4*/
 ];
 const CAPABILITY_TIMEOUT_MS = (() => {
     const n = Number(process.env.ANALYTICS_CAPABILITY_TIMEOUT_MS || 1500);
@@ -350,6 +371,19 @@ const probe = (name, url, headers) => __awaiter(void 0, void 0, void 0, function
         return { name, state: (error === null || error === void 0 ? void 0 : error.code) === "ECONNABORTED" ? "timeout" : "unreachable", caps: {} };
     }
 });
+/*MCM_GATEWAY_ANALYTICS_V4 the script answers report is there when campaign-api serves
+  call-script/answers (MCM_SCRIPT_ANSWERS_REPORT_V1): without its headers it answers 401, not 404. */
+const probeScriptAnswers = () => __awaiter(void 0, void 0, void 0, function* () {
+    try {
+        const reply = yield axios_1.default.post(`http://localhost:${process.env.CAMPAIGN_PORT}/api/v1/campaign/call-script/answers`, {}, { timeout: CAPABILITY_TIMEOUT_MS, validateStatus: () => true, maxContentLength: 16 * 1024 });
+        const there = reply.status !== 404 && reply.status < 500;
+        return { name: "script-answers", state: there ? "ok" : `http_${reply.status}`, caps: there ? { "script-answers-report": true } : {} };
+    }
+    catch (error) {
+        return { name: "script-answers", state: (error === null || error === void 0 ? void 0 : error.code) === "ECONNABORTED" ? "timeout" : "unreachable", caps: {} };
+    }
+});
+exports.probeScriptAnswers = probeScriptAnswers;
 /**
  * Can the database turn UTC into a named zone? tenant-api buckets the series
  * with CONVERT_TZ(start_stamp, '+00:00', <IANA zone>), which is NULL on a MySQL
@@ -433,6 +467,49 @@ class AnalyticsGatewayController {
                 return sendTenantError(response, error);
             }
         });
+        /*MCM_GATEWAY_ANALYTICS_V4 coaching notes, forwarded with the resolved system role. */
+        this.coachingNote = (name) => (req, response) => __awaiter(this, void 0, void 0, function* () {
+            const auth = req.auth || {};
+            const db_name = yield tenantDbName(auth);
+            const body = Object.assign({}, req.body || {});
+            delete body.permission;
+            try {
+                const tenantApiResponse = yield TenantApiService_1.TenantApiService.callTenantApi(db_name, exports.COACHING_NOTES[name], "POST", body, yield reportAuth(auth));
+                return response.status(200).json(tenantApiResponse.data);
+            }
+            catch (error) {
+                return sendTenantError(response, error);
+            }
+        });
+        /*MCM_GATEWAY_ANALYTICS_V4 texts per person (services/analytics/SmsByPerson.js). */
+        this.smsByPerson = (req, response) => __awaiter(this, void 0, void 0, function* () {
+            try {
+                const result = yield (0, SmsByPerson_1.smsByPerson)(req.auth || {}, req.body || {});
+                return response.status(200).json({ success: true, data: { message: "Success.", result } });
+            }
+            catch (error) {
+                if (error instanceof SmsByPerson_1.SmsInputError)
+                    return response.status(422).json({ success: false, error: { message: error.message } });
+                console.error("[SMS_BY_PERSON] failed:", (error === null || error === void 0 ? void 0 : error.message) || error);
+                return response.status(500).json({ success: false, error: { message: "The text message report could not be built." } });
+            }
+        });
+        /*MCM_GATEWAY_ANALYTICS_V4 the script answers report, with the resolved system role. */
+        this.scriptAnswersReport = (req, response) => __awaiter(this, void 0, void 0, function* () {
+            const auth = req.auth || {};
+            const body = Object.assign({}, req.body || {});
+            delete body.userDetail; /* campaign-api's own field, never the browser's */
+            try {
+                const resolved = yield reportAuth(auth);
+                const db_name = String(auth.db_name || "") || (yield tenantDbName(auth));
+                const apiResponse = yield CampaignApiService_1.CampaignApiService.callCampaignApi("call-script/answers", "POST", body, Object.assign(Object.assign({}, resolved), { db_name }));
+                return response.status(200).json(apiResponse.data);
+            }
+            catch (error) {
+                const isApiError = error instanceof CampaignApiService_1.CampaignApiError;
+                return response.status(isApiError ? error.statusCode || 500 : 500).json({ success: false, error: { message: isApiError ? error.message : "The script answers report could not be read.", service: isApiError ? error.service : undefined } });
+            }
+        });
         this.capabilities = (req, response) => __awaiter(this, void 0, void 0, function* () {
             const auth = req.auth || {};
             const cacheKey = String(auth.company_uuid || "");
@@ -456,6 +533,7 @@ class AnalyticsGatewayController {
                     probe("tenant", `http://localhost:${process.env.TENANT_PORT}/api/v1/${process.env.ANALYTICS_TENANT_CAPABILITY_PATH || "report/capabilities"}`, tenantHeaders),
                     probe("campaign", `http://localhost:${process.env.CAMPAIGN_PORT}/api/v1/${process.env.ANALYTICS_CAMPAIGN_CAPABILITY_PATH || "campaign/queue/analytics-capabilities"}`, campaignHeaders),
                 ];
+                probes.push((0, exports.probeScriptAnswers)()); /*MCM_GATEWAY_ANALYTICS_V4*/
                 if (auth.token) {
                     probes.push(probe("captain", `${captainBase}/api/captain/reports/capabilities`, { Authorization: `Bearer ${auth.token}` }));
                 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Headphones, Phone } from 'lucide-react';
 import type { DialpadSession } from '@/context/dialpad-context';
 import { FaPhone } from '@/assets/icons';
@@ -10,6 +10,7 @@ import {
   inboundBoardFigures,
   inboundCampaignCallOfSession,
   offerAutoAcceptSeconds,
+  shouldAutoAcceptOffer,
   waitedSeconds,
 } from '@/lib/inbound-campaign-call';
 import DialpadSessionSummaryCard from './dialpad-session-summary-card';
@@ -30,6 +31,11 @@ type DialpadRingingScreenProps = {
       Accept and Reject. */
   fullPage?: boolean;
 };
+
+/* Rings the countdown has already accepted. Kept outside the component: the
+   offer is unmounted and mounted again while the answer is being set up, and
+   a ref inside it would forget and answer the same leg a second time. */
+const autoAcceptedSessionIds = new Set<string>();
 
 const mmss = (seconds: number) =>
   `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
@@ -101,13 +107,27 @@ const CampaignOffer = ({
         )
       : null;
   const acceptLeft = autoAcceptSeconds !== null ? Math.max(0, autoAcceptSeconds - ringingFor) : null;
-  const acceptedRef = useRef<string | null>(null);
+  const sessionId = session?.id;
+  const sessionStatus = session?.status;
+  const sessionAnswered = Boolean(session?.hasAnswered);
   useEffect(() => {
-    if (acceptLeft === null || acceptLeft > 0 || !session?.id) return;
-    if (acceptedRef.current === session.id) return;
-    acceptedRef.current = session.id;
+    if (
+      !shouldAutoAcceptOffer({
+        acceptLeft,
+        sessionId,
+        status: sessionStatus,
+        hasAnswered: sessionAnswered,
+        alreadyAccepted: (id) => autoAcceptedSessionIds.has(id),
+      })
+    ) {
+      return;
+    }
+    autoAcceptedSessionIds.add(String(sessionId));
+    if (autoAcceptedSessionIds.size > 200) {
+      autoAcceptedSessionIds.delete(autoAcceptedSessionIds.values().next().value as string);
+    }
     onAccept();
-  }, [acceptLeft, onAccept, session?.id]);
+  }, [acceptLeft, onAccept, sessionId, sessionStatus, sessionAnswered]);
   /* The rest of the queue behind this caller, from the dialler's board; the
      caller being offered is one of its waiting rows (prototype round 20). */
   const board = useCampaignBoard(inbound.inbound ? activeCampaign?._id : null);

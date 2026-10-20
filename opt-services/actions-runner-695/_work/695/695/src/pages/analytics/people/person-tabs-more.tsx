@@ -39,6 +39,10 @@ import { scheduleIndex, timeOffTest, useWfBreaks, useWfSchedules, useWfSummary }
 import { usePersonCallRows } from './data';
 import type { PersonCtx } from './person-ctx';
 import { NeedsBackend, NeedsNote, Sources, clockOf } from './parts';
+import { CoachingPanel, MonitoredBy, PersonInbox, TopicsPanel } from './person-tabs-extra';
+import { useSmsByPerson } from '../data/gap-reports';
+import { money } from '../kit/format';
+import { useCaptainCapabilities } from '../data/captain-data';
 
 /* Workforce, Quality, Messages, Captain and Meetings of a person's page. */
 
@@ -338,9 +342,8 @@ interface QualityRow {
 const yesNo = (v: boolean | null | undefined) => (v == null ? <span className="ab-muted">Not judged</span> : v ? 'Yes' : 'No');
 
 export const QualityTab = ({ ctx }: { ctx: PersonCtx }) => {
-  const { uuid, range, ccOn, first, own } = ctx;
+  const { uuid, range, ccOn, own } = ctx;
   const { targets } = useAnalyticsTargets();
-  const { levelOf } = useAnalyticsAccess();
   const calls = usePersonCallRows(uuid, range.body, { pages: 5 });
   const ai = useQuery({
     queryKey: ['aiQualityReport', range.value],
@@ -497,19 +500,14 @@ export const QualityTab = ({ ctx }: { ctx: PersonCtx }) => {
             </p>
           )}
         </Panel>
-        <Panel title="Coaching" right={<NeedsBackend why="695 stores coaching teams (who coaches whom), not coaching notes or scorecards written by a person. Notes need a new record: author, person, call (optional), text, date." />}>
-          <p style={{ margin: '0 0 8px' }} className="ab-small">
-            Coaching notes about {own ? 'you' : first} are not stored yet, so none are shown.
-          </p>
-          {!own && levelOf(ITEM_BY_ID['cc-coaching']) !== 'none' ? (
-            <Link to={ITEM_BY_ID['cc-coaching'].path} className="ab-btn sm">
-              Open Coaching
-            </Link>
-          ) : null}
-        </Panel>
+        <TopicsPanel ctx={ctx} />
       </div>
+      <CoachingPanel ctx={ctx} />
+      {!own && ctx.reach !== 'self' ? <MonitoredBy ctx={ctx} /> : null}
       <Sources>
-        MOS from this person’s calls (report/calls/list with user_uuids, worst leg per call).
+        MOS from this person’s calls (report/calls/list with user_uuids, worst leg per call). Coaching teams from the coaching team list; coaching
+        notes from the coaching notes record (tenant coaching/notes) and topics from the AI topics report once the server has them; monitoring from the
+        monitoring sessions log.
         {ccOn
           ? ' AI scores from the AI quality report: it has no person filter, so its rows for the dates are read and only the ones whose agent_uuid is this person are shown.'
           : ''}
@@ -532,7 +530,11 @@ export const MessagesTab = ({ ctx }: { ctx: PersonCtx }) => {
   const { passes, productOn } = useAnalyticsAccess();
   const caps = useAnalyticsCapabilities();
   const hasFax = passes('fax');
-  const inboxOn = productOn('cc') && passes('inbox') && caps.has('inbox-report');
+  const inboxAllowed = productOn('cc') && passes('inbox');
+  const inboxOn = inboxAllowed && caps.has('inbox-report');
+  /* Texts per person, counted on the server (sent, delivered, failed, received, cost), once it has the report. */
+  const byPerson = useSmsByPerson({ ...range.body, user_uuids: [uuid] });
+  const smsRow = useMemo(() => (byPerson.data?.rows || []).find((r) => String(r.user_uuid) === uuid) || null, [byPerson.data, uuid]);
 
   /* The same requests and cache entries as Messages & fax. */
   const sms = useQuery({
@@ -570,7 +572,7 @@ export const MessagesTab = ({ ctx }: { ctx: PersonCtx }) => {
     },
   });
   const inbox = useQuery({
-    queryKey: ['analyticsPersonInbox', range.body],
+    queryKey: ['analyticsPersonInbox', 'report', range.body],
     enabled: inboxOn,
     staleTime: 60 * 1000,
     retry: false,
@@ -602,12 +604,38 @@ export const MessagesTab = ({ ctx }: { ctx: PersonCtx }) => {
   );
 
   const smsSampled = (sms.data?.total || 0) > (sms.data?.rows.length || 0);
+  const exact = byPerson.on;
+  const v = (n: number | undefined | null) => (byPerson.isPending ? 'Loading' : fmtN(n ?? 0));
   return (
     <>
+      <p className="ab-small ab-muted" style={{ margin: 0 }} data-testid="person-messages-kinds">
+        Three kinds of message are counted here: <b>SMS</b> (text messages to and from phone numbers), <b>fax</b>
+        {inboxAllowed ? (
+          <>
+            {' '}
+            and <b>Inbox conversations</b> with customers (web chat, WhatsApp, e-mail and the other channels)
+          </>
+        ) : null}
+        . Team chat in Messenger is private between colleagues and is not reported; Captain’s AI chats are on the Captain tab.
+      </p>
       <Kpis
         items={[
-          { label: 'SMS sent', icon: 'chat', value: sms.isPending ? 'Loading' : sms.isError ? 'Not available' : fmtN(sent.length), sub: 'texts sent under their name' },
-          { label: 'SMS failed', value: sms.isPending ? 'Loading' : fmtN(sent.filter(smsFailed).length), tone: sent.some(smsFailed) ? 'warn' : '' },
+          ...(exact
+            ? [
+                { label: 'SMS sent', icon: 'chat' as const, value: v(smsRow?.sent), sub: 'texts they sent' },
+                {
+                  label: 'SMS delivered',
+                  value: v(smsRow?.delivered),
+                  sub: smsRow?.sent ? `${fmtP(pct(smsRow.delivered, smsRow.sent))} of sent${smsRow.pending ? ` · ${fmtN(smsRow.pending)} no receipt yet` : ''}` : '',
+                },
+                { label: 'SMS failed', value: v(smsRow?.failed), tone: smsRow?.failed ? ('warn' as const) : ('' as const) },
+                { label: 'SMS received', icon: 'arrow-in' as const, value: v(smsRow?.received), sub: 'to numbers assigned to them' },
+                { label: 'SMS cost', value: byPerson.isPending ? 'Loading' : smsRow?.cost == null ? 'Not priced' : money(Number(smsRow.cost)) },
+              ]
+            : [
+                { label: 'SMS sent', icon: 'chat' as const, value: sms.isPending ? 'Loading' : sms.isError ? 'Not available' : fmtN(sent.length), sub: 'texts sent under their name' },
+                { label: 'SMS failed', value: sms.isPending ? 'Loading' : fmtN(sent.filter(smsFailed).length), tone: sent.some(smsFailed) ? ('warn' as const) : ('' as const) },
+              ]),
           ...(hasFax
             ? [
                 { label: 'Faxes sent', icon: 'note' as const, value: fax.isPending ? 'Loading' : fax.isError ? 'Not available' : fmtN(faxes.filter((f) => f.direction === 'outbound').length) },
@@ -617,11 +645,13 @@ export const MessagesTab = ({ ctx }: { ctx: PersonCtx }) => {
             : []),
         ]}
       />
-      <p className="ab-small" style={{ margin: 0, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-        <span className="ab-muted">SMS received:</span>
-        <NeedsBackend why="The SMS log records who sent a text (fromName), but a received text names no person. Counting texts received by someone needs the number’s owner on each received row." />
-        {smsSampled ? <SampleNote shown={sms.data!.rows.length} total={sms.data!.total} /> : null}
-      </p>
+      {exact ? null : (
+        <p className="ab-small" style={{ margin: 0, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span className="ab-muted">SMS received, delivered and cost:</span>
+          <NeedsBackend why="The SMS log records who sent a text (fromName), but a received text names no person. Counting texts received by someone needs the number’s owner on each received row (report/sms/by-person)." />
+          {smsSampled ? <SampleNote shown={sms.data!.rows.length} total={sms.data!.total} /> : null}
+        </p>
+      )}
       <div className="ab-cols2">
         <Panel title="SMS sent by day">
           {sms.isPending ? (
@@ -632,73 +662,40 @@ export const MessagesTab = ({ ctx }: { ctx: PersonCtx }) => {
             <EmptyState title={`No texts sent by ${own ? 'you' : first} in these dates`} icon="chat" />
           )}
         </Panel>
-        <Panel title="Digital conversations">
-          {!productOn('cc') || !passes('inbox') ? (
-            <p className="ab-muted" style={{ margin: 0 }}>
-              The Inbox is not part of your plan or role.
-            </p>
-          ) : !caps.has('inbox-report') ? (
-            <NeedsNote>Conversations handled per person come from the inbox report’s per-agent rows (report/conversations by_agent), which this server does not have yet.</NeedsNote>
-          ) : inbox.isPending ? (
-            <SkelBlock rows={2} />
-          ) : agentRow ? (
-            <div className="pp-strip">
-              <div>
-                <span>Conversations</span>
-                <b>{fmtN(agentRow.conversations)}</b>
-              </div>
-              <div>
-                <span>Resolved</span>
-                <b>{fmtN(agentRow.resolved)}</b>
-              </div>
-              <div>
-                <span>First reply</span>
-                <b>{agentRow.first_reply_avg_s == null ? 'None' : mmss(agentRow.first_reply_avg_s)}</b>
-              </div>
-              <div>
-                <span>CSAT</span>
-                <b>{agentRow.csat_avg == null ? 'None' : `${Number(agentRow.csat_avg).toFixed(1)} / 5`}</b>
-              </div>
+        <Panel title="Latest SMS sent" flush>
+          {sent.length ? (
+            <div className="ab-tw">
+              <table className="ab-table" data-testid="person-sms">
+                <thead>
+                  <tr>
+                    <th>When</th>
+                    <th>To</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sent.slice(0, 8).map((r, i) => (
+                    <tr key={r?._id || r?.uuid || i}>
+                      <td className="ab-tnum ab-small">{moment(smsTime(r)).format('D MMM, HH:mm')}</td>
+                      <td className="pr-mono">
+                        {r?.messages?.[0]?.to || ''}
+                        {r?.messages?.[0]?.from ? <small className="ab-muted" style={{ display: 'block' }}>from {r.messages[0].from}</small> : null}
+                      </td>
+                      <td>
+                        <Pill tone={smsFailed(r) ? 'crit' : 'good'}>{String(r?.dlrStatus || 'Sent')}</Pill>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           ) : (
-            <p className="ab-muted" style={{ margin: 0 }}>
-              No conversations assigned to {own ? 'you' : first} in these dates.
+            <p className="ab-muted" style={{ padding: '12px 16px', margin: 0 }}>
+              No texts.
             </p>
           )}
         </Panel>
       </div>
-      <Panel title="Latest texts sent" flush>
-        {sent.length ? (
-          <div className="ab-tw">
-            <table className="ab-table" data-testid="person-sms">
-              <thead>
-                <tr>
-                  <th>When</th>
-                  <th>To</th>
-                  <th>From number</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {sent.slice(0, 10).map((r, i) => (
-                  <tr key={r?._id || r?.uuid || i}>
-                    <td className="ab-tnum ab-small">{moment(smsTime(r)).format('D MMM, HH:mm')}</td>
-                    <td className="pr-mono">{r?.messages?.[0]?.to || ''}</td>
-                    <td className="pr-mono">{r?.messages?.[0]?.from || ''}</td>
-                    <td>
-                      <Pill tone={smsFailed(r) ? 'crit' : 'good'}>{String(r?.dlrStatus || 'Sent')}</Pill>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <p className="ab-muted" style={{ padding: '12px 16px', margin: 0 }}>
-            No texts.
-          </p>
-        )}
-      </Panel>
       {hasFax ? (
         <Panel title="Faxes" flush>
           {faxes.length ? (
@@ -735,9 +732,43 @@ export const MessagesTab = ({ ctx }: { ctx: PersonCtx }) => {
           )}
         </Panel>
       ) : null}
+      {inboxAllowed ? <PersonInbox ctx={ctx} /> : null}
+      {inboxOn ? (
+        <Panel title="Inbox report for them">
+          {inbox.isPending ? (
+            <SkelBlock rows={2} />
+          ) : agentRow ? (
+            <div className="pp-strip" data-testid="person-inbox-report">
+              <div>
+                <span>Conversations</span>
+                <b>{fmtN(agentRow.conversations)}</b>
+              </div>
+              <div>
+                <span>Resolved</span>
+                <b>{fmtN(agentRow.resolved)}</b>
+              </div>
+              <div>
+                <span>First reply</span>
+                <b>{agentRow.first_reply_avg_s == null ? 'None' : mmss(agentRow.first_reply_avg_s)}</b>
+              </div>
+              <div>
+                <span>CSAT</span>
+                <b>{agentRow.csat_avg == null ? 'None' : `${Number(agentRow.csat_avg).toFixed(1)} / 5`}</b>
+              </div>
+            </div>
+          ) : (
+            <p className="ab-muted" style={{ margin: 0 }}>
+              No conversations handled by {own ? 'you' : first} in these dates.
+            </p>
+          )}
+        </Panel>
+      ) : null}
       <Sources>
-        From the SMS log (texts whose sender name is {name}: the log has no person filter, so the latest {fmtN(SMS_LIMIT)} texts in these dates are read and
-        matched by name){hasFax ? ', the fax ledger (rows with this person’s user id)' : ''}
+        {exact
+          ? 'SMS figures from the texts-by-person report (report/sms/by-person: sent, delivered, failed, received on their numbers, cost); the day chart and latest texts from the SMS log'
+          : `From the SMS log (texts whose sender name is ${name}: the log has no person filter, so the latest ${fmtN(SMS_LIMIT)} texts in these dates are read and matched by name)`}
+        {hasFax ? ', the fax ledger (rows with this person’s user id)' : ''}
+        {inboxAllowed ? ', the Inbox’s own conversation filter (assigned to them, by status; meta counts)' : ''}
         {inboxOn ? ' and the inbox report’s per-agent rows' : ''}.
       </Sources>
     </>
@@ -758,6 +789,11 @@ interface CopilotPerson {
   last_at: string | null;
 }
 
+interface CopilotByPerson {
+  user_uuid: string | null;
+  by_day?: { day?: string; date?: string; requests?: number; count?: number; ok?: number; failed?: number }[];
+}
+
 const ACTION: Record<string, string> = {
   suggest_reply: 'Suggested replies (Inbox)',
   summary: 'Conversation summary (Inbox)',
@@ -774,12 +810,30 @@ export const CaptainTab = ({ ctx }: { ctx: PersonCtx }) => {
   /* The owner reads everyone's use; anyone else only their own (the server enforces the same). */
   const owner = reach === 'company';
   const allowed = owner || own;
-  const report = useCaptainRangeReport<{ people?: CopilotPerson[]; measured_since?: string | null }>(
+  /* Use by day for one person (by_person[].by_day[]), once captain-api says it has it. */
+  const captainCaps = useCaptainCapabilities();
+  const analyticsCaps = useAnalyticsCapabilities();
+  const perPerson = captainCaps.has('captain-copilot-person') || analyticsCaps.has('captain-copilot-person');
+  const report = useCaptainRangeReport<{ people?: CopilotPerson[]; by_person?: CopilotByPerson[]; measured_since?: string | null }>(
     'captain-copilot',
     'copilot',
     { from: range.body.from, to: range.body.to, tz: range.body.tz },
-    { extra: owner ? {} : { mine: true }, enabled: allowed },
+    { extra: { ...(owner ? {} : { mine: true }), ...(perPerson ? { user_uuids: [uuid] } : {}) }, enabled: allowed },
   );
+  const days = useMemo(() => {
+    if (!perPerson) return null;
+    const list = Array.isArray(report.data?.by_person) ? report.data!.by_person! : [];
+    const mine = list.find((x) => String(x.user_uuid || '') === uuid) || (own && !owner ? list[0] : undefined);
+    const count = new Map<string, { ok: number; failed: number }>();
+    (mine?.by_day || []).forEach((d) => {
+      const k = String(d.day || d.date || '').slice(0, 10);
+      if (!k) return;
+      const total = Number(d.requests ?? d.count ?? 0) || 0;
+      const failed = Number(d.failed) || 0;
+      count.set(k, { ok: Math.max(0, Number(d.ok ?? total - failed) || 0), failed });
+    });
+    return daysIn(range.value.from, range.value.to).map((d) => ({ label: dayLabel(d), ok: count.get(d)?.ok || 0, failed: count.get(d)?.failed || 0 }));
+  }, [perPerson, report.data, uuid, own, owner, range.value.from, range.value.to]);
   const p = useMemo(() => {
     const people = Array.isArray(report.data?.people) ? report.data!.people! : [];
     return people.find((x) => String(x.user_uuid || '') === uuid) || (own && !owner ? people[0] || null : null);
@@ -847,13 +901,34 @@ export const CaptainTab = ({ ctx }: { ctx: PersonCtx }) => {
             </p>
           )}
         </Panel>
-        <Panel title="Copilot by day" right={<NeedsBackend why="The Copilot report gives one row per person for the whole range, and days only for everyone together. Use by day for one person needs a per-person day series." />}>
-          <p className="ab-muted ab-small" style={{ margin: 0 }}>
-            Day-by-day use is counted for everyone together only, so it is not shown for one person.
-          </p>
-        </Panel>
+        {days ? (
+          <Panel title="Copilot by day">
+            {days.some((d) => d.ok || d.failed) ? (
+              <div data-testid="person-copilot-days">
+                <StackBars
+                  data={days}
+                  keys={[
+                    { key: 'ok', label: 'Answered' },
+                    { key: 'failed', label: 'Failed' },
+                  ]}
+                  height={170}
+                />
+              </div>
+            ) : (
+              <p className="ab-muted ab-small" style={{ margin: 0 }}>
+                No Copilot use in these dates.
+              </p>
+            )}
+          </Panel>
+        ) : (
+          <Panel title="Copilot by day" right={<NeedsBackend why="The Copilot report gives one row per person for the whole range, and days only for everyone together. Use by day for one person needs a per-person day series (by_person[].by_day[])." />}>
+            <p className="ab-muted ab-small" style={{ margin: 0 }}>
+              Day-by-day use is counted for everyone together only, so it is not shown for one person.
+            </p>
+          </Panel>
+        )}
       </div>
-      <Sources>From the Copilot usage log (captain-api reports/copilot: one row per person with requests, cards shown, marked helpful, by feature and last used).</Sources>
+      <Sources>From the Copilot usage log (captain-api reports/copilot: one row per person with requests, cards shown, marked helpful, by feature and last used{days ? '; by day from its per-person day series' : ''}).</Sources>
     </>
   );
 };
@@ -861,17 +936,44 @@ export const CaptainTab = ({ ctx }: { ctx: PersonCtx }) => {
 /* ======================================================================== Meetings */
 
 interface MeetingsReport {
-  by_host: { user_uuid: string; meetings: number; minutes: number; recorded: number }[];
+  by_host: { user_uuid: string; name?: string; meetings: number; minutes: number; recorded?: number; participants?: number }[];
+  /* The meetings themselves, scoped by host (CONTRACT-backend-gaps.md item 8); older servers send counts only. */
+  rows?: { id: string; title?: string; host_uuid: string; start: string; end?: string | null; minutes?: number; participants?: number; recorded?: boolean | number }[];
+  by_day?: { day?: string; date?: string; meetings?: number; count?: number; minutes?: number }[];
 }
 
 export const MeetingsTab = ({ ctx }: { ctx: PersonCtx }) => {
   const { uuid, own, first } = ctx;
   const caps = useAnalyticsCapabilities();
   const on = caps.has('meetings-report');
-  const q = useQuery({ ...serverReportQuery<MeetingsReport>('meetings-report', meetingsReport, { ...ctx.range.body, interval: ctx.range.interval }), enabled: on });
+  const q = useQuery({ ...serverReportQuery<MeetingsReport>('meetings-report', meetingsReport, { ...ctx.range.body, interval: ctx.range.interval, user_uuids: [uuid] }), enabled: on });
   const report = { on, ready: caps.ready, data: on ? q.data : undefined, isPending: on && q.isPending, isError: q.isError };
   const host = useMemo(() => (report.data?.by_host || []).find((h) => String(h.user_uuid) === uuid) || null, [report.data, uuid]);
-  useExportRows(own ? 'my-meetings' : 'person-meetings', ['Hosted', 'Minutes', 'Recorded'], host ? [[host.meetings, Number(host.minutes) || 0, host.recorded]] : null);
+  const listed = Array.isArray(report.data?.rows);
+  const rows = useMemo(
+    () => (report.data?.rows || []).filter((r) => String(r.host_uuid) === uuid).sort((a, b) => String(b.start).localeCompare(String(a.start))),
+    [report.data, uuid],
+  );
+  const byDay = useMemo(() => {
+    if (!listed) return [];
+    const count = new Map<string, number>();
+    rows.forEach((r) => {
+      const k = dayOf(r.start);
+      count.set(k, (count.get(k) || 0) + 1);
+    });
+    return daysIn(ctx.range.value.from, ctx.range.value.to).map((d) => ({ label: dayLabel(d), meetings: count.get(d) || 0 }));
+  }, [listed, rows, ctx.range.value.from, ctx.range.value.to]);
+  const recorded = listed ? rows.filter((r) => Boolean(Number(r.recorded) || r.recorded === true)).length : Number(host?.recorded) || 0;
+  const people = listed ? rows.reduce((s, r) => s + (Number(r.participants) || 0), 0) : Number(host?.participants) || 0;
+  useExportRows(
+    own ? 'my-meetings' : 'person-meetings',
+    listed ? ['Started', 'Title', 'Minutes', 'Participants', 'Recorded'] : ['Hosted', 'Minutes', 'Recorded'],
+    !host && !listed
+      ? null
+      : listed
+        ? rows.map((r) => [r.start, r.title || '', Number(r.minutes) || 0, Number(r.participants) || 0, Number(r.recorded) || r.recorded === true ? 'Yes' : 'No'])
+        : [[host!.meetings, Number(host!.minutes) || 0, host!.recorded ?? '']],
+  );
   if (!report.ready || report.isPending) return <SkelBlock rows={3} label="Loading meetings…" />;
   if (!report.on)
     return <NeedsNote>Meetings per host come from the meetings report (video report/meetings by_host), which this server does not have yet.</NeedsNote>;
@@ -880,23 +982,70 @@ export const MeetingsTab = ({ ctx }: { ctx: PersonCtx }) => {
     <>
       <Kpis
         items={[
-          { label: 'Hosted', icon: 'video', value: fmtN(host?.meetings || 0), sub: 'meetings they hosted' },
+          { label: 'Hosted', icon: 'video', value: fmtN(host?.meetings ?? rows.length), sub: 'meetings they hosted' },
           { label: 'Meeting time', icon: 'clock', value: hhmm((Number(host?.minutes) || 0) * 60), sub: 'in meetings they hosted' },
-          { label: 'Recorded', value: fmtN(host?.recorded || 0) },
+          { label: 'Participants', icon: 'users', value: people ? fmtN(people) : 'Not counted', sub: people && (host?.meetings || rows.length) ? `${(people / (host?.meetings || rows.length)).toFixed(1)} a meeting` : '' },
+          { label: 'Recorded', icon: 'rec', value: fmtN(recorded) },
         ]}
       />
-      <Panel title="Meetings" right={<NeedsBackend why="The meetings report gives counts per host. The meeting list returns only the viewer’s own meetings, so listing another person’s meetings (and those they were invited to) needs a person filter on the server." />}>
-        <p className="ab-muted ab-small" style={{ margin: 0 }}>
-          {own ? (
-            <>
-              Your meetings, one by one, are under <Link to="/video/past-meetings">Video › Past meetings</Link>.
-            </>
-          ) : (
-            `The meeting list cannot be read for ${first} yet, so only the counts above are shown.`
-          )}
-        </p>
-      </Panel>
-      <Sources>Counts from the meetings report (by_host, for this person’s user id).</Sources>
+      {listed ? (
+        <div className={byDay.length > 1 ? 'ab-cols2' : ''}>
+          {byDay.length > 1 ? (
+            <Panel title="Meetings hosted, by day">
+              <StackBars data={byDay} keys={[{ key: 'meetings', label: 'Meetings' }]} height={170} />
+            </Panel>
+          ) : null}
+          <Panel title={`Meetings ${own ? 'you' : first} hosted (${fmtN(rows.length)})`} flush>
+            {rows.length ? (
+              <div className="ab-tw">
+                <table className="ab-table" data-testid="person-meetings">
+                  <thead>
+                    <tr>
+                      <th>Started</th>
+                      <th>Title</th>
+                      <th className="n">Length</th>
+                      <th className="n">People</th>
+                      <th>Recorded</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.slice(0, 25).map((r) => (
+                      <tr key={r.id}>
+                        <td className="ab-tnum ab-small">{moment(r.start).format('D MMM, HH:mm')}</td>
+                        <td className="wrap-sm">{r.title || <span className="ab-muted">Untitled</span>}</td>
+                        <td className="n">{r.minutes == null ? '' : hhmm(Number(r.minutes) * 60)}</td>
+                        <td className="n">{r.participants ?? ''}</td>
+                        <td>{Number(r.recorded) || r.recorded === true ? <Pill tone="good">Yes</Pill> : <span className="ab-muted">No</span>}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="ab-muted" style={{ padding: '12px 16px', margin: 0 }}>
+                No meetings hosted by {own ? 'you' : first} in these dates.
+              </p>
+            )}
+          </Panel>
+        </div>
+      ) : (
+        <Panel title="Meetings" right={<NeedsBackend why="The meetings report gives counts per host. The meeting list returns only the viewer’s own meetings, so listing another person’s meetings needs the report’s meeting rows (rows[] by host) on the server." />}>
+          <p className="ab-muted ab-small" style={{ margin: 0 }}>
+            {own ? (
+              <>
+                Your meetings, one by one, are under <Link to="/video/past-meetings">Video › Past meetings</Link>.
+              </>
+            ) : (
+              `The meeting list cannot be read for ${first} yet, so only the counts above are shown.`
+            )}
+          </p>
+        </Panel>
+      )}
+      <Sources>
+        {listed
+          ? 'From the meetings report for this host (video report/meetings with user_uuids: counts by host and each meeting they hosted).'
+          : 'Counts from the meetings report (by_host, for this person’s user id).'}
+      </Sources>
     </>
   );
 };

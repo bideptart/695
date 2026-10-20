@@ -5,9 +5,11 @@ import {
   inboundBoardFigures,
   inboundCampaignCallOf,
   inboundCampaignCallOfSession,
+  lenientDecode,
   mmss,
   offerAutoAcceptSeconds,
   rowWaitedSeconds,
+  shouldAutoAcceptOffer,
   waitedSeconds,
 } from './inbound-campaign-call';
 
@@ -145,4 +147,35 @@ test('a lead of another campaign: which campaign and their row are read', () => 
   assert.equal(call.leadRowId, '6acc930f0e3b180eec6a3df0');
   assert.equal(call.leadName, 'John Carter');
   assert.equal(inboundCampaignCallOf({}, ['X-CampaignInbound: 1', 'X-LeadRowUuid: nope']).leadRowId, '');
+});
+
+test('a broken %-sequence in a lead header keeps only the broken part raw', () => {
+  const call = inboundCampaignCallOf({
+    'X-CampaignInbound': ['1'],
+    'X-ContactType': ['LEAD'],
+    'X-LeadCampaignName': ['Renewals%20Q4%20%E0%A4'],
+    'X-LeadContactName': ['Priya%20N%C3%A1ir%ZZ'],
+  });
+  assert.equal(call.leadCampaignName, 'Renewals Q4 %E0%A4');
+  assert.equal(call.leadName, 'Priya Náir%ZZ');
+  assert.equal(lenientDecode('%'), '%');
+  assert.equal(lenientDecode('Ada+Lovelace'), 'Ada Lovelace');
+});
+
+test('the offer countdown accepts a ring once, and never a leg already answered', () => {
+  const accepted = new Set<string>();
+  const ask = (o: Partial<Parameters<typeof shouldAutoAcceptOffer>[0]>) =>
+    shouldAutoAcceptOffer({ acceptLeft: 0, sessionId: 'a', status: 'incoming', hasAnswered: false, alreadyAccepted: (id) => accepted.has(id), ...o });
+  assert.equal(ask({}), true);
+  assert.equal(ask({ acceptLeft: 3 }), false);
+  assert.equal(ask({ acceptLeft: null }), false);
+  assert.equal(ask({ sessionId: '' }), false);
+  /* Answered, still "incoming" until the switch says accepted: the remounted
+     offer must not answer it again (JsSIP throws InvalidStateError). */
+  assert.equal(ask({ hasAnswered: true }), false);
+  assert.equal(ask({ status: 'accepted' }), false);
+  assert.equal(ask({ status: 'failed' }), false);
+  accepted.add('a');
+  assert.equal(ask({}), false);
+  assert.equal(ask({ sessionId: 'b' }), true);
 });

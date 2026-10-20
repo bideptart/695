@@ -41,6 +41,15 @@
  * stamps the dialler) or the party called (a campaign lead, a contact). It is
  * now to.name when it is not the caller's own name; from.name is only ever the
  * calling person's. Nothing else changes; the other reports are untouched.
+ *
+ * MCM_TENANT_REPORTS_V4 (20 Oct 2026, CONTRACT-backend-gaps.md 1, 2, 5):
+ *   report/calls/rings     rings offered to a person vs answered / not answered,
+ *                          per queue / ring group / direct route (see `rings`).
+ *   report/calls/quality   the good / poor MOS lines are the company's own when
+ *                          Targets & settings saved them (company_settings
+ *                          section analytics_targets: mosGood / mosPoor), else
+ *                          4.0 / 3.6; result.thresholds says which (source).
+ *   coaching notes         helpers/coachingNotes.js (capability "coaching-notes").
  */
 var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
@@ -61,6 +70,9 @@ exports.CAPABILITIES = {
     "calls-cost": true,
     "calls-users": true,
     "calls-list": true, /*MCM_TENANT_REPORTS_V2*/
+    "calls-rings": true, /*MCM_TENANT_REPORTS_V4*/
+    "calls-quality-targets": true, /*MCM_TENANT_REPORTS_V4*/
+    "coaching-notes": true, /*MCM_TENANT_REPORTS_V4*/
 };
 exports.OUTCOME_LABEL = {
     answered: "Answered",
@@ -422,28 +434,76 @@ const officeOf = (directory, ext, siteUuid, did) => {
     return site ? directory.siteName.get(site) || "Office not found" : "No office";
 };
 /* ------------------------------------------------------------------ quality */
+/*MCM_TENANT_REPORTS_V4 - the call-quality lines of Targets & settings.
+ * The website saves them company-wide in the company_settings section
+ * "analytics_targets" (src/pages/analytics/data/targets.ts). Read the same way
+ * the website reads them: each value must be a number from 1 to 4.5 (rounded to
+ * one decimal) or it falls back on its own; a good line that is not above the
+ * poor line is no rule, so both fall back. No row, no table, or an unreadable
+ * row = the platform lines (4.0 / 3.6), source "default". Good stays "above"
+ * the good line and poor "below" the poor line, as before. */
+const TARGET_MIN = 1, TARGET_MAX = 4.5;
+const checkMos = (value) => {
+    if (value === null || value === undefined || value === "" || typeof value === "boolean")
+        return null;
+    const n = typeof value === "number" ? value : Number(String(value).trim());
+    if (!Number.isFinite(n) || n < TARGET_MIN || n > TARGET_MAX)
+        return null;
+    return Number(n.toFixed(1));
+};
+const readQualityTargets = (stored) => {
+    let raw = stored;
+    if (typeof raw === "string") {
+        try {
+            raw = JSON.parse(raw);
+        }
+        catch (_e) {
+            raw = null;
+        }
+    }
+    raw = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+    const good = checkMos(raw.mosGood), poor = checkMos(raw.mosPoor);
+    let out = { good_above: good !== null && good !== void 0 ? good : GOOD_MOS, poor_below: poor !== null && poor !== void 0 ? poor : FAIR_MOS, source: good !== null || poor !== null ? "company" : "default" };
+    if (out.poor_below >= out.good_above)
+        out = { good_above: GOOD_MOS, poor_below: FAIR_MOS, source: "default" };
+    return out;
+};
+exports.readQualityTargets = readQualityTargets;
+const qualityTargets = async (sequelize) => {
+    try {
+        const rows = await run(sequelize, "SELECT settings FROM company_settings WHERE section = 'analytics_targets' LIMIT 1");
+        return (0, exports.readQualityTargets)(rows && rows[0] ? rows[0].settings : null);
+    }
+    catch (_e) {
+        return (0, exports.readQualityTargets)(null); /* no company_settings table yet */
+    }
+};
 const quality = async (tenantDbName, request, authUser) => {
     const { range, sequelize, scope, where } = await prepare(tenantDbName, request, authUser);
     const worstN = clampInt(request === null || request === void 0 ? void 0 : request.worst, 1, 100, 20);
     const cte = callsCte(sequelize, range, scope, where);
+    /*MCM_TENANT_REPORTS_V4 the company's own lines (Targets & settings), else 4.0 / 3.6. Numbers
+      checked and rounded to one decimal before they reach the SQL. */
+    const targets = await qualityTargets(sequelize);
+    const GOOD = targets.good_above.toFixed(1), POOR = targets.poor_below.toFixed(1);
     const dropped = DROPPED_CAUSES.map((c) => `'${c}'`).join(", ");
     const [head, byDir, byExt, worst, directory] = await Promise.all([
         run(sequelize, `${cte}
             SELECT SUM(k.mos IS NOT NULL) AS measured, AVG(k.mos) AS avg_mos,
-                   SUM(k.mos > ${GOOD_MOS}) AS good, SUM(k.mos >= ${FAIR_MOS} AND k.mos <= ${GOOD_MOS}) AS fair, SUM(k.mos < ${FAIR_MOS}) AS poor,
+                   SUM(k.mos > ${GOOD}) AS good, SUM(k.mos >= ${POOR} AND k.mos <= ${GOOD}) AS fair, SUM(k.mos < ${POOR}) AS poor,
                    AVG(k.jitter) AS jitter, SUM(k.talk > 0) AS answered,
                    SUM(k.talk > 0 AND k.hangup_cause IN (${dropped})) AS dropped
             FROM k`),
         run(sequelize, `${cte}
-            SELECT k.dir, COUNT(*) AS measured, AVG(k.mos) AS avg_mos, SUM(k.mos < ${FAIR_MOS}) AS poor, AVG(k.jitter) AS jitter
+            SELECT k.dir, COUNT(*) AS measured, AVG(k.mos) AS avg_mos, SUM(k.mos < ${POOR}) AS poor, AVG(k.jitter) AS jitter
             FROM k WHERE k.mos IS NOT NULL GROUP BY k.dir`),
         run(sequelize, `${cte}
-            SELECT k.extension, k.site_uuid, COUNT(*) AS measured, SUM(k.mos) AS sum_mos, SUM(k.mos < ${FAIR_MOS}) AS poor,
+            SELECT k.extension, k.site_uuid, COUNT(*) AS measured, SUM(k.mos) AS sum_mos, SUM(k.mos < ${POOR}) AS poor,
                    SUM(k.jitter) AS sum_jitter, SUM(k.jitter IS NOT NULL) AS n_jitter
             FROM k WHERE k.mos IS NOT NULL GROUP BY k.extension, k.site_uuid`),
         run(sequelize, `${cte}
             SELECT k.sipcall_id, k.extension, k.dir, k.mos, k.jitter, k.has_rec, k.start_stamp
-            FROM k WHERE k.mos IS NOT NULL AND k.mos < ${FAIR_MOS} ORDER BY k.mos ASC, k.start_stamp DESC LIMIT ${worstN}`),
+            FROM k WHERE k.mos IS NOT NULL AND k.mos < ${POOR} ORDER BY k.mos ASC, k.start_stamp DESC LIMIT ${worstN}`),
         directoryOf(scope.company_uuid),
     ]);
     const h = head[0] || {};
@@ -463,7 +523,7 @@ const quality = async (tenantDbName, request, authUser) => {
     return {
         range: rangeOut(range),
         scope: scopeOut(scope),
-        thresholds: { good_above: GOOD_MOS, poor_below: FAIR_MOS },
+        thresholds: targets, /*MCM_TENANT_REPORTS_V4 { good_above, poor_below, source: company | default } */
         measured,
         avg_mos: measured ? round2(num(h.avg_mos)) : null,
         poor: num(h.poor),
@@ -641,6 +701,186 @@ const users = async (tenantDbName, request, authUser) => {
     });
     out.sort((a, b) => b.in + b.out + b.internal - (a.in + a.out + a.internal));
     return { range: rangeOut(range), scope: scopeOut(scope), rows: out };
+};
+/* ------------------------------------------------------------------- rings */
+/* MCM_TENANT_REPORTS_V4 - report/calls/rings: rings offered to a person and
+ * whether they answered, per route (queue, ring group, direct).
+ *
+ * WHAT IS RECORDED. call_history keeps one row per call (the legs a switch
+ * makes to ring each phone are not stored as calls - the "Outbound/extension"
+ * device legs are left out exactly as summary leaves them out). What a call's
+ * row says about who was rung:
+ *   ring group (forward_type GROUP/DEPARTMENT)  `members` = every extension it
+ *            rang; `extension` = the member who took it. Each member is one
+ *            offer; answered only for the member who took it.
+ *   queue    `extension` = the agent who took the call, or the agent being
+ *            rung when the caller gave up (real rows: is_missed 1 with the
+ *            agent on it). Other agents a queue tried are NOT stored per call
+ *            (queue-agent-service keeps only a running no-answer counter on
+ *            the agent, reset on every answer, with no date) - so a queue
+ *            agent's not_answered counts only the calls that ended on them.
+ *            by_route has every queue call (offered / answered by an agent).
+ *   direct   incoming to a person (forward_type EXTENSION: forward_value) and
+ *            internal calls (the callee, destination_number): one offer.
+ *   other    an incoming call routed some other way (IVR, number) whose
+ *            `extension` is a company person: one offer to that person.
+ * answered = the call's outcome is answered (summary's outcome: talk time, no
+ * voicemail; internal: talk time and no voicemail). Everything else rung is
+ * not answered (no answer, caller hung up while it rang, busy, voicemail).
+ * Ring time: queue = the caller's measured wait (waitsec) where the switch
+ * measured it; else the row's duration minus talk time (seconds from the
+ * start of the call to the answer, or to the end when nobody answered).
+ * Blocked calls and outgoing calls are not rings.
+ * Same calls, scope and filters as summary (callsCte + prepare); people
+ * outside the caller's scope get no row, as on report/calls/users.
+ */
+const RING_NOTES = [
+    "Ring groups: every member the group rang is one ring; only the member who took the call answered it.",
+    "Queues: a call records only the agent who took it, or the agent it was ringing when the caller hung up. Other agents the queue tried are not stored per call, so a queue agent's not_answered counts only calls that ended on them; by_route counts every queue call.",
+    "Direct and internal calls: one ring to the person called.",
+];
+const rings = async (tenantDbName, request, authUser) => {
+    const { range, sequelize, scope, where } = await prepare(tenantDbName, request, authUser);
+    const [calls, directory] = await Promise.all([
+        run(sequelize, `${callsCte(sequelize, range, scope, where)}
+        SELECT k.dir, k.ftype, k.forward_value, k.forward_name, k.extension, k.destination_number, k.outcome, k.vm, k.waitsec,
+               f2.members, GREATEST(COALESCE(f2.duration, 0) - COALESCE(f2.billsec, 0), 0) AS ring_s
+        FROM k JOIN call_history f2 ON f2.id = k.first_id
+        WHERE k.dir IN ('in', 'internal') AND k.outcome <> 'blocked'`),
+        directoryOf(scope.company_uuid),
+    ]);
+    const allowed = scope.level === "company" ? null : new Set(scope.extensions || []);
+    const wantedUuids = Array.isArray(request === null || request === void 0 ? void 0 : request.user_uuids) && request.user_uuids.length
+        ? new Set(request.user_uuids.map((u) => String(u !== null && u !== void 0 ? u : "").trim()))
+        : null;
+    const personAt = (ext) => {
+        const e = String(ext !== null && ext !== void 0 ? ext : "").trim();
+        const p = e ? directory.byExt.get(e) : null;
+        if (!p)
+            return null;
+        if (allowed && !allowed.has(e))
+            return null;
+        if (wantedUuids && !wantedUuids.has(p.uuid))
+            return null;
+        return p;
+    };
+    const rows = new Map();
+    const routes = new Map();
+    const add = (person, route, answered, vm, ringS) => {
+        const key = `${person.extension}|${route.type}|${route.id || ""}`;
+        const r = rows.get(key) || { user_uuid: person.uuid, extension: person.extension, name: person.name || null,
+            queue_uuid: route.type === "QUEUE" ? route.id || null : null, route_type: route.type, route_uuid: route.id || null,
+            route_name: route.name || null, offered: 0, answered: 0, not_answered: 0, voicemail: 0, ring_sum: 0, ring_n: 0 };
+        r.offered += 1;
+        if (answered)
+            r.answered += 1;
+        else {
+            r.not_answered += 1;
+            if (vm)
+                r.voicemail += 1;
+        }
+        if (ringS !== null && Number.isFinite(ringS)) {
+            r.ring_sum += ringS;
+            r.ring_n += 1;
+        }
+        if (!r.route_name && route.name)
+            r.route_name = route.name;
+        rows.set(key, r);
+    };
+    const addRoute = (route, answered, ringS) => {
+        const key = `${route.type}|${route.id || ""}`;
+        const r = routes.get(key) || { route_type: route.type, route_uuid: route.id || null, route_name: route.name || null,
+            queue_uuid: route.type === "QUEUE" ? route.id || null : null, offered: 0, answered: 0, not_answered: 0, ring_sum: 0, ring_n: 0 };
+        r.offered += 1;
+        if (answered)
+            r.answered += 1;
+        else
+            r.not_answered += 1;
+        if (ringS !== null && Number.isFinite(ringS)) {
+            r.ring_sum += ringS;
+            r.ring_n += 1;
+        }
+        if (!r.route_name && route.name)
+            r.route_name = route.name;
+        routes.set(key, r);
+    };
+    for (const c of calls) {
+        const vm = num(c.vm) === 1;
+        const ringS = num(c.ring_s);
+        const ext = String(c.extension || "").trim();
+        if (c.ftype === "QUEUE") {
+            const route = { type: "QUEUE", id: nz(c.forward_value), name: nz(c.forward_name) };
+            const answered = c.outcome === "answered";
+            const wait = c.waitsec === null || c.waitsec === undefined ? null : num(c.waitsec);
+            addRoute(route, answered, wait);
+            const p = personAt(ext);
+            if (p)
+                add(p, route, answered, vm, wait);
+            continue;
+        }
+        if (c.ftype === "GROUP" || c.ftype === "DEPARTMENT") {
+            const route = { type: "GROUP", id: nz(c.forward_value), name: nz(c.forward_name) };
+            const answeredCall = c.outcome === "answered";
+            addRoute(route, answeredCall, ringS);
+            const members = Array.from(new Set(String(c.members || "").split(",").map((m) => m.trim()).filter(Boolean)));
+            if (!members.length && ext)
+                members.push(ext);
+            for (const m of members) {
+                const p = personAt(m);
+                if (p)
+                    add(p, route, answeredCall && m === ext, vm, ringS);
+            }
+            continue;
+        }
+        if (c.dir === "internal") {
+            const callee = [c.destination_number, c.forward_value].map((v) => String(v || "").trim()).find((v) => v && v !== ext && directory.byExt.has(v));
+            const p = callee ? personAt(callee) : null;
+            if (p)
+                add(p, { type: "INTERNAL", id: null, name: null }, c.outcome === "internal_answered" && !vm, vm, ringS);
+            continue;
+        }
+        /* incoming, direct to a person or some other route */
+        const direct = c.ftype === "EXTENSION";
+        const target = direct
+            ? [c.forward_value, ext, c.destination_number].map((v) => String(v || "").trim()).find((v) => v && directory.byExt.has(v))
+            : directory.byExt.has(ext) ? ext : null;
+        const p = target ? personAt(target) : null;
+        if (p)
+            add(p, direct ? { type: "EXTENSION", id: null, name: null } : { type: "OTHER", id: c.ftype || null, name: c.ftype ? c.ftype.toLowerCase() : null }, c.outcome === "answered", vm, ringS);
+    }
+    const avg = (r) => (r.ring_n ? round2(r.ring_sum / r.ring_n) : null);
+    const out = Array.from(rows.values()).map((r) => {
+        const { ring_sum, ring_n } = r, rest = Object.assign({}, r);
+        delete rest.ring_sum;
+        delete rest.ring_n;
+        return Object.assign(Object.assign({}, rest), { avg_ring_seconds: ring_n ? round2(ring_sum / ring_n) : null });
+    }).sort((a, b) => b.offered - a.offered || String(a.extension).localeCompare(String(b.extension)) || String(a.route_type).localeCompare(String(b.route_type)));
+    const people = new Map();
+    let ringSum = 0, ringN = 0;
+    rows.forEach((r) => {
+        const p = people.get(r.user_uuid) || { user_uuid: r.user_uuid, extension: r.extension, name: r.name, offered: 0, answered: 0, not_answered: 0, voicemail: 0, ring_sum: 0, ring_n: 0 };
+        ["offered", "answered", "not_answered", "voicemail", "ring_sum", "ring_n"].forEach((k) => { p[k] += r[k]; });
+        people.set(r.user_uuid, p);
+        ringSum += r.ring_sum;
+        ringN += r.ring_n;
+    });
+    const byPerson = Array.from(people.values()).map((p) => ({ user_uuid: p.user_uuid, extension: p.extension, name: p.name,
+        offered: p.offered, answered: p.answered, not_answered: p.not_answered, voicemail: p.voicemail,
+        answer_pct: pctOf(p.answered, p.offered), avg_ring_seconds: avg(p) })).sort((a, b) => b.offered - a.offered);
+    const totals = { offered: 0, answered: 0, not_answered: 0, voicemail: 0 };
+    rows.forEach((r) => { totals.offered += r.offered; totals.answered += r.answered; totals.not_answered += r.not_answered; totals.voicemail += r.voicemail; });
+    return {
+        range: rangeOut(range),
+        scope: scopeOut(scope),
+        rows: out,
+        totals: Object.assign(Object.assign({}, totals), { answer_pct: pctOf(totals.answered, totals.offered), avg_ring_seconds: ringN ? round2(ringSum / ringN) : null }),
+        by_person: byPerson,
+        /* Queue and ring-group totals over every call routed there (also calls nobody took). Not shown to own-calls scope. */
+        by_route: scope.level === "own" ? [] : Array.from(routes.values()).map((r) => ({ route_type: r.route_type, route_uuid: r.route_uuid, queue_uuid: r.queue_uuid,
+            route_name: r.route_name, offered: r.offered, answered: r.answered, not_answered: r.not_answered,
+            answer_pct: pctOf(r.answered, r.offered), avg_ring_seconds: avg(r) })).sort((a, b) => b.offered - a.offered),
+        notes: RING_NOTES,
+    };
 };
 /* ---------------------------------------------------------------- call list */
 /* MCM_TENANT_REPORTS_V2 - report/calls/list: one row per call, paged.
@@ -822,4 +1062,5 @@ exports.REPORTS = {
     cost,
     users,
     list: callList, /*MCM_TENANT_REPORTS_V2*/
+    rings, /*MCM_TENANT_REPORTS_V4*/
 };

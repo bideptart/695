@@ -166,6 +166,9 @@ const McmCallbacksResponse = require("../base/ResponseModel");
    campaign-api decides who may read what (its own Auth, company and role); the gateway only forwards. */
 const McmScriptAnswersApi = require("../services/CampaignApiService");
 const McmScriptAnswersResponse = require("../base/ResponseModel");
+/*MCM_GATEWAY_ANALYTICS_V4 (20 Oct 2026): the script answers report for Analytics, with the RESOLVED system role
+   (campaign-api reads the reach from X-User-role) - controllers/Tenant/AnalyticsGatewayController.js */
+campaignRoute.post("/call-script/answers-report", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(new (require("../controllers/Tenant/AnalyticsGatewayController").default)().scriptAnswersReport));
 campaignRoute.post("/call-script/answers", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(async (request, response) => {
     try {
         const apiResponse = await McmScriptAnswersApi.CampaignApiService.callCampaignApi("call-script/answers", "POST", request.body, request.auth);

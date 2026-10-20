@@ -298,6 +298,7 @@ const startServer = () => __awaiter(void 0, void 0, void 0, function* () {
     app.use("/api/card", cardRoute_1.default);
     app.use("/api/zapier/v1", ZapierRoute_1.default);
     app.use("/api/billing", billingRoute_1.default);
+    app.use("/api", require("./routers/analyticsGapsBRoute").default); /*MCM_GATEWAY_GAPS_B_V1 (20 Oct 2026): meetings, AI topics, monitoring log - routers/analyticsGapsBRoute.js */
     app.use("/api/call-queue", callQueueRoute_1.default);
     app.use("/api/logs", logRoute_1.default);
     app.use("/api/campaign", campaignRoute_1.default);

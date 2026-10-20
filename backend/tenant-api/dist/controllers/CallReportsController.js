@@ -10,6 +10,9 @@
  *   POST /api/v1/report/calls/users            per person
  *   POST /api/v1/report/calls/list             MCM_TENANT_REPORTS_V2: the calls summary counts, one row
  *                                              per call, paged ({ page, limit, sort, direction, search })
+ *   POST /api/v1/report/calls/rings            MCM_TENANT_REPORTS_V4: rings offered / answered / not answered
+ *                                              per person and route (helpers/callReports.js rings)
+ *   POST /api/v1/coaching/notes/{list,create,update,delete}   MCM_TENANT_REPORTS_V4 (helpers/coachingNotes.js)
  *
  * Body: { from, to, tz, interval?, queue_uuids?, user_uuids?, permission? }.
  * The answer is in the usual envelope: { success, data: { message, result } }.
@@ -20,6 +23,7 @@ const BaseController_1 = require("./BaseController");
 const ApiErrors_1 = require("../constants/ApiErrors");
 const ResponseModel_1 = require("./ResponseModel");
 const callReports_1 = require("../helpers/callReports");
+const coachingNotes_1 = require("../helpers/coachingNotes"); /*MCM_TENANT_REPORTS_V4*/
 class CallReportsController extends BaseController_1.BaseController {
     constructor() {
         super(...arguments);
@@ -57,6 +61,26 @@ class CallReportsController extends BaseController_1.BaseController {
         this.cost = this.report("cost");
         this.users = this.report("users");
         this.list = this.report("list"); /*MCM_TENANT_REPORTS_V2*/
+        this.rings = this.report("rings"); /*MCM_TENANT_REPORTS_V4*/
+        /*MCM_TENANT_REPORTS_V4 coaching notes: the same envelope; 403 / 404 / 422 carry their message. */
+        this.note = (name) => async (request, response) => {
+            try {
+                const globalReq = request;
+                const result = await coachingNotes_1.NOTES[name](globalReq.tenantDbName, request.body || {}, globalReq.user);
+                return response.status(200).send(new ResponseModel_1.ResponseModel({ success: true, data: { message: "Success.", result } }));
+            }
+            catch (error) {
+                if (error instanceof callReports_1.ReportInputError) {
+                    return super.handleError(error, error, response);
+                }
+                console.error(`[COACHING_NOTES] ${name} failed:`, (error === null || error === void 0 ? void 0 : error.message) || error);
+                return super.handleError(ApiErrors_1.ApiErrors.ServerError, { message: "The coaching notes could not be read or saved." }, response);
+            }
+        };
+        this.notesList = this.note("list");
+        this.notesCreate = this.note("create");
+        this.notesUpdate = this.note("update");
+        this.notesDelete = this.note("delete");
     }
 }
 exports.CallReportsController = CallReportsController;

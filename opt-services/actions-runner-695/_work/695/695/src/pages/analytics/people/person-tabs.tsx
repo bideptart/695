@@ -20,6 +20,8 @@ import { BUCKET_LABEL } from '@/lib/workforce-analytics';
 import { ahtOf, queueIdOf, todayBody, useCallsUsers, usageOf, usePersonCallRows, type Usage } from './data';
 import { MonitorButtons, type PersonCtx } from './person-ctx';
 import { NeedsBackend, NeedsNote, Sources, clockOf, minuteOf } from './parts';
+import { MissedToReturn, MonitoredBy } from './person-tabs-extra';
+import { useCallsRings, type RingRow } from '../data/gap-reports';
 
 /* Today, Calls, Performance and Queues of a person's page. */
 
@@ -359,6 +361,7 @@ export const TodayTab = ({ ctx }: { ctx: PersonCtx }) => {
           </dl>
         </Panel>
       </div>
+      {!own && ctx.reach !== 'self' ? <MonitoredBy ctx={ctx} compact /> : null}
       <Sources>
         From presence and the live call board, the queue duty list, the agent-day summary, half-hour intervals and breaks for today
         {wfOn ? ', today’s published schedule' : ''}, calls by person (report/calls/users) and the call records for this person (report/calls/list with
@@ -393,10 +396,12 @@ export const CallsTab = ({ ctx }: { ctx: PersonCtx }) => {
       ) : usage.ready ? (
         <NeedsNote>Answered, missed and talk time per person come from the calls by person report (report/calls/users), which this server does not have yet.</NeedsNote>
       ) : null}
+      <MissedToReturn ctx={ctx} />
       <CallsTable userUuids={[ctx.uuid]} defaultRange="7d" title={ctx.own ? 'My calls' : `${ctx.first}’s calls`} exportName={ctx.own ? 'my-calls' : 'person-calls'} />
       <Sources>
         The same list as Calls &amp; numbers › All calls, asked for this person only (report/calls/list with user_uuids); the figures above are calls by person
-        (report/calls/users) for the same dates.
+        (report/calls/users) for the same dates. Missed calls to return are their unanswered incoming calls in the same list, marked returned when a
+        later call went out to the number or a later call from it was answered.
       </Sources>
     </>
   );
@@ -633,6 +638,29 @@ export const QueuesTab = ({ ctx }: { ctx: PersonCtx }) => {
   const calls = usePersonCallRows(uuid, range.body, { pages: 5 });
   const queueUuids = useMemo(() => queues.map(queueIdOf).filter(Boolean), [queues]);
   const series = useQueueSeries(range.value, { granularity: 'day', queueUuids, enabled: caps.has('queue-series') && queueUuids.length > 0 });
+  /* Rings offered to them and not answered, per queue (report/calls/rings), once the server has it. */
+  const rings = useCallsRings({ ...range.body, user_uuids: [uuid] });
+  const ringRows: RingRow[] = useMemo(() => (rings.data?.rows || []).filter((r) => !r.user_uuid || String(r.user_uuid) === uuid), [rings.data, uuid]);
+  const ringBy = useMemo(() => {
+    const map = new Map<string, RingRow>();
+    ringRows.forEach((r) => {
+      const k = String(r.queue_uuid || '');
+      const had = map.get(k);
+      map.set(
+        k,
+        had
+          ? { ...had, offered: had.offered + (Number(r.offered) || 0), answered: had.answered + (Number(r.answered) || 0), not_answered: had.not_answered + (Number(r.not_answered) || 0) }
+          : { ...r, offered: Number(r.offered) || 0, answered: Number(r.answered) || 0, not_answered: Number(r.not_answered) || 0 },
+      );
+    });
+    return map;
+  }, [ringRows]);
+  const ringT = ringRows.reduce((t, r) => ({ offered: t.offered + (Number(r.offered) || 0), answered: t.answered + (Number(r.answered) || 0), not: t.not + (Number(r.not_answered) || 0) }), { offered: 0, answered: 0, not: 0 });
+  const ringAvg = (() => {
+    const w = ringRows.filter((r) => r.avg_ring_seconds != null && Number(r.offered) > 0);
+    const n = w.reduce((a, r) => a + Number(r.offered), 0);
+    return n ? w.reduce((a, r) => a + Number(r.avg_ring_seconds) * Number(r.offered), 0) / n : null;
+  })();
 
   const rows = useMemo(() => {
     const byQueue = new Map<string, { id: string; name: string; target: number | null; answered: number; talk: number; waits: number[]; within: number; measured: number }>();
@@ -680,8 +708,13 @@ export const QueuesTab = ({ ctx }: { ctx: PersonCtx }) => {
 
   useExportRows(
     ctx.own ? 'my-queues' : 'person-queues',
-    ['Queue', 'Answered', 'Share of the queue %', 'Avg handle (s)', 'Avg wait (s)', 'Answered within goal %'],
-    calls.isPending ? null : rows.map((r) => [r.name, r.answered, r.queueAnswered ? ((r.answered / r.queueAnswered) * 100).toFixed(1) : '', r.aht == null ? '' : Math.round(r.aht), r.wait == null ? '' : Math.round(r.wait), r.withinPct == null ? '' : r.withinPct.toFixed(1)]),
+    ['Queue', 'Answered', 'Share of the queue %', 'Avg handle (s)', 'Avg wait (s)', 'Answered within goal %', 'Rings offered', 'Rings not answered'],
+    calls.isPending
+      ? null
+      : rows.map((r) => {
+          const g = rings.on ? ringBy.get(r.id) : undefined;
+          return [r.name, r.answered, r.queueAnswered ? ((r.answered / r.queueAnswered) * 100).toFixed(1) : '', r.aht == null ? '' : Math.round(r.aht), r.wait == null ? '' : Math.round(r.wait), r.withinPct == null ? '' : r.withinPct.toFixed(1), g ? g.offered : '', g ? g.not_answered : ''];
+        }),
   );
 
   if (!calls.on && calls.ready)
@@ -703,6 +736,18 @@ export const QueuesTab = ({ ctx }: { ctx: PersonCtx }) => {
             sub: 'of everything answered in these queues',
           },
           { label: 'Answered within goal', value: measured ? fmtP(pct(within, measured)) : 'No calls', sub: 'their calls that waited less than the queue’s goal' },
+          ...(rings.on
+            ? [
+                { label: 'Rings offered', icon: 'phone' as const, value: rings.isPending ? 'Loading' : fmtN(ringT.offered), sub: `${fmtN(ringT.answered)} answered` },
+                {
+                  label: 'Rings not answered',
+                  icon: 'miss' as const,
+                  value: rings.isPending ? 'Loading' : fmtN(ringT.not),
+                  sub: ringT.offered ? `${fmtP(pct(ringT.not, ringT.offered))} of rings · avg ring ${ringAvg == null ? 'not measured' : mmss(ringAvg)}` : 'no rings',
+                  tone: ringT.not ? ('warn' as const) : ('' as const),
+                },
+              ]
+            : []),
         ]}
       />
       {sampled ? <SampleNote shown={calls.rows.length} total={calls.total} /> : null}
@@ -736,7 +781,20 @@ export const QueuesTab = ({ ctx }: { ctx: PersonCtx }) => {
                     <td className="n">{r.wait == null ? <span className="ab-muted ab-small">Not measured</span> : mmss(r.wait)}</td>
                     <td>{r.withinPct == null ? <span className="ab-muted ab-small">{r.target == null ? 'No goal set' : 'No calls'}</span> : <Meter value={r.withinPct} />}</td>
                     <td>
-                      <NeedsBackend why="695 logs a ring nobody answered as a leg of the call, but no report counts them per person and queue. It needs a per-agent ring report (offered to them, answered, not answered)." />
+                      {rings.on ? (
+                        rings.isPending ? (
+                          <span className="ab-muted ab-small">…</span>
+                        ) : ringBy.get(r.id) ? (
+                          <span className="ab-tnum">
+                            {ringBy.get(r.id)!.not_answered ? <b className="ab-dn">{fmtN(ringBy.get(r.id)!.not_answered)}</b> : '0'}
+                            <small className="ab-muted"> of {fmtN(ringBy.get(r.id)!.offered)} rings</small>
+                          </span>
+                        ) : (
+                          <span className="ab-muted ab-small">No rings</span>
+                        )
+                      ) : (
+                        <NeedsBackend why="695 logs a ring nobody answered as a leg of the call, but no report counts them per person and queue. It needs a per-agent ring report (offered to them, answered, not answered)." />
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -752,9 +810,17 @@ export const QueuesTab = ({ ctx }: { ctx: PersonCtx }) => {
           <HBars items={rows.filter((r) => r.answered).map((r) => ({ label: r.name, value: r.answered }))} />
         </Panel>
       ) : null}
+      {rings.on && ringBy.has('') ? (
+        <p className="ab-small ab-muted" style={{ margin: 0 }} data-testid="person-rings-direct">
+          Outside a queue (direct calls and other routes): {fmtN(ringBy.get('')!.offered)} rings offered, {fmtN(ringBy.get('')!.not_answered)} not answered.
+        </p>
+      ) : null}
       <Sources>
         From the call records for this person (report/calls/list with user_uuids, the queue on each call, at most {fmtN(500)} calls read) and the queue
         series report for each queue’s total answered.
+        {rings.on
+          ? ' Rings offered and not answered come from the ring report (report/calls/rings). For a queue it counts only the calls that ended on them (the caller hung up while it rang them): the other agents a queue tried are not stored per call. Ring groups and direct calls are complete.'
+          : ''}
       </Sources>
     </>
   );

@@ -178,6 +178,13 @@ class ApiRoute {
         /*MCM_TENANT_REPORTS_V2 the paged call list of exactly the calls report/calls/summary counts;
           its row ids open with report/history/:uuid below. helpers/callReports.js (list). */
         this.router.post(`${this.path}/report/calls/list`, TenantAuthMiddleware_1.TenantAuthMiddleware, this.call_reports.list);
+        /*MCM_TENANT_REPORTS_V4 rings offered / answered per person and route; coaching notes
+          (helpers/callReports.js rings, helpers/coachingNotes.js). */
+        this.router.post(`${this.path}/report/calls/rings`, TenantAuthMiddleware_1.TenantAuthMiddleware, this.call_reports.rings);
+        this.router.post(`${this.path}/coaching/notes/list`, TenantAuthMiddleware_1.TenantAuthMiddleware, this.call_reports.notesList);
+        this.router.post(`${this.path}/coaching/notes/create`, TenantAuthMiddleware_1.TenantAuthMiddleware, this.call_reports.notesCreate);
+        this.router.post(`${this.path}/coaching/notes/update`, TenantAuthMiddleware_1.TenantAuthMiddleware, this.call_reports.notesUpdate);
+        this.router.post(`${this.path}/coaching/notes/delete`, TenantAuthMiddleware_1.TenantAuthMiddleware, this.call_reports.notesDelete);
         this.router.post(`${this.path}/report/history/:uuid`, TenantAuthMiddleware_1.TenantAuthMiddleware, this.report.callHistoryById);
         this.router.get(`${this.path}/report/history/delete/:uuid`, TenantAuthMiddleware_1.TenantAuthMiddleware, this.report.callHistoryDelete);
         this.router.post(`${this.path}/report/call-list-stats`, TenantAuthMiddleware_1.TenantAuthMiddleware, this.report.callListStats);

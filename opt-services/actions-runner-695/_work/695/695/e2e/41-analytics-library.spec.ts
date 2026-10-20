@@ -134,7 +134,13 @@ type Role = 'ADMIN' | 'MANAGER';
 const open = async (
   page: Page,
   path: string,
-  { role = 'ADMIN', settings, theme }: { role?: Role; settings?: Record<string, unknown>; theme?: 'dark' } = {},
+  {
+    role = 'ADMIN',
+    settings,
+    theme,
+    caps,
+    extra,
+  }: { role?: Role; settings?: Record<string, unknown>; theme?: 'dark'; caps?: Record<string, boolean>; extra?: (page: Page) => Promise<void> } = {},
 ): Promise<{ recorder: Recorder; sent: Sent }> => {
   await page.setViewportSize({ width: 1366, height: 768 });
   const myRecord: any = { settings: settings || {} };
@@ -152,6 +158,8 @@ const open = async (
   const recorder = await mockApi(page, { planFeatures: PLAN, myRecord, keepSettings: true });
   const sent: Sent = [];
   await mockSchedules(page, sent);
+  if (caps) await page.route(/\/api\/analytics\/capabilities/, (route) => route.fulfill(ok(caps)));
+  if (extra) await extra(page);
   if (theme) await page.addInitScript((t) => { try { localStorage.setItem('mcm-theme', t); } catch { /* none */ } }, theme);
   page.on('dialog', (d) => {
     throw new Error(`a browser dialog opened: ${d.message()}`);
@@ -533,4 +541,34 @@ test('dark theme: the Library pages and the drawer read in dark', async ({ page 
   const drawerBg = await page.getByRole('dialog', { name: 'New schedule' }).evaluate((el) => getComputedStyle(el).backgroundColor);
   expect(drawerBg).not.toBe('rgb(255, 255, 255)');
   await shot(page, 'lib-drawer-dark');
+});
+
+test('Scheduled: with the person filter and webhook on, a schedule is cut to chosen people and posts to a webhook', async ({ page }) => {
+  const { sent } = await open(page, '/analytics/library/scheduled', {
+    caps: { 'report-schedules-person': true, 'report-schedules-webhook': true },
+    extra: (p) =>
+      p.route('**/api/user/list', (route) =>
+        route.fulfill(ok({ rows: [{ uuid: ME_UUID, first_name: 'Ada', last_name: 'Lovelace', extension: '1001' }, { uuid: 'person-grace', first_name: 'Grace', last_name: 'Hopper', extension: '1002' }], totalItems: 2, total: 2, totalPages: 1 })),
+      ),
+  });
+  await expect(page.getByTestId('schedule-row')).toHaveCount(2);
+  await page.getByRole('button', { name: 'New schedule' }).click();
+  const drawer = page.getByRole('dialog', { name: 'New schedule' });
+  await expect(drawer.getByTestId('schedule-people')).toBeVisible();
+  await expect(drawer.getByText('also posts to a webhook')).toHaveCount(0);
+  await drawer.getByRole('textbox', { name: 'Name', exact: true }).fill('Grace weekly');
+  await drawer.getByRole('combobox', { name: 'Report', exact: true }).selectOption('call-list');
+  await drawer.getByRole('combobox', { name: 'Add a person' }).selectOption({ label: 'Grace Hopper' });
+  await expect(drawer.getByLabel('People in this schedule')).toContainText('Grace Hopper');
+  await drawer.getByRole('textbox', { name: 'Webhook URL' }).fill('http://not-secure.example');
+  await drawer.getByRole('textbox', { name: 'E-mail address to add' }).fill('lead@example.invalid');
+  await drawer.getByRole('button', { name: 'Create schedule' }).click();
+  await expect(drawer.getByText('A webhook must be an https:// address')).toBeVisible();
+  await drawer.getByRole('textbox', { name: 'Webhook URL' }).fill('https://hooks.example.invalid/reports');
+  await drawer.getByRole('button', { name: 'Create schedule' }).click();
+  await expect.poll(() => sent.filter((x) => x.path === 'create').length).toBe(1);
+  const body = sent.find((x) => x.path === 'create')!.body;
+  expect(body.filters).toEqual({ user_uuids: ['person-grace'] });
+  expect(body.webhook_url).toBe('https://hooks.example.invalid/reports');
+  await shot(page, 'lib-schedule-person');
 });

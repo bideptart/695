@@ -2021,7 +2021,11 @@ const DialpadCampaignOverview = ({
                     `Caller ${index + 1}`
                   : `Line ${index + 1}`)}
             </b>
-            <span className={cn('cx-dial-stg', tone)}>{owner.label}</span>
+            <span className={cn('cx-dial-stg', tone)}>
+              {/* An inbound caller the switch has picked up and nobody has
+                  yet: to the agent they are waiting, not "Answered". */}
+              {dialMode === 'Inbound' && st === 'answered' && !owner.agent ? 'Waiting' : owner.label}
+            </span>
           </div>
           <div className={cn('cx-dial-lnbar', tone)}>
             <i style={{ width: `${width}%` }} />

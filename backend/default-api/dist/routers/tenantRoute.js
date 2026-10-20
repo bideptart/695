@@ -52,6 +52,13 @@ tenantRoute.post("/report/calls/cost", AuthMiddleware_1.default, (0, responseHel
 tenantRoute.post("/report/calls/users", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(analyticsGateway.callReport("users")));
 /*MCM_GATEWAY_ANALYTICS_V2 (19 Oct 2026): the paged call list, forwarded like the reports above */
 tenantRoute.post("/report/calls/list", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(analyticsGateway.callReport("list")));
+/*MCM_GATEWAY_ANALYTICS_V4 (20 Oct 2026): rings per person and route, coaching notes, texts per person */
+tenantRoute.post("/report/calls/rings", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(analyticsGateway.callReport("rings")));
+tenantRoute.post("/coaching/notes/list", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(analyticsGateway.coachingNote("list")));
+tenantRoute.post("/coaching/notes/create", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(analyticsGateway.coachingNote("create")));
+tenantRoute.post("/coaching/notes/update", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(analyticsGateway.coachingNote("update")));
+tenantRoute.post("/coaching/notes/delete", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(analyticsGateway.coachingNote("delete")));
+tenantRoute.post("/report/sms/by-person", AuthMiddleware_1.default, (0, responseHelper_1.catchErrors)(analyticsGateway.smsByPerson));
 tenantRoute.post("/calls/graph", AuthMiddleware_1.default, MCM_RESOLVED_ROLE, (0, responseHelper_1.catchErrors)(callListStats)); /*MCM_GATEWAY_ANALYTICS_V2*/
 tenantRoute.delete("/report/call-list/delete/:uuid", AuthMiddleware_1.default, MCM_RESOLVED_ROLE, (0, responseHelper_1.catchErrors)(callListDelete)); /*MCM_GATEWAY_ANALYTICS_V2*/
 tenantRoute.post("/report/history/:uuid", AuthMiddleware_1.default, MCM_RESOLVED_ROLE, (0, responseHelper_1.catchErrors)(callHistoryById)); /*MCM_GATEWAY_ANALYTICS_V2*/

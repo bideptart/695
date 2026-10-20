@@ -52,6 +52,41 @@ export const callsListReport = (body: CallsListBody) => quietPost('/api/tenant/r
     (tenant-api report/history/:uuid, scope-checked; out of reach reads as "Call not found"). */
 export const callLegsById = (sipcallId: string) =>
   quietPost(`/api/tenant/report/history/${encodeURIComponent(sipcallId)}`, { page: 1, limit: 100 });
+/* The reports that close the "Needs backend work" gaps
+   (server/analytics-kits/CONTRACT-backend-gaps.md). Each is asked only while
+   /api/analytics/capabilities names its key. */
+
+/** Rings offered to a person and not answered, per queue / route ("calls-rings"). */
+export const callsRingsReport = (body: RangeBody) => quietPost('/api/tenant/report/calls/rings', body);
+/** Texts per person: sent, delivered, failed, received, cost ("sms-by-person"). */
+export const smsByPersonReport = (body: RangeBody) => quietPost('/api/tenant/report/sms/by-person', body);
+/** Monitoring sessions log: listen, whisper, barge, intercept, hang-up ("monitor-sessions"). */
+export interface MonitorSessionsBody extends RangeBody {
+  actor_uuids?: string[];
+  target_uuids?: string[];
+}
+export const monitorSessionsReport = (body: MonitorSessionsBody) => quietPost('/api/call-queue/monitor/sessions', body);
+/** What calls were about, from AI recaps ("ai-topics"). */
+export const aiTopicsReport = (body: RangeBody) => quietPost('/api/ai/report/topics', body);
+
+/** Coaching notes ("coaching-notes"). Writes say so with a toast-free error the page shows itself. */
+export interface CoachingNote {
+  id: string;
+  user_uuid: string;
+  author_uuid: string;
+  author_name: string;
+  sipcall_id: string | null;
+  note: string;
+  tags: string[];
+  created_at: string;
+  updated_at: string;
+}
+export const coachingNotesList = (body: { user_uuid: string; from?: string; to?: string }) => quietPost('/api/tenant/coaching/notes/list', body);
+export const coachingNoteCreate = (body: { user_uuid: string; note: string; sipcall_id?: string; tags?: string[] }) =>
+  quietPost('/api/tenant/coaching/notes/create', body);
+export const coachingNoteUpdate = (body: { id: string; note: string; tags?: string[] }) => quietPost('/api/tenant/coaching/notes/update', body);
+export const coachingNoteDelete = (body: { id: string }) => quietPost('/api/tenant/coaching/notes/delete', body);
+
 export const ivrFlowsReport = (body: RangeBody) => quietPost('/api/tenant/report/ivr/flows', body);
 export const meetingsReport = (body: RangeBody) => quietPost('/api/video/report/meetings', body);
 export const inboxConversationsReport = (body: RangeBody) => quietPost('/api/inbox/report/conversations', body);

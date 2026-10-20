@@ -67,8 +67,16 @@ export const useAnalyticsAccess = () => {
     enabled: reach !== 'company',
   });
   const isCoach = useMemo(() => {
-    const rows = (coachTeams as any)?.data?.data?.result;
-    const list = Array.isArray(rows) ? rows : Array.isArray(rows?.rows) ? rows.rows : [];
+    /* /coaching-team/mine answers { coaching: [teams I coach], training: [teams I am in] };
+       older shapes were a plain list or { rows }. Only teams the person COACHES count. */
+    const result = (coachTeams as any)?.data?.data?.result;
+    const list = Array.isArray(result?.coaching)
+      ? result.coaching
+      : Array.isArray(result)
+        ? result
+        : Array.isArray(result?.rows)
+          ? result.rows
+          : [];
     return list.length > 0;
   }, [coachTeams]);
 

@@ -86,6 +86,10 @@ const REPORT_KEYS = [
   'analyticsCaptainTools',
   'analyticsCaptainLeadKinds',
   'analyticsDigital',
+  'analyticsPersonCalls',
+  'analyticsPersonInbox',
+  'analyticsPersonActivity',
+  'analyticsCoachingNotes',
 ];
 
 const REPORT_KEY_SET = new Set(REPORT_KEYS);

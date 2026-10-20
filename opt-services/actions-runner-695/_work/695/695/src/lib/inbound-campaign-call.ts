@@ -61,13 +61,51 @@ const NONE: InboundCampaignCall = {
   leadName: '',
 };
 
-const decoded = (value: string) => {
+/**
+ * URL-decoded header text. Never throws: a header with a broken %-sequence
+ * ("Renewals%20Q4%20%E0%A4", "Priya%ZZ") keeps the broken part as written and
+ * still decodes every sequence around it, instead of showing all of it raw.
+ */
+export const lenientDecode = (value: string): string => {
+  const text = String(value ?? '').replace(/\+/g, '%20');
   try {
-    return decodeURIComponent(value.replace(/\+/g, '%20')).trim();
+    return decodeURIComponent(text).trim();
   } catch {
-    return value.trim();
+    /* Decode each run of %XX sequences on its own, a character (one to four
+       bytes) at a time; bytes that are not valid UTF-8 stay as written. */
+    const one = (bytes: string[]): string | null => {
+      try {
+        return decodeURIComponent(bytes.join(''));
+      } catch {
+        return null;
+      }
+    };
+    return text
+      .replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
+        const bytes = run.match(/%[0-9a-f]{2}/gi) || [];
+        let out = '';
+        for (let at = 0; at < bytes.length; ) {
+          let taken = 0;
+          for (let size = Math.min(4, bytes.length - at); size >= 1 && !taken; size -= 1) {
+            const char = one(bytes.slice(at, at + size));
+            if (char !== null) {
+              out += char;
+              taken = size;
+            }
+          }
+          if (!taken) {
+            out += bytes[at];
+            taken = 1;
+          }
+          at += taken;
+        }
+        return out;
+      })
+      .trim();
   }
 };
+
+const decoded = lenientDecode;
 
 /** Headers from a SIP.js-style bag, plus `Name: value` extra-header lines. */
 const read = (headers: HeaderBag, extraHeaders: unknown, name: string): string => {
@@ -180,6 +218,31 @@ export const offerAutoAcceptSeconds = (autoAnswering: unknown): number | null =>
   const seconds = Number(setting.timeout ?? setting.timeOut ?? setting.seconds);
   if (!Number.isFinite(seconds) || seconds <= 0) return OFFER_SECONDS_DEFAULT;
   return Math.min(30, Math.max(2, Math.round(seconds)));
+};
+
+/**
+ * May the offer's countdown accept this ring by itself now?
+ *
+ * Only once per ring, and never a leg that has already been answered: the
+ * ringing screen is unmounted and mounted again while an answer is still
+ * being set up (the leg keeps its "incoming" status until the switch says
+ * accepted, so the screen picks "ringing" again), and a second answer on the
+ * same leg makes JsSIP throw InvalidStateError - which, thrown from an
+ * effect, replaced the whole campaign page with the router's "Error
+ * Occurred" page (20 Oct 2026).
+ */
+export const shouldAutoAcceptOffer = (input: {
+  acceptLeft: number | null;
+  sessionId?: string | null;
+  status?: string | null;
+  hasAnswered?: boolean | null;
+  alreadyAccepted: (sessionId: string) => boolean;
+}): boolean => {
+  const id = String(input.sessionId || '').trim();
+  if (!id || input.acceptLeft === null || input.acceptLeft > 0) return false;
+  if (input.hasAnswered) return false;
+  if (!['incoming', 'ringing', 'connecting'].includes(String(input.status || '').toLowerCase())) return false;
+  return !input.alreadyAccepted(id);
 };
 
 /** Board-row stages of a caller who is still waiting for an agent. */

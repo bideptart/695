@@ -28,6 +28,8 @@ Sources, and what each can and cannot say:
   captain_ai_tool_call_logs, written from the day this kit was installed.
 * Copilot: captain_copilot_usage_logs (from install) plus the phone console's
   live suggestion cards (captain_copilot_suggestions, since they began).
+  Per person (20 Oct 2026, captain-copilot-person): by_person[] with a by_day[]
+  each; the owner may name people (user_uuids), anyone else reads only their own.
 * Guardrails: an assistant's guardrails are instructions in its prompt; nothing
   records when one changed an answer, so there is no guardrails report.
 """
@@ -41,10 +43,11 @@ from zoneinfo import ZoneInfo
 
 import hashlib
 import logging
+import re
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy import inspect, text
+from sqlalchemy import bindparam, inspect, text
 from sqlalchemy.orm import Session
 
 from app.config.database import engine, get_db
@@ -267,6 +270,7 @@ async def capabilities(request: Request, _=Depends(get_current_user)):
             "captain-tools": _has_table(LOG_TABLES["tools"]),
             "captain-guardrails": False,
             "captain-copilot": _has_table(LOG_TABLES["copilot"]),
+            "captain-copilot-person": True,
             "installed_at": INSTALLED_AT,
             "kb_match_distance": KB_MATCH_DISTANCE,
         }
@@ -774,26 +778,42 @@ async def report_copilot(request: Request, db: Session = Depends(get_db), _=Depe
     # Anyone below the owner reads only their own use, whatever they ask for.
     mine = str(body.get("mine") or "").lower() in ("1", "true", "yes") or not _company_wide(request)
     me = str(getattr(request.state, "user_id", "") or "")
-    p = rng.params(company_uuid, me=me)
-    who = " AND user_uuid = :me" if mine else ""
-    data: dict = {"range": rng.as_dict(), "mine": mine}
+    # The owner may narrow to named people (user_uuids); for anyone else the list
+    # is ignored - they are already narrowed to themselves.
+    picked = [] if mine else _uuid_list(body.get("user_uuids"))
+    p = rng.params(company_uuid, me=me, uids=picked or [""])
+    who = " AND user_uuid = :me" if mine else (" AND user_uuid IN :uids" if picked else "")
+    card_who = "AND c.agent_user_uuid = :me" if mine else ("AND c.agent_user_uuid IN :uids" if picked else "")
+    q = lambda sql: text(sql).bindparams(bindparam("uids", expanding=True)) if ":uids" in sql else text(sql)  # noqa: E731
+    data: dict = {"range": rng.as_dict(), "mine": mine, "user_uuids": picked or None}
+    days = rng.days()
+    per_day: dict = defaultdict(lambda: {d: {"requests": 0, "ok": 0, "cards_shown": 0} for d in days})
 
     people: dict = defaultdict(lambda: {"requests": 0, "ok": 0, "failed": 0, "by_action": {}, "cards_shown": 0, "cards_up": 0, "cards_down": 0, "last_at": None})
 
     if _has_table(LOG_TABLES["copilot"]):
-        rows = db.execute(text(f"""
+        rows = db.execute(q(f"""
             SELECT user_uuid, action, count(*) AS n, count(*) FILTER (WHERE ok) AS ok, max(created_at) AS last_at,
                    avg(latency_ms) FILTER (WHERE ok) AS avg_ms
             FROM captain_copilot_usage_logs
             WHERE company_uuid = :co AND created_at >= :start AND created_at < :end {who}
             GROUP BY 1, 2
         """), p).all()
-        days = db.execute(text(f"""
-            SELECT (created_at AT TIME ZONE :tz)::date AS day, count(*) AS n, count(*) FILTER (WHERE ok) AS ok
+        day_rows = db.execute(q(f"""
+            SELECT user_uuid, (created_at AT TIME ZONE :tz)::date AS day, count(*) AS n, count(*) FILTER (WHERE ok) AS ok
             FROM captain_copilot_usage_logs
             WHERE company_uuid = :co AND created_at >= :start AND created_at < :end {who}
-            GROUP BY 1
+            GROUP BY 1, 2
         """), p).all()
+        day_map: dict = {}
+        for r in day_rows:
+            d = r.day.isoformat()
+            t = day_map.setdefault(d, {"n": 0, "ok": 0})
+            t["n"] += _n(r.n)
+            t["ok"] += _n(r.ok)
+            if d in per_day[r.user_uuid or ""]:
+                per_day[r.user_uuid or ""][d]["requests"] += _n(r.n)
+                per_day[r.user_uuid or ""][d]["ok"] += _n(r.ok)
         by_action: dict = {}
         for r in rows:
             person = people[r.user_uuid or ""]
@@ -813,7 +833,6 @@ async def report_copilot(request: Request, db: Session = Depends(get_db), _=Depe
             w = sum(n for _, n in a["_ms"])
             a["avg_seconds"] = round(sum(ms * n for ms, n in a["_ms"]) / w / 1000.0, 2) if w else None
             del a["_ms"]
-        day_map = {r.day.isoformat(): r for r in days}
         data.update({
             "measured_since": _since(db, LOG_TABLES["copilot"], company_uuid),
             "requests": sum(a["requests"] for a in by_action.values()),
@@ -821,33 +840,73 @@ async def report_copilot(request: Request, db: Session = Depends(get_db), _=Depe
             "failed": sum(a["failed"] for a in by_action.values()),
             "by_action": sorted(by_action.values(), key=lambda a: -a["requests"]),
             "by_day": [
-                {"day": d, "requests": _n(day_map[d].n) if d in day_map else 0, "ok": _n(day_map[d].ok) if d in day_map else 0}
-                for d in rng.days()
+                {"day": d, "requests": day_map[d]["n"] if d in day_map else 0, "ok": day_map[d]["ok"] if d in day_map else 0}
+                for d in days
             ],
         })
 
     # Live suggestion cards on the phone console, with the agent's thumbs.
-    cards = db.execute(text(f"""
-        SELECT c.agent_user_uuid AS user_uuid, count(*) AS shown,
+    card_rows = db.execute(q(f"""
+        SELECT c.agent_user_uuid AS user_uuid, (s.created_at AT TIME ZONE :tz)::date AS day, count(*) AS shown,
                count(*) FILTER (WHERE s.vote = 'up') AS up, count(*) FILTER (WHERE s.vote = 'down') AS down
         FROM captain_copilot_suggestions s
         JOIN captain_copilot_calls c ON c.sip_call_id = s.sip_call_id AND c.company_uuid = :co
         WHERE s.company_uuid = :co AND s.created_at >= :start AND s.created_at < :end
-              {"AND c.agent_user_uuid = :me" if mine else ""}
-        GROUP BY 1
+              {card_who}
+        GROUP BY 1, 2
     """), p).all()
-    for r in cards:
-        person = people[r.user_uuid or ""]
-        person["cards_shown"] += _n(r.shown)
-        person["cards_up"] += _n(r.up)
-        person["cards_down"] += _n(r.down)
+    cards: dict = {}
+    for r in card_rows:
+        k = r.user_uuid or ""
+        t = cards.setdefault(k, {"shown": 0, "up": 0, "down": 0})
+        t["shown"] += _n(r.shown)
+        t["up"] += _n(r.up)
+        t["down"] += _n(r.down)
+        d = r.day.isoformat()
+        if d in per_day[k]:
+            per_day[k][d]["cards_shown"] += _n(r.shown)
+    for k, t in cards.items():
+        person = people[k]
+        person["cards_shown"] += t["shown"]
+        person["cards_up"] += t["up"]
+        person["cards_down"] += t["down"]
     data["cards"] = {
-        "shown": sum(_n(r.shown) for r in cards),
-        "up": sum(_n(r.up) for r in cards),
-        "down": sum(_n(r.down) for r in cards),
+        "shown": sum(t["shown"] for t in cards.values()),
+        "up": sum(t["up"] for t in cards.values()),
+        "down": sum(t["down"] for t in cards.values()),
     }
     data["people"] = sorted(
         ({"user_uuid": k or None, **v} for k, v in people.items()),
         key=lambda x: -(x["requests"] + x["cards_shown"]),
     )
+    # One entry per person with a day-by-day line (every day of the range, zeros
+    # included), so a person's page can draw their own chart.
+    data["by_person"] = [
+        {
+            "user_uuid": x["user_uuid"],
+            "requests": x["requests"],
+            "ok": x["ok"],
+            "failed": x["failed"],
+            "cards_shown": x["cards_shown"],
+            "cards_up": x["cards_up"],
+            "cards_down": x["cards_down"],
+            "last_at": x["last_at"],
+            "by_day": [{"day": d, **per_day[x["user_uuid"] or ""][d]} for d in days],
+        }
+        for x in data["people"]
+    ]
     return {"data": data}
+
+
+_UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+
+def _uuid_list(value) -> list:
+    """user_uuids as sent (a list, or a comma-separated string) -> distinct valid UUIDs, at most 500."""
+    items = value if isinstance(value, list) else (str(value).split(",") if isinstance(value, str) else [])
+    out: list = []
+    for v in items:
+        s = str(v or "").strip()
+        if _UUID_RE.match(s) and s not in out:
+            out.append(s)
+    return out[:500]
