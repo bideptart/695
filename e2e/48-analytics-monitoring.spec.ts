@@ -212,7 +212,11 @@ const endedNow = () => [
 
 const listBodies: Json[] = [];
 
-const open = async (page: Page, path: string, { theme, moves = NO_TAKEOVER, board }: { theme?: 'light' | 'dark'; moves?: Record<string, boolean>; board?: Json[] } = {}) => {
+const open = async (
+  page: Page,
+  path: string,
+  { theme, moves = NO_TAKEOVER, board, caps, extra }: { theme?: 'light' | 'dark'; moves?: Record<string, boolean>; board?: Json[]; caps?: Record<string, boolean>; extra?: (page: Page) => Promise<void> } = {},
+) => {
   listBodies.length = 0;
   NOW = Date.now();
   const ENDED = endedNow();
@@ -223,7 +227,7 @@ const open = async (page: Page, path: string, { theme, moves = NO_TAKEOVER, boar
   await answer(page, /\/api\/call-queue\/list$/, ok({ rows: QUEUES, totalItems: QUEUES.length }));
   await answer(page, /\/api\/call-queue\/queue-involvement/, ok([]));
   await answer(page, /\/api\/campaign\/member-based/, ok({ rows: CAMPAIGNS, count: 1 }));
-  await answer(page, /\/api\/analytics\/capabilities/, envelope({ 'calls-list': true, 'calls-summary': true }));
+  await answer(page, /\/api\/analytics\/capabilities/, envelope({ 'calls-list': true, 'calls-summary': true, ...(caps || {}) }));
   await page.route(/\/api\/tenant\/report\/calls\/list/, (route) => {
     const body = (route.request().postDataJSON() || {}) as Json;
     listBodies.push(body);
@@ -236,6 +240,7 @@ const open = async (page: Page, path: string, { theme, moves = NO_TAKEOVER, boar
   await page.route(/\/api\/tenant\/report\/history\//, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(envelope({ rows: [], totalItems: 0 })) }),
   );
+  if (extra) await extra(page);
   if (theme) await page.addInitScript((t) => { try { localStorage.setItem('mcm-theme', t); } catch { /* none */ } }, theme);
   await signedIn(page);
   await page.goto(path);
@@ -518,6 +523,45 @@ test('Sessions: says 695 keeps no monitoring record; lists only this browser\'s 
   await expect(mine).toContainText('Grace Hopper');
   await expect(mine).toContainText('Priya Sharma');
   await expect(page.getByText('Only yours, from this browser')).toBeVisible();
+});
+
+test('Sessions with the server log ("monitor-sessions"): who monitored which agent, for how long, and no backend note', async ({ page }) => {
+  const asked: Json[] = [];
+  await open(page, `${M}?tab=sessions`, {
+    caps: { 'monitor-sessions': true },
+    extra: async (p) => {
+      await p.route(/\/api\/call-queue\/monitor\/sessions/, (route) => {
+        asked.push((route.request().postDataJSON() || {}) as Json);
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify(
+            envelope({
+              rows: [
+                { id: 'ms-1', company_uuid: 'c', actor_uuid: ME_UUID, actor_name: 'Ada Lovelace', action: 'listen', call_id: 'c-a', target_agent_uuid: OTHER_UUID, queue_uuid: 'q-1', started_at: ago(20), ended_at: ago(17) },
+                { id: 'ms-2', company_uuid: 'c', actor_uuid: ME_UUID, actor_name: 'Ada Lovelace', action: 'whisper', call_id: 'c-b', target_agent_uuid: 'u-3', queue_uuid: null, started_at: ago(5), ended_at: null },
+              ],
+              totals: { sessions: 2 },
+            }),
+          ),
+        });
+      });
+    },
+  });
+  const table = page.getByTestId('mon-sessions');
+  await expect(table.locator('tbody tr')).toHaveCount(2);
+  await expect(table.locator('tbody tr').first()).toContainText('Whisper');
+  await expect(table.locator('tbody tr').first()).toContainText('Alan Turing');
+  await expect(table.locator('tbody tr').first()).toContainText('Now');
+  await expect(table.locator('tbody tr').nth(1)).toContainText('Grace Hopper');
+  await expect(table.locator('tbody tr').nth(1)).toContainText('3:00');
+  await expect(table.getByRole('link', { name: 'Grace Hopper' })).toHaveAttribute('href', `/analytics/people/${OTHER_UUID}`);
+  await expect(page.getByTestId('mon-needs-backend')).toHaveCount(0);
+  expect(asked[0]?.from, 'asked for today').toBeTruthy();
+  await page.getByRole('button', { name: 'Last 7 days' }).click();
+  await expect.poll(() => asked.length).toBeGreaterThan(1);
+  await fits(page);
+  await shot(page, '48-monitor-sessions-on');
 });
 
 test('old address ?tab=all-calls opens All calls; no calls is one clear empty state', async ({ page }) => {

@@ -1,5 +1,6 @@
-import { useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Ic } from '@/components/mcm/icons';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { useAgentDuty } from '@/hooks/use-agent-duty';
@@ -15,19 +16,28 @@ import { usePhoneDepartments } from '../phone/live-sources';
 import { useMonitorActions } from '../phone/use-monitor-actions';
 import { DutyNow } from '../workforce/parts';
 import { useWfClock, useWfCodes, useWfSchedules } from '../workforce/data';
-import { officeOf, queueIdOf, queuesOf, roleOf, useActiveCalls, useMeUuid, usePersonInScope, useQueueList } from './data';
-import { PEOPLE_PATH, type PersonTab } from './links';
+import { officeOf, personCallsQuery, queueIdOf, queuesOf, roleOf, useActiveCalls, useMeUuid, usePersonInScope, useQueueList } from './data';
+import { PEOPLE_PATH, PERSON_TABS, personTabOf, type PersonTab } from './links';
 import { clockOf } from './parts';
 import { CallsTab, PerformanceTab, QueuesTab, TodayTab } from './person-tabs';
 import { CaptainTab, MeetingsTab, MessagesTab, QualityTab, WorkforceTab } from './person-tabs-more';
+import { ActivityTab, CampaignsTab, VoicemailTab } from './person-tabs-extra';
+import { ContactMenu, emailOf } from './person-contact';
+import { useAnalyticsCapabilities } from '../capabilities';
+import { ScheduleDrawer } from '../shared/lib-scheduled';
+import { useScheduleTypes } from '../shared/library-hooks';
+import '../shared/library.css';
 import { MonitorButtons, type PersonCtx } from './person-ctx';
 import './people.css';
 
 /* One person's own reports (prototype Layout B v8, b8-p-person): who they
-   are and what they are doing now, then Today, Calls, Performance, Queues,
-   Workforce, Quality, Messages, Captain and Meetings, each read from a
-   source 695 already has. An agent sees this for themselves only ("My
-   reports"); a location or group admin only for their people. */
+   are and what they are doing now, then Today, Calls, Voicemail & recordings,
+   Performance, Queues, Workforce, Activity & sign-ins, Quality & coaching,
+   Messages (SMS, fax, Inbox conversations), Campaigns, Captain and Meetings,
+   each read from a source 695 already has or a server report once
+   /api/analytics/capabilities names it. An agent sees this for themselves
+   only ("My reports"); a location or group admin only for their people. The
+   header's Contact menu says which way of reaching them each action is. */
 
 const initials = (name: string) =>
   name
@@ -91,7 +101,8 @@ const PersonPage = ({ uuid }: { uuid: string }) => {
 };
 
 const PersonReports = ({ uuid, user }: { uuid: string; user: any }) => {
-  const { reach, isAgent, productOn, passes, levelOf } = useAnalyticsAccess();
+  const { reach, isAgent, isAdmin, productOn, passes, levelOf } = useAnalyticsAccess();
+  const caps = useAnalyticsCapabilities();
   const { features, companyFeatures, IS_ADMIN } = useCompanyFeatures();
   const me = useMeUuid();
   const own = uuid === me;
@@ -104,6 +115,7 @@ const PersonReports = ({ uuid, user }: { uuid: string; user: any }) => {
   const ccOn = productOn('cc') && passes('queue');
   const aiOn = productOn('captain');
   const meetOn = passes('video');
+  const campOn = productOn('cc') && passes('campaign');
 
   const range = useAnalyticsRange('7d');
   const tabs = useMemo(
@@ -111,16 +123,44 @@ const PersonReports = ({ uuid, user }: { uuid: string; user: any }) => {
       [
         { key: 'today' as PersonTab, label: 'Today' },
         { key: 'calls' as PersonTab, label: 'Calls' },
+        { key: 'voicemail' as PersonTab, label: 'Voicemail & recordings' },
         { key: 'performance' as PersonTab, label: 'Performance' },
         ...(ccOn ? [{ key: 'queues' as PersonTab, label: 'Queues' }] : []),
         ...(wfOn ? [{ key: 'workforce' as PersonTab, label: 'Workforce' }] : []),
-        { key: 'quality' as PersonTab, label: 'Quality' },
+        { key: 'activity' as PersonTab, label: 'Activity & sign-ins' },
+        { key: 'quality' as PersonTab, label: 'Quality & coaching' },
         { key: 'messages' as PersonTab, label: 'Messages' },
+        ...(campOn ? [{ key: 'campaigns' as PersonTab, label: 'Campaigns' }] : []),
         ...(aiOn ? [{ key: 'captain' as PersonTab, label: 'Captain' }] : []),
         ...(meetOn ? [{ key: 'meetings' as PersonTab, label: 'Meetings' }] : []),
       ],
-    [ccOn, wfOn, aiOn, meetOn],
+    [ccOn, wfOn, aiOn, meetOn, campOn],
   );
+  /* Once the page is idle, ask for the person's calls in the page's dates: Calls, Voicemail & recordings,
+     Queues and Quality all read that one answer (the same request and cache entry), so their figures are
+     there when the tab is opened. Asked only when this tab knows the server has the exact call list. */
+  const client = useQueryClient();
+  const hasList = caps.has('calls-list');
+  useEffect(() => {
+    if (!hasList) return undefined;
+    const ask = () => void client.prefetchQuery(personCallsQuery(uuid, range.body, 5, 'all'));
+    const w = window as any;
+    const id = w.requestIdleCallback ? w.requestIdleCallback(ask, { timeout: 2500 }) : window.setTimeout(ask, 1200);
+    return () => (w.cancelIdleCallback ? w.cancelIdleCallback(id) : window.clearTimeout(id));
+  }, [client, hasList, uuid, range.body.from, range.body.to, range.body.tz]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* An older or friendlier address (?tab=recordings, ?tab=coaching, ?tab=sms…) opens the tab that holds it. */
+  const [params, setParams] = useSearchParams();
+  const rawTab = params.get('tab');
+  useEffect(() => {
+    if (!rawTab || (PERSON_TABS as readonly string[]).includes(rawTab)) return;
+    const to = personTabOf(rawTab);
+    if (!to) return;
+    const p = new URLSearchParams(params);
+    if (to === 'today') p.delete('tab');
+    else p.set('tab', to);
+    setParams(p, { replace: true });
+  }, [rawTab]); // eslint-disable-line react-hooks/exhaustive-deps
   const [tab, setTab] = useTab(
     tabs.map((t) => t.key),
     'today',
@@ -180,13 +220,18 @@ const PersonReports = ({ uuid, user }: { uuid: string; user: any }) => {
   };
 
   const dutySince = Number(d?.since) > 0 ? Number(d.since) * 1000 : null;
+  /* Schedule by e-mail: the Library's schedule drawer, cut to this person, once the server takes a person filter. */
+  const canSchedule = isAdmin && caps.has('report-schedules-person');
+  const scheduleTypes = useScheduleTypes(canSchedule);
+  const [scheduling, setScheduling] = useState(false);
   const actions = (
     <>
-      {canChat ? (
-        <Link to={`/messenger?chatId=${encodeURIComponent(uuid)}&chatType=chat`} className="ab-btn">
-          <Ic n="chat" size={13} />
-          Message
-        </Link>
+      {own ? null : <ContactMenu uuid={uuid} name={name} ext={ext} email={emailOf(user)} canChat={canChat} />}
+      {canSchedule ? (
+        <button type="button" className="ab-btn" onClick={() => setScheduling(true)} title={`E-mail a report about ${first} on a schedule`}>
+          <Ic n="cal" size={13} />
+          Schedule by e-mail
+        </button>
       ) : null}
       {canCoach ? (
         <Link to={ITEM_BY_ID['cc-coaching'].path} className="ab-btn" title="Your coaching teams: listen, whisper and follow your trainees">
@@ -274,9 +319,14 @@ const PersonReports = ({ uuid, user }: { uuid: string; user: any }) => {
           }
         />
       )}
-      <TabBar tabs={tabs} value={tab} onChange={setTab} />
+      <div className="pp-tabs">
+        <TabBar tabs={tabs} value={tab} onChange={setTab} />
+      </div>
       {tab === 'today' ? <TodayTab ctx={ctx} /> : null}
       {tab === 'calls' ? <CallsTab ctx={ctx} /> : null}
+      {tab === 'voicemail' ? <VoicemailTab ctx={ctx} /> : null}
+      {tab === 'activity' ? <ActivityTab ctx={ctx} /> : null}
+      {tab === 'campaigns' ? <CampaignsTab ctx={ctx} /> : null}
       {tab === 'performance' ? <PerformanceTab ctx={ctx} /> : null}
       {tab === 'queues' ? <QueuesTab ctx={ctx} /> : null}
       {tab === 'workforce' ? <WorkforceTab ctx={ctx} /> : null}
@@ -284,6 +334,7 @@ const PersonReports = ({ uuid, user }: { uuid: string; user: any }) => {
       {tab === 'messages' ? <MessagesTab ctx={ctx} /> : null}
       {tab === 'captain' ? <CaptainTab ctx={ctx} /> : null}
       {tab === 'meetings' ? <MeetingsTab ctx={ctx} /> : null}
+      {scheduling ? <ScheduleDrawer schedule={null} types={scheduleTypes} person={{ uuid, name }} onClose={() => setScheduling(false)} /> : null}
     </div>
   );
 };

@@ -74,3 +74,38 @@
 
 /* A person's calls: two columns fewer than All calls, so the table fits the page at 1366 wide. */
 .ab-ct-table.ab-ct-person { min-width: 0; }
+
+/* Contact: Chat in Messenger, Call, Email, each with a line saying what it does. */
+.pp-menu-wrap { position: relative; display: inline-flex; }
+.pp-menu-chev { transform: rotate(90deg); opacity: .7; }
+.pp-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; width: 290px; max-width: calc(100vw - 32px); display: grid; gap: 2px; padding: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 32px -8px rgba(15, 23, 42, .28); }
+.pp-menu-i { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 10px; align-items: center; padding: 8px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); text-align: left; text-decoration: none; font: inherit; cursor: pointer; }
+.pp-menu-i:hover, .pp-menu-i:focus-visible { background: var(--surface-2); outline: none; }
+.pp-menu-i[aria-disabled="true"] { cursor: not-allowed; opacity: .6; }
+.pp-menu-ic { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: var(--accent-wash); color: var(--accent-ink); }
+.pp-menu-t { display: grid; gap: 1px; min-width: 0; }
+.pp-menu-t b { font-size: 13px; font-weight: 600; }
+.pp-menu-t small { font-size: 11.5px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Twelve tabs: they wrap onto a second line rather than hide off the edge at 1366 wide. */
+.pp-tabs .ab-tabs { flex-wrap: wrap; overflow-x: visible; }
+.pp-tabs .ab-tabs button { padding: 8px 9px; font-size: 13.5px; }
+
+/* Signed in now: one line per device. */
+.pp-dev { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.pp-dev li { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: 13px; color: var(--ink); }
+
+/* Coaching: teams and notes. */
+.pp-coach { display: grid; gap: 12px; }
+.pp-teams { display: grid; gap: 4px; }
+.pp-teams ul, .pp-note-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.pp-teams li { font-size: 13px; color: var(--ink); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.pp-notes { display: grid; gap: 8px; }
+.pp-note-new { display: grid; gap: 6px; }
+.pp-note-new textarea, .pp-note-row input { width: 100%; font: inherit; font-size: 13px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; resize: vertical; }
+.pp-note-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.pp-note-row input { flex: 1 1 160px; width: auto; }
+.pp-note-list li { border: 1px solid var(--line-2); border-radius: 10px; padding: 8px 10px; background: var(--surface-2); display: grid; gap: 4px; }
+.pp-note-h { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12.5px; color: var(--ink); }
+.pp-note-t { margin: 0; font-size: 13px; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.pp-err { margin: 0; font-size: 12px; color: var(--crit); }

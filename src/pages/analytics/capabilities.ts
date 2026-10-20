@@ -32,6 +32,16 @@ export const CAPABILITY_KEYS = [
   'ivr-report',
   'script-answers-report',
   'analytics-targets',
+  /* server/analytics-kits/CONTRACT-backend-gaps.md */
+  'calls-rings',
+  'coaching-notes',
+  'report-schedules-person',
+  'report-schedules-webhook',
+  'sms-by-person',
+  'calls-quality-targets',
+  'captain-copilot-person',
+  'monitor-sessions',
+  'ai-topics',
 ] as const;
 
 export type CapabilityKey = (typeof CAPABILITY_KEYS)[number];

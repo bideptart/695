@@ -241,7 +241,7 @@ export const useCaptainTools = (assistants: CaptainAssistant[]) =>
     },
   });
 
-export type CaptainCapability = 'captain-reports' | 'captain-knowledge' | 'captain-tools' | 'captain-guardrails' | 'captain-copilot';
+export type CaptainCapability = 'captain-reports' | 'captain-knowledge' | 'captain-tools' | 'captain-guardrails' | 'captain-copilot' | 'captain-copilot-person';
 
 /**
  * Which Captain reports captain-api itself says it has. Asked of captain-api,

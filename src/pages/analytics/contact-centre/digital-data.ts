@@ -96,18 +96,18 @@ const daysBetween = (from: string, to: string) => {
 };
 
 /** The server compares dates only, strictly, so a day is "after the day before, before the day after". */
-const created = (from: string, to: string): InboxApiFilterCondition[] => [
+export const created = (from: string, to: string): InboxApiFilterCondition[] => [
   { attribute_key: 'created_at', filter_operator: 'is_greater_than', values: [shiftDay(from, -1)], query_operator: 'AND' },
   { attribute_key: 'created_at', filter_operator: 'is_less_than', values: [shiftDay(to, 1)] },
 ];
 
 /** Joins conditions with AND (the server wants the operator on every condition but the last). */
-const all = (...parts: (InboxApiFilterCondition | InboxApiFilterCondition[])[]): InboxApiFilterCondition[] => {
+export const all = (...parts: (InboxApiFilterCondition | InboxApiFilterCondition[])[]): InboxApiFilterCondition[] => {
   const flat = parts.flat().map((c) => ({ ...c, query_operator: undefined }));
   return flat.map((c, i) => (i < flat.length - 1 ? { ...c, query_operator: 'AND' as const } : c));
 };
 
-const eq = (key: string, value: string | number): InboxApiFilterCondition => ({
+export const eq = (key: string, value: string | number): InboxApiFilterCondition => ({
   attribute_key: key,
   filter_operator: 'equal_to',
   values: [value],

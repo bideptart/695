@@ -13,6 +13,9 @@ import {
   updateReportSchedule,
 } from '@/services/api';
 import { useAnalyticsAccess } from '../access';
+import { useAnalyticsCapabilities } from '../capabilities';
+import { useLivePeople } from '../phone/live-sources';
+import { nameOf } from '../phone/presence-model';
 import { useTab } from '../kit/range';
 import { EmptyState, PageHead, Panel, TabBar } from '../kit/ui';
 import { useAnalyticsStore, type ExportRecord } from './analytics-store';
@@ -135,26 +138,82 @@ const zoneList = (first: string[]): string[] => {
   return [...lead, ...zones.filter((z) => !lead.includes(z))];
 };
 
-const ScheduleDrawer = ({
+const WEBHOOK = /^https:\/\/[^\s/$.?#].[^\s]*$/i;
+
+/* The report types the server cuts to chosen people (CONTRACT-backend-gaps.md item 3); it refuses
+   a person filter on the others (call-volume, call-queue, call-analytics). */
+export const PERSON_REPORT_TYPES = new Set(['call-history', 'call-list', 'inbound-calls', 'local-call-list', 'agents', 'agent-day', 'agent-breaks']);
+
+/** What the server will refuse in a webhook address, said before saving. */
+const webhookProblem = (raw: string): string => {
+  const v = raw.trim();
+  if (!v) return '';
+  if (v.length > 500) return 'A webhook address can be 500 characters at most';
+  if (!WEBHOOK.test(v)) return 'A webhook must be an https:// address';
+  try {
+    const u = new URL(v);
+    if (u.username || u.password) return 'Leave the user name and password out of the webhook address';
+    const host = u.hostname.toLowerCase();
+    if (host === 'localhost' || !host.includes('.') || /\.(local|internal|localhost)$/.test(host)) return 'The webhook must be on a public address';
+    if (/^(10|127|169\.254|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(host) || host.startsWith('[')) return 'The webhook must be on a public address';
+  } catch {
+    return 'A webhook must be an https:// address';
+  }
+  return '';
+};
+
+const userUuidsOf = (filters: Schedule['filters']): string[] => {
+  const v = filters && typeof filters === 'object' ? (filters as any).user_uuids : null;
+  return Array.isArray(v) ? v.map(String).filter(Boolean) : [];
+};
+
+/**
+ * New or edit schedule. Two fields wait for the server and show only while
+ * /api/analytics/capabilities says it has them:
+ *  - People ("report-schedules-person"): filters.user_uuids, for the report
+ *    types that are per person or per call; a person's page opens this drawer
+ *    with that person already chosen;
+ *  - Webhook ("report-schedules-webhook"): webhook_url, passed through on save.
+ *    Without it, a webhook a row already has is said to be removed by saving.
+ */
+export const ScheduleDrawer = ({
   schedule,
   initialType,
   types,
   onClose,
+  person,
 }: {
   schedule: Schedule | null;
   initialType?: string;
   types: Map<string, string>;
   onClose: () => void;
+  /** Opened from a person's page: the schedule starts cut to them, and offers only the reports that can be. */
+  person?: { uuid: string; name: string };
 }) => {
+  const caps = useAnalyticsCapabilities();
+  const personOn = caps.has('report-schedules-person');
+  const webhookOn = caps.has('report-schedules-webhook');
+  const roster = useLivePeople();
+  const names = useMemo(() => {
+    const map = new Map<string, string>();
+    ((roster.data?.rows || []) as any[]).forEach((u) => u?.uuid && map.set(String(u.uuid), nameOf(u)));
+    if (person) map.set(person.uuid, person.name);
+    return map;
+  }, [roster.data, person]);
+  const [people, setPeople] = useState<string[]>(() => {
+    const had = userUuidsOf(schedule?.filters);
+    return had.length ? had : person ? [person.uuid] : [];
+  });
+  const [webhook, setWebhook] = useState(schedule?.webhook_url || '');
   const queryClient = useQueryClient();
   const company = useCompanyTimeZone();
   const isEdit = Boolean(schedule?.uuid);
-  const typeList = Array.from(types.entries());
+  const typeList = Array.from(types.entries()).filter(([value]) => !(person && personOn) || PERSON_REPORT_TYPES.has(value));
   /* A row may name a type this person can no longer pick (an agent report
      without the right): it is kept, and said so, rather than silently changed. */
   const lostType = schedule && !types.has(schedule.report_type) ? schedule.report_type : null;
 
-  const [name, setName] = useState(schedule?.name || '');
+  const [name, setName] = useState(schedule?.name || (person ? `Report for ${person.name}` : ''));
   const [reportType, setReportType] = useState(schedule?.report_type || initialType || '');
   const [frequency, setFrequency] = useState<Schedule['frequency']>(schedule?.frequency || 'weekly');
   const [sendDay, setSendDay] = useState(Number(schedule?.send_day ?? 1) || 1);
@@ -212,6 +271,7 @@ const ScheduleDrawer = ({
     if (!reportType) next.reportType = 'Choose a report';
     if (list === null) next.recipients = errors.recipients || 'Check the address';
     else if (!list.length) next.recipients = 'Add at least one e-mail address';
+    if (webhookOn && webhookProblem(webhook)) next.webhook = webhookProblem(webhook);
     setErrors(next);
     if (Object.keys(next).length || !list) return;
     save.mutate({
@@ -224,11 +284,20 @@ const ScheduleDrawer = ({
       timezone,
       recipients: list,
       enabled,
-      filters: schedule?.filters && typeof schedule.filters === 'object' ? schedule.filters : {},
+      filters: filtersToSave(),
+      ...(webhookOn ? { webhook_url: webhook.trim() || null } : {}),
     });
   };
 
-  const storedFilters = schedule?.filters && typeof schedule.filters === 'object' ? Object.entries(schedule.filters) : [];
+  const filtersToSave = () => {
+    const kept: Record<string, unknown> = schedule?.filters && typeof schedule.filters === 'object' ? { ...schedule.filters } : {};
+    if (!personOn) return kept;
+    delete kept.user_uuids;
+    return people.length && PERSON_REPORT_TYPES.has(reportType) ? { ...kept, user_uuids: people } : kept;
+  };
+
+  const storedFilters = (schedule?.filters && typeof schedule.filters === 'object' ? Object.entries(schedule.filters) : []).filter(([k]) => !(personOn && k === 'user_uuids'));
+  const addable = ((roster.data?.rows || []) as any[]).filter((u) => u?.uuid && !people.includes(String(u.uuid)));
 
   return (
     <>
@@ -356,6 +425,53 @@ const ScheduleDrawer = ({
               Up to {MAX_RECIPIENTS} addresses. The e-mail carries a link to a CSV file (up to 10,000 rows), not an attachment.
             </em>
           </div>
+          {personOn ? (
+            <div className="ab-form-row" data-testid="schedule-people">
+              <span>People</span>
+              {people.length ? (
+                <div className="ab-recips" aria-label="People in this schedule">
+                  {people.map((id) => (
+                    <span key={id} className="ab-recip">
+                      {names.get(id) || 'A former colleague'}
+                      <button type="button" aria-label={`Remove ${names.get(id) || 'this person'}`} onClick={() => setPeople((list) => list.filter((x) => x !== id))}>
+                        <Ic n="x" size={11} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+              <select
+                value=""
+                aria-label="Add a person"
+                onChange={(e) => {
+                  const id = e.target.value;
+                  if (id) setPeople((list) => (list.includes(id) ? list : [...list, id]));
+                }}
+              >
+                <option value="">{people.length ? 'Add another person' : 'Everyone in the report'}</option>
+                {addable.map((u) => (
+                  <option key={u.uuid} value={u.uuid}>
+                    {nameOf(u)}
+                  </option>
+                ))}
+              </select>
+              <em className="ab-form-hint">
+                {reportType && !PERSON_REPORT_TYPES.has(reportType)
+                  ? 'This report is not cut by person (queue, volume and call analytics reports cover everyone), so the people are not sent with it.'
+                  : people.length
+                    ? 'Only these people’s rows are sent: their calls in the call lists, their figures in the agent reports.'
+                    : 'Leave empty to send the report for everyone it covers.'}
+              </em>
+            </div>
+          ) : null}
+          {webhookOn ? (
+            <label className="ab-form-row">
+              <span>Webhook (optional)</span>
+              <input type="url" value={webhook} placeholder="https://hooks.example.com/reports" aria-label="Webhook URL" onChange={(e) => setWebhook(e.target.value)} />
+              {errors.webhook ? <em className="ab-form-err">{errors.webhook}</em> : null}
+              <em className="ab-form-hint">A public https:// address. The server also posts the report’s link here each time it sends the e-mail; leave it empty for e-mail only.</em>
+            </label>
+          ) : null}
           <div className="ab-form-switch">
             <span>
               <b>Send this schedule</b>
@@ -368,7 +484,7 @@ const ScheduleDrawer = ({
               Filters stored with this schedule, kept as they are: {storedFilters.map(([k, v]) => `${k} = ${typeof v === 'object' ? JSON.stringify(v) : String(v)}`).join(', ')}.
             </p>
           ) : null}
-          {schedule?.webhook_url ? (
+          {schedule?.webhook_url && !webhookOn ? (
             <div className="ab-lib-note">
               <Ic n="alert" size={13} />
               <span>

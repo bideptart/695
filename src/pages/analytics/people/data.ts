@@ -272,28 +272,39 @@ const CALL_PAGE = 100;
  * a page of 100 at a time up to `pages` pages. Says how many there were in
  * all, so a figure counted from the rows can say it is a sample.
  */
-export const usePersonCallRows = (uuid: string, body: RangeBody, { pages = 3, enabled = true }: { pages?: number; enabled?: boolean } = {}) => {
+type CallDirection = 'all' | 'missed' | 'voicemail';
+
+/** The query behind usePersonCallRows, so the page can ask it before a tab that needs it is opened. */
+export const personCallsQuery = (uuid: string, body: RangeBody, pages: number, direction: CallDirection) => ({
+  queryKey: ['analyticsPersonCalls', uuid, { from: body.from, to: body.to, tz: body.tz }, pages, direction] as const,
+  staleTime: 60 * 1000,
+  retry: false as const,
+  queryFn: async () => {
+    const rows: any[] = [];
+    let total = 0;
+    for (let page = 1; page <= pages; page += 1) {
+      const res: any = resultOf(
+        await callsListReport({ from: body.from, to: body.to, tz: body.tz, user_uuids: [uuid], page, limit: CALL_PAGE, sort: 'time_desc', direction }),
+      );
+      const batch: any[] = Array.isArray(res?.rows) ? res.rows : [];
+      total = Number(res?.total) || 0;
+      rows.push(...batch);
+      if (batch.length < CALL_PAGE || rows.length >= total) break;
+    }
+    return { rows, total };
+  },
+});
+
+export const usePersonCallRows = (
+  uuid: string,
+  body: RangeBody,
+  { pages = 3, enabled = true, direction = 'all' }: { pages?: number; enabled?: boolean; direction?: CallDirection } = {},
+) => {
   const caps = useAnalyticsCapabilities();
   const on = caps.has('calls-list');
   const q = useQuery({
-    queryKey: ['analyticsPersonCalls', uuid, { from: body.from, to: body.to, tz: body.tz }, pages],
+    ...personCallsQuery(uuid, body, pages, direction),
     enabled: on && enabled && Boolean(uuid && body.from && body.to),
-    staleTime: 60 * 1000,
-    retry: false,
-    queryFn: async () => {
-      const rows: any[] = [];
-      let total = 0;
-      for (let page = 1; page <= pages; page += 1) {
-        const res: any = resultOf(
-          await callsListReport({ from: body.from, to: body.to, tz: body.tz, user_uuids: [uuid], page, limit: CALL_PAGE, sort: 'time_desc', direction: 'all' }),
-        );
-        const batch: any[] = Array.isArray(res?.rows) ? res.rows : [];
-        total = Number(res?.total) || 0;
-        rows.push(...batch);
-        if (batch.length < CALL_PAGE || rows.length >= total) break;
-      }
-      return { rows, total };
-    },
   });
   return { on, ready: caps.ready, rows: q.data?.rows || [], total: q.data?.total ?? 0, isPending: on && enabled && q.isPending, isError: q.isError };
 };
