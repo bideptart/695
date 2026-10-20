@@ -36,6 +36,7 @@ import type { DialpadSession } from '@/context/dialpad-context';
 import { formatPhoneNumber } from '@/lib/utils';
 import { getDialpadSessionDisplayInfo } from '@/components/dialpad/session-display';
 import { emitTranscriptionRequest } from '@/components/dialpad/utils/transcription-request';
+import { useOpenCampaignScreen } from '@/components/dialpad/use-open-campaign-screen';
 import './on-call-bar.css';
 
 const ENDED = new Set(['ended', 'failed', 'missed', 'reject', 'rejected', 'terminated']);
@@ -153,6 +154,10 @@ const OnCallBar = ({ enabled }: Props) => {
     dialpad.handleTranscription(session, next);
   }, [dialpad, session, socketEventsManager, user]);
 
+  /* A joined Inbound campaign's lead call belongs on the campaign screen,
+     not on Phone (owner, 20 Oct 2026); every other call opens Phone. */
+  const campaignScreen = useOpenCampaignScreen();
+
   if (!visible || !session) return null;
 
   const status = String(session.status || '').toLowerCase();
@@ -169,6 +174,10 @@ const OnCallBar = ({ enabled }: Props) => {
   const recordBusy = Boolean(session.recordingPending) || Boolean(session.recordingLocked);
 
   const openPhone = () => navigate('/phone');
+  const opensCampaignScreen = campaignScreen.decide(session).open;
+  const openCallScreen = () => {
+    if (!campaignScreen.open(session)) openPhone();
+  };
   const togglePanel = (next: Exclude<Panel, null>) => {
     setTarget('');
     setPanel((current) => (current === next ? null : next));
@@ -344,7 +353,12 @@ const OnCallBar = ({ enabled }: Props) => {
           </div>
         ) : null}
 
-        <button type="button" className="ocb-who" onClick={openPhone} title="Open Phone">
+        <button
+          type="button"
+          className="ocb-who"
+          onClick={openCallScreen}
+          title={opensCampaignScreen ? 'Open the campaign screen' : 'Open Phone'}
+        >
           <span className="ocb-avatar" aria-hidden="true">{initialsOf(name, rawNumber)}</span>
           <span className="ocb-who-text">
             <strong>{title}</strong>

@@ -7,8 +7,11 @@ import type { DialpadSession } from '@/context/dialpad-context';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { getDialpadSessionDisplayInfo } from './session-display';
 import { isPopupAllowed } from '@/lib/notification-prefs';
-import { inboundCampaignCallOfSession } from '@/lib/inbound-campaign-call';
+import { inboundCampaignCallOfSession, isInboundLeadCall } from '@/lib/inbound-campaign-call';
+import { leadCallWords } from '@/lib/inbound-lead-screen';
 import { campaignLeadOfSession } from './campaign-lead-identity';
+import { useCampaignLeadContact } from './components/use-campaign-lead-contact';
+import { useLeadListName } from './components/use-lead-list-name';
 
 /**
  * The one place a ringing call can never hide.
@@ -87,18 +90,31 @@ const IncomingCallRow = ({ session, now, onAnswer, onDecline, onShow }: Incoming
   const { contactName, contactNumber } = getDialpadSessionDisplayInfo(session);
   /* A campaign's lead calling in is told apart from any other call: the
      switch marks it X-ContactType: LEAD and names the campaign (owner, 19 Oct
-     2026). The lead's name and number come from the switch's headers. */
+     2026). The lead's name and number come from the switch's headers; their
+     lead list from the lead campaign's lists, and the campaign they rang is
+     said too (owner, 20 Oct 2026). */
   const inboundCall = inboundCampaignCallOfSession(session);
-  const leadCall = inboundCall.inbound && inboundCall.contactType === 'LEAD';
+  const leadCall = isInboundLeadCall(inboundCall);
   const lead = leadCall ? campaignLeadOfSession(session) : null;
-  const name = inboundCall.leadName || lead?.name || contactName || session.remoteName || 'Unknown caller';
+  const leadRecord = useCampaignLeadContact(leadCall ? inboundCall.leadRowId || lead?.leadId : null);
+  const listName = useLeadListName(
+    leadCall ? inboundCall.leadCampaignId || inboundCall.campaignId : null,
+    leadRecord.contact,
+  );
+  const recordName = typeof leadRecord.lead?.contactName === 'string' ? leadRecord.lead.contactName.trim() : '';
+  const name =
+    inboundCall.leadName || lead?.name || recordName || contactName || session.remoteName || 'Unknown caller';
   const number = lead?.number || contactNumber || session.remoteNumber || '';
-  const campaignName =
-    inboundCall.leadCampaignName ||
-    String(session?.campaignMetaData?.response?.name || session?.liveCallData?.campaign_name || '').trim();
+  const words = leadCallWords(
+    inboundCall,
+    String(session?.campaignMetaData?.response?.name || session?.liveCallData?.campaign_name || '').trim(),
+  );
+  /* Two short lines rather than one long one: the banner is 620px at most,
+     and one line cut the list name off at 1365px. */
   const contextLabel = leadCall
-    ? `Lead of ${campaignName || 'a campaign'}${inboundCall.route === 'LEAD' ? ' · calling back' : ''}`
+    ? [words.leadOf, listName ? `List ${listName}` : ''].filter(Boolean).join(' · ')
     : getCallContextLabel(session);
+  const leadDetail = [number, words.calling].filter(Boolean).join(' · ');
 
   return (
     <div className="flex items-center gap-3 px-4 py-3 max-[560px]:flex-wrap max-[560px]:gap-2">
@@ -129,10 +145,21 @@ const IncomingCallRow = ({ session, now, onAnswer, onDecline, onShow }: Incoming
           <span className="block truncate text-[17px] font-bold leading-tight text-[#10203a]">
             {name}
           </span>
-          <span className="block truncate text-[13px] text-[#557095]">
-            {number ? `${number} · ` : ''}
-            {contextLabel}
-          </span>
+          {leadCall ? (
+            <>
+              <span className="block truncate text-[13px] font-semibold text-[#c2670a]" title={contextLabel} data-lead-of>
+                {contextLabel}
+              </span>
+              <span className="block truncate text-[13px] text-[#557095]" title={leadDetail}>
+                {leadDetail}
+              </span>
+            </>
+          ) : (
+            <span className="block truncate text-[13px] text-[#557095]">
+              {number ? `${number} · ` : ''}
+              {contextLabel}
+            </span>
+          )}
         </span>
       </button>
 

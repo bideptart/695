@@ -9,6 +9,7 @@ import {
   callerKind,
   inboundBoardFigures,
   inboundCampaignCallOfSession,
+  isInboundLeadCall,
   offerAutoAcceptSeconds,
   shouldAutoAcceptOffer,
   waitedSeconds,
@@ -17,6 +18,7 @@ import DialpadSessionSummaryCard from './dialpad-session-summary-card';
 import { campaignLeadOfSession, isCampaignCallSession } from '../campaign-lead-identity';
 import { useCampaignLeadContact } from './use-campaign-lead-contact';
 import DialpadCampaignStageHead, { stageInitials } from './dialpad-campaign-stage-head';
+import DialpadLeadCallCard from './dialpad-lead-call-card';
 
 /* A call is "in progress" once the far end has answered; anything earlier is
    a ring, not a conversation. Same statuses the context uses to decide whether
@@ -290,11 +292,17 @@ const DialpadRingingScreen = ({
     <div className="flex h-full flex-col items-center justify-center px-2.5 py-2.5 text-center max-[380px]:px-2 max-[380px]:py-2 sm:px-4 sm:py-4 w-full">
       <div className="w-full rounded-[24px] border border-ucass-active-bg bg-ucass-active-bg px-3 py-4  max-[380px]:px-2.5 max-[380px]:py-3 sm:rounded-[28px] sm:px-4 sm:py-5 md:px-5 md:py-6">
         <div className="mx-auto mb-3 max-w-[420px] text-left sm:mb-4">
-          <DialpadSessionSummaryCard
-            session={session}
-            statusLabel={isCallWaiting ? 'Call Waiting' : 'Incoming Call'}
-            showTimer={false}
-          />
+          {/* Off the campaign screen a campaign's lead rings here, in the
+              floating dialer: they get the lead's card (owner, 20 Oct 2026). */}
+          {isInboundLeadCall(inboundCampaignCallOfSession(session)) ? (
+            <DialpadLeadCallCard session={session} statusLabel={isCallWaiting ? 'Call waiting' : 'Ringing'} />
+          ) : (
+            <DialpadSessionSummaryCard
+              session={session}
+              statusLabel={isCallWaiting ? 'Call Waiting' : 'Incoming Call'}
+              showTimer={false}
+            />
+          )}
           {isCallWaiting ? (
             <p className="mt-2 text-xs text-[#557095]">
               Answering puts your current call on hold. Rejecting sends this caller to your

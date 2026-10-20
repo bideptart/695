@@ -23,6 +23,8 @@ import { sameSipContact, writeCampaignRingContact } from '@/lib/campaign-join-st
 import { decideRingRefresh } from '@/lib/ring-contact-refresh';
 import { sipContactField } from '@/lib/ring-contact-payload';
 import { attributeCampaignCall, attributionNote, saysCampaign } from '@/lib/campaign-call-identity';
+import { inboundCampaignCallOf } from '@/lib/inbound-campaign-call';
+import { holdsRingingPopup } from '@/lib/inbound-lead-screen';
 import { campaignLeadOfSession, isCampaignCallSession } from '@/components/dialpad/campaign-lead-identity';
 import { campaignLegNotMine } from '@/lib/campaign-lead-owner';
 import { getEnv, handleAlert, makeAISocketConnection, SESSION_NAME } from '@/lib/utils';
@@ -2589,9 +2591,22 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
             const inviteSaysCampaign =
               saysCampaign(inviteHeaders) ||
               Boolean(getHeaderValueFromHeaders(inviteHeaders, 'x-campaignuuid'));
+            /* A customer calling INTO the joined Inbound campaign counts too,
+               by the campaign the switch names (X-CampaignInbound). But a
+               lead's call off the campaign screen rings as a pop-up: the
+               agent is not pulled off their page by a call they have not
+               taken. Answering it opens the campaign screen
+               (use-open-campaign-screen; owner, 20 Oct 2026). */
+            const joinedId = String(joinedCampaignIdRef.current || '').trim();
+            const inviteInbound = inboundCampaignCallOf(inviteHeaders);
             const isJoinedCampaignLeg =
-              inviteSaysCampaign && Boolean(String(joinedCampaignIdRef.current || '').trim());
-            setModalSize(isJoinedCampaignLeg ? 'maxi' : 'micro');
+              Boolean(joinedId) &&
+              (inviteSaysCampaign || (inviteInbound.inbound && inviteInbound.campaignId === joinedId));
+            setModalSize(
+              isJoinedCampaignLeg && !holdsRingingPopup(inviteInbound, window.location.pathname)
+                ? 'maxi'
+                : 'micro',
+            );
             playIncomingRingtone(sessionId);
           }
 

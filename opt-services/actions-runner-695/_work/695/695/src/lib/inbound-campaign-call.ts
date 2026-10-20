@@ -39,6 +39,9 @@ export type InboundCampaignCall = {
   enteredAtMs: number | null;
   /** The campaign's dial mode as the switch named it ("INBOUND", "PROGRESSIVE"...). */
   campaignType: string;
+  /** The campaign the caller rang (X-CampaignUuid / X-CampaignName), '' when not said. */
+  campaignId: string;
+  campaignName: string;
   /** The campaign the caller is a lead OF - this one, or another of the
       company's (MCM_INBOUND_DELIVERY_V2: X-LeadCampaignUuid / -Name). */
   leadCampaignId: string;
@@ -55,6 +58,8 @@ const NONE: InboundCampaignCall = {
   vip: false,
   enteredAtMs: null,
   campaignType: '',
+  campaignId: '',
+  campaignName: '',
   leadCampaignId: '',
   leadCampaignName: '',
   leadRowId: '',
@@ -138,6 +143,10 @@ export const inboundCampaignCallOf = (headers: HeaderBag, extraHeaders?: unknown
     /* Seconds since 1970 from the switch; anything implausible is "not said". */
     enteredAtMs: Number.isFinite(entered) && entered > 1_000_000_000 ? Math.round(entered * 1000) : null,
     campaignType: read(headers, extraHeaders, 'x-campaigntype').toUpperCase(),
+    campaignId: /^[0-9a-f]{24}$/i.test(read(headers, extraHeaders, 'x-campaignuuid'))
+      ? read(headers, extraHeaders, 'x-campaignuuid')
+      : '',
+    campaignName: decoded(read(headers, extraHeaders, 'x-campaignname')),
     leadCampaignId: read(headers, extraHeaders, 'x-leadcampaignuuid'),
     leadCampaignName: decoded(read(headers, extraHeaders, 'x-leadcampaignname')),
     leadRowId: /^[0-9a-f]{24}$/i.test(read(headers, extraHeaders, 'x-leadrowuuid'))
@@ -146,6 +155,10 @@ export const inboundCampaignCallOf = (headers: HeaderBag, extraHeaders?: unknown
     leadName: decoded(read(headers, extraHeaders, 'x-leadcontactname')),
   };
 };
+
+/** A lead of one of the company's campaigns calling in (X-ContactType: LEAD). */
+export const isInboundLeadCall = (call: InboundCampaignCall): boolean =>
+  call.inbound && call.contactType === 'LEAD';
 
 /** Session-shaped convenience: `{ headers, extraHeaders }`. */
 export const inboundCampaignCallOfSession = (
