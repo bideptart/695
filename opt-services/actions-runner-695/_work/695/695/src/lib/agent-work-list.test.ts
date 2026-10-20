@@ -4,6 +4,7 @@ import {
   BOARD_MAX_AGE_MS,
   buildAgentWorkList,
   describeWait,
+  rowsOffScreen,
   waitSeverity,
   workListHeading,
   workRowAction,
@@ -386,4 +387,65 @@ test('an Inbound campaign lists none of its own callers: its queue offers them',
     campaignName: 'Autumn outreach',
   });
   assert.equal(outbound.length, 1);
+});
+
+/* Owner, 20 Oct 2026: the dialer showed the ringing lead's card and, under it,
+   "1 call is waiting for you" for the same call; the campaign screen listed a
+   held call that its calls list already showed. */
+const ringingLead = {
+  id: 'L1',
+  direction: 'incoming',
+  status: 'incoming',
+  remoteNumber: '+12135103420',
+  remoteName: 'USA Number',
+  startedAt: NOW - 5000,
+  headers: { 'X-CampaignInbound': ['1'], 'X-ContactType': ['LEAD'], 'X-LeadContactName': ['Priya%20Nair'] },
+  liveCallData: { contact_name: 'sushil yadav' },
+  campaignMetaData: { response: { name: 'Test Inbound 2' } },
+};
+const heldCall = {
+  id: 'H1',
+  direction: 'incoming',
+  status: 'confirmed',
+  isOnHold: true,
+  remoteNumber: '+919004583988',
+  startedAt: NOW - 60000,
+};
+
+test('a call the dialer already shows is not listed again under it', () => {
+  const rows = buildAgentWorkList({ ...emptyInput, sessions: { L1: ringingLead, H1: heldCall } });
+  assert.deepEqual(rows.map((r) => r.id), ['ringing:L1', 'held:H1']);
+  /* Only the ringing call is on screen: the held one is still listed. */
+  assert.deepEqual(rowsOffScreen(rows, ['L1']).map((r) => r.id), ['held:H1']);
+  /* Two calls: the switcher / calls list shows both, so nothing is left. */
+  assert.deepEqual(rowsOffScreen(rows, ['L1', 'H1']), []);
+});
+
+test('rows that are not this browser\'s calls always stay', () => {
+  const rows = buildAgentWorkList({
+    ...emptyInput,
+    sessions: { H1: heldCall },
+    liveCalls: [{ status: 'waiting', queue_uuid: 'q1', sip_call_id: 'c9', caller_number: '+447700900123' }],
+    myQueueIds: ['q1'],
+    queueNames: { q1: 'Sales' },
+  });
+  assert.deepEqual(rowsOffScreen(rows, ['H1']).map((r) => r.id), ['waiting:c9']);
+});
+
+test('nothing on screen, or blank ids, hides nothing', () => {
+  const rows = buildAgentWorkList({ ...emptyInput, sessions: { L1: ringingLead } });
+  assert.equal(rowsOffScreen(rows, undefined), rows);
+  assert.equal(rowsOffScreen(rows, [null, undefined, '']), rows);
+  assert.deepEqual(rowsOffScreen(rows, [' L1 ']), []);
+});
+
+test('a ringing lead is named by the switch\'s lead name, never the agent\'s own', () => {
+  const [ringing] = buildAgentWorkList({ ...emptyInput, sessions: { L1: ringingLead }, myName: 'sushil yadav' });
+  assert.equal(ringing.who, 'Priya Nair');
+  const noLeadName = { ...ringingLead, headers: { 'X-CampaignInbound': ['1'], 'X-ContactType': ['LEAD'] } };
+  const [plain] = buildAgentWorkList({ ...emptyInput, sessions: { L1: noLeadName }, myName: 'Sushil Yadav' });
+  assert.equal(plain.who, 'USA Number');
+  const unnamed = { ...heldCall, liveCallData: { contact_name: 'Unknown Contact' } };
+  const [held] = buildAgentWorkList({ ...emptyInput, sessions: { H1: unnamed } });
+  assert.equal(held.who, '+919004583988');
 });

@@ -1,1 +1,0 @@
-import{i as s}from"./inbox-axios-CVzXTMwe.js";const p=e=>s.get("/api/canned_responses",{params:void 0}),o=e=>s.post("/api/canned_responses",{canned_response:e}),d=(e,n)=>s.put(`/api/canned_responses/${e}`,{canned_response:n}),t=e=>s.delete(`/api/canned_responses/${e}`);export{o as c,t as d,p as l,d as u};

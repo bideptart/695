@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeftRight, Merge as MergeIcon, PhoneOff, Users } from 'lucide-react';
+import { ArrowLeftRight, Merge as MergeIcon, Phone, PhoneOff, Users } from 'lucide-react';
 import type { DialpadSession } from '@/context/dialpad-context';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
-import CustomAvatar from '@/components/custom/custom-avatar';
 import { handleAlert } from '@/lib/utils';
+import { UNKNOWN_CALLER } from '@/lib/call-party-name';
+import { stageInitials } from './dialpad-campaign-stage-head';
+import { useCallPartyName } from './use-call-party-name';
+import './dialpad-calls-in-progress.css';
 import { getDialpadSessionDisplayInfo } from '../session-display';
 import { getDialpadSessionStatusLabel } from '../session-status';
 import {
@@ -29,6 +32,13 @@ import {
  * swap to it (the phone holds the one you leave, exactly as iPhone does).
  * Every row has its own End. With two calls there is one Merge button; with
  * three or more each row gets its own, because "merge" then has to say which.
+ *
+ * 20 Oct 2026 (owner): "Calls on your line" - each row says who, their
+ * number and talk time, a state chip (On hold / Talking), and labelled
+ * Switch and End buttons of one size; the single Merge says what it does
+ * ("Everyone joins one conference call") and its progress or failure is
+ * written under it. It is the only Merge on the campaign call screen (the
+ * dock's second Merge is gone). Same request as before.
  * ------------------------------------------------------------------------- */
 
 type DialpadCallsInProgressProps = {
@@ -39,6 +49,8 @@ type DialpadCallsInProgressProps = {
   /** Shown as a footer action once the calls are one conference. */
   onOpenConferenceMembers?: () => void;
 };
+
+type MergeNote = { tone: 'pending' | 'ok' | 'bad' | 'quiet'; text: string };
 
 const mmss = (totalSeconds: number) => {
   const safeSeconds = Math.max(0, Math.floor(totalSeconds));
@@ -85,8 +97,57 @@ const DialpadCallsInProgress = ({
     [],
   );
 
+  /* What the merge is doing, said in this panel rather than a toast that is
+     gone before it is read (20 Oct 2026). Set from the request going out,
+     the switch's own reply on `conference-merge-result` (the same reply
+     /phone listens to), or the request's window closing with no reply. */
+  const [mergeNote, setMergeNote] = useState<MergeNote | null>(null);
+  const myExtension = String(
+    user?.user_info?.extension || user?.sip_credentials?.extension || user?.extension || '',
+  ).trim();
+  useEffect(() => {
+    if (!mergeRequestedAt) return;
+    setMergeNote({ tone: 'pending', text: 'Merge sent to the phone system. Joining the calls…' });
+  }, [mergeRequestedAt]);
+  useEffect(() => {
+    if (mergingSessionId) return;
+    setMergeNote((note) =>
+      note?.tone === 'pending'
+        ? {
+            tone: 'quiet',
+            text: 'No reply from the phone system. If both calls are still listed, the merge did not take.',
+          }
+        : note,
+    );
+  }, [mergingSessionId]);
+  useEffect(() => {
+    if (!socketEventsManager || !myExtension) return undefined;
+    const onResult = (result: any) => {
+      if (String(result?.requester_extension || '').trim() !== myExtension) return;
+      if (!result?.ok) {
+        setMergeNote({
+          tone: 'bad',
+          text:
+            String(result?.reason || '').trim() ||
+            'These calls could not be merged. Both calls are unchanged.',
+        });
+        return;
+      }
+      setMergeNote({ tone: 'ok', text: 'Merged. Everyone is joining one conference call.' });
+    };
+    socketEventsManager.on('conference-merge-result', onResult);
+    return () => {
+      socketEventsManager.off('conference-merge-result', onResult);
+    };
+  }, [socketEventsManager, myExtension]);
+
   const currentSessionId = session?.id || activeSessionId;
   const currentSession = currentSessionId ? sessions[currentSessionId] : null;
+  /* A settled line is about the calls as they were; switching calls starts
+     afresh. A merge still on its way keeps its line. */
+  useEffect(() => {
+    setMergeNote((note) => (note && note.tone !== 'pending' ? null : note));
+  }, [currentSessionId]);
   if (liveSessions.length < 2) return null;
 
   const anchorSession = session || currentSession;
@@ -154,157 +215,182 @@ const DialpadCallsInProgress = ({
   const singleMergeTarget = showSingleMergeButton ? otherLiveSessions[0] : null;
   const singleMergeBlockedReason = singleMergeTarget ? mergeBlockedReason(singleMergeTarget) : null;
   const isConferenceLive = Boolean(session?.conferenceData?.conference_id);
+  /* The one line under the merge button: what is happening now, said
+     honestly - sent, merged, refused (the switch's own reason), or no
+     answer - else why Merge is not available yet, else what it does. */
+  const mergeLine: { tone: MergeNote['tone'] | 'hint' | 'blocked'; text: string } | null = mergeNote
+    ? mergeNote
+    : singleMergeBlockedReason
+      ? { tone: 'blocked', text: singleMergeBlockedReason }
+      : showSingleMergeButton
+        ? { tone: 'hint', text: 'Everyone joins one conference call.' }
+        : null;
 
   return (
-    <div
-      className={`rounded-xl border border-ucass-active-bg bg-white ${compact ? 'p-1.5' : 'p-2 sm:p-2.5'}`}
+    <section
+      className={`cx-cip${compact ? ' is-compact' : ''}`}
+      aria-label="Calls on your line"
+      data-calls-panel
     >
-      <div className="mb-1.5 flex items-center justify-between gap-2">
-        <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#5f789a]">
-          {liveSessions.length} calls
-        </p>
-        <p className="text-[10px] font-medium text-[#8394ad]">Tap a call to switch to it</p>
+      <div className="cx-cip-head">
+        <p className="cx-cip-title">Calls on your line</p>
+        <span className="cx-cip-count">{liveSessions.length}</span>
+        <p className="cx-cip-hint">Switch puts the other call on hold</p>
       </div>
 
-      <div className="space-y-1.5">
-        {liveSessions.map((liveSession) => {
-          const displayInfo = getDialpadSessionDisplayInfo(liveSession);
-          const displayName = displayInfo.contactName;
-          const displayNumber = displayInfo.contactNumber || '-';
-          const isActiveRow = liveSession.id === currentSessionId;
-          const isConnected = isConnectedSession(liveSession);
-          const talkSeconds =
-            isConnected && liveSession.connectedAt
-              ? (nowTick - liveSession.connectedAt) / 1000
-              : null;
-          const statusLabel = liveSession.isOnHold
-            ? 'On hold'
-            : isConnected
-              ? talkSeconds === null
-                ? 'Talking'
-                : mmss(talkSeconds)
-              : getDialpadSessionStatusLabel(liveSession);
+      <ul className="cx-cip-rows">
+        {liveSessions.map((liveSession) => (
+          <CallRow
+            key={liveSession.id}
+            session={liveSession}
+            isCurrent={liveSession.id === currentSessionId}
+            nowTick={nowTick}
+            onSwitch={() => switchActiveSession(liveSession.id)}
+            onEnd={() => endCall(liveSession.id)}
+            mergeAction={
+              !showSingleMergeButton && liveSession.id !== currentSessionId
+                ? {
+                    onMerge: () => handleMerge(liveSession),
+                    disabled: Boolean(mergingSessionId) || Boolean(mergeBlockedReason(liveSession)),
+                    reason: mergeBlockedReason(liveSession),
+                  }
+                : null
+            }
+          />
+        ))}
+      </ul>
 
-          return (
-            <div
-              key={liveSession.id}
-              className={`flex items-center gap-2 rounded-xl border p-1.5 transition sm:p-2 ${
-                isActiveRow
-                  ? 'border-[#8ec0ff] bg-[#eef5ff]'
-                  : 'border-ucass-active-bg bg-[#f8fbff]'
-              }`}
+      {(showSingleMergeButton && singleMergeTarget) || mergeLine ? (
+        <div className="cx-cip-foot">
+          {showSingleMergeButton && singleMergeTarget ? (
+            <button
+              type="button"
+              className="cx-cip-merge"
+              onClick={() => handleMerge(singleMergeTarget)}
+              disabled={Boolean(mergingSessionId) || Boolean(singleMergeBlockedReason)}
+              title={singleMergeBlockedReason || 'Put everyone on both calls into one conference call'}
             >
-              <button
-                type="button"
-                onClick={() => {
-                  if (isActiveRow) return;
-                  switchActiveSession(liveSession.id);
-                }}
-                aria-current={isActiveRow}
-                title={isActiveRow ? 'This is the call you are on' : `Switch to ${displayName}`}
-                className="flex min-w-0 flex-1 items-center gap-2 text-left"
-              >
-                <CustomAvatar name={displayName} image="" size="30" isActivityInfo={false} />
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-center gap-1.5">
-                    <span className="truncate text-[12px] font-semibold text-[#1f2f47] sm:text-[13px]">
-                      {displayName}
-                    </span>
-                    {isActiveRow ? (
-                      <span className="shrink-0 rounded-full bg-[#1f7a4d] px-1.5 py-[1px] text-[9px] font-bold uppercase tracking-[0.08em] text-white">
-                        On this call
-                      </span>
-                    ) : liveSession.isOnHold ? (
-                      <span className="shrink-0 rounded-full bg-[#b46a2a] px-1.5 py-[1px] text-[9px] font-bold uppercase tracking-[0.08em] text-white">
-                        Hold
-                      </span>
-                    ) : null}
-                  </span>
-                  <span className="mt-0.5 flex items-center gap-2">
-                    <span className="truncate text-[11px] text-[#6f809a]">{displayNumber}</span>
-                    <span className="shrink-0 text-[11px] font-semibold text-[#5f789a]">
-                      {statusLabel}
-                    </span>
-                  </span>
-                </span>
-              </button>
-
-              <div className="flex shrink-0 items-center gap-1">
-                {!isActiveRow ? (
-                  <button
-                    type="button"
-                    onClick={() => switchActiveSession(liveSession.id)}
-                    title="Swap to this call and hold the other one"
-                    aria-label={`Swap to ${displayName}`}
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-ucass-active-bg bg-white text-[#2d466b] transition hover:bg-[#edf3ff]"
-                  >
-                    <ArrowLeftRight className="h-3.5 w-3.5" />
-                  </button>
-                ) : null}
-                {!showSingleMergeButton && !isActiveRow ? (
-                  <button
-                    type="button"
-                    onClick={() => handleMerge(liveSession)}
-                    disabled={Boolean(mergingSessionId) || Boolean(mergeBlockedReason(liveSession))}
-                    title={mergeBlockedReason(liveSession) || `Merge ${displayName} into this call`}
-                    aria-label={`Merge ${displayName}`}
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-primary text-white transition hover:bg-primary disabled:cursor-not-allowed disabled:bg-ucass-active-bg"
-                  >
-                    <MergeIcon className="h-3.5 w-3.5" />
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  onClick={() => endCall(liveSession.id)}
-                  title={`Hang up on ${displayName}`}
-                  aria-label={`Hang up on ${displayName}`}
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#d9414f] text-white transition hover:bg-[#c2323f]"
-                >
-                  <PhoneOff className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {showSingleMergeButton && singleMergeTarget ? (
-        <button
-          type="button"
-          onClick={() => handleMerge(singleMergeTarget)}
-          disabled={Boolean(mergingSessionId) || Boolean(singleMergeBlockedReason)}
-          title={singleMergeBlockedReason || 'Put both people in one conference'}
-          className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl bg-primary px-2 py-2 text-[12px] font-semibold text-white transition hover:bg-primary disabled:cursor-not-allowed disabled:bg-ucass-active-bg sm:text-[13px]"
-        >
-          <MergeIcon className="h-4 w-4" />
-          {mergingSessionId ? 'Merging…' : 'Merge calls'}
-        </button>
-      ) : null}
-
-      {singleMergeBlockedReason && !mergingSessionId ? (
-        <p className="mt-1 text-[10px] font-medium text-[#8394ad]">{singleMergeBlockedReason}</p>
-      ) : null}
-
-      {/* Honest about what has and has not happened: the request has gone to
-          the phone system, and the rows above are what it has told us since. */}
-      {mergingSessionId && mergeRequestedAt ? (
-        <p className="mt-1 text-[10px] font-medium text-[#5f789a]">
-          Merge sent to the phone system. The two calls become one conference when it answers; if
-          the rows above do not change, it did not take.
-        </p>
+              <MergeIcon aria-hidden="true" />
+              {mergingSessionId && mergeNote?.tone === 'pending' ? 'Merging…' : 'Merge into one call'}
+            </button>
+          ) : null}
+          {mergeLine ? (
+            <p
+              className={`cx-cip-note is-${mergeLine.tone}`}
+              role={mergeLine.tone === 'bad' || mergeLine.tone === 'ok' ? 'status' : undefined}
+            >
+              {mergeLine.text}
+            </p>
+          ) : null}
+        </div>
       ) : null}
 
       {isConferenceLive && onOpenConferenceMembers ? (
-        <button
-          type="button"
-          onClick={onOpenConferenceMembers}
-          className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl border border-ucass-active-bg bg-white px-2 py-1.5 text-[12px] font-semibold text-[#2d466b] transition hover:bg-[#edf3ff]"
-        >
-          <Users className="h-3.5 w-3.5" />
+        <button type="button" className="cx-cip-members" onClick={onOpenConferenceMembers}>
+          <Users aria-hidden="true" />
           Who is in the conference
         </button>
       ) : null}
-    </div>
+    </section>
+  );
+};
+
+type CallRowProps = {
+  session: DialpadSession;
+  isCurrent: boolean;
+  nowTick: number;
+  onSwitch: () => void;
+  onEnd: () => void;
+  /** Three or more calls: "merge" has to say which, so each row has one. */
+  mergeAction: { onMerge: () => void; disabled: boolean; reason: string | null } | null;
+};
+
+/* One call: who, their number and how long, its state, and Switch / End. */
+const CallRow = ({ session: liveSession, isCurrent, nowTick, onSwitch, onEnd, mergeAction }: CallRowProps) => {
+  const displayInfo = getDialpadSessionDisplayInfo(liveSession);
+  /* One label for nobody named, everywhere: "Unknown caller" and the number. */
+  const name = useCallPartyName(liveSession, displayInfo.contactName);
+  const displayName = name || UNKNOWN_CALLER;
+  const displayNumber = displayInfo.contactNumber && displayInfo.contactNumber !== '-' ? displayInfo.contactNumber : '';
+  const isConnected = isConnectedSession(liveSession);
+  const talkSeconds =
+    isConnected && liveSession.connectedAt ? (nowTick - liveSession.connectedAt) / 1000 : null;
+  const state = liveSession.isOnHold
+    ? { tone: 'hold', label: 'On hold' }
+    : isConnected
+      ? { tone: 'live', label: 'Talking' }
+      : { tone: 'ring', label: getDialpadSessionStatusLabel(liveSession) };
+  const initials = name ? stageInitials(name) : '';
+
+  return (
+    <li className={`cx-cip-row${isCurrent ? ' is-current' : ''}${liveSession.isOnHold ? ' is-held' : ''}`}>
+      <button
+        type="button"
+        className="cx-cip-who"
+        onClick={() => {
+          if (!isCurrent) onSwitch();
+        }}
+        aria-current={isCurrent}
+        title={isCurrent ? 'This is the call you are on' : `Switch to ${displayName}`}
+      >
+        <span className="cx-cip-av" aria-hidden="true">
+          {initials || <Phone />}
+        </span>
+        <span className="cx-cip-id">
+          <span className="cx-cip-nm">{displayName}</span>
+          <span className="cx-cip-sub">
+            {displayNumber && displayNumber !== displayName ? <span className="cx-cip-num">{displayNumber}</span> : null}
+            {talkSeconds !== null ? <span className="cx-cip-time">{mmss(talkSeconds)}</span> : null}
+          </span>
+        </span>
+        <span className={`cx-cip-chip is-${state.tone}`}>
+          <i aria-hidden="true" />
+          {state.label}
+        </span>
+      </button>
+
+      <div className="cx-cip-acts">
+        {isCurrent ? (
+          <span className="cx-cip-here" title="This is the call you are on">
+            On this call
+          </span>
+        ) : (
+          <button
+            type="button"
+            className="cx-cip-act"
+            onClick={onSwitch}
+            title="Switch to this call and put the other one on hold"
+            aria-label={`Switch to ${displayName}`}
+          >
+            <ArrowLeftRight aria-hidden="true" />
+            Switch
+          </button>
+        )}
+        {mergeAction ? (
+          <button
+            type="button"
+            className="cx-cip-act"
+            onClick={mergeAction.onMerge}
+            disabled={mergeAction.disabled}
+            title={mergeAction.reason || `Merge ${displayName} into this call`}
+            aria-label={`Merge ${displayName}`}
+          >
+            <MergeIcon aria-hidden="true" />
+            Merge
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className="cx-cip-act is-end"
+          onClick={onEnd}
+          title={`Hang up on ${displayName}`}
+          aria-label={`Hang up on ${displayName}`}
+        >
+          <PhoneOff aria-hidden="true" />
+          End
+        </button>
+      </div>
+    </li>
   );
 };
 

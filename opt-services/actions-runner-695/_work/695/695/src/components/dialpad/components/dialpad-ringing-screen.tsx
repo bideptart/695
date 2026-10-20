@@ -3,6 +3,8 @@ import { Headphones, Phone } from 'lucide-react';
 import type { DialpadSession } from '@/context/dialpad-context';
 import { FaPhone } from '@/assets/icons';
 import { useDialpad } from '@/hooks/use-dialpad';
+import { useUser } from '@/hooks/use-user';
+import { firstCallerName, ownNameOf, UNKNOWN_CALLER } from '@/lib/call-party-name';
 import { contactLocalTime } from '@/lib/contact-local-time';
 import { useCampaignBoard } from '@/hooks/use-campaign-board';
 import {
@@ -56,6 +58,7 @@ const CampaignOffer = ({
   isCallWaiting: boolean;
 }) => {
   const { activeCampaign } = useDialpad();
+  const { user } = useUser();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 1000);
@@ -70,15 +73,20 @@ const CampaignOffer = ({
     .filter(Boolean)
     .join(' ')
     .trim();
-  const who =
-    inboundCampaignCallOfSession(session).leadName ||
-    lead.name ||
-    String(session?.liveCallData?.contact_name || '').trim() ||
-    merged ||
-    (typeof info?.name === 'string' ? info.name.trim() : '') ||
-    String((session as any)?.remoteName || '').trim() ||
-    number ||
-    'Unknown caller';
+  /* Placeholder words ("Unknown Contact") and the agent's own name (an
+     inbound leg's live row can carry it) are not the caller's name. */
+  const myName = ownNameOf(user);
+  const callerName = firstCallerName(
+    [
+      inboundCampaignCallOfSession(session).leadName,
+      lead.name,
+      session?.liveCallData?.contact_name,
+      merged,
+      typeof info?.name === 'string' ? info.name : '',
+      (session as any)?.remoteName,
+    ],
+    myName,
+  );
   const campaignName = String(
     session?.campaignMetaData?.response?.name ||
       session?.liveCallData?.campaign_name ||
@@ -146,6 +154,12 @@ const CampaignOffer = ({
   const leadRecord = useCampaignLeadContact(isLeadCall ? inbound.leadRowId || lead.leadId : null);
   const leadCampaign = inbound.leadCampaignName || campaignName;
   const leadRow: any = leadRecord.lead || {};
+  /* A lead by their own record first: X-LeadContactName can be the caller's
+     phone-book name (a callback route, a lead of this campaign). */
+  const who =
+    (isLeadCall ? firstCallerName([leadRow?.contactName], myName) : '') ||
+    callerName ||
+    UNKNOWN_CALLER;
   const leadContact: any = leadRecord.contact || {};
   const leadFacts = isLeadCall
     ? [
@@ -182,7 +196,7 @@ const CampaignOffer = ({
         <span className="cx-dial-qchip">{`${othersWaiting} other${othersWaiting > 1 ? 's' : ''} waiting`}</span>
       ) : null}
       <div className={plain ? 'cx-dial-offerav' : 'cx-dial-offerav ringpulse'} aria-hidden="true">
-        {stageInitials(who) || <Phone />}
+        {(who !== UNKNOWN_CALLER && stageInitials(who)) || <Phone />}
       </div>
       <h3>
         {who}
@@ -288,21 +302,35 @@ const DialpadRingingScreen = ({
       />
     );
   }
+  /* Off the campaign screen a campaign's lead rings here, in the floating
+     dialer: the lead's card is the whole ring screen, Accept and Reject
+     included (owner, 20 Oct 2026). */
+  if (isInboundLeadCall(inboundCampaignCallOfSession(session))) {
+    return (
+      <div className="flex h-full min-h-0 w-full flex-col p-1.5 sm:p-2">
+        <DialpadLeadCallCard
+          session={session}
+          statusLabel={isCallWaiting ? 'Call waiting' : 'Ringing'}
+          onAccept={onAccept}
+          onReject={onReject}
+          note={
+            isCallWaiting
+              ? 'Answering puts your current call on hold. Rejecting sends this caller to your after-ring destination.'
+              : undefined
+          }
+        />
+      </div>
+    );
+  }
   return (
     <div className="flex h-full flex-col items-center justify-center px-2.5 py-2.5 text-center max-[380px]:px-2 max-[380px]:py-2 sm:px-4 sm:py-4 w-full">
       <div className="w-full rounded-[24px] border border-ucass-active-bg bg-ucass-active-bg px-3 py-4  max-[380px]:px-2.5 max-[380px]:py-3 sm:rounded-[28px] sm:px-4 sm:py-5 md:px-5 md:py-6">
         <div className="mx-auto mb-3 max-w-[420px] text-left sm:mb-4">
-          {/* Off the campaign screen a campaign's lead rings here, in the
-              floating dialer: they get the lead's card (owner, 20 Oct 2026). */}
-          {isInboundLeadCall(inboundCampaignCallOfSession(session)) ? (
-            <DialpadLeadCallCard session={session} statusLabel={isCallWaiting ? 'Call waiting' : 'Ringing'} />
-          ) : (
-            <DialpadSessionSummaryCard
-              session={session}
-              statusLabel={isCallWaiting ? 'Call Waiting' : 'Incoming Call'}
-              showTimer={false}
-            />
-          )}
+          <DialpadSessionSummaryCard
+            session={session}
+            statusLabel={isCallWaiting ? 'Call Waiting' : 'Incoming Call'}
+            showTimer={false}
+          />
           {isCallWaiting ? (
             <p className="mt-2 text-xs text-[#557095]">
               Answering puts your current call on hold. Rejecting sends this caller to your

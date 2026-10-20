@@ -3716,3 +3716,116 @@
 .cx-dial .cx-dial-offer.is-lead .cx-dial-qchip {
   top: 48px;
 }
+
+/* ============================================================
+   20 Oct 2026: a conference's people, inline above the customer card
+   (prototype .conf / .confh / .crow / .tav / .tag). Replaces the
+   "People on this call" sheet that covered the card.
+   ============================================================ */
+.cx-dial .cx-dial-conf {
+  flex: none;
+  border: 1px solid var(--cxd-line);
+  border-radius: 14px;
+  margin-bottom: 12px;
+  overflow: hidden;
+  background: var(--cxd-surface);
+}
+.cx-dial .cx-dial-confh {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  flex-wrap: wrap;
+  padding: 8px 14px;
+  background: var(--cxd-surface-2);
+  border-bottom: 1px solid var(--cxd-line);
+}
+.cx-dial .cx-dial-confh b {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--cxd-ink);
+}
+.cx-dial .cx-dial-confh span {
+  font-size: 12px;
+  color: var(--cxd-ink-3);
+}
+.cx-dial .cx-dial-confh:last-child {
+  border-bottom: 0;
+}
+.cx-dial .cx-dial-crows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.cx-dial .cx-dial-crow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--cxd-line);
+  min-height: 44px;
+}
+.cx-dial .cx-dial-crow:last-child {
+  border-bottom: 0;
+}
+.cx-dial .cx-dial-tav {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 10px;
+  background: var(--cxd-sunken);
+  color: var(--cxd-ink-2);
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 11px;
+}
+.cx-dial .cx-dial-crow[data-role='you'] .cx-dial-tav {
+  background: var(--cxd-accent-bg);
+  color: var(--cxd-accent-2);
+  font-size: 10px;
+}
+.cx-dial .cx-dial-cwho {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.cx-dial .cx-dial-cwho b {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--cxd-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cx-dial .cx-dial-cwho small {
+  display: block;
+  font-size: 11.5px;
+  color: var(--cxd-ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cx-dial .cx-dial-ctime {
+  flex: none;
+  font-size: 11px;
+  color: var(--cxd-ink-3);
+}
+.cx-dial .cx-dial-ctag {
+  flex: none;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 6px;
+  padding: 2px 7px;
+  background: var(--cxd-sunken);
+  color: var(--cxd-ink-2);
+  white-space: nowrap;
+}
+.cx-dial .cx-dial-crow .cx-dial-ib {
+  margin-left: 0;
+  flex: none;
+}
+.cx-dial .cx-dial-crow .cx-dial-ib:hover {
+  border-color: #f3c2c2;
+  background: var(--cxd-bad-bg);
+  color: var(--cxd-bad);
+}

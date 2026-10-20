@@ -43,6 +43,7 @@ import { useCampaignAutoMerge } from '../utils/campaign-auto-merge';
 import { useUser } from '@/hooks/use-user';
 import { isExtensionDialTarget } from '@/lib/extension-utility';
 import { getHeaderFirstValue, getMonitoringCallLabel } from '../session-display';
+import { isDirectIncomingCall } from '../campaign-lead-identity';
 
 type DialpadConnectedScreenProps = {
   session: DialpadSession | null;
@@ -350,6 +351,11 @@ const DialpadConnectedScreen = ({
   );
   const shouldLockConnectedActions = Boolean(monitoringCallLabel);
   const isConferenceSession = Boolean(sessionForStatus?.conferenceData);
+  /* On the campaign call screen a conference's people are listed inline on
+     the stage, above the customer card (dialpad-campaign-conference, 20 Oct
+     2026), so neither the summary bar nor the "People on this call" sheet is
+     drawn here. A direct call to the agent is not on that stage. */
+  const stageListsConference = Boolean(fullPage && isConferenceSession && !isDirectIncomingCall(session));
   const sessionDialTarget = String(
     sessionForStatus?.remoteNumber || sessionForStatus?.extension || '',
   ).trim();
@@ -450,6 +456,13 @@ const DialpadConnectedScreen = ({
     [sessions],
   );
   const shouldShowMergeAction = hasMultipleLiveSessions && !isConferenceSession;
+  /* The calls list ("Calls on your line") is under the summary whenever two
+     calls are up and no panel has taken its place. It names the call you are
+     on, its state and its clock, so the small dialer's summary card above it
+     said the same thing twice and pushed the call keys out of view. */
+  const callsListOnScreen =
+    shouldShowMergeAction &&
+    !['transfer', 'add-user', 'merge', 'conference-members', 'dtmf'].includes(String(activePanel || ''));
   const canOpenMergePanel = useMemo(() => {
     if (!sessionForStatus?.id) return false;
 
@@ -523,16 +536,16 @@ const DialpadConnectedScreen = ({
             reason={liveReason}
             onClick={onMuteToggle}
           />
-          {!isConferenceSession ? (
-            <DockAction
-              label={isHold ? 'Resume' : 'Hold'}
-              icon={isHold ? <PlayCircle /> : <PauseCircle />}
-              pressed={isHold}
-              tone="hold"
-              reason={liveReason}
-              onClick={onHoldToggle}
-            />
-          ) : null}
+          {/* In a conference Hold is shown greyed with its reason, as the
+              prototype draws it, instead of vanishing; it does nothing. */}
+          <DockAction
+            label={isHold ? 'Resume' : 'Hold'}
+            icon={isHold ? <PlayCircle /> : <PauseCircle />}
+            pressed={isHold}
+            tone="hold"
+            reason={isConferenceSession ? 'People in a conference can’t be held' : liveReason}
+            onClick={onHoldToggle}
+          />
           <DockAction
             label={isSpeakerOn ? 'Speaker' : 'Speaker off'}
             icon={isSpeakerOn ? <Volume2 /> : <VolumeX />}
@@ -582,15 +595,8 @@ const DialpadConnectedScreen = ({
               onClick={() => (activePanel === 'add-user' ? setActivePanel(null) : openAddUserPanel())}
             />
           ) : null}
-          {shouldShowMergeAction && !isPlainQueueCall ? (
-            <DockAction
-              label="Merge"
-              icon={<MergeIcon />}
-              pressed={activePanel === 'merge'}
-              reason={!canOpenMergePanel ? 'Both calls must be connected' : lockedReason}
-              onClick={() => setActivePanel(activePanel === 'merge' ? null : 'merge')}
-            />
-          ) : null}
+          {/* No Merge key here: "Calls on your line" above the dock has the
+              one Merge, with what it does and how it went (20 Oct 2026). */}
           <DockAction
             label="Park"
             icon={<SquareParking />}
@@ -664,7 +670,7 @@ const DialpadConnectedScreen = ({
       {/* On the campaign call screen the customer card above already names
           the person and shows the call's state; the summary stays only for a
           conference, where it lists who is on the call. */}
-      {!fullPage || isConferenceSession ? (
+      {(!fullPage && !callsListOnScreen) || (isConferenceSession && !stageListsConference) ? (
         <div className="mb-1 ">
           <DialpadSessionSummaryCard
             session={sessionForStatus}
@@ -721,8 +727,15 @@ const DialpadConnectedScreen = ({
           <div className={`px-0.5 sm:px-2 md:px-3${fullPage ? ' cx-dial-cip' : ''}`}>
             <DialpadCallsInProgress
               session={sessionForStatus}
-              compact
-              onOpenConferenceMembers={() => setActivePanel('conference-members')}
+              compact={!fullPage}
+              onOpenConferenceMembers={
+                stageListsConference
+                  ? () =>
+                      document
+                        .querySelector('.cx-dial [data-conference-people]')
+                        ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+                  : () => setActivePanel('conference-members')
+              }
             />
           </div>
           {/* The campaign call screen's keypad is the prototype's sheet: it
@@ -801,7 +814,7 @@ const DialpadConnectedScreen = ({
           (activePanel === 'transfer' ||
             activePanel === 'add-user' ||
             activePanel === 'merge' ||
-            activePanel === 'conference-members') ? (
+            (activePanel === 'conference-members' && !stageListsConference)) ? (
             <DialpadCampaignCallSheet
               mode={activePanel}
               session={sessionForStatus}
@@ -920,10 +933,12 @@ const DialpadConnectedScreen = ({
                   }}
                   icon={<ArrowRightLeft className="h-5 w-5" />}
                 />
+                {/* The calls list above these keys has the one Merge (20 Oct
+                    2026); a second key here did the same thing another way. */}
                 <ConnectedAction
                   label="Merge"
                   active={false}
-                  className={isPlainQueueCall ? 'hidden' : ''}
+                  className="hidden"
                   disabled={!canOpenMergePanel || shouldLockConnectedActions}
                   onClick={() => setActivePanel('merge')}
                   icon={<MergeIcon className="h-5 w-5" />}
