@@ -483,7 +483,7 @@ const PhoneCallsPage = () => {
           <CallsKpis summary={summary.data?.totals} server={summary} />
           {tabBar}
           {tab === 'volume' ? <VolumeServer range={range} /> : null}
-          {tab === 'calls' ? <CallsTable tileCalls={summary.data?.totals.calls ?? null} /> : null}
+          {tab === 'calls' ? <CallsTable tileCalls={summary.data?.totals?.calls ?? null} /> : null}
           {tab === 'outcomes' ? caps.has('calls-summary') ? <OutcomesServer /> : <OutcomesSample /> : null}
           {tab === 'repeat' ? caps.has('calls-repeat') ? <RepeatServer /> : <RepeatSample /> : null}
           {tab === 'numbers' ? (
