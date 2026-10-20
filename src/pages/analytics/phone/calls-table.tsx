@@ -14,6 +14,8 @@ import { useExportRows } from '../kit/head-actions';
 import { useAnalyticsRange } from '../kit/range';
 import { EmptyState, Panel, Pill } from '../kit/ui';
 import CallDetails from './call-details';
+import { PersonLink, usePersonHref } from '../people/person-link';
+import { NeedsBackend } from '../people/parts';
 import { DIR, Who, dirTone, fromExactRow, fromListRow, partyText, useNameOfExt, type CallView } from './calls-model';
 
 /* Analytics › Business Phone › Calls & numbers › All calls.
@@ -142,13 +144,28 @@ const pageList = (cur: number, last: number): (number | 'gap')[] => {
 
 const COLS_BASE = ['Time', 'Direction', 'From', 'To', 'Number', 'Route', 'Agent', 'Duration', 'Wait', 'Outcome', 'Quality'];
 
-const CallsTable = ({ tileCalls }: { tileCalls?: number | null }) => {
-  const range = useAnalyticsRange();
+const CallsTable = ({
+  tileCalls,
+  userUuids,
+  title = 'All calls',
+  exportName = 'calls',
+  defaultRange,
+}: {
+  tileCalls?: number | null;
+  /** One person's calls only (People › a person › Calls): report/calls/list narrowed by user_uuids. */
+  userUuids?: string[];
+  title?: string;
+  exportName?: string;
+  /** The range the page shows while the address names none (People's pages open on the last 7 days). */
+  defaultRange?: string;
+}) => {
+  const range = useAnalyticsRange(defaultRange);
   const caps = useAnalyticsCapabilities();
   const exact = caps.has('calls-list');
   const { reach } = useAnalyticsAccess();
   const { targets } = useAnalyticsTargets();
   const nameOfExt = useNameOfExt();
+  const hrefFor = usePersonHref();
   const showCost = reach === 'company' || reach === 'location';
 
   const [chip, setChip] = useState<CallChip>('all');
@@ -172,12 +189,15 @@ const CallsTable = ({ tileCalls }: { tileCalls?: number | null }) => {
   useEffect(() => setPage(1), [rangeKey, chip, size, search, sort]);
 
   const filterDate = useMemo(() => ({ from: dates?.from, to: dates?.to, ...(dates?.timezone ? { timezone: dates.timezone } : {}) }), [dates?.from, dates?.to, dates?.timezone]);
-  const body = range.body;
+  const people = userUuids && userUuids.length ? userUuids : null;
+  const body = useMemo(() => (people ? { ...range.body, user_uuids: people } : range.body), [range.body.from, range.body.to, range.body.tz, people?.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* Today's lists cannot be narrowed to a person; a person's calls need the exact list. */
+  const personWithoutList = Boolean(people) && caps.ready && !exact;
   const q = useQuery({
     queryKey: ['analyticsCallsTable', exact ? 'exact' : 'today', exact ? body : filterDate, chip, search, sort, page, size],
     queryFn: () =>
       exact ? loadExact({ body, chip, search, sort, page, size }) : loadToday({ range: filterDate, chip, search, desc, page, size }),
-    enabled: Boolean(caps.ready && dates?.from && dates?.to),
+    enabled: Boolean(caps.ready && dates?.from && dates?.to) && !personWithoutList,
     placeholderData: keepPreviousData,
     staleTime: 30 * 1000,
     retry: false,
@@ -221,9 +241,11 @@ const CallsTable = ({ tileCalls }: { tileCalls?: number | null }) => {
     return <Pill tone={band === 'good' ? 'good' : band === 'fair' ? 'warn' : 'crit'}>{m.toFixed(2)}</Pill>;
   };
 
-  const head = [...COLS_BASE, ...(showCost ? ['Cost'] : [])];
+  /* One person's calls: they took part in every one, so who answered (Agent) and the company number the
+     call used (Number) are left to the details panel, which keeps the table inside the page. */
+  const head = [...COLS_BASE.filter((c) => !(people && (c === 'Agent' || c === 'Number'))), ...(showCost ? ['Cost'] : [])];
   useExportRows(
-    'calls',
+    exportName,
     head,
     data && !q.isError
       ? views.map((v) => [
@@ -231,9 +253,9 @@ const CallsTable = ({ tileCalls }: { tileCalls?: number | null }) => {
           DIR[v.dir].label,
           partyText(v.from),
           partyText(v.to),
-          v.did,
+          ...(people ? [] : [v.did]),
           v.route ? `${v.route.type}: ${v.route.name}` : '',
-          partyText(v.agent),
+          ...(people ? [] : [partyText(v.agent)]),
           v.talk,
           typeof v.wait === 'number' ? v.wait : '',
           v.outcome.label,
@@ -252,8 +274,17 @@ const CallsTable = ({ tileCalls }: { tileCalls?: number | null }) => {
   const sortTime = () => setSort((s) => (s === 'time_desc' ? 'time_asc' : 'time_desc'));
   const sortTalk = () => setSort((s) => (s === 'talk_desc' ? 'time_desc' : 'talk_desc'));
 
+  if (personWithoutList)
+    return (
+      <Panel title={title} flush right={<NeedsBackend why="A person's calls are read from the exact call list (report/calls/list with user_uuids), which this server does not have yet." />}>
+        <EmptyState title="This person's calls cannot be listed yet" icon="phone">
+          The call list on this server cannot be narrowed to one person. Their calls are in Call history.
+        </EmptyState>
+      </Panel>
+    );
+
   return (
-    <Panel title="All calls" flush right={<span className="ab-small ab-muted">Pick a call to see its legs, route, quality and recording</span>}>
+    <Panel title={title} flush right={<span className="ab-small ab-muted">Pick a call to see its legs, route, quality and recording</span>}>
       <div className="ab-ct-tools">
         <div className="ab-chips" role="group" aria-label="Call type">
           {CHIPS.map((c) => {
@@ -311,7 +342,7 @@ const CallsTable = ({ tileCalls }: { tileCalls?: number | null }) => {
         </EmptyState>
       ) : (
         <div className="ab-tw" style={q.isPlaceholderData ? { opacity: 0.6 } : undefined}>
-          <table className="ab-table ab-ct-table" data-testid="calls-table" data-source={exact ? 'exact' : 'today'}>
+          <table className={`ab-table ab-ct-table${people ? ' ab-ct-person' : ''}`} data-testid="calls-table" data-source={exact ? 'exact' : 'today'}>
             <thead>
               <tr>
                 <th aria-sort={sort === 'time_desc' ? 'descending' : sort === 'time_asc' ? 'ascending' : 'none'}>
@@ -371,7 +402,7 @@ const CallsTable = ({ tileCalls }: { tileCalls?: number | null }) => {
                   <td>
                     <Who p={v.to} />
                   </td>
-                  <td>{v.did || <span className="ab-muted">None</span>}</td>
+                  {people ? null : <td>{v.did || <span className="ab-muted">None</span>}</td>}
                   <td>
                     {v.route ? (
                       <div className="ab-ct-who">
@@ -382,7 +413,17 @@ const CallsTable = ({ tileCalls }: { tileCalls?: number | null }) => {
                       <span className="ab-muted">Direct</span>
                     )}
                   </td>
-                  <td>{v.agent.name || v.agent.number ? <Who p={v.agent} /> : <span className="ab-muted">Nobody</span>}</td>
+                  {people ? null : (
+                    <td>
+                      {v.agent.name || v.agent.number ? (
+                        <PersonLink to={hrefFor({ extension: v.agent.number })} label={v.agent.name}>
+                          <Who p={v.agent} />
+                        </PersonLink>
+                      ) : (
+                        <span className="ab-muted">Nobody</span>
+                      )}
+                    </td>
+                  )}
                   <td className="n">{v.talk ? mmss(v.talk) : <span className="ab-muted">No talk</span>}</td>
                   <td className="n">
                     {v.wait === null ? <span className="ab-muted">Not applicable</span> : v.wait === undefined ? <span className="ab-muted">Not measured</span> : mmss(v.wait)}

@@ -67,7 +67,8 @@ const CAPTAIN_OF: Record<string, [string, 'assistants' | 'chat' | 'knowledge' | 
 
 /** The page's main question, asked ahead (a no-op for pages without one). */
 const prefetchMainQuery = (id: string, client: QueryClient) => {
-  if (id === 'phone-live') {
+  /* People reads the same people list and departments as Calls & presence. */
+  if (id === 'phone-live' || id === 'people') {
     prefetchLiveSources(client);
     return;
   }

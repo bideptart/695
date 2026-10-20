@@ -62,6 +62,8 @@ export const SEARCHABLE_PAGES: SearchablePage[] = [
   { label: 'Analytics', path: '/analytics' },
   { label: 'Reports', path: '/analytics/library' },
   { label: 'Dashboards', path: '/analytics/dashboards' },
+  { label: 'People reports', path: '/analytics/people' },
+  { label: 'My reports', path: '/analytics/people' },
   { label: 'Monitoring', path: '/analytics/contact-centre/monitoring' },
   { label: 'Call Queue Monitoring', path: '/analytics/contact-centre/monitoring?tab=queues' },
   { label: 'Department Monitoring', path: '/analytics/phone/live?tab=groups' },

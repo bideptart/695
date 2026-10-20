@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import Timer from '@/components/timer';
@@ -99,6 +100,8 @@ type Props = {
   onView: (key: string) => void;
   /** Analytics has no boards in this release: leave the Live | Boards switch out. */
   hideBoards?: boolean;
+  /** Where a person's name links to (Analytics › People › that person), or null for plain text. */
+  personHref?: (row: { uuid?: string; extension?: string }) => string | null;
 };
 
 type Sort = 'status' | 'handled' | 'state';
@@ -115,6 +118,7 @@ const AgentsPage = ({
   setDropdownVal,
   onView,
   hideBoards,
+  personHref,
 }: Props) => {
   const rows = useMemo(
     () => buildAgentRows({ agentRows, queues, usersOnlineStatus, activeQueueCalls }),
@@ -580,7 +584,13 @@ const AgentsPage = ({
                           {initials(r.name)}
                         </span>
                         <span className="main">
-                          <span className="n">{r.name}</span>
+                          {personHref && personHref({ uuid: id, extension: r.extension }) ? (
+                            <Link to={personHref({ uuid: id, extension: r.extension })!} className="n ab-plink" title={`Open ${r.name}’s reports`}>
+                              {r.name}
+                            </Link>
+                          ) : (
+                            <span className="n">{r.name}</span>
+                          )}
                           <span className="d qp-mono">ext {r.extension || '—'}</span>
                         </span>
                       </span>

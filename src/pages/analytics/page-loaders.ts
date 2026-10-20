@@ -4,6 +4,7 @@
 export const PAGE_LOADERS: Record<string, () => Promise<{ default: any }>> = {
   'overview': () => import('./shared/overview'),
   'dashboards': () => import('./shared/dashboards'),
+  'people': () => import('./people'),
   'phone-live': () => import('./phone/live'),
   'phone-calls': () => import('./phone/calls'),
   'phone-people': () => import('./phone/people'),

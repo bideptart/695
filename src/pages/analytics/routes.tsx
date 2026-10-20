@@ -6,6 +6,7 @@ import { PAGE_LOADERS } from './page-loaders';
 
 const OverviewPage = lazy(PAGE_LOADERS['overview']);
 const DashboardsPage = lazy(PAGE_LOADERS['dashboards']);
+const PeoplePage = lazy(PAGE_LOADERS['people']);
 const PhoneLivePage = lazy(PAGE_LOADERS['phone-live']);
 const PhoneCallsPage = lazy(PAGE_LOADERS['phone-calls']);
 const PhonePeoplePage = lazy(PAGE_LOADERS['phone-people']);
@@ -61,6 +62,9 @@ export const analyticsRoute: RouteObject = {
   children: [
     { index: true, element: page('overview', OverviewPage) },
     { path: 'dashboards', element: page('dashboards', DashboardsPage) },
+    /* The list, and one person's reports (people/links.ts names both addresses). */
+    { path: 'people', element: page('people', PeoplePage) },
+    { path: 'people/:userUuid', element: page('people', PeoplePage) },
     { path: 'phone/live', element: page('phone-live', PhoneLivePage) },
     { path: 'phone/calls', element: page('phone-calls', PhoneCallsPage) },
     { path: 'phone/people', element: page('phone-people', PhonePeoplePage) },

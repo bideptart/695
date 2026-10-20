@@ -8,6 +8,7 @@ import {
   isMonitoringCallForForwardValue,
 } from '@/pages/monitoring/live-call-helpers';
 import { useAnalyticsAccess } from '../access';
+import { PersonLink, usePersonHref } from '../people/person-link';
 import { useExportRows } from '../kit/head-actions';
 import { EmptyState, PageHead, Panel, Pill, SkelBlock, TabBar, Timer, Who } from '../kit/ui';
 import { useTab } from '../kit/range';
@@ -222,6 +223,7 @@ const useNow = (ms = 30_000) => {
 
 const PeopleTable = ({ rows, showGroup, monitor }: { rows: Row[]; showGroup: boolean; monitor: Monitor }) => {
   const nowMs = useNow();
+  const personHref = usePersonHref();
   return (
     <div className="ab-tw">
       <table className="ab-table pr-table" data-testid="presence-table">
@@ -242,7 +244,9 @@ const PeopleTable = ({ rows, showGroup, monitor }: { rows: Row[]; showGroup: boo
           {rows.map((r) => (
             <tr key={r.key} data-person={r.ext || r.key} className={r.now.call ? 'pr-oncall' : undefined}>
               <td>
-                <Who name={r.name} sub={r.ext ? `Ext ${r.ext}` : 'No extension'} />
+                <PersonLink to={personHref({ uuid: String(r.user?.uuid || r.user?.user_uuid || ''), extension: r.ext })} label={r.name}>
+                  <Who name={r.name} sub={r.ext ? `Ext ${r.ext}` : 'No extension'} />
+                </PersonLink>
               </td>
               {showGroup ? (
                 <td className="pr-groups">{r.groups.length ? r.groups.join(', ') : <span className="ab-muted">No group</span>}</td>

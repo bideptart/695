@@ -6,6 +6,7 @@ import { useAnalyticsRange } from '../kit/range';
 import FindPerson from './find-person';
 import StatusNow from './status-now';
 import { viewPath } from './view-links';
+import { usePersonHref } from '../people/person-link';
 
 /* Live agents: who is free, on a call or away, with the day's figures. The
    screen draws its own header, so none is added here. */
@@ -14,6 +15,7 @@ const CcAgentsLivePage = () => {
   const navigate = useNavigate();
   const range = useAnalyticsRange();
   const live = useLiveContactCentre(range.value);
+  const personHref = usePersonHref();
 
   return (
     <div className="ab-page lv-order">
@@ -44,6 +46,7 @@ const CcAgentsLivePage = () => {
           if (to) navigate(to);
         }}
         hideBoards
+        personHref={(r) => personHref({ uuid: r.uuid, extension: r.extension })}
       />
     </div>
   );
