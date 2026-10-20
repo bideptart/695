@@ -3178,6 +3178,10 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
     (sessionId: string) => {
       const session = sessionRef.current[sessionId];
       if (!session) return;
+      /* One answer per leg. A second press (Accept in the pop-up and on the
+         card, or the offer's countdown firing again) used to call JsSIP's
+         answer() on a leg that was no longer waiting, and it throws. */
+      if (answeredSessionIdsRef.current.has(sessionId)) return;
       answeredSessionIdsRef.current.add(sessionId);
       patchSession(sessionId, { hasAnswered: true });
       stopIncomingRingtone(sessionId);
@@ -3217,7 +3221,16 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
         if (pcConfig) answerOptions.pcConfig = pcConfig;
       }
 
-      session.answer(answerOptions);
+      /* JsSIP throws when the leg stopped waiting in the meantime (the caller
+         hung up, another device took it). That is a call that went away, not
+         a page fault: say so and let its own ended event tidy up. A throw
+         here reached React and replaced the page with "Error Occurred". */
+      try {
+        session.answer(answerOptions);
+      } catch (error: any) {
+        console.warn('[dialpad] answer refused', error?.name || '', error?.message || String(error));
+        setLastError('This call could not be answered - it is no longer ringing');
+      }
     },
     [
       bindPeerConnectionAudio,
