@@ -2,6 +2,7 @@ import { Ban, Clock3, Eye, ListChecks, PhoneCall, RotateCcw, ShieldCheck } from 
 import { contactLocalTime, isAwkwardHourForContact } from '@/lib/contact-local-time';
 import { REACH_WORDS, reachOf } from '@/lib/campaign-reach';
 import { stageInitials } from './dialpad-campaign-stage-head';
+import { UNKNOWN_CALLER } from '@/lib/call-party-name';
 import DialpadCampaignLeadDetails from './dialpad-campaign-lead-details';
 
 /**
@@ -115,7 +116,7 @@ const DialpadCampaignCustomerCard = ({
     <div className="cx-dial-card">
       <div className="cx-dial-cprof">
         <span className="cx-dial-cpav" aria-hidden="true">
-          {stageInitials(contactName) || <PhoneCall />}
+          {(contactName !== UNKNOWN_CALLER && stageInitials(contactName)) || <PhoneCall />}
         </span>
         <div className="min-w-0">
           <p className="cx-dial-nm truncate">{contactName}</p>

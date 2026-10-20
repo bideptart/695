@@ -19,6 +19,7 @@ import DialpadRingingScreen from './dialpad-ringing-screen';
 import DialpadSessionSwitcher from './dialpad-session-switcher';
 import DialpadCampaignDirectCall, { useDirectCallBanner } from './dialpad-campaign-direct-call';
 import { getMonitoringCallLabel } from '../session-display';
+import { isLiveSession } from '../utils/merge-calls';
 
 type DialpadScreenState = 'idle' | 'ringing' | 'connected' | 'ended';
 
@@ -163,6 +164,19 @@ const DialpadMiniFrame = ({
   /* Full-page campaign dialer, sitting idle, with manual dialling switched
      off — the one case where the keypad cannot do anything at all. */
   const isCampaignStandby = fullPage && isManualDialDisabled;
+  /* This browser's calls the dialer is already showing: the ringing card or
+     the call, and - with two or more - the switcher and the calls list. The
+     work list below leaves their rows out, so the call on screen is not
+     repeated as "1 call is waiting for you" under itself (20 Oct 2026). */
+  const onScreenSessionIds =
+    allSessions.length > 1
+      ? allSessions.map((item) => item.id)
+      : [activeSession?.id, dialpadScreen === 'ringing' ? ringingSession?.id : null];
+  /* On a connected call with two or more calls up, the calls list on the
+     call screen names every call and switches between them; the picker
+     above it said the same thing a second time. */
+  const liveSessionCount = allSessions.filter((item) => isLiveSession(item)).length;
+  const callsListShown = dialpadScreen === 'connected' && liveSessionCount > 1;
 
   return (
     <div
@@ -190,7 +204,7 @@ const DialpadMiniFrame = ({
               onSwitchSession={onSwitchSession}
             />
           </div>
-        ) : (
+        ) : callsListShown ? null : (
           <DialpadSessionSwitcher
             sessions={allSessions}
             activeSessionId={activeSessionId ?? allSessions[0]?.id ?? null}
@@ -369,10 +383,13 @@ const DialpadMiniFrame = ({
              its line sits with the calls waiting for them, in the same row. */
           <div className="cx-dial-work">
             <DialpadCampaignDirectCall banner={directBanner} />
-            <DialpadWorkList />
+            <DialpadWorkList onScreenSessionIds={onScreenSessionIds} />
           </div>
         ) : (
-          <DialpadWorkList className={fullPage ? 'cx-dial-work' : ''} />
+          <DialpadWorkList
+            className={fullPage ? 'cx-dial-work' : ''}
+            onScreenSessionIds={onScreenSessionIds}
+          />
         )}
         <DialpadCampaignOverview
           campaignContactCards={campaignContactCards}

@@ -60,6 +60,8 @@ import { nextOfferDelayMs, resolveCampaignTimer } from '@/lib/campaign-timers';
 import { useCampaignTimers } from '@/hooks/use-campaign-timers';
 import { previewSkipReason, type PreviewEndReason } from '@/lib/preview-event-reason';
 import { errorText } from '@/lib/request-error-redaction';
+import { firstCallerName, ownNameOf, UNKNOWN_CALLER } from '@/lib/call-party-name';
+import { CallPartyName } from './use-call-party-name';
 type DialpadScreenState = 'idle' | 'ringing' | 'connected' | 'ended';
 
 type DialpadCampaignOverviewProps = {
@@ -2177,68 +2179,90 @@ const DialpadCampaignOverview = ({
 
     /* The call that is this agent's, when the board has not said so itself:
        offered to them, connected to them, or in their wrap-up. */
-    const mySessionRow = (() => {
-      if (dialMode === 'Preview') return null;
-      if (boardLines.some((row: any) => describeCampaignLine(row, campaignMe, freshBoard?.agents?.rows).mine)) return null;
-      const own = Object.values(sessions || {}).find((item: any) => {
+    /* This agent's own calls, one line each, when the board has not said so
+       itself: offered to them, connected to them, on hold with them, or in
+       their wrap-up. With two calls up (one held) each is its own line - the
+       held one used to read "Connected to you · talking now" (20 Oct 2026). */
+    const mySessionRows = (() => {
+      if (dialMode === 'Preview') return [];
+      if (boardLines.some((row: any) => describeCampaignLine(row, campaignMe, freshBoard?.agents?.rows).mine)) return [];
+      const own = (Object.values(sessions || {}) as any[]).filter((item: any) => {
         const st = String(item?.status || '').toLowerCase();
         /* A call to the agent's own number is not "your line". */
         return Boolean(st) && st !== 'failed' && !isDirectIncomingCall(item);
-      }) as any;
-      if (!own) return null;
-      const st = String(own?.status || '').toLowerCase();
-      const info: any = own?.contactInfo || {};
-      /* The lead, not the campaign number the dialler's call comes from. */
-      const ownLead = campaignLeadOfSession(own);
-      const who =
-        ownLead.name ||
-        String(own?.liveCallData?.contact_name || '').trim() ||
-        (typeof info?.name === 'string' ? info.name.trim() : '') ||
-        [info?.first_name, info?.last_name].filter(Boolean).join(' ').trim() ||
-        ownLead.number ||
-        String(own?.remoteNumber || '').trim() ||
-        'Your caller';
-      const offered = ['incoming', 'ringing', 'connecting'].includes(st);
-      const ended = st === 'ended';
-      /* Connected only while the switch has really put this leg through:
-         an answer still waiting for the switch is "Connecting", and a lead
-         the board shows talking to somebody else is theirs (15 Oct 2026). */
-      const connecting = st === 'accepted' && String(own?.direction || '') === 'incoming';
-      const ownRow = boardRowForCall(freshBoard?.calls?.rows, {
-        sipCallId: getHeaderFirstValue(own?.headers, 'x-cid') || String(own?.liveCallData?.sip_call_id || ''),
-        leadId: ownLead.leadId,
       });
-      const ownOwner = ownRow ? describeCampaignLine(ownRow, campaignMe, freshBoard?.agents?.rows) : null;
-      const takenElsewhere = Boolean(ownOwner && ownOwner.stage === 'talking' && ownOwner.agent && !ownOwner.mine);
-      return (
-        <div className={cn('cx-dial-ln', !takenElsewhere && 'mine')} key="mine" data-line-owner={takenElsewhere ? 'other' : 'me'}>
-          <div className="cx-dial-lnt">
-            <b>{who}</b>
-            <span className="cx-dial-stg ok">
+      const myName = ownNameOf(user);
+      return own.map((item: any) => {
+        const st = String(item?.status || '').toLowerCase();
+        const info: any = item?.contactInfo || {};
+        /* The lead, not the campaign number the dialler's call comes from. */
+        const ownLead = campaignLeadOfSession(item);
+        const who =
+          firstCallerName(
+            [
+              inboundCampaignCallOfSession(item).leadName,
+              ownLead.name,
+              item?.liveCallData?.contact_name,
+              typeof info?.name === 'string' ? info.name : '',
+              [info?.first_name, info?.last_name].filter(Boolean).join(' '),
+            ],
+            myName,
+          );
+        const theirNumber = ownLead.number || String(item?.remoteNumber || '').trim();
+        const offered = ['incoming', 'ringing', 'connecting'].includes(st);
+        const ended = st === 'ended';
+        const held = !offered && !ended && Boolean(item?.isOnHold);
+        /* Connected only while the switch has really put this leg through:
+           an answer still waiting for the switch is "Connecting", and a lead
+           the board shows talking to somebody else is theirs (15 Oct 2026). */
+        const connecting = st === 'accepted' && String(item?.direction || '') === 'incoming';
+        const ownRow = boardRowForCall(freshBoard?.calls?.rows, {
+          sipCallId: getHeaderFirstValue(item?.headers, 'x-cid') || String(item?.liveCallData?.sip_call_id || ''),
+          leadId: ownLead.leadId,
+        });
+        const ownOwner = ownRow ? describeCampaignLine(ownRow, campaignMe, freshBoard?.agents?.rows) : null;
+        const takenElsewhere = Boolean(ownOwner && ownOwner.stage === 'talking' && ownOwner.agent && !ownOwner.mine);
+        return (
+          <div
+            className={cn('cx-dial-ln', !takenElsewhere && 'mine', held && 'is-held')}
+            key={`mine-${String(item?.id || '')}`}
+            data-line-owner={takenElsewhere ? 'other' : 'me'}
+          >
+            <div className="cx-dial-lnt">
+              <b>
+                <CallPartyName session={item} fallback={who} empty={UNKNOWN_CALLER} />
+              </b>
+              <span className={cn('cx-dial-stg', held ? 'warn' : 'ok')}>
+                {takenElsewhere
+                  ? ownOwner?.label
+                  : offered
+                    ? 'Being offered to you'
+                    : ended
+                      ? 'Your wrap-up'
+                      : held
+                        ? 'On hold with you'
+                        : connecting
+                          ? 'Connecting to you'
+                          : 'Connected to you'}
+              </span>
+            </div>
+            {theirNumber ? <div className="cx-dial-lnnum">{theirNumber}</div> : null}
+            <div className="cx-dial-lnm">
               {takenElsewhere
-                ? ownOwner?.label
+                ? 'Answered elsewhere · this line is closing'
                 : offered
-                  ? 'Being offered to you'
+                  ? 'Accept it in the middle'
                   : ended
-                    ? 'Your wrap-up'
-                    : connecting
-                      ? 'Connecting to you'
-                      : 'Connected to you'}
-            </span>
+                    ? 'Answered · in wrap-up'
+                    : held
+                      ? 'Answered · waiting on hold'
+                      : connecting
+                        ? 'Answered · putting you through'
+                        : 'Answered · talking now'}
+            </div>
           </div>
-          <div className="cx-dial-lnm">
-            {takenElsewhere
-              ? 'Answered elsewhere · this line is closing'
-              : offered
-                ? 'Accept it in the middle'
-                : ended
-                  ? 'Answered · in wrap-up'
-                  : connecting
-                    ? 'Answered · putting you through'
-                    : 'Answered · talking now'}
-          </div>
-        </div>
-      );
+        );
+      });
     })();
 
     return (
@@ -2290,9 +2314,9 @@ const DialpadCampaignOverview = ({
                 </>
               ) : null}
             </>
-          ) : lineRows.length || mySessionRow ? (
+          ) : lineRows.length || mySessionRows.length ? (
             <>
-              {mySessionRow}
+              {mySessionRows}
               {lineRows}
             </>
           ) : (
@@ -2471,17 +2495,26 @@ const DialpadCampaignOverview = ({
     const number = String(
       liveLead.number || leadRecord?.contactNumber || liveSession?.remoteNumber || '',
     ).trim();
+    /* A lead by their own record first (X-LeadContactName can be the
+       caller's phone-book name); never a placeholder word or the agent's
+       own name; nobody named is "Unknown caller", with the number beside
+       it - the same words the calls list uses (20 Oct 2026). */
     const who =
-      (liveIsLeadCall ? liveInbound.leadName : '') ||
-      liveLead.name ||
-      (typeof leadRecord?.contactName === 'string' ? leadRecord.contactName.trim() : '') ||
-      String(liveSession?.liveCallData?.contact_name || '').trim() ||
-      merged ||
-      (typeof info?.name === 'string' ? info.name.trim() : '') ||
-      String((liveSession as any)?.remoteName || '').trim() ||
-      number ||
-      'The customer';
-    const first = who.split(/\s+/)[0];
+      firstCallerName(
+        [
+          liveIsLeadCall ? leadRecord?.contactName : '',
+          liveIsLeadCall ? liveInbound.leadName : '',
+          liveLead.name,
+          leadRecord?.contactName,
+          liveSession?.liveCallData?.contact_name,
+          merged,
+          typeof info?.name === 'string' ? info.name : '',
+          (liveSession as any)?.remoteName,
+        ],
+        ownNameOf(user),
+      ) || UNKNOWN_CALLER;
+    const named = who !== UNKNOWN_CALLER;
+    const first = named ? who.split(/\s+/)[0] : 'The customer';
     const theirTime = number ? contactLocalTime(number) : '';
     const onHold = Boolean(liveSession?.isOnHold);
     /* Connected only while really bridged: an incoming answer the switch has
@@ -2500,7 +2533,7 @@ const DialpadCampaignOverview = ({
     return (
       <div className="cx-dial-ov cx-dial-stage cx-dial-livestage">
         <DialpadCampaignStageHead
-          name={who}
+          name={named ? who : ''}
           title={who}
           sub={[
             number && number !== who ? <span className="cx-dial-mono">{number}</span> : '',

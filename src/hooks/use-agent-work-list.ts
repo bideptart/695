@@ -5,6 +5,7 @@ import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useAgentDuty } from '@/hooks/use-agent-duty';
 import { useUser } from '@/hooks/use-user';
 import { getCallQueueInvolvements } from '@/services/api';
+import { ownNameOf } from '@/lib/call-party-name';
 import { normalizeDialMode } from '@/lib/campaign-dial-mode';
 import { getMonitoringLiveCalls } from '@/pages/monitoring/live-call-helpers';
 import { CAMPAIGN_RING_STORAGE_KEY, readCampaignRingContact, sameSipContact } from '@/lib/campaign-join-state';
@@ -43,6 +44,7 @@ export const useAgentWorkList = (): AgentWorkList => {
   const { mine: myDuty } = useAgentDuty();
   const { user } = useUser();
   const myExtension = String(user?.user_info?.extension || '').trim();
+  const myName = ownNameOf(user);
 
   /* The campaign board, for customers who answered and are holding. The same
      payload the campaign card already listens to; a second listener on one
@@ -169,6 +171,7 @@ export const useAgentWorkList = (): AgentWorkList => {
         campaignName: String(activeCampaign?.name || '').trim(),
         campaignBoardAgeMs: board?.receivedAt ? nowMs - Number(board.receivedAt) : Number.MAX_SAFE_INTEGER,
         me: { extension: myExtension, sipContact },
+        myName,
         campaignAgents: Array.isArray(board?.agents?.rows) ? board.agents.rows : [],
         inboundCampaign: isInbound,
         inboundQueueIds: isInbound ? [String(activeCampaign?.queue || '').trim()] : [],
@@ -183,6 +186,7 @@ export const useAgentWorkList = (): AgentWorkList => {
       eventLiveCallsData,
       liveCalls,
       myExtension,
+      myName,
       myQueueIds,
       nowMs,
       queueNames,

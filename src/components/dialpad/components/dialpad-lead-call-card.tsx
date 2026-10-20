@@ -1,5 +1,8 @@
 import { PhoneIncoming } from 'lucide-react';
 import type { DialpadSession } from '@/context/dialpad-context';
+import { FaPhone } from '@/assets/icons';
+import { useUser } from '@/hooks/use-user';
+import { firstCallerName, ownNameOf } from '@/lib/call-party-name';
 import { inboundCampaignCallOfSession } from '@/lib/inbound-campaign-call';
 import { leadCallWords } from '@/lib/inbound-lead-screen';
 import { campaignLeadOfSession } from '../campaign-lead-identity';
@@ -27,9 +30,22 @@ type DialpadLeadCallCardProps = {
   session: DialpadSession | null;
   /** The badge on the band: "Ringing", "Call waiting". */
   statusLabel?: string;
+  /** The floating dialer's Accept and Reject, as the card's own footer. The
+      micro bar draws its own buttons and passes neither. */
+  onAccept?: () => void;
+  onReject?: () => void;
+  /** A line under the buttons (call waiting: what answering does). */
+  note?: string;
 };
 
-const DialpadLeadCallCard = ({ session, statusLabel = 'Ringing' }: DialpadLeadCallCardProps) => {
+const DialpadLeadCallCard = ({
+  session,
+  statusLabel = 'Ringing',
+  onAccept,
+  onReject,
+  note,
+}: DialpadLeadCallCardProps) => {
+  const { user } = useUser();
   const call = inboundCampaignCallOfSession(session);
   const lead = campaignLeadOfSession(session);
   /* The lead's own row: on another campaign it comes as X-LeadRowUuid, on
@@ -38,12 +54,15 @@ const DialpadLeadCallCard = ({ session, statusLabel = 'Ringing' }: DialpadLeadCa
   const row: Record<string, any> = record.lead || {};
   const listName = useLeadListName(call.leadCampaignId || call.campaignId, record.contact);
   const number = String(lead.number || text(row.contactNumber) || session?.remoteNumber || '').trim();
+  /* The lead's own record first: on a callback route and for a lead of the
+     joined campaign the switch's X-LeadContactName is the caller's
+     phone-book name ("USA Number"), not the lead's. Never the agent's own
+     name, which an inbound leg's live row can carry (20 Oct 2026). */
   const who =
-    call.leadName ||
-    lead.name ||
-    text(row.contactName) ||
-    text(session?.liveCallData?.contact_name) ||
-    text(session?.remoteName) ||
+    firstCallerName(
+      [row.contactName, call.leadName, lead.name, session?.liveCallData?.contact_name, session?.remoteName],
+      ownNameOf(user),
+    ) ||
     number ||
     'A lead';
   const words = leadCallWords(
@@ -56,8 +75,14 @@ const DialpadLeadCallCard = ({ session, statusLabel = 'Ringing' }: DialpadLeadCa
     ['Calling', words.calling.replace(/^Calling /, '')],
   ].filter(([, value]) => value);
 
+  const hasActions = Boolean(onAccept || onReject);
   return (
-    <div className="cx-leadcall" role="group" aria-label="A campaign lead is calling" data-lead-call>
+    <div
+      className={hasActions ? 'cx-leadcall has-actions' : 'cx-leadcall'}
+      role="group"
+      aria-label="A campaign lead is calling"
+      data-lead-call
+    >
       <div className="cx-leadcall-band">
         <span className="cx-leadcall-tag">Campaign lead</span>
         <span className="cx-leadcall-state">
@@ -89,6 +114,21 @@ const DialpadLeadCallCard = ({ session, statusLabel = 'Ringing' }: DialpadLeadCa
             </div>
           ))}
         </dl>
+      ) : null}
+      {hasActions ? (
+        <div className="cx-leadcall-foot">
+          {note ? <p className="cx-leadcall-note">{note}</p> : null}
+          <div className="cx-leadcall-actions">
+            <button type="button" className="cx-leadcall-btn is-reject" onClick={onReject} aria-label="Reject call">
+              <FaPhone className="-rotate-[135deg]" aria-hidden="true" />
+              Reject
+            </button>
+            <button type="button" className="cx-leadcall-btn is-accept" onClick={onAccept} aria-label="Accept call">
+              <FaPhone className="-scale-x-100" aria-hidden="true" />
+              Accept
+            </button>
+          </div>
+        </div>
       ) : null}
     </div>
   );

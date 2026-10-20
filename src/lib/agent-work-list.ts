@@ -42,6 +42,8 @@
  */
 
 import { describeCampaignLine, type CampaignMe } from './campaign-lead-owner';
+import { firstCallerName } from './call-party-name';
+import { inboundCampaignCallOf } from './inbound-campaign-call';
 
 export type AgentWorkRowKind = 'ringing' | 'held' | 'parked' | 'waiting';
 
@@ -278,6 +280,9 @@ export type BuildWorkListInput = {
   /** Who this agent is, so a campaign lead held for, offered to or talking
       to somebody else is not listed as waiting for them (15 Oct 2026). */
   me?: CampaignMe;
+  /** The signed-in person's own name. An inbound leg's live row can carry it
+      as `contact_name`; it is never the caller's name (20 Oct 2026). */
+  myName?: string;
   /** The board's `agents.rows`, to name the other agent. */
   campaignAgents?: any[];
   /** The joined campaign is Inbound: the switch's queue offers its callers to
@@ -331,8 +336,17 @@ export const buildAgentWorkList = (input: BuildWorkListInput): AgentWorkRow[] =>
     const status = text(session?.status).toLowerCase();
     if (['ended', 'failed'].includes(status)) continue;
 
+    /* A campaign's lead by the name the switch gave the lead first, then the
+       live row (unless it is this agent's own name), then the SIP party. */
     const who = displayName(
-      session?.liveCallData?.contact_name || session?.remoteName,
+      firstCallerName(
+        [
+          inboundCampaignCallOf(session?.headers, session?.extraHeaders).leadName,
+          session?.liveCallData?.contact_name,
+          session?.remoteName,
+        ],
+        input.myName,
+      ),
       session?.remoteNumber,
     );
     const number = text(session?.remoteNumber);
@@ -455,6 +469,23 @@ export const buildAgentWorkList = (input: BuildWorkListInput): AgentWorkRow[] =>
       const rightWait = right.waitingSinceMs ?? input.nowMs;
       return leftWait - rightWait;
     });
+};
+
+/**
+ * The rows the dialer does not already show. Inside the dialer this
+ * browser's own calls are always on screen - the ringing card, the call
+ * itself, or the calls list / switcher when there are two - so a "Ringing
+ * you now" or "You put them on hold" row for one of them only repeated the
+ * card above it (owner, 20 Oct 2026: "1 call is waiting for you" under the
+ * very call that was ringing). Rows for other calls are kept.
+ */
+export const rowsOffScreen = (
+  rows: AgentWorkRow[],
+  onScreenSessionIds: ReadonlyArray<string | null | undefined> | null | undefined,
+): AgentWorkRow[] => {
+  const shown = new Set((onScreenSessionIds || []).map((id) => text(id)).filter(Boolean));
+  if (!shown.size) return rows;
+  return rows.filter((row) => !(row.sessionId && shown.has(text(row.sessionId))));
 };
 
 /** The heading, which says how many and never says "0". */

@@ -1,0 +1,369 @@
+/* "Calls on your line" (dialpad-calls-in-progress), 20 Oct 2026.
+   Used on the full-page campaign call screen (under `.cx-dial`, which defines
+   the --cxd-* tokens) and in the floating dialer (which does not), so every
+   token carries the campaign screen's own value as its fallback. */
+.cx-cip {
+  --cip-surface: var(--cxd-surface, #ffffff);
+  --cip-surface-2: var(--cxd-surface-2, #f6f8fc);
+  --cip-line: var(--cxd-line, #dfe5f0);
+  --cip-ink: var(--cxd-ink, #0d1526);
+  --cip-ink-2: var(--cxd-ink-2, #3d4a63);
+  --cip-ink-3: var(--cxd-ink-3, #6b7891);
+  --cip-accent: var(--cxd-accent, #2563eb);
+  --cip-accent-2: var(--cxd-accent-2, #1d4ed8);
+  --cip-accent-bg: var(--cxd-accent-bg, #e8efff);
+  --cip-accent-edge: var(--cxd-accent-edge, #c3d6ff);
+  --cip-ok: var(--cxd-ok, #0d9488);
+  --cip-ok-bg: var(--cxd-ok-bg, #dcf5f1);
+  --cip-warn: var(--cxd-warn, #c2670a);
+  --cip-warn-bg: var(--cxd-warn-bg, #fdf0dc);
+  --cip-bad: var(--cxd-bad, #d32f2f);
+  --cip-bad-bg: var(--cxd-bad-bg, #fde9e9);
+  --cip-mono: var(--cxd-mono, 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--cip-line);
+  border-radius: 14px;
+  background: var(--cip-surface);
+  color: var(--cip-ink);
+  text-align: left;
+}
+.cx-cip.is-compact {
+  gap: 6px;
+  padding: 8px 10px;
+}
+
+/* heading */
+.cx-cip-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.cx-cip-title {
+  margin: 0;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--cip-ink-3);
+  white-space: nowrap;
+}
+.cx-cip-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--cip-accent-bg);
+  color: var(--cip-accent-2);
+  font-size: 11px;
+  font-weight: 800;
+}
+.cx-cip-hint {
+  margin: 0 0 0 auto;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--cip-ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* rows */
+.cx-cip-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cx-cip-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--cip-line);
+  border-radius: 11px;
+  background: var(--cip-surface-2);
+}
+.cx-cip-row.is-current {
+  border-color: var(--cip-accent-edge);
+  background: var(--cip-accent-bg);
+  box-shadow: inset 3px 0 0 var(--cip-accent);
+}
+.cx-cip-who {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.cx-cip-row.is-current .cx-cip-who {
+  cursor: default;
+}
+.cx-cip-av {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--cip-surface);
+  border: 1px solid var(--cip-line);
+  color: var(--cip-ink-2);
+  font-size: 11.5px;
+  font-weight: 800;
+}
+.cx-cip-av svg {
+  width: 14px;
+  height: 14px;
+}
+.cx-cip-row.is-held .cx-cip-av {
+  background: var(--cip-warn-bg);
+  border-color: transparent;
+  color: var(--cip-warn);
+}
+.cx-cip-id {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+.cx-cip-nm {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--cip-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx-cip-sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--cip-ink-3);
+}
+.cx-cip-num {
+  min-width: 0;
+  font-family: var(--cip-mono);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx-cip-time {
+  flex: none;
+  font-family: var(--cip-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--cip-ink-2);
+}
+
+/* state chip */
+.cx-cip-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 11px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  background: var(--cip-accent-bg);
+  color: var(--cip-accent-2);
+}
+.cx-cip-chip i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.cx-cip-chip.is-live {
+  background: var(--cip-ok-bg);
+  color: var(--cip-ok);
+}
+.cx-cip-chip.is-hold {
+  background: var(--cip-warn-bg);
+  color: var(--cip-warn);
+}
+
+/* actions: one size, icon and word */
+.cx-cip-acts {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+.cx-cip-act,
+.cx-cip-here {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  min-width: 74px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.cx-cip-act {
+  border: 1px solid var(--cip-line);
+  background: var(--cip-surface);
+  color: var(--cip-ink-2);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.cx-cip-act svg {
+  width: 14px;
+  height: 14px;
+}
+.cx-cip-act:hover:not(:disabled) {
+  border-color: var(--cip-accent-edge);
+  background: var(--cip-accent-bg);
+  color: var(--cip-accent-2);
+}
+.cx-cip-act:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.cx-cip-act.is-end {
+  min-width: 64px;
+  border-color: transparent;
+  background: var(--cip-bad);
+  color: #fff;
+}
+.cx-cip-act.is-end:hover:not(:disabled) {
+  border-color: transparent;
+  background: #b71f1f;
+  color: #fff;
+}
+.cx-cip-act:focus-visible,
+.cx-cip-who:focus-visible,
+.cx-cip-merge:focus-visible {
+  outline: 2px solid var(--cip-accent);
+  outline-offset: 2px;
+}
+.cx-cip-here {
+  color: var(--cip-accent-2);
+  font-size: 11.5px;
+}
+
+/* the one merge */
+.cx-cip-merge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--cip-accent);
+  border-radius: 9px;
+  background: var(--cip-surface);
+  color: var(--cip-accent-2);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.cx-cip-merge svg {
+  width: 15px;
+  height: 15px;
+}
+.cx-cip-merge:hover:not(:disabled) {
+  background: var(--cip-accent-bg);
+}
+.cx-cip-merge:disabled {
+  border-color: var(--cip-line);
+  color: var(--cip-ink-3);
+  cursor: not-allowed;
+}
+.cx-cip-note {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--cip-ink-3);
+}
+.cx-cip-note.is-pending {
+  color: var(--cip-accent-2);
+}
+.cx-cip-note.is-ok {
+  color: var(--cip-ok);
+  font-weight: 600;
+}
+.cx-cip-note.is-bad {
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--cip-bad-bg);
+  color: var(--cip-bad);
+  font-weight: 600;
+}
+.cx-cip-note.is-quiet {
+  color: var(--cip-warn);
+}
+/* the merge button and its one line, side by side where there is room */
+.cx-cip-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-width: 0;
+}
+.cx-cip-foot .cx-cip-note {
+  flex: 1 1 200px;
+  margin: 0;
+  min-width: 0;
+}
+.cx-cip-members {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  border: 1px solid var(--cip-line);
+  border-radius: 9px;
+  background: var(--cip-surface);
+  color: var(--cip-ink-2);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.cx-cip-members svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* the floating dialer: name over number, chip on the right, actions in a row */
+.cx-cip.is-compact .cx-cip-row {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+.cx-cip.is-compact .cx-cip-who {
+  flex-basis: 100%;
+}
+.cx-cip.is-compact .cx-cip-acts {
+  width: 100%;
+  justify-content: flex-end;
+}

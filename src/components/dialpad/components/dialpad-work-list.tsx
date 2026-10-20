@@ -8,11 +8,14 @@ import { useCompanyFeatures } from '@/hooks/rbac';
 import { makeCallQueueAvailable } from '@/services/api';
 import { writeCampaignRingContact } from '@/lib/campaign-join-state';
 import { handleAlert } from '@/lib/utils';
+import { UNKNOWN_CALLER } from '@/lib/call-party-name';
+import { CallPartyName } from './use-call-party-name';
 import {
   describeWait,
   parkPickupCode,
   waitSeverity,
   workListHeading,
+  rowsOffScreen,
   workRowAction,
   type AgentWorkRow,
 } from '@/lib/agent-work-list';
@@ -66,9 +69,12 @@ type DialpadWorkListProps = {
   /** A heading and border, for a page. Off inside the dialer, which has its own. */
   framed?: boolean;
   className?: string;
+  /** This browser's calls the surrounding dialer already shows (the ringing
+      card, the call, the calls list). Their rows would only repeat it. */
+  onScreenSessionIds?: ReadonlyArray<string | null | undefined>;
 };
 
-const DialpadWorkList = ({ framed = false, className = '' }: DialpadWorkListProps) => {
+const DialpadWorkList = ({ framed = false, className = '', onScreenSessionIds }: DialpadWorkListProps) => {
   const {
     answerCall,
     unholdCall,
@@ -80,7 +86,8 @@ const DialpadWorkList = ({ framed = false, className = '' }: DialpadWorkListProp
     isDialpadOpen,
   } = useDialpad();
   const { setDuty, canChangeOwn } = useAgentDuty();
-  const { rows, readiness, nowMs, joinedCampaignId } = useAgentWorkList();
+  const { rows: allRows, readiness, nowMs, joinedCampaignId } = useAgentWorkList();
+  const rows = useMemo(() => rowsOffScreen(allRows, onScreenSessionIds), [allRows, onScreenSessionIds]);
   const { socketEventsManager } = useSocketEvents();
   const { features } = useCompanyFeatures();
   /* Taking a specific caller out of turn is a supervisor act in the reference
@@ -169,7 +176,19 @@ const DialpadWorkList = ({ framed = false, className = '' }: DialpadWorkListProp
                 <Icon className="h-3.5 w-3.5" />
               </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[13px] font-semibold text-[#17385e]">{row.who}</p>
+                <p className="truncate text-[13px] font-semibold text-[#17385e]">
+                  {/* This browser's own call: named as the lead card and the
+                      calls list name it (their lead record first). */}
+                  {row.sessionId && (sessions as any)?.[row.sessionId] ? (
+                    <CallPartyName
+                      session={(sessions as any)[row.sessionId]}
+                      fallback={row.who}
+                      empty={row.number || UNKNOWN_CALLER}
+                    />
+                  ) : (
+                    row.who
+                  )}
+                </p>
                 <p className="truncate text-[11px] text-[#5a7396]">
                   {[KIND_WORD[row.kind], row.where, row.number !== row.who ? row.number : '']
                     .filter(Boolean)
@@ -369,7 +388,7 @@ const DialpadWorkList = ({ framed = false, className = '' }: DialpadWorkListProp
   if (!framed) {
     if (!rows.length) return null;
     return (
-      <div className={`px-1 pb-1 ${className}`}>
+      <div className={`px-1 pb-1 ${className}`} data-work-list>
         <p className="mb-1.5 px-0.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#5a7396]">
           {heading}
         </p>
@@ -382,6 +401,7 @@ const DialpadWorkList = ({ framed = false, className = '' }: DialpadWorkListProp
     <section
       className={`rounded-2xl border border-gray-200/90 bg-white p-3 ${className}`}
       aria-label="Calls waiting for you"
+      data-work-list
     >
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
