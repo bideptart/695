@@ -19,6 +19,7 @@ import { useExportRows } from '../kit/head-actions';
 import { useAnalyticsRange, useTab } from '../kit/range';
 import { Delta, EmptyState, FilterBar, Kpis, PageHead, Panel, Pill, TabBar, Who } from '../kit/ui';
 import { useAnalyticsAccess } from '../access';
+import { PersonLink, usePersonHref } from '../people/person-link';
 import { useAnalyticsTargets } from '../data/targets';
 import { scheduleIndex, timeOffTest, useWfClock, useWfCodes, useWfLive, useWfNames, useWfSchedules, useWfSummary } from './data';
 import { ActPill, AdhMeter, BUCKET_COLOUR, Note, SwatchLegend, Timeline, actColour, blockSegs, dayText, hrs, pct1, WfTag } from './parts';
@@ -53,6 +54,7 @@ export const useAdherenceRange = (defaultKey = '7d') => {
 };
 
 const AdherencePage = () => {
+  const personHref = usePersonHref();
   const { isAgent } = useAnalyticsAccess();
   const { targets } = useAnalyticsTargets();
   const goal = targets.adherenceGoalPct;
@@ -181,7 +183,9 @@ const AdherencePage = () => {
                 <tr key={i}>
                   {isAgent ? null : (
                     <td>
-                      <Who name={e.name} />
+                      <PersonLink to={personHref({ uuid: e.uuid })} label={e.name}>
+                        <Who name={e.name} />
+                      </PersonLink>
                     </td>
                   )}
                   <td className="ab-tnum">
@@ -235,7 +239,9 @@ const AdherencePage = () => {
                 return (
                   <tr key={p.uuid}>
                     <td>
-                      <Who name={p.name} />
+                      <PersonLink to={personHref({ uuid: p.uuid })} label={p.name}>
+                        <Who name={p.name} />
+                      </PersonLink>
                       {p.noShow ? (
                         <>
                           {' '}

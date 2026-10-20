@@ -103,6 +103,10 @@ export interface LibraryDetail {
 
 /* By item id. A page missing here shows its menu description only. */
 export const LIBRARY_DETAILS: Record<string, LibraryDetail> = {
+  people: {
+    measures: 'Each person now and today (status, schedule, calls, missed, handle time, occupancy, adherence), and one page per person with their calls, performance against the team, queues, schedule, quality, messages, Copilot and meetings',
+    exports: true,
+  },
   'phone-live': { measures: 'People free, busy or away, and every call in progress with its duration', exports: true },
   'phone-calls': {
     measures: 'Calls by hour and day; answered, missed and voicemail; repeat callers; calls per number',
@@ -160,9 +164,9 @@ export const LIBRARY_DETAILS: Record<string, LibraryDetail> = {
   'classic-agent-status-summary': { schedule: ['agent-day'] },
 };
 
-/** Menu pages that are reports (in a product), not editors opened from another page. */
+/** Menu pages that are reports (in a product, or People), not editors opened from another page. */
 export const menuReports = (items: AnalyticsItem[]) =>
-  items.filter((item) => item.product && !(item as { hidden?: boolean }).hidden);
+  items.filter((item) => (item.product || item.report) && !(item as { hidden?: boolean }).hidden);
 
 /** The Library entry a favourite or recent key names, if any. */
 export const libraryItemFor = (key: string): AnalyticsItem | undefined => {
@@ -181,7 +185,7 @@ export const libraryKeyFor = (pathname: string, search: string): string | null =
     return CLASSIC_ITEMS.some((item) => item.id === `classic-${id}`) ? classicKey(id) : null;
   }
   const item = itemForPath(pathname);
-  return item?.product ? item.path : null;
+  return item?.product || item?.report ? item.path : null;
 };
 
 /** What a page is called, for a saved view or an export record. */

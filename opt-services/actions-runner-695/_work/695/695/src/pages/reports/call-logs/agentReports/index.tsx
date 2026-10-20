@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useRef, useState } from 'react';
 import { ReportsPageLayout } from '../../reports-content-layout';
 // import { useGetExtensions } from '@/hooks/common';
@@ -22,7 +23,7 @@ const mmss = (rawSeconds: unknown, minutes: unknown) => {
   return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
 };
 
-const AgentReports = () => {
+const AgentReports = ({ personHref }: { personHref?: (row: { uuid?: string; extension?: string }) => string | null } = {}) => {
   const tableRef = useRef<any>(null);
   // const extensionObj: any = {};
   const browserTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -66,7 +67,15 @@ const AgentReports = () => {
       accessorKey: 'first_name',
       cell: ({ row }: any) => {
         const data = row?.original;
-        return [data?.first_name, data?.last_name].filter(Boolean).join(' ');
+        const name = [data?.first_name, data?.last_name].filter(Boolean).join(' ');
+        const to = personHref ? personHref({ uuid: data?.user_uuid || data?.uuid, extension: data?.extension }) : null;
+        return to ? (
+          <Link to={to} className="ab-plink" title={`Open ${name}’s reports`}>
+            {name}
+          </Link>
+        ) : (
+          name
+        );
       },
     },
     {

@@ -7,6 +7,7 @@ import { useExportRows } from '../kit/head-actions';
 import { useTab } from '../kit/range';
 import { EmptyState, FilterBar, Kpis, PageHead, Panel, Pill, SkelBlock, TabBar, Who } from '../kit/ui';
 import { useAnalyticsAccess } from '../access';
+import { PersonLink, usePersonHref } from '../people/person-link';
 import { useAdherenceRange } from './adherence';
 import { useWfBreaks, useWfClock, useWfCodes, useWfNames, useWfSummary } from './data';
 import { Note, SwatchLegend, actColour, clockIn, dateIn, dayText, hrs, pct0, WfTag } from './parts';
@@ -18,6 +19,7 @@ import { Note, SwatchLegend, actColour, clockIn, dateIn, dayText, hrs, pct0, WfT
    add up paid time or planned against actual. */
 
 const BreaksPage = () => {
+  const personHref = usePersonHref();
   const { isAgent } = useAnalyticsAccess();
   const clock = useWfClock();
   const codes = useWfCodes();
@@ -103,7 +105,9 @@ const BreaksPage = () => {
                 <tr key={`${b.user_uuid}-${b.started}-${i}`}>
                   {isAgent ? null : (
                     <td>
-                      <Who name={nameOf(b.user_uuid, b.name)} />
+                      <PersonLink to={personHref({ uuid: b.user_uuid })} label={nameOf(b.user_uuid, b.name)}>
+                        <Who name={nameOf(b.user_uuid, b.name)} />
+                      </PersonLink>
                     </td>
                   )}
                   <td>
@@ -149,7 +153,9 @@ const BreaksPage = () => {
               {people.map((p) => (
                 <tr key={p.uuid}>
                   <td>
-                    <Who name={p.name} />
+                    <PersonLink to={personHref({ uuid: p.uuid })} label={p.name}>
+                      <Who name={p.name} />
+                    </PersonLink>
                   </td>
                   <td className="n">{p.list.length}</td>
                   <td className="n">{hhmm(p.list.reduce((s, b) => s + b.seconds, 0))}</td>
@@ -195,7 +201,9 @@ const BreaksPage = () => {
                 <tr key={r.id || i}>
                   {isAgent ? null : (
                     <td>
-                      <Who name={nameOf(r.user_uuid)} />
+                      <PersonLink to={personHref({ uuid: r.user_uuid })} label={nameOf(r.user_uuid)}>
+                        <Who name={nameOf(r.user_uuid)} />
+                      </PersonLink>
                     </td>
                   )}
                   <td>

@@ -176,5 +176,8 @@ export const FavouriteButton = () => {
   );
 };
 
-/** Report pages: anything in a product's menu. */
-export const isReportPath = (pathname: string) => Boolean(itemForPath(pathname)?.product);
+/** Report pages: anything in a product's menu, and People. */
+export const isReportPath = (pathname: string) => {
+  const item = itemForPath(pathname);
+  return Boolean(item?.product || item?.report);
+};

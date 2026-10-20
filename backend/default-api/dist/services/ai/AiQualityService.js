@@ -104,15 +104,15 @@ const evaluateCallQuality = (input) => __awaiter(void 0, void 0, void 0, functio
 });
 exports.evaluateCallQuality = evaluateCallQuality;
 const pct = (part, whole) => whole ? Math.round((part / whole) * 100) : null;
-const getQualityReport = (companyUuid, from, to) => __awaiter(void 0, void 0, void 0, function* () {
+const getQualityReport = (companyUuid, from, to, agentUuids /*MCM_GATEWAY_ANALYTICS_V3 undefined = whole company; else only these agents */) => __awaiter(void 0, void 0, void 0, function* () {
     if (!companyUuid)
         throw new Error("Missing company.");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to))
         throw new Error("Choose a valid date range.");
     yield ensureTable();
     const [dbRows] = yield database_1.sequelize.query(`SELECT call_uuid, agent_uuid, agent_name, issue_resolved, policy_adherence, factual_consistency, escalation_needed, sentiment, predicted_csat, tags, confidence, evaluated_at
-      FROM ai_quality_evaluations WHERE company_uuid = ? AND evaluated_at >= ? AND evaluated_at < DATE_ADD(?, INTERVAL 1 DAY)
-      ORDER BY evaluated_at DESC LIMIT 2000`, { replacements: [companyUuid, from, to] });
+      FROM ai_quality_evaluations WHERE company_uuid = ? AND evaluated_at >= ? AND evaluated_at < DATE_ADD(?, INTERVAL 1 DAY)${Array.isArray(agentUuids) ? (agentUuids.length ? " AND agent_uuid IN (?)" : " AND 1 = 0") : ""}
+      ORDER BY evaluated_at DESC LIMIT 2000`, { replacements: Array.isArray(agentUuids) && agentUuids.length ? [companyUuid, from, to, agentUuids] : [companyUuid, from, to] }); /*MCM_GATEWAY_ANALYTICS_V3*/
     const rows = (dbRows || []).map((row) => ({
         call_uuid: row.call_uuid,
         occurred_at: row.evaluated_at ? new Date(row.evaluated_at).toISOString() : null,

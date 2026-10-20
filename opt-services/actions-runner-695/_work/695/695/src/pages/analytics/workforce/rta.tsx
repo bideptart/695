@@ -6,6 +6,7 @@ import { Donut } from '../kit/charts';
 import { useExportRows } from '../kit/head-actions';
 import { EmptyState, Kpis, PageHead, Panel, Pill, Timer, Who } from '../kit/ui';
 import { useAnalyticsAccess } from '../access';
+import { PersonLink, usePersonHref } from '../people/person-link';
 import { useAnalyticsTargets } from '../data/targets';
 import { useWfLive, type LiveRow } from './data';
 import {
@@ -39,6 +40,7 @@ const RtaPage = () => {
 };
 
 const TeamAdherenceNow = () => {
+  const personHref = usePersonHref();
   const live = useWfLive();
   const { targets } = useAnalyticsTargets();
   const { codes, rows, scheduled, out, offDuty, clock } = live;
@@ -189,7 +191,9 @@ const TeamAdherenceNow = () => {
                   {list.map((r) => (
                     <tr key={r.user_uuid} data-person={r.name}>
                       <td>
-                        <Who name={r.name} sub={r.duty?.extension ? `Ext ${r.duty.extension}` : undefined} />
+                        <PersonLink to={personHref({ uuid: r.user_uuid })} label={r.name}>
+                          <Who name={r.name} sub={r.duty?.extension ? `Ext ${r.duty.extension}` : undefined} />
+                        </PersonLink>
                       </td>
                       <td>
                         <ActPill code={r.code} codes={codes} />

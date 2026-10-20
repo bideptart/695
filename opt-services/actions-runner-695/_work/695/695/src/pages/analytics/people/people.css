@@ -1,0 +1,76 @@
+/* People and a person's reports (prototype Layout B v8, b8-p-person). Built
+   only on the tokens analytics.css and mcm-page.css define, so light and dark
+   both follow. */
+
+/* A person's name as a link: the same cell, the name underlined on hover. */
+.ab-plink { color: inherit; text-decoration: none; display: inline-flex; max-width: 100%; min-width: 0; }
+.ab-plink:hover b, .ab-plink:focus-visible b, .ab-plink:hover .n, .ab-plink:hover > span:only-child { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
+.ab-plink:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+
+/* "Needs backend work": a figure or panel that waits for the server. */
+.ab-needs { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; color: var(--warn); border: 1px dashed var(--warn); border-radius: 999px; padding: 2px 8px; white-space: nowrap; cursor: help; }
+.ab-needs-note { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 10px 14px; border: 1px dashed var(--line); border-radius: 10px; color: var(--ink-2); font-size: 12.5px; background: var(--surface); }
+.ab-needs-note .ab-needs { flex: none; }
+
+/* People list */
+.pp-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.pp-tbl td { vertical-align: middle; }
+.pp-tbl .pp-doing { display: grid; gap: 3px; min-width: 0; justify-items: start; }
+.pp-tbl .pp-doing small { color: var(--ink-3); font-size: 12px; line-height: 1.3; white-space: normal; max-width: 230px; }
+.pp-tbl td.n small { display: block; color: var(--ink-3); font-size: 11.5px; }
+.pp-tbl .ab-who b { white-space: normal; }
+.pp-tbl th button { border: 0; background: transparent; padding: 0; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; }
+.pp-tbl tr.pp-click { cursor: pointer; }
+.pp-tbl tr.pp-click:hover td { background: var(--surface-2); }
+.pp-open { white-space: nowrap; }
+.pp-out { margin: 0; font-size: 12px; color: var(--ink-3); display: flex; gap: 6px; align-items: center; }
+
+/* One person: the header card */
+.pp-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 14px 18px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
+.pp-head .ab-av { width: 56px; height: 56px; font-size: 18px; }
+.pp-id { display: grid; gap: 4px; min-width: 0; }
+.pp-id h2 { margin: 0; font: 700 20px/1.2 var(--ab-shell, inherit); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; color: var(--ink); }
+.pp-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12.5px; color: var(--ink-3); }
+.pp-meta b { color: var(--ink-2); font-weight: 600; }
+.pp-now { display: grid; gap: 6px; justify-items: end; text-align: right; min-width: 0; font-size: 12.5px; color: var(--ink-3); }
+.pp-now-line { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; }
+.pp-call { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; justify-content: flex-end; font-size: 12.5px; color: var(--ink-2); }
+@media (max-width: 900px) {
+  .pp-head { grid-template-columns: auto minmax(0, 1fr); }
+  .pp-now { grid-column: 1 / -1; justify-items: start; text-align: left; }
+  .pp-now-line, .pp-call { justify-content: flex-start; }
+}
+
+/* Today: the strip of figures */
+.pp-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.pp-strip > div { border: 1px solid var(--line-2); border-radius: 10px; padding: 8px 10px; background: var(--surface-2); display: grid; gap: 2px; min-width: 0; }
+.pp-strip span { font-size: 11px; color: var(--ink-3); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.pp-strip b { font-size: 18px; font-weight: 700; line-height: 1.2; color: var(--ink); font-variant-numeric: tabular-nums; }
+.pp-strip b.dn { color: var(--crit); }
+.pp-strip small { color: var(--ink-3); font-size: 11.5px; }
+
+/* Events list */
+.pp-ev { list-style: none; margin: 0; padding: 0; display: grid; }
+.pp-ev li { display: grid; grid-template-columns: 52px 14px minmax(0, 1fr); gap: 8px; align-items: start; padding: 6px 0; border-bottom: 1px solid var(--line-2); font-size: 13px; color: var(--ink); }
+.pp-ev li:last-child { border-bottom: 0; }
+.pp-ev time { font-variant-numeric: tabular-nums; color: var(--ink-3); font-size: 12px; padding-top: 1px; }
+.pp-ev .d { width: 9px; height: 9px; border-radius: 50%; margin-top: 5px; }
+.pp-ev button { border: 0; background: transparent; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.pp-ev button:hover { color: var(--accent-ink); text-decoration: underline; }
+
+/* Doing now */
+.pp-dl { display: grid; gap: 10px; margin: 0; }
+.pp-dl dt { font-size: 11.5px; color: var(--ink-3); font-weight: 600; margin-bottom: 3px; }
+.pp-dl dd { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; color: var(--ink); }
+
+/* Compared with the team */
+.pp-cmp td.n b { font-weight: 700; }
+.pp-foot { margin: 0; font-size: 12px; color: var(--ink-3); }
+.pp-locked { display: grid; justify-items: center; gap: 12px; text-align: center; padding: 36px 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+.pp-locked h2 { margin: 0; font-size: 18px; color: var(--ink); }
+.pp-locked p { margin: 0; max-width: 60ch; color: var(--ink-3); }
+.pp-locked .ab-empty-ic { width: 40px; height: 40px; }
+.pp-acts-row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+
+/* A person's calls: two columns fewer than All calls, so the table fits the page at 1366 wide. */
+.ab-ct-table.ab-ct-person { min-width: 0; }

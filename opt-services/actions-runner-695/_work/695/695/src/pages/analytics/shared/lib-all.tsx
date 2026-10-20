@@ -100,7 +100,7 @@ const ReportCard = ({
         <span className={`ab-lc-tag ${kind.key}`} title={kind.words}>
           {kind.label}
         </span>
-        <span className="ab-lc-where">{[product?.label, item.sub].filter(Boolean).join(' › ')}</span>
+        <span className="ab-lc-where">{[product?.label || (item.report ? item.label : ''), item.sub].filter(Boolean).join(' › ')}</span>
         <StarButton itemKey={item.path} name={name} />
       </div>
       <b>{name}</b>
@@ -179,9 +179,14 @@ const Catalogue = () => {
       .includes(needle);
   };
   const base = reports.filter(matchesText).filter((item) => type === 'all' || kindOf(item).key === type);
-  const list = base.filter((item) => (chip === 'all' ? true : chip === FAV ? store.favourites.includes(item.path) : item.product === chip));
+  const list = base.filter((item) =>
+    chip === 'all' ? true : chip === FAV ? store.favourites.includes(item.path) : chip === 'people' ? !item.product : item.product === chip,
+  );
 
   const products = PRODUCTS.filter((p) => reports.some((r) => r.product === p.key));
+  /* Report pages outside the products (People) come first, as in the menu. */
+  const PEOPLE = 'people';
+  const loose = list.filter((i) => !i.product);
   const recent = store.recent
     .map((key) => libraryItemFor(key))
     .filter((item): item is AnalyticsItem => Boolean(item) && levelOf(item as AnalyticsItem) !== 'none');
@@ -189,7 +194,10 @@ const Catalogue = () => {
   const groups =
     chip === FAV
       ? [{ key: FAV, label: 'Favourites', items: list }].filter((g) => g.items.length)
-      : products.map((p) => ({ key: p.key as string, label: p.label, items: list.filter((i) => i.product === p.key) })).filter((g) => g.items.length);
+      : [
+          ...(chip === 'all' || chip === PEOPLE ? [{ key: PEOPLE, label: 'People', items: loose }] : []),
+          ...products.map((p) => ({ key: p.key as string, label: p.label, items: list.filter((i) => i.product === p.key) })),
+        ].filter((g) => g.items.length);
 
   return (
     <>
@@ -238,6 +246,11 @@ const Catalogue = () => {
         <button type="button" className="ab-chip" aria-pressed={chip === FAV} onClick={() => setChip(FAV)}>
           ★ Favourites <span className="ab-chip-n">{base.filter((i) => store.favourites.includes(i.path)).length}</span>
         </button>
+        {base.some((i) => !i.product) ? (
+          <button type="button" className="ab-chip" aria-pressed={chip === 'people'} onClick={() => setChip('people')}>
+            People <span className="ab-chip-n">{base.filter((i) => !i.product).length}</span>
+          </button>
+        ) : null}
         {products.map((p) => (
           <button key={p.key} type="button" className="ab-chip" aria-pressed={chip === p.key} onClick={() => setChip(p.key)}>
             {p.label} <span className="ab-chip-n">{base.filter((i) => i.product === p.key).length}</span>

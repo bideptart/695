@@ -5,6 +5,7 @@ import { useUsersDirectory } from '@/hooks/use-users-directory';
 import { callReportAgentListQuiet, getMonitorDepartmentList } from '@/services/api';
 import { callsUsersReport } from '@/services/api/analytics-api';
 import { useAnalyticsAccess } from '../access';
+import { PersonLink, usePersonHref } from '../people/person-link';
 import { useAnalyticsCapabilities } from '../capabilities';
 import { StackBars } from '../kit/charts';
 import { fmtN, hhmm } from '../kit/format';
@@ -67,6 +68,7 @@ const useDepartments = (enabled: boolean) =>
   });
 
 const UsageTable = ({ rows, own }: { rows: UsageRow[]; own: boolean }) => {
+  const personHref = usePersonHref();
   const has = (f: (r: UsageRow) => number | null) => rows.some((r) => f(r) != null);
   const showInternal = has((r) => r.internal);
   const showMissed = has((r) => r.missed);
@@ -93,7 +95,9 @@ const UsageTable = ({ rows, own }: { rows: UsageRow[]; own: boolean }) => {
           {rows.map((r) => (
             <tr key={r.key}>
               <td>
-                <Who name={r.name} sub={r.extension ? `Ext ${r.extension}` : undefined} />
+                <PersonLink to={personHref({ uuid: r.uuid, extension: r.extension })} label={r.name}>
+                  <Who name={r.name} sub={r.extension ? `Ext ${r.extension}` : undefined} />
+                </PersonLink>
               </td>
               <td className="n">{fmtN(r.in)}</td>
               <td className="n">{fmtN(r.out)}</td>

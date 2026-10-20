@@ -28,6 +28,7 @@ const AiReplySuggestionsService_1 = require("../services/ai/AiReplySuggestionsSe
 const AiCallRecapService_1 = require("../services/ai/AiCallRecapService");
 const AiQualityService_1 = require("../services/ai/AiQualityService");
 /*MCM_GATEWAY_ANALYTICS_V1*/ const AiCallAgentResolver_1 = require("../services/ai/AiCallAgentResolver");
+/*MCM_GATEWAY_ANALYTICS_V3*/ const AiAccessScope_1 = require("../services/ai/AiAccessScope");
 const aiRoute = express_1.default.Router();
 const { enableDisableAiFeature, createAccount, login, knowledgeBase, summarizeKnowledgeBase, generateKnowledgeBaseFaq, startKnowledgeBaseReviewJob, getKnowledgeBaseReviewJob, cleanupKnowledgeBaseReviewJobs, extractKnowledgeReviewPdfText, addUrl, addContent, addPdf, aiScheduleCallback, aiTransferCall, aiReceptionistCreate, aiReceptionistDraftCreate, aiReceptionistList, aiReceptionistMetrics, aiReceptionistAnalytics, aiReceptionistUpdate, aiReceptionistDelete, addDidToReceptionist, removeDidToReceptionist, aiAgentType, getSiteCrawl, aiChatAgentCreate, aiChatAgentDraftCreate, aiChatAgentList, aiChatAgentMetrics, aiChatAgentAnalytics, aiChatAgentUpdate, aiChatAgentDelete, createAgent, aiAgentList, aiAgentUpdate, aiAgentDelete, createAccountDemo, aiAgentKnowledgeBaseList, aiIntegrationList, aiIntegrationAdd, aiIntegrationDelete, aiSessionList, aiSessionMessages, aiAttachMultiIngestion, aiAgentKnowledgeBaseDelete, aiAttachIngestion, aiAgentAttachedList, aiVoiceList, aiVoicePreview, aiAgentStatus, agentBillingList, kbSearch, runtimeAgentConfig, } = new AIController_1.default();
 const { aiSetting, aiSettingList } = new AISettingController_1.default();
@@ -239,6 +240,9 @@ aiRoute.post("/call/recap", AuthMiddleware_1.default, (0, responseHelper_1.catch
     const authData = req.auth || {};
     const companyUuid = String(authData.company_uuid || "").trim();
     try {
+        /*MCM_GATEWAY_ANALYTICS_V3 a call outside the caller's reach reads as not found */
+        if (!(yield (0, AiAccessScope_1.callVisibleTo)(authData, String(((_a = req.body) === null || _a === void 0 ? void 0 : _a.call_uuid) || "").trim())))
+            return aiFeatureError(res, new Error("Call not found."), "AI_CALL_NOT_FOUND", "Call not found."); /*MCM_GATEWAY_ANALYTICS_V3*/
         const result = yield (0, AiCallRecapService_1.generateRecap)({
             companyUuid,
             websiteUuid: String(authData.website_uuid || "").trim(),
@@ -287,7 +291,7 @@ aiRoute.post("/call/recap/get", AuthMiddleware_1.default, (0, responseHelper_1.c
     const companyUuid = String(authData.company_uuid || "").trim();
     const callUuid = String(((_a = req.body) === null || _a === void 0 ? void 0 : _a.call_uuid) || "").trim();
     try {
-        const recap = companyUuid && callUuid
+        const recap = companyUuid && callUuid && (yield (0, AiAccessScope_1.callVisibleTo)(authData, callUuid)) /*MCM_GATEWAY_ANALYTICS_V3*/
             ? yield (0, AiCallRecapService_1.getStoredRecap)(companyUuid, callUuid)
             : null;
         return aiFeatureOk(res, { recap });
@@ -302,6 +306,8 @@ aiRoute.post("/call/recap/update", AuthMiddleware_1.default, (0, responseHelper_
     var _a, _b, _c, _d, _e;
     const authData = req.auth || {};
     try {
+        if (!(yield (0, AiAccessScope_1.callVisibleTo)(authData, String(((_a = req.body) === null || _a === void 0 ? void 0 : _a.call_uuid) || "").trim())))
+            return aiFeatureError(res, new Error("Call not found."), "AI_CALL_NOT_FOUND", "Call not found."); /*MCM_GATEWAY_ANALYTICS_V3*/
         const result = yield (0, AiCallRecapService_1.updateRecap)({
             companyUuid: String(authData.company_uuid || "").trim(),
             callUuid: String(((_a = req.body) === null || _a === void 0 ? void 0 : _a.call_uuid) || "").trim(),
@@ -324,7 +330,7 @@ aiRoute.post("/quality/report", AuthMiddleware_1.default, (0, responseHelper_1.c
     var _a, _b, _c;
     const companyUuid = String(((_a = req.auth) === null || _a === void 0 ? void 0 : _a.company_uuid) || "").trim();
     try {
-        const result = yield (0, AiQualityService_1.getQualityReport)(companyUuid, String(((_b = req.body) === null || _b === void 0 ? void 0 : _b.date_from) || "").trim(), String(((_c = req.body) === null || _c === void 0 ? void 0 : _c.date_to) || "").trim());
+        const result = yield (0, AiAccessScope_1.scopedQualityReport)(req.auth /*MCM_GATEWAY_ANALYTICS_V3*/, String(((_b = req.body) === null || _b === void 0 ? void 0 : _b.date_from) || "").trim(), String(((_c = req.body) === null || _c === void 0 ? void 0 : _c.date_to) || "").trim());
         return aiFeatureOk(res, result);
     }
     catch (error) {

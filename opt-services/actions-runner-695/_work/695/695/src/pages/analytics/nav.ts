@@ -47,6 +47,8 @@ export interface AnalyticsItem {
   /** A page that opens from another page (an editor), not from the menu, the
       Library or the search. Its route and access rules still apply. */
   hidden?: boolean;
+  /** A report page outside the products (People): listed in the Library, can be a favourite. */
+  report?: boolean;
 }
 
 export interface Product {
@@ -82,6 +84,9 @@ const WF = `${A}/workforce`;
 export const ANALYTICS_ITEMS: AnalyticsItem[] = [
   { id: 'overview', path: A, label: 'Overview', ownLabel: 'My day', icon: 'home', access: [F, S, S, O], desc: 'Today at a glance, with what needs attention' },
   { id: 'dashboards', path: `${A}/dashboards`, label: 'Dashboards', icon: 'grid', access: [F, S, S, O], desc: 'Your own boards of report widgets, by section' },
+  /* People: everyone in scope now and today, and each person's own reports
+     (/analytics/people/<user>). An agent gets only their own, as My reports. */
+  { id: 'people', path: `${A}/people`, label: 'People', ownLabel: 'My reports', icon: 'users', access: [F, S, S, O], gate: 'reports', report: true, desc: 'Everyone in your scope now and today; open a person for their own reports' },
 
   // Business Phone
   { id: 'phone-live', path: `${PH}/live`, label: 'Calls & presence', icon: 'eye', product: 'phone', sub: 'Live', access: [F, S, S, N], gate: 'monitoring', desc: 'Who is free or busy, and every call in progress' },

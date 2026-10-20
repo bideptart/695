@@ -15,6 +15,7 @@ import { callLegsById } from '@/services/api/analytics-api';
 import { useAnalyticsTargets } from '../data/targets';
 import { mmss } from '../kit/format';
 import { EmptyState, Pill } from '../kit/ui';
+import { PersonLink, usePersonHref } from '../people/person-link';
 import { DIR, Who, fromListRow, historyTabFor, partiesOf, partyText, routeOf, useNameOfExt, type CallView } from './calls-model';
 
 /* Analytics › Calls & numbers › All calls › one call.
@@ -157,6 +158,7 @@ const Section = ({ title, children, id }: { title: string; children: ReactNode; 
 const CallDetails = ({ id, seed, showCost, onClose }: { id: string; seed: CallView | null; showCost: boolean; onClose: () => void }) => {
   const { box, closeBtn, onKeyDown } = useFocusTrap(onClose);
   const nameOfExt = useNameOfExt();
+  const hrefFor = usePersonHref();
   const { targets } = useAnalyticsTargets();
   const { features } = useCompanyFeatures();
   const { user } = useUser() as any;
@@ -317,7 +319,15 @@ const CallDetails = ({ id, seed, showCost, onClose }: { id: string; seed: CallVi
                   <Who p={call.to} />
                 </Row>
                 <Row label="Number">{call.did || <span className="ab-muted">None</span>}</Row>
-                <Row label="Agent">{call.agent.name || call.agent.number ? <Who p={call.agent} /> : <span className="ab-muted">Nobody</span>}</Row>
+                <Row label="Agent">
+                  {call.agent.name || call.agent.number ? (
+                    <PersonLink to={hrefFor({ extension: call.agent.number })} label={call.agent.name}>
+                      <Who p={call.agent} />
+                    </PersonLink>
+                  ) : (
+                    <span className="ab-muted">Nobody</span>
+                  )}
+                </Row>
                 <Row label="Talk time">{call.talk ? mmss(call.talk) : <span className="ab-muted">No talk</span>}</Row>
                 <Row label="Wait">
                   {call.wait === null ? <span className="ab-muted">Not applicable</span> : call.wait === undefined ? <span className="ab-muted">Not measured</span> : mmss(call.wait)}

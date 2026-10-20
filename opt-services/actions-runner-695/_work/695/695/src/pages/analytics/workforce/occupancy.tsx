@@ -5,6 +5,7 @@ import { hhmm } from '../kit/format';
 import { useExportRows } from '../kit/head-actions';
 import { Delta, EmptyState, FilterBar, Kpis, PageHead, Panel, SkelBlock, Who } from '../kit/ui';
 import { useAnalyticsAccess } from '../access';
+import { PersonLink, usePersonHref } from '../people/person-link';
 import { useAnalyticsTargets } from '../data/targets';
 import { useAdherenceRange } from './adherence';
 import { useWfClock, useWfNames, useWfSummary } from './data';
@@ -17,6 +18,7 @@ import { Note, OccMeter, SwatchLegend, clockIn, dayText, pct0, WfTag } from './p
    percentages. */
 
 const OccupancyPage = () => {
+  const personHref = usePersonHref();
   const { isAgent } = useAnalyticsAccess();
   const { targets } = useAnalyticsTargets();
   const target = targets.occupancyTargetPct;
@@ -200,7 +202,9 @@ const OccupancyPage = () => {
                   {people.map((p) => (
                     <tr key={p.uuid}>
                       <td>
-                        <Who name={p.name} sub={p.x.missed_s ? `Missed too many: ${Math.round(p.x.missed_s / 60)} min` : undefined} />
+                        <PersonLink to={personHref({ uuid: p.uuid })} label={p.name}>
+                          <Who name={p.name} sub={p.x.missed_s ? `Missed too many: ${Math.round(p.x.missed_s / 60)} min` : undefined} />
+                        </PersonLink>
                       </td>
                       <td className="n">{hhmm(p.x.signed_in_s)}</td>
                       <td className="n">{hhmm(p.x.on_duty_s)}</td>
