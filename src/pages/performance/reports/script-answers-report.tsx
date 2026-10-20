@@ -18,6 +18,7 @@ import {
   type ScriptAnswersReport,
 } from '@/lib/script-answers-report';
 import PerfStatCard from '../stat-card';
+import { ANSWER_ROWS_MAX, isRowsAnswer, reportFromAnswerRows } from './script-answers-from-rows';
 
 /**
  * Script answers.
@@ -222,24 +223,33 @@ const ScriptAnswersReportScreen = ({
   }, [scriptId, scripts]);
 
   const iso = useMemo(() => rangeToIso(selectedRange), [selectedRange]);
-  const holderFilter = via === ALL ? {} : { campaignId: via, queueUuid: via };
 
-  const { data: report, isPending, isError, error, isFetching } = useQuery<ScriptAnswersReport | null>({
-    queryKey: ['scriptAnswersReport', scriptId, iso?.from, iso?.to, via],
+  /* The route takes only scriptId, campaignNumberIds, contactIds,
+     contactPhones, serviceIds, from, to and max_rows (anything else is
+     refused with 422), and answers one row per call; the campaign or queue
+     picked here narrows those rows in the browser, so the picker keeps every
+     choice. An aggregate answer (a newer server) is used as it comes. */
+  const { data: answer, isPending, isError, error, isFetching } = useQuery<any>({
+    queryKey: ['scriptAnswersReport', scriptId, iso?.from, iso?.to],
     queryFn: async () => {
       const res = await getScriptAnswersReport({
         scriptId,
         from: iso?.from,
         to: iso?.to,
-        text_limit: 25,
-        ...holderFilter,
+        max_rows: ANSWER_ROWS_MAX,
       });
-      return (res?.data?.data?.result as ScriptAnswersReport | undefined) ?? null;
+      return res?.data?.data?.result ?? null;
     },
     enabled: Boolean(scriptId && iso),
     staleTime: 10000,
     retry: false,
   });
+  const scriptRow = scripts.find((script) => String(script._id) === scriptId);
+  const report = useMemo<ScriptAnswersReport | null>(() => {
+    if (!answer) return null;
+    if (isRowsAnswer(answer)) return reportFromAnswerRows(scriptRow || {}, answer, { scriptId, via: via === ALL ? null : via });
+    return Array.isArray(answer?.questions) ? (answer as ScriptAnswersReport) : null;
+  }, [answer, scriptRow, scriptId, via]);
 
   /* The picker only offers what the report says uses the script; a pick that
      no longer applies (another script chosen) falls back to everything. */
@@ -258,7 +268,7 @@ const ScriptAnswersReportScreen = ({
     downloadCsv(name, CSV_HEAD, reportCsvRows(report));
   };
 
-  const pickedScript = scripts.find((script) => String(script._id) === scriptId);
+  const pickedScript = scriptRow;
 
   return (
     <div className="panel-card">

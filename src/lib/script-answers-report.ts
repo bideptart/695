@@ -61,6 +61,10 @@ export interface ScriptAnswersReport {
   answer_rate_percent: number | null;
   questions: ReportQuestion[];
   extra_keys: string[];
+  /** 'rows': tallied in the browser from the per-call rows campaign-api returns. Absent: counted on the server. */
+  source?: 'server' | 'rows';
+  /** 'own': the caller's role reads only the calls they saved themselves. */
+  reach?: 'company' | 'own';
 }
 
 export const KIND_LABEL: Record<ScriptQuestionKind, string> = {
@@ -110,8 +114,11 @@ export const sampleMeta = (sample: ReportTextSample): string =>
 export const reportNote = (report: ScriptAnswersReport | null | undefined): string => {
   if (!report) return '';
   const parts = [
-    'Counted on the server from every call that had this script open in the range, for the whole company or for the campaign or queue picked here. ' +
-      '"Answered" is a call that recorded a usable answer to that question; a box left unticked counts as No.',
+    report.source === 'rows'
+      ? `Counted from every call that saved answers to this script in the range (${report.reach === 'own' ? 'only the calls you saved yourself' : 'the whole company'}), or for the campaign or queue picked here. ` +
+        '"Answered" is a call that recorded a usable answer to that question; a box left unticked counts as No.'
+      : 'Counted on the server from every call that had this script open in the range, for the whole company or for the campaign or queue picked here. ' +
+        '"Answered" is a call that recorded a usable answer to that question; a box left unticked counts as No.',
   ];
   if (report.truncated) {
     parts.push(
