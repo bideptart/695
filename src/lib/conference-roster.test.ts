@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { conferenceRoster, isExtensionNumber, isOutsideNumber, rosterInitials } from './conference-roster';
+import { conferenceRoster, e164Digits, isExtensionNumber, isOutsideNumber, phoneBookNameFor, rosterInitials, sameNumber } from './conference-roster';
 
 /* The owner's 20 Oct 2026 conference, as the call manager sent it: the agent
    (ext 1000), an outside caller, and an on-net caller from another company
@@ -15,7 +15,7 @@ const ctx = {
   myIdentifiers: ['1000', 'hamza1000'],
   myName: 'hamza user',
   directoryName: (ext: string) => directory[ext] || '',
-  phoneBookName: (n: string) => (n.endsWith('2135103420') ? 'USA Number' : ''),
+  phoneBook: [{ name: 'USA Number', phones: ['+12135103420'] }],
 };
 
 test('number kinds', () => {
@@ -34,7 +34,7 @@ test('one You; another company’s ext 1000 is a customer, never a colleague', (
   /* Neither their extension nor their company's user name is printed. */
   assert.equal(onnet.number, '');
   assert.equal(onnet.fallbackName, '');
-  assert.equal(rows[2].number, '919004583988');
+  assert.equal(rows[2].number, '+919004583988');
 });
 
 test('a colleague of this company is a colleague; a different name on our ext is not', () => {
@@ -84,4 +84,77 @@ test('members who left are not listed; initials', () => {
   assert.equal(rosterInitials('Priya Nair'), 'PN');
   assert.equal(rosterInitials('Unknown caller'), '?');
   assert.equal(rosterInitials(''), '?');
+});
+
+test('E.164 compare: equal numbers only, never a shared tail', () => {
+  assert.equal(e164Digits('+91 90045 83988'), '919004583988');
+  assert.equal(e164Digits('919004583988'), '919004583988');
+  assert.equal(e164Digits('0091 9004583988'), '919004583988');
+  assert.equal(e164Digits('2135103420'), '12135103420');
+  assert.equal(e164Digits('1000'), '');
+  assert.equal(sameNumber('919004583988', '+919004583988'), true);
+  assert.equal(sameNumber('+12135103420', '(213) 510-3420'), true);
+  /* the same last ten digits with another country code, or none */
+  assert.equal(sameNumber('+919004583988', '9004583988'), false);
+  assert.equal(sameNumber('+919004583988', '+19004583988'), false);
+  assert.equal(sameNumber('+919004583988', '04583988'), false);
+});
+
+test('a phone-book name needs the full number; two names for one number name nobody', () => {
+  const book = [
+    { name: 'Umar Ansari', phones: ['9004583988'] },
+    { name: 'Tail Match', phones: ['+19004583988'] },
+    { name: 'Part', phones: ['4583988'] },
+  ];
+  assert.equal(phoneBookNameFor(book, '+919004583988'), '');
+  assert.equal(phoneBookNameFor([...book, { name: 'Priya Nair', phones: ['+91 90045-83988'] }], '919004583988'), 'Priya Nair');
+  assert.equal(
+    phoneBookNameFor([{ name: 'A', phones: ['+919004583988'] }, { name: 'B', phones: ['919004583988'] }], '+919004583988'),
+    '',
+  );
+});
+
+/* The owner's screen of 20 Oct 2026 12:09 UTC: the outside caller's member
+   is named by its own number (no caller-ID name), the USA Number caller's
+   pre-merge call is already in wrap-up (not part of the conference), and a
+   saved contact shares the outside caller's last ten digits only. */
+test("owner's 12:09 conference: no borrowed name, both numbers shown", () => {
+  const out = { uniqueId: 'm-out', name: '919004583988', number: '919004583988', is_owner: false };
+  const onnet = { uniqueId: 'm-onnet', name: '1000', number: '1000', is_owner: true };
+  const rows = conferenceRoster([out, AGENT, onnet], {
+    ...ctx,
+    phoneBook: [
+      { name: 'Umar Ansari', phones: ['9004583988'] },
+      { name: 'USA Number', phones: ['+12135103420'] },
+    ],
+    calls: [{ id: 'U1', legIds: [], number: '+919004583988' }],
+    recentCalls: [
+      { id: 'L1', legIds: [], number: '+12135103420' },
+      { id: 'OLD', legIds: [], number: '+919004583988' },
+    ],
+  });
+  assert.deepEqual(rows.map((r) => r.role), ['Customer', 'You', 'Customer']);
+  assert.equal(rows[0].callId, 'U1');
+  assert.equal(rows[0].number, '+919004583988');
+  assert.equal(rows[0].fallbackName, '', 'no partial phone-book match, and the member name is only the number');
+  assert.equal(rows[2].callId, 'L1');
+  assert.equal(rows[2].number, '+12135103420');
+  assert.equal(rows[2].fallbackName, 'USA Number');
+});
+
+test('an ended call is matched by its leg id first; with two loose customers no guess is made', () => {
+  const a = { uniqueId: 'x1', name: '', number: '1000', is_owner: true };
+  const b = { uniqueId: 'x2', name: '', number: '1001', is_owner: false };
+  const rows = conferenceRoster([AGENT, a, b], {
+    ...ctx,
+    recentCalls: [
+      { id: 'R1', legIds: [], number: '+12135103420' },
+      { id: 'R2', legIds: ['x2'], number: '+447700900123' },
+    ],
+  });
+  assert.equal(rows[2].number, '+447700900123');
+  assert.equal(rows[1].number, '+12135103420');
+  const two = conferenceRoster([AGENT, a, { ...b, uniqueId: 'x3' }], { ...ctx, recentCalls: [{ id: 'R1', legIds: [], number: '+12135103420' }] });
+  assert.equal(two[1].number, '');
+  assert.equal(two[2].number, '');
 });
