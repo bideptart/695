@@ -1,1 +1,0 @@
-import{b as n,fU as s,j as t,rK as u,nA as i}from"./index-CboVSGjB.js";function f({children:r}){const{user:e,loader:a}=n(),o=typeof window<"u"?localStorage.getItem(s)==="true":!1;return a?t.jsx(u,{}):!(e!=null&&e.token)||o?r:t.jsx(i,{to:"/dashboard",replace:!0})}export{f as default};

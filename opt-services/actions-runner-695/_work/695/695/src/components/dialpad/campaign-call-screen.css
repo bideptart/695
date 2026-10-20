@@ -3810,21 +3810,37 @@
   font-size: 11px;
   color: var(--cxd-ink-3);
 }
-.cx-dial .cx-dial-ctag {
-  flex: none;
-  font-size: 11px;
-  font-weight: 700;
-  border-radius: 6px;
-  padding: 2px 7px;
-  background: var(--cxd-sunken);
-  color: var(--cxd-ink-2);
-  white-space: nowrap;
-}
 .cx-dial .cx-dial-crow .cx-dial-ib {
   margin-left: 0;
   flex: none;
 }
-.cx-dial .cx-dial-crow .cx-dial-ib:hover {
+.cx-dial .cx-dial-crow .cx-dial-ib + .cx-dial-ib {
+  margin-left: -4px;
+}
+.cx-dial .cx-dial-crow .cx-dial-mute.is-muted {
+  border-color: var(--cxd-bad);
+  background: var(--cxd-bad-bg);
+  color: var(--cxd-bad);
+}
+.cx-dial .cx-dial-crow .cx-dial-mute.is-busy {
+  opacity: 0.6;
+  cursor: progress;
+}
+.cx-dial .cx-dial-crow .cx-dial-ib:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.cx-dial .cx-dial-crow .cx-dial-mute:not(:disabled):hover {
+  border-color: var(--cxd-accent-2);
+  color: var(--cxd-accent-2);
+  background: var(--cxd-surface);
+}
+.cx-dial .cx-dial-crow .cx-dial-mute.is-muted:not(:disabled):hover {
+  border-color: var(--cxd-bad);
+  background: var(--cxd-bad-bg);
+  color: var(--cxd-bad);
+}
+.cx-dial .cx-dial-crow .cx-dial-rm:hover {
   border-color: #f3c2c2;
   background: var(--cxd-bad-bg);
   color: var(--cxd-bad);

@@ -1,0 +1,1 @@
+import{r as t,t as s,fT as i,j as r}from"./index-BlkSsbbc.js";const f=({startTime:e=""})=>{const[n,o]=t.useState("00:00");return t.useEffect(()=>{const c=setInterval(()=>{const a=s().diff(e?s(e):s(),"seconds");o(i(a))},1e3);return()=>clearInterval(c)},[e]),r.jsx(r.Fragment,{children:n})};export{f as T};

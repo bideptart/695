@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
-import { X } from 'lucide-react';
+import { Mic, MicOff, X } from 'lucide-react';
+import { toast } from 'react-toastify';
 import type { DialpadSession } from '@/context/dialpad-context';
 import { useDialpad } from '@/hooks/use-dialpad';
 import { useSocketEvents } from '@/hooks/use-socket-events';
 import { useUser } from '@/hooks/use-user';
 import { useUsersDirectory } from '@/hooks/use-users-directory';
-import { useNameForNumber } from '@/hooks/use-contact-suggestions';
+import { useContactBook } from '@/hooks/use-contact-suggestions';
 import {
   getUserDisplayName,
   getUserExtension,
-  normalizeDialTargetUserPart,
 } from '@/lib/extension-utility';
 import { ownNameOf, UNKNOWN_CALLER } from '@/lib/call-party-name';
 import {
@@ -28,10 +28,13 @@ import { useCallPartyName } from './use-call-party-name';
  * inline above the customer card as the owner's prototype has it (20 Oct
  * 2026). It replaces the "People on this call" sheet that covered the card.
  *
- * Presentation only: the one action a row has is the same remove-call-conf
- * request the old roster's "Hangup" sent, offered on the same rule (you host
- * the conference, the row is not you). Who is You / Customer / Colleague is
- * lib/conference-roster.ts.
+ * Each row but yours has Mute / Unmute - the same conf-member-control
+ * request /phone's conference card sends, confirmed only by the member's
+ * `is_muted` in a later conference update (a toast when none comes) - and
+ * the remove-call-conf request the old roster's "Hangup" sent. The call
+ * service obeys only the host, so a non-host sees Mute disabled and why
+ * (owner, 20 Oct 2026: "why is the mute option not showing for added
+ * users"). Who is You / Customer / Colleague is lib/conference-roster.ts.
  * ------------------------------------------------------------------------- */
 
 type Props = {
@@ -59,13 +62,28 @@ const mmss = (ms: number) => {
   const pad = (n: number) => String(n).padStart(2, '0');
   return h ? `${pad(h)}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}` : `${pad(Math.floor(s / 60))}:${pad(s % 60)}`;
 };
-/* As the old roster matched you (dialpad-conference-members-list). */
-const idOf = (value: unknown): string => {
-  const v = normalizeDialTargetUserPart(value).toLowerCase();
-  if (!v) return '';
-  return /^\+?\d+$/.test(v) ? v.replace(/^\+/, '') : v;
-};
 const last10 = (v: string) => v.replace(/\D/g, '').slice(-10);
+
+/* The call service's word on a member's mute (null until it says). */
+const mutedOf = (member: RosterMember): boolean | null => {
+  const raw = (member as any)?.is_muted ?? (member as any)?.muted;
+  if (raw === true || raw === 'true') return true;
+  if (raw === false || raw === 'false') return false;
+  return null;
+};
+type MuteAction = 'mute' | 'unmute';
+const CONTROL_TIMEOUT_MS = 10_000;
+
+/* A saved contact's name the call's own contact lookup found (an exact
+   number lookup on the server - the same one the header reads). */
+const contactInfoName = (s: DialpadSession | null): string => {
+  const info: any = s?.contactInfo || {};
+  const merged = [info?.first_name || info?.firstName || info?.name?.first, info?.last_name || info?.lastName || info?.name?.last]
+    .filter(Boolean)
+    .join(' ')
+    .trim();
+  return merged || (typeof info?.name === 'string' ? info.name.trim() : '');
+};
 
 /* The number a browser call was with: the switch's X-ContactNumber for an
    inbound campaign caller, else the remote party. */
@@ -85,6 +103,8 @@ const Row = ({
   nowMs,
   canRemove,
   onRemove,
+  muteState,
+  onMute,
   myName,
   myExtension,
 }: {
@@ -94,12 +114,19 @@ const Row = ({
   nowMs: number;
   canRemove: boolean;
   onRemove: () => void;
+  /** null for you; else whether / why Mute can be pressed. */
+  muteState: { disabledReason: string; pending: MuteAction | null } | null;
+  onMute: (action: MuteAction) => void;
   myName: string;
   myExtension: string;
 }) => {
   /* A customer by the call they were before the merge (their lead record
-     first), else what the roster could vouch for. Hook always called. */
-  const fromCall = useCallPartyName(row.role === 'Customer' ? call : null, row.fallbackName);
+     first), else a saved contact whose number is exactly theirs. Hook always
+     called. */
+  const fromCall = useCallPartyName(
+    row.role === 'Customer' ? call : null,
+    row.fallbackName || (row.role === 'Customer' ? contactInfoName(call) : ''),
+  );
   const name =
     row.role === 'You'
       ? 'You'
@@ -107,7 +134,9 @@ const Row = ({
         ? row.fallbackName || `Ext ${row.number}`
         : stageName || fromCall || row.fallbackName || UNKNOWN_CALLER;
   const joinedAt = toMs(row.member.joined ?? row.member.joined_at ?? row.member.joinedAt ?? row.member.start_time);
-  const muted = (row.member as any)?.is_muted === true || (row.member as any)?.is_muted === 'true';
+  const muted = mutedOf(row.member) === true;
+  const who = name === UNKNOWN_CALLER ? 'this caller' : name;
+  const busy = muteState?.pending || null;
   const detail = [
     row.role === 'You' ? (myExtension ? `ext ${myExtension}` : '') : row.role,
     row.role === 'Colleague' && row.number ? `ext ${row.number}` : row.role === 'Customer' ? row.number : '',
@@ -130,11 +159,24 @@ const Row = ({
         </small>
       </div>
       {joinedAt ? <span className="cx-dial-ctime cx-dial-mono">{mmss(nowMs - joinedAt)}</span> : null}
-      {row.role === 'Customer' ? <span className="cx-dial-ctag">can&rsquo;t be muted</span> : null}
+      {muteState ? (
+        <button
+          type="button"
+          className={`cx-dial-ib cx-dial-mute${muted ? ' is-muted' : ''}${busy ? ' is-busy' : ''}`}
+          aria-label={busy === 'mute' ? 'Muting' : busy === 'unmute' ? 'Unmuting' : muted ? `Unmute ${who}` : `Mute ${who}`}
+          aria-pressed={muted}
+          aria-busy={busy ? true : undefined}
+          disabled={Boolean(muteState.disabledReason || busy)}
+          title={muteState.disabledReason || (busy ? (busy === 'mute' ? 'Muting…' : 'Unmuting…') : `${muted ? 'Unmute' : 'Mute'} ${who}`)}
+          onClick={() => onMute(muted ? 'unmute' : 'mute')}
+        >
+          {muted ? <MicOff aria-hidden="true" /> : <Mic aria-hidden="true" />}
+        </button>
+      ) : null}
       {row.role !== 'You' && canRemove ? (
         <button
           type="button"
-          className="cx-dial-ib"
+          className="cx-dial-ib cx-dial-rm"
           aria-label="Remove from call"
           title={`Remove ${name === UNKNOWN_CALLER ? 'this caller' : name} from the call`}
           onClick={onRemove}
@@ -151,8 +193,9 @@ const DialpadCampaignConference = ({ session, customerName, customerNumber }: Pr
   const { user } = useUser();
   const { sessions } = useDialpad();
   const { users } = useUsersDirectory();
-  const nameForNumber = useNameForNumber();
+  const { contacts } = useContactBook();
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [pending, setPending] = useState<Record<string, { action: MuteAction; expiresAt: number }>>({});
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(id);
@@ -182,7 +225,7 @@ const DialpadCampaignConference = ({ session, customerName, customerNumber }: Pr
       ),
     [conferenceId, sessions],
   );
-  const calls: RosterCall[] = confCalls.map((s) => {
+  const toRosterCall = (s: DialpadSession): RosterCall => {
     const live: any = s.liveCallData || {};
     return {
       id: s.id,
@@ -191,7 +234,27 @@ const DialpadCampaignConference = ({ session, customerName, customerNumber }: Pr
         .filter(Boolean),
       number: callNumberOf(s),
     };
-  });
+  };
+  const calls: RosterCall[] = confCalls.map(toRosterCall);
+  /* A call of ours that ended into this conference: the pre-merge call of an
+     on-net caller is often already in wrap-up when the conference's members
+     arrive, so it never carried the conference (owner, 20 Oct 2026: the USA
+     Number caller's row lost its +12135103420). Ended since the conference
+     began (a minute's grace), in no other conference; latest ended first. */
+  const confStart = Math.min(
+    ...members.map((m) => toMs(m.joined ?? m.joined_at ?? m.joinedAt ?? m.start_time) ?? Infinity),
+  );
+  const recentCalls: RosterCall[] = Object.values(sessions || {})
+    .filter((s) => {
+      if (!s?.id || confCalls.includes(s)) return false;
+      const otherConf = String(s.conferenceData?.conference_id || '').trim();
+      if (otherConf && otherConf !== conferenceId) return false;
+      const endedAt = toMs(s.endedAt);
+      if (String(s.status || '') !== 'ended' || !endedAt) return false;
+      return Number.isFinite(confStart) ? endedAt >= confStart - 60_000 : true;
+    })
+    .sort((a, b) => (toMs(b.endedAt) || 0) - (toMs(a.endedAt) || 0))
+    .map(toRosterCall);
 
   const myIdentifiers = [
     user?.user_info?.extension,
@@ -204,25 +267,64 @@ const DialpadCampaignConference = ({ session, customerName, customerNumber }: Pr
     myIdentifiers,
     myName: ownNameOf(user),
     directoryName: (ext) => directory.get(ext) || '',
-    phoneBookName: (n) => nameForNumber(n),
+    phoneBook: contacts,
     calls,
+    recentCalls,
   });
-  /* Today's rule for the roster's hang-up, unchanged: a present member
-     carrying your extension / username is the conference's owner. */
-  const mine = new Set(
-    myIdentifiers
-      .map((v) => idOf(v))
-      .filter(Boolean),
-  );
-  const iAmHost = members.some(
-    (m) =>
-      !m?.left &&
-      m?.is_owner === true &&
-      [m.extension, m.number, m.username, m.uniqueId]
-        .map((v) => idOf(v))
-        .some((v) => v && mine.has(v)),
-  );
+  /* Host: the member the roster picked as You is the conference's owner.
+     Not "any owner carrying your ext" - an on-net caller from another
+     company can carry ext 1000 too and own the conference, and the call
+     service would refuse every request (20 Oct 2026). */
+  const iAmHost = rows.some((r) => r.role === 'You' && r.member?.is_owner === true);
   const hasColleague = rows.some((r) => r.role === 'Colleague');
+  /* Only the page's own stand-in: nobody here has the ids the call service
+     needs. */
+  const isPlaceholder = Boolean(session?.conferenceData?.local);
+
+  /* A mute request is only a request: a later conference update showing the
+     member's is_muted settles it, else after 10 s the button is free again
+     and the agent is told (as /phone does). */
+  useEffect(() => {
+    const done: string[] = [];
+    let expired = false;
+    Object.entries(pending).forEach(([id, request]) => {
+      const member = members.find((m) => String(m?.uniqueId || '').trim() === id);
+      if (!member || member.left || mutedOf(member) === (request.action === 'mute')) done.push(id);
+      else if (nowMs >= request.expiresAt) {
+        done.push(id);
+        expired = true;
+      }
+    });
+    if (!done.length) return;
+    if (expired) toast.error('The conference did not confirm that action. Check the call and try again.');
+    setPending((current) => {
+      const next = { ...current };
+      done.forEach((id) => delete next[id]);
+      return next;
+    });
+  }, [members, nowMs, pending]);
+
+  const muteStateOf = (row: RosterRow) => {
+    if (row.role === 'You') return null;
+    const uniqueId = String(row.member?.uniqueId || '').trim();
+    const disabledReason = !iAmHost
+      ? 'Only the host can mute others'
+      : isPlaceholder || !uniqueId || !conferenceId
+        ? 'Waiting for the call service'
+        : !socketEventsManager?.connected
+          ? 'Not connected to the call service'
+          : mutedOf(row.member) === null
+            ? 'Waiting for mute status from the call service'
+            : '';
+    return { disabledReason, pending: pending[uniqueId]?.action || null };
+  };
+  const mute = (row: RosterRow, action: MuteAction) => {
+    const uniqueId = String(row.member?.uniqueId || '').trim();
+    const state = muteStateOf(row);
+    if (!state || state.disabledReason || state.pending) return;
+    setPending((current) => ({ ...current, [uniqueId]: { action, expiresAt: Date.now() + CONTROL_TIMEOUT_MS } }));
+    socketEventsManager?.emit('conf-member-control', { data: { confId: conferenceId, uniqueId, action } });
+  };
 
   const remove = (member: RosterMember) => {
     socketEventsManager?.emit('remove-call-conf', {
@@ -264,6 +366,8 @@ const DialpadCampaignConference = ({ session, customerName, customerNumber }: Pr
               nowMs={nowMs}
               canRemove={iAmHost}
               onRemove={() => remove(row.member)}
+              muteState={muteStateOf(row)}
+              onMute={(action) => mute(row, action)}
               myName={ownNameOf(user)}
               myExtension={String(user?.user_info?.extension || '').trim()}
             />
