@@ -2434,6 +2434,28 @@ const DialpadCampaignOverview = ({
     !isDirectIncomingCall(activeSession)
       ? activeSession
       : null;
+  /* Whose details the stage shows. On a merged call the active call can be
+     the agent's call to a colleague; the stage is about the campaign's
+     customer - the inbound-campaign call that went into the conference, even
+     when its own leg is already in wrap-up (owner, 20 Oct 2026: a lead
+     merged with colleague hamza user read "Unknown caller 1000"). */
+  const whoSession = useMemo(() => {
+    if (!liveSession?.conferenceData) return liveSession;
+    const confId = String(liveSession.conferenceData?.conference_id || '').trim();
+    const others = Object.values(sessions || {}).filter((s: any) => {
+      if (!s?.id || s === liveSession) return false;
+      const otherConf = String(s?.conferenceData?.conference_id || '').trim();
+      if (otherConf && confId && otherConf !== confId) return false;
+      const st = String(s?.status || '').toLowerCase();
+      return Boolean(otherConf && otherConf === confId) || st === 'ended' || st === 'accepted' || st === 'confirmed';
+    }) as any[];
+    const isCustomerCall = (s: any) =>
+      inboundCampaignCallOfSession(s).inbound || Boolean(s?.campaignMetaData) || !/^\d{1,6}$/.test(String(s?.remoteNumber || '').trim());
+    const pick = others
+      .filter(isCustomerCall)
+      .sort((x, y) => Number(y?.endedAt || y?.connectedAt || 0) - Number(x?.endedAt || x?.connectedAt || 0))[0];
+    return pick && !isCustomerCall(liveSession) ? pick : liveSession;
+  }, [liveSession, sessions]);
   const liveConnectedAt = Number(liveSession?.connectedAt || 0);
   const [freshAnswer, setFreshAnswer] = useState(false);
   useEffect(() => {
@@ -2458,25 +2480,25 @@ const DialpadCampaignOverview = ({
      Preview card does (campaign-lead-identity.ts, use-campaign-lead-contact). */
   const liveLeadRow = useMemo(
     () =>
-      liveSession
+      whoSession
         ? leadRowFromLiveCalls(liveCalls, {
-            campaignId: String(liveSession?.campaignMetaData?.id || activeCampaign?._id || ''),
+            campaignId: String(whoSession?.campaignMetaData?.id || activeCampaign?._id || ''),
             sipContact,
             extension: String(user?.user_info?.extension || ''),
           })
         : null,
-    [activeCampaign?._id, liveCalls, liveSession, sipContact, user?.user_info?.extension],
+    [activeCampaign?._id, liveCalls, whoSession, sipContact, user?.user_info?.extension],
   );
   const liveLead = useMemo(
-    () => campaignLeadOfSession(liveSession, liveLeadRow),
-    [liveLeadRow, liveSession],
+    () => campaignLeadOfSession(whoSession, liveLeadRow),
+    [liveLeadRow, whoSession],
   );
   /* A lead calling INTO this Inbound campaign may be another campaign's
      lead: the switch names that lead's row (X-LeadRowUuid) and campaign
      (X-LeadCampaignUuid / -Name), and the card shows that record - who they
      are a lead of, their list, attempts and last call - rather than an empty
      "on <this campaign> · never called" (owner, 20 Oct 2026). */
-  const liveInbound = useMemo(() => inboundCampaignCallOfSession(liveSession), [liveSession]);
+  const liveInbound = useMemo(() => inboundCampaignCallOfSession(whoSession), [whoSession]);
   const liveIsLeadCall = isInboundLeadCall(liveInbound);
   const { contact: liveLeadContact, lead: liveLeadRecord } = useCampaignLeadContact(
     fullPage && liveSession ? (liveIsLeadCall && liveInbound.leadRowId) || liveLead.leadId : null,
@@ -2487,14 +2509,14 @@ const DialpadCampaignOverview = ({
   );
   const sessionStage = (() => {
     if (!fullPage || !liveSession) return null;
-    const info: any = liveSession?.contactInfo || {};
+    const info: any = whoSession?.contactInfo || {};
     const merged = [info?.first_name || info?.firstName || info?.name?.first, info?.last_name || info?.lastName || info?.name?.last]
       .filter(Boolean)
       .join(' ')
       .trim();
     const leadRecord: Record<string, any> | null = liveLeadRecord || null;
     const number = String(
-      liveLead.number || leadRecord?.contactNumber || liveSession?.remoteNumber || '',
+      liveLead.number || leadRecord?.contactNumber || whoSession?.remoteNumber || '',
     ).trim();
     /* A lead by their own record first (X-LeadContactName can be the
        caller's phone-book name); never a placeholder word or the agent's
@@ -2507,10 +2529,10 @@ const DialpadCampaignOverview = ({
           liveIsLeadCall ? liveInbound.leadName : '',
           liveLead.name,
           leadRecord?.contactName,
-          liveSession?.liveCallData?.contact_name,
+          whoSession?.liveCallData?.contact_name,
           merged,
           typeof info?.name === 'string' ? info.name : '',
-          (liveSession as any)?.remoteName,
+          (whoSession as any)?.remoteName,
         ],
         ownNameOf(user),
       ) || UNKNOWN_CALLER;
