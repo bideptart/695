@@ -229,6 +229,13 @@ export const conferenceRoster = (members: RosterMember[], ctx: RosterContext): R
     const keep =
       group.find((d) => d.call && identifier(d.call.number) === ext) ||
       [...group].sort((x, y) => joinedAt(x) - joinedAt(y))[0];
+    if (!keep.call) {
+      const own = calls.find((c) => !used.has(c.id) && identifier(c.number) === ext);
+      if (own) {
+        keep.call = own;
+        used.add(own.id);
+      }
+    }
     group.forEach((d) => {
       if (d === keep) return;
       d.role = 'Customer';
@@ -242,7 +249,10 @@ export const conferenceRoster = (members: RosterMember[], ctx: RosterContext): R
   /* A customer the leg ids and numbers could not place, with exactly one of
      our conference calls left over: that call is them. */
   const loose = drafts.filter((d) => d.role === 'Customer' && !d.call);
-  const spare = calls.filter((c) => !used.has(c.id));
+  /* Never a call with one of our own extensions (a colleague's call): that
+     is the colleague, not this customer (20 Oct 2026 13:3x UTC, the USA
+     Number caller read "hamza user" off Neel's call with hamza). */
+  const spare = calls.filter((c) => !used.has(c.id) && !isExtensionNumber(c.number));
   if (loose.length === 1 && spare.length === 1) loose[0].call = spare[0];
 
   /* Still nobody for them: a call of ours that ended into the conference -

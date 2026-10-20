@@ -184,3 +184,27 @@ test('two members on one ext: the one our call holds is the colleague, the other
   assert.equal(byId.u.number, '+12135103420');
   assert.equal(byId.u.fallbackName, 'USA Number');
 });
+
+/* 20 Oct 2026 13:3x UTC, the same call again: the switch's leg ids matched
+   neither ext-1000 member, and the left-over call (Neel's call with hamza)
+   was handed to the customer, who then read "hamza user" with no number. */
+test('a colleague’s call is never handed to an unplaced customer', () => {
+  const NEEL = { uniqueId: 'n', name: 'Neel Sahani', number: '8706', is_owner: true };
+  const HAMZA = { uniqueId: 'h', name: '1000', number: '1000', is_owner: false };
+  const USA = { uniqueId: 'u', name: '1000', number: '1000', is_owner: false };
+  const rows = conferenceRoster([HAMZA, NEEL, USA], {
+    myIdentifiers: ['8706'],
+    myName: 'Neel Sahani',
+    directoryName: (ext: string) => directory[ext] || '',
+    phoneBook: [{ name: 'USA Number', phones: ['+12135103420'] }],
+    calls: [{ id: 'callA', legIds: ['zz'], number: '1000' }],
+    recentCalls: [{ id: 'callB', legIds: ['yy'], number: '+12135103420' }],
+  });
+  const byId = Object.fromEntries(rows.map((r) => [r.key, r]));
+  assert.equal(byId.h.role, 'Colleague');
+  assert.equal(byId.h.callId, 'callA');
+  assert.equal(byId.u.role, 'Customer');
+  assert.equal(byId.u.callId, 'callB');
+  assert.equal(byId.u.number, '+12135103420');
+  assert.equal(byId.u.fallbackName, 'USA Number');
+});
