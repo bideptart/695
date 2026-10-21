@@ -5,6 +5,7 @@ import { isServerDialed } from '@/lib/campaign-dial-mode';
 import {
   CAMPAIGN_TABS_STORAGE_KEY,
   autoJoinDecision,
+  clearCampaignStartedMarks,
   dropRingTab,
   electRingOwner,
   hasCampaignLeft,
@@ -12,6 +13,7 @@ import {
   pickAutoJoinCampaign,
   publishRingTab,
   readRingTabs,
+  wasCampaignStartedByMe,
 } from '@/lib/campaign-auto-join';
 import {
   CAMPAIGN_RING_STORAGE_KEY,
@@ -237,6 +239,10 @@ const CampaignAutoJoiner = () => {
     const previous = previousDutyRef.current;
     previousDutyRef.current = duty;
     if (!enabled || !ownsRing || duty !== 'on_duty' || previous === 'on_duty' || !previous) return;
+    /* Back on duty is a fresh start: a campaign this person started from the
+       Campaigns pages may join them by the normal rules from here on. */
+    clearCampaignStartedMarks();
+    setTabsVersion((version) => version + 1);
     const joined = String(joinedCampaignId || '').trim();
     if (!joined) return;
     const campaign = (campaignList as any[]).find((row: any) => String(row?._id || '') === joined);
@@ -339,6 +345,8 @@ const CampaignAutoJoiner = () => {
         hasSipContact: Boolean(sipContact),
         microphoneGranted,
         leftByHand: hasCampaignLeft(campaign?._id),
+        /* Pressing Start on the Campaigns pages is not asking to take calls. */
+        startedByMe: wasCampaignStartedByMe(campaign?._id),
         ownsRing,
       }),
     );

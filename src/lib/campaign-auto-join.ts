@@ -172,6 +172,7 @@ export type AutoJoinBlock =
   | 'not_registered'
   | 'no_microphone'
   | 'left_by_hand'
+  | 'started_by_me'
   | 'other_campaign'
   | 'already_joined'
   | 'ring_elsewhere';
@@ -200,6 +201,9 @@ export type AutoJoinInput = {
   microphoneGranted: boolean;
   /** The agent pressed Leave on this campaign in this session. */
   leftByHand: boolean;
+  /** This person started or resumed the campaign from the Campaigns pages
+      (rememberCampaignStartedByMe). Optional: absent means no. */
+  startedByMe?: boolean;
   /** This tab is the elected owner of the ring. */
   ownsRing: boolean;
 };
@@ -237,6 +241,18 @@ export const autoJoinDecision = (input: AutoJoinInput): AutoJoinDecision => {
      campaign's card in Campaign workspace (owner, 16 Oct 2026 - a supervisor
      who signed in, or pressed Start on the campaign, was joined by this and
      leads rang for them). Preview and Inbound still join by themselves. */
+  /* Starting a campaign is a management action (owner, 21 Oct 2026): an
+     administrator or supervisor who pressed Start or Resume on the Campaigns
+     list or a campaign's page - and happens to be on its team - was joined
+     by the background joiner within one poll, set Available on its queue,
+     and the campaign dialer took their screen at the first call. Pressing
+     Start says nothing about wanting to take its calls, so it is never a
+     reason to join: they press Join in Campaign workspace like anybody who
+     chose to, and going off duty and back on is a fresh start. */
+  if (input.startedByMe) {
+    return no('started_by_me', 'You started this campaign from Campaigns. Press Join to take its calls.');
+  }
+
   if (input.isServerDialled) {
     return no('join_by_hand', 'Press Join in Campaign workspace to start taking calls from this campaign.');
   }
@@ -490,6 +506,67 @@ export const forgetCampaignLeft = (campaignId: unknown, store?: MinimalStorage |
   const next = { ...(bag as Record<string, any>) };
   delete next[id];
   writeJson(target, CAMPAIGN_LEFT_STORAGE_KEY, next);
+};
+
+/* "I started this campaign", remembered so the joiner does not put the
+   person who pressed Start straight onto it. Shared across the browser's
+   tabs, like a Leave: the background joiner may run in any of them. Cleared
+   by a Join, by Pause from the same pages, and by coming back on duty. */
+
+export const CAMPAIGN_STARTED_STORAGE_KEY = 'mcm_campaign_started_by_me';
+
+export const rememberCampaignStartedByMe = (
+  campaignId: unknown,
+  now: number = Date.now(),
+  store?: MinimalStorage | null,
+): void => {
+  const id = String(campaignId ?? '').trim();
+  const target = localStore(store);
+  if (!id || !target) return;
+  const bag = readJson(target, CAMPAIGN_STARTED_STORAGE_KEY);
+  const next: Record<string, number> = {};
+  if (bag && typeof bag === 'object') {
+    Object.entries(bag as Record<string, any>).forEach(([key, value]) => {
+      const at = Number(value) || 0;
+      if (now - at <= LEFT_MARK_TTL_MS) next[key] = at;
+    });
+  }
+  next[id] = now;
+  writeJson(target, CAMPAIGN_STARTED_STORAGE_KEY, next);
+};
+
+export const wasCampaignStartedByMe = (
+  campaignId: unknown,
+  now: number = Date.now(),
+  store?: MinimalStorage | null,
+): boolean => {
+  const id = String(campaignId ?? '').trim();
+  if (!id) return false;
+  const bag = readJson(localStore(store), CAMPAIGN_STARTED_STORAGE_KEY);
+  if (!bag || typeof bag !== 'object') return false;
+  const at = Number((bag as Record<string, any>)[id]) || 0;
+  return at > 0 && now - at <= LEFT_MARK_TTL_MS;
+};
+
+export const forgetCampaignStartedByMe = (campaignId: unknown, store?: MinimalStorage | null): void => {
+  const id = String(campaignId ?? '').trim();
+  const target = localStore(store);
+  if (!id || !target) return;
+  const bag = readJson(target, CAMPAIGN_STARTED_STORAGE_KEY);
+  if (!bag || typeof bag !== 'object') return;
+  const next = { ...(bag as Record<string, any>) };
+  delete next[id];
+  writeJson(target, CAMPAIGN_STARTED_STORAGE_KEY, next);
+};
+
+export const clearCampaignStartedMarks = (store?: MinimalStorage | null): void => {
+  const target = localStore(store);
+  if (!target) return;
+  try {
+    target.removeItem(CAMPAIGN_STARTED_STORAGE_KEY);
+  } catch {
+    /* nothing to do */
+  }
 };
 
 /* ── is the ring record this browser is holding still worth anything? ────── */

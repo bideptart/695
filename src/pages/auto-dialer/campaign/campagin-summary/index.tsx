@@ -1,5 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { refreshSmartListsOf } from '@/lib/smart-list-rules';
+import { inboundRouteOf, inboundStartBlock } from '@/lib/campaign-inbound-route';
+import { forgetCampaignStartedByMe, rememberCampaignStartedByMe } from '@/lib/campaign-auto-join';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -261,7 +263,12 @@ const CampaignRecord = () => {
 
   /* Inbound routing of the outgoing number: read the number's rule from the
      inventory so the page can say where calls go today and offer the switch. */
-  const { data: inventoryRows = [], refetch: refetchInventory } = useQuery({
+  const {
+    data: inventoryRows = [],
+    refetch: refetchInventory,
+    isSuccess: inventoryRead,
+    isError: inventoryFailed,
+  } = useQuery({
     queryKey: ['allNumbersListInInventory'],
     queryFn: () => allNumbersList({ page: 1, limit: 1000 }),
     select: (data: any) => data?.data?.data?.result?.rows || [],
@@ -301,6 +308,11 @@ const CampaignRecord = () => {
           text: `Calls to +${String(inboundDidRow.did_number).replace(/^\+/, '')} now go to this team.`,
           type: 'success',
         });
+        /* The fix next to a refused Start: the number is put right, then
+           the Start confirmation opens - one click from the notice. */
+        if (String(campaign?.campaignStatus).toUpperCase() !== 'PROCESSING' && String(campaign?.campaignStatus).toUpperCase() !== 'COMPLETED') {
+          setStartOpen(true);
+        }
       }
       await refetchInventory();
     } catch (error: any) {
@@ -328,12 +340,34 @@ const CampaignRecord = () => {
     /* Starting: the campaign's smart lists are brought up to date first
        (src/lib/smart-list-rules.ts). */
     mutationFn: async (payload: any) => {
+      /* Starting is a management action (owner, 21 Oct 2026): it changes the
+         campaign's state and nothing else. Remembered before the request so
+         the background joiner never puts the person who pressed it onto the
+         campaign or opens its dialer for them (lib/campaign-auto-join.ts,
+         startedByMe). Pausing withdraws it. */
+      if (payload?.campaignStatus === 'PROCESSING') rememberCampaignStartedByMe(payload?.campaignId);
+      else if (payload?.campaignStatus === 'PAUSE') forgetCampaignStartedByMe(payload?.campaignId);
       if (payload?.campaignStatus === 'PROCESSING') {
         await refreshSmartListsOf(campaign?.groupId, refreshSmartList);
       }
       return playPauseCampaign(payload);
     },
-    onSuccess: () => {
+    /* The request's own error toast says what went wrong. */
+    onError: (_error: any, payload: any) => {
+      if (payload?.campaignStatus === 'PROCESSING') forgetCampaignStartedByMe(payload?.campaignId);
+    },
+    onSuccess: (_data: any, payload: any) => {
+      if (payload?.campaignStatus === 'PROCESSING') {
+        handleAlert({
+          text:
+            String(campaign?.dialMethod).toUpperCase() === 'INBOUND'
+              ? 'Campaign started. Its number now rings the agents on its team.'
+              : 'Campaign started. Agents assigned to it can now join and start dialling.',
+          type: 'success',
+        });
+      } else if (payload?.campaignStatus === 'PAUSE') {
+        handleAlert({ text: 'Campaign paused. No new calls will be placed.', type: 'success' });
+      }
       queryClient.invalidateQueries({ queryKey: ['campaignDetail', resolvedCampaignId] });
       queryClient.invalidateQueries({ queryKey: ['getCampaignListForPreview'] });
       queryClient.invalidateQueries({ queryKey: ['campaignListForKpis'] });
@@ -933,12 +967,30 @@ const CampaignRecord = () => {
      page makes, shared by its key. */
   const { data: otherCampaigns = [] } = useQuery({
     queryKey: ['campaignListForKpis'],
-    enabled: Boolean(moveWho),
+    /* Also read for an inbound campaign: it names the campaign that holds
+       this one's number (lib/campaign-inbound-route.ts). */
+    enabled: Boolean(moveWho) || isInbound,
     queryFn: () =>
       campaignList({ page: 1, limit: 500, filters: [], sort: { key: 'createdAt', desc: true } }),
     select: (data: any) => (data?.data?.data?.result?.rows || []) as any[],
     refetchOnWindowFocus: false,
   });
+
+  /* Does this inbound campaign's number send its calls here? The one rule
+     the list and the start guard share (src/lib/campaign-inbound-route.ts),
+     read from the same inventory and the same just-made change. */
+  const inboundRoute = inboundRouteOf({
+    campaign,
+    inventory: inventoryRows as any[],
+    inventoryKnown: inventoryRead && !inventoryFailed,
+    inventoryComplete: (inventoryRows as any[]).length < 1000,
+    campaigns: otherCampaigns as any[],
+    routedOverride,
+  });
+  /* Start / Resume refused while its calls would not come here (owner,
+     21 Oct 2026); the notice under the header says why, with the fix. */
+  const routeStartBlock = isInbound && cxState !== 'run' ? inboundStartBlock(inboundRoute) : '';
+  const startRefusal = startReason || routeStartBlock;
 
   /* ── watching a call ────────────────────────────────────────────────────
      Listen goes through the call manager (lib/monitoring-actions), the same
@@ -1070,22 +1122,35 @@ const CampaignRecord = () => {
   /* ── the state, in a sentence ──────────────────────────────────────────── */
   const healthCard: { tone: string; icon: LucideIcon; title: string; text: string } = (() => {
     if (isInbound) {
-      if (routedHere)
+      if (inboundRoute.receives === true)
         return {
           tone: 'ok',
           icon: CheckCircle2,
-          title: 'Receiving calls',
-          text: `Calls to ${inboundNumber} go to this campaign's team.`,
+          title: cxState === 'run' ? 'Receiving calls' : 'Number routed here',
+          text:
+            cxState === 'run'
+              ? `Calls to ${inboundNumber} go to this campaign's team.`
+              : `Calls to ${inboundNumber} will go to this campaign's team once it is started.`,
+        };
+      if (inboundRoute.state === 'unknown')
+        return {
+          tone: 'muted',
+          icon: Clock,
+          title: "Couldn't check the number",
+          text: `${inboundRoute.where} Start is not held back for this.`,
         };
       return {
         tone: 'warn',
         icon: AlertTriangle,
-        title: 'Number not routed here',
-        text: !inboundNumber
-          ? 'This campaign has no number to take calls on.'
-          : inboundDidRow
-            ? `Calls to ${inboundNumber} follow the number's own rule.`
-            : `${inboundNumber} is not in the inventory, so it cannot be re-routed here.`,
+        title: cxState === 'run' ? 'Running · not receiving calls' : 'Number not routed here',
+        text:
+          cxState === 'run'
+            ? `${inboundRoute.where} Nobody on its team is getting calls.`
+            : !routeStartBlock
+              ? inboundRoute.where
+              : inboundRoute.canFix
+                ? `${inboundRoute.where} It can't be started until its calls come here: send them to this team, then start.`
+                : `${inboundRoute.reason} Until then it can't be started.`,
       };
     }
     if (cxState === 'run') {
@@ -1300,7 +1365,7 @@ const CampaignRecord = () => {
                 <Btn
                   icon={Play}
                   tone="good"
-                  reason={startReason}
+                  reason={startRefusal}
                   disabled={isTogglingStatus}
                   onClick={() => setStartOpen(true)}
                 >
@@ -1375,7 +1440,7 @@ const CampaignRecord = () => {
               <b>{healthCard.title}</b>
               {healthCard.text ? <span>{healthCard.text}</span> : null}
             </div>
-            {isInbound && inboundDidRow && campaign?.queue_uuid ? (
+            {isInbound && inboundDidRow && campaign?.queue_uuid && (routedHere || inboundRoute.canFix) ? (
               <Btn small className="cx-cb-hact" disabled={isRouting} onClick={toggleInboundRouting}>
                 {isRouting ? 'Working…' : routedHere ? 'Put the number back' : 'Send its calls to this team'}
               </Btn>
@@ -2266,8 +2331,12 @@ const CampaignRecord = () => {
           loading={isTogglingStatus}
           onCancel={() => setStartOpen(false)}
           onConfirm={() => {
-            mutateStatus({ campaignId: resolvedCampaignId, campaignStatus: 'PROCESSING' });
             setStartOpen(false);
+            if (routeStartBlock) {
+              handleAlert({ text: routeStartBlock, type: 'warning' });
+              return;
+            }
+            mutateStatus({ campaignId: resolvedCampaignId, campaignStatus: 'PROCESSING' });
           }}
         />
       ) : null}
