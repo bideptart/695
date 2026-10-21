@@ -4308,6 +4308,33 @@ def build_user_dialplan(params, user, domain, transfer=False):
         ]
         return build_internal_xml(context, f"vm-{vm_ext}", actions)
 
+    # MCM_XLATE_CALL_V1 begin - translated call: *88<n> en->hi, *89<n> hi->en.
+    xl = None if transfer else re.match(r'^\*8([89])(\d{3,15})$', dest_clean)
+    if xl:
+        xl_langs = ("en", "hi") if xl.group(1) == "8" else ("hi", "en")
+        xl_target = xl.group(2)
+        xl_host = os.environ.get("XLATE_SIP_URL", "").strip() or "127.0.0.1:6060"
+        log("info", "translated call", src=caller_ext, dst=xl_target,
+            langs="%s>%s" % xl_langs, domain=domain)
+        xl_bridge = ("{leg_timeout=60,absolute_codec_string='PCMU,PCMA',"
+                     "sip_h_X-Xlate-Origin=${uuid},sip_h_X-Xlate-Lang-A=%s,sip_h_X-Xlate-Lang-B=%s,"
+                     "sip_h_X-Xlate-To=%s,sip_from_uri=sip:%s@%s}sofia/internal/%s@%s"
+                     % (xl_langs[0], xl_langs[1], _MCM_XLATE_CALLBACK_DEST, caller_ext, SERVER_IP,
+                        _MCM_XLATE_ENTRY, xl_host))
+        return build_internal_xml(context, "xlate-%s" % xl_target, [
+            {"application": "set", "data": f"sip_h_X-Domain={domain}"},
+            {"application": "set", "data": f"company_uuid={company_uuid}"},
+            {"application": "set", "data": f"user_uuid={user_uuid}"},
+            {"application": "set", "data": f"accountcode={company_uuid}"},
+            {"application": "set", "data": f"xlate_target={xl_target}"},
+            {"application": "set", "data": f"xlate_domain={domain}"},
+            {"application": "set", "data": f"xlate_caller={caller_ext}"},
+            {"application": "set", "data": "hangup_after_bridge=true"},
+            {"application": "set", "data": "continue_on_fail=false"},
+            {"application": "bridge", "data": xl_bridge},
+        ])
+    # MCM_XLATE_CALL_V1 end
+
     if is_extension:
         dest_user = lookup_user_by_extension(domain, dest_clean)
         if dest_user:
@@ -6649,6 +6676,53 @@ def extract_username(params):
     return ""
 
 
+# MCM_XLATE_CALL_V1 begin - the translator's call-back (see *88 in build_user_dialplan).
+_MCM_XLATE_ENTRY = "880088"              # LiveKit trunk "translator-in" accepts only this
+_MCM_XLATE_CALLBACK_DEST = "xlate-callback"
+_MCM_XLATE_USED = {}                     # origin uuid -> time: one call-back per call
+_MCM_XLATE_LOCK = threading.Lock()
+
+
+def _mcm_xlate_var(origin, name, api=None):
+    v = (api or esl_api)("uuid_getvar %s %s" % (origin, name)).strip()
+    return "" if (not v or v.startswith("-ERR") or v == "_undef_") else v
+
+
+def _mcm_xlate_callback_dialplan(params, api=None):
+    origin = params.get("variable_sip_h_X-Xlate-Origin", "").strip().lower()
+    if not re.match(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', origin):
+        log("warn", "xlate call-back refused: no valid origin")
+        return NOT_FOUND_TPL
+    try:
+        target = _mcm_xlate_var(origin, "xlate_target", api)
+        domain = _mcm_xlate_var(origin, "xlate_domain", api)
+        caller = _mcm_xlate_var(origin, "xlate_caller", api)
+    except Exception as e:
+        log("error", "xlate call-back refused: event socket failed", error=str(e))
+        return NOT_FOUND_TPL
+    if not (target and domain and caller):
+        log("warn", "xlate call-back refused: origin is not a live translated call", origin=origin)
+        return NOT_FOUND_TPL
+    now = time.time()
+    with _MCM_XLATE_LOCK:
+        for k, t in list(_MCM_XLATE_USED.items()):
+            if now - t > 6 * 3600:
+                _MCM_XLATE_USED.pop(k, None)
+        if origin in _MCM_XLATE_USED:
+            log("warn", "xlate call-back refused: already used", origin=origin)
+            return NOT_FOUND_TPL
+        _MCM_XLATE_USED[origin] = now
+    user = lookup_user(domain, caller) or room_phone_user(domain, caller)
+    if not user:
+        log("warn", "xlate call-back refused: caller not found", caller=caller, domain=domain)
+        return NOT_FOUND_TPL
+    log("info", "xlate call-back", origin=origin, caller=caller, dst=target, domain=domain)
+    routed = dict(params)
+    routed["Caller-Destination-Number"] = target
+    routed.pop("Hunt-Destination-Number", None)
+    return build_user_dialplan(routed, user, domain)
+# MCM_XLATE_CALL_V1 end
+
 class DialplanHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         length = int(self.headers.get("Content-Length", 0))
@@ -6711,6 +6785,8 @@ class DialplanHandler(BaseHTTPRequestHandler):
                 response = build_queue_callback_dialplan(params, domain)
             else:
                 response = build_campaign_dialplan(params, domain)
+        elif (context == "public" or (not context and dest)) and dest == _MCM_XLATE_CALLBACK_DEST:
+            response = _mcm_xlate_callback_dialplan(params)  # MCM_XLATE_CALL_V1
         elif (context == "public" or (not context and dest)) and dest == _MCM_IC_FALLBACK_DEST:
             response = _mcm_ic_fallback_dialplan(params)  # MCM_INBOUND_CAMPAIGN_V1
         elif context == "public" or (not context and dest):
