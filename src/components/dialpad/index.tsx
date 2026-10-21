@@ -815,10 +815,21 @@ const Dialpad = ({
     const status = String(session.status || '').toLowerCase();
     if (!['incoming', 'ringing', 'connecting', 'accepted', 'confirmed'].includes(status)) return;
     if (surfacedCampaignSessionsRef.current.has(session.id)) return;
-    /* A lead's inbound call stays in the pop-up while it rings off the
-       campaign screen; once answered, use-open-campaign-screen takes it
-       there (owner, 20 Oct 2026). */
-    if (!session.hasAnswered && holdsRingingPopup(inboundCampaignCallOfSession(session), location.pathname)) return;
+    /* A lead's inbound call rings in the pop-up off the campaign screen only
+       when this tab lost its join (or the call is not this tab's joined
+       campaign); once answered, use-open-campaign-screen takes it there.
+       A call into the joined campaign is taken to the campaign screen while
+       it rings (dialpad-global-overlay; owner, 21 Oct 2026). */
+    if (
+      !session.hasAnswered &&
+      holdsRingingPopup({
+        call: inboundCampaignCallOfSession(session),
+        pathname: location.pathname,
+        sessionCampaignId: session.campaignMetaData?.id,
+        joinedCampaignId,
+      })
+    )
+      return;
     surfacedCampaignSessionsRef.current.add(session.id);
     if (!isDialpadOpen) openDialpad('maxi');
     else if (modalSize !== 'maxi') setModalSize('maxi');
@@ -828,6 +839,7 @@ const Dialpad = ({
     isDialpadOpen,
     isMaxiRestrictedForActiveSession,
     isMiniOnlyForActiveSession,
+    joinedCampaignId,
     location.pathname,
     modalSize,
     mode,

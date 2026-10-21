@@ -133,8 +133,42 @@ const DialpadGlobalOverlay = () => {
      dialer, the banner, the offer's own countdown) and whatever page the
      agent was on. While it rang it stayed a pop-up (owner, 20 Oct 2026).
      Once per call: an agent who then makes it small is left alone. */
-  const { open: openCampaignScreen } = useOpenCampaignScreen();
+  const { open: openCampaignScreen, ring: ringOnCampaignScreen } = useOpenCampaignScreen();
   const campaignScreenOpenedRef = useRef<Set<string>>(new Set());
+
+  /* A call into the campaign this tab has JOINED is received in the
+     campaign dialer: the moment it rings, the full-page campaign screen
+     opens with its offer card, from whatever page the agent is on - like a
+     call queue whose interface is the campaign screen (owner, 21 Oct 2026).
+     Not while the agent is talking on another call (call waiting keeps the
+     pop-up), and not in a tab that lost its join (the pop-up's Accept
+     restores it, below). Once per call: an agent who then makes it small
+     is left alone; a call that does not qualify yet (the join still
+     loading, another call about to end) is looked at again. */
+  const campaignRingOpenedRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const all = Object.values(sessions || {});
+    const isOver = (status: string) =>
+      ['ended', 'failed', 'missed', 'reject', 'rejected', 'terminated'].includes(status);
+    for (const session of all) {
+      if (!session?.id || session.direction !== 'incoming' || session.hasAnswered) continue;
+      const status = String(session.status || '').toLowerCase();
+      if (isOver(status)) continue;
+      if (campaignRingOpenedRef.current.has(session.id)) continue;
+      const otherCallLive = all.some(
+        (other) =>
+          !!other?.id &&
+          other.id !== session.id &&
+          !isOver(String(other.status || '').toLowerCase()) &&
+          (other.direction === 'outgoing' || Boolean(other.hasAnswered)),
+      );
+      if (!ringOnCampaignScreen(session, otherCallLive)) continue;
+      campaignRingOpenedRef.current.add(session.id);
+      if (campaignRingOpenedRef.current.size > 200) {
+        campaignRingOpenedRef.current.delete(campaignRingOpenedRef.current.values().next().value as string);
+      }
+    }
+  }, [ringOnCampaignScreen, sessions]);
   useEffect(() => {
     for (const session of Object.values(sessions || {})) {
       if (!session?.id || session.direction !== 'incoming' || !session.hasAnswered) continue;

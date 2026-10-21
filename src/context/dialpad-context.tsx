@@ -2592,18 +2592,34 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
               saysCampaign(inviteHeaders) ||
               Boolean(getHeaderValueFromHeaders(inviteHeaders, 'x-campaignuuid'));
             /* A customer calling INTO the joined Inbound campaign counts too,
-               by the campaign the switch names (X-CampaignInbound). But a
-               lead's call off the campaign screen rings as a pop-up: the
-               agent is not pulled off their page by a call they have not
-               taken. Answering it opens the campaign screen
-               (use-open-campaign-screen; owner, 20 Oct 2026). */
+               by the campaign the switch names (X-CampaignInbound), lead or
+               not: it rings in the campaign dialer, and the global overlay
+               takes the agent to the campaign screen (owner, 21 Oct 2026).
+               A lead's call in a tab that lost its join, or while the agent
+               is already talking on another call, stays a pop-up off the
+               campaign screen; answering it opens the campaign screen
+               (use-open-campaign-screen). */
             const joinedId = String(joinedCampaignIdRef.current || '').trim();
             const inviteInbound = inboundCampaignCallOf(inviteHeaders);
             const isJoinedCampaignLeg =
               Boolean(joinedId) &&
               (inviteSaysCampaign || (inviteInbound.inbound && inviteInbound.campaignId === joinedId));
+            const priorActiveId = activeSessionIdRef.current;
+            const otherCallLive =
+              !!priorActiveId &&
+              priorActiveId !== sessionId &&
+              !!sessionRef.current[priorActiveId] &&
+              ['accepted', 'confirmed'].includes(
+                String(sessionsStateRef.current[priorActiveId]?.status || '').toLowerCase(),
+              );
             setModalSize(
-              isJoinedCampaignLeg && !holdsRingingPopup(inviteInbound, window.location.pathname)
+              isJoinedCampaignLeg &&
+                !holdsRingingPopup({
+                  call: inviteInbound,
+                  pathname: window.location.pathname,
+                  joinedCampaignId: joinedId,
+                  otherCallLive,
+                })
                 ? 'maxi'
                 : 'micro',
             );

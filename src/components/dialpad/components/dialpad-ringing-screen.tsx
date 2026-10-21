@@ -21,6 +21,7 @@ import { campaignLeadOfSession, isCampaignCallSession } from '../campaign-lead-i
 import { useCampaignLeadContact } from './use-campaign-lead-contact';
 import DialpadCampaignStageHead, { stageInitials } from './dialpad-campaign-stage-head';
 import DialpadLeadCallCard from './dialpad-lead-call-card';
+import { useLeadListName } from './use-lead-list-name';
 
 /* A call is "in progress" once the far end has answered; anything earlier is
    a ring, not a conversation. Same statuses the context uses to decide whether
@@ -108,7 +109,8 @@ const CampaignOffer = ({
      them up unseen; this countdown is the one place that accepts by itself. */
   const inbound = inboundCampaignCallOfSession(session);
   const waited = inbound.inbound ? waitedSeconds(inbound, now, Number(session?.startedAt || 0) || null) : 0;
-  const kind = callerKind(inbound, campaignName);
+  /* A lead of ANOTHER campaign is that campaign's lead, not the rung one's. */
+  const kind = callerKind(inbound, inbound.leadCampaignName || campaignName);
   const autoAcceptSeconds =
     inbound.inbound && !isCallWaiting
       ? offerAutoAcceptSeconds(
@@ -161,8 +163,15 @@ const CampaignOffer = ({
     callerName ||
     UNKNOWN_CALLER;
   const leadContact: any = leadRecord.contact || {};
+  /* The lead list, as the pop-up and the answered card show it - now that a
+     joined campaign's lead rings here first (owner, 21 Oct 2026). */
+  const listName = useLeadListName(
+    isLeadCall ? inbound.leadCampaignId || inbound.campaignId || session?.campaignMetaData?.id : null,
+    leadRecord.contact,
+  );
   const leadFacts = isLeadCall
     ? [
+        ['List', listName],
         ['Company', String(leadContact?.profile?.company || leadRow?.company || '').trim()],
         ['Email', String(leadContact?.contact?.email || leadRow?.contactEmail || '').trim()],
         [

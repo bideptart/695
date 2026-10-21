@@ -8,6 +8,7 @@ import {
   leadCallWords,
   leadListNames,
   listLabel,
+  ringsOnCampaignScreen,
 } from './inbound-lead-screen';
 
 /* The agent's leg on 20 Oct 2026 07:19 UTC (fs-xml-api log): a lead of
@@ -69,14 +70,42 @@ test('a tab joined to another campaign, a caller who is not a lead and an ordina
   assert.equal(campaignScreenFor({ call: ordinary, joinedCampaignId: null }).open, false);
 });
 
-test('a ringing lead stays a pop-up off the campaign screen only', () => {
-  assert.equal(holdsRingingPopup(lead, '/campaign/all-campaigns'), true);
-  assert.equal(holdsRingingPopup(lead, '/directory'), true);
-  assert.equal(holdsRingingPopup(lead, '/campaign/my-campaigns'), false);
-  assert.equal(holdsRingingPopup(lead, '/campaign/my-campaigns/'), false);
-  assert.equal(holdsRingingPopup(lead, '/my-campaigns'), false);
-  assert.equal(holdsRingingPopup(unknown, '/campaign/all-campaigns'), false);
-  assert.equal(holdsRingingPopup(ordinary, '/campaign/all-campaigns'), false);
+test('a call into the joined campaign rings on the campaign screen, lead or not (owner, 21 Oct 2026)', () => {
+  assert.equal(ringsOnCampaignScreen({ call: lead, joinedCampaignId: JOINED }), true);
+  assert.equal(ringsOnCampaignScreen({ call: unknown, joinedCampaignId: JOINED }), true);
+  /* The session's campaign stands in when the leg names none. */
+  const noId = inboundCampaignCallOf({ ...LEAD_FROM_ANOTHER_CAMPAIGN, 'X-CampaignUuid': [] as string[] });
+  assert.equal(ringsOnCampaignScreen({ call: noId, sessionCampaignId: JOINED, joinedCampaignId: JOINED }), true);
+  assert.equal(ringsOnCampaignScreen({ call: noId, joinedCampaignId: JOINED }), false);
+});
+
+test('no join, another campaign, an ordinary call or another live call: no jump', () => {
+  assert.equal(ringsOnCampaignScreen({ call: lead, joinedCampaignId: null }), false);
+  assert.equal(ringsOnCampaignScreen({ call: lead, joinedCampaignId: '  ' }), false);
+  assert.equal(ringsOnCampaignScreen({ call: lead, joinedCampaignId: '6ad5ad43aef992403f3fe999' }), false);
+  assert.equal(ringsOnCampaignScreen({ call: ordinary, joinedCampaignId: JOINED }), false);
+  assert.equal(ringsOnCampaignScreen({ call: ordinary, sessionCampaignId: JOINED, joinedCampaignId: JOINED }), false);
+  assert.equal(ringsOnCampaignScreen({ call: lead, joinedCampaignId: JOINED, otherCallLive: true }), false);
+});
+
+test('a ringing lead stays a pop-up off the campaign screen only when it does not ring there', () => {
+  /* Joined tab: the campaign screen, wherever the agent is. */
+  assert.equal(holdsRingingPopup({ call: lead, pathname: '/messenger', joinedCampaignId: JOINED }), false);
+  assert.equal(holdsRingingPopup({ call: lead, pathname: '/campaign/all-campaigns', joinedCampaignId: JOINED }), false);
+  /* Join lost, another campaign, or on another call: the pop-up. */
+  assert.equal(holdsRingingPopup({ call: lead, pathname: '/messenger', joinedCampaignId: null }), true);
+  assert.equal(holdsRingingPopup({ call: lead, pathname: '/directory', joinedCampaignId: '6ad5ad43aef992403f3fe999' }), true);
+  assert.equal(
+    holdsRingingPopup({ call: lead, pathname: '/messenger', joinedCampaignId: JOINED, otherCallLive: true }),
+    true,
+  );
+  /* On the campaign screen it is offered on the full page as before. */
+  for (const path of ['/campaign/my-campaigns', '/campaign/my-campaigns/', '/my-campaigns']) {
+    assert.equal(holdsRingingPopup({ call: lead, pathname: path, joinedCampaignId: null }), false);
+  }
+  /* Callers who are not leads keep their own rule. */
+  assert.equal(holdsRingingPopup({ call: unknown, pathname: '/messenger', joinedCampaignId: null }), false);
+  assert.equal(holdsRingingPopup({ call: ordinary, pathname: '/messenger', joinedCampaignId: null }), false);
   assert.equal(isCampaignScreenPath('/campaign/my-campaigns-old'), false);
   assert.equal(isCampaignScreenPath(undefined), false);
 });
