@@ -215,20 +215,31 @@ export const callerKind = (call: InboundCampaignCall, campaignName?: string | nu
  * The offer's own countdown: seconds before an inbound caller is accepted by
  * itself, or null when the agent must press Accept.
  *
- * An inbound caller is OFFERED (prototype: "Accept · 8s"), never picked up the
- * instant the phone rings - the agent sees who it is first. The campaign's
- * "Automatic answer" switch (dialerSetting.auto_answering) decides whether the
- * offer accepts itself at the end; its seconds are the countdown (2-30, 8 when
- * it names none).
+ * An inbound caller is OFFERED, never picked up unseen: the agent sees who it
+ * is and presses Accept. The countdown used to read the campaign's
+ * "Automatic answer" switch (dialerSetting.auto_answering) - but that switch
+ * belongs to Progressive / Predictive (a person the dialler reached is put
+ * straight through), the wizard does not show it for an Inbound campaign,
+ * and every new campaign is saved with it ON (consts.ts, 2 s). So every
+ * Inbound campaign accepted its callers by itself after two seconds, on
+ * every agent's phone at once (owner, 21 Oct 2026, "Test Inbound 2":
+ * ext 1000 answered with nobody touching it).
+ *
+ * The rule now: an inbound caller is accepted by itself ONLY when the
+ * campaign carries its own, explicit inbound setting
+ * (dialerSetting.inbound_auto_accept: { enabled: true, seconds }) that an
+ * admin turned on. Neither the wizard nor the server has one today, so this
+ * is null for every campaign. `auto_answering` is never read here.
  */
 export const OFFER_SECONDS_DEFAULT = 8;
-export const offerAutoAcceptSeconds = (autoAnswering: unknown): number | null => {
-  const setting = autoAnswering as Record<string, unknown> | null | undefined;
+export const offerAutoAcceptSeconds = (dialerSetting: unknown): number | null => {
+  const all = dialerSetting as Record<string, unknown> | null | undefined;
+  if (!all || typeof all !== 'object') return null;
+  const setting = all.inbound_auto_accept as Record<string, unknown> | null | undefined;
   if (!setting || typeof setting !== 'object') return null;
-  const raw = setting.enabled ?? setting.enable;
-  const on = raw === true || raw === 'true' || raw === 1 || raw === '1';
-  if (!on) return null;
-  const seconds = Number(setting.timeout ?? setting.timeOut ?? setting.seconds);
+  /* Only a real "yes": a missing, string or numeric flag is not an admin's choice. */
+  if (setting.enabled !== true) return null;
+  const seconds = Number(setting.seconds ?? setting.timeout);
   if (!Number.isFinite(seconds) || seconds <= 0) return OFFER_SECONDS_DEFAULT;
   return Math.min(30, Math.max(2, Math.round(seconds)));
 };

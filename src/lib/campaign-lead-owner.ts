@@ -189,6 +189,18 @@ export type EndedLegFacts = {
   q850Protocol?: string | null;
   /** Set only when the switch accepted this leg's answer (JsSIP accepted / confirmed). */
   connectedAt?: number | null;
+  /**
+   * When the switch acknowledged this agent's answer (JsSIP `confirmed`: the
+   * ACK came back). On a call that RANG here, JsSIP fires `accepted` the
+   * moment this browser SENDS its 200 OK - before the switch has taken it -
+   * so `connectedAt` alone cannot tell a real conversation from an answer
+   * that crossed the switch's CANCEL (ring-all: a colleague's phone won a
+   * moment earlier; JsSIP then ignores the CANCEL and the leg ends with a
+   * BYE or "No ACK" and no reason). When the caller passes this (null
+   * included), it decides whether an incoming leg was ever put through;
+   * left out, `connectedAt` decides as before.
+   */
+  confirmedAt?: number | null;
 };
 
 const ELSEWHERE = /completed elsewhere|answered elsewhere|picked up elsewhere|lose[_ ]race/i;
@@ -218,7 +230,8 @@ export const campaignLegNotMine = (
   if (clean(leg.cause).toLowerCase() === 'canceled' || Number(leg.sipStatusCode) === 487) {
     return 'cancelled before it was put through';
   }
-  if (clean(leg.direction).toLowerCase() === 'incoming' && !Number(leg.connectedAt)) {
+  const putThrough = leg.confirmedAt !== undefined ? Number(leg.confirmedAt) : Number(leg.connectedAt);
+  if (clean(leg.direction).toLowerCase() === 'incoming' && !putThrough) {
     return 'never put through';
   }
   const row = board?.row;
@@ -235,4 +248,85 @@ export const campaignLegNotMine = (
     }
   }
   return '';
+};
+
+/**
+ * How a campaign offer that rang here ended, for what the agent is told and
+ * whether it is a missed call (owner, 21 Oct 2026: "Test Inbound 2", ring-all.
+ * 1000 answered at 09:37:26.62; the switch cancelled 8706's leg with
+ * LOSE_RACE in the same instant, and 8706 was handed a wrap-up for a call
+ * they never had).
+ *
+ *  'colleague'   another phone answered it ("Call completed elsewhere",
+ *                SIP;cause=200, Q.850 26 / LOSE_RACE). Not a missed call.
+ *  'caller-left' the caller hung up while it rang (Q.850 487,
+ *                ORIGINATOR_CANCEL). Not a missed call.
+ *  'not-reached' this agent answered, but the switch never took the answer
+ *                (no ACK): it crossed the CANCEL. Not a missed call either.
+ *  'missed'      it rang out here (NO_ANSWER, ALLOTTED_TIMEOUT, or a cancel
+ *                that says nothing) - the caller went on to the next agent.
+ *  ''            it was put through: a real call, the wrap-up is theirs.
+ */
+export type OfferEndKind = 'colleague' | 'caller-left' | 'not-reached' | 'missed' | '';
+
+const CALLER_LEFT = /originator[_ ]cancel/i;
+
+export const offerEndKind = (leg: EndedLegFacts | null | undefined): OfferEndKind => {
+  if (!leg) return '';
+  const status = clean(leg.status).toLowerCase();
+  if (status !== 'ended' && status !== 'failed') return '';
+  const reasonText = `${clean(leg.sipReasonHeaderText)} ${clean(leg.sipReasonPhrase)}`;
+  const protocol = clean(leg.q850Protocol).toUpperCase();
+  const code = Number(leg.q850Cause);
+  if (ELSEWHERE.test(reasonText)) return 'colleague';
+  if (protocol === 'SIP' && code === 200) return 'colleague';
+  if (protocol === 'Q.850' && code === 26) return 'colleague';
+  const incoming = clean(leg.direction).toLowerCase() === 'incoming';
+  const confirmed = leg.confirmedAt !== undefined ? Number(leg.confirmedAt) : Number(leg.connectedAt);
+  if (incoming && confirmed) return '';
+  if (protocol === 'Q.850' && code === 487) return 'caller-left';
+  if (clean(leg.sipReasonHeaderText) && CALLER_LEFT.test(clean(leg.sipReasonHeaderText))) return 'caller-left';
+  if (incoming && Number(leg.connectedAt) && !confirmed) return 'not-reached';
+  return 'missed';
+};
+
+/**
+ * What the phone does with a leg that has just ended or failed, before any
+ * screen sees it. One rule for the dialpad context and its tests:
+ *
+ *  - an incoming leg nobody answered here is cleared (no wrap-up);
+ *  - a campaign leg this agent answered but was never put through on
+ *    (campaignLegNotMine) is cleared too - a colleague won the ring, or the
+ *    answer crossed the switch's CANCEL;
+ *  - anything else was a real call: it stays, and the wrap-up opens.
+ *
+ * `offerEnd` says how a cleared campaign offer ended, for the campaign
+ * screen; `countAsMissed` is what the agent-duty hook is told (a ring a
+ * colleague answered is not a missed call).
+ */
+export type EndedLegPlan = {
+  notMineReason: string;
+  clear: boolean;
+  countAsMissed: boolean;
+  offerEnd: Exclude<OfferEndKind, ''> | null;
+};
+
+export const endedLegPlan = (input: {
+  facts: EndedLegFacts;
+  /** isCampaignCallSession: the switch or this browser marked it a campaign call. */
+  isCampaignCall: boolean;
+  /** This browser answered it (Accept pressed or auto-answer), whatever the switch did. */
+  answeredHere: boolean;
+}): EndedLegPlan => {
+  const incoming = clean(input.facts.direction).toLowerCase() === 'incoming';
+  const notMineReason = incoming && input.isCampaignCall ? campaignLegNotMine(input.facts) : '';
+  const unanswered = incoming && !input.answeredHere;
+  const neverPutThrough = !unanswered && Boolean(notMineReason);
+  const clear = unanswered || neverPutThrough;
+  return {
+    notMineReason,
+    clear,
+    countAsMissed: clear && !neverPutThrough && notMineReason !== 'answered elsewhere',
+    offerEnd: clear && incoming && input.isCampaignCall ? offerEndKind(input.facts) || 'missed' : null,
+  };
 };

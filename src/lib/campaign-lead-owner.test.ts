@@ -4,6 +4,8 @@ import {
   boardRowForCall,
   campaignLegNotMine,
   describeCampaignLine,
+  endedLegPlan,
+  offerEndKind,
   isMe,
 } from './campaign-lead-owner';
 
@@ -118,4 +120,77 @@ test('the board says the lead is talking to somebody else: not this agent’s wr
   assert.equal(campaignLegNotMine(leg, { row, me: ME_1000, agents: AGENTS }), '');
   /* An agent who does not know their own extension is never told it was someone else's. */
   assert.equal(campaignLegNotMine(leg, { row, me: {}, agents: AGENTS }), '');
+});
+
+test('an answer that crossed the switch\'s CANCEL was never put through (21 Oct 2026)', () => {
+  /* 8706 pressed Accept (200 OK sent, JsSIP "accepted" -> connectedAt) a moment
+     after 1000 won the ring-all; the switch had already cancelled the leg
+     (LOSE_RACE), JsSIP ignored the CANCEL and the leg ended with a bare BYE. */
+  const crossed = { status: 'ended', direction: 'incoming', cause: 'BYE', connectedAt: 1000, confirmedAt: null };
+  assert.equal(campaignLegNotMine(crossed), 'never put through');
+  assert.equal(offerEndKind(crossed), 'not-reached');
+  assert.equal(campaignLegNotMine({ ...crossed, cause: 'No ACK' }), 'never put through');
+  /* A real conversation: the switch acknowledged the answer. */
+  const real = { ...crossed, confirmedAt: 1200 };
+  assert.equal(campaignLegNotMine(real), '');
+  assert.equal(offerEndKind(real), '');
+  /* Callers that do not pass confirmedAt keep the old rule. */
+  assert.equal(campaignLegNotMine({ status: 'ended', direction: 'incoming', cause: 'BYE', connectedAt: 1000 }), '');
+});
+
+test('how an offer ended: colleague, caller hung up, rang out', () => {
+  const ring = { status: 'failed', direction: 'incoming', cause: 'Canceled', sipStatusCode: undefined, confirmedAt: null };
+  assert.equal(
+    offerEndKind({ ...ring, sipReasonHeaderText: 'Call completed elsewhere', q850Cause: 200, q850Protocol: 'SIP' }),
+    'colleague',
+  );
+  assert.equal(offerEndKind({ ...ring, sipReasonHeaderText: 'LOSE_RACE', q850Cause: 26, q850Protocol: 'Q.850' }), 'colleague');
+  assert.equal(
+    offerEndKind({ ...ring, sipReasonHeaderText: 'ORIGINATOR_CANCEL', q850Cause: 487, q850Protocol: 'Q.850' }),
+    'caller-left',
+  );
+  assert.equal(offerEndKind({ ...ring, sipReasonHeaderText: 'NO_ANSWER', q850Cause: 19, q850Protocol: 'Q.850' }), 'missed');
+  assert.equal(offerEndKind({ ...ring }), 'missed');
+  /* Still ringing: not judged. */
+  assert.equal(offerEndKind({ status: 'incoming', direction: 'incoming' }), '');
+  /* The wrap-up gate agrees: none of these is the agent's call. */
+  assert.equal(campaignLegNotMine({ ...ring, sipReasonHeaderText: 'ORIGINATOR_CANCEL', q850Cause: 487, q850Protocol: 'Q.850' }), 'cancelled before it was put through');
+});
+
+test('the ended-leg plan: no wrap-up for a ring this agent never had', () => {
+  const cancel = { status: 'failed', direction: 'incoming', cause: 'Canceled', confirmedAt: null };
+  /* 8706's leg on 21 Oct 09:37:26: rang, never answered, cancelled - LOSE_RACE. */
+  const elsewhere = endedLegPlan({
+    facts: { ...cancel, sipReasonHeaderText: 'Call completed elsewhere', q850Cause: 200, q850Protocol: 'SIP' },
+    isCampaignCall: true,
+    answeredHere: false,
+  });
+  assert.deepEqual(elsewhere, { notMineReason: 'answered elsewhere', clear: true, countAsMissed: false, offerEnd: 'colleague' });
+  /* The caller hung up while it rang. */
+  const left = endedLegPlan({
+    facts: { ...cancel, sipReasonHeaderText: 'ORIGINATOR_CANCEL', q850Cause: 487, q850Protocol: 'Q.850' },
+    isCampaignCall: true,
+    answeredHere: false,
+  });
+  assert.equal(left.clear, true);
+  assert.equal(left.offerEnd, 'caller-left');
+  /* Answered here, but the answer crossed the CANCEL: cleared, not missed. */
+  const crossed = endedLegPlan({
+    facts: { status: 'ended', direction: 'incoming', cause: 'BYE', connectedAt: 5, confirmedAt: null },
+    isCampaignCall: true,
+    answeredHere: true,
+  });
+  assert.deepEqual(crossed, { notMineReason: 'never put through', clear: true, countAsMissed: false, offerEnd: 'not-reached' });
+  /* A real call that ends: kept, so the wrap-up opens as before. */
+  const real = endedLegPlan({
+    facts: { status: 'ended', direction: 'incoming', cause: 'BYE', connectedAt: 5, confirmedAt: 6 },
+    isCampaignCall: true,
+    answeredHere: true,
+  });
+  assert.deepEqual(real, { notMineReason: '', clear: false, countAsMissed: false, offerEnd: null });
+  /* A plain incoming call nobody answered: cleared and missed, as before. */
+  const plain = endedLegPlan({ facts: { ...cancel }, isCampaignCall: false, answeredHere: false });
+  assert.deepEqual(plain, { notMineReason: '', clear: true, countAsMissed: true, offerEnd: null });
+  /* An outgoing call is never cleared. */
+  assert.equal(endedLegPlan({ facts: { status: 'ended', direction: 'outgoing', cause: 'BYE' }, isCampaignCall: true, answeredHere: false }).clear, false);
 });

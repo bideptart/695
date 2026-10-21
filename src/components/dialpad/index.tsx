@@ -571,6 +571,7 @@ const Dialpad = ({
         'x-autoanswertimeout',
       ),
       autoAnswering: autoAnsweringSetting,
+      inboundCampaignCall: inboundCampaignCallOfSession(ringingSession).inbound,
       ringingForMs: ringingSession?.startedAt ? Date.now() - ringingSession.startedAt : undefined,
     });
 

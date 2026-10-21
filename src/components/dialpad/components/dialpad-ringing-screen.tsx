@@ -104,9 +104,11 @@ const CampaignOffer = ({
   const passesToTeam = !isCallWaiting && Boolean(session?.campaignMetaData || session?.queueMetaData);
   /* A customer who called INTO the campaign (MCM_INBOUND_CAMPAIGN_V1): how
      long they have waited in the queue, who they are to the campaign, and -
-     when the campaign's automatic answer is on - the offer's own countdown.
-     The switch marks these calls X-AutoAnswer: false, so nothing else picks
-     them up unseen; this countdown is the one place that accepts by itself. */
+     only when the campaign has its own inbound auto-accept setting, which no
+     campaign has today - the offer's own countdown. The Progressive /
+     Predictive "Automatic answer" switch is NOT read: it is saved ON for
+     Inbound campaigns too, and accepted every caller after 2 s on every
+     agent's phone (21 Oct 2026). See offerAutoAcceptSeconds. */
   const inbound = inboundCampaignCallOfSession(session);
   const waited = inbound.inbound ? waitedSeconds(inbound, now, Number(session?.startedAt || 0) || null) : 0;
   /* A lead of ANOTHER campaign is that campaign's lead, not the rung one's. */
@@ -114,8 +116,7 @@ const CampaignOffer = ({
   const autoAcceptSeconds =
     inbound.inbound && !isCallWaiting
       ? offerAutoAcceptSeconds(
-          session?.campaignMetaData?.response?.dialerSetting?.auto_answering ??
-            (activeCampaign as any)?.dialerSetting?.auto_answering,
+          session?.campaignMetaData?.response?.dialerSetting ?? (activeCampaign as any)?.dialerSetting,
         )
       : null;
   const acceptLeft = autoAcceptSeconds !== null ? Math.max(0, autoAcceptSeconds - ringingFor) : null;
