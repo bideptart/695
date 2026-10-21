@@ -1,0 +1,1 @@
+import{r as i}from"./index-upir5In8.js";const m=i.createContext(null),p=t=>{const o=i.useContext(m),s=t==null?void 0:t.from,c=t==null?void 0:t.to,f=t==null?void 0:t.timezone;i.useEffect(()=>{o&&s&&c&&o({from:s,to:c,timezone:f})},[o,s,c,f])};export{m as R,p as u};

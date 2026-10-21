@@ -2,12 +2,13 @@
  * Where a campaign lead's inbound call is worked, and which lead list they
  * are on.
  *
- * Owner, 20 Oct 2026: an agent who has joined an Inbound campaign and is on
- * another page (Campaigns › All campaigns) gets a call from a lead of ANOTHER
- * campaign. The ring stays a pop-up - nobody is pulled off their page by a
- * phone that has not been answered - but it reads as that campaign's lead,
- * and once it is answered (or its on-call bar is clicked) the call is worked
- * on the full-page campaign screen, not on /phone.
+ * Owner, 21 Oct 2026: an agent who has joined an Inbound campaign and is on
+ * another page (Messenger) gets a call into that campaign - here from a lead
+ * of ANOTHER campaign. It rings in the campaign dialer itself: the full-page
+ * campaign screen opens with its offer card. A tab that lost its join, or an
+ * agent already on another call, keeps the pop-up; once answered (or its
+ * on-call bar is clicked) the call is worked on the campaign screen, not on
+ * /phone. (20 Oct the ring stayed a pop-up off the campaign screen.)
  *
  * Pure: no fetching, no router, no clock.
  */
@@ -63,11 +64,47 @@ export const campaignScreenFor = (input: {
 };
 
 /**
- * While it rings, a lead's inbound call stays in the pop-up off the campaign
- * screen; on the campaign screen it is offered on the full page as before.
+ * Does this ringing call open the full-page campaign screen right away?
+ *
+ * Owner, 21 Oct 2026 (reverses 20 Oct): an agent who has JOINED an Inbound
+ * campaign has its dialer open, so a call into that campaign - a lead or
+ * not - is received in the campaign dialer, like a call queue whose
+ * interface is the campaign screen, from whatever page they are on. Only a
+ * tab that holds the join counts: a tab that lost it keeps the pop-up (its
+ * Accept restores the join, `campaignScreenFor`), and a tab joined to
+ * another campaign is not this campaign's seat. An agent already talking on
+ * another call is not pulled off it: the ring stays a pop-up / call waiting.
  */
-export const holdsRingingPopup = (call: InboundCampaignCall, pathname: string | null | undefined): boolean =>
-  isInboundLeadCall(call) && !isCampaignScreenPath(pathname);
+export const ringsOnCampaignScreen = (input: {
+  call: InboundCampaignCall;
+  sessionCampaignId?: string | null;
+  joinedCampaignId?: string | null;
+  /** Another call of this tab is connected (or dialling out). */
+  otherCallLive?: boolean;
+}): boolean => {
+  const { call } = input;
+  if (!call.inbound || input.otherCallLive) return false;
+  const joined = String(input.joinedCampaignId || '').trim();
+  if (!isId(joined)) return false;
+  const campaignId = [call.campaignId, input.sessionCampaignId].map((v) => String(v || '').trim()).find(isId) || '';
+  return campaignId === joined;
+};
+
+/**
+ * While it rings off the campaign screen, does a lead's inbound call stay in
+ * the pop-up? Yes, unless it rings on the campaign screen
+ * (`ringsOnCampaignScreen`). On the campaign screen it is offered on the
+ * full page as before. Other calls are not this rule's business: they keep
+ * whatever size they had before (21 Oct 2026).
+ */
+export const holdsRingingPopup = (input: {
+  call: InboundCampaignCall;
+  pathname: string | null | undefined;
+  sessionCampaignId?: string | null;
+  joinedCampaignId?: string | null;
+  otherCallLive?: boolean;
+}): boolean =>
+  isInboundLeadCall(input.call) && !isCampaignScreenPath(input.pathname) && !ringsOnCampaignScreen(input);
 
 const idsOf = (value: unknown): string[] =>
   (Array.isArray(value) ? value : value ? [value] : [])

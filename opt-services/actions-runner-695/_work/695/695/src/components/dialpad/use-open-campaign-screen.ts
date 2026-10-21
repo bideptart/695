@@ -7,6 +7,7 @@ import {
   CAMPAIGN_SCREEN_PATH,
   campaignScreenFor,
   isCampaignScreenPath,
+  ringsOnCampaignScreen,
   type CampaignScreenDecision,
 } from '@/lib/inbound-lead-screen';
 
@@ -21,6 +22,11 @@ import {
  * tab that has forgotten its join (a reload) gets it back from the call's
  * campaign, as "Open dialer" does; when that campaign has not loaded yet the
  * workspace restores it from the roster on arrival.
+ *
+ * `ring` is the ringing side (owner, 21 Oct 2026): a call into the campaign
+ * this tab has joined opens the campaign screen while it still rings, so it
+ * is offered on the full page; anything else (no join, another campaign, an
+ * agent already on a call) is left to the pop-up and returns false.
  */
 export const useOpenCampaignScreen = () => {
   const { joinedCampaignId, setJoinedCampaignId, setActiveCampaign, openDialpad } = useDialpad();
@@ -58,5 +64,23 @@ export const useOpenCampaignScreen = () => {
     [decide, location.pathname, navigate, openDialpad, setActiveCampaign, setJoinedCampaignId],
   );
 
-  return { decide, open };
+  const ring = useCallback(
+    (session: DialpadSession | null | undefined, otherCallLive: boolean): boolean => {
+      if (
+        !ringsOnCampaignScreen({
+          call: inboundCampaignCallOfSession(session),
+          sessionCampaignId: session?.campaignMetaData?.id,
+          joinedCampaignId,
+          otherCallLive,
+        })
+      )
+        return false;
+      if (!isCampaignScreenPath(location.pathname)) navigate(CAMPAIGN_SCREEN_PATH);
+      openDialpad('maxi');
+      return true;
+    },
+    [joinedCampaignId, location.pathname, navigate, openDialpad],
+  );
+
+  return { decide, open, ring };
 };

@@ -2282,6 +2282,15 @@ def claimed_by(entry, now):
     waited = max(0.0, now - entry.get("first_seen", now))
     tried = tried_names(entry, entry.get("call_timeout", 0), now)
     # MCM_CAMPAIGN_TARGETED_V1: a campaign caller claims only the one agent it would ring.
+    # MCM_INBOUND_CAMPAIGN_STRATEGY_V1: a customer who rang in claims whom the queue's strategy would ring.
+    if is_targeted_queue(queue) and inbound_campaign_known(entry):
+        plan = plan_for(queue, rows, tiers, strategy, waited, tried, now, entry.get("skills") or ())
+        kept, _ = inbound_campaign_keep(plan.get("agents") or [], entry, entry.get("mcm_link") or {}, now)
+        if not kept:
+            return set()
+        if plan.get("rings_together"):
+            return {str(r.get("name") or "") for r in kept}
+        return {str(kept[0].get("name") or "")}
     if is_targeted_queue(queue):
         picked, _ = campaign_pick(queue, rows, tiers, entry, waited, tried, now, entry.get("skills") or ())
         return {str(picked[0].get("name") or "")} if picked else set()
@@ -2851,12 +2860,116 @@ def campaign_pick(queue, rows, tiers, entry, waited, tried, now, caller_skills=(
     return [], "Nobody can take it right now: no free agent without a call of their own."
 
 
+# MCM_INBOUND_CAMPAIGN_STRATEGY_V1 (21 Oct 2026): a customer who rings IN to a
+# campaign (X-CampaignInbound: 1 on their channel, no dialler hold behind them)
+# is offered the way the queue's own ring strategy says - ring-all rings every
+# free agent who joined the campaign at once - instead of one at a time.
+# Leads the dialler placed keep MCM_CAMPAIGN_TARGETED_V1 unchanged.
+# See server/services-104/inbound-campaign-strategy/.
+INBOUND_CAMPAIGN_JOIN_LIST = str(os.environ.get("INBOUND_CAMPAIGN_JOIN_LIST", "1") or "1").strip().lower() not in (
+    "0", "false", "no", "off")
+
+
+def inbound_campaign_caller(call_uuid, entry, link):
+    """True for a customer who rang in to a campaign. The caller's channel
+    variable sip_h_X-CampaignInbound is read once and remembered with the
+    call; a dialler-placed lead is never one."""
+    link = link or {}
+    if link.get("dialler") or str(link.get("target") or "").strip():
+        return False
+    with _calls_lock:
+        known = dict(entry.get("mcm_link") or {})
+    if known.get("inbound_done"):
+        return bool(known.get("inbound"))
+    asked, flag = _switch_var(call_uuid, "sip_h_X-CampaignInbound")
+    inbound = str(flag or "").strip() == "1"
+    attempts = int(known.get("inbound_attempts") or 0) + 1
+    with _calls_lock:
+        stored = entry.get("mcm_link")
+        if not isinstance(stored, dict):
+            stored = {}
+            entry["mcm_link"] = stored
+        stored.update({"inbound": inbound, "inbound_attempts": attempts,
+                       "inbound_done": bool(asked) or attempts >= CAMPAIGN_LINK_ATTEMPTS})
+    return inbound
+
+
+def inbound_campaign_known(entry):
+    """What inbound_campaign_caller() settled for this caller, without asking
+    the switch (the priority check runs for OTHER callers)."""
+    link = (entry or {}).get("mcm_link") or {}
+    return bool(link.get("inbound")) and not link.get("dialler") and not str(link.get("target") or "").strip()
+
+
+def inbound_campaign_keep(agents, entry, link, now):
+    """(kept, left_out): of the people the queue would ring, those a customer
+    ringing in to the campaign may be offered. left_out is a short note."""
+    roster = None
+    campaign = str((link or {}).get("campaign") or "").strip()
+    if INBOUND_CAMPAIGN_JOIN_LIST and campaign:
+        roster = campaign_roster(campaign, now)
+        if roster is None:
+            log("warn", "inbound campaign: join list unreadable; the queue's own Available status decides",
+                campaign=campaign, mark="MCM_INBOUND_CAMPAIGN_STRATEGY_V1")
+    holds = held_agent_names(now)
+    kept_for_others = _others_targets(entry, now)
+    kept = []
+    dropped = {}
+    for row in agents or ():
+        name = str(row.get("name") or "").strip()
+        if not name:
+            continue
+        if holds.get(name):
+            why = "a lead of their own in flight"
+        elif name in kept_for_others:
+            why = "kept for a dialled lead"
+        elif roster is not None and str((row.get("user_detail") or {}).get("user_uuid") or "").strip() not in roster:
+            why = "not joined the campaign"
+        else:
+            kept.append(row)
+            continue
+        dropped.setdefault(why, []).append(name.split("@")[0])
+    note = "; ".join("%s: %s" % (why, ", ".join(names)) for why, names in dropped.items())
+    return kept, note
+
+
+def inbound_campaign_decide(queue, decision, call_uuid, entry, link, waited, now):
+    """Keep the queue's own decision (its strategy) for a customer who rang
+    in, narrowed by the campaign rules that still matter."""
+    kept, note = inbound_campaign_keep(decision.get("agents") or [], entry, link, now)
+    together = bool(decision.get("rings_together"))
+    reason = str(decision.get("reason") or "")
+    if kept and note:
+        if together:
+            reason = "Ringing %d together: %s (left out - %s)." % (
+                len(kept), ", ".join(_who(r.get("name")) for r in kept), note)
+        else:
+            reason = "Ringing %s, one at a time (left out - %s)." % (_who(kept[0].get("name")), note)
+    elif not kept and note:
+        reason = "Nobody can take it right now: %s." % note
+    decision["agents"] = kept
+    decision["rings_together"] = together
+    decision["reason"] = reason
+    if isinstance(decision.get("routing"), dict):
+        decision["routing"]["target"] = ""
+        decision["routing"]["inbound_campaign"] = True
+    log("info", "campaign delivery", queue=str((queue or {}).get("_id") or ""), call_uuid=call_uuid,
+        cid=str((link or {}).get("cid") or ""), target="", dialler=False, inbound=True,
+        campaign=str((link or {}).get("campaign") or ""), rings_together=together, waited=int(waited),
+        offered=",".join(str(r.get("name") or "") for r in kept), reason=reason,
+        mark="MCM_INBOUND_CAMPAIGN_STRATEGY_V1")
+
+
 def campaign_targeted(queue, rows, tiers, decision, call_uuid, entry, query, waited, tried, now, caller_skills=()):
     """Replace the queue's decision for a campaign caller with ONE agent."""
     if not is_targeted_queue(queue):
         return
     try:
         link = campaign_call_link(call_uuid, entry, query)
+        # MCM_INBOUND_CAMPAIGN_STRATEGY_V1: a customer who rang in follows the queue's ring strategy.
+        if inbound_campaign_caller(call_uuid, entry, link):
+            inbound_campaign_decide(queue, decision, call_uuid, entry, link, waited, now)
+            return
         picked, why = campaign_pick(queue, rows, tiers, entry, waited, tried, now, caller_skills)
     except Exception as e:
         log("warn", "campaign delivery failed; ringing one free agent", call_uuid=call_uuid, error=str(e))
