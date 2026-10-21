@@ -101,6 +101,13 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
 }
+/* "Send its calls to this team" under an inbound row's status line: the
+   one-click fix beside a refused Start (lib/campaign-inbound-route.ts). */
+.cx .cx-cl-tbl .cx-cl-fixroute {
+  display: inline-flex;
+  margin-top: 6px;
+  white-space: nowrap;
+}
 .cx .cx-cl-pager {
   display: inline-flex;
   align-items: center;

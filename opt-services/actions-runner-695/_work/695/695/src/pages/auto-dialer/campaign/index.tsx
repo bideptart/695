@@ -1,6 +1,12 @@
 import { campaignWindow } from '@/lib/campaign-window';
 import { isSmartList, refreshSmartListsOf } from '@/lib/smart-list-rules';
-import { numberHolder } from '@/lib/campaign-number-holder';
+import {
+  inboundRouteOf,
+  inboundStartBlock,
+  isInboundCampaign,
+  type InboundRoute,
+} from '@/lib/campaign-inbound-route';
+import { forgetCampaignStartedByMe, rememberCampaignStartedByMe } from '@/lib/campaign-auto-join';
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -29,8 +35,15 @@ import {
   deleteCampaign,
   getCampaignActivtyLogs,
   getCampaignDetail,
-  playPauseCampaign, refreshSmartList } from '@/services/api';
-import { findDidRow, numberRoutedToCampaign, restoreNumberRouting } from './inbound-routing';
+  playPauseCampaign,
+  refreshSmartList,
+} from '@/services/api';
+import {
+  findDidRow,
+  numberRoutedToCampaign,
+  restoreNumberRouting,
+  routeNumberToCampaign,
+} from './inbound-routing';
 import { useCompanyFeatures } from '@/hooks/rbac';
 import { useCampaignAccess } from '@/hooks/use-campaign-access';
 import { useGetGroupList, useGetSite } from '@/hooks/common';
@@ -185,19 +198,24 @@ const healthOf = (
   state: CampaignState,
   board: any,
   days: CampaignWindowDays,
-  numberTakenBy = '',
+  route: InboundRoute | null = null,
 ): Health => {
   const inbound = isInboundRow(row);
   if (state === 'run') {
-    /* Another running campaign holds this one's number: none of its calls
-       can reach this team (src/lib/campaign-number-holder.ts). */
-    if (inbound && numberTakenBy)
+    /* Running is not receiving: calls reach an inbound campaign only while
+       its number sends them to its team - the same check the campaign page
+       makes (src/lib/campaign-inbound-route.ts). Test Inbound 2 read
+       "Receiving calls" here while its page said "Number not routed here". */
+    if (inbound && route?.receives === false)
+      return { text: `Not receiving calls — ${route.short}`, tone: 'warn', title: route.where };
+    if (inbound && route?.receives == null && route?.state === 'unknown')
+      return { text: "Running — couldn't check the number", tone: '', title: route.reason };
+    if (inbound)
       return {
-        text: `Its number sends calls to ${numberTakenBy} — this campaign gets none`,
-        tone: 'warn',
-        title: 'Give this campaign its own number, or pause the other campaign and save this one again.',
+        text: 'Receiving calls',
+        tone: '',
+        title: route?.number ? `Calls to ${route.number} go to this campaign's team.` : undefined,
       };
-    if (inbound) return { text: 'Receiving calls', tone: '' };
     const label = board?.health?.state ? HEALTH_LABEL[board.health.state] : null;
     if (!label) return { text: 'No live report from the dialler yet', tone: '' };
     const tone = label.tone === 'crit' ? 'bad' : label.tone === 'warn' ? 'warn' : '';
@@ -206,8 +224,13 @@ const healthOf = (
       : '';
     /* Why it is not dialling, on the row rather than in a tooltip: a campaign
        could read "Running" for half an hour while calling nobody. */
-    const reason = label.tone !== 'good' && board?.health?.reason ? ` — ${board.health.reason}` : '';
-    return { text: `${label.label}${agents}${reason}`, tone, title: board?.health?.reason || label.label };
+    const reason =
+      label.tone !== 'good' && board?.health?.reason ? ` — ${board.health.reason}` : '';
+    return {
+      text: `${label.label}${agents}${reason}`,
+      tone,
+      title: board?.health?.reason || label.label,
+    };
   }
   if (state === 'pause') {
     const pause = campaignPauseNotice(row);
@@ -223,7 +246,8 @@ const healthOf = (
   if (state === 'draft') return { text: 'Being set up', tone: '' };
   if (inbound) return { text: 'Line off — not taking calls', tone: '' };
   if (days.afterEnd) return { text: 'Past its end date — reschedule to run again', tone: 'warn' };
-  if (days.beforeStart) return { text: `Its dates begin ${days.windowText.split(' to ')[0]}`, tone: '' };
+  if (days.beforeStart)
+    return { text: `Its dates begin ${days.windowText.split(' to ')[0]}`, tone: '' };
   return { text: 'Not started — nothing is dialled until it starts', tone: '' };
 };
 
@@ -246,7 +270,11 @@ type RowProps = {
   onReschedule: (row: any) => void;
   onEdit: (row: any) => void;
   onCopy: (row: any) => void;
-  numberTakenBy?: string;
+  /** Where the inbound campaign's number sends its calls; null for others. */
+  route?: InboundRoute | null;
+  /** Point the number at this team (then confirm Start, when stopped). */
+  onFixRoute?: (row: any) => void;
+  fixingRoute?: boolean;
   onDelete: (row: any) => void;
   onMembers: (members: any[]) => void;
   onCallLogs: (type: string, row: any) => void;
@@ -265,7 +293,9 @@ const CampaignRow = ({
   onReschedule,
   onEdit,
   onCopy,
-  numberTakenBy = '',
+  route = null,
+  onFixRoute,
+  fixingRoute = false,
   onDelete,
   onMembers,
   onCallLogs,
@@ -278,7 +308,7 @@ const CampaignRow = ({
   const state = stateOfRow(row, leadsTotal);
   /* The window belongs to the campaign's own zone, not the reader's. */
   const days = campaignWindowDays(row);
-  const health = healthOf(row, state, board, days, numberTakenBy);
+  const health = healthOf(row, state, board, days, route);
   const members = membersOf(row?.members);
   const modeKnown = Boolean(DIAL_METHOD_LABEL[row?.dialMethod]);
   const mode = dialModeOf(row?.dialMethod);
@@ -290,16 +320,30 @@ const CampaignRow = ({
   /* Start: the role first, then what the campaign itself refuses. A finished
      campaign's prototype sentence pointed at Copy, which is not live, so it
      says what can be done instead. */
-  const runBlock = state === 'done' ? "A finished campaign can't restart. Make a new one to call again." : campaignRunBlock(state);
+  const runBlock =
+    state === 'done'
+      ? "A finished campaign can't restart. Make a new one to call again."
+      : campaignRunBlock(state);
+  /* An inbound campaign whose number does not send calls to it would run
+     and take none (owner, 21 Oct 2026): refused, with the reason. */
+  const routeBlock = route ? inboundStartBlock(route) : '';
   const startReason =
     gates.run ||
     runBlock ||
-    (outOfWindow ? `The campaign window is ${days.windowText}. Edit the dates to start it now.` : '');
+    routeBlock ||
+    (outOfWindow
+      ? `The campaign window is ${days.windowText}. Edit the dates to start it now.`
+      : '');
+  /* The one-click fix sits beside the refusal it answers. */
+  const offerFix = Boolean(
+    route?.canFix && onFixRoute && !gates.run && (running || (!runBlock && routeBlock)),
+  );
   const pauseReason = gates.run;
   const editReason =
     gates.edit || (running && !inbound ? 'Pause the campaign to change its leads or team.' : '');
   const deleteReason =
-    gates.del || (running && !inbound ? "Pause it first — a running campaign can't be deleted." : '');
+    gates.del ||
+    (running && !inbound ? "Pause it first — a running campaign can't be deleted." : '');
   const startLabel = state === 'sched' ? 'Start now' : state === 'pause' ? 'Resume' : 'Start';
 
   const site = siteName || 'No site';
@@ -319,7 +363,9 @@ const CampaignRow = ({
           {days.startDay ? ` · ${days.windowText}` : ' · no dates set'}
         </span>
         {/* On a narrow screen the Mode column folds in here. */}
-        <span className="cx-cl-inmode">{modeKnown ? <ModeChip mode={mode} /> : 'Mode not set'}</span>
+        <span className="cx-cl-inmode">
+          {modeKnown ? <ModeChip mode={mode} /> : 'Mode not set'}
+        </span>
       </td>
       <td className="cx-cl-modecol">
         {modeKnown ? <ModeChip mode={mode} /> : <span className="cx-cl-muted">Not set</span>}
@@ -357,7 +403,9 @@ const CampaignRow = ({
             label={`${fmt(remaining)} of ${fmt(assigned)} left`}
           />
         ) : (
-          <span className="cx-cl-muted">{groupNames ? 'No leads in its list' : 'No contact list'}</span>
+          <span className="cx-cl-muted">
+            {groupNames ? 'No leads in its list' : 'No contact list'}
+          </span>
         )}
       </td>
       <td className="cx-num">
@@ -399,18 +447,51 @@ const CampaignRow = ({
         <span className={`cx-health ${health.tone}`} title={health.title || health.text}>
           {health.text}
         </span>
+        {offerFix ? (
+          /* The row opens the campaign on a click; this button must not. */
+          <span className="cx-cl-fixwrap" onClick={(event) => event.stopPropagation()}>
+            <Btn
+              small
+              className="cx-cl-fixroute"
+              disabled={fixingRoute}
+              title={
+                running
+                  ? `Send calls to ${route?.number} to this campaign's team`
+                  : `Send calls to ${route?.number} to this campaign's team, then start it`
+              }
+              onClick={() => onFixRoute?.(row)}
+            >
+              {fixingRoute ? 'Working…' : 'Send its calls to this team'}
+            </Btn>
+          </span>
+        ) : null}
       </td>
       <td>
         <div className="cx-acts">
           {running ? (
-            <IconAction icon={Pause} label="Pause" reason={pauseReason} onClick={() => onPlayPause(row)} />
+            <IconAction
+              icon={Pause}
+              label="Pause"
+              reason={pauseReason}
+              onClick={() => onPlayPause(row)}
+            />
           ) : (
-            <IconAction icon={Play} label={startLabel} reason={startReason} onClick={() => onPlayPause(row)} />
+            <IconAction
+              icon={Play}
+              label={startLabel}
+              reason={startReason}
+              onClick={() => onPlayPause(row)}
+            />
           )}
           <IconAction icon={Eye} label="Open" reason={gates.open} onClick={() => onOpen(row)} />
           <IconAction icon={Pencil} label="Edit" reason={editReason} onClick={() => onEdit(row)} />
           <IconAction icon={Copy} label="Copy" reason={gates.create} onClick={() => onCopy(row)} />
-          <IconAction icon={Trash2} label="Delete" reason={deleteReason} onClick={() => onDelete(row)} />
+          <IconAction
+            icon={Trash2}
+            label="Delete"
+            reason={deleteReason}
+            onClick={() => onDelete(row)}
+          />
           {/* Kept from the old row: a campaign past its end date can be given
               a new run. Shown only where it applies. */}
           {canReschedule ? (
@@ -464,8 +545,7 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
   const { data: siteRows = [] } = useGetSite();
   const { data: groupRows = [] } = useGetGroupList({ type: 'LEAD', generatedBy: null });
   const siteNameOf = useCallback(
-    (siteId: unknown) =>
-      (siteRows as any[]).find((site: any) => site?.uuid === siteId)?.name || '',
+    (siteId: unknown) => (siteRows as any[]).find((site: any) => site?.uuid === siteId)?.name || '',
     [siteRows],
   );
   const groupNamesOf = useCallback(
@@ -479,7 +559,8 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
             (groupRows as any[]).find((group: any) => String(group?._id) === id)?.groupName || '',
         )
         .filter(Boolean);
-      if (!names.length) return ids.length ? `${ids.length} list${ids.length === 1 ? '' : 's'}` : '';
+      if (!names.length)
+        return ids.length ? `${ids.length} list${ids.length === 1 ? '' : 's'}` : '';
       return names.length > 2 ? `${names[0]} +${names.length - 1} more` : names.join(', ');
     },
     [groupRows],
@@ -511,7 +592,12 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
     queryKey: ['campaignListForKpis'],
     enabled: !access.isAgent,
     queryFn: () =>
-      campaignList({ page: 1, limit: LIST_LIMIT, filters: [], sort: { key: 'createdAt', desc: true } }),
+      campaignList({
+        page: 1,
+        limit: LIST_LIMIT,
+        filters: [],
+        sort: { key: 'createdAt', desc: true },
+      }),
     select: (data: any) => {
       const result = data?.data?.data?.result || {};
       return {
@@ -601,7 +687,8 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
   }, [allCampaigns]);
 
   const kpis = useMemo(() => {
-    const count = (s: CampaignState) => allCampaigns.filter((r) => stateById[String(r?._id)] === s).length;
+    const count = (s: CampaignState) =>
+      allCampaigns.filter((r) => stateById[String(r?._id)] === s).length;
     const totals = allCampaigns.reduce(
       (acc, row) => {
         const o = readOutcomes(row?.campaignAnalytics);
@@ -665,7 +752,8 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
     );
   }, [allCampaigns, search, siteNameOf]);
   const filtered = useMemo(
-    () => (filter === 'all' ? matches : matches.filter((row) => stateById[String(row?._id)] === filter)),
+    () =>
+      filter === 'all' ? matches : matches.filter((row) => stateById[String(row?._id)] === filter),
     [matches, filter, stateById],
   );
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
@@ -682,8 +770,16 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
 
   const { mutate: mutateStatus, isPending: isTogglingStatus } = useMutation({
     mutationFn: (payload: any) => playPauseCampaign(payload),
+    onError: (_error: any, variables: any) => {
+      if (variables?.campaignStatus === 'PROCESSING')
+        forgetCampaignStartedByMe(variables?.campaignId);
+    },
     onSuccess: (data: any, variables: any) => {
-      if (data?.status !== 200) return;
+      if (data?.status !== 200) {
+        if (variables?.campaignStatus === 'PROCESSING')
+          forgetCampaignStartedByMe(variables?.campaignId);
+        return;
+      }
       invalidateCampaigns();
       if (variables?.campaignStatus === 'RESCHEDULED') {
         handleAlert({ text: 'Campaign has been rescheduled successfully', type: 'success' });
@@ -704,7 +800,9 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
           );
         } else {
           handleAlert({
-            text: 'Campaign started. Agents assigned to it can now join and start dialling.',
+            text: isInboundCampaign(startedCampaign)
+              ? 'Campaign started. Its number now rings the agents on its team.'
+              : 'Campaign started. Agents assigned to it can now join and start dialling.',
             type: 'success',
           });
         }
@@ -766,29 +864,111 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
     );
   const applyStatusChange = async (data: any) => {
     const starting = data?.campaignStatus !== 'PROCESSING';
+    /* Starting is a management action: it changes the campaign's state and
+       nothing else. Remembered BEFORE the request so the background joiner
+       (components/running-campaign-outer/campaign-auto-joiner.tsx), which
+       polls the running list, never puts the person who pressed Start onto
+       the campaign, sets them Available or opens the campaign dialer for
+       them (owner, 21 Oct 2026). Pausing withdraws it. */
+    if (starting) rememberCampaignStartedByMe(data?._id);
+    else forgetCampaignStartedByMe(data?._id);
     if (starting) await refreshSmartGroupsOf(data);
     mutateStatus({
       campaignId: data?._id,
       campaignStatus: starting ? 'PROCESSING' : 'PAUSE',
     });
   };
-  /* Inbound campaigns whose number another running campaign now holds. */
-  const { data: inventoryNumbers = [] } = useQuery({
+  /* Where each inbound campaign's number sends its calls: the number's own
+     rule in the inventory, read the way the campaign page reads it
+     (src/lib/campaign-inbound-route.ts). */
+  const INVENTORY_LIMIT = 1000;
+  const {
+    data: inventoryNumbers = [],
+    isSuccess: inventoryRead,
+    isError: inventoryFailed,
+  } = useQuery({
     queryKey: ['allNumbersListInInventory'],
-    queryFn: () => allNumbersList({ page: 1, limit: 1000 }),
+    queryFn: () => allNumbersList({ page: 1, limit: INVENTORY_LIMIT }),
     select: (data: any) => data?.data?.data?.result?.rows || [],
     staleTime: 60 * 1000,
   });
-  const numberTakenByOf = (row: any): string => {
-    if (!isInboundRow(row)) return '';
-    const number = row?.settings?.inbound?.did_number || (Array.isArray(row?.callerId) ? row.callerId[0] : '');
-    const holder = numberHolder(findDidRow(inventoryNumbers as any[], number), allCampaigns as any[], {
-      campaignId: String(row?._id || ''),
+  /* What a fix just did, until the inventory read catches up. */
+  const [routedNow, setRoutedNow] = useState<Record<string, boolean>>({});
+  const routeOf = (row: any): InboundRoute | null => {
+    if (!isInboundRow(row)) return null;
+    const id = String(row?._id || '');
+    return inboundRouteOf({
+      campaign: row,
+      inventory: inventoryNumbers as any[],
+      inventoryKnown: inventoryRead && !inventoryFailed,
+      inventoryComplete: (inventoryNumbers as any[]).length < INVENTORY_LIMIT,
+      campaigns: allCampaigns as any[],
+      routedOverride: id in routedNow ? routedNow[id] : null,
     });
-    return holder?.running ? holder.name : '';
   };
+  /* "Send its calls to this team", then Start (the confirmation panel) when
+     the campaign is not running. The queue id is read from the campaign's
+     record when the list row does not carry it. */
+  const [fixingRouteId, setFixingRouteId] = useState('');
+  const fixRouteThenStart = async (row: any) => {
+    const id = String(row?._id || '');
+    const route = routeOf(row);
+    if (!id || !route?.didRow || fixingRouteId) return;
+    setFixingRouteId(id);
+    try {
+      let target = row;
+      if (!row?.queue_uuid) {
+        target = (await getCampaignDetail({ campaignId: id }))?.data?.data?.result || row;
+      }
+      await routeNumberToCampaign(route.didRow, target || {});
+      setRoutedNow((prev) => ({ ...prev, [id]: true }));
+      handleAlert({
+        text: `Calls to ${route.number} now go to ${nameOf(row?.name) || 'this campaign'}'s team.`,
+        type: 'success',
+      });
+      queryClient.invalidateQueries({ queryKey: ['allNumbersListInInventory'] });
+      if (row?.campaignStatus !== 'PROCESSING') setStartConfirm(row);
+    } catch (error: any) {
+      handleAlert({
+        text:
+          error?.response?.data?.error?.message ||
+          error?.message ||
+          'Could not change the number routing',
+        type: 'error',
+      });
+    } finally {
+      setFixingRouteId('');
+    }
+  };
+  useEffect(() => {
+    /* Forget a fix once the inventory says the same. */
+    setRoutedNow((prev) => {
+      const keys = Object.keys(prev);
+      if (!keys.length) return prev;
+      const next = { ...prev };
+      keys.forEach((id) => {
+        const row = allCampaigns.find((c: any) => String(c?._id) === id);
+        const didRow = row
+          ? findDidRow(
+              inventoryNumbers as any[],
+              row?.settings?.inbound?.did_number || (row?.callerId || [])[0],
+            )
+          : null;
+        if (didRow && row?.queue_uuid && numberRoutedToCampaign(didRow, row) === prev[id])
+          delete next[id];
+      });
+      return Object.keys(next).length === keys.length ? prev : next;
+    });
+  }, [inventoryNumbers, allCampaigns]);
   const onPlayPause = (data: any) => {
     if (data?.campaignStatus === 'PROCESSING') return applyStatusChange(data);
+    /* The row's button is already disabled with the reason; this is the
+       guard for any other way in. */
+    const block = (() => {
+      const route = routeOf(data);
+      return route ? inboundStartBlock(route) : '';
+    })();
+    if (block) return handleAlert({ text: block, type: 'warning' });
     return setStartConfirm(data);
   };
   const onReschedule = (data: any) =>
@@ -828,6 +1008,12 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
     );
   }
 
+  /* Need attention also counts a running inbound campaign whose number
+     sends its calls somewhere else: it reads Running and takes none. */
+  const notReceiving = allCampaigns.filter(
+    (row) => stateById[String(row?._id)] === 'run' && routeOf(row)?.receives === false,
+  ).length;
+  const attention = kpis.attention + notReceiving;
   const KPIS: KpiItem[] = [
     {
       label: 'Running now',
@@ -837,9 +1023,11 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
     },
     {
       label: 'Need attention',
-      value: kpis.attention,
-      tone: kpis.attention ? 'warn' : undefined,
-      sub: 'waiting for agents or not ready',
+      value: attention,
+      tone: attention ? 'warn' : undefined,
+      sub: notReceiving
+        ? 'waiting for agents, not ready, or not receiving calls'
+        : 'waiting for agents or not ready',
     },
     kpis.boards
       ? {
@@ -912,7 +1100,8 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
         foot={
           <>
             <span>
-              {filtered.length} of {allCampaigns.length} campaign{allCampaigns.length === 1 ? '' : 's'} · updates live
+              {filtered.length} of {allCampaigns.length} campaign
+              {allCampaigns.length === 1 ? '' : 's'} · updates live
               {truncated ? ` · the newest ${LIST_LIMIT} are listed` : ''}
             </span>
             <span className="grow" />
@@ -977,7 +1166,9 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
                   siteName={siteNameOf(row?.siteId)}
                   groupNames={groupNamesOf(row?.groupId)}
                   board={liveBoardFor(row?._id)}
-                  numberTakenBy={numberTakenByOf(row)}
+                  route={routeOf(row)}
+                  onFixRoute={fixRouteThenStart}
+                  fixingRoute={fixingRouteId === String(row?._id || '')}
                   gates={gates}
                   onOpen={openMonitor}
                   onPlayPause={onPlayPause}
@@ -987,11 +1178,17 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
                     setDrawerState({
                       selectedCampaign: null,
                       isModalOpen: true,
-                      copyFrom: { kind: 'campaign', id: String(data?._id || ''), name: String(data?.name || '') },
+                      copyFrom: {
+                        kind: 'campaign',
+                        id: String(data?._id || ''),
+                        name: String(data?.name || ''),
+                      },
                     })
                   }
                   onDelete={setDeleteTarget}
-                  onMembers={(members) => setModalState({ open: true, type: 'People on this campaign', data: members })}
+                  onMembers={(members) =>
+                    setModalState({ open: true, type: 'People on this campaign', data: members })
+                  }
                   onCallLogs={handleNavigateToCallLogs}
                 />
               ))}
@@ -1040,7 +1237,10 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
             <div className="h-full">
               <div className="h-full sm:min-w-[640px] md:min-w-0">
                 <AddEditCampaign
-                  key={drawerState?.selectedCampaign?._id || `new-${drawerState?.copyFrom?.kind || ''}-${drawerState?.copyFrom?.id || 'blank'}`}
+                  key={
+                    drawerState?.selectedCampaign?._id ||
+                    `new-${drawerState?.copyFrom?.kind || ''}-${drawerState?.copyFrom?.id || 'blank'}`
+                  }
                   copyFrom={drawerState?.selectedCampaign ? null : drawerState?.copyFrom || null}
                   onStartFrom={(source: CampaignStartFrom | null) =>
                     setDrawerState({ selectedCampaign: null, isModalOpen: true, copyFrom: source })
@@ -1102,8 +1302,14 @@ const Campaign = ({ embedded = false }: { embedded?: boolean }) => {
           loading={isTogglingStatus}
           onCancel={() => setStartConfirm(null)}
           onConfirm={() => {
-            applyStatusChange(startConfirm);
+            const route = routeOf(startConfirm);
+            const block = route ? inboundStartBlock(route) : '';
             setStartConfirm(null);
+            if (block) {
+              handleAlert({ text: block, type: 'warning' });
+              return;
+            }
+            applyStatusChange(startConfirm);
           }}
         />
       ) : null}

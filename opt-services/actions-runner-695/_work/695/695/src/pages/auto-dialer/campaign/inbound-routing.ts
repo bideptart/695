@@ -1,4 +1,5 @@
 import { callForwarding } from '@/services/api';
+import { findDidRowFor, ruleSendsToQueue } from '@/lib/campaign-inbound-route';
 
 /**
  * Pointing a company number at a campaign's team, and putting it back.
@@ -66,15 +67,9 @@ export const restoreNumberRouting = (didRow: any, previous: BusinessHoursRule) =
   return writeBusinessHours(didRow, previous && Object.keys(previous).length ? previous : null);
 };
 
-/** Is this number currently pointed at this campaign's queue? */
-export const numberRoutedToCampaign = (didRow: any, campaign: { queue_uuid?: string | null }) => {
-  const rule = currentBusinessHoursRule(didRow);
-  return Boolean(
-    rule && rule.type === 'QUEUE' && campaign?.queue_uuid && String(rule.value) === String(campaign.queue_uuid),
-  );
-};
+/** Is this number currently pointed at this campaign's queue? The one rule
+    every screen uses lives in src/lib/campaign-inbound-route.ts. */
+export const numberRoutedToCampaign = (didRow: any, campaign: { queue_uuid?: string | null }) =>
+  ruleSendsToQueue(didRow, campaign?.queue_uuid);
 
-export const findDidRow = (inventory: any[], number: string) => {
-  const digits = String(number || '').replace(/\D/g, '');
-  return (inventory || []).find((row: any) => String(row?.did_number || '').replace(/\D/g, '') === digits);
-};
+export const findDidRow = (inventory: any[], number: string) => findDidRowFor(inventory, number) || undefined;

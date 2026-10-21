@@ -2,6 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CAMPAIGN_LEFT_STORAGE_KEY,
+  CAMPAIGN_STARTED_STORAGE_KEY,
+  clearCampaignStartedMarks,
+  forgetCampaignStartedByMe,
+  rememberCampaignStartedByMe,
+  wasCampaignStartedByMe,
   CAMPAIGN_TABS_STORAGE_KEY,
   RUN_STATE_LABEL,
   TAB_STALE_MS,
@@ -453,4 +458,38 @@ test('running Inbound campaigns the person is on are added from the company list
   ];
   assert.deepEqual(runningInboundForMember(rows, me).map((r: any) => r._id), ['a']);
   assert.deepEqual(runningInboundForMember(rows, ''), []);
+});
+
+test('pressing Start on the Campaigns pages never joins the person who pressed it (21 Oct)', () => {
+  /* An Inbound campaign the administrator is on, everything else ready. */
+  const inbound = campaign({ dialMethod: 'INBOUND' });
+  const started = autoJoinDecision(ready({ campaign: inbound, startedByMe: true }));
+  assert.equal(started.join, false);
+  assert.equal(started.block, 'started_by_me');
+  assert.match(started.why, /Press Join/);
+  /* Preview too: no campaign joins the person because they started it. */
+  assert.equal(autoJoinDecision(ready({ startedByMe: true })).block, 'started_by_me');
+  /* Without the mark the normal rules are unchanged. */
+  assert.equal(autoJoinDecision(ready({ campaign: inbound })).join, true);
+  assert.equal(autoJoinDecision(ready({ campaign: inbound, startedByMe: false })).join, true);
+  /* Somebody already joined by hand stays joined. */
+  assert.equal(autoJoinDecision(ready({ startedByMe: true, joinedCampaignId: 'c1' })).block, 'already_joined');
+});
+
+test('the "started by me" mark: remembered, forgotten by Join or Pause, cleared on duty, and it expires', () => {
+  const store = memoryStore();
+  const t0 = 1_000_000_000_000;
+  assert.equal(wasCampaignStartedByMe('c1', t0, store), false);
+  rememberCampaignStartedByMe('c1', t0, store);
+  rememberCampaignStartedByMe('c2', t0, store);
+  assert.ok(store.bag[CAMPAIGN_STARTED_STORAGE_KEY]);
+  assert.equal(wasCampaignStartedByMe('c1', t0 + 1000, store), true);
+  forgetCampaignStartedByMe('c1', store);
+  assert.equal(wasCampaignStartedByMe('c1', t0 + 1000, store), false);
+  assert.equal(wasCampaignStartedByMe('c2', t0 + 1000, store), true);
+  /* A shift later it means nothing. */
+  assert.equal(wasCampaignStartedByMe('c2', t0 + 13 * 60 * 60 * 1000, store), false);
+  clearCampaignStartedMarks(store);
+  assert.equal(wasCampaignStartedByMe('c2', t0 + 1000, store), false);
+  assert.equal(wasCampaignStartedByMe('', t0, store), false);
 });

@@ -13,6 +13,9 @@ import {
   autoJoinDecision,
   checkHeldRingRecord,
   clearCampaignLeftMarks,
+  clearCampaignStartedMarks,
+  forgetCampaignStartedByMe,
+  wasCampaignStartedByMe,
   dropRingTab,
   electRingOwner,
   forgetCampaignLeft,
@@ -1174,6 +1177,7 @@ const MyCampaignListStandalone = () => {
 
     setCampaignActionPendingId(_id);
     forgetCampaignLeft(_id);
+    forgetCampaignStartedByMe(_id);
     setAutoJoinedCampaignId(null);
     try {
       if (isServerDialed(campaign?.dialMethod)) {
@@ -1269,6 +1273,7 @@ const MyCampaignListStandalone = () => {
     /* Pressing Join withdraws an earlier Leave, and the campaign is theirs by
        hand from here on - the card stops saying it joined them. */
     forgetCampaignLeft(campaign?._id);
+    forgetCampaignStartedByMe(campaign?._id);
     autoJoinAttemptedRef.current.delete(String(campaign?._id || ''));
     setAutoJoinedCampaignId(null);
 
@@ -1537,6 +1542,7 @@ const MyCampaignListStandalone = () => {
         hasSipContact: Boolean(sipContact),
         microphoneGranted,
         leftByHand: hasCampaignLeft(campaign?._id),
+        startedByMe: wasCampaignStartedByMe(campaign?._id),
         ownsRing,
       }),
     );
@@ -1577,6 +1583,7 @@ const MyCampaignListStandalone = () => {
 
     if (duty === 'on_duty') {
       clearCampaignLeftMarks();
+      clearCampaignStartedMarks();
       autoJoinAttemptedRef.current.clear();
       setRingRecordVersion((version) => version + 1);
       return;
