@@ -26,7 +26,8 @@ import { attributeCampaignCall, attributionNote, saysCampaign } from '@/lib/camp
 import { inboundCampaignCallOf } from '@/lib/inbound-campaign-call';
 import { holdsRingingPopup } from '@/lib/inbound-lead-screen';
 import { campaignLeadOfSession, isCampaignCallSession } from '@/components/dialpad/campaign-lead-identity';
-import { campaignLegNotMine } from '@/lib/campaign-lead-owner';
+import { endedLegPlan } from '@/lib/campaign-lead-owner';
+import { INBOUND_OFFER_ENDED_EVENT, type InboundOfferEndedDetail, type OfferEnd } from '@/lib/inbound-offer-log';
 import { getEnv, handleAlert, makeAISocketConnection, SESSION_NAME } from '@/lib/utils';
 import {
   SESSION_ENDED_EVENT,
@@ -194,6 +195,14 @@ const readReasonHeader = (message: any): { code?: number; text?: string; protoco
   }
 };
 
+/* How a campaign offer that rang here ended, for the campaign screen's
+   notice and Missed figure (src/hooks/use-inbound-offer-log.ts). */
+const announceOfferEnded = (sessionId: string, kind: OfferEnd) => {
+  if (typeof window === 'undefined') return;
+  const detail: InboundOfferEndedDetail = { sessionId, kind };
+  window.dispatchEvent(new CustomEvent(INBOUND_OFFER_ENDED_EVENT, { detail }));
+};
+
 export type DialpadSession = {
   id: string;
   direction: SessionDirection;
@@ -253,6 +262,10 @@ export type DialpadSession = {
   remoteNumber: string;
   startedAt: number;
   connectedAt?: number;
+  /* When the switch acknowledged this browser's answer (JsSIP `confirmed`,
+     the ACK). On a call that rang here `connectedAt` is set when the 200 OK
+     is SENT, so only this says the agent was really put through. */
+  confirmedAt?: number;
   endedAt?: number;
   cause?: string;
   /* The SIP response that actually ended the call, kept because JsSIP's `cause`
@@ -971,6 +984,9 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
   const peerConnectionCleanupRef = useRef<Record<string, () => void>>({});
   const speakerStateRef = useRef<Record<string, boolean>>({});
   const answeredSessionIdsRef = useRef<Set<string>>(new Set());
+  /* Legs the switch acknowledged (JsSIP `confirmed`), by id: read when a leg
+     ends, where the sessions state may not have caught up yet. */
+  const confirmedAtRef = useRef<Record<string, number>>({});
   const incomingRingtoneRef = useRef<HTMLAudioElement | null>(null);
   const selectedAudioInputRef = useRef(readWebRtcAudioDevicePreferences().inputId);
   const incomingRingingSessionIdsRef = useRef<Set<string>>(new Set());
@@ -2253,10 +2269,12 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
       });
       session.on('confirmed', () => {
         answeredSessionIdsRef.current.add(sessionId);
+        confirmedAtRef.current[sessionId] = confirmedAtRef.current[sessionId] || Date.now();
         stopIncomingRingtone(sessionId);
         patchSession(sessionId, {
           status: 'confirmed',
           hasAnswered: true,
+          confirmedAt: confirmedAtRef.current[sessionId],
           connectedAt: sessionsStateRef.current[sessionId]?.connectedAt || Date.now(),
         });
       });
@@ -2278,39 +2296,39 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
         const sessionState = sessionsStateRef.current[sessionId];
         const shouldSwitchToMaxiOnSessionEnd =
           wasActiveSession && isCampaignOrQueueSession(sessionState);
-        const shouldClearUnansweredIncomingSession =
-          sessionDirection === 'incoming' &&
-          !sessionState?.hasAnswered &&
-          !answeredSessionIdsRef.current.has(sessionId);
         /* A campaign leg this agent was never put through on - the switch
            cancelled it because another phone won ("Call completed
            elsewhere"), or never accepted the answer this browser started by
            itself - leaves quietly: no wrap-up for a call they never had
            (15 Oct 2026, Progressive: 8706 was handed a wrap-up for the lead
            1000 was talking to). Back to "Ready for the next call". */
-        const notMineReason =
-          sessionDirection === 'incoming' && isCampaignCallSession(sessionState)
-            ? campaignLegNotMine({
-                status: 'ended',
-                direction: sessionDirection,
-                cause: event?.cause,
-                sipStatusCode: event?.message?.status_code,
-                sipReasonHeaderText: readReasonHeader(event?.message).text,
-                sipReasonPhrase: event?.message?.reason_phrase,
-                q850Cause: readReasonHeader(event?.message).code,
-                q850Protocol: readReasonHeader(event?.message).protocol,
-                connectedAt: sessionState?.connectedAt,
-              })
-            : '';
-        const neverPutThrough = !shouldClearUnansweredIncomingSession && Boolean(notMineReason);
-
+        const endPlan = endedLegPlan({
+          facts: {
+            status: 'ended',
+            direction: sessionDirection,
+            cause: event?.cause,
+            sipStatusCode: event?.message?.status_code,
+            sipReasonHeaderText: readReasonHeader(event?.message).text,
+            sipReasonPhrase: event?.message?.reason_phrase,
+            q850Cause: readReasonHeader(event?.message).code,
+            q850Protocol: readReasonHeader(event?.message).protocol,
+            connectedAt: sessionState?.connectedAt,
+            /* Put through = the switch acknowledged the answer (21 Oct 2026:
+               an answer that crossed the ring-all CANCEL got a wrap-up). */
+            confirmedAt: confirmedAtRef.current[sessionId] ?? null,
+          },
+          isCampaignCall: isCampaignCallSession(sessionState),
+          answeredHere: Boolean(sessionState?.hasAnswered) || answeredSessionIdsRef.current.has(sessionId),
+        });
         stopIncomingRingtone(sessionId);
-        if (shouldClearUnansweredIncomingSession || neverPutThrough) {
+        if (endPlan.clear) {
+          /* Tell the campaign screen how the offer ended - a colleague took
+             it, the caller hung up, or it rang out - so it says so and
+             counts only a real miss (inbound-offer-log). */
+          if (endPlan.offerEnd) announceOfferEnded(sessionId, endPlan.offerEnd);
+          delete confirmedAtRef.current[sessionId];
           /* Another phone answering it is not a missed call either. */
-          clearUnansweredIncomingSession(
-            wasActiveSession,
-            !neverPutThrough && notMineReason !== 'answered elsewhere',
-          );
+          clearUnansweredIncomingSession(wasActiveSession, endPlan.countAsMissed);
           return;
         }
 
@@ -2334,6 +2352,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
         delete speakerStateRef.current[sessionId];
         clearSpeakFirstTransferBySession(sessionId);
         answeredSessionIdsRef.current.delete(sessionId);
+        delete confirmedAtRef.current[sessionId];
 
         if (!wasActiveSession) return;
 
@@ -2362,20 +2381,25 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
            itself - leaves quietly: no wrap-up for a call they never had
            (15 Oct 2026, Progressive: 8706 was handed a wrap-up for the lead
            1000 was talking to). Back to "Ready for the next call". */
-        const notMineReason =
-          sessionDirection === 'incoming' && isCampaignCallSession(sessionState)
-            ? campaignLegNotMine({
-                status: 'ended',
-                direction: sessionDirection,
-                cause: event?.cause,
-                sipStatusCode: event?.message?.status_code,
-                sipReasonHeaderText: readReasonHeader(event?.message).text,
-                sipReasonPhrase: event?.message?.reason_phrase,
-                q850Cause: readReasonHeader(event?.message).code,
-                q850Protocol: readReasonHeader(event?.message).protocol,
-                connectedAt: sessionState?.connectedAt,
-              })
-            : '';
+        const endPlan = endedLegPlan({
+          facts: {
+            status: 'failed',
+            direction: sessionDirection,
+            cause: event?.cause,
+            sipStatusCode: event?.message?.status_code,
+            sipReasonHeaderText: readReasonHeader(event?.message).text,
+            sipReasonPhrase: event?.message?.reason_phrase,
+            q850Cause: readReasonHeader(event?.message).code,
+            q850Protocol: readReasonHeader(event?.message).protocol,
+            connectedAt: sessionState?.connectedAt,
+            /* Put through = the switch acknowledged the answer (21 Oct 2026:
+               an answer that crossed the ring-all CANCEL got a wrap-up). */
+            confirmedAt: confirmedAtRef.current[sessionId] ?? null,
+          },
+          isCampaignCall: isCampaignCallSession(sessionState),
+          answeredHere: Boolean(sessionState?.hasAnswered) || answeredSessionIdsRef.current.has(sessionId),
+        });
+        const notMineReason = endPlan.notMineReason;
         /* The switch cancelled this leg because another phone won (or the
            customer left first): the leg is already gone, and the channels
            this session knows of are the CUSTOMER's - asking the server to
@@ -2391,19 +2415,15 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
         }
         const shouldSwitchToMaxiOnSessionEnd =
           wasActiveSession && isCampaignOrQueueSession(sessionState);
-        const shouldClearUnansweredIncomingSession =
-          sessionDirection === 'incoming' &&
-          !sessionState?.hasAnswered &&
-          !answeredSessionIdsRef.current.has(sessionId);
-        const neverPutThrough = !shouldClearUnansweredIncomingSession && Boolean(notMineReason);
-
         stopIncomingRingtone(sessionId);
-        if (shouldClearUnansweredIncomingSession || neverPutThrough) {
+        if (endPlan.clear) {
+          /* Tell the campaign screen how the offer ended - a colleague took
+             it, the caller hung up, or it rang out - so it says so and
+             counts only a real miss (inbound-offer-log). */
+          if (endPlan.offerEnd) announceOfferEnded(sessionId, endPlan.offerEnd);
+          delete confirmedAtRef.current[sessionId];
           /* Another phone answering it is not a missed call either. */
-          clearUnansweredIncomingSession(
-            wasActiveSession,
-            !neverPutThrough && notMineReason !== 'answered elsewhere',
-          );
+          clearUnansweredIncomingSession(wasActiveSession, endPlan.countAsMissed);
           return;
         }
 
@@ -2427,6 +2447,7 @@ export const DialpadProvider = ({ children }: { children: ReactNode }) => {
         delete speakerStateRef.current[sessionId];
         clearSpeakFirstTransferBySession(sessionId);
         answeredSessionIdsRef.current.delete(sessionId);
+        delete confirmedAtRef.current[sessionId];
 
         if (!wasActiveSession) return;
 

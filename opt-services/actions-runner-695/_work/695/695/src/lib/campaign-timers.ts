@@ -286,6 +286,13 @@ export interface AutoAnswerPlanInput {
   autoAnswering?: unknown;
   /** How long this leg has already been ringing, in ms. */
   ringingForMs?: number;
+  /** A customer calling INTO a campaign (X-CampaignInbound). Never answered
+   *  by itself, whatever the header or the campaign's auto_answering say:
+   *  that switch is Progressive / Predictive's, and it is saved ON for
+   *  Inbound campaigns too (21 Oct 2026). The ringing offer is the only
+   *  place an inbound caller could be accepted unprompted, and only with a
+   *  setting of its own (offerAutoAcceptSeconds). */
+  inboundCampaignCall?: boolean;
 }
 
 export interface AutoAnswerPlan {
@@ -305,6 +312,7 @@ export const autoAnswerPlan = (input: AutoAnswerPlanInput): AutoAnswerPlan => {
     ? autoAnswerWindowMs({ timeout: headerSeconds })
     : autoAnswerWindowMs(input.autoAnswering);
   const off: AutoAnswerPlan = { enabled: false, delayMs: 0, windowMs, source: 'none' };
+  if (input.inboundCampaignCall) return off;
 
   /* The switch's own answer wins over the stored campaign in both directions:
      it is per-leg and it is current, and an explicit "no" on the INVITE is a

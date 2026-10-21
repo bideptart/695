@@ -286,3 +286,19 @@ test('the window is clamped on the call path, never refused', () => {
   assert.equal(autoAnswerPlan({ fromHeader: true, windowSecondsFromHeader: 1 }).windowMs, 2000);
   assert.equal(autoAnswerPlan({ fromHeader: true, windowSecondsFromHeader: 900 }).windowMs, 30000);
 });
+
+test('an inbound campaign caller is never answered by itself (21 Oct 2026)', () => {
+  /* Header and campaign both say yes - the campaign's switch is the
+     Progressive/Predictive one, saved ON for Inbound campaigns too. */
+  const plan = autoAnswerPlan({
+    fromHeader: true,
+    autoAnswering: { enabled: true, timeout: 2 },
+    ringingForMs: 0,
+    inboundCampaignCall: true,
+  });
+  assert.equal(plan.enabled, false);
+  assert.equal(autoAnswerPlan({ fromHeader: null, autoAnswering: { enable: true, timeout: 2 }, inboundCampaignCall: true }).enabled, false);
+  /* Progressive / Predictive legs: unchanged. */
+  assert.equal(autoAnswerPlan({ fromHeader: true, autoAnswering: { enabled: true, timeout: 2 }, ringingForMs: 0 }).enabled, true);
+  assert.equal(autoAnswerPlan({ fromHeader: null, autoAnswering: { enable: true, timeout: 2 }, inboundCampaignCall: false }).enabled, true);
+});

@@ -96,14 +96,24 @@ test('who the caller is, in words', () => {
   assert.equal(callerKind(inboundCampaignCallOf({}), 'x'), '');
 });
 
-test('the offer accepts itself only when the campaign says so', () => {
-  assert.equal(offerAutoAcceptSeconds({ enable: true, timeout: 2 }), 2);
-  assert.equal(offerAutoAcceptSeconds({ enabled: 'true', timeout: 12 }), 12);
-  assert.equal(offerAutoAcceptSeconds({ enable: true }), 8);
-  assert.equal(offerAutoAcceptSeconds({ enable: true, timeout: 600 }), 30);
-  assert.equal(offerAutoAcceptSeconds({ enable: false, timeout: 5 }), null);
+test('an inbound offer never accepts itself on the outbound Automatic answer switch', () => {
+  /* What "Test Inbound 2" carried on 21 Oct 2026: every new campaign is saved
+     with auto_answering ON (2 s), and the Inbound wizard never shows it. */
+  assert.equal(offerAutoAcceptSeconds({ auto_answering: { enable: true, timeout: 2 } }), null);
+  assert.equal(offerAutoAcceptSeconds({ auto_answering: { enabled: true, timeout: 12 } }), null);
   assert.equal(offerAutoAcceptSeconds(null), null);
   assert.equal(offerAutoAcceptSeconds('yes'), null);
+  assert.equal(offerAutoAcceptSeconds({}), null);
+});
+
+test('only an explicit inbound auto-accept an admin turned on starts the countdown', () => {
+  assert.equal(offerAutoAcceptSeconds({ inbound_auto_accept: { enabled: true, seconds: 12 } }), 12);
+  assert.equal(offerAutoAcceptSeconds({ inbound_auto_accept: { enabled: true } }), 8);
+  assert.equal(offerAutoAcceptSeconds({ inbound_auto_accept: { enabled: true, seconds: 600 } }), 30);
+  /* Anything short of a real yes is no. */
+  assert.equal(offerAutoAcceptSeconds({ inbound_auto_accept: { enabled: 'true', seconds: 5 } }), null);
+  assert.equal(offerAutoAcceptSeconds({ inbound_auto_accept: { enabled: false, seconds: 5 } }), null);
+  assert.equal(offerAutoAcceptSeconds({ inbound_auto_accept: { enable: true, seconds: 5 } }), null);
 });
 
 test('the left column figures come from the board, on the board clock', () => {
