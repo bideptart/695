@@ -17,11 +17,20 @@ export type TranslateLanguage = { code: string; name: string; native: string };
 
 export type TranslateState = 'off' | 'connecting' | 'on' | 'paused';
 
+export type TranslatePlan = {
+  entitled: boolean;
+  included_minutes: number;
+  included_left: number;
+  rate_per_minute: number;
+};
+
 export type TranslateStatus = {
   state: TranslateState;
   in_call: boolean;
   lang_a?: string | null;
   lang_b?: string | null;
+  /* the company's add-on: null when the service does not meter (billing off) */
+  plan?: TranslatePlan | null;
 };
 
 export class TranslateError extends Error {

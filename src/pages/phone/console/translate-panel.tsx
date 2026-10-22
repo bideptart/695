@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Ic } from './icons';
 import {
   loadLanguagePrefs,
@@ -49,6 +50,8 @@ const TranslatePanel = ({
   onClose: () => void;
 }) => {
   const { status, languages, busy, error, available } = translation;
+  const plan = status?.plan ?? null;
+  const needsAddOn = Boolean(plan && !plan.entitled);
   const state = status?.state ?? 'off';
   const live = state === 'on' || state === 'paused' || state === 'connecting';
 
@@ -137,13 +140,25 @@ const TranslatePanel = ({
         </p>
       )}
 
+      {needsAddOn ? (
+        <p className="xl-warn">
+          Live call translation is an add-on. A company admin can add it in{' '}
+          <Link to="/admin-settings/billing/add-ons">Billing › Add-ons</Link>.
+        </p>
+      ) : plan ? (
+        <p className="xl-meta">
+          {plan.included_left > 0
+            ? `${plan.included_left} of ${plan.included_minutes} included minutes left this month.`
+            : `Included minutes used — $${plan.rate_per_minute.toFixed(2)} per started minute from the account balance.`}
+        </p>
+      ) : null}
       {same ? <p className="xl-warn">Pick two different languages to translate between.</p> : null}
       {!available ? <p className="xl-error">Translation service is not reachable right now.</p> : null}
       {error ? <p className="xl-error" role="alert">{error}</p> : null}
 
       <div className="xl-actions">
         {!live ? (
-          <button type="button" className="btn primary" disabled={Boolean(busy) || same || !available} onClick={start}>
+          <button type="button" className="btn primary" disabled={Boolean(busy) || same || !available || needsAddOn} onClick={start}>
             {busy === 'start' ? 'Starting…' : 'Start translation'}
           </button>
         ) : (

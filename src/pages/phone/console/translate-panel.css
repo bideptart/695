@@ -24,6 +24,8 @@
 .mcm-console .xl-swap { margin-bottom: 4px; }
 .mcm-console .xl-note, .mcm-console .xl-warn, .mcm-console .xl-error, .mcm-console .xl-privacy { margin: 0; font-size: 12px; line-height: 1.45; }
 .mcm-console .xl-note { color: var(--ink-2); }
+.mcm-console .xl-meta { margin: 0; font-size: 11.5px; color: var(--ink-3); }
+.mcm-console .xl-warn a { color: inherit; font-weight: 600; text-decoration: underline; }
 .mcm-console .xl-warn { color: var(--warn, #92400e); }
 .mcm-console .xl-error { color: var(--pc-red, #b91c1c); }
 .mcm-console .xl-privacy { display: flex; align-items: center; gap: 5px; color: var(--ink-4, var(--ink-3)); font-size: 11px; }
