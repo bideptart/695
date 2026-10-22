@@ -1,0 +1,36 @@
+/* Live translation card (translate-panel.tsx). Uses the console's tokens so it
+   matches the conference / script cards and both themes. */
+.mcm-console .xl-panel { display: flex; flex-direction: column; gap: 10px; }
+.mcm-console .xl-head { display: flex; align-items: center; gap: 8px; }
+.mcm-console .xl-pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+  border: 1px solid var(--pc-edge, var(--line)); color: var(--ink-3); background: var(--surface-2);
+}
+.mcm-console .xl-pill-on { color: var(--pc-green-ink, #166534); background: var(--pc-green-wash, #dcfce7); border-color: transparent; }
+.mcm-console .xl-pill-connecting { color: var(--accent-ink); background: var(--accent-wash); border-color: transparent; }
+.mcm-console .xl-pill-paused { color: var(--warn, #92400e); background: var(--warn-wash, #fef3c7); border-color: transparent; }
+.mcm-console .xl-spinner {
+  width: 9px; height: 9px; border-radius: 50%;
+  border: 2px solid currentColor; border-right-color: transparent;
+  animation: xl-spin 0.8s linear infinite;
+}
+@keyframes xl-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .mcm-console .xl-spinner { animation: none; } }
+.mcm-console .xl-pair { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: 8px; }
+.mcm-console .xl-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.mcm-console .xl-field-label { font-size: 11px; font-weight: 600; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mcm-console .xl-field select { width: 100%; min-width: 0; }
+.mcm-console .xl-swap { margin-bottom: 4px; }
+.mcm-console .xl-note, .mcm-console .xl-warn, .mcm-console .xl-error, .mcm-console .xl-privacy { margin: 0; font-size: 12px; line-height: 1.45; }
+.mcm-console .xl-note { color: var(--ink-2); }
+.mcm-console .xl-meta { margin: 0; font-size: 11.5px; color: var(--ink-3); }
+.mcm-console .xl-warn a { color: inherit; font-weight: 600; text-decoration: underline; }
+.mcm-console .xl-warn { color: var(--warn, #92400e); }
+.mcm-console .xl-error { color: var(--pc-red, #b91c1c); }
+.mcm-console .xl-privacy { display: flex; align-items: center; gap: 5px; color: var(--ink-4, var(--ink-3)); font-size: 11px; }
+.mcm-console .xl-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 520px) {
+  .mcm-console .xl-pair { grid-template-columns: 1fr; }
+  .mcm-console .xl-swap { justify-self: center; transform: rotate(90deg); }
+}

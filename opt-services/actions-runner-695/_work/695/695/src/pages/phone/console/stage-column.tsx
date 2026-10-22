@@ -29,6 +29,8 @@ import CallParkPanel from './call-park-panel';
 import ConferenceParticipants from './conference-participants';
 import AddParticipant from './add-participant';
 import TransferPanel from './transfer-panel';
+import TranslatePanel from './translate-panel';
+import { useCallTranslation } from './use-call-translation';
 import { isTerminalSession, mmss, sessionSeconds, type ConsoleCallState } from './use-console-call';
 import { usePhoneAccess } from '@/lib/phone-access';
 import {
@@ -614,7 +616,7 @@ const StageColumn = ({
   const [transfer, setTransfer] = useState<null | { conference: boolean }>(null);
   const [dtmfOpen, setDtmfOpen] = useState(false);
   const [panel, setPanel] = useState<
-    null | 'add-user' | 'members' | 'script' | 'more' | 'merge'
+    null | 'add-user' | 'members' | 'script' | 'more' | 'merge' | 'translate'
   >(null);
   /* Add (for a merge) and "Ask first" (for a transfer) share the same consult
      mechanism underneath; only the transfer wants the Complete / Cancel bar. */
@@ -1007,6 +1009,10 @@ const StageColumn = ({
      what "connected" means. A control that is live on one button and dead on
      the next is how a bar stops being trustworthy. */
   const isCallConnected = Boolean(session) && state === 'active';
+  /* Live translation of this call (Translate button, just before More). Not
+     offered on a conference: the translator joins exactly two parties. */
+  const translation = useCallTranslation(isCallConnected && !session?.conferenceData);
+  const translateState = translation.status?.state ?? 'off';
   const mergeNow = () => {
     const others = liveSessions.filter((s) => s.id !== session?.id);
     if (others.length === 1) {
@@ -1762,6 +1768,21 @@ const StageColumn = ({
               onClick={() => (parkPanelOpen ? setParkPanelOpen(false) : openParkPanel())}>
               <Ic n="park" size={18} />{parkPending ? 'Parking…' : 'Park'}
             </button>
+            <button type="button" data-k="translate"
+              disabled={!isCallConnected || Boolean(session?.conferenceData)}
+              className={panel === 'translate' || translateState !== 'off' ? 'on' : ''}
+              aria-pressed={translateState !== 'off'}
+              title={
+                session?.conferenceData
+                  ? 'Translation works between two people, not in a conference'
+                  : translateState === 'on'
+                    ? 'Translation is on — change languages or pause'
+                    : 'Translate this call live into each person’s language'
+              }
+              onClick={() => setPanel(panel === 'translate' ? null : 'translate')}>
+              <Ic n="globe" size={18} />
+              {translateState === 'on' ? 'Translating' : translateState === 'connecting' ? 'Connecting…' : translateState === 'paused' ? 'Paused' : 'Translate'}
+            </button>
             <button type="button" data-k="more" disabled={mergePending} onClick={() => setPanel(panel === 'more' ? null : 'more')}
               className={panel === 'more' ? 'on' : ''}><Ic n="dots" size={18} />More</button>
             <button type="button" className="danger" data-k="end" disabled={!session}
@@ -1839,6 +1860,14 @@ const StageColumn = ({
           <div className="card card-pad console-merge-unconfirmed" role="status">
             Conference confirmation has not arrived. Both calls remain visible. Use each call’s own controls to manage or end it.
           </div>
+        ) : null}
+
+        {panel === 'translate' && isCallConnected ? (
+          <TranslatePanel
+            translation={translation}
+            otherPartyName={callerName(session)}
+            onClose={() => setPanel(null)}
+          />
         ) : null}
 
         {(panel === 'members' || panel === 'script') ? (
