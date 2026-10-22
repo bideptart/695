@@ -470,7 +470,7 @@ test('Scheduled reports: New schedule sends exactly the fields the server takes,
 
 test('Scheduled reports: All reports › Schedule opens the drawer on that report', async ({ page }) => {
   await open(page, '/analytics/library');
-  const queues = page.getByTestId('lib-card').filter({ has: page.locator('b', { hasText: /^Queues$/ }) }).filter({ hasText: 'Performance' });
+  const queues = page.getByTestId('lib-card').filter({ has: page.locator('b', { hasText: /^Queue performance$/ }) });
   await queues.getByRole('link', { name: 'Schedule' }).click();
   const drawer = page.getByRole('dialog', { name: 'New schedule' });
   await expect(drawer.getByRole('combobox', { name: 'Report' })).toHaveValue('call-queue');

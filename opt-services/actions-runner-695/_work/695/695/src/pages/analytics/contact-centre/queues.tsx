@@ -9,6 +9,8 @@ import { useQueueSeries } from '@/hooks/use-queue-series';
 import { useExportRows } from '../kit/head-actions';
 import { viewPath } from './view-links';
 import QueueSummary from './queue-summary';
+import { navLabel } from '../nav';
+import { useAnalyticsAccess } from '../access';
 
 const LIVE_PATH = '/analytics/contact-centre/queues-live';
 
@@ -19,12 +21,13 @@ const QueueDetail = ({ queueId }: { queueId: string }) => {
   const range = useAnalyticsRange();
   const live = useLiveContactCentre(range.value);
   const name = live.queues.find((q: any) => q.uuid === queueId)?.name;
+  const { isAgent } = useAnalyticsAccess();
   const rangeWord =
     range.key === 'today' ? 'today' : range.key === 'yesterday' ? 'yesterday' : 'in this range';
 
   return (
     <div className="ab-page">
-      <PageHead saveView title={name || 'Queue'} back={{ to: LIVE_PATH, label: 'Queues' }} live />
+      <PageHead saveView title={name || 'Queue'} back={{ to: LIVE_PATH, label: navLabel('cc-queues-live', isAgent) }} live />
       <FilterBar interval={false} />
       <QueuesActivityTab
         queues={live.queues}
@@ -94,7 +97,7 @@ const QueuesReport = ({ range }: { range: ReturnType<typeof useAnalyticsRange> }
   );
   return (
     <div className="ab-page">
-      <PageHead saveView title="Queues" sub="Service level by hour or day, counted on the server over every call in the range" />
+      <PageHead saveView title={navLabel('cc-queues')} sub="Service level by hour or day, counted on the server over every call in the range" />
       <FilterBar interval={false} />
       <QueueSummary series={series} />
       <QueueSeriesReport key={granularity} selectedRange={range.value} initialGranularity={granularity} />

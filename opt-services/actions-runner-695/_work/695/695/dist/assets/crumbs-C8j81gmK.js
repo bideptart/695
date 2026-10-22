@@ -1,1 +1,0 @@
-import{j as l,a$ as r}from"./index-BfXi0kTb.js";const o=({items:s})=>l.jsx("nav",{className:"cs-crumbs","aria-label":"Breadcrumb",children:l.jsx("ol",{children:s.map((a,e)=>l.jsx("li",{children:a.to&&e<s.length-1?l.jsx(r,{to:a.to,children:a.label}):l.jsx("span",{"aria-current":e===s.length-1?"page":void 0,children:a.label})},`${a.label}-${e}`))})});export{o as C};

@@ -200,7 +200,7 @@ test('Repeat callers: a plain missed call (direction "Missed") counts as an inco
   await expect(cells.nth(4)).toHaveText('2'); // abandoned
 });
 
-test('Agents › Calls: names without "null", talk time as mm:ss from seconds, search done here (tenant-api refuses `filters`)', async ({ page }) => {
+test('Agent performance › Calls: names without "null", talk time as mm:ss from seconds, search done here (tenant-api refuses `filters`)', async ({ page }) => {
   await open(page);
   const hits = await answer(page, '/api/tenant/report/agents', ok({
     rows: [

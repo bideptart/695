@@ -102,6 +102,8 @@ type Props = {
   hideBoards?: boolean;
   /** Where a person's name links to (Analytics › People › that person), or null for plain text. */
   personHref?: (row: { uuid?: string; extension?: string }) => string | null;
+  /** The page title; Analytics passes its menu name for the page. */
+  title?: string;
 };
 
 type Sort = 'status' | 'handled' | 'state';
@@ -119,6 +121,7 @@ const AgentsPage = ({
   onView,
   hideBoards,
   personHref,
+  title = 'Agent performance',
 }: Props) => {
   const rows = useMemo(
     () => buildAgentRows({ agentRows, queues, usersOnlineStatus, activeQueueCalls }),
@@ -224,7 +227,7 @@ const AgentsPage = ({
     <div className="qp qa">
       <div className="qp-page">
         <AnalyticsHeader
-          title="Agent performance"
+          title={title}
           liveText="Live · status updates as it changes"
           liveHint="Status follows whether someone has the console open right now, not whether they are signed in. Totals for the range refresh every 30 seconds."
           scope={`${plural(rows.length, 'person', 'people')} · ${onQueues} on a queue`}

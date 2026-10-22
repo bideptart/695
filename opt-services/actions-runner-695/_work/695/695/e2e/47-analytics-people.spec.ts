@@ -197,7 +197,7 @@ test('agent: the menu says My reports and opens only their own page', async ({ p
   await expect(page.getByTestId('person-out-of-scope')).toBeVisible();
 });
 
-test('names on Calls & presence and on Contact centre › Agents open the person’s page', async ({ page }) => {
+test('names on Calls & presence and on Contact centre › Agent performance open the person’s page', async ({ page }) => {
   await open(page, 'ADMIN', '/analytics/phone/live');
   const row = page.getByTestId('presence-table').first().locator('tr[data-person="1002"]');
   await row.getByRole('link', { name: /Grace Hopper/ }).click();

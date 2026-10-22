@@ -7,6 +7,8 @@ import { ScopeChip } from '../kit/ui';
 import { HeaderChipSlot } from '@/pages/performance/queues/qp-header';
 import CallersWaiting from './callers-waiting';
 import { viewPath } from './view-links';
+import { navLabel } from '../nav';
+import { useAnalyticsAccess } from '../access';
 
 /* Live queues: waiting callers, longest wait, service level, who is free.
    The screen draws its own header (title, live line, range), so none is added. */
@@ -15,6 +17,7 @@ const CcQueuesLivePage = () => {
   const navigate = useNavigate();
   const range = useAnalyticsRange();
   const live = useLiveContactCentre(range.value);
+  const { isAgent } = useAnalyticsAccess();
 
   return (
     <div className="ab-page lv-order">
@@ -32,6 +35,7 @@ const CcQueuesLivePage = () => {
           if (to) navigate(to);
         }}
         hideBoards
+        title={navLabel('cc-queues-live', isAgent)}
       />
       </HeaderChipSlot.Provider>
     </div>

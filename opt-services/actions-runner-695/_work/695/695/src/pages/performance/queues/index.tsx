@@ -59,6 +59,8 @@ type Props = {
   onView: (key: string) => void;
   /** Analytics has no boards in this release: leave the Live | Boards switch out. */
   hideBoards?: boolean;
+  /** The page title; Analytics passes its menu name for the page. */
+  title?: string;
 };
 
 const Eased = ({ value, format }: { value: number | null; format?: (n: number) => string }) => {
@@ -113,7 +115,7 @@ const Delta = ({ value, unit, better = 'higher' }: { value: number | null; unit:
   );
 };
 
-const QueuesPage = ({ live, dropdownVal, setDropdownVal, onOpenQueue, onView, hideBoards }: Props) => {
+const QueuesPage = ({ live, dropdownVal, setDropdownVal, onOpenQueue, onView, hideBoards, title = 'Queue performance' }: Props) => {
   const navigate = useNavigate();
   const {
     queues = [],
@@ -397,7 +399,7 @@ const QueuesPage = ({ live, dropdownVal, setDropdownVal, onOpenQueue, onView, hi
       <div className="qp-page">
         {/* ── header ─────────────────────────────────────────────────────── */}
         <AnalyticsHeader
-          title="Queue performance"
+          title={title}
           liveText="Live · totals refresh every 15s"
           liveHint="Waiting, longest wait and who is online update as they change; totals refresh every 15 seconds"
           scope={`${plural(queues.length, 'queue', 'queues')} · ${plural(memberSeats, 'member', 'members')}`}

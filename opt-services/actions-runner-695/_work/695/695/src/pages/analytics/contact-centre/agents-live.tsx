@@ -10,6 +10,7 @@ import { HeaderChipSlot } from '@/pages/performance/queues/qp-header';
 import FindPerson from './find-person';
 import StatusNow from './status-now';
 import { viewPath } from './view-links';
+import { navLabel } from '../nav';
 import { usePersonHref } from '../people/person-link';
 
 /* Live agents: who is free, on a call or away, with the day's figures. The
@@ -57,6 +58,7 @@ const CcAgentsLivePage = () => {
           if (to) navigate(to);
         }}
         hideBoards
+        title={navLabel('cc-agents-live')}
         personHref={(r) => personHref({ uuid: r.uuid, extension: r.extension })}
       />
       </HeaderChipSlot.Provider>

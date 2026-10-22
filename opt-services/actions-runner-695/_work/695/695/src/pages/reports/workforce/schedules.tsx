@@ -115,7 +115,12 @@ const Schedules = () => {
       </span>
       <Input className="h-9 w-56" placeholder="Search people" value={search} onChange={(e) => setSearch(e.target.value)} />
       {canManageOthers && (
-        <Button size="sm" onClick={publishWeek} disabled={publish.isPending || drafts === 0}>
+        <Button
+          size="sm"
+          onClick={publishWeek}
+          disabled={publish.isPending || drafts === 0}
+          title={drafts === 0 && !publish.isPending && !query.isPending ? 'Nothing to publish: this week has no drafts' : undefined}
+        >
           {publish.isPending ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null}
           Publish week{drafts ? ` (${drafts} draft${drafts === 1 ? '' : 's'})` : ''}
         </Button>
