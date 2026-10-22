@@ -470,7 +470,7 @@
 .mcm-console.pc-redesign .console-live-bar-actions button:disabled {
   opacity: 0.5;
 }
-/* the prototype's order: Mute Hold Transfer Add Recording End / Keypad Merge Park More */
+/* the prototype's order: Mute Hold Transfer Add Recording End / Keypad Merge Park Translate More */
 .mcm-console.pc-redesign .console-live-bar-actions [data-k='mute'] { order: 1; }
 .mcm-console.pc-redesign .console-live-bar-actions [data-k='hold'] { order: 2; }
 .mcm-console.pc-redesign .console-live-bar-actions [data-k='transfer'] { order: 3; }
@@ -480,7 +480,8 @@
 .mcm-console.pc-redesign .console-live-bar-actions [data-k='keypad'] { order: 7; }
 .mcm-console.pc-redesign .console-live-bar-actions [data-k='merge'] { order: 8; }
 .mcm-console.pc-redesign .console-live-bar-actions [data-k='park'] { order: 9; }
-.mcm-console.pc-redesign .console-live-bar-actions [data-k='more'] { order: 10; }
+.mcm-console.pc-redesign .console-live-bar-actions [data-k='translate'] { order: 10; }
+.mcm-console.pc-redesign .console-live-bar-actions [data-k='more'] { order: 11; }
 .mcm-console.pc-redesign .console-recording-pill {
   background: #dc2626;
 }
