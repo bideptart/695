@@ -71,8 +71,15 @@ const cellsOf = (label: string, row: SeriesBucket | QueueSeries['totals']) => [
 
 const ALL = '__all__';
 
-const QueueSeriesReport = ({ selectedRange }: { selectedRange: { from: string; to: string } }) => {
-  const [granularity, setGranularity] = useState<SeriesGranularity>('hour');
+const QueueSeriesReport = ({
+  selectedRange,
+  initialGranularity = 'hour',
+}: {
+  selectedRange: { from: string; to: string };
+  /** The view to open on; a host may open longer ranges by day. */
+  initialGranularity?: SeriesGranularity;
+}) => {
+  const [granularity, setGranularity] = useState<SeriesGranularity>(initialGranularity);
   const [queueUuid, setQueueUuid] = useState<string>(ALL);
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -181,7 +188,10 @@ const QueueSeriesReport = ({ selectedRange }: { selectedRange: { from: string; t
               { value: ALL, label: `All queues (${queues.length})` },
               ...queues.map((queue) => ({
                 value: queue.queue_uuid,
-                label: queue.queue_name || queue.queue_uuid,
+                label:
+                  queue.deleted && !/deleted/i.test(String(queue.queue_name || ''))
+                    ? `${queue.queue_name || queue.queue_uuid} (deleted)`
+                    : queue.queue_name || queue.queue_uuid,
               })),
             ]}
           />

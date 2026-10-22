@@ -8,6 +8,7 @@ import { LIVE_CALLS_BACKGROUND_REFRESH_MS, useLiveCallsRefresh } from '@/hooks/u
 import { passesFeatureGate } from '@/lib/feature-gate';
 import { rtaRowOf, type ScheduleRowLike } from '@/lib/workforce-analytics';
 import { useAnalyticsAccess } from '../access';
+import { useViewerLevel } from '../reach';
 import { ITEM_BY_ID } from '../nav';
 import { useAnalyticsRange, useTab } from '../kit/range';
 import { FilterBar, PageHead, Pill, SkelBlock, TabBar, Timer } from '../kit/ui';
@@ -50,12 +51,14 @@ const initials = (name: string) =>
 
 const OutOfScope = () => {
   const { reach } = useAnalyticsAccess();
+  /* The reach the server applies wins: a group admin who runs no group reaches only themselves. */
+  const { level } = useViewerLevel();
   const words =
-    reach === 'location'
+    level === 'location'
       ? 'the people at the offices you look after.'
-      : reach === 'group'
+      : level === 'group'
         ? 'the people in the groups you look after.'
-        : reach === 'self'
+        : level === 'own'
           ? 'yourself.'
           : 'the people in your company.';
   return (
@@ -264,6 +267,16 @@ const PersonReports = ({ uuid, user }: { uuid: string; user: any }) => {
             {name} {roleOf(user) ? <Pill tone="mute">{roleOf(user)}</Pill> : null}
           </h2>
           <div className="pp-meta">
+            <span data-testid="person-email">
+              E-mail{' '}
+              {emailOf(user) ? (
+                <b className="pp-email" title={emailOf(user)}>
+                  {emailOf(user)}
+                </b>
+              ) : (
+                <b>Not set</b>
+              )}
+            </span>
             <span>
               Ext <b>{ext || 'None'}</b>
             </span>

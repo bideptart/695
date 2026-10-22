@@ -151,6 +151,12 @@ const ReportCard = ({
   );
 };
 
+/** Every report this person can open: the menu's report pages, then the table reports. One list for the subtitle and the chips. */
+const catalogueOf = (visibleItems: AnalyticsItem[], levelOf: (item: AnalyticsItem) => string) => [
+  ...menuReports(visibleItems),
+  ...CLASSIC_ITEMS.filter((item) => levelOf(item) !== 'none'),
+];
+
 const Catalogue = () => {
   const { isAgent, isAdmin, levelOf, visibleItems } = useAnalyticsAccess();
   const store = useAnalyticsStore();
@@ -159,7 +165,7 @@ const Catalogue = () => {
   const [type, setType] = useState<TypeFilter>('all');
 
   const reports = useMemo(
-    () => [...menuReports(visibleItems), ...CLASSIC_ITEMS.filter((item) => levelOf(item) !== 'none')],
+    () => catalogueOf(visibleItems, levelOf),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [visibleItems.map((i) => i.id).join()],
   );
@@ -353,7 +359,7 @@ const TableReport = ({ id }: { id: string }) => {
 };
 
 const LibAllPage = () => {
-  const { visibleItems } = useAnalyticsAccess();
+  const { visibleItems, levelOf } = useAnalyticsAccess();
   const [params] = useSearchParams();
   const report = params.get('report');
   if (report && CLASSIC_ALIASES[report]) {
@@ -367,12 +373,12 @@ const LibAllPage = () => {
     return <Navigate to={s ? `${path}?${s}` : path} replace />;
   }
   if (report) return <TableReport id={report} />;
-  const count = menuReports(visibleItems).length;
+  const count = catalogueOf(visibleItems, levelOf).length;
   return (
     <div className="ab-page">
       <PageHead
         title="All reports"
-        sub={`Every report you can open: ${count} report pages and the table reports, with what each one measures. Star the ones you use.`}
+        sub={`Every report you can open: ${count} reports, the report pages and the table reports, with what each one measures. Star the ones you use.`}
       />
       <Catalogue />
     </div>

@@ -163,7 +163,8 @@ def colleague_missed_leg(r):
     call that nobody answered - the only visible row such a call leaves."""
     if not r:
         return False
-    if str(r.get("direction") or "") != "Outbound" or str(r.get("context") or "") != "internal":
+    if (str(r.get("direction") or "") not in ("Outbound", "Local")  # MCM_CDR_INTERNAL_DIR_V1
+            or str(r.get("context") or "") != "internal"):
         return False
     caller = str(r.get("caller_id_number") or "").replace("_web", "").strip()
     callee = str(r.get("destination_number") or "").strip()
@@ -1074,6 +1075,11 @@ def parse(path):
     }
     # Campaign legs last: the attribution, the corrected numbers and the cost
     # sit on top of the general rules and the queue's verdict. {} elsewhere.
+    # MCM_CDR_INTERNAL_DIR_V1: what internal_direction_leg() reads from the raw leg.
+    row["_raw_direction"] = (g("direction") or "").lower() or None
+    row["_xlate_target"] = g("xlate_target")
+    _origination = PRESENTED_ORIGINATION_RE.search(g("last_arg") or "")
+    row["_presented_cid"] = g("effective_caller_id_number") or (_origination.group(1) if _origination else None)
     row["_campaign_queued"] = str(g("cc_queue_call") or "").lower() == "true"
     row["_agent_extension"] = g("agent_extension") or g("cc_agent")
     row.update(campaign_fields(g, row))
@@ -1556,6 +1562,111 @@ def merge_internal_fields(a, b):
     }
 
 
+# MCM_CDR_INTERNAL_DIR_V1 (22 Oct 2026): a call from one company extension to another is stored
+# with direction "Local", not "Outbound". The caller's leg of such a call reaches us as "inbound"
+# and parse() relabels it "Outbound" (local_call_flag / caller is an extension), so History filed a
+# colleague call under Outgoing and the Internal tab (local-call-list, direction 'Local') never saw
+# it: Sushil Company row 2904, 22 Oct 05:31, 1000 -> 7242, 60 s, stored Outbound. merge_internal_fields()
+# already writes "Local", but its Inbound/Outbound pair never occurs since that relabel.
+# The rule (everything else on the row stays as it was - is_missed, display number, charge):
+#   the leg is the caller's own (switch direction "inbound", not a carrier host), routed by the user
+#   dialplan (context "internal"), the caller (caller_id_number = extension, plain digits) is an
+#   extension of the company the row is filed under, and the destination is an extension of that
+#   same company (users.extension or a room phone login) - or a translated call *88<ext> / *89<ext>
+#   that the switch really routed as one (xlate_target is set on the leg; a *88 that fell through
+#   to the carrier has none). A merge with a carrier leg still overwrites direction from it.
+INTERNAL_DIR_SUFFIX_RE = re.compile(r"_(web|p\d{1,3})$")
+INTERNAL_DIR_XLATE_RE = re.compile(r"^\*8[89](\d{2,7})$")
+
+
+def internal_dir_number(value):
+    """An extension as dialled or registered, without the device suffix."""
+    return INTERNAL_DIR_SUFFIX_RE.sub("", str(value or "").strip())
+
+
+def load_company_extensions(main_db):
+    """{db_name: set of extensions} - every person extension (users) and room phone login
+    (sip_devices with no owner) of each company. {} on any error: then nothing is relabelled
+    and the loader behaves exactly as before this change."""
+    out = {}
+    try:
+        with main_db.cursor() as cur:
+            cur.execute("select c.db_name as db_name, u.extension as ext from users u"
+                        " join companies c on c.uuid = u.company_uuid"
+                        " where c.db_name is not null and c.db_name <> ''"
+                        " and u.extension is not null and u.extension <> ''")
+            rows = list(cur.fetchall())
+            cur.execute("select c.db_name as db_name, d.sip_username as ext from sip_devices d"
+                        " join companies c on c.uuid = d.company_uuid"
+                        " where d.user_uuid is null and c.db_name is not null and c.db_name <> ''"
+                        " and d.sip_username is not null and d.sip_username <> ''")
+            rows += list(cur.fetchall())
+        for r in rows:
+            ext = internal_dir_number(r["ext"])
+            if EXTENSION_RE.match(ext):
+                out.setdefault(r["db_name"], set()).add(ext)
+    except Exception as exc:
+        print(f"  [internal-dir] company extensions not read, nothing relabelled this run: {exc}")
+        return {}
+    return out
+
+
+def internal_direction_leg(row, extensions):
+    """True when this leg is the caller's side of a call between two extensions of one company."""
+    if not extensions:
+        return False
+    if str(row.get("direction") or "") != "Outbound" or str(row.get("context") or "") != "internal":
+        return False
+    if row.get("_raw_direction") not in (None, "inbound"):
+        return False  # a leg the switch opened itself: towards a browser, the translator, a carrier
+    if row.get("_sip_from_host") in CARRIER_HOSTS or row.get("_sip_to_host") in CARRIER_HOSTS:
+        return False
+    # Plain numbers only: the screens that show a Local row to each party (phone-call-list's
+    # per-viewer rewrite, the report scope, the per-person report) key on a plain extension, so a
+    # "1000_web" / "2002_p1" row would be shown to its own caller as an incoming call. Such rows
+    # stay "Outbound" until those fields are stored plain.
+    caller = str(row.get("caller_id_number") or "").strip()
+    if caller not in extensions or str(row.get("extension") or "").strip() != caller:
+        return False
+    dest = str(row.get("destination_number") or "").strip()
+    xl = INTERNAL_DIR_XLATE_RE.match(dest)
+    if xl:
+        return xl.group(1) in extensions and bool(row.get("_xlate_target"))
+    return dest in extensions
+
+
+# MCM_CDR_INTERNAL_DIR_V1, presented caller ID (22 Oct 2026): an outside call a person placed whose
+# caller leg is stored on its own - an on-net call to another 695 company's number (loopback hop, the
+# far half is filed under the callee), or a call whose carrier leg never pairs - kept the caller's
+# EXTENSION in caller_id_number (Sushil Company rows 2864-2874, 2906, 2907: "1000" -> 16592427181),
+# so Analytics > Calls showed Number "None" and the call was credited to no company number. The
+# number the far end was shown is on the leg: effective_caller_id_number, which the dialplan sets
+# for every outbound call it places (the company / person / campaign / location number; X-CallerId
+# is only a request it may refuse), or origination_caller_id_number in the on-net bridge string. It
+# is stored as digits, as a carrier-merged row stores it ("12135103420"); `extension` keeps the
+# person. Internal calls keep the extension: the dialplan presents the caller's extension to a
+# colleague (effective_caller_id_number={caller_ext}). A call that was never placed (refused,
+# INCOMPATIBLE_DESTINATION) has no presented number and is left as it is.
+PRESENTED_CID_RE = re.compile(r"^\+?(\d{7,15})$")
+PRESENTED_CALLER_RE = re.compile(r"^\d{2,7}(_web|_p\d{1,3})?$")
+PRESENTED_ORIGINATION_RE = re.compile(r"origination_caller_id_number=[+ ]?(\d{7,15})")
+
+
+def presented_caller_id(row):
+    """The caller ID digits an outside call was placed with, when the row holds the extension instead."""
+    if str(row.get("direction") or "") != "Outbound" or row.get("_raw_direction") not in (None, "inbound"):
+        return None
+    if row.get("_sip_from_host") in CARRIER_HOSTS or row.get("_sip_to_host") in CARRIER_HOSTS:
+        return None
+    caller = str(row.get("caller_id_number") or "").strip()
+    if not PRESENTED_CALLER_RE.match(caller) or caller != str(row.get("extension") or "").strip():
+        return None
+    if not PRESENTED_CID_RE.match(str(row.get("destination_number") or "").strip()):
+        return None  # an extension, a feature code, a conference: no outside number was dialled
+    m = PRESENTED_CID_RE.match(str(row.get("_presented_cid") or "").strip())
+    return m.group(1) if m else None
+
+
 def find_leg_file(uuid):
     matches = glob.glob(os.path.join(DONE_DIR, f"*{uuid}*.cdr.xml"))
     return matches[0] if matches else None
@@ -1694,6 +1805,7 @@ def main():
     with main_db.cursor() as cur:
         cur.execute("select uuid, db_name from companies where db_name is not null and db_name <> ''")
         by_uuid = {r["uuid"]: r["db_name"] for r in cur.fetchall()}
+    company_extensions = load_company_extensions(main_db)  # MCM_CDR_INTERNAL_DIR_V1
 
     files = sorted(glob.glob(os.path.join(CDR_DIR, "*.cdr.xml")))
     if limit:
@@ -1873,6 +1985,15 @@ def main():
                     row = {**row, "is_deleted": "Y"}
                     stats["child_legs"] += 1
 
+                if internal_direction_leg(row, company_extensions.get(db)):  # MCM_CDR_INTERNAL_DIR_V1
+                    row = {**row, "direction": "Local"}
+                    print(f"  [internal-dir] {db} {row['xml_cdr_uuid']} "
+                          f"{row.get('caller_id_number')} -> {row.get('destination_number')} stored as Local")
+                presented = presented_caller_id(row)  # MCM_CDR_INTERNAL_DIR_V1 presented caller ID
+                if presented:
+                    print(f"  [presented-cid] {db} {row['xml_cdr_uuid']} caller {row.get('caller_id_number')} "
+                          f"-> {presented} (extension {row.get('extension')} kept)")
+                    row = {**row, "caller_id_number": presented}
                 row = fit_to_columns(row, widths, db, row["xml_cdr_uuid"])
                 if apply_:
                     insert_cols = COLS + (["is_deleted"] if child else []) + campaign_cols(row)

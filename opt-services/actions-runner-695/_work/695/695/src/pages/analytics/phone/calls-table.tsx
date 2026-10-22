@@ -142,6 +142,25 @@ const pageList = (cur: number, last: number): (number | 'gap')[] => {
   return out;
 };
 
+/* Export reads every row in the range, a page of 100 at a time (the exact
+   list's largest page, CONTRACT-calls-list.md), up to this many rows. */
+const EXPORT_PAGE = 100;
+const EXPORT_MAX = 10000;
+
+const loadEveryRow = async (load: (page: number, size: number) => Promise<PageResult>): Promise<{ rows: any[]; exact: boolean; total: number }> => {
+  const rows: any[] = [];
+  let exact = false;
+  let total = 0;
+  for (let page = 1; rows.length < EXPORT_MAX; page += 1) {
+    const r = await load(page, EXPORT_PAGE);
+    exact = r.exact;
+    total = r.total;
+    rows.push(...r.rows);
+    if (r.rows.length < EXPORT_PAGE || rows.length >= Math.min(r.reachable, EXPORT_MAX)) break;
+  }
+  return { rows: rows.slice(0, EXPORT_MAX), exact, total };
+};
+
 const COLS_BASE = ['Time', 'Direction', 'From', 'To', 'Number', 'Route', 'Agent', 'Duration', 'Wait', 'Outcome', 'Quality'];
 
 const CallsTable = ({
@@ -244,26 +263,35 @@ const CallsTable = ({
   /* One person's calls: they took part in every one, so who answered (Agent) and the company number the
      call used (Number) are left to the details panel, which keeps the table inside the page. */
   const head = [...COLS_BASE.filter((c) => !(people && (c === 'Agent' || c === 'Number'))), ...(showCost ? ['Cost'] : [])];
-  useExportRows(
-    exportName,
-    head,
-    data && !q.isError
-      ? views.map((v) => [
-          convertDateFormateApis(v.start, 'YYYY-MM-DD HH:mm:ss'),
-          DIR[v.dir].label,
-          partyText(v.from),
-          partyText(v.to),
-          ...(people ? [] : [v.did]),
-          v.route ? `${v.route.type}: ${v.route.name}` : '',
-          ...(people ? [] : [partyText(v.agent)]),
-          v.talk,
-          typeof v.wait === 'number' ? v.wait : '',
-          v.outcome.label,
-          v.mos ?? '',
-          ...(showCost ? [v.charge === null ? '' : v.charge.toFixed(2)] : []),
-        ])
-      : null,
+  const cellsOf = useCallback(
+    (v: CallView) => [
+      convertDateFormateApis(v.start, 'YYYY-MM-DD HH:mm:ss'),
+      DIR[v.dir].label,
+      partyText(v.from),
+      partyText(v.to),
+      ...(people ? [] : [v.did]),
+      v.route ? `${v.route.type}: ${v.route.name}` : '',
+      ...(people ? [] : [partyText(v.agent)]),
+      v.talk,
+      typeof v.wait === 'number' ? v.wait : '',
+      v.outcome.label,
+      v.mos ?? '',
+      ...(showCost ? [v.charge === null ? '' : v.charge.toFixed(2)] : []),
+    ],
+    [people?.join(','), showCost], // eslint-disable-line react-hooks/exhaustive-deps
   );
+  /* Export writes every call in the range with the chip and search applied, not
+     only the page on screen. */
+  const loadAll = useCallback(async () => {
+    const all = await loadEveryRow((p, n) =>
+      exact ? loadExact({ body, chip, search, sort, page: p, size: n }) : loadToday({ range: filterDate, chip, search, desc, page: p, size: n }),
+    );
+    return all.rows.map((r) => cellsOf(all.exact ? fromExactRow(r, nameOfExt) : fromListRow(r, nameOfExt)));
+  }, [exact, body, chip, search, sort, filterDate, desc, cellsOf, nameOfExt]);
+  useExportRows(exportName, head, data && !q.isError ? views.map(cellsOf) : null, {
+    total: data && !q.isError ? Math.min(data.reachable, EXPORT_MAX) : undefined,
+    loadAll,
+  });
 
   /* Today's lists are two server queries apart from the tiles' report, so their
      totals can differ; the exact list counts the same calls as the tiles. */

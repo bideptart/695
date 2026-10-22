@@ -42,15 +42,11 @@ const UserLoginActivityModal: FC<UserLoginActivityProps> = ({
       accessorKey: 'os_version',
       cell: ({ getValue }: any) => capitalizeFirstLetter(getValue()),
     },
-    {
-      header: 'IP',
-      accessorKey: 'ip_address',
-      //   cell: ({ row }: any) => {
-      //     const data = row?.original;
-      //     return <div>{SecondsTohhmmss(data?.duration)}</div>;
-      //   },
-    },
   ];
+  /* Presence no longer sends the address of a sign-in; the column is shown only when a row has one. */
+  if ((todaySessions || []).some((item: any) => String(item?.ip_address ?? '').trim())) {
+    columns.push({ header: 'IP', accessorKey: 'ip_address' });
+  }
 
   return (
     <Dialog open={modalState} onOpenChange={(val) => setModalState(val)}>

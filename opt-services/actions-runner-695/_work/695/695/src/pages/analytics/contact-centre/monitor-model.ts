@@ -11,7 +11,7 @@ import {
   isMonitoringCallForForwardValue,
 } from '@/pages/monitoring/live-call-helpers';
 import { ROUTE_LABEL } from '../phone/calls-model';
-import { useLivePeople } from '../phone/live-sources';
+import { useScopedPeople } from '../reach';
 import { extensionOf, nameOf, parseMembers, toMs } from '../phone/presence-model';
 
 /*
@@ -149,7 +149,7 @@ export interface PersonRef {
 
 /** The people in scope, from the user list Calls & presence reads, keyed by extension. */
 export const usePeopleIndex = () => {
-  const roster = useLivePeople();
+  const roster = useScopedPeople();
   return useMemo(() => {
     const byExt = new Map<string, PersonRef>();
     const list: PersonRef[] = [];

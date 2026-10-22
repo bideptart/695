@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { inboxApiConfigured } from '@/services/api/inbox-axios';
 import {
   filterInboxApiConversations,
   getInboxApiInboxes,
@@ -125,9 +126,12 @@ export const useDigitalData = () => {
   const { from, to } = range.value;
   const ownOnly = reach === 'self';
 
+  /* Without the report, the figures are read straight from inbox-api; a build
+     with no inbox-api address would send those requests to the portal itself. */
+  const unconfigured = !useReport && !inboxApiConfigured();
   const query = useQuery<DigitalData>({
     queryKey: ['analyticsDigital', useReport, from, to, range.value.timezone, ownOnly ? me : 'all'],
-    enabled: caps.ready && (!ownOnly || useReport || !!me),
+    enabled: caps.ready && !unconfigured && (!ownOnly || useReport || !!me),
     staleTime: 60 * 1000,
     retry: false,
     queryFn: async () => {
@@ -248,5 +252,5 @@ export const useDigitalData = () => {
     },
   });
 
-  return { range, query, useReport, ownOnly, ready: caps.ready };
+  return { range, query, useReport, ownOnly, ready: caps.ready, unconfigured: caps.ready && unconfigured };
 };

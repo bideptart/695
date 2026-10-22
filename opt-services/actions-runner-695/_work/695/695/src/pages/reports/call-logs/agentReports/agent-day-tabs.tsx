@@ -18,6 +18,7 @@ import {
 } from '@/lib/agent-day-rows';
 import { downloadCsv } from '@/lib/csv-download';
 import { canExportAgentReports } from '@/lib/report-export-rules';
+import { useReportPersonFilter } from '../../report-range';
 
 /* The "Day" and "Breaks" tabs of Reports › Call logs › Agent reports.
 
@@ -98,7 +99,12 @@ export const AgentDayTab = ({ from, to, search }: { from: string; to: string; se
     date_to: to,
     timezone: zone.timeZone,
   });
-  const shown = useMemo(() => filterByName(rows, search, users), [rows, search, users]);
+  /* A host (Analytics) may cut the rows to the people its viewer can see. */
+  const personFilter = useReportPersonFilter();
+  const shown = useMemo(
+    () => filterByName(personFilter ? rows.filter((r: any) => personFilter({ user_uuid: r?.user_uuid, extension: r?.extension })) : rows, search, users),
+    [rows, search, users, personFilter],
+  );
   const tableRows = useMemo(() => dayRows(shown, { timeZone: zone.timeZone, users }), [shown, zone.timeZone, users]);
   const cut = truncationNote({ truncated, max_rows: maxRows });
 
@@ -142,7 +148,11 @@ export const AgentBreaksTab = ({ from, to, search }: { from: string; to: string;
     timezone: zone.timeZone,
     allowances,
   });
-  const shown = useMemo(() => filterByName(rows, search, users), [rows, search, users]);
+  const personFilter = useReportPersonFilter();
+  const shown = useMemo(
+    () => filterByName(personFilter ? rows.filter((r: any) => personFilter({ user_uuid: r?.user_uuid, extension: r?.extension })) : rows, search, users),
+    [rows, search, users, personFilter],
+  );
   const categories = useMemo(() => categoryLabels(reasons), [reasons]);
   const tableRows = useMemo(() => breakRows(shown, { timeZone: zone.timeZone, users, categories }), [shown, zone.timeZone, users, categories]);
   const overCount = overAllowanceCount(shown);

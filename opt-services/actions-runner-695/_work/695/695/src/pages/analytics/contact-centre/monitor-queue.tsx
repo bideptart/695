@@ -73,7 +73,9 @@ export const QueueView = ({
 
   const late = q.target?.seconds ?? null;
   const isIdle = now.calls.length === 0;
-  const members = q.members.map((m) => {
+  /* Below the whole company, only the members inside the viewer's reach are listed. */
+  const shownMembers = people.roster.reach.all ? q.members : q.members.filter((m) => memberRef(m, people).person);
+  const members = shownMembers.map((m) => {
     const ref = memberRef(m, people);
     const state = personNow(ref.ext, presence, active);
     const call = findMonitoringCallForMember(now.calls.map((r) => r.call), m);
@@ -109,7 +111,7 @@ export const QueueView = ({
             value: fmtN(now.free),
             sub: now.freeFrom === 'feed' ? 'members free now' : 'members free, by presence',
           },
-          { label: 'Members', value: fmtN(q.members.length) },
+          { label: 'Members', value: fmtN(shownMembers.length) },
         ]}
       />
       {isIdle ? (
@@ -191,8 +193,8 @@ export const QueueView = ({
           </Panel>
         </>
       )}
-      <Panel title={`Agents (${q.members.length})`} flush={q.members.length > 0}>
-        {q.members.length ? (
+      <Panel title={`Agents (${shownMembers.length})`} flush={shownMembers.length > 0}>
+        {shownMembers.length ? (
           <div className="ab-tw">
             <table className="ab-table mon-table" data-testid="mon-members">
               <thead>

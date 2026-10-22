@@ -33,6 +33,14 @@ export interface ExportTable {
   name: string;
   columns: string[];
   rows: CsvCell[][];
+  /** Every row in the range when the page shows only a page of them (a paged list); `rows` is then that page. */
+  loadAll?: () => Promise<CsvCell[][]>;
+}
+
+export interface ExportOptions {
+  /** How many rows Export will write: the list's total, when the page holds only one page of it. */
+  total?: number;
+  loadAll?: () => Promise<CsvCell[][]>;
 }
 
 interface ExportRegistry {
@@ -55,16 +63,16 @@ export const ExportProvider = ({ children }: { children: ReactNode }) => {
  * every render: only the name and the row count are kept in state, the rows
  * themselves sit in a ref, so registering never makes the page draw again.
  */
-export const useExportRows = (name: string, columns: string[], rows: CsvCell[][] | null | undefined) => {
+export const useExportRows = (name: string, columns: string[], rows: CsvCell[][] | null | undefined, opts: ExportOptions = {}) => {
   const ctx = useContext(ExportContext);
   const setState = ctx?.setState;
   const ref = ctx?.ref;
   /* null means "nothing to offer yet" (still loading, or another part of the
      page owns the table): it neither registers nor clears anyone else's. */
   const active = rows !== null && rows !== undefined;
-  const count = rows?.length ?? 0;
+  const count = opts.total ?? rows?.length ?? 0;
   useEffect(() => {
-    if (ref && active) ref.current = { name, columns, rows: rows as CsvCell[][] };
+    if (ref && active) ref.current = { name, columns, rows: rows as CsvCell[][], loadAll: opts.loadAll };
   });
   useEffect(() => {
     if (!setState || !ref || !active) return undefined;
@@ -90,12 +98,27 @@ export const ExportButton = () => {
   const navigate = useNavigate();
   const blocked = isAgent;
   const count = ctx?.state?.count ?? 0;
+  const [busy, setBusy] = useState(false);
 
-  const run = () => {
+  const run = async () => {
     const t = ctx?.ref.current;
-    if (!t || !t.rows.length) return;
+    if (!t || (!t.rows.length && !t.loadAll)) return;
+    let rows = t.rows;
+    if (t.loadAll) {
+      /* A paged list: every row in the range, not the page on screen. */
+      setBusy(true);
+      try {
+        rows = await t.loadAll();
+      } catch (error: any) {
+        handleAlert({ text: error?.message || 'Not every row could be read, so nothing was exported. Try again in a moment.', type: 'error' });
+        return;
+      } finally {
+        setBusy(false);
+      }
+      if (!rows.length) return;
+    }
     const name = `${t.name}-${stamp()}`;
-    downloadCsv(name, t.columns, t.rows);
+    downloadCsv(name, t.columns, rows);
     /* The note is a convenience: a failed write never stops the download. */
     store
       .recordExport({
@@ -104,7 +127,7 @@ export const ExportButton = () => {
         path: location.pathname,
         query: location.search.replace(/^\?/, ''),
         file: csvFileName(name),
-        rows: t.rows.length,
+        rows: rows.length,
         at: new Date().toISOString(),
       })
       .catch(() => undefined);
@@ -116,7 +139,7 @@ export const ExportButton = () => {
     if (!again || blocked || count === 0) return undefined;
     const id = window.setTimeout(() => {
       navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
-      run();
+      void run();
     }, 700);
     return () => window.clearTimeout(id);
   }, [again, count, blocked]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -127,12 +150,13 @@ export const ExportButton = () => {
     <button
       type="button"
       className="ab-btn pri"
-      onClick={run}
-      disabled={empty || blocked}
+      onClick={() => void run()}
+      disabled={empty || blocked || busy}
+      aria-busy={busy}
       title={blocked ? 'Your role cannot export' : empty ? 'Nothing to export in this range' : `Download ${ctx.state.count.toLocaleString('en-GB')} rows as a CSV file`}
     >
       <Ic n="dl" size={13} />
-      Export
+      {busy ? 'Exporting…' : 'Export'}
     </button>
   );
 };

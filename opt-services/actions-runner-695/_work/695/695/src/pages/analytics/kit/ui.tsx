@@ -5,29 +5,25 @@ import { Ic, type McmIconName } from '@/components/mcm/icons';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import DateDropdown from '@/components/custom/date-dropdown';
 import { useAnalyticsAccess } from '../access';
-import { type Reach } from '../nav';
 import { libraryLabelFor } from '../shared/library-catalogue';
 import { newId, useAnalyticsStore } from '../shared/analytics-store';
 import { useAnalyticsRange } from './range';
+import { useViewerLevel } from '../reach';
 import { goalTone, useAnalyticsTargets } from '../data/targets';
 import { ExportButton, FavouriteButton, isReportPath } from './head-actions';
 
 /* The building blocks every Analytics page is made of. Kept in one place so
    a tile, a panel or a status pill looks and behaves the same on every page. */
 
-const SCOPE_TEXT: Record<Reach, string> = {
-  company: 'Whole company',
-  location: 'Your offices',
-  group: 'Your groups',
-  self: 'Only your own',
-};
-
+/* The reach the server applies wins over the role's: a group admin who runs
+   no group is cut to their own calls, and the chip says so. */
 export const ScopeChip = () => {
-  const { reach } = useAnalyticsAccess();
+  const { level, text } = useViewerLevel();
+  const dot = level === 'own' ? 'self' : level;
   return (
-    <span className="ab-scope" title="Figures on this page are cut to what your role can see">
-      <span className={`ab-scope-dot r-${reach}`} aria-hidden="true" />
-      {SCOPE_TEXT[reach]}
+    <span className="ab-scope" title="Figures on this page are cut to what your role can see" data-testid="scope-chip">
+      <span className={`ab-scope-dot r-${dot}`} aria-hidden="true" />
+      {text}
     </span>
   );
 };
@@ -335,13 +331,13 @@ export const TabBar = <T extends string>({
   value,
   onChange,
 }: {
-  tabs: { key: T; label: string; count?: number }[];
+  tabs: { key: T; label: string; count?: number; hint?: string }[];
   value: T;
   onChange: (key: T) => void;
 }) => (
   <div className="ab-tabs" role="tablist">
     {tabs.map((t) => (
-      <button key={t.key} type="button" role="tab" aria-selected={t.key === value} onClick={() => onChange(t.key)}>
+      <button key={t.key} type="button" role="tab" aria-selected={t.key === value} title={t.hint} onClick={() => onChange(t.key)}>
         {t.label}
         {t.count !== undefined ? <span className="ab-tc">{t.count}</span> : null}
       </button>
@@ -444,6 +440,15 @@ export const EmptyState = ({ title, children, icon = 'chart' }: { title: string;
     </span>
     <b>{title}</b>
     {children ? <span>{children}</span> : null}
+  </div>
+);
+
+/** Company-wide figures, for a viewer whose reach is only their own calls. */
+export const CompanyFiguresOnly = ({ what }: { what: string }) => (
+  <div data-testid="company-figures-only">
+    <EmptyState title={`${what} are not available to you`} icon="shield">
+      They are counted for the whole company, and your reach is only your own calls. Your own calls are in Business Phone › Call history.
+    </EmptyState>
   </div>
 );
 

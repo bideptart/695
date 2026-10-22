@@ -3,8 +3,10 @@ import { useCompanyFeatures } from '@/hooks/rbac';
 import { passesFeatureGate } from '@/lib/feature-gate';
 import { useAnalyticsAccess } from '../access';
 import { TabBar } from '../kit/ui';
-import { ReportRangeSink, ReportTabsSlot, ReportTopSlot } from '@/pages/reports/reports-content-layout';
-import { HistoryKpis, defaultReportRange, useCallHistoryStats, useReportRangeState } from './record-kpis';
+import { ReportTabsSlot, ReportTopSlot } from '@/pages/reports/reports-content-layout';
+import { ReportRangeControlContext } from '@/pages/reports/report-range';
+import { useAnalyticsRange } from '../kit/range';
+import { HistoryKpis, useCallHistoryStats } from './record-kpis';
 import { useSearchParams } from 'react-router-dom';
 import CallHistory from '@/pages/reports/call-logs/call-history';
 import Inbound from '@/pages/reports/call-logs/inbound';
@@ -21,8 +23,8 @@ const TABS = ['all', 'in', 'out', 'missed', 'internal', 'voicemail'] as const;
    dates the screen shows, as the prototype's do. Received, Missed and All draw
    their own count cards; the other tabs get the same totals as a KPI row. */
 
-/* Tabs whose screen has no count cards of its own. Internal is left out: its
-   list has no dates and the call totals do not count internal calls. */
+/* Tabs whose screen has no count cards of its own. Internal is left out: the
+   call totals do not count internal calls. */
 const KPI_TABS = new Set(['out', 'voicemail', 'rec']);
 const PhoneHistoryPage = () => {
   const { features, companyFeatures, IS_ADMIN } = useCompanyFeatures();
@@ -37,19 +39,23 @@ const PhoneHistoryPage = () => {
     [features, companyFeatures, IS_ADMIN],
   );
   const rec = params.get('rec') === '1' && canListen;
-  const [range, takeRange, setRange] = useReportRangeState();
-  const stats = useCallHistoryStats(range);
+  /* The dates are the page's (?range=, 7 days unless the address says
+     otherwise): every tab's screen reads and sets them, so a saved view or a
+     link reopens on the same dates and a tab change keeps them. */
+  const pageRange = useAnalyticsRange('7d');
+  const rangeControl = { dropdownVal: pageRange.dropdownVal, setDropdownVal: pageRange.setDropdownVal };
+  const stats = useCallHistoryStats(pageRange.value);
   const count = (key: string) => {
     const v = stats.data?.[key];
     return v === undefined || v === null ? undefined : Number(v) || 0;
   };
 
-  const tabs: { key: string; label: string; count?: number }[] = [
+  const tabs: { key: string; label: string; count?: number; hint?: string }[] = [
     { key: 'all', label: isAgent ? 'All my calls' : 'All calls', count: count('total_calls') },
-    { key: 'in', label: 'Received', count: count('inbound_calls') },
-    { key: 'out', label: 'Made', count: count('outbound_calls') },
+    { key: 'in', label: 'Received', count: count('inbound_calls'), hint: 'Calls from outside numbers' },
+    { key: 'out', label: 'Made', count: count('outbound_calls'), hint: 'Calls to outside numbers' },
     { key: 'missed', label: 'Missed', count: count('missed_calls') },
-    { key: 'internal', label: 'Internal' },
+    { key: 'internal', label: 'Internal', hint: 'Calls between two extensions of your company (extension to extension)' },
     { key: 'voicemail', label: 'Voicemail', count: count('voicemail') },
   ];
   if (canListen) tabs.push({ key: 'rec', label: 'Recordings' });
@@ -62,8 +68,6 @@ const PhoneHistoryPage = () => {
     if (key === 'rec') p.set('rec', '1');
     else if (key !== 'all') p.set('tab', key);
     setParams(p, { replace: true });
-    /* Each tab's screen opens on its own default dates and says so. */
-    setRange(defaultReportRange());
   };
 
   let body;
@@ -99,7 +103,7 @@ const PhoneHistoryPage = () => {
   }
 
   return (
-    <ReportRangeSink.Provider value={takeRange}>
+    <ReportRangeControlContext.Provider value={rangeControl}>
       <ReportTabsSlot.Provider value={<TabBar tabs={tabs} value={current} onChange={choose} />}>
         <ReportTopSlot.Provider
           value={KPI_TABS.has(current) ? <HistoryKpis stats={stats.data} isPending={stats.isPending} isError={stats.isError} /> : null}
@@ -107,7 +111,7 @@ const PhoneHistoryPage = () => {
           {body}
         </ReportTopSlot.Provider>
       </ReportTabsSlot.Provider>
-    </ReportRangeSink.Provider>
+    </ReportRangeControlContext.Provider>
   );
 };
 

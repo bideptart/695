@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import moment from 'moment';
@@ -316,45 +316,61 @@ interface ActEvent {
 
 const ACT_WAIT_MS = 12000;
 
-/** The person's sign-in and sign-out events, asked of the presence service over the socket (user-activity-list). */
+/** Why the presence service would not list the sessions: outside the viewer's reach, or it could not check. */
+type Refusal = 'scope' | 'unavailable' | null;
+const REFUSAL_WORDS: Record<'scope' | 'unavailable', string> = { scope: 'Not available to you', unavailable: 'Can’t check right now' };
+
+/**
+ * The person's sign-in and sign-out events, asked of the presence service over
+ * the socket (user-activity-list). Asked with its own acknowledgement and its
+ * own timer rather than through the shared activity list and loader, which
+ * every page's asks overwrite: a long range whose answer arrived after another
+ * ask, or never arrived, used to leave this page saying "Loading" for ever.
+ */
 const useActivitySessions = (userUuid: string, from: string, to: string) => {
-  const { userActivity, userActivitiesList, activityLoader, isSocketConnected } = useSocketEvents() as any;
+  const { socketEventsManager, isSocketConnected } = useSocketEvents() as any;
   const { user } = useUser() as any;
-  const canAsk = Boolean(user?.sip_credentials?.domain && isSocketConnected && typeof userActivity === 'function');
-  const [state, setState] = useState<{ asked: string; events: ActEvent[] | null; failed: boolean }>({ asked: '', events: null, failed: false });
+  const domain = user?.sip_credentials?.domain;
+  const timezone = user?.settings?.operational_hours?.regional?.timezone?.value || 'America/Denver';
+  const canAsk = Boolean(domain && isSocketConnected && socketEventsManager && typeof socketEventsManager.emit === 'function');
+  const [state, setState] = useState<{ asked: string; events: ActEvent[] | null; failed: boolean; refused: Refusal }>({ asked: '', events: null, failed: false, refused: null });
   const key = `${userUuid}|${from}|${to}`;
-  const waiting = useRef('');
-  /* The shared answer is ours only once the loader has gone on for this ask and off again. */
-  const sawLoading = useRef(false);
   useEffect(() => {
     if (!canAsk || !userUuid) return undefined;
-    waiting.current = key;
-    sawLoading.current = false;
-    setState({ asked: key, events: null, failed: false });
-    userActivity({ userId: userUuid, startTime: '12:00 AM', endTime: '11:59 PM', startDate: from, endDate: to, activityType: { value: 'session' } });
-    const t = window.setTimeout(() => {
-      if (waiting.current === key) {
-        waiting.current = '';
-        setState((s) => (s.asked === key && !s.events ? { ...s, failed: true } : s));
-      }
-    }, ACT_WAIT_MS);
-    return () => window.clearTimeout(t);
-  }, [canAsk, key]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (!waiting.current) return;
-    if (activityLoader) {
-      sawLoading.current = true;
-      return;
+    let done = false;
+    setState({ asked: key, events: null, failed: false, refused: null });
+    const finish = (events: ActEvent[] | null, refused: Refusal = null) => {
+      if (done) return;
+      done = true;
+      window.clearTimeout(timer);
+      setState({ asked: key, events: refused ? null : events, failed: !refused && events === null, refused });
+    };
+    const timer = window.setTimeout(() => finish(null), ACT_WAIT_MS);
+    try {
+      socketEventsManager.emit(
+        'user-activity-list',
+        { userId: userUuid, domain, interval: 'custom', start: '12:00 AM', end: '11:59 PM', timezone, startDate: from, endDate: to, activity: 'session' },
+        (res: any) => {
+          /* The presence service's scope check (apply-activity-scope.sh) answers a refusal with
+             data: [] - that is "not yours to see" or "cannot check", never "no sessions". */
+          const status = Number(res?.status);
+          const code = String(res?.error_code || '');
+          if (status === 403 || /^ACTIVITY_(NOT_IN_SCOPE|REQUESTER_UNKNOWN)$/.test(code)) return finish(null, 'scope');
+          if (status === 503 || code === 'ACTIVITY_SCOPE_UNAVAILABLE') return finish(null, 'unavailable');
+          const list = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : null;
+          finish(list ? (list.flatMap((d: any) => (Array.isArray(d?.activity) ? d.activity : [])) as ActEvent[]) : null);
+        },
+      );
+    } catch {
+      finish(null);
     }
-    if (!sawLoading.current) return;
-    const list = (userActivitiesList as any)?.data;
-    if (!Array.isArray(list) && !Array.isArray(userActivitiesList)) return;
-    const events = (Array.isArray(list) ? list : []).flatMap((d: any) => (Array.isArray(d?.activity) ? d.activity : [])) as ActEvent[];
-    const k = waiting.current;
-    waiting.current = '';
-    setState({ asked: k, events, failed: false });
-  }, [activityLoader, userActivitiesList]);
-  return { canAsk, events: state.asked === key ? state.events : null, failed: state.asked === key && state.failed };
+    return () => {
+      done = true;
+      window.clearTimeout(timer);
+    };
+  }, [canAsk, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const mine = state.asked === key;
+  return { canAsk, events: mine ? state.events : null, failed: mine && state.failed, refused: mine ? state.refused : null };
 };
 
 /** online → offline pairs, oldest first; a session still open has no end. */
@@ -392,7 +408,8 @@ export const ActivityTab = ({ ctx }: { ctx: PersonCtx }) => {
       })),
     [now],
   );
-  const online = Boolean(now?.online) && devices.length > 0;
+  /* Live presence decides "signed in now"; a session it reports without a device list is still a sign-in. */
+  const online = Boolean(now?.online);
   const summary = useWfSummary(from, to, clock.tz);
   const days = useMemo(
     () =>
@@ -403,8 +420,37 @@ export const ActivityTab = ({ ctx }: { ctx: PersonCtx }) => {
   );
   const act = useActivitySessions(uuid, range.value.from, range.value.to);
   const sessions = useMemo(() => (act.events ? sessionsOf(act.events) : []), [act.events]);
+  /* The tiles read one source: the sessions from the activity log when the
+     presence service answered, else the agent-day summary (shifts). An open
+     session counts up to now only while presence says they are signed in. */
+  const fromSessions = useMemo(() => {
+    if (!act.events) return null;
+    const nowMs = Date.now();
+    /* The log answered for the range asked; only an open session is cut, at now. */
+    const spans = sessions
+      .map((x) => ({ a: x.start, b: Math.min(nowMs, x.end ?? (online ? nowMs : x.start)) }))
+      .filter((x) => x.b > x.a)
+      .sort((x, y) => x.a - y.a);
+    const merged: { a: number; b: number }[] = [];
+    spans.forEach((x) => {
+      const last = merged[merged.length - 1];
+      if (last && x.a <= last.b) last.b = Math.max(last.b, x.b);
+      else merged.push({ ...x });
+    });
+    const dayKey = (t: number) => new Intl.DateTimeFormat('en-CA', { timeZone: clock.tz || undefined, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(t));
+    const dayKeys = new Set<string>();
+    sessions.forEach((x) => dayKeys.add(dayKey(x.start)));
+    merged.forEach((x) => {
+      for (let t = x.a; t < x.b; t += 6 * 3600 * 1000) dayKeys.add(dayKey(t));
+      dayKeys.add(dayKey(x.b - 1));
+    });
+    return { days: dayKeys.size, seconds: merged.reduce((sum, x) => sum + (x.b - x.a) / 1000, 0) };
+  }, [act.events, sessions, clock.tz, online]);
   const signedDays = days.filter((d) => Number(d.signed_in_s) > 0);
-  const signedTotal = signedDays.reduce((s, d) => s + (Number(d.signed_in_s) || 0), 0);
+  const shiftTotal = signedDays.reduce((s, d) => s + (Number(d.signed_in_s) || 0), 0);
+  const dayCount = fromSessions ? fromSessions.days : signedDays.length;
+  const signedTotal = fromSessions ? fromSessions.seconds : shiftTotal;
+  const tilesPending = fromSessions ? false : act.canAsk && !act.failed && !act.refused ? true : summary.isPending;
   const chart = useMemo(() => {
     const map = new Map(days.map((d) => [String(d.date), d]));
     return daysIn(from, to < clock.today ? to : clock.today).map((d) => {
@@ -426,10 +472,29 @@ export const ActivityTab = ({ ctx }: { ctx: PersonCtx }) => {
     <>
       <Kpis
         items={[
-          { label: 'Signed in now', icon: 'globe', value: online ? `${devices.length} ${devices.length === 1 ? 'device' : 'devices'}` : 'Signed out', sub: online ? devices.map((d) => deviceWords(d.device)).join(', ') : 'no live session' },
-          { label: 'Days signed in', icon: 'cal', value: summary.isPending ? 'Loading' : fmtN(signedDays.length), sub: range.label.toLowerCase() },
-          { label: 'Signed in, in all', icon: 'clock', value: summary.isPending ? 'Loading' : hhmm(signedTotal), sub: signedDays.length ? `${hhmm(signedTotal / signedDays.length)} a day on average` : '' },
-          { label: 'Sign-ins', value: !act.canAsk ? 'Not available' : act.events ? fmtN(sessions.length) : act.failed ? 'No answer' : 'Loading', sub: 'sessions started in these dates' },
+          {
+            label: 'Signed in now',
+            icon: 'globe',
+            value: online ? (devices.length ? `${devices.length} ${devices.length === 1 ? 'device' : 'devices'}` : 'Signed in') : 'Signed out',
+            sub: online ? (devices.length ? devices.map((d) => deviceWords(d.device)).join(', ') : 'device not said') : 'no live session',
+          },
+          {
+            label: 'Days signed in',
+            icon: 'cal',
+            value: tilesPending ? 'Loading' : fmtN(dayCount),
+            sub: `${range.label.toLowerCase()} · ${fromSessions ? 'from the sign-in log' : 'from shifts'}`,
+          },
+          {
+            label: 'Signed in, in all',
+            icon: 'clock',
+            value: tilesPending ? 'Loading' : hhmm(signedTotal),
+            sub: dayCount ? `${hhmm(signedTotal / dayCount)} a day on average` : fromSessions ? 'from the sign-in log' : 'from shifts',
+          },
+          {
+            label: 'Sessions',
+            value: !act.canAsk ? 'Not available' : act.refused ? REFUSAL_WORDS[act.refused] : act.events ? fmtN(sessions.length) : act.failed ? 'No answer' : 'Loading',
+            sub: 'app sessions started; a page reload starts a new one',
+          },
         ]}
       />
       <div className="ab-cols2">
@@ -449,7 +514,7 @@ export const ActivityTab = ({ ctx }: { ctx: PersonCtx }) => {
             </p>
           )}
         </Panel>
-        <Panel title="Signed-in hours by day">
+        <Panel title="Shift hours by day">
           {summary.isPending ? (
             <SkelBlock rows={3} />
           ) : chart.some((c) => c.duty || c.brk || c.off) ? (
@@ -471,7 +536,7 @@ export const ActivityTab = ({ ctx }: { ctx: PersonCtx }) => {
         </Panel>
       </div>
       <div className="ab-cols2">
-        <Panel title="Day by day" flush>
+        <Panel title="Shifts, day by day" flush>
           {summary.isPending ? (
             <SkelBlock table rows={3} />
           ) : days.length ? (
@@ -503,7 +568,7 @@ export const ActivityTab = ({ ctx }: { ctx: PersonCtx }) => {
             </div>
           ) : (
             <p className="ab-muted" style={{ padding: '12px 16px', margin: 0 }}>
-              No sign-ins in these dates.
+              No shifts in these dates.
             </p>
           )}
         </Panel>
@@ -511,6 +576,12 @@ export const ActivityTab = ({ ctx }: { ctx: PersonCtx }) => {
           {!act.canAsk ? (
             <p className="ab-muted ab-small" style={{ padding: '12px 16px', margin: 0 }}>
               Sessions are asked of the presence service over the live connection, which is not connected on this page.
+            </p>
+          ) : act.refused ? (
+            <p className="ab-muted ab-small" style={{ padding: '12px 16px', margin: 0 }} data-testid="person-sessions-refused">
+              {act.refused === 'scope'
+                ? `${REFUSAL_WORDS.scope}: the presence service lists sign-ins only for people inside your reach.`
+                : `${REFUSAL_WORDS.unavailable}: the presence service could not check who may see these sign-ins. Try again in a moment.`}
             </p>
           ) : act.failed ? (
             <p className="ab-muted ab-small" style={{ padding: '12px 16px', margin: 0 }}>
@@ -538,7 +609,9 @@ export const ActivityTab = ({ ctx }: { ctx: PersonCtx }) => {
                           {when(s.start)}
                           {s.device ? <small className="ab-muted" style={{ display: 'block' }}>{deviceWords(s.device)}</small> : null}
                         </td>
-                        <td className="ab-tnum ab-small">{s.end ? when(s.end) : <Pill tone="live">Still signed in</Pill>}</td>
+                        <td className="ab-tnum ab-small">
+                          {s.end ? when(s.end) : online && i === 0 ? <Pill tone="live">Still signed in</Pill> : <span className="ab-muted">No sign-out recorded</span>}
+                        </td>
                         <td className="n">{s.end ? hhmm((s.end - s.start) / 1000) : ''}</td>
                       </tr>
                     ))}
@@ -553,8 +626,9 @@ export const ActivityTab = ({ ctx }: { ctx: PersonCtx }) => {
         </Panel>
       </div>
       <Sources>
-        Signed in now from live presence (each device’s session); sign-in and sign-out times from the presence service’s activity log
-        (user-activity-list, sessions only); hours by day from the agent-day summary (signed in, on duty, on break).
+        Signed in now from live presence (each device’s session). Days signed in, time signed in and sessions from the presence service’s
+        activity log (user-activity-list, sessions only; every app load opens a session, so a page reload counts as one); when the log does not
+        answer, the first two come from shifts. Shift hours and the day-by-day table are the agent-day summary (start shift to end shift: on duty, on break).
       </Sources>
     </>
   );

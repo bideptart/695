@@ -2676,13 +2676,15 @@ export const upsertCallScript = (data: any) => {
   });
 };
 
+/* POST /api/campaign/call-script/answers-report (gateway v4) forwards the
+   body to campaign-api call-script/answers, whose schema refuses any other
+   key with 422: see server/services-104/script-answers-report. */
 export const getScriptAnswersReport = (data: {
   scriptId: string;
   from?: string;
   to?: string;
-  campaignId?: string;
-  queueUuid?: string;
-  text_limit?: number;
+  serviceIds?: string[];
+  max_rows?: number;
 }) => {
   return apiClient({
     method: routes.SCRIPT_ANSWERS_REPORT.METHOD,
@@ -2911,7 +2913,9 @@ export const listAgentDuty = (data: { user_uuids?: string[] }) => {
     method: routes.AGENT_DUTY_LIST.METHOD,
     url: routes.AGENT_DUTY_LIST.URL,
     data,
-  });
+    /* Outside the caller's reach answers 403 (gateway v5): an empty list, not a toast. */
+    quietStatuses: [403],
+  } as CustomAxiosRequestConfig);
 };
 
 /* Company > Duty policy calls this alongside its own save so campaign-api's
@@ -2941,18 +2945,23 @@ export interface AgentDayParams {
   /* Activity code id -> category, so adherence knows what each scheduled block expects. */
   activity_categories?: Record<string, string>;
 }
+/* A read of people outside the caller's reach answers 403 (gateway v5); the
+   pages say that in words, so it does not toast. */
+const QUIET_REACH = { quietStatuses: [403] };
 const agentDayCall =(route: { METHOD: string; URL: string }, data: AgentDayParams) =>
-  apiClient({ method: route.METHOD, url: route.URL, data });
+  apiClient({ method: route.METHOD, url: route.URL, data, ...QUIET_REACH } as CustomAxiosRequestConfig);
 export const getAgentDaySummary = (data: AgentDayParams) => agentDayCall(routes.AGENT_DAY_SUMMARY, data);
 export const getAgentDayIntervals = (data: AgentDayParams) => agentDayCall(routes.AGENT_DAY_INTERVALS, data);
 export const getAgentDayBreaks = (data: AgentDayParams) => agentDayCall(routes.AGENT_DAY_BREAKS, data);
 export const getAgentDayPreview = (data: AgentDayParams) => agentDayCall(routes.AGENT_DAY_PREVIEW, data);
 /* Workforce: schedules, time off and coverage (campaign-api behind the gateway). */
 const workforceCall = (route: { METHOD: string; URL: string }, data: Record<string, unknown>) => apiClient({ method: route.METHOD, url: route.URL, data });
-export const listSchedules = (data: { date_from: string; date_to: string; user_uuids?: string[] }) => workforceCall(routes.WORKFORCE_SCHEDULE_LIST, data);
+export const listSchedules = (data: { date_from: string; date_to: string; user_uuids?: string[] }) =>
+  apiClient({ method: routes.WORKFORCE_SCHEDULE_LIST.METHOD, url: routes.WORKFORCE_SCHEDULE_LIST.URL, data, ...QUIET_REACH } as CustomAxiosRequestConfig);
 export const saveSchedules = (data: { timezone: string; publish?: boolean; rows: Array<{ user_uuid: string; date: string; blocks: Array<{ start: string; end: string; code: string; label?: string }> }> }) => workforceCall(routes.WORKFORCE_SCHEDULE_SAVE, data);
 export const publishSchedules = (data: { date_from: string; date_to: string; user_uuids?: string[] }) => workforceCall(routes.WORKFORCE_SCHEDULE_PUBLISH, data);
-export const listTimeOff = (data: { status?: string; user_uuid?: string }) => workforceCall(routes.WORKFORCE_TIMEOFF_LIST, data);
+export const listTimeOff = (data: { status?: string; user_uuid?: string }) =>
+  apiClient({ method: routes.WORKFORCE_TIMEOFF_LIST.METHOD, url: routes.WORKFORCE_TIMEOFF_LIST.URL, data, ...QUIET_REACH } as CustomAxiosRequestConfig);
 export const requestTimeOff = (data: { code: string; date_from: string; date_to: string; note?: string; user_uuid?: string }) => workforceCall(routes.WORKFORCE_TIMEOFF_REQUEST, data);
 export const decideTimeOff = (data: { id: string; decision: 'approved' | 'declined'; note?: string; timezone?: string }) => workforceCall(routes.WORKFORCE_TIMEOFF_DECIDE, data);
 export const getCoverage = (data: { date: string; timezone: string; handle_seconds?: number; occupancy?: number }) => workforceCall(routes.WORKFORCE_COVERAGE, data);
@@ -3077,7 +3086,9 @@ export const getCampaignComplianceReport = (data: {
     /* The report groups by day in Mongo, which refuses old zone spellings
        such as the browser's "Asia/Calcutta" - send the current name. */
     data: data.timezone ? { ...data, timezone: canonicalTimeZone(data.timezone) } : data,
-  });
+    /* 503: the report for a narrowed reach is not installed (gateway v5 without the campaign kit); the pages say so. */
+    quietStatuses: [403, 503],
+  } as CustomAxiosRequestConfig);
 };
 
 export const getCampaignSummary = (data: any) => {

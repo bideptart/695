@@ -25,7 +25,7 @@ const dayLabel = (ymd: string) =>
 
 const CcDigitalPage = () => {
   const { reach } = useAnalyticsAccess();
-  const { range, query, ownOnly, ready } = useDigitalData();
+  const { range, query, ownOnly, ready, unconfigured } = useDigitalData();
   const data = query.data;
   const title = reach === 'self' ? 'My conversations' : 'Digital channels';
 
@@ -55,7 +55,13 @@ const CcDigitalPage = () => {
       />
       <FilterBar interval={false} />
 
-      {query.isError ? (
+      {unconfigured ? (
+        <div data-testid="digital-unconfigured">
+          <EmptyState title="The messaging service is not connected to this site" icon="alert">
+            This site has no address for the inbox service, so conversations cannot be read here. Nothing is counted until it is set.
+          </EmptyState>
+        </div>
+      ) : query.isError ? (
         <EmptyState title="Could not load conversations">Try again in a moment.</EmptyState>
       ) : !data && loading ? (
         <SkelBlock />

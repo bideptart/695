@@ -66,7 +66,7 @@ const DirectionPanel = ({ inC, outC, internalC }: { inC: number; outC: number; i
   const parts = [
     { label: 'Incoming', value: inC, color: 'var(--ab-s1)' },
     { label: 'Outgoing', value: outC, color: 'var(--ab-s2)' },
-    ...(internalC != null ? [{ label: 'Internal', value: internalC, color: 'var(--ab-s3)' }] : []),
+    ...(internalC != null ? [{ label: 'Internal (extension to extension)', value: internalC, color: 'var(--ab-s3)' }] : []),
   ];
   const total = parts.reduce((s, p) => s + p.value, 0);
   return (
@@ -122,9 +122,9 @@ const CallsKpis = ({
     <Kpis
       items={[
         { label: 'Calls', value: show(t.calls), sub: 'see each call', to: callsTo },
-        { label: 'Incoming', value: show(t.in) },
-        { label: 'Outgoing', value: show(t.out) },
-        ...(t.internal != null ? [{ label: 'Internal', value: show(t.internal) }] : []),
+        { label: 'Incoming', value: show(t.in), sub: 'from outside numbers' },
+        { label: 'Outgoing', value: show(t.out), sub: 'to outside numbers' },
+        ...(t.internal != null ? [{ label: 'Internal', value: show(t.internal), sub: 'extension to extension' }] : []),
         {
           label: 'Missed or abandoned',
           value: show(t.missed),
@@ -483,7 +483,7 @@ const PhoneCallsPage = () => {
           <CallsKpis summary={summary.data?.totals} server={summary} />
           {tabBar}
           {tab === 'volume' ? <VolumeServer range={range} /> : null}
-          {tab === 'calls' ? <CallsTable tileCalls={summary.data?.totals.calls ?? null} /> : null}
+          {tab === 'calls' ? <CallsTable tileCalls={summary.data?.totals?.calls ?? null} /> : null}
           {tab === 'outcomes' ? caps.has('calls-summary') ? <OutcomesServer /> : <OutcomesSample /> : null}
           {tab === 'repeat' ? caps.has('calls-repeat') ? <RepeatServer /> : <RepeatSample /> : null}
           {tab === 'numbers' ? (

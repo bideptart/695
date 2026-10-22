@@ -14,6 +14,10 @@ export interface CustomAxiosRequestConfig extends AxiosRequestConfig {
      Only set this where the 401 is genuinely about permission — everywhere else
      the logout is correct. */
   allowUnauthorized?: boolean;
+  /* Statuses the caller says in words itself, so no toast: e.g. a 403 from a
+     per-person read whose answer is "outside your reach", or a 503 for a
+     report not installed yet. Every other status still toasts. */
+  quietStatuses?: number[];
 }
 
 const ORG_ID_HEADER = 'X-ORG-ID';
@@ -143,7 +147,8 @@ apiClient.interceptors.response.use(
   (error: AxiosError) => {
     const config = error.config as CustomAxiosRequestConfig | undefined;
 
-    if (!config?.hideToastOnError && error?.response?.status !== 401) {
+    const quiet = Boolean(error?.response?.status && config?.quietStatuses?.includes(error.response.status));
+    if (!config?.hideToastOnError && !quiet && error?.response?.status !== 401) {
       let msg = '';
 
       if (!navigator.onLine) {

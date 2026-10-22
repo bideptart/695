@@ -1,10 +1,10 @@
 import { useMemo, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { isMissedCall } from '@/hooks/use-call-stats';
-import { useUsersDirectory } from '@/hooks/use-users-directory';
 import { callReportAgentListQuiet, getMonitorDepartmentList } from '@/services/api';
 import { callsUsersReport } from '@/services/api/analytics-api';
 import { useAnalyticsAccess } from '../access';
+import { useScopedPeople } from '../reach';
 import { PersonLink, usePersonHref } from '../people/person-link';
 import { useAnalyticsCapabilities } from '../capabilities';
 import { StackBars } from '../kit/charts';
@@ -82,8 +82,12 @@ const UsageTable = ({ rows, own }: { rows: UsageRow[]; own: boolean }) => {
           <tr>
             <th>Person</th>
             <th className="n">In</th>
-            <th className="n">Out</th>
-            {showInternal ? <th className="n">Internal</th> : null}
+            <th className="n" title="Calls to outside numbers">Out</th>
+            {showInternal ? (
+              <th className="n" title="Calls between two extensions of your company. They are not counted as Out.">
+                Internal
+              </th>
+            ) : null}
             {showMissed ? <th className="n">Missed</th> : null}
             <th className="n">Talk time</th>
             {showVm ? <th className="n">Voicemails</th> : null}
@@ -120,7 +124,7 @@ const UsageTable = ({ rows, own }: { rows: UsageRow[]; own: boolean }) => {
   );
 };
 
-const GroupsView = ({ rows, departments }: { rows: UsageRow[]; departments: any[] }) => {
+const GroupsView = ({ rows, departments, everyone }: { rows: UsageRow[]; departments: any[]; everyone: boolean }) => {
   const groups = useMemo(() => {
     const byExt = new Map(rows.filter((r) => r.extension).map((r) => [r.extension, r]));
     const byUuid = new Map(rows.filter((r) => r.uuid).map((r) => [r.uuid, r]));
@@ -135,15 +139,18 @@ const GroupsView = ({ rows, departments }: { rows: UsageRow[]; departments: any[
         const sum = (f: (r: UsageRow) => number | null) => mine.reduce((s, r) => s + (f(r) || 0), 0);
         return {
           label: String(d?.name || 'Unnamed group'),
-          people: parseMembers(d?.members).length,
+          /* Below the whole company, a group counts only the members the viewer can see. */
+          people: everyone ? parseMembers(d?.members).length : seen.size,
+          visible: seen.size,
           in: sum((r) => r.in),
           out: sum((r) => r.out),
           missed: mine.some((r) => r.missed != null) ? sum((r) => r.missed) : null,
           talk: sum((r) => r.talk),
         };
       })
+      .filter((g) => everyone || g.visible > 0)
       .sort((a, b) => b.in + b.out - (a.in + a.out));
-  }, [rows, departments]);
+  }, [rows, departments, everyone]);
   useExportRows(
     'group-usage',
     ['Group', 'People', 'Incoming', 'Outgoing', 'Missed', 'Talk seconds'],
@@ -236,8 +243,16 @@ const useServerRows = (users: any[], own: boolean, me: ReturnType<typeof useMe>)
   const report = useServerReport<{ rows: ServerUserRow[] }>('calls-users', callsUsersReport);
   const rows = useMemo<UsageRow[]>(() => {
     const byUuid = new Map(users.map((u: any) => [u?.uuid, u]));
-    return (report.data?.rows || [])
-      .filter((r) => !own || !me.uuid || r.user_uuid === me.uuid)
+    const listed = (report.data?.rows || []).filter((r) => !own || !me.uuid || r.user_uuid === me.uuid);
+    /* Asked and answered: a person in reach the report has no row for made no
+       calls in the range, so they are listed with zeros, as People lists them. */
+    const have = new Set(listed.map((r) => String(r.user_uuid)));
+    const quiet: ServerUserRow[] = report.data && !own
+      ? users
+          .filter((u: any) => u?.uuid && u?.extension && !have.has(String(u.uuid)))
+          .map((u: any) => ({ user_uuid: String(u.uuid), in: 0, out: 0, internal: 0, missed: 0, voicemail: 0, talk_seconds: 0, sms_sent: null, sms_received: null }))
+      : [];
+    return [...listed, ...quiet]
       .map((r) => {
         const u = byUuid.get(r.user_uuid);
         return {
@@ -338,7 +353,9 @@ const UsageBody = ({
   note,
   departments,
   tabBar,
+  everyone,
 }: {
+  everyone: boolean;
   tab: (typeof TABS)[number];
   rows: UsageRow[];
   own: boolean;
@@ -385,7 +402,7 @@ const UsageBody = ({
       <UsageKpis rows={rows} own={own} />
       {tabBar}
       {tab === 'groups' ? (
-        <GroupsView rows={rows} departments={departments} />
+        <GroupsView rows={rows} departments={departments} everyone={everyone} />
       ) : (
         <Panel title={own ? 'My usage' : 'People'} flush right={note}>
           <UsageTable rows={rows} own={own} />
@@ -395,12 +412,14 @@ const UsageBody = ({
   );
 };
 
-const ServerUsage = (props: { tab: (typeof TABS)[number]; users: any[]; own: boolean; me: ReturnType<typeof useMe>; departments: any[]; tabBar?: ReactNode }) => {
+type UsageProps = { tab: (typeof TABS)[number]; users: any[]; own: boolean; me: ReturnType<typeof useMe>; departments: any[]; tabBar?: ReactNode; everyone: boolean; usersPending: boolean };
+
+const ServerUsage = (props: UsageProps) => {
   const r = useServerRows(props.users, props.own, props.me);
-  return <UsageBody {...r} tab={props.tab} own={props.own} departments={props.departments} tabBar={props.tabBar} />;
+  return <UsageBody {...r} isPending={r.isPending || props.usersPending} tab={props.tab} own={props.own} departments={props.departments} tabBar={props.tabBar} everyone={props.everyone} />;
 };
 
-const SampleUsage = (props: { tab: (typeof TABS)[number]; users: any[]; own: boolean; me: ReturnType<typeof useMe>; departments: any[]; tabBar?: ReactNode }) => {
+const SampleUsage = (props: UsageProps) => {
   const r = useSampleRows(props.users, props.own, props.me);
   const note = (
     <>
@@ -408,14 +427,18 @@ const SampleUsage = (props: { tab: (typeof TABS)[number]; users: any[]; own: boo
       {r.cappedPeople ? <span className="ab-sample">First {MAX_PEOPLE} of {r.cappedPeople} people</span> : null}
     </>
   );
-  return <UsageBody {...r} tab={props.tab} own={props.own} departments={props.departments} note={note} tabBar={props.tabBar} />;
+  return <UsageBody {...r} isPending={r.isPending || props.usersPending} tab={props.tab} own={props.own} departments={props.departments} note={note} tabBar={props.tabBar} everyone={props.everyone} />;
 };
 
 const PhonePeoplePage = () => {
-  const { isAgent } = useAnalyticsAccess();
+  const { isAgent: roleAgent } = useAnalyticsAccess();
   const caps = useAnalyticsCapabilities();
   const me = useMe();
-  const { users } = useUsersDirectory();
+  /* The people in the viewer's reach (the user list is not cut by the server). */
+  const people = useScopedPeople();
+  const users = useMemo(() => (people.data?.rows || []) as any[], [people.data]);
+  /* Only themselves: an agent, or anyone the server cuts to their own calls. */
+  const isAgent = roleAgent || people.reach.level === 'own';
   const [tab, setTab] = useTab(TABS, 'people');
   const wantGroups = !isAgent && tab === 'groups';
   const { data: departments = [] } = useDepartments(wantGroups);
@@ -446,9 +469,9 @@ const PhonePeoplePage = () => {
       {!caps.ready ? (
         <LoadingNote />
       ) : caps.has('calls-users') ? (
-        <ServerUsage tab={current} users={users} own={isAgent} me={me} departments={departments} tabBar={tabBar} />
+        <ServerUsage tab={current} users={users} own={isAgent} me={me} departments={departments} tabBar={tabBar} everyone={people.reach.all} usersPending={people.isPending} />
       ) : (
-        <SampleUsage tab={current} users={users} own={isAgent} me={me} departments={departments} tabBar={tabBar} />
+        <SampleUsage tab={current} users={users} own={isAgent} me={me} departments={departments} tabBar={tabBar} everyone={people.reach.all} usersPending={people.isPending} />
       )}
     </div>
   );

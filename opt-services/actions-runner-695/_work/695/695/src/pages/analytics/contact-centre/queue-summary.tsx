@@ -97,6 +97,8 @@ const QueueSummary = ({ series }: { series: UseQueryResult<QueueSeriesResponse |
   const target = describeTargets(queues.map((q) => q.target).filter(Boolean));
   const band = serviceLevelBand(sl, target.percent);
   const queueCount = queues.length;
+  /* Calls to queues deleted since (gateway v5 lists them, named "(deleted…)") are counted in the totals. */
+  const deletedCount = queues.filter((q) => q.deleted).length;
 
   return (
     <div className="cck-block" data-testid="cc-queues-summary">
@@ -106,7 +108,7 @@ const QueueSummary = ({ series }: { series: UseQueryResult<QueueSeriesResponse |
             label: 'Offered',
             icon: 'phone',
             value: fmtN(offered),
-            sub: `${queueCount} ${queueCount === 1 ? 'queue' : 'queues'}`,
+            sub: `${queueCount} ${queueCount === 1 ? 'queue' : 'queues'}${deletedCount ? `, ${deletedCount} deleted since` : ''}`,
             spark: buckets.map((b) => num(b.offered)),
           },
           {
