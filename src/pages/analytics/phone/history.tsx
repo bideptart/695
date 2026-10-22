@@ -50,12 +50,12 @@ const PhoneHistoryPage = () => {
     return v === undefined || v === null ? undefined : Number(v) || 0;
   };
 
-  const tabs: { key: string; label: string; count?: number }[] = [
+  const tabs: { key: string; label: string; count?: number; hint?: string }[] = [
     { key: 'all', label: isAgent ? 'All my calls' : 'All calls', count: count('total_calls') },
-    { key: 'in', label: 'Received', count: count('inbound_calls') },
-    { key: 'out', label: 'Made', count: count('outbound_calls') },
+    { key: 'in', label: 'Received', count: count('inbound_calls'), hint: 'Calls from outside numbers' },
+    { key: 'out', label: 'Made', count: count('outbound_calls'), hint: 'Calls to outside numbers' },
     { key: 'missed', label: 'Missed', count: count('missed_calls') },
-    { key: 'internal', label: 'Internal' },
+    { key: 'internal', label: 'Internal', hint: 'Calls between two extensions of your company (extension to extension)' },
     { key: 'voicemail', label: 'Voicemail', count: count('voicemail') },
   ];
   if (canListen) tabs.push({ key: 'rec', label: 'Recordings' });

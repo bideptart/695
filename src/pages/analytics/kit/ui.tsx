@@ -331,13 +331,13 @@ export const TabBar = <T extends string>({
   value,
   onChange,
 }: {
-  tabs: { key: T; label: string; count?: number }[];
+  tabs: { key: T; label: string; count?: number; hint?: string }[];
   value: T;
   onChange: (key: T) => void;
 }) => (
   <div className="ab-tabs" role="tablist">
     {tabs.map((t) => (
-      <button key={t.key} type="button" role="tab" aria-selected={t.key === value} onClick={() => onChange(t.key)}>
+      <button key={t.key} type="button" role="tab" aria-selected={t.key === value} title={t.hint} onClick={() => onChange(t.key)}>
         {t.label}
         {t.count !== undefined ? <span className="ab-tc">{t.count}</span> : null}
       </button>

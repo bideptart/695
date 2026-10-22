@@ -24,8 +24,21 @@ export const dirTone = (d: Dir) => (d === 'missed' || d === 'blocked' ? 'var(--c
 
 export interface Party {
   name: string;
+  /** A phone number: the outside number, or the company number a call used. Never an extension. */
   number: string;
+  /** The extension, when this side is a person on the phone system. */
+  ext?: string;
 }
+
+const EXT_RE = /^\d{1,6}$/;
+const cleanExt = (v: unknown) => String(v ?? '').trim().replace(/_[A-Za-z]+$/, '');
+/** One side of a call from its extension and its number: an extension-length number is the extension. */
+const partyFrom = (name: string, extension: unknown, number: unknown): Party => {
+  const n = num(number);
+  let e = cleanExt(extension);
+  if (!e && EXT_RE.test(n)) e = n;
+  return { name, number: n && n !== e && !EXT_RE.test(n) ? n : '', ext: EXT_RE.test(e) ? e : '' };
+};
 export type Outcome = { label: string; tone: string };
 
 export interface CallView {
@@ -122,7 +135,7 @@ export const partiesOf = (r: any, ext: (e: unknown) => string): { from: Party; t
   if (isLocal(r) || d === 'internal') {
     const f = num(r?.caller_id_number) || extension;
     const t = num(r?.destination_number) || num(r?.display_caller_number);
-    return { from: { name: ext(f), number: f }, to: { name: ext(t), number: t }, agent, did: '' };
+    return { from: partyFrom(ext(f), f, f), to: partyFrom(ext(t), t, t), agent, did: '' };
   }
   if (d === 'out') {
     const t = num(r?.destination_number) || num(r?.display_caller_number);
@@ -132,18 +145,21 @@ export const partiesOf = (r: any, ext: (e: unknown) => string): { from: Party; t
        callee is named only if the dialled number is a company extension. */
     const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
     const callee = contact && !(agent.name && same(contact, agent.name)) ? contact : ext(t);
+    const did = num(r?.via_did) && num(r?.via_did) !== extension ? num(r?.via_did) : '';
+    /* The caller's own side: their extension, and the company number the call went out on when it was kept. */
+    const shown = partyFrom(agent.name, extension, r?.caller_id_number);
     return {
-      from: { name: agent.name, number: extension },
-      to: { name: callee, number: t },
+      from: { ...shown, number: shown.number || (EXT_RE.test(did) ? '' : did) },
+      to: partyFrom(callee, EXT_RE.test(t) ? t : '', t),
       agent,
-      did: num(r?.via_did) && num(r?.via_did) !== extension ? num(r?.via_did) : '',
+      did: did || shown.number,
     };
   }
   const route = routeOf(r);
   const dest = num(r?.forward_value) || num(r?.destination_number);
   return {
-    from: { name: contact, number: other },
-    to: route ? { name: route.name, number: '' } : { name: ext(extension) || ext(dest), number: extension || dest },
+    from: partyFrom(contact || ext(other), '', other),
+    to: route ? { name: route.name, number: '' } : partyFrom(ext(extension) || ext(dest), extension || dest, extension || dest),
     agent: Number(r?.is_missed) === 1 || d === 'missed' || (d === 'in' && callTalkSeconds(r) === 0) ? { name: '', number: '' } : agent,
     did: num(r?.via_did) || num(r?.destination_number),
   };
@@ -187,6 +203,14 @@ const side = (s: any, ext: (e: unknown) => string): Party => {
   return { name: String(s?.name || '') || ext(extension), number };
 };
 
+/** A caller or callee from the exact list: name, extension and phone number kept apart. */
+const partyOfSide = (s: any, ext: (e: unknown) => string): Party => {
+  const p = partyFrom('', s?.extension, s?.number);
+  return { ...p, name: String(s?.name || '') || ext(p.ext) };
+};
+/** The caller on an outgoing call shows the company number the call used when the row has one. */
+const outFrom = (p: Party, did: string): Party => (p.number || !did || EXT_RE.test(did) ? p : { ...p, number: did });
+
 export const fromExactRow = (r: any, ext: (e: unknown) => string): CallView => {
   const outcome = String(r?.outcome || '').toLowerCase();
   const direction = String(r?.direction || '').toLowerCase();
@@ -212,10 +236,10 @@ export const fromExactRow = (r: any, ext: (e: unknown) => string): CallView => {
     start: r?.start,
     dir,
     outcome: OUTCOME[outcome] || { label: outcome ? outcome.replace(/_/g, ' ') : 'Not recorded', tone: 'mute' },
-    from: side(r?.from, ext),
-    to: side(r?.to, ext),
+    from: outFrom(partyOfSide(r?.from, ext), direction === 'out' ? num(r?.did) : ''),
+    to: partyOfSide(r?.to, ext),
     agent,
-    did: num(r?.did),
+    did: num(r?.did) || (direction === 'out' ? partyOfSide(r?.from, ext).number : ''),
     route,
     talk: Math.max(0, Number(r?.talk_seconds) || 0),
     wait: direction === 'out' || direction === 'internal' ? null : r?.wait_seconds === null || r?.wait_seconds === undefined ? undefined : Number(r.wait_seconds) || 0,
@@ -228,17 +252,20 @@ export const fromExactRow = (r: any, ext: (e: unknown) => string): CallView => {
 
 /* Shared cells ------------------------------------------------------------------- */
 
-export const Who = ({ p, none = 'Not recorded' }: { p: Party; none?: string }) =>
-  p.name || p.number ? (
+export const Who = ({ p, none = 'Not recorded' }: { p: Party; none?: string }) => {
+  const extText = p.ext ? `Ext ${p.ext}` : '';
+  const main = p.name || p.number || extText;
+  if (!main) return <span className="ab-muted">{none}</span>;
+  const sub = [p.ext && main !== extText ? extText : '', p.number && main !== p.number ? p.number : ''].filter(Boolean).join(' · ');
+  return (
     <div className="ab-ct-who">
-      <span title={p.name || p.number}>{p.name || p.number}</span>
-      {p.name && p.number ? <small>{p.number}</small> : null}
+      <span title={[main, sub].filter(Boolean).join(' · ')}>{main}</span>
+      {sub ? <small>{sub}</small> : null}
     </div>
-  ) : (
-    <span className="ab-muted">{none}</span>
   );
+};
 
-export const partyText = (p: Party) => [p.name, p.number].filter(Boolean).join(' ');
+export const partyText = (p: Party) => [p.name, p.ext ? `Ext ${p.ext}` : '', p.number].filter(Boolean).join(' ');
 
 /** Where Call history lists a call of this kind. */
 export const historyTabFor = (d: Dir) =>

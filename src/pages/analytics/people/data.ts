@@ -57,6 +57,7 @@ export interface PersonRow {
   user: any;
   name: string;
   ext: string;
+  email: string;
   role: string;
   groups: string[];
   office: string;
@@ -183,6 +184,7 @@ export const usePeopleFloor = ({ wfOn }: { wfOn: boolean }) => {
           user: u,
           name: nameOf(u),
           ext,
+          email: String(u?.email ?? u?.user_info?.email ?? '').trim(),
           role: roleOf(u),
           groups: groupsOfPerson(byKey, u),
           office: office.name,

@@ -267,6 +267,16 @@ const PersonReports = ({ uuid, user }: { uuid: string; user: any }) => {
             {name} {roleOf(user) ? <Pill tone="mute">{roleOf(user)}</Pill> : null}
           </h2>
           <div className="pp-meta">
+            <span data-testid="person-email">
+              E-mail{' '}
+              {emailOf(user) ? (
+                <b className="pp-email" title={emailOf(user)}>
+                  {emailOf(user)}
+                </b>
+              ) : (
+                <b>Not set</b>
+              )}
+            </span>
             <span>
               Ext <b>{ext || 'None'}</b>
             </span>

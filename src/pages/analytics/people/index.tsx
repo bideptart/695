@@ -144,7 +144,7 @@ const PeopleList = () => {
           (!chosen || isMemberOf(chosen, r.user)) &&
           (office === 'all' || (r.officeId || r.office) === office) &&
           (status === 'all' || r.now.key === status) &&
-          (!needle || r.name.toLowerCase().includes(needle) || r.ext.includes(needle)),
+          (!needle || r.name.toLowerCase().includes(needle) || r.ext.includes(needle) || r.email.toLowerCase().includes(needle)),
       )
       .sort((a, b) => {
         const A = val[sort.k](a);
@@ -160,10 +160,11 @@ const PeopleList = () => {
 
   useExportRows(
     'people',
-    ['Person', 'Extension', 'Groups', 'Office', 'Status', 'Doing now', ...(wfOn ? ['Schedule now'] : []), 'Calls today', 'Talk today (s)', 'Missed today', 'AHT (s)', 'Occupancy %', ...(wfOn ? ['Adherence %'] : [])],
+    ['Person', 'E-mail', 'Extension', 'Groups', 'Office', 'Status', 'Doing now', ...(wfOn ? ['Schedule now'] : []), 'Calls today', 'Talk today (s)', 'Missed today', 'AHT (s)', 'Occupancy %', ...(wfOn ? ['Adherence %'] : [])],
     roster.data
       ? list.map((r) => [
           r.name,
+          r.email,
           r.ext,
           r.groups.join(', '),
           r.office,
@@ -235,7 +236,7 @@ const PeopleList = () => {
         <div className="ab-fbar-box">
           <label className="pr-search">
             <Ic n="search" size={13} />
-            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name or extension" aria-label="Find a person" />
+            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name, extension or e-mail" aria-label="Find a person" />
           </label>
           {offices.length > 1 ? (
             <label className="ab-fld">
@@ -352,7 +353,19 @@ const PeopleList = () => {
                       >
                         <td>
                           <Link to={to} className="ab-plink">
-                            <Who name={r.name} sub={[r.groups.join(', '), r.office, r.ext ? `Ext ${r.ext}` : ''].filter(Boolean).join(' · ') || 'No extension'} />
+                            <Who
+                              name={r.name}
+                              sub={
+                                <>
+                                  {r.email ? (
+                                    <span className="pl-email" title={r.email}>
+                                      {r.email}
+                                    </span>
+                                  ) : null}
+                                  {[r.groups.join(', '), r.office, r.ext ? `Ext ${r.ext}` : ''].filter(Boolean).join(' · ') || 'No extension'}
+                                </>
+                              }
+                            />
                           </Link>
                         </td>
                         <td>

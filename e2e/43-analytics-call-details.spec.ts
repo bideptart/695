@@ -443,3 +443,23 @@ test('details: fits a 1366x768 laptop and a short 1365x615 window, light and dar
   await d.getByRole('button', { name: 'Close call details' }).click();
   await shot(page, 'calls-table-exact-dark');
 });
+
+test('contract: From and To show the extension and the phone number under the name, and Number the company number', async ({ page }) => {
+  await open(page, { exact: true });
+  await expect(page.getByTestId('calls-range')).toHaveText(`1–25 of ${TOTAL}`);
+  /* Outgoing: the caller is a person on extension 1001 who called out on the company number. */
+  const out = table(page).locator('tbody tr', { hasText: 'Customer 1' }).first();
+  const from = out.locator('td').nth(2);
+  await expect(from).toContainText('Ada Lovelace');
+  await expect(from.locator('small')).toHaveText(/^Ext 1001 · \+?1?\s?\(?315/);
+  await expect(out.locator('td').nth(4)).not.toHaveText('None');
+  /* An extension is never shown as if it were a phone number. */
+  await expect(from.locator('small')).not.toHaveText(/1001 · 1001/);
+  /* Internal: both sides are people, each with their extension. */
+  await chip(page, 'Internal').click();
+  await expect(page.getByTestId('calls-range')).toHaveText('1–2 of 2');
+  const internal = table(page).locator('tbody tr').first();
+  await expect(internal.locator('td').nth(2).locator('small')).toHaveText('Ext 1001');
+  await expect(internal.locator('td').nth(3)).toContainText('Grace Hopper');
+  await expect(internal.locator('td').nth(3).locator('small')).toHaveText('Ext 1002');
+});

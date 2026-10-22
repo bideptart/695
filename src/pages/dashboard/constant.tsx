@@ -70,6 +70,8 @@ export const getDialInfo = (data: any, extensionObj: any, departmentList: any) =
 export const CALL_DIRECTIONS: any = {
   Inbound: <Icon name="IncomingCallStrokeIcon" className="text-primary w-4.5 h-4.5" />,
   Outbound: <Icon name="OutgoingCallStrokeIcon" className="text-green-400 w-4.5 h-4.5" />,
+  /* A call between two extensions of the company (stored as Local). */
+  Local: <Icon name="Grid" className="w-4 h-4 text-grey-500" />,
   Missed: <Icon name="MissedCallStrokeIcon" className="w-4.5 h-4.5 text-red-500" />,
   Voicemail: <Icon name="VoicemailLineIcon" className="w-5 h-5 text-grey-500" />,
   Announcement: <Icon name="AnnouncementIcon" className="w-4 h-4 text-grey-500 -scale-x-100" />,

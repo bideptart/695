@@ -82,8 +82,12 @@ const UsageTable = ({ rows, own }: { rows: UsageRow[]; own: boolean }) => {
           <tr>
             <th>Person</th>
             <th className="n">In</th>
-            <th className="n">Out</th>
-            {showInternal ? <th className="n">Internal</th> : null}
+            <th className="n" title="Calls to outside numbers">Out</th>
+            {showInternal ? (
+              <th className="n" title="Calls between two extensions of your company. They are not counted as Out.">
+                Internal
+              </th>
+            ) : null}
             {showMissed ? <th className="n">Missed</th> : null}
             <th className="n">Talk time</th>
             {showVm ? <th className="n">Voicemails</th> : null}

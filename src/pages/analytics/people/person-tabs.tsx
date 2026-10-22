@@ -386,8 +386,8 @@ export const CallsTab = ({ ctx }: { ctx: PersonCtx }) => {
         <Kpis
           items={[
             { label: 'Answered', icon: 'arrow-in', value: v(u?.in), sub: 'incoming calls they took' },
-            { label: 'Outgoing', icon: 'arrow-out', value: v(u?.out) },
-            { label: 'Internal', icon: 'merge', value: v(u?.internal) },
+            { label: 'Outgoing', icon: 'arrow-out', value: v(u?.out), sub: 'to outside numbers' },
+            { label: 'Internal', icon: 'merge', value: v(u?.internal), sub: 'extension to extension' },
             { label: 'Missed', icon: 'miss', value: v(u?.missed), tone: u?.missed ? 'warn' : '' },
             { label: 'Voicemail', icon: 'vm', value: v(u?.voicemail) },
             { label: 'Talk time', icon: 'clock', value: usage.isPending ? 'Loading' : hhmm(u?.talk ?? 0) },
