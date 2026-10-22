@@ -166,7 +166,7 @@ export const LIBRARY_DETAILS: Record<string, LibraryDetail> = {
 
 /** Menu pages that are reports (in a product, or People), not editors opened from another page. */
 export const menuReports = (items: AnalyticsItem[]) =>
-  items.filter((item) => (item.product || item.report) && !(item as { hidden?: boolean }).hidden);
+  items.filter((item) => (item.product || item.report) && !item.hidden && !item.editor);
 
 /** The Library entry a favourite or recent key names, if any. */
 export const libraryItemFor = (key: string): AnalyticsItem | undefined => {

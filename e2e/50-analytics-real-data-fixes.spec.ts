@@ -55,7 +55,7 @@ test('sub-admin the server cuts to own calls: People lists only them, another pe
   /* Company-wide campaign totals are not drawn for an own reach. */
   await page.goto('/analytics/contact-centre/campaigns-live');
   await expect(page.getByTestId('company-figures-only')).toBeVisible();
-  await fits(page, 'Campaigns, own reach');
+  await fits(page, 'Campaigns now, own reach');
 });
 
 test('location admin: People is cut to their office by the client rule when the server does not list the reach', async ({ page }) => {
@@ -101,9 +101,9 @@ test('gateway v5 people/reach: the server’s list is the reach', async ({ page 
   await expect(page.getByRole('heading', { name: 'Alan Turing', level: 1 })).toBeVisible();
 });
 
-/* --------------------------------------------------------- CC › Agents */
+/* ---------------------------------------------- CC › Agent performance */
 
-test('Contact centre › Agents: report/agents is asked without `filters`, for the page’s range, and search narrows the rows', async ({ page }) => {
+test('Contact centre › Agent performance: report/agents is asked without `filters`, for the page’s range, and search narrows the rows', async ({ page }) => {
   const sent: any[] = [];
   await open(page, 'ADMIN', '/analytics/contact-centre/agents?range=30d', {
     extra: async (p) => {
@@ -295,7 +295,7 @@ test('History follows ?range=30d on every tab, Internal included', async ({ page
 
 /* --------------------------------------------------- deleted queues (v5) */
 
-test('Queues over 30 days: asked by day, and calls to a deleted queue are counted and named', async ({ page }) => {
+test('Queue performance over 30 days: asked by day, and calls to a deleted queue are counted and named', async ({ page }) => {
   const asked: any[] = [];
   await open(page, 'ADMIN', '/analytics/contact-centre/queues?range=30d', {
     caps: { 'queue-series': true, 'queue-series-deleted': true },
@@ -375,10 +375,10 @@ test('Digital channels: with no inbox-api address in the build, an honest note a
 
 /* ------------------------------------------------------------ dark mode */
 
-test('dark mode at 1366×768: the own-reach notes and the Agents page fit', async ({ page }) => {
+test('dark mode at 1366×768: the own-reach notes and the Outbound campaigns page fit', async ({ page }) => {
   await open(page, 'SUB-ADMIN', '/analytics/contact-centre/outbound', { usersScope: 'own', theme: 'dark' });
   await expect(page.getByTestId('company-figures-only')).toBeVisible();
-  await fits(page, 'Outbound, own reach, dark');
+  await fits(page, 'Outbound campaigns, own reach, dark');
   const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   expect(bg).not.toBe('rgb(255, 255, 255)');
 });

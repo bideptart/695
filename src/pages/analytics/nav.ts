@@ -47,6 +47,8 @@ export interface AnalyticsItem {
   /** A page that opens from another page (an editor), not from the menu, the
       Library or the search. Its route and access rules still apply. */
   hidden?: boolean;
+  /** An editor (it writes, it does not report): in the menu, but not listed in the Library. */
+  editor?: boolean;
   /** A report page outside the products (People): listed in the Library, can be a favourite. */
   report?: boolean;
 }
@@ -103,17 +105,17 @@ export const ANALYTICS_ITEMS: AnalyticsItem[] = [
   { id: 'phone-activity', path: `${PH}/activity`, label: 'Activity timeline', ownLabel: 'My activity', icon: 'clock', product: 'phone', sub: 'Records', access: [F, S, S, O], desc: 'A person’s status and calls through the day' },
 
   // Contact centre
-  { id: 'cc-queues-live', path: `${CC}/queues-live`, label: 'Queues', ownLabel: 'My queues', icon: 'list', product: 'cc', sub: 'Live', access: [F, S, S, O], gate: 'queue', desc: 'Waiting callers, longest wait, who is free' },
-  { id: 'cc-agents-live', path: `${CC}/agents-live`, label: 'Agents', icon: 'users', product: 'cc', sub: 'Live', access: [F, S, S, N], gate: 'queue', desc: 'Status, current call and duty for every agent' },
+  { id: 'cc-queues-live', path: `${CC}/queues-live`, label: 'Queues now', ownLabel: 'My queues now', icon: 'list', product: 'cc', sub: 'Live', access: [F, S, S, O], gate: 'queue', desc: 'Waiting callers, longest wait, who is free' },
+  { id: 'cc-agents-live', path: `${CC}/agents-live`, label: 'Agents now', icon: 'users', product: 'cc', sub: 'Live', access: [F, S, S, N], gate: 'queue', desc: 'Status, current call and duty for every agent' },
   { id: 'cc-monitoring', path: `${CC}/monitoring`, label: 'Monitoring', icon: 'headset', product: 'cc', sub: 'Live', access: [F, S, S, N], gate: 'monitoring', desc: 'Listen, whisper or join calls in progress' },
   { id: 'cc-callbacks', path: `${CC}/callbacks`, label: 'Callbacks', icon: 'refresh', product: 'cc', sub: 'Live', access: [F, S, S, O], gate: 'queue', desc: 'Callers waiting to be called back' },
-  { id: 'cc-campaigns-live', path: `${CC}/campaigns-live`, label: 'Campaigns', icon: 'mega', product: 'cc', sub: 'Live', access: [F, S, S, N], gate: 'campaign', desc: 'Dialler health and abandon rate against the cap' },
+  { id: 'cc-campaigns-live', path: `${CC}/campaigns-live`, label: 'Campaigns now', icon: 'mega', product: 'cc', sub: 'Live', access: [F, S, S, N], gate: 'campaign', desc: 'Dialler health and abandon rate against the cap' },
   { id: 'cc-coaching', path: `${CC}/coaching`, label: 'Coaching', icon: 'user', product: 'cc', sub: 'Live', access: [F, S, S, N], gate: 'coach', desc: 'Your trainees’ status, with listen and whisper' },
-  { id: 'cc-queues', path: `${CC}/queues`, label: 'Queues', icon: 'chart', product: 'cc', sub: 'Performance', access: [F, S, S, N], gate: 'queue', desc: 'Offered, answered, abandoned and service level per queue' },
-  { id: 'cc-agents', path: `${CC}/agents`, label: 'Agents', ownLabel: 'My performance', icon: 'user', product: 'cc', sub: 'Performance', access: [F, S, S, O], gate: 'queue', desc: 'Calls, talk time and handle time per person' },
+  { id: 'cc-queues', path: `${CC}/queues`, label: 'Queue performance', icon: 'chart', product: 'cc', sub: 'Performance', access: [F, S, S, N], gate: 'queue', desc: 'Offered, answered, abandoned and service level per queue' },
+  { id: 'cc-agents', path: `${CC}/agents`, label: 'Agent performance', ownLabel: 'My performance', icon: 'user', product: 'cc', sub: 'Performance', access: [F, S, S, O], gate: 'queue', desc: 'Calls, talk time and handle time per person' },
   { id: 'cc-digital', path: `${CC}/digital`, label: 'Digital channels', ownLabel: 'My conversations', icon: 'inbox', product: 'cc', sub: 'Performance', access: [F, S, S, O], gate: 'inbox', desc: 'WhatsApp, email, web chat and SMS handled by people' },
   { id: 'cc-flows', path: `${CC}/flows`, label: 'IVR flows', icon: 'route', product: 'cc', sub: 'Performance', access: [F, S, N, N], gate: 'ivr', desc: 'Entries, key presses and drop-off per menu' },
-  { id: 'cc-outbound', path: `${CC}/outbound`, label: 'Outbound', icon: 'arrow-out', product: 'cc', sub: 'Performance', access: [F, S, S, N], gate: 'campaign', desc: 'Campaign attempts, connects and abandon rate' },
+  { id: 'cc-outbound', path: `${CC}/outbound`, label: 'Outbound campaigns', icon: 'arrow-out', product: 'cc', sub: 'Performance', access: [F, S, S, N], gate: 'campaign', desc: 'Campaign attempts, connects and abandon rate' },
   { id: 'cc-quality', path: `${CC}/quality`, label: 'Quality', ownLabel: 'My scorecard', icon: 'star', product: 'cc', sub: 'Quality', access: [F, S, S, O], gate: 'queue', desc: 'AI scores for calls, topics and script answers' },
 
   // Captain
@@ -137,8 +139,9 @@ export const ANALYTICS_ITEMS: AnalyticsItem[] = [
   { id: 'wf-timeoff', path: `${WF}/time-off`, label: 'Time off', ownLabel: 'My time off', icon: 'sun', product: 'wfm', sub: 'Planning', access: [F, S, S, O], gate: 'queue', desc: 'Time-off requests, who decided, and who is off' },
   /* The schedule and time-off editors (the screens that used to be Contact
      centre › Workforce's Schedules and Time off tabs), opened from Schedules
-     and Time off. */
-  { id: 'wf-manage', path: `${WF}/manage`, label: 'Edit schedules & time off', ownLabel: 'Request time off', icon: 'sliders', product: 'wfm', sub: 'Planning', access: [F, S, S, O], gate: 'queue', hidden: true, desc: 'Write and publish schedules; ask for and decide time off' },
+     and Time off and from the menu, so the menu shows where you are while
+     editing. An editor, not a report: the Library does not list it. */
+  { id: 'wf-manage', path: `${WF}/manage`, label: 'Edit schedules & time off', ownLabel: 'Request time off', icon: 'sliders', product: 'wfm', sub: 'Planning', access: [F, S, S, O], gate: 'queue', editor: true, desc: 'Write and publish schedules; ask for and decide time off' },
 
   // Library and Settings
   { id: 'lib-all', path: `${A}/library`, label: 'All reports', icon: 'book', sub: 'Library', access: [F, S, S, O], desc: 'Every report you can open, searchable' },
@@ -146,6 +149,12 @@ export const ANALYTICS_ITEMS: AnalyticsItem[] = [
   { id: 'lib-scheduled', path: `${A}/library/scheduled`, label: 'Scheduled & exports', icon: 'send', sub: 'Library', access: [F, O, O, N], desc: 'Reports emailed on a schedule' },
   { id: 'set-definitions', path: `${A}/settings/definitions`, label: 'Targets & settings', icon: 'sliders', sub: 'Settings', access: [F, S, S, N], desc: 'Goals and thresholds the reports judge figures against' },
 ];
+
+/** The name a page goes by in the menu: an agent's own-figures name where there is one. */
+export const navLabel = (id: string, own = false): string => {
+  const item = ANALYTICS_ITEMS.find((i) => i.id === id);
+  return item ? (own && item.ownLabel) || item.label : '';
+};
 
 export const ITEM_BY_ID: Record<string, AnalyticsItem> = Object.fromEntries(
   ANALYTICS_ITEMS.map((item) => [item.id, item]),

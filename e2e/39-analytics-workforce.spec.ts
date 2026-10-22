@@ -219,14 +219,14 @@ const openWorkforceMenu = async (page: Page) => {
   return wf;
 };
 
-test('admin: the Workforce section sits after Captain with its WFM label and seven pages', async ({ page }) => {
+test('admin: the Workforce section sits after Captain with its WFM label and eight pages', async ({ page }) => {
   await open(page, 'ADMIN', '/analytics/workforce/real-time');
   await expect(page.locator('.ab-pl b')).toHaveText(['Business Phone', 'Contact centre', 'Captain', 'Workforce']);
   const wf = await openWorkforceMenu(page);
   await expect(wf.locator('.ab-pl small')).toHaveText('WFM');
   await expect(wf.locator('.ab-gh > span:first-child')).toHaveText(['Live', 'Performance', 'Planning']);
   await expect(wf.locator('a.ab-link span:not(.ab-b)')).toHaveText([
-    'Real-time adherence', 'Adherence & conformance', 'Occupancy & productive time', 'Breaks & time away', 'Schedules', 'Coverage & staffing', 'Time off',
+    'Real-time adherence', 'Adherence & conformance', 'Occupancy & productive time', 'Breaks & time away', 'Schedules', 'Coverage & staffing', 'Time off', 'Edit schedules & time off',
   ]);
   /* Contact centre keeps Quality, under its own heading, and no longer lists Workforce. */
   const cc = page.getByRole('complementary', { name: 'Analytics menu' }).locator('.ab-prod', { has: page.locator('.ab-pl b', { hasText: /^Contact centre$/ }) });
@@ -317,7 +317,7 @@ test('admin: Occupancy, Breaks, Schedules, Coverage and Time off show their figu
   await expect(tile(page, 'Working today')).toContainText('3');
   await expect(tile(page, 'Time off today')).toContainText('Katherine Johnson');
   await expect(tile(page, 'Drafts')).toContainText('1');
-  await expect(page.getByRole('link', { name: 'Edit schedules' })).toHaveAttribute('href', '/analytics/workforce/manage');
+  await expect(page.locator('.ab-main').getByRole('link', { name: 'Edit schedules' })).toHaveAttribute('href', '/analytics/workforce/manage');
   await page.getByRole('tab', { name: 'Week' }).click();
   await expect(page.locator('tr', { hasText: 'Dorothy Vaughan' })).toContainText('Draft');
   await fitsTheWindow(page, 'Schedules');
@@ -346,7 +346,7 @@ for (const role of ['MANAGER', 'SUB-ADMIN'] as Role[]) {
     await open(page, role, '/analytics/workforce/real-time');
     const wf = await openWorkforceMenu(page);
     await expect(wf.locator('a.ab-link span:not(.ab-b)')).toHaveText([
-      'Real-time adherence', 'Adherence & conformance', 'Occupancy & productive time', 'Breaks & time away', 'Schedules', 'Coverage & staffing', 'Time off',
+      'Real-time adherence', 'Adherence & conformance', 'Occupancy & productive time', 'Breaks & time away', 'Schedules', 'Coverage & staffing', 'Time off', 'Edit schedules & time off',
     ]);
     await expect(tile(page, 'Scheduled now')).toContainText('3');
     for (const [path, label] of [['adherence', 'Adherence'], ['occupancy', 'Occupancy'], ['breaks', 'Breaks taken'], ['schedules', 'Working today'], ['time-off', 'Waiting for a decision']]) {
@@ -365,7 +365,7 @@ test('agent: sees their own labels and figures, and no Coverage', async ({ page 
   page.on('pageerror', (e) => errors.push(e.message));
   await open(page, 'AGENT', '/analytics/workforce/real-time');
   const wf = await openWorkforceMenu(page);
-  await expect(wf.locator('a.ab-link span:not(.ab-b)')).toHaveText(['My adherence now', 'My adherence', 'My occupancy', 'My breaks', 'My schedule', 'My time off']);
+  await expect(wf.locator('a.ab-link span:not(.ab-b)')).toHaveText(['My adherence now', 'My adherence', 'My occupancy', 'My breaks', 'My schedule', 'My time off', 'Request time off']);
   await expect(page.getByRole('heading', { name: /My adherence now/ })).toBeVisible();
   await expect(tile(page, 'Scheduled now')).toContainText('On queue');
   await expect(tile(page, 'Your duty now')).toContainText('On a call');
@@ -385,7 +385,7 @@ test('agent: sees their own labels and figures, and no Coverage', async ({ page 
   await expect(tile(page, 'Over allowance')).toContainText('1');
   await page.goto('/analytics/workforce/schedules');
   await expect(page.locator('h1', { hasText: /^My schedule\s*Workforce · WFM/ })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Request time off' })).toBeVisible();
+  await expect(page.locator('.ab-main').getByRole('link', { name: 'Request time off' })).toBeVisible();
   await page.goto('/analytics/workforce/time-off');
   await expect(page.locator('h1', { hasText: /^My time off\s*Workforce · WFM/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Approve' })).toHaveCount(0);

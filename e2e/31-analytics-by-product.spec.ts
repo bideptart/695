@@ -73,8 +73,8 @@ const pageIsHealthy = async (page: Page, path: string) => {
 
 const EXPECT: Record<Role, { has: string[]; hasNot: string[] }> = {
   ADMIN: {
-    has: ['Overview', 'Calls & presence', 'Call history', 'Queues', 'Monitoring', 'Voice AI calls', 'All reports', 'Targets & settings', 'Dashboards', 'My saved views', 'People & groups', 'Usage & cost', 'Call quality', 'Digital channels', 'Outbound'],
-    hasNot: ['My calls', 'My day'],
+    has: ['Overview', 'Calls & presence', 'Call history', 'Queues now', 'Agents now', 'Campaigns now', 'Queue performance', 'Agent performance', 'Monitoring', 'Voice AI calls', 'All reports', 'Targets & settings', 'Dashboards', 'My saved views', 'People & groups', 'Usage & cost', 'Call quality', 'Digital channels', 'Outbound campaigns', 'Edit schedules & time off'],
+    hasNot: ['My calls', 'My day', 'Queues', 'Agents', 'Campaigns', 'Outbound'],
   },
   MANAGER: {
     has: ['Overview', 'Call history', 'Monitoring', 'IVR flows'],
@@ -85,8 +85,8 @@ const EXPECT: Record<Role, { has: string[]; hasNot: string[] }> = {
     hasNot: ['IVR flows', 'Voice AI calls', 'My calls'],
   },
   AGENT: {
-    has: ['My day', 'My calls', 'My queues', 'My usage', 'Dashboards', 'My saved views'],
-    hasNot: ['Monitoring', 'Calls & presence', 'Call park log', 'Targets & settings', 'Agents', 'Usage & cost', 'Call quality', 'Outbound'],
+    has: ['My day', 'My calls', 'My queues now', 'My performance', 'My usage', 'Dashboards', 'My saved views', 'Request time off'],
+    hasNot: ['Monitoring', 'Calls & presence', 'Call park log', 'Targets & settings', 'Agents now', 'Agent performance', 'Usage & cost', 'Call quality', 'Outbound campaigns', 'Edit schedules & time off'],
   },
 };
 
@@ -231,7 +231,7 @@ test('Export downloads the page table as a guarded CSV', async ({ page }) => {
   expect(text).toContain('/analytics/contact-centre/queues?range=7d');
 });
 
-test('live Queues shows Callers waiting and live Agents shows Find a person, which filters people', async ({ page }) => {
+test('Queues now shows Callers waiting and Agents now shows Find a person, which filters people', async ({ page }) => {
   await open(page, 'ADMIN', '/analytics/contact-centre/queues-live');
   await expect(page.getByTestId('callers-waiting')).toBeVisible();
   await expect(page.getByTestId('callers-waiting').getByRole('heading', { name: 'Callers waiting' })).toBeVisible();

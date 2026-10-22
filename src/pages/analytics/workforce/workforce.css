@@ -73,3 +73,54 @@
 .wf-tbl td.wrap-sm { white-space: normal; min-width: 96px; }
 .wf-tbl td.wrap { min-width: 120px; }
 .wf-acts { flex-wrap: wrap; }
+
+/* ---------- Edit schedules & time off ----------
+   The schedule and time-off editors keep their own markup; on this page they
+   read like every other Analytics page: the back link sits just above the
+   title, the tabs follow, then the open tab's controls as one toolbar row
+   (the week and its dates on the left, search and Publish week on the right,
+   wrapping at narrow widths), then the tiles and the table. */
+.analytics-b .wf-manage .analytics-report-page__lead { display: flex; }
+.analytics-b .wf-manage .analytics-report-page__lead + .analytics-report-page__header { margin-top: -12px; }
+.analytics-b .wf-manage .analytics-report-page__toolbar { min-width: 0; }
+.analytics-b .wf-manage .analytics-report-page__toolbar > div {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 7px 8px; box-shadow: var(--shadow-sm);
+}
+.analytics-b .wf-manage .analytics-report-page__toolbar :is(button, input) { height: 32px; min-height: 32px; border-radius: 8px; font-size: 13px; }
+/* outline buttons (the week, a status) as the kit's quiet buttons; the filled one (Publish week, the chosen status) in the accent */
+.analytics-b .wf-manage .analytics-report-page__toolbar button { border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-weight: 600; white-space: nowrap; box-shadow: none; }
+.analytics-b .wf-manage .analytics-report-page__toolbar button:not(:disabled):hover { border-color: var(--accent-edge); background: var(--surface); color: var(--ink); }
+.analytics-b .wf-manage .analytics-report-page__toolbar button[class*='bg-ucass-primary-200'] { border-color: var(--accent); background: var(--accent); color: #fff; }
+.analytics-b .wf-manage .analytics-report-page__toolbar button[class*='bg-ucass-primary-200']:not(:disabled):hover { border-color: var(--accent); background: var(--accent); color: #fff; filter: brightness(0.94); }
+.analytics-b .wf-manage .analytics-report-page__toolbar > div > span { padding: 0 4px; color: var(--ink-3); font-size: 12.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* the search field (the shared Input draws it inside a full-width wrapper): pushed right, a fixed width */
+.analytics-b .wf-manage .analytics-report-page__toolbar > div > div { flex: 0 1 14rem; width: 14rem; min-width: 0; max-width: 100%; margin-left: auto; }
+.analytics-b .wf-manage .analytics-report-page__toolbar input { border-color: var(--line); background: var(--surface); color: var(--ink); box-shadow: none; }
+.analytics-b .wf-manage .analytics-report-page__toolbar input::placeholder { color: var(--ink-3); }
+/* Publish week with nothing to publish: plainly off (a dashed outline, muted
+   text, a not-allowed pointer) and still pointable, so its reason shows. The
+   app's global disabled look (index.css) is !important, light-only and in the
+   base layer, where an !important outranks any unlayered rule; this one sits
+   in the same layer and wins on specificity. */
+@layer base {
+  .analytics-b .wf-manage .analytics-report-page__toolbar button:disabled {
+    pointer-events: auto; cursor: not-allowed !important; opacity: 1 !important; box-shadow: none; filter: none;
+    border: 1px dashed var(--line) !important; background: var(--surface-2) !important; color: var(--ink-3) !important;
+  }
+}
+/* Too narrow for one row: the week and its dates on the first, search and
+   Publish week together on the second (a zero-height break between them), so
+   Publish week never wraps away from the search on its own. */
+.analytics-b .wf-manage .analytics-report-page__toolbar { container-type: inline-size; }
+@container (max-width: 900px) {
+  .analytics-b .wf-manage .analytics-report-page__toolbar > div:has(> div) > * { order: 1; }
+  .analytics-b .wf-manage .analytics-report-page__toolbar > div:has(> div)::after { content: ''; order: 2; flex: 0 0 100%; height: 0; margin-top: -8px; }
+  .analytics-b .wf-manage .analytics-report-page__toolbar > div > div,
+  .analytics-b .wf-manage .analytics-report-page__toolbar > div > div ~ button { order: 3; }
+  .analytics-b .wf-manage .analytics-report-page__toolbar > div > div { flex: 1 1 12rem; width: auto; margin-left: 0; }
+}
+
+/* The editors' own filled buttons (Send request, Approve) in the accent with
+   white text, readable in light and dark. */
+.analytics-b .wf-manage .analytics-report-page__body button[class*='bg-ucass-primary-200']:not(:disabled) { border-color: var(--accent); background: var(--accent); color: #fff; }

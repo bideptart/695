@@ -14,6 +14,7 @@ import { fmtN } from '../kit/format';
 import { useAnalyticsRange } from '../kit/range';
 import { CompanyFiguresOnly, EmptyState, FilterBar, Kpis, PageHead, Panel, Pill, SkelBlock } from '../kit/ui';
 import { useViewerLevel } from '../reach';
+import { navLabel } from '../nav';
 
 /* What the outbound campaigns achieved in the chosen range: how much they
    dialled, how much connected and whether any went over the abandon cap.
@@ -103,7 +104,7 @@ const CcOutboundPage = () => {
   return (
     <div className="ab-page">
       <PageHead saveView
-        title="Outbound"
+        title={navLabel('cc-outbound')}
         sub="What your campaigns dialled and connected in the range, and whether they stayed inside the abandon cap"
       />
       <FilterBar interval={false} />

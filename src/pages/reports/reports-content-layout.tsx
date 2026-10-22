@@ -20,6 +20,19 @@ export const ReportTabsSlot = createContext<ReactNode>(null);
  */
 export const ReportTopSlot = createContext<ReactNode>(null);
 
+/**
+ * What an Analytics page wants above this header's title: a "Back to …" link,
+ * as every other Analytics page with a parent draws it.
+ */
+export const ReportLeadSlot = createContext<ReactNode>(null);
+
+/**
+ * True where a page wants this screen's own controls (its filters) as a
+ * toolbar row under the tabs instead of beside the title: the schedule and
+ * time-off editors, whose controls belong to the tab that is open.
+ */
+export const ReportToolbarBelowTabs = createContext(false);
+
 export { ReportRangeSink, usePublishReportRange, type ReportRange } from './report-range';
 
 export const ReportsPageLayout = ({
@@ -36,6 +49,8 @@ export const ReportsPageLayout = ({
   const { isAgent } = useAnalyticsAccess();
   const tabs = useContext(ReportTabsSlot);
   const top = useContext(ReportTopSlot);
+  const lead = useContext(ReportLeadSlot);
+  const toolbarBelowTabs = useContext(ReportToolbarBelowTabs) && !embedded;
   const pathSegments = pathname.split('/').filter(Boolean);
   const activePage = pathSegments[pathSegments.length - 1]?.toLowerCase();
 
@@ -57,6 +72,8 @@ export const ReportsPageLayout = ({
         {embedded ? (
           filters ? <div className="analytics-report-page__filters">{filters}</div> : null
         ) : (
+        <>
+        {lead ? <div className="analytics-report-page__lead">{lead}</div> : null}
         <header className="analytics-report-page__header">
           <div className="analytics-report-page__heading">
             {inAnalytics ? (
@@ -77,14 +94,20 @@ export const ReportsPageLayout = ({
               </>
             )}
           </div>
-          {filters && (
+          {filters && !toolbarBelowTabs && (
             <div className="analytics-report-page__filters">
               {filters}
             </div>
           )}
         </header>
+        </>
         )}
         {tabs ? <div className="analytics-report-page__tabs">{tabs}</div> : null}
+        {filters && toolbarBelowTabs ? (
+          <div className="analytics-report-page__toolbar">
+            {filters}
+          </div>
+        ) : null}
         {top ? <div className="analytics-report-page__top">{top}</div> : null}
         <div className="analytics-report-page__body">{children}</div>
       </div>
