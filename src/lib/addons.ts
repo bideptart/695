@@ -242,6 +242,22 @@ export const grantLines = (grants: Record<string, unknown> | null | undefined): 
       text: `${minutes.toLocaleString('en-US')} international landline minutes a month, added to the pool the account shares.`,
     });
   }
+  /* Live call translation: a monthly package with minutes in it, then a
+     per-minute rate taken from the account balance. Both figures are the row's. */
+  const xlMinutes = knownNumber(grants?.translation_included_minutes);
+  const xlRate = knownNumber(grants?.translation_rate_per_minute);
+  if (xlMinutes !== null && xlMinutes > 0) {
+    lines.push({
+      label: 'Included each month',
+      text: `${xlMinutes.toLocaleString('en-US')} minutes of translated calls, shared by everyone on the account.`,
+    });
+  }
+  if (xlRate !== null && xlRate > 0) {
+    lines.push({
+      label: 'After that',
+      text: `$${xlRate.toFixed(2)} for each started minute of translation, taken from the account balance.`,
+    });
+  }
   return lines;
 };
 
@@ -314,6 +330,16 @@ const PROSE: Record<string, Prose> = {
     summary: 'A licence for a phone in a meeting room.',
     replaces: 'Replaces a personal seat sitting in a meeting room.',
     group: 'account',
+  },
+  'call-translation': {
+    summary: 'Each person on a call hears the other in their own language, live.',
+    replaces: 'Replaces booking an interpreter, or not taking the call.',
+    group: 'account',
+    detail: [
+      'Turn it on during any call with the Translate button: pick your language and theirs. 24 languages, including Hindi, Tamil, Telugu, Bengali, Marathi, Spanish and Arabic.',
+      'Works on calls between colleagues and with outside numbers, either direction. Pause any time to hear each other directly.',
+      'Only minutes while translation is running count. Speech is translated by Google Gemini and arrives a few seconds after it is spoken.',
+    ],
   },
   'large-meeting': {
     summary: 'Meetings larger than your plan allows.',
