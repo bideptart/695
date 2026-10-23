@@ -15,6 +15,10 @@ export const TRANSLATE_API_BASE = '/xlate-api/v1';
 
 export type TranslateLanguage = { code: string; name: string; native: string };
 
+/* "Auto-detect": that person hears the language they themselves speak, which the
+   service recognises from their first sentence or two. */
+export const AUTO_LANGUAGE = 'auto';
+
 export type TranslateState = 'off' | 'connecting' | 'on' | 'paused';
 
 export type TranslatePlan = {
@@ -29,6 +33,9 @@ export type TranslateStatus = {
   in_call: boolean;
   lang_a?: string | null;
   lang_b?: string | null;
+  /* the language each person was heard speaking (shown next to Auto-detect) */
+  detected_a?: string | null;
+  detected_b?: string | null;
   /* the company's add-on: null when the service does not meter (billing off) */
   plan?: TranslatePlan | null;
 };
@@ -72,7 +79,7 @@ export const FALLBACK_LANGUAGES: TranslateLanguage[] = [
 
 const PREFS_KEY = 'mcm-call-translate-langs';
 
-/** The pair this person used last time, else English for them and Hindi for the other party. */
+/** The pair this person used last time, else English for them and Auto-detect for the other party. */
 export const loadLanguagePrefs = (): { a: string; b: string } => {
   try {
     const saved = JSON.parse(localStorage.getItem(PREFS_KEY) || 'null');
@@ -80,7 +87,7 @@ export const loadLanguagePrefs = (): { a: string; b: string } => {
   } catch {
     /* storage unavailable or corrupt: fall through to the defaults */
   }
-  return { a: 'en', b: 'hi' };
+  return { a: 'en', b: AUTO_LANGUAGE };
 };
 
 export const saveLanguagePrefs = (a: string, b: string) => {
