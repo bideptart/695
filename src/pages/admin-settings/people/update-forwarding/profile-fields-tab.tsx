@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { IdCard } from 'lucide-react';
-import { Link } from 'react-router-dom';
 
 import CustomSelect from '@/components/custom/custom-select';
 import Loader from '@/components/custom/loader';
@@ -20,8 +19,10 @@ import { invalidateGlobalUsersDirectory } from '@/lib/invalidate-global-users-di
 
 /* Fill in one person's custom profile fields.
  *
- * The shape is defined once, in Company > Profile fields. This tab is where an
- * admin fills the values in for a person.
+ * The shape used to be defined on a Company > Profile fields screen; that
+ * screen was removed, so this tab only shows values already saved against
+ * fields defined before the removal. This tab is where an admin fills the
+ * values in for a person.
  *
  * SAVED ON ITS OWN, like the Skills tab next door, and for the same reason: it
  * keeps this feature out of the main form's submit path. That path assembles a
@@ -124,9 +125,6 @@ const ProfileFieldsTab = ({ person, personName, onDirtyChange }: ProfileFieldsTa
             Extra details like Employee ID or Start date are defined once for the whole company,
             then filled in here for each person.
           </p>
-          <Link className="mcm-link text-sm" to="/admin-settings/company/profile-fields">
-            Set them up in Company &rsaquo; Profile fields
-          </Link>
         </div>
       </section>
     );
@@ -138,11 +136,8 @@ const ProfileFieldsTab = ({ person, personName, onDirtyChange }: ProfileFieldsTa
         Profile fields <span className="pk-ro">Saves on its own</span>
       </h3>
       <p className="pep-sec-d">
-        Extra details kept on {personName || 'this person'}&rsquo;s record. The list is defined in{' '}
-        <Link className="mcm-link" to="/admin-settings/company/profile-fields">
-          Company &rsaquo; Profile fields
-        </Link>
-        . These are visible to administrators here; they do not appear in the company directory.
+        Extra details kept on {personName || 'this person'}&rsquo;s record. These are visible to
+        administrators here; they do not appear in the company directory.
       </p>
 
       <div className="pep-pfields">

@@ -365,26 +365,6 @@ export const COMPANY_SECTIONS: CompanySection[] = [
       },
     ],
   },
-  /* Extra details on a person's record - Employee ID, Start date and the like.
-     This screen defines the SHAPE; an admin fills the values in on each person.
-     It existed unreachable from 5 Sep to 19 Sep: the page was written and never
-     added here or to the router, so nobody could open it even by typing the URL.
-     The header of this file says a section needs a row here AND a route; that
-     rule is why it was findable at all. */
-  {
-    path: 'profile-fields',
-    label: 'Profile fields',
-    short: 'Profile Fields',
-    area: 'admin',
-    desc: 'Extra details kept on each person, beyond the standard name, extension and role.',
-    settings: [
-      {
-        id: 'profile-fields',
-        label: 'Profile fields (extra details on each person)',
-        keywords: 'employee id custom fields',
-      },
-    ],
-  },
   /* C12. The business name outbound calls present. Saved here; not yet put on
      a call — the switch half is packaged in backend-patches/fs-xml-api/
      c12-caller-id-name/ and has never been installed. The screen says so. */
