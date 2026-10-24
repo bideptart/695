@@ -201,7 +201,20 @@ const CallsTable = ({
   const hrefFor = usePersonHref();
   const showCost = reach === 'company' || reach === 'location';
 
-  const [chip, setChip] = useState<CallChip>('all');
+  /* The chip lives in the address (?kind=), so an export or a saved view keeps it
+     and reopens on it; All is the default and is left out. */
+  const [kindParams, setKindParams] = useSearchParams();
+  const kindRaw = kindParams.get('kind') as CallChip | null;
+  const chip: CallChip = kindRaw && CHIPS.some((c) => c.key === kindRaw) ? kindRaw : 'all';
+  const setChip = useCallback(
+    (next: CallChip) => {
+      const p = new URLSearchParams(kindParams);
+      if (next === 'all') p.delete('kind');
+      else p.set('kind', next);
+      setKindParams(p, { replace: true });
+    },
+    [kindParams, setKindParams],
+  );
   const [size, setSize] = useState(25);
   const [page, setPage] = useState(1);
   const [sort, setSort] = useState<SortKey>('time_desc');
@@ -286,12 +299,13 @@ const CallsTable = ({
       partyText(v.from),
       partyText(v.to),
       ...(people ? [] : [v.did]),
-      v.route ? `${v.route.type}: ${v.route.name}` : '',
-      ...(people ? [] : [partyText(v.agent)]),
+      /* The words the table shows, so a blank cell never stands for a value. */
+      v.route ? `${v.route.type}: ${v.route.name}` : 'Direct',
+      ...(people ? [] : [partyText(v.agent) || 'Nobody']),
       v.talk,
-      typeof v.wait === 'number' ? v.wait : '',
+      typeof v.wait === 'number' ? v.wait : v.wait === null ? 'Not applicable' : 'Not measured',
       v.outcome.label,
-      v.mos ?? '',
+      v.mos ?? 'Not measured',
       ...(showCost ? [v.charge === null ? '' : v.charge.toFixed(2)] : []),
     ],
     [people?.join(','), showCost], // eslint-disable-line react-hooks/exhaustive-deps

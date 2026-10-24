@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { mockApi, signedIn } from './support/api-mock';
 import { PLAN, fits, ok, open, shot } from './support/people-world';
 
@@ -363,4 +364,86 @@ test('P39 Person Calls tab: Missed and Voicemail chips carry counts like the oth
   await expect(chips.getByRole('button', { name: /^Missed\s*1$/ })).toBeVisible();
   await expect(chips.getByRole('button', { name: /^Voicemail\s*0$/ })).toBeVisible();
   await fits(page, 'Person calls');
+});
+
+/* ---------------------------------------------------------------- P41 */
+
+const exact41 = (i: number) => ({
+  id: `c41-${i}`, sipcall_id: `c41-${i}`, start: new Date(Date.now() - (i + 1) * 60000).toISOString(), end: new Date(Date.now() - i * 60000).toISOString(),
+  direction: i % 2 ? 'out' : 'in', outcome: 'answered',
+  from: i % 2 ? { number: '1001', name: 'Ada Lovelace', extension: '1001' } : { number: `+1415555${1000 + i}`, name: null, extension: null },
+  to: i % 2 ? { number: `+1212555${2000 + i}`, name: null, extension: null } : { number: '+13155550100', name: 'Grace Hopper', extension: '1002' },
+  did: '+13155550100', route: null, agent: { extension: '1002', name: 'Grace Hopper' }, talk_seconds: 60,
+  wait_seconds: i % 2 ? null : undefined, mos: null, charge: 0.01, has_recording: false, legs: 1,
+});
+const list41 = async (p: Page) => {
+  await summaryRoute()(p);
+  await p.route(/\/api\/tenant\/report\/calls\/list/, (route) => {
+    const b = body(route);
+    const all = Array.from({ length: 6 }, (_, i) => exact41(i)).filter((r) => !b.direction || b.direction === 'all' || r.direction === b.direction);
+    return route.fulfill(ok({ range: { from: b.from, to: b.to, tz: b.tz }, scope: { level: 'company' }, page: b.page, limit: b.limit, total: all.length, totals: { calls: 6, in: 3, out: 3, internal: 0 }, rows: all }));
+  });
+};
+
+test('P41 All calls: the chip is in the address, survives a reload, and the export keeps it with Route / Wait filled', async ({ page }) => {
+  const { recorder } = await open(page, 'ADMIN', '/analytics/phone/calls?tab=calls', { caps: { 'calls-list': true }, extra: list41 });
+  const chips = page.getByRole('group', { name: 'Call type' });
+  await chips.getByRole('button', { name: /^Outgoing/ }).click();
+  await expect(page).toHaveURL(/[?&]kind=out/);
+  await page.reload();
+  await expect(page.getByRole('group', { name: 'Call type' }).getByRole('button', { name: /^Outgoing/ })).toHaveAttribute('aria-pressed', 'true');
+
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export' }).click()]);
+  const lines = readFileSync(await download.path(), 'utf8').trim().split(/\r?\n/);
+  const head = lines[0].split(',').map((h) => h.replace(/"/g, ''));
+  const iRoute = head.indexOf('Route');
+  const iWait = head.indexOf('Wait');
+  expect(iRoute).toBeGreaterThan(-1);
+  expect(lines.length).toBe(4);
+  for (const line of lines.slice(1)) {
+    const cells = line.split(',').map((c) => c.replace(/"/g, ''));
+    expect(cells[iRoute]).toBe('Direct');
+    expect(cells[iWait]).toBe('Not applicable');
+  }
+  await expect.poll(() => (recorder.lastBody('/api/update-user-setting') as any)?.value?.analytics?.exports?.[0]?.query || '').toMatch(/kind=out/);
+});
+
+test('P41 People: search, status and sort are in the address and reopen as they were', async ({ page }) => {
+  await open(page, 'ADMIN', '/analytics/people');
+  const table = page.getByTestId('people-table');
+  await expect(table.locator('tbody tr').first()).toBeVisible();
+  await page.getByRole('searchbox', { name: 'Find a person' }).fill('grace');
+  await expect(page).toHaveURL(/[?&]q=grace/);
+  await expect(table.locator('tbody tr')).toHaveCount(1);
+  await page.reload();
+  await expect(page.getByRole('searchbox', { name: 'Find a person' })).toHaveValue('grace');
+  await expect(page.getByTestId('people-table').locator('tbody tr')).toHaveCount(1);
+});
+
+test('P41 Saved views say which chip and People filters they hold', async ({ page }) => {
+  const savedViews = [
+    { id: 'v1', name: 'Outgoing today', path: '/analytics/phone/calls', query: 'tab=calls&range=today&kind=out', savedAt: '2026-10-24T08:00:00.000Z' },
+    { id: 'v2', name: 'Testing people', path: '/analytics/people', query: 'group=dep-sales&status=available&sort=calls-desc', savedAt: '2026-10-24T08:01:00.000Z' },
+  ];
+  await mockApi(page, { planFeatures: PLAN, myRecord: { settings: { analytics: { savedViews } } } });
+  await signedIn(page);
+  await page.goto('/analytics/library/saved');
+  await expect(page.locator('tr', { hasText: 'Outgoing today' })).toContainText('Calls: Outgoing');
+  const people = page.locator('tr', { hasText: 'Testing people' });
+  await expect(people).toContainText('Group chosen');
+  await expect(people).toContainText('Status: Available');
+  await expect(people).toContainText('Sorted by Calls, reversed');
+  await expect(people).not.toContainText('Default filters');
+});
+
+test('P41 Person Today export writes times as the strip shows them, not raw UTC', async ({ page }) => {
+  await open(page, 'ADMIN', '/analytics/people/bbbbbbbb-0000-0000-0000-000000000002');
+  await expect(page.getByRole('button', { name: 'Export' })).toBeEnabled();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export' }).click()]);
+  const lines = readFileSync(await download.path(), 'utf8').trim().split(/\r?\n/);
+  expect(lines.length).toBeGreaterThan(1);
+  for (const line of lines.slice(1)) {
+    const time = line.split(',')[0].replace(/"/g, '');
+    expect(time).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+  }
 });

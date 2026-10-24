@@ -19,7 +19,7 @@ import { useWfBreaks, useWfSummary } from '../workforce/data';
 import { BUCKET_LABEL } from '@/lib/workforce-analytics';
 import { ahtOf, queueIdOf, todayBody, useCallsUsers, usageOf, usePersonCallRows, type Usage } from './data';
 import { MonitorButtons, type PersonCtx } from './person-ctx';
-import { NeedsBackend, NeedsNote, Sources, clockOf, minuteOf, sinceText } from './parts';
+import { NeedsBackend, NeedsNote, Sources, clockOf, minuteOf, sinceText, stampOf } from './parts';
 import { MissedToReturn, MonitoredBy } from './person-tabs-extra';
 import { useCallsRings, type RingRow } from '../data/gap-reports';
 
@@ -185,7 +185,8 @@ export const TodayTab = ({ ctx }: { ctx: PersonCtx }) => {
   useExportRows(
     own ? 'my-day' : 'person-day',
     ['Time', 'Event'],
-    events.map((e) => [new Date(e.at).toISOString(), e.text]),
+    /* The time as the strip shows it, in the same zone, not raw UTC. */
+    events.map((e) => [stampOf(e.at, tz), e.text]),
   );
 
   const shown = all ? events : events.slice(0, 15);

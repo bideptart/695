@@ -5,6 +5,7 @@ import { handleAlert } from '@/lib/utils';
 import { useAnalyticsAccess } from '../access';
 import { itemForPath } from '../nav';
 import { RANGE_TYPES } from '../kit/range';
+import { STATE_LABEL, type StateKey } from '../phone/presence-model';
 import { EmptyState, PageHead, Panel } from '../kit/ui';
 import { newId, useAnalyticsStore, type SavedView } from './analytics-store';
 import { useExportRows } from '../kit/head-actions';
@@ -28,9 +29,24 @@ const QUERY_WORDS: Record<string, string> = {
   person: 'Person',
   rec: 'With recordings',
   section: 'Section',
+  kind: 'Calls',
+  q: 'Search',
+  office: 'Office',
+  status: 'Status',
+  group: 'Group',
+  sort: 'Sort',
 };
 
 const INTERVAL_WORDS: Record<string, string> = { hour: 'By hour', day: 'By day' };
+
+/* All calls' chip (?kind=) and the People list's filters (?q, office, status,
+   group, sort), so a saved view or an export says what it holds. */
+const KIND_WORDS: Record<string, string> = { in: 'Incoming', out: 'Outgoing', internal: 'Internal', missed: 'Missed', voicemail: 'Voicemail' };
+const SORT_WORDS: Record<string, string> = { status: 'Status', name: 'Name', calls: 'Calls', missed: 'Missed', occ: 'Occupancy', adh: 'Adherence' };
+const sortWords = (value: string) => {
+  const [k, dir] = value.split('-');
+  return `Sorted by ${SORT_WORDS[k] || tidy(k)}${dir === 'desc' ? ', reversed' : ''}`;
+};
 
 const tidy = (value: string) => value.replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase());
 
@@ -50,6 +66,11 @@ export const describeQuery = (query: string): string => {
     if (key === 'interval') parts.push(INTERVAL_WORDS[value] || `Interval: ${value}`);
     else if (key === 'tab') parts.push(`Tab: ${tidy(value)}`);
     else if (key === 'queue' || key === 'person') parts.push(`${QUERY_WORDS[key]} chosen`);
+    else if (key === 'kind') parts.push(`Calls: ${KIND_WORDS[value] || tidy(value)}`);
+    else if (key === 'q') parts.push(`Search: ${value}`);
+    else if (key === 'office' || key === 'group') parts.push(`${QUERY_WORDS[key]} chosen`);
+    else if (key === 'status') parts.push(`Status: ${STATE_LABEL[value as StateKey] || tidy(value)}`);
+    else if (key === 'sort') parts.push(sortWords(value));
     else parts.push(`${QUERY_WORDS[key] || key}: ${value}`);
   });
   return parts.join(' · ') || 'Default filters';

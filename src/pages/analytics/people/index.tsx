@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Ic } from '@/components/mcm/icons';
 import { LIVE_CALLS_BACKGROUND_REFRESH_MS, useLiveCallsRefresh } from '@/hooks/use-live-calls-refresh';
 import { useAnalyticsAccess } from '../access';
@@ -26,6 +26,12 @@ import './people.css';
 const PAGE = 50;
 
 type SortKey = 'status' | 'name' | 'calls' | 'missed' | 'occ' | 'adh';
+const SORT_KEYS: SortKey[] = ['status', 'name', 'calls', 'missed', 'occ', 'adh'];
+/** ?sort=calls-desc -> { k: 'calls', d: -1 }; anything else is the default (status, ascending). */
+const sortFromParam = (raw: string | null): { k: SortKey; d: 1 | -1 } => {
+  const [k, dir] = String(raw || '').split('-');
+  return SORT_KEYS.includes(k as SortKey) ? { k: k as SortKey, d: dir === 'desc' ? -1 : 1 } : { k: 'status', d: 1 };
+};
 
 /** What the person is doing now, in a line, from the call board, the duty list and presence. */
 export const doingNow = (r: PersonRow): { text: string; since: number | null } => {
@@ -111,11 +117,28 @@ const PeopleList = () => {
   const { rows, roster, groups, usage, codes } = floor;
   const nowMs = useNow();
 
-  const [q, setQ] = useState('');
-  const [office, setOffice] = useState('all');
-  const [status, setStatus] = useState<'all' | StateKey>('all');
-  const [group, setGroup] = useState('all');
-  const [sort, setSort] = useState<{ k: SortKey; d: 1 | -1 }>({ k: 'status', d: 1 });
+  /* The filters live in the address (q, office, status, group, sort; defaults
+     left out), so Save view and an export keep them and reopen on them. */
+  const [filterParams, setFilterParams] = useSearchParams();
+  const setParam = (key: string, value: string, fallback: string) => {
+    const p = new URLSearchParams(filterParams);
+    if (!value || value === fallback) p.delete(key);
+    else p.set(key, value);
+    setFilterParams(p, { replace: true });
+  };
+  const q = filterParams.get('q') || '';
+  const setQ = (v: string) => setParam('q', v, '');
+  const office = filterParams.get('office') || 'all';
+  const setOffice = (v: string) => setParam('office', v, 'all');
+  const status = (filterParams.get('status') || 'all') as 'all' | StateKey;
+  const setStatus = (v: 'all' | StateKey) => setParam('status', v, 'all');
+  const group = filterParams.get('group') || 'all';
+  const setGroup = (v: string) => setParam('group', v, 'all');
+  const sort = useMemo(() => sortFromParam(filterParams.get('sort')), [filterParams]);
+  const setSort = (next: { k: SortKey; d: 1 | -1 } | ((s: { k: SortKey; d: 1 | -1 }) => { k: SortKey; d: 1 | -1 })) => {
+    const v = typeof next === 'function' ? next(sort) : next;
+    setParam('sort', `${v.k}-${v.d === 1 ? 'asc' : 'desc'}`, 'status-asc');
+  };
   const [page, setPage] = useState(0);
 
   const offices = useMemo(() => {

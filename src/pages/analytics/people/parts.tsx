@@ -67,3 +67,23 @@ export const sinceText = (at: number | string | null | undefined, tz?: string, n
   const thisYear = dateOf(now, zone).slice(0, 4) === String(y);
   return `${d} ${MONTHS[m - 1]}${thisYear ? '' : ` ${y}`}, ${time}`;
 };
+
+/** "YYYY-MM-DD HH:mm:ss" in a zone, from epoch ms or an ISO string: what an export writes for a time shown as clockOf. */
+export const stampOf = (at: number | string | null | undefined, tz?: string) => {
+  if (at === null || at === undefined || at === '') return '';
+  const d = new Date(typeof at === 'number' ? at : String(at));
+  if (Number.isNaN(d.getTime())) return '';
+  const p = new Intl.DateTimeFormat('en-GB', {
+    ...(tz ? { timeZone: tz } : {}),
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  })
+    .formatToParts(d)
+    .reduce<Record<string, string>>((acc, x) => ({ ...acc, [x.type]: x.value }), {});
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second}`;
+};
