@@ -506,3 +506,17 @@ test('P50 A blank dashboard says it is empty until widgets are added, before and
   await shot(page, 'f2-p50-blank-edit');
 });
 
+/* ---------------------------------------------------------------- P51 */
+
+test('P51 Calls & presence › Groups lists people in no group under "No group"', async ({ page }) => {
+  await open(page, 'ADMIN', '/analytics/phone/live?tab=groups');
+  const groups = page.getByTestId('presence-group');
+  /* Sales and Support, then No group (Dorothy Vaughan is in neither). */
+  await expect(groups).toHaveCount(3);
+  const none = groups.last();
+  await expect(none).toContainText('No group');
+  await expect(none).toContainText('1 person');
+  await none.getByRole('button').first().click();
+  await expect(none).toContainText('Dorothy Vaughan');
+  await fits(page, 'Groups tab');
+});

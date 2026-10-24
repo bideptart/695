@@ -424,10 +424,17 @@ const GroupsView = ({ floor, monitor }: { floor: Floor; monitor: Monitor }) => {
 
   /* A group none of whose members the viewer can see is not listed to them. */
   const groups = everyone ? floor.groups : floor.groups.filter((g) => membersOf(g).length > 0);
+  /* People in no group are listed last under "No group", so the tab holds everyone the People tab does. */
+  const rankOf = (r: Row) => STATE_ORDER.indexOf(r.now.key);
+  const loose = rows.filter((r) => !r.groups?.length).sort((a, b) => rankOf(a) - rankOf(b) || a.name.localeCompare(b.name));
+  const sections: { id: string; name: string; members: Row[]; group: Group | null }[] = [
+    ...groups.map((g) => ({ id: g.id, name: g.name, members: membersOf(g), group: g as Group | null })),
+    ...(loose.length ? [{ id: '__no-group', name: 'No group', members: loose, group: null }] : []),
+  ];
 
   if (departments.isPending) return <SkelBlock table rows={4} label="Loading groups…" />;
   if (departments.isError) return <EmptyState title="Could not load the groups">Try again in a moment.</EmptyState>;
-  if (!groups.length)
+  if (!sections.length)
     return (
       <EmptyState title="No groups to show" icon="users">
         Groups are the departments set up for your company under Phone System › Departments.
@@ -436,13 +443,13 @@ const GroupsView = ({ floor, monitor }: { floor: Floor; monitor: Monitor }) => {
 
   return (
     <div className="pr-groups-list">
-      {groups.map((g, i) => {
-        const members = membersOf(g);
+      {sections.map((g, i) => {
+        const members = g.members;
         const isOpen = open[g.id] ?? i === 0;
         const count = (k: PersonNow['key'][]) => members.filter((r) => k.includes(r.now.key)).length;
         const onCall = count(['call', 'ringing', 'hold']);
         const free = count(['available']);
-        const routed = groupCalls(calls, g).length;
+        const routed = g.group ? groupCalls(calls, g.group).length : 0;
         return (
           <section key={g.id} className="ab-panel pr-group" data-testid="presence-group">
             <button type="button" className="pr-group-h" aria-expanded={isOpen} onClick={() => setOpen((o) => ({ ...o, [g.id]: !isOpen }))}>
