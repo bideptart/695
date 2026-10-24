@@ -324,6 +324,11 @@ const QueueSeriesReport = ({
                 </ResponsiveContainer>
               </div>
             )}
+            {chartData.length === 0 && (
+              <p style={{ margin: '10px 0', fontSize: 12, color: 'var(--ink-3)' }}>
+                No queue call in this range, so there is no service-level chart.
+              </p>
+            )}
 
             <div style={{ overflowX: 'auto' }}>
               <table

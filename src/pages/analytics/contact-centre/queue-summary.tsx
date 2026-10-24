@@ -10,7 +10,7 @@ import {
 } from '@/lib/queue-series';
 import { LineGoal, StackBars } from '../kit/charts';
 import { fmtN, fmtP, mmss, pct } from '../kit/format';
-import { Kpis, Panel, type Tone } from '../kit/ui';
+import { EmptyState, Kpis, Panel, type Tone } from '../kit/ui';
 import './kpi.css';
 
 /* The headline row and the two charts at the top of Queues, as in the
@@ -36,10 +36,12 @@ type Point = {
 
 const dateOf = (bucket: string) => bucket.split(' ')[0] || bucket;
 const timeOf = (bucket: string) => bucket.split(' ')[1] || bucket;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/* "23 Sep": day before month, whatever the browser's locale. */
 const dayText = (ymd: string) => {
   const [y, m, d] = ymd.split('-').map(Number);
   if (!y || !m || !d) return ymd;
-  return new Date(y, m - 1, d).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  return `${d} ${MONTHS[m - 1]}`;
 };
 
 /* One day: its hours, from the first to the last that had a call. Several
@@ -99,6 +101,8 @@ const QueueSummary = ({ series }: { series: UseQueryResult<QueueSeriesResponse |
   const queueCount = queues.length;
   /* Calls to queues deleted since (gateway v5 lists them, named "(deleted…)") are counted in the totals. */
   const deletedCount = queues.filter((q) => q.deleted).length;
+  const days = new Set(buckets.map((b) => dateOf(b.bucket)));
+  const emptyText = days.size > 1 ? 'No queue calls in these dates' : 'No queue calls on this day';
 
   return (
     <div className="cck-block" data-testid="cc-queues-summary">
@@ -147,9 +151,10 @@ const QueueSummary = ({ series }: { series: UseQueryResult<QueueSeriesResponse |
           },
         ]}
       />
-      {points.length ? (
-        <div className="ab-cols2">
-          <Panel title="Calls">
+      {/* Both panels always stand; with no queue call they say so instead of disappearing. */}
+      <div className="ab-cols2">
+        <Panel title="Calls">
+          {points.length ? (
             <StackBars
               data={points}
               height={200}
@@ -159,12 +164,20 @@ const QueueSummary = ({ series }: { series: UseQueryResult<QueueSeriesResponse |
                 { key: 'elsewhere', label: 'Sent elsewhere' },
               ]}
             />
-          </Panel>
-          <Panel title="Service level">
+          ) : (
+            <EmptyState title={emptyText} icon="phone" />
+          )}
+        </Panel>
+        <Panel title="Service level">
+          {points.length ? (
             <LineGoal data={points} yKey="sl" label="Service level" goal={target.percent} height={200} />
-          </Panel>
-        </div>
-      ) : null}
+          ) : (
+            <EmptyState title={emptyText} icon="target">
+              The service level is drawn once a queue takes a call.
+            </EmptyState>
+          )}
+        </Panel>
+      </div>
     </div>
   );
 };
