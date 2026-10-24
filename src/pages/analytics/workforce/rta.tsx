@@ -59,9 +59,13 @@ const TeamAdherenceNow = () => {
     return sch > 0 ? (inA / sch) * 100 : null;
   }, [rows]);
 
+  /* The Off duty chip counts the duty state now, scheduled or not (the tile counts only the scheduled). */
+  const isOff = (r: (typeof rows)[number]) => r.actual === 'off_duty';
   const list = rows.filter((r) =>
-    filter === 'all' ? true : filter === 'out' ? r.judged && !r.ok : filter === 'in' ? r.judged && r.ok : filter === 'off' ? r.offNow : !r.judged,
+    filter === 'all' ? true : filter === 'out' ? r.judged && !r.ok : filter === 'in' ? r.judged && r.ok : filter === 'off' ? isOff(r) : !r.judged,
   );
+  /* What the schedule expects now, in words where it expects nothing. */
+  const expectsText = (r: (typeof rows)[number]) => (r.timeOff ? 'Time off' : 'Not scheduled');
 
   const mix = useMemo(() => {
     const m = new Map<string, number>();
@@ -84,7 +88,7 @@ const TeamAdherenceNow = () => {
     rows.map((r) => [
       r.name,
       r.timeOff ? 'Time off' : r.code ? codes.nameOf(r.code) : 'Not scheduled',
-      r.expected ? BUCKET_LABEL[r.expected] : '',
+      r.judged && r.expected ? BUCKET_LABEL[r.expected] : expectsText(r),
       r.duty ? BUCKET_LABEL[r.actual] : 'Off duty',
       !r.judged ? 'Not judged' : r.ok ? 'In adherence' : 'Out of adherence',
       r.judged && !r.ok ? Math.round(r.outMin) : '',
@@ -97,7 +101,7 @@ const TeamAdherenceNow = () => {
     ['all', 'Everyone', rows.length],
     ['out', 'Out of adherence', out.length],
     ['in', 'In adherence', live.inAdherence],
-    ['off', 'Off duty', offDuty.length],
+    ['off', 'Off duty', rows.filter(isOff).length],
     ['none', 'Not scheduled now', rows.length - scheduled.length],
   ];
 
@@ -198,7 +202,7 @@ const TeamAdherenceNow = () => {
                       <td>
                         <ActPill code={r.code} codes={codes} />
                       </td>
-                      <td>{r.judged ? <ExpPill bucket={r.expected} /> : null}</td>
+                      <td>{r.judged ? <ExpPill bucket={r.expected} /> : <span className="ab-muted ab-small">{expectsText(r)}</span>}</td>
                       <td>
                         <DutyNow duty={r.duty} onCall={r.onCall} />
                       </td>
