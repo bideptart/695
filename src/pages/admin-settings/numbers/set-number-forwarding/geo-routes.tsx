@@ -50,7 +50,10 @@ const GeoRoutes: FC = () => {
           { maxPages: PEOPLE_MAX_PAGES },
         ),
       enabled: !!siteUuid,
-      select: (rows: any) => rows || [],
+      /* The Call handling tab fills this same key with the raw page response;
+         whichever fetched first is what the cache holds, so accept both shapes
+         rather than crash on `.map` when a rule row needs its list. */
+      select: (data: any) => (Array.isArray(data) ? data : data?.data?.data?.result?.rows || []),
     })),
   });
   const [extensions = [], departments = [], menus = [], queues = []] = lists.map((q) => (q.data as unknown as any[]) || []);

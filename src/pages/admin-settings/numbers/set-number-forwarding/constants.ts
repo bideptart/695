@@ -158,6 +158,7 @@ export const TAB_CONSTANT = {
   DID_INFO: 'DID Info',
   CONDITION: 'Settings & Permissions',
   CALL_HANDLING: 'Call Handling',
+  CALL_FLOW: 'Call Flow',
   MEDIA: 'Media',
   SUMMARY: 'Summary',
 };
@@ -207,6 +208,7 @@ export const CALL_FORWARDING_TAB_CONSTANT = {
   DID_INFO: 'DID Info',
   CONDITION: 'Settings & Permissions',
   CALL_HANDLING: 'Call Handling',
+  CALL_FLOW: 'Call Flow',
   MEDIA: 'Media',
   SUMMARY: 'Summary',
 };
