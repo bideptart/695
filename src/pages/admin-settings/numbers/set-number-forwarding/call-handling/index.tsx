@@ -1,7 +1,7 @@
-import { forwardActionType, getUserList } from '@/services/api';
+import { forwardActionType, getDepartmentList, getUserList, ivrList } from '@/services/api';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { PEOPLE_MAX_PAGES, fetchAllPages } from '@/lib/fetch-all-pages';
-import { mergePeopleByExtension } from '@/lib/forwarding-people';
+import { mergeByUuid, mergePeopleByExtension } from '@/lib/forwarding-people';
 import { useFormContext } from 'react-hook-form';
 import { FC } from 'react';
 import Hours from './hours';
@@ -55,8 +55,30 @@ const CallHandling: FC<ICallHandlingProps> = ({ isUser = false, features = null 
     retry: false,
   });
 
+  /* Every group and menu (IVR) at the company, for "Forward to Group" and
+     "Forward to IVR". The lists above hold only the ones at the number's own
+     location, so a group or menu made at another office, or with no location,
+     never appeared ("No options"). These are the company lists the Groups and
+     IVR pages read; if either fails the location's own list is still offered. */
+  const { data: companyGroups = [] } = useQuery({
+    queryKey: ['getDepartmentList', 'forwardingCompanyGroups'],
+    queryFn: () => getDepartmentList({ page: 1, limit: 1000, filters: [], search: '' }),
+    select: (res: any) => res?.data?.data?.result?.rows || [],
+    staleTime: 60_000,
+    retry: false,
+  });
+  const { data: companyMenus = [] } = useQuery({
+    queryKey: ['forwardingCompanyMenus'],
+    queryFn: () => ivrList({ page: 1, limit: 1000 } as any),
+    select: (res: any) => res?.data?.data?.result?.rows || [],
+    staleTime: 60_000,
+    retry: false,
+  });
+
   const forwardActionTypeData: any[] = queries?.map((query) => query.data as any);
   forwardActionTypeData[0] = mergePeopleByExtension(forwardActionTypeData[0], companyPeople);
+  forwardActionTypeData[1] = mergeByUuid(forwardActionTypeData[1], companyGroups);
+  forwardActionTypeData[2] = mergeByUuid(forwardActionTypeData[2], companyMenus);
 
   return (
     <div className="flex flex-col gap-2">
