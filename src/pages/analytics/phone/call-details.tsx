@@ -261,7 +261,7 @@ const CallDetails = ({ id, seed, showCost, onClose }: { id: string; seed: CallVi
   const legJitter = legs.map((l) => l.jitter).filter((v): v is number => v !== null);
   const legLoss = legs.map((l) => l.loss).filter((v): v is number => v !== null);
 
-  const title = call ? `${DIR[call.dir].label} call` : 'Call details';
+  const title = call ? `${DIR[call.kind].label} call` : 'Call details';
   const historyTo = `/analytics/phone/history?tab=${call ? historyTabFor(call.dir) : 'all'}`;
 
   return (

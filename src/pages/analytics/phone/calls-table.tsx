@@ -266,7 +266,7 @@ const CallsTable = ({
   const cellsOf = useCallback(
     (v: CallView) => [
       convertDateFormateApis(v.start, 'YYYY-MM-DD HH:mm:ss'),
-      DIR[v.dir].label,
+      DIR[v.kind].label,
       partyText(v.from),
       partyText(v.to),
       ...(people ? [] : [v.did]),
@@ -421,7 +421,7 @@ const CallsTable = ({
                   <td>
                     <span className="ab-ct-dir" style={{ color: dirTone(v.dir) }}>
                       <Ic n={DIR[v.dir].icon} size={13} />
-                      {DIR[v.dir].label}
+                      {DIR[v.kind].label}
                     </span>
                   </td>
                   <td>

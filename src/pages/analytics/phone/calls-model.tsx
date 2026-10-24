@@ -21,6 +21,8 @@ export const DIR: Record<Dir, { label: string; icon: 'arrow-in' | 'arrow-out' | 
   voicemail: { label: 'Voicemail', icon: 'vm' },
   blocked: { label: 'Blocked', icon: 'shield' },
 };
+/** Which way a call went, apart from how it ended: the Direction column and the details title. */
+export type Kind = 'in' | 'out' | 'internal' | 'blocked';
 export const dirTone = (d: Dir) => (d === 'missed' || d === 'blocked' ? 'var(--crit)' : d === 'voicemail' ? 'var(--accent-ink)' : 'var(--ink)');
 
 export interface Party {
@@ -48,7 +50,10 @@ export interface CallView {
   /** One leg's xml_cdr_uuid when the list sent it (recaps are stored by it). */
   cdr: string;
   start: string;
+  /** Direction and outcome together (a missed incoming call is 'missed'): the icon, tone and Call history tab. */
   dir: Dir;
+  /** Direction alone: what the Direction column, the CSV and the details title say. */
+  kind: Kind;
   outcome: Outcome;
   from: Party;
   to: Party;
@@ -93,6 +98,15 @@ export const dirOf = (r: any): Dir => {
   if (d === 'local') return 'internal';
   if (d === 'missed') return 'missed';
   return d === 'outbound' ? 'out' : 'in';
+};
+
+export const kindOf = (r: any): Kind => {
+  const d = dirOf(r);
+  if (d === 'blocked') return 'blocked';
+  const raw = String(r?.direction || '').toLowerCase();
+  if (raw === 'local') return 'internal';
+  if (raw === 'outbound') return 'out';
+  return d === 'internal' || d === 'out' ? d : 'in';
 };
 
 export const outcomeOf = (r: any): Outcome => {
@@ -174,6 +188,7 @@ export const fromListRow = (r: any, ext: (e: unknown) => string): CallView => {
     cdr: String(r?.xml_cdr_uuid || ''),
     start: r?.start_stamp,
     dir: dirOf(r),
+    kind: kindOf(r),
     outcome: outcomeOf(r),
     ...p,
     route: routeOf(r),
@@ -227,6 +242,7 @@ export const fromExactRow = (r: any, ext: (e: unknown) => string): CallView => {
             : outcome === 'missed' || outcome === 'abandoned'
               ? 'missed'
               : 'in';
+  const kind: Kind = outcome === 'blocked' ? 'blocked' : direction === 'internal' ? 'internal' : direction === 'out' ? 'out' : 'in';
   const t = String(r?.route?.type || '').toUpperCase();
   const route = ROUTE_LABEL[t] && r?.route?.name ? { type: ROUTE_LABEL[t], name: String(r.route.name) } : null;
   const agent = side(r?.agent, ext);
@@ -236,6 +252,7 @@ export const fromExactRow = (r: any, ext: (e: unknown) => string): CallView => {
     cdr: '',
     start: r?.start,
     dir,
+    kind,
     outcome: OUTCOME[outcome] || { label: outcome ? outcome.replace(/_/g, ' ') : 'Not recorded', tone: 'mute' },
     from: outFrom(partyOfSide(r?.from, ext), direction === 'out' ? num(r?.did) : ''),
     to: partyOfSide(r?.to, ext),

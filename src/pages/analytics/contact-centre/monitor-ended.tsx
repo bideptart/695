@@ -210,7 +210,7 @@ export const EndedView = ({ je, people, win, setWin, now }: { je: JustEnded; peo
                       <td>
                         <span className="ab-ct-dir" style={{ color: dirTone(v.dir) }}>
                           <Ic n={DIR[v.dir].icon} size={13} />
-                          {DIR[v.dir].label}
+                          {DIR[v.kind].label}
                         </span>
                       </td>
                       <td>
