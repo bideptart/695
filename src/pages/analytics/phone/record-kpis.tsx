@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useLocation } from 'react-router-dom';
 import moment from 'moment';
 import { callList, getFaxLedger, getSmsLogList } from '@/services/api';
 import { defaultLedgerFilters, ledgerBody, readLedger, type LedgerRow } from '@/lib/fax-ledger';
@@ -16,6 +17,7 @@ import { Kpis, type KpiProps } from '../kit/ui';
 import { SampleOf } from '../data/phone-data';
 import { smsDateFilter, smsDirection, smsFailed } from '../data/sms-figures';
 import { useScopedPeople } from '../reach';
+import { withRange } from './history-link';
 import './kpi.css';
 
 /* The KPI rows drawn above the Business Phone record screens (Call history,
@@ -73,21 +75,24 @@ const num = (v: unknown) => Number(v) || 0;
 
 export const HistoryKpis = ({ stats, isPending, isError }: { stats: any; isPending: boolean; isError: boolean }) => {
   const show = (v: unknown) => (isPending ? LOADING : isError ? 'Not available' : fmtN(num(v)));
+  /* A tile opens its tab on the dates shown (Call history opens on Last 7 Days). */
+  const { search } = useLocation();
+  const tabTo = (tab: string) => withRange(`/analytics/phone/history?tab=${tab}`, search, '7d');
   return (
     <Row
       items={[
         { label: 'Calls', icon: 'phone', value: show(stats?.total_calls), sub: 'every direction' },
-        { label: 'Incoming', icon: 'arrow-in', value: show(stats?.inbound_calls), to: '/analytics/phone/history?tab=in' },
-        { label: 'Outgoing', icon: 'arrow-out', value: show(stats?.outbound_calls), to: '/analytics/phone/history?tab=out' },
+        { label: 'Incoming', icon: 'arrow-in', value: show(stats?.inbound_calls), to: tabTo('in') },
+        { label: 'Outgoing', icon: 'arrow-out', value: show(stats?.outbound_calls), to: tabTo('out') },
         {
           label: 'Missed',
           icon: 'miss',
           value: show(stats?.missed_calls),
           sub: 'nobody answered',
           tone: num(stats?.missed_calls) ? 'warn' : '',
-          to: '/analytics/phone/history?tab=missed',
+          to: tabTo('missed'),
         },
-        { label: 'Voicemails', icon: 'vm', value: show(stats?.voicemail), to: '/analytics/phone/history?tab=voicemail' },
+        { label: 'Voicemails', icon: 'vm', value: show(stats?.voicemail), to: tabTo('voicemail') },
         { label: 'Talk time', icon: 'clock', value: isPending ? LOADING : isError ? 'Not available' : hhmm(num(stats?.total_duration)) },
       ]}
     />

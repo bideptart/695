@@ -1,4 +1,5 @@
 import { useMemo, type ReactNode } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { isMissedCall } from '@/hooks/use-call-stats';
 import { callReportAgentListQuiet, getMonitorDepartmentList } from '@/services/api';
@@ -13,6 +14,7 @@ import { useAnalyticsRange, useTab } from '../kit/range';
 import { EmptyState, FilterBar, Kpis, PageHead, Panel, TabBar, Who } from '../kit/ui';
 import { useExportRows } from '../kit/head-actions';
 import { LoadingNote, ReportFailed, SampleOf, useCallSample, useMe, useServerReport } from '../data/phone-data';
+import { withRange } from './history-link';
 
 const TABS = ['people', 'groups'] as const;
 /* The agents report runs one database query per extension, so ask for a page
@@ -206,6 +208,9 @@ const GroupsView = ({ rows, departments, everyone }: { rows: UsageRow[]; departm
 };
 
 const UsageKpis = ({ rows, own }: { rows: UsageRow[]; own: boolean }) => {
+  /* Links into Call history keep this page's dates (it opens on Today). */
+  const { search } = useLocation();
+  const historyTo = (tab: string) => withRange(`/analytics/phone/history?tab=${tab}`, search, 'today');
   const calls = rows.reduce((s, r) => s + r.in + r.out + (r.internal || 0), 0);
   const talk = rows.reduce((s, r) => s + r.talk, 0);
   const known = rows.some((r) => r.missed != null);
@@ -218,9 +223,9 @@ const UsageKpis = ({ rows, own }: { rows: UsageRow[]; own: boolean }) => {
       <Kpis
         items={[
           { label: 'My calls', value: fmtN(calls), sub: `${fmtN(rows.reduce((s, r) => s + r.in, 0))} in · ${fmtN(rows.reduce((s, r) => s + r.out, 0))} out` },
-          ...(known ? [{ label: 'Missed', value: fmtN(missed), tone: missed ? ('warn' as const) : ('' as const), to: '/analytics/phone/history?tab=missed' }] : []),
+          ...(known ? [{ label: 'Missed', value: fmtN(missed), tone: missed ? ('warn' as const) : ('' as const), to: historyTo('missed') }] : []),
           { label: 'Talk time', value: hhmm(talk) },
-          ...(rows.some((r) => r.voicemail != null) ? [{ label: 'Voicemails', value: fmtN(vm), to: '/analytics/phone/history?tab=voicemail' }] : []),
+          ...(rows.some((r) => r.voicemail != null) ? [{ label: 'Voicemails', value: fmtN(vm), to: historyTo('voicemail') }] : []),
         ]}
       />
     );

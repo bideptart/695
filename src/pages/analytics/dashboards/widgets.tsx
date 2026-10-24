@@ -27,6 +27,7 @@ import { filterInboxApiConversations } from '@/services/api/inbox-api';
 import { useAnalyticsAccess } from '../access';
 import { useAnalyticsCapabilities } from '../capabilities';
 import { RANGE_TYPES, analyticsDates } from '../kit/range';
+import { withRange } from '../phone/history-link';
 import { fmtN, fmtP, fmtPhone, mmss } from '../kit/format';
 import { HBars, LineGoal, StackBars } from '../kit/charts';
 import { FigureOrSkel, Pill, SampleNote, SkelBlock, Spark, isLoadingWord } from '../kit/ui';
@@ -667,7 +668,7 @@ export const WIDGETS: WidgetDef[] = [
                 return (
                   <tr key={`${r.id ?? i}-${r.start_stamp}`}>
                     <td>
-                      <Link to={`/analytics/phone/history?tab=${vm ? 'voicemail' : 'missed'}`} className="ab-d-who">
+                      <Link to={withRange(`/analytics/phone/history?tab=${vm ? 'voicemail' : 'missed'}`, '', d.rangeKey)} className="ab-d-who">
                         <b>{r.contact_name || number || 'Number withheld'}</b>
                         {r.contact_name && number ? <small>{number}</small> : null}
                       </Link>
@@ -777,7 +778,7 @@ export const WIDGETS: WidgetDef[] = [
                   <tr key={`${r.id ?? i}-${r.start_stamp}`}>
                     <td className="ab-tnum">{whenOf(r)}</td>
                     <td>
-                      <Link to="/analytics/phone/history" className="ab-d-who">
+                      <Link to={withRange('/analytics/phone/history', '', d.rangeKey)} className="ab-d-who">
                         <b>{r.contact_name || number || 'Number withheld'}</b>
                         {r.contact_name && number ? <small>{number}</small> : null}
                       </Link>

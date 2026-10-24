@@ -685,7 +685,7 @@ const MyDay = () => {
       icon: 'phone',
       title: `${calls.missedCalls} missed ${calls.missedCalls === 1 ? 'call' : 'calls'} today`,
       detail: 'Call the person back from your call history.',
-      to: '/analytics/phone/history?tab=missed',
+      to: '/analytics/phone/history?tab=missed&range=today',
     });
   if (phoneOn && voicemails)
     todo.push({
@@ -693,7 +693,7 @@ const MyDay = () => {
       icon: 'note',
       title: `${voicemails} ${voicemails === 1 ? 'voicemail' : 'voicemails'} today`,
       detail: 'Listen to them and call back.',
-      to: '/analytics/phone/history?tab=voicemail',
+      to: '/analytics/phone/history?tab=voicemail&range=today',
     });
 
   return (

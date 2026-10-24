@@ -22,6 +22,7 @@ import {
 } from '../data/phone-data';
 import { useExportRows, useExportTable } from '../kit/head-actions';
 import CallsTable from './calls-table';
+import { withRange } from './history-link';
 
 const TABS = ['volume', 'calls', 'outcomes', 'repeat', 'numbers'] as const;
 type TabKey = (typeof TABS)[number];
@@ -130,7 +131,8 @@ const CallsKpis = ({
           value: show(t.missed),
           sub: 'nobody answered',
           tone: t.missed ? ('warn' as const) : ('' as const),
-          to: '/analytics/phone/history?tab=missed',
+          /* On the tile's own dates (the page opens on Today). */
+          to: withRange('/analytics/phone/history?tab=missed', loc.search, 'today'),
         },
       ]}
     />
@@ -490,7 +492,7 @@ const PhoneCallsPage = () => {
             caps.has('calls-dids') ? <NumbersServer showCost={showCost} /> : <NumbersSample showCost={showCost} />
           ) : null}
           <p className="ab-small ab-muted">
-            Every call, with its recording, is in <Link to="/analytics/phone/history">Call history</Link>.
+            Every call, with its recording, is in <Link to={withRange('/analytics/phone/history', range.key === 'custom' ? `range=custom&from=${range.value.from}&to=${range.value.to}` : '', range.key)}>Call history</Link>.
           </p>
         </>
       )}

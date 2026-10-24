@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Ic } from '@/components/mcm/icons';
 import ReadyAudio from '@/components/custom/ready-audio';
@@ -16,6 +16,7 @@ import { useAnalyticsTargets } from '../data/targets';
 import { mmss } from '../kit/format';
 import { EmptyState, Pill } from '../kit/ui';
 import { PersonLink, usePersonHref } from '../people/person-link';
+import { callHistoryHref } from './history-link';
 import { DIR, Who, fromListRow, historyTabFor, partiesOf, partyText, routeOf, useNameOfExt, type CallView } from './calls-model';
 
 /* Analytics › Calls & numbers › All calls › one call.
@@ -157,6 +158,7 @@ const Section = ({ title, children, id }: { title: string; children: ReactNode; 
 
 const CallDetails = ({ id, seed, showCost, onClose }: { id: string; seed: CallView | null; showCost: boolean; onClose: () => void }) => {
   const { box, closeBtn, onKeyDown } = useFocusTrap(onClose);
+  const location = useLocation();
   const nameOfExt = useNameOfExt();
   const hrefFor = usePersonHref();
   const { targets } = useAnalyticsTargets();
@@ -262,7 +264,8 @@ const CallDetails = ({ id, seed, showCost, onClose }: { id: string; seed: CallVi
   const legLoss = legs.map((l) => l.loss).filter((v): v is number => v !== null);
 
   const title = call ? `${DIR[call.kind].label} call` : 'Call details';
-  const historyTo = `/analytics/phone/history?tab=${call ? historyTabFor(call.dir) : 'all'}`;
+  /* On dates that hold this call: the page's range, or the call's own day when it is older. */
+  const historyTo = callHistoryHref(`/analytics/phone/history?tab=${call ? historyTabFor(call.dir) : 'all'}`, location.search, call?.start);
 
   return (
     <>

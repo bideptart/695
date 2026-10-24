@@ -111,3 +111,71 @@ test('P9 Received tab: the list’s own pills read Missed and Voicemail', async 
   await expect(cells.filter({ hasText: /^answered$/i })).toHaveCount(0);
   await expect(page.getByRole('tablist').first().getByRole('tab', { name: /Received\s*2/ })).toBeVisible();
 });
+
+/* ---------------------------------------------------------------- P10 */
+
+const ymd = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000).toISOString().slice(0, 10);
+
+/* report/calls/summary as tenant-api answers it, for whatever range was asked. */
+const summaryRoute = (buckets?: (b: any) => any[]) => async (p: Page) => {
+  await p.route(/\/api\/tenant\/report\/calls\/summary/, (route) => {
+    const b = body(route);
+    const list = buckets ? buckets(b) : [{ start: `${b.from} 09:00`, in: 3, out: 2, internal: 1, missed: 1 }];
+    const sum = (k: string) => list.reduce((s: number, x: any) => s + (Number(x[k]) || 0), 0);
+    return route.fulfill(
+      ok({
+        range: { from: b.from, to: b.to, tz: 'UTC', interval: b.interval || 'day' },
+        scope: { level: 'company', role: 'ADMIN' },
+        totals: { calls: sum('in') + sum('out') + sum('internal'), in: sum('in'), out: sum('out'), internal: sum('internal'), answered: 3, missed: sum('missed'), abandoned: 0, flowed_out: 0, voicemail: 0, blocked: 0, talk_seconds: 600, charge: 0 },
+        buckets: list,
+        heat: [{ dow: 1, hour: 9, count: 6 }],
+        outcomes: [{ key: 'answered', status: 'Answered', count: 3 }],
+      }),
+    );
+  });
+};
+
+test('P10 Calls & numbers: the Missed tile opens Call history on the tile’s dates', async ({ page }) => {
+  await open(page, 'ADMIN', '/analytics/phone/calls', { extra: summaryRoute() });
+  await page.getByRole('button', { name: /Missed or abandoned/ }).click();
+  await expect(page).toHaveURL(/\/analytics\/phone\/history\?.*tab=missed/);
+  await expect(page).toHaveURL(/[?&]range=today/);
+
+  await page.goto('/analytics/phone/calls?range=30d');
+  await page.getByRole('button', { name: /Missed or abandoned/ }).click();
+  await expect(page).toHaveURL(/[?&]range=30d/);
+  await expect(page).toHaveURL(/tab=missed/);
+});
+
+test('P10 Call history KPI tiles keep the shown dates', async ({ page }) => {
+  await open(page, 'ADMIN', '/analytics/phone/history?tab=out&range=30d', { extra: p9Routes(P9_STATS) });
+  await page.getByRole('button', { name: /^Voicemails/ }).click();
+  await expect(page).toHaveURL(/tab=voicemail/);
+  await expect(page).toHaveURL(/[?&]range=30d/);
+});
+
+const OLD_LEG = {
+  xml_cdr_uuid: 'cdr-old-1', sipcall_id: 'old-1', direction: 'Outbound', start_stamp: `${ymd(15)}T10:00:00.000Z`, extension: '1001', caller_id_number: '13159616248',
+  display_caller_number: '12568081285', destination_number: '12568081285', billsec: '00:00:40', duration: 50, status: 'SUCCESS', is_voicemail: 0, charge: '0', mos: null,
+};
+const legsRoute = (legs: Record<string, any[]>) => async (p: Page) => {
+  await p.route(/\/api\/tenant\/report\/history\/([^/?#]+)/, (route) => {
+    const id = decodeURIComponent(route.request().url().match(/history\/([^/?#]+)/)?.[1] || '');
+    if (legs[id]) return route.fulfill(ok({ success: true, message: 'Call history retrieved successfully.', data: legs[id] }));
+    return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ success: false, data: { message: 'Failed. Call not found.' } }) });
+  });
+};
+
+test('P10 Call panel: Open in Call history lands on dates that hold the call', async ({ page }) => {
+  await open(page, 'ADMIN', '/analytics/phone/calls?tab=calls&range=7d&call=old-1', { extra: legsRoute({ 'old-1': [OLD_LEG] }) });
+  const link = page.getByRole('dialog').getByRole('link', { name: 'Open in Call history' });
+  await expect(link).toHaveAttribute('href', new RegExp(`tab=out.*range=custom&from=${ymd(15)}&to=${ymd(15)}`));
+  await link.click();
+  await expect(page).toHaveURL(new RegExp(`range=custom&from=${ymd(15)}`));
+});
+
+test('P10 Call panel: a call inside the page’s dates keeps the page’s range', async ({ page }) => {
+  await open(page, 'ADMIN', '/analytics/phone/calls?tab=calls&range=30d&call=old-1', { extra: legsRoute({ 'old-1': [OLD_LEG] }) });
+  const link = page.getByRole('dialog').getByRole('link', { name: 'Open in Call history' });
+  await expect(link).toHaveAttribute('href', /tab=out&range=30d$/);
+});
