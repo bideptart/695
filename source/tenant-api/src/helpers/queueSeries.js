@@ -157,7 +157,7 @@ FROM (
     FROM call_history
     WHERE forward_type = 'QUEUE'
         AND forward_value IN (:uuids)
-        AND (direction = 'Inbound' OR ${exports.CALLBACK_RETURN_MARK})
+        AND (direction IN ('Inbound', 'Local') OR ${exports.CALLBACK_RETURN_MARK}) /*MCM_TENANT_HISTORY_V1 Local: an extension calling a queue*/
         AND is_deleted = 'N'
         AND start_stamp BETWEEN :from AND :to
     GROUP BY forward_value, sipcall_id

@@ -20,6 +20,7 @@ import Department from "@/models/DepartmentModel";
 import moment from "moment-timezone";
 import { initIvrModel } from "@/models/IvrModel";
 import { FLOW_OUT_MARK, planQueueSeries, assembleQueueSeries, QueueSeriesInputError } from "@/helpers/queueSeries";
+import reportScope_1 = require("@/helpers/reportScope"); /*MCM_TENANT_REPORTS_V1*/
 
 // The viewer's calendar day as a UTC window, in filter_date.timezone when given.
 const __dayWindow = (filterDate: any): [string, string] => {
@@ -34,6 +35,9 @@ const __dayWindow = (filterDate: any): [string, string] => {
     }
     return [`${filterDate.from} 00:00:00`, `${filterDate.to} 23:59:59`];
 };
+/*MCM_TENANT_HISTORY_V1 the agent of a queue row: `extension` on a Local row (an extension calling a queue: the agent who
+  picked up), destination_number otherwise (as before). */
+const QUEUE_AGENT_SQL = "CASE WHEN direction = 'Local' THEN extension ELSE destination_number END";
 
 
 export class CallListRepository {
@@ -128,6 +132,10 @@ export class CallListRepository {
                 whereSql.push("start_stamp BETWEEN :fromDate AND :toDate");
                 [replacements.fromDate, replacements.toDate] = __dayWindow(filterDate);
             }
+            /*MCM_TENANT_REPORTS_V1 internal calls were listed for everyone, whatever their role:
+              scope them like every other call list (helpers/reportScope.js). */
+            const __scope = await reportScope_1.resolveReportScope(tenantDbName, authUser, request);
+            whereSql.push(reportScope_1.scopeSql(sequelizeInstance, __scope));
 
             const whereClause = whereSql.join(" AND ");
             const [rows, statsRows] = await Promise.all([
@@ -393,11 +401,12 @@ export class CallListRepository {
             // Direction / Voicemail / Missed filter
             const directionFilter = filters.find(f => f.key === "direction");
             if (directionFilter?.value === "Missed") {
+                /* MCM_TENANT_HISTORY_V1 the row label's own rule (the direction column above) and the missed counter: this filter alone also asked for a NO_ANSWER / CANCEL status, so a missed call the switch filed as SUCCESS (answered by a menu or queue, nobody talked) was counted and labelled Missed but never listed */
                 where = {
                     [Op.and]: [
                         where,
                         Sequelize.where(
-                            literal(`IF(status IN ('BLOCKED','SPAM'), 'Blocked', IF(billsec=0 AND direction='Inbound' AND is_voicemail=0 AND UPPER(COALESCE(status,'')) IN ('NO_ANSWER','CANCEL','ORIGINATOR_CANCEL'), 'Missed', direction))`),
+                            literal(`IF(status IN ('BLOCKED','SPAM'), 'Blocked', IF(billsec=0 AND direction='Inbound' AND is_voicemail=0, 'Missed', direction))`),
                             "Missed"
                         ),
                     ],
@@ -489,7 +498,7 @@ export class CallListRepository {
                 `SELECT
                 COUNT(*) AS total,
                 SUM(CASE
-                    WHEN direction = 'Inbound' AND is_voicemail = 0 AND billsec = 0 AND status NOT IN ('BLOCKED','SPAM')
+                    WHEN direction = 'Inbound' AND is_voicemail = 0 AND billsec = 0 AND COALESCE(status, '') NOT IN ('BLOCKED','SPAM')
                     THEN 1 ELSE 0
                 END) AS missed,
                 SUM(CASE
@@ -501,9 +510,13 @@ export class CallListRepository {
                     THEN 1 ELSE 0
                 END) AS inbound,
                 SUM(CASE
-                    WHEN direction = 'Inbound' AND is_voicemail = 1
+                    WHEN is_voicemail = 1 /* MCM_TENANT_HISTORY_V1: any direction, as the Voicemail list (an internal voicemail is stored Outbound) */
                     THEN 1 ELSE 0
                 END) AS voicemail,
+                SUM(CASE
+                    WHEN billsec > 0 AND is_voicemail = 0 AND COALESCE(status, '') NOT IN ('BLOCKED','SPAM') /* MCM_TENANT_HISTORY_V1: answered = talked, any direction */
+                    THEN 1 ELSE 0
+                END) AS answered,
                 SUM(CASE
                     WHEN direction = 'Outbound'
                     THEN 1 ELSE 0
@@ -531,6 +544,7 @@ export class CallListRepository {
                 blocked: any,
                 inbound: string,
                 voicemail: string,
+                answered: string, /*MCM_TENANT_HISTORY_V1*/
                 outbound: string
             }];
 
@@ -548,13 +562,18 @@ export class CallListRepository {
             const totalDuration = totalResult?.get("totalDuration") || 0;
             const totalCharge = totalResult?.get("totalCharge") || 0;
 
+            /* MCM_TENANT_HISTORY_V1 SUM() over no rows is NULL and parseInt(NULL) is NaN (sent as null):
+               every counter is a number, 0 when there is nothing. answered_calls is new (talked, any direction);
+               inbound_calls keeps its meaning (answered incoming) for Home / Performance. */
+            const __n = (v: unknown): number => Number(v) || 0;
             const data = {
-                total_calls: parseInt(counts.total),
-                missed_calls: parseInt(counts.missed),
-                blocked_calls: parseInt(counts.blocked || 0),
-                inbound_calls: parseInt(counts.inbound),
-                voicemail: parseInt(counts.voicemail),
-                outbound_calls: parseInt(counts.outbound),
+                total_calls: __n(counts.total),
+                missed_calls: __n(counts.missed),
+                blocked_calls: __n(counts.blocked),
+                inbound_calls: __n(counts.inbound),
+                answered_calls: __n(counts.answered),
+                voicemail: __n(counts.voicemail),
+                outbound_calls: __n(counts.outbound),
                 total_duration: totalDuration,
                 total_charge: totalCharge
             };
@@ -651,10 +670,13 @@ export class CallListRepository {
 
         // A Local row is shared by both parties; recompute direction/name for the viewer.
         if (formattedRow.direction === "Local" && authUser?.extension) {
-            const isCallerView = String(formattedRow.extension) === String(authUser.extension);
+            /*MCM_TENANT_HISTORY_V1 a call into a queue (forward QUEUE, stored Local by MCM_CDR_CALL_ROWS_V1) has its caller in
+              caller_id_number; `extension` is the agent who picked up, or empty. The callee is the queue, by its name. */
+            const isQueue = String(formattedRow.forward_type || "").toUpperCase() === "QUEUE";
+            const isCallerView = String(isQueue ? formattedRow.caller_id_number : formattedRow.extension) === String(authUser.extension);
             formattedRow.direction = isCallerView ? "Outbound" : "Inbound";
             if (isCallerView) {
-                const calleeName = await CallListRepository.lookupExtensionName(authUser.companyUuid, formattedRow.destination_number);
+                const calleeName = isQueue && formattedRow.forward_name ? formattedRow.forward_name : await CallListRepository.lookupExtensionName(authUser.companyUuid, formattedRow.destination_number);
                 if (calleeName) formattedRow.contact_name = calleeName;
             }
         }
@@ -1376,6 +1398,10 @@ export class CallListRepository {
                     "transcript_file",
                     "members",
                     "seen_at",
+                    /*MCM_TENANT_REPORTS_V1 the Received tab worked its wait time out of fields this list never sent */
+                    "duration",
+                    [literal("MAX(CASE WHEN waitsec REGEXP '^[0-9]+$' THEN CAST(waitsec AS UNSIGNED) END)"), "waitsec"] as unknown as [string, string],
+                    [literal("MAX(is_missed)"), "is_missed"] as unknown as [string, string],
                     [literal(`COUNT(sipcall_id)`), "count"] as unknown as [
                         string,
                         string,
@@ -1461,6 +1487,13 @@ export class CallListRepository {
                 ...filterConditions,
                 ...filterDateWhere
             };
+            /*MCM_TENANT_REPORTS_V1 the role tests above compare title-case names ("Agent") with the
+              upper-case roles the gateway sends, so none ever matched and every caller read the
+              whole company's received calls. The scope is applied here, last, so no later edit of
+              the where object can drop it. */
+            const __scope = await reportScope_1.resolveReportScope(tenantDbName, authUser, request);
+            const __scopeWhere = reportScope_1.scopeWhere(sequelizeInstance, __scope);
+            callHistoryQuery.where = { [Op.and]: [callHistoryQuery.where, __scopeWhere] };
 
             const { rows, count } = await CallsHistory.findAndCountAll(callHistoryQuery);
             delete callHistoryQuery.limit
@@ -1544,20 +1577,15 @@ export class CallListRepository {
                 attributes: [
                     [fn("SUM", col("billsec")), "billsec"]
                 ],
-                where: {
-                    ...whereCallHistoryQuery,
-                    ...filterConditions,
-                    ...filterDateWhere,
-                    billsec: { [Op.gt]: 0 }
-                }
+                where: { [Op.and]: [{ ...whereCallHistoryQuery, ...filterConditions, ...filterDateWhere, billsec: { [Op.gt]: 0 } }, __scopeWhere] } /*MCM_TENANT_REPORTS_V1*/
             });
             const totalDuration = totalDurationResult ? totalDurationResult.get("billsec") : 0;
 
             const data = {
-                total_calls: parseInt(counts.total),
-                missed_calls: parseInt(counts.missed),
-                inbound_calls: parseInt(counts.inbound),
-                voicemail: parseInt(counts.voicemail),
+                total_calls: Number(counts.total) || 0, /*MCM_TENANT_HISTORY_V1 NULL sums read 0, not NaN*/
+                missed_calls: Number(counts.missed) || 0,
+                inbound_calls: Number(counts.inbound) || 0,
+                voicemail: Number(counts.voicemail) || 0,
                 total_duration: totalDuration,
             };
 
@@ -1596,7 +1624,10 @@ export class CallListRepository {
                 is_deleted: "N" as const,
                 start_stamp: { [Op.between]: [utcStart, utcEnd] },
             };
-            const where = await this.cdrRoleBaseFilter({ ...baseWhere }, authUser);
+            /*MCM_TENANT_REPORTS_V1 cdrRoleBaseFilter compares "Agent" with the upper-case role the gateway
+              sends: it never matched, so everyone read the whole company's call volume. */
+            const __scope = await reportScope_1.resolveReportScope(tenantDbName, authUser, request);
+            const where = { [Op.and]: [{ ...baseWhere }, reportScope_1.scopeWhere(sequelizeInstance, __scope)] };
 
             const rows = await CallsHistory.findAll({
                 where,
@@ -1704,7 +1735,11 @@ export class CallListRepository {
             const sequelizeInstance = getSequelizeInstance(tenantDbName);
             const CallsHistory = initCallsHistoryModel(sequelizeInstance);
 
-            const extensions = request?.extensions || [];
+            /*MCM_TENANT_REPORTS_V1 the extensions came from the request unchecked, so anyone could read
+              anyone's figures: keep only the people inside the caller's scope. */
+            const __scope = await reportScope_1.resolveReportScope(tenantDbName, userData, request);
+            const __allowed = __scope.level === "company" ? null : new Set(__scope.extensions || []);
+            const extensions = (request?.extensions || []).filter((e) => !__allowed || __allowed.has(String(e ?? "").trim()));
             const filterDate = request?.filter_date || {};
             let timezone = request?.timezone || "Asia/Kolkata";
             if (timezone === "Asia/Calcutta") { timezone = "Asia/Kolkata"; }
@@ -1800,7 +1835,7 @@ export class CallListRepository {
             const where: any = {
                 forward_type: "QUEUE",
                 forward_value: { [Op.in]: queueUuids },
-                direction: { [Op.ne]: "local" },
+                direction: { [Op.not]: null }, /*MCM_TENANT_HISTORY_V1 an extension calling a queue is stored direction Local (MCM_CDR_CALL_ROWS_V1): every direction counts as offered; abandoned / answered / voicemail read Inbound and Local alike. A row stored before that kit (Outbound) is counted exactly as before. */
                 is_deleted: "N",
                 // bridge_uuid: { [Op.ne]: "", [Op.not]: null },
                 // destination_number: { [Op.ne]: "", [Op.not]: null },
@@ -1832,9 +1867,9 @@ export class CallListRepository {
                 ? "CASE forward_value " + saPairs.map(([uuid, seconds]) => `WHEN '${uuid}' THEN ${seconds}`).join(" ") + " ELSE 5 END"
                 : "5";
             // A caller the queue sent on (flow-out): neither abandon nor misdial, still offered.
-            const flowOutSql = `direction = 'Inbound' AND is_voicemail = 0 AND COALESCE(billsec, 0) = 0 AND ${FLOW_OUT_MARK}`;
+            const flowOutSql = `direction IN ('Inbound', 'Local') AND is_voicemail = 0 AND COALESCE(billsec, 0) = 0 AND ${FLOW_OUT_MARK}`; /*MCM_TENANT_HISTORY_V1*/
             // A queue call nobody answered, hung up inside the floor.
-            const shortAbandonSql = `direction = 'Inbound' AND is_voicemail = 0 AND COALESCE(billsec, 0) = 0 AND NOT (${FLOW_OUT_MARK}) AND CAST(COALESCE(NULLIF(waitsec, ''), '0') AS UNSIGNED) < (${saCase})`;
+            const shortAbandonSql = `direction IN ('Inbound', 'Local') AND is_voicemail = 0 AND COALESCE(billsec, 0) = 0 AND NOT (${FLOW_OUT_MARK}) AND CAST(COALESCE(NULLIF(waitsec, ''), '0') AS UNSIGNED) < (${saCase})`;
 
             // Step 1: Get rows grouped by queue + destination (agent)
             const rows = await CallsHistory.findAll({
@@ -1842,13 +1877,13 @@ export class CallListRepository {
                     [col("forward_value"), "queue_uuid"],
                     [col("destination_number"), "agent"],
                     [literal("COUNT(DISTINCT sipcall_id)"), "total_calls"],
-                    [literal(`COUNT(DISTINCT CASE WHEN billsec = 0 AND direction = 'Inbound' AND is_voicemail = 0 AND NOT (${FLOW_OUT_MARK}) AND NOT (${shortAbandonSql}) THEN sipcall_id END)`), "missed_calls"],
+                    [literal(`COUNT(DISTINCT CASE WHEN billsec = 0 AND direction IN ('Inbound', 'Local') AND is_voicemail = 0 AND NOT (${FLOW_OUT_MARK}) AND NOT (${shortAbandonSql}) THEN sipcall_id END)`), "missed_calls"], /*MCM_TENANT_HISTORY_V1*/
                     // A hang-up inside the queue's own floor is a misdial, not an abandon.
                     [literal(`COUNT(DISTINCT CASE WHEN ${shortAbandonSql} THEN sipcall_id END)`), "short_abandons"],
                     // Sent on by the queue: out of missed, still in total.
                     [literal(`COUNT(DISTINCT CASE WHEN ${flowOutSql} THEN sipcall_id END)`), "flow_outs"],
-                    [literal("COUNT(DISTINCT CASE WHEN direction = 'Inbound' AND is_voicemail = 0 AND billsec > 0 THEN sipcall_id END)"), "answered_calls"],
-                    [literal("COUNT(DISTINCT CASE WHEN direction = 'Inbound' AND is_voicemail = 1 THEN sipcall_id END)"), "voicemail"],
+                    [literal("COUNT(DISTINCT CASE WHEN direction IN ('Inbound', 'Local') AND is_voicemail = 0 AND billsec > 0 THEN sipcall_id END)"), "answered_calls"], /*MCM_TENANT_HISTORY_V1*/
+                    [literal("COUNT(DISTINCT CASE WHEN direction IN ('Inbound', 'Local') AND is_voicemail = 1 THEN sipcall_id END)"), "voicemail"],
                     [literal("AVG(CASE WHEN bridge_uuid IS NOT NULL AND bridge_uuid != '' AND waitsec IS NOT NULL AND waitsec != '' THEN CAST(waitsec AS UNSIGNED) END)"), "avg_waiting_time"],
                     [literal("AVG(CASE WHEN bridge_uuid IS NOT NULL AND bridge_uuid != '' AND waitsec IS NOT NULL AND waitsec != '' THEN (duration - CAST(waitsec AS UNSIGNED)) END)"), "avg_engage_time"],
                     // How the queue routed its calls (call_flow JSON from cdr-ingest).
@@ -2000,7 +2035,7 @@ export class CallListRepository {
             const baseWhere: any = {
                 forward_type: "QUEUE",
                 forward_value: request?.queue_uuid,
-                direction: { [Op.ne]: "local" as const },
+                direction: { [Op.not]: null }, /*MCM_TENANT_HISTORY_V1 Local too: an extension calling a queue*/
                 is_deleted: "N" as const,
             };
 
@@ -2031,7 +2066,7 @@ export class CallListRepository {
 
             const { rows, count } = await CallsHistory.findAndCountAll({
                 attributes: [
-                    [col("destination_number"), "agent"],
+                    [literal(QUEUE_AGENT_SQL), "agent"], /*MCM_TENANT_HISTORY_V1*/
                     [literal("COUNT(DISTINCT sipcall_id)"), "total_calls"],
                     [literal("SUM(COALESCE(billsec, 0))"), "billsec"],
                     /* Waiting Time = Agent Answer Time − Call Start Time (use waitsec; answered calls only) */
@@ -2040,7 +2075,7 @@ export class CallListRepository {
                     [literal("AVG(CASE WHEN bridge_uuid IS NOT NULL AND bridge_uuid != '' AND waitsec IS NOT NULL AND waitsec != '' THEN (duration - CAST(waitsec AS UNSIGNED)) END)"), "avg_engage_time"],
                 ],
                 where: agentWhere,
-                group: ["destination_number"],
+                group: [literal(QUEUE_AGENT_SQL)] as any,
                 limit,
                 offset,
                 raw: true,
@@ -3045,6 +3080,12 @@ export class CallListRepository {
         const requestType = request?.request_type;
 
         const sequelizeInstance = getSequelizeInstance(tenantDbName);
+        /*MCM_TENANT_REPORTS_V1 ownership: any signed-in person could open any call by its id. A call
+          outside the caller's scope now reads exactly like a call that does not exist. */
+        const __scope = await reportScope_1.resolveReportScope(tenantDbName, authUser, request);
+        if (!(await reportScope_1.callIdsVisible(sequelizeInstance, __scope, uuid))) {
+            return { success: false, message: "Call not found." };
+        }
         // Initialize the CallsHistory model
         const CallsHistory = initCallsHistoryModel(sequelizeInstance);
 
@@ -3412,6 +3453,11 @@ export class CallListRepository {
         const sequelizeInstance = getSequelizeInstance(tenantDbName);
         // Initialize the CallsHistory model
         const CallsHistory = initCallsHistoryModel(sequelizeInstance);
+        /*MCM_TENANT_REPORTS_V1 the same ownership check before a call is hidden from the log */
+        const __scope = await reportScope_1.resolveReportScope(tenantDbName, authUser, {});
+        if (!(await reportScope_1.callIdsVisible(sequelizeInstance, __scope, uuid))) {
+            return { success: false, message: "Call not found." };
+        }
 
         const data = await CallsHistory.findOne({ where: { sipcall_id: uuid } });
 

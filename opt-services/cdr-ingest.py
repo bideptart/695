@@ -1036,6 +1036,15 @@ def parse(path):
                               or bridge_uuid or signal_bond),
         "_park": park,
         "_park_pickup": park_pickup,
+        # MCM_ONNET_HOP_ALEG_V1 (20 Oct 2026): a call from a 695 company to a company number (its own or
+        # another's) is bridged on-net through loopback/<did>/public with mcm_onnet_hop=1. FreeSWITCH
+        # writes a CDR for both loopback halves: B is the callee's real inbound call (it rings, goes to
+        # voicemail, ...); A is only the switch's side of the hop, reads direction "outbound" and has no
+        # company_uuid, so it was filed under the callee (sip_h_X-Domain) as an OUTBOUND "public" call
+        # (UCaaS 3 row 3680 next to the real inbound voicemail 3681, 19 Oct 10:57). The caller's own
+        # leg is already the caller's row, so A is stored hidden, like every other fragment.
+        "_onnet_hop_a_leg": (g("is_loopback") == "1" and g("loopback_leg") == "A"
+                             and g("mcm_onnet_hop") == "1"),
         # When FreeSWITCH forks a call to several registered endpoints (a ring
         # group), or bridges a transfer, each leg it originates points back at
         # the call that spawned it. Such a leg is a fragment of that call, not a
@@ -1083,6 +1092,9 @@ def parse(path):
     row["_campaign_queued"] = str(g("cc_queue_call") or "").lower() == "true"
     row["_agent_extension"] = g("agent_extension") or g("cc_agent")
     row.update(campaign_fields(g, row))
+    # MCM_CDR_CALL_ROWS_V1: an extension's own call into a queue; the B-leg of an on-net hop.
+    row["_cr_onnet_b_leg"] = call_rows_onnet_b_leg(g)
+    row.update(call_rows_queue_local(g, row))
     return row
 
 
@@ -1672,6 +1684,173 @@ def find_leg_file(uuid):
     return matches[0] if matches else None
 
 
+# MCM_CDR_CALL_ROWS_V1 (24 Oct 2026) - two kinds of stored call row that told the wrong story.
+#
+# 1. An extension's own call into a queue (Sushil Company row 3061, 23 Oct 07:01:54: 1000 dialled
+#    queue 4479 "Inbound - TopDown", Neel 7242 was rung for 15 s and never picked up, the caller
+#    hung up after 35 s). The caller's leg runs the queue itself (the user dialplan hands an
+#    internal call to a queue extension straight to the queue), so the switch reports it "inbound"
+#    and parse() relabels it "Outbound" because the caller is an extension. queue_fields() then put
+#    the agent it was RINGING in `extension`, and the queue answers at once to play hold music, so
+#    billsec held the whole wait: History showed "Outgoing, Agent Neel, Talk 0:35, Answered" and no
+#    queue report ever counted the abandoned call. The cc_queue_name the switch hands on for an
+#    internal call is the queue's id, so the name was blank (Route "Direct").
+#    Now such a leg is stored as an internal call ("Local", as every extension-to-extension call
+#    is): `extension` is the agent only when one actually picked up (cc_agent_bridged), talk
+#    (billsec) is only the time after that pick-up (0 and no answer time when nobody did), and the
+#    queue's name is read from its record (Mongo `queues`, read only, once per queue per run).
+#    Status for an unanswered one: CANCEL (the caller gave up) or NO_ANSWER (the queue sent the
+#    caller on: voicemail, menu, timeout). is_missed, waitsec, forward_type/value and call_flow are
+#    the queue's own verdict, as before. Calls from outside, campaign legs and transfers (context
+#    "xfer") into a queue are not touched.
+#
+# 2. The visible row of a call between two 695 companies (loopback B-leg, mcm_onnet_hop=1) holds
+#    only the seconds until FreeSWITCH bowed the loopback out and bridged the two phones directly
+#    (Sushil Company row 3053: 2 s; the browser leg that carried the call, hidden row 3050: 37 s).
+#    The B-leg's bridge_uuid names that browser leg, and the browser leg names the B-leg as its
+#    originating leg; when both say so, the visible row takes talk, duration, answer and end time
+#    from the browser leg - whichever of the two files arrives first.
+CALL_ROWS_EXT_RE = re.compile(r"^\d{2,7}$")
+CALL_ROWS_QUEUE_ID_RE = re.compile(r"^[0-9a-f]{24}$")
+_CALL_ROWS_QUEUE_NAMES = {}
+_CALL_ROWS_MONGO = {}
+
+
+def call_rows_queue_name(queue_uuid):
+    """A queue's name from its record (Mongo `queues`, read only), or None. Cached per run; a
+    failure is remembered, so an unreachable Mongo costs one 2-second timeout per run and the
+    name simply stays blank, as before this change."""
+    key = str(queue_uuid or "").strip()
+    if not CALL_ROWS_QUEUE_ID_RE.match(key):
+        return None
+    if key in _CALL_ROWS_QUEUE_NAMES:
+        return _CALL_ROWS_QUEUE_NAMES[key]
+    if "queues" not in _CALL_ROWS_MONGO:
+        _CALL_ROWS_MONGO["queues"] = None
+        try:
+            from pymongo import MongoClient
+            mongo_env = load_env(ENV_FILE)
+            client = MongoClient(mongo_env["DB_CONNECTION_STR"], serverSelectionTimeoutMS=2000,
+                                 connectTimeoutMS=2000, socketTimeoutMS=3000)
+            mongo_db = (client[mongo_env["DB_NAME_MONGO"]] if mongo_env.get("DB_NAME_MONGO")
+                        else client.get_default_database())
+            _CALL_ROWS_MONGO["queues"] = mongo_db["queues"]
+        except Exception as exc:
+            print(f"  [queue-local] queue names not read, left blank: {type(exc).__name__}")
+    name = None
+    queues = _CALL_ROWS_MONGO["queues"]
+    if queues is not None:
+        try:
+            from bson import ObjectId
+            rec = queues.find_one({"_id": ObjectId(key)}, {"name": 1, "label": 1}) or {}
+            name = str(rec.get("name") or rec.get("label") or "").strip() or None
+        except Exception as exc:
+            print(f"  [queue-local] queue names not read, left blank: {type(exc).__name__}")
+            _CALL_ROWS_MONGO["queues"] = None
+    _CALL_ROWS_QUEUE_NAMES[key] = name
+    return name
+
+
+def call_rows_stamp(stamp, at, then):
+    """The stamp text `then - at` seconds after `stamp` ('YYYY-MM-DD HH:MM:SS'), or None."""
+    try:
+        import datetime
+        base = datetime.datetime.strptime(str(stamp), "%Y-%m-%d %H:%M:%S")
+        return (base + datetime.timedelta(seconds=int(then) - int(at))).strftime("%Y-%m-%d %H:%M:%S")
+    except Exception:
+        return None
+
+
+def call_rows_queue_local(g, row):
+    """{} - or the corrected fields when this leg is a company extension's own call into a queue."""
+    if row.get("forward_type") != "QUEUE" or str(g("cc_queue_call") or "").lower() != "true":
+        return {}
+    if (g("direction") or "").lower() != "inbound" or row.get("context") != "internal":
+        return {}
+    if row.get("direction") != "Outbound" or g("sip_h_X-CampaignUuid"):
+        return {}
+    if row.get("_sip_from_host") in CARRIER_HOSTS or row.get("_sip_to_host") in CARRIER_HOSTS:
+        return {}
+    caller = strip_web(row.get("caller_id_number")) or ""
+    if not CALL_ROWS_EXT_RE.match(caller):
+        return {}
+    out = {"direction": "Local", "caller_id_number": caller, "display_caller_number": caller,
+           "_cr_queue_local": True}
+    if not row.get("forward_name"):
+        name = call_rows_queue_name(row.get("forward_value"))
+        if name:
+            out["forward_name"] = cut(name, 25)
+    if str(g("cc_agent_bridged") or "").lower() == "true":
+        # extension stays the agent queue_fields() found; talk starts when the agent picked up
+        reached, ended = _epoch(g("cc_bridge_answer_epoch")), _epoch(g("end_epoch"))
+        wait = str(row.get("waitsec") or "")
+        talk = None
+        if reached and ended >= reached:
+            talk = ended - reached
+        elif wait.isdigit() and int(wait) <= int(row.get("billsec") or 0):
+            talk = int(row.get("billsec") or 0) - int(wait)  # the wait queue_fields() measured, taken off
+        if talk is not None:
+            out["billsec"] = talk
+            # answered = when the agent picked up: the end of the call less the talk
+            out["answer_stamp"] = call_rows_stamp(row.get("end_stamp"), talk, 0) or row.get("answer_stamp")
+    else:
+        out.update({"extension": None, "billsec": 0, "answer_stamp": None,
+                    "status": "NO_ANSWER" if queue_exit_kind(g) else "CANCEL"})
+    return out
+
+
+def call_rows_onnet_b_leg(g):
+    """The callee's half of an on-net hop (loopback B with the dialplan's mcm_onnet_hop mark)."""
+    return g("is_loopback") == "1" and g("loopback_leg") == "B" and g("mcm_onnet_hop") == "1"
+
+
+def call_rows_onnet_talk(b_leg, bridged):
+    """{} - or billsec / duration / answer / end for an on-net B-leg, from the browser leg it bridged."""
+    if not b_leg or not bridged or not b_leg.get("_cr_onnet_b_leg"):
+        return {}
+    if not b_leg.get("bridge_uuid") or b_leg.get("bridge_uuid") != bridged.get("xml_cdr_uuid"):
+        return {}
+    if bridged.get("_parent_uuid") != b_leg.get("xml_cdr_uuid") or not bridged.get("answer_stamp"):
+        return {}
+    if int(bridged.get("billsec") or 0) <= int(b_leg.get("billsec") or 0):
+        return {}
+    answers = sorted(str(a) for a in (b_leg.get("answer_stamp"), bridged.get("answer_stamp")) if a)
+    ends = sorted(str(e) for e in (b_leg.get("end_stamp"), bridged.get("end_stamp")) if e)
+    return {"billsec": int(bridged.get("billsec") or 0),
+            "duration": max(int(b_leg.get("duration") or 0), int(bridged.get("duration") or 0)),
+            "answer_stamp": answers[0], "end_stamp": ends[-1]}
+
+
+def call_rows_onnet_parent_talk(cur, db, leg, apply_):
+    """The browser leg of an on-net call arrived AFTER the visible B-leg it bridged: put its talk
+    time on that row (only ever longer, only on a visible row nothing has merged into). Never raises."""
+    try:
+        parent = leg.get("_parent_uuid")
+        if not parent or parent == leg.get("xml_cdr_uuid") or not leg.get("answer_stamp"):
+            return
+        path = find_leg_file(parent)
+        if not path:
+            return
+        fix = call_rows_onnet_talk(parse(path), leg)
+        if not fix:
+            return
+        cur.execute("select id, billsec, is_deleted, b_leg_uuid from call_history where xml_cdr_uuid = %s limit 1",
+                    (parent,))
+        stored = cur.fetchone()
+        if (not stored or str(stored.get("is_deleted") or "N").upper() == "Y" or stored.get("b_leg_uuid")
+                or int(stored.get("billsec") or 0) >= fix["billsec"]):
+            return
+        print(f"  [onnet-talk] {db} {parent} talk {stored.get('billsec')} -> {fix['billsec']} s"
+              f" (bridged leg {leg['xml_cdr_uuid']} arrived later)")
+        if apply_:
+            cur.execute("update call_history set billsec = %s, duration = %s, answer_stamp = %s, end_stamp = %s"
+                        " where id = %s and billsec = %s",
+                        (fix["billsec"], fix["duration"], fix["answer_stamp"], fix["end_stamp"],
+                         stored["id"], stored.get("billsec")))
+    except Exception as exc:
+        print(f"  [onnet-talk] {db} {leg.get('xml_cdr_uuid')}: B-leg not updated: {type(exc).__name__}: {exc}")
+
+
 # --- 15 Sep 2026: self-heal the tenant schema before writing -----------------
 # New tenant databases are created from migrations/tenant, which never carried the
 # columns added to call_history by hand since September (mailbox owner, QoS). The
@@ -1981,9 +2160,26 @@ def main():
                 # decision is reversible, while every report already filters on
                 # is_deleted.
                 child = is_child_leg(row) or hide_receiving or bool(row.get("_park_pickup"))
+                if row.get("_onnet_hop_a_leg"):  # MCM_ONNET_HOP_ALEG_V1
+                    child = True
+                    print(f"  [onnet-hop] {db} {row['xml_cdr_uuid']} loopback A-leg stored hidden")
                 if child:
                     row = {**row, "is_deleted": "Y"}
                     stats["child_legs"] += 1
+
+                # MCM_CDR_CALL_ROWS_V1
+                if row.get("_cr_queue_local"):
+                    print(f"  [queue-local] {db} {row['xml_cdr_uuid']} {row.get('caller_id_number')} -> "
+                          f"{row.get('destination_number')} stored as Local, queue "
+                          f"{row.get('forward_name') or row.get('forward_value')}, agent "
+                          f"{row.get('extension') or 'none (nobody picked up)'}, talk {row.get('billsec')} s")
+                onnet_talk = call_rows_onnet_talk(row, partner_raw)
+                if onnet_talk:
+                    print(f"  [onnet-talk] {db} {row['xml_cdr_uuid']} talk {row.get('billsec')} -> "
+                          f"{onnet_talk['billsec']} s (bridged leg {partner_raw['xml_cdr_uuid']})")
+                    row = {**row, **onnet_talk}
+                if child:
+                    call_rows_onnet_parent_talk(cur, db, row, apply_)
 
                 if internal_direction_leg(row, company_extensions.get(db)):  # MCM_CDR_INTERNAL_DIR_V1
                     row = {**row, "direction": "Local"}

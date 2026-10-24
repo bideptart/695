@@ -71,6 +71,43 @@
  * A queue call no agent took stays on the agent it was ringing (as v4):
  * outcome abandoned, so it is neither in nor missed for them.
  * capabilities + "calls-users-received".
+ *
+ * MCM_TENANT_REPORTS_V5_1 (24 Oct 2026, Analytics fix program P15 / P20 / P21):
+ *   callsCte   an incoming call answered by a recorded message (context
+ *              'message', destination '<uuid>.mp3', 7-43 s from a real caller:
+ *              UCaaS 3 21 Sep rows 466-486) was dropped with the switch's own
+ *              legs by "destination has letters". Inbound + context message
+ *              legs are now kept; every other leg with letters still goes.
+ *              calls/list shows the dialled number (caller_destination) in
+ *              To for such a call, never the file name.
+ *   prepare    a person's calls (user_uuids) include a voicemail left for
+ *              them (vm_target_extension: UCaaS 3 row 3681, voicemail for
+ *              3232, caller's number in `extension`). participantSql is the
+ *              reach rule and is NOT changed: this only narrows the company
+ *              (or reach) the caller may already read to one person.
+ *   dids       an incoming call with no caller_destination is filed under
+ *              its destination_number when that is a phone number (7+ digits,
+ *              no letters) - UCaaS 3 rows 505 / 508 / 511 / 3681 were left
+ *              out; a number row is kept only when it is a company number or
+ *              took incoming calls, so a caller ID that is not the company's
+ *              (an on-net A-leg, a campaign lead's leg) is no longer listed
+ *              as a company number "Not named".
+ *   queues     an extension calling a queue is stored direction Local
+ *              (MCM_CDR_CALL_ROWS_V1: forward QUEUE, `extension` = the agent
+ *              only when one picked up, billsec = talk after the pick-up).
+ *              k.qoutcome is the queue's verdict for incoming AND internal
+ *              queue calls (answered / abandoned / flowed_out / voicemail);
+ *              k.outcome keeps the direction's own buckets, so the Internal
+ *              and Missed figures of Calls & numbers do not move. rings
+ *              counts a queue ring answered by qoutcome; users credits an
+ *              internal queue call to its caller (caller_id_number) and, as
+ *              the person it rang, to the agent who took it; calls/list
+ *              shows it from the caller to the queue, agent = who picked up;
+ *              a person's calls (user_uuids) include the queue calls they
+ *              placed. Rows stored before that kit (Outbound + QUEUE) are
+ *              read exactly as before (outgoing, no queue verdict): nothing
+ *              is counted twice before or after its backfill.
+ *   capabilities + "calls-person-voicemail".
  */
 var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
@@ -95,6 +132,7 @@ exports.CAPABILITIES = {
     "calls-quality-targets": true, /*MCM_TENANT_REPORTS_V4*/
     "coaching-notes": true, /*MCM_TENANT_REPORTS_V4*/
     "calls-users-received": true, /*MCM_TENANT_REPORTS_V5*/
+    "calls-person-voicemail": true, /*MCM_TENANT_REPORTS_V5_1*/
 };
 exports.OUTCOME_LABEL = {
     answered: "Answered",
@@ -244,7 +282,8 @@ WITH g AS (
     WHERE ch.is_deleted = 'N'
       AND ch.start_stamp BETWEEN ${sequelize.escape(range.utcFrom)} AND ${sequelize.escape(range.utcTo)}
       AND ch.context <> 'xfer'
-      AND (ch.destination_number IS NULL OR ch.destination_number NOT REGEXP '[a-zA-Z]')
+      AND (ch.destination_number IS NULL OR ch.destination_number NOT REGEXP '[a-zA-Z]'
+           OR (ch.direction = 'Inbound' AND ch.context = 'message') /*MCM_TENANT_REPORTS_V5_1 answered by a recorded message*/)
       AND ${(0, reportScope_1.scopeSql)(sequelize, scope, "ch.")}
       ${where ? `AND ${where}` : ""}
     GROUP BY call_id
@@ -270,7 +309,13 @@ k AS (
              WHEN c.dir = 'out' THEN IF(c.talk > 0, 'out_answered', 'out_unanswered')
              WHEN c.dir = 'internal' THEN IF(c.talk > 0, 'internal_answered', 'internal_unanswered')
              ELSE 'other'
-           END AS outcome
+           END AS outcome,
+           CASE /*MCM_TENANT_REPORTS_V5_1 the queue's verdict, incoming or internal (an extension calling a queue is stored Local)*/
+             WHEN c.ftype <> 'QUEUE' OR c.dir NOT IN ('in', 'internal') OR c.status IN ('BLOCKED', 'SPAM') THEN NULL
+             WHEN c.vm = 1 THEN 'voicemail'
+             WHEN c.qmiss = 1 OR c.talk = 0 THEN IF(c.flow_out = 1, 'flowed_out', 'abandoned')
+             ELSE 'answered'
+           END AS qoutcome
     FROM c
 )`;
 /** Everything a report needs before it runs: range, scope, filters. */
@@ -284,7 +329,12 @@ const prepare = async (tenantDbName, request, authUser) => {
         extra.push(`(ch.forward_type = 'QUEUE' AND ch.forward_value IN (${queues.map((q) => sequelize.escape(q)).join(", ")}))`);
     if (Array.isArray(request === null || request === void 0 ? void 0 : request.user_uuids) && request.user_uuids.length) {
         const exts = await extensionsOfUsers(scope.company_uuid, request.user_uuids);
-        extra.push((0, reportScope_1.participantSql)(sequelize, exts, "ch."));
+        /*MCM_TENANT_REPORTS_V5_1 a voicemail left for the person is one of their calls; participantSql
+          (also the reach rule) does not read vm_target_extension and stays as it is. */
+        extra.push(exts.length
+            ? `(${(0, reportScope_1.participantSql)(sequelize, exts, "ch.")} OR ch.vm_target_extension IN (${exts.map((e) => sequelize.escape(String(e))).join(", ")})`
+                + ` OR (ch.direction = 'Local' AND ch.forward_type = 'QUEUE' AND ch.caller_id_number IN (${exts.map((e) => sequelize.escape(String(e))).join(", ")})))`
+            : (0, reportScope_1.participantSql)(sequelize, exts, "ch."));
     }
     return { range, sequelize, scope, where: extra.join(" AND ") };
 };
@@ -390,7 +440,10 @@ const dids = async (tenantDbName, request, authUser) => {
         run(sequelize, `${callsCte(sequelize, range, scope, where)},
         d AS (
           SELECT CASE
-                   WHEN k.dir = 'in' THEN REGEXP_REPLACE(COALESCE(k.caller_destination, ''), '[^0-9]', '')
+                   WHEN k.dir = 'in' AND COALESCE(k.caller_destination, '') <> '' THEN REGEXP_REPLACE(k.caller_destination, '[^0-9]', '')
+                   WHEN k.dir = 'in' AND k.destination_number NOT REGEXP '[a-zA-Z]'
+                        AND LENGTH(REGEXP_REPLACE(COALESCE(k.destination_number, ''), '[^0-9]', '')) >= 7
+                     THEN REGEXP_REPLACE(k.destination_number, '[^0-9]', '') /*MCM_TENANT_REPORTS_V5_1 no caller_destination stored*/
                    WHEN k.dir = 'out' AND LENGTH(REGEXP_REPLACE(COALESCE(k.caller_id_number, ''), '[^0-9]', '')) >= 7
                      THEN REGEXP_REPLACE(COALESCE(k.caller_id_number, ''), '[^0-9]', '')
                    ELSE ''
@@ -417,7 +470,8 @@ const dids = async (tenantDbName, request, authUser) => {
         range: rangeOut(range),
         scope: scopeOut(scope),
         sl_seconds: target,
-        rows: rows.map((r) => {
+        /*MCM_TENANT_REPORTS_V5_1 a caller ID that is not a company number and took no incoming call is not a number of ours */
+        rows: rows.filter((r) => directory.didInfo.has(r.did) || num(r.offered) > 0).map((r) => {
             const info = directory.didInfo.get(r.did) || null;
             const offered = num(r.offered);
             const answered = num(r.answered);
@@ -709,14 +763,18 @@ const users = async (tenantDbName, request, authUser) => {
     const recv = receiverSql(sequelize, personExts);
     const rows = await run(sequelize, `${callsCte(sequelize, range, scope, where)},
         o AS (
-          SELECT CASE WHEN k.dir = 'in' THEN ${recv} ELSE COALESCE(k.extension, '') END AS ext, k.*
+          SELECT CASE WHEN k.dir = 'in' THEN ${recv}
+                      WHEN k.dir = 'internal' AND k.ftype = 'QUEUE' THEN COALESCE(k.caller_id_number, '') /*MCM_TENANT_REPORTS_V5_1 the caller; extension is the agent*/
+                      ELSE COALESCE(k.extension, '') END AS ext, k.*
           FROM k JOIN call_history f2 ON f2.id = k.first_id
         ),
         a AS (
           SELECT o.ext, 'own' AS side, o.dir, o.outcome, o.talk FROM o WHERE o.ext <> ''
           UNION ALL
-          SELECT k.destination_number AS ext, 'callee' AS side, k.dir, k.outcome, k.talk FROM k
-          WHERE k.dir = 'internal' AND COALESCE(k.destination_number, '') <> '' AND k.destination_number <> COALESCE(k.extension, '')
+          SELECT kc.callee AS ext, 'callee' AS side, kc.dir, kc.outcome, kc.talk
+          FROM (SELECT k.*, CASE WHEN k.ftype = 'QUEUE' THEN COALESCE(k.extension, '') ELSE COALESCE(k.destination_number, '') END AS callee,
+                       CASE WHEN k.ftype = 'QUEUE' THEN COALESCE(k.caller_id_number, '') ELSE COALESCE(k.extension, '') END AS caller FROM k) kc
+          WHERE kc.dir = 'internal' AND kc.callee <> '' AND kc.callee <> kc.caller /*MCM_TENANT_REPORTS_V5_1 an internal queue call rang the agent who took it*/
         )
         SELECT a.ext,
                SUM(a.outcome = 'answered') AS inbound,
@@ -795,7 +853,7 @@ const rings = async (tenantDbName, request, authUser) => {
     const { range, sequelize, scope, where } = await prepare(tenantDbName, request, authUser);
     const [calls, directory] = await Promise.all([
         run(sequelize, `${callsCte(sequelize, range, scope, where)}
-        SELECT k.dir, k.ftype, k.forward_value, k.forward_name, k.extension, k.destination_number, k.outcome, k.vm, k.waitsec,
+        SELECT k.dir, k.ftype, k.forward_value, k.forward_name, k.extension, k.destination_number, k.outcome, k.qoutcome /*MCM_TENANT_REPORTS_V5_1*/, k.vm, k.waitsec,
                f2.members, f2.vm_target_extension /*MCM_TENANT_REPORTS_V5*/, GREATEST(COALESCE(f2.duration, 0) - COALESCE(f2.billsec, 0), 0) AS ring_s
         FROM k JOIN call_history f2 ON f2.id = k.first_id
         WHERE k.dir IN ('in', 'internal') AND k.outcome <> 'blocked'`),
@@ -862,7 +920,7 @@ const rings = async (tenantDbName, request, authUser) => {
         const ext = String(c.extension || "").trim();
         if (c.ftype === "QUEUE") {
             const route = { type: "QUEUE", id: nz(c.forward_value), name: nz(c.forward_name) };
-            const answered = c.outcome === "answered";
+            const answered = (c.qoutcome || c.outcome) === "answered"; /*MCM_TENANT_REPORTS_V5_1 incoming and internal queue calls alike*/
             const wait = c.waitsec === null || c.waitsec === undefined ? null : num(c.waitsec);
             addRoute(route, answered, wait);
             const p = personAt(ext);
@@ -1052,12 +1110,14 @@ const callList = async (tenantDbName, request, authUser) => {
             const agentP = person(r.extension);
             let from, to, did = null;
             if (r.dir === "in") {
-                const via = numberOf(r.caller_destination || r.destination_number);
+                /*MCM_TENANT_REPORTS_V5_1 a destination with letters is a switch target (a message file, a menu), not the number dialled */
+                const dialled = nz(r.caller_destination) || (/[a-zA-Z]/.test(String(r.destination_number || "")) ? null : nz(r.destination_number));
+                const via = numberOf(dialled);
                 did = via.info ? via.info.number : via.d.length >= 7 ? showNumber(via.d) : null;
                 const answeredBy = agentP || person(r.destination_number);
                 from = { number: nz(r.caller_id_number), name: nz(r.contact_name), extension: null };
                 to = {
-                    number: nz(r.caller_destination) || nz(r.destination_number),
+                    number: dialled,
                     name: (via.info && via.info.label) || null,
                     extension: answeredBy ? answeredBy.extension : null,
                 };
@@ -1076,6 +1136,13 @@ const callList = async (tenantDbName, request, authUser) => {
                 const callee = person(r.destination_number);
                 const calleeName = callee && callee.name && !(callerName && sameName(callee.name, callerName)) ? callee.name : null;
                 to = { number: nz(r.destination_number), name: calledName || calleeName, extension: callee ? callee.extension : null };
+            }
+            else if (r.ftype === "QUEUE") {
+                /*MCM_TENANT_REPORTS_V5_1 an extension calling a queue (stored Local): the caller is caller_id_number, the
+                  agent (extension) is whoever picked up, or nobody */
+                const callerP = person(r.caller_id_number);
+                from = { number: nz(r.caller_id_number), name: (callerP && callerP.name) || null, extension: callerP ? callerP.extension : null };
+                to = { number: nz(r.destination_number), name: nz(r.forward_name), extension: nz(r.destination_number) };
             }
             else {
                 const callee = person(r.destination_number);

@@ -73,6 +73,22 @@ const ensured = new Set();
 const FREQUENCIES = ["daily", "weekly", "monthly"];
 /* Good enough to catch a typed mistake; the mail server is the real judge. */
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+/*MCM_TENANT_HISTORY_V1 next_run_at arrives as JSON text ("2026-10-24T03:30:00.000Z": default-api's
+  computeNextRun() is a Date sent through JSON) and MySQL in strict mode refuses that for a DATETIME
+  ("Incorrect datetime value"), so no schedule could be created. Stored as 'YYYY-MM-DD HH:MM:SS' in UTC,
+  the zone default-api's cron compares it in (UTC_TIMESTAMP()); a value with no zone is read as UTC. */
+const toSqlUtc = (value) => {
+    if (value === null || value === undefined || value === "")
+        return null;
+    const text = typeof value === "string" ? value.trim() : value;
+    if (typeof text === "string" && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(text))
+        return text;
+    const zoneless = typeof text === "string" && /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(text);
+    const when = new Date(zoneless ? `${text.replace(" ", "T")}Z` : text);
+    if (Number.isNaN(when.getTime()))
+        throw new ReportScheduleError("The next send time is not a date");
+    return when.toISOString().slice(0, 19).replace("T", " ");
+};
 /* MySQL stores JSON, but the driver hands it back as a string on some column
    types and as a value on others. Normalise once, here, so no screen has to. */
 const parseJson = (value, fallback) => {
@@ -159,7 +175,7 @@ class ReportScheduleRepository {
             recipients,
             format: "csv",
             enabled: (input === null || input === void 0 ? void 0 : input.enabled) === undefined ? true : Boolean(input.enabled),
-            next_run_at: (_d = input === null || input === void 0 ? void 0 : input.next_run_at) !== null && _d !== void 0 ? _d : null,
+            next_run_at: toSqlUtc((_d = input === null || input === void 0 ? void 0 : input.next_run_at) !== null && _d !== void 0 ? _d : null), /*MCM_TENANT_HISTORY_V1*/
             webhook_url: (() => {
                 const raw = String((input === null || input === void 0 ? void 0 : input.webhook_url) || "").trim();
                 if (!raw)
@@ -252,7 +268,7 @@ class ReportScheduleRepository {
             (enabled ? ", `next_run_at` = :next_run_at" : "") +
             " WHERE `uuid` = :uuid", {
             replacements: enabled
-                ? { uuid, enabled: 1, next_run_at: nextRunAt }
+                ? { uuid, enabled: 1, next_run_at: toSqlUtc(nextRunAt) } /*MCM_TENANT_HISTORY_V1*/
                 : { uuid, enabled: 0 },
             type: sequelize_1.QueryTypes.UPDATE,
         });

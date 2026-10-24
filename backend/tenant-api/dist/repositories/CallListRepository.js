@@ -36,6 +36,9 @@ const __dayWindow = (filterDate) => {
     }
     return [`${filterDate.from} 00:00:00`, `${filterDate.to} 23:59:59`];
 };
+/*MCM_TENANT_HISTORY_V1 the agent of a queue row: `extension` on a Local row (an extension calling a queue: the agent who
+  picked up), destination_number otherwise (as before). */
+const QUEUE_AGENT_SQL = "CASE WHEN direction = 'Local' THEN extension ELSE destination_number END";
 class CallListRepository {
     static async getLocalCallList(tenantDbName, request, authUser) {
         try {
@@ -310,10 +313,11 @@ class CallListRepository {
             // Direction / Voicemail / Missed filter
             const directionFilter = filters.find(f => f.key === "direction");
             if ((directionFilter === null || directionFilter === void 0 ? void 0 : directionFilter.value) === "Missed") {
+                /* MCM_TENANT_HISTORY_V1 the row label's own rule (the direction column above) and the missed counter: this filter alone also asked for a NO_ANSWER / CANCEL status, so a missed call the switch filed as SUCCESS (answered by a menu or queue, nobody talked) was counted and labelled Missed but never listed */
                 where = {
                     [sequelize_1.Op.and]: [
                         where,
-                        sequelize_1.Sequelize.where((0, sequelize_1.literal)(`IF(status IN ('BLOCKED','SPAM'), 'Blocked', IF(billsec=0 AND direction='Inbound' AND is_voicemail=0 AND UPPER(COALESCE(status,'')) IN ('NO_ANSWER','CANCEL','ORIGINATOR_CANCEL'), 'Missed', direction))`), "Missed"),
+                        sequelize_1.Sequelize.where((0, sequelize_1.literal)(`IF(status IN ('BLOCKED','SPAM'), 'Blocked', IF(billsec=0 AND direction='Inbound' AND is_voicemail=0, 'Missed', direction))`), "Missed"),
                     ],
                 };
             }
@@ -400,7 +404,7 @@ class CallListRepository {
             const [counts] = await sequelizeInstance.query(`SELECT
                 COUNT(*) AS total,
                 SUM(CASE
-                    WHEN direction = 'Inbound' AND is_voicemail = 0 AND billsec = 0 AND status NOT IN ('BLOCKED','SPAM')
+                    WHEN direction = 'Inbound' AND is_voicemail = 0 AND billsec = 0 AND COALESCE(status, '') NOT IN ('BLOCKED','SPAM')
                     THEN 1 ELSE 0
                 END) AS missed,
                 SUM(CASE
@@ -412,9 +416,13 @@ class CallListRepository {
                     THEN 1 ELSE 0
                 END) AS inbound,
                 SUM(CASE
-                    WHEN direction = 'Inbound' AND is_voicemail = 1
+                    WHEN is_voicemail = 1 /* MCM_TENANT_HISTORY_V1: any direction, as the Voicemail list (an internal voicemail is stored Outbound) */
                     THEN 1 ELSE 0
                 END) AS voicemail,
+                SUM(CASE
+                    WHEN billsec > 0 AND is_voicemail = 0 AND COALESCE(status, '') NOT IN ('BLOCKED','SPAM') /* MCM_TENANT_HISTORY_V1: answered = talked, any direction */
+                    THEN 1 ELSE 0
+                END) AS answered,
                 SUM(CASE
                     WHEN direction = 'Outbound'
                     THEN 1 ELSE 0
@@ -444,13 +452,18 @@ class CallListRepository {
             });
             const totalDuration = (totalResult === null || totalResult === void 0 ? void 0 : totalResult.get("totalDuration")) || 0;
             const totalCharge = (totalResult === null || totalResult === void 0 ? void 0 : totalResult.get("totalCharge")) || 0;
+            /* MCM_TENANT_HISTORY_V1 SUM() over no rows is NULL and parseInt(NULL) is NaN (sent as null):
+               every counter is a number, 0 when there is nothing. answered_calls is new (talked, any direction);
+               inbound_calls keeps its meaning (answered incoming) for Home / Performance. */
+            const __n = (v) => Number(v) || 0;
             const data = {
-                total_calls: parseInt(counts.total),
-                missed_calls: parseInt(counts.missed),
-                blocked_calls: parseInt(counts.blocked || 0),
-                inbound_calls: parseInt(counts.inbound),
-                voicemail: parseInt(counts.voicemail),
-                outbound_calls: parseInt(counts.outbound),
+                total_calls: __n(counts.total),
+                missed_calls: __n(counts.missed),
+                blocked_calls: __n(counts.blocked),
+                inbound_calls: __n(counts.inbound),
+                answered_calls: __n(counts.answered),
+                voicemail: __n(counts.voicemail),
+                outbound_calls: __n(counts.outbound),
                 total_duration: totalDuration,
                 total_charge: totalCharge
             };
@@ -537,10 +550,13 @@ class CallListRepository {
         }
         // A Local row is shared by both parties; recompute direction/name for the viewer.
         if (formattedRow.direction === "Local" && (authUser === null || authUser === void 0 ? void 0 : authUser.extension)) {
-            const isCallerView = String(formattedRow.extension) === String(authUser.extension);
+            /*MCM_TENANT_HISTORY_V1 a call into a queue (forward QUEUE, stored Local by MCM_CDR_CALL_ROWS_V1) has its caller in
+              caller_id_number; `extension` is the agent who picked up, or empty. The callee is the queue, by its name. */
+            const isQueue = String(formattedRow.forward_type || "").toUpperCase() === "QUEUE";
+            const isCallerView = String(isQueue ? formattedRow.caller_id_number : formattedRow.extension) === String(authUser.extension);
             formattedRow.direction = isCallerView ? "Outbound" : "Inbound";
             if (isCallerView) {
-                const calleeName = await _a.lookupExtensionName(authUser.companyUuid, formattedRow.destination_number);
+                const calleeName = isQueue && formattedRow.forward_name ? formattedRow.forward_name : await _a.lookupExtensionName(authUser.companyUuid, formattedRow.destination_number);
                 if (calleeName)
                     formattedRow.contact_name = calleeName;
             }
@@ -1433,10 +1449,10 @@ CallListRepository.inboundCalls = async (tenantDbName, request, authUser) => {
         });
         const totalDuration = totalDurationResult ? totalDurationResult.get("billsec") : 0;
         const data = {
-            total_calls: parseInt(counts.total),
-            missed_calls: parseInt(counts.missed),
-            inbound_calls: parseInt(counts.inbound),
-            voicemail: parseInt(counts.voicemail),
+            total_calls: Number(counts.total) || 0, /*MCM_TENANT_HISTORY_V1 NULL sums read 0, not NaN*/
+            missed_calls: Number(counts.missed) || 0,
+            inbound_calls: Number(counts.inbound) || 0,
+            voicemail: Number(counts.voicemail) || 0,
             total_duration: totalDuration,
         };
         return {
@@ -1666,7 +1682,7 @@ CallListRepository.callQueueList = async (tenantDbName, request, userData) => {
         const where = {
             forward_type: "QUEUE",
             forward_value: { [sequelize_1.Op.in]: queueUuids },
-            direction: { [sequelize_1.Op.ne]: "local" },
+            direction: { [sequelize_1.Op.not]: null }, /*MCM_TENANT_HISTORY_V1 an extension calling a queue is stored direction Local (MCM_CDR_CALL_ROWS_V1): every direction counts as offered; abandoned / answered / voicemail read Inbound and Local alike. A row stored before that kit (Outbound) is counted exactly as before. */
             is_deleted: "N",
             // bridge_uuid: { [Op.ne]: "", [Op.not]: null },
             // destination_number: { [Op.ne]: "", [Op.not]: null },
@@ -1695,22 +1711,22 @@ CallListRepository.callQueueList = async (tenantDbName, request, userData) => {
             ? "CASE forward_value " + saPairs.map(([uuid, seconds]) => `WHEN '${uuid}' THEN ${seconds}`).join(" ") + " ELSE 5 END"
             : "5";
         // A caller the queue sent on (flow-out): neither abandon nor misdial, still offered.
-        const flowOutSql = `direction = 'Inbound' AND is_voicemail = 0 AND COALESCE(billsec, 0) = 0 AND ${queueSeries_1.FLOW_OUT_MARK}`;
+        const flowOutSql = `direction IN ('Inbound', 'Local') AND is_voicemail = 0 AND COALESCE(billsec, 0) = 0 AND ${queueSeries_1.FLOW_OUT_MARK}`; /*MCM_TENANT_HISTORY_V1*/
         // A queue call nobody answered, hung up inside the floor.
-        const shortAbandonSql = `direction = 'Inbound' AND is_voicemail = 0 AND COALESCE(billsec, 0) = 0 AND NOT (${queueSeries_1.FLOW_OUT_MARK}) AND CAST(COALESCE(NULLIF(waitsec, ''), '0') AS UNSIGNED) < (${saCase})`;
+        const shortAbandonSql = `direction IN ('Inbound', 'Local') AND is_voicemail = 0 AND COALESCE(billsec, 0) = 0 AND NOT (${queueSeries_1.FLOW_OUT_MARK}) AND CAST(COALESCE(NULLIF(waitsec, ''), '0') AS UNSIGNED) < (${saCase})`;
         // Step 1: Get rows grouped by queue + destination (agent)
         const rows = await CallsHistory.findAll({
             attributes: [
                 [(0, sequelize_1.col)("forward_value"), "queue_uuid"],
                 [(0, sequelize_1.col)("destination_number"), "agent"],
                 [(0, sequelize_1.literal)("COUNT(DISTINCT sipcall_id)"), "total_calls"],
-                [(0, sequelize_1.literal)(`COUNT(DISTINCT CASE WHEN billsec = 0 AND direction = 'Inbound' AND is_voicemail = 0 AND NOT (${queueSeries_1.FLOW_OUT_MARK}) AND NOT (${shortAbandonSql}) THEN sipcall_id END)`), "missed_calls"],
+                [(0, sequelize_1.literal)(`COUNT(DISTINCT CASE WHEN billsec = 0 AND direction IN ('Inbound', 'Local') AND is_voicemail = 0 AND NOT (${queueSeries_1.FLOW_OUT_MARK}) AND NOT (${shortAbandonSql}) THEN sipcall_id END)`), "missed_calls"], /*MCM_TENANT_HISTORY_V1*/
                 // A hang-up inside the queue's own floor is a misdial, not an abandon.
                 [(0, sequelize_1.literal)(`COUNT(DISTINCT CASE WHEN ${shortAbandonSql} THEN sipcall_id END)`), "short_abandons"],
                 // Sent on by the queue: out of missed, still in total.
                 [(0, sequelize_1.literal)(`COUNT(DISTINCT CASE WHEN ${flowOutSql} THEN sipcall_id END)`), "flow_outs"],
-                [(0, sequelize_1.literal)("COUNT(DISTINCT CASE WHEN direction = 'Inbound' AND is_voicemail = 0 AND billsec > 0 THEN sipcall_id END)"), "answered_calls"],
-                [(0, sequelize_1.literal)("COUNT(DISTINCT CASE WHEN direction = 'Inbound' AND is_voicemail = 1 THEN sipcall_id END)"), "voicemail"],
+                [(0, sequelize_1.literal)("COUNT(DISTINCT CASE WHEN direction IN ('Inbound', 'Local') AND is_voicemail = 0 AND billsec > 0 THEN sipcall_id END)"), "answered_calls"], /*MCM_TENANT_HISTORY_V1*/
+                [(0, sequelize_1.literal)("COUNT(DISTINCT CASE WHEN direction IN ('Inbound', 'Local') AND is_voicemail = 1 THEN sipcall_id END)"), "voicemail"],
                 [(0, sequelize_1.literal)("AVG(CASE WHEN bridge_uuid IS NOT NULL AND bridge_uuid != '' AND waitsec IS NOT NULL AND waitsec != '' THEN CAST(waitsec AS UNSIGNED) END)"), "avg_waiting_time"],
                 [(0, sequelize_1.literal)("AVG(CASE WHEN bridge_uuid IS NOT NULL AND bridge_uuid != '' AND waitsec IS NOT NULL AND waitsec != '' THEN (duration - CAST(waitsec AS UNSIGNED)) END)"), "avg_engage_time"],
                 // How the queue routed its calls (call_flow JSON from cdr-ingest).
@@ -1855,7 +1871,7 @@ CallListRepository.callQueue = async (tenantDbName, request, authUser) => {
         const baseWhere = {
             forward_type: "QUEUE",
             forward_value: request === null || request === void 0 ? void 0 : request.queue_uuid,
-            direction: { [sequelize_1.Op.ne]: "local" },
+            direction: { [sequelize_1.Op.not]: null }, /*MCM_TENANT_HISTORY_V1 Local too: an extension calling a queue*/
             is_deleted: "N",
         };
         if ((filterDate === null || filterDate === void 0 ? void 0 : filterDate.from) && (filterDate === null || filterDate === void 0 ? void 0 : filterDate.to)) {
@@ -1879,7 +1895,7 @@ CallListRepository.callQueue = async (tenantDbName, request, authUser) => {
             } });
         const { rows, count } = await CallsHistory.findAndCountAll({
             attributes: [
-                [(0, sequelize_1.col)("destination_number"), "agent"],
+                [(0, sequelize_1.literal)(QUEUE_AGENT_SQL), "agent"], /*MCM_TENANT_HISTORY_V1*/
                 [(0, sequelize_1.literal)("COUNT(DISTINCT sipcall_id)"), "total_calls"],
                 [(0, sequelize_1.literal)("SUM(COALESCE(billsec, 0))"), "billsec"],
                 /* Waiting Time = Agent Answer Time − Call Start Time (use waitsec; answered calls only) */
@@ -1888,7 +1904,7 @@ CallListRepository.callQueue = async (tenantDbName, request, authUser) => {
                 [(0, sequelize_1.literal)("AVG(CASE WHEN bridge_uuid IS NOT NULL AND bridge_uuid != '' AND waitsec IS NOT NULL AND waitsec != '' THEN (duration - CAST(waitsec AS UNSIGNED)) END)"), "avg_engage_time"],
             ],
             where: agentWhere,
-            group: ["destination_number"],
+            group: [(0, sequelize_1.literal)(QUEUE_AGENT_SQL)],
             limit,
             offset,
             raw: true,

@@ -28,7 +28,9 @@ bundle src/lib/report-export-rules.test.ts report-export-rules.test.cjs \
 bundle src/lib/autofill-match.test.ts autofill-match.test.cjs
 bundle src/lib/upstream-error-text.test.ts upstream-error-text.test.cjs
 bundle src/lib/forwarding-people.test.ts forwarding-people.test.cjs
+bundle src/lib/call-flow.test.ts call-flow.test.cjs
 
 node --test "$OUT"/agent-day.test.cjs "$OUT"/agent-day-rows.test.cjs "$OUT"/csv-download.test.cjs \
   "$OUT"/company-time-zone.test.cjs "$OUT"/report-export-rules.test.cjs \
-  "$OUT"/autofill-match.test.cjs "$OUT"/upstream-error-text.test.cjs "$OUT"/forwarding-people.test.cjs
+  "$OUT"/autofill-match.test.cjs "$OUT"/upstream-error-text.test.cjs "$OUT"/forwarding-people.test.cjs \
+  "$OUT"/call-flow.test.cjs
