@@ -543,6 +543,13 @@ export interface WidgetDef {
   render: (d: DashData) => ReactNode;
 }
 
+/* 'N in · M out' that adds up to the figure above it. The legacy inbound_calls
+   counts answered incoming calls only (missed and voicemail are their own
+   buckets), so "in" is every logged call that was not made. The call list
+   these totals come from leaves internal calls out, and the line says so. */
+const callsInOut = (c: { totalCalls: number; outboundCalls: number }) =>
+  `${fmtN(Math.max(0, c.totalCalls - c.outboundCalls))} in · ${fmtN(c.outboundCalls)} out · internal not counted`;
+
 export const WIDGETS: WidgetDef[] = [
   /* ----- Business Phone ----- */
   {
@@ -550,7 +557,7 @@ export const WIDGETS: WidgetDef[] = [
     render: (d) => (
       <Kv
         value={d.calls.isPending ? 'Loading' : fmtN(d.calls.totalCalls)}
-        sub={d.calls.isPending ? ' ' : `${fmtN(d.calls.inboundCalls)} in · ${fmtN(d.calls.outboundCalls)} out`}
+        sub={d.calls.isPending ? ' ' : callsInOut(d.calls)}
         spark={perBucket(d.calls.rows, d.short)}
       />
     ),
@@ -1062,7 +1069,7 @@ export const WIDGETS: WidgetDef[] = [
     render: (d) => (
       <Kv
         value={d.calls.isPending ? 'Loading' : fmtN(d.calls.totalCalls)}
-        sub={`${fmtN(d.calls.inboundCalls)} in · ${fmtN(d.calls.outboundCalls)} out`}
+        sub={d.calls.isPending ? ' ' : callsInOut(d.calls)}
         spark={perBucket(d.calls.rows, d.short)}
       />
     ),

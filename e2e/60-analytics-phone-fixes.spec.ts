@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { fits, ok, open, shot } from './support/people-world';
+import { mockApi, signedIn } from './support/api-mock';
+import { PLAN, fits, ok, open, shot } from './support/people-world';
 
 /*
  * Analytics fix program, 24 Oct 2026 - Business Phone pages, Call history,
@@ -261,3 +262,26 @@ test('P22 Call panel opened from the address: Agent is nobody, not the caller; T
   await expect(d2.locator('.ab-cd-grid dt', { hasText: /^Agent$/ }).locator('xpath=following-sibling::dd[1]')).toContainText('Grace Hopper');
   await expect(d2.getByTestId('call-route')).toContainText(/Answered by[^]*Grace Hopper/);
 });
+
+/* ---------------------------------------------------------------- P27 */
+
+const openBoard = async (page: Page, boards: any[], id: string, callStats: Record<string, unknown>) => {
+  await mockApi(page, { planFeatures: PLAN, myRecord: { settings: { analytics: { dashboards: boards } } } });
+  await page.route('**/api/tenant/report/call-list', (route) =>
+    route.fulfill(ok({ rows: [], total: 0, totalItems: Number(callStats.total_calls) || 0, page: 1, limit: 1000, totalPages: 1, call_stats: callStats })),
+  );
+  await signedIn(page);
+  await page.goto(`/analytics/dashboards?section=phone&d=${id}`);
+  await expect(page.getByRole('heading', { name: boards.find((b) => b.id === id).name })).toBeVisible();
+};
+
+test('P27 Dashboard Calls logged: "N in · M out" adds up to the figure, and says internal calls are not in it', async ({ page }) => {
+  const board = { id: 'board-p27', name: 'Phone board', section: 'phone', range: '30d', widgets: [{ id: 'ph-calls', size: 's', w: 3, h: 3 }] };
+  /* UCaaS 3, Last 30 Days: 3 answered in + 4 missed + 1 voicemail + 107 out = 115. */
+  await openBoard(page, [board], 'board-p27', { total_calls: 115, inbound_calls: 3, outbound_calls: 107, missed_calls: 4, voicemail: 1 });
+  const w = page.locator('article.ab-d-w[data-widget="ph-calls"]');
+  await expect(w).toContainText('115');
+  await expect(w).toContainText('8 in · 107 out');
+  await expect(w).toContainText('internal not counted');
+});
+
