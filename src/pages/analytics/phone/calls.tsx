@@ -155,19 +155,34 @@ const VolumeServer = ({ range }: { range: ReturnType<typeof useAnalyticsRange> }
       values: days.map((d) => hours.map((h) => rows.find((x) => x.dow === d.dow && x.hour === h)?.count || 0)),
     };
   }, [data]);
-  const series = useMemo(
-    () =>
-      (data?.buckets || []).map((b) => ({
-        label: moment(b.start).format(range.interval === 'hour' ? 'HH:mm' : 'D MMM'),
-        in: b.in,
-        out: b.out,
-        internal: b.internal,
-      })),
-    [data, range.interval],
-  );
+  /* "Hour of day" over more than one day: the report sends one bucket per hour
+     of the whole range, so they are added into the 24 hours of a day (00-23),
+     as the option's name says. Today and Yesterday keep their own hours. */
+  const hourOfDay = range.interval === 'hour' && !range.isShort;
+  const series = useMemo(() => {
+    const buckets = data?.buckets || [];
+    if (hourOfDay) {
+      const hours = Array.from({ length: 24 }, (_, h) => ({ label: `${String(h).padStart(2, '0')}:00`, in: 0, out: 0, internal: 0 }));
+      buckets.forEach((b) => {
+        const m = moment(b.start);
+        if (!m.isValid()) return;
+        const slot = hours[m.hour()];
+        slot.in += Number(b.in) || 0;
+        slot.out += Number(b.out) || 0;
+        slot.internal += Number(b.internal) || 0;
+      });
+      return hours;
+    }
+    return buckets.map((b) => ({
+      label: moment(b.start).format(range.interval === 'hour' ? 'HH:mm' : 'D MMM'),
+      in: b.in,
+      out: b.out,
+      internal: b.internal,
+    }));
+  }, [data, range.interval, hourOfDay]);
   useExportRows(
-    `calls-by-${range.interval}`,
-    [range.interval === 'hour' ? 'Hour' : 'Day', 'Incoming', 'Outgoing', 'Internal'],
+    `calls-by-${hourOfDay ? 'hour-of-day' : range.interval}`,
+    [hourOfDay ? 'Hour of day' : range.interval === 'hour' ? 'Hour' : 'Day', 'Incoming', 'Outgoing', 'Internal'],
     data ? series.map((b) => [b.label, b.in, b.out, b.internal]) : null,
   );
   if (isPending) return <LoadingNote />;
@@ -179,7 +194,7 @@ const VolumeServer = ({ range }: { range: ReturnType<typeof useAnalyticsRange> }
         <DirectionPanel inC={data.totals.in} outC={data.totals.out} internalC={data.totals.internal} />
       </div>
       {series.length > 1 ? (
-        <Panel title={range.interval === 'hour' ? 'Calls by hour' : 'Calls by day'}>
+        <Panel title={hourOfDay ? 'Calls by hour of day' : range.interval === 'hour' ? 'Calls by hour' : 'Calls by day'}>
           <StackBars
             data={series}
             keys={[

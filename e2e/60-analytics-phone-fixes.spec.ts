@@ -285,3 +285,40 @@ test('P27 Dashboard Calls logged: "N in · M out" adds up to the figure, and say
   await expect(w).toContainText('internal not counted');
 });
 
+/* ---------------------------------------------------------------- P37 */
+
+test('P37 Call volume, Hour of day over Last 7 Days: 24 bars 00-23 with every day added in', async ({ page }) => {
+  /* One bucket per hour of the 7 days asked for (Last 7 Days is 7 calendar days since P14); 1 incoming call at 11:00 every day, 2 outgoing at 15:00 on two days. */
+  const hourly = (b: any) => {
+    const out: any[] = [];
+    const start = new Date(`${b.from}T00:00:00Z`).getTime();
+    const end = new Date(`${b.to}T23:00:00Z`).getTime();
+    for (let t = start, day = 0; t <= end; t += 3_600_000) {
+      const d = new Date(t);
+      const h = d.getUTCHours();
+      if (h === 0 && t !== start) day += 1;
+      const stamp = `${d.toISOString().slice(0, 10)} ${String(h).padStart(2, '0')}:00`;
+      out.push({ start: stamp, in: h === 11 ? 1 : 0, out: h === 15 && day < 2 ? 2 : 0, internal: 0, missed: 0 });
+    }
+    return out;
+  };
+  await open(page, 'ADMIN', '/analytics/phone/calls?range=7d&interval=hour', { extra: summaryRoute(hourly) });
+  const panel = page.locator('.ab-panel', { has: page.getByText('Calls by hour of day', { exact: true }) });
+  await expect(panel).toBeVisible();
+  await expect(panel.locator('rect.ab-hit')).toHaveCount(24);
+  await panel.locator('rect.ab-hit').nth(11).hover();
+  await expect(page.getByText(/11:00/).last()).toBeVisible();
+  await expect(page.getByText(/Incoming: 7/).last()).toBeVisible();
+  await panel.locator('rect.ab-hit').nth(15).hover();
+  await expect(page.getByText(/Outgoing: 4/).last()).toBeVisible();
+  await fits(page, 'Calls & numbers hour of day');
+  await shot(page, 'f2-p37-hour-of-day');
+});
+
+test('P37 Today keeps its own hours (no folding needed)', async ({ page }) => {
+  await open(page, 'ADMIN', '/analytics/phone/calls?range=today', {
+    extra: summaryRoute((b) => [9, 10, 11].map((h) => ({ start: `${b.from} ${h}:00`, in: 1, out: 0, internal: 0, missed: 0 }))),
+  });
+  const panel = page.locator('.ab-panel', { has: page.getByText('Calls by hour', { exact: true }) });
+  await expect(panel.locator('rect.ab-hit')).toHaveCount(3);
+});
