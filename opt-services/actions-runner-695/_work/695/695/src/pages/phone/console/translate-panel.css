@@ -30,6 +30,9 @@
 .mcm-console .xl-error { color: var(--pc-red, #b91c1c); }
 .mcm-console .xl-privacy { display: flex; align-items: center; gap: 5px; color: var(--ink-4, var(--ink-3)); font-size: 11px; }
 .mcm-console .xl-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.mcm-console .xl-check { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; line-height: 1.45; cursor: pointer; }
+.mcm-console .xl-check input { margin-top: 2px; }
+.mcm-console .xl-check-hint { color: var(--ink-3); }
 @media (max-width: 520px) {
   .mcm-console .xl-pair { grid-template-columns: 1fr; }
   .mcm-console .xl-swap { justify-self: center; transform: rotate(90deg); }

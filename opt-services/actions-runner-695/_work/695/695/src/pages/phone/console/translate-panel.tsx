@@ -158,6 +158,21 @@ const TranslatePanel = ({
         </p>
       )}
 
+      {state === 'on' ? (
+        <label className="xl-check">
+          <input
+            type="checkbox"
+            checked={Boolean(status?.original_voice)}
+            disabled={Boolean(busy)}
+            onChange={(e) => void translation.setOriginalVoice(e.target.checked)}
+          />
+          <span>
+            Also hear their real voice
+            <span className="xl-check-hint"> — quietly, before each translation and under it</span>
+          </span>
+        </label>
+      ) : null}
+
       {needsAddOn ? (
         <p className="xl-warn">
           Live call translation is an add-on. A company admin can add it in{' '}

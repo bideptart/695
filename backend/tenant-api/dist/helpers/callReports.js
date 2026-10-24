@@ -50,6 +50,27 @@
  *                          section analytics_targets: mosGood / mosPoor), else
  *                          4.0 / 3.6; result.thresholds says which (source).
  *   coaching notes         helpers/coachingNotes.js (capability "coaching-notes").
+ *
+ * MCM_TENANT_REPORTS_V5 (20 Oct 2026): an incoming call is credited to the
+ * person who RECEIVED it. report/calls/users credited every call to the
+ * `extension` of its first leg, and on an incoming call that column is the
+ * caller's number whenever the call came straight in to a person (a call to
+ * a number that rings / forwards to EXTENSION 1000 is stored as extension
+ * <caller>, destination 1000, forward EXTENSION:1000) - so every person read
+ * in: 0. The receiver of an incoming call is now, in this order, the first
+ * of these that is a person of the company:
+ *     forward_value (when forward_type is EXTENSION)  the person it was sent to
+ *     extension                                       a queue agent / the leg's own person
+ *     destination_number                              the person dialled
+ *     vm_target_extension                             whose voicemail took it
+ * (one leg per call is all call_history holds for an incoming call on this
+ * platform today; when a call has several legs the first leg decides, as in
+ * every other report). report/calls/rings uses the same receiver for an
+ * incoming call routed some other way (IVR, number, voicemail) instead of
+ * `extension` alone. Outgoing and internal calls are credited as before.
+ * A queue call no agent took stays on the agent it was ringing (as v4):
+ * outcome abandoned, so it is neither in nor missed for them.
+ * capabilities + "calls-users-received".
  */
 var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
@@ -73,6 +94,7 @@ exports.CAPABILITIES = {
     "calls-rings": true, /*MCM_TENANT_REPORTS_V4*/
     "calls-quality-targets": true, /*MCM_TENANT_REPORTS_V4*/
     "coaching-notes": true, /*MCM_TENANT_REPORTS_V4*/
+    "calls-users-received": true, /*MCM_TENANT_REPORTS_V5*/
 };
 exports.OUTCOME_LABEL = {
     answered: "Answered",
@@ -653,16 +675,47 @@ const cost = async (tenantDbName, request, authUser) => {
     };
 };
 /* -------------------------------------------------------------------- users */
+/*MCM_TENANT_REPORTS_V5 the person an incoming call reached (see the header), as SQL over k
+  joined to its first leg f2; '' when none of the candidates is a person of the company. */
+const receiverSql = (sequelize, personExts) => {
+    if (!personExts.length)
+        return "''";
+    const inList = personExts.map((e) => sequelize.escape(e)).join(", ");
+    return `CASE
+             WHEN k.ftype = 'EXTENSION' AND k.forward_value IN (${inList}) THEN k.forward_value
+             WHEN k.extension IN (${inList}) THEN k.extension
+             WHEN k.destination_number IN (${inList}) THEN k.destination_number
+             WHEN f2.vm_target_extension IN (${inList}) THEN f2.vm_target_extension
+             ELSE '' END`;
+};
+exports.receiverSql = receiverSql;
+/** The same rule in JS, for one call row (rings): first candidate that is a person. */
+const receiverOf = (c, isPerson) => {
+    const pick = (v) => { const s = String(v !== null && v !== void 0 ? v : "").trim(); return s && isPerson(s) ? s : ""; };
+    return (c.ftype === "EXTENSION" ? pick(c.forward_value) : "") || pick(c.extension) || pick(c.destination_number) || pick(c.vm_target_extension) || "";
+};
+exports.receiverOf = receiverOf;
+const USER_NOTES = [
+    "An incoming call is credited to the person it reached: the extension it was forwarded to, else the queue agent on the call, else the extension dialled, else whose voicemail took it.",
+    "Outgoing calls are credited to the caller; internal calls to the caller and to the person called.",
+];
 const users = async (tenantDbName, request, authUser) => {
     const { range, sequelize, scope, where } = await prepare(tenantDbName, request, authUser);
-    /* A call belongs to the person on its `extension` (who placed it, or who
-       took it); an internal call also belongs to the person it rang. */
-    const [rows, directory] = await Promise.all([
-        run(sequelize, `${callsCte(sequelize, range, scope, where)},
+    /* A call belongs to the person on its `extension` (who placed it); an
+       incoming call to the person who received it (MCM_TENANT_REPORTS_V5);
+       an internal call also belongs to the person it rang. */
+    const directory = await directoryOf(scope.company_uuid);
+    const personExts = Array.from(directory.byExt.keys()).filter(Boolean);
+    const recv = receiverSql(sequelize, personExts);
+    const rows = await run(sequelize, `${callsCte(sequelize, range, scope, where)},
+        o AS (
+          SELECT CASE WHEN k.dir = 'in' THEN ${recv} ELSE COALESCE(k.extension, '') END AS ext, k.*
+          FROM k JOIN call_history f2 ON f2.id = k.first_id
+        ),
         a AS (
-          SELECT k.extension AS ext, 'own' AS side, k.* FROM k WHERE COALESCE(k.extension, '') <> ''
+          SELECT o.ext, 'own' AS side, o.dir, o.outcome, o.talk FROM o WHERE o.ext <> ''
           UNION ALL
-          SELECT k.destination_number AS ext, 'callee' AS side, k.* FROM k
+          SELECT k.destination_number AS ext, 'callee' AS side, k.dir, k.outcome, k.talk FROM k
           WHERE k.dir = 'internal' AND COALESCE(k.destination_number, '') <> '' AND k.destination_number <> COALESCE(k.extension, '')
         )
         SELECT a.ext,
@@ -672,9 +725,7 @@ const users = async (tenantDbName, request, authUser) => {
                SUM(a.outcome = 'missed' OR (a.side = 'callee' AND a.outcome = 'internal_unanswered')) AS missed,
                SUM(a.outcome = 'voicemail') AS voicemail,
                SUM(CASE WHEN a.outcome IN ('answered', 'out_answered', 'internal_answered') THEN a.talk ELSE 0 END) AS talk
-        FROM a GROUP BY a.ext`),
-        directoryOf(scope.company_uuid),
-    ]);
+        FROM a GROUP BY a.ext`);
     /* Rows for people only, and only the people inside the scope. */
     const allowed = scope.level === "company" ? null : new Set(scope.extensions || []);
     const out = [];
@@ -700,7 +751,7 @@ const users = async (tenantDbName, request, authUser) => {
         });
     });
     out.sort((a, b) => b.in + b.out + b.internal - (a.in + a.out + a.internal));
-    return { range: rangeOut(range), scope: scopeOut(scope), rows: out };
+    return { range: rangeOut(range), scope: scopeOut(scope), rows: out, notes: USER_NOTES };
 };
 /* ------------------------------------------------------------------- rings */
 /* MCM_TENANT_REPORTS_V4 - report/calls/rings: rings offered to a person and
@@ -738,13 +789,14 @@ const RING_NOTES = [
     "Ring groups: every member the group rang is one ring; only the member who took the call answered it.",
     "Queues: a call records only the agent who took it, or the agent it was ringing when the caller hung up. Other agents the queue tried are not stored per call, so a queue agent's not_answered counts only calls that ended on them; by_route counts every queue call.",
     "Direct and internal calls: one ring to the person called.",
+    "Incoming calls routed some other way (IVR, a number, voicemail): one ring to the person it reached - the extension it was forwarded to, the extension dialled, or whose voicemail took it.", /*MCM_TENANT_REPORTS_V5*/
 ];
 const rings = async (tenantDbName, request, authUser) => {
     const { range, sequelize, scope, where } = await prepare(tenantDbName, request, authUser);
     const [calls, directory] = await Promise.all([
         run(sequelize, `${callsCte(sequelize, range, scope, where)}
         SELECT k.dir, k.ftype, k.forward_value, k.forward_name, k.extension, k.destination_number, k.outcome, k.vm, k.waitsec,
-               f2.members, GREATEST(COALESCE(f2.duration, 0) - COALESCE(f2.billsec, 0), 0) AS ring_s
+               f2.members, f2.vm_target_extension /*MCM_TENANT_REPORTS_V5*/, GREATEST(COALESCE(f2.duration, 0) - COALESCE(f2.billsec, 0), 0) AS ring_s
         FROM k JOIN call_history f2 ON f2.id = k.first_id
         WHERE k.dir IN ('in', 'internal') AND k.outcome <> 'blocked'`),
         directoryOf(scope.company_uuid),
@@ -841,9 +893,8 @@ const rings = async (tenantDbName, request, authUser) => {
         }
         /* incoming, direct to a person or some other route */
         const direct = c.ftype === "EXTENSION";
-        const target = direct
-            ? [c.forward_value, ext, c.destination_number].map((v) => String(v || "").trim()).find((v) => v && directory.byExt.has(v))
-            : directory.byExt.has(ext) ? ext : null;
+        /*MCM_TENANT_REPORTS_V5 the person it reached (same rule as report/calls/users); v4 read only `extension` here */
+        const target = receiverOf(c, (v) => directory.byExt.has(v)) || null;
         const p = target ? personAt(target) : null;
         if (p)
             add(p, direct ? { type: "EXTENSION", id: null, name: null } : { type: "OTHER", id: c.ftype || null, name: c.ftype ? c.ftype.toLowerCase() : null }, c.outcome === "answered", vm, ringS);

@@ -34,6 +34,9 @@ interface CustomSelectType {
      unset the text is dropped (a country or state has to be one of the list);
      a list that also takes free text, such as a city, can keep it. */
   onUnmatchedFill?: (text: string) => void;
+  /* What an empty list says instead of "No options", such as where to create
+     the first one. */
+  noOptionsMessage?: string;
 }
 
 const SELECT_PAGE_SIZE = 25;
@@ -93,6 +96,7 @@ const CustomSelect = ({
   onInputChange,
   autoComplete,
   onUnmatchedFill,
+  noOptionsMessage,
   required,
 }: CustomSelectType & { label?: any; required?: boolean }) => {
   const normalizedOptions = useMemo(
@@ -413,6 +417,7 @@ const CustomSelect = ({
           filterOption={null}
           options={visibleOptions}
           placeholder={placeholder}
+          {...(noOptionsMessage ? { noOptionsMessage: () => noOptionsMessage } : {})}
           className={cn('w-full', error && 'react-select-error')}
           menuPlacement={menuPlacement}
           formatOptionLabel={formatOptionLabel}

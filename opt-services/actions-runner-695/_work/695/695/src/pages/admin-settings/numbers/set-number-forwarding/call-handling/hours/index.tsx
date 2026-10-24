@@ -43,6 +43,13 @@ const NUMBER_FORWARD_TYPES = [
   FORWARD_TYPES.HANGUP,
 ];
 
+/* An empty list says where the first one is made, not just "No options". */
+const EMPTY_LIST_MESSAGE: Record<string, string> = {
+  [FORWARD_TYPES.DEPARTMENT]: 'No groups yet. Create a group first, then choose it here.',
+  [FORWARD_TYPES.IVR]: 'No IVR menus yet. Create an IVR menu first, then choose it here.',
+  [FORWARD_TYPES.QUEUE]: 'No call queues yet. Create a queue first, then choose it here.',
+};
+
 interface IHoursProps {
   type: string;
   isUser: boolean;
@@ -253,6 +260,7 @@ const Hours: FC<IHoursProps> = ({ type: hourType, isUser, result = [], features 
               });
             }}
             error={forwardValueError}
+            noOptionsMessage={EMPTY_LIST_MESSAGE[forwardType]}
           />
         );
     }
