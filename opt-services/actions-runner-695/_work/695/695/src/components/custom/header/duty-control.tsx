@@ -39,11 +39,12 @@ import {
    Nothing is forced: the sentence is the enforcement, and the supervisor sees
    the same number on Performance › Agents. */
 const TONE_CLASS: Record<string, string> = {
-  good: 'bg-green-100 text-green-800 border-green-200',
-  warn: 'bg-amber-100 text-amber-800 border-amber-200',
-  busy: 'bg-red-100 text-red-800 border-red-200',
-  work: 'bg-sky-100 text-sky-800 border-sky-200',
-  idle: 'bg-gray-100 text-gray-700 border-gray-200',
+  /* dark: the same tones as a deep wash with light text, so the chip is not a pale box on the dark bar. */
+  good: 'bg-green-100 text-green-800 border-green-200 dark:bg-green-950 dark:text-green-300 dark:border-green-900',
+  warn: 'bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-950 dark:text-amber-300 dark:border-amber-900',
+  busy: 'bg-red-100 text-red-800 border-red-200 dark:bg-red-950 dark:text-red-300 dark:border-red-900',
+  work: 'bg-sky-100 text-sky-800 border-sky-200 dark:bg-sky-950 dark:text-sky-300 dark:border-sky-900',
+  idle: 'bg-gray-100 text-gray-700 border-gray-200 dark:bg-gray-800 dark:text-gray-300 dark:border-gray-700',
 };
 
 export interface DutyControlProps {

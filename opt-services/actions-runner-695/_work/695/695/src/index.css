@@ -2014,6 +2014,21 @@ a:has(> div > .mcm-rail-label)::after {
 .dark .mcm-app-header .global-search-input::placeholder {
   color: var(--mcm-ink-4);
 }
+/* The Ctrl K hint and the avatar's ring were white boxes on the dark bar. */
+.dark .mcm-app-header .global-search-kbd {
+  color: var(--mcm-ink-3);
+  background: var(--mcm-surface-3);
+  border-color: var(--mcm-line);
+}
+.dark .mcm-app-header .mcm-avatar {
+  background: var(--mcm-surface-3) !important;
+  border-color: var(--mcm-line);
+}
+/* Initials are drawn in a dark shade of the person's colour over a faint tint, which only
+   reads on white; on the dark circle they take the bar's ink. */
+.dark .mcm-app-header .mcm-avatar > div.rounded-full {
+  color: var(--mcm-ink) !important;
+}
 
 /* Stale-build notice. Sits above everything, out of the way of the dialer. */
 .mcm-newbuild {

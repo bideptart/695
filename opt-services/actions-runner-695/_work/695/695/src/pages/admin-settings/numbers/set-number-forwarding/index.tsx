@@ -64,6 +64,8 @@ interface UpdateForwardingProps {
   initialType: string | null;
   initialData: any;
   isUser: any;
+  /* Which tab opens first. Phone System › Flow Builder opens Call Flow. */
+  initialTab?: string;
 }
 
 /* The stored blob arrives as a JSON string or as an object depending on the
@@ -140,6 +142,7 @@ const UpsertCallForwarding: FC<UpdateForwardingProps> = ({
   initialType = null,
   initialData = null,
   isUser = false,
+  initialTab,
   setDrawerState,
 }) => {
   const isUpsertTemplate = initialType === INITIAL_TYPE_CONSTANT.UPSERT_TEMPLATE;
@@ -155,9 +158,10 @@ const UpsertCallForwarding: FC<UpdateForwardingProps> = ({
     // CALL_FORWARDING_TAB_CONSTANT.SUMMARY,
   ].filter(Boolean) as string[];
   const [activeTab, setActiveTab] = useState<string>(
-    isUpsertTemplate
-      ? CALL_FORWARDING_TAB_CONSTANT.CONDITION
-      : CALL_FORWARDING_TAB_CONSTANT.DID_INFO,
+    initialTab ||
+      (isUpsertTemplate
+        ? CALL_FORWARDING_TAB_CONSTANT.CONDITION
+        : CALL_FORWARDING_TAB_CONSTANT.DID_INFO),
   );
   const { data: dataSiteList = [], isLoading: siteDataLoading } = useGetSite();
   const queryClient: any = useQueryClient();

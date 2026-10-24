@@ -34,6 +34,8 @@ export const NUMBER_LIST_QUERY_KEYS = [
   /* The Released view is its own endpoint, but releasing a number is exactly
      what puts a row there, so a release has to mark it stale as well. */
   'releasedNumbersList',
+  /* Phone System › Flow Builder lists the same numbers with their flows. */
+  'flowBuilderNumbers',
 ] as const;
 
 /* Anything a number change also makes stale. */
