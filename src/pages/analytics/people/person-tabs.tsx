@@ -45,6 +45,53 @@ const callEvent = (r: any, ext: string) => {
 
 const answered = (r: any) => (Number(r?.talk_seconds) || 0) > 0;
 
+/* The Duty lane from duty history (by half hour) with every break on a thin line,
+   or null when the day has neither. Shared by Today and Workforce. */
+export const dutyHistoryRow = (
+  intervalRows: any[],
+  myBreaks: { started: number; ended?: number | null; reason?: string | null }[],
+  uuid: string,
+  tz: string,
+): TimelineRow | null => {
+  const dutySegs: Seg[] = intervalRows
+    .filter((r: any) => String(r.user_uuid) === uuid)
+    .map((r: any) => {
+      const a = minuteOf(Number(r.start), tz);
+      const b = minuteOf(Number(r.end), tz);
+      if (a === null || b === null) return null;
+      const onDuty = Number(r.on_duty_s) || 0;
+      const brk = Number(r.break_s) || 0;
+      const signed = Number(r.signed_in_s) || 0;
+      const color = brk > onDuty ? 'var(--brk)' : onDuty > 0 ? 'var(--ab-s1)' : signed > 0 ? 'var(--ink-4)' : '';
+      if (!color) return null;
+      return {
+        start: a,
+        end: b <= a ? 24 * 60 : b,
+        color,
+        tip: `${hm(a)}–${hm(b <= a ? 24 * 60 : b)}\nOn duty ${Math.round(onDuty / 60)} min · on break ${Math.round(brk / 60)} min · signed in ${Math.round(signed / 60)} min`,
+      };
+    })
+    .filter(Boolean) as Seg[];
+  const breakSegs: Seg[] = myBreaks
+    .map((b) => {
+      const a = minuteOf(b.started, tz);
+      const e = minuteOf(b.ended || Date.now(), tz);
+      if (a === null || e === null) return null;
+      return { start: a, end: Math.max(e, a + 1), color: 'var(--brk)', tip: `${b.reason || 'Break'} ${clockOf(b.started, tz)}–${b.ended ? clockOf(b.ended, tz) : 'now'}` };
+    })
+    .filter(Boolean) as Seg[];
+  if (!dutySegs.length && !breakSegs.length) return null;
+  return {
+    key: 'duty',
+    label: 'Duty',
+    sub: 'duty history',
+    lines: [
+      { segs: dutySegs, name: 'Duty, by half hour' },
+      ...(breakSegs.length ? [{ segs: breakSegs, thin: true, name: 'Break' }] : []),
+    ],
+  };
+};
+
 /* ======================================================================== Today */
 
 interface Ev {
@@ -93,43 +140,8 @@ export const TodayTab = ({ ctx }: { ctx: PersonCtx }) => {
   const lanes: TimelineRow[] = useMemo(() => {
     const out: TimelineRow[] = [];
     if (wfOn && schedToday?.published) out.push({ key: 'sched', label: 'Scheduled', sub: 'published', lines: [{ segs: blockSegs(schedToday.blocks, codes), name: 'Scheduled' }] });
-    const dutySegs: Seg[] = (intervals.rows || [])
-      .filter((r: any) => String(r.user_uuid) === uuid)
-      .map((r: any) => {
-        const a = minuteOf(Number(r.start), tz);
-        const b = minuteOf(Number(r.end), tz);
-        if (a === null || b === null) return null;
-        const onDuty = Number(r.on_duty_s) || 0;
-        const brk = Number(r.break_s) || 0;
-        const signed = Number(r.signed_in_s) || 0;
-        const color = brk > onDuty ? 'var(--brk)' : onDuty > 0 ? 'var(--ab-s1)' : signed > 0 ? 'var(--ink-4)' : '';
-        if (!color) return null;
-        return {
-          start: a,
-          end: b <= a ? 24 * 60 : b,
-          color,
-          tip: `${hm(a)}–${hm(b <= a ? 24 * 60 : b)}\nOn duty ${Math.round(onDuty / 60)} min · on break ${Math.round(brk / 60)} min · signed in ${Math.round(signed / 60)} min`,
-        };
-      })
-      .filter(Boolean) as Seg[];
-    const breakSegs: Seg[] = myBreaks
-      .map((b) => {
-        const a = minuteOf(b.started, tz);
-        const e = minuteOf(b.ended || Date.now(), tz);
-        if (a === null || e === null) return null;
-        return { start: a, end: Math.max(e, a + 1), color: 'var(--brk)', tip: `${b.reason || 'Break'} ${clockOf(b.started, tz)}–${b.ended ? clockOf(b.ended, tz) : 'now'}` };
-      })
-      .filter(Boolean) as Seg[];
-    if (dutySegs.length || breakSegs.length)
-      out.push({
-        key: 'duty',
-        label: 'Duty',
-        sub: 'duty history',
-        lines: [
-          { segs: dutySegs, name: 'Duty, by half hour' },
-          ...(breakSegs.length ? [{ segs: breakSegs, thin: true, name: 'Break' }] : []),
-        ],
-      });
+    const duty = dutyHistoryRow(intervals.rows || [], myBreaks, uuid, tz);
+    if (duty) out.push(duty);
     if (calls.on) {
       const callSegs: Seg[] = calls.rows
         .map((r: any) => {

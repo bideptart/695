@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import moment from 'moment';
 import { useTimeOff } from '@/hooks/use-workforce';
+import { useAgentDay } from '@/hooks/use-agent-day';
 import { bandForMos } from '@/lib/call-quality';
 import { defaultLedgerFilters, ledgerBody, readLedger, type LedgerRow } from '@/lib/fax-ledger';
 import {
@@ -37,6 +38,7 @@ import CallDetails from '../phone/call-details';
 import { ActPill, AdhMeter, BUCKET_COLOUR, Timeline, blockSegs, dayText, hrs, pct1, type TimelineRow } from '../workforce/parts';
 import { scheduleIndex, timeOffTest, useWfBreaks, useWfSchedules, useWfSummary } from '../workforce/data';
 import { usePersonCallRows } from './data';
+import { dutyHistoryRow } from './person-tabs';
 import type { PersonCtx } from './person-ctx';
 import { NeedsBackend, NeedsNote, Sources, clockOf } from './parts';
 import { CoachingPanel, MonitoredBy, PersonInbox, TopicsPanel } from './person-tabs-extra';
@@ -90,12 +92,21 @@ export const WorkforceTab = ({ ctx }: { ctx: PersonCtx }) => {
   const days = useMemo(() => datesBetween(from, to).filter((d) => d <= clock.today), [from, to, clock.today]);
   const single = days.length === 1;
   const day = days[0];
+  /* Duty history for the one day shown: drawn even when no schedule is published. */
+  const intervals = useAgentDay('intervals', { date_from: day || '', date_to: day || '', timezone: clock.tz, user_uuids: [uuid] }, { enabled: single && Boolean(day) });
+  const daySched = single && day ? index.get(`${uuid}|${day}`) : undefined;
   const lanes: TimelineRow[] = useMemo(() => {
     if (!single || !day) return [];
     const sched = index.get(`${uuid}|${day}`);
     const row = mineRows.find((r) => r.date === day);
     const out: TimelineRow[] = [];
     if (sched?.published) out.push({ key: 's', label: 'Scheduled', sub: 'published', lines: [{ segs: blockSegs(sched.blocks, codes), name: 'Scheduled' }] });
+    if (!sched?.published) {
+      /* No published schedule: the duty history still shows when they were on duty and on break; nothing is judged. */
+      const dayBreaks = myBreaks.filter((b) => clockDate(b.started, clock.tz) === day);
+      const duty = dutyHistoryRow(intervals.rows || [], dayBreaks, uuid, clock.tz);
+      if (duty) out.push({ key: 's', label: 'Scheduled', sub: 'none published', lines: [{ segs: [], name: 'Scheduled' }] }, duty);
+    }
     if (sched?.published && row)
       out.push({
         key: 'd',
@@ -114,7 +125,7 @@ export const WorkforceTab = ({ ctx }: { ctx: PersonCtx }) => {
         ],
       });
     return out;
-  }, [single, day, index, uuid, mineRows, codes, clock.today, clock.nowMin]);
+  }, [single, day, index, uuid, mineRows, codes, clock.today, clock.nowMin, clock.tz, myBreaks, intervals.rows]);
 
   useExportRows(
     own ? 'my-exceptions' : 'person-exceptions',
@@ -141,7 +152,12 @@ export const WorkforceTab = ({ ctx }: { ctx: PersonCtx }) => {
       />
       {single && day ? (
         <Panel title={`${dayText(day, clock.today)}: schedule and duty`}>
-          {lanes.length ? <Timeline rows={lanes} nowMin={day === clock.today ? clock.nowMin : null} /> : <p className="ab-muted" style={{ margin: 0 }}>No published schedule for {first} on this day.</p>}
+          {lanes.length ? <Timeline rows={lanes} nowMin={day === clock.today ? clock.nowMin : null} /> : null}
+          {!daySched?.published ? (
+            <p className="ab-muted" style={{ margin: lanes.length ? '8px 0 0' : 0 }}>
+              No published schedule for {first} on this day{lanes.length ? ', so adherence is not judged. Duty is drawn from the duty history.' : '.'}
+            </p>
+          ) : null}
         </Panel>
       ) : (
         <Panel title="Day by day" flush>
