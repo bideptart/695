@@ -121,6 +121,7 @@ const ErrorPage = lazy(() => import('@/pages/error'));
 const UserDepartment = lazy(() => import('@/pages/admin-settings/phone-systems/departments'));
 const NumberList = lazy(() => import('@/pages/admin-settings/numbers/number-list'));
 const IvrMenus = lazy(() => import('@/pages/admin-settings/phone-systems/ivr-menus'));
+const FlowBuilder = lazy(() => import('@/pages/admin-settings/phone-systems/flow-builder'));
 const Inbox = lazy(() => import('@/pages/inbox'));
 const VideoMeetings = lazy(() => import('@/pages/video-meetings'));
 const UpcomingMeetings = lazy(() => import('@/pages/video-meetings/upcoming-meetings'));
@@ -1582,6 +1583,16 @@ export const router = createBrowserRouter([
                    bookmarked and linked from support articles. */
                 path: 'preferences',
                 element: <Navigate to="/admin-settings/company/policies" replace />,
+              },
+              {
+                path: 'flow-builder',
+                id: 'flow-builder',
+                element: (
+                  <ProtectedRoute
+                    element={<FlowBuilder />}
+                    guard={{ permission: 'phone_system_action.action.view' }}
+                  />
+                ),
               },
               {
                 /* Same shape as queues: the list is always rendered and the id

@@ -32,6 +32,7 @@ export const SEARCHABLE_PAGES: SearchablePage[] = [
   { label: 'Numbers Inventory', path: '/admin-settings/numbers/inventory' },
   { label: 'Telephony', path: '/admin-settings/phone' },
   { label: 'IVR Menus', path: '/admin-settings/phone/ivr' },
+  { label: 'Flow Builder', path: '/admin-settings/phone/flow-builder' },
   { label: 'Contact Centres', path: '/admin-settings/phone/queues' },
   { label: 'Call Forwarding', path: '/admin-settings/phone/preferences' },
   { label: 'Shared Line', path: '/admin-settings/phone/shared-line' },

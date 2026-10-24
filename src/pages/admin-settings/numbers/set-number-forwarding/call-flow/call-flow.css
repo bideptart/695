@@ -1,0 +1,47 @@
+/* The number's call flow canvas. Nodes are plain cards in the app's greys with
+   the primary colour for the active step; React Flow's own stylesheet is
+   imported by index.tsx. */
+.call-flow-tab { display: grid; grid-template-columns: 184px minmax(0, 1fr) 272px; gap: 10px; min-height: 0; }
+.call-flow-palette, .call-flow-panel { border: 1px solid var(--color-gray-200, #e5e7eb); border-radius: 12px; background: #fff; padding: 10px; overflow: auto; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.call-flow-canvas { position: relative; border: 1px solid var(--color-gray-200, #e5e7eb); border-radius: 12px; overflow: hidden; min-height: 0; background: #fafbfc; }
+.call-flow-canvas .react-flow__attribution { display: none; }
+.call-flow-pal-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 1px solid var(--color-gray-200, #e5e7eb); border-radius: 9px; background: #fff; cursor: grab; }
+.call-flow-pal-item:hover:not(:disabled) { border-color: var(--color-gray-400, #9ca3af); box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+.call-flow-pal-item:disabled { opacity: .5; cursor: default; }
+.call-flow-pal-item:active { cursor: grabbing; }
+.call-flow-ico { width: 26px; height: 26px; border-radius: 7px; display: inline-grid; place-items: center; background: var(--color-gray-100, #f3f4f6); color: var(--color-gray-700, #374151); }
+.call-flow-step { width: 224px; background: #fff; border: 1.5px solid var(--color-gray-200, #e5e7eb); border-radius: 11px; box-shadow: 0 1px 2px rgba(0,0,0,.05), 0 4px 14px rgba(0,0,0,.06); position: relative; font-size: 13px; }
+.call-flow-step.is-selected { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in oklab, var(--primary) 18%, transparent), 0 4px 14px rgba(0,0,0,.08); }
+.call-flow-step.is-floating { border-style: dashed; }
+.call-flow-kind { font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--color-gray-500, #6b7280); }
+.call-flow-step.k-start .call-flow-kind, .call-flow-step.k-start .call-flow-ico { color: var(--primary); }
+.call-flow-step.k-start .call-flow-ico { background: color-mix(in oklab, var(--primary) 12%, white); }
+.call-flow-step.k-rule .call-flow-kind, .call-flow-step.k-rule .call-flow-ico { color: #6d28d9; }
+.call-flow-step.k-rule .call-flow-ico { background: #f1ebff; }
+.call-flow-step.k-dest .call-flow-kind, .call-flow-step.k-dest .call-flow-ico { color: #047857; }
+.call-flow-step.k-dest .call-flow-ico { background: #e3f6ee; }
+.call-flow-out { position: relative; display: flex; justify-content: flex-end; align-items: center; gap: 6px; padding: 3px 14px 3px 12px; font-size: 12px; color: var(--color-gray-600, #4b5563); font-weight: 500; }
+.call-flow-out.is-open { color: var(--color-gray-900, #111827); }
+.call-flow-step .react-flow__handle { width: 11px; height: 11px; border: 2px solid #fff; background: var(--color-gray-400, #9ca3af); }
+.call-flow-step .call-flow-handle-in { left: -6px; }
+.call-flow-step .call-flow-handle-out { right: -6px; background: var(--primary); }
+.call-flow-step .call-flow-handle-out.is-open { background: #d97706; }
+.call-flow-canvas .react-flow__edge-path { stroke: var(--color-gray-400, #9ca3af); stroke-width: 1.6; }
+.call-flow-canvas .react-flow__edge.selected .react-flow__edge-path { stroke: var(--primary); }
+.call-flow-canvas .react-flow__edge-textbg { fill: #fff; }
+.call-flow-canvas .react-flow__edge-text { fill: var(--color-gray-500, #6b7280); font-size: 11px; font-weight: 600; }
+.call-flow-canvas .react-flow__controls { box-shadow: 0 1px 4px rgba(0,0,0,.12); border-radius: 8px; overflow: hidden; }
+.call-flow-legend { position: absolute; left: 10px; top: 10px; z-index: 5; display: flex; gap: 10px; font-size: 11px; color: var(--color-gray-500, #6b7280); background: #fff; border: 1px solid var(--color-gray-200, #e5e7eb); border-radius: 8px; padding: 4px 9px; pointer-events: none; }
+.call-flow-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
+.call-flow-toast { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 6; background: #111827; color: #fff; padding: 7px 12px; border-radius: 8px; font-size: 12.5px; max-width: 90%; }
+.call-flow-field { display: grid; gap: 4px; }
+.call-flow-field > label, .call-flow-field > .lbl { font-size: 11.5px; font-weight: 600; color: var(--color-gray-500, #6b7280); }
+.call-flow-note { font-size: 11.5px; color: var(--color-gray-500, #6b7280); line-height: 1.4; }
+.call-flow-warn { font-size: 11.5px; color: #92400e; background: #fef3c7; border-radius: 8px; padding: 7px 9px; line-height: 1.4; }
+.call-flow-branch { display: flex; justify-content: space-between; gap: 8px; align-items: center; font-size: 12px; padding: 5px 8px; border: 1px dashed var(--color-gray-300, #d1d5db); border-radius: 7px; }
+.call-flow-branch .to { color: var(--color-gray-500, #6b7280); font-size: 11.5px; text-align: right; }
+.call-flow-branch .to.warn { color: #b45309; font-weight: 600; }
+@media (max-width: 900px) {
+  .call-flow-tab { grid-template-columns: 1fr; grid-template-rows: auto minmax(320px, 1fr) auto; }
+  .call-flow-palette { flex-direction: row; flex-wrap: wrap; }
+}

@@ -27,6 +27,7 @@ import { Button } from '@/components/ui/button';
 import { getScheduleHours } from './utils';
 import DIDInfo from './did-info';
 import CallHandling from './call-handling';
+import CallFlow from './call-flow';
 import Media from './media';
 import Summary from './summary';
 import { useCompanyFeatures } from '@/hooks/rbac';
@@ -50,6 +51,9 @@ const schemaIndex = {
   [TAB_CONSTANT.DID_INFO]: 0,
   [TAB_CONSTANT.CONDITION]: 1,
   [TAB_CONSTANT.CALL_HANDLING]: 2,
+  /* The flow draws the same fields Call Handling and Settings & Permissions
+     hold, so it is checked with Call Handling's rules. */
+  [TAB_CONSTANT.CALL_FLOW]: 2,
   [TAB_CONSTANT.MEDIA]: 3,
   // [TAB_CONSTANT.SUMMARY]: 4,
 };
@@ -60,6 +64,8 @@ interface UpdateForwardingProps {
   initialType: string | null;
   initialData: any;
   isUser: any;
+  /* Which tab opens first. Phone System › Flow Builder opens Call Flow. */
+  initialTab?: string;
 }
 
 /* The stored blob arrives as a JSON string or as an object depending on the
@@ -136,6 +142,7 @@ const UpsertCallForwarding: FC<UpdateForwardingProps> = ({
   initialType = null,
   initialData = null,
   isUser = false,
+  initialTab,
   setDrawerState,
 }) => {
   const isUpsertTemplate = initialType === INITIAL_TYPE_CONSTANT.UPSERT_TEMPLATE;
@@ -144,13 +151,17 @@ const UpsertCallForwarding: FC<UpdateForwardingProps> = ({
     !isUpsertTemplate && CALL_FORWARDING_TAB_CONSTANT.DID_INFO,
     CALL_FORWARDING_TAB_CONSTANT.CONDITION,
     CALL_FORWARDING_TAB_CONSTANT.CALL_HANDLING,
+    /* Numbers only: a person's own forwarding has no caller-location rules
+       or custom days to draw. */
+    !isUser && CALL_FORWARDING_TAB_CONSTANT.CALL_FLOW,
     CALL_FORWARDING_TAB_CONSTANT.MEDIA,
     // CALL_FORWARDING_TAB_CONSTANT.SUMMARY,
   ].filter(Boolean) as string[];
   const [activeTab, setActiveTab] = useState<string>(
-    isUpsertTemplate
-      ? CALL_FORWARDING_TAB_CONSTANT.CONDITION
-      : CALL_FORWARDING_TAB_CONSTANT.DID_INFO,
+    initialTab ||
+      (isUpsertTemplate
+        ? CALL_FORWARDING_TAB_CONSTANT.CONDITION
+        : CALL_FORWARDING_TAB_CONSTANT.DID_INFO),
   );
   const { data: dataSiteList = [], isLoading: siteDataLoading } = useGetSite();
   const queryClient: any = useQueryClient();
@@ -675,6 +686,12 @@ const UpsertCallForwarding: FC<UpdateForwardingProps> = ({
             <CallHandling
               {...{ features, isUser, callHandlingTabAction, handleCallHandlingTabChange }}
             />
+          </TabsContent>
+          <TabsContent
+            value={CALL_FORWARDING_TAB_CONSTANT.CALL_FLOW}
+            className={isUpsertTemplate ? 'call-handling-template-tabs-content' : ''}
+          >
+            {activeTab === CALL_FORWARDING_TAB_CONSTANT.CALL_FLOW && <CallFlow />}
           </TabsContent>
           <TabsContent
             value={CALL_FORWARDING_TAB_CONSTANT.MEDIA}
