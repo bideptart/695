@@ -242,6 +242,9 @@ const CallDetails = ({ id, seed, showCost, onClose }: { id: string; seed: CallVi
     } else if (call.dir === 'internal') push('To', partyText(call.to));
     legs.filter((l) => l.talk > 0 && l.agent.number && l.dir !== 'out' && l.dir !== 'internal').forEach((l) => push('Answered by', partyText(l.agent)));
     if (!sorted.length && call.agent.number && call.dir !== 'out' && call.dir !== 'internal') push('Answered by', partyText(call.agent));
+    /* Talked to, but by no one on an extension (a message, an AI or an outside leg): said so, not left as the caller. */
+    if (call.dir === 'in' && call.talk > 0 && !steps.some((st) => st.label === 'Answered by'))
+      push('Answered', 'Not answered by a person');
     return steps;
   }, [call, sorted, legs, nameOfExt]);
 

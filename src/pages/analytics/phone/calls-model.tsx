@@ -172,10 +172,28 @@ export const partiesOf = (r: any, ext: (e: unknown) => string): { from: Party; t
   }
   const route = routeOf(r);
   const dest = num(r?.forward_value) || num(r?.destination_number);
+  /* On an incoming call nobody on an extension took, the recorder writes the
+     CALLER's number into extension (UCaaS 3 id 508), so extension names a
+     person only when it is extension-shaped and is not the caller's number. */
+  const e = cleanExt(extension);
+  const caller = num(r?.caller_id_number);
+  const personTook = EXT_RE.test(e) && e !== caller && e !== other;
+  /* The company number the caller dialled. */
+  const destNumber = num(r?.destination_number);
+  const company = num(r?.caller_destination) || num(r?.via_did) || (destNumber && !EXT_RE.test(destNumber) ? destNumber : '');
+  const destExt = cleanExt(dest);
+  const to: Party = route
+    ? { name: route.name, number: company }
+    : personTook
+      ? partyFrom(ext(e), e, company)
+      : EXT_RE.test(destExt) && destExt !== caller
+        ? partyFrom(ext(destExt), destExt, company)
+        : { name: String(r?.did_name || '').trim(), number: company };
+  const missed = Number(r?.is_missed) === 1 || d === 'missed' || (d === 'in' && callTalkSeconds(r) === 0);
   return {
     from: partyFrom(contact || ext(other), '', other),
-    to: route ? { name: route.name, number: '' } : partyFrom(ext(extension) || ext(dest), extension || dest, extension || dest),
-    agent: Number(r?.is_missed) === 1 || d === 'missed' || (d === 'in' && callTalkSeconds(r) === 0) ? { name: '', number: '' } : agent,
+    to,
+    agent: missed || !personTook ? { name: '', number: '' } : { name: ext(e), number: e },
     did: num(r?.via_did) || num(r?.destination_number),
   };
 };

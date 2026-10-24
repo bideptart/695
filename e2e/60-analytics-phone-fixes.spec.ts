@@ -226,3 +226,38 @@ test('P11 Call history on Today: tab counts and the list are asked again without
   await expect.poll(() => stats.length, { timeout: 25_000, intervals: [1000] }).toBeGreaterThan(s0);
   await expect.poll(() => lists.length, { timeout: 25_000, intervals: [1000] }).toBeGreaterThan(l0);
 });
+
+/* ---------------------------------------------------------------- P22 */
+
+/* UCaaS 3 id 508: an answered incoming call nobody on an extension took; the
+   recorder wrote the caller's number into extension. */
+const LEG_508 = {
+  xml_cdr_uuid: 'cdr-508', sipcall_id: 'call-508', direction: 'Inbound', start_stamp: at(30), extension: '16592427181', caller_id_number: '16592427181',
+  display_caller_number: '16592427181', caller_destination: null, destination_number: '13159616248', forward_type: null, forward_value: null, forward_name: null,
+  contact_name: 'hamza user', billsec: '00:00:06', duration: 8, status: 'SUCCESS', is_voicemail: 0, charge: '0', mos: null,
+};
+const LEG_TO_PERSON = {
+  ...LEG_508, xml_cdr_uuid: 'cdr-509', sipcall_id: 'call-509', extension: '1002', destination_number: '1002', caller_destination: '+13159616248', billsec: '00:01:10',
+};
+
+test('P22 Call panel opened from the address: Agent is nobody, not the caller; To is the company number', async ({ page }) => {
+  await open(page, 'ADMIN', '/analytics/phone/calls?tab=calls&call=call-508', { extra: legsRoute({ 'call-508': [LEG_508], 'call-509': [LEG_TO_PERSON] }) });
+  const d = page.getByRole('dialog');
+  await expect(d.getByText('Incoming call')).toBeVisible();
+  const grid = d.locator('.ab-cd-grid');
+  await expect(grid.locator('dt', { hasText: /^Agent$/ }).locator('xpath=following-sibling::dd[1]')).toHaveText('Nobody');
+  const toCell = grid.locator('dt', { hasText: /^To$/ }).locator('xpath=following-sibling::dd[1]');
+  await expect(toCell).not.toHaveText(/Not recorded/);
+  await expect(toCell).toContainText(/315.?961.?6248/);
+  await expect(toCell).not.toContainText(/659.?242.?7181/);
+  const route = d.getByTestId('call-route');
+  await expect(route).not.toContainText(/Answered by[^]*659.?242.?7181/);
+  await expect(route).toContainText('Not answered by a person');
+  await shot(page, 'f2-p22-panel');
+
+  /* A call a person took still names them. */
+  await page.goto('/analytics/phone/calls?tab=calls&call=call-509');
+  const d2 = page.getByRole('dialog');
+  await expect(d2.locator('.ab-cd-grid dt', { hasText: /^Agent$/ }).locator('xpath=following-sibling::dd[1]')).toContainText('Grace Hopper');
+  await expect(d2.getByTestId('call-route')).toContainText(/Answered by[^]*Grace Hopper/);
+});
